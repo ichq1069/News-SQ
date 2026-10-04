@@ -1,0 +1,61 @@
+import { Config } from '../models/Config.js'
+import { StorageGroup } from '../models/StorageGroup.js'
+
+// 用存储源覆盖合并出与 Config.storage 同构的对象：
+// 活跃类型使用该源的凭证，其余类型保留全局配置（本地目录、缩略图等仍可读取）
+const mergeSource = (base, source) => {
+  const merged = {
+    ...base,
+    type: source.type,
+    [source.type]: {
+      ...(base[source.type] && typeof base[source.type] === 'object' ? base[source.type].toObject?.() ?? { ...base[source.type] } : {}),
+      ...(source[source.type] || {})
+    }
+  }
+  merged.sourceId = source.id
+  return merged
+}
+
+// 解析上传目标：用户所属启用存储组的源 > 站点默认源
+// 返回 { storage, sourceId }，storage 与旧 Config.storage 同构
+export const resolveStorage = async (user, config) => {
+  const conf = config || await Config.findOne()
+  const base = conf.storage
+  const sources = base.sources || []
+  let source = null
+  const groupId = user && user.storageGroupId
+  if (groupId) {
+    try {
+      const group = await StorageGroup.findById(groupId)
+      if (group && group.enabled) {
+        source = sources.find(s => s.id === group.storageSourceId && s.enabled) || null
+      }
+    } catch (error) {
+      source = null
+    }
+  }
+  if (!source) {
+    source = sources.find(s => s.id === base.defaultSourceId && s.enabled)
+      || sources.find(s => s.enabled)
+      || null
+  }
+  if (!source) {
+    // 未迁移的遗留配置：直接使用全局存储
+    return { storage: base, sourceId: null }
+  }
+  return { storage: mergeSource(base, source), sourceId: source.id }
+}
+
+// 解析图片记录对应的存储（按图片上的源 id），源已删除时回退全局配置
+export const resolveStorageForImage = async (imageInfo) => {
+  const conf = await Config.findOne()
+  const base = conf.storage
+  const sources = base.sources || []
+  const source = imageInfo.storageSourceId
+    ? sources.find(s => s.id === imageInfo.storageSourceId)
+    : null
+  if (!source) {
+    return base
+  }
+  return mergeSource(base, source)
+}

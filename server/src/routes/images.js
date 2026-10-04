@@ -23,7 +23,7 @@ import {
   aliyunCheckImageSecurity,
   nsfwjsCheckImageSecurity
 } from '../utils/security.js'
-import { Album } from '../models/Album.js'
+import { resolveStorage } from '../utils/storage.js'
 
 const router = express.Router()
 
@@ -106,29 +106,16 @@ router.post('/images', async (req, res) => {
     const pageMath = Math.max(1, parseInt(page))
     const limitMath = Math.max(1, parseInt(limit))
     const skip = (pageMath - 1) * limitMath
-    const query = {}
-    // 过滤条件：只显示属于公开相册的图片 或 不属于任何相册的图片
-    // 查询属于公开相册的图片ID列表
-    const publicAlbums = await Album.find({ permission: 'public' }).select('_id')
-    const publicAlbumIds = publicAlbums.map(album => album._id)
-    // 相册可见性条件
-    const albumVisibilityCondition = {
-      $or: [
-        { album: null }, // 独立图片
-        { album: { $in: publicAlbumIds } }
-      ]
-    }
-    Object.assign(query, albumVisibilityCondition)
+    // 可见性条件：只显示用户公开的图片
+    const visibilityCondition = { isPublic: true }
+    const query = { ...visibilityCondition }
     if (tags && tags.length > 0) {
       let tagsArray = Array.isArray(tags) ? tags : tags.split(',').map(tag => tag.trim()).filter(tag => tag.length > 0)
       if (tagsArray.length > 0) {
         const tagSearchCondition = { tags: { $in: tagsArray } }
-        const currentQueryConditions = []
-        currentQueryConditions.push(albumVisibilityCondition)
-        currentQueryConditions.push(tagSearchCondition)
-        // 清空顶层 query 并构建 $and 查询
-        for (const key in query) { delete query[key] }
-        query.$and = currentQueryConditions
+        // 构建 $and 查询：公开 + 标签
+        query.$and = [visibilityCondition, tagSearchCondition]
+        delete query.isPublic
       }
     }
     // 查询图片
@@ -191,7 +178,10 @@ const generateFileName = async (file, req, isuser) => {
 const uploadImageToStorage = async (file, req, isuser) => {
   const md5 = await calculateMD5(file.path)
   try {
-    const { site, upload, storage, watermark, ai } = await Config.findOne()
+    const config = await Config.findOne()
+    const { site, upload, watermark, ai } = config
+    // 按用户存储组解析上传目标，游客与未分组用户走站点默认存储源
+    const { storage, sourceId } = await resolveStorage(req.user, config)
     const reqBodyIp = req.body.ip.includes('127.0.0.1') || !req.body.ip ? req.ip : req.body.ip
     const reqIp = req.ip.includes('::1') || req.ip.includes('127.0.0.1') || !req.ip ? reqBodyIp : req.ip
     const bodyIp = reqIp || reqBodyIp
@@ -477,7 +467,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
         filePath = ossPath
         // 上传到OSS后删除本地文件 
         try {
-          url = await uploadToOSS(processedPath, ossPath)
+          url = await uploadToOSS(processedPath, ossPath, storage)
         } catch ({ message }) {
           throw new Error('上传到OSS失败: ' + message)
         }
@@ -487,7 +477,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
         const cosPath = `${storage.cos.filePath}/${processedFilename}`
         filePath = cosPath
         try {
-          url = await uploadToCOS(processedPath, cosPath, processedFilename)
+          url = await uploadToCOS(processedPath, cosPath, storage)
         } catch ({ message }) {
           throw new Error('上传到COS失败: ' + message)
         }
@@ -496,7 +486,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
         // 上传到S3
         filePath = `${storage.s3.directory}/${processedFilename}`
         try {
-          url = await uploadToS3(`${uploadPath}${processedFilename}`)
+          url = await uploadToS3(`${uploadPath}${processedFilename}`, storage)
         } catch ({ message }) {
           throw new Error('上传到S3失败: ' + message)
         }
@@ -505,7 +495,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
         // 上传到R2
         filePath = `${storage.r2.directory}/${processedFilename}`
         try {
-          url = await uploadToR2(`${uploadPath}${processedFilename}`)
+          url = await uploadToR2(`${uploadPath}${processedFilename}`, storage)
         } catch (error) {
           throw new Error('R2上传失败:', error)
         }
@@ -515,9 +505,9 @@ const uploadImageToStorage = async (file, req, isuser) => {
         filePath = `/${processedFilename}`
         try {
           // 获取上传凭证
-          const token = await getUploadToken()
+          const token = await getUploadToken(storage)
           // 上传到七牛
-          const urlInfo = await uploadToQiNiu(token, processedPath, processedFilename)
+          const urlInfo = await uploadToQiNiu(token, processedPath, processedFilename, storage)
           if (urlInfo) {
             url = urlInfo
           }
@@ -529,7 +519,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
         // 上传到七牛
         filePath = `${storage.upyun.directory}/${processedFilename}`
         try {
-          const urlInfo = await uploadToUpyun(processedPath)
+          const urlInfo = await uploadToUpyun(processedPath, storage)
           if (urlInfo) {
             url = urlInfo
           }
@@ -541,7 +531,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
         // 上传到SFTP
         filePath = `${storage.sftp.directory}/${processedFilename}`
         try {
-          const urlInfo = await uploadToSftp(processedPath, processedFilename)
+          const urlInfo = await uploadToSftp(processedPath, processedFilename, storage)
           if (urlInfo) {
             url = urlInfo
           }
@@ -553,7 +543,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
         // 上传到FTP
         filePath = `${storage.ftp.directory}/${processedFilename}`
         try {
-          const urlInfo = await uploadToFtp(processedPath, processedFilename)
+          const urlInfo = await uploadToFtp(processedPath, processedFilename, storage)
           if (urlInfo) {
             url = urlInfo
           }
@@ -565,7 +555,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
         // 上传到WEBDAV
         filePath = `${storage.webdav.directory}/${processedFilename}`
         try {
-          const urlInfo = await uploadToWebdav(processedPath, processedFilename)
+          const urlInfo = await uploadToWebdav(processedPath, processedFilename, storage)
           if (urlInfo) {
             url = urlInfo
           }
@@ -575,7 +565,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
         break
       case 'telegram':
         try {
-          const urlInfo = await uploadToTelegram(processedPath, processedFilename, req.user)
+          const urlInfo = await uploadToTelegram(processedPath, processedFilename, req.user, storage)
           if (urlInfo) {
             url = urlInfo.url
             filePath = urlInfo.fileId
@@ -587,7 +577,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
       case 'github':
         filePath = `${storage.github.directory}/${processedFilename}`
         try {
-          const urlInfo = await uploadToGithub(processedPath, processedFilename, req.user)
+          const urlInfo = await uploadToGithub(processedPath, processedFilename, req.user, storage)
           if (urlInfo) {
             url = urlInfo
           }
@@ -609,6 +599,8 @@ const uploadImageToStorage = async (file, req, isuser) => {
     // 缩略图路径
     const thumb = `/${uploadPath}thumbnails/${thumbnailFilename}`
     // 保存图片记录，添加 SHA-1 值
+    // isPublic 缺省为公开，multipart 表单传 'true'/'false' 字符串
+    const isPublic = String(req.body?.isPublic ?? 'true').toLowerCase() !== 'false'
     const image = new Image({
       name: file.originalname,
       url,
@@ -618,7 +610,9 @@ const uploadImageToStorage = async (file, req, isuser) => {
       safe: securityResult,
       label: labelResults,
       type: storage.type,
+      storageSourceId: sourceId,
       user: isuser ? req.user._id : null,
+      isPublic,
       width,
       height,
       date: Date.now(),

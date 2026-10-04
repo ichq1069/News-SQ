@@ -58,6 +58,12 @@ const userSchema = new mongoose.Schema({
     type: String,
     default: 'email'
   },
+  // 所属存储组，空则使用站点默认存储源；与 role 权限字段相互独立
+  storageGroupId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'StorageGroup',
+    default: null
+  },
   oauth: {
     github: {
       id: String,

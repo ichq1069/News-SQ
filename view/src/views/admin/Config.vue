@@ -116,229 +116,254 @@
             </template>
           </a-collapse-panel>
           <a-collapse-panel key="4" header="存储设置">
+            <a-form-item label="存储源">
+              <a-space wrap>
+                <a-select v-model:value="activeSourceId" style="min-width: 240px">
+                  <a-select-option v-for="s in formState.storage.sources" :key="s.id" :value="s.id">
+                    {{ s.name }}（{{ storageTypeLabel(s.type) }}{{ s.enabled ? '' : '，已停用' }}）
+                  </a-select-option>
+                </a-select>
+                <a-button @click="addStorageSource">新增存储源</a-button>
+                <a-button danger :disabled="formState.storage.sources.length <= 1" @click="removeStorageSource">删除当前存储源</a-button>
+              </a-space>
+              <p>存储源仅管理员配置，与权限设置相互独立。上传时按用户所属存储组选择存储源，游客与未分组用户使用默认存储源。</p>
+            </a-form-item>
+            <a-form-item required label="存储源名称">
+              <a-input v-if="activeSource" v-model:value="activeSource.name" placeholder="输入存储源名称" />
+            </a-form-item>
             <a-form-item label="存储类型">
-              <a-select v-model:value="formState.storage.type">
+              <a-select v-if="activeSource" v-model:value="activeSource.type" @change="ensureActiveSourceCfg">
                 <a-select-option v-for="(item, index) in imageStoreArray" :value="item.value" :key="index">{{ item.label
                 }}</a-select-option>
               </a-select>
             </a-form-item>
-            <template v-if="formState.storage.type === 'local'">
+            <a-form-item label="启用状态">
+              <a-switch v-if="activeSource" v-model:checked="activeSource.enabled" checked-children="启用" un-checked-children="停用" />
+            </a-form-item>
+            <a-form-item label="默认存储源">
+              <a-radio-group :value="formState.storage.defaultSourceId" @change="handleDefaultSourceChange">
+                <a-radio v-for="s in formState.storage.sources" :key="s.id" :value="s.id" :disabled="!s.enabled">{{ s.name }}</a-radio>
+              </a-radio-group>
+              <p>站点默认存储源，游客、未分组用户以及存储组源失效时使用。</p>
+            </a-form-item>
+            <template v-if="activeSource">
+            <template v-if="activeSource.type === 'local'">
               <a-form-item required label="储存目录">
-                <a-input v-model:value="formState.storage.local.path" placeholder="输入储存目录" />
+                <a-input v-model:value="activeSource.local.path" placeholder="输入储存目录" />
               </a-form-item>
             </template>
-            <template v-if="formState.storage.type === 'oss'">
+            <template v-if="activeSource.type === 'oss'">
               <a-form-item required label="AccessKey ID">
-                <a-input v-model:value="formState.storage.oss.accessKeyId" placeholder="输入 AccessKeyId" />
+                <a-input v-model:value="activeSource.oss.accessKeyId" placeholder="输入 AccessKeyId" />
               </a-form-item>
               <a-form-item required label="AccessKey Secret">
-                <a-input-password v-model:value="formState.storage.oss.accessKeySecret" placeholder="输入 AccessKeySecret" />
+                <a-input-password v-model:value="activeSource.oss.accessKeySecret" placeholder="输入 AccessKeySecret" />
               </a-form-item>
               <a-form-item required label="OSS Bucket">
-                <a-input v-model:value="formState.storage.oss.bucket" />
+                <a-input v-model:value="activeSource.oss.bucket" />
               </a-form-item>
               <a-form-item label="储存目录">
-                <a-input v-model:value="formState.storage.oss.path" placeholder="输入储存目录" />
+                <a-input v-model:value="activeSource.oss.path" placeholder="输入储存目录" />
               </a-form-item>
               <a-form-item label="OSS Region">
-                <a-input v-model:value="formState.storage.oss.region" placeholder="输入 Region，例如：cn-shanghai" />
+                <a-input v-model:value="activeSource.oss.region" placeholder="输入 Region，例如：cn-shanghai" />
               </a-form-item>
               <a-form-item required label="外网 Endpoint">
-                <a-input v-model:value="formState.storage.oss.endpoint" placeholder="输入 Endpoint，例如：oss-cn-shanghai.aliyuncs.com" />
+                <a-input v-model:value="activeSource.oss.endpoint" placeholder="输入 Endpoint，例如：oss-cn-shanghai.aliyuncs.com" />
               </a-form-item>
               <a-form-item label="内网 Endpoint">
-                <a-input v-model:value="formState.storage.oss.internal" placeholder="输入内网 Endpoint，内网上传地址，填写即启用，例如：oss-cn-shanghai-internal.aliyuncs.com" />
+                <a-input v-model:value="activeSource.oss.internal" placeholder="输入内网 Endpoint，内网上传地址，填写即启用，例如：oss-cn-shanghai-internal.aliyuncs.com" />
               </a-form-item>
               <a-form-item label="Is Cname">
-                <a-switch v-model:checked="formState.storage.oss.isCname" checked-children="是" un-checked-children="否" />
+                <a-switch v-model:checked="activeSource.oss.isCname" checked-children="是" un-checked-children="否" />
                 <p>若 Endpoint 为自定义域名，请打开此项。</p>
               </a-form-item>
             </template>
-            <template v-if="formState.storage.type === 'cos'">
+            <template v-if="activeSource.type === 'cos'">
               <a-form-item required label="Secret Id">
-                <a-input v-model:value="formState.storage.cos.secretId" placeholder="输入 Secret Id" />
+                <a-input v-model:value="activeSource.cos.secretId" placeholder="输入 Secret Id" />
               </a-form-item>
               <a-form-item required label="Secret Key">
-                <a-input-password v-model:value="formState.storage.cos.secretKey" placeholder="输入 Secret Key" />
+                <a-input-password v-model:value="activeSource.cos.secretKey" placeholder="输入 Secret Key" />
               </a-form-item>
               <a-form-item required label="Bucket">
-                <a-input v-model:value="formState.storage.cos.bucket" placeholder="输入 Bucket" />
+                <a-input v-model:value="activeSource.cos.bucket" placeholder="输入 Bucket" />
               </a-form-item>
               <a-form-item required label="Region">
-                <a-input v-model:value="formState.storage.cos.region" placeholder="输入 Region，例如：ap-guangzhou" />
+                <a-input v-model:value="activeSource.cos.region" placeholder="输入 Region，例如：ap-guangzhou" />
               </a-form-item>
               <a-form-item required label="储存目录">
-                <a-input v-model:value="formState.storage.cos.filePath" placeholder="输入储存目录" />
+                <a-input v-model:value="activeSource.cos.filePath" placeholder="输入储存目录" />
               </a-form-item>
             </template>
-            <template v-if="formState.storage.type === 's3'">
+            <template v-if="activeSource.type === 's3'">
               <a-form-item required label="储存目录">
-                <a-input v-model:value="formState.storage.s3.directory" placeholder="输入储存目录" />
+                <a-input v-model:value="activeSource.s3.directory" placeholder="输入储存目录" />
               </a-form-item>
               <a-form-item required label="Endpoint">
-                <a-input v-model:value="formState.storage.s3.endpoint" placeholder="输入 Endpoint，例如：https://s3.amazonaws.com" />
+                <a-input v-model:value="activeSource.s3.endpoint" placeholder="输入 Endpoint，例如：https://s3.amazonaws.com" />
               </a-form-item>
               <a-form-item required label="AccessKeyId">
-                <a-input v-model:value="formState.storage.s3.accessKeyId" placeholder="输入 AccessKeyId" />
+                <a-input v-model:value="activeSource.s3.accessKeyId" placeholder="输入 AccessKeyId" />
               </a-form-item>
               <a-form-item required label="SecretAccessKey">
-                <a-input-password v-model:value="formState.storage.s3.secretAccessKey" placeholder="输入 SecretAccessKey" />
+                <a-input-password v-model:value="activeSource.s3.secretAccessKey" placeholder="输入 SecretAccessKey" />
               </a-form-item>
               <a-form-item label="Region">
-                <a-input v-model:value="formState.storage.s3.region" placeholder="输入 Region，例如：us-east-1" />
+                <a-input v-model:value="activeSource.s3.region" placeholder="输入 Region，例如：us-east-1" />
               </a-form-item>
               <a-form-item label="Bucket">
-                <a-input v-model:value="formState.storage.s3.bucket" placeholder="输入 Bucket" />
+                <a-input v-model:value="activeSource.s3.bucket" placeholder="输入 Bucket" />
               </a-form-item>
             </template>
-            <template v-if="formState.storage.type === 'r2'">
+            <template v-if="activeSource.type === 'r2'">
               <a-form-item required label="储存目录">
-                <a-input v-model:value="formState.storage.r2.directory" placeholder="输入储存目录" />
+                <a-input v-model:value="activeSource.r2.directory" placeholder="输入储存目录" />
               </a-form-item>
               <a-form-item required label="AccountId">
-                <a-input v-model:value="formState.storage.r2.accountId" placeholder="输入 AccountId" />
+                <a-input v-model:value="activeSource.r2.accountId" placeholder="输入 AccountId" />
               </a-form-item>
               <a-form-item required label="AccessKeyId">
-                <a-input v-model:value="formState.storage.r2.accessKeyId" placeholder="输入 AccessKeyId" />
+                <a-input v-model:value="activeSource.r2.accessKeyId" placeholder="输入 AccessKeyId" />
               </a-form-item>
               <a-form-item required label="SecretAccessKey">
-                <a-input-password v-model:value="formState.storage.r2.secretAccessKey" placeholder="输入 SecretAccessKey" />
+                <a-input-password v-model:value="activeSource.r2.secretAccessKey" placeholder="输入 SecretAccessKey" />
               </a-form-item>
               <a-form-item required label="公共URL">
-                <a-input v-model:value="formState.storage.r2.publicUrl" placeholder="输入 公共URL" />
+                <a-input v-model:value="activeSource.r2.publicUrl" placeholder="输入 公共URL" />
               </a-form-item>
               <a-form-item required label="Bucket">
-                <a-input v-model:value="formState.storage.r2.bucket" placeholder="输入 Bucket" />
+                <a-input v-model:value="activeSource.r2.bucket" placeholder="输入 Bucket" />
               </a-form-item>
             </template>
-            <template v-if="formState.storage.type === 'qiniu'">
+            <template v-if="activeSource.type === 'qiniu'">
               <a-form-item required label="Access Key">
-                <a-input v-model:value="formState.storage.qiniu.accessKey" placeholder="输入 Access Key" />
+                <a-input v-model:value="activeSource.qiniu.accessKey" placeholder="输入 Access Key" />
               </a-form-item>
               <a-form-item required label="Secret Key">
-                <a-input-password v-model:value="formState.storage.qiniu.secretKey" placeholder="输入 Secret Key" />
+                <a-input-password v-model:value="activeSource.qiniu.secretKey" placeholder="输入 Secret Key" />
               </a-form-item>
               <a-form-item required label="Bucket">
-                <a-input v-model:value="formState.storage.qiniu.bucket" placeholder="输入 Bucket" />
+                <a-input v-model:value="activeSource.qiniu.bucket" placeholder="输入 Bucket" />
               </a-form-item>
               <a-form-item required label="Bucket 域名">
-                <a-input v-model:value="formState.storage.qiniu.domain" placeholder="输入 Bucket 域名" />
+                <a-input v-model:value="activeSource.qiniu.domain" placeholder="输入 Bucket 域名" />
               </a-form-item>
             </template>
-            <template v-if="formState.storage.type === 'upyun'">
+            <template v-if="activeSource.type === 'upyun'">
               <a-form-item required label="又拍云服务名">
-                <a-input v-model:value="formState.storage.upyun.service" placeholder="输入服务名" />
+                <a-input v-model:value="activeSource.upyun.service" placeholder="输入服务名" />
               </a-form-item>
               <a-form-item required label="又拍云操作员">
-                <a-input v-model:value="formState.storage.upyun.operator" placeholder="输入操作员" />
+                <a-input v-model:value="activeSource.upyun.operator" placeholder="输入操作员" />
               </a-form-item>
               <a-form-item required label="又拍云密码">
-                <a-input-password v-model:value="formState.storage.upyun.password" placeholder="输入密码" />
+                <a-input-password v-model:value="activeSource.upyun.password" placeholder="输入密码" />
               </a-form-item>
               <a-form-item required label="存储目录">
-                <a-input v-model:value="formState.storage.upyun.directory" placeholder="输入储存目录" />
+                <a-input v-model:value="activeSource.upyun.directory" placeholder="输入储存目录" />
               </a-form-item>
               <a-form-item required label="访问域名">
-                <a-input v-model:value="formState.storage.upyun.domain" placeholder="输入访问域名, 例如: https://domain.com" />
+                <a-input v-model:value="activeSource.upyun.domain" placeholder="输入访问域名, 例如: https://domain.com" />
               </a-form-item>
             </template>
-            <template v-if="formState.storage.type === 'sftp'">
+            <template v-if="activeSource.type === 'sftp'">
               <a-form-item required label="主机地址" placeholder="输入主机地址">
-                <a-input v-model:value="formState.storage.sftp.host" />
+                <a-input v-model:value="activeSource.sftp.host" />
               </a-form-item>
               <a-form-item required label="端口">
-                <a-input v-model:value="formState.storage.sftp.port" placeholder="输入端口，默认为 22" />
+                <a-input v-model:value="activeSource.sftp.port" placeholder="输入端口，默认为 22" />
               </a-form-item>
               <a-form-item required label="用户名">
-                <a-input v-model:value="formState.storage.sftp.username" placeholder="输入用户名" />
+                <a-input v-model:value="activeSource.sftp.username" placeholder="输入用户名" />
               </a-form-item>
               <a-form-item required label="密码">
-                <a-input-password v-model:value="formState.storage.sftp.password" placeholder="输入密码" />
+                <a-input-password v-model:value="activeSource.sftp.password" placeholder="输入密码" />
               </a-form-item>
               <a-form-item required label="储存目录">
-                <a-input v-model:value="formState.storage.sftp.directory" placeholder="输入储存目录" />
+                <a-input v-model:value="activeSource.sftp.directory" placeholder="输入储存目录" />
               </a-form-item>
               <a-form-item required label="连接超时时间">
-                <a-input v-model:value="formState.storage.sftp.connectTimeout" placeholder="输入连接超时时间，默认为 10 秒" />
+                <a-input v-model:value="activeSource.sftp.connectTimeout" placeholder="输入连接超时时间，默认为 10 秒" />
               </a-form-item>
               <a-form-item required label="连接最大尝试次数">
-                <a-input v-model:value="formState.storage.sftp.retries" placeholder="输入连接最大尝试次数，默认为 4 次" />
+                <a-input v-model:value="activeSource.sftp.retries" placeholder="输入连接最大尝试次数，默认为 4 次" />
               </a-form-item>
               <a-form-item required label="访问域名">
-                <a-input v-model:value="formState.storage.sftp.domain" placeholder="输入访问域名, 例如: https://domain.com" />
+                <a-input v-model:value="activeSource.sftp.domain" placeholder="输入访问域名, 例如: https://domain.com" />
               </a-form-item>
               <a-form-item label="主机指纹">
-                <a-input-password v-model:value="formState.storage.sftp.hostFingerprint" placeholder="输入主机指纹" />
+                <a-input-password v-model:value="activeSource.sftp.hostFingerprint" placeholder="输入主机指纹" />
               </a-form-item>
               <a-form-item label="使用 SSH 代理">
-                <a-switch v-model:checked="formState.storage.sftp.useSSH" />
+                <a-switch v-model:checked="activeSource.sftp.useSSH" />
               </a-form-item>
-              <template v-if="formState.storage.sftp.useSSH">
+              <template v-if="activeSource.sftp.useSSH">
                 <a-form-item label="私钥">
-                  <a-textarea v-model:value="formState.storage.sftp.privateKey" placeholder="使用私钥连接请输入私钥" :auto-size="{ minRows: 2, maxRows: 5 }" />
+                  <a-textarea v-model:value="activeSource.sftp.privateKey" placeholder="使用私钥连接请输入私钥" :auto-size="{ minRows: 2, maxRows: 5 }" />
                 </a-form-item>
                 <a-form-item label="私钥口令">
-                  <a-input-password v-model:value="formState.storage.sftp.passphrase" placeholder="使用私钥连接请输入私钥口令" />
+                  <a-input-password v-model:value="activeSource.sftp.passphrase" placeholder="使用私钥连接请输入私钥口令" />
                 </a-form-item>
               </template>
             </template>
-            <template v-if="formState.storage.type === 'ftp'">
+            <template v-if="activeSource.type === 'ftp'">
               <a-form-item required label="储存目录">
-                <a-input v-model:value="formState.storage.ftp.directory" placeholder="输入储存目录" />
+                <a-input v-model:value="activeSource.ftp.directory" placeholder="输入储存目录" />
               </a-form-item>
               <a-form-item required label="主机地址">
-                <a-input v-model:value="formState.storage.ftp.host" placeholder="输入主机地址" />
+                <a-input v-model:value="activeSource.ftp.host" placeholder="输入主机地址" />
               </a-form-item>
               <a-form-item required label="用户名">
-                <a-input v-model:value="formState.storage.ftp.username" placeholder="输入用户名" />
+                <a-input v-model:value="activeSource.ftp.username" placeholder="输入用户名" />
               </a-form-item>
               <a-form-item required label="密码">
-                <a-input-password v-model:value="formState.storage.ftp.password" placeholder="输入密码" />
+                <a-input-password v-model:value="activeSource.ftp.password" placeholder="输入密码" />
               </a-form-item>
               <a-form-item required label="端口">
-                <a-input v-model:value="formState.storage.ftp.port" placeholder="输入端口，默认为 21" />
+                <a-input v-model:value="activeSource.ftp.port" placeholder="输入端口，默认为 21" />
               </a-form-item>
               <a-form-item required label="传输模式">
-                <a-select v-model:value="formState.storage.ftp.transferMode">
+                <a-select v-model:value="activeSource.ftp.transferMode">
                   <a-select-option value="binary">FTP_BINARY</a-select-option>
                   <a-select-option value="ascii">FTP_ASCII</a-select-option>
                 </a-select>
                 <p>请选择传输模式，默认为 FTP_BINARY</p>
               </a-form-item>
               <a-form-item required label="连接超时时间">
-                <a-input v-model:value="formState.storage.ftp.connectTimeout" placeholder="输入连接超时时间，默认为 90 秒" />
+                <a-input v-model:value="activeSource.ftp.connectTimeout" placeholder="输入连接超时时间，默认为 90 秒" />
               </a-form-item>
               <a-form-item required label="访问域名">
-                <a-input v-model:value="formState.storage.ftp.domain" placeholder="输入访问域名, 例如: https://domain.com" />
+                <a-input v-model:value="activeSource.ftp.domain" placeholder="输入访问域名, 例如: https://domain.com" />
               </a-form-item>
               <a-form-item label="是否使用被动模式">
-                <a-switch v-model:checked="formState.storage.ftp.passive" />
+                <a-switch v-model:checked="activeSource.ftp.passive" />
               </a-form-item>
               <a-form-item label="是否使用 SSL 连接">
-                <a-switch v-model:checked="formState.storage.ftp.secure" />
+                <a-switch v-model:checked="activeSource.ftp.secure" />
               </a-form-item>
               <a-form-item label="是否忽略被动模式下的远程 IP 地址">
-                <a-switch v-model:checked="formState.storage.ftp.ignorePassiveIP" />
+                <a-switch v-model:checked="activeSource.ftp.ignorePassiveIP" />
               </a-form-item>
               <a-form-item label="是否启用 Unix 时间戳">
-                <a-switch v-model:checked="formState.storage.ftp.useUnixTimestamp" />
+                <a-switch v-model:checked="activeSource.ftp.useUnixTimestamp" />
               </a-form-item>
               <a-form-item label="是否启用 UTF-8 编码">
-                <a-switch v-model:checked="formState.storage.ftp.useUTF8" />
+                <a-switch v-model:checked="activeSource.ftp.useUTF8" />
               </a-form-item>
               <a-form-item label="是否手动递归">
-                <a-switch v-model:checked="formState.storage.ftp.recursive" />
+                <a-switch v-model:checked="activeSource.ftp.recursive" />
               </a-form-item>
             </template>
-            <template v-if="formState.storage.type === 'webdav'">
+            <template v-if="activeSource.type === 'webdav'">
               <a-form-item label="储存目录">
-                <a-input v-model:value="formState.storage.webdav.directory" />
+                <a-input v-model:value="activeSource.webdav.directory" />
               </a-form-item>
               <a-form-item required label="连接地址">
-                <a-input v-model:value="formState.storage.webdav.url" placeholder="输入连接地址" />
+                <a-input v-model:value="activeSource.webdav.url" placeholder="输入连接地址" />
               </a-form-item>
               <a-form-item required label="认证方式">
-                <a-select v-model:value="formState.storage.webdav.authType">
+                <a-select v-model:value="activeSource.webdav.authType">
                   <a-select-option value="auto">Auto</a-select-option>
                   <a-select-option value="basic">Basic</a-select-option>
                   <a-select-option value="digest">Digest</a-select-option>
@@ -347,71 +372,78 @@
                 <p>请选择认证方式，默认 Auto</p>
               </a-form-item>
               <a-form-item required label="用户名">
-                <a-input v-model:value="formState.storage.webdav.username" placeholder="输入用户名" />
+                <a-input v-model:value="activeSource.webdav.username" placeholder="输入用户名" />
               </a-form-item>
               <a-form-item required label="密码">
-                <a-input-password v-model:value="formState.storage.webdav.password" placeholder="输入密码" />
+                <a-input-password v-model:value="activeSource.webdav.password" placeholder="输入密码" />
               </a-form-item>
               <a-form-item required label="访问域名">
-                <a-input v-model:value="formState.storage.webdav.domain" placeholder="输入访问域名, 例如: https://domain.com" />
+                <a-input v-model:value="activeSource.webdav.domain" placeholder="输入访问域名, 例如: https://domain.com" />
               </a-form-item>
             </template>
-            <template v-if="formState.storage.type === 'telegram'">
+            <template v-if="activeSource.type === 'telegram'">
               <a-form-item required label="BotToken">
-                <a-input-password v-model:value="formState.storage.telegram.botToken" placeholder="输入 BotToken" />
+                <a-input-password v-model:value="activeSource.telegram.botToken" placeholder="输入 BotToken" />
               </a-form-item>
               <a-form-item required label="聊天ID">
-                <a-input v-model:value="formState.storage.telegram.chatId" placeholder="输入聊天ID" />
+                <a-input v-model:value="activeSource.telegram.chatId" placeholder="输入聊天ID" />
               </a-form-item>
               <a-form-item label="禁用轮询">
-                <a-switch v-model:checked="formState.storage.telegram.polling" />
+                <a-switch v-model:checked="activeSource.telegram.polling" />
               </a-form-item>
               <a-form-item label="连接超时时间">
-                <a-input v-model:value="formState.storage.telegram.timeout" placeholder="输入连接超时时间，默认为 30 秒" />
+                <a-input v-model:value="activeSource.telegram.timeout" placeholder="输入连接超时时间，默认为 30 秒" />
               </a-form-item>
               <a-form-item label="代理地址">
-                <a-input v-model:value="formState.storage.telegram.proxy" placeholder="输入代理地址" />
+                <a-input v-model:value="activeSource.telegram.proxy" placeholder="输入代理地址" />
               </a-form-item>
             </template>
-            <template v-if="formState.storage.type === 'github'">
+            <template v-if="activeSource.type === 'github'">
               <a-form-item required label="GitHub 个人访问令牌">
-                <a-input-password v-model:value="formState.storage.github.token" placeholder="输入 GitHub 个人访问令牌" />
+                <a-input-password v-model:value="activeSource.github.token" placeholder="输入 GitHub 个人访问令牌" />
               </a-form-item>
               <a-form-item required label="仓库所有者">
-                <a-input v-model:value="formState.storage.github.owner" placeholder="输入仓库所有者" />
+                <a-input v-model:value="activeSource.github.owner" placeholder="输入仓库所有者" />
               </a-form-item>
               <a-form-item required label="仓库名称">
-                <a-input v-model:value="formState.storage.github.repo" placeholder="输入仓库名称" />
+                <a-input v-model:value="activeSource.github.repo" placeholder="输入仓库名称" />
               </a-form-item>
               <a-form-item required label="分支名称">
-                <a-input v-model:value="formState.storage.github.branch" placeholder="输入分支名称" />
+                <a-input v-model:value="activeSource.github.branch" placeholder="输入分支名称" />
               </a-form-item>
               <a-form-item required label="存储目录">
-                <a-input v-model:value="formState.storage.github.directory" placeholder="输入存储目录" />
+                <a-input v-model:value="activeSource.github.directory" placeholder="输入存储目录" />
                 <p>Github不允许文件路径以斜杠"/"开头</p>
               </a-form-item>
               <a-form-item required label="连接超时时间">
-                <a-input v-model:value="formState.storage.github.timeout" placeholder="输入连接超时时间，默认为 30 秒" />
+                <a-input v-model:value="activeSource.github.timeout" placeholder="输入连接超时时间，默认为 30 秒" />
               </a-form-item>
               <a-form-item required label="重试次数">
-                <a-input v-model:value="formState.storage.github.retries" placeholder="输入重试次数，默认为 3 次" />
+                <a-input v-model:value="activeSource.github.retries" placeholder="输入重试次数，默认为 3 次" />
               </a-form-item>
               <a-form-item required label="重试间隔时间">
-                <a-input v-model:value="formState.storage.github.retryAfter" placeholder="输入重试次数，默认为 5 秒" />
+                <a-input v-model:value="activeSource.github.retryAfter" placeholder="输入重试次数，默认为 5 秒" />
               </a-form-item>
               <a-form-item label="开启自定义域名">
-                <a-switch v-model:checked="formState.storage.github.customDomain" />
+                <a-switch v-model:checked="activeSource.github.customDomain" />
                 <p>开启自定义域名后, 图片可访问状态以Github Pages build状态为准</p>
               </a-form-item>
-              <a-form-item label="是否Github Pages" v-if="formState.storage.github.customDomain">
-                <a-switch v-model:checked="formState.storage.github.isGithubPages" />
+              <a-form-item label="是否Github Pages" v-if="activeSource.github.customDomain">
+                <a-switch v-model:checked="activeSource.github.isGithubPages" />
               </a-form-item>
-              <a-form-item required label="自定义域名" v-if="formState.storage.github.customDomain && !formState.storage.github.isGithubPages">
-                <a-input v-model:value="formState.storage.github.domain" placeholder="输入自定义域名, 例如: https://domain.com" />
+              <a-form-item required label="自定义域名" v-if="activeSource.github.customDomain && !activeSource.github.isGithubPages">
+                <a-input v-model:value="activeSource.github.domain" placeholder="输入自定义域名, 例如: https://domain.com" />
               </a-form-item>
-              <a-form-item required label="Github Pages" v-if="formState.storage.github.customDomain && formState.storage.github.isGithubPages">
-                <a-input v-model:value="formState.storage.github.githubPages" placeholder="输入Github Pages, 例如: https://user.github.io" />
+              <a-form-item required label="Github Pages" v-if="activeSource.github.customDomain && activeSource.github.isGithubPages">
+                <a-input v-model:value="activeSource.github.githubPages" placeholder="输入Github Pages, 例如: https://user.github.io" />
               </a-form-item>
+            </template>
+            <a-form-item label="连接测试">
+              <a-space>
+                <a-button type="primary" ghost :loading="testingConnection" @click="handleTestSource">测试当前存储源</a-button>
+                <span class="test-hint">保存前测试凭证与连通性，测试不会保存配置</span>
+              </a-space>
+            </a-form-item>
             </template>
           </a-collapse-panel>
           <a-collapse-panel key="5" header="鉴黄设置">
@@ -627,7 +659,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import axios from '@/stores/axios'
 import { useUserStore } from '@/stores/user'
@@ -646,12 +678,76 @@ const imageStoreArray = Object.entries(imageStoreType)
 const formState = ref({
   site: {},
   upload: {},
-  storage: {},
+  storage: { sources: [], defaultSourceId: '' },
   watermark: {},
   ip: {},
   ai: {},
   oauth: {}
 })
+
+const activeSourceId = ref('')
+const activeSource = computed(() =>
+  formState.value.storage?.sources?.find((s) => s.id === activeSourceId.value) || null
+)
+
+const storageTypeLabel = (type) => imageStoreArray.find((item) => item.value === type)?.label || type
+
+const ensureActiveSourceCfg = () => {
+  const source = activeSource.value
+  if (source && !source[source.type]) {
+    source[source.type] = {}
+  }
+}
+
+const addStorageSource = () => {
+  const sources = formState.value.storage.sources
+  const id = `src_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+  sources.push({
+    id,
+    name: `存储源${sources.length + 1}`,
+    type: 'local',
+    enabled: true,
+    local: { path: '/' }
+  })
+  activeSourceId.value = id
+}
+
+const removeStorageSource = () => {
+  const storage = formState.value.storage
+  if (storage.sources.length <= 1) return
+  const index = storage.sources.findIndex((s) => s.id === activeSourceId.value)
+  if (index === -1) return
+  const removedId = storage.sources[index].id
+  storage.sources.splice(index, 1)
+  if (storage.defaultSourceId === removedId) {
+    storage.defaultSourceId = storage.sources[0].id
+  }
+  activeSourceId.value = (storage.sources[index] || storage.sources[index - 1]).id
+}
+
+const handleDefaultSourceChange = (e) => {
+  formState.value.storage.defaultSourceId = e.target.value
+}
+
+const testingConnection = ref(false)
+
+const handleTestSource = async () => {
+  const source = activeSource.value
+  if (!source) return
+  testingConnection.value = true
+  try {
+    const { data } = await axios.post('/api/admin/storage/test', { source })
+    if (data.success) {
+      message.success(`连接成功：${data.message}`)
+    } else {
+      message.error(`连接失败：${data.error}`)
+    }
+  } catch (error) {
+    message.error(error.response?.data?.error || '连接测试请求失败')
+  } finally {
+    testingConnection.value = false
+  }
+}
 
 const namingRuleColumns = [
   { label: '变量', prop: 'variable' },
@@ -681,7 +777,16 @@ const fetchConfig = async () => {
   try {
     const { data } = await axios.post('/api/admin/config')
     const { ip } = data
+    if (!Array.isArray(data.storage?.sources) || data.storage.sources.length === 0) {
+      const type = data.storage?.type || 'local'
+      data.storage = {
+        ...data.storage,
+        sources: [{ id: 'src_default', name: '默认存储', type, enabled: true, [type]: data.storage?.[type] || {} }],
+        defaultSourceId: 'src_default'
+      }
+    }
     formState.value = data
+    activeSourceId.value = data.storage.defaultSourceId || data.storage.sources[0].id
     ipBlacklistText.value = ip.blacklist.join('\n')
   } catch (error) {
     message.error('获取配置失败')
@@ -761,6 +866,11 @@ onMounted(() => {
 
 p {
   margin-top: 8px;
+}
+
+.test-hint {
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 13px;
 }
 
 .mb-4 {

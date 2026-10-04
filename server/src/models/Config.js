@@ -165,6 +165,37 @@ const configSchema = new mongoose.Schema({
       enum: ['local', 'oss', 'cos', 'r2', 's3', 'qiniu', 'upyun', 'sftp', 'ftp', 'webdav', 'telegram'],
       default: 'local'
     },
+    // 多存储源列表，每条含独立凭证
+    sources: {
+      type: [{
+        id: { type: String, required: true },
+        name: { type: String, required: true, trim: true },
+        type: {
+          type: String,
+          enum: ['local', 'oss', 'cos', 'r2', 's3', 'qiniu', 'upyun', 'sftp', 'ftp', 'webdav', 'telegram', 'github'],
+          default: 'local'
+        },
+        enabled: { type: Boolean, default: true },
+        local: { type: mongoose.Schema.Types.Mixed },
+        oss: { type: mongoose.Schema.Types.Mixed },
+        cos: { type: mongoose.Schema.Types.Mixed },
+        s3: { type: mongoose.Schema.Types.Mixed },
+        r2: { type: mongoose.Schema.Types.Mixed },
+        qiniu: { type: mongoose.Schema.Types.Mixed },
+        upyun: { type: mongoose.Schema.Types.Mixed },
+        sftp: { type: mongoose.Schema.Types.Mixed },
+        ftp: { type: mongoose.Schema.Types.Mixed },
+        webdav: { type: mongoose.Schema.Types.Mixed },
+        telegram: { type: mongoose.Schema.Types.Mixed },
+        github: { type: mongoose.Schema.Types.Mixed }
+      }],
+      default: []
+    },
+    // 站点默认存储源 id，游客与未分组用户使用
+    defaultSourceId: {
+      type: String,
+      default: ''
+    },
     // 本地存储
     local: {
       path: {
@@ -742,12 +773,35 @@ const configSchema = new mongoose.Schema({
   }
 }, { timestamps: true })
 
-// 确保至少有一个配置文档
+// 确保至少有一个配置文档，并迁移旧单存储配置
+const SOURCE_TYPES = ['local', 'oss', 'cos', 'r2', 's3', 'qiniu', 'upyun', 'sftp', 'ftp', 'webdav', 'telegram', 'github']
+
 configSchema.statics.initialize = async function () {
-  const count = await this.countDocuments()
-  if (count === 0) {
-    await this.create({})
+  let config = await this.findOne()
+  if (!config) {
+    config = await this.create({})
   }
+  const sources = config.storage.sources || []
+  if (sources.length === 0) {
+    // 旧单存储配置迁移为一条默认存储源
+    const legacyType = SOURCE_TYPES.includes(config.storage.type) ? config.storage.type : 'local'
+    const sourceId = `src_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+    const source = { id: sourceId, name: '默认存储', type: legacyType, enabled: true }
+    const legacyConfig = config.storage[legacyType]
+    if (legacyConfig && typeof legacyConfig === 'object') {
+      source[legacyType] = typeof legacyConfig.toObject === 'function'
+        ? legacyConfig.toObject()
+        : { ...legacyConfig }
+    }
+    config.storage.sources.push(source)
+    config.storage.defaultSourceId = sourceId
+    await config.save()
+  } else if (!config.storage.defaultSourceId) {
+    const firstEnabled = sources.find(s => s.enabled) || sources[0]
+    config.storage.defaultSourceId = firstEnabled.id
+    await config.save()
+  }
+  return config
 }
 
 const Config = mongoose.model('Config', configSchema)

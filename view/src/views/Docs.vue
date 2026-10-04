@@ -75,6 +75,20 @@
               <h3>响应码说明</h3>
               <a-table :columns="codeColumns" :data-source="deleteMyImageCodes" :pagination="false" />
             </a-collapse-panel>
+            <a-collapse-panel key="toggleImagePublic" header="设置图片公开状态">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/auth/images/:id/public</a-descriptions-item>
+                <a-descriptions-item label="请求方式">PATCH</a-descriptions-item>
+                <a-descriptions-item label="接口说明">设置图片是否公开到图片广场与公开相册分享页</a-descriptions-item>
+                <a-descriptions-item label="需要认证">是</a-descriptions-item>
+              </a-descriptions>
+              <h3>请求参数</h3>
+              <a-table :columns="paramColumns" :data-source="togglePublicParams" :pagination="false" />
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="togglePublicResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="togglePublicCodes" :pagination="false" />
+            </a-collapse-panel>
           </a-collapse>
         </a-collapse-panel>
         <a-collapse-panel key="config" header="获取站点配置">
@@ -123,7 +137,7 @@
               <a-descriptions bordered>
                 <a-descriptions-item label="接口路径">/api/images</a-descriptions-item>
                 <a-descriptions-item label="请求方式">POST</a-descriptions-item>
-                <a-descriptions-item label="接口说明">获取图片广场数据</a-descriptions-item>
+                <a-descriptions-item label="接口说明">获取图片广场数据，仅返回用户公开（isPublic=true）的图片</a-descriptions-item>
               </a-descriptions>
               <h3>请求参数</h3>
               <a-table :columns="paramColumns" :data-source="imageListParams" :pagination="false" />
@@ -145,6 +159,106 @@
               <a-table :columns="responseColumns" :data-source="deleteImageResponse" :pagination="false" />
               <h3>响应码说明</h3>
               <a-table :columns="codeColumns" :data-source="deleteImageCodes" :pagination="false" />
+            </a-collapse-panel>
+          </a-collapse>
+        </a-collapse-panel>
+        <a-collapse-panel key="albums" header="相册相关接口">
+          <a-collapse accordion :bordered="false">
+            <a-collapse-panel key="createAlbum" header="创建相册">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/auth/albums</a-descriptions-item>
+                <a-descriptions-item label="请求方式">POST</a-descriptions-item>
+                <a-descriptions-item label="接口说明">创建相册（图集），permission 决定是否可对外分享</a-descriptions-item>
+                <a-descriptions-item label="需要认证">是</a-descriptions-item>
+              </a-descriptions>
+              <h3>请求参数</h3>
+              <a-table :columns="paramColumns" :data-source="albumCreateParams" :pagination="false" />
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="albumItemResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="albumCodes" :pagination="false" />
+            </a-collapse-panel>
+            <a-collapse-panel key="myAlbums" header="我的相册列表">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/auth/albums/my</a-descriptions-item>
+                <a-descriptions-item label="请求方式">POST</a-descriptions-item>
+                <a-descriptions-item label="接口说明">获取当前用户的全部相册与独立图片数量</a-descriptions-item>
+                <a-descriptions-item label="需要认证">是</a-descriptions-item>
+              </a-descriptions>
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="myAlbumsResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="albumCodes" :pagination="false" />
+            </a-collapse-panel>
+            <a-collapse-panel key="updateAlbum" header="更新相册">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/auth/albums/:id</a-descriptions-item>
+                <a-descriptions-item label="请求方式">PATCH</a-descriptions-item>
+                <a-descriptions-item label="接口说明">更新相册名称、权限或封面</a-descriptions-item>
+                <a-descriptions-item label="需要认证">是</a-descriptions-item>
+              </a-descriptions>
+              <h3>请求参数</h3>
+              <a-table :columns="paramColumns" :data-source="albumUpdateParams" :pagination="false" />
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="albumItemResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="albumCodes" :pagination="false" />
+            </a-collapse-panel>
+            <a-collapse-panel key="deleteAlbum" header="删除相册">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/auth/albums/:id</a-descriptions-item>
+                <a-descriptions-item label="请求方式">DELETE</a-descriptions-item>
+                <a-descriptions-item label="接口说明">删除相册，相册内图片自动移出但不删除</a-descriptions-item>
+                <a-descriptions-item label="需要认证">是</a-descriptions-item>
+              </a-descriptions>
+              <h3>请求参数</h3>
+              <a-table :columns="paramColumns" :data-source="albumIdParams" :pagination="false" />
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="messageResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="albumCodes" :pagination="false" />
+            </a-collapse-panel>
+            <a-collapse-panel key="moveImageAlbum" header="图片移动到相册">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/auth/images/:id/album</a-descriptions-item>
+                <a-descriptions-item label="请求方式">PATCH</a-descriptions-item>
+                <a-descriptions-item label="接口说明">将图片移入指定相册，albumId 传 null 移出为独立图片</a-descriptions-item>
+                <a-descriptions-item label="需要认证">是</a-descriptions-item>
+              </a-descriptions>
+              <h3>请求参数</h3>
+              <a-table :columns="paramColumns" :data-source="moveImageParams" :pagination="false" />
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="messageResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="albumCodes" :pagination="false" />
+            </a-collapse-panel>
+            <a-collapse-panel key="publicUserAlbums" header="用户公开相册列表">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/public/users/:userId/albums</a-descriptions-item>
+                <a-descriptions-item label="请求方式">POST</a-descriptions-item>
+                <a-descriptions-item label="接口说明">获取指定用户的公开相册列表（用于分享主页），无需认证</a-descriptions-item>
+                <a-descriptions-item label="需要认证">否</a-descriptions-item>
+              </a-descriptions>
+              <h3>请求参数</h3>
+              <a-table :columns="paramColumns" :data-source="publicPageParams" :pagination="false" />
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="myAlbumsResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="publicCodes" :pagination="false" />
+            </a-collapse-panel>
+            <a-collapse-panel key="publicAlbumImages" header="公开相册图片列表">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/public/albums/:albumId/images</a-descriptions-item>
+                <a-descriptions-item label="请求方式">POST</a-descriptions-item>
+                <a-descriptions-item label="接口说明">获取公开相册内的图片列表（仅返回 isPublic=true 的图片），无需认证</a-descriptions-item>
+                <a-descriptions-item label="需要认证">否</a-descriptions-item>
+              </a-descriptions>
+              <h3>请求参数</h3>
+              <a-table :columns="paramColumns" :data-source="publicPageParams" :pagination="false" />
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="publicAlbumImagesResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="publicCodes" :pagination="false" />
             </a-collapse-panel>
           </a-collapse>
         </a-collapse-panel>
@@ -210,6 +324,79 @@
               <a-table :columns="responseColumns" :data-source="systemStatsResponse" :pagination="false" />
               <h3>响应码说明</h3>
               <a-table :columns="codeColumns" :data-source="systemStatsCodes" :pagination="false" />
+            </a-collapse-panel>
+            <a-collapse-panel key="storageTest" header="存储源连接测试">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/admin/storage/test</a-descriptions-item>
+                <a-descriptions-item label="请求方式">POST</a-descriptions-item>
+                <a-descriptions-item label="接口说明">保存前测试存储源配置的凭证与连通性，不保存任何配置</a-descriptions-item>
+                <a-descriptions-item label="需要认证">是</a-descriptions-item>
+                <a-descriptions-item label="需要权限">admin</a-descriptions-item>
+              </a-descriptions>
+              <h3>请求参数</h3>
+              <a-table :columns="paramColumns" :data-source="storageTestParams" :pagination="false" />
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="storageTestResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="storageTestCodes" :pagination="false" />
+            </a-collapse-panel>
+            <a-collapse-panel key="storageGroupList" header="获取存储组列表">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/admin/storage-groups</a-descriptions-item>
+                <a-descriptions-item label="请求方式">GET</a-descriptions-item>
+                <a-descriptions-item label="接口说明">获取全部存储组及其绑定存储源信息</a-descriptions-item>
+                <a-descriptions-item label="需要认证">是</a-descriptions-item>
+                <a-descriptions-item label="需要权限">admin</a-descriptions-item>
+              </a-descriptions>
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="storageGroupListResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="storageGroupCodes" :pagination="false" />
+            </a-collapse-panel>
+            <a-collapse-panel key="storageGroupCreate" header="新建存储组">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/admin/storage-groups</a-descriptions-item>
+                <a-descriptions-item label="请求方式">POST</a-descriptions-item>
+                <a-descriptions-item label="接口说明">新建存储组，一个存储组绑定一个启用中的存储源</a-descriptions-item>
+                <a-descriptions-item label="需要认证">是</a-descriptions-item>
+                <a-descriptions-item label="需要权限">admin</a-descriptions-item>
+              </a-descriptions>
+              <h3>请求参数</h3>
+              <a-table :columns="paramColumns" :data-source="storageGroupCreateParams" :pagination="false" />
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="storageGroupItemResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="storageGroupCodes" :pagination="false" />
+            </a-collapse-panel>
+            <a-collapse-panel key="storageGroupUpdate" header="更新存储组">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/admin/storage-groups/:id</a-descriptions-item>
+                <a-descriptions-item label="请求方式">PATCH</a-descriptions-item>
+                <a-descriptions-item label="接口说明">更新存储组名称、绑定存储源或启用状态</a-descriptions-item>
+                <a-descriptions-item label="需要认证">是</a-descriptions-item>
+                <a-descriptions-item label="需要权限">admin</a-descriptions-item>
+              </a-descriptions>
+              <h3>请求参数</h3>
+              <a-table :columns="paramColumns" :data-source="storageGroupUpdateParams" :pagination="false" />
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="storageGroupItemResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="storageGroupCodes" :pagination="false" />
+            </a-collapse-panel>
+            <a-collapse-panel key="storageGroupDelete" header="删除存储组">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/admin/storage-groups/:id</a-descriptions-item>
+                <a-descriptions-item label="请求方式">DELETE</a-descriptions-item>
+                <a-descriptions-item label="接口说明">删除存储组，组内用户自动回到站点默认存储源</a-descriptions-item>
+                <a-descriptions-item label="需要认证">是</a-descriptions-item>
+                <a-descriptions-item label="需要权限">admin</a-descriptions-item>
+              </a-descriptions>
+              <h3>请求参数</h3>
+              <a-table :columns="paramColumns" :data-source="albumIdParams" :pagination="false" />
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="messageResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="storageGroupCodes" :pagination="false" />
             </a-collapse-panel>
           </a-collapse>
         </a-collapse-panel>
@@ -626,6 +813,13 @@ const userUploadParams = [
     type: 'string',
     required: '否',
     description: '客户端IP地址',
+  },
+  {
+    key: '4',
+    name: 'isPublic',
+    type: 'string',
+    required: '否',
+    description: '是否公开到图片广场，"true"/"false"，缺省为 true',
   },
 ]
 
@@ -1510,6 +1704,143 @@ const deleteMyImageCodes = [
     code: '500',
     description: '服务器错误',
   },
+]
+
+// 图片公开状态接口数据
+const togglePublicParams = [
+  { key: '1', name: 'id', type: 'string', required: '是', description: '图片ID（路径参数）' },
+  { key: '2', name: 'isPublic', type: 'boolean', required: '是', description: 'true 公开到图片广场，false 设为私密' },
+]
+
+const togglePublicResponse = [
+  { key: '1', field: 'message', type: 'string', description: '操作结果提示' },
+  { key: '2', field: 'isPublic', type: 'boolean', description: '更新后的公开状态' },
+]
+
+const togglePublicCodes = [
+  { key: '1', code: '200', description: '更新成功' },
+  { key: '2', code: '400', description: 'isPublic 必须为布尔值' },
+  { key: '3', code: '401', description: '未认证' },
+  { key: '4', code: '404', description: '图片不存在' },
+  { key: '5', code: '500', description: '服务器错误' },
+]
+
+// 相册（图集）接口数据
+const albumCreateParams = [
+  { key: '1', name: 'name', type: 'string', required: '是', description: '相册名称' },
+  { key: '2', name: 'permission', type: 'string', required: '否', description: '权限：public 公开（可分享）/ private 私有，默认 public' },
+  { key: '3', name: 'tags', type: 'array', required: '否', description: '相册标签' },
+  { key: '4', name: 'coverImage', type: 'string', required: '否', description: '封面图片ID' },
+]
+
+const albumItemResponse = [
+  { key: '1', field: 'message', type: 'string', description: '操作结果提示' },
+  { key: '2', field: 'album', type: 'object', description: '相册对象（_id、name、permission、coverImage、user、createdAt）' },
+]
+
+const myAlbumsResponse = [
+  { key: '1', field: 'albums', type: 'array', description: '相册列表' },
+  { key: '2', field: 'standaloneCount', type: 'number', description: '独立图片数量' },
+]
+
+const albumUpdateParams = [
+  { key: '1', name: 'id', type: 'string', required: '是', description: '相册ID（路径参数）' },
+  { key: '2', name: 'name', type: 'string', required: '否', description: '相册名称' },
+  { key: '3', name: 'permission', type: 'string', required: '否', description: '权限：public / private' },
+  { key: '4', name: 'coverImage', type: 'string', required: '否', description: '封面图片ID，null 表示移除封面' },
+]
+
+const albumIdParams = [
+  { key: '1', name: 'id', type: 'string', required: '是', description: 'ID（路径参数）' },
+]
+
+const moveImageParams = [
+  { key: '1', name: 'id', type: 'string', required: '是', description: '图片ID（路径参数）' },
+  { key: '2', name: 'albumId', type: 'string', required: '否', description: '目标相册ID，传 null 移出为独立图片' },
+]
+
+const messageResponse = [
+  { key: '1', field: 'message', type: 'string', description: '操作结果提示' },
+]
+
+const albumCodes = [
+  { key: '1', code: '200', description: '操作成功' },
+  { key: '2', code: '401', description: '未认证' },
+  { key: '3', code: '404', description: '资源不存在或无权操作' },
+  { key: '4', code: '500', description: '服务器错误' },
+]
+
+const publicPageParams = [
+  { key: '1', name: 'page', type: 'number', required: '否', description: '页码，默认 1' },
+  { key: '2', name: 'limit', type: 'number', required: '否', description: '每页数量，默认 10' },
+]
+
+const publicCodes = [
+  { key: '1', code: '200', description: '获取成功' },
+  { key: '2', code: '404', description: '用户或相册不存在、相册非公开' },
+  { key: '3', code: '500', description: '服务器错误' },
+]
+
+const publicAlbumImagesResponse = [
+  { key: '1', field: 'images', type: 'array', description: '图片列表（url、thumb、type、tags）' },
+  { key: '2', field: 'total', type: 'number', description: '总数量' },
+  { key: '3', field: 'album', type: 'object', description: '相册信息' },
+]
+
+// 存储源连接测试接口数据
+const storageTestParams = [
+  { key: '1', name: 'source', type: 'object', required: '是', description: '存储源对象（id、name、type 及 type 对应配置，与保存格式一致，不保存）' },
+]
+
+const storageTestResponse = [
+  { key: '1', field: 'success', type: 'boolean', description: '测试是否通过' },
+  { key: '2', field: 'message', type: 'string', description: '通过时的结果说明' },
+  { key: '3', field: 'error', type: 'string', description: '失败时的错误信息' },
+]
+
+const storageTestCodes = [
+  { key: '1', code: '200', description: '连接测试通过' },
+  { key: '2', code: '400', description: '缺少存储源或必填项缺失' },
+  { key: '3', code: '401', description: '未认证' },
+  { key: '4', code: '403', description: '权限不足' },
+  { key: '5', code: '500', description: '连接测试失败（详情见 error）' },
+]
+
+// 存储组接口数据
+const storageGroupListResponse = [
+  { key: '1', field: '_id', type: 'string', description: '存储组ID' },
+  { key: '2', field: 'name', type: 'string', description: '存储组名称' },
+  { key: '3', field: 'storageSourceId', type: 'string', description: '绑定的存储源ID' },
+  { key: '4', field: 'enabled', type: 'boolean', description: '是否启用' },
+  { key: '5', field: 'storageSourceName', type: 'string', description: '存储源名称（含已删除提示）' },
+  { key: '6', field: 'isDefault', type: 'boolean', description: '绑定的是否为站点默认存储源' },
+]
+
+const storageGroupCreateParams = [
+  { key: '1', name: 'name', type: 'string', required: '是', description: '存储组名称（唯一）' },
+  { key: '2', name: 'storageSourceId', type: 'string', required: '是', description: '绑定的启用中存储源ID' },
+  { key: '3', name: 'enabled', type: 'boolean', required: '否', description: '是否启用，默认 true' },
+]
+
+const storageGroupUpdateParams = [
+  { key: '1', name: 'id', type: 'string', required: '是', description: '存储组ID（路径参数）' },
+  { key: '2', name: 'name', type: 'string', required: '否', description: '存储组名称' },
+  { key: '3', name: 'storageSourceId', type: 'string', required: '否', description: '绑定的启用中存储源ID' },
+  { key: '4', name: 'enabled', type: 'boolean', required: '否', description: '是否启用' },
+]
+
+const storageGroupItemResponse = [
+  { key: '1', field: 'message', type: 'string', description: '操作结果提示' },
+  { key: '2', field: 'group', type: 'object', description: '存储组对象' },
+]
+
+const storageGroupCodes = [
+  { key: '1', code: '200', description: '操作成功' },
+  { key: '2', code: '400', description: '参数缺失、名称重复或存储源无效' },
+  { key: '3', code: '401', description: '未认证' },
+  { key: '4', code: '403', description: '权限不足' },
+  { key: '5', code: '404', description: '存储组不存在' },
+  { key: '6', code: '500', description: '服务器错误' },
 ]
 </script>
 

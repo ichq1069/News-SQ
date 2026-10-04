@@ -18,6 +18,11 @@
             {{ row.role === 'admin' ? '管理员' : '注册用户' }}
           </template>
         </el-table-column>
+        <el-table-column prop="storageGroupId" label="存储组">
+          <template #default="{ row }">
+            {{ storageGroupName(row.storageGroupId) }}
+          </template>
+        </el-table-column>
         <el-table-column prop="date" label="状态">
           <template #default="{ row }">
             <a-tag :color="row.status === 'active' ? 'green' : 'red'">
@@ -62,6 +67,11 @@
             <a-select-option value="admin">管理员</a-select-option>
           </a-select>
         </a-form-item>
+        <a-form-item label="存储组">
+          <a-select v-model:value="createForm.storageGroupId" placeholder="不分配则使用默认存储源" allow-clear>
+            <a-select-option v-for="g in storageGroups" :key="g._id" :value="g._id">{{ g.name }}</a-select-option>
+          </a-select>
+        </a-form-item>
       </a-form>
     </a-modal>
     <a-modal v-model:open="editModalVisible" title="编辑用户" @ok="handleUpdate" @cancel="editModalVisible = false">
@@ -82,6 +92,11 @@
           <a-select v-model:value="editForm.status" :disabled="editForm.founder">
             <a-select-option value="active">正常</a-select-option>
             <a-select-option value="disabled">封号</a-select-option>
+          </a-select>
+        </a-form-item>
+        <a-form-item label="存储组">
+          <a-select v-model:value="editForm.storageGroupId" placeholder="不分配则使用默认存储源" allow-clear>
+            <a-select-option v-for="g in storageGroups" :key="g._id" :value="g._id">{{ g.name }}</a-select-option>
           </a-select>
         </a-form-item>
         <a-form-item label="新密码" name="password">
@@ -106,6 +121,7 @@ const pageSizeRef = ref(10)
 const total = ref(0)
 
 const userName = ref('')
+const storageGroups = ref([])
 // 创建用户相关的状态
 const createModalVisible = ref(false)
 const createFormRef = ref(null)
@@ -113,7 +129,8 @@ const createForm = ref({
   username: '',
   email: '',
   password: '',
-  role: 'user'
+  role: 'user',
+  storageGroupId: ''
 })
 
 // 编辑用户相关的状态
@@ -125,6 +142,7 @@ const editForm = ref({
   email: '',
   role: '',
   status: '',
+  storageGroupId: '',
   founder: false,
   password: ''
 })
@@ -188,6 +206,21 @@ const fetchUsers = async () => {
   }
 }
 
+// 获取存储组列表
+const fetchStorageGroups = async () => {
+  try {
+    const { data } = await axios.get('/api/admin/storage-groups')
+    storageGroups.value = data
+  } catch {
+    message.error('获取存储组列表失败')
+  }
+}
+
+const storageGroupName = (id) => {
+  if (!id) return '默认'
+  return storageGroups.value.find((g) => g._id === id)?.name || '（存储组已删除）'
+}
+
 const handleDeleteOne = async (record) => {
   if (record.founder) {
     message.error('无法删除创始人账号')
@@ -214,7 +247,8 @@ const showCreateModal = () => {
     username: '',
     email: '',
     password: '',
-    role: 'user'
+    role: 'user',
+    storageGroupId: ''
   }
   createModalVisible.value = true
   if (createFormRef.value) {
@@ -248,6 +282,7 @@ const showEditModal = (record) => {
     email: record.email,
     role: record.role,
     status: record.status,
+    storageGroupId: record.storageGroupId || '',
     founder: record.founder,
     password: ''
   }
@@ -267,6 +302,7 @@ const handleUpdate = async () => {
       email: editForm.value.email,
       role: editForm.value.role,
       status: editForm.value.status,
+      storageGroupId: editForm.value.storageGroupId,
     }
     if (editForm.value.password) {
       updates.password = editForm.value.password
@@ -284,7 +320,10 @@ const handleUpdate = async () => {
   }
 }
 
-onMounted(fetchUsers)
+onMounted(() => {
+  fetchUsers()
+  fetchStorageGroups()
+})
 </script>
 
 <style scoped>

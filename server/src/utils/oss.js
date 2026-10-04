@@ -21,13 +21,13 @@ import { createReadStream } from 'fs'
 import { Config } from '../models/Config.js'
 
 // 上传文件到COS
-export const uploadToCOS = async (filePath, cosPath) => {
+export const uploadToCOS = async (filePath, cosPath, storageOverride) => {
   // 如果是//
   if (cosPath.startsWith('//')) {
     cosPath = cosPath.substring(1)
   }
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const { secretId, secretKey, bucket, region } = storage.cos
     const cos = new COS({
       SecretId: secretId,
@@ -55,9 +55,9 @@ export const uploadToCOS = async (filePath, cosPath) => {
 }
 
 // 从COS删除文件
-export const deleteFromCOS = async (cosPath) => {
+export const deleteFromCOS = async (cosPath, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const { secretId, secretKey, bucket, region } = storage.cos
     const cos = new COS({
       SecretId: secretId,
@@ -82,9 +82,9 @@ export const deleteFromCOS = async (cosPath) => {
 }
 
 // 上传文件到OSS
-export const uploadToOSS = async (filePath, ossPath) => {
+export const uploadToOSS = async (filePath, ossPath, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const {
       accessKeyId, accessKeySecret, bucket,
       region, endpoint, internal, isCname
@@ -107,9 +107,9 @@ export const uploadToOSS = async (filePath, ossPath) => {
 }
 
 // 从OSS删除文件
-export const deleteFromOSS = async (ossPath) => {
+export const deleteFromOSS = async (ossPath, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const {
       accessKeyId, accessKeySecret, bucket,
       region, endpoint, internal, isCname
@@ -131,9 +131,9 @@ export const deleteFromOSS = async (ossPath) => {
 }
 
 // 上传到 S3
-export const uploadToS3 = async (filePath) => {
+export const uploadToS3 = async (filePath, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const {
       region, accessKeyId, bucket,
       secretAccessKey, endpoint
@@ -166,9 +166,9 @@ export const uploadToS3 = async (filePath) => {
 }
 
 // 从 S3 删除
-export const deleteFromS3 = async (filename) => {
+export const deleteFromS3 = async (filename, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const {
       region, accessKeyId, bucket,
       secretAccessKey, endpoint
@@ -192,9 +192,9 @@ export const deleteFromS3 = async (filename) => {
 }
 
 // 上传到 R2
-export const uploadToR2 = async (filePath) => {
+export const uploadToR2 = async (filePath, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const { accountId, accessKeyId, secretAccessKey, bucket, publicUrl } = storage.r2
     const s3Client = new S3Client({
       region: 'auto',
@@ -219,9 +219,9 @@ export const uploadToR2 = async (filePath) => {
 }
 
 // 从 R2 删除
-export const deleteFromR2 = async (filePath) => {
+export const deleteFromR2 = async (filePath, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const { accountId, accessKeyId, secretAccessKey, bucket, publicUrl } = storage.r2
     const s3Client = new S3Client({
       region: 'auto',
@@ -242,9 +242,9 @@ export const deleteFromR2 = async (filePath) => {
 }
 
 // 生成七牛云上传凭证
-export const getUploadToken = async () => {
+export const getUploadToken = async (storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const { accessKey, secretKey, bucket } = storage.qiniu
     const mac = new qiniu.auth.digest.Mac(accessKey, secretKey)
     const putPolicy = new qiniu.rs.PutPolicy({
@@ -257,8 +257,8 @@ export const getUploadToken = async () => {
 }
 
 // 上传文件到七牛云
-export const uploadToQiNiu = async (token, filePath, key) => {
-  const { storage } = await Config.findOne()
+export const uploadToQiNiu = async (token, filePath, key, storageOverride) => {
+  const storage = storageOverride || (await Config.findOne()).storage
   const { domain } = storage.qiniu
   return new Promise((resolve, reject) => {
     const conf = new qiniu.conf.Config()
@@ -276,8 +276,8 @@ export const uploadToQiNiu = async (token, filePath, key) => {
 }
 
 // 从七牛云删除文件
-export const deleteFromQiNiu = async (key) => {
-  const { storage } = await Config.findOne()
+export const deleteFromQiNiu = async (key, storageOverride) => {
+  const storage = storageOverride || (await Config.findOne()).storage
   const { accessKey, secretKey, bucket } = storage.qiniu
   const qiniuConfig = new qiniu.conf.Config()
   const mac = new qiniu.auth.digest.Mac(accessKey, secretKey)
@@ -295,9 +295,9 @@ export const deleteFromQiNiu = async (key) => {
 }
 
 // 上传到又拍云
-export const uploadToUpyun = async (filePath) => {
+export const uploadToUpyun = async (filePath, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const { service, operator, password, directory, domain } = storage.upyun
     const newService = new upyun.Service(service, operator, password)
     const client = new upyun.Client(newService)
@@ -315,9 +315,9 @@ export const uploadToUpyun = async (filePath) => {
 }
 
 // 从又拍云删除
-export const deleteFromUpyun = async (filename) => {
+export const deleteFromUpyun = async (filename, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const { service, operator, password } = storage.upyun
     const newService = new upyun.Service(service, operator, password)
     const client = new upyun.Client(newService)
@@ -331,9 +331,9 @@ export const deleteFromUpyun = async (filename) => {
 }
 
 // 上传到 SFTP
-export const uploadToSftp = async (filePath, key) => {
+export const uploadToSftp = async (filePath, key, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const {
       host, port, username, useSSH, privateKey,
       passphrase, directory, domain,
@@ -375,9 +375,9 @@ export const uploadToSftp = async (filePath, key) => {
 }
 
 // 从 SFTP 删除
-export const deleteFromSftp = async (filePath) => {
+export const deleteFromSftp = async (filePath, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const {
       host, port, username, useSSH, privateKey, retries,
       passphrase, connectTimeout, hostFingerprint
@@ -407,13 +407,13 @@ export const deleteFromSftp = async (filePath) => {
 }
 
 // 上传到 FTP
-export const uploadToFtp = async (filePath, key) => {
+export const uploadToFtp = async (filePath, key, storageOverride) => {
   let client = null
   let retryCount = 0
   const maxRetries = 3
   while (retryCount < maxRetries) {
     try {
-      const { storage } = await Config.findOne()
+      const storage = storageOverride || (await Config.findOne()).storage
       const {
         host, port, username, password,
         secure, useUTF8, directory, domain,
@@ -477,9 +477,9 @@ export const uploadToFtp = async (filePath, key) => {
 }
 
 // 从 FTP 删除
-export const deleteFromFtp = async (filePath) => {
+export const deleteFromFtp = async (filePath, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const {
       host, port, username, password,
       secure, useUTF8, ignorePassiveIP,
@@ -520,9 +520,9 @@ export const deleteFromFtp = async (filePath) => {
 }
 
 // 上传到 WebDAV
-export const uploadToWebdav = async (filePath, key) => {
+export const uploadToWebdav = async (filePath, key, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const { username, password, authType, directory, domain, url } = storage.webdav
     const client = createClient(url, { username, password, authType })
     await client.putFileContents(`${directory}/${key}`, createReadStream(filePath))
@@ -534,9 +534,9 @@ export const uploadToWebdav = async (filePath, key) => {
 }
 
 // 从 WebDAV 删除
-export const deleteFromWebdav = async (filePath) => {
+export const deleteFromWebdav = async (filePath, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const { username, password, authType, url } = storage.webdav
     const client = createClient(url, { username, password, authType })
     await client.deleteFile(filePath)
@@ -546,9 +546,9 @@ export const deleteFromWebdav = async (filePath) => {
 }
 
 // 上传到 Telegram
-export const uploadToTelegram = async (filePath, key, user) => {
+export const uploadToTelegram = async (filePath, key, user, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const { botToken, polling, timeout, proxy, chatId } = storage.telegram
     // 创建bot实例，添加更多网络配置
     const bot = new TelegramBot(botToken, {
@@ -580,9 +580,9 @@ export const uploadToTelegram = async (filePath, key, user) => {
 }
 
 // 从 Telegram 删除
-export const deleteFromTelegram = async (fileId) => {
+export const deleteFromTelegram = async (fileId, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const { botToken, polling, timeout, proxy, chatId } = storage.telegram
     const bot = new TelegramBot(botToken, {
       polling,  // 禁用轮询
@@ -609,14 +609,14 @@ export const deleteFromTelegram = async (fileId) => {
 }
 
 // 上传到 GitHub
-export const uploadToGithub = async (filePath, key, user) => {
+export const uploadToGithub = async (filePath, key, user, storageOverride) => {
   let retryCount = 0
   const maxRetries = 3
   const retryDelay = 5000 // 5秒
 
   while (retryCount < maxRetries) {
     try {
-      const { storage } = await Config.findOne()
+      const storage = storageOverride || (await Config.findOne()).storage
       const {
         token, timeout, retries, repo,
         retryAfter, directory, owner, branch,
@@ -669,9 +669,9 @@ export const uploadToGithub = async (filePath, key, user) => {
 }
 
 // 从 GitHub 删除
-export const deleteFromGithub = async (filePath) => {
+export const deleteFromGithub = async (filePath, storageOverride) => {
   try {
-    const { storage } = await Config.findOne()
+    const storage = storageOverride || (await Config.findOne()).storage
     const { token, repo, owner, branch } = storage.github
     // 创建 Octokit 实例
     const octokit = new Octokit({ auth: token })

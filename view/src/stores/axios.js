@@ -32,7 +32,7 @@ const removePendingRequest = (config) => {
 
 // 创建 axios 实例
 const instance = axios.create({
-  baseURL: process.env.NODE_ENV === 'development' ? 'http://localhost:25519' : '',
+  baseURL: '',
   timeout: 10000
 })
 

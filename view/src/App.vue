@@ -142,6 +142,7 @@ const adminMenus = [
   { name: 'dashboard', title: '仪表盘' },
   { name: 'logs', title: '日志管理' },
   { name: 'users', title: '用户管理' },
+  { name: 'storagegroups', title: '存储组管理' },
   { name: 'images', title: '图片管理' },
   { name: 'albums', title: '相册管理' },
   { name: 'invitecodes', title: '邀请码管理' },

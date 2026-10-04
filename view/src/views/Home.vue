@@ -15,6 +15,10 @@
           支持格式：{{ mimeTypes }}
         </p>
       </a-upload-dragger>
+      <div class="upload-visibility">
+        <a-switch v-model:checked="uploadIsPublic" checked-children="公开" un-checked-children="私密" />
+        <span class="visibility-label">{{ uploadIsPublic ? '上传后公开到图片广场，随时可在"我的"里切换' : '上传后仅自己可见' }}</span>
+      </div>
       <!-- 文件列表 -->
       <div class="file-list" v-if="fileList.length > 0">
         <div class="file-list-header">
@@ -106,6 +110,8 @@ import { formatFileSize } from '@/stores/formatDate'
 const userStore = useUserStore()
 const fileList = ref([])
 const images = ref([])
+// 是否公开到图片广场
+const uploadIsPublic = ref(true)
 const uploadedImages = ref({
   url: [],
   html: [],
@@ -216,6 +222,7 @@ const uploadImage = async (file, onProgress) => {
     const formData = new FormData()
     formData.append('image', file)
     formData.append('ip', ip?.ipv4 ? ip?.ipv4 : ip?.ipv6)
+    formData.append('isPublic', String(uploadIsPublic.value))
     const isTourist = config?.site?.anonymousUpload && !token ? '/api/tourist/upload' : '/api/upload'
     const { data } = await axios.post(isTourist, formData, {
       onUploadProgress: (e) => {
@@ -329,6 +336,16 @@ const uploadSingleFile = async (file) => {
 
 .upload-card {
   margin-bottom: 24px;
+}
+
+.upload-visibility {
+  margin-top: 12px;
+}
+
+.visibility-label {
+  margin-left: 8px;
+  color: rgba(0, 0, 0, 0.65);
+  font-size: 13px;
 }
 
 .gallery-card {

@@ -18,6 +18,7 @@ import invitecodes from '@/views/admin/InviteCodes.vue'
 import UserPage from '@/views/UserPage.vue'
 import UserPublicAlbumDetail from '@/views/UserPublicAlbumDetail.vue'
 import AdminAlbums from '@/views/admin/Albums.vue'
+import AdminStorageGroups from '@/views/admin/StorageGroups.vue'
 
 const routes = [
   {
@@ -107,6 +108,11 @@ const routes = [
         path: 'albums',
         name: 'AdminAlbums',
         component: AdminAlbums
+      },
+      {
+        path: 'storagegroups',
+        name: 'AdminStorageGroups',
+        component: AdminStorageGroups
       }
     ]
   },

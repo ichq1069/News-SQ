@@ -74,6 +74,12 @@ const imageSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  // 上传时使用的存储源 id，删除时按该源处理；旧数据为空
+  storageSourceId: {
+    type: String,
+    required: false,
+    default: null
+  },
   thumbnailUrl: {
     type: String,
     required: false
@@ -83,6 +89,11 @@ const imageSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Album',
     default: null
+  },
+  // 是否公开到图片广场与公开相册分享页，用户可自行切换
+  isPublic: {
+    type: Boolean,
+    default: true
   },
   // 图片标签
   tags: [{
@@ -100,6 +111,7 @@ const imageSchema = new mongoose.Schema({
 imageSchema.index({ name: 'text', md5: 'text', sha1: 'text', remarks: 'text', tags: 'text' })
 imageSchema.index({ user: 1, date: -1 })
 imageSchema.index({ album: 1, date: -1 })
+imageSchema.index({ isPublic: 1, date: -1 })
 imageSchema.index({ tags: 1 })
 
 export const Image = mongoose.model('Image', imageSchema) 

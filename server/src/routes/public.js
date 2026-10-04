@@ -56,14 +56,14 @@ router.post('/albums/:albumId/images', async (req, res) => {
     if (!album || album.permission !== 'public') {
       return res.status(404).json({ error: '相册不存在或不是公开相册' })
     }
-    // 获取相册内的图片列表
-    const images = await Image.find({ album: albumId })
+    // 获取相册内的图片列表（过滤用户设为私密的图片）
+    const images = await Image.find({ album: albumId, isPublic: true })
       .sort({ date: -1 })
       .select('url thumb type tags')
       .skip(skip)
       .limit(limitMath)
       .exec()
-    const total = await Image.countDocuments({ album: albumId })
+    const total = await Image.countDocuments({ album: albumId, isPublic: true })
     res.json({ images, total, album })
   } catch (error) {
     res.status(500).json({ error: error.message })

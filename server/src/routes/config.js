@@ -4,6 +4,7 @@ import path from 'path'
 import { auth } from '../middleware/auth.js'
 import { checkRole } from '../middleware/checkRole.js'
 import { Config } from '../models/Config.js'
+import { testStorageSource } from '../utils/storageTest.js'
 import sharp from 'sharp'
 import fs from 'fs/promises'
 
@@ -47,11 +48,96 @@ router.post('/config', auth, checkRole(['admin']), async (req, res) => {
   }
 })
 
+// 各存储类型必填凭证，保存时校验
+const STORAGE_REQUIRED = {
+  local: [],
+  oss: ['accessKeyId', 'accessKeySecret', 'bucket'],
+  cos: ['secretId', 'secretKey', 'bucket', 'region'],
+  s3: ['accessKeyId', 'secretAccessKey', 'bucket'],
+  r2: ['accountId', 'accessKeyId', 'secretAccessKey', 'bucket'],
+  qiniu: ['accessKey', 'secretKey', 'bucket'],
+  upyun: ['service', 'operator', 'password'],
+  sftp: ['host', 'username'],
+  ftp: ['host', 'username'],
+  webdav: ['url'],
+  telegram: ['botToken', 'chatId'],
+  github: ['token', 'owner', 'repo']
+}
+
+// 校验存储源列表：非空、名称唯一、凭证完整、默认源必须启用
+const validateStorageSources = (storage) => {
+  const sources = storage.sources
+  if (!Array.isArray(sources) || sources.length === 0) {
+    return '至少需要配置一个存储源'
+  }
+  const names = new Set()
+  for (const source of sources) {
+    if (!source || !source.name || !source.type) {
+      return '存储源的名称与类型不能为空'
+    }
+    if (names.has(source.name)) {
+      return `存储源名称重复：${source.name}`
+    }
+    names.add(source.name)
+    const required = STORAGE_REQUIRED[source.type] || []
+    const cfg = source[source.type] || {}
+    const missing = required.filter(key => cfg[key] === undefined || cfg[key] === null || cfg[key] === '')
+    if (missing.length > 0) {
+      return `存储源「${source.name}」缺少必填项：${missing.join('、')}`
+    }
+  }
+  const enabledSources = sources.filter(s => s.enabled)
+  if (enabledSources.length === 0) {
+    return '至少需要启用一个存储源'
+  }
+  const defaultSource = sources.find(s => s.id === storage.defaultSourceId && s.enabled)
+  if (!defaultSource) {
+    return '默认存储源必须指向一个启用中的存储源'
+  }
+  return ''
+}
+
 // 更新系统配置
 router.put('/config', auth, checkRole(['admin']), async (req, res) => {
   try {
-    await Config.findOneAndUpdate({}, { $set: req.body }, { new: true, upsert: true })
+    const body = req.body
+    if (body.storage) {
+      const error = validateStorageSources(body.storage)
+      if (error) {
+        return res.status(400).json({ error })
+      }
+      // 同步遗留单存储字段，兼容旧读取路径
+      const defaultSource = body.storage.sources.find(s => s.id === body.storage.defaultSourceId)
+      body.storage.type = defaultSource.type
+      if (defaultSource[defaultSource.type]) {
+        body.storage[defaultSource.type] = defaultSource[defaultSource.type]
+      }
+    }
+    await Config.findOneAndUpdate({}, { $set: body }, { new: true, upsert: true })
     res.status(200).json({ message: '站点配置保存成功' })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 存储源连接测试：保存前验证凭证与连通性
+router.post('/storage/test', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { source } = req.body
+    if (!source || !source.type) {
+      return res.status(400).json({ error: '缺少存储源或类型' })
+    }
+    const required = STORAGE_REQUIRED[source.type]
+    if (!required) {
+      return res.status(400).json({ error: `不支持测试的存储类型：${source.type}` })
+    }
+    const cfg = source[source.type] || {}
+    const missing = required.filter(key => cfg[key] === undefined || cfg[key] === null || cfg[key] === '')
+    if (missing.length > 0) {
+      return res.status(400).json({ error: `存储源缺少必填项：${missing.join('、')}` })
+    }
+    const message = await testStorageSource(source)
+    res.json({ success: true, message })
   } catch ({ message }) {
     res.status(500).json({ error: message })
   }

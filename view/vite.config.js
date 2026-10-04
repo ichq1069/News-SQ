@@ -11,6 +11,19 @@ export default defineConfig({
       '@': path.resolve(__dirname, 'src')
     }
   },
+  server: {
+    proxy: {
+      '/api': {
+        target: 'http://localhost:25519',
+        changeOrigin: true
+      },
+      '/uploads': {
+        target: 'http://localhost:25519',
+        changeOrigin: true
+      }
+    },
+    allowedHosts: ['.monkeycode-ai.online']
+  },
   build: {
     outDir: '../server/public',
     emptyOutDir: true,

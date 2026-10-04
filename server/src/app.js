@@ -15,6 +15,8 @@ import path from 'path'
 import requestIP from 'request-ip'
 import { fileURLToPath } from 'url'
 import publicRoutes from './routes/public.js'
+import storageGroupRoutes from './routes/storageGroups.js'
+import { initializeImageVisibility } from './utils/initImageVisibility.js'
 
 dotenv.config()
 
@@ -39,6 +41,7 @@ app.use('/oauth', oauthRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/admin', configRoutes)
 app.use('/api/admin', logsRoutes)
+app.use('/api/admin/storage-groups', storageGroupRoutes)
 app.use('/api/public', publicRoutes)
 
 // 静态文件服务
@@ -66,6 +69,8 @@ const connectDB = async () => {
       console.log('MongoDB数据库连接成功')
       // 初始化配置
       await Config.initialize()
+      // 补齐历史图片的公开状态字段
+      await initializeImageVisibility()
       return
     } catch (error) {
       retries++

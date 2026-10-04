@@ -636,4 +636,24 @@ router.patch('/images/:id/tags', auth, async (req, res) => {
   }
 })
 
+// 设置图片是否公开到图片广场
+router.patch('/images/:id/public', auth, async (req, res) => {
+  try {
+    const { id } = req.params
+    const { isPublic } = req.body
+    if (typeof isPublic !== 'boolean') {
+      return res.status(400).json({ error: 'isPublic 必须为布尔值' })
+    }
+    const image = await Image.findOne({ _id: id, user: req.user._id })
+    if (!image) {
+      return res.status(404).json({ error: '图片不存在或无权操作' })
+    }
+    image.isPublic = isPublic
+    await image.save()
+    res.json({ message: isPublic ? '图片已公开到图片广场' : '图片已设为私密', isPublic: image.isPublic })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
 export default router 

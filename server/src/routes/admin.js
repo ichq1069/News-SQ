@@ -11,8 +11,23 @@ import { InviteCode } from '../models/InviteCode.js'
 import crypto from 'crypto'
 import Papa from 'papaparse'
 import { Album } from '../models/Album.js'
+import { StorageGroup } from '../models/StorageGroup.js'
 
 const router = express.Router()
+
+// 校验存储组可绑定：必须存在且启用；空值归一为 null
+const normalizeStorageGroupId = async (value) => {
+  if (value === undefined) return undefined
+  if (value === null || value === '') return null
+  const group = await StorageGroup.findById(value)
+  if (!group) {
+    throw new Error('存储组不存在')
+  }
+  if (!group.enabled) {
+    throw new Error('存储组未启用')
+  }
+  return group._id
+}
 
 // 创建缓存实例，设置缓存时间为60秒
 const statsCache = new NodeCache({ stdTTL: 60 })
@@ -87,13 +102,21 @@ router.patch('/users/:id', auth, checkRole(['admin']), async (req, res) => {
   try {
     const { id } = req.params
     const updates = req.body
-    const allowedUpdates = ['username', 'email', 'role', 'status', 'password']
+    const allowedUpdates = ['username', 'email', 'role', 'status', 'password', 'storageGroupId']
     const actualUpdates = {}
     Object.keys(updates).forEach(key => {
       if (allowedUpdates.includes(key)) {
         actualUpdates[key] = updates[key]
       }
     })
+    // 存储组单独校验，与 role 权限字段互不影响
+    if ('storageGroupId' in actualUpdates) {
+      try {
+        actualUpdates.storageGroupId = await normalizeStorageGroupId(actualUpdates.storageGroupId)
+      } catch ({ message }) {
+        return res.status(400).json({ error: message })
+      }
+    }
     // 如果没有要更新的字段，直接返回
     if (Object.keys(actualUpdates).length === 0) {
       return res.status(400).json({ error: '没有要更新的字段' })
@@ -372,11 +395,21 @@ router.post('/stats', auth, checkRole(['admin']), async (req, res) => {
 // 创建新用户
 router.post('/users/create', auth, checkRole(['admin']), async (req, res) => {
   try {
-    const { username, email, password, role } = req.body
+    const { username, email, password, role, storageGroupId } = req.body
 
     // 验证必填字段
     if (!username || !email || !password) {
       return res.status(400).json({ error: '用户名、邮箱和密码为必填项' })
+    }
+
+    // 校验存储组（与 role 无关）
+    let normalizedGroupId = null
+    if (storageGroupId) {
+      try {
+        normalizedGroupId = await normalizeStorageGroupId(storageGroupId)
+      } catch ({ message }) {
+        return res.status(400).json({ error: message })
+      }
     }
 
     // 检查用户名是否已存在
@@ -398,7 +431,8 @@ router.post('/users/create', auth, checkRole(['admin']), async (req, res) => {
       password,
       role: role || 'user',
       status: 'active',
-      socialType: 'email'
+      socialType: 'email',
+      storageGroupId: normalizedGroupId
     })
 
     await user.save()

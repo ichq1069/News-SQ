@@ -59,6 +59,7 @@
                     <span>{{ formatDate(image.date) }}</span>
                   </div>
                   <div class="image-tags">
+                    <a-tag v-if="image.isPublic === false" color="red">私密</a-tag>
                     <a-tag v-for="tag in image.tags" :key="tag">{{ tag }}</a-tag>
                   </div>
                 </template>
@@ -83,6 +84,9 @@
                       </a-sub-menu>
                       <a-menu-item @click="showEditImageTagsModal(image)">
                         {{ image.tags.length ? '修改标签' : '添加标签' }}
+                      </a-menu-item>
+                      <a-menu-item @click="toggleImagePublic(image)">
+                        {{ (image.isPublic ?? true) ? '设为私密' : '公开到图片广场' }}
                       </a-menu-item>
                       <a-menu-item @click="deleteImage(image)">
                         删除图片
@@ -357,6 +361,17 @@ const handleMoveImage = async (imageId, albumId) => {
     getMyAlbums()
   } catch ({ response }) {
     message.error(response?.data?.error)
+  }
+}
+
+const toggleImagePublic = async (image) => {
+  try {
+    const next = !(image.isPublic ?? true)
+    const { data } = await axios.patch(`/api/auth/images/${image._id}/public`, { isPublic: next })
+    image.isPublic = data.isPublic
+    message.success(data.message)
+  } catch ({ response }) {
+    message.error(response?.data?.error || '操作失败')
   }
 }
 
