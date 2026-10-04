@@ -7,7 +7,7 @@
         <div class="followed-grid" v-else>
           <a-card hoverable v-for="album in followedAlbums" :key="album._id" class="followed-card" @click="goAlbum(album)">
             <template #cover>
-              <img v-if="album.coverImage" :src="userStore.config.site.url + album.coverImage.thumb" class="followed-cover" alt="cover" />
+              <img v-if="album.coverImage" :src="resolveImageUrl(userStore.config.site.url, album.coverImage.thumb)" class="followed-cover" alt="cover" />
               <div v-else class="followed-cover followed-cover-placeholder">暂无封面</div>
             </template>
             <a-card-meta :title="album.name">
@@ -32,7 +32,7 @@
           <div v-for="item in feedImages" :key="item._id" class="feed-item">
             <a-card hoverable size="small">
               <template #cover>
-                <a-image :src="userStore.config.site.url + item.thumb" :preview="{ visible: false }" @click="showPreview(item)" />
+                <a-image :src="resolveImageUrl(userStore.config.site.url, item.thumb)" :preview="{ visible: false }" @click="showPreview(item)" />
               </template>
               <a-card-meta>
                 <template #title>
@@ -59,6 +59,7 @@ import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import axios from '@/stores/axios'
 import { useUserStore } from '@/stores/user'
+import { resolveImageUrl } from '@/stores/formatDate'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -113,7 +114,7 @@ const goImageAlbum = (album) => {
 }
 
 const showPreview = (item) => {
-  window.open(userStore.config.site.url + item.url, '_blank')
+  window.open(resolveImageUrl(userStore.config.site.url, item.url), '_blank')
 }
 
 const formatTime = (time) => {

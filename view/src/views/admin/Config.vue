@@ -95,7 +95,7 @@
                   <a-button>删除水印图片</a-button>
                 </a-form-item>
                 <a-form-item label="水印图片" v-if="formState.watermark.image.path">
-                  <a-image :src="userStore.config.site.url + formState.watermark.image.path" />
+                  <a-image :src="resolveImageUrl(userStore.config.site.url, formState.watermark.image.path)" />
                 </a-form-item>
                 <a-form-item label="水印图片URL" v-if="formState.watermark.image.path">
                   <a-textarea v-model:value="formState.watermark.image.path" auto-size disabled />
@@ -720,7 +720,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import axios from '@/stores/axios'
 import { useUserStore } from '@/stores/user'
-import { imageStoreType } from '@/stores/formatDate'
+import { imageStoreType, resolveImageUrl } from '@/stores/formatDate'
 
 const userStore = useUserStore()
 const loading = ref(false)

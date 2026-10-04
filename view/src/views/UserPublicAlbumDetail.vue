@@ -49,8 +49,8 @@
           <div v-for="image in images" :key="image._id" class="image-item">
             <a-card hoverable>
               <template #cover>
-                <a-image :src="userStore?.config?.site?.url + image.thumb" :preview="{ 
-                  src: userStore?.config?.site?.url + image.url
+                <a-image :src="resolveImageUrl(userStore?.config?.site?.url, image.thumb)" :preview="{ 
+                  src: resolveImageUrl(userStore?.config?.site?.url, image.url)
                 }" />
               </template>
               <a-card-meta>
@@ -78,6 +78,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { useUserStore } from '@/stores/user'
 import axios from '@/stores/axios'
+import { resolveImageUrl } from '@/stores/formatDate'
 import qs from 'qs'
 
 const route = useRoute()

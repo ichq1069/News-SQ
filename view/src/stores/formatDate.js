@@ -1,6 +1,9 @@
 
 import ClipboardJS from 'clipboard'
 import { message } from 'ant-design-vue'
+import { resolveImageUrl } from '@/stores/url'
+
+export { resolveImageUrl }
 
 // 时间格式转换
 export const formatDate = (timestamp) => {
@@ -44,7 +47,7 @@ export const copyImages = (event, image, userStore) => {
   // 创建新的实例
   const clipboard = new ClipboardJS(event.target, {
     text: () => {
-      return image.type == 'local' ? userStore.config.site.url + image.url : image.url
+      return resolveImageUrl(userStore.config.site.url, image.url)
     }
   })
   clipboard.on('success', (e) => {

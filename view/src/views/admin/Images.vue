@@ -7,8 +7,8 @@
       <el-table :data="images" :scrollbar-always-on="true" fit>
         <el-table-column label="预览" fixed>
           <template #default="{ row }">
-            <a-image :src="userStore.config.site.url + row.thumb" :fallback="row.type === 'local' ? userStore.config.site.url + row.url : row.url" :preview="{
-              src: row.type == 'local' ? userStore.config.site.url + row.url : row.url
+            <a-image :src="resolveImageUrl(userStore.config.site.url, row.thumb)" :fallback="resolveImageUrl(userStore.config.site.url, row.url)" :preview="{
+              src: resolveImageUrl(userStore.config.site.url, row.url)
             }" />
           </template>
         </el-table-column>
@@ -101,7 +101,7 @@ import { message, Modal } from 'ant-design-vue'
 import { useUserStore } from '@/stores/user'
 import {
   formatDate, imageStoreType, formatFileSize,
-  imageHealthStatus, imageCheckResult, copyImages
+  imageHealthStatus, imageCheckResult, copyImages, resolveImageUrl
 } from '@/stores/formatDate'
 import qs from 'qs'
 

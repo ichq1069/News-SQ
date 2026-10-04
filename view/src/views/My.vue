@@ -26,7 +26,7 @@
           </a-card>
           <a-card hoverable v-for="album in albums" :key="album._id" @click="selectAlbum(album)">
             <template #cover>
-              <a-image v-if="album.coverImage" :src="userStore.config.site.url + album.coverImage.thumb" :preview="false" />
+              <a-image v-if="album.coverImage" :src="resolveImageUrl(userStore.config.site.url, album.coverImage.thumb)" :preview="false" />
               <div v-else class="none-cover">无封面</div>
             </template>
             <a-card-meta :title="album.name">
@@ -86,8 +86,8 @@
                     @click.stop
                     @change="toggleSelect(image)"
                   />
-                  <a-image v-if="!manageMode" :src="userStore.config.site.url + image.thumb" :preview="{ visible: false }" @click="showImageInfo(image)" />
-                  <img v-else :src="userStore.config.site.url + image.thumb" :alt="image.filename" class="cover-img" />
+                  <a-image v-if="!manageMode" :src="resolveImageUrl(userStore.config.site.url, image.thumb)" :preview="{ visible: false }" @click="showImageInfo(image)" />
+                  <img v-else :src="resolveImageUrl(userStore.config.site.url, image.thumb)" :alt="image.filename" class="cover-img" />
                 </div>
               </template>
               <a-card-meta>
@@ -166,7 +166,7 @@
           <a-button type="primary" style="margin-right: 10px;" @click="showImageSelectModal">选择图片</a-button>
           <a-button type="primary" danger @click="removeCoverImage" v-if="albumForm.coverImage">移除封面</a-button>
           <div v-if="albumForm.coverImage" style="margin-top: 10px;">
-            <a-image :src="userStore.config.site.url + albumForm.coverImage.thumb" :height="200" />
+            <a-image :src="resolveImageUrl(userStore.config.site.url, albumForm.coverImage.thumb)" :height="200" />
           </div>
         </a-form-item>
         <a-form-item v-if="isEditAlbum" label="相册图片">
@@ -213,7 +213,7 @@
         <div v-else class="image-select-grid">
           <div v-for="image in imagesSelect" :key="image._id" class="image-select-item" @click="selectCoverImage(image)">
             <a-card hoverable :bodyStyle="{ padding: '5px' }">
-              <img :src="userStore.config.site.url + image.thumb" :alt="image.filename" style="width: 100%; height: 120px; object-fit: cover;" />
+              <img :src="resolveImageUrl(userStore.config.site.url, image.thumb)" :alt="image.filename" style="width: 100%; height: 120px; object-fit: cover;" />
               <p style="text-align: center; margin-top: 5px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ image.filename }}</p>
             </a-card>
           </div>
@@ -243,7 +243,7 @@
             @click="toggleAddImage(image)"
           >
             <a-card hoverable :bodyStyle="{ padding: '5px' }">
-              <img :src="userStore.config.site.url + image.thumb" :alt="image.filename" style="width: 100%; height: 120px; object-fit: cover;" />
+              <img :src="resolveImageUrl(userStore.config.site.url, image.thumb)" :alt="image.filename" style="width: 100%; height: 120px; object-fit: cover;" />
               <p style="text-align: center; margin-top: 5px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ image.filename }}</p>
             </a-card>
           </div>
@@ -260,7 +260,7 @@
 import qs from 'qs'
 import { ref, onMounted, computed } from 'vue'
 import { message, Modal } from 'ant-design-vue'
-import { formatDate, formatFileSize, copyImages, copyText } from '@/stores/formatDate'
+import { formatDate, formatFileSize, copyImages, copyText, resolveImageUrl } from '@/stores/formatDate'
 import { UploadOutlined, DeleteOutlined, LinkOutlined, DownOutlined } from '@ant-design/icons-vue'
 import { useUserStore } from '@/stores/user'
 import axios from '@/stores/axios'

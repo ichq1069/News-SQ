@@ -223,7 +223,7 @@ import {
 import { message } from 'ant-design-vue'
 import { useUserStore } from '@/stores/user'
 import axios from '@/stores/axios'
-import { formatFileSize } from '@/stores/formatDate'
+import { formatFileSize, resolveImageUrl } from '@/stores/formatDate'
 
 const userStore = useUserStore()
 const fileList = ref([])
@@ -530,7 +530,7 @@ const uploadImage = async (file, onProgress) => {
     })
     const { url, type, filename } = data
     images.value.unshift(data)
-    onUploadSuccess(filename, type == 'local' ? config?.site?.url + url : url)
+    onUploadSuccess(filename, resolveImageUrl(config?.site?.url, url))
     return data
   } catch (error) {
     throw error
@@ -615,8 +615,8 @@ const uploadSingleFile = async (file) => {
       }
     })
     fileList.value[index].status = 'success'
-    fileList.value[index].url = result.type == 'local' ? userStore.config?.site?.url + result.url : result.url
-    fileList.value[index].thumb = userStore.config?.site?.url + result.thumb
+    fileList.value[index].url = resolveImageUrl(userStore.config?.site?.url, result.url)
+    fileList.value[index].thumb = resolveImageUrl(userStore.config?.site?.url, result.thumb)
   } catch (error) {
     fileList.value[index].status = 'error'
     fileList.value[index].error = error.message || '上传失败'

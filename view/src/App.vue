@@ -10,7 +10,7 @@
         <template v-if="userStore.token">
           <a-dropdown :arrow="{ pointAtCenter: true }">
             <a class="user-dropdown" @click.prevent>
-              <a-avatar :size="32" :src="userStore.config.site.url + userStore.user?.avatar">
+              <a-avatar :size="32" :src="resolveImageUrl(userStore.config.site.url, userStore.user?.avatar)">
                 <template #icon>
                   <UserOutlined />
                 </template>
@@ -96,6 +96,7 @@
 import { ref, onMounted, watch, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useUserStore } from '@/stores/user'
+import { resolveImageUrl } from '@/stores/formatDate'
 import { getIpAddress } from '@/stores/getIp'
 import axios from '@/stores/axios'
 import { message } from 'ant-design-vue'

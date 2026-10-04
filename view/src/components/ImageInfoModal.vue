@@ -1,7 +1,7 @@
 <template>
   <a-modal :open="modelValue" @update:open="handleOpenChange" :class="['gallery-modal', { isUser: userStore.token }]" :maskClosable="false" :closable="false" title=" ">
     <div class="modal-image-container">
-      <a-image class="modal-image" placeholder :src="imageInfo.type === 'local' ? userStore.config.site.url + imageInfo.url : imageInfo.url" :preview="false" />
+      <a-image class="modal-image" placeholder :src="resolveImageUrl(userStore.config.site.url, imageInfo.url)" :preview="false" />
     </div>
     <a-descriptions bordered :column="1" size="middle" v-if="userStore.token">
       <a-descriptions-item label="上传用户">
@@ -48,7 +48,7 @@
 import { useUserStore } from '@/stores/user'
 import { useRouter } from 'vue-router'
 import { LeftOutlined, RightOutlined } from '@ant-design/icons-vue'
-import { formatDate, formatFileSize, copyImages } from '@/stores/formatDate'
+import { formatDate, formatFileSize, copyImages, resolveImageUrl } from '@/stores/formatDate'
 
 const router = useRouter()
 const props = defineProps({

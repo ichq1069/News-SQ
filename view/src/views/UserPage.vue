@@ -3,7 +3,7 @@
     <a-card class="user-info-card">
       <a-spin :spinning="loadingUser">
         <div v-if="user" class="user-profile">
-          <a-avatar :src="userStore?.config?.site?.url + user.avatar" :size="80" :icon="UserOutlined" />
+          <a-avatar :src="resolveImageUrl(userStore?.config?.site?.url, user.avatar)" :size="80" :icon="UserOutlined" />
           <div class="user-details">
             <h2>{{ user.username }}</h2>
             <p>注册时间: {{ formatDate(user.createdAt) }}</p>
@@ -20,7 +20,7 @@
           <div v-for="album in albums" :key="album._id" class="album-item">
             <a-card hoverable @click="router.push(`/user/${userId}/album/${album._id}`)">
               <template #cover>
-                <a-image v-if="album.coverImage" :src="userStore?.config?.site?.url + album.coverImage.thumb" :preview="false" />
+                <a-image v-if="album.coverImage" :src="resolveImageUrl(userStore?.config?.site?.url, album.coverImage.thumb)" :preview="false" />
                 <div v-else class="none-cover">无封面</div>
               </template>
               <a-card-meta :title="album.name" />
@@ -41,7 +41,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { useUserStore } from '@/stores/user'
 import axios from '@/stores/axios'
-import { formatDate } from '@/stores/formatDate'
+import { formatDate, resolveImageUrl } from '@/stores/formatDate'
 import { UserOutlined } from '@ant-design/icons-vue'
 import qs from 'qs' // 引入 qs
 

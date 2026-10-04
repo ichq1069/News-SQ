@@ -6,7 +6,7 @@
           <a-form :model="basicForm" layout="vertical">
             <a-form-item label="">
               <div class="avatar-upload">
-                <a-avatar :size="100" :src="userStore.config.site.url + userStore.user?.avatar" :icon="UserOutlined" />
+                <a-avatar :size="100" :src="resolveImageUrl(userStore.config.site.url, userStore.user?.avatar)" :icon="UserOutlined" />
                 <a-upload name="avatar" :show-upload-list="false" :before-upload="beforeAvatarUpload" :customRequest="handleAvatarChange">
                   <a-button type="link">
                     {{ userStore.user?.avatar ? '更换头像' : '上传头像' }}
@@ -137,6 +137,7 @@ import {
   SafetyOutlined
 } from '@ant-design/icons-vue'
 import { useUserStore } from '@/stores/user'
+import { resolveImageUrl } from '@/stores/formatDate'
 import axios from '@/stores/axios'
 import qs from 'qs'
 

@@ -16,7 +16,7 @@
         </template>
         <Waterfall :list="images" :animationDuration="100" :animationDelay="100" :breakpoints="breakpoints" v-if="images.length">
           <template #default="{ item, index }">
-            <a-image :src="userStore.config.site.url + item.thumb" :preview="{ visible: false }" @click="setImageInfo(item, index)" />
+            <a-image :src="resolveImageUrl(userStore.config.site.url, item.thumb)" :preview="{ visible: false }" @click="setImageInfo(item, index)" />
             <div class="image-item-tags">
               <a-tag v-if="item.album" color="geekblue" class="album-tag" @click.stop="goImageAlbum(item)">图集·{{ item.album.name }}</a-tag>
               <a-tag v-for="tag in item.tags" :key="tag" size="small" @click="clickTag(tag)">
@@ -50,7 +50,7 @@
           <div class="album-grid" v-else>
             <a-card hoverable v-for="album in publicAlbums" :key="album._id" class="album-card" @click="goAlbumPage(album)">
               <template #cover>
-                <img v-if="album.coverImage" :src="userStore.config.site.url + album.coverImage.thumb" class="album-cover" alt="cover" />
+                <img v-if="album.coverImage" :src="resolveImageUrl(userStore.config.site.url, album.coverImage.thumb)" class="album-cover" alt="cover" />
                 <div v-else class="album-cover album-cover-placeholder">暂无封面</div>
                 <a-tag v-if="album.permission === 'restricted'" color="orange" class="restricted-badge">私域</a-tag>
               </template>
@@ -98,6 +98,7 @@ import { message } from 'ant-design-vue'
 import axios from '@/stores/axios'
 import qs from 'qs'
 import { useUserStore } from '@/stores/user'
+import { resolveImageUrl } from '@/stores/formatDate'
 import { Waterfall } from 'vue-waterfall-plugin-next'
 import 'vue-waterfall-plugin-next/dist/style.css'
 import erro404 from '@/assets/404.svg'
