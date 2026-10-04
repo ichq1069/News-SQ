@@ -10,6 +10,6 @@ dns:
 proxy-groups:
   - name: PROXY
     type: select
-    use: []
+    proxies: [DIRECT]
 rules:
-  - MATCH,DIRECT
+  - MATCH,PROXY

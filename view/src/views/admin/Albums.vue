@@ -9,6 +9,7 @@
             <a-select-option value="">全部</a-select-option>
             <a-select-option value="public">公开</a-select-option>
             <a-select-option value="private">私有</a-select-option>
+            <a-select-option value="restricted">私域</a-select-option>
           </a-select>
         </template>
       </a-input-search>
@@ -24,7 +25,7 @@
         </el-table-column>
         <el-table-column label="权限">
           <template #default="{ row }">
-            {{ row.permission === 'public' ? '公开' : '私有' }}
+            {{ { public: '公开', private: '私有', restricted: '私域' }[row.permission] || row.permission }}
           </template>
         </el-table-column>
         <el-table-column prop="imageCount" sortable label="图片数量" />
@@ -63,7 +64,15 @@
           <a-select v-model:value="albumForm.permission">
             <a-select-option value="public">公开</a-select-option>
             <a-select-option value="private">私有</a-select-option>
+            <a-select-option value="restricted">私域</a-select-option>
           </a-select>
+        </a-form-item>
+        <a-form-item v-if="albumForm.permission === 'restricted'" label="访问密码">
+          <a-input-password
+            v-model:value="albumForm.accessPassword"
+            :placeholder="modalType === 'edit' ? '设置或修改访问密码，留空保持不变' : '私域访问密码（可选）'"
+          />
+          <div class="form-hint">访客可凭密码解锁，也可由相册主审批或加入白名单</div>
         </a-form-item>
       </a-form>
     </a-modal>
@@ -100,7 +109,8 @@ const limit = ref(10)
 const albumForm = ref({
   userId: undefined,
   name: '',
-  permission: 'private'
+  permission: 'private',
+  accessPassword: ''
 })
 
 // 表单验证规则
@@ -152,7 +162,8 @@ const showCreateModal = () => {
   albumForm.value = {
     userId: undefined,
     name: '',
-    permission: 'private'
+    permission: 'private',
+    accessPassword: ''
   }
   modalVisible.value = true
 }
@@ -162,7 +173,8 @@ const showEditModal = (record) => {
   modalType.value = 'edit'
   albumForm.value = {
     ...record,
-    userId: record.user._id
+    userId: record.user._id,
+    accessPassword: ''
   }
   modalVisible.value = true
 }
@@ -170,11 +182,13 @@ const showEditModal = (record) => {
 // 处理弹窗确认
 const handleModalOk = async () => {
   try {
+    const payload = { ...albumForm.value }
+    if (!payload.accessPassword) delete payload.accessPassword
     if (modalType.value === 'create') {
-      await axios.post('/api/admin/albums/new', albumForm.value)
+      await axios.post('/api/admin/albums/new', payload)
       message.success('创建相册成功')
     } else {
-      await axios.put(`/api/admin/albums/${albumForm.value._id}`, albumForm.value)
+      await axios.put(`/api/admin/albums/${albumForm.value._id}`, payload)
       message.success('更新相册成功')
     }
     modalVisible.value = false
@@ -217,6 +231,12 @@ onMounted(fetchAlbums)
 <style scoped>
 .admin-albums {
   padding: 24px;
+}
+
+.form-hint {
+  font-size: 12px;
+  color: #999;
+  margin-top: 4px;
 }
 
 .search-area {

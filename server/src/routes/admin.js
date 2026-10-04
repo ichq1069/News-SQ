@@ -11,7 +11,10 @@ import { InviteCode } from '../models/InviteCode.js'
 import crypto from 'crypto'
 import Papa from 'papaparse'
 import { Album } from '../models/Album.js'
+import { AlbumFollow } from '../models/AlbumFollow.js'
+import { AlbumAccessRequest } from '../models/AlbumAccessRequest.js'
 import { StorageGroup } from '../models/StorageGroup.js'
+import bcrypt from 'bcryptjs'
 
 const router = express.Router()
 
@@ -549,6 +552,7 @@ router.post('/albums', auth, checkRole(['admin']), async (req, res) => {
     }
     // 查询相册列表，同时获取图片数量
     const albums = await Album.find(query)
+      .select('-accessPassword')
       .sort({ createdAt: -1 })
       .populate('user', 'username')
       .skip(skip)
@@ -593,9 +597,12 @@ router.post('/users/search', auth, checkRole(['admin']), async (req, res) => {
 // 创建相册
 router.post('/albums/new', auth, checkRole(['admin']), async (req, res) => {
   try {
-    const { userId, name, permission } = req.body
+    const { userId, name, permission, accessPassword } = req.body
     if (!userId || !name || !permission) {
       return res.status(400).json({ error: '用户ID、相册名称和权限为必填项' })
+    }
+    if (!['public', 'private', 'restricted'].includes(permission)) {
+      return res.status(400).json({ error: '无效的权限值' })
     }
     // 验证用户是否存在
     const user = await User.findById(userId)
@@ -606,7 +613,10 @@ router.post('/albums/new', auth, checkRole(['admin']), async (req, res) => {
     const album = new Album({
       user: userId,
       name,
-      permission
+      permission,
+      ...(typeof accessPassword === 'string' && accessPassword.trim()
+        ? { accessPassword: await bcrypt.hash(accessPassword.trim(), 10) }
+        : {})
     })
     await album.save()
     // 返回创建后的相册信息（包含用户信息）
@@ -623,22 +633,38 @@ router.post('/albums/new', auth, checkRole(['admin']), async (req, res) => {
 router.put('/albums/:id', auth, checkRole(['admin']), async (req, res) => {
   try {
     const { id } = req.params
-    const { name, permission } = req.body
+    const { name, permission, accessPassword } = req.body
     // 验证相册是否存在
     const album = await Album.findById(id)
     if (!album) {
       return res.status(404).json({ error: '相册不存在' })
     }
     // 验证权限值是否有效
-    if (permission && !['public', 'private'].includes(permission)) {
+    if (permission && !['public', 'private', 'restricted'].includes(permission)) {
       return res.status(400).json({ error: '无效的权限值' })
     }
+    const prevPermission = album.permission
     // 更新相册信息
     if (name) album.name = name
     if (permission) album.permission = permission
+    if (accessPassword === null) {
+      album.accessPassword = null
+    } else if (typeof accessPassword === 'string' && accessPassword.trim()) {
+      album.accessPassword = await bcrypt.hash(accessPassword.trim(), 10)
+    }
+    // 降级为私有时清理关注与待审批申请
+    if (album.permission === 'private' && prevPermission !== 'private') {
+      await AlbumFollow.deleteMany({ album: album._id })
+      await AlbumAccessRequest.updateMany(
+        { album: album._id, status: 'pending' },
+        { status: 'rejected', decidedAt: new Date() }
+      )
+      album.followerCount = 0
+    }
     await album.save()
     // 返回更新后的相册信息
     const updatedAlbum = await Album.findById(album._id)
+      .select('-accessPassword')
       .populate('user', 'username')
       .lean()
     res.json({ message: '相册更新成功', album: updatedAlbum })

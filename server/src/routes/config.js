@@ -175,14 +175,14 @@ router.post('/upload-watermark', auth, checkRole(['admin']), upload.single('imag
 
 const PROXY_CONTROLLER = process.env.PROXY_CONTROLLER_URL || 'http://127.0.0.1:9090'
 
-// 渲染 mihomo 配置（订阅经 proxy-providers 拉取，组名固定 PROXY）
+// 渲染 mihomo 配置（订阅经 proxy-providers 拉取，组名固定 PROXY，组内始终含 DIRECT 兜底）
 const renderMihomoConfig = (subscribeUrl, secret) => {
   const provider = subscribeUrl
     ? `  airport:\n    type: http\n    url: "${subscribeUrl}"\n    interval: 3600\n    path: ./providers/airport.yaml\n    health-check:\n      enable: true\n      url: http://www.gstatic.com/generate_204\n      interval: 300\n`
     : ''
   const groups = subscribeUrl
-    ? `proxy-groups:\n  - name: PROXY\n    type: select\n    use: [airport]\n`
-    : `proxy-groups:\n  - name: PROXY\n    type: select\n    use: []\n`
+    ? `proxy-groups:\n  - name: PROXY\n    type: select\n    proxies: [DIRECT]\n    use: [airport]\n`
+    : `proxy-groups:\n  - name: PROXY\n    type: select\n    proxies: [DIRECT]\n`
   return [
     'mixed-port: 7890',
     'allow-lan: false',
@@ -193,7 +193,7 @@ const renderMihomoConfig = (subscribeUrl, secret) => {
     'dns:\n  enable: true\n  ipv6: false',
     provider ? `proxy-providers:\n${provider}` : '',
     groups,
-    'rules:\n  - GEOIP,CN,DIRECT\n  - MATCH,PROXY',
+    'rules:\n  - MATCH,PROXY',
     ''
   ].filter(line => line !== '').join('\n')
 }

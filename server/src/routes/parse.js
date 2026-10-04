@@ -38,19 +38,23 @@ const guessPlatform = (raw) => {
   return host || 'other'
 }
 
-const normalizeResult = (data, shareUrl) => ({
-  platform: guessPlatform(shareUrl),
-  title: data.title || '',
-  author: typeof data.author === 'object'
-    ? (data.author?.nickname || data.author?.name || '')
-    : (data.author || ''),
-  videoUrl: data.video_url || data.videoUrl || '',
-  coverUrl: data.cover_url || data.coverUrl || '',
-  images: (Array.isArray(data.images) ? data.images : [])
-    .map(i => (typeof i === 'string' ? i : (i?.url || i?.src || '')))
-    .filter(Boolean),
-  musicUrl: data.music_url || ''
-})
+const normalizeResult = (data, shareUrl) => {
+  // 上游响应可能带 {code,data,msg} 包装层
+  const payload = (data && typeof data.data === 'object' && data.data !== null) ? data.data : data
+  return {
+    platform: guessPlatform(shareUrl),
+    title: payload.title || '',
+    author: typeof payload.author === 'object'
+      ? (payload.author?.nickname || payload.author?.name || '')
+      : (payload.author || ''),
+    videoUrl: payload.video_url || payload.videoUrl || '',
+    coverUrl: payload.cover_url || payload.coverUrl || '',
+    images: (Array.isArray(payload.images) ? payload.images : [])
+      .map(i => (typeof i === 'string' ? i : (i?.url || i?.src || '')))
+      .filter(Boolean),
+    musicUrl: payload.music_url || ''
+  }
+}
 
 const getParseBase = async () => {
   const config = await Config.findOne()

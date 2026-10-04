@@ -55,7 +55,10 @@ instance.interceptors.response.use(response => {
   return response
 }, error => {
   const config = JSON.parse(localStorage.getItem('stb')) || {}
-  if (!config?.site?.anonymousUpload && error.response?.status === 401) {
+  // 公开接口的 401 是业务语义（私域未授权/密码验证），由页面局部处理，不清除登录态
+  const reqUrl = String(error.config?.url || '')
+  const isPublicApi = reqUrl.startsWith('/api/public/')
+  if (!config?.site?.anonymousUpload && error.response?.status === 401 && !isPublicApi) {
     localStorage.removeItem('stb')
     location.href = '/login'
   }
