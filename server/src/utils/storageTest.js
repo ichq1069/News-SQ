@@ -250,7 +250,11 @@ const testWebdav = async (cfg) => {
 }
 
 const testTelegram = async (cfg) => {
+  if (cfg.proxy && !/^https?:\/\//i.test(cfg.proxy)) {
+    throw new Error('代理仅支持 http:// 或 https:// 格式，本地代理示例：http://127.0.0.1:7890')
+  }
   const bot = new TelegramBot(cfg.botToken, {
+    baseApiUrl: cfg.baseApiUrl || undefined,
     request: {
       timeout: (cfg.timeout || 30) * 1000,
       proxy: cfg.proxy,
@@ -261,7 +265,8 @@ const testTelegram = async (cfg) => {
   if (cfg.chatId) {
     await bot.getChat(cfg.chatId)
   }
-  return `Bot @${me.username} 有效${cfg.chatId ? '，chatId 可访问' : ''}`
+  const viaProxy = cfg.proxy ? `，经代理 ${cfg.proxy}` : ''
+  return `Bot @${me.username} 有效${cfg.chatId ? '，chatId 可访问' : ''}${viaProxy}`
 }
 
 const testGithub = async (cfg) => {

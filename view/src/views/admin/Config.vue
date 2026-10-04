@@ -394,8 +394,11 @@
               <a-form-item label="连接超时时间">
                 <a-input v-model:value="activeSource.telegram.timeout" placeholder="输入连接超时时间，默认为 30 秒" />
               </a-form-item>
-              <a-form-item label="代理地址">
-                <a-input v-model:value="activeSource.telegram.proxy" placeholder="输入代理地址" />
+              <a-form-item label="API 地址（可选）">
+                <a-input v-model:value="activeSource.telegram.baseApiUrl" placeholder="默认官方 https://api.telegram.org，可填自建或反代地址" />
+              </a-form-item>
+              <a-form-item label="代理地址（可选）">
+                <a-input v-model:value="activeSource.telegram.proxy" placeholder="本地代理示例：http://127.0.0.1:7890（仅支持 http/https，留空直连）" />
               </a-form-item>
             </template>
             <template v-if="activeSource.type === 'github'">
@@ -696,6 +699,10 @@ const ensureActiveSourceCfg = () => {
   const source = activeSource.value
   if (source && !source[source.type]) {
     source[source.type] = {}
+  }
+  if (source && source.type === 'telegram') {
+    if (source.telegram.proxy === undefined) source.telegram.proxy = ''
+    if (source.telegram.baseApiUrl === undefined) source.telegram.baseApiUrl = ''
   }
 }
 

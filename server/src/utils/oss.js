@@ -549,12 +549,16 @@ export const deleteFromWebdav = async (filePath, storageOverride) => {
 export const uploadToTelegram = async (filePath, key, user, storageOverride) => {
   try {
     const storage = storageOverride || (await Config.findOne()).storage
-    const { botToken, polling, timeout, proxy, chatId } = storage.telegram
+    const { botToken, polling, timeout, proxy, chatId, baseApiUrl } = storage.telegram
+    if (proxy && !/^https?:\/\//i.test(proxy)) {
+      throw new Error('代理仅支持 http:// 或 https:// 格式，本地代理示例：http://127.0.0.1:7890')
+    }
     // 创建bot实例，添加更多网络配置
     const bot = new TelegramBot(botToken, {
       polling,  // 禁用轮询
+      baseApiUrl: baseApiUrl || undefined,
       request: {
-        timeout: timeout * 1000,  // 设置超时时间为30秒
+        timeout: timeout * 1000,
         proxy,  // 使用代理
         agentOptions: {
           keepAlive: true,

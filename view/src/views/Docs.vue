@@ -246,6 +246,34 @@
               <h3>响应码说明</h3>
               <a-table :columns="codeColumns" :data-source="albumCodes" :pagination="false" />
             </a-collapse-panel>
+            <a-collapse-panel key="batchSetImagePublic" header="批量设置图片公开状态">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/auth/images/public/batch</a-descriptions-item>
+                <a-descriptions-item label="请求方式">PATCH</a-descriptions-item>
+                <a-descriptions-item label="接口说明">一次将多张图片设为公开或私密，单次最多 200 张</a-descriptions-item>
+                <a-descriptions-item label="需要认证">是</a-descriptions-item>
+              </a-descriptions>
+              <h3>请求参数</h3>
+              <a-table :columns="paramColumns" :data-source="batchPublicParams" :pagination="false" />
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="batchPublicResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="albumCodes" :pagination="false" />
+            </a-collapse-panel>
+            <a-collapse-panel key="batchDeleteImages" header="批量删除图片">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/auth/images/delete/batch</a-descriptions-item>
+                <a-descriptions-item label="请求方式">POST</a-descriptions-item>
+                <a-descriptions-item label="接口说明">一次删除多张图片（含存储文件），单次最多 200 张，逐张执行并返回失败明细</a-descriptions-item>
+                <a-descriptions-item label="需要认证">是</a-descriptions-item>
+              </a-descriptions>
+              <h3>请求参数</h3>
+              <a-table :columns="paramColumns" :data-source="batchDeleteParams" :pagination="false" />
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="batchDeleteResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="albumCodes" :pagination="false" />
+            </a-collapse-panel>
             <a-collapse-panel key="publicUserAlbums" header="用户公开相册列表">
               <a-descriptions bordered>
                 <a-descriptions-item label="接口路径">/api/public/users/:userId/albums</a-descriptions-item>
@@ -1802,6 +1830,26 @@ const batchMoveImageParams = [
 const batchMoveImageResponse = [
   { key: '1', field: 'message', type: 'string', description: '操作结果提示' },
   { key: '2', field: 'modified', type: 'number', description: '实际移动的图片数量' },
+]
+
+const batchPublicParams = [
+  { key: '1', name: 'imageIds', type: 'array', required: '是', description: '图片ID数组，1-200 个' },
+  { key: '2', name: 'isPublic', type: 'boolean', required: '是', description: 'true 公开到图片广场，false 设为私密' },
+]
+
+const batchPublicResponse = [
+  { key: '1', field: 'message', type: 'string', description: '操作结果提示' },
+  { key: '2', field: 'modified', type: 'number', description: '实际更新的图片数量' },
+]
+
+const batchDeleteParams = [
+  { key: '1', name: 'imageIds', type: 'array', required: '是', description: '图片ID数组，1-200 个' },
+]
+
+const batchDeleteResponse = [
+  { key: '1', field: 'message', type: 'string', description: '操作结果提示' },
+  { key: '2', field: 'deleted', type: 'number', description: '实际删除的图片数量' },
+  { key: '3', field: 'errors', type: 'array', description: '删除失败的明细列表' },
 ]
 
 const messageResponse = [

@@ -1,5 +1,6 @@
 import express from 'express'
 import jwt from 'jsonwebtoken'
+import mongoose from 'mongoose'
 import { User } from '../models/User.js'
 import { auth } from '../middleware/auth.js'
 import { Config } from '../models/Config.js'
@@ -11,6 +12,9 @@ import { VerificationCode } from '../models/VerificationCode.js'
 import { Album } from '../models/Album.js'
 
 const router = express.Router()
+
+// 过滤出合法的图片ID，避免非法 ObjectId 触发 500
+const pickImageIds = (imageIds) => (Array.isArray(imageIds) ? imageIds.filter(id => mongoose.isValidObjectId(id)) : [])
 
 // 获取站点配置
 router.post('/config', async (req, res) => {
@@ -591,8 +595,9 @@ router.delete('/albums/:id', auth, async (req, res) => {
 // 批量移动图片到相册（albumId 传 null 移出为独立图片）
 router.patch('/images/album/batch', auth, async (req, res) => {
   try {
-    const { imageIds, albumId } = req.body
-    if (!Array.isArray(imageIds) || imageIds.length === 0) {
+    const { albumId } = req.body
+    const imageIds = pickImageIds(req.body.imageIds)
+    if (imageIds.length === 0) {
       return res.status(400).json({ error: '请选择要移动的图片' })
     }
     if (imageIds.length > 200) {
@@ -681,6 +686,67 @@ router.patch('/images/:id/public', auth, async (req, res) => {
     image.isPublic = isPublic
     await image.save()
     res.json({ message: isPublic ? '图片已公开到图片广场' : '图片已设为私密', isPublic: image.isPublic })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 批量设置图片公开状态
+router.patch('/images/public/batch', auth, async (req, res) => {
+  try {
+    const { isPublic } = req.body
+    const imageIds = pickImageIds(req.body.imageIds)
+    if (imageIds.length === 0) {
+      return res.status(400).json({ error: '请选择要操作的图片' })
+    }
+    if (imageIds.length > 200) {
+      return res.status(400).json({ error: '单次最多操作 200 张图片' })
+    }
+    if (typeof isPublic !== 'boolean') {
+      return res.status(400).json({ error: 'isPublic 必须为布尔值' })
+    }
+    const result = await Image.updateMany(
+      { _id: { $in: imageIds }, user: req.user._id },
+      { isPublic }
+    )
+    res.json({
+      message: `已将 ${result.modifiedCount} 张图片${isPublic ? '公开到图片广场' : '设为私密'}`,
+      modified: result.modifiedCount
+    })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 批量删除图片
+router.post('/images/delete/batch', auth, async (req, res) => {
+  try {
+    const imageIds = pickImageIds(req.body.imageIds)
+    if (imageIds.length === 0) {
+      return res.status(400).json({ error: '请选择要删除的图片' })
+    }
+    if (imageIds.length > 200) {
+      return res.status(400).json({ error: '单次最多删除 200 张图片' })
+    }
+    const images = await Image.find({ _id: { $in: imageIds }, user: req.user._id })
+    if (images.length === 0) {
+      return res.status(404).json({ error: '图片不存在或无权操作' })
+    }
+    let deleted = 0
+    const errors = []
+    for (const image of images) {
+      try {
+        await deleteImage(image, image._id)
+        deleted++
+      } catch ({ message }) {
+        errors.push(`${image.filename}: ${message}`)
+      }
+    }
+    res.json({
+      message: `已删除 ${deleted} 张图片${errors.length ? `，${errors.length} 张失败` : ''}`,
+      deleted,
+      errors
+    })
   } catch ({ message }) {
     res.status(500).json({ error: message })
   }

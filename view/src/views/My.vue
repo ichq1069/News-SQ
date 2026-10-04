@@ -46,14 +46,48 @@
             {{ selectedAlbum ? selectedAlbum.name : '独立图片' }}
             <small v-if="selectedAlbum">({{ selectedAlbum.permission === 'public' ? '公开' : '私有' }})</small>
           </span>
-          <a-button v-if="selectedAlbum" type="primary" @click="showAddImagesModal">添加图片</a-button>
+          <span v-if="selectedAlbum" class="heading-actions">
+            <a-button @click="showAddImagesModal">添加图片</a-button>
+            <a-button :type="manageMode ? 'default' : 'primary'" :danger="manageMode" @click="toggleManageMode">
+              {{ manageMode ? '退出管理' : '管理图片' }}
+            </a-button>
+          </span>
         </h2>
+        <div v-if="manageMode" class="manage-toolbar">
+          <a-checkbox :checked="isAllSelected" @change="onSelectAllChange">全选本页</a-checkbox>
+          <span class="manage-count">已选 {{ selectedIds.length }} / {{ images.length }} 张</span>
+          <a-space wrap>
+            <a-button size="small" :disabled="!selectedIds.length" @click="batchMoveOut">移出相册</a-button>
+            <a-dropdown>
+              <a-button size="small" :disabled="!selectedIds.length">移动到<DownOutlined /></a-button>
+              <template #overlay>
+                <a-menu @click="handleBatchMoveMenu">
+                  <a-menu-item v-for="al in moveTargetAlbums" :key="al._id">{{ al.name }}</a-menu-item>
+                </a-menu>
+              </template>
+            </a-dropdown>
+            <a-button size="small" :disabled="!selectedIds.length" @click="batchSetPublic(true)">公开</a-button>
+            <a-button size="small" :disabled="!selectedIds.length" @click="batchSetPublic(false)">私密</a-button>
+            <a-button size="small" danger :disabled="!selectedIds.length" @click="batchDeleteImages">删除</a-button>
+            <a-button size="small" :disabled="!selectedIds.length" @click="clearSelect">取消选择</a-button>
+          </a-space>
+        </div>
         <a-empty v-if="images.length === 0 && !loadingImages" description="暂无图片" />
         <div v-else class="image-grid">
-          <div v-for="image in images" :key="image._id" class="image-item">
+          <div v-for="image in images" :key="image._id" class="image-item" :class="{ 'is-selected': selectedIds.includes(image._id) }">
             <a-card hoverable>
               <template #cover>
-                <a-image :src="userStore.config.site.url + image.thumb" :preview="{ visible: false }" @click="showImageInfo(image)" />
+                <div class="cover-wrap" @click="manageMode && toggleSelect(image)">
+                  <a-checkbox
+                    v-if="manageMode"
+                    class="select-check"
+                    :checked="selectedIds.includes(image._id)"
+                    @click.stop
+                    @change="toggleSelect(image)"
+                  />
+                  <a-image v-if="!manageMode" :src="userStore.config.site.url + image.thumb" :preview="{ visible: false }" @click="showImageInfo(image)" />
+                  <img v-else :src="userStore.config.site.url + image.thumb" :alt="image.filename" class="cover-img" />
+                </div>
               </template>
               <a-card-meta>
                 <template #title>{{ image.filename }}</template>
@@ -182,7 +216,7 @@
 
 <script setup>
 import qs from 'qs'
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { message, Modal } from 'ant-design-vue'
 import { formatDate, formatFileSize, copyImages, copyText } from '@/stores/formatDate'
 import { UploadOutlined, DeleteOutlined, LinkOutlined, DownOutlined } from '@ant-design/icons-vue'
@@ -372,7 +406,93 @@ const selectAlbum = (album) => {
   current.value = 1
   total.value = 0
   images.value = []
+  manageMode.value = false
+  selectedIds.value = []
   getMyImages()
+}
+
+// 相册图片管理模式：多选增删改查
+const manageMode = ref(false)
+const selectedIds = ref([])
+const isAllSelected = computed(() => images.value.length > 0 && images.value.every(img => selectedIds.value.includes(img._id)))
+const moveTargetAlbums = computed(() => albums.value.filter(al => al._id !== selectedAlbum.value?._id))
+
+const toggleManageMode = () => {
+  manageMode.value = !manageMode.value
+  selectedIds.value = []
+}
+
+const toggleSelect = (image) => {
+  if (!manageMode.value) return
+  const idx = selectedIds.value.indexOf(image._id)
+  if (idx === -1) {
+    selectedIds.value.push(image._id)
+  } else {
+    selectedIds.value.splice(idx, 1)
+  }
+}
+
+const onSelectAllChange = (e) => {
+  const pageIds = images.value.map(img => img._id)
+  if (e.target.checked) {
+    selectedIds.value = Array.from(new Set([...selectedIds.value, ...pageIds]))
+  } else {
+    const pageSet = new Set(pageIds)
+    selectedIds.value = selectedIds.value.filter(id => !pageSet.has(id))
+  }
+}
+
+const clearSelect = () => {
+  selectedIds.value = []
+}
+
+const runBatchAction = async (request) => {
+  try {
+    const { data } = await request
+    message.success(data.message)
+    selectedIds.value = []
+    getMyImages()
+    getMyAlbums()
+  } catch ({ response }) {
+    message.error(response?.data?.error || '操作失败')
+  }
+}
+
+const batchMoveOut = () => {
+  if (!selectedIds.value.length) return
+  runBatchAction(axios.patch('/api/auth/images/album/batch', {
+    imageIds: selectedIds.value,
+    albumId: null
+  }))
+}
+
+const handleBatchMoveMenu = ({ key }) => {
+  if (!selectedIds.value.length) return
+  runBatchAction(axios.patch('/api/auth/images/album/batch', {
+    imageIds: selectedIds.value,
+    albumId: key
+  }))
+}
+
+const batchSetPublic = (isPublic) => {
+  if (!selectedIds.value.length) return
+  runBatchAction(axios.patch('/api/auth/images/public/batch', {
+    imageIds: selectedIds.value,
+    isPublic
+  }))
+}
+
+const batchDeleteImages = () => {
+  if (!selectedIds.value.length) return
+  Modal.confirm({
+    title: '确认删除',
+    content: `确定要删除选中的 ${selectedIds.value.length} 张图片吗？删除后不可恢复。`,
+    async onOk () {
+      await runBatchAction(axios.post('/api/auth/images/delete/batch', {
+        imageIds: selectedIds.value
+      }))
+    }
+  })
 }
 
 const copyAlbumShare = (event, album) => {
@@ -560,6 +680,56 @@ onMounted(() => {
 
 .image-item {
   width: 100%;
+}
+
+.image-item.is-selected :deep(.ant-card) {
+  border-color: #1677ff;
+  box-shadow: 0 0 0 1px #1677ff;
+}
+
+.cover-wrap {
+  position: relative;
+  height: 100%;
+}
+
+.cover-wrap .cover-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.select-check {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  padding: 2px 4px;
+  background: #fff;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.manage-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  background: #fafafa;
+  border: 1px solid #f0f0f0;
+  border-radius: 6px;
+}
+
+.manage-count {
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+}
+
+.heading-actions {
+  display: flex;
+  gap: 8px;
 }
 
 .image-info {
