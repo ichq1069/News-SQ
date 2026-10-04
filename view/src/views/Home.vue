@@ -606,6 +606,8 @@ const uploadImage = async (file, onProgress) => {
     }
     const isTourist = config?.site?.anonymousUpload && !token ? '/api/tourist/upload' : '/api/upload'
     const { data } = await axios.post(isTourist, formData, {
+      // 云端转存（telegram 等）可能超过全局 10s 超时，上传单独放宽到 120s
+      timeout: 120000,
       onUploadProgress: (e) => {
         if (onProgress) {
           onProgress({ percent: Math.round((e.loaded / e.total) * 100) })
