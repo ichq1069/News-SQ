@@ -79,7 +79,7 @@
               <a-descriptions bordered>
                 <a-descriptions-item label="接口路径">/api/auth/images/:id/public</a-descriptions-item>
                 <a-descriptions-item label="请求方式">PATCH</a-descriptions-item>
-                <a-descriptions-item label="接口说明">设置图片是否公开到图片广场与公开相册分享页</a-descriptions-item>
+                <a-descriptions-item label="接口说明">设置图片是否公开到图片广场</a-descriptions-item>
                 <a-descriptions-item label="需要认证">是</a-descriptions-item>
               </a-descriptions>
               <h3>请求参数</h3>
@@ -264,7 +264,7 @@
               <a-descriptions bordered>
                 <a-descriptions-item label="接口路径">/api/public/albums/:albumId/images</a-descriptions-item>
                 <a-descriptions-item label="请求方式">POST</a-descriptions-item>
-                <a-descriptions-item label="接口说明">获取公开相册内的图片列表（仅返回 isPublic=true 的图片），无需认证</a-descriptions-item>
+                <a-descriptions-item label="接口说明">获取公开相册内的图片列表（相册公开即可见全部图片），无需认证</a-descriptions-item>
                 <a-descriptions-item label="需要认证">否</a-descriptions-item>
               </a-descriptions>
               <h3>请求参数</h3>
@@ -278,7 +278,7 @@
               <a-descriptions bordered>
                 <a-descriptions-item label="接口路径">/api/public/albums</a-descriptions-item>
                 <a-descriptions-item label="请求方式">POST</a-descriptions-item>
-                <a-descriptions-item label="接口说明">图片广场按图集浏览：列出全站至少含一张公开图片的公开相册，无需认证</a-descriptions-item>
+                <a-descriptions-item label="接口说明">图片广场按图集浏览：列出全站至少含一张图片的公开相册，无需认证</a-descriptions-item>
                 <a-descriptions-item label="需要认证">否</a-descriptions-item>
               </a-descriptions>
               <h3>请求参数</h3>

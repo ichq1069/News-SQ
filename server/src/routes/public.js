@@ -43,7 +43,7 @@ router.post('/users/:userId/albums', async (req, res) => {
   }
 })
 
-// 全站公开图集列表（广场按图集浏览），仅返回至少含一张公开图片的公开相册
+// 全站公开图集列表（广场按图集浏览），返回至少含一张图片的公开相册
 router.post('/albums', async (req, res) => {
   try {
     const { page = 1, limit = 12, keyword } = req.body
@@ -59,10 +59,10 @@ router.post('/albums', async (req, res) => {
       { $match: match },
       { $sort: { createdAt: -1 } },
       { $lookup: { from: 'images', localField: '_id', foreignField: 'album', as: 'imgDocs' } },
-      { $match: { 'imgDocs.isPublic': true } },
+      { $match: { 'imgDocs.0': { $exists: true } } },
       {
         $addFields: {
-          imageCount: { $size: { $filter: { input: '$imgDocs', as: 'img', cond: '$$img.isPublic' } } }
+          imageCount: { $size: '$imgDocs' }
         }
       },
       { $project: { imgDocs: 0 } },
@@ -97,14 +97,14 @@ router.post('/albums/:albumId/images', async (req, res) => {
     if (!album || album.permission !== 'public') {
       return res.status(404).json({ error: '相册不存在或不是公开相册' })
     }
-    // 获取相册内的图片列表（过滤用户设为私密的图片）
-    const images = await Image.find({ album: albumId, isPublic: true })
+    // 获取相册内的图片列表（相册公开即分享授权，不再按图片 isPublic 过滤）
+    const images = await Image.find({ album: albumId })
       .sort({ date: -1 })
       .select('url thumb type tags')
       .skip(skip)
       .limit(limitMath)
       .exec()
-    const total = await Image.countDocuments({ album: albumId, isPublic: true })
+    const total = await Image.countDocuments({ album: albumId })
     res.json({ images, total, album })
   } catch (error) {
     res.status(500).json({ error: error.message })

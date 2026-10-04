@@ -2,7 +2,7 @@
   <div class="app">
     <div class="app-header">
       <div class="app-header-left">
-        <div class="hamburger" @click="isMenuActive = !isMenuActive">
+        <div class="hamburger" v-if="!isStandalone" @click="isMenuActive = !isMenuActive">
           <MenuOutlined />
         </div>
       </div>
@@ -39,9 +39,9 @@
     </div>
     <a-config-provider :locale="zhCN">
       <!-- 遮罩 -->
-      <div class="mask" :class="{ 'mask-active': isMenuActive }" @click="isMenuActive = false"></div>
+      <div v-if="!isStandalone" class="mask" :class="{ 'mask-active': isMenuActive }" @click="isMenuActive = false"></div>
       <!-- 菜单 -->
-      <div class="menu" :class="{ 'menu-active': isMenuActive }">
+      <div v-if="!isStandalone" class="menu" :class="{ 'menu-active': isMenuActive }">
         <div class="logo">
           <router-link to="/">
             {{ userStore.config?.site?.title }}
@@ -81,7 +81,7 @@
           </a-menu-item>
         </a-menu>
       </div>
-      <div :class="['content', selectedKeys]">
+      <div :class="['content', selectedKeys, { standalone: isStandalone }]">
         <router-view />
       </div>
       <div class="footer">
@@ -117,6 +117,8 @@ const router = useRouter()
 const userStore = useUserStore()
 const selectedKeys = ref(['home'])
 const isMenuActive = ref(false)
+// /user/ 分享页与个人主页：隐藏侧边栏，作为独立单页展示
+const isStandalone = computed(() => route.path.startsWith('/user/'))
 const userIp = ref({
   ipv4: '',
   ipv6: ''
@@ -286,6 +288,10 @@ onMounted(async () => {
 .content {
   padding: 50px 0 44px 200px;
   margin-bottom: 50px;
+}
+
+.content.standalone {
+  padding-left: 0;
 }
 
 .footer {

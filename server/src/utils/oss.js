@@ -565,7 +565,7 @@ export const uploadToTelegram = async (filePath, key, user, storageOverride) => 
     })
     // 使用 sendPhoto 方法上传图片
     const result = await bot.sendPhoto(chatId, filePath, {
-      caption: `文件名: ${key}\n上传用户: ${user.username}\n用户ID: ${user._id}`,
+      caption: `文件名: ${key}\n上传用户: ${user?.username || '游客'}\n用户ID: ${user?._id || '-'}`,
       parse_mode: 'HTML'
     })
     // 获取文件信息

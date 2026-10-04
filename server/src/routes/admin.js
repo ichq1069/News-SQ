@@ -134,7 +134,7 @@ router.patch('/users/:id', auth, checkRole(['admin']), async (req, res) => {
         return res.status(403).json({ error: '无法修改创始人状态' })
       }
       // 创始人只允许通过此接口修改用户名、邮箱、头像、密码
-      const founderAllowedUpdates = ['username', 'email', 'avatar', 'password']
+      const founderAllowedUpdates = ['username', 'email', 'avatar', 'password', 'storageGroupId']
       const founderActualUpdates = {}
       Object.keys(actualUpdates).forEach(key => {
         if (founderAllowedUpdates.includes(key)) {

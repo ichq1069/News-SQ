@@ -518,7 +518,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
         try {
           url = await uploadToR2(`${uploadPath}${processedFilename}`, storage)
         } catch (error) {
-          throw new Error('R2上传失败:', error)
+          throw new Error(`R2上传失败:${error?.message || error}`)
         }
         break
       case 'qiniu':
@@ -533,7 +533,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
             url = urlInfo
           }
         } catch (error) {
-          throw new Error('七牛上传失败:', error)
+          throw new Error(`七牛上传失败:${error?.message || error}`)
         }
         break
       case 'upyun':
@@ -545,7 +545,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
             url = urlInfo
           }
         } catch (error) {
-          throw new Error('又拍云上传失败:', error)
+          throw new Error(`又拍云上传失败:${error?.message || error}`)
         }
         break
       case 'sftp':
@@ -557,7 +557,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
             url = urlInfo
           }
         } catch (error) {
-          throw new Error('SFTP上传失败:', error)
+          throw new Error(`SFTP上传失败:${error?.message || error}`)
         }
         break
       case 'ftp':
@@ -569,7 +569,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
             url = urlInfo
           }
         } catch (error) {
-          throw new Error('FTP上传失败:', error)
+          throw new Error(`FTP上传失败:${error?.message || error}`)
         }
         break
       case 'webdav':
@@ -581,7 +581,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
             url = urlInfo
           }
         } catch (error) {
-          throw new Error('WebDAV上传失败:', error)
+          throw new Error(`WebDAV上传失败:${error?.message || error}`)
         }
         break
       case 'telegram':
@@ -592,7 +592,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
             filePath = urlInfo.fileId
           }
         } catch (error) {
-          throw new Error('Telegram上传失败:', error)
+          throw new Error(`Telegram上传失败:${error?.message || error}`)
         }
         break
       case 'github':
@@ -603,7 +603,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
             url = urlInfo
           }
         } catch (error) {
-          throw new Error('Github上传失败:', error)
+          throw new Error(`Github上传失败:${error?.message || error}`)
         }
         break
       default:
