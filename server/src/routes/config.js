@@ -1,5 +1,7 @@
 import express from 'express'
 import multer from 'multer'
+import http from 'http'
+import https from 'https'
 import path from 'path'
 import { auth } from '../middleware/auth.js'
 import { checkRole } from '../middleware/checkRole.js'
@@ -211,7 +213,7 @@ const renderMihomoConfig = (subscribeUrl, secret) => {
     : `proxy-groups:\n  - name: PROXY\n    type: select\n    proxies: [DIRECT]\n`
   return [
     'mixed-port: 7890',
-    'allow-lan: false',
+    'allow-lan: true',
     'mode: rule',
     'log-level: info',
     `external-controller: 0.0.0.0:9090`,
@@ -250,6 +252,47 @@ const reloadProxyService = async (yamlPayload) => {
     return { ok: false, unreachable: true, error: `代理服务不可达：${error.message}` }
   }
 }
+
+// 探测代理地址是否支持 HTTP CONNECT 隧道（Telegram 等 HTTPS 出站依赖此能力）
+const probeConnect = (proxyAddr) => new Promise((resolve) => {
+  let target
+  try {
+    target = new URL(proxyAddr)
+  } catch {
+    return resolve({ ok: false, error: '代理地址格式无效，应形如 http://proxy:7890' })
+  }
+  const isTls = target.protocol === 'https:'
+  const port = Number(target.port || (isTls ? 443 : 80))
+  const mod = isTls ? https : http
+  const req = mod.request({
+    host: target.hostname,
+    port,
+    method: 'CONNECT',
+    path: 'api.telegram.org:443',
+    headers: { Host: 'api.telegram.org:443' },
+    timeout: 6000
+  })
+  const fail = (error) => resolve({ ok: false, error })
+  req.on('connect', (resp, socket) => {
+    socket.destroy()
+    if (resp.statusCode === 200) {
+      resolve({ ok: true })
+    } else {
+      fail(`CONNECT 被代理拒绝（HTTP ${resp.statusCode}），该地址大概率是网站反代而非标准 HTTP 代理`)
+    }
+  })
+  req.on('response', (resp) => {
+    fail(`代理对 CONNECT 返回 HTTP ${resp.statusCode}，该地址不支持隧道，应填标准代理地址（形如 http://proxy:7890）`)
+  })
+  req.on('timeout', () => { req.destroy(); fail('CONNECT 探测超时') })
+  req.on('error', (error) => {
+    const hint = /altnames|certificate/i.test(error.message)
+      ? '该地址返回的证书与隧道目标不符，通常是填了网站反代而非标准 HTTP 代理'
+      : error.message
+    fail(`CONNECT 探测失败：${hint}`)
+  })
+  req.end()
+})
 
 // 读取代理配置
 router.get('/proxy-config', auth, checkRole(['admin']), async (req, res) => {
@@ -309,6 +352,13 @@ router.post('/proxy/test', auth, checkRole(['admin']), async (req, res) => {
     if (!config?.proxy?.enabled) {
       return res.status(400).json({ error: '本地代理未启用' })
     }
+    // 先探测本地代理地址的 CONNECT 隧道能力（Telegram 上传走这里）
+    const connect = config?.proxy?.localAddress
+      ? await probeConnect(config.proxy.localAddress)
+      : { ok: true }
+    if (!connect.ok) {
+      return res.status(400).json({ error: `代理地址 ${config.proxy.localAddress} 不可用：${connect.error}` })
+    }
     const probeUrl = `https://www.gstatic.com/generate_204`
     const resp = await fetch(
       `${PROXY_CONTROLLER}/proxies/PROXY/delay?timeout=5000&url=${encodeURIComponent(probeUrl)}`,
@@ -319,9 +369,9 @@ router.post('/proxy/test', auth, checkRole(['admin']), async (req, res) => {
       return res.status(400).json({ error: `代理探测失败(${resp.status}): ${text.slice(0, 200)}` })
     }
     const data = await resp.json()
-    const result = { ok: true, delay: data.delay, at: new Date() }
+    const result = { ok: true, delay: data.delay, connectOk: true, at: new Date() }
     await Config.findOneAndUpdate({}, { $set: { 'proxy.lastTestResult': result } }, { upsert: true })
-    res.json({ message: `代理出口连通正常，延迟 ${data.delay}ms`, result })
+    res.json({ message: `代理出口连通正常，隧道与延迟均可用（延迟 ${data.delay}ms）`, result })
   } catch ({ message }) {
     res.status(500).json({ error: `代理探测失败：${message}` })
   }

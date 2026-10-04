@@ -5,6 +5,19 @@
       <p class="ant-upload-hint">
         您单次最多可以上传{{ userStore.config?.upload?.concurrentUploads }}张图片, 最大文件大小：{{ userStore.config?.upload?.maxSize }}MB
         <span v-if="activeStorageName" class="storage-source-badge">存储源：{{ activeStorageName }}</span>
+        <a-select
+          v-if="isAdmin && storageSources.length > 1"
+          :value="defaultSourceId"
+          size="small"
+          class="storage-switch"
+          :loading="switchingSource"
+          title="切换站点默认存储源（组绑定的用户不受影响）"
+          @change="handleDefaultSourceSwitch"
+        >
+          <a-select-option v-for="s in storageSources" :key="s.id" :value="s.id">
+            默认源：{{ s.name }}
+          </a-select-option>
+        </a-select>
       </p>
       <!-- 上传区域 -->
       <a-upload-dragger :beforeUpload="beforeUpload" :accept="formats" multiple :maxCount="userStore.config?.upload?.concurrentUploads" :showUploadList="false">
@@ -237,10 +250,12 @@ const fetchMyAlbums = async () => {
 onMounted(() => {
   fetchMyAlbums()
   checkParseEnabled()
+  fetchAdminSources()
 })
 watch(() => userStore.token, () => {
   uploadAlbumId.value = undefined
   fetchMyAlbums()
+  fetchAdminSources()
 })
 
 // ===== 链接解析存入 =====
@@ -418,6 +433,44 @@ const activeStorageName = computed(() => {
   return source?.name || ''
 })
 
+// 管理员在上传区直接切换站点默认存储源
+const isAdmin = computed(() => userStore.user?.role === 'admin')
+const storageSources = ref([])
+const defaultSourceId = ref('')
+const switchingSource = ref(false)
+
+const fetchAdminSources = async () => {
+  if (!isAdmin.value) {
+    storageSources.value = []
+    defaultSourceId.value = ''
+    return
+  }
+  try {
+    const { data } = await axios.post('/api/admin/config')
+    storageSources.value = (data.storage?.sources || [])
+      .filter(s => s.enabled !== false)
+      .map(s => ({ id: s.id, name: s.name || s.type }))
+    defaultSourceId.value = data.storage?.defaultSourceId || storageSources.value[0]?.id || ''
+  } catch {
+    storageSources.value = []
+  }
+}
+
+const handleDefaultSourceSwitch = async (sourceId) => {
+  switchingSource.value = true
+  try {
+    const { data } = await axios.patch('/api/admin/config/default-source', { sourceId })
+    defaultSourceId.value = data.source.id
+    message.success(`站点默认存储源已切换为「${data.source.name}」，即时生效`)
+    const info = await axios.post('/api/auth/info')
+    userStore.user = info.data
+  } catch (error) {
+    message.error(error.response?.data?.error || '切换默认存储源失败')
+  } finally {
+    switchingSource.value = false
+  }
+}
+
 // 生成MIME类型字符串
 const formats = computed(() => {
   const allowedFormats = userStore.config?.upload?.allowedFormats
@@ -589,6 +642,13 @@ const uploadSingleFile = async (file) => {
   color: #1677ff;
   background: #e6f4ff;
   border-radius: 10px;
+}
+
+.storage-switch {
+  margin-left: 8px;
+  min-width: 150px;
+  font-size: 12px;
+  vertical-align: middle;
 }
 
 .upload-visibility {
