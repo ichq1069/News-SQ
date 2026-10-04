@@ -86,6 +86,11 @@ const imageSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  // 解析存入时的原始外链（转换/转存前的来源地址），手动上传为空
+  originUrl: {
+    type: String,
+    default: null
+  },
   // 上传时使用的存储源 id，删除时按该源处理；旧数据为空
   storageSourceId: {
     type: String,

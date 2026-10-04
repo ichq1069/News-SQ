@@ -138,7 +138,7 @@
         <a-textarea
           v-model:value="parseUrl"
           :rows="3"
-          placeholder="粘贴短视频分享链接，例如 https://v.douyin.com/xxxx/"
+          placeholder="粘贴分享文案或链接（自动提取链接），例如 https://xhslink.cn/xxxx"
         />
         <div class="parse-actions">
           <a-button type="primary" :loading="parseLoading" @click="doParse">解析</a-button>
@@ -369,16 +369,32 @@ const resetParse = () => {
   storeFailed.value = []
 }
 
+// 从分享文案中提取链接（优先小红书域名，其次第一个 http(s) 链接）
+const extractShareUrl = (text) => {
+  const t = String(text || '').trim()
+  if (!t) return ''
+  if (/^https?:\/\//i.test(t) && !/\s/.test(t)) return t
+  const matches = t.match(/https?:\/\/[^\s"'`<>，。！？、；：）】」』]+/gi) || []
+  if (matches.length === 0) return t
+  const xhs = matches.find(u => /xhslink\.|xiaohongshu\.com/i.test(u))
+  return xhs || matches[0]
+}
+
 const doParse = async () => {
-  if (!parseUrl.value.trim()) {
+  const extracted = extractShareUrl(parseUrl.value)
+  if (!extracted) {
     message.warning('请粘贴分享链接')
     return
+  }
+  if (extracted !== parseUrl.value.trim()) {
+    parseUrl.value = extracted
+    message.info('已自动提取链接')
   }
   parseLoading.value = true
   parseResult.value = null
   parseSelected.value = []
   try {
-    const { data } = await axios.post('/api/parse', { url: parseUrl.value.trim() })
+    const { data } = await axios.post('/api/parse', { url: extracted })
     parseResult.value = data
     const keys = []
     if (data.videoUrl) keys.push('video')

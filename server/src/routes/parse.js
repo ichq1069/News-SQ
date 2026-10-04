@@ -41,6 +41,10 @@ const guessPlatform = (raw) => {
 const normalizeResult = (data, shareUrl) => {
   // 上游响应可能带 {code,data,msg} 包装层
   const payload = (data && typeof data.data === 'object' && data.data !== null) ? data.data : data
+  const rawCover = payload.cover_url || payload.coverUrl || ''
+  const rawImages = (Array.isArray(payload.images) ? payload.images : [])
+    .map(i => (typeof i === 'string' ? i : (i?.url || i?.src || '')))
+    .filter(Boolean)
   return {
     platform: guessPlatform(shareUrl),
     title: payload.title || '',
@@ -48,10 +52,10 @@ const normalizeResult = (data, shareUrl) => {
       ? (payload.author?.nickname || payload.author?.name || '')
       : (payload.author || ''),
     videoUrl: payload.video_url || payload.videoUrl || '',
-    coverUrl: payload.cover_url || payload.coverUrl || '',
-    images: (Array.isArray(payload.images) ? payload.images : [])
-      .map(i => (typeof i === 'string' ? i : (i?.url || i?.src || '')))
-      .filter(Boolean),
+    coverUrl: rawCover ? xhsImageToDirect(rawCover) : '',
+    coverOrigin: rawCover || '',
+    images: rawImages.map(xhsImageToDirect),
+    origins: rawImages,
     musicUrl: payload.music_url || ''
   }
 }
@@ -141,15 +145,19 @@ const parseJxapiShareUrl = async (shareUrl, endpoint) => {
     throw err
   }
   const payload = result.json.data
+  const rawCover = (Array.isArray(payload.images) && payload.images[0]) || ''
+  const rawImages = (Array.isArray(payload.images) ? payload.images : [])
+    .map(i => (typeof i === 'string' ? i : (i?.url || i?.src || '')))
+    .filter(Boolean)
   const normalized = {
     platform: guessPlatform(shareUrl),
     title: payload.title || '',
     author: (typeof payload.author === 'object' ? payload.author?.name : payload.author) || '',
     videoUrl: payload.url || payload.video || '',
-    coverUrl: (Array.isArray(payload.images) && payload.images[0]) || '',
-    images: (Array.isArray(payload.images) ? payload.images : [])
-      .map(i => (typeof i === 'string' ? i : (i?.url || i?.src || '')))
-      .filter(Boolean),
+    coverUrl: rawCover ? xhsImageToDirect(rawCover) : '',
+    coverOrigin: rawCover || '',
+    images: rawImages.map(xhsImageToDirect),
+    origins: rawImages,
     musicUrl: ''
   }
   if (!normalized.videoUrl && !normalized.coverUrl && normalized.images.length === 0) {
@@ -223,7 +231,57 @@ const matchParseRules = (shareUrl, rules) => {
   })
 }
 
-const parseShareUrl = async (shareUrl, config, base) => {
+// 从分享文案中提取链接（优先小红书域名，其次第一个 http(s) 链接）
+const extractShareUrl = (text) => {
+  const t = String(text || '').trim()
+  if (!t) return ''
+  if (/^https?:\/\//i.test(t) && !/\s/.test(t)) return t
+  const matches = t.match(/https?:\/\/[^\s"'`<>，。！？、；：）】」』]+/gi) || []
+  if (matches.length === 0) return t
+  const xhs = matches.find(u => /xhslink\.|xiaohongshu\.com/i.test(u))
+  return xhs || matches[0]
+}
+
+// 小红书 xhscdn 图片转 ci 直链（notes_pre_post 形态）
+const xhsImageToDirect = (rawUrl) => {
+  try {
+    const u = new URL(rawUrl)
+    if (u.hostname !== 'xhscdn.com' && !u.hostname.endsWith('.xhscdn.com')) return rawUrl
+    const id = u.pathname.replace(/^\/+/, '').split('?')[0].replace(/\.(jpe?g|png|webp|gif)$/i, '')
+    if (!/^[0-9a-z]+$/i.test(id)) return rawUrl
+    return `https://ci.xiaohongshu.com/notes_pre_post/${id}.jpg`
+  } catch {
+    return rawUrl
+  }
+}
+
+// ci 直链 404 时的候选回退：无扩展形态 -> 用户指定裸 id -> 原始 xhscdn 由调用方补充
+const xhsFallbackUrl = (url) => {
+  try {
+    const u = new URL(url)
+    if (u.hostname !== 'ci.xiaohongshu.com') return ''
+    const m = u.pathname.match(/^\/notes_pre_post\/([^/]+?)(?:\.jpg)?$/)
+    if (!m) return ''
+    return `https://ci.xiaohongshu.com/notes_pre_post/${m[1]}`
+  } catch {
+    return ''
+  }
+}
+
+const xhsBareUrl = (url) => {
+  try {
+    const u = new URL(url)
+    if (u.hostname !== 'ci.xiaohongshu.com') return ''
+    const m = u.pathname.match(/^\/notes_pre_post\/([^/]+?)(?:\.jpg)?$/)
+    if (!m) return ''
+    return `https://ci.xiaohongshu.com/${m[1]}`
+  } catch {
+    return ''
+  }
+}
+
+const parseShareUrl = async (rawInput, config, base) => {
+  const shareUrl = extractShareUrl(rawInput)
   if (!shareUrl || !/^https?:\/\//i.test(shareUrl)) {
     const err = new Error('请粘贴 http(s) 分享链接')
     err.status = 400
@@ -276,7 +334,8 @@ router.post('/', auth, checkDailyLimit, async (req, res) => {
       return res.status(501).json({ error: '解析服务未配置' })
     }
     const result = await parseShareUrl(req.body?.url, config, base)
-    res.json(result)
+    const { origins, coverOrigin, ...publicResult } = result
+    res.json(publicResult)
   } catch (error) {
     res.status(error.status || 500).json({ error: error.message })
   }
@@ -325,6 +384,26 @@ const downloadToFile = async (url, destPath, { referer, maxBytes }) => {
     throw new Error('媒体下载内容为空')
   }
   return stat
+}
+
+// 下载媒体，遇 404 依次尝试回退候选：无扩展 ci -> 裸 id ci -> 原始链接
+const downloadMedia = async (url, destPath, opts, originUrl) => {
+  const attempts = [url]
+  const noExt = xhsFallbackUrl(url)
+  if (noExt) attempts.push(noExt)
+  const bare = xhsBareUrl(url)
+  if (bare) attempts.push(bare)
+  if (originUrl && originUrl !== url && !attempts.includes(originUrl)) attempts.push(originUrl)
+  let lastError = null
+  for (const attempt of attempts) {
+    try {
+      return await downloadToFile(attempt, destPath, opts)
+    } catch (error) {
+      lastError = error
+      if (!/HTTP 404/.test(String(error.message))) throw error
+    }
+  }
+  throw lastError
 }
 
 const mediaExt = (url, contentType, fallback) => {
@@ -386,11 +465,18 @@ router.post('/store', auth, checkDailyLimit, async (req, res) => {
       selected.push({ type: 'video', index: 0, mediaUrl: result.videoUrl })
     }
     if (items.some(i => i?.type === 'cover') && result.coverUrl) {
-      selected.push({ type: 'cover', index: 0, mediaUrl: result.coverUrl })
+      selected.push({ type: 'cover', index: 0, mediaUrl: result.coverUrl, originUrl: result.coverOrigin || result.coverUrl })
     }
     items.filter(i => i?.type === 'image').forEach((i) => {
       const mediaUrl = result.images[Number(i.index)]
-      if (mediaUrl) selected.push({ type: 'image', index: Number(i.index), mediaUrl })
+      if (mediaUrl) {
+        selected.push({
+          type: 'image',
+          index: Number(i.index),
+          mediaUrl,
+          originUrl: (Array.isArray(result.origins) && result.origins[Number(i.index)]) || mediaUrl
+        })
+      }
     })
     if (selected.length === 0) {
       return res.status(400).json({ error: '所选媒体在解析结果中不存在，请重新解析' })
@@ -419,7 +505,7 @@ router.post('/store', auth, checkDailyLimit, async (req, res) => {
     const storeImageMedia = async (entry) => {
       const tmpPath = path.join(os.tmpdir(), `parse_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
       try {
-        const stat = await downloadToFile(entry.mediaUrl, tmpPath, { referer: url, maxBytes: maxImageBytes })
+        const stat = await downloadMedia(entry.mediaUrl, tmpPath, { referer: url, maxBytes: maxImageBytes }, entry.originUrl)
         const md5 = await calculateMD5(tmpPath)
         const existing = await Image.findOne({ md5 })
         if (existing) {
@@ -437,6 +523,7 @@ router.post('/store', auth, checkDailyLimit, async (req, res) => {
         const image = await uploadImageToStorage({ path: tmpPath, size: stat.size, originalname }, req, true)
         image.source = 'parse'
         image.platform = platform
+        if (entry.originUrl) image.originUrl = entry.originUrl
         await image.save()
         return recordCommon(image)
       } finally {
@@ -454,7 +541,7 @@ router.post('/store', auth, checkDailyLimit, async (req, res) => {
       let processedPath = ''
       let pushed = false
       try {
-        await downloadToFile(entry.mediaUrl, tmpPath, { referer: url, maxBytes: maxVideoBytes })
+        await downloadMedia(entry.mediaUrl, tmpPath, { referer: url, maxBytes: maxVideoBytes }, entry.originUrl)
         const md5 = await calculateMD5(tmpPath)
         const existing = await Image.findOne({ md5 })
         if (existing) {
@@ -480,7 +567,7 @@ router.post('/store', auth, checkDailyLimit, async (req, res) => {
         if (result.coverUrl) {
           try {
             const thumbPath = path.join(uploadPath, `${processedFilename}.cover`)
-            await downloadToFile(result.coverUrl, thumbPath, { referer: url, maxBytes: maxImageBytes })
+            await downloadMedia(result.coverUrl, thumbPath, { referer: url, maxBytes: maxImageBytes }, result.coverOrigin)
             const thumbExt = mediaExt(result.coverUrl, '', 'jpg')
             const thumbName = `${processedFilename}.cover.${thumbExt}`
             const thumbDest = path.join(uploadPath, thumbName)
