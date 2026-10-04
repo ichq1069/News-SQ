@@ -42,11 +42,12 @@ Entries discovered by the Agent during task execution should follow this format:
 
 [Project Knowledge Entry]
 - Date: 2026-10-04
-- Context: Discovered by Agent while performing 远程部署
+- Context: Discovered by Agent while performing 远程部署（含 SSH 限速根因诊断）
 - Category: Troubleshooting & Debugging
 - Instructions:
-  - SSH 频繁连接会触发 `kex_exchange_identification: Connection closed by remote host` 限速断开，冷却实测 150 秒仍被拒、5 分钟可连；失败的重试会延长限速窗口，失败后停止密集重试，等 5-10 分钟；连接参数使用 `-4 -o IPQoS=throughput -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=password -o PubkeyAuthentication=no`
-  - 部署务必合并为单次 SSH 连接：tar 流走 stdin 解压到 /opt/stb，部署脚本提前打包进 tar（remote-deploy.sh），远端命令 `tar xzf - -C /opt/stb && bash /opt/stb/remote-deploy.sh`，取证与验证步骤写进同一脚本
+  - SSH 频繁连接会触发 `kex_exchange_identification: Connection closed by remote host` 限速断开，失败的重试会延长限速窗口，失败后等 10 分钟冷却再连；限速发生在 KEX 层，密码与密钥一视同仁，服务器侧（ufw/fail2ban/hosts.deny/MaxStartups）均无对应规则，根因在网络路径（云商防护），服务器无可改配置
+  - 用户提供的密钥存 `/tmp/opencode/vm_key`（chmod 600，不进仓库不回显），连接参数：`ssh -i /tmp/opencode/vm_key -4 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -p 22 root@161.97.156.14`
+  - 部署务必合并为单次 SSH 连接：tar 流走 stdin 解压到 /opt/stb，远端命令 `tar xzf - -C /opt/stb && bash /opt/stb/remote-deploy.sh`；remote-deploy.sh 内含 SSH 诊断、compose up、批量端点冒烟、域名与新特性（bundle 特征串、parse/proxy 端点）验证
 
 [Project Knowledge Entry]
 - Date: 2026-10-04
