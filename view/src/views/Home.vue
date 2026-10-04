@@ -35,12 +35,19 @@
         <a-select
           v-if="userStore.token"
           v-model:value="uploadAlbumId"
-          placeholder="存入相册（可选）"
+          placeholder="存入相册（可选，输入名称直接新建）"
           allow-clear
-          style="width: 200px; margin-left: 12px;"
+          show-search
+          :filter-option="false"
+          style="width: 240px; margin-left: 12px;"
+          @search="uploadPicker.search = $event || ''"
+          @change="handleAlbumSelect($event, 'upload')"
         >
-          <a-select-option v-for="album in myAlbums" :key="album._id" :value="album._id">
+          <a-select-option v-for="album in uploadPicker.filtered" :key="album._id" :value="album._id">
             {{ album.name }}
+          </a-select-option>
+          <a-select-option v-if="uploadPicker.candidate" :value="`__create__${uploadPicker.candidate}`">
+            创建新相册「{{ uploadPicker.candidate }}」
           </a-select-option>
         </a-select>
         <a-button
@@ -173,12 +180,19 @@
           <div class="parse-target">
             <a-select
               v-model:value="parseAlbumId"
-              placeholder="存入相册（可选）"
+              placeholder="存入相册（可选，输入名称直接新建）"
               allow-clear
-              style="width: 220px;"
+              show-search
+              :filter-option="false"
+              style="width: 240px;"
+              @search="parsePicker.search = $event || ''"
+              @change="handleAlbumSelect($event, 'parse')"
             >
-              <a-select-option v-for="album in myAlbums" :key="album._id" :value="album._id">
+              <a-select-option v-for="album in parsePicker.filtered" :key="album._id" :value="album._id">
                 {{ album.name }}
+              </a-select-option>
+              <a-select-option v-if="parsePicker.candidate" :value="`__create__${parsePicker.candidate}`">
+                创建新相册「{{ parsePicker.candidate }}」
               </a-select-option>
             </a-select>
             <a-switch
@@ -210,7 +224,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, reactive, onMounted, watch } from 'vue'
 import ClipboardJS from 'clipboard'
 import {
   CloudUploadOutlined,
@@ -244,6 +258,58 @@ const fetchMyAlbums = async () => {
     myAlbums.value = data.albums || []
   } catch {
     myAlbums.value = []
+  }
+}
+
+// 相册下拉：可搜索选择，也可输入新名称直接创建
+const uploadPicker = reactive({
+  search: '',
+  filtered: computed(() => {
+    const q = uploadPicker.search.trim().toLowerCase()
+    if (!q) return myAlbums.value
+    return myAlbums.value.filter(a => (a.name || '').toLowerCase().includes(q))
+  }),
+  candidate: computed(() => {
+    const name = uploadPicker.search.trim()
+    if (!name) return ''
+    return myAlbums.value.some(a => a.name === name) ? '' : name
+  })
+})
+const parsePicker = reactive({
+  search: '',
+  filtered: computed(() => {
+    const q = parsePicker.search.trim().toLowerCase()
+    if (!q) return myAlbums.value
+    return myAlbums.value.filter(a => (a.name || '').toLowerCase().includes(q))
+  }),
+  candidate: computed(() => {
+    const name = parsePicker.search.trim()
+    if (!name) return ''
+    return myAlbums.value.some(a => a.name === name) ? '' : name
+  })
+})
+const handleAlbumSelect = async (value, target) => {
+  const picker = target === 'parse' ? parsePicker : uploadPicker
+  picker.search = ''
+  if (typeof value !== 'string' || !value.startsWith('__create__')) return
+  const name = value.slice('__create__'.length).trim()
+  if (!name) return
+  try {
+    const { data } = await axios.post('/api/auth/albums', { name })
+    myAlbums.value.unshift(data.album)
+    if (target === 'parse') {
+      parseAlbumId.value = data.album._id
+    } else {
+      uploadAlbumId.value = data.album._id
+    }
+    message.success(`已创建相册「${name}」并选中`)
+  } catch (error) {
+    message.error(error.response?.data?.error || '创建相册失败')
+    if (target === 'parse') {
+      parseAlbumId.value = undefined
+    } else {
+      uploadAlbumId.value = undefined
+    }
   }
 }
 
