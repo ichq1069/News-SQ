@@ -1,0 +1,67 @@
+# User Instruction Memory
+
+This file records user instructions, preferences, and teachings for reference in future interactions.
+
+## Format
+
+### User Instruction Entry
+User instruction entries should follow this format:
+
+[User Instruction Summary]
+- Date: [YYYY-MM-DD]
+- Context: [Mentioned scenario or time]
+- Instructions:
+  - [Content of user teaching or instruction, described line by line]
+
+### Project Knowledge Entry
+Entries discovered by the Agent during task execution should follow this format:
+
+[Project Knowledge Entry]
+- Date: [YYYY-MM-DD]
+- Context: Discovered by Agent while performing [specific task description]
+- Category: [Operations & Deployment|Build Methods|Testing Methods|Troubleshooting & Debugging|Workflow & Collaboration|Environment Configuration]
+- Instructions:
+  - [Specific knowledge points, described line by line]
+
+## Deduplication Strategy
+- Before adding a new entry, check for similar or identical instructions.
+- If a duplicate is found, skip the new entry or merge with the existing one.
+- When merging, update the context or date information.
+- This helps avoid redundant entries and keeps the memory file tidy.
+
+## Entries
+
+[Project Knowledge Entry]
+- Date: 2026-10-04
+- Context: Discovered by Agent while performing 部署与本地环境验证
+- Category: Operations & Deployment
+- Instructions:
+  - 远端部署：单连接 `tar czf -`（排除 .git/.github/node_modules/.pnpm-store/server/.env/server/uploads/server/public/.monkeycode/*.log/.env/view/dist）通过 ssh 管道解压到 `/opt/stb`，随后 `docker compose up -d --build`；Dockerfile 为多阶段构建，前端在容器内 `pnpm --filter=./view build`
+  - 目标机 161.97.156.14 端口 22，凭据通过执行时环境变量 SSHPASS + sshpass -e 传递，凭据不写入任何文件
+  - 部署后验证链：前端 200 → `/api/auth/config` 无 storage 泄漏 → 新增管理端点无 token 返回 401 → `/api/images` 返回数据
+
+[Project Knowledge Entry]
+- Date: 2026-10-04
+- Context: Discovered by Agent while performing 远程部署
+- Category: Troubleshooting & Debugging
+- Instructions:
+  - SSH 频繁连接会触发 `kex_exchange_identification: Connection closed by remote host` 限速断开，需冷却 90-180 秒后重试；连接参数使用 `-4 -o IPQoS=throughput -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=password -o PubkeyAuthentication=no`
+  - 部署务必合并为单次 SSH 连接（tar 管道 + compose），避免多次连接触发限速
+
+[Project Knowledge Entry]
+- Date: 2026-10-04
+- Context: Discovered by Agent while performing 本地全链路验证
+- Category: Build Methods
+- Instructions:
+  - 本地开发三件套：mongodb-memory-server（脚本 /tmp/opencode/mongo-local.cjs，重启丢数据）、后端 `cd server && node src/app.js`（25519）、前端 `cd view && pnpm dev`（25518）
+  - 前端一律走 vite 反向代理：vite.config.js 中 `/api`、`/uploads` → `http://localhost:25519`，axios baseURL 为 ''
+  - 前端构建：`cd view && pnpm build`，产物输出到 `server/public`；构建类命令用 background_terminal 执行并设资源限制
+
+[Project Knowledge Entry]
+- Date: 2026-10-04
+- Context: Discovered by Agent while performing 上传与配置冒烟测试
+- Category: Testing Methods
+- Instructions:
+  - 上传接口必须带 `-F ip=127.0.0.1`（req.body.ip 约定），`site.url` 为空会拒绝上传；游客上传需站点开启 anonymousUpload
+  - 相同 MD5 触发秒传去重，返回既有图片记录；验证新上传参数需使用不同内容的文件
+  - 首个注册用户自动成为 admin/founder
