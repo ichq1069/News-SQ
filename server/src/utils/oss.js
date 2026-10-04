@@ -550,7 +550,7 @@ export const deleteFromWebdav = async (filePath, storageOverride) => {
 export const uploadToTelegram = async (filePath, key, user, storageOverride) => {
   try {
     const storage = storageOverride || (await Config.findOne()).storage
-    const { botToken, polling, timeout, proxy: explicitProxy, chatId, baseApiUrl } = storage.telegram
+    const { botToken, polling, timeout, proxy: explicitProxy, chatId, baseApiUrl, fileProxyUrl } = storage.telegram
     const { proxy, usedDefault, fallbackDirect } = await resolveTelegramProxy(explicitProxy)
     if (proxy && !/^https?:\/\//i.test(proxy)) {
       throw new Error('代理仅支持 http:// 或 https:// 格式，本地代理示例：http://127.0.0.1:7890')
@@ -574,8 +574,17 @@ export const uploadToTelegram = async (filePath, key, user, storageOverride) => 
         parse_mode: 'HTML'
       })
       const fileId = result.photo[result.photo.length - 1].file_id
+      const rawUrl = String(await bot.getFileLink(fileId))
+      // 配置文件直链代理时，改写为 <代理>/zl/<filePath> 格式，避免直链暴露 bot token
+      let url = rawUrl
+      if (fileProxyUrl) {
+        const pathMatch = rawUrl.match(/\/file\/bot[^/]+\/(.+)$/)
+        if (pathMatch) {
+          url = `${String(fileProxyUrl).replace(/\/+$/, '')}/zl/${pathMatch[1]}`
+        }
+      }
       return {
-        url: await bot.getFileLink(fileId),
+        url,
         fileId: result.message_id
       }
     }

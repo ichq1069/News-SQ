@@ -400,6 +400,10 @@
               <a-form-item label="代理地址（可选）">
                 <a-input v-model:value="activeSource.telegram.proxy" placeholder="本地代理示例：http://127.0.0.1:7890（仅支持 http/https，留空直连）" />
               </a-form-item>
+              <a-form-item label="文件直链代理（可选）">
+                <a-input v-model:value="activeSource.telegram.fileProxyUrl" placeholder="示例：https://tele-proxy.wo58.cn（自动拼 /zl/文件路径，留空用官方直链）" />
+                <p class="proxy-hint">上传仍走 Telegram 原生接口，仅把返回给用户的图片直链改写到该代理，避免暴露 Bot Token</p>
+              </a-form-item>
             </template>
             <template v-if="activeSource.type === 'github'">
               <a-form-item required label="GitHub 个人访问令牌">
@@ -777,6 +781,7 @@ const ensureActiveSourceCfg = () => {
   if (source && source.type === 'telegram') {
     if (source.telegram.proxy === undefined) source.telegram.proxy = ''
     if (source.telegram.baseApiUrl === undefined) source.telegram.baseApiUrl = ''
+    if (source.telegram.fileProxyUrl === undefined) source.telegram.fileProxyUrl = ''
   }
 }
 
