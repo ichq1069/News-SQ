@@ -628,6 +628,20 @@ const configSchema = new mongoose.Schema({
     maxVideoSizeMb: {
       type: Number,
       default: 500
+    },
+    // 按链接域名匹配的解析规则（按顺序尝试，全部失败才报错）
+    rules: {
+      type: [{
+        id: String,
+        name: String,
+        pattern: String,
+        type: { type: String, enum: ['ichq', 'jxapi'], default: 'ichq' },
+        endpoint: String,
+        username: { type: String, default: '' },
+        password: { type: String, default: '' },
+        enabled: { type: Boolean, default: true }
+      }],
+      default: []
     }
   },
   // 鉴黄配置

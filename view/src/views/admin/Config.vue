@@ -681,6 +681,25 @@
               </div>
             </a-spin>
           </a-collapse-panel>
+          <a-collapse-panel key="10" header="解析设置">
+            <p class="parse-hint">
+              按链接域名匹配解析服务，命中多条规则时按顺序逐条尝试，全部失败才报错。未命中规则时使用内置解析（小红书专用接口 + 通用解析服务）。
+            </p>
+            <div v-for="(rule, index) in parseRules" :key="rule.id" class="parse-rule">
+              <a-input v-model:value="rule.name" placeholder="名称（如：小红书）" style="width: 140px" />
+              <a-input v-model:value="rule.pattern" placeholder="匹配域名，逗号分隔（如 xiaohongshu.com,xhslink）" style="flex: 1" />
+              <a-select v-model:value="rule.type" style="width: 190px">
+                <a-select-option value="jxapi">专用接口（POST JSON + form 回退）</a-select-option>
+                <a-select-option value="ichq">通用解析服务（GET ?url=）</a-select-option>
+              </a-select>
+              <a-input v-model:value="rule.endpoint" placeholder="解析地址（http/https）" style="flex: 1.2" />
+              <a-input v-model:value="rule.username" placeholder="Basic 用户名（可空）" style="width: 130px" />
+              <a-input v-model:value="rule.password" placeholder="Basic 密码（可空）" style="width: 130px" />
+              <a-switch v-model:checked="rule.enabled" checked-children="启用" un-checked-children="禁用" />
+              <a-button danger size="small" @click="removeParseRule(index)">删除</a-button>
+            </div>
+            <a-button block type="dashed" @click="addParseRule">新增解析规则</a-button>
+          </a-collapse-panel>
         </a-collapse>
         <a-form-item>
           <a-button type="primary" html-type="submit" :loading="submitting">
@@ -716,8 +735,32 @@ const formState = ref({
   watermark: {},
   ip: {},
   ai: {},
-  oauth: {}
+  oauth: {},
+  parse: { rules: [] }
 })
+
+// 解析规则列表（按域名匹配解析服务）
+const parseRules = computed(() => formState.value.parse?.rules || [])
+
+const addParseRule = () => {
+  if (!Array.isArray(formState.value.parse?.rules)) {
+    formState.value.parse = { ...formState.value.parse, rules: [] }
+  }
+  formState.value.parse.rules.push({
+    id: `rule_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+    name: '',
+    pattern: '',
+    type: 'jxapi',
+    endpoint: '',
+    username: '',
+    password: '',
+    enabled: true
+  })
+}
+
+const removeParseRule = (index) => {
+  formState.value.parse?.rules?.splice(index, 1)
+}
 
 const activeSourceId = ref('')
 const activeSource = computed(() =>
@@ -822,6 +865,9 @@ const fetchConfig = async () => {
   try {
     const { data } = await axios.post('/api/admin/config')
     const { ip } = data
+    if (!Array.isArray(data.parse?.rules)) {
+      data.parse = { ...data.parse, rules: [] }
+    }
     if (!Array.isArray(data.storage?.sources) || data.storage.sources.length === 0) {
       const type = data.storage?.type || 'local'
       data.storage = {
@@ -967,6 +1013,19 @@ onMounted(() => {
   color: #888;
   font-size: 12px;
   margin-left: 8px;
+}
+
+.parse-hint {
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+}
+
+.parse-rule {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
 }
 
 p {

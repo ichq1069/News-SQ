@@ -83,43 +83,56 @@ const expandXhsShortUrl = async (url) => {
   return url
 }
 
-// 请求小红书解析接口：JSON 优先，接口异常时换表单编码重试一次
-const requestXhsParse = async (url, format) => {
+// 请求小红书专用解析接口：GET query 优先（实测该接口只识别 GET），失败依次回退 JSON POST 与表单 POST
+const requestXhsParse = async (url, format, endpoint) => {
   const isJson = format === 'json'
+  const isGet = format === 'get'
   const body = isJson ? JSON.stringify({ url }) : new URLSearchParams({ url }).toString()
   try {
-    const resp = await fetch(XHS_API, {
-      method: 'POST',
-      headers: {
-        'Content-Type': isJson ? 'application/json; charset=utf-8' : 'application/x-www-form-urlencoded; charset=utf-8'
-      },
-      body,
-      signal: AbortSignal.timeout(25000)
-    })
+    const resp = isGet
+      ? await fetch(`${endpoint}${endpoint.includes('?') ? '&' : '?'}url=${encodeURIComponent(url)}`, {
+          headers: { 'User-Agent': UA },
+          signal: AbortSignal.timeout(25000)
+        })
+      : await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': isJson ? 'application/json; charset=utf-8' : 'application/x-www-form-urlencoded; charset=utf-8'
+          },
+          body,
+          signal: AbortSignal.timeout(25000)
+        })
     const text = await resp.text()
     if (resp.status !== 200) {
-      return { ok: false, error: `小红书解析接口返回 ${resp.status}${text ? `：${text.slice(0, 200)}` : ''}` }
+      return { ok: false, error: `专用解析接口返回 ${resp.status}${text ? `：${text.slice(0, 200)}` : ''}` }
     }
     let json
     try {
       json = JSON.parse(text)
     } catch {
-      return { ok: false, error: '小红书解析接口返回非标准 JSON' }
+      return { ok: false, error: '专用解析接口返回非标准 JSON' }
+    }
+    if (json.code !== undefined && Number(json.code) !== 200) {
+      return { ok: false, error: json.msg ? `专用解析失败：${json.msg}` : `专用解析返回 code ${json.code}` }
     }
     if (!json.data || typeof json.data !== 'object') {
-      return { ok: false, error: json.msg ? `小红书解析失败：${json.msg}` : '小红书解析无数据，链接可能失效或受平台风控' }
+      return { ok: false, error: json.msg ? `专用解析失败：${json.msg}` : '专用解析无数据，链接可能失效或受平台风控' }
     }
     return { ok: true, json }
   } catch (error) {
-    return { ok: false, error: `小红书解析请求失败：${error.message}` }
+    return { ok: false, error: `专用解析请求失败：${error.message}` }
   }
 }
 
-const parseXhsShareUrl = async (shareUrl) => {
+const parseJxapiShareUrl = async (shareUrl, endpoint) => {
+  const target = String(endpoint || XHS_API).replace(/\/+$/, '')
   const expandedUrl = await expandXhsShortUrl(shareUrl)
-  let result = await requestXhsParse(expandedUrl, 'json')
+  let result = await requestXhsParse(expandedUrl, 'get', target)
   if (!result.ok) {
-    const fallback = await requestXhsParse(expandedUrl, 'form')
+    result = await requestXhsParse(expandedUrl, 'json', target)
+  }
+  if (!result.ok) {
+    const fallback = await requestXhsParse(expandedUrl, 'form', target)
     if (fallback.ok) result = fallback
   }
   if (!result.ok) {
@@ -129,7 +142,7 @@ const parseXhsShareUrl = async (shareUrl) => {
   }
   const payload = result.json.data
   const normalized = {
-    platform: 'xhs',
+    platform: guessPlatform(shareUrl),
     title: payload.title || '',
     author: (typeof payload.author === 'object' ? payload.author?.name : payload.author) || '',
     videoUrl: payload.url || payload.video || '',
@@ -147,18 +160,16 @@ const parseXhsShareUrl = async (shareUrl) => {
   return normalized
 }
 
-const parseShareUrl = async (shareUrl, config, base) => {
-  if (!shareUrl || !/^https?:\/\//i.test(shareUrl)) {
-    const err = new Error('请粘贴 http(s) 分享链接')
-    err.status = 400
+// 通用解析服务（GET ?url=，Basic 凭据，规则级凭据优先于全局）
+const runIchqParse = async (shareUrl, config, fallbackBase, endpoint, credentials) => {
+  const base = String(endpoint || fallbackBase || '').replace(/\/+$/, '')
+  if (!base) {
+    const err = new Error('解析服务未配置')
+    err.status = 501
     throw err
   }
-  // 小红书走专用解析接口
-  if (guessPlatform(shareUrl) === 'xhs') {
-    return parseXhsShareUrl(shareUrl)
-  }
   const headers = { 'User-Agent': UA }
-  const { username, password } = config?.parse || {}
+  const { username, password } = credentials || config?.parse || {}
   if (username && password) {
     headers.Authorization = 'Basic ' + Buffer.from(`${username}:${password}`).toString('base64')
   }
@@ -194,12 +205,61 @@ const parseShareUrl = async (shareUrl, config, base) => {
   return result
 }
 
+// 按域名/平台匹配启用中的解析规则（支持逗号分隔 pattern 与 * 通配，按数组顺序）
+const matchParseRules = (shareUrl, rules) => {
+  if (!Array.isArray(rules) || rules.length === 0) return []
+  let host = ''
+  try {
+    host = new URL(shareUrl).host.toLowerCase()
+  } catch {
+    return []
+  }
+  const platform = guessPlatform(shareUrl)
+  return rules.filter((rule) => {
+    if (!rule || rule.enabled === false) return false
+    const patterns = String(rule.pattern || '').toLowerCase().split(',').map(s => s.trim()).filter(Boolean)
+    if (patterns.length === 0) return false
+    return patterns.some(p => p === '*' || p === platform || (host && host.includes(p)))
+  })
+}
+
+const parseShareUrl = async (shareUrl, config, base) => {
+  if (!shareUrl || !/^https?:\/\//i.test(shareUrl)) {
+    const err = new Error('请粘贴 http(s) 分享链接')
+    err.status = 400
+    throw err
+  }
+  // 命中自定义规则：按顺序逐条尝试，全部失败才报错
+  const rules = matchParseRules(shareUrl, config?.parse?.rules)
+  if (rules.length > 0) {
+    let lastError = null
+    for (const rule of rules) {
+      try {
+        if (rule.type === 'jxapi') {
+          return await parseJxapiShareUrl(shareUrl, rule.endpoint)
+        }
+        return await runIchqParse(shareUrl, config, base, rule.endpoint, rule)
+      } catch (error) {
+        if (error.status === 400) throw error
+        lastError = error
+      }
+    }
+    throw lastError
+  }
+  // 未命中规则：内置解析（小红书专用接口 + 通用解析服务）
+  if (guessPlatform(shareUrl) === 'xhs') {
+    return parseJxapiShareUrl(shareUrl, process.env.XHS_PARSE_API)
+  }
+  return runIchqParse(shareUrl, config, base)
+}
+
 // 解析服务状态（公开：上传区入口显隐用）
 router.get('/config', async (req, res) => {
   try {
     const { config, base } = await getParseBase()
+    const ruleEnabled = (config?.parse?.rules || []).some(r => r && r.enabled !== false)
     res.json({
-      enabled: !!base,
+      enabled: !!base || ruleEnabled,
       maxVideoSizeMb: config?.parse?.maxVideoSizeMb || 500
     })
   } catch ({ message }) {
@@ -211,7 +271,8 @@ router.get('/config', async (req, res) => {
 router.post('/', auth, checkDailyLimit, async (req, res) => {
   try {
     const { config, base } = await getParseBase()
-    if (!base) {
+    const hasRules = (config?.parse?.rules || []).some(r => r && r.enabled !== false)
+    if (!base && !hasRules) {
       return res.status(501).json({ error: '解析服务未配置' })
     }
     const result = await parseShareUrl(req.body?.url, config, base)

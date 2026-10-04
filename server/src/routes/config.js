@@ -39,11 +39,28 @@ const upload = multer({
 })
 
 // 获取系统配置
+const DEFAULT_PARSE_RULES = [
+  {
+    id: 'rule_xhs_builtin',
+    name: '小红书（专用接口）',
+    pattern: 'xiaohongshu.com,xhslink',
+    type: 'jxapi',
+    endpoint: process.env.XHS_PARSE_API || 'https://jxapi.wo58.cn/xhs',
+    username: '',
+    password: '',
+    enabled: true
+  }
+]
+
 router.post('/config', auth, checkRole(['admin']), async (req, res) => {
   try {
     await Config.initialize()
-    let config = await Config.findOne()
+    const config = await Config.findOne()
     const { _id, __v, ...configWithoutId } = config.toObject()
+    // 未落库过规则时展示内置默认，便于直接编辑
+    if (!Array.isArray(configWithoutId.parse?.rules) || configWithoutId.parse.rules.length === 0) {
+      configWithoutId.parse = { ...configWithoutId.parse, rules: DEFAULT_PARSE_RULES.map(r => ({ ...r })) }
+    }
     res.json(configWithoutId)
   } catch ({ message }) {
     res.status(500).json({ error: message })
@@ -99,6 +116,30 @@ const validateStorageSources = (storage) => {
   return ''
 }
 
+// 校验解析规则列表
+const validateParseRules = (rules) => {
+  if (!Array.isArray(rules)) {
+    return '解析规则须为数组'
+  }
+  const ids = new Set()
+  for (const rule of rules) {
+    if (!rule || !rule.name || !rule.pattern || !rule.endpoint) {
+      return '解析规则的名称、匹配域名、地址不能为空'
+    }
+    if (!['ichq', 'jxapi'].includes(rule.type)) {
+      return `解析规则「${rule.name}」类型无效，仅支持 ichq / jxapi`
+    }
+    if (!/^https?:\/\//i.test(rule.endpoint)) {
+      return `解析规则「${rule.name}」地址须为 http:// 或 https:// 链接`
+    }
+    if (rule.id && ids.has(rule.id)) {
+      return `解析规则 id 重复：${rule.id}`
+    }
+    if (rule.id) ids.add(rule.id)
+  }
+  return ''
+}
+
 // 更新系统配置
 router.put('/config', auth, checkRole(['admin']), async (req, res) => {
   try {
@@ -113,6 +154,12 @@ router.put('/config', auth, checkRole(['admin']), async (req, res) => {
       body.storage.type = defaultSource.type
       if (defaultSource[defaultSource.type]) {
         body.storage[defaultSource.type] = defaultSource[defaultSource.type]
+      }
+    }
+    if (body.parse && body.parse.rules !== undefined) {
+      const error = validateParseRules(body.parse.rules)
+      if (error) {
+        return res.status(400).json({ error })
       }
     }
     await Config.findOneAndUpdate({}, { $set: body }, { new: true, upsert: true })
