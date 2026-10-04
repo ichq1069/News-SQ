@@ -396,6 +396,21 @@
               <h3>响应码说明</h3>
               <a-table :columns="codeColumns" :data-source="storageTestCodes" :pagination="false" />
             </a-collapse-panel>
+            <a-collapse-panel key="defaultSource" header="切换默认存储源">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/admin/config/default-source</a-descriptions-item>
+                <a-descriptions-item label="请求方式">PATCH</a-descriptions-item>
+                <a-descriptions-item label="接口说明">即时切换站点默认上传存储源，游客与未分组用户立即生效</a-descriptions-item>
+                <a-descriptions-item label="需要认证">是</a-descriptions-item>
+                <a-descriptions-item label="需要权限">admin</a-descriptions-item>
+              </a-descriptions>
+              <h3>请求参数</h3>
+              <a-table :columns="paramColumns" :data-source="defaultSourceParams" :pagination="false" />
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="defaultSourceResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="defaultSourceCodes" :pagination="false" />
+            </a-collapse-panel>
             <a-collapse-panel key="storageGroupList" header="获取存储组列表">
               <a-descriptions bordered>
                 <a-descriptions-item label="接口路径">/api/admin/storage-groups</a-descriptions-item>
@@ -1913,6 +1928,25 @@ const storageTestCodes = [
   { key: '3', code: '401', description: '未认证' },
   { key: '4', code: '403', description: '权限不足' },
   { key: '5', code: '500', description: '连接测试失败（详情见 error）' },
+]
+
+// 切换默认存储源接口数据
+const defaultSourceParams = [
+  { key: '1', name: 'sourceId', type: 'string', required: '是', description: '目标存储源ID，必须存在且处于启用状态' },
+]
+
+const defaultSourceResponse = [
+  { key: '1', field: 'message', type: 'string', description: '切换结果说明' },
+  { key: '2', field: 'source', type: 'object', description: '切换后的存储源 { id, name, type }' },
+  { key: '3', field: 'error', type: 'string', description: '失败时的错误信息' },
+]
+
+const defaultSourceCodes = [
+  { key: '1', code: '200', description: '切换成功，即时生效' },
+  { key: '2', code: '400', description: '目标存储源不存在或未启用' },
+  { key: '3', code: '401', description: '未认证' },
+  { key: '4', code: '403', description: '权限不足' },
+  { key: '5', code: '500', description: '切换失败（详情见 error）' },
 ]
 
 // 存储组接口数据

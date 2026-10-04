@@ -46,6 +46,18 @@ export const resolveStorage = async (user, config) => {
   return { storage: mergeSource(base, source), sourceId: source.id }
 }
 
+// 描述当前生效的存储源（面向用户展示名称与类型）
+export const describeActiveStorage = async (user, config) => {
+  const conf = config || await Config.findOne()
+  const { sourceId } = await resolveStorage(user, conf)
+  const sources = (conf.storage && conf.storage.sources) || []
+  const source = sourceId ? sources.find(s => s.id === sourceId) : null
+  if (!source) {
+    return { sourceId: null, name: '本地存储', type: 'local' }
+  }
+  return { sourceId: source.id, name: source.name || source.type, type: source.type }
+}
+
 // 解析图片记录对应的存储（按图片上的源 id），源已删除时回退全局配置
 export const resolveStorageForImage = async (imageInfo) => {
   const conf = await Config.findOne()

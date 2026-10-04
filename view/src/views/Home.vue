@@ -4,6 +4,7 @@
     <a-card class="upload-card">
       <p class="ant-upload-hint">
         您单次最多可以上传{{ userStore.config?.upload?.concurrentUploads }}张图片, 最大文件大小：{{ userStore.config?.upload?.maxSize }}MB
+        <span v-if="activeStorageName" class="storage-source-badge">存储源：{{ activeStorageName }}</span>
       </p>
       <!-- 上传区域 -->
       <a-upload-dragger :beforeUpload="beforeUpload" :accept="formats" multiple :maxCount="userStore.config?.upload?.concurrentUploads" :showUploadList="false">
@@ -411,6 +412,12 @@ const onUploadSuccess = (name, uri) => {
   currentIndex.value = uploadedImages.value[activeTab.value].length - 1
 }
 
+// 当前生效的存储源（登录用户优先取 info 的按组解析结果，游客取站点默认源）
+const activeStorageName = computed(() => {
+  const source = userStore.user?.storage || userStore.config?.storage
+  return source?.name || ''
+})
+
 // 生成MIME类型字符串
 const formats = computed(() => {
   const allowedFormats = userStore.config?.upload?.allowedFormats
@@ -573,6 +580,15 @@ const uploadSingleFile = async (file) => {
 
 .upload-card {
   margin-bottom: 24px;
+}
+
+.storage-source-badge {
+  margin-left: 12px;
+  padding: 1px 8px;
+  font-size: 12px;
+  color: #1677ff;
+  background: #e6f4ff;
+  border-radius: 10px;
 }
 
 .upload-visibility {

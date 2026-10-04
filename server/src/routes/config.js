@@ -120,6 +120,32 @@ router.put('/config', auth, checkRole(['admin']), async (req, res) => {
   }
 })
 
+// 即时切换默认上传存储源（游客与未分组用户立即生效）
+router.patch('/config/default-source', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { sourceId } = req.body
+    const config = await Config.findOne()
+    const sources = (config && config.storage && config.storage.sources) || []
+    const source = sources.find(s => s.id === sourceId && s.enabled)
+    if (!source) {
+      return res.status(400).json({ error: '目标存储源不存在或未启用' })
+    }
+    config.storage.defaultSourceId = source.id
+    // 同步遗留单存储字段，兼容旧读取路径（与整单保存一致）
+    config.storage.type = source.type
+    if (source[source.type] && typeof source[source.type] === 'object') {
+      config.storage[source.type] = source[source.type]
+    }
+    await config.save()
+    res.json({
+      message: '默认存储源已切换',
+      source: { id: source.id, name: source.name, type: source.type }
+    })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
 // 存储源连接测试：保存前验证凭证与连通性
 router.post('/storage/test', auth, checkRole(['admin']), async (req, res) => {
   try {

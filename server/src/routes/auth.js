@@ -13,6 +13,7 @@ import { VerificationCode } from '../models/VerificationCode.js'
 import { Album } from '../models/Album.js'
 import { AlbumFollow } from '../models/AlbumFollow.js'
 import { AlbumAccessRequest } from '../models/AlbumAccessRequest.js'
+import { describeActiveStorage } from '../utils/storage.js'
 
 const router = express.Router()
 
@@ -27,9 +28,11 @@ router.post('/config', async (req, res) => {
       return res.status(404).json({ error: config })
     }
     const { upload, site, ai, smtp, oauth } = config
+    const storage = await describeActiveStorage(req.user || null, config)
     res.json({
       upload,
       site,
+      storage,
       ai: {
         enabled: ai.enabled
       },
@@ -65,6 +68,7 @@ router.post('/info', auth, async (req, res) => {
     // 更新最后登录时间
     user.lastLogin = Date.now()
     await user.save()
+    const storage = await describeActiveStorage(user)
     res.json({
       _id,
       username,
@@ -73,7 +77,8 @@ router.post('/info', auth, async (req, res) => {
       email,
       founder,
       avatar,
-      oauth
+      oauth,
+      storage
     })
   } catch ({ message }) {
     res.status(500).json({ error: message })
