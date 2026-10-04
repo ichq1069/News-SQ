@@ -65,3 +65,12 @@ Entries discovered by the Agent during task execution should follow this format:
   - 上传接口必须带 `-F ip=127.0.0.1`（req.body.ip 约定），`site.url` 为空会拒绝上传；游客上传需站点开启 anonymousUpload
   - 相同 MD5 触发秒传去重，返回既有图片记录；验证新上传参数需使用不同内容的文件
   - 首个注册用户自动成为 admin/founder
+
+[Project Knowledge Entry]
+- Date: 2026-10-04
+- Context: Discovered by Agent while diagnosing 线上 /api/auth/config 404
+- Category: Troubleshooting & Debugging
+- Instructions:
+  - 线上访问走 https://stb.wo58.cn（nginx 443 反代到 stb-app 容器），在服务器上 curl localhost:80 只会命中 nginx 默认站点，诊断接口必须直接 curl 域名或带 Host 头
+  - 部署容器重建窗口（约 1-3 分钟）内公开接口可能短暂返回 `{"error":null}` 形式的 404（Config 初始化竞态），部署完成后刷新即恢复，无需改代码
+  - 验证线上前端是否为最新：grep 本地 `server/public/index.html` 与线上 bundle 的 chunk hash 可能因构建环境漂移不同，以 bundle 内是否含新功能特征串为准
