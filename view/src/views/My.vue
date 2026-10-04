@@ -41,9 +41,12 @@
             </template>
           </a-card>
         </div>
-        <h2>
-          {{ selectedAlbum ? selectedAlbum.name : '独立图片' }}
-          <small v-if="selectedAlbum">({{ selectedAlbum.permission === 'public' ? '公开' : '私有' }})</small>
+        <h2 class="album-heading">
+          <span>
+            {{ selectedAlbum ? selectedAlbum.name : '独立图片' }}
+            <small v-if="selectedAlbum">({{ selectedAlbum.permission === 'public' ? '公开' : '私有' }})</small>
+          </span>
+          <a-button v-if="selectedAlbum" type="primary" @click="showAddImagesModal">添加图片</a-button>
         </h2>
         <a-empty v-if="images.length === 0 && !loadingImages" description="暂无图片" />
         <div v-else class="image-grid">
@@ -141,6 +144,36 @@
         </div>
         <div class="pagination" style="margin-top: 20px;">
           <a-pagination v-model:current="currentSelect" :total="totalSelect" :page-size="pageSizeSelect" @change="fetchImagesSelect" />
+        </div>
+      </a-spin>
+    </a-modal>
+    <a-modal
+      v-model:open="addImagesModalVisible"
+      :title="selectedAlbum ? `添加图片到「${selectedAlbum.name}」` : '添加图片'"
+      width="80%"
+      :ok-text="`加入 ${selectedAddIds.length} 张`"
+      :ok-button-props="{ disabled: selectedAddIds.length === 0 }"
+      @ok="confirmAddImages"
+      @cancel="addImagesModalVisible = false"
+    >
+      <a-spin :spinning="loadingAddImages">
+        <a-empty v-if="addImagesList.length === 0 && !loadingAddImages" description="没有可加入的图片（独立图片与其他相册的图片会显示在这里）" />
+        <div v-else class="image-select-grid">
+          <div
+            v-for="image in addImagesList"
+            :key="image._id"
+            class="image-select-item"
+            :class="{ 'is-selected': selectedAddIds.includes(image._id) }"
+            @click="toggleAddImage(image)"
+          >
+            <a-card hoverable :bodyStyle="{ padding: '5px' }">
+              <img :src="userStore.config.site.url + image.thumb" :alt="image.filename" style="width: 100%; height: 120px; object-fit: cover;" />
+              <p style="text-align: center; margin-top: 5px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ image.filename }}</p>
+            </a-card>
+          </div>
+        </div>
+        <div class="pagination" style="margin-top: 20px;">
+          <a-pagination v-model:current="currentAddPage" :total="totalAdd" :page-size="pageSizeAdd" @change="fetchAddImages" />
         </div>
       </a-spin>
     </a-modal>
@@ -243,6 +276,65 @@ const fetchImagesSelect = async () => {
     message.error(response?.data?.error)
   } finally {
     loadingImagesSelect.value = false
+  }
+}
+
+const addImagesModalVisible = ref(false)
+const loadingAddImages = ref(false)
+const addImagesList = ref([])
+const totalAdd = ref(0)
+const currentAddPage = ref(1)
+const pageSizeAdd = ref(20)
+const selectedAddIds = ref([])
+
+const fetchAddImages = async () => {
+  loadingAddImages.value = true
+  try {
+    const { data } = await axios.post('/api/auth/my', qs.stringify({
+      page: currentAddPage.value,
+      limit: pageSizeAdd.value
+    }))
+    // 排除已在当前相册的图片
+    addImagesList.value = (data.images || []).filter(img => img.album !== selectedAlbum.value._id)
+    totalAdd.value = data.total
+  } catch ({ response }) {
+    message.error(response?.data?.error)
+  } finally {
+    loadingAddImages.value = false
+  }
+}
+
+const showAddImagesModal = () => {
+  if (!selectedAlbum.value) return
+  currentAddPage.value = 1
+  addImagesList.value = []
+  totalAdd.value = 0
+  selectedAddIds.value = []
+  fetchAddImages()
+  addImagesModalVisible.value = true
+}
+
+const toggleAddImage = (image) => {
+  const idx = selectedAddIds.value.indexOf(image._id)
+  if (idx === -1) {
+    selectedAddIds.value.push(image._id)
+  } else {
+    selectedAddIds.value.splice(idx, 1)
+  }
+}
+
+const confirmAddImages = async () => {
+  if (selectedAddIds.value.length === 0) return
+  try {
+    const { data } = await axios.patch('/api/auth/images/album/batch', {
+      imageIds: selectedAddIds.value,
+      albumId: selectedAlbum.value._id
+    })
+    message.success(data.message)
+    addImagesModalVisible.value = false
+    getMyImages()
+  } catch ({ response }) {
+    message.error(response?.data?.error)
   }
 }
 
@@ -511,5 +603,16 @@ onMounted(() => {
 
 .image-select-item {
   cursor: pointer;
+}
+
+.image-select-item.is-selected :deep(.ant-card) {
+  border-color: #1890ff;
+  box-shadow: 0 0 0 2px rgba(24, 144, 255, 0.25);
+}
+
+.album-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
 </style>

@@ -5,6 +5,7 @@ import sharp from 'sharp'
 import { User } from '../models/User.js'
 import { auth } from '../middleware/auth.js'
 import { Image } from '../models/Image.js'
+import { Album } from '../models/Album.js'
 import { Config } from '../models/Config.js'
 import { UploadLog } from '../models/UploadLog.js'
 import { checkDailyLimit } from '../middleware/checkDailyLimit.js'
@@ -200,6 +201,14 @@ const uploadImageToStorage = async (file, req, isuser) => {
     if (file.size > upload.maxSize * 1024 * 1024) {
       throw new Error(`文件大小不能超过 ${upload.maxSize}MB`)
     }
+    // 目标相册：仅登录用户且相册属于本人时生效
+    let albumId = null
+    if (isuser && req.body?.albumId) {
+      const targetAlbum = await Album.findOne({ _id: req.body.albumId, user: req.user._id })
+      if (targetAlbum) {
+        albumId = targetAlbum._id
+      }
+    }
     // 获取图片信息
     const { format, width, height } = await sharp(file.path).metadata()
     // 检查图片格式
@@ -218,6 +227,11 @@ const uploadImageToStorage = async (file, req, isuser) => {
     if (existingImage) {
       // 删除上传的图片
       await fs.unlink(file.path)
+      // 秒传命中本人图片时写入相册归属
+      if (albumId && existingImage.user && String(existingImage.user) === String(req.user._id)) {
+        existingImage.album = albumId
+        await existingImage.save()
+      }
       // 返回已上传图片的信息
       return existingImage.toObject()
     }
@@ -620,6 +634,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
       storageSourceId: sourceId,
       user: isuser ? req.user._id : null,
       isPublic,
+      album: albumId,
       width,
       height,
       date: Date.now(),

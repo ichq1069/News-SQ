@@ -18,6 +18,17 @@
       <div class="upload-visibility">
         <a-switch v-model:checked="uploadIsPublic" checked-children="公开" un-checked-children="私密" />
         <span class="visibility-label">{{ uploadIsPublic ? '上传后公开到图片广场，随时可在"我的"里切换' : '上传后仅自己可见' }}</span>
+        <a-select
+          v-if="userStore.token"
+          v-model:value="uploadAlbumId"
+          placeholder="存入相册（可选）"
+          allow-clear
+          style="width: 200px; margin-left: 12px;"
+        >
+          <a-select-option v-for="album in myAlbums" :key="album._id" :value="album._id">
+            {{ album.name }}
+          </a-select-option>
+        </a-select>
       </div>
       <!-- 文件列表 -->
       <div class="file-list" v-if="fileList.length > 0">
@@ -93,7 +104,7 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import ClipboardJS from 'clipboard'
 import {
   CloudUploadOutlined,
@@ -112,6 +123,28 @@ const fileList = ref([])
 const images = ref([])
 // 是否公开到图片广场
 const uploadIsPublic = ref(true)
+// 上传存入的相册（可选）
+const uploadAlbumId = ref(undefined)
+const myAlbums = ref([])
+
+const fetchMyAlbums = async () => {
+  if (!userStore.token) {
+    myAlbums.value = []
+    return
+  }
+  try {
+    const { data } = await axios.post('/api/auth/albums/my')
+    myAlbums.value = data.albums || []
+  } catch {
+    myAlbums.value = []
+  }
+}
+
+onMounted(fetchMyAlbums)
+watch(() => userStore.token, () => {
+  uploadAlbumId.value = undefined
+  fetchMyAlbums()
+})
 const uploadedImages = ref({
   url: [],
   html: [],
@@ -223,6 +256,9 @@ const uploadImage = async (file, onProgress) => {
     formData.append('image', file)
     formData.append('ip', ip?.ipv4 ? ip?.ipv4 : ip?.ipv6)
     formData.append('isPublic', String(uploadIsPublic.value))
+    if (uploadAlbumId.value) {
+      formData.append('albumId', uploadAlbumId.value)
+    }
     const isTourist = config?.site?.anonymousUpload && !token ? '/api/tourist/upload' : '/api/upload'
     const { data } = await axios.post(isTourist, formData, {
       onUploadProgress: (e) => {

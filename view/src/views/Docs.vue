@@ -232,6 +232,20 @@
               <h3>响应码说明</h3>
               <a-table :columns="codeColumns" :data-source="albumCodes" :pagination="false" />
             </a-collapse-panel>
+            <a-collapse-panel key="batchMoveImageAlbum" header="批量移动图片到相册">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/auth/images/album/batch</a-descriptions-item>
+                <a-descriptions-item label="请求方式">PATCH</a-descriptions-item>
+                <a-descriptions-item label="接口说明">一次将多张图片移入指定相册，albumId 传 null 全部移出为独立图片，单次最多 200 张</a-descriptions-item>
+                <a-descriptions-item label="需要认证">是</a-descriptions-item>
+              </a-descriptions>
+              <h3>请求参数</h3>
+              <a-table :columns="paramColumns" :data-source="batchMoveImageParams" :pagination="false" />
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="batchMoveImageResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="albumCodes" :pagination="false" />
+            </a-collapse-panel>
             <a-collapse-panel key="publicUserAlbums" header="用户公开相册列表">
               <a-descriptions bordered>
                 <a-descriptions-item label="接口路径">/api/public/users/:userId/albums</a-descriptions-item>
@@ -834,6 +848,13 @@ const userUploadParams = [
     type: 'string',
     required: '否',
     description: '是否公开到图片广场，"true"/"false"，缺省为 true',
+  },
+  {
+    key: '5',
+    name: 'albumId',
+    type: 'string',
+    required: '否',
+    description: '上传后存入的相册ID，须为本人相册；秒传命中本人已有图片时同样生效',
   },
 ]
 
@@ -1771,6 +1792,16 @@ const albumIdParams = [
 const moveImageParams = [
   { key: '1', name: 'id', type: 'string', required: '是', description: '图片ID（路径参数）' },
   { key: '2', name: 'albumId', type: 'string', required: '否', description: '目标相册ID，传 null 移出为独立图片' },
+]
+
+const batchMoveImageParams = [
+  { key: '1', name: 'imageIds', type: 'array', required: '是', description: '图片ID数组，1-200 个' },
+  { key: '2', name: 'albumId', type: 'string', required: '否', description: '目标相册ID，传 null 移出为独立图片' },
+]
+
+const batchMoveImageResponse = [
+  { key: '1', field: 'message', type: 'string', description: '操作结果提示' },
+  { key: '2', field: 'modified', type: 'number', description: '实际移动的图片数量' },
 ]
 
 const messageResponse = [

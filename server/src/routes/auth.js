@@ -588,6 +588,36 @@ router.delete('/albums/:id', auth, async (req, res) => {
 })
 
 
+// 批量移动图片到相册（albumId 传 null 移出为独立图片）
+router.patch('/images/album/batch', auth, async (req, res) => {
+  try {
+    const { imageIds, albumId } = req.body
+    if (!Array.isArray(imageIds) || imageIds.length === 0) {
+      return res.status(400).json({ error: '请选择要移动的图片' })
+    }
+    if (imageIds.length > 200) {
+      return res.status(400).json({ error: '单次最多移动 200 张图片' })
+    }
+    const userId = req.user._id
+    if (albumId) {
+      const album = await Album.findOne({ _id: albumId, user: userId })
+      if (!album) {
+        return res.status(404).json({ error: '相册不存在或无权操作' })
+      }
+    }
+    const result = await Image.updateMany(
+      { _id: { $in: imageIds }, user: userId },
+      { album: albumId || null }
+    )
+    res.json({
+      message: albumId ? `已将 ${result.modifiedCount} 张图片加入相册` : `已将 ${result.modifiedCount} 张图片移出相册`,
+      modified: result.modifiedCount
+    })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
 // 将图片添加到相册 或 从相册移除
 router.patch('/images/:id/album', auth, async (req, res) => {
   try {
