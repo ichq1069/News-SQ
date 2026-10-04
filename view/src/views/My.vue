@@ -35,6 +35,7 @@
               </template>
             </a-card-meta>
             <template #actions>
+              <a-button v-if="album.permission === 'public'" type="link" @click.stop="copyAlbumShare($event, album)">分享</a-button>
               <a-button type="link" @click.stop="showEditAlbumModal(album)">编辑</a-button>
               <a-button type="link" danger @click.stop="deleteAlbum(album)">删除</a-button>
             </template>
@@ -150,7 +151,7 @@
 import qs from 'qs'
 import { ref, onMounted } from 'vue'
 import { message, Modal } from 'ant-design-vue'
-import { formatDate, formatFileSize, copyImages } from '@/stores/formatDate'
+import { formatDate, formatFileSize, copyImages, copyText } from '@/stores/formatDate'
 import { UploadOutlined, DeleteOutlined, LinkOutlined, DownOutlined } from '@ant-design/icons-vue'
 import { useUserStore } from '@/stores/user'
 import axios from '@/stores/axios'
@@ -280,6 +281,11 @@ const selectAlbum = (album) => {
   total.value = 0
   images.value = []
   getMyImages()
+}
+
+const copyAlbumShare = (event, album) => {
+  const shareUrl = `${userStore.config.site.url}/user/${userStore.user._id}/album/${album._id}`
+  copyText(event, shareUrl)
 }
 
 const showCreateAlbumModal = () => {

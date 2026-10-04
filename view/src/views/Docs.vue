@@ -260,6 +260,20 @@
               <h3>响应码说明</h3>
               <a-table :columns="codeColumns" :data-source="publicCodes" :pagination="false" />
             </a-collapse-panel>
+            <a-collapse-panel key="publicAllAlbums" header="全站公开图集列表">
+              <a-descriptions bordered>
+                <a-descriptions-item label="接口路径">/api/public/albums</a-descriptions-item>
+                <a-descriptions-item label="请求方式">POST</a-descriptions-item>
+                <a-descriptions-item label="接口说明">图片广场按图集浏览：列出全站至少含一张公开图片的公开相册，无需认证</a-descriptions-item>
+                <a-descriptions-item label="需要认证">否</a-descriptions-item>
+              </a-descriptions>
+              <h3>请求参数</h3>
+              <a-table :columns="paramColumns" :data-source="publicAllAlbumsParams" :pagination="false" />
+              <h3>返回参数</h3>
+              <a-table :columns="responseColumns" :data-source="publicAllAlbumsResponse" :pagination="false" />
+              <h3>响应码说明</h3>
+              <a-table :columns="codeColumns" :data-source="publicListCodes" :pagination="false" />
+            </a-collapse-panel>
           </a-collapse>
         </a-collapse-panel>
         <a-collapse-panel key="admin" header="管理相关接口">
@@ -999,7 +1013,7 @@ const imageListResponse = [
     key: '1',
     field: 'images',
     type: 'array',
-    description: '图片列表',
+    description: '图片列表（含 isPublic 公开状态；album 仅在所属相册公开时返回，私有相册返回 null）',
   },
   {
     key: '2',
@@ -1785,6 +1799,22 @@ const publicAlbumImagesResponse = [
   { key: '1', field: 'images', type: 'array', description: '图片列表（url、thumb、type、tags）' },
   { key: '2', field: 'total', type: 'number', description: '总数量' },
   { key: '3', field: 'album', type: 'object', description: '相册信息' },
+]
+
+const publicAllAlbumsParams = [
+  { key: '1', name: 'page', type: 'number', required: '否', description: '页码，默认 1' },
+  { key: '2', name: 'limit', type: 'number', required: '否', description: '每页数量，默认 12' },
+  { key: '3', name: 'keyword', type: 'string', required: '否', description: '按图集名称模糊搜索' },
+]
+
+const publicAllAlbumsResponse = [
+  { key: '1', field: 'albums', type: 'array', description: '图集列表（_id、name、coverImage、user、imageCount、createdAt）' },
+  { key: '2', field: 'total', type: 'number', description: '总数量' },
+]
+
+const publicListCodes = [
+  { key: '1', code: '200', description: '获取成功' },
+  { key: '2', code: '500', description: '服务器错误' },
 ]
 
 // 存储源连接测试接口数据

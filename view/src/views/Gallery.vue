@@ -1,10 +1,14 @@
 <template>
   <div class="gallery-container">
     <div style="margin-bottom: 20px; text-align: center;">
-      <a-select v-model:value="searchTags" mode="tags" style="width: 300px;" placeholder="按标签搜索" @change="handleTagSearch" />
+      <a-radio-group v-model:value="viewMode" button-style="solid" style="margin-right: 12px;">
+        <a-radio-button value="images">单图</a-radio-button>
+        <a-radio-button value="albums">图集</a-radio-button>
+      </a-radio-group>
+      <a-select v-if="viewMode === 'images'" v-model:value="searchTags" mode="tags" style="width: 300px;" placeholder="按标签搜索" @change="handleTagSearch" />
     </div>
     <div class="gallery-content">
-      <a-list :loading="loading" item-layout="horizontal" :data-source="images">
+      <a-list v-if="viewMode === 'images'" :loading="loading" item-layout="horizontal" :data-source="images">
         <template #loadMore>
           <div class="loading-more" v-if="!loading && images.length < total">
             <a-button class="loading-more-button" @click="fetchImages">加载更多</a-button>
@@ -14,6 +18,7 @@
           <template #default="{ item, index }">
             <a-image :src="userStore.config.site.url + item.thumb" :preview="{ visible: false }" @click="setImageInfo(item, index)" />
             <div class="image-item-tags">
+              <a-tag v-if="item.album" color="geekblue" class="album-tag" @click.stop="goImageAlbum(item)">图集·{{ item.album.name }}</a-tag>
               <a-tag v-for="tag in item.tags" :key="tag" size="small" @click="clickTag(tag)">
                 {{ tag }}
               </a-tag>
@@ -31,13 +36,39 @@
           </template>
         </a-result>
       </a-list>
+      <div v-else class="album-grid-wrap">
+        <a-spin :spinning="loadingAlbums">
+          <a-empty v-if="!loadingAlbums && publicAlbums.length === 0" description="暂无公开图集" />
+          <div class="album-grid" v-else>
+            <a-card hoverable v-for="album in publicAlbums" :key="album._id" class="album-card" @click="goAlbumPage(album)">
+              <template #cover>
+                <img v-if="album.coverImage" :src="userStore.config.site.url + album.coverImage.thumb" class="album-cover" alt="cover" />
+                <div v-else class="album-cover album-cover-placeholder">暂无封面</div>
+              </template>
+              <a-card-meta>
+                <template #title>
+                  <span class="album-name">{{ album.name }}</span>
+                </template>
+                <template #description>
+                  <span>{{ album.user?.username || '未知用户' }}</span>
+                  <span class="album-count">{{ album.imageCount }} 张</span>
+                </template>
+              </a-card-meta>
+            </a-card>
+          </div>
+          <div class="loading-more" v-if="!loadingAlbums && publicAlbums.length < albumTotal">
+            <a-button class="loading-more-button" @click="fetchAlbums">加载更多</a-button>
+          </div>
+        </a-spin>
+      </div>
       <ImageInfoModal v-model="modalOpen" v-model:imageInfo="imageInfo" v-model:imageKey="imageKey" :images="images" />
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import axios from '@/stores/axios'
 import qs from 'qs'
@@ -48,6 +79,10 @@ import erro404 from '@/assets/404.svg'
 import ImageInfoModal from '@/components/ImageInfoModal.vue'
 
 const userStore = useUserStore()
+const router = useRouter()
+
+// 展示模式：单图瀑布流 / 图集网格
+const viewMode = ref('images')
 
 // 状态变量
 const images = ref([])
@@ -58,6 +93,12 @@ const is404 = ref(false)
 const modalOpen = ref(false)
 const imageInfo = ref({})
 const imageKey = ref(0)
+
+// 图集模式状态
+const publicAlbums = ref([])
+const albumTotal = ref(0)
+const albumPage = ref(1)
+const loadingAlbums = ref(false)
 const breakpoints = {
   1920: {
     rowPerView: 5
@@ -75,6 +116,53 @@ const breakpoints = {
 
 // 标签搜索状态
 const searchTags = ref([])
+
+// 获取公开图集列表
+const fetchAlbums = async () => {
+  if (loadingAlbums.value) return
+  if (publicAlbums.value.length >= albumTotal.value && albumTotal.value > 0) return
+  loadingAlbums.value = true
+  try {
+    const { data } = await axios.post('/api/public/albums', qs.stringify({
+      page: albumPage.value,
+      limit: 12
+    }))
+    albumTotal.value = data.total
+    if (albumPage.value === 1) {
+      publicAlbums.value = data.albums
+    } else {
+      publicAlbums.value.push(...data.albums)
+    }
+    albumPage.value++
+  } catch (error) {
+    console.error('获取图集列表失败:', error)
+    message.error('获取图集列表失败')
+  } finally {
+    loadingAlbums.value = false
+  }
+}
+
+// 进入图集分享页
+const goAlbumPage = (album) => {
+  const userId = album.user?._id || album.user
+  if (!userId) return
+  router.push(`/user/${userId}/album/${album._id}`)
+}
+
+// 图片上的图集标签跳转（后端仅在相册公开时返回 album）
+const goImageAlbum = (item) => {
+  const userId = item.album?.user?._id || item.album?.user
+  if (!item.album || !userId) return
+  router.push(`/user/${userId}/album/${item.album._id}`)
+}
+
+watch(viewMode, (mode) => {
+  if (mode === 'albums' && publicAlbums.value.length === 0) {
+    albumPage.value = 1
+    albumTotal.value = 0
+    fetchAlbums()
+  }
+})
 
 // 获取图片信息
 const setImageInfo = (image, index) => {
@@ -163,5 +251,42 @@ onMounted(() => {
   margin-top: 5px;
   text-align: center;
   /* 或 left */
+}
+
+.album-tag {
+  cursor: pointer;
+}
+
+.album-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.album-cover {
+  width: 100%;
+  height: 160px;
+  object-fit: cover;
+  display: block;
+}
+
+.album-cover-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f5f5f5;
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.album-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.album-count {
+  margin-left: 8px;
+  color: rgba(0, 0, 0, 0.45);
 }
 </style>

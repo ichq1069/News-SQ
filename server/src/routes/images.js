@@ -120,8 +120,8 @@ router.post('/images', async (req, res) => {
     }
     // 查询图片
     let imageQuery = Image.find(query)
-      .populate('album', 'name')
-      .select(!token ? 'url thumb type tags' : '')
+      .populate('album', 'name permission user')
+      .select(!token ? 'url thumb type tags album' : '')
       .sort({ date: -1 })
       .skip(skip)
       .limit(limitMath)
@@ -129,8 +129,15 @@ router.post('/images', async (req, res) => {
       imageQuery = imageQuery.populate('user', 'username')
     }
     const total = await Image.countDocuments(query)
+    const images = await imageQuery
+    images.forEach(img => {
+      // 私有相册不在广场暴露名称与归属
+      if (img.album && img.album.permission !== 'public') {
+        img.album = null
+      }
+    })
     res.json({
-      images: await imageQuery,
+      images,
       total
     })
   } catch ({ message }) {

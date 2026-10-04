@@ -23,6 +23,22 @@ export const formatFileSize = (bytes) => {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
 }
 
+// 复制任意文本
+export const copyText = (event, text) => {
+  const clipboard = new ClipboardJS(event.target, {
+    text: () => text
+  })
+  clipboard.on('success', (e) => {
+    e.clearSelection()
+    message.success('链接已复制到剪贴板')
+    clipboard.destroy()
+  })
+  clipboard.on('error', () => {
+    message.error('复制失败, 请检查当前浏览器是否支持Clipboard.js')
+    clipboard.destroy()
+  })
+}
+
 // 复制链接
 export const copyImages = (event, image, userStore) => {
   // 创建新的实例

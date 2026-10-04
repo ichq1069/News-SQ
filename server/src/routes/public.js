@@ -43,6 +43,47 @@ router.post('/users/:userId/albums', async (req, res) => {
   }
 })
 
+// 全站公开图集列表（广场按图集浏览），仅返回至少含一张公开图片的公开相册
+router.post('/albums', async (req, res) => {
+  try {
+    const { page = 1, limit = 12, keyword } = req.body
+    const pageMath = Math.max(1, parseInt(page))
+    const limitMath = Math.max(1, parseInt(limit))
+    const skip = (pageMath - 1) * limitMath
+    const match = { permission: 'public' }
+    const trimmed = keyword && String(keyword).trim()
+    if (trimmed) {
+      match.name = { $regex: String(keyword).trim(), $options: 'i' }
+    }
+    const [aggregated] = await Album.aggregate([
+      { $match: match },
+      { $sort: { createdAt: -1 } },
+      { $lookup: { from: 'images', localField: '_id', foreignField: 'album', as: 'imgDocs' } },
+      { $match: { 'imgDocs.isPublic': true } },
+      {
+        $addFields: {
+          imageCount: { $size: { $filter: { input: '$imgDocs', as: 'img', cond: '$$img.isPublic' } } }
+        }
+      },
+      { $project: { imgDocs: 0 } },
+      {
+        $facet: {
+          list: [{ $skip: skip }, { $limit: limitMath }],
+          total: [{ $count: 'count' }]
+        }
+      }
+    ])
+    const albums = await Album.populate(aggregated.list, [
+      { path: 'coverImage', select: 'thumb url' },
+      { path: 'user', select: 'username' }
+    ])
+    const total = aggregated.total[0]?.count || 0
+    res.json({ albums, total })
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
 // 获取公开相册内的图片列表
 router.post('/albums/:albumId/images', async (req, res) => {
   try {
