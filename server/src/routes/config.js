@@ -171,4 +171,134 @@ router.post('/upload-watermark', auth, checkRole(['admin']), upload.single('imag
   }
 })
 
+// ===== 本地代理服务配置 =====
+
+const PROXY_CONTROLLER = process.env.PROXY_CONTROLLER_URL || 'http://127.0.0.1:9090'
+
+// 渲染 mihomo 配置（订阅经 proxy-providers 拉取，组名固定 PROXY）
+const renderMihomoConfig = (subscribeUrl, secret) => {
+  const provider = subscribeUrl
+    ? `  airport:\n    type: http\n    url: "${subscribeUrl}"\n    interval: 3600\n    path: ./providers/airport.yaml\n    health-check:\n      enable: true\n      url: http://www.gstatic.com/generate_204\n      interval: 300\n`
+    : ''
+  const groups = subscribeUrl
+    ? `proxy-groups:\n  - name: PROXY\n    type: select\n    use: [airport]\n`
+    : `proxy-groups:\n  - name: PROXY\n    type: select\n    use: []\n`
+  return [
+    'mixed-port: 7890',
+    'allow-lan: false',
+    'mode: rule',
+    'log-level: info',
+    `external-controller: 0.0.0.0:9090`,
+    secret ? `secret: "${secret}"` : '',
+    'dns:\n  enable: true\n  ipv6: false',
+    provider ? `proxy-providers:\n${provider}` : '',
+    groups,
+    'rules:\n  - GEOIP,CN,DIRECT\n  - MATCH,PROXY',
+    ''
+  ].filter(line => line !== '').join('\n')
+}
+
+const proxyControllerHeaders = () => {
+  const secret = process.env.PROXY_SECRET
+  return secret ? { Authorization: `Bearer ${secret}` } : {}
+}
+
+// 将配置推送到本地代理服务（失败区分：连接不可达 vs 配置被拒）
+const reloadProxyService = async (yamlPayload) => {
+  try {
+    const resp = await fetch(`${PROXY_CONTROLLER}/configs?force=true`, {
+      method: 'PUT',
+      headers: { ...proxyControllerHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: './config.yaml', payload: yamlPayload }),
+      signal: AbortSignal.timeout(8000)
+    })
+    if (!resp.ok) {
+      const text = await resp.text()
+      return { ok: false, unreachable: false, error: `代理服务拒绝配置(${resp.status}): ${text.slice(0, 200)}` }
+    }
+    return { ok: true }
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      return { ok: false, unreachable: false, error: '代理服务响应超时' }
+    }
+    return { ok: false, unreachable: true, error: `代理服务不可达：${error.message}` }
+  }
+}
+
+// 读取代理配置
+router.get('/proxy-config', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const config = await Config.findOne()
+    res.json({ proxy: config?.proxy || null })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 保存代理配置并热加载到本地代理服务
+router.put('/proxy-config', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { enabled, subscribeUrl, fallbackDirect, localAddress } = req.body
+    const trimmedUrl = subscribeUrl ? String(subscribeUrl).trim() : ''
+    if (trimmedUrl && !/^https?:\/\//i.test(trimmedUrl)) {
+      return res.status(400).json({ error: '订阅地址须为 http:// 或 https:// 链接' })
+    }
+    const nextProxy = {
+      enabled: enabled !== false,
+      subscribeUrl: trimmedUrl,
+      fallbackDirect: !!fallbackDirect,
+      localAddress: localAddress || 'http://proxy:7890'
+    }
+    if (nextProxy.enabled && trimmedUrl) {
+      const yaml = renderMihomoConfig(trimmedUrl, process.env.PROXY_SECRET || '')
+      const reload = await reloadProxyService(yaml)
+      if (!reload.ok && !reload.unreachable) {
+        return res.status(400).json({ error: reload.error })
+      }
+      await Config.findOneAndUpdate({}, {
+        $set: {
+          proxy: {
+            ...nextProxy,
+            lastReloadAt: new Date(),
+            lastTestResult: reload.ok ? { ok: true, at: new Date(), error: '' } : { ok: false, at: new Date(), error: reload.error }
+          }
+        }
+      }, { upsert: true })
+      return res.json({
+        message: reload.ok ? '代理配置已保存并生效' : '代理配置已保存，代理服务未就绪，待其启动后自动拉取订阅',
+        warning: reload.ok ? '' : reload.error
+      })
+    }
+    await Config.findOneAndUpdate({}, { $set: { proxy: nextProxy } }, { upsert: true })
+    res.json({ message: '代理配置已保存' })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 经本地代理做出口连通测试
+router.post('/proxy/test', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const config = await Config.findOne()
+    if (!config?.proxy?.enabled) {
+      return res.status(400).json({ error: '本地代理未启用' })
+    }
+    const probeUrl = `https://www.gstatic.com/generate_204`
+    const resp = await fetch(
+      `${PROXY_CONTROLLER}/proxies/PROXY/delay?timeout=5000&url=${encodeURIComponent(probeUrl)}`,
+      { headers: proxyControllerHeaders(), signal: AbortSignal.timeout(8000) }
+    )
+    if (!resp.ok) {
+      const text = await resp.text()
+      return res.status(400).json({ error: `代理探测失败(${resp.status}): ${text.slice(0, 200)}` })
+    }
+    const data = await resp.json()
+    const result = { ok: true, delay: data.delay, at: new Date() }
+    await Config.findOneAndUpdate({}, { $set: { 'proxy.lastTestResult': result } }, { upsert: true })
+    res.json({ message: `代理出口连通正常，延迟 ${data.delay}ms`, result })
+  } catch ({ message }) {
+    res.status(500).json({ error: `代理探测失败：${message}` })
+  }
+})
+
 export default router 

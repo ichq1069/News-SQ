@@ -1,6 +1,7 @@
 import express from 'express'
 import jwt from 'jsonwebtoken'
 import mongoose from 'mongoose'
+import bcrypt from 'bcryptjs'
 import { User } from '../models/User.js'
 import { auth } from '../middleware/auth.js'
 import { Config } from '../models/Config.js'
@@ -10,6 +11,8 @@ import { sendVerificationCode } from '../utils/mailer.js'
 import { InviteCode } from '../models/InviteCode.js'
 import { VerificationCode } from '../models/VerificationCode.js'
 import { Album } from '../models/Album.js'
+import { AlbumFollow } from '../models/AlbumFollow.js'
+import { AlbumAccessRequest } from '../models/AlbumAccessRequest.js'
 
 const router = express.Router()
 
@@ -484,7 +487,7 @@ router.post('/user/verify-code', auth, async (req, res) => {
 // 创建相册
 router.post('/albums', auth, async (req, res) => {
   try {
-    const { name, permission, tags, coverImage } = req.body
+    const { name, permission, tags, coverImage, accessPassword } = req.body
     const userId = req.user._id
 
     if (!name) {
@@ -497,8 +500,11 @@ router.post('/albums', auth, async (req, res) => {
       tags: tags || [],
       coverImage: coverImage || null
     })
+    if (permission === 'restricted' && accessPassword) {
+      album.accessPassword = await bcrypt.hash(String(accessPassword), 10)
+    }
     await album.save()
-    res.status(201).json({ message: '相册创建成功', album })
+    res.status(201).json({ message: '相册创建成功', album: album.toObject({ virtuals: false, transform: (doc, ret) => { delete ret.accessPassword; return ret } }) })
   } catch ({ message }) {
     console.error('创建相册失败:', message)
     res.status(500).json({ error: message })
@@ -511,12 +517,21 @@ router.post('/albums/my', auth, async (req, res) => {
     const { page, limit } = req.body // 可以添加分页参数
     const userId = req.user._id
 
-    // 获取用户相册列表，并可以 populate coverImage
-    const albums = await Album.find({ user: userId })
-      .sort({ createdAt: -1 })
-      .populate('coverImage', 'thumb url') // 填充封面图片信息
-    // .skip(...) // 如果需要分页
-    // .limit(...) // 如果需要分页
+    // 相册列表附图片数量，按最近更新排序
+    const [aggregated] = await Album.aggregate([
+      { $match: { user: userId } },
+      { $lookup: { from: 'images', localField: '_id', foreignField: 'album', as: 'imgDocs' } },
+      { $addFields: { imageCount: { $size: '$imgDocs' } } },
+      { $project: { imgDocs: 0 } },
+      { $sort: { updatedAt: -1 } },
+      { $facet: {
+        list: [],
+        total: [{ $count: 'count' }]
+      } }
+    ])
+    const albums = await Album.populate(aggregated.list, [
+      { path: 'coverImage', select: 'thumb url' }
+    ])
 
     // 可以同时获取独立图片的数量
     const standaloneCount = await Image.countDocuments({ user: userId, album: null })
@@ -534,6 +549,8 @@ router.get('/albums/:id', auth, async (req, res) => {
     const userId = req.user._id
     const album = await Album.findOne({ _id: id, user: userId })
       .populate('coverImage', 'thumb url')
+      .populate('whitelist', 'username avatar')
+      .select('-accessPassword')
     if (!album) {
       return res.status(404).json({ error: '相册不存在或无权访问' })
     }
@@ -562,12 +579,31 @@ router.patch('/albums/:id', auth, async (req, res) => {
         actualUpdates[key] = updates[key]
       }
     })
+    // 访问密码：字符串为重设，null 为清除
+    if ('accessPassword' in updates) {
+      if (updates.accessPassword === null || updates.accessPassword === '') {
+        actualUpdates.accessPassword = null
+      } else if (typeof updates.accessPassword === 'string') {
+        actualUpdates.accessPassword = await bcrypt.hash(updates.accessPassword, 10)
+      }
+    }
     if (Object.keys(actualUpdates).length === 0) {
       return res.status(400).json({ error: '没有要更新的字段' })
     }
+    // 降级为私有：移除他人关注、清空关注数、驳回待审批申请
+    if (actualUpdates.permission === 'private' && album.permission !== 'private') {
+      await AlbumFollow.deleteMany({ album: album._id })
+      await AlbumAccessRequest.updateMany(
+        { album: album._id, status: 'pending' },
+        { $set: { status: 'rejected', decidedAt: new Date() } }
+      )
+      actualUpdates.followerCount = 0
+    }
     Object.assign(album, actualUpdates)
     await album.save()
-    const updatedAlbum = await Album.findById(album._id).populate('coverImage', 'thumb url')
+    const updatedAlbum = await Album.findById(album._id)
+      .populate('coverImage', 'thumb url')
+      .select('-accessPassword')
     res.json({ message: '相册更新成功', album: updatedAlbum })
   } catch ({ message }) {
     res.status(500).json({ error: message })
@@ -584,8 +620,213 @@ router.delete('/albums/:id', auth, async (req, res) => {
       return res.status(404).json({ error: '相册不存在或无权删除' })
     }
     await Image.updateMany({ album: id }, { $set: { album: null } })
+    await AlbumFollow.deleteMany({ album: id })
+    await AlbumAccessRequest.deleteMany({ album: id })
     await album.deleteOne()
     res.json({ message: '相册删除成功' })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// ===== 私域白名单与审批 =====
+
+// 添加白名单用户名
+router.post('/albums/:id/whitelist', auth, async (req, res) => {
+  try {
+    const { id } = req.params
+    const { username } = req.body
+    const album = await Album.findOne({ _id: id, user: req.user._id })
+    if (!album) {
+      return res.status(404).json({ error: '相册不存在或无权管理' })
+    }
+    if (!username || !String(username).trim()) {
+      return res.status(400).json({ error: '请输入用户名' })
+    }
+    const target = await User.findOne({ username: String(username).trim() })
+    if (!target) {
+      return res.status(400).json({ error: '用户不存在' })
+    }
+    if (String(target._id) === String(req.user._id)) {
+      return res.status(400).json({ error: '相册创建者默认可访问' })
+    }
+    album.whitelist.addToSet(target._id)
+    await album.save()
+    // 白名单生效后自动通过其待审批申请
+    await AlbumAccessRequest.updateMany(
+      { album: album._id, user: target._id, status: 'pending' },
+      { $set: { status: 'approved', decidedAt: new Date() } }
+    )
+    res.json({ message: '已加入白名单', user: { _id: target._id, username: target.username } })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 移除白名单用户
+router.delete('/albums/:id/whitelist/:userId', auth, async (req, res) => {
+  try {
+    const { id, userId } = req.params
+    const album = await Album.findOne({ _id: id, user: req.user._id })
+    if (!album) {
+      return res.status(404).json({ error: '相册不存在或无权管理' })
+    }
+    if (!mongoose.isValidObjectId(userId)) {
+      return res.status(400).json({ error: '用户 ID 格式错误' })
+    }
+    album.whitelist = album.whitelist.filter(uid => String(uid) !== String(userId))
+    await album.save()
+    res.json({ message: '已移出白名单' })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 访问申请列表（相册主）
+router.get('/albums/:id/access-requests', auth, async (req, res) => {
+  try {
+    const { id } = req.params
+    const album = await Album.findOne({ _id: id, user: req.user._id })
+    if (!album) {
+      return res.status(404).json({ error: '相册不存在或无权查看' })
+    }
+    const { status } = req.query
+    const filter = { album: album._id }
+    if (status && ['pending', 'approved', 'rejected'].includes(status)) {
+      filter.status = status
+    }
+    const requests = await AlbumAccessRequest.find(filter)
+      .sort({ createdAt: -1 })
+      .populate('user', 'username avatar')
+      .limit(100)
+    res.json({ requests })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 审批访问申请：approve 加入白名单 / reject 驳回
+router.patch('/access-requests/:id', auth, async (req, res) => {
+  try {
+    const { id } = req.params
+    const { action } = req.body
+    if (!['approve', 'reject'].includes(action)) {
+      return res.status(400).json({ error: 'action 须为 approve 或 reject' })
+    }
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ error: '申请 ID 格式错误' })
+    }
+    const request = await AlbumAccessRequest.findById(id)
+    if (!request) {
+      return res.status(404).json({ error: '申请不存在' })
+    }
+    const album = await Album.findOne({ _id: request.album, user: req.user._id })
+    if (!album) {
+      return res.status(404).json({ error: '相册不存在或无权审批' })
+    }
+    if (request.status !== 'pending') {
+      return res.status(200).json({ message: '申请已处理', request })
+    }
+    if (action === 'approve') {
+      album.whitelist.addToSet(request.user)
+      await album.save()
+      request.status = 'approved'
+    } else {
+      request.status = 'rejected'
+    }
+    request.decidedAt = new Date()
+    await request.save()
+    res.json({ message: action === 'approve' ? '已通过申请' : '已驳回申请', request })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// ===== 关注与动态 =====
+
+// 关注/取关切换（仅公开与私域相册）
+router.post('/albums/:id/follow', auth, async (req, res) => {
+  try {
+    const { id } = req.params
+    const userId = req.user._id
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ error: '相册 ID 格式错误' })
+    }
+    const album = await Album.findById(id)
+    if (!album || album.permission === 'private') {
+      return res.status(404).json({ error: '相册不存在或不可关注' })
+    }
+    if (String(album.user) === String(userId)) {
+      return res.status(400).json({ error: '无需关注自己的相册' })
+    }
+    const removed = await AlbumFollow.findOneAndDelete({ user: userId, album: album._id })
+    if (removed) {
+      await Album.updateOne({ _id: album._id }, { $inc: { followerCount: -1 } })
+    } else {
+      await AlbumFollow.create({ user: userId, album: album._id })
+      await Album.updateOne({ _id: album._id }, { $inc: { followerCount: 1 } })
+    }
+    const fresh = await Album.findById(album._id).select('followerCount')
+    res.json({ following: !removed, followerCount: Math.max(0, fresh?.followerCount || 0) })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 我的关注相册列表（按相册最近更新排序）
+router.post('/follow/albums', auth, async (req, res) => {
+  try {
+    const userId = req.user._id
+    const follows = await AlbumFollow.find({ user: userId })
+      .sort({ createdAt: -1 })
+      .populate({
+        path: 'album',
+        select: '-accessPassword',
+        populate: [
+          { path: 'coverImage', select: 'thumb url' },
+          { path: 'user', select: 'username' }
+        ]
+      })
+    const albums = follows.map(f => f.album).filter(a => a && a.permission !== 'private')
+    albums.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
+    const counts = await Album.aggregate([
+      { $match: { _id: { $in: albums.map(a => a._id) } } },
+      { $lookup: { from: 'images', localField: '_id', foreignField: 'album', as: 'imgDocs' } },
+      { $addFields: { imageCount: { $size: '$imgDocs' } } },
+      { $project: { imageCount: 1 } }
+    ])
+    const countMap = Object.fromEntries(counts.map(c => [String(c._id), c.imageCount]))
+    res.json({
+      albums: albums.map(a => ({ ...a.toObject(), imageCount: countMap[String(a._id)] || 0 }))
+    })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 动态 feed：所关注相册的最新图片流水
+router.post('/follow/feed', auth, async (req, res) => {
+  try {
+    const userId = req.user._id
+    const { page = 1, limit = 20 } = req.body
+    const pageMath = Math.max(1, parseInt(page))
+    const limitMath = Math.min(50, Math.max(1, parseInt(limit)))
+    const skip = (pageMath - 1) * limitMath
+    const follows = await AlbumFollow.find({ user: userId }).select('album').lean()
+    const albumIds = follows.map(f => f.album)
+    if (albumIds.length === 0) {
+      return res.json({ images: [], total: 0 })
+    }
+    const [images, total] = await Promise.all([
+      Image.find({ album: { $in: albumIds } })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limitMath)
+        .select('url thumb type date album user')
+        .populate('album', 'name permission coverImage'),
+      Image.countDocuments({ album: { $in: albumIds } })
+    ])
+    res.json({ images, total })
   } catch ({ message }) {
     res.status(500).json({ error: message })
   }

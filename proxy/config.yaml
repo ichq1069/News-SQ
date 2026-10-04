@@ -1,0 +1,15 @@
+# 初始骨架配置：管理后台保存代理配置后，由应用经 external-controller 热加载覆盖
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: info
+external-controller: 0.0.0.0:9090
+dns:
+  enable: true
+  ipv6: false
+proxy-groups:
+  - name: PROXY
+    type: select
+    use: []
+rules:
+  - MATCH,DIRECT

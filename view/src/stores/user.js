@@ -13,6 +13,7 @@ export const useUserStore = defineStore('user', {
       home: true,
       my: !!state.token,
       gallery: !!state.config?.site?.gallery,
+      feed: !!state.token,
       docs: !!state.config?.site?.api
     })
   },

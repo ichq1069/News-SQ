@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { Album } from './Album.js'
 
 const imageSchema = new mongoose.Schema({
   // 原文件名
@@ -74,6 +75,17 @@ const imageSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  // 来源：upload=手动上传，parse=链接解析存入
+  source: {
+    type: String,
+    enum: ['upload', 'parse'],
+    default: 'upload'
+  },
+  // 解析存入时的来源平台，手动上传为空
+  platform: {
+    type: String,
+    default: null
+  },
   // 上传时使用的存储源 id，删除时按该源处理；旧数据为空
   storageSourceId: {
     type: String,
@@ -113,5 +125,57 @@ imageSchema.index({ user: 1, date: -1 })
 imageSchema.index({ album: 1, date: -1 })
 imageSchema.index({ isPublic: 1, date: -1 })
 imageSchema.index({ tags: 1 })
+
+// 图片增删改时刷新所属相册 updatedAt（圈子「最近更新时间」）
+const touchAlbum = (albumId) => {
+  if (!albumId) return
+  Album.updateOne({ _id: albumId }, { $set: { updatedAt: new Date() } })
+    .catch(err => console.error('touch album updatedAt 失败:', err.message))
+}
+
+imageSchema.post('save', (doc) => touchAlbum(doc.album))
+
+imageSchema.pre('findOneAndDelete', async function () {
+  const doc = await this.model.findOne(this.getFilter()).select('album').lean()
+  this._touchedAlbum = doc?.album
+})
+imageSchema.post('findOneAndDelete', function () {
+  touchAlbum(this._touchedAlbum)
+})
+
+imageSchema.pre('findOneAndUpdate', async function () {
+  const doc = await this.model.findOne(this.getFilter()).select('album').lean()
+  this._prevAlbum = doc?.album
+})
+imageSchema.post('findOneAndUpdate', async function () {
+  const doc = await this.model.findOne(this.getFilter()).select('album').lean()
+  touchAlbum(this._prevAlbum)
+  touchAlbum(doc?.album)
+})
+
+imageSchema.pre('updateMany', async function () {
+  this._prevAlbums = await this.model.distinct('album', this.getFilter())
+})
+imageSchema.post('updateMany', async function () {
+  const postAlbums = await this.model.distinct('album', this.getFilter())
+  const all = new Set([...(this._prevAlbums || []), ...postAlbums].filter(Boolean).map(String))
+  all.forEach(id => touchAlbum(id))
+})
+
+imageSchema.pre('deleteOne', { document: false, query: true }, async function () {
+  const doc = await this.model.findOne(this.getFilter()).select('album').lean()
+  this._touchedAlbum = doc?.album
+})
+imageSchema.post('deleteOne', { document: false, query: true }, function () {
+  touchAlbum(this._touchedAlbum)
+})
+
+imageSchema.pre('deleteMany', { document: false, query: true }, async function () {
+  this._prevAlbums = await this.model.distinct('album', this.getFilter())
+})
+imageSchema.post('deleteMany', { document: false, query: true }, function () {
+  const all = new Set((this._prevAlbums || []).filter(Boolean).map(String))
+  all.forEach(id => touchAlbum(id))
+})
 
 export const Image = mongoose.model('Image', imageSchema) 

@@ -37,6 +37,14 @@
         </a-result>
       </a-list>
       <div v-else class="album-grid-wrap">
+        <div class="album-toolbar" v-if="viewMode === 'albums'">
+          <a-select v-model:value="albumSort" style="width: 160px;" @change="handleSortChange">
+            <a-select-option value="updatedAt">最近更新</a-select-option>
+            <a-select-option value="imageCount">图片数量</a-select-option>
+            <a-select-option value="followerCount">关注数量</a-select-option>
+            <a-select-option value="createdAt">创建时间</a-select-option>
+          </a-select>
+        </div>
         <a-spin :spinning="loadingAlbums">
           <a-empty v-if="!loadingAlbums && publicAlbums.length === 0" description="暂无公开图集" />
           <div class="album-grid" v-else>
@@ -44,14 +52,31 @@
               <template #cover>
                 <img v-if="album.coverImage" :src="userStore.config.site.url + album.coverImage.thumb" class="album-cover" alt="cover" />
                 <div v-else class="album-cover album-cover-placeholder">暂无封面</div>
+                <a-tag v-if="album.permission === 'restricted'" color="orange" class="restricted-badge">私域</a-tag>
               </template>
               <a-card-meta>
                 <template #title>
                   <span class="album-name">{{ album.name }}</span>
                 </template>
                 <template #description>
-                  <span>{{ album.user?.username || '未知用户' }}</span>
-                  <span class="album-count">{{ album.imageCount }} 张</span>
+                  <div class="album-meta">
+                    <span>{{ album.user?.username || '未知用户' }}</span>
+                    <span class="album-count">{{ album.imageCount }} 张</span>
+                  </div>
+                  <div class="album-meta-sub">
+                    <span>{{ formatTime(album.updatedAt) }}更新</span>
+                    <span class="album-count">{{ album.followerCount || 0 }} 关注</span>
+                  </div>
+                  <div class="album-actions" @click.stop>
+                    <a-button
+                      v-if="userStore.token"
+                      size="small"
+                      :type="followedIds.includes(album._id) ? 'default' : 'primary'"
+                      @click="toggleFollow(album)"
+                    >
+                      {{ followedIds.includes(album._id) ? '已关注' : '关注' }}
+                    </a-button>
+                  </div>
                 </template>
               </a-card-meta>
             </a-card>
@@ -99,6 +124,55 @@ const publicAlbums = ref([])
 const albumTotal = ref(0)
 const albumPage = ref(1)
 const loadingAlbums = ref(false)
+const albumSort = ref('updatedAt')
+const followedIds = ref([])
+
+// 我关注的相册 id 集合（登录时）
+const fetchFollowedIds = async () => {
+  if (!userStore.token) return
+  try {
+    const { data } = await axios.post('/api/auth/follow/albums')
+    followedIds.value = (data.albums || []).map(a => a._id)
+  } catch { /* 关注态获取失败不阻塞列表 */ }
+}
+
+const handleSortChange = () => {
+  albumPage.value = 1
+  albumTotal.value = 0
+  publicAlbums.value = []
+  fetchAlbums()
+}
+
+const toggleFollow = async (album) => {
+  if (!userStore.token) {
+    message.info('请先登录')
+    return
+  }
+  try {
+    const { data } = await axios.post(`/api/auth/albums/${album._id}/follow`)
+    album.followerCount = data.followerCount
+    if (data.following) {
+      followedIds.value.push(album._id)
+      message.success('已关注')
+    } else {
+      followedIds.value = followedIds.value.filter(id => id !== album._id)
+      message.success('已取消关注')
+    }
+  } catch ({ response }) {
+    message.error(response?.data?.error || '操作失败')
+  }
+}
+
+const formatTime = (time) => {
+  if (!time) return '—'
+  const d = new Date(time)
+  const diff = Date.now() - d.getTime()
+  if (diff < 60 * 1000) return '刚刚'
+  if (diff < 60 * 60 * 1000) return `${Math.floor(diff / 60000)} 分钟前`
+  if (diff < 24 * 60 * 60 * 1000) return `${Math.floor(diff / 3600000)} 小时前`
+  if (diff < 30 * 24 * 60 * 60 * 1000) return `${Math.floor(diff / 86400000)} 天前`
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 const breakpoints = {
   1920: {
     rowPerView: 5
@@ -125,7 +199,8 @@ const fetchAlbums = async () => {
   try {
     const { data } = await axios.post('/api/public/albums', qs.stringify({
       page: albumPage.value,
-      limit: 12
+      limit: 12,
+      sort: albumSort.value
     }))
     albumTotal.value = data.total
     if (albumPage.value === 1) {
@@ -161,6 +236,7 @@ watch(viewMode, (mode) => {
     albumPage.value = 1
     albumTotal.value = 0
     fetchAlbums()
+    fetchFollowedIds()
   }
 })
 
@@ -223,6 +299,7 @@ onMounted(() => {
   // 初始加载时，先设置page为1，然后调用fetchImages
   page.value = 1
   fetchImages()
+  fetchFollowedIds()
 })
 </script>
 
@@ -288,5 +365,40 @@ onMounted(() => {
 .album-count {
   margin-left: 8px;
   color: rgba(0, 0, 0, 0.45);
+}
+
+.album-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 14px;
+}
+
+.restricted-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+}
+
+.album-card {
+  position: relative;
+}
+
+.album-meta {
+  display: flex;
+  justify-content: space-between;
+}
+
+.album-meta-sub {
+  display: flex;
+  justify-content: space-between;
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.album-actions {
+  margin-top: 8px;
+  text-align: right;
 }
 </style>

@@ -18,13 +18,13 @@ import {
 } from '../utils/oss.js'
 import fs from 'fs/promises'
 import crypto from 'crypto'
-import { createReadStream } from 'fs'
 import {
   tencentCheckImageSecurity,
   aliyunCheckImageSecurity,
   nsfwjsCheckImageSecurity
 } from '../utils/security.js'
 import { resolveStorage } from '../utils/storage.js'
+import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
 
 const router = express.Router()
 
@@ -53,23 +53,6 @@ const upload = multer({
   }
 })
 
-// 计算MD5
-const calculateMD5 = async (filePath) => {
-  return new Promise((resolve, reject) => {
-    const hash = crypto.createHash('md5')
-    const stream = createReadStream(filePath)
-    stream.on('data', (chunk) => {
-      hash.update(chunk)
-    })
-    stream.on('end', () => {
-      resolve(hash.digest('hex'))
-    })
-    stream.on('error', (err) => {
-      reject(err)
-    })
-  })
-}
-
 // 创建目录
 const checkAndCreateDir = async (dirPath) => {
   try {
@@ -81,17 +64,6 @@ const checkAndCreateDir = async (dirPath) => {
       throw mkdirError
     }
   }
-}
-
-// 修改计算 SHA-1 的函数
-const calculateSHA1 = async (filePath) => {
-  return new Promise((resolve, reject) => {
-    const hash = crypto.createHash('sha1')
-    const stream = createReadStream(filePath)
-    stream.on('error', err => reject(err))
-    stream.on('data', chunk => hash.update(chunk))
-    stream.on('end', () => resolve(hash.digest('hex')))
-  })
 }
 
 // 图片广场
@@ -147,7 +119,7 @@ router.post('/images', async (req, res) => {
 })
 
 // 添加文件命名规则处理函数
-const generateFileName = async (file, req, isuser) => {
+export const generateFileName = async (file, req, isuser) => {
   const { upload } = await Config.findOne()
   // 获取文件信息
   const ext = path.extname(file.originalname).toLowerCase().slice(1)
@@ -182,8 +154,146 @@ const generateFileName = async (file, req, isuser) => {
     .replace(/{uid}/g, uid)
 }
 
+// 按存储类型推送文件到目标存储源（图片上传与解析视频存入共用）
+export const pushFileToStorage = async ({ storage, processedPath, processedFilename, uploadPath, user }) => {
+  let url = '', filePath = ''
+  switch (storage.type) {
+    case 'local':
+      url = `/${uploadPath}${processedFilename}`
+      filePath = url
+      break
+    case 'oss':
+      // 上传到OSS
+      const ossPath = `${storage.oss.path}${processedFilename}`
+      filePath = ossPath
+      // 上传到OSS后删除本地文件 
+      try {
+        url = await uploadToOSS(processedPath, ossPath, storage)
+      } catch ({ message }) {
+        throw new Error('上传到OSS失败: ' + message)
+      }
+      break
+    case 'cos':
+      // 上传到COS
+      const cosPath = `${storage.cos.filePath}/${processedFilename}`
+      filePath = cosPath
+      try {
+        url = await uploadToCOS(processedPath, cosPath, storage)
+      } catch ({ message }) {
+        throw new Error('上传到COS失败: ' + message)
+      }
+      break
+    case 's3':
+      // 上传到S3
+      filePath = `${storage.s3.directory}/${processedFilename}`
+      try {
+        url = await uploadToS3(`${uploadPath}${processedFilename}`, storage)
+      } catch ({ message }) {
+        throw new Error('上传到S3失败: ' + message)
+      }
+      break
+    case 'r2':
+      // 上传到R2
+      filePath = `${storage.r2.directory}/${processedFilename}`
+      try {
+        url = await uploadToR2(`${uploadPath}${processedFilename}`, storage)
+      } catch (error) {
+        throw new Error(`R2上传失败:${error?.message || error}`)
+      }
+      break
+    case 'qiniu':
+      // 上传到七牛
+      filePath = `/${processedFilename}`
+      try {
+        // 获取上传凭证
+        const token = await getUploadToken(storage)
+        // 上传到七牛
+        const urlInfo = await uploadToQiNiu(token, processedPath, processedFilename, storage)
+        if (urlInfo) {
+          url = urlInfo
+        }
+      } catch (error) {
+        throw new Error(`七牛上传失败:${error?.message || error}`)
+      }
+      break
+    case 'upyun':
+      // 上传到七牛
+      filePath = `${storage.upyun.directory}/${processedFilename}`
+      try {
+        const urlInfo = await uploadToUpyun(processedPath, storage)
+        if (urlInfo) {
+          url = urlInfo
+        }
+      } catch (error) {
+        throw new Error(`又拍云上传失败:${error?.message || error}`)
+      }
+      break
+    case 'sftp':
+      // 上传到SFTP
+      filePath = `${storage.sftp.directory}/${processedFilename}`
+      try {
+        const urlInfo = await uploadToSftp(processedPath, processedFilename, storage)
+        if (urlInfo) {
+          url = urlInfo
+        }
+      } catch (error) {
+        throw new Error(`SFTP上传失败:${error?.message || error}`)
+      }
+      break
+    case 'ftp':
+      // 上传到FTP
+      filePath = `${storage.ftp.directory}/${processedFilename}`
+      try {
+        const urlInfo = await uploadToFtp(processedPath, processedFilename, storage)
+        if (urlInfo) {
+          url = urlInfo
+        }
+      } catch (error) {
+        throw new Error(`FTP上传失败:${error?.message || error}`)
+      }
+      break
+    case 'webdav':
+      // 上传到WEBDAV
+      filePath = `${storage.webdav.directory}/${processedFilename}`
+      try {
+        const urlInfo = await uploadToWebdav(processedPath, processedFilename, storage)
+        if (urlInfo) {
+          url = urlInfo
+        }
+      } catch (error) {
+        throw new Error(`WebDAV上传失败:${error?.message || error}`)
+      }
+      break
+    case 'telegram':
+      try {
+        const urlInfo = await uploadToTelegram(processedPath, processedFilename, user, storage)
+        if (urlInfo) {
+          url = urlInfo.url
+          filePath = urlInfo.fileId
+        }
+      } catch (error) {
+        throw new Error(`Telegram上传失败:${error?.message || error}`)
+      }
+      break
+    case 'github':
+      filePath = `${storage.github.directory}/${processedFilename}`
+      try {
+        const urlInfo = await uploadToGithub(processedPath, processedFilename, user, storage)
+        if (urlInfo) {
+          url = urlInfo
+        }
+      } catch (error) {
+        throw new Error(`Github上传失败:${error?.message || error}`)
+      }
+      break
+    default:
+      throw new Error('未知的存储类型')
+  }
+  return { url, filePath }
+}
+
 // 上传图片相关函数
-const uploadImageToStorage = async (file, req, isuser) => {
+export const uploadImageToStorage = async (file, req, isuser) => {
   const md5 = await calculateMD5(file.path)
   try {
     const config = await Config.findOne()
@@ -476,139 +586,7 @@ const uploadImageToStorage = async (file, req, isuser) => {
     const processedSize = processedStats.size
     // 计算处理后的图片的 SHA-1 值
     const sha1 = await calculateSHA1(processedPath)
-    let url = '', filePath = ''
-    switch (storage.type) {
-      case 'local':
-        url = `/${uploadPath}${processedFilename}`
-        filePath = url
-        break
-      case 'oss':
-        // 上传到OSS
-        const ossPath = `${storage.oss.path}${processedFilename}`
-        filePath = ossPath
-        // 上传到OSS后删除本地文件 
-        try {
-          url = await uploadToOSS(processedPath, ossPath, storage)
-        } catch ({ message }) {
-          throw new Error('上传到OSS失败: ' + message)
-        }
-        break
-      case 'cos':
-        // 上传到COS
-        const cosPath = `${storage.cos.filePath}/${processedFilename}`
-        filePath = cosPath
-        try {
-          url = await uploadToCOS(processedPath, cosPath, storage)
-        } catch ({ message }) {
-          throw new Error('上传到COS失败: ' + message)
-        }
-        break
-      case 's3':
-        // 上传到S3
-        filePath = `${storage.s3.directory}/${processedFilename}`
-        try {
-          url = await uploadToS3(`${uploadPath}${processedFilename}`, storage)
-        } catch ({ message }) {
-          throw new Error('上传到S3失败: ' + message)
-        }
-        break
-      case 'r2':
-        // 上传到R2
-        filePath = `${storage.r2.directory}/${processedFilename}`
-        try {
-          url = await uploadToR2(`${uploadPath}${processedFilename}`, storage)
-        } catch (error) {
-          throw new Error(`R2上传失败:${error?.message || error}`)
-        }
-        break
-      case 'qiniu':
-        // 上传到七牛
-        filePath = `/${processedFilename}`
-        try {
-          // 获取上传凭证
-          const token = await getUploadToken(storage)
-          // 上传到七牛
-          const urlInfo = await uploadToQiNiu(token, processedPath, processedFilename, storage)
-          if (urlInfo) {
-            url = urlInfo
-          }
-        } catch (error) {
-          throw new Error(`七牛上传失败:${error?.message || error}`)
-        }
-        break
-      case 'upyun':
-        // 上传到七牛
-        filePath = `${storage.upyun.directory}/${processedFilename}`
-        try {
-          const urlInfo = await uploadToUpyun(processedPath, storage)
-          if (urlInfo) {
-            url = urlInfo
-          }
-        } catch (error) {
-          throw new Error(`又拍云上传失败:${error?.message || error}`)
-        }
-        break
-      case 'sftp':
-        // 上传到SFTP
-        filePath = `${storage.sftp.directory}/${processedFilename}`
-        try {
-          const urlInfo = await uploadToSftp(processedPath, processedFilename, storage)
-          if (urlInfo) {
-            url = urlInfo
-          }
-        } catch (error) {
-          throw new Error(`SFTP上传失败:${error?.message || error}`)
-        }
-        break
-      case 'ftp':
-        // 上传到FTP
-        filePath = `${storage.ftp.directory}/${processedFilename}`
-        try {
-          const urlInfo = await uploadToFtp(processedPath, processedFilename, storage)
-          if (urlInfo) {
-            url = urlInfo
-          }
-        } catch (error) {
-          throw new Error(`FTP上传失败:${error?.message || error}`)
-        }
-        break
-      case 'webdav':
-        // 上传到WEBDAV
-        filePath = `${storage.webdav.directory}/${processedFilename}`
-        try {
-          const urlInfo = await uploadToWebdav(processedPath, processedFilename, storage)
-          if (urlInfo) {
-            url = urlInfo
-          }
-        } catch (error) {
-          throw new Error(`WebDAV上传失败:${error?.message || error}`)
-        }
-        break
-      case 'telegram':
-        try {
-          const urlInfo = await uploadToTelegram(processedPath, processedFilename, req.user, storage)
-          if (urlInfo) {
-            url = urlInfo.url
-            filePath = urlInfo.fileId
-          }
-        } catch (error) {
-          throw new Error(`Telegram上传失败:${error?.message || error}`)
-        }
-        break
-      case 'github':
-        filePath = `${storage.github.directory}/${processedFilename}`
-        try {
-          const urlInfo = await uploadToGithub(processedPath, processedFilename, req.user, storage)
-          if (urlInfo) {
-            url = urlInfo
-          }
-        } catch (error) {
-          throw new Error(`Github上传失败:${error?.message || error}`)
-        }
-        break
-      default:
-        throw new Error('未知的存储类型')
-    }
+    const { url, filePath } = await pushFileToStorage({ storage, processedPath, processedFilename, uploadPath, user: req.user })
     // 清理本地未处理的图片源文件
     try {
       // 等待一小段时间确保文件不再被使用

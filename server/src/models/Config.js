@@ -581,6 +581,55 @@ const configSchema = new mongoose.Schema({
       }
     }
   },
+  // 本地代理服务（telegram 上传默认出口）
+  proxy: {
+    enabled: {
+      type: Boolean,
+      default: true
+    },
+    // 本地代理地址，compose 部署下为 http://proxy:7890
+    localAddress: {
+      type: String,
+      default: 'http://proxy:7890'
+    },
+    // 上游订阅地址
+    subscribeUrl: {
+      type: String,
+      default: ''
+    },
+    // 代理不可用时 telegram 直连回退
+    fallbackDirect: {
+      type: Boolean,
+      default: false
+    },
+    lastReloadAt: {
+      type: Date,
+      default: null
+    },
+    lastTestResult: {
+      type: mongoose.Schema.Types.Mixed,
+      default: null
+    }
+  },
+  // 短视频链接解析服务
+  parse: {
+    baseUrl: {
+      type: String,
+      default: ''
+    },
+    username: {
+      type: String,
+      default: ''
+    },
+    password: {
+      type: String,
+      default: ''
+    },
+    maxVideoSizeMb: {
+      type: Number,
+      default: 500
+    }
+  },
   // 鉴黄配置
   ai: {
     enabled: {

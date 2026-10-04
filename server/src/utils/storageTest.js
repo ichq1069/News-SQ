@@ -12,6 +12,7 @@ import fs from 'fs/promises'
 import path from 'path'
 import os from 'os'
 import { Readable } from 'stream'
+import { resolveTelegramProxy } from './storage.js'
 
 const TEST_TIMEOUT = 15000
 
@@ -250,14 +251,15 @@ const testWebdav = async (cfg) => {
 }
 
 const testTelegram = async (cfg) => {
-  if (cfg.proxy && !/^https?:\/\//i.test(cfg.proxy)) {
+  const { proxy } = await resolveTelegramProxy(cfg.proxy)
+  if (proxy && !/^https?:\/\//i.test(proxy)) {
     throw new Error('代理仅支持 http:// 或 https:// 格式，本地代理示例：http://127.0.0.1:7890')
   }
   const bot = new TelegramBot(cfg.botToken, {
     baseApiUrl: cfg.baseApiUrl || undefined,
     request: {
       timeout: (cfg.timeout || 30) * 1000,
-      proxy: cfg.proxy,
+      proxy,
       agentOptions: { keepAlive: true }
     }
   })
@@ -265,7 +267,7 @@ const testTelegram = async (cfg) => {
   if (cfg.chatId) {
     await bot.getChat(cfg.chatId)
   }
-  const viaProxy = cfg.proxy ? `，经代理 ${cfg.proxy}` : ''
+  const viaProxy = proxy ? `，经代理 ${proxy}` : ''
   return `Bot @${me.username} 有效${cfg.chatId ? '，chatId 可访问' : ''}${viaProxy}`
 }
 

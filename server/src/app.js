@@ -15,6 +15,7 @@ import path from 'path'
 import requestIP from 'request-ip'
 import { fileURLToPath } from 'url'
 import publicRoutes from './routes/public.js'
+import parseRoutes from './routes/parse.js'
 import storageGroupRoutes from './routes/storageGroups.js'
 import { initializeImageVisibility } from './utils/initImageVisibility.js'
 
@@ -43,6 +44,7 @@ app.use('/api/admin', configRoutes)
 app.use('/api/admin', logsRoutes)
 app.use('/api/admin/storage-groups', storageGroupRoutes)
 app.use('/api/public', publicRoutes)
+app.use('/api/parse', parseRoutes)
 
 // 静态文件服务
 app.use(express.static(path.join(__dirname, '../public')))

@@ -109,7 +109,8 @@ import {
   UserOutlined,
   QuestionCircleOutlined,
   SmileOutlined,
-  LogoutOutlined
+  LogoutOutlined,
+  AppstoreOutlined
 } from '@ant-design/icons-vue'
 
 const route = useRoute()
@@ -129,6 +130,7 @@ const menuItems = [
   { name: 'home', title: '图床首页', url: '/', icon: HomeOutlined },
   { name: 'my', title: '我的图片', url: '/my', icon: SmileOutlined },
   { name: 'gallery', title: '图片广场', url: '/gallery', icon: FireOutlined },
+  { name: 'feed', title: '动态', url: '/feed', icon: AppstoreOutlined },
   { name: 'docs', title: '接口文档', url: '/docs', icon: QuestionCircleOutlined }
 ]
 

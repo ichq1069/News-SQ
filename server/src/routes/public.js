@@ -1,9 +1,71 @@
 import express from 'express'
+import jwt from 'jsonwebtoken'
+import bcrypt from 'bcryptjs'
+import mongoose from 'mongoose'
 import { User } from '../models/User.js'
 import { Album } from '../models/Album.js'
 import { Image } from '../models/Image.js'
+import { AlbumAccessRequest } from '../models/AlbumAccessRequest.js'
+import { auth } from '../middleware/auth.js'
 
 const router = express.Router()
+
+// 密码尝试限速：key = ip_albumId，5 次/10 分钟
+const unlockAttempts = new Map()
+const UNLOCK_MAX = 5
+const UNLOCK_WINDOW = 10 * 60 * 1000
+
+const isUnlockBlocked = (key) => {
+  const entry = unlockAttempts.get(key)
+  if (!entry) return false
+  if (Date.now() - entry.firstAt > UNLOCK_WINDOW) {
+    unlockAttempts.delete(key)
+    return false
+  }
+  return entry.count >= UNLOCK_MAX
+}
+
+const recordUnlockFail = (key) => {
+  const entry = unlockAttempts.get(key)
+  if (!entry || Date.now() - entry.firstAt > UNLOCK_WINDOW) {
+    unlockAttempts.set(key, { count: 1, firstAt: Date.now() })
+  } else {
+    entry.count += 1
+  }
+}
+
+// 相册访问授权：public 直通；restricted 走相册主/白名单/访问凭证；private 仅相册主
+const authorizeAlbumAccess = async (album, req) => {
+  if (album.permission === 'public') return { ok: true }
+  const userId = req.user?._id
+  if (userId && String(album.user) === String(userId)) return { ok: true }
+  if (album.permission === 'private') {
+    return { ok: false, status: 404, payload: { error: '相册不存在或不是公开相册' } }
+  }
+  if (userId && album.whitelist.some(id => String(id) === String(userId))) return { ok: true }
+  const token = req.header('x-album-access-token')
+  if (token) {
+    try {
+      const payload = jwt.verify(token, process.env.JWT_SECRET)
+      if (payload.sub === 'album-access' && String(payload.albumId) === String(album._id)) {
+        return { ok: true }
+      }
+    } catch { /* 无效凭证按未授权处理 */ }
+  }
+  const pending = userId
+    ? await AlbumAccessRequest.exists({ album: album._id, user: userId, status: 'pending' })
+    : null
+  return {
+    ok: false,
+    status: 401,
+    payload: {
+      error: '需要访问授权',
+      reason: pending ? 'request_pending' : (userId ? 'request' : (album.accessPassword ? 'password_required' : 'login_required')),
+      hasPassword: !!album.accessPassword,
+      albumName: album.name
+    }
+  }
+}
 
 // 获取公共用户基本信息 (POST 请求)
 router.post('/users/:userId', async (req, res) => {
@@ -20,7 +82,7 @@ router.post('/users/:userId', async (req, res) => {
   }
 })
 
-// 获取用户公开的相册列表 
+// 获取用户公开的相册列表
 router.post('/users/:userId/albums', async (req, res) => {
   try {
     const { userId } = req.params
@@ -43,28 +105,36 @@ router.post('/users/:userId/albums', async (req, res) => {
   }
 })
 
-// 全站公开图集列表（广场按图集浏览），返回至少含一张图片的公开相册
+// 全站公开图集列表（圈子广场），返回至少含一张图片的公开/私域相册
 router.post('/albums', async (req, res) => {
   try {
-    const { page = 1, limit = 12, keyword } = req.body
+    const { page = 1, limit = 12, keyword, sort } = req.body
     const pageMath = Math.max(1, parseInt(page))
     const limitMath = Math.max(1, parseInt(limit))
     const skip = (pageMath - 1) * limitMath
-    const match = { permission: 'public' }
+    const match = { permission: { $in: ['public', 'restricted'] } }
     const trimmed = keyword && String(keyword).trim()
     if (trimmed) {
       match.name = { $regex: String(keyword).trim(), $options: 'i' }
     }
+    const sortMap = {
+      updatedAt: { updatedAt: -1, createdAt: -1 },
+      imageCount: { imageCount: -1, createdAt: -1 },
+      followerCount: { followerCount: -1, createdAt: -1 },
+      createdAt: { createdAt: -1 }
+    }
+    const sortSpec = sortMap[sort] || sortMap.updatedAt
     const [aggregated] = await Album.aggregate([
       { $match: match },
-      { $sort: { createdAt: -1 } },
       { $lookup: { from: 'images', localField: '_id', foreignField: 'album', as: 'imgDocs' } },
       { $match: { 'imgDocs.0': { $exists: true } } },
       {
         $addFields: {
-          imageCount: { $size: '$imgDocs' }
+          imageCount: { $size: '$imgDocs' },
+          followerCount: { $ifNull: ['$followerCount', 0] }
         }
       },
+      { $sort: sortSpec },
       { $project: { imgDocs: 0 } },
       {
         $facet: {
@@ -84,20 +154,103 @@ router.post('/albums', async (req, res) => {
   }
 })
 
-// 获取公开相册内的图片列表
+// 私域相册密码解锁，签发相册访问凭证
+router.post('/albums/:albumId/unlock', async (req, res) => {
+  try {
+    const { albumId } = req.params
+    const { password } = req.body
+    const album = await Album.findById(albumId).exec()
+    if (!album || album.permission !== 'restricted') {
+      return res.status(404).json({ error: '相册不存在或不是私域相册' })
+    }
+    if (!album.accessPassword) {
+      return res.status(400).json({ error: '该相册未设置访问密码，请使用申请访问' })
+    }
+    const key = `${req.ip}_${albumId}`
+    if (isUnlockBlocked(key)) {
+      return res.status(429).json({ error: '尝试次数过多，请 10 分钟后再试' })
+    }
+    const matched = await bcrypt.compare(String(password || ''), album.accessPassword)
+    if (!matched) {
+      recordUnlockFail(key)
+      return res.status(401).json({ error: '访问密码错误', reason: 'password_invalid' })
+    }
+    unlockAttempts.delete(key)
+    const token = jwt.sign(
+      { sub: 'album-access', albumId: String(album._id) },
+      process.env.JWT_SECRET,
+      { expiresIn: '30d' }
+    )
+    res.json({ token, message: '解锁成功' })
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
+// 登录用户提交私域相册访问申请
+router.post('/albums/:albumId/access-request', auth, async (req, res) => {
+  try {
+    const { albumId } = req.params
+    const { message } = req.body
+    if (!mongoose.isValidObjectId(albumId)) {
+      return res.status(400).json({ error: '相册 ID 格式错误' })
+    }
+    const album = await Album.findById(albumId).exec()
+    if (!album || album.permission !== 'restricted') {
+      return res.status(404).json({ error: '相册不存在或不是私域相册' })
+    }
+    if (String(album.user) === String(req.user._id)) {
+      return res.status(400).json({ error: '相册创建者无需申请' })
+    }
+    if (album.whitelist.some(id => String(id) === String(req.user._id))) {
+      return res.status(400).json({ error: '已在白名单中' })
+    }
+    const existing = await AlbumAccessRequest.findOne({
+      album: album._id, user: req.user._id, status: 'pending'
+    })
+    if (existing) {
+      return res.status(200).json({ message: '申请已在审批中', request: existing })
+    }
+    const request = await AlbumAccessRequest.create({
+      album: album._id,
+      user: req.user._id,
+      message: message ? String(message).slice(0, 200) : ''
+    })
+    res.status(201).json({ message: '申请已提交，等待相册创建者审批', request })
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
+// 获取公开相册内的图片列表（相册权限即分享授权）
 router.post('/albums/:albumId/images', async (req, res) => {
   try {
     const { albumId } = req.params
+    // 分享页可选携带登录身份（相册主/白名单浏览自己管理的私域相册）
+    const authHeader = req.header('Authorization')
+    if (authHeader?.startsWith('Bearer ')) {
+      try {
+        const decoded = jwt.verify(authHeader.replace('Bearer ', ''), process.env.JWT_SECRET)
+        const user = await User.findById(decoded.userId)
+        if (user) req.user = user
+      } catch { /* 非法 token 按游客处理 */ }
+    }
     const { page = 1, limit = 20 } = req.body
     const pageMath = Math.max(1, parseInt(page))
     const limitMath = Math.max(1, parseInt(limit))
     const skip = (pageMath - 1) * limitMath
-    // 验证相册是否存在且是公开的
+    if (!mongoose.isValidObjectId(albumId)) {
+      return res.status(400).json({ error: '相册 ID 格式错误' })
+    }
     const album = await Album.findById(albumId).exec()
-    if (!album || album.permission !== 'public') {
+    if (!album) {
       return res.status(404).json({ error: '相册不存在或不是公开相册' })
     }
-    // 获取相册内的图片列表（相册公开即分享授权，不再按图片 isPublic 过滤）
+    const access = await authorizeAlbumAccess(album, req)
+    if (!access.ok) {
+      return res.status(access.status).json(access.payload)
+    }
+    // 相册公开即分享授权，不再按图片 isPublic 过滤
     const images = await Image.find({ album: albumId })
       .sort({ date: -1 })
       .select('url thumb type tags')
@@ -105,10 +258,12 @@ router.post('/albums/:albumId/images', async (req, res) => {
       .limit(limitMath)
       .exec()
     const total = await Image.countDocuments({ album: albumId })
-    res.json({ images, total, album })
+    // 分享响应不暴露访问密码哈希与白名单成员
+    const { accessPassword, whitelist, ...albumPublic } = album.toObject()
+    res.json({ images, total, album: albumPublic })
   } catch (error) {
     res.status(500).json({ error: error.message })
   }
 })
 
-export default router 
+export default router

@@ -650,6 +650,37 @@
               </template>
             </template>
           </a-collapse-panel>
+          <a-collapse-panel key="9" header="本地代理">
+            <a-spin :spinning="proxyLoading">
+              <div v-if="proxyState">
+                <a-form-item label="启用本地代理">
+                  <a-switch v-model:checked="proxyState.enabled" checked-children="启用" un-checked-children="禁用" />
+                  <span class="proxy-hint">启用后 Telegram 上传默认经本地代理出口；存储源单独填写的代理始终优先</span>
+                </a-form-item>
+                <a-form-item label="机场订阅地址">
+                  <a-input v-model:value="proxyState.subscribeUrl" placeholder="https://example.com/subscribe?token=..." />
+                </a-form-item>
+                <a-form-item label="代理地址">
+                  <a-input v-model:value="proxyState.localAddress" placeholder="http://proxy:7890" />
+                </a-form-item>
+                <a-form-item label="代理不可用时回退直连">
+                  <a-switch v-model:checked="proxyState.fallbackDirect" checked-children="回退" un-checked-children="不回退" />
+                </a-form-item>
+                <div class="proxy-actions">
+                  <a-button type="primary" @click="saveProxy">保存并生效</a-button>
+                  <a-button @click="testProxy">出口连通测试</a-button>
+                  <span v-if="proxyTestMsg" class="proxy-hint">{{ proxyTestMsg }}</span>
+                </div>
+                <div v-if="proxyState.lastReloadAt" class="proxy-hint">
+                  上次热加载：{{ new Date(proxyState.lastReloadAt).toLocaleString() }}
+                </div>
+                <div v-if="proxyState.lastTestResult?.at" class="proxy-hint">
+                  上次测试：{{ new Date(proxyState.lastTestResult.at).toLocaleString() }}
+                  {{ proxyState.lastTestResult.ok ? `（延迟 ${proxyState.lastTestResult.delay}ms）` : `（失败：${proxyState.lastTestResult.error}）` }}
+                </div>
+              </div>
+            </a-spin>
+          </a-collapse-panel>
         </a-collapse>
         <a-form-item>
           <a-button type="primary" html-type="submit" :loading="submitting">
@@ -823,6 +854,52 @@ const handleIpBlacklistChange = (e) => {
   ip.blacklist = e.target.value.split('\n').map(ip => ip.trim()).filter(ip => ip)
 }
 
+// 本地代理配置（独立接口，随改随存）
+const proxyState = ref(null)
+const proxyLoading = ref(false)
+const proxyTestMsg = ref('')
+
+const loadProxy = async () => {
+  proxyLoading.value = true
+  try {
+    const { data } = await axios.get('/api/admin/proxy-config')
+    proxyState.value = data.proxy
+  } catch {
+    message.error('获取代理配置失败')
+  } finally {
+    proxyLoading.value = false
+  }
+}
+
+const saveProxy = async () => {
+  proxyLoading.value = true
+  try {
+    const { data } = await axios.put('/api/admin/proxy-config', proxyState.value)
+    message.success(data.warning ? `${data.message}（${data.warning}）` : data.message)
+    await loadProxy()
+  } catch (error) {
+    message.error(error.response?.data?.error || '代理配置保存失败')
+  } finally {
+    proxyLoading.value = false
+  }
+}
+
+const testProxy = async () => {
+  proxyLoading.value = true
+  proxyTestMsg.value = ''
+  try {
+    const { data } = await axios.post('/api/admin/proxy/test')
+    proxyTestMsg.value = data.message
+    message.success(data.message)
+    if (proxyState.value) proxyState.value.lastTestResult = data.result
+  } catch (error) {
+    proxyTestMsg.value = error.response?.data?.error || '代理探测失败'
+    message.error(proxyTestMsg.value)
+  } finally {
+    proxyLoading.value = false
+  }
+}
+
 // 提交表单
 const handleSubmit = async () => {
   submitting.value = true
@@ -863,12 +940,26 @@ watch(() => activeKey.value, (newValue) => {
 onMounted(() => {
   activeKey.value = userStore.activeKey || '1'
   fetchConfig()
+  loadProxy()
 })
 </script>
 
 <style scoped>
 .config-container {
   padding: 24px;
+}
+
+.proxy-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.proxy-hint {
+  color: #888;
+  font-size: 12px;
+  margin-left: 8px;
 }
 
 p {

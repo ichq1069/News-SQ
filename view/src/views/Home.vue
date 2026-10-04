@@ -29,6 +29,13 @@
             {{ album.name }}
           </a-select-option>
         </a-select>
+        <a-button
+          v-if="userStore.token && parseEnabled"
+          style="margin-left: 12px;"
+          @click="openParse"
+        >
+          <LinkOutlined /> 链接解析
+        </a-button>
       </div>
       <!-- 文件列表 -->
       <div class="file-list" v-if="fileList.length > 0">
@@ -99,6 +106,91 @@
         </a-tab-pane>
       </a-tabs>
     </div>
+    <a-modal
+      v-model:open="parseVisible"
+      title="链接解析存入"
+      :footer="null"
+      width="760px"
+      @cancel="resetParse"
+    >
+      <div class="parse-box">
+        <a-textarea
+          v-model:value="parseUrl"
+          :rows="3"
+          placeholder="粘贴短视频分享链接，例如 https://v.douyin.com/xxxx/"
+        />
+        <div class="parse-actions">
+          <a-button type="primary" :loading="parseLoading" @click="doParse">解析</a-button>
+        </div>
+        <template v-if="parseResult">
+          <div class="parse-meta">
+            {{ parseResult.title || '未命名内容' }} · {{ parseResult.platform }}
+            <span v-if="parseResult.author"> · {{ parseResult.author }}</span>
+          </div>
+          <div class="parse-media">
+            <div
+              v-if="parseResult.videoUrl"
+              class="parse-item"
+              :class="{ selected: isSel('video') }"
+              @click="toggleSel('video')"
+            >
+              <video :src="parseResult.videoUrl" muted preload="metadata"></video>
+              <span class="parse-tag">视频</span>
+            </div>
+            <div
+              v-if="parseResult.coverUrl"
+              class="parse-item"
+              :class="{ selected: isSel('cover') }"
+              @click="toggleSel('cover')"
+            >
+              <img :src="parseResult.coverUrl" alt="封面" />
+              <span class="parse-tag">封面</span>
+            </div>
+            <div
+              v-for="(img, i) in parseResult.images"
+              :key="i"
+              class="parse-item"
+              :class="{ selected: isSel('image', i) }"
+              @click="toggleSel('image', i)"
+            >
+              <img :src="img" :alt="`图集${i + 1}`" />
+            </div>
+          </div>
+          <div class="parse-target">
+            <a-select
+              v-model:value="parseAlbumId"
+              placeholder="存入相册（可选）"
+              allow-clear
+              style="width: 220px;"
+            >
+              <a-select-option v-for="album in myAlbums" :key="album._id" :value="album._id">
+                {{ album.name }}
+              </a-select-option>
+            </a-select>
+            <a-switch
+              v-model:checked="uploadIsPublic"
+              checked-children="公开"
+              un-checked-children="私密"
+              style="margin-left: 12px;"
+            />
+            <span class="visibility-label">{{ uploadIsPublic ? '存入后公开到图片广场' : '存入后仅自己可见' }}</span>
+          </div>
+          <div class="parse-actions">
+            <a-button
+              type="primary"
+              :loading="storing"
+              :disabled="parseSelected.length === 0"
+              @click="doStore"
+            >
+              存入所选（{{ parseSelected.length }}）
+            </a-button>
+            <span v-if="storeFailed.length" class="error-text parse-fail">
+              失败 {{ storeFailed.length }} 项：{{ storeFailed.map(f => f.error).join('；') }}
+            </span>
+          </div>
+        </template>
+      </div>
+    </a-modal>
     </a-card>
   </div>
 </template>
@@ -111,7 +203,8 @@ import {
   DeleteOutlined,
   CheckOutlined,
   CopyOutlined,
-  UploadOutlined
+  UploadOutlined,
+  LinkOutlined
 } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
 import { useUserStore } from '@/stores/user'
@@ -140,11 +233,119 @@ const fetchMyAlbums = async () => {
   }
 }
 
-onMounted(fetchMyAlbums)
+onMounted(() => {
+  fetchMyAlbums()
+  checkParseEnabled()
+})
 watch(() => userStore.token, () => {
   uploadAlbumId.value = undefined
   fetchMyAlbums()
 })
+
+// ===== 链接解析存入 =====
+const parseEnabled = ref(false)
+const parseVisible = ref(false)
+const parseUrl = ref('')
+const parseLoading = ref(false)
+const parseResult = ref(null)
+const parseSelected = ref([])
+const parseAlbumId = ref(undefined)
+const storing = ref(false)
+const storeFailed = ref([])
+
+const checkParseEnabled = async () => {
+  if (!userStore.token) return
+  try {
+    const { data } = await axios.get('/api/parse/config')
+    parseEnabled.value = !!data.enabled
+  } catch {
+    parseEnabled.value = false
+  }
+}
+watch(() => userStore.token, checkParseEnabled)
+
+const selectionKey = (type, index) => (type === 'image' ? `image:${index}` : type)
+const isSel = (type, index) => parseSelected.value.includes(selectionKey(type, index))
+const toggleSel = (type, index) => {
+  const key = selectionKey(type, index)
+  const at = parseSelected.value.indexOf(key)
+  if (at > -1) {
+    parseSelected.value.splice(at, 1)
+  } else {
+    parseSelected.value.push(key)
+  }
+}
+
+const openParse = () => {
+  parseAlbumId.value = uploadAlbumId.value
+  storeFailed.value = []
+  parseVisible.value = true
+}
+
+const resetParse = () => {
+  parseVisible.value = false
+  storeFailed.value = []
+}
+
+const doParse = async () => {
+  if (!parseUrl.value.trim()) {
+    message.warning('请粘贴分享链接')
+    return
+  }
+  parseLoading.value = true
+  parseResult.value = null
+  parseSelected.value = []
+  try {
+    const { data } = await axios.post('/api/parse', { url: parseUrl.value.trim() })
+    parseResult.value = data
+    const keys = []
+    if (data.videoUrl) keys.push('video')
+    data.images.forEach((_, i) => keys.push(`image:${i}`))
+    parseSelected.value = keys
+  } catch (error) {
+    message.error(error.response?.data?.error || '解析失败')
+  } finally {
+    parseLoading.value = false
+  }
+}
+
+const doStore = async () => {
+  const items = parseSelected.value.map((key) => {
+    const [type, index] = key.split(':')
+    return { type, index: index === undefined ? 0 : Number(index) }
+  })
+  storing.value = true
+  storeFailed.value = []
+  try {
+    const { data } = await axios.post('/api/parse/store', {
+      url: parseUrl.value.trim(),
+      items,
+      albumId: parseAlbumId.value || undefined,
+      isPublic: uploadIsPublic.value
+    })
+    ;(data.succeeded || []).forEach((s) => {
+      const link = s.type === 'local'
+        ? (userStore.config?.site?.url || '') + s.url
+        : s.url
+      onUploadSuccess(s.name, link)
+    })
+    storeFailed.value = data.failed || []
+    if ((data.succeeded || []).length > 0 && storeFailed.value.length === 0) {
+      message.success(`已存入 ${data.succeeded.length} 项`)
+      resetParse()
+    } else if ((data.succeeded || []).length > 0) {
+      message.warning(`已存入 ${data.succeeded.length} 项，${storeFailed.value.length} 项失败`)
+    } else {
+      message.error(storeFailed.value[0]?.error || '存入失败')
+    }
+  } catch (error) {
+    const payload = error.response?.data
+    if (payload?.failed) storeFailed.value = payload.failed
+    message.error(payload?.error || '存入失败')
+  } finally {
+    storing.value = false
+  }
+}
 const uploadedImages = ref({
   url: [],
   html: [],
@@ -615,5 +816,72 @@ const uploadSingleFile = async (file) => {
 
 .result-panel {
   margin-top: 10px;
+}
+
+.parse-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.parse-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.parse-meta {
+  color: #666;
+  font-size: 13px;
+}
+
+.parse-media {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 10px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.parse-item {
+  position: relative;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  overflow: hidden;
+  cursor: pointer;
+  aspect-ratio: 3 / 4;
+  background: #f5f5f5;
+}
+
+.parse-item.selected {
+  border-color: #1677ff;
+}
+
+.parse-item img,
+.parse-item video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.parse-tag {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.65);
+  border-radius: 4px;
+}
+
+.parse-target {
+  display: flex;
+  align-items: center;
+}
+
+.parse-fail {
+  font-size: 12px;
 }
 </style>

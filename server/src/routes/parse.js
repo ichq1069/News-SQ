@@ -1,0 +1,399 @@
+import express from 'express'
+import path from 'path'
+import fs from 'fs/promises'
+import { createWriteStream, existsSync } from 'fs'
+import { Readable } from 'stream'
+import os from 'os'
+import { auth } from '../middleware/auth.js'
+import { checkDailyLimit } from '../middleware/checkDailyLimit.js'
+import { Config } from '../models/Config.js'
+import { Image } from '../models/Image.js'
+import { Album } from '../models/Album.js'
+import { resolveStorage } from '../utils/storage.js'
+import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
+import { uploadImageToStorage, pushFileToStorage, generateFileName } from './images.js'
+
+const router = express.Router()
+
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+
+const guessPlatform = (raw) => {
+  const lower = String(raw || '').toLowerCase()
+  const host = (() => {
+    try { return new URL(raw).host.toLowerCase() } catch { return '' }
+  })()
+  if (host.includes('douyin') || lower.includes('iesdouyin')) return 'douyin'
+  if (host.includes('kuaishou') || lower.includes('ksurl')) return 'kuaishou'
+  if (host.includes('xiaohongshu') || host.includes('xhslink')) return 'xhs'
+  if (host.includes('bilibili') || host.includes('b23.tv')) return 'bilibili'
+  if (host.includes('weibo')) return 'weibo'
+  if (host.includes('ixigua') || host.includes('toutiao')) return 'toutiao'
+  if (host.includes('pipix')) return 'pipix'
+  if (host.includes('huoshan')) return 'huoshan'
+  if (host.includes('zhihu')) return 'zhihu'
+  if (host.includes('shipinhao')) return 'shipinhao'
+  if (host.includes('qq.com') || host.includes('weixin')) return 'weixin'
+  if (host.includes('youtube')) return 'youtube'
+  if (host.includes('tiktok')) return 'tiktok'
+  return host || 'other'
+}
+
+const normalizeResult = (data, shareUrl) => ({
+  platform: guessPlatform(shareUrl),
+  title: data.title || '',
+  author: typeof data.author === 'object'
+    ? (data.author?.nickname || data.author?.name || '')
+    : (data.author || ''),
+  videoUrl: data.video_url || data.videoUrl || '',
+  coverUrl: data.cover_url || data.coverUrl || '',
+  images: (Array.isArray(data.images) ? data.images : [])
+    .map(i => (typeof i === 'string' ? i : (i?.url || i?.src || '')))
+    .filter(Boolean),
+  musicUrl: data.music_url || ''
+})
+
+const getParseBase = async () => {
+  const config = await Config.findOne()
+  const base = config?.parse?.baseUrl || process.env.PARSE_BASE_URL || ''
+  return { config, base: String(base).replace(/\/+$/, '') }
+}
+
+const parseShareUrl = async (shareUrl, config, base) => {
+  if (!shareUrl || !/^https?:\/\//i.test(shareUrl)) {
+    const err = new Error('请粘贴 http(s) 分享链接')
+    err.status = 400
+    throw err
+  }
+  const headers = { 'User-Agent': UA }
+  const { username, password } = config?.parse || {}
+  if (username && password) {
+    headers.Authorization = 'Basic ' + Buffer.from(`${username}:${password}`).toString('base64')
+  }
+  let resp
+  try {
+    resp = await fetch(
+      `${base}/video/share/url/parse?url=${encodeURIComponent(shareUrl)}`,
+      { headers, signal: AbortSignal.timeout(30000) }
+    )
+  } catch (error) {
+    const err = new Error(`解析服务连接失败：${error.message}`)
+    err.status = 502
+    throw err
+  }
+  if (resp.status === 401 || resp.status === 403) {
+    const err = new Error('解析服务凭据错误，请联系管理员检查配置')
+    err.status = 502
+    throw err
+  }
+  if (!resp.ok) {
+    const text = await resp.text().catch(() => '')
+    const err = new Error(`解析服务返回 ${resp.status}：${text.slice(0, 200)}`)
+    err.status = 502
+    throw err
+  }
+  const data = await resp.json()
+  const result = normalizeResult(data, shareUrl)
+  if (!result.videoUrl && !result.coverUrl && result.images.length === 0) {
+    const err = new Error('未能解析出媒体内容，请检查链接是否有效')
+    err.status = 422
+    throw err
+  }
+  return result
+}
+
+// 解析服务状态（公开：上传区入口显隐用）
+router.get('/config', async (req, res) => {
+  try {
+    const { config, base } = await getParseBase()
+    res.json({
+      enabled: !!base,
+      maxVideoSizeMb: config?.parse?.maxVideoSizeMb || 500
+    })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 解析分享链接，返回媒体预览（不落库）
+router.post('/', auth, checkDailyLimit, async (req, res) => {
+  try {
+    const { config, base } = await getParseBase()
+    if (!base) {
+      return res.status(501).json({ error: '解析服务未配置' })
+    }
+    const result = await parseShareUrl(req.body?.url, config, base)
+    res.json(result)
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.message })
+  }
+})
+
+// 下载到文件（流式，带大小上限）
+const downloadToFile = async (url, destPath, { referer, maxBytes }) => {
+  let resp
+  try {
+    resp = await fetch(url, {
+      headers: { 'User-Agent': UA, Referer: referer || '' },
+      signal: AbortSignal.timeout(300000)
+    })
+  } catch (error) {
+    throw new Error(`媒体下载失败：${error.message}`)
+  }
+  if (!resp.ok) {
+    throw new Error(`媒体下载失败：HTTP ${resp.status}`)
+  }
+  const contentLength = Number(resp.headers.get('content-length') || 0)
+  if (maxBytes && contentLength > maxBytes) {
+    throw new Error(`文件超过大小上限`)
+  }
+  await fs.mkdir(path.dirname(destPath), { recursive: true })
+  await new Promise((resolve, reject) => {
+    const ws = createWriteStream(destPath)
+    let received = 0
+    const rs = Readable.fromWeb(resp.body)
+    rs.on('data', (chunk) => {
+      received += chunk.length
+      if (maxBytes && received > maxBytes) {
+        rs.destroy()
+        ws.destroy()
+        fs.unlink(destPath).catch(() => {})
+        reject(new Error('文件超过大小上限'))
+      }
+    })
+    rs.on('error', (err) => { ws.destroy(); reject(new Error(`媒体下载失败：${err.message}`)) })
+    ws.on('error', (err) => { rs.destroy(); reject(err) })
+    ws.on('finish', resolve)
+    rs.pipe(ws)
+  })
+  const stat = await fs.stat(destPath)
+  if (stat.size === 0) {
+    await fs.unlink(destPath).catch(() => {})
+    throw new Error('媒体下载内容为空')
+  }
+  return stat
+}
+
+const mediaExt = (url, contentType, fallback) => {
+  try {
+    const ext = path.extname(new URL(url).pathname).toLowerCase().slice(1)
+    if (/^(jpe?g|png|webp|gif|avif|mp4|mov|webm|m4v)$/.test(ext)) return ext === 'jpeg' ? 'jpg' : ext
+  } catch { /* 走 content-type */ }
+  const ct = String(contentType || '').toLowerCase()
+  if (ct.includes('png')) return 'png'
+  if (ct.includes('webp')) return 'webp'
+  if (ct.includes('gif')) return 'gif'
+  if (ct.includes('mp4')) return 'mp4'
+  if (ct.includes('webm')) return 'webm'
+  return fallback
+}
+
+const sanitizeFilename = (name, fallback) => {
+  const cleaned = String(name || '').replace(/[\\/:*?"<>|\r\n]+/g, '_').trim().slice(0, 80)
+  return cleaned || fallback
+}
+
+// 下载并存入所选媒体
+router.post('/store', auth, checkDailyLimit, async (req, res) => {
+  const { url, items, albumId, isPublic } = req.body || {}
+  try {
+    const { config, base } = await getParseBase()
+    if (!base) {
+      return res.status(501).json({ error: '解析服务未配置' })
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: '请勾选要存入的媒体' })
+    }
+
+    // IP 黑名单（JSON 请求无法走 multipart 中间件，此处等价检查）
+    const clientIp = req.body.ip && !String(req.body.ip).includes('127.0.0.1')
+      ? String(req.body.ip)
+      : (String(req.ip).includes('::1') || String(req.ip).includes('127.0.0.1')
+        ? (req.body.ip || req.ip)
+        : req.ip)
+    const { ip: ipConfig } = config
+    if (ipConfig?.enabled && (ipConfig.blacklist || []).includes(clientIp)) {
+      return res.status(403).json({ error: 'IP在黑名单中' })
+    }
+
+    // 目标相册校验（仅本人相册）
+    let album = null
+    if (albumId) {
+      album = await Album.findOne({ _id: albumId, user: req.user._id })
+      if (!album) {
+        return res.status(400).json({ error: '目标相册不存在或不属于你' })
+      }
+    }
+
+    // 重新解析，媒体地址以解析结果为准（不信任前端回传的外链）
+    const result = await parseShareUrl(url, config, base)
+
+    const selected = []
+    if (items.some(i => i?.type === 'video') && result.videoUrl) {
+      selected.push({ type: 'video', index: 0, mediaUrl: result.videoUrl })
+    }
+    if (items.some(i => i?.type === 'cover') && result.coverUrl) {
+      selected.push({ type: 'cover', index: 0, mediaUrl: result.coverUrl })
+    }
+    items.filter(i => i?.type === 'image').forEach((i) => {
+      const mediaUrl = result.images[Number(i.index)]
+      if (mediaUrl) selected.push({ type: 'image', index: Number(i.index), mediaUrl })
+    })
+    if (selected.length === 0) {
+      return res.status(400).json({ error: '所选媒体在解析结果中不存在，请重新解析' })
+    }
+
+    const { storage, sourceId } = await resolveStorage(req.user, config)
+    const uploadPath = 'uploads' + storage.local.path
+    const maxVideoBytes = (config.parse?.maxVideoSizeMb || 500) * 1024 * 1024
+    const maxImageBytes = config.upload.maxSize * 1024 * 1024
+    const publicFlag = String(isPublic ?? 'true').toLowerCase() !== 'false'
+    const platform = result.platform
+
+    const succeeded = []
+    const failed = []
+
+    const recordCommon = (image) => ({
+      _id: image._id,
+      url: image.url,
+      name: image.name,
+      type: image.type,
+      source: image.source,
+      platform: image.platform
+    })
+
+    // 图片类媒体：走与手动上传一致的存储链路
+    const storeImageMedia = async (entry) => {
+      const tmpPath = path.join(os.tmpdir(), `parse_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
+      try {
+        const stat = await downloadToFile(entry.mediaUrl, tmpPath, { referer: url, maxBytes: maxImageBytes })
+        const md5 = await calculateMD5(tmpPath)
+        const existing = await Image.findOne({ md5 })
+        if (existing) {
+          await fs.unlink(tmpPath).catch(() => {})
+          return recordCommon(existing)
+        }
+        const ext = mediaExt(entry.mediaUrl, '', 'jpg')
+        const originalname = entry.type === 'cover'
+          ? `${sanitizeFilename(result.title, 'cover')}.jpg`
+          : `${sanitizeFilename(result.title, 'image')}_${entry.index}.${ext}`
+        req.body.ip = clientIp
+        req.body.md5 = md5
+        req.body.albumId = albumId || undefined
+        req.body.isPublic = String(publicFlag)
+        const image = await uploadImageToStorage({ path: tmpPath, size: stat.size, originalname }, req, true)
+        image.source = 'parse'
+        image.platform = platform
+        await image.save()
+        return recordCommon(image)
+      } finally {
+        await fs.unlink(tmpPath).catch(() => {})
+      }
+    }
+
+    // 视频媒体：跳过 sharp 图片管线，直接推送存储并建记录
+    const storeVideoMedia = async (entry) => {
+      const title = sanitizeFilename(result.title, 'video')
+      const fakeExt = mediaExt(entry.mediaUrl, '', 'mp4')
+      const originalname = `${title}.${fakeExt}`
+      const tmpName = `parse_tmp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+      const tmpPath = path.join(uploadPath, tmpName)
+      let processedPath = ''
+      let pushed = false
+      try {
+        await downloadToFile(entry.mediaUrl, tmpPath, { referer: url, maxBytes: maxVideoBytes })
+        const md5 = await calculateMD5(tmpPath)
+        const existing = await Image.findOne({ md5 })
+        if (existing) {
+          await fs.unlink(tmpPath).catch(() => {})
+          return recordCommon(existing)
+        }
+        req.body.md5 = md5
+        const sha1 = await calculateSHA1(tmpPath)
+        const processedFilename = await generateFileName({ originalname, path: tmpPath }, req, true)
+        processedPath = path.join(uploadPath, processedFilename)
+        await fs.rename(tmpPath, processedPath)
+        const { url: mediaUrl, filePath } = await pushFileToStorage({
+          storage, processedPath, processedFilename, uploadPath, user: req.user
+        })
+        pushed = true
+        const stat = await fs.stat(processedPath)
+        // remote 源清理本地中转文件，local 源保留作为最终文件
+        if (storage.type !== 'local') {
+          await fs.unlink(processedPath).catch(() => {})
+        }
+        // 视频记录的缩略图：复用封面（若可下载）
+        let thumb = ''
+        if (result.coverUrl) {
+          try {
+            const thumbPath = path.join(uploadPath, `${processedFilename}.cover`)
+            await downloadToFile(result.coverUrl, thumbPath, { referer: url, maxBytes: maxImageBytes })
+            const thumbExt = mediaExt(result.coverUrl, '', 'jpg')
+            const thumbName = `${processedFilename}.cover.${thumbExt}`
+            const thumbDest = path.join(uploadPath, thumbName)
+            await fs.rename(thumbPath, thumbDest).catch(() => {})
+            const thumbPushed = await pushFileToStorage({
+              storage, processedPath: thumbDest, processedFilename: thumbName, uploadPath, user: req.user
+            })
+            thumb = thumbPushed.url
+            if (storage.type !== 'local') {
+              await fs.unlink(thumbDest).catch(() => {})
+            }
+          } catch {
+            thumb = ''
+          }
+        }
+        const image = new Image({
+          name: originalname,
+          filename: processedFilename,
+          url: mediaUrl,
+          thumb,
+          md5,
+          sha1,
+          safe: 'Pass',
+          label: 'Normal',
+          type: storage.type,
+          storageSourceId: sourceId,
+          user: req.user._id,
+          isPublic: publicFlag,
+          album: album?._id || null,
+          width: 0,
+          height: 0,
+          date: Date.now(),
+          ip: clientIp,
+          size: stat?.size ?? 0,
+          filePath,
+          source: 'parse',
+          platform
+        })
+        await image.save()
+        return recordCommon(image)
+      } catch (error) {
+        if (!pushed) {
+          await fs.unlink(tmpPath).catch(() => {})
+          if (processedPath) await fs.unlink(processedPath).catch(() => {})
+        }
+        throw error
+      }
+    }
+
+    for (const entry of selected) {
+      try {
+        const saved = entry.type === 'video'
+          ? await storeVideoMedia(entry)
+          : await storeImageMedia(entry)
+        succeeded.push({ ...saved, mediaType: entry.type })
+      } catch (error) {
+        failed.push({ type: entry.type, index: entry.index, error: error.message })
+      }
+    }
+
+    if (succeeded.length === 0 && failed.length > 0) {
+      return res.status(400).json({ error: `全部存入失败：${failed[0].error}`, failed })
+    }
+    res.status(201).json({ succeeded, failed, platform })
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.message })
+  }
+})
+
+export default router

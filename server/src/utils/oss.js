@@ -19,6 +19,7 @@ import { Octokit } from '@octokit/rest'
 import fs from 'fs'
 import { createReadStream } from 'fs'
 import { Config } from '../models/Config.js'
+import { resolveTelegramProxy } from './storage.js'
 
 // 上传文件到COS
 export const uploadToCOS = async (filePath, cosPath, storageOverride) => {
@@ -549,34 +550,46 @@ export const deleteFromWebdav = async (filePath, storageOverride) => {
 export const uploadToTelegram = async (filePath, key, user, storageOverride) => {
   try {
     const storage = storageOverride || (await Config.findOne()).storage
-    const { botToken, polling, timeout, proxy, chatId, baseApiUrl } = storage.telegram
+    const { botToken, polling, timeout, proxy: explicitProxy, chatId, baseApiUrl } = storage.telegram
+    const { proxy, usedDefault, fallbackDirect } = await resolveTelegramProxy(explicitProxy)
     if (proxy && !/^https?:\/\//i.test(proxy)) {
       throw new Error('代理仅支持 http:// 或 https:// 格式，本地代理示例：http://127.0.0.1:7890')
     }
-    // 创建bot实例，添加更多网络配置
-    const bot = new TelegramBot(botToken, {
-      polling,  // 禁用轮询
-      baseApiUrl: baseApiUrl || undefined,
-      request: {
-        timeout: timeout * 1000,
-        proxy,  // 使用代理
-        agentOptions: {
-          keepAlive: true,
-          family: 4,  // 强制使用 IPv4
-          timeout: timeout * 1000
+    const doSend = async (sendProxy) => {
+      const bot = new TelegramBot(botToken, {
+        polling,
+        baseApiUrl: baseApiUrl || undefined,
+        request: {
+          timeout: timeout * 1000,
+          proxy: sendProxy,
+          agentOptions: {
+            keepAlive: true,
+            family: 4,
+            timeout: timeout * 1000
+          }
         }
+      })
+      const result = await bot.sendPhoto(chatId, filePath, {
+        caption: `文件名: ${key}\n上传用户: ${user?.username || '游客'}\n用户ID: ${user?._id || '-'}`,
+        parse_mode: 'HTML'
+      })
+      const fileId = result.photo[result.photo.length - 1].file_id
+      return {
+        url: await bot.getFileLink(fileId),
+        fileId: result.message_id
       }
-    })
-    // 使用 sendPhoto 方法上传图片
-    const result = await bot.sendPhoto(chatId, filePath, {
-      caption: `文件名: ${key}\n上传用户: ${user?.username || '游客'}\n用户ID: ${user?._id || '-'}`,
-      parse_mode: 'HTML'
-    })
-    // 获取文件信息
-    const fileId = result.photo[result.photo.length - 1].file_id
-    return {
-      url: await bot.getFileLink(fileId),
-      fileId: result.message_id
+    }
+    try {
+      return await doSend(proxy)
+    } catch (sendError) {
+      // 默认代理故障且开启直连回退时，重试一次直连
+      if (proxy && usedDefault && fallbackDirect) {
+        console.warn(`Telegram 默认代理 ${proxy} 上传失败，回退直连:`, sendError.message)
+        return await doSend(undefined)
+      }
+      throw proxy
+        ? new Error(`${sendError.message}（代理 ${proxy}）`)
+        : sendError
     }
   } catch ({ message }) {
     throw new Error(message)

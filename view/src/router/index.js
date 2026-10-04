@@ -17,6 +17,7 @@ import { useUserStore } from '@/stores/user'
 import invitecodes from '@/views/admin/InviteCodes.vue'
 import UserPage from '@/views/UserPage.vue'
 import UserPublicAlbumDetail from '@/views/UserPublicAlbumDetail.vue'
+import Feed from '@/views/Feed.vue'
 import AdminAlbums from '@/views/admin/Albums.vue'
 import AdminStorageGroups from '@/views/admin/StorageGroups.vue'
 
@@ -49,6 +50,12 @@ const routes = [
     path: '/gallery',
     name: 'Gallery',
     component: gallery
+  },
+  {
+    path: '/feed',
+    name: 'Feed',
+    component: Feed,
+    meta: { auth: true }
   },
   {
     path: '/docs',
@@ -148,6 +155,9 @@ router.beforeEach((to, from, next) => {
     return next('/404')
   }
   if (to.name === 'My' && !token) {
+    return next('/login')
+  }
+  if (to.meta?.auth && !token) {
     return next('/login')
   }
   next()

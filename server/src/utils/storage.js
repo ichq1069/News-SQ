@@ -59,3 +59,20 @@ export const resolveStorageForImage = async (imageInfo) => {
   }
   return mergeSource(base, source)
 }
+
+// 解析 Telegram 上传代理：显式配置优先，其次本地代理服务默认出口
+export const resolveTelegramProxy = async (explicit) => {
+  if (explicit) {
+    return { proxy: explicit, usedDefault: false, fallbackDirect: false }
+  }
+  try {
+    const config = await Config.findOne()
+    const p = config?.proxy
+    if (p?.enabled && p.localAddress) {
+      return { proxy: p.localAddress, usedDefault: true, fallbackDirect: !!p.fallbackDirect }
+    }
+  } catch {
+    // 配置读取失败时按无默认代理处理
+  }
+  return { proxy: undefined, usedDefault: false, fallbackDirect: false }
+}

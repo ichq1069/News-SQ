@@ -31,11 +31,12 @@
             </template>
             <a-card-meta :title="album.name">
               <template #description>
-                权限: {{ album.permission === 'public' ? '公开' : '私有' }}
+                <div>{{ permissionText(album.permission) }} · {{ album.imageCount || 0 }} 张</div>
+                <div class="album-updated">{{ formatDate(album.updatedAt) }}更新</div>
               </template>
             </a-card-meta>
             <template #actions>
-              <a-button v-if="album.permission === 'public'" type="link" @click.stop="copyAlbumShare($event, album)">分享</a-button>
+              <a-button v-if="album.permission !== 'private'" type="link" @click.stop="copyAlbumShare($event, album)">分享</a-button>
               <a-button type="link" @click.stop="showEditAlbumModal(album)">编辑</a-button>
               <a-button type="link" danger @click.stop="deleteAlbum(album)">删除</a-button>
             </template>
@@ -44,7 +45,7 @@
         <h2 class="album-heading">
           <span>
             {{ selectedAlbum ? selectedAlbum.name : '独立图片' }}
-            <small v-if="selectedAlbum">({{ selectedAlbum.permission === 'public' ? '公开' : '私有' }})</small>
+            <small v-if="selectedAlbum">({{ permissionText(selectedAlbum.permission) }})</small>
           </span>
           <span v-if="selectedAlbum" class="heading-actions">
             <a-button @click="showAddImagesModal">添加图片</a-button>
@@ -151,7 +152,15 @@
           <a-select v-model:value="albumForm.permission" placeholder="请选择相册权限">
             <a-select-option value="public">公开</a-select-option>
             <a-select-option value="private">私有</a-select-option>
+            <a-select-option value="restricted">私域</a-select-option>
           </a-select>
+        </a-form-item>
+        <a-form-item v-if="albumForm.permission === 'restricted'" label="访问密码" name="accessPassword">
+          <a-input-password
+            v-model:value="albumForm.accessPassword"
+            :placeholder="isEditAlbum ? '设置或修改访问密码，留空保持不变' : '私域访问密码（可选）'"
+          />
+          <div class="form-hint">访客可凭密码解锁，也可由你审批申请或加入白名单</div>
         </a-form-item>
         <a-form-item v-if="isEditAlbum" label="封面图片">
           <a-button type="primary" style="margin-right: 10px;" @click="showImageSelectModal">选择图片</a-button>
@@ -160,6 +169,39 @@
             <a-image :src="userStore.config.site.url + albumForm.coverImage.thumb" :height="200" />
           </div>
         </a-form-item>
+        <a-form-item v-if="isEditAlbum" label="相册图片">
+          <a-button @click="enterAlbumManage">管理图片（多选移出/移动/公开/删除）</a-button>
+        </a-form-item>
+
+        <template v-if="isEditAlbum && albumForm.permission === 'restricted'">
+          <a-divider orientation="left" style="margin: 8px 0;">白名单成员</a-divider>
+          <div class="whitelist-add">
+            <a-input v-model:value="whitelistUsername" placeholder="输入注册用户名" style="width: 200px;" />
+            <a-button type="primary" :loading="whitelistLoading" @click="addWhitelist" style="margin-left: 8px;">添加</a-button>
+          </div>
+          <div class="whitelist-list" v-if="albumDetail?.whitelist?.length">
+            <a-tag v-for="u in albumDetail.whitelist" :key="u._id" closable @close.prevent="removeWhitelist(u)">
+              {{ u.username }}
+            </a-tag>
+          </div>
+          <a-empty v-else description="白名单为空" :image-style="{ height: '40px' }" />
+
+          <a-divider orientation="left" style="margin: 12px 0 8px;">访问申请</a-divider>
+          <a-spin :spinning="requestsLoading">
+            <div v-if="pendingRequests.length" class="request-list">
+              <div v-for="r in pendingRequests" :key="r._id" class="request-item">
+                <span class="request-user">{{ r.user?.username || '未知用户' }}</span>
+                <span class="request-msg" v-if="r.message">{{ r.message }}</span>
+                <span class="request-time">{{ formatDate(r.createdAt) }}</span>
+                <a-space>
+                  <a-button size="small" type="primary" @click="approveRequest(r)">通过</a-button>
+                  <a-button size="small" danger @click="rejectRequest(r)">驳回</a-button>
+                </a-space>
+              </div>
+            </div>
+            <a-empty v-else description="暂无待审批申请" :image-style="{ height: '40px' }" />
+          </a-spin>
+        </template>
       </a-form>
     </a-modal>
     <a-modal v-model:open="editImageTagsModalVisible" title="标签" @ok="handleUpdateImageTags" @cancel="editImageTagsModalVisible = false">
@@ -500,12 +542,98 @@ const copyAlbumShare = (event, album) => {
   copyText(event, shareUrl)
 }
 
+const permissionText = (permission) => {
+  return { public: '公开', private: '私有', restricted: '私域' }[permission] || permission
+}
+
 const showCreateAlbumModal = () => {
   isEditAlbum.value = false
-  albumForm.value = { _id: null, name: '', permission: 'public', tags: [], coverImage: null }
+  albumForm.value = { _id: null, name: '', permission: 'public', tags: [], coverImage: null, accessPassword: '' }
   albumModalVisible.value = true
   if (albumFormRef.value) {
     albumFormRef.value.resetFields()
+  }
+}
+
+// 私域管理状态（白名单 + 审批）
+const whitelistUsername = ref('')
+const whitelistLoading = ref(false)
+const albumDetail = ref(null)
+const pendingRequests = ref([])
+const requestsLoading = ref(false)
+
+const fetchAlbumPrivateDetail = async (albumId) => {
+  try {
+    const { data } = await axios.get(`/api/auth/albums/${albumId}`)
+    albumDetail.value = data.album
+  } catch {
+    albumDetail.value = null
+  }
+}
+
+const fetchPendingRequests = async (albumId) => {
+  requestsLoading.value = true
+  try {
+    const { data } = await axios.get(`/api/auth/albums/${albumId}/access-requests`, {
+      params: { status: 'pending' }
+    })
+    pendingRequests.value = data.requests || []
+  } catch {
+    pendingRequests.value = []
+  } finally {
+    requestsLoading.value = false
+  }
+}
+
+const addWhitelist = async () => {
+  if (!whitelistUsername.value.trim()) {
+    message.warning('请输入用户名')
+    return
+  }
+  whitelistLoading.value = true
+  try {
+    const { data } = await axios.post(`/api/auth/albums/${albumForm.value._id}/whitelist`, {
+      username: whitelistUsername.value.trim()
+    })
+    message.success(data.message)
+    whitelistUsername.value = ''
+    await fetchAlbumPrivateDetail(albumForm.value._id)
+    await fetchPendingRequests(albumForm.value._id)
+  } catch ({ response }) {
+    message.error(response?.data?.error || '添加失败')
+  } finally {
+    whitelistLoading.value = false
+  }
+}
+
+const removeWhitelist = async (user) => {
+  try {
+    await axios.delete(`/api/auth/albums/${albumForm.value._id}/whitelist/${user._id}`)
+    message.success('已移出白名单')
+    await fetchAlbumPrivateDetail(albumForm.value._id)
+  } catch ({ response }) {
+    message.error(response?.data?.error || '移除失败')
+  }
+}
+
+const approveRequest = async (request) => {
+  try {
+    await axios.patch(`/api/auth/access-requests/${request._id}`, { action: 'approve' })
+    message.success('已通过申请')
+    await fetchAlbumPrivateDetail(albumForm.value._id)
+    await fetchPendingRequests(albumForm.value._id)
+  } catch ({ response }) {
+    message.error(response?.data?.error || '操作失败')
+  }
+}
+
+const rejectRequest = async (request) => {
+  try {
+    await axios.patch(`/api/auth/access-requests/${request._id}`, { action: 'reject' })
+    message.success('已驳回申请')
+    await fetchPendingRequests(albumForm.value._id)
+  } catch ({ response }) {
+    message.error(response?.data?.error || '操作失败')
   }
 }
 
@@ -516,12 +644,30 @@ const showEditAlbumModal = (album) => {
     name: album.name,
     permission: album.permission,
     tags: album.tags || [],
-    coverImage: album.coverImage || null
+    coverImage: album.coverImage || null,
+    accessPassword: ''
   }
   albumModalVisible.value = true
   if (albumFormRef.value) {
     albumFormRef.value.resetFields()
   }
+  if (album.permission === 'restricted') {
+    fetchAlbumPrivateDetail(album._id)
+    fetchPendingRequests(album._id)
+  } else {
+    albumDetail.value = null
+    pendingRequests.value = []
+  }
+}
+
+const enterAlbumManage = () => {
+  const target = albums.value.find(al => al._id === albumForm.value._id)
+  albumModalVisible.value = false
+  if (!target) return
+  if (selectedAlbum.value?._id !== target._id) {
+    selectAlbum(target)
+  }
+  manageMode.value = true
 }
 
 const handleSaveAlbum = async () => {
@@ -531,6 +677,10 @@ const handleSaveAlbum = async () => {
       name: albumForm.value.name,
       permission: albumForm.value.permission,
       coverImage: albumForm.value.coverImage ? albumForm.value.coverImage._id : null
+    }
+    // 访问密码：创建时填写即设置；编辑时填写才修改（留空保持不变）
+    if (albumForm.value.permission === 'restricted' && albumForm.value.accessPassword) {
+      submitData.accessPassword = albumForm.value.accessPassword
     }
     if (isEditAlbum.value) {
       await axios.patch(`/api/auth/albums/${albumForm.value._id}`, submitData)
@@ -784,5 +934,55 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+.form-hint {
+  font-size: 12px;
+  color: rgba(0, 0, 0, 0.45);
+  margin-top: 4px;
+}
+
+.whitelist-add {
+  margin-bottom: 8px;
+}
+
+.whitelist-list {
+  margin-bottom: 6px;
+}
+
+.request-list {
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.request-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px dashed rgba(0, 0, 0, 0.12);
+}
+
+.request-user {
+  font-weight: 500;
+  min-width: 70px;
+}
+
+.request-msg {
+  flex: 1;
+  color: rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.request-time {
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+}
+
+.album-updated {
+  color: rgba(0, 0, 0, 0.45);
+  font-size: 12px;
 }
 </style>
