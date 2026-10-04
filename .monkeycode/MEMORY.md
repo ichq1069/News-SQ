@@ -45,8 +45,8 @@ Entries discovered by the Agent during task execution should follow this format:
 - Context: Discovered by Agent while performing 远程部署
 - Category: Troubleshooting & Debugging
 - Instructions:
-  - SSH 频繁连接会触发 `kex_exchange_identification: Connection closed by remote host` 限速断开，需冷却 90-180 秒后重试；连接参数使用 `-4 -o IPQoS=throughput -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=password -o PubkeyAuthentication=no`
-  - 部署务必合并为单次 SSH 连接（tar 管道 + compose），避免多次连接触发限速
+  - SSH 频繁连接会触发 `kex_exchange_identification: Connection closed by remote host` 限速断开，冷却实测 150 秒仍被拒、5 分钟可连；失败的重试会延长限速窗口，失败后停止密集重试，等 5-10 分钟；连接参数使用 `-4 -o IPQoS=throughput -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=password -o PubkeyAuthentication=no`
+  - 部署务必合并为单次 SSH 连接：tar 流走 stdin 解压到 /opt/stb，部署脚本提前打包进 tar（remote-deploy.sh），远端命令 `tar xzf - -C /opt/stb && bash /opt/stb/remote-deploy.sh`，取证与验证步骤写进同一脚本
 
 [Project Knowledge Entry]
 - Date: 2026-10-04
@@ -74,3 +74,13 @@ Entries discovered by the Agent during task execution should follow this format:
   - 线上访问走 https://stb.wo58.cn（nginx 443 反代到 stb-app 容器），在服务器上 curl localhost:80 只会命中 nginx 默认站点，诊断接口必须直接 curl 域名或带 Host 头
   - 部署容器重建窗口（约 1-3 分钟）内公开接口可能短暂返回 `{"error":null}` 形式的 404（Config 初始化竞态），部署完成后刷新即恢复，无需改代码
   - 验证线上前端是否为最新：grep 本地 `server/public/index.html` 与线上 bundle 的 chunk hash 可能因构建环境漂移不同，以 bundle 内是否含新功能特征串为准
+
+[Project Knowledge Entry]
+- Date: 2026-10-04
+- Context: Discovered by Agent while performing 线上安全收敛与数据防护
+- Category: Operations & Deployment
+- Instructions:
+  - nginx（宿主机）stb.wo58.cn 443 的 upstream 是 `http://127.0.0.1:25519`，因此 compose 里 app 端口可安全绑定 `127.0.0.1:25519:25519`；mongodb 的 `27017:27017` 宿主机映射已移除（曾全网监听且无认证，疑似删库攻击入口），容器重建不动 named volume
+  - 库 `READ_ME_TO_RECOVER_YOUR_DATA`（collection `README`）是删库勒索标记残留，数据已在重建账号时恢复，库保留作取证
+  - 每日备份：`/opt/stb/backup-mongo.sh`（mongodump 全库 --archive --gzip 到 /opt/stb/backups，不自动轮转），cron `/etc/cron.d/stb-mongo-backup` 每天 03:30；恢复用 `mongorestore --archive --gzip`
+  - zsh 陷阱：`UID`/`GID` 是只读特殊变量，脚本里赋值会报 bad math expression，用 USERID/GROUP_ID 等名字

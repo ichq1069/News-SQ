@@ -6,7 +6,7 @@ services:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "25519:25519"
+      - "127.0.0.1:25519:25519"
     volumes:
       - uploads_volume:/app/server/uploads
       - ./server/.env:/app/server/.env  # 挂载 .env 文件以持久化 JWT_SECRET
