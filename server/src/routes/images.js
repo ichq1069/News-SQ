@@ -28,6 +28,16 @@ import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
 
 const router = express.Router()
 
+// 解析客户端 IP：非本地的 req.ip 优先，其次前端上报的非本地 ip，最后回落本地值
+const resolveClientIp = (req) => {
+  const reqIp = req.ip || ''
+  const rawBodyIp = req.body && typeof req.body.ip === 'string' ? req.body.ip : ''
+  const isLocal = (value) => !value || value.includes('127.0.0.1') || value.includes('::1')
+  if (!isLocal(reqIp)) return reqIp
+  if (!isLocal(rawBodyIp)) return rawBodyIp
+  return reqIp || rawBodyIp
+}
+
 // 配置文件上传
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
@@ -300,9 +310,7 @@ export const uploadImageToStorage = async (file, req, isuser) => {
     const { site, upload, watermark, ai } = config
     // 按用户存储组解析上传目标，游客与未分组用户走站点默认存储源
     const { storage, sourceId } = await resolveStorage(req.user, config)
-    const reqBodyIp = req.body.ip.includes('127.0.0.1') || !req.body.ip ? req.ip : req.body.ip
-    const reqIp = req.ip.includes('::1') || req.ip.includes('127.0.0.1') || !req.ip ? reqBodyIp : req.ip
-    const bodyIp = reqIp || reqBodyIp
+    const bodyIp = resolveClientIp(req)
     // 检查有没有填写网站URL
     if (!site.url) {
       throw new Error('请先配置网站URL')
@@ -657,11 +665,9 @@ router.post('/upload', auth, upload.single('image'), checkIpWhitelist, checkDail
     const image = await uploadImageToStorage(req.file, req, true)
     res.status(201).json(image)
   } catch ({ message }) {
-    if (message.includes('图片中包含敏感内容, 已被删除')) {
+    if (message && message.includes('图片中包含敏感内容, 已被删除')) {
       const { ip, ai } = await Config.findOne()
-      const reqBodyIp = req.body.ip.includes('127.0.0.1') || !req.body.ip ? req.ip : req.body.ip
-      const reqIp = req.ip.includes('::1') || req.ip.includes('127.0.0.1') || !req.ip ? reqBodyIp : req.ip
-      const bodyIp = reqIp || reqBodyIp
+      const bodyIp = resolveClientIp(req)
       if (ai.autoBlack && ip.enabled && ip.blacklist.indexOf(bodyIp) === -1) {
         ip.blacklist.push(bodyIp)
         await Config.findOneAndUpdate({}, { $set: { ip } }, { new: true, upsert: true })
@@ -678,11 +684,9 @@ router.post('/tourist/upload', upload.single('image'), checkIpWhitelist, checkDa
     const image = await uploadImageToStorage(req.file, req, false)
     res.status(201).json(image)
   } catch ({ message }) {
-    if (message.includes('图片中包含敏感内容, 已被删除')) {
+    if (message && message.includes('图片中包含敏感内容, 已被删除')) {
       const { ip, ai } = await Config.findOne()
-      const reqBodyIp = req.body.ip.includes('127.0.0.1') || !req.body.ip ? req.ip : req.body.ip
-      const reqIp = req.ip.includes('::1') || req.ip.includes('127.0.0.1') || !req.ip ? reqBodyIp : req.ip
-      const bodyIp = reqIp || reqBodyIp
+      const bodyIp = resolveClientIp(req)
       if (ai.autoBlack && ip.enabled && ip.blacklist.indexOf(bodyIp) === -1) {
         ip.blacklist.push(bodyIp)
         await Config.findOneAndUpdate({}, { $set: { ip } }, { new: true, upsert: true })
