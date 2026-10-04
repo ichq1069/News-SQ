@@ -85,7 +85,7 @@
         <router-view />
       </div>
       <div class="footer">
-        All rights reserved © 2025
+        All rights reserved © {{ year }} {{ appVersion }}
         <a-button class="goLink" type="link" href="https://github.com/setube/stb" target="_blank">Stb</a-button>
       </div>
     </a-config-provider>
@@ -95,6 +95,10 @@
 <script setup>
 import { ref, onMounted, watch, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import { APP_VERSION } from './version.js'
+
+const year = new Date().getFullYear()
+const appVersion = APP_VERSION
 import { useUserStore } from '@/stores/user'
 import { resolveImageUrl } from '@/stores/formatDate'
 import { getIpAddress } from '@/stores/getIp'

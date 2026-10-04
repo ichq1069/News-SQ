@@ -302,8 +302,19 @@ export const pushFileToStorage = async ({ storage, processedPath, processedFilen
   return { url, filePath }
 }
 
+// multer 1.x 依赖的 busboy 0.x 将 multipart filename 按 latin1 解码，此处恢复 utf8 中文文件名
+const decodeUploadFilename = (file) => {
+  if (!file || typeof file.originalname !== 'string' || !file.originalname) return file
+  const raw = file.originalname
+  if (raw.charCodeAt(0) > 0xff || !/[\u0080-\u00ff]/.test(raw)) return file
+  const decoded = Buffer.from(raw, 'latin1').toString('utf8')
+  if (decoded && decoded !== raw && !decoded.includes('\uFFFD')) file.originalname = decoded
+  return file
+}
+
 // 上传图片相关函数
 export const uploadImageToStorage = async (file, req, isuser) => {
+  decodeUploadFilename(file)
   const md5 = await calculateMD5(file.path)
   try {
     const config = await Config.findOne()
