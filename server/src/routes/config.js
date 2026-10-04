@@ -138,8 +138,8 @@ router.post('/storage/test', auth, checkRole(['admin']), async (req, res) => {
     }
     const message = await testStorageSource(source)
     res.json({ success: true, message })
-  } catch ({ message }) {
-    res.status(500).json({ error: message })
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ error: err.message })
   }
 })
 

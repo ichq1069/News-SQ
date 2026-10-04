@@ -253,7 +253,9 @@ const testWebdav = async (cfg) => {
 const testTelegram = async (cfg) => {
   const { proxy } = await resolveTelegramProxy(cfg.proxy)
   if (proxy && !/^https?:\/\//i.test(proxy)) {
-    throw new Error('代理仅支持 http:// 或 https:// 格式，本地代理示例：http://127.0.0.1:7890')
+    const err = new Error('代理仅支持 http:// 或 https:// 格式，本地代理示例：http://127.0.0.1:7890')
+    err.statusCode = 400
+    throw err
   }
   const bot = new TelegramBot(cfg.botToken, {
     baseApiUrl: cfg.baseApiUrl || undefined,
@@ -310,6 +312,8 @@ export const testStorageSource = async (source) => {
   try {
     return await withTimeout(tester(cfg), source.type)
   } catch (error) {
-    throw new Error(errMessage(error, `${source.type} 连接测试失败`))
+    const err = new Error(errMessage(error, `${source.type} 连接测试失败`))
+    if (error.statusCode) err.statusCode = error.statusCode
+    throw err
   }
 }
