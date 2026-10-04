@@ -172,7 +172,7 @@ router.put('/config', auth, checkRole(['admin']), async (req, res) => {
 // 即时切换默认上传存储源（游客与未分组用户立即生效）
 router.patch('/config/default-source', auth, checkRole(['admin']), async (req, res) => {
   try {
-    const { sourceId } = req.body
+    const { sourceId, applyToSelf } = req.body
     const config = await Config.findOne()
     const sources = (config && config.storage && config.storage.sources) || []
     const source = sources.find(s => s.id === sourceId && s.enabled)
@@ -186,9 +186,17 @@ router.patch('/config/default-source', auth, checkRole(['admin']), async (req, r
       config.storage[source.type] = source[source.type]
     }
     await config.save()
+    // 切换者本人解除存储组绑定，使新默认源对其即时生效
+    let selfDetached = false
+    if (applyToSelf && req.user.storageGroupId) {
+      req.user.storageGroupId = null
+      await req.user.save()
+      selfDetached = true
+    }
     res.json({
       message: '默认存储源已切换',
-      source: { id: source.id, name: source.name, type: source.type }
+      source: { id: source.id, name: source.name, type: source.type },
+      selfDetached
     })
   } catch ({ message }) {
     res.status(500).json({ error: message })

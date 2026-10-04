@@ -11,7 +11,7 @@
           size="small"
           class="storage-switch"
           :loading="switchingSource"
-          title="切换站点默认存储源（组绑定的用户不受影响）"
+          title="切换存储源：自己即时生效（会解除本人的存储组绑定），其他组绑定用户不受影响"
           @change="handleDefaultSourceSwitch"
         >
           <a-select-option v-for="s in storageSources" :key="s.id" :value="s.id">
@@ -459,11 +459,13 @@ const fetchAdminSources = async () => {
 const handleDefaultSourceSwitch = async (sourceId) => {
   switchingSource.value = true
   try {
-    const { data } = await axios.patch('/api/admin/config/default-source', { sourceId })
+    const { data } = await axios.patch('/api/admin/config/default-source', { sourceId, applyToSelf: true })
     defaultSourceId.value = data.source.id
-    message.success(`站点默认存储源已切换为「${data.source.name}」，即时生效`)
     const info = await axios.post('/api/auth/info')
     userStore.user = info.data
+    message.success(data.selfDetached
+      ? `已切换为「${data.source.name}」并解除你的存储组绑定，即时生效`
+      : `站点默认存储源已切换为「${data.source.name}」，即时生效`)
   } catch (error) {
     message.error(error.response?.data?.error || '切换默认存储源失败')
   } finally {
