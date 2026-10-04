@@ -62,11 +62,100 @@ const getParseBase = async () => {
   return { config, base: String(base).replace(/\/+$/, '') }
 }
 
+// 小红书专用解析接口（独立于通用解析服务，支持 JSON 与表单两种提交格式）
+const XHS_API = process.env.XHS_PARSE_API || 'https://jxapi.wo58.cn/xhs'
+
+// 短链展开：跟随重定向取真实 xiaohongshu.com 链接，展开失败时用原链接继续
+const expandXhsShortUrl = async (url) => {
+  if (!/xhslink\.|link\.xiaohongshu\.com/i.test(url)) return url
+  try {
+    const resp = await fetch(url, {
+      method: 'HEAD',
+      redirect: 'follow',
+      headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15' },
+      signal: AbortSignal.timeout(10000)
+    })
+    const finalUrl = resp.url || ''
+    if (finalUrl && finalUrl !== url && /xiaohongshu\.com/i.test(finalUrl)) return finalUrl
+  } catch {
+    // 展开失败沿用原链接
+  }
+  return url
+}
+
+// 请求小红书解析接口：JSON 优先，接口异常时换表单编码重试一次
+const requestXhsParse = async (url, format) => {
+  const isJson = format === 'json'
+  const body = isJson ? JSON.stringify({ url }) : new URLSearchParams({ url }).toString()
+  try {
+    const resp = await fetch(XHS_API, {
+      method: 'POST',
+      headers: {
+        'Content-Type': isJson ? 'application/json; charset=utf-8' : 'application/x-www-form-urlencoded; charset=utf-8'
+      },
+      body,
+      signal: AbortSignal.timeout(25000)
+    })
+    const text = await resp.text()
+    if (resp.status !== 200) {
+      return { ok: false, error: `小红书解析接口返回 ${resp.status}${text ? `：${text.slice(0, 200)}` : ''}` }
+    }
+    let json
+    try {
+      json = JSON.parse(text)
+    } catch {
+      return { ok: false, error: '小红书解析接口返回非标准 JSON' }
+    }
+    if (!json.data || typeof json.data !== 'object') {
+      return { ok: false, error: json.msg ? `小红书解析失败：${json.msg}` : '小红书解析无数据，链接可能失效或受平台风控' }
+    }
+    return { ok: true, json }
+  } catch (error) {
+    return { ok: false, error: `小红书解析请求失败：${error.message}` }
+  }
+}
+
+const parseXhsShareUrl = async (shareUrl) => {
+  const expandedUrl = await expandXhsShortUrl(shareUrl)
+  let result = await requestXhsParse(expandedUrl, 'json')
+  if (!result.ok) {
+    const fallback = await requestXhsParse(expandedUrl, 'form')
+    if (fallback.ok) result = fallback
+  }
+  if (!result.ok) {
+    const err = new Error(result.error)
+    err.status = 502
+    throw err
+  }
+  const payload = result.json.data
+  const normalized = {
+    platform: 'xhs',
+    title: payload.title || '',
+    author: (typeof payload.author === 'object' ? payload.author?.name : payload.author) || '',
+    videoUrl: payload.url || payload.video || '',
+    coverUrl: (Array.isArray(payload.images) && payload.images[0]) || '',
+    images: (Array.isArray(payload.images) ? payload.images : [])
+      .map(i => (typeof i === 'string' ? i : (i?.url || i?.src || '')))
+      .filter(Boolean),
+    musicUrl: ''
+  }
+  if (!normalized.videoUrl && !normalized.coverUrl && normalized.images.length === 0) {
+    const err = new Error('未能解析出媒体内容，请检查链接是否有效')
+    err.status = 422
+    throw err
+  }
+  return normalized
+}
+
 const parseShareUrl = async (shareUrl, config, base) => {
   if (!shareUrl || !/^https?:\/\//i.test(shareUrl)) {
     const err = new Error('请粘贴 http(s) 分享链接')
     err.status = 400
     throw err
+  }
+  // 小红书走专用解析接口
+  if (guessPlatform(shareUrl) === 'xhs') {
+    return parseXhsShareUrl(shareUrl)
   }
   const headers = { 'User-Agent': UA }
   const { username, password } = config?.parse || {}
