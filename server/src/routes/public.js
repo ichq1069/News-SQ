@@ -235,9 +235,11 @@ router.post('/albums/:albumId/images', async (req, res) => {
         if (user) req.user = user
       } catch { /* 非法 token 按游客处理 */ }
     }
-    const { page = 1, limit = 20 } = req.body
+    const { page = 1, limit = 20, sort } = req.body
     const pageMath = Math.max(1, parseInt(page))
     const limitMath = Math.max(1, parseInt(limit))
+    // 时间排序：asc 最早在前 / desc 最新在前（默认）
+    const sortDir = sort === 'asc' ? 1 : -1
     const skip = (pageMath - 1) * limitMath
     if (!mongoose.isValidObjectId(albumId)) {
       return res.status(400).json({ error: '相册 ID 格式错误' })
@@ -252,7 +254,7 @@ router.post('/albums/:albumId/images', async (req, res) => {
     }
     // 相册公开即分享授权，不再按图片 isPublic 过滤
     const images = await Image.find({ album: albumId })
-      .sort({ date: -1 })
+      .sort({ date: sortDir })
       .select('url thumb type tags width height date')
       .skip(skip)
       .limit(limitMath)

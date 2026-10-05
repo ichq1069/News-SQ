@@ -33,7 +33,11 @@ app.use(cors())
 app.use(express.json())
 app.use(bodyParser.urlencoded({ extended: true }))
 app.use(bodyParser.json())
-app.use('/uploads', express.static('uploads'))
+app.use('/uploads', express.static('uploads', {
+  // 文件名含毫秒时间戳不会被覆盖，允许浏览器强缓存一年，灯箱二次打开直接命中本地缓存
+  maxAge: '365d',
+  immutable: true
+}))
 
 // 路由
 app.use('/api/auth', authRoutes)

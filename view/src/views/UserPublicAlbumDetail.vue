@@ -13,6 +13,16 @@
         </div>
       </div>
       <div class="album-header-actions">
+        <a-select
+          v-if="!accessDenied && images.length"
+          v-model:value="sortOrder"
+          size="small"
+          class="sort-select"
+          @change="handleSortChange"
+        >
+          <a-select-option value="desc">最新在前</a-select-option>
+          <a-select-option value="asc">最早在前</a-select-option>
+        </a-select>
         <a-radio-group
           v-if="!accessDenied && images.length"
           v-model:value="layout"
@@ -143,6 +153,44 @@ const breakpoints = {
   500: { rowPerView: 2 }
 }
 
+// 时间排序：desc 最新在前 / asc 最早在前，选择持久化到本地
+const SORT_KEY = 'album_share_sort'
+const sortOrder = ref(localStorage.getItem(SORT_KEY) === 'asc' ? 'asc' : 'desc')
+
+const handleSortChange = (val) => {
+  localStorage.setItem(SORT_KEY, val)
+  currentImages.value = 1
+  fetchImagesInAlbum(albumId.value)
+}
+
+// 灯箱原图预热：列表加载完成后空闲时段把当前页原图写入浏览器缓存，
+// 点开灯箱直接命中本地缓存；分页/排序切换时取消上一轮预热
+let preheatToken = 0
+let preheatTimer = null
+const preloadOriginals = (list) => {
+  const token = ++preheatToken
+  clearTimeout(preheatTimer)
+  preheatTimer = setTimeout(() => {
+    const urls = list
+      .map((item) => resolveImageUrl(userStore?.config?.site?.url, item.url))
+      .filter(Boolean)
+    let nextIndex = 0
+    const pull = () => {
+      if (token !== preheatToken || nextIndex >= urls.length) return
+      const img = new Image()
+      img.onload = img.onerror = pull
+      img.src = urls[nextIndex++]
+    }
+    // 并发 2 路，低优先级下载不抢首屏缩略图带宽
+    pull()
+    pull()
+  }, 500)
+}
+
+watch(images, (list) => {
+  if (list.length) preloadOriginals(list)
+})
+
 // 相册最近更新时间
 const absoluteTime = computed(() => {
   const t = album.value?.updatedAt
@@ -196,7 +244,8 @@ const fetchImagesInAlbum = async (id) => {
   try {
     const { data } = await axios.post(`/api/public/albums/${id}/images`, qs.stringify({
       page: currentImages.value,
-      limit: pageSizeImages.value
+      limit: pageSizeImages.value,
+      sort: sortOrder.value
     }), { headers: albumAccessHeaders() })
     images.value = data.images
     totalImages.value = data.total
@@ -314,6 +363,11 @@ onMounted(() => {
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.sort-select {
+  width: 112px;
 }
 
 .access-gate {
@@ -403,6 +457,11 @@ onMounted(() => {
 
   .album-header-actions {
     justify-content: space-between;
+  }
+
+  .sort-select {
+    flex: 1;
+    width: auto;
   }
 
   .layout-switch {
