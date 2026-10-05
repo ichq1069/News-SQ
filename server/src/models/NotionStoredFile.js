@@ -23,6 +23,16 @@ const notionStoredFileSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  // 外链（external）文件的固定地址，可直接 302，无需回查 Notion
+  sourceUrl: {
+    type: String,
+    default: ''
+  },
+  // 正文图片块 id（回填正文图时记录，解析时按块回查）
+  blockId: {
+    type: String,
+    default: null
+  },
   image: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Image',

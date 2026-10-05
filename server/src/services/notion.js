@@ -412,8 +412,13 @@ export const getNotionFileTarget = async (filePath) => {
   const config = await Config.findOne()
   const ctx = getNotionContext(config)
   if (!ctx.ready) throw new Error(ctx.error)
-  const schema = await getDatabaseSchema(ctx).catch(() => null)
-  const filesKey = (schema && schema.filesProps && schema.filesProps[0]) || FILE_PROPERTY
+
+  // 外链文件地址固定，直接 302
+  if (stored.sourceUrl) {
+    fileUrlCache.set(filePath, { url: stored.sourceUrl, expiresAt: Date.now() + 30 * 60000 })
+    return { url: stored.sourceUrl, cached: false }
+  }
+
   let page
   try {
     page = await notionFetch(`/pages/${stored.pageId}`, { method: 'GET', token: ctx.token })
@@ -423,15 +428,50 @@ export const getNotionFileTarget = async (filePath) => {
     }
     throw error
   }
+
+  // 正文图片块：按块回查最新签名地址
+  if (stored.blockId) {
+    let cursor = null
+    for (let round = 0; round < 5; round++) {
+      let data
+      try {
+        data = await queryPageBlocks({ pageId: stored.pageId, cursor })
+      } catch (error) {
+        if (error.status === 404) {
+          throw Object.assign(new Error('Notion 文件不存在或已被移除'), { status: 410 })
+        }
+        throw error
+      }
+      const block = (data.results || []).find(b => b.id === stored.blockId)
+      const img = block && block.image
+      const url = img && ((img.type === 'file' && img.file?.url) || (img.type === 'external' && img.external?.url))
+      if (url) {
+        const expiry = img.type === 'file' && img.file.expiry_time
+          ? Date.parse(img.file.expiry_time)
+          : Date.now() + 30 * 60000
+        const expiresAt = Math.max(Date.now() + 60000, expiry - 60000)
+        fileUrlCache.set(filePath, { url, expiresAt })
+        return { url, cached: false }
+      }
+      if (!data.hasMore || !data.cursor) break
+      cursor = data.cursor
+    }
+    throw Object.assign(new Error('Notion 文件不存在或已被移除'), { status: 410 })
+  }
+
+  const schema = await getDatabaseSchema(ctx).catch(() => null)
+  const filesKey = (schema && schema.filesProps && schema.filesProps[0]) || FILE_PROPERTY
   const files = (page.properties && page.properties[filesKey] && page.properties[filesKey].files) || []
-  const item = files.find(f => f.type === 'file' && f.file && f.file.url)
+  const item = files.find(f => f.name === stored.filename) ||
+    files.find(f => (f.type === 'file' && f.file && f.file.url) || (f.type === 'external' && f.external && f.external.url))
   if (!item) {
     throw Object.assign(new Error('Notion 文件不存在或已被移除'), { status: 410 })
   }
-  const expiry = item.file.expiry_time ? Date.parse(item.file.expiry_time) : Date.now() + 5 * 60000
+  const target = item.type === 'external' ? item.external : item.file
+  const expiry = target.expiry_time ? Date.parse(target.expiry_time) : Date.now() + 5 * 60000
   const expiresAt = Math.max(Date.now() + 60000, expiry - 60000)
-  fileUrlCache.set(filePath, { url: item.file.url, expiresAt })
-  return { url: item.file.url, cached: false }
+  fileUrlCache.set(filePath, { url: target.url, expiresAt })
+  return { url: target.url, cached: false }
 }
 
 // 删除存储页（Notion 归档进回收站）
@@ -442,6 +482,60 @@ export const deleteNotionPage = async (pageId) => {
   await notionFetch(`/pages/${pageId}`, { method: 'DELETE', token: ctx.token })
 }
 
+// 删除单个存储文件：同页仍有其它文件时定向移除（属性列条目 / 正文图块），仅剩该文件时归档整页
+export const removeNotionStoredFile = async (stored) => {
+  const siblings = await NotionStoredFile.countDocuments({
+    pageId: stored.pageId,
+    _id: { $ne: stored._id }
+  })
+  if (siblings === 0) {
+    try {
+      await deleteNotionPage(stored.pageId)
+    } catch (error) {
+      if (error.status !== 404) throw error
+    }
+    return { archived: true }
+  }
+
+  const config = await Config.findOne()
+  const ctx = getNotionContext(config)
+  if (!ctx.ready) throw new Error(ctx.error)
+
+  if (stored.blockId) {
+    try {
+      await notionFetch(`/blocks/${stored.blockId}`, { method: 'DELETE', token: ctx.token })
+    } catch (error) {
+      if (error.status !== 404) throw error
+    }
+    return { archived: false }
+  }
+
+  const page = await notionFetch(`/pages/${stored.pageId}`, { method: 'GET', token: ctx.token })
+  const schema = await getDatabaseSchema(ctx).catch(() => null)
+  const keys = (schema && schema.filesProps) || [FILE_PROPERTY]
+  const properties = {}
+  for (const key of keys) {
+    const files = page.properties && page.properties[key] && page.properties[key].files
+    if (!Array.isArray(files) || files.length === 0) continue
+    const next = files.filter(f => f.name !== stored.filename)
+    if (next.length === files.length) continue
+    // Notion files 列写回：file 用临时签名地址、external 用固定地址
+    properties[key] = {
+      files: next.map(f => f.type === 'external'
+        ? { type: 'external', name: f.name, external: f.external }
+        : { type: 'file', name: f.name, file: { url: f.file.url, expiry_time: f.file.expiry_time } })
+    }
+  }
+  if (Object.keys(properties).length > 0) {
+    try {
+      await notionFetch(`/pages/${stored.pageId}`, { method: 'PATCH', body: { properties }, token: ctx.token })
+    } catch (error) {
+      if (error.status !== 404) throw error
+    }
+  }
+  return { archived: false }
+}
+
 // 分页查询目标数据库（回填用）
 export const queryNotionDatabase = async ({ cursor, pageSize = 50 }) => {
   const config = await Config.findOne()
@@ -450,6 +544,21 @@ export const queryNotionDatabase = async ({ cursor, pageSize = 50 }) => {
   const body = { page_size: Math.min(Math.max(pageSize, 1), 100) }
   if (cursor) body.start_cursor = cursor
   const data = await notionFetch(`/databases/${ctx.databaseId}/query`, { body, token: ctx.token })
+  return {
+    results: data.results || [],
+    hasMore: !!data.has_more,
+    cursor: data.next_cursor || null
+  }
+}
+
+// 读取页面正文块（回填用）
+export const queryPageBlocks = async ({ pageId, cursor, pageSize = 100 }) => {
+  const config = await Config.findOne()
+  const ctx = getNotionContext(config)
+  if (!ctx.ready) throw new Error(ctx.error)
+  const qs = new URLSearchParams({ page_size: String(Math.min(Math.max(pageSize, 1), 100)) })
+  if (cursor) qs.set('start_cursor', cursor)
+  const data = await notionFetch(`/blocks/${pageId}/children?${qs}`, { method: 'GET', token: ctx.token })
   return {
     results: data.results || [],
     hasMore: !!data.has_more,

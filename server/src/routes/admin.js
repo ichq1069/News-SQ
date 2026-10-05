@@ -18,7 +18,7 @@ import { sanitizeTags, TAGS_MAX_COUNT } from '../utils/tags.js'
 import { Config } from '../models/Config.js'
 import { NotionSync } from '../models/NotionSync.js'
 import { NotionStoredFile } from '../models/NotionStoredFile.js'
-import { getNotionContext, pushImage, queryNotionDatabase } from '../services/notion.js'
+import { getNotionContext, pushImage, queryNotionDatabase, queryPageBlocks } from '../services/notion.js'
 import sharp from 'sharp'
 import fs from 'fs/promises'
 import path from 'path'
@@ -356,6 +356,56 @@ router.post('/images/push-notion-batch', auth, checkRole(['admin']), async (req,
 const BACKFILL_MAX_BYTES = 50 * 1024 * 1024
 const BACKFILL_DEFAULT_LIMIT = 50
 
+// 收集单页可回填的文件引用：数据库属性列（file/external）+ 页面正文图片块
+const collectBackfillRefs = async (page) => {
+  const refs = []
+  const seen = new Set()
+  const add = (name, url, key, extra = {}) => {
+    if (!url || seen.has(key)) return
+    seen.add(key)
+    refs.push({ name, url, key, ...extra })
+  }
+
+  const props = page.properties || {}
+  for (const prop of Object.values(props)) {
+    const files = Array.isArray(prop?.files) ? prop.files : []
+    for (const item of files) {
+      if (item.type === 'file' && item.file?.url) {
+        add(item.name, item.file.url, `${page.id}:${item.name || item.file.url}`)
+      } else if (item.type === 'external' && item.external?.url) {
+        add(item.name, item.external.url, `${page.id}:${item.name || item.external.url}`, { external: true })
+      }
+    }
+  }
+
+  // 正文块：图片块支持 Notion 托管（file）与外链（external）
+  let cursor = null
+  for (let round = 0; round < 5; round++) {
+    let data
+    try {
+      data = await queryPageBlocks({ pageId: page.id, cursor })
+    } catch {
+      break
+    }
+    for (const block of data.results || []) {
+      if (block.type !== 'image') continue
+      const img = block.image || {}
+      if (img.type === 'file' && img.file?.url) {
+        const name = decodeURIComponent((img.file.url.split('/').pop() || '').split('?')[0]) || `block-${block.id}`
+        add(name, img.file.url, `${page.id}:block:${block.id}`, { blockId: block.id })
+      } else if (img.type === 'external' && img.external?.url) {
+        const raw = (img.external.url.split('/').pop() || '').split('?')[0]
+        let name = ''
+        try { name = decodeURIComponent(raw) } catch { name = raw }
+        add(name || `block-${block.id}`, img.external.url, `${page.id}:block:${block.id}`, { blockId: block.id, external: true })
+      }
+    }
+    if (!data.hasMore || !data.cursor) break
+    cursor = data.cursor
+  }
+  return refs
+}
+
 // 从 Notion 数据库回填存量文件为图片记录：分批执行，前端携带 cursor 连续调用直至 done
 router.post('/notion/backfill', auth, checkRole(['admin']), async (req, res) => {
   try {
@@ -382,92 +432,89 @@ router.post('/notion/backfill', auth, checkRole(['admin']), async (req, res) => 
 
     for (const page of results) {
       if (exhausted) break
-      const props = page.properties || {}
-      for (const prop of Object.values(props)) {
-        if (exhausted) break
-        const files = Array.isArray(prop?.files) ? prop.files : []
-        for (const item of files) {
-          if (item.type !== 'file' || !item.file || !item.file.url) continue
-          if (scanned >= limit) {
-            exhausted = true
-            break
+      const refs = await collectBackfillRefs(page)
+      for (const ref of refs) {
+        if (scanned >= limit) {
+          exhausted = true
+          break
+        }
+        scanned += 1
+        const name = ref.name || `notion-file-${scanned}`
+        const key = ref.key
+        try {
+          const existing = await NotionStoredFile.findOne({ notionFileKey: key })
+          if (existing) {
+            skipped += 1
+            continue
           }
-          scanned += 1
-          const name = item.name || `notion-file-${scanned}`
+          const resp = await fetch(ref.url, { signal: AbortSignal.timeout(60000) })
+          if (!resp.ok) {
+            throw new Error(`文件下载失败 HTTP ${resp.status}`)
+          }
+          const declared = Number(resp.headers.get('content-length') || 0)
+          if (declared > BACKFILL_MAX_BYTES) {
+            throw new Error('文件超过 50MB 回填上限')
+          }
+          const buffer = Buffer.from(await resp.arrayBuffer())
+          if (buffer.length > BACKFILL_MAX_BYTES) {
+            throw new Error('文件超过 50MB 回填上限')
+          }
+          const md5 = crypto.createHash('md5').update(buffer).digest('hex')
+          const sha1 = crypto.createHash('sha1').update(buffer).digest('hex')
+          if (await Image.exists({ md5 })) {
+            skipped += 1
+            continue
+          }
+          let meta = null
           try {
-            const key = `${page.id}:${name}`
-            const existing = await NotionStoredFile.findOne({ notionFileKey: key })
-            if (existing) {
-              skipped += 1
-              continue
-            }
-            const resp = await fetch(item.file.url, { signal: AbortSignal.timeout(60000) })
-            if (!resp.ok) {
-              throw new Error(`文件下载失败 HTTP ${resp.status}`)
-            }
-            const declared = Number(resp.headers.get('content-length') || 0)
-            if (declared > BACKFILL_MAX_BYTES) {
-              throw new Error('文件超过 50MB 回填上限')
-            }
-            const buffer = Buffer.from(await resp.arrayBuffer())
-            if (buffer.length > BACKFILL_MAX_BYTES) {
-              throw new Error('文件超过 50MB 回填上限')
-            }
-            const md5 = crypto.createHash('md5').update(buffer).digest('hex')
-            const sha1 = crypto.createHash('sha1').update(buffer).digest('hex')
-            if (await Image.exists({ md5 })) {
-              skipped += 1
-              continue
-            }
-            let meta = null
-            try {
-              meta = await sharp(buffer).metadata()
-            } catch {
-              meta = null
-            }
-            if (!meta || !meta.width || !meta.height) {
-              throw new Error('不是有效图片')
-            }
-            const ext = (meta.format || 'jpeg').replace('jpeg', 'jpg')
-            const thumbName = `thumb_backfill_${Date.now()}_${scanned}.${ext}`
-            await sharp(buffer).resize({
-              width: Math.round(meta.width * 0.5),
-              height: Math.round(meta.height * 0.5),
-              fit: 'inside',
-              withoutEnlargement: true
-            }).toFile(path.join(thumbDir, thumbName))
-
-            const filePath = `notion/${page.id}/${name}`
-            const url = `/api/notion-files/${encodeURIComponent(filePath)}`
-            const image = await Image.create({
-              name,
-              filename: name,
-              url,
-              thumb: `/uploads${localPath}thumbnails/${thumbName}`,
-              md5,
-              sha1,
-              width: meta.width,
-              height: meta.height,
-              date: page.created_time ? new Date(page.created_time) : new Date(),
-              ip: 'backfill',
-              size: buffer.length,
-              type: 'notion',
-              storageSourceId: notionSource ? notionSource.id : null,
-              user: null,
-              filePath,
-              source: 'upload'
-            })
-            await NotionStoredFile.create({
-              filePath,
-              pageId: page.id,
-              filename: name,
-              notionFileKey: key,
-              image: image._id
-            })
-            created += 1
-          } catch (error) {
-            failures.push({ page: page.id, name, error: error.message })
+            meta = await sharp(buffer).metadata()
+          } catch {
+            meta = null
           }
+          if (!meta || !meta.width || !meta.height) {
+            throw new Error('不是有效图片')
+          }
+          const ext = (meta.format || 'jpeg').replace('jpeg', 'jpg')
+          const thumbName = `thumb_backfill_${Date.now()}_${scanned}.${ext}`
+          await sharp(buffer).resize({
+            width: Math.round(meta.width * 0.5),
+            height: Math.round(meta.height * 0.5),
+            fit: 'inside',
+            withoutEnlargement: true
+          }).toFile(path.join(thumbDir, thumbName))
+
+          const filePath = `notion/${page.id}/${name}`
+          const url = `/api/notion-files/${encodeURIComponent(filePath)}`
+          const image = await Image.create({
+            name,
+            filename: name,
+            url,
+            thumb: `/uploads${localPath}thumbnails/${thumbName}`,
+            md5,
+            sha1,
+            width: meta.width,
+            height: meta.height,
+            date: page.created_time ? new Date(page.created_time) : new Date(),
+            ip: 'backfill',
+            size: buffer.length,
+            type: 'notion',
+            storageSourceId: notionSource ? notionSource.id : null,
+            user: null,
+            filePath,
+            source: 'upload'
+          })
+          await NotionStoredFile.create({
+            filePath,
+            pageId: page.id,
+            filename: name,
+            notionFileKey: key,
+            sourceUrl: ref.external ? ref.url : '',
+            blockId: ref.blockId || null,
+            image: image._id
+          })
+          created += 1
+        } catch (error) {
+          failures.push({ page: page.id, name, error: error.message })
         }
       }
     }

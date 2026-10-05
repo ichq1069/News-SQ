@@ -11,7 +11,7 @@ import { UploadLog } from '../models/UploadLog.js'
 import { resolveStorageForImage } from './storage.js'
 import { NotionStoredFile } from '../models/NotionStoredFile.js'
 import { NotionSync } from '../models/NotionSync.js'
-import { deleteNotionPage, invalidateNotionFileCache } from '../services/notion.js'
+import { removeNotionStoredFile, invalidateNotionFileCache } from '../services/notion.js'
 
 export const deleteImage = async (imageInfo, id) => {
   try {
@@ -66,11 +66,7 @@ export const deleteImage = async (imageInfo, id) => {
         const stored = await NotionStoredFile.findOne({ image: _id })
           || (filePath ? await NotionStoredFile.findOne({ filePath }) : null)
         if (stored) {
-          try {
-            await deleteNotionPage(stored.pageId)
-          } catch (error) {
-            if (error.status !== 404) throw error
-          }
+          await removeNotionStoredFile(stored)
           await NotionStoredFile.deleteOne({ _id: stored._id })
           invalidateNotionFileCache(stored.filePath)
         }
