@@ -1,129 +1,142 @@
 <template>
   <div class="public-album-detail">
-    <!-- 相册信息头：标题 / 图片数 / 最近更新 -->
-    <div class="album-header">
-      <div class="album-header-main">
-        <h1 class="album-title">{{ album?.name || accessInfo?.albumName || '...' }}</h1>
-        <div class="album-stats">
-          <span class="stat-item">{{ totalImages }} 张图片</span>
-          <span class="stat-dot">·</span>
-          <span class="stat-item" :title="absoluteTime">{{ relativeTime }}更新</span>
-          <span class="stat-dot owner-dot" v-if="user?.username">·</span>
-          <span class="stat-item owner" v-if="user?.username">{{ user.username }}</span>
+    <a-config-provider :theme="{ algorithm: theme.darkAlgorithm }">
+      <!-- 吸顶栏：返回 / 相册信息 / 视图切换 -->
+      <header class="album-bar">
+        <div class="bar-inner">
+          <button class="bar-back" type="button" aria-label="返回" @click="router.go(-1)">
+            <ArrowLeftOutlined />
+          </button>
+          <div class="bar-info">
+            <div class="bar-title">{{ album?.name || accessInfo?.albumName || '...' }}</div>
+            <div class="bar-meta" v-if="!accessDenied && totalImages">
+              <span :title="absoluteTime">{{ totalImages }} 张图片</span>
+              <span class="dot">·</span>
+              <span :title="absoluteTime">{{ relativeTime }}更新</span>
+              <template v-if="user?.username">
+                <span class="dot">·</span>
+                <span>{{ user.username }}</span>
+              </template>
+            </div>
+          </div>
+          <a-radio-group
+            v-if="!accessDenied && images.length"
+            v-model:value="layout"
+            button-style="solid"
+            size="small"
+            class="view-switch"
+          >
+            <a-radio-button value="waterfall">瀑布流</a-radio-button>
+            <a-radio-button value="grid">网格</a-radio-button>
+          </a-radio-group>
         </div>
-      </div>
-      <div class="album-header-actions">
-        <a-select
-          v-if="!accessDenied && images.length"
-          v-model:value="sortOrder"
-          size="small"
-          class="sort-select"
-          @change="handleSortChange"
-        >
-          <a-select-option value="desc">最新在前</a-select-option>
-          <a-select-option value="asc">最早在前</a-select-option>
-        </a-select>
-        <a-radio-group
-          v-if="!accessDenied && images.length"
-          v-model:value="layout"
-          button-style="solid"
-          size="small"
-          class="layout-switch"
-        >
-          <a-radio-button value="waterfall">瀑布流</a-radio-button>
-          <a-radio-button value="grid">网格</a-radio-button>
-        </a-radio-group>
-        <a-button size="small" @click="router.go(-1)">返回</a-button>
-      </div>
-    </div>
+      </header>
 
-    <!-- 私域授权面板 -->
-    <div v-if="accessDenied" class="access-gate">
-      <a-result status="lock" :sub-title="`相册「${accessInfo?.albumName || ''}」仅对授权用户开放`">
-        <template #extra>
-          <div class="gate-box" v-if="accessInfo?.hasPassword">
-            <p>输入访问密码查看相册</p>
-            <a-input-password
-              v-model:value="unlockPassword"
-              placeholder="访问密码"
-              style="max-width: 260px; margin: 0 auto 10px;"
-              @press-enter="handleUnlock"
-            />
-            <a-button type="primary" :loading="unlocking" @click="handleUnlock">解锁</a-button>
-          </div>
-          <div class="gate-box" v-if="userStore.token">
-            <p v-if="accessInfo?.reason === 'request_pending'" class="pending-tip">申请已提交，等待相册创建者审批</p>
-            <template v-else>
-              <a-input
-                v-model:value="requestMessage"
-                placeholder="申请留言（可选）"
-                style="max-width: 260px; margin: 0 auto 10px;"
-                maxlength="200"
-              />
-              <a-button type="primary" :loading="requesting" @click="handleRequest">申请访问</a-button>
+      <div class="album-body">
+        <!-- 工具行：时间排序 -->
+        <div class="toolbar" v-if="!accessDenied && images.length">
+          <a-select
+            v-model:value="sortOrder"
+            size="small"
+            class="sort-select"
+            @change="handleSortChange"
+          >
+            <a-select-option value="desc">最新在前</a-select-option>
+            <a-select-option value="asc">最早在前</a-select-option>
+          </a-select>
+        </div>
+
+        <!-- 私域授权面板 -->
+        <div v-if="accessDenied" class="access-gate">
+          <a-result status="lock" :sub-title="`相册「${accessInfo?.albumName || ''}」仅对授权用户开放`">
+            <template #extra>
+              <div class="gate-box" v-if="accessInfo?.hasPassword">
+                <p>输入访问密码查看相册</p>
+                <a-input-password
+                  v-model:value="unlockPassword"
+                  placeholder="访问密码"
+                  class="gate-input"
+                  @press-enter="handleUnlock"
+                />
+                <a-button type="primary" :loading="unlocking" @click="handleUnlock">解锁</a-button>
+              </div>
+              <div class="gate-box" v-if="userStore.token">
+                <p v-if="accessInfo?.reason === 'request_pending'" class="pending-tip">申请已提交，等待相册创建者审批</p>
+                <template v-else>
+                  <a-input
+                    v-model:value="requestMessage"
+                    placeholder="申请留言（可选）"
+                    class="gate-input"
+                    maxlength="200"
+                  />
+                  <a-button type="primary" :loading="requesting" @click="handleRequest">申请访问</a-button>
+                </template>
+              </div>
+              <div class="gate-box" v-else>
+                <a-button type="primary" @click="router.push('/login')">登录后申请访问</a-button>
+              </div>
             </template>
-          </div>
-          <div class="gate-box" v-else>
-            <a-button type="primary" @click="router.push('/login')">登录后申请访问</a-button>
-          </div>
-        </template>
-      </a-result>
-    </div>
+          </a-result>
+        </div>
 
-    <a-spin v-else :spinning="loadingAlbum || loadingImages">
-      <a-empty v-if="images.length === 0 && !loadingImages" description="暂无图片" />
-      <Waterfall
-        v-else-if="layout === 'waterfall'"
-        :list="images"
-        row-key="_id"
-        :animationDuration="100"
-        :animationDelay="100"
-        :breakpoints="breakpoints"
-      >
-        <template #default="{ item, index }">
-          <div class="wf-card" :style="{ aspectRatio: `${item.width || 1} / ${item.height || 1}` }">
-            <a-image
-              :src="resolveImageUrl(userStore?.config?.site?.url, item.thumb)"
-              :preview="{ visible: false }"
-              @click="openLightbox(index)"
-            />
+        <!-- 图片列表 -->
+        <a-spin v-else :spinning="loadingAlbum || loadingImages">
+          <a-empty v-if="images.length === 0 && !loadingImages" description="暂无图片" />
+          <Waterfall
+            v-else-if="layout === 'waterfall'"
+            :list="images"
+            row-key="_id"
+            :animationDuration="100"
+            :animationDelay="100"
+            :breakpoints="breakpoints"
+          >
+            <template #default="{ item, index }">
+              <div class="wf-card" :style="{ aspectRatio: `${item.width || 1} / ${item.height || 1}` }">
+                <a-image
+                  :src="resolveImageUrl(userStore?.config?.site?.url, item.thumb)"
+                  :preview="{ visible: false }"
+                  @click="openLightbox(index)"
+                />
+              </div>
+            </template>
+          </Waterfall>
+          <div v-else class="image-grid">
+            <div v-for="(item, index) in images" :key="item._id" class="grid-cell">
+              <a-image
+                class="grid-cell-image"
+                :src="resolveImageUrl(userStore?.config?.site?.url, item.thumb)"
+                :preview="{ visible: false }"
+                @click="openLightbox(index)"
+              />
+            </div>
           </div>
-        </template>
-      </Waterfall>
-      <div v-else class="image-grid">
-        <div v-for="(item, index) in images" :key="item._id" class="grid-cell">
-          <a-image
-            class="grid-cell-image"
-            :src="resolveImageUrl(userStore?.config?.site?.url, item.thumb)"
-            :preview="{ visible: false }"
-            @click="openLightbox(index)"
+        </a-spin>
+
+        <div class="pagination" v-if="!accessDenied && totalImages > pageSizeImages">
+          <a-pagination
+            v-model:current="currentImages"
+            :total="totalImages"
+            :page-size="pageSizeImages"
+            :show-size-changer="false"
+            @change="handleImagesPageChange"
           />
         </div>
       </div>
-    </a-spin>
 
-    <div class="pagination" v-if="!accessDenied && totalImages > pageSizeImages">
-      <a-pagination
-        v-model:current="currentImages"
-        :total="totalImages"
-        :page-size="pageSizeImages"
-        :show-size-changer="false"
-        @change="handleImagesPageChange"
+      <GalleryLightbox
+        :images="lightboxImages"
+        v-model:visible="lightboxVisible"
+        v-model:index="lightboxIndex"
       />
-    </div>
-
-    <GalleryLightbox
-      :images="lightboxImages"
-      v-model:visible="lightboxVisible"
-      v-model:index="lightboxIndex"
-    />
+    </a-config-provider>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { message } from 'ant-design-vue'
+import { message, theme } from 'ant-design-vue'
+import { ArrowLeftOutlined } from '@ant-design/icons-vue'
 import { Waterfall } from 'vue-waterfall-plugin-next'
 import 'vue-waterfall-plugin-next/dist/style.css'
 import { useUserStore } from '@/stores/user'
@@ -196,13 +209,6 @@ const preloadOriginals = (list) => {
   }, 500)
 }
 
-watch(images, (list) => {
-  if (list.length) preloadOriginals(list)
-  if (lightboxIndex.value >= list.length) {
-    lightboxIndex.value = Math.max(0, list.length - 1)
-  }
-})
-
 // 灯箱：全屏大图 + 左右切换 + 缩略图条
 const lightboxVisible = ref(false)
 const lightboxIndex = ref(0)
@@ -215,6 +221,13 @@ const openLightbox = (i) => {
   lightboxIndex.value = i
   lightboxVisible.value = true
 }
+
+watch(images, (list) => {
+  if (list.length) preloadOriginals(list)
+  if (lightboxIndex.value >= list.length) {
+    lightboxIndex.value = Math.max(0, list.length - 1)
+  }
+})
 
 // 相册最近更新时间
 const absoluteTime = computed(() => {
@@ -347,56 +360,116 @@ onMounted(() => {
 </script>
 
 <style scoped>
+/* 沉浸暗色画廊：深底突出照片，吸顶毛玻璃栏 */
 .public-album-detail {
-  padding: 16px;
+  background: #0a0c10;
+  min-height: calc(100vh - 104px);
+  color: #e8eaed;
+  padding-bottom: 24px;
+}
+
+.album-bar {
+  position: sticky;
+  top: 60px;
+  z-index: 50;
+  background: rgba(10, 12, 16, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.bar-inner {
   max-width: 1200px;
   margin: 0 auto;
-}
-
-.album-header {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  align-items: center;
   gap: 12px;
-  margin-bottom: 16px;
-  flex-wrap: wrap;
+  padding: 10px 16px;
 }
 
-.album-title {
-  font-size: 22px;
+.bar-back {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e8eaed;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.bar-back:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.bar-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.bar-title {
+  font-size: 16px;
   font-weight: 600;
-  line-height: 1.3;
-  margin: 0 0 6px;
-  word-break: break-word;
+  line-height: 1.35;
+  color: #f5f7fa;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.album-stats {
-  color: rgba(0, 0, 0, 0.45);
-  font-size: 13px;
+.bar-meta {
+  font-size: 12px;
+  color: #9aa3b2;
+  margin-top: 2px;
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.stat-dot {
-  color: rgba(0, 0, 0, 0.25);
+.bar-meta span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.album-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.bar-meta .dot {
+  color: #4b5563;
   flex-shrink: 0;
-  flex-wrap: wrap;
+}
+
+.view-switch {
+  flex-shrink: 0;
+}
+
+.view-switch :deep(.ant-radio-button-wrapper) {
+  font-size: 13px;
+}
+
+.album-body {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+.toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin: 14px 0 12px;
 }
 
 .sort-select {
-  width: 112px;
+  width: 118px;
 }
 
 .access-gate {
-  padding: 30px 0 10px;
+  padding: 60px 0 20px;
   text-align: center;
 }
 
@@ -406,29 +479,46 @@ onMounted(() => {
 
 .gate-box p {
   margin-bottom: 8px;
+  color: #c9cfda;
+}
+
+.gate-input {
+  max-width: 260px;
+  margin: 0 auto 10px;
 }
 
 .pending-tip {
   color: #faad14;
 }
 
+/* 图片列表：暗底 + 圆角卡片 + 悬停微动效 */
 .wf-card {
   overflow: hidden;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: transform 0.3s ease, filter 0.3s ease;
 }
 
-.wf-card :deep(.ant-image) {
+.wf-card:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.06);
+}
+
+.wf-card :deep(.ant-image),
+.grid-cell :deep(.ant-image) {
   width: 100%;
   height: 100%;
 }
 
-.wf-card :deep(img) {
+.wf-card :deep(img),
+.grid-cell :deep(img),
+.grid-cell-image {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
 }
 
-/* 网格视图：等比方格 + 自适应列数 */
 .image-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
@@ -439,24 +529,15 @@ onMounted(() => {
   position: relative;
   aspect-ratio: 1 / 1;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: 10px;
+  cursor: pointer;
+  background: #161a21;
+  transition: transform 0.3s ease, filter 0.3s ease;
 }
 
-.grid-cell :deep(.ant-image) {
-  width: 100%;
-  height: 100%;
-}
-
-.grid-cell-image {
-  width: 100%;
-  height: 100%;
-}
-
-.grid-cell :deep(img) {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
+.grid-cell:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.06);
 }
 
 .pagination {
@@ -464,38 +545,24 @@ onMounted(() => {
   text-align: center;
 }
 
-/* H5 / 小屏适配 */
+/* H5 / 小屏 */
 @media screen and (max-width: 768px) {
-  .public-album-detail {
-    padding: 12px;
-  }
-
-  .album-header {
-    flex-direction: column;
-    align-items: stretch;
+  .bar-inner {
+    padding: 10px 12px;
     gap: 10px;
   }
 
-  .album-title {
-    font-size: 18px;
+  .album-body {
+    padding: 0 10px;
   }
 
-  .album-header-actions {
-    justify-content: space-between;
+  .bar-title {
+    font-size: 15px;
   }
 
-  .sort-select {
-    flex: 1;
-    width: auto;
-  }
-
-  .layout-switch {
-    flex: 1;
-  }
-
-  .layout-switch :deep(.ant-radio-button-wrapper) {
-    flex: 1;
-    text-align: center;
+  .view-switch :deep(.ant-radio-button-wrapper) {
+    padding: 0 8px;
+    font-size: 12px;
   }
 
   .image-grid {
@@ -503,16 +570,18 @@ onMounted(() => {
     gap: 6px;
   }
 
-  .pagination :deep(.ant-pagination-item) {
-    min-width: 32px;
-    height: 32px;
-    line-height: 32px;
+  .toolbar {
+    margin: 12px 0 10px;
   }
 }
 
 @media screen and (max-width: 400px) {
   .image-grid {
     grid-template-columns: repeat(2, 1fr);
+  }
+
+  .bar-meta {
+    font-size: 11px;
   }
 }
 </style>
