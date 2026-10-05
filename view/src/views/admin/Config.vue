@@ -676,10 +676,10 @@
                   <span v-if="proxyTestMsg" class="proxy-hint">{{ proxyTestMsg }}</span>
                 </div>
                 <div v-if="proxyState.lastReloadAt" class="proxy-hint">
-                  上次热加载：{{ new Date(proxyState.lastReloadAt).toLocaleString() }}
+                  上次热加载：{{ formatDate(proxyState.lastReloadAt) }}
                 </div>
                 <div v-if="proxyState.lastTestResult?.at" class="proxy-hint">
-                  上次测试：{{ new Date(proxyState.lastTestResult.at).toLocaleString() }}
+                  上次测试：{{ formatDate(proxyState.lastTestResult.at) }}
                   {{ proxyState.lastTestResult.ok ? `（延迟 ${proxyState.lastTestResult.delay}ms）` : `（失败：${proxyState.lastTestResult.error}）` }}
                 </div>
               </div>
@@ -720,7 +720,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import axios from '@/stores/axios'
 import { useUserStore } from '@/stores/user'
-import { imageStoreType, resolveImageUrl } from '@/stores/formatDate'
+import { imageStoreType, resolveImageUrl, formatDate } from '@/stores/formatDate'
 
 const userStore = useUserStore()
 const loading = ref(false)

@@ -14,6 +14,7 @@ import { Album } from '../models/Album.js'
 import { AlbumFollow } from '../models/AlbumFollow.js'
 import { AlbumAccessRequest } from '../models/AlbumAccessRequest.js'
 import { describeActiveStorage } from '../utils/storage.js'
+import { sanitizeTags, TAGS_MAX_COUNT } from '../utils/tags.js'
 
 const router = express.Router()
 
@@ -909,7 +910,10 @@ router.patch('/images/:id/tags', auth, async (req, res) => {
     if (!Array.isArray(tags)) {
       return res.status(400).json({ error: '标签数据格式不正确' })
     }
-    image.tags = tags
+    if (tags.filter(t => typeof t === 'string' && t.trim()).length > TAGS_MAX_COUNT) {
+      return res.status(400).json({ error: `标签数量不能超过 ${TAGS_MAX_COUNT} 个` })
+    }
+    image.tags = sanitizeTags(tags)
     await image.save()
     res.json({ message: '图片标签更新成功', tags: image.tags })
   } catch ({ message }) {

@@ -25,6 +25,7 @@ import {
 } from '../utils/security.js'
 import { resolveStorage } from '../utils/storage.js'
 import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
+import { assertTagsLimit } from '../utils/tags.js'
 
 const router = express.Router()
 
@@ -338,6 +339,8 @@ export const uploadImageToStorage = async (file, req, isuser) => {
         albumId = targetAlbum._id
       }
     }
+    // 上传时打标：清洗后随图片入库
+    const tags = assertTagsLimit(req.body?.tags)
     // 获取图片信息
     const { format, width, height } = await sharp(file.path).metadata()
     // 检查图片格式
@@ -625,6 +628,7 @@ export const uploadImageToStorage = async (file, req, isuser) => {
       thumb,
       md5,
       sha1,
+      tags,
       safe: securityResult,
       label: labelResults,
       type: storage.type,

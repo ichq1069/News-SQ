@@ -124,8 +124,8 @@ const formatTime = (time) => {
   if (diff < 3600 * 1000) return `${Math.floor(diff / 60000)} 分钟前`
   if (diff < 86400 * 1000) return `${Math.floor(diff / 3600000)} 小时前`
   if (diff < 30 * 86400 * 1000) return `${Math.floor(diff / 86400000)} 天前`
-  const d = new Date(time)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const d = new Date(new Date(time).getTime() + 8 * 3600 * 1000)
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`
 }
 
 onMounted(() => {

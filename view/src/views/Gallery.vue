@@ -5,37 +5,67 @@
         <a-radio-button value="images">单图</a-radio-button>
         <a-radio-button value="albums">图集</a-radio-button>
       </a-radio-group>
+      <a-radio-group v-if="viewMode === 'images'" v-model:value="layout" button-style="solid" style="margin-right: 12px;">
+        <a-radio-button value="waterfall">瀑布流</a-radio-button>
+        <a-radio-button value="grid">网格</a-radio-button>
+        <a-radio-button value="list">列表</a-radio-button>
+      </a-radio-group>
       <a-select v-if="viewMode === 'images'" v-model:value="searchTags" mode="tags" style="width: 300px;" placeholder="按标签搜索" @change="handleTagSearch" />
     </div>
     <div class="gallery-content">
-      <a-list v-if="viewMode === 'images'" :loading="loading" item-layout="horizontal" :data-source="images">
-        <template #loadMore>
-          <div class="loading-more" v-if="!loading && images.length < total">
-            <a-button class="loading-more-button" @click="fetchImages">加载更多</a-button>
-          </div>
-        </template>
-        <Waterfall :list="images" :animationDuration="100" :animationDelay="100" :breakpoints="breakpoints" v-if="images.length">
-          <template #default="{ item, index }">
-            <a-image :src="resolveImageUrl(userStore.config.site.url, item.thumb)" :preview="{ visible: false }" @click="setImageInfo(item, index)" />
-            <div class="image-item-tags">
-              <a-tag v-if="item.album" color="geekblue" class="album-tag" @click.stop="goImageAlbum(item)">图集·{{ item.album.name }}</a-tag>
-              <a-tag v-for="tag in item.tags" :key="tag" size="small" @click="clickTag(tag)">
-                {{ tag }}
-              </a-tag>
+      <div v-if="viewMode === 'images'" class="images-view">
+        <a-spin :spinning="loading">
+          <Waterfall v-if="images.length && layout === 'waterfall'" :list="images" :animationDuration="100" :animationDelay="100" :breakpoints="breakpoints">
+            <template #default="{ item, index }">
+              <a-image :src="resolveImageUrl(userStore.config.site.url, item.thumb)" :preview="{ visible: false }" @click="setImageInfo(item, index)" />
+              <div class="image-item-tags">
+                <a-tag v-if="item.album" color="geekblue" class="album-tag" @click.stop="goImageAlbum(item)">图集·{{ item.album.name }}</a-tag>
+                <a-tag v-for="tag in item.tags" :key="tag" size="small" @click="clickTag(tag)">
+                  {{ tag }}
+                </a-tag>
+              </div>
+            </template>
+          </Waterfall>
+          <div v-else-if="images.length && layout === 'grid'" class="image-grid-view">
+            <div class="grid-cell" v-for="(item, index) in images" :key="item._id">
+              <a-image class="grid-cell-image" :src="resolveImageUrl(userStore.config.site.url, item.thumb)" :preview="{ visible: false }" @click="setImageInfo(item, index)" />
+              <div class="image-item-tags">
+                <a-tag v-if="item.album" color="geekblue" class="album-tag" @click.stop="goImageAlbum(item)">图集·{{ item.album.name }}</a-tag>
+                <a-tag v-for="tag in item.tags" :key="tag" size="small" @click="clickTag(tag)">
+                  {{ tag }}
+                </a-tag>
+              </div>
             </div>
-          </template>
-        </Waterfall>
-        <a-result v-else-if="is404 && !loading" title="图片广场空空如也" sub-title="快来上传你的第一张图片吧~">
-          <template #icon>
-            <img :src="erro404" class="ant-result-icon ant-result-image" />
-          </template>
-        </a-result>
-        <a-result v-else-if="images.length === 0 && !loading && searchTags.length > 0" title="没有找到匹配的图片" sub-title="请尝试其他标签">
-          <template #icon>
-            <img :src="erro404" class="ant-result-icon ant-result-image" />
-          </template>
-        </a-result>
-      </a-list>
+          </div>
+          <div v-else-if="images.length && layout === 'list'" class="image-list-view">
+            <div class="list-row" v-for="(item, index) in images" :key="item._id">
+              <a-image class="list-thumb" :src="resolveImageUrl(userStore.config.site.url, item.thumb)" :preview="{ visible: false }" @click="setImageInfo(item, index)" />
+              <div class="list-meta">
+                <div class="list-meta-type">{{ imageStoreType[item.type] || item.type }}</div>
+                <div class="image-item-tags">
+                  <a-tag v-if="item.album" color="geekblue" class="album-tag" @click.stop="goImageAlbum(item)">图集·{{ item.album.name }}</a-tag>
+                  <a-tag v-for="tag in item.tags" :key="tag" size="small" @click="clickTag(tag)">
+                    {{ tag }}
+                  </a-tag>
+                </div>
+              </div>
+            </div>
+          </div>
+          <a-result v-else-if="is404 && !loading" title="图片广场空空如也" sub-title="快来上传你的第一张图片吧~">
+            <template #icon>
+              <img :src="erro404" class="ant-result-icon ant-result-image" />
+            </template>
+          </a-result>
+          <a-result v-else-if="images.length === 0 && !loading && searchTags.length > 0" title="没有找到匹配的图片" sub-title="请尝试其他标签">
+            <template #icon>
+              <img :src="erro404" class="ant-result-icon ant-result-image" />
+            </template>
+          </a-result>
+        </a-spin>
+        <div class="loading-more" v-if="!loading && images.length > 0 && images.length < total">
+          <a-button class="loading-more-button" @click="fetchImages">加载更多</a-button>
+        </div>
+      </div>
       <div v-else class="album-grid-wrap">
         <div class="album-toolbar" v-if="viewMode === 'albums'">
           <a-select v-model:value="albumSort" style="width: 160px;" @change="handleSortChange">
@@ -98,7 +128,7 @@ import { message } from 'ant-design-vue'
 import axios from '@/stores/axios'
 import qs from 'qs'
 import { useUserStore } from '@/stores/user'
-import { resolveImageUrl } from '@/stores/formatDate'
+import { resolveImageUrl, imageStoreType } from '@/stores/formatDate'
 import { Waterfall } from 'vue-waterfall-plugin-next'
 import 'vue-waterfall-plugin-next/dist/style.css'
 import erro404 from '@/assets/404.svg'
@@ -109,6 +139,14 @@ const router = useRouter()
 
 // 展示模式：单图瀑布流 / 图集网格
 const viewMode = ref('images')
+
+// 单图布局：瀑布流 / 网格 / 列表，选择持久化到本地
+const LAYOUT_MODES = ['waterfall', 'grid', 'list']
+const savedLayout = localStorage.getItem('galleryLayout')
+const layout = ref(LAYOUT_MODES.includes(savedLayout) ? savedLayout : 'waterfall')
+watch(layout, (value) => {
+  localStorage.setItem('galleryLayout', value)
+})
 
 // 状态变量
 const images = ref([])
@@ -172,7 +210,9 @@ const formatTime = (time) => {
   if (diff < 60 * 60 * 1000) return `${Math.floor(diff / 60000)} 分钟前`
   if (diff < 24 * 60 * 60 * 1000) return `${Math.floor(diff / 3600000)} 小时前`
   if (diff < 30 * 24 * 60 * 60 * 1000) return `${Math.floor(diff / 86400000)} 天前`
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  // 超过 30 天回落绝对日期，固定北京时间（UTC+8）
+  const bj = new Date(d.getTime() + 8 * 3600 * 1000)
+  return `${bj.getUTCFullYear()}-${String(bj.getUTCMonth() + 1).padStart(2, '0')}-${String(bj.getUTCDate()).padStart(2, '0')}`
 }
 const breakpoints = {
   1920: {
@@ -307,6 +347,59 @@ onMounted(() => {
 <style scoped>
 .gallery-container {
   padding: 24px;
+}
+
+/* 单图三模式布局 */
+.images-view {
+  min-height: 300px;
+}
+
+.image-grid-view {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.grid-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.grid-cell-image {
+  width: 100%;
+}
+
+.image-list-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 14px;
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.list-thumb {
+  width: 120px;
+  flex: none;
+}
+
+.list-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.list-meta-type {
+  color: #888;
+  font-size: 12px;
+  margin-bottom: 4px;
 }
 
 .loading-more {

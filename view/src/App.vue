@@ -97,7 +97,7 @@ import { ref, onMounted, watch, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { APP_VERSION } from './version.js'
 
-const year = new Date().getFullYear()
+const year = new Date(Date.now() + 8 * 3600 * 1000).getUTCFullYear()
 const appVersion = APP_VERSION
 import { useUserStore } from '@/stores/user'
 import { resolveImageUrl } from '@/stores/formatDate'

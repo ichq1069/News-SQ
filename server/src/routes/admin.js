@@ -14,6 +14,7 @@ import { Album } from '../models/Album.js'
 import { AlbumFollow } from '../models/AlbumFollow.js'
 import { AlbumAccessRequest } from '../models/AlbumAccessRequest.js'
 import { StorageGroup } from '../models/StorageGroup.js'
+import { sanitizeTags, TAGS_MAX_COUNT } from '../utils/tags.js'
 import bcrypt from 'bcryptjs'
 
 const router = express.Router()
@@ -181,13 +182,39 @@ router.patch('/users/:id', auth, checkRole(['admin']), async (req, res) => {
 // 获取所有图片
 router.post('/images', auth, checkRole(['admin']), async (req, res) => {
   try {
-    const { page, limit, searchQuery } = req.body
+    const { page, limit, searchQuery, type, tags, albumId, username, dateFrom, dateTo } = req.body
     const pageMath = Math.max(1, parseInt(page))
     const limitMath = Math.max(1, parseInt(limit))
     const skip = (pageMath - 1) * limitMath
-    const query = {}
+    // 多级筛选：全部条件以 AND 组合
+    const conditions = []
+    if (type) {
+      conditions.push({ type: String(type).trim() })
+    }
+    if (tags) {
+      const tagList = (Array.isArray(tags) ? tags : String(tags).split(','))
+        .map(t => String(t).trim()).filter(Boolean)
+      if (tagList.length > 0) conditions.push({ tags: { $in: tagList } })
+    }
+    if (albumId === 'none') {
+      conditions.push({ album: null })
+    } else if (albumId && mongoose.isValidObjectId(albumId)) {
+      conditions.push({ album: albumId })
+    }
+    if (username && String(username).trim()) {
+      const owner = await User.findOne({ username: String(username).trim() })
+      if (!owner) return res.json({ images: [], total: 0 })
+      conditions.push({ user: owner._id })
+    }
+    if (dateFrom || dateTo) {
+      // 日期按北京时间口径解释：YYYY-MM-DD 的 00:00:00+08:00 起止
+      const range = {}
+      if (dateFrom) range.$gte = new Date(`${dateFrom}T00:00:00+08:00`).getTime()
+      if (dateTo) range.$lte = new Date(`${dateTo}T23:59:59.999+08:00`).getTime()
+      if (range.$gte !== undefined || range.$lte !== undefined) conditions.push({ date: range })
+    }
     if (searchQuery) {
-      const searchConditions = {
+      conditions.push({
         $or: [
           { name: { $regex: searchQuery, $options: 'i' } },
           { filename: { $regex: searchQuery, $options: 'i' } },
@@ -195,19 +222,11 @@ router.post('/images', auth, checkRole(['admin']), async (req, res) => {
           { sha1: { $regex: searchQuery, $options: 'i' } },
           { remarks: { $regex: searchQuery, $options: 'i' } },
           { ip: { $regex: searchQuery, $options: 'i' } },
-          { tags: { $regex: searchQuery, $options: 'i' } },
-          { album: { $regex: searchQuery, $options: 'i' } }
+          { tags: { $regex: searchQuery, $options: 'i' } }
         ]
-      }
-      // 组合过滤条件和搜索条件
-      if (Object.keys(query).length > 0) {
-        const currentQuery = { ...query }
-        for (const key in query) { delete query[key] }
-        query.$and = [currentQuery, searchConditions]
-      } else {
-        Object.assign(query, searchConditions)
-      }
+      })
     }
+    const query = conditions.length > 0 ? { $and: conditions } : {}
     const images = await Image.find(query)
       .sort({ date: -1 })
       .populate('user', 'username')
@@ -222,13 +241,31 @@ router.post('/images', auth, checkRole(['admin']), async (req, res) => {
   }
 })
 
+// 筛选面板数据源：标签词表、相册、存储类型
+router.post('/images/facets', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const [tagList, albums, types] = await Promise.all([
+      Image.distinct('tags'),
+      Album.find({}, 'name').sort({ name: 1 }).limit(1000).lean(),
+      Image.distinct('type')
+    ])
+    res.json({
+      tags: tagList.filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-CN')),
+      albums: albums.map(a => ({ _id: String(a._id), name: a.name })),
+      types: types.filter(Boolean)
+    })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
 // 更新图片数据
 router.patch('/images/:id', auth, checkRole(['admin']), async (req, res) => {
   try {
     const { id } = req.params
     const updates = req.body
-    // 这里只允许修改备注
-    const allowedUpdates = ['remarks']
+    // 允许修改备注与标签
+    const allowedUpdates = ['remarks', 'tags']
     const actualUpdates = {}
     Object.keys(updates).forEach(key => {
       if (allowedUpdates.includes(key)) {
@@ -237,6 +274,15 @@ router.patch('/images/:id', auth, checkRole(['admin']), async (req, res) => {
     })
     if (Object.keys(actualUpdates).length === 0) {
       return res.status(400).json({ error: '没有要更新的字段' })
+    }
+    if (actualUpdates.tags !== undefined) {
+      if (!Array.isArray(actualUpdates.tags)) {
+        return res.status(400).json({ error: '标签数据格式不正确' })
+      }
+      if (actualUpdates.tags.filter(t => typeof t === 'string' && t.trim()).length > TAGS_MAX_COUNT) {
+        return res.status(400).json({ error: `标签数量不能超过 ${TAGS_MAX_COUNT} 个` })
+      }
+      actualUpdates.tags = sanitizeTags(actualUpdates.tags)
     }
     const image = await Image.findById(id)
     if (!image) {
@@ -495,8 +541,8 @@ router.get('/invite-codes/export', auth, checkRole(['admin']), async (req, res) 
       '邀请码': code.code,
       '状态': code.status === 'unused' ? '未使用' : '已使用',
       '使用人': code.usedBy ? `${code.usedBy.username} (${code.usedBy.email})` : '-',
-      '使用时间': code.usedAt ? new Date(code.usedAt).toLocaleString() : '-',
-      '生成时间': new Date(code.createdAt).toLocaleString()
+      '使用时间': code.usedAt ? new Date(code.usedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '-',
+      '生成时间': new Date(code.createdAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false })
     }))
     res.setHeader('Content-Type', 'text/csv; charset=utf-8')
     res.setHeader('Content-Disposition', 'attachment; filename=invite-codes.csv')

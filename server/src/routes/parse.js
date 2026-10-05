@@ -133,11 +133,17 @@ const parseJxapiShareUrl = async (shareUrl, endpoint) => {
   const expandedUrl = await expandXhsShortUrl(shareUrl)
   let result = await requestXhsParse(expandedUrl, 'get', target)
   if (!result.ok) {
+    // GET 的业务错误最有语义（如“无法解析笔记ID”），POST 回退失败时保留首错
+    const firstError = result
     result = await requestXhsParse(expandedUrl, 'json', target)
-  }
-  if (!result.ok) {
-    const fallback = await requestXhsParse(expandedUrl, 'form', target)
-    if (fallback.ok) result = fallback
+    if (!result.ok) {
+      const fallback = await requestXhsParse(expandedUrl, 'form', target)
+      if (fallback.ok) {
+        result = fallback
+      } else {
+        result = firstError
+      }
+    }
   }
   if (!result.ok) {
     const err = new Error(result.error)

@@ -50,6 +50,14 @@
             创建新相册「{{ uploadPicker.candidate }}」
           </a-select-option>
         </a-select>
+        <a-select
+          v-model:value="uploadTags"
+          mode="tags"
+          placeholder="添加标签（最多20个，回车确认）"
+          allow-clear
+          style="width: 260px; margin-left: 12px;"
+          :max-tag-count="3"
+        />
         <a-button
           v-if="userStore.token && parseEnabled"
           style="margin-left: 12px;"
@@ -246,6 +254,8 @@ const images = ref([])
 const uploadIsPublic = ref(true)
 // 上传存入的相册（可选）
 const uploadAlbumId = ref(undefined)
+// 本次上传附加的标签（随每张图片入库）
+const uploadTags = ref([])
 const myAlbums = ref([])
 
 const fetchMyAlbums = async () => {
@@ -601,6 +611,9 @@ const uploadImage = async (file, onProgress) => {
     formData.append('image', file)
     formData.append('ip', ip?.ipv4 ? ip?.ipv4 : ip?.ipv6)
     formData.append('isPublic', String(uploadIsPublic.value))
+    if (uploadTags.value.length) {
+      formData.append('tags', JSON.stringify(uploadTags.value))
+    }
     if (uploadAlbumId.value) {
       formData.append('albumId', uploadAlbumId.value)
     }
