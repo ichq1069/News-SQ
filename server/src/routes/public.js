@@ -253,7 +253,7 @@ router.post('/albums/:albumId/images', async (req, res) => {
     // 相册公开即分享授权，不再按图片 isPublic 过滤
     const images = await Image.find({ album: albumId })
       .sort({ date: -1 })
-      .select('url thumb type tags')
+      .select('url thumb type tags width height date')
       .skip(skip)
       .limit(limitMath)
       .exec()
