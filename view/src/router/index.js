@@ -133,6 +133,11 @@ const routes = [
     name: 'UserPublicAlbumDetail',
     component: UserPublicAlbumDetail,
   },
+  {
+    path: '/a/:code',
+    name: 'PublicAlbumShortLink',
+    component: UserPublicAlbumDetail,
+  },
 ]
 
 const router = createRouter({

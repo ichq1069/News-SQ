@@ -264,6 +264,7 @@ import { formatDate, formatFileSize, copyImages, copyText, resolveImageUrl } fro
 import { UploadOutlined, DeleteOutlined, LinkOutlined, DownOutlined } from '@ant-design/icons-vue'
 import { useUserStore } from '@/stores/user'
 import axios from '@/stores/axios'
+import { encodeAlbumId } from '@/stores/url'
 import ImageInfoModal from '@/components/ImageInfoModal.vue'
 
 const userStore = useUserStore()
@@ -538,7 +539,7 @@ const batchDeleteImages = () => {
 }
 
 const copyAlbumShare = (event, album) => {
-  const shareUrl = `${userStore.config.site.url}/user/${userStore.user._id}/album/${album._id}`
+  const shareUrl = `${userStore.config.site.url}/a/${encodeAlbumId(album._id)}`
   copyText(event, shareUrl)
 }
 

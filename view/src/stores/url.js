@@ -12,3 +12,30 @@ export const resolveImageUrl = (base, url) => {
   if (!origin) return `/${path}`
   return `${origin}/${path}`
 }
+
+// 相册短链：24 位十六进制 ObjectId → 16 字符 base64url，分享链接从 /user/{uid}/album/{aid} 缩到 /a/{code}
+export const encodeAlbumId = (id) => {
+  const hex = String(id || '')
+  if (!/^[0-9a-fA-F]{24}$/.test(hex)) return hex
+  const bytes = hex.match(/.{2}/g).map((h) => parseInt(h, 16))
+  let bin = ''
+  bytes.forEach((b) => { bin += String.fromCharCode(b) })
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+// 短码解回 ObjectId；非法输入返回空串
+export const decodeAlbumId = (code) => {
+  try {
+    let s = String(code || '').replace(/-/g, '+').replace(/_/g, '/')
+    while (s.length % 4) s += '='
+    const bin = atob(s)
+    if (bin.length !== 12) return ''
+    let hex = ''
+    for (let i = 0; i < bin.length; i++) {
+      hex += bin.charCodeAt(i).toString(16).padStart(2, '0')
+    }
+    return /^[0-9a-f]{24}$/.test(hex) ? hex : ''
+  } catch {
+    return ''
+  }
+}

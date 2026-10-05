@@ -4,7 +4,7 @@
       <!-- 吸顶栏：返回 / 相册信息 / 视图切换 -->
       <header class="album-bar">
         <div class="bar-inner">
-          <button class="bar-back" type="button" aria-label="返回" @click="router.go(-1)">
+          <button v-if="canGoBack" class="bar-back" type="button" aria-label="返回" @click="router.go(-1)">
             <ArrowLeftOutlined />
           </button>
           <div class="bar-info">
@@ -13,9 +13,9 @@
               <span :title="absoluteTime">{{ totalImages }} 张图片</span>
               <span class="dot">·</span>
               <span :title="absoluteTime">{{ relativeTime }}更新</span>
-              <template v-if="user?.username">
+              <template v-if="ownerName">
                 <span class="dot">·</span>
-                <span>{{ user.username }}</span>
+                <span>{{ ownerName }}</span>
               </template>
             </div>
           </div>
@@ -125,8 +125,11 @@
 
       <GalleryLightbox
         :images="lightboxImages"
+        :loading="loadingMore"
         v-model:visible="lightboxVisible"
         v-model:index="lightboxIndex"
+        @at-start="ensurePrevPage"
+        @at-end="ensureNextPage"
       />
     </a-config-provider>
   </div>
@@ -142,6 +145,7 @@ import 'vue-waterfall-plugin-next/dist/style.css'
 import { useUserStore } from '@/stores/user'
 import axios from '@/stores/axios'
 import { resolveImageUrl } from '@/stores/formatDate'
+import { decodeAlbumId } from '@/stores/url'
 import GalleryLightbox from '@/components/GalleryLightbox.vue'
 import qs from 'qs'
 
@@ -212,21 +216,74 @@ const preloadOriginals = (list) => {
 // 灯箱：全屏大图 + 左右切换 + 缩略图条
 const lightboxVisible = ref(false)
 const lightboxIndex = ref(0)
-const lightboxImages = computed(() => images.value.map((item) => ({
+
+// 灯箱跨页浏览：allImages 按页累积，翻到边界时自动拉取相邻页，
+// 让浏览连续越过当前分页；手动翻页/排序时重置为该页上下文
+const allImages = ref([])
+const startPage = ref(1)
+const loadedPages = ref(0)
+const loadingMore = ref(false)
+
+const lightboxImages = computed(() => allImages.value.map((item) => ({
   src: resolveImageUrl(userStore?.config?.site?.url, item.url),
   thumb: resolveImageUrl(userStore?.config?.site?.url, item.thumb)
 })))
+
+const lastPage = computed(() => Math.max(1, Math.ceil(totalImages.value / pageSizeImages.value)))
 
 const openLightbox = (i) => {
   lightboxIndex.value = i
   lightboxVisible.value = true
 }
 
+// 请求指定页的图片数据（灯箱跨页加载复用，不改动页面分页状态）
+const requestPage = async (page) => {
+  const { data } = await axios.post(`/api/public/albums/${albumId.value}/images`, qs.stringify({
+    page,
+    limit: pageSizeImages.value,
+    sort: sortOrder.value
+  }), { headers: albumAccessHeaders() })
+  return data
+}
+
+const ensureNextPage = async () => {
+  if (loadingMore.value) return
+  const nextPage = startPage.value + loadedPages.value
+  if (nextPage > lastPage.value) return
+  loadingMore.value = true
+  try {
+    const data = await requestPage(nextPage)
+    if (!data.images?.length) return
+    allImages.value = allImages.value.concat(data.images)
+    loadedPages.value += 1
+    totalImages.value = data.total
+    lightboxIndex.value += 1
+  } catch {
+    // 网络异常静默，停留在当前张，用户可重试切换
+  } finally {
+    loadingMore.value = false
+  }
+}
+
+const ensurePrevPage = async () => {
+  if (loadingMore.value || startPage.value <= 1) return
+  loadingMore.value = true
+  try {
+    const data = await requestPage(startPage.value - 1)
+    if (!data.images?.length) return
+    allImages.value = data.images.concat(allImages.value)
+    startPage.value -= 1
+    loadedPages.value += 1
+    lightboxIndex.value += data.images.length - 1
+  } catch {
+    // 同上
+  } finally {
+    loadingMore.value = false
+  }
+}
+
 watch(images, (list) => {
   if (list.length) preloadOriginals(list)
-  if (lightboxIndex.value >= list.length) {
-    lightboxIndex.value = Math.max(0, list.length - 1)
-  }
 })
 
 // 相册最近更新时间
@@ -289,9 +346,17 @@ const fetchImagesInAlbum = async (id) => {
     totalImages.value = data.total
     album.value = data.album
     accessDenied.value = false
+    // 灯箱以本次加载页为新的浏览上下文
+    allImages.value = data.images
+    startPage.value = currentImages.value
+    loadedPages.value = 1
+    if (lightboxIndex.value >= allImages.value.length) {
+      lightboxIndex.value = Math.max(0, allImages.value.length - 1)
+    }
   } catch ({ response }) {
     if (response?.status === 401) {
       images.value = []
+      allImages.value = []
       totalImages.value = 0
       accessDenied.value = true
       accessInfo.value = response.data
@@ -350,11 +415,33 @@ const handleImagesPageChange = (page) => {
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
+// 直接打开（分享链接/新标签）没有站内上一页，隐藏返回按钮
+const canGoBack = ref(false)
+
+// 短链模式没有 userId，作者名回落到相册接口返回的 user.username
+const ownerName = computed(() => {
+  if (user.value?.username) return user.value.username
+  const u = album.value?.user
+  return u && typeof u === 'object' ? u.username : ''
+})
+
 onMounted(() => {
-  userId.value = route.params.userId
-  albumId.value = route.params.albumId
+  canGoBack.value = !!history.state?.back
+  const code = route.params.code
+  if (code) {
+    const decoded = decodeAlbumId(code)
+    if (!decoded) {
+      message.error('链接无效')
+      return
+    }
+    albumId.value = decoded
+    userId.value = null
+  } else {
+    userId.value = route.params.userId
+    albumId.value = route.params.albumId
+  }
   currentImages.value = 1
-  fetchUserInfo(userId.value)
+  if (userId.value) fetchUserInfo(userId.value)
   fetchImagesInAlbum(albumId.value)
 })
 </script>

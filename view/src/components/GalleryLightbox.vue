@@ -4,7 +4,10 @@
       <div v-if="visible" class="glb-root" role="dialog" aria-modal="true">
         <!-- 顶栏：计数 + 关闭 -->
         <div class="glb-top">
-          <span class="glb-counter">{{ index + 1 }} / {{ images.length }}</span>
+          <div class="glb-top-left">
+            <span class="glb-counter">{{ index + 1 }} / {{ images.length }}</span>
+            <span v-if="loading" class="glb-loading-more">加载中…</span>
+          </div>
           <button class="glb-icon-btn" type="button" aria-label="关闭" @click="close">
             <CloseOutlined />
           </button>
@@ -82,9 +85,11 @@ import { CloseOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons-vu
 const props = defineProps({
   images: { type: Array, default: () => [] },
   visible: { type: Boolean, default: false },
-  index: { type: Number, default: 0 }
+  index: { type: Number, default: 0 },
+  // 跨页加载中：翻到当前页边界时由父组件拉取相邻页
+  loading: { type: Boolean, default: false }
 })
-const emit = defineEmits(['update:visible', 'update:index', 'close'])
+const emit = defineEmits(['update:visible', 'update:index', 'close', 'atStart', 'atEnd'])
 
 const fullReady = ref(false)
 // 原图加载失败时保留预览层兜底，避免显示裂图
@@ -148,8 +153,15 @@ const go = (i) => {
   if (i < 0 || i >= props.images.length || i === props.index) return
   emit('update:index', i)
 }
-const prev = () => go(props.index - 1)
-const next = () => go(props.index + 1)
+// 到达边界时通知父组件加载相邻页，越过边界继续浏览
+const prev = () => {
+  if (props.index > 0) go(props.index - 1)
+  else emit('atStart')
+}
+const next = () => {
+  if (props.index < props.images.length - 1) go(props.index + 1)
+  else emit('atEnd')
+}
 
 const close = () => {
   emit('update:visible', false)
@@ -225,6 +237,20 @@ onBeforeUnmount(() => {
   color: rgba(255, 255, 255, 0.9);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
+}
+
+.glb-top-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.glb-loading-more {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 12px;
 }
 
 .glb-icon-btn {

@@ -244,7 +244,7 @@ router.post('/albums/:albumId/images', async (req, res) => {
     if (!mongoose.isValidObjectId(albumId)) {
       return res.status(400).json({ error: '相册 ID 格式错误' })
     }
-    const album = await Album.findById(albumId).exec()
+    const album = await Album.findById(albumId).populate('user', 'username').exec()
     if (!album) {
       return res.status(404).json({ error: '相册不存在或不是公开相册' })
     }
