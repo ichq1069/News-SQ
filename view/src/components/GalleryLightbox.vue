@@ -30,22 +30,30 @@
           <RightOutlined />
         </button>
 
-        <!-- 大图舞台 -->
+        <!-- 大图舞台：先显示缩略图预览，原图加载完成后淡入替换 -->
         <div class="glb-stage" @click.self="close" @touchstart.passive="onTouchStart" @touchend.passive="onTouchEnd">
-          <div v-if="loading" class="glb-loading">
-            <a-spin size="large" />
-          </div>
           <img
-            v-if="currentSrc"
-            :key="currentSrc"
-            class="glb-img"
-            :class="{ 'is-loaded': !loading }"
+            v-if="previewSrc && !previewFailed"
+            class="glb-img glb-preview"
+            :class="{ 'is-loaded': fullReady }"
+            :src="previewSrc"
+            alt=""
+            draggable="false"
+            @error="previewFailed = true"
+          />
+          <img
+            v-if="currentSrc && !fullFailed"
+            class="glb-img glb-full"
+            :class="{ 'is-loaded': fullReady }"
             :src="currentSrc"
             alt=""
             draggable="false"
-            @load="loading = false"
-            @error="loading = false"
+            @load="fullReady = true"
+            @error="fullFailed = true"
           />
+          <div v-if="(!previewSrc || previewFailed) && !fullReady && !fullFailed" class="glb-loading">
+            <a-spin size="large" />
+          </div>
         </div>
 
         <!-- 底部缩略图条 -->
@@ -78,21 +86,33 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:visible', 'update:index', 'close'])
 
-const loading = ref(true)
+const fullReady = ref(false)
+// 原图加载失败时保留预览层兜底，避免显示裂图
+const fullFailed = ref(false)
+const previewFailed = ref(false)
 const stripRef = ref(null)
 
 const currentSrc = computed(() => props.images[props.index]?.src || '')
+// 预览层：优先缩略图，列表页刚加载过、浏览器已有缓存，可秒开
+const previewSrc = computed(() => {
+  const item = props.images[props.index]
+  return item?.thumb || item?.src || ''
+})
 
-// 切换图片时进入加载态，并预加载相邻原图，翻页即显
+// 切换图片时重置加载态，先显示缩略图预览，原图 load 后淡入
 watch(() => props.index, () => {
-  loading.value = true
+  fullReady.value = false
+  fullFailed.value = false
+  previewFailed.value = false
   preloadNeighbours()
   scrollStripToActive()
 }, { immediate: false })
 
 watch(() => props.visible, (val) => {
   if (val) {
-    loading.value = true
+    fullReady.value = false
+    fullFailed.value = false
+    previewFailed.value = false
     document.body.style.overflow = 'hidden'
     nextTick(() => {
       preloadNeighbours()
@@ -276,7 +296,23 @@ onBeforeUnmount(() => {
   transition: opacity 0.25s ease;
 }
 
-.glb-img.is-loaded {
+/* 预览层：铺满舞台立即显示缩略图，原图就绪后淡出 */
+.glb-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  opacity: 1;
+}
+
+.glb-preview.is-loaded {
+  opacity: 0;
+}
+
+/* 原图层：load 完成后淡入替换 */
+.glb-full.is-loaded {
   opacity: 1;
 }
 
