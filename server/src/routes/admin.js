@@ -15,6 +15,9 @@ import { AlbumFollow } from '../models/AlbumFollow.js'
 import { AlbumAccessRequest } from '../models/AlbumAccessRequest.js'
 import { StorageGroup } from '../models/StorageGroup.js'
 import { sanitizeTags, TAGS_MAX_COUNT } from '../utils/tags.js'
+import { Config } from '../models/Config.js'
+import { NotionSync } from '../models/NotionSync.js'
+import { getNotionContext, pushImage } from '../services/notion.js'
 import bcrypt from 'bcryptjs'
 
 const router = express.Router()
@@ -35,6 +38,52 @@ const normalizeStorageGroupId = async (value) => {
 
 // 创建缓存实例，设置缓存时间为60秒
 const statsCache = new NodeCache({ stdTTL: 60 })
+
+// 多级筛选条件构建：type/tags/albumId/username/dateFrom-dateTo/searchQuery 以 AND 组合
+// 返回 { conditions, notFound }，notFound=true 表示指定用户名不存在（结果必为空）
+const buildImageConditions = async (body = {}) => {
+  const { searchQuery, type, tags, albumId, username, dateFrom, dateTo } = body
+  const conditions = []
+  if (type) {
+    conditions.push({ type: String(type).trim() })
+  }
+  if (tags) {
+    const tagList = (Array.isArray(tags) ? tags : String(tags).split(','))
+      .map(t => String(t).trim()).filter(Boolean)
+    if (tagList.length > 0) conditions.push({ tags: { $in: tagList } })
+  }
+  if (albumId === 'none') {
+    conditions.push({ album: null })
+  } else if (albumId && mongoose.isValidObjectId(albumId)) {
+    conditions.push({ album: albumId })
+  }
+  if (username && String(username).trim()) {
+    const owner = await User.findOne({ username: String(username).trim() })
+    if (!owner) return { conditions: [], notFound: true }
+    conditions.push({ user: owner._id })
+  }
+  if (dateFrom || dateTo) {
+    // 日期按北京时间口径解释：YYYY-MM-DD 的 00:00:00+08:00 起止
+    const range = {}
+    if (dateFrom) range.$gte = new Date(`${dateFrom}T00:00:00+08:00`).getTime()
+    if (dateTo) range.$lte = new Date(`${dateTo}T23:59:59.999+08:00`).getTime()
+    if (range.$gte !== undefined || range.$lte !== undefined) conditions.push({ date: range })
+  }
+  if (searchQuery) {
+    conditions.push({
+      $or: [
+        { name: { $regex: searchQuery, $options: 'i' } },
+        { filename: { $regex: searchQuery, $options: 'i' } },
+        { md5: { $regex: searchQuery, $options: 'i' } },
+        { sha1: { $regex: searchQuery, $options: 'i' } },
+        { remarks: { $regex: searchQuery, $options: 'i' } },
+        { ip: { $regex: searchQuery, $options: 'i' } },
+        { tags: { $regex: searchQuery, $options: 'i' } }
+      ]
+    })
+  }
+  return { conditions, notFound: false }
+}
 
 // 格式化文件大小
 const formatSize = (bytes) => {
@@ -182,50 +231,12 @@ router.patch('/users/:id', auth, checkRole(['admin']), async (req, res) => {
 // 获取所有图片
 router.post('/images', auth, checkRole(['admin']), async (req, res) => {
   try {
-    const { page, limit, searchQuery, type, tags, albumId, username, dateFrom, dateTo } = req.body
+    const { page, limit } = req.body
     const pageMath = Math.max(1, parseInt(page))
     const limitMath = Math.max(1, parseInt(limit))
     const skip = (pageMath - 1) * limitMath
-    // 多级筛选：全部条件以 AND 组合
-    const conditions = []
-    if (type) {
-      conditions.push({ type: String(type).trim() })
-    }
-    if (tags) {
-      const tagList = (Array.isArray(tags) ? tags : String(tags).split(','))
-        .map(t => String(t).trim()).filter(Boolean)
-      if (tagList.length > 0) conditions.push({ tags: { $in: tagList } })
-    }
-    if (albumId === 'none') {
-      conditions.push({ album: null })
-    } else if (albumId && mongoose.isValidObjectId(albumId)) {
-      conditions.push({ album: albumId })
-    }
-    if (username && String(username).trim()) {
-      const owner = await User.findOne({ username: String(username).trim() })
-      if (!owner) return res.json({ images: [], total: 0 })
-      conditions.push({ user: owner._id })
-    }
-    if (dateFrom || dateTo) {
-      // 日期按北京时间口径解释：YYYY-MM-DD 的 00:00:00+08:00 起止
-      const range = {}
-      if (dateFrom) range.$gte = new Date(`${dateFrom}T00:00:00+08:00`).getTime()
-      if (dateTo) range.$lte = new Date(`${dateTo}T23:59:59.999+08:00`).getTime()
-      if (range.$gte !== undefined || range.$lte !== undefined) conditions.push({ date: range })
-    }
-    if (searchQuery) {
-      conditions.push({
-        $or: [
-          { name: { $regex: searchQuery, $options: 'i' } },
-          { filename: { $regex: searchQuery, $options: 'i' } },
-          { md5: { $regex: searchQuery, $options: 'i' } },
-          { sha1: { $regex: searchQuery, $options: 'i' } },
-          { remarks: { $regex: searchQuery, $options: 'i' } },
-          { ip: { $regex: searchQuery, $options: 'i' } },
-          { tags: { $regex: searchQuery, $options: 'i' } }
-        ]
-      })
-    }
+    const { conditions, notFound } = await buildImageConditions(req.body)
+    if (notFound) return res.json({ images: [], total: 0 })
     const query = conditions.length > 0 ? { $and: conditions } : {}
     const images = await Image.find(query)
       .sort({ date: -1 })
@@ -253,6 +264,85 @@ router.post('/images/facets', auth, checkRole(['admin']), async (req, res) => {
       tags: tagList.filter(Boolean).sort((a, b) => a.localeCompare(b, 'zh-CN')),
       albums: albums.map(a => ({ _id: String(a._id), name: a.name })),
       types: types.filter(Boolean)
+    })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 单张图片推送 Notion
+router.post('/images/:id/push-notion', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const config = await Config.findOne()
+    const ctx = getNotionContext(config)
+    if (!ctx.ready) {
+      return res.status(400).json({ error: ctx.error })
+    }
+    const image = await Image.findById(req.params.id)
+      .populate('user', 'username')
+      .populate('album', 'name')
+    if (!image) {
+      return res.status(404).json({ error: '图片不存在' })
+    }
+    try {
+      const result = await pushImage(image, ctx)
+      res.json({
+        message: result.updated ? '已更新 Notion 行' : '已推送至 Notion',
+        pageId: result.pageId
+      })
+    } catch (error) {
+      res.status(502).json({ error: `Notion 推送失败：${error.message}` })
+    }
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+const NOTION_BATCH_LIMIT = 500
+
+// 按当前筛选结果批量推送 Notion；retryOnlyFailed=true 时仅重推失败项
+router.post('/images/push-notion-batch', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const config = await Config.findOne()
+    const ctx = getNotionContext(config)
+    if (!ctx.ready) {
+      return res.status(400).json({ error: ctx.error })
+    }
+    const { conditions, notFound } = await buildImageConditions(req.body)
+    if (notFound) {
+      return res.json({ succeeded: 0, failed: 0, total: 0, failures: [] })
+    }
+    const query = conditions.length > 0 ? { $and: conditions } : {}
+    const images = await Image.find(query)
+      .sort({ date: -1 })
+      .limit(NOTION_BATCH_LIMIT)
+      .populate('user', 'username')
+      .populate('album', 'name')
+
+    const retryOnlyFailed = req.body?.retryOnlyFailed === true || req.body?.retryOnlyFailed === 'true'
+    let targets = images
+    if (retryOnlyFailed) {
+      const failedIds = (await NotionSync.find({ status: 'failed' }).distinct('image'))
+        .map(String)
+      targets = images.filter(img => failedIds.includes(String(img._id)))
+    }
+
+    let succeeded = 0
+    const failures = []
+    for (const image of targets) {
+      try {
+        await pushImage(image, ctx)
+        succeeded += 1
+      } catch (error) {
+        failures.push({ id: String(image._id), name: image.name || image.filename, error: error.message })
+      }
+    }
+    res.json({
+      succeeded,
+      failed: failures.length,
+      total: targets.length,
+      failures: failures.slice(0, 20),
+      truncated: images.length >= NOTION_BATCH_LIMIT
     })
   } catch ({ message }) {
     res.status(500).json({ error: message })

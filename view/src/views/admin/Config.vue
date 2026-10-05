@@ -704,6 +704,51 @@
             </div>
             <a-button block type="dashed" @click="addParseRule">新增解析规则</a-button>
           </a-collapse-panel>
+          <a-collapse-panel key="11" header="Notion 同步">
+            <a-spin :spinning="notionLoading">
+              <div v-if="notionState">
+                <p class="parse-hint">
+                  在 Notion 新建数据库 → 右上角 … → Connections 添加你的 Integration → 按下方清单创建属性列 → 复制数据库 ID 填入并测试连接。通过后新图片将自动同步，管理端图片列表也提供手动单条/批量推送。
+                </p>
+                <div class="notion-guide">
+                  <div class="notion-guide-title">
+                    <span>属性列清单</span>
+                    <a-button size="small" @click="copyNotionGuide">复制清单</a-button>
+                  </div>
+                  <table class="notion-table">
+                    <thead>
+                      <tr><th>属性名</th><th>Notion 类型</th><th>数据来源</th></tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="col in NOTION_COLUMNS" :key="col.name">
+                        <td>{{ col.name }}</td><td>{{ col.type }}</td><td>{{ col.source }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <a-form-item label="Integration Token">
+                  <a-input-password v-model:value="notionState.token" placeholder="ntn_ 开头的 Token（已保存时留空保持不变）" />
+                </a-form-item>
+                <a-form-item label="Database ID">
+                  <a-input v-model:value="notionState.databaseId" placeholder="数据库 ID（分享链接 / 后的 32 位字符串）" />
+                </a-form-item>
+                <a-form-item label="上传成功后自动同步">
+                  <a-switch v-model:checked="notionState.enabled" checked-children="启用" un-checked-children="禁用" />
+                  <span class="proxy-hint">新图片入库后后台推送，失败可在图片列表批量重试</span>
+                </a-form-item>
+                <div class="proxy-actions">
+                  <a-button type="primary" @click="saveNotion">保存</a-button>
+                  <a-button @click="testNotion" :loading="notionTesting">测试连接</a-button>
+                  <span class="proxy-hint">{{ notionMsg }}</span>
+                </div>
+                <div v-if="notionState.lastCheckAt" class="proxy-hint">
+                  上次校验：{{ formatDate(notionState.lastCheckAt) }}
+                  {{ notionState.lastCheckOk ? '（通过）' : notionState.lastCheckOk === false ? `（失败：${notionState.lastCheckError}）` : '（未校验）' }}
+                </div>
+                <div v-if="notionState.hasToken" class="proxy-hint">当前 Token：{{ notionState.tokenMasked }}</div>
+              </div>
+            </a-spin>
+          </a-collapse-panel>
         </a-collapse>
         <a-form-item>
           <a-button type="primary" html-type="submit" :loading="submitting">
@@ -958,6 +1003,85 @@ const testProxy = async () => {
   }
 }
 
+// ===== Notion 同步（独立接口，随改随存）=====
+const NOTION_COLUMNS = [
+  { name: '文件名', type: 'Title（标题）', source: '图片文件名' },
+  { name: '链接', type: 'URL', source: '图片访问链接' },
+  { name: '标签', type: 'Multi-select（多选）', source: '图片标签' },
+  { name: '相册', type: 'Select（单选）', source: '所属相册名' },
+  { name: '存储类型', type: 'Select（单选）', source: '存储源类型' },
+  { name: '大小(MB)', type: 'Number（数字）', source: '文件大小' },
+  { name: '上传时间', type: 'Date（日期）', source: '北京时间' },
+  { name: '上传者', type: 'Select（单选）', source: '用户名' },
+  { name: '备注', type: 'Text（文本）', source: '图片备注' },
+  { name: 'MD5', type: 'Text（文本）', source: '文件 MD5' }
+]
+
+const notionState = ref(null)
+const notionLoading = ref(false)
+const notionTesting = ref(false)
+const notionMsg = ref('')
+
+const loadNotion = async () => {
+  notionLoading.value = true
+  try {
+    const { data } = await axios.get('/api/admin/notion-config')
+    notionState.value = { token: '', ...data }
+  } catch {
+    message.error('获取 Notion 配置失败')
+  } finally {
+    notionLoading.value = false
+  }
+}
+
+const saveNotion = async () => {
+  notionLoading.value = true
+  notionMsg.value = ''
+  try {
+    const payload = { enabled: !!notionState.value.enabled }
+    if (notionState.value.token) payload.token = notionState.value.token
+    if (notionState.value.databaseId) payload.databaseId = notionState.value.databaseId
+    const { data } = await axios.put('/api/admin/notion-config', payload)
+    notionMsg.value = data.message
+    message.success(data.message)
+    await loadNotion()
+  } catch (error) {
+    notionMsg.value = error.response?.data?.error || '保存失败'
+    message.error(notionMsg.value)
+  } finally {
+    notionLoading.value = false
+  }
+}
+
+const testNotion = async () => {
+  notionTesting.value = true
+  notionMsg.value = ''
+  try {
+    const payload = {}
+    if (notionState.value.token) payload.token = notionState.value.token
+    if (notionState.value.databaseId) payload.databaseId = notionState.value.databaseId
+    const { data } = await axios.post('/api/admin/notion/test', payload)
+    notionMsg.value = data.message
+    message.success(data.message)
+    await loadNotion()
+  } catch (error) {
+    notionMsg.value = error.response?.data?.error || '测试失败'
+    message.error(notionMsg.value)
+  } finally {
+    notionTesting.value = false
+  }
+}
+
+const copyNotionGuide = async () => {
+  const text = NOTION_COLUMNS.map(col => `${col.name}\t${col.type}`).join('\n')
+  try {
+    await navigator.clipboard.writeText(text)
+    message.success('属性列清单已复制')
+  } catch {
+    message.error('复制失败，请手动选择表格文本')
+  }
+}
+
 // 提交表单
 const handleSubmit = async () => {
   submitting.value = true
@@ -999,6 +1123,7 @@ onMounted(() => {
   activeKey.value = userStore.activeKey || '1'
   fetchConfig()
   loadProxy()
+  loadNotion()
 })
 </script>
 
@@ -1023,6 +1148,39 @@ onMounted(() => {
 .parse-hint {
   color: rgba(0, 0, 0, 0.45);
   font-size: 13px;
+}
+
+.notion-guide {
+  margin-bottom: 14px;
+  border: 1px solid #f0f0f0;
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: #fafafa;
+}
+
+.notion-guide-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-weight: 500;
+}
+
+.notion-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.notion-table th,
+.notion-table td {
+  border: 1px solid #eee;
+  padding: 4px 8px;
+  text-align: left;
+}
+
+.notion-table th {
+  background: #f5f5f5;
 }
 
 .parse-rule {

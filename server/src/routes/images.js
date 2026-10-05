@@ -26,6 +26,7 @@ import {
 import { resolveStorage } from '../utils/storage.js'
 import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
 import { assertTagsLimit } from '../utils/tags.js'
+import { autoPush } from '../services/notion.js'
 
 const router = express.Router()
 
@@ -646,6 +647,8 @@ export const uploadImageToStorage = async (file, req, isuser) => {
     })
     // 保存图片信息
     await image.save()
+    // 上传入库后后台自动推送 Notion（fire-and-forget，不阻塞上传响应）
+    autoPush(image._id)
     // 上传日志也添加 SHA-1 值
     const log = new UploadLog({
       user: isuser ? req.user._id : null,

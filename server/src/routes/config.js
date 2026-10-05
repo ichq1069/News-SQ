@@ -7,6 +7,7 @@ import { auth } from '../middleware/auth.js'
 import { checkRole } from '../middleware/checkRole.js'
 import { Config } from '../models/Config.js'
 import { testStorageSource } from '../utils/storageTest.js'
+import { checkConnection } from '../services/notion.js'
 import sharp from 'sharp'
 import fs from 'fs/promises'
 
@@ -198,6 +199,80 @@ router.patch('/config/default-source', auth, checkRole(['admin']), async (req, r
       source: { id: source.id, name: source.name, type: source.type },
       selfDetached
     })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// ===== Notion 同步配置 =====
+
+const maskToken = (token) => {
+  if (!token) return ''
+  if (token.length <= 8) return '****'
+  return `${token.slice(0, 4)}****${token.slice(-4)}`
+}
+
+// 读取 Notion 配置（token 脱敏返回）
+router.get('/notion-config', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const config = await Config.findOne()
+    const notion = config?.notion || {}
+    res.json({
+      enabled: !!notion.enabled,
+      databaseId: notion.databaseId || '',
+      tokenMasked: maskToken(notion.token),
+      hasToken: !!notion.token,
+      lastCheckAt: notion.lastCheckAt || null,
+      lastCheckOk: notion.lastCheckOk ?? null,
+      lastCheckError: notion.lastCheckError || ''
+    })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 保存 Notion 配置（enabled 与凭据分步：凭据经测试接口校验）
+router.put('/notion-config', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { enabled, token, databaseId } = req.body
+    const $set = {}
+    if (enabled !== undefined) $set['notion.enabled'] = !!enabled
+    if (token !== undefined) {
+      const trimmed = String(token).trim()
+      if (trimmed) {
+        $set['notion.token'] = trimmed
+        $set['notion.lastCheckOk'] = null
+        $set['notion.lastCheckError'] = ''
+        $set['notion.lastCheckAt'] = null
+      }
+    }
+    if (databaseId !== undefined) {
+      const trimmed = String(databaseId).trim()
+      if (trimmed) {
+        $set['notion.databaseId'] = trimmed
+        $set['notion.lastCheckOk'] = null
+        $set['notion.lastCheckError'] = ''
+        $set['notion.lastCheckAt'] = null
+      }
+    }
+    if (Object.keys($set).length === 0) {
+      return res.status(400).json({ error: '没有可保存的配置项' })
+    }
+    await Config.findOneAndUpdate({}, { $set }, { upsert: true })
+    res.json({ message: 'Notion 配置已保存，请测试连接' })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 测试 Notion 连接（校验 Token 与数据库可达性并回写状态）
+router.post('/notion/test', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const result = await checkConnection(req.body || {})
+    if (!result.ok) {
+      return res.status(400).json({ error: result.error })
+    }
+    res.json({ message: result.message })
   } catch ({ message }) {
     res.status(500).json({ error: message })
   }

@@ -833,6 +833,14 @@ const configSchema = new mongoose.Schema({
         default: '/oauth/linuxdo/callback'
       }
     }
+  },
+  notion: {
+    enabled: { type: Boolean, default: false },
+    token: { type: String, default: '' },
+    databaseId: { type: String, default: '' },
+    lastCheckAt: { type: Date, default: null },
+    lastCheckOk: { type: Boolean, default: null },
+    lastCheckError: { type: String, default: '' }
   }
 }, { timestamps: true })
 

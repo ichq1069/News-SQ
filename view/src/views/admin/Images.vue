@@ -16,6 +16,23 @@
       <a-range-picker v-model:value="filterRange" style="margin-right: 10px;" @change="handleFilterChange" />
       <a-button @click="handleResetFilters">重置</a-button>
     </div>
+    <div class="batch-bar">
+      <a-button type="primary" :loading="batchPushing" @click="handleBatchPush(false)">批量推送当前筛选到 Notion</a-button>
+      <a-button :loading="batchPushing" @click="handleBatchPush(true)">重试失败项</a-button>
+      <span class="batch-hint">按上方筛选条件推送（单次最多 500 张），重复推送自动更新既有行</span>
+    </div>
+    <a-modal v-model:open="batchResultOpen" title="批量推送结果" :footer="null" @ok="batchResultOpen = false">
+      <p>成功 {{ batchResult?.succeeded ?? 0 }} 张，失败 {{ batchResult?.failed ?? 0 }} 张</p>
+      <p v-if="batchResult?.truncated" class="batch-hint">筛选结果超过 500 张，已推送最新的 500 张，可再次点击继续推送剩余</p>
+      <a-table
+        v-if="batchResult?.failures?.length"
+        :data-source="batchResult.failures"
+        :columns="[{ title: '文件名', dataIndex: 'name' }, { title: '失败原因', dataIndex: 'error' }]"
+        row-key="id"
+        size="small"
+        :pagination="false"
+      />
+    </a-modal>
     <a-spin :spinning="loading">
       <el-table :data="images" :scrollbar-always-on="true" fit>
         <el-table-column label="预览" fixed>
@@ -86,13 +103,16 @@
             {{ formatDate(row.date) }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" fixed="right" width="150">
+        <el-table-column label="操作" fixed="right" width="220">
           <template #default="{ row }">
             <a-button type="link" @click="copyImages($event, row, userStore)">
               复制
             </a-button>
             <a-button type="link" @click="showEditModal(row)">
               编辑
+            </a-button>
+            <a-button type="link" :loading="pushNotionBusyId === row._id" @click="handlePushNotion(row)">
+              推Notion
             </a-button>
             <a-button type="link" danger @click="handleDelete(row._id)">
               删除
@@ -188,22 +208,28 @@ const editRules = {
 
 
 // 获取图片列表（关键词与多级筛选条件以 AND 组合）
+// 收集当前筛选条件（列表查询与批量推送共用）
+const buildFilterParams = () => {
+  const params = { searchQuery: searchQuery.value }
+  if (filterType.value) params.type = filterType.value
+  if (filterTags.value?.length) params.tags = filterTags.value
+  if (filterAlbum.value) params.albumId = filterAlbum.value
+  if (filterUsername.value?.trim()) params.username = filterUsername.value.trim()
+  if (filterRange.value && filterRange.value.length === 2) {
+    params.dateFrom = filterRange.value[0].format('YYYY-MM-DD')
+    params.dateTo = filterRange.value[1].format('YYYY-MM-DD')
+  }
+  return params
+}
+
 const fetchImages = async () => {
   loading.value = true
   images.value = []
   try {
     const params = {
+      ...buildFilterParams(),
       page: current.value,
-      limit: pageSizeRef.value,
-      searchQuery: searchQuery.value
-    }
-    if (filterType.value) params.type = filterType.value
-    if (filterTags.value?.length) params.tags = filterTags.value
-    if (filterAlbum.value) params.albumId = filterAlbum.value
-    if (filterUsername.value?.trim()) params.username = filterUsername.value.trim()
-    if (filterRange.value && filterRange.value.length === 2) {
-      params.dateFrom = filterRange.value[0].format('YYYY-MM-DD')
-      params.dateTo = filterRange.value[1].format('YYYY-MM-DD')
+      limit: pageSizeRef.value
     }
     const { data } = await axios.post('/api/admin/images', qs.stringify(params))
     total.value = data.total
@@ -212,6 +238,49 @@ const fetchImages = async () => {
     message.error(response?.data?.error)
   } finally {
     loading.value = false
+  }
+}
+
+// ===== Notion 推送 =====
+const pushNotionBusyId = ref(null)
+const batchPushing = ref(false)
+const batchResult = ref(null)
+const batchResultOpen = ref(false)
+
+const handlePushNotion = async (row) => {
+  if (pushNotionBusyId.value) return
+  pushNotionBusyId.value = row._id
+  try {
+    const { data } = await axios.post(`/api/admin/images/${row._id}/push-notion`)
+    message.success(data.message)
+  } catch (error) {
+    message.error(error.response?.data?.error || '推送失败')
+  } finally {
+    pushNotionBusyId.value = null
+  }
+}
+
+const handleBatchPush = async (retryOnlyFailed) => {
+  if (batchPushing.value) return
+  batchPushing.value = true
+  try {
+    const { data } = await axios.post('/api/admin/images/push-notion-batch', {
+      ...buildFilterParams(),
+      retryOnlyFailed
+    })
+    batchResult.value = data
+    batchResultOpen.value = true
+    if (data.failed === 0 && data.succeeded > 0) {
+      message.success(`推送完成：成功 ${data.succeeded} 张`)
+    } else if (data.failed > 0) {
+      message.warning(`推送完成：成功 ${data.succeeded} 张，失败 ${data.failed} 张`)
+    } else {
+      message.info(retryOnlyFailed ? '没有需要重试的失败项' : '当前筛选没有可推送的图片')
+    }
+  } catch (error) {
+    message.error(error.response?.data?.error || '批量推送失败')
+  } finally {
+    batchPushing.value = false
   }
 }
 
@@ -330,5 +399,17 @@ onMounted(() => {
 
 .dim-text {
   color: #bbb;
+}
+
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.batch-hint {
+  color: #888;
+  font-size: 12px;
 }
 </style>
