@@ -15,9 +15,11 @@
     <div class="gallery-content">
       <div v-if="viewMode === 'images'" class="images-view">
         <a-spin :spinning="loading">
-          <Waterfall v-if="images.length && layout === 'waterfall'" :list="images" :animationDuration="100" :animationDelay="100" :breakpoints="breakpoints">
+          <Waterfall v-if="images.length && layout === 'waterfall'" :list="images" row-key="_id" :animationDuration="100" :animationDelay="100" :breakpoints="breakpoints">
             <template #default="{ item, index }">
-              <a-image :src="resolveImageUrl(userStore.config.site.url, item.thumb)" :preview="{ visible: false }" @click="setImageInfo(item, index)" />
+              <div class="wf-card-img" :style="{ aspectRatio: `${item.width || 1} / ${item.height || 1}` }">
+                <a-image :src="resolveImageUrl(userStore.config.site.url, item.thumb)" :preview="{ visible: false }" @click="setImageInfo(item, index)" />
+              </div>
               <div class="image-item-tags">
                 <a-tag v-if="item.album" color="geekblue" class="album-tag" @click.stop="goImageAlbum(item)">图集·{{ item.album.name }}</a-tag>
                 <a-tag v-for="tag in item.tags" :key="tag" size="small" @click="clickTag(tag)">
@@ -354,6 +356,22 @@ onMounted(() => {
   min-height: 300px;
 }
 
+/* 瀑布流卡片：加载前按原图比例占位，避免测量高度为 0 导致重叠 */
+.wf-card-img {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #fafafa;
+}
+
+.wf-card-img :deep(.ant-image),
+.wf-card-img :deep(img) {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
 .image-grid-view {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -368,6 +386,13 @@ onMounted(() => {
 
 .grid-cell-image {
   width: 100%;
+}
+
+.grid-cell-image :deep(.ant-image),
+.grid-cell-image :deep(img) {
+  width: 100%;
+  height: auto;
+  display: block;
 }
 
 .image-list-view {
@@ -387,8 +412,17 @@ onMounted(() => {
 }
 
 .list-thumb {
-  width: 120px;
+  width: 96px;
   flex: none;
+}
+
+.list-thumb :deep(.ant-image),
+.list-thumb :deep(img) {
+  width: 96px;
+  height: 64px;
+  display: block;
+  object-fit: cover;
+  border-radius: 4px;
 }
 
 .list-meta {

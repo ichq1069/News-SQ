@@ -166,7 +166,7 @@
           <a-button type="primary" style="margin-right: 10px;" @click="showImageSelectModal">选择图片</a-button>
           <a-button type="primary" danger @click="removeCoverImage" v-if="albumForm.coverImage">移除封面</a-button>
           <div v-if="albumForm.coverImage" style="margin-top: 10px;">
-            <a-image :src="resolveImageUrl(userStore.config.site.url, albumForm.coverImage.thumb)" :height="200" />
+            <a-image :src="resolveImageUrl(userStore.config.site.url, albumForm.coverImage.thumb)" :height="96" />
           </div>
         </a-form-item>
         <a-form-item v-if="isEditAlbum" label="相册图片">
