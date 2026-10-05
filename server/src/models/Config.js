@@ -162,7 +162,7 @@ const configSchema = new mongoose.Schema({
   storage: {
     type: {
       type: String,
-      enum: ['local', 'oss', 'cos', 'r2', 's3', 'qiniu', 'upyun', 'sftp', 'ftp', 'webdav', 'telegram'],
+      enum: ['local', 'oss', 'cos', 'r2', 's3', 'qiniu', 'upyun', 'sftp', 'ftp', 'webdav', 'telegram', 'notion'],
       default: 'local'
     },
     // 多存储源列表，每条含独立凭证
@@ -172,7 +172,7 @@ const configSchema = new mongoose.Schema({
         name: { type: String, required: true, trim: true },
         type: {
           type: String,
-          enum: ['local', 'oss', 'cos', 'r2', 's3', 'qiniu', 'upyun', 'sftp', 'ftp', 'webdav', 'telegram', 'github'],
+          enum: ['local', 'oss', 'cos', 'r2', 's3', 'qiniu', 'upyun', 'sftp', 'ftp', 'webdav', 'telegram', 'github', 'notion'],
           default: 'local'
         },
         enabled: { type: Boolean, default: true },
@@ -187,7 +187,8 @@ const configSchema = new mongoose.Schema({
         ftp: { type: mongoose.Schema.Types.Mixed },
         webdav: { type: mongoose.Schema.Types.Mixed },
         telegram: { type: mongoose.Schema.Types.Mixed },
-        github: { type: mongoose.Schema.Types.Mixed }
+        github: { type: mongoose.Schema.Types.Mixed },
+        notion: { type: mongoose.Schema.Types.Mixed }
       }],
       default: []
     },
@@ -845,7 +846,7 @@ const configSchema = new mongoose.Schema({
 }, { timestamps: true })
 
 // 确保至少有一个配置文档，并迁移旧单存储配置
-const SOURCE_TYPES = ['local', 'oss', 'cos', 'r2', 's3', 'qiniu', 'upyun', 'sftp', 'ftp', 'webdav', 'telegram', 'github']
+const SOURCE_TYPES = ['local', 'oss', 'cos', 'r2', 's3', 'qiniu', 'upyun', 'sftp', 'ftp', 'webdav', 'telegram', 'github', 'notion']
 
 configSchema.statics.initialize = async function () {
   let config = await this.findOne()
