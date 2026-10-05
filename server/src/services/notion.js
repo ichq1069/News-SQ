@@ -49,16 +49,21 @@ const toBeijingIso = (value) => {
   return `${new Date(ms + 8 * 3600 * 1000).toISOString().replace('Z', '+08:00')}`
 }
 
-export const buildProperties = (image, siteUrl = '') => {
+export const buildProperties = (image, siteUrl = '', schema = null) => {
   const properties = {}
-  properties['文件名'] = { title: richText(image.name || image.filename || '未命名图片') }
+  // title 列跟随数据库实际列名（如「文件名」被改过），schema 缺列时该字段自动跳过
+  const titleKey = (schema && schema.titleProp) || '文件名'
+  const put = (key, value) => {
+    if (!schema || schema.all.has(key)) properties[key] = value
+  }
+  properties[titleKey] = { title: richText(image.name || image.filename || '未命名图片') }
 
   const rawUrl = image.url || ''
   const fullUrl = /^https?:\/\//i.test(rawUrl)
     ? rawUrl
     : `${String(siteUrl).replace(/\/+$/, '')}${rawUrl}`
   if (fullUrl) {
-    properties['链接'] = { url: fullUrl }
+    put('链接', { url: fullUrl })
   }
 
   const seen = new Set()
@@ -73,30 +78,30 @@ export const buildProperties = (image, siteUrl = '') => {
     if (tags.length >= TAG_LIMIT) break
   }
   if (tags.length > 0) {
-    properties['标签'] = { multi_select: tags.map(name => ({ name })) }
+    put('标签', { multi_select: tags.map(name => ({ name })) })
   }
 
   if (image.album && image.album.name) {
-    properties['相册'] = { select: { name: String(image.album.name).slice(0, 100) } }
+    put('相册', { select: { name: String(image.album.name).slice(0, 100) } })
   }
   if (image.type) {
-    properties['存储类型'] = { select: { name: String(image.type) } }
+    put('存储类型', { select: { name: String(image.type) } })
   }
   if (typeof image.size === 'number') {
-    properties['大小(MB)'] = { number: Math.round((image.size / 1048576) * 100) / 100 }
+    put('大小(MB)', { number: Math.round((image.size / 1048576) * 100) / 100 })
   }
   const start = toBeijingIso(image.date)
   if (start) {
-    properties['上传时间'] = { date: { start } }
+    put('上传时间', { date: { start } })
   }
   if (image.user && image.user.username) {
-    properties['上传者'] = { select: { name: String(image.user.username) } }
+    put('上传者', { select: { name: String(image.user.username) } })
   }
   if (image.remarks) {
-    properties['备注'] = { rich_text: richText(image.remarks) }
+    put('备注', { rich_text: richText(image.remarks) })
   }
   if (image.md5) {
-    properties['MD5'] = { rich_text: richText(image.md5) }
+    put('MD5', { rich_text: richText(image.md5) })
   }
   return properties
 }
@@ -109,9 +114,97 @@ const saveSync = async (imageId, patch) => {
   )
 }
 
+// ==================== 数据库 Schema ====================
+
+// 标准属性列定义：自动创建与建库指引共用
+export const NOTION_COLUMN_DEFS = [
+  { name: '文件名', type: 'title' },
+  { name: '文件', type: 'files' },
+  { name: '链接', type: 'url' },
+  { name: '标签', type: 'multi_select' },
+  { name: '相册', type: 'select' },
+  { name: '存储类型', type: 'select' },
+  { name: '大小(MB)', type: 'number', number: { format: 'number' } },
+  { name: '上传时间', type: 'date' },
+  { name: '上传者', type: 'select' },
+  { name: '备注', type: 'rich_text' },
+  { name: 'MD5', type: 'rich_text' }
+]
+
+const schemaCache = new Map()
+const SCHEMA_TTL_MS = 10 * 60 * 1000
+
+export const invalidateDatabaseSchema = (databaseId) => {
+  if (databaseId) schemaCache.delete(databaseId)
+}
+
+// 读取数据库实际属性结构（缓存 10 分钟）：title 列名、files 列名、全部列名
+const fetchDatabaseSchema = async ({ token, databaseId }, force = false) => {
+  const key = String(databaseId)
+  if (!force) {
+    const hit = schemaCache.get(key)
+    if (hit && Date.now() - hit.at < SCHEMA_TTL_MS) return hit
+  }
+  const db = await notionFetch(`/databases/${databaseId}`, { method: 'GET', token })
+  const props = db.properties || {}
+  let titleProp = null
+  const filesProps = []
+  const all = new Set(Object.keys(props))
+  for (const [name, def] of Object.entries(props)) {
+    if (def && def.type === 'title' && !titleProp) titleProp = name
+    if (def && def.type === 'files') filesProps.push(name)
+  }
+  const schema = { at: Date.now(), titleProp, filesProps, all }
+  schemaCache.set(key, schema)
+  return schema
+}
+
+export const getDatabaseSchema = (ctx) => fetchDatabaseSchema(ctx)
+
+// 自动创建缺失属性列；已有 title 列若名不同则重命名为「文件名」（幂等）
+export const ensureDatabaseColumns = async ({ token, databaseId }) => {
+  const schema = await fetchDatabaseSchema({ token, databaseId }, true)
+  const properties = {}
+  const created = []
+  const renamed = []
+
+  const titleDef = NOTION_COLUMN_DEFS.find(d => d.type === 'title')
+  if (schema.titleProp && schema.titleProp !== titleDef.name) {
+    properties[schema.titleProp] = { name: titleDef.name, title: {} }
+    renamed.push(`${schema.titleProp} → ${titleDef.name}`)
+  } else if (!schema.titleProp) {
+    properties[titleDef.name] = { title: {} }
+    created.push(titleDef.name)
+  }
+
+  for (const def of NOTION_COLUMN_DEFS) {
+    if (def.type === 'title') continue
+    if (schema.all.has(def.name)) continue
+    properties[def.name] = { [def.type]: def.type === 'number' ? { format: 'number' } : {} }
+    created.push(def.name)
+  }
+
+  if (Object.keys(properties).length === 0) {
+    invalidateDatabaseSchema(databaseId)
+    return { ok: true, created, renamed, message: '属性列已齐全' }
+  }
+
+  await notionFetch(`/databases/${databaseId}`, {
+    method: 'PATCH',
+    body: { properties },
+    token
+  })
+  invalidateDatabaseSchema(databaseId)
+  const parts = []
+  if (created.length > 0) parts.push(`新建 ${created.length} 列`)
+  if (renamed.length > 0) parts.push(`重命名 ${renamed.length} 列`)
+  return { ok: true, created, renamed, message: parts.join('，') }
+}
+
 // 有映射则更新既有 page，否则创建新行；page 被外部删除时自动重建
 export const pushImage = async (image, { token, databaseId, siteUrl }) => {
-  const properties = buildProperties(image, siteUrl)
+  const schema = await getDatabaseSchema({ token, databaseId }).catch(() => null)
+  const properties = buildProperties(image, siteUrl, schema)
   const sync = await NotionSync.findOne({ image: image._id })
 
   if (sync && sync.pageId) {
@@ -237,6 +330,13 @@ export const uploadFileToNotion = async ({ filePath, filename, contentType, sour
   if (!ctx.ready) throw new Error(ctx.error)
   const type = contentType || 'application/octet-stream'
 
+  const schema = await getDatabaseSchema(ctx).catch(() => null)
+  const titleKey = (schema && schema.titleProp) || '文件名'
+  const filesKey = schema && schema.filesProps && schema.filesProps[0]
+  if (schema && !filesKey) {
+    throw new Error('数据库缺少 Files 类型属性，请在管理端 Notion 面板点「自动创建属性列」后再上传')
+  }
+
   const created = await notionFetch('/file_uploads', {
     body: { filename, content_type: type },
     token: ctx.token
@@ -270,8 +370,8 @@ export const uploadFileToNotion = async ({ filePath, filename, contentType, sour
       body: {
         parent: { database_id: ctx.databaseId },
         properties: {
-          '文件名': { title: richText(filename) },
-          [FILE_PROPERTY]: {
+          [titleKey]: { title: richText(filename) },
+          [filesKey]: {
             files: [{ type: 'file_upload', file_upload: { id: created.id }, name: filename }]
           }
         }
@@ -280,7 +380,7 @@ export const uploadFileToNotion = async ({ filePath, filename, contentType, sour
     })
   } catch (error) {
     if (error.status === 400) {
-      throw new Error(`数据库缺少「${FILE_PROPERTY}」Files 属性或属性名不一致，请按建库指引核对：${error.message}`)
+      throw new Error(`数据库属性与结构不符，请在 Notion 面板点「自动创建属性列」核对：${error.message}`)
     }
     throw error
   }
@@ -312,8 +412,18 @@ export const getNotionFileTarget = async (filePath) => {
   const config = await Config.findOne()
   const ctx = getNotionContext(config)
   if (!ctx.ready) throw new Error(ctx.error)
-  const page = await notionFetch(`/pages/${stored.pageId}`, { method: 'GET', token: ctx.token })
-  const files = (page.properties && page.properties[FILE_PROPERTY] && page.properties[FILE_PROPERTY].files) || []
+  const schema = await getDatabaseSchema(ctx).catch(() => null)
+  const filesKey = (schema && schema.filesProps && schema.filesProps[0]) || FILE_PROPERTY
+  let page
+  try {
+    page = await notionFetch(`/pages/${stored.pageId}`, { method: 'GET', token: ctx.token })
+  } catch (error) {
+    if (error.status === 404) {
+      throw Object.assign(new Error('Notion 文件不存在或已被移除'), { status: 410 })
+    }
+    throw error
+  }
+  const files = (page.properties && page.properties[filesKey] && page.properties[filesKey].files) || []
   const item = files.find(f => f.type === 'file' && f.file && f.file.url)
   if (!item) {
     throw Object.assign(new Error('Notion 文件不存在或已被移除'), { status: 410 })

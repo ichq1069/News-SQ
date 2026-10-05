@@ -745,6 +745,7 @@
                 <div class="proxy-actions">
                   <a-button type="primary" @click="saveNotion">保存</a-button>
                   <a-button @click="testNotion" :loading="notionTesting">测试连接</a-button>
+                  <a-button @click="createNotionColumns" :loading="notionColumnsCreating">自动创建属性列</a-button>
                   <span class="proxy-hint">{{ notionMsg }}</span>
                 </div>
                 <div class="proxy-actions">
@@ -1038,6 +1039,24 @@ const notionTesting = ref(false)
 const notionMsg = ref('')
 const notionBackfill = ref(null)
 const notionBackfilling = ref(false)
+const notionColumnsCreating = ref(false)
+
+// 自动创建缺失属性列：title 列重命名为「文件名」，其余按指引补齐
+const createNotionColumns = async () => {
+  notionColumnsCreating.value = true
+  notionMsg.value = ''
+  try {
+    const { data } = await axios.post('/api/admin/notion/create-columns', {}, { timeout: 60000 })
+    notionMsg.value = data.message || '属性列已齐全'
+    message.success(notionMsg.value)
+    await loadNotion()
+  } catch (error) {
+    notionMsg.value = error.response?.data?.error || '创建属性列失败'
+    message.error(notionMsg.value)
+  } finally {
+    notionColumnsCreating.value = false
+  }
+}
 
 const loadNotion = async () => {
   notionLoading.value = true

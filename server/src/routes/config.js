@@ -7,7 +7,7 @@ import { auth } from '../middleware/auth.js'
 import { checkRole } from '../middleware/checkRole.js'
 import { Config } from '../models/Config.js'
 import { testStorageSource } from '../utils/storageTest.js'
-import { checkConnection } from '../services/notion.js'
+import { checkConnection, ensureDatabaseColumns, getNotionContext } from '../services/notion.js'
 import sharp from 'sharp'
 import fs from 'fs/promises'
 
@@ -275,6 +275,25 @@ router.post('/notion/test', auth, checkRole(['admin']), async (req, res) => {
       return res.status(400).json({ error: result.error })
     }
     res.json({ message: result.message })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 自动创建缺失属性列（title 列重命名为「文件名」）
+router.post('/notion/create-columns', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const config = await Config.findOne()
+    const ctx = getNotionContext(config)
+    if (!ctx.ready) {
+      return res.status(400).json({ error: ctx.error })
+    }
+    try {
+      const result = await ensureDatabaseColumns(ctx)
+      res.json(result)
+    } catch (error) {
+      res.status(502).json({ error: `创建属性列失败：${error.message}` })
+    }
   } catch ({ message }) {
     res.status(500).json({ error: message })
   }
