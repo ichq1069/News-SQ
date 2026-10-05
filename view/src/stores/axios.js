@@ -10,6 +10,8 @@ const getRequestKey = (config) => {
 const pendingRequest = new Map()
 
 const addPendingRequest = (config) => {
+  // 上传等 FormData 请求 body 序列化后相同，跳过重复取消以支持并发上传
+  if (config.allowConcurrent) return
   const requestKey = getRequestKey(config)
   config.cancelToken = config.cancelToken || new axios.CancelToken((cancel) => {
     if (!pendingRequest.has(requestKey)) {
@@ -18,8 +20,9 @@ const addPendingRequest = (config) => {
   })
 }
 
-// 取消重复请求，移除重复请求信息
+// 添加请求信息
 const removePendingRequest = (config) => {
+  if (config.allowConcurrent) return
   const requestKey = getRequestKey(config)
   if (pendingRequest.has(requestKey)) {
     // 重复请求时调用该函数

@@ -621,6 +621,8 @@ const uploadImage = async (file, onProgress) => {
     const { data } = await axios.post(isTourist, formData, {
       // 云端转存（telegram 等）可能超过全局 10s 超时，上传单独放宽到 120s
       timeout: 120000,
+      // 并行上传：FormData 序列化相同会触发重复请求取消，此处放行
+      allowConcurrent: true,
       onUploadProgress: (e) => {
         if (onProgress) {
           onProgress({ percent: Math.round((e.loaded / e.total) * 100) })
