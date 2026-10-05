@@ -80,21 +80,23 @@
         :animationDelay="100"
         :breakpoints="breakpoints"
       >
-        <template #default="{ item }">
+        <template #default="{ item, index }">
           <div class="wf-card" :style="{ aspectRatio: `${item.width || 1} / ${item.height || 1}` }">
             <a-image
               :src="resolveImageUrl(userStore?.config?.site?.url, item.thumb)"
-              :preview="{ src: resolveImageUrl(userStore?.config?.site?.url, item.url) }"
+              :preview="{ visible: false }"
+              @click="openLightbox(index)"
             />
           </div>
         </template>
       </Waterfall>
       <div v-else class="image-grid">
-        <div v-for="item in images" :key="item._id" class="grid-cell">
+        <div v-for="(item, index) in images" :key="item._id" class="grid-cell">
           <a-image
             class="grid-cell-image"
             :src="resolveImageUrl(userStore?.config?.site?.url, item.thumb)"
-            :preview="{ src: resolveImageUrl(userStore?.config?.site?.url, item.url) }"
+            :preview="{ visible: false }"
+            @click="openLightbox(index)"
           />
         </div>
       </div>
@@ -109,6 +111,12 @@
         @change="handleImagesPageChange"
       />
     </div>
+
+    <GalleryLightbox
+      :images="lightboxImages"
+      v-model:visible="lightboxVisible"
+      v-model:index="lightboxIndex"
+    />
   </div>
 </template>
 
@@ -121,6 +129,7 @@ import 'vue-waterfall-plugin-next/dist/style.css'
 import { useUserStore } from '@/stores/user'
 import axios from '@/stores/axios'
 import { resolveImageUrl } from '@/stores/formatDate'
+import GalleryLightbox from '@/components/GalleryLightbox.vue'
 import qs from 'qs'
 
 const route = useRoute()
@@ -189,7 +198,23 @@ const preloadOriginals = (list) => {
 
 watch(images, (list) => {
   if (list.length) preloadOriginals(list)
+  if (lightboxIndex.value >= list.length) {
+    lightboxIndex.value = Math.max(0, list.length - 1)
+  }
 })
+
+// 灯箱：全屏大图 + 左右切换 + 缩略图条
+const lightboxVisible = ref(false)
+const lightboxIndex = ref(0)
+const lightboxImages = computed(() => images.value.map((item) => ({
+  src: resolveImageUrl(userStore?.config?.site?.url, item.url),
+  thumb: resolveImageUrl(userStore?.config?.site?.url, item.thumb)
+})))
+
+const openLightbox = (i) => {
+  lightboxIndex.value = i
+  lightboxVisible.value = true
+}
 
 // 相册最近更新时间
 const absoluteTime = computed(() => {
