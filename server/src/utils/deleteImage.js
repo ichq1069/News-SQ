@@ -9,6 +9,9 @@ import path from 'path'
 import { Image } from '../models/Image.js'
 import { UploadLog } from '../models/UploadLog.js'
 import { resolveStorageForImage } from './storage.js'
+import { NotionStoredFile } from '../models/NotionStoredFile.js'
+import { NotionSync } from '../models/NotionSync.js'
+import { deleteNotionPage, invalidateNotionFileCache } from '../services/notion.js'
 
 export const deleteImage = async (imageInfo, id) => {
   try {
@@ -59,6 +62,21 @@ export const deleteImage = async (imageInfo, id) => {
       case 'github':
         await deleteFromGithub(filePath, storage)
         break
+      case 'notion': {
+        const stored = await NotionStoredFile.findOne({ image: _id })
+          || (filePath ? await NotionStoredFile.findOne({ filePath }) : null)
+        if (stored) {
+          try {
+            await deleteNotionPage(stored.pageId)
+          } catch (error) {
+            if (error.status !== 404) throw error
+          }
+          await NotionStoredFile.deleteOne({ _id: stored._id })
+          invalidateNotionFileCache(stored.filePath)
+        }
+        await NotionSync.deleteOne({ image: _id })
+        break
+      }
       default:
         throw new Error(`未知的存储类型: ${type}`)
     }

@@ -81,7 +81,9 @@ const STORAGE_REQUIRED = {
   ftp: ['host', 'username'],
   webdav: ['url'],
   telegram: ['botToken', 'chatId'],
-  github: ['token', 'owner', 'repo']
+  github: ['token', 'owner', 'repo'],
+  // Notion 源凭据复用全局 Notion 集成配置，存储源本身无需独立凭证
+  notion: []
 }
 
 // 校验存储源列表：非空、名称唯一、凭证完整、默认源必须启用

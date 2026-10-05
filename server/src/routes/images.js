@@ -26,7 +26,9 @@ import {
 import { resolveStorage } from '../utils/storage.js'
 import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
 import { assertTagsLimit } from '../utils/tags.js'
-import { autoPush } from '../services/notion.js'
+import { autoPush, uploadFileToNotion, getNotionFileTarget, invalidateNotionFileCache } from '../services/notion.js'
+import { NotionStoredFile } from '../models/NotionStoredFile.js'
+import { NotionSync } from '../models/NotionSync.js'
 
 const router = express.Router()
 
@@ -77,6 +79,21 @@ const checkAndCreateDir = async (dirPath) => {
     }
   }
 }
+
+// Notion 存储源稳定链接：302 跳转到当前有效的临时签名 URL（公开访问，服务端缓存过期时间）
+router.get('/notion-files/:token', async (req, res) => {
+  try {
+    const filePath = decodeURIComponent(req.params.token || '')
+    if (!filePath) return res.status(404).send('file not found')
+    const target = await getNotionFileTarget(filePath)
+    if (!target) return res.status(404).send('file not found')
+    res.set('Cache-Control', 'no-store')
+    return res.redirect(302, target.url)
+  } catch (error) {
+    const status = error.status === 410 ? 410 : 502
+    return res.status(status).send(error.message || 'notion file resolve failed')
+  }
+})
 
 // 图片广场
 router.post('/images', async (req, res) => {
@@ -298,10 +315,42 @@ export const pushFileToStorage = async ({ storage, processedPath, processedFilen
         throw new Error(`Github上传失败:${error?.message || error}`)
       }
       break
+    case 'notion': {
+      const notionFilePath = `${uploadPath}${processedFilename}`
+      try {
+        await uploadFileToNotion({
+          filePath: notionFilePath,
+          filename: processedFilename,
+          contentType: contentTypeOf(processedFilename),
+          sourcePath: processedPath
+        })
+        url = `/api/notion-files/${encodeURIComponent(notionFilePath)}`
+        filePath = notionFilePath
+      } catch (error) {
+        throw new Error(`Notion上传失败:${error?.message || error}`)
+      }
+      break
+    }
     default:
       throw new Error('未知的存储类型')
   }
   return { url, filePath }
+}
+
+// 按扩展名给出上传 Content-Type（Notion File Upload 需要）
+const contentTypeOf = (filename) => {
+  const ext = path.extname(filename || '').toLowerCase()
+  const map = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+    '.avif': 'image/avif',
+    '.bmp': 'image/bmp',
+    '.svg': 'image/svg+xml'
+  }
+  return map[ext] || 'application/octet-stream'
 }
 
 // multer 1.x 依赖的 busboy 0.x 将 multipart filename 按 latin1 解码，此处恢复 utf8 中文文件名
@@ -647,6 +696,25 @@ export const uploadImageToStorage = async (file, req, isuser) => {
     })
     // 保存图片信息
     await image.save()
+    // Notion 存储源：登记图片与存储页的同步映射，后续元数据推送复用同一页
+    if (storage.type === 'notion') {
+      try {
+        const stored = await NotionStoredFile.findOneAndUpdate(
+          { filePath },
+          { $set: { image: image._id } },
+          { new: true }
+        )
+        if (stored) {
+          await NotionSync.findOneAndUpdate(
+            { image: image._id },
+            { $set: { pageId: stored.pageId, status: 'pending', lastError: '' } },
+            { upsert: true }
+          )
+        }
+      } catch (error) {
+        console.error('Notion 存储映射登记失败:', error.message)
+      }
+    }
     // 上传入库后后台自动推送 Notion（fire-and-forget，不阻塞上传响应）
     autoPush(image._id)
     // 上传日志也添加 SHA-1 值

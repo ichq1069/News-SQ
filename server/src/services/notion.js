@@ -1,6 +1,8 @@
+import fs from 'fs/promises'
 import { Config } from '../models/Config.js'
 import { Image } from '../models/Image.js'
 import { NotionSync } from '../models/NotionSync.js'
+import { NotionStoredFile } from '../models/NotionStoredFile.js'
 
 const NOTION_API = process.env.NOTION_API_BASE || 'https://api.notion.com/v1'
 const NOTION_VERSION = '2022-06-28'
@@ -214,5 +216,133 @@ export const checkConnection = async ({ token, databaseId }) => {
       }
     }, { upsert: true })
     return { ok: false, error: hint }
+  }
+}
+
+// ==================== Notion 存储源 ====================
+
+export const FILE_PROPERTY = '文件'
+
+// 临时签名 URL 缓存：key = filePath，过期前 60s 主动刷新
+const fileUrlCache = new Map()
+
+export const invalidateNotionFileCache = (filePath) => {
+  if (filePath) fileUrlCache.delete(filePath)
+}
+
+// 创建 File Upload → PUT 字节 → 完成确认 → 建存储页附文件 → upsert 映射
+export const uploadFileToNotion = async ({ filePath, filename, contentType, sourcePath }) => {
+  const config = await Config.findOne()
+  const ctx = getNotionContext(config)
+  if (!ctx.ready) throw new Error(ctx.error)
+  const type = contentType || 'application/octet-stream'
+
+  const created = await notionFetch('/file_uploads', {
+    body: { filename, content_type: type },
+    token: ctx.token
+  })
+
+  const buffer = await fs.readFile(sourcePath)
+  const putResp = await fetch(created.upload_url, {
+    method: 'PUT',
+    headers: { 'Content-Type': type },
+    body: buffer,
+    signal: AbortSignal.timeout(120000)
+  })
+  if (!putResp.ok) {
+    const text = await putResp.text().catch(() => '')
+    throw new Error(`Notion 文件写入失败 HTTP ${putResp.status}${text ? `: ${text.slice(0, 200)}` : ''}`)
+  }
+
+  const completeResp = await fetch(created.complete_url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${ctx.token}`, 'Notion-Version': NOTION_VERSION },
+    signal: AbortSignal.timeout(30000)
+  })
+  if (!completeResp.ok) {
+    const text = await completeResp.text().catch(() => '')
+    throw new Error(`Notion 上传确认失败 HTTP ${completeResp.status}${text ? `: ${text.slice(0, 200)}` : ''}`)
+  }
+
+  let page
+  try {
+    page = await notionFetch('/pages', {
+      body: {
+        parent: { database_id: ctx.databaseId },
+        properties: {
+          '文件名': { title: richText(filename) },
+          [FILE_PROPERTY]: {
+            files: [{ type: 'file_upload', file_upload: { id: created.id }, name: filename }]
+          }
+        }
+      },
+      token: ctx.token
+    })
+  } catch (error) {
+    if (error.status === 400) {
+      throw new Error(`数据库缺少「${FILE_PROPERTY}」Files 属性或属性名不一致，请按建库指引核对：${error.message}`)
+    }
+    throw error
+  }
+
+  const stored = await NotionStoredFile.findOneAndUpdate(
+    { filePath },
+    {
+      $set: {
+        pageId: page.id,
+        fileUploadId: created.id,
+        filename,
+        notionFileKey: `${page.id}:${filename}`
+      }
+    },
+    { upsert: true, new: true }
+  )
+  invalidateNotionFileCache(filePath)
+  return { pageId: page.id, fileUploadId: created.id, storedId: stored._id }
+}
+
+// 解析稳定链接 → 当前有效的 Notion 临时 URL（带内存缓存）
+export const getNotionFileTarget = async (filePath) => {
+  const hit = fileUrlCache.get(filePath)
+  if (hit && hit.expiresAt > Date.now()) {
+    return { url: hit.url, cached: true }
+  }
+  const stored = await NotionStoredFile.findOne({ filePath })
+  if (!stored) return null
+  const config = await Config.findOne()
+  const ctx = getNotionContext(config)
+  if (!ctx.ready) throw new Error(ctx.error)
+  const page = await notionFetch(`/pages/${stored.pageId}`, { method: 'GET', token: ctx.token })
+  const files = (page.properties && page.properties[FILE_PROPERTY] && page.properties[FILE_PROPERTY].files) || []
+  const item = files.find(f => f.type === 'file' && f.file && f.file.url)
+  if (!item) {
+    throw Object.assign(new Error('Notion 文件不存在或已被移除'), { status: 410 })
+  }
+  const expiry = item.file.expiry_time ? Date.parse(item.file.expiry_time) : Date.now() + 5 * 60000
+  const expiresAt = Math.max(Date.now() + 60000, expiry - 60000)
+  fileUrlCache.set(filePath, { url: item.file.url, expiresAt })
+  return { url: item.file.url, cached: false }
+}
+
+// 删除存储页（Notion 归档进回收站）
+export const deleteNotionPage = async (pageId) => {
+  const config = await Config.findOne()
+  const ctx = getNotionContext(config)
+  if (!ctx.ready) throw new Error(ctx.error)
+  await notionFetch(`/pages/${pageId}`, { method: 'DELETE', token: ctx.token })
+}
+
+// 分页查询目标数据库（回填用）
+export const queryNotionDatabase = async ({ cursor, pageSize = 50 }) => {
+  const config = await Config.findOne()
+  const ctx = getNotionContext(config)
+  if (!ctx.ready) throw new Error(ctx.error)
+  const body = { page_size: Math.min(Math.max(pageSize, 1), 100) }
+  if (cursor) body.start_cursor = cursor
+  const data = await notionFetch(`/databases/${ctx.databaseId}/query`, { body, token: ctx.token })
+  return {
+    results: data.results || [],
+    hasMore: !!data.has_more,
+    cursor: data.next_cursor || null
   }
 }

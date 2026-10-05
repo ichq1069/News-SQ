@@ -659,15 +659,24 @@ const handlePaste = async (event) => {
   }
 }
 
-// 开始上传
+// 开始上传：多文件并发传输，同一时间最多 4 个任务，单文件成败互不影响
+const UPLOAD_CONCURRENCY = 4
 const startUpload = async () => {
   const waitingFiles = fileList.value.filter(f => f.status === 'waiting')
   if (waitingFiles.length === 0) return
 
   uploading.value = true
-  for (const file of waitingFiles) {
-    await uploadSingleFile(file)
+  let cursor = 0
+  const worker = async () => {
+    while (cursor < waitingFiles.length) {
+      const file = waitingFiles[cursor]
+      cursor += 1
+      await uploadSingleFile(file)
+    }
   }
+  await Promise.all(
+    Array.from({ length: Math.min(UPLOAD_CONCURRENCY, waitingFiles.length) }, () => worker())
+  )
   uploading.value = false
 }
 
