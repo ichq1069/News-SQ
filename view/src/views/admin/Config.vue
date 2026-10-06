@@ -523,14 +523,21 @@
             </template>
           </a-collapse-panel>
           <a-collapse-panel key="6" header="上传设置">
-            <a-form-item label="允许的图片格式">
-              <a-select v-model:value="formState.upload.allowedFormats" mode="multiple" placeholder="选择允许的图片格式">
+            <a-form-item label="允许的上传格式">
+              <a-select v-model:value="formState.upload.allowedFormats" mode="multiple" placeholder="选择允许的上传格式">
                 <a-select-option value="jpg">JPG</a-select-option>
                 <a-select-option value="jpeg">JPEG</a-select-option>
                 <a-select-option value="png">PNG</a-select-option>
                 <a-select-option value="gif">GIF</a-select-option>
                 <a-select-option value="webp">WEBP</a-select-option>
+                <a-select-option value="mp4">MP4</a-select-option>
+                <a-select-option value="mov">MOV</a-select-option>
               </a-select>
+            </a-form-item>
+            <a-form-item label="拍摄时间回填">
+              <a-button :loading="capturedBackfilling" @click="handleBackfillCapturedAt">回填拍摄时间</a-button>
+              <span class="proxy-hint" v-if="capturedBackfillMsg">{{ capturedBackfillMsg }}</span>
+              <p>为缺少拍摄时间的存量图片解析 EXIF，本地文件缺失时回退上传时间</p>
             </a-form-item>
             <a-form-item label="最大文件大小(MB)">
               <a-input-number v-model:value="formState.upload.maxSize" :min="1" :max="100" />
@@ -1005,6 +1012,24 @@ const testProxy = async () => {
     message.error(proxyTestMsg.value)
   } finally {
     proxyLoading.value = false
+  }
+}
+
+// 拍摄时间回填
+const capturedBackfilling = ref(false)
+const capturedBackfillMsg = ref('')
+const handleBackfillCapturedAt = async () => {
+  capturedBackfilling.value = true
+  capturedBackfillMsg.value = ''
+  try {
+    const { data } = await axios.post('/api/admin/images/backfill-captured-at')
+    capturedBackfillMsg.value = `完成：共 ${data.processed} 张，EXIF ${data.fromExif} 张，回退上传时间 ${data.fromUpload} 张`
+    message.success(capturedBackfillMsg.value)
+  } catch (error) {
+    capturedBackfillMsg.value = error.response?.data?.error || '回填失败'
+    message.error(capturedBackfillMsg.value)
+  } finally {
+    capturedBackfilling.value = false
   }
 }
 

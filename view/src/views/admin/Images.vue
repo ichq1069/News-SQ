@@ -5,6 +5,10 @@
       <a-select v-model:value="filterType" placeholder="存储类型" allow-clear style="width: 140px; margin-right: 10px;" @change="handleFilterChange">
         <a-select-option v-for="t in typeOptions" :key="t" :value="t">{{ imageStoreType[t] || t }}</a-select-option>
       </a-select>
+      <a-select v-model:value="filterMedia" placeholder="媒体类型" allow-clear style="width: 130px; margin-right: 10px;" @change="handleFilterChange">
+        <a-select-option value="image">图片</a-select-option>
+        <a-select-option value="video">视频</a-select-option>
+      </a-select>
       <a-select v-model:value="filterTags" mode="multiple" placeholder="标签" allow-clear style="width: 200px; margin-right: 10px;" :max-tag-count="2" @change="handleFilterChange">
         <a-select-option v-for="t in facets.tags" :key="t" :value="t">{{ t }}</a-select-option>
       </a-select>
@@ -37,7 +41,15 @@
       <el-table :data="images" :scrollbar-always-on="true" fit :scroll="{ x: true }">
         <el-table-column label="预览" fixed>
           <template #default="{ row }">
-            <a-image :src="resolveImageUrl(userStore.config.site.url, row.thumb)" :fallback="resolveImageUrl(userStore.config.site.url, row.url)" :preview="{
+            <video
+              v-if="row.mediaType === 'video'"
+              class="preview-video"
+              :src="resolveImageUrl(userStore.config.site.url, row.url)"
+              preload="metadata"
+              muted
+              playsinline
+            ></video>
+            <a-image v-else :src="resolveImageUrl(userStore.config.site.url, row.thumb)" :fallback="resolveImageUrl(userStore.config.site.url, row.url)" :preview="{
               src: resolveImageUrl(userStore.config.site.url, row.url)
             }" />
           </template>
@@ -69,6 +81,11 @@
         <el-table-column label="类型">
           <template #default="{ row }">
             {{ imageStoreType[row.type] }}
+          </template>
+        </el-table-column>
+        <el-table-column label="媒体类型" width="90">
+          <template #default="{ row }">
+            <a-tag :color="row.mediaType === 'video' ? 'purple' : 'blue'">{{ row.mediaType === 'video' ? '视频' : '图片' }}</a-tag>
           </template>
         </el-table-column>
         <template v-if="userStore.config?.ai?.enabled">
@@ -163,6 +180,7 @@ const total = ref(0)
 // 搜索和过滤相关的状态
 const searchQuery = ref('')
 const filterType = ref(undefined)
+const filterMedia = ref(undefined)
 const filterTags = ref([])
 const filterAlbum = ref(undefined)
 const filterUsername = ref('')
@@ -212,6 +230,7 @@ const editRules = {
 const buildFilterParams = () => {
   const params = { searchQuery: searchQuery.value }
   if (filterType.value) params.type = filterType.value
+  if (filterMedia.value) params.mediaType = filterMedia.value
   if (filterTags.value?.length) params.tags = filterTags.value
   if (filterAlbum.value) params.albumId = filterAlbum.value
   if (filterUsername.value?.trim()) params.username = filterUsername.value.trim()
@@ -304,6 +323,7 @@ const handleUsernameChange = (e) => {
 const handleResetFilters = () => {
   searchQuery.value = ''
   filterType.value = undefined
+  filterMedia.value = undefined
   filterTags.value = []
   filterAlbum.value = undefined
   filterUsername.value = ''
@@ -399,6 +419,15 @@ onMounted(() => {
 
 .dim-text {
   color: #bbb;
+}
+
+.preview-video {
+  display: block;
+  width: 96px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: #000;
 }
 
 .batch-bar {

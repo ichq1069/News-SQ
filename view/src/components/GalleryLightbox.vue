@@ -33,28 +33,43 @@
           <RightOutlined />
         </button>
 
-        <!-- 大图舞台：先显示缩略图预览，原图加载完成后淡入替换 -->
+        <!-- 大图舞台：先显示缩略图预览，原图加载完成后淡入替换；视频走原生播放器 -->
         <div class="glb-stage" @click.self="close" @touchstart.passive="onTouchStart" @touchend.passive="onTouchEnd">
-          <img
-            v-if="previewSrc && !previewFailed"
-            class="glb-img glb-preview"
-            :class="{ 'is-loaded': fullReady }"
-            :src="previewSrc"
-            alt=""
-            draggable="false"
-            @error="previewFailed = true"
-          />
-          <img
-            v-if="currentSrc && !fullFailed"
-            class="glb-img glb-full"
-            :class="{ 'is-loaded': fullReady }"
-            :src="currentSrc"
-            alt=""
-            draggable="false"
-            @load="fullReady = true"
+          <video
+            v-if="isVideo"
+            class="glb-video"
+            :src="videoSrc"
+            controls
+            playsinline
+            preload="metadata"
+            @canplay="fullReady = true"
             @error="fullFailed = true"
-          />
-          <div v-if="(!previewSrc || previewFailed) && !fullReady && !fullFailed" class="glb-loading">
+          ></video>
+          <template v-else>
+            <img
+              v-if="previewSrc && !previewFailed"
+              class="glb-img glb-preview"
+              :class="{ 'is-loaded': fullReady }"
+              :src="previewSrc"
+              alt=""
+              draggable="false"
+              @error="previewFailed = true"
+            />
+            <img
+              v-if="currentSrc && !fullFailed"
+              class="glb-img glb-full"
+              :class="{ 'is-loaded': fullReady }"
+              :src="currentSrc"
+              alt=""
+              draggable="false"
+              @load="fullReady = true"
+              @error="fullFailed = true"
+            />
+            <div v-if="(!previewSrc || previewFailed) && !fullReady && !fullFailed" class="glb-loading">
+              <a-spin size="large" />
+            </div>
+          </template>
+          <div v-if="isVideo && !fullReady && !fullFailed" class="glb-loading">
             <a-spin size="large" />
           </div>
         </div>
@@ -70,7 +85,14 @@
             :aria-label="`第 ${i + 1} 张`"
             @click="go(i)"
           >
-            <img :src="item.thumb || item.src" alt="" loading="lazy" draggable="false" />
+            <video
+              v-if="item.mediaType === 'video'"
+              class="glb-thumb-video"
+              :src="(item.thumb ? item.src : item.src + '#t=0.1')"
+              preload="metadata"
+              muted
+            ></video>
+            <img v-else :src="item.thumb || item.src" alt="" loading="lazy" draggable="false" />
           </button>
         </div>
       </div>
@@ -98,6 +120,9 @@ const previewFailed = ref(false)
 const stripRef = ref(null)
 
 const currentSrc = computed(() => props.images[props.index]?.src || '')
+const isVideo = computed(() => props.images[props.index]?.mediaType === 'video')
+// 视频加媒体片段定位到首帧，暂停时也能看到画面
+const videoSrc = computed(() => (isVideo.value ? `${currentSrc.value}#t=0.1` : ''))
 // 预览层：优先缩略图，列表页刚加载过、浏览器已有缓存，可秒开
 const previewSrc = computed(() => {
   const item = props.images[props.index]
@@ -130,7 +155,7 @@ watch(() => props.visible, (val) => {
 
 const preload = (i) => {
   const item = props.images[i]
-  if (!item?.src) return
+  if (!item?.src || item.mediaType === 'video') return
   const img = new Image()
   img.src = item.src
 }
@@ -322,6 +347,13 @@ onBeforeUnmount(() => {
   transition: opacity 0.25s ease;
 }
 
+.glb-video {
+  max-width: 100%;
+  max-height: 100%;
+  outline: none;
+  background: #000;
+}
+
 /* 预览层：铺满舞台立即显示缩略图，原图就绪后淡出 */
 .glb-preview {
   position: absolute;
@@ -382,12 +414,14 @@ onBeforeUnmount(() => {
   transition: opacity 0.2s, border-color 0.2s;
 }
 
-.glb-thumb img {
+.glb-thumb img,
+.glb-thumb-video {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
   pointer-events: none;
+  background: #000;
 }
 
 .glb-thumb:hover {

@@ -1,51 +1,59 @@
 <template>
-  <div class="public-album-detail">
+  <div class="public-album-detail" :class="{ 'with-tabs': !accessDenied }">
     <a-config-provider :theme="{ algorithm: theme.darkAlgorithm }">
-      <!-- 吸顶栏：返回 / 相册信息 / 视图切换 -->
-      <header class="album-bar">
+      <!-- 紧凑吸顶栏：滚出头图或私域授权面板时出现 -->
+      <header v-if="showCompactBar" class="album-bar">
         <div class="bar-inner">
           <button v-if="canGoBack" class="bar-back" type="button" aria-label="返回" @click="router.go(-1)">
             <ArrowLeftOutlined />
           </button>
           <div class="bar-info">
-            <div class="bar-title">{{ album?.name || accessInfo?.albumName || '...' }}</div>
-            <div class="bar-meta" v-if="!accessDenied && totalImages">
-              <span :title="absoluteTime">{{ totalImages }} 张图片</span>
+            <div class="bar-title">{{ albumName }}</div>
+            <div class="bar-meta" v-if="!accessDenied && contentCount">
+              <span>{{ contentCountLabel }}</span>
               <span class="dot">·</span>
               <span :title="absoluteTime">{{ relativeTime }}更新</span>
-              <template v-if="ownerName">
-                <span class="dot">·</span>
-                <span>{{ ownerName }}</span>
-              </template>
             </div>
           </div>
-          <a-radio-group
-            v-if="!accessDenied && images.length"
-            v-model:value="layout"
-            button-style="solid"
-            size="small"
-            class="view-switch"
-          >
-            <a-radio-button value="waterfall">瀑布流</a-radio-button>
-            <a-radio-button value="grid">网格</a-radio-button>
-          </a-radio-group>
+          <button v-if="!accessDenied" class="bar-filter" type="button" @click="drawerOpen = true">
+            <FilterOutlined />
+            <span>筛选</span>
+          </button>
         </div>
       </header>
 
-      <div class="album-body">
-        <!-- 工具行：时间排序 -->
-        <div class="toolbar" v-if="!accessDenied && images.length">
-          <a-select
-            v-model:value="sortOrder"
-            size="small"
-            class="sort-select"
-            @change="handleSortChange"
-          >
-            <a-select-option value="desc">最新在前</a-select-option>
-            <a-select-option value="asc">最早在前</a-select-option>
-          </a-select>
+      <!-- 头图：封面背景 + 渐变遮罩 + 统计叠加 -->
+      <section v-if="!accessDenied" ref="heroRef" class="album-hero">
+        <img
+          v-if="heroBg && !heroBgFailed"
+          class="hero-img"
+          :src="heroBg"
+          alt=""
+          @error="heroBgFailed = true"
+        />
+        <div class="hero-shade"></div>
+        <div class="hero-top">
+          <button v-if="canGoBack" class="bar-back" type="button" aria-label="返回" @click="router.go(-1)">
+            <ArrowLeftOutlined />
+          </button>
+          <button class="hero-share" type="button" aria-label="分享" @click="copyShareLink">
+            <ShareAltOutlined />
+          </button>
         </div>
+        <div class="hero-content">
+          <h1 class="hero-title">{{ albumName }}</h1>
+          <div class="hero-stats" v-if="stats">
+            <span>{{ stats.photos }} 照片</span>
+            <i>·</i>
+            <span>{{ stats.videos }} 视频</span>
+            <i>·</i>
+            <span>{{ stats.followers }} 关注</span>
+          </div>
+          <div class="hero-owner" v-if="ownerName">{{ ownerName }}</div>
+        </div>
+      </section>
 
+      <div ref="albumBodyRef" class="album-body">
         <!-- 私域授权面板 -->
         <div v-if="accessDenied" class="access-gate">
           <a-result status="lock" :sub-title="`相册「${accessInfo?.albumName || ''}」仅对授权用户开放`">
@@ -79,74 +87,203 @@
           </a-result>
         </div>
 
-        <!-- 图片列表 -->
-        <a-spin v-else :spinning="loadingAlbum || loadingImages">
-          <a-empty v-if="images.length === 0 && !loadingImages" description="暂无图片" />
-          <Waterfall
-            v-else-if="layout === 'waterfall'"
-            :list="images"
-            row-key="_id"
-            :animationDuration="100"
-            :animationDelay="100"
-            :breakpoints="breakpoints"
-          >
-            <template #default="{ item, index }">
-              <div class="wf-card" :style="{ aspectRatio: `${item.width || 1} / ${item.height || 1}` }">
-                <a-image
-                  :src="resolveImageUrl(userStore?.config?.site?.url, item.thumb)"
-                  :preview="{ visible: false }"
-                  @click="openLightbox(index)"
-                />
-              </div>
-            </template>
-          </Waterfall>
-          <div v-else class="image-grid">
-            <div v-for="(item, index) in images" :key="item._id" class="grid-cell">
-              <a-image
-                class="grid-cell-image"
-                :src="resolveImageUrl(userStore?.config?.site?.url, item.thumb)"
-                :preview="{ visible: false }"
-                @click="openLightbox(index)"
-              />
-            </div>
+        <template v-else>
+          <!-- 内容工具行：计数 + 筛选入口 -->
+          <div class="content-toolbar">
+            <span class="content-count">{{ contentCountLabel }}</span>
+            <button class="filter-btn" type="button" @click="drawerOpen = true">
+              <FilterOutlined />
+              <span>筛选</span>
+            </button>
           </div>
-        </a-spin>
 
-        <div class="pagination" v-if="!accessDenied && totalImages > pageSizeImages">
-          <a-pagination
-            v-model:current="currentImages"
-            :total="totalImages"
-            :page-size="pageSizeImages"
-            :show-size-changer="false"
-            @change="handleImagesPageChange"
-          />
-        </div>
+          <!-- 实况空态：平台无实况数据 -->
+          <div v-if="view === 'live'" class="empty-block">
+            <a-empty description="暂无实况内容" />
+          </div>
+
+          <!-- 手记流：按自然日聚合非空图片备注 -->
+          <div v-else-if="view === 'notes'" class="note-stream">
+            <a-empty v-if="!noteGroups.length && !noteLoading" description="暂无内容" />
+            <template v-else>
+              <section v-for="group in noteGroups" :key="group.key" class="note-group">
+                <div class="day-label">{{ group.label }}</div>
+                <div class="note-card" v-for="entry in group.items" :key="entry.item._id">
+                  <p class="note-text">{{ entry.item.remarks }}</p>
+                  <div class="note-thumbs">
+                    <div class="note-thumb">
+                      <MediaCell :item="entry.item" @click="openLightbox('notes', entry.index)" />
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </template>
+          </div>
+
+          <!-- 媒体列表：宫格 / 大图 / 日期 -->
+          <div v-else class="media-block">
+            <a-spin :spinning="mediaLoading && !mediaItems.length">
+              <a-empty v-if="!mediaItems.length && !mediaLoading" description="暂无内容" />
+
+              <template v-else-if="mode === 'date'">
+                <section v-for="group in mediaGroups" :key="group.key" class="day-group">
+                  <div class="day-label">{{ group.label }}</div>
+                  <div class="media-grid">
+                    <div v-for="entry in group.items" :key="entry.item._id" class="grid-cell">
+                      <MediaCell :item="entry.item" @click="openLightbox('media', entry.index)" />
+                    </div>
+                  </div>
+                </section>
+              </template>
+
+              <div v-else-if="mode === 'large'" class="large-list">
+                <div
+                  v-for="(item, index) in mediaItems"
+                  :key="item._id"
+                  class="large-cell"
+                  :style="{ aspectRatio: `${item.width || 16} / ${item.height || 9}` }"
+                >
+                  <MediaCell :item="item" @click="openLightbox('media', index)" />
+                </div>
+              </div>
+
+              <div v-else class="media-grid">
+                <div v-for="(item, index) in mediaItems" :key="item._id" class="grid-cell">
+                  <MediaCell :item="item" @click="openLightbox('media', index)" />
+                </div>
+              </div>
+            </a-spin>
+          </div>
+
+          <!-- 累计加载：滚动哨兵 + 加载更多按钮 -->
+          <div ref="sentinelRef" class="load-sentinel"></div>
+          <div v-if="hasMore" class="load-more">
+            <a-button size="small" :loading="activeLoading" @click="loadNext">加载更多</a-button>
+          </div>
+        </template>
       </div>
+
+      <!-- 底部固定 Tab -->
+      <nav v-if="!accessDenied" class="album-tabs">
+        <button class="tab-item" :class="{ active: activeTab === 'photos' }" type="button" @click="setTab('photos')">
+          <PictureOutlined />
+          <span>照片</span>
+        </button>
+        <button class="tab-item" :class="{ active: activeTab === 'videos' }" type="button" @click="setTab('videos')">
+          <PlayCircleOutlined />
+          <span>影片</span>
+        </button>
+        <button class="tab-item" :class="{ active: activeTab === 'notes' }" type="button" @click="setTab('notes')">
+          <EditOutlined />
+          <span>手记</span>
+        </button>
+      </nav>
 
       <GalleryLightbox
         :images="lightboxImages"
-        :loading="loadingMore"
+        :loading="activeLoading"
         v-model:visible="lightboxVisible"
         v-model:index="lightboxIndex"
-        @at-start="ensurePrevPage"
-        @at-end="ensureNextPage"
+        @at-end="handleLightboxEnd"
       />
     </a-config-provider>
+
+    <!-- 底部筛选抽屉 -->
+    <teleport to="body">
+      <transition name="fd-fade">
+        <div v-if="drawerOpen" class="fd-root">
+          <div class="fd-mask" @click="drawerOpen = false"></div>
+          <div
+            class="fd-panel"
+            @touchstart.passive="onDrawerTouchStart"
+            @touchend.passive="onDrawerTouchEnd"
+          >
+            <div class="fd-handle"></div>
+            <div class="fd-head">
+              <span class="fd-title">筛选</span>
+              <button class="fd-close" type="button" aria-label="关闭" @click="drawerOpen = false">
+                <CloseOutlined />
+              </button>
+            </div>
+
+            <template v-if="view !== 'notes'">
+              <div class="fd-section">
+                <div class="fd-label">模式</div>
+                <div class="fd-opts">
+                  <button
+                    v-for="opt in modeOptions"
+                    :key="opt.value"
+                    class="fd-opt"
+                    :class="{ on: mode === opt.value }"
+                    type="button"
+                    @click="mode = opt.value"
+                  >
+                    {{ opt.label }}
+                    <CheckOutlined v-if="mode === opt.value" />
+                  </button>
+                </div>
+              </div>
+              <div class="fd-section">
+                <div class="fd-label">类型</div>
+                <div class="fd-opts">
+                  <button
+                    v-for="opt in typeOptions"
+                    :key="opt.value"
+                    class="fd-opt"
+                    :class="{ on: view === opt.value }"
+                    type="button"
+                    @click="view = opt.value"
+                  >
+                    {{ opt.label }}
+                    <CheckOutlined v-if="view === opt.value" />
+                  </button>
+                </div>
+              </div>
+            </template>
+
+            <div class="fd-section">
+              <div class="fd-label">排序</div>
+              <div class="fd-opts fd-opts-col">
+                <button
+                  v-for="opt in sortOptions"
+                  :key="opt.key"
+                  class="fd-opt fd-opt-row"
+                  :class="{ on: sortField === opt.field && sortDir === opt.dir }"
+                  type="button"
+                  @click="applySort(opt)"
+                >
+                  {{ opt.label }}
+                  <CheckOutlined v-if="sortField === opt.field && sortDir === opt.dir" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </transition>
+    </teleport>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message, theme } from 'ant-design-vue'
-import { ArrowLeftOutlined } from '@ant-design/icons-vue'
-import { Waterfall } from 'vue-waterfall-plugin-next'
-import 'vue-waterfall-plugin-next/dist/style.css'
+import {
+  ArrowLeftOutlined,
+  ShareAltOutlined,
+  FilterOutlined,
+  CheckOutlined,
+  CloseOutlined,
+  PictureOutlined,
+  PlayCircleOutlined,
+  EditOutlined
+} from '@ant-design/icons-vue'
 import { useUserStore } from '@/stores/user'
 import axios from '@/stores/axios'
 import { resolveImageUrl } from '@/stores/formatDate'
 import { decodeAlbumId } from '@/stores/url'
 import GalleryLightbox from '@/components/GalleryLightbox.vue'
+import MediaCell from '@/components/MediaCell.vue'
 import qs from 'qs'
 
 const route = useRoute()
@@ -157,136 +294,280 @@ const userId = ref(null)
 const albumId = ref(null)
 const user = ref(null)
 const album = ref(null)
-const images = ref([])
-const loadingAlbum = ref(false)
-const loadingImages = ref(false)
+const stats = ref(null)
 
-// 图片列表分页状态
-const currentImages = ref(1)
-const pageSizeImages = ref(20)
-const totalImages = ref(0)
+// 视图状态机：photo | video | notes | all | live，配合 mode / sortField / sortDir
+const PREF_KEY = 'album_share_view_pref'
+const readPref = () => {
+  try {
+    return JSON.parse(localStorage.getItem(PREF_KEY)) || {}
+  } catch {
+    return {}
+  }
+}
+const pref = readPref()
 
-// 布局：瀑布流 / 网格，选择持久化到本地
-const LAYOUT_KEY = 'album_share_layout'
-const savedLayout = localStorage.getItem(LAYOUT_KEY)
-const layout = ref(savedLayout === 'grid' ? 'grid' : 'waterfall')
-watch(layout, (val) => localStorage.setItem(LAYOUT_KEY, val))
+const modeOptions = [
+  { value: 'grid', label: '宫格' },
+  { value: 'large', label: '大图' },
+  { value: 'date', label: '日期' }
+]
+const typeOptions = [
+  { value: 'all', label: '全部' },
+  { value: 'photo', label: '仅看照片' },
+  { value: 'video', label: '仅看视频' },
+  { value: 'live', label: '仅看实况' }
+]
+const sortOptions = [
+  { key: 'captured-desc', field: 'capturedAt', dir: 'desc', label: '按拍摄时间倒序' },
+  { key: 'captured-asc', field: 'capturedAt', dir: 'asc', label: '按拍摄时间正序' },
+  { key: 'created-desc', field: 'createdAt', dir: 'desc', label: '按上传时间倒序' },
+  { key: 'created-asc', field: 'createdAt', dir: 'asc', label: '按上传时间正序' }
+]
 
-const breakpoints = {
-  1920: { rowPerView: 5 },
-  1200: { rowPerView: 4 },
-  768: { rowPerView: 3 },
-  500: { rowPerView: 2 }
+const mode = ref(modeOptions.some((o) => o.value === pref.mode) ? pref.mode : 'grid')
+const sortField = ref(['capturedAt', 'createdAt'].includes(pref.sortField) ? pref.sortField : 'capturedAt')
+const sortDir = ref(pref.sortDir === 'asc' ? 'asc' : 'desc')
+// notes 不持久化，恢复时回落到上次的媒体视图
+const view = ref(['photo', 'video', 'all', 'live'].includes(pref.type) ? pref.type : 'photo')
+const lastMediaView = ref(['photo', 'video', 'all', 'live'].includes(view.value) ? view.value : 'photo')
+
+watch([mode, sortField, sortDir, view], () => {
+  if (view.value !== 'notes') lastMediaView.value = view.value
+  localStorage.setItem(PREF_KEY, JSON.stringify({
+    mode: mode.value,
+    type: view.value === 'notes' ? lastMediaView.value : view.value,
+    sortField: sortField.value,
+    sortDir: sortDir.value
+  }))
+})
+
+// 底部 Tab 由 view 推导，all / live 不高亮
+const activeTab = computed(() => {
+  if (view.value === 'photo') return 'photos'
+  if (view.value === 'video') return 'videos'
+  if (view.value === 'notes') return 'notes'
+  return ''
+})
+const setTab = (tab) => {
+  view.value = tab === 'photos' ? 'photo' : tab === 'videos' ? 'video' : 'notes'
+}
+const applySort = (opt) => {
+  sortField.value = opt.field
+  sortDir.value = opt.dir
 }
 
-// 时间排序：desc 最新在前 / asc 最早在前，选择持久化到本地
-const SORT_KEY = 'album_share_sort'
-const sortOrder = ref(localStorage.getItem(SORT_KEY) === 'asc' ? 'asc' : 'desc')
+const mediaApiType = computed(() => {
+  if (view.value === 'photo') return 'image'
+  if (view.value === 'video') return 'video'
+  return 'all'
+})
 
-const handleSortChange = (val) => {
-  localStorage.setItem(SORT_KEY, val)
-  currentImages.value = 1
-  fetchImagesInAlbum(albumId.value)
+// 累计加载：媒体与手记各自独立的分页游标，seq 防竞态
+const PAGE_SIZE = 40
+const mediaItems = ref([])
+const mediaPage = ref(0)
+const mediaTotal = ref(0)
+const mediaLoading = ref(false)
+const mediaSeq = ref(0)
+
+const noteItems = ref([])
+const notePage = ref(0)
+const noteTotal = ref(0)
+const noteLoading = ref(false)
+const noteSeq = ref(0)
+
+const activeLoading = computed(() => (view.value === 'notes' ? noteLoading.value : mediaLoading.value))
+const contentCount = computed(() => (view.value === 'notes' ? noteTotal.value : mediaTotal.value))
+const contentCountLabel = computed(() => {
+  if (view.value === 'live') return '0 项'
+  return view.value === 'notes' ? `${contentCount.value} 条手记` : `${contentCount.value} 项`
+})
+const hasMore = computed(() => {
+  if (accessDenied.value || view.value === 'live') return false
+  if (view.value === 'notes') return noteItems.value.length < noteTotal.value
+  return mediaItems.value.length < mediaTotal.value
+})
+
+// 授权状态
+const accessDenied = ref(false)
+const accessInfo = ref(null)
+const unlockPassword = ref('')
+const unlocking = ref(false)
+const requestMessage = ref('')
+const requesting = ref(false)
+
+const tokenKey = () => `album_access_${albumId.value}`
+const albumAccessHeaders = () => {
+  const token = localStorage.getItem(tokenKey())
+  return token ? { 'x-album-access-token': token } : {}
 }
 
-// 灯箱原图预热：列表加载完成后空闲时段把当前页原图写入浏览器缓存，
-// 点开灯箱直接命中本地缓存；分页/排序切换时取消上一轮预热
-let preheatToken = 0
-let preheatTimer = null
-const preloadOriginals = (list) => {
-  const token = ++preheatToken
-  clearTimeout(preheatTimer)
-  preheatTimer = setTimeout(() => {
-    const urls = list
-      .map((item) => resolveImageUrl(userStore?.config?.site?.url, item.url))
-      .filter(Boolean)
-    let nextIndex = 0
-    const pull = () => {
-      if (token !== preheatToken || nextIndex >= urls.length) return
-      const img = new Image()
-      img.onload = img.onerror = pull
-      img.src = urls[nextIndex++]
+const handleDenied = (response) => {
+  mediaItems.value = []
+  noteItems.value = []
+  mediaTotal.value = 0
+  noteTotal.value = 0
+  stats.value = null
+  accessDenied.value = true
+  accessInfo.value = response.data
+  album.value = { name: response.data?.albumName }
+}
+
+const loadMediaNext = async (reset = false) => {
+  if (mediaLoading.value) return false
+  if (!reset && mediaTotal.value > 0 && mediaItems.value.length >= mediaTotal.value) return false
+  const seq = ++mediaSeq.value
+  const page = reset ? 1 : mediaPage.value + 1
+  mediaLoading.value = true
+  try {
+    const { data } = await axios.post(`/api/public/albums/${albumId.value}/images`, qs.stringify({
+      page,
+      limit: PAGE_SIZE,
+      sort: sortDir.value,
+      mediaType: mediaApiType.value,
+      sortField: sortField.value
+    }), { headers: albumAccessHeaders() })
+    if (seq !== mediaSeq.value) return false
+    mediaItems.value = reset ? data.images : mediaItems.value.concat(data.images)
+    mediaPage.value = page
+    mediaTotal.value = data.total
+    album.value = data.album
+    if (data.stats) stats.value = data.stats
+    accessDenied.value = false
+    return data.images.length > 0
+  } catch ({ response }) {
+    if (response?.status === 401) handleDenied(response)
+    else message.error(response?.data?.error)
+    return false
+  } finally {
+    if (seq === mediaSeq.value) mediaLoading.value = false
+  }
+}
+
+const loadNotesNext = async (reset = false) => {
+  if (noteLoading.value) return false
+  if (!reset && noteTotal.value > 0 && noteItems.value.length >= noteTotal.value) return false
+  const seq = ++noteSeq.value
+  const page = reset ? 1 : notePage.value + 1
+  noteLoading.value = true
+  try {
+    const { data } = await axios.post(`/api/public/albums/${albumId.value}/notes`, qs.stringify({
+      page,
+      limit: PAGE_SIZE,
+      sort: sortDir.value,
+      sortField: sortField.value
+    }), { headers: albumAccessHeaders() })
+    if (seq !== noteSeq.value) return false
+    noteItems.value = reset ? data.notes : noteItems.value.concat(data.notes)
+    notePage.value = page
+    noteTotal.value = data.total
+    album.value = data.album
+    if (data.stats) stats.value = data.stats
+    accessDenied.value = false
+    return data.notes.length > 0
+  } catch ({ response }) {
+    if (response?.status === 401) handleDenied(response)
+    else message.error(response?.data?.error)
+    return false
+  } finally {
+    if (seq === noteSeq.value) noteLoading.value = false
+  }
+}
+
+const scrollToContent = () => {
+  const el = albumBodyRef.value
+  if (!el) return
+  const top = el.getBoundingClientRect().top + window.scrollY - 70
+  if (window.scrollY > top) window.scrollTo({ top, behavior: 'smooth' })
+}
+
+// 视图 / 排序切换：重置当前上下文并回到第一页
+watch([view, sortField, sortDir], () => {
+  if (!albumId.value || accessDenied.value) return
+  if (view.value === 'notes') {
+    noteSeq.value++
+    noteItems.value = []
+    notePage.value = 0
+    noteTotal.value = 0
+    loadNotesNext(true)
+  } else {
+    mediaSeq.value++
+    mediaItems.value = []
+    mediaPage.value = 0
+    mediaTotal.value = 0
+    loadMediaNext(true)
+  }
+  scrollToContent()
+})
+
+const loadNext = () => {
+  if (view.value === 'live') return Promise.resolve(false)
+  if (view.value === 'notes') return loadNotesNext()
+  return loadMediaNext()
+}
+
+// 日期分组跟随当前排序基准，保证同组连续
+const groupByDay = (list) => {
+  const groups = []
+  let current = null
+  list.forEach((item, index) => {
+    const raw = sortField.value === 'createdAt' ? item.createdAt : (item.capturedAt || item.createdAt)
+    const d = new Date(raw)
+    const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+    if (!current || current.key !== key) {
+      current = {
+        key,
+        label: `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`,
+        items: []
+      }
+      groups.push(current)
     }
-    // 并发 2 路，低优先级下载不抢首屏缩略图带宽
-    pull()
-    pull()
-  }, 500)
+    current.items.push({ item, index })
+  })
+  return groups
 }
 
-// 灯箱：全屏大图 + 左右切换 + 缩略图条
+const mediaGroups = computed(() => groupByDay(mediaItems.value))
+const noteGroups = computed(() => groupByDay(noteItems.value))
+
+// 灯箱：按上下文取累计列表，跨页时向后追加
 const lightboxVisible = ref(false)
 const lightboxIndex = ref(0)
+const lightboxContext = ref('media')
 
-// 灯箱跨页浏览：allImages 按页累积，翻到边界时自动拉取相邻页，
-// 让浏览连续越过当前分页；手动翻页/排序时重置为该页上下文
-const allImages = ref([])
-const startPage = ref(1)
-const loadedPages = ref(0)
-const loadingMore = ref(false)
-
-const lightboxImages = computed(() => allImages.value.map((item) => ({
-  src: resolveImageUrl(userStore?.config?.site?.url, item.url),
-  thumb: resolveImageUrl(userStore?.config?.site?.url, item.thumb)
+const lightboxList = computed(() => (lightboxContext.value === 'notes' ? noteItems.value : mediaItems.value))
+const lightboxImages = computed(() => lightboxList.value.map((item) => ({
+  src: resolveImageUrl(userStore.config?.site?.url, item.url),
+  thumb: item.thumb ? resolveImageUrl(userStore.config?.site?.url, item.thumb) : '',
+  mediaType: item.mediaType
 })))
 
-const lastPage = computed(() => Math.max(1, Math.ceil(totalImages.value / pageSizeImages.value)))
-
-const openLightbox = (i) => {
-  lightboxIndex.value = i
+const openLightbox = (context, index) => {
+  lightboxContext.value = context
+  lightboxIndex.value = index
   lightboxVisible.value = true
 }
 
-// 请求指定页的图片数据（灯箱跨页加载复用，不改动页面分页状态）
-const requestPage = async (page) => {
-  const { data } = await axios.post(`/api/public/albums/${albumId.value}/images`, qs.stringify({
-    page,
-    limit: pageSizeImages.value,
-    sort: sortOrder.value
-  }), { headers: albumAccessHeaders() })
-  return data
+// 累计模型起点恒为第一页，无前页可拉；末页追加后前移一张保持浏览连续
+const handleLightboxEnd = async () => {
+  const endedAt = lightboxList.value.length - 1
+  const appended = lightboxContext.value === 'notes' ? await loadNotesNext() : await loadMediaNext()
+  if (appended && lightboxIndex.value === endedAt) lightboxIndex.value += 1
 }
 
-const ensureNextPage = async () => {
-  if (loadingMore.value) return
-  const nextPage = startPage.value + loadedPages.value
-  if (nextPage > lastPage.value) return
-  loadingMore.value = true
-  try {
-    const data = await requestPage(nextPage)
-    if (!data.images?.length) return
-    allImages.value = allImages.value.concat(data.images)
-    loadedPages.value += 1
-    totalImages.value = data.total
-    lightboxIndex.value += 1
-  } catch {
-    // 网络异常静默，停留在当前张，用户可重试切换
-  } finally {
-    loadingMore.value = false
-  }
-}
-
-const ensurePrevPage = async () => {
-  if (loadingMore.value || startPage.value <= 1) return
-  loadingMore.value = true
-  try {
-    const data = await requestPage(startPage.value - 1)
-    if (!data.images?.length) return
-    allImages.value = data.images.concat(allImages.value)
-    startPage.value -= 1
-    loadedPages.value += 1
-    lightboxIndex.value += data.images.length - 1
-  } catch {
-    // 同上
-  } finally {
-    loadingMore.value = false
-  }
-}
-
-watch(images, (list) => {
-  if (list.length) preloadOriginals(list)
+// 头图背景：封面 → 首图 → 渐变回退
+const heroBgFailed = ref(false)
+const heroBg = computed(() => {
+  const cover = album.value?.coverImage
+  const coverUrl = cover && typeof cover === 'object' ? cover.url : ''
+  const first = mediaItems.value[0]?.url || noteItems.value[0]?.url || ''
+  return resolveImageUrl(userStore.config?.site?.url, coverUrl || first)
 })
+watch(heroBg, () => { heroBgFailed.value = false })
 
-// 相册最近更新时间
+const albumName = computed(() => album.value?.name || accessInfo.value?.albumName || '...')
+
 const absoluteTime = computed(() => {
   const t = album.value?.updatedAt
   if (!t) return ''
@@ -303,27 +584,41 @@ const relativeTime = computed(() => {
   if (diff < 60 * 60 * 1000) return `${Math.floor(diff / 60000)} 分钟前`
   if (diff < 24 * 60 * 60 * 1000) return `${Math.floor(diff / 3600000)} 小时前`
   if (diff < 30 * 24 * 60 * 60 * 1000) return `${Math.floor(diff / 86400000)} 天前`
-  // 超过 30 天回落绝对日期，固定北京时间（UTC+8）
   const bj = new Date(d.getTime() + 8 * 3600 * 1000)
   return `${bj.getUTCFullYear()}-${String(bj.getUTCMonth() + 1).padStart(2, '0')}-${String(bj.getUTCDate()).padStart(2, '0')}`
 })
 
-// 私域授权状态
-const accessDenied = ref(false)
-const accessInfo = ref(null)
-const unlockPassword = ref('')
-const unlocking = ref(false)
-const requestMessage = ref('')
-const requesting = ref(false)
+const ownerName = computed(() => {
+  if (user.value?.username) return user.value.username
+  const u = album.value?.user
+  return u && typeof u === 'object' ? u.username : ''
+})
 
-const tokenKey = () => `album_access_${albumId.value}`
-
-const albumAccessHeaders = () => {
-  const token = localStorage.getItem(tokenKey())
-  return token ? { 'x-album-access-token': token } : {}
+// 分享复制：ClipboardAPI 优先，失败回退 execCommand
+const copyShareLink = async () => {
+  const url = window.location.href
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url)
+      message.success('链接已复制到剪贴板')
+      return
+    }
+  } catch { /* 落入回退 */ }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = url
+    ta.style.cssText = 'position:fixed;top:-9999px;opacity:0'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    if (ok) message.success('链接已复制到剪贴板')
+    else message.error('复制失败，请手动复制地址栏链接')
+  } catch {
+    message.error('复制失败，请手动复制地址栏链接')
+  }
 }
 
-// 获取相册所属用户基本信息
 const fetchUserInfo = async (id) => {
   try {
     const { data } = await axios.post(`/api/public/users/${id}`)
@@ -333,43 +628,6 @@ const fetchUserInfo = async (id) => {
   }
 }
 
-// 获取相册内的图片列表
-const fetchImagesInAlbum = async (id) => {
-  loadingImages.value = true
-  try {
-    const { data } = await axios.post(`/api/public/albums/${id}/images`, qs.stringify({
-      page: currentImages.value,
-      limit: pageSizeImages.value,
-      sort: sortOrder.value
-    }), { headers: albumAccessHeaders() })
-    images.value = data.images
-    totalImages.value = data.total
-    album.value = data.album
-    accessDenied.value = false
-    // 灯箱以本次加载页为新的浏览上下文
-    allImages.value = data.images
-    startPage.value = currentImages.value
-    loadedPages.value = 1
-    if (lightboxIndex.value >= allImages.value.length) {
-      lightboxIndex.value = Math.max(0, allImages.value.length - 1)
-    }
-  } catch ({ response }) {
-    if (response?.status === 401) {
-      images.value = []
-      allImages.value = []
-      totalImages.value = 0
-      accessDenied.value = true
-      accessInfo.value = response.data
-      album.value = { name: response.data?.albumName }
-    } else {
-      message.error(response?.data?.error)
-    }
-  } finally {
-    loadingImages.value = false
-  }
-}
-
-// 提交访问密码
 const handleUnlock = async () => {
   if (!unlockPassword.value) {
     message.warning('请输入访问密码')
@@ -383,7 +641,8 @@ const handleUnlock = async () => {
     localStorage.setItem(tokenKey(), data.token)
     unlockPassword.value = ''
     message.success('解锁成功')
-    fetchImagesInAlbum(albumId.value)
+    accessDenied.value = false
+    reloadCurrent()
   } catch ({ response }) {
     message.error(response?.data?.error || '解锁失败')
   } finally {
@@ -391,7 +650,6 @@ const handleUnlock = async () => {
   }
 }
 
-// 提交访问申请
 const handleRequest = async () => {
   requesting.value = true
   try {
@@ -408,22 +666,61 @@ const handleRequest = async () => {
   }
 }
 
-// 处理图片列表分页变化
-const handleImagesPageChange = (page) => {
-  currentImages.value = page
-  fetchImagesInAlbum(albumId.value)
-  window.scrollTo({ top: 0, behavior: 'smooth' })
+const reloadCurrent = () => {
+  if (view.value === 'notes') {
+    noteSeq.value++
+    noteItems.value = []
+    notePage.value = 0
+    noteTotal.value = 0
+    loadNotesNext(true)
+  } else {
+    mediaSeq.value++
+    mediaItems.value = []
+    mediaPage.value = 0
+    mediaTotal.value = 0
+    loadMediaNext(true)
+  }
 }
 
-// 直接打开（分享链接/新标签）没有站内上一页，隐藏返回按钮
 const canGoBack = ref(false)
+const heroRef = ref(null)
+const albumBodyRef = ref(null)
+const sentinelRef = ref(null)
+const heroOutOfView = ref(false)
+const showCompactBar = computed(() => accessDenied.value || heroOutOfView.value)
 
-// 短链模式没有 userId，作者名回落到相册接口返回的 user.username
-const ownerName = computed(() => {
-  if (user.value?.username) return user.value.username
-  const u = album.value?.user
-  return u && typeof u === 'object' ? u.username : ''
+const drawerOpen = ref(false)
+let drawerTouchY = 0
+const onDrawerTouchStart = (e) => { drawerTouchY = e.touches[0]?.clientY || 0 }
+const onDrawerTouchEnd = (e) => {
+  const dy = (e.changedTouches[0]?.clientY || 0) - drawerTouchY
+  if (dy > 60) drawerOpen.value = false
+}
+watch(drawerOpen, (open) => {
+  document.body.style.overflow = open ? 'hidden' : ''
 })
+
+let heroObserver = null
+let loadObserver = null
+
+const setupObservers = () => {
+  heroObserver?.disconnect()
+  loadObserver?.disconnect()
+  if (heroRef.value) {
+    heroObserver = new IntersectionObserver(([entry]) => {
+      heroOutOfView.value = !entry.isIntersecting
+    })
+    heroObserver.observe(heroRef.value)
+  }
+  if (sentinelRef.value) {
+    loadObserver = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) loadNext()
+    }, { rootMargin: '300px 0px' })
+    loadObserver.observe(sentinelRef.value)
+  }
+}
+
+watch([accessDenied, view], () => nextTick(setupObservers))
 
 onMounted(() => {
   canGoBack.value = !!history.state?.back
@@ -440,38 +737,50 @@ onMounted(() => {
     userId.value = route.params.userId
     albumId.value = route.params.albumId
   }
-  currentImages.value = 1
   if (userId.value) fetchUserInfo(userId.value)
-  fetchImagesInAlbum(albumId.value)
+  if (view.value === 'notes') loadNotesNext(true)
+  else loadMediaNext(true)
+  nextTick(setupObservers)
+})
+
+onBeforeUnmount(() => {
+  heroObserver?.disconnect()
+  loadObserver?.disconnect()
+  document.body.style.overflow = ''
 })
 </script>
 
 <style scoped>
-/* 沉浸暗色画廊：深底突出照片，吸顶毛玻璃栏 */
 .public-album-detail {
   background: #0a0c10;
   min-height: calc(100vh - 104px);
   color: #e8eaed;
-  padding-bottom: 24px;
 }
 
+.public-album-detail.with-tabs {
+  padding-bottom: 84px;
+}
+
+/* 紧凑吸顶栏 */
 .album-bar {
-  position: sticky;
+  position: fixed;
   top: 60px;
-  z-index: 50;
-  background: rgba(10, 12, 16, 0.88);
+  left: 0;
+  right: 0;
+  z-index: 80;
+  background: rgba(10, 12, 16, 0.9);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 .bar-inner {
-  max-width: 1200px;
+  max-width: 1100px;
   margin: 0 auto;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 16px;
+  padding: 9px 16px;
 }
 
 .bar-back {
@@ -480,7 +789,7 @@ onMounted(() => {
   height: 36px;
   border: none;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.1);
   color: #e8eaed;
   font-size: 16px;
   display: flex;
@@ -491,7 +800,7 @@ onMounted(() => {
 }
 
 .bar-back:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .bar-info {
@@ -514,45 +823,150 @@ onMounted(() => {
   color: #9aa3b2;
   margin-top: 2px;
   display: flex;
-  align-items: center;
   gap: 6px;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.bar-meta span {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .bar-meta .dot {
   color: #4b5563;
-  flex-shrink: 0;
 }
 
-.view-switch {
+.bar-filter,
+.filter-btn {
   flex-shrink: 0;
-}
-
-.view-switch :deep(.ant-radio-button-wrapper) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 17px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e8eaed;
   font-size: 13px;
+  cursor: pointer;
+  transition: background 0.2s;
 }
 
+.bar-filter:hover,
+.filter-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* 头图 */
+.album-hero {
+  position: relative;
+  max-width: 1100px;
+  margin: 0 auto;
+  height: 480px;
+  overflow: hidden;
+  background: linear-gradient(160deg, #16233a 0%, #0d1420 60%, #0a0c10 100%);
+}
+
+.hero-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.hero-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0.1) 40%, rgba(10, 12, 16, 0.85) 100%);
+}
+
+.hero-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px;
+  z-index: 2;
+}
+
+.hero-share {
+  width: 38px;
+  height: 38px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.hero-share:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.hero-content {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 24px;
+  z-index: 2;
+}
+
+.hero-title {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #fff;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+  word-break: break-word;
+}
+
+.hero-stats {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.hero-stats i {
+  font-style: normal;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.hero-owner {
+  margin-top: 6px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+/* 内容列 */
 .album-body {
-  max-width: 1200px;
+  max-width: 1100px;
   margin: 0 auto;
   padding: 0 16px;
 }
 
-.toolbar {
+.content-toolbar {
   display: flex;
-  justify-content: flex-end;
-  margin: 14px 0 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 16px 0 12px;
 }
 
-.sort-select {
-  width: 118px;
+.content-count {
+  font-size: 13px;
+  color: #9aa3b2;
 }
 
 .access-gate {
@@ -578,110 +992,353 @@ onMounted(() => {
   color: #faad14;
 }
 
-/* 图片列表：暗底 + 圆角卡片 + 悬停微动效 */
-.wf-card {
-  overflow: hidden;
-  border-radius: 10px;
-  cursor: pointer;
-  transition: transform 0.3s ease, filter 0.3s ease;
+.empty-block {
+  padding: 60px 0;
 }
 
-.wf-card:hover {
-  transform: translateY(-2px);
-  filter: brightness(1.06);
-}
-
-.wf-card :deep(.ant-image),
-.grid-cell :deep(.ant-image) {
-  width: 100%;
-  height: 100%;
-}
-
-.wf-card :deep(img),
-.grid-cell :deep(img),
-.grid-cell-image {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.image-grid {
+/* 媒体宫格 */
+.media-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  gap: 6px;
 }
 
 .grid-cell {
   position: relative;
   aspect-ratio: 1 / 1;
   overflow: hidden;
-  border-radius: 10px;
-  cursor: pointer;
+  border-radius: 8px;
   background: #161a21;
-  transition: transform 0.3s ease, filter 0.3s ease;
 }
 
 .grid-cell:hover {
-  transform: translateY(-2px);
-  filter: brightness(1.06);
+  filter: brightness(1.08);
 }
 
-.pagination {
-  margin-top: 20px;
-  text-align: center;
+/* 大图流 */
+.large-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
-/* 平板 768-1199：吸顶栏单行紧凑，瀑布流 3 列由 breakpoints 768 档负责 */
+.large-cell {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #161a21;
+}
+
+/* 日期分组 */
+.day-group + .day-group {
+  margin-top: 22px;
+}
+
+.day-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #c9cfda;
+  padding: 8px 2px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  margin-bottom: 12px;
+}
+
+.day-group .media-grid {
+  margin-bottom: 0;
+}
+
+/* 手记流 */
+.note-group + .note-group {
+  margin-top: 22px;
+}
+
+.note-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 10px;
+}
+
+.note-text {
+  margin: 0 0 10px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #e8eaed;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.note-thumbs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 6px;
+}
+
+.note-thumb {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #161a21;
+}
+
+/* 累计加载 */
+.load-sentinel {
+  height: 1px;
+}
+
+.load-more {
+  display: flex;
+  justify-content: center;
+  padding: 18px 0 8px;
+}
+
+/* 底部 Tab */
+.album-tabs {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 90;
+  display: flex;
+  background: rgba(13, 16, 22, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-bottom: env(safe-area-inset-bottom, 0);
+}
+
+.tab-item {
+  flex: 1;
+  min-height: 56px;
+  border: none;
+  background: transparent;
+  color: #8b93a3;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.tab-item .anticon {
+  font-size: 20px;
+}
+
+.tab-item.active {
+  color: #4c9aff;
+}
+
+/* 筛选抽屉 */
+.fd-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+
+.fd-fade-enter-active,
+.fd-fade-leave-active {
+  transition: opacity 0.22s ease;
+}
+
+.fd-fade-enter-active .fd-panel,
+.fd-fade-leave-active .fd-panel {
+  transition: transform 0.22s ease;
+}
+
+.fd-fade-enter-from,
+.fd-fade-leave-to {
+  opacity: 0;
+}
+
+.fd-fade-enter-from .fd-panel,
+.fd-fade-leave-to .fd-panel {
+  transform: translateY(100%);
+}
+
+.fd-mask {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.fd-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 78vh;
+  overflow-y: auto;
+  background: #14181f;
+  border-radius: 16px 16px 0 0;
+  padding: 8px 16px calc(20px + env(safe-area-inset-bottom, 0));
+}
+
+.fd-handle {
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.2);
+  margin: 6px auto 10px;
+}
+
+.fd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.fd-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #f5f7fa;
+}
+
+.fd-close {
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: #c9cfda;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.fd-section {
+  padding: 12px 0 4px;
+}
+
+.fd-label {
+  font-size: 13px;
+  color: #8b93a3;
+  margin-bottom: 10px;
+}
+
+.fd-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.fd-opts-col {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+.fd-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 19px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #c9cfda;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.fd-opt-row {
+  width: 100%;
+  border-radius: 10px;
+}
+
+.fd-opt.on {
+  background: rgba(76, 154, 255, 0.16);
+  border-color: rgba(76, 154, 255, 0.65);
+  color: #7db4ff;
+}
+
+/* 平板 768-1199 */
 @media screen and (min-width: 768px) and (max-width: 1199.98px) {
-  .bar-inner {
-    padding: 10px 14px;
-    gap: 12px;
+  .album-hero {
+    height: 420px;
+  }
+
+  .hero-title {
+    font-size: 26px;
   }
 
   .album-body {
     padding: 0 14px;
   }
 
-  .image-grid {
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 8px;
+  .media-grid {
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   }
 }
 
 /* H5 / 小屏 */
 @media screen and (max-width: 767.98px) {
-  .bar-inner {
-    padding: 10px 12px;
-    gap: 10px;
+  .album-hero {
+    max-width: 100%;
+    height: 52vh;
+  }
+
+  .hero-title {
+    font-size: 23px;
+  }
+
+  .hero-stats {
+    font-size: 13px;
+  }
+
+  .hero-content {
+    padding: 18px 16px;
   }
 
   .album-body {
     padding: 0 10px;
   }
 
+  .bar-inner {
+    padding: 8px 12px;
+    gap: 10px;
+  }
+
   .bar-title {
     font-size: 15px;
   }
 
-  .view-switch :deep(.ant-radio-button-wrapper) {
-    padding: 0 8px;
-    font-size: 12px;
+  .bar-filter span,
+  .filter-btn span {
+    display: none;
   }
 
-  .image-grid {
-    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-    gap: 6px;
+  .bar-filter,
+  .filter-btn {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
   }
 
-  .toolbar {
-    margin: 12px 0 10px;
+  .media-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+
+  .note-thumb {
+    border-radius: 6px;
   }
 }
 
 @media screen and (max-width: 400px) {
-  .image-grid {
-    grid-template-columns: repeat(2, 1fr);
+  .hero-title {
+    font-size: 21px;
   }
 
   .bar-meta {

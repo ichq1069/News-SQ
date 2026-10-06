@@ -18,7 +18,7 @@
           <Waterfall v-if="images.length && layout === 'waterfall'" :list="images" row-key="_id" :animationDuration="100" :animationDelay="100" :breakpoints="breakpoints">
             <template #default="{ item, index }">
               <div class="wf-card-img" :style="{ aspectRatio: `${item.width || 1} / ${item.height || 1}` }">
-                <a-image :src="resolveImageUrl(userStore.config.site.url, item.thumb)" :preview="{ visible: false }" @click="setImageInfo(item, index)" />
+                <MediaCell :item="item" @click="setImageInfo(item, index)" />
               </div>
               <div class="image-item-tags">
                 <a-tag v-if="item.album" color="geekblue" class="album-tag" @click.stop="goImageAlbum(item)">图集·{{ item.album.name }}</a-tag>
@@ -30,7 +30,7 @@
           </Waterfall>
           <div v-else-if="images.length && layout === 'grid'" class="image-grid-view">
             <div class="grid-cell" v-for="(item, index) in images" :key="item._id">
-              <a-image class="grid-cell-image" :src="resolveImageUrl(userStore.config.site.url, item.thumb)" :preview="{ visible: false }" @click="setImageInfo(item, index)" />
+              <MediaCell :item="item" @click="setImageInfo(item, index)" />
               <div class="image-item-tags">
                 <a-tag v-if="item.album" color="geekblue" class="album-tag" @click.stop="goImageAlbum(item)">图集·{{ item.album.name }}</a-tag>
                 <a-tag v-for="tag in item.tags" :key="tag" size="small" @click="clickTag(tag)">
@@ -41,7 +41,7 @@
           </div>
           <div v-else-if="images.length && layout === 'list'" class="image-list-view">
             <div class="list-row" v-for="(item, index) in images" :key="item._id">
-              <a-image class="list-thumb" :src="resolveImageUrl(userStore.config.site.url, item.thumb)" :preview="{ visible: false }" @click="setImageInfo(item, index)" />
+              <MediaCell class="list-thumb" :item="item" @click="setImageInfo(item, index)" />
               <div class="list-meta">
                 <div class="list-meta-type">{{ imageStoreType[item.type] || item.type }}</div>
                 <div class="image-item-tags">
@@ -135,6 +135,7 @@ import { Waterfall } from 'vue-waterfall-plugin-next'
 import 'vue-waterfall-plugin-next/dist/style.css'
 import erro404 from '@/assets/404.svg'
 import ImageInfoModal from '@/components/ImageInfoModal.vue'
+import MediaCell from '@/components/MediaCell.vue'
 
 const userStore = useUserStore()
 const router = useRouter()
@@ -385,17 +386,6 @@ onMounted(() => {
   gap: 6px;
 }
 
-.grid-cell-image {
-  width: 100%;
-}
-
-.grid-cell-image :deep(.ant-image),
-.grid-cell-image :deep(img) {
-  width: 100%;
-  height: auto;
-  display: block;
-}
-
 .image-list-view {
   display: flex;
   flex-direction: column;
@@ -414,6 +404,7 @@ onMounted(() => {
 
 .list-thumb {
   width: 96px;
+  height: 64px;
   flex: none;
 }
 

@@ -86,7 +86,7 @@
                     @click.stop
                     @change="toggleSelect(image)"
                   />
-                  <a-image v-if="!manageMode" :src="resolveImageUrl(userStore.config.site.url, image.thumb)" :preview="{ visible: false }" @click="showImageInfo(image)" />
+                  <MediaCell v-if="!manageMode" :item="image" @click="showImageInfo(image)" />
                   <img v-else :src="resolveImageUrl(userStore.config.site.url, image.thumb)" :alt="image.filename" class="cover-img" />
                 </div>
               </template>
@@ -266,6 +266,7 @@ import { useUserStore } from '@/stores/user'
 import axios from '@/stores/axios'
 import { encodeAlbumId } from '@/stores/url'
 import ImageInfoModal from '@/components/ImageInfoModal.vue'
+import MediaCell from '@/components/MediaCell.vue'
 
 const userStore = useUserStore()
 const loadingImages = ref(false)

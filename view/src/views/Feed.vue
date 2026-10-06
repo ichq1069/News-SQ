@@ -32,7 +32,7 @@
           <div v-for="item in feedImages" :key="item._id" class="feed-item">
             <a-card hoverable size="small">
               <template #cover>
-                <a-image :src="resolveImageUrl(userStore.config.site.url, item.thumb)" :preview="{ visible: false }" @click="showPreview(item)" />
+                <MediaCell :item="item" @click="showPreview(item)" />
               </template>
               <a-card-meta>
                 <template #title>
@@ -60,6 +60,7 @@ import { message } from 'ant-design-vue'
 import axios from '@/stores/axios'
 import { useUserStore } from '@/stores/user'
 import { resolveImageUrl } from '@/stores/formatDate'
+import MediaCell from '@/components/MediaCell.vue'
 
 const router = useRouter()
 const userStore = useUserStore()
