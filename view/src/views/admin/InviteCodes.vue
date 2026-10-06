@@ -5,7 +5,7 @@
       <a-button @click="handleExport" :disabled="!codes.length">导出邀请码</a-button>
     </div>
     <a-spin :spinning="loading">
-      <el-table :data="codes" :scrollbar-always-on="true" fit>
+      <el-table :data="codes" :scrollbar-always-on="true" fit :scroll="{ x: true }">
         <el-table-column prop="code" label="邀请码" />
         <el-table-column prop="status" label="状态">
           <template #default="{ row }">
@@ -171,5 +171,33 @@ onMounted(fetchCodes)
   margin-top: 20px;
   display: flex;
   justify-content: flex-end;
+}
+
+@media (min-width: 768px) and (max-width: 1199.98px) {
+  .invite-codes {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .invite-codes {
+    padding: 12px 10px;
+  }
+
+  .header {
+    justify-content: stretch;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .header .ant-btn {
+    flex: 1;
+    min-height: 40px;
+  }
+
+  .pagination {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
 }
 </style>

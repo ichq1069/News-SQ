@@ -194,9 +194,10 @@ const handleResetSubmit = async () => {
   max-width: 400px;
 }
 
-@media screen and (max-width: 768px) {
+@media screen and (max-width: 767.98px) {
   .reset-card {
-    width: 350px;
+    width: calc(100% - 24px);
+    max-width: 400px;
   }
 }
 </style>

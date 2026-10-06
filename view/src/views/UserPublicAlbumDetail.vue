@@ -175,7 +175,7 @@ watch(layout, (val) => localStorage.setItem(LAYOUT_KEY, val))
 const breakpoints = {
   1920: { rowPerView: 5 },
   1200: { rowPerView: 4 },
-  800: { rowPerView: 3 },
+  768: { rowPerView: 3 },
   500: { rowPerView: 2 }
 }
 
@@ -632,8 +632,25 @@ onMounted(() => {
   text-align: center;
 }
 
+/* 平板 768-1199：吸顶栏单行紧凑，瀑布流 3 列由 breakpoints 768 档负责 */
+@media screen and (min-width: 768px) and (max-width: 1199.98px) {
+  .bar-inner {
+    padding: 10px 14px;
+    gap: 12px;
+  }
+
+  .album-body {
+    padding: 0 14px;
+  }
+
+  .image-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 8px;
+  }
+}
+
 /* H5 / 小屏 */
-@media screen and (max-width: 768px) {
+@media screen and (max-width: 767.98px) {
   .bar-inner {
     padding: 10px 12px;
     gap: 10px;

@@ -64,7 +64,23 @@ onMounted(fetchStats)
   width: 100%;
 }
 
-@media screen and (max-width: 768px) {
+/* 平板 768-1199：统计卡三列 */
+@media screen and (min-width: 768px) and (max-width: 1199.98px) {
+  .dashboard {
+    padding: 16px;
+  }
+
+  .ant-row-item {
+    width: calc(33.333% - 16px);
+  }
+}
+
+/* 手机 <768：统计卡两列 */
+@media screen and (max-width: 767.98px) {
+  .dashboard {
+    padding: 12px 10px;
+  }
+
   .ant-row-item {
     width: calc(50% - 16px);
   }

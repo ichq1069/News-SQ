@@ -1244,4 +1244,40 @@ p {
 :deep(.ant-collapse-content-box) {
   background: rgb(255, 255, 255);
 }
+
+@media (min-width: 768px) and (max-width: 1199.98px) {
+  .config-container {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .config-container {
+    padding: 12px 10px;
+  }
+
+  .proxy-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .proxy-actions .ant-btn {
+    min-height: 40px;
+  }
+
+  .parse-rule {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .parse-rule .ant-btn {
+    min-height: 40px;
+  }
+
+  .notion-table {
+    display: block;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+}
 </style>

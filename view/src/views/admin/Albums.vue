@@ -16,7 +16,7 @@
       <a-button type="primary" @click="showCreateModal">新建相册</a-button>
     </div>
     <a-spin :spinning="loading">
-      <el-table :data="albums" :scrollbar-always-on="true" fit>
+      <el-table :data="albums" :scrollbar-always-on="true" fit :scroll="{ x: true }">
         <el-table-column prop="name" label="相册名称" />
         <el-table-column label="所属用户">
           <template #default="{ row }">
@@ -257,9 +257,43 @@ onMounted(fetchAlbums)
   margin: 0 10px 10px 0;
 }
 
-@media (max-width: 768px) {
+@media (min-width: 768px) and (max-width: 1199.98px) {
+  .admin-albums {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .admin-albums {
+    padding: 12px 10px;
+  }
+
+  .search-area {
+    justify-content: stretch;
+    gap: 8px;
+  }
+
   .ant-input-search {
     width: 100%;
+    margin: 0;
+  }
+
+  .search-area .ant-btn {
+    width: 100%;
+    min-height: 40px;
+  }
+
+  .pagination {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .pagination :deep(.ant-pagination-item),
+  .pagination :deep(.ant-pagination-prev),
+  .pagination :deep(.ant-pagination-next) {
+    min-height: 40px;
+    min-width: 40px;
+    line-height: 38px;
   }
 }
 </style>

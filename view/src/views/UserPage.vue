@@ -182,4 +182,36 @@ onMounted(() => {
   margin-top: 20px;
   text-align: center;
 }
+
+/* 手机 <768 */
+@media (max-width: 767.98px) {
+  .user-page {
+    padding: 14px 12px;
+  }
+
+  .user-profile {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .album-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 10px;
+  }
+
+  .album-item .ant-card-cover {
+    height: 100px;
+  }
+
+  .none-cover {
+    line-height: 100px;
+  }
+
+  .pagination :deep(.ant-btn),
+  .pagination :deep(.ant-pagination-item) {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}
 </style>

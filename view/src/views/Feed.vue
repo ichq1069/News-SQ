@@ -191,4 +191,32 @@ onMounted(() => {
 .loading-more {
   margin-top: 16px;
 }
+
+/* 平板 768-1199 */
+@media (min-width: 768px) and (max-width: 1199.98px) {
+  .feed-container {
+    padding: 20px 16px;
+  }
+}
+
+/* 手机 <768 */
+@media (max-width: 767.98px) {
+  .feed-container {
+    padding: 14px 12px;
+  }
+
+  .followed-grid,
+  .feed-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 10px;
+  }
+
+  .followed-cover {
+    height: 96px;
+  }
+
+  .loading-more :deep(.ant-btn) {
+    min-height: 40px;
+  }
+}
 </style>

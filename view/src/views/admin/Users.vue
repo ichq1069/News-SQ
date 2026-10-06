@@ -5,7 +5,7 @@
       <a-button type="primary" @click="showCreateModal">创建用户</a-button>
     </div>
     <a-spin :spinning="loading">
-      <el-table :data="users" :scrollbar-always-on="true" fit>
+      <el-table :data="users" :scrollbar-always-on="true" fit :scroll="{ x: true }">
         <el-table-column prop="username" label="用户名" fixed />
         <el-table-column prop="name" label="IP地址">
           <template #default="{ row }">
@@ -347,5 +347,46 @@ onMounted(() => {
 .ant-input-search {
   width: 200px;
   margin-right: 10px;
+}
+
+@media (min-width: 768px) and (max-width: 1199.98px) {
+  .users {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .users {
+    padding: 12px 10px;
+  }
+
+  .header {
+    justify-content: stretch;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .header .ant-input-search {
+    width: 100%;
+    margin-right: 0;
+  }
+
+  .header .ant-btn {
+    width: 100%;
+    min-height: 40px;
+  }
+
+  .pagination {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .pagination :deep(.ant-pagination-item),
+  .pagination :deep(.ant-pagination-prev),
+  .pagination :deep(.ant-pagination-next) {
+    min-height: 40px;
+    min-width: 40px;
+    line-height: 38px;
+  }
 }
 </style>

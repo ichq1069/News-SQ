@@ -4,7 +4,7 @@
       <a-button type="primary" @click="showCreateModal">新建存储组</a-button>
     </div>
     <a-spin :spinning="loading">
-      <el-table :data="groups" :scrollbar-always-on="true" fit>
+      <el-table :data="groups" :scrollbar-always-on="true" fit :scroll="{ x: true }">
         <el-table-column prop="name" label="组名" />
         <el-table-column label="绑定存储源">
           <template #default="{ row }">
@@ -197,5 +197,26 @@ onMounted(() => {
 .tips {
   margin-top: 16px;
   color: rgba(0, 0, 0, 0.45);
+}
+
+@media (min-width: 768px) and (max-width: 1199.98px) {
+  .storage-groups {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .storage-groups {
+    padding: 12px 10px;
+  }
+
+  .header {
+    justify-content: stretch;
+  }
+
+  .header .ant-btn {
+    width: 100%;
+    min-height: 40px;
+  }
 }
 </style>

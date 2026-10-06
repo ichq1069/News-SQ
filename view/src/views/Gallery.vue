@@ -1,16 +1,16 @@
 <template>
   <div class="gallery-container">
-    <div style="margin-bottom: 20px; text-align: center;">
-      <a-radio-group v-model:value="viewMode" button-style="solid" style="margin-right: 12px;">
+    <div class="gallery-toolbar">
+      <a-radio-group v-model:value="viewMode" button-style="solid">
         <a-radio-button value="images">单图</a-radio-button>
         <a-radio-button value="albums">图集</a-radio-button>
       </a-radio-group>
-      <a-radio-group v-if="viewMode === 'images'" v-model:value="layout" button-style="solid" style="margin-right: 12px;">
+      <a-radio-group v-if="viewMode === 'images'" v-model:value="layout" button-style="solid">
         <a-radio-button value="waterfall">瀑布流</a-radio-button>
         <a-radio-button value="grid">网格</a-radio-button>
         <a-radio-button value="list">列表</a-radio-button>
       </a-radio-group>
-      <a-select v-if="viewMode === 'images'" v-model:value="searchTags" mode="tags" style="width: 300px;" placeholder="按标签搜索" @change="handleTagSearch" />
+      <a-select v-if="viewMode === 'images'" v-model:value="searchTags" mode="tags" class="tag-search" placeholder="按标签搜索" @change="handleTagSearch" />
     </div>
     <div class="gallery-content">
       <div v-if="viewMode === 'images'" class="images-view">
@@ -223,7 +223,8 @@ const breakpoints = {
   1200: {
     rowPerView: 4
   },
-  800: {
+  // 768 与全站平板档对齐：768-1199 三列，手机两列
+  768: {
     rowPerView: 3
   },
   500: {
@@ -528,5 +529,77 @@ onMounted(() => {
 .album-actions {
   margin-top: 8px;
   text-align: right;
+}
+
+/* 顶部工具栏：radio + 标签搜索，窄屏换行 */
+.gallery-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.gallery-toolbar .tag-search {
+  width: 300px;
+}
+
+/* 平板 768-1199 */
+@media (min-width: 768px) and (max-width: 1199.98px) {
+  .gallery-container {
+    padding: 20px 16px;
+  }
+}
+
+/* 手机 <768 */
+@media (max-width: 767.98px) {
+  .gallery-container {
+    padding: 12px 10px;
+  }
+
+  .gallery-toolbar {
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+
+  .gallery-toolbar .tag-search {
+    width: 100%;
+  }
+
+  .gallery-toolbar :deep(.ant-radio-button-wrapper) {
+    height: 36px;
+    line-height: 34px;
+    font-size: 13px;
+  }
+
+  .image-grid-view,
+  .album-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 10px;
+  }
+
+  .list-row {
+    gap: 10px;
+    padding: 8px 10px;
+  }
+
+  .list-thumb,
+  .list-thumb :deep(img) {
+    width: 76px;
+    height: 56px;
+  }
+
+  .album-cover {
+    height: 120px;
+  }
+
+  .album-toolbar {
+    justify-content: stretch;
+  }
+
+  .loading-more {
+    height: 40px;
+    line-height: 40px;
+  }
 }
 </style>

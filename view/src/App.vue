@@ -93,7 +93,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, watch, computed } from 'vue'
+import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { APP_VERSION } from './version.js'
 
@@ -123,6 +123,16 @@ const router = useRouter()
 const userStore = useUserStore()
 const selectedKeys = ref(['home'])
 const isMenuActive = ref(false)
+
+// 抽屉打开时锁定背景滚动，关闭后恢复
+watch(isMenuActive, (active) => {
+  if (typeof document === 'undefined') return
+  document.body.style.overflow = active ? 'hidden' : ''
+})
+onUnmounted(() => {
+  if (typeof document !== 'undefined') document.body.style.overflow = ''
+})
+
 // /user/ 分享页与个人主页：隐藏侧边栏，作为独立单页展示
 const isStandalone = computed(() => route.path.startsWith('/user/'))
 const userIp = ref({
@@ -209,6 +219,8 @@ const handleOAuthCallback = () => {
 }
 
 watch(() => route.path, async (newPath) => {
+  // 路由切换关闭移动端抽屉
+  isMenuActive.value = false
   // 获取真实IP
   await getIpAddress((ip) => {
     try {
@@ -327,8 +339,8 @@ onMounted(async () => {
   height: 60px;
 }
 
-/* 移动端 */
-@media (max-width: 768px) {
+/* 平板及以下：侧栏收起为抽屉 */
+@media (max-width: 1199.98px) {
   .menu {
     position: fixed;
     top: 60px;

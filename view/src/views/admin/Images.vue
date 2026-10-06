@@ -34,7 +34,7 @@
       />
     </a-modal>
     <a-spin :spinning="loading">
-      <el-table :data="images" :scrollbar-always-on="true" fit>
+      <el-table :data="images" :scrollbar-always-on="true" fit :scroll="{ x: true }">
         <el-table-column label="预览" fixed>
           <template #default="{ row }">
             <a-image :src="resolveImageUrl(userStore.config.site.url, row.thumb)" :fallback="resolveImageUrl(userStore.config.site.url, row.url)" :preview="{
@@ -411,5 +411,47 @@ onMounted(() => {
 .batch-hint {
   color: #888;
   font-size: 12px;
+}
+
+@media (min-width: 768px) and (max-width: 1199.98px) {
+  .images {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .images {
+    padding: 12px 10px;
+  }
+
+  /* 筛选控件纵向堆叠：flex-basis 覆盖行内宽度 */
+  .header > * {
+    flex: 0 0 100%;
+    margin-right: 0 !important;
+    width: auto !important;
+  }
+
+  .batch-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .batch-bar .ant-btn {
+    width: 100%;
+    min-height: 40px;
+  }
+
+  .pagination {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .pagination :deep(.ant-pagination-item),
+  .pagination :deep(.ant-pagination-prev),
+  .pagination :deep(.ant-pagination-next) {
+    min-height: 40px;
+    min-width: 40px;
+    line-height: 38px;
+  }
 }
 </style>

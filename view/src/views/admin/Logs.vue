@@ -20,7 +20,7 @@
       </a-form>
     </div>
     <a-spin :spinning="loading">
-      <el-table :data="logs" :scrollbar-always-on="true" fit>
+      <el-table :data="logs" :scrollbar-always-on="true" fit :scroll="{ x: true }">
         <el-table-column label="用户名" fixed>
           <template #default="{ row }">
             {{ row?.user?.username || '游客' }}
@@ -334,7 +334,17 @@ const handleClearAll = async () => {
   margin-right: 0;
 }
 
-@media (max-width: 768px) {
+@media (min-width: 768px) and (max-width: 1199.98px) {
+  .logs-container {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .logs-container {
+    padding: 12px 10px;
+  }
+
   .ant-card {
     width: 100%;
     margin-top: 10px;
@@ -342,19 +352,25 @@ const handleClearAll = async () => {
   }
 
   .ant-form {
-    justify-content: center;
+    justify-content: flex-start;
   }
 
   .ant-form-item {
     width: 100%;
+    margin-right: 0;
   }
 
   .search-button {
     margin-top: 10px;
   }
 
-  .range-picker {
-    display: none;
+  .search-button .ant-btn {
+    min-height: 40px;
+    margin-bottom: 8px;
+  }
+
+  .ant-pagination {
+    justify-content: center;
   }
 }
 </style>

@@ -986,4 +986,63 @@ onMounted(() => {
   color: rgba(0, 0, 0, 0.45);
   font-size: 12px;
 }
+
+/* 平板 768-1199 */
+@media (min-width: 768px) and (max-width: 1199.98px) {
+  .my-images {
+    padding: 16px;
+  }
+}
+
+/* 手机 <768 */
+@media (max-width: 767.98px) {
+  .my-images {
+    padding: 12px 10px;
+  }
+
+  .album-list-overview,
+  .image-grid,
+  .image-select-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 12px;
+  }
+
+  .album-list-overview .ant-card {
+    width: 100%;
+    display: block;
+    margin-right: 0;
+  }
+
+  .card-title {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .album-heading {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .manage-toolbar {
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .manage-toolbar :deep(.ant-btn),
+  .heading-actions :deep(.ant-btn),
+  .pagination :deep(.ant-btn),
+  .image-item :deep(.ant-dropdown-trigger) {
+    min-height: 40px;
+  }
+
+  :deep(.ant-card-cover),
+  :deep(.ant-image-img) {
+    height: 120px;
+  }
+
+  .request-item {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+}
 </style>

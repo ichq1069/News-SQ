@@ -136,13 +136,15 @@ const handleBind = (type) => {
   width: 14px;
 }
 
-@media screen and (max-width: 768px) {
+@media screen and (max-width: 767.98px) {
   .login-box {
-    width: 370px;
+    width: calc(100% - 24px);
+    max-width: 400px;
   }
 
   .ant-btn {
     margin-left: 5px;
+    min-height: 40px;
   }
 }
 </style>
