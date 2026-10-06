@@ -84,7 +84,7 @@
       <div :class="['content', selectedKeys, { standalone: isStandalone }]">
         <router-view />
       </div>
-      <div class="footer">
+      <div v-if="!isSharePage" class="footer">
         All rights reserved © {{ year }} {{ appVersion }}
         <a-button class="goLink" type="link" href="https://github.com/setube/stb" target="_blank">Stb</a-button>
       </div>
@@ -135,6 +135,8 @@ onUnmounted(() => {
 
 // /user/ 分享页与个人主页：隐藏侧边栏，作为独立单页展示
 const isStandalone = computed(() => route.path.startsWith('/user/'))
+// 分享页自带底部 Tab，隐藏全局版权页脚避免互相遮挡
+const isSharePage = computed(() => ['UserPublicAlbumDetail', 'PublicAlbumShortLink'].includes(String(route.name)))
 const userIp = ref({
   ipv4: '',
   ipv6: ''

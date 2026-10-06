@@ -25,19 +25,20 @@
       <!-- 头图：封面背景 + 渐变遮罩 + 统计叠加 -->
       <section v-if="!accessDenied" ref="heroRef" class="album-hero">
         <img
-          v-if="heroBg && !heroBgFailed"
+          v-if="heroBg"
           class="hero-img"
           :src="heroBg"
           alt=""
-          @error="heroBgFailed = true"
+          @error="markHeroFailed"
         />
         <div class="hero-shade"></div>
         <div class="hero-top">
           <button v-if="canGoBack" class="bar-back" type="button" aria-label="返回" @click="router.go(-1)">
             <ArrowLeftOutlined />
           </button>
-          <button class="hero-share" type="button" aria-label="分享" @click="copyShareLink">
-            <ShareAltOutlined />
+          <button class="hero-more" type="button" aria-label="更多" @click="copyShareLink">
+            <MoreOutlined />
+            <span>更多</span>
           </button>
         </div>
         <div class="hero-content">
@@ -270,7 +271,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { message, theme } from 'ant-design-vue'
 import {
   ArrowLeftOutlined,
-  ShareAltOutlined,
+  MoreOutlined,
   FilterOutlined,
   CheckOutlined,
   CloseOutlined,
@@ -556,15 +557,28 @@ const handleLightboxEnd = async () => {
   if (appended && lightboxIndex.value === endedAt) lightboxIndex.value += 1
 }
 
-// 头图背景：封面 → 首图 → 渐变回退
-const heroBgFailed = ref(false)
-const heroBg = computed(() => {
+// 头图背景候选：封面大图 → 封面缩略图 → 首图 → 首条手记图，逐个尝试直至加载成功
+// （历史数据封面可能是直连失败的远程地址，失败后自动降级并保留渐变兜底）
+const heroFailedUrls = ref(new Set())
+const heroCandidates = computed(() => {
   const cover = album.value?.coverImage
-  const coverUrl = cover && typeof cover === 'object' ? cover.url : ''
-  const first = mediaItems.value[0]?.url || noteItems.value[0]?.url || ''
-  return resolveImageUrl(userStore.config?.site?.url, coverUrl || first)
+  const coverObj = cover && typeof cover === 'object' ? cover : null
+  const raw = [
+    coverObj?.url,
+    coverObj?.thumb,
+    mediaItems.value[0]?.url,
+    noteItems.value[0]?.url
+  ].filter(Boolean)
+  const resolved = raw.map(u => resolveImageUrl(userStore.config?.site?.url, u))
+  return [...new Set(resolved)]
 })
-watch(heroBg, () => { heroBgFailed.value = false })
+const heroBg = computed(() => heroCandidates.value.find(u => !heroFailedUrls.value.has(u)) || '')
+const markHeroFailed = () => {
+  if (!heroBg.value) return
+  const next = new Set(heroFailedUrls.value)
+  next.add(heroBg.value)
+  heroFailedUrls.value = next
+}
 
 const albumName = computed(() => album.value?.name || accessInfo.value?.albumName || '...')
 
@@ -891,23 +905,24 @@ onBeforeUnmount(() => {
   z-index: 2;
 }
 
-.hero-share {
-  width: 38px;
-  height: 38px;
+.hero-more {
+  height: 36px;
+  padding: 0 14px;
   border: none;
-  border-radius: 50%;
+  border-radius: 18px;
   background: rgba(255, 255, 255, 0.16);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   color: #fff;
-  font-size: 17px;
-  display: flex;
+  font-size: 14px;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 6px;
   cursor: pointer;
   transition: background 0.2s;
 }
 
-.hero-share:hover {
+.hero-more:hover {
   background: rgba(255, 255, 255, 0.3);
 }
 
