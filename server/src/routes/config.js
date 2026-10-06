@@ -5,7 +5,7 @@ import https from 'https'
 import path from 'path'
 import { auth } from '../middleware/auth.js'
 import { checkRole } from '../middleware/checkRole.js'
-import { Config } from '../models/Config.js'
+import { Config, SOURCE_TYPES } from '../models/Config.js'
 import { testStorageSource } from '../utils/storageTest.js'
 import { checkConnection, ensureDatabaseColumns, getNotionContext } from '../services/notion.js'
 import sharp from 'sharp'
@@ -81,9 +81,7 @@ const STORAGE_REQUIRED = {
   ftp: ['host', 'username'],
   webdav: ['url'],
   telegram: ['botToken', 'chatId'],
-  github: ['token', 'owner', 'repo'],
-  // Notion 源凭据复用全局 Notion 集成配置，存储源本身无需独立凭证
-  notion: []
+  github: ['token', 'owner', 'repo']
 }
 
 // 校验存储源列表：非空、名称唯一、凭证完整、默认源必须启用
@@ -96,6 +94,10 @@ const validateStorageSources = (storage) => {
   for (const source of sources) {
     if (!source || !source.name || !source.type) {
       return '存储源的名称与类型不能为空'
+    }
+    // notion 文件存储已下线：遗留源允许保留与删除，新建类型白名单拒绝
+    if (source.type !== 'notion' && !SOURCE_TYPES.includes(source.type)) {
+      return `存储源类型不受支持：${source.type}`
     }
     if (names.has(source.name)) {
       return `存储源名称重复：${source.name}`
@@ -115,6 +117,9 @@ const validateStorageSources = (storage) => {
   const defaultSource = sources.find(s => s.id === storage.defaultSourceId && s.enabled)
   if (!defaultSource) {
     return '默认存储源必须指向一个启用中的存储源'
+  }
+  if (defaultSource.type === 'notion') {
+    return '默认存储源类型已下线，请切换为其他存储源'
   }
   return ''
 }
@@ -181,6 +186,9 @@ router.patch('/config/default-source', auth, checkRole(['admin']), async (req, r
     const source = sources.find(s => s.id === sourceId && s.enabled)
     if (!source) {
       return res.status(400).json({ error: '目标存储源不存在或未启用' })
+    }
+    if (source.type === 'notion') {
+      return res.status(400).json({ error: '该存储源类型已下线，请切换为其他存储源' })
     }
     config.storage.defaultSourceId = source.id
     // 同步遗留单存储字段，兼容旧读取路径（与整单保存一致）

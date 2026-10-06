@@ -75,6 +75,10 @@ const imageSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  // 遗留 notion 源回退提示：仅随上传响应返回，save 之后才赋值、不写入数据库
+  storageFallback: {
+    type: String
+  },
   // 来源：upload=手动上传，parse=链接解析存入
   source: {
     type: String,

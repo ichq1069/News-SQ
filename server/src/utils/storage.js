@@ -43,6 +43,17 @@ export const resolveStorage = async (user, config) => {
     // 未迁移的遗留配置：直接使用全局存储
     return { storage: base, sourceId: null }
   }
+  // Notion 文件存储已下线：命中 notion 源时回退本地，随响应返回回退提示
+  if (source.type === 'notion') {
+    const localSource = sources.find(s => s.type === 'local' && s.enabled) || null
+    if (localSource) {
+      const storage = mergeSource(base, localSource)
+      storage.storageFallback = 'local'
+      return { storage, sourceId: localSource.id }
+    }
+    const storage = { ...base, type: 'local', sourceId: null, storageFallback: 'local' }
+    return { storage, sourceId: null }
+  }
   return { storage: mergeSource(base, source), sourceId: source.id }
 }
 

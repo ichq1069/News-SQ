@@ -89,8 +89,7 @@ export const imageStoreType = {
   webdav: 'WebDAV',
   telegram: 'Telegram',
   github: 'GitHub',
-  notion: 'Notion 存储',
-  get: (key) => imageStoreType[key] ?? '本地存储'
+  get: (key) => imageStoreType[key] ?? key
 }
 
 // 图片健康状态

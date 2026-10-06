@@ -162,10 +162,10 @@ const configSchema = new mongoose.Schema({
   storage: {
     type: {
       type: String,
-      enum: ['local', 'oss', 'cos', 'r2', 's3', 'qiniu', 'upyun', 'sftp', 'ftp', 'webdav', 'telegram', 'notion'],
+      enum: ['local', 'oss', 'cos', 'r2', 's3', 'qiniu', 'upyun', 'sftp', 'ftp', 'webdav', 'telegram', 'github'],
       default: 'local'
     },
-    // 多存储源列表，每条含独立凭证
+    // 多存储源列表，每条含独立凭证；type 枚举保留 notion 仅为兼容遗留已下线源的存储与删除
     sources: {
       type: [{
         id: { type: String, required: true },
@@ -845,13 +845,17 @@ const configSchema = new mongoose.Schema({
   }
 }, { timestamps: true })
 
-// 确保至少有一个配置文档，并迁移旧单存储配置
-const SOURCE_TYPES = ['local', 'oss', 'cos', 'r2', 's3', 'qiniu', 'upyun', 'sftp', 'ftp', 'webdav', 'telegram', 'github', 'notion']
+// 确保至少有一个配置文档，并迁移旧单存储配置（SOURCE_TYPES 不含已下线的 notion，遗留顶层类型一并迁移为 local）
+// 可新建的存储源类型白名单（不含已下线的 notion）
+export const SOURCE_TYPES = ['local', 'oss', 'cos', 'r2', 's3', 'qiniu', 'upyun', 'sftp', 'ftp', 'webdav', 'telegram', 'github']
 
 configSchema.statics.initialize = async function () {
   let config = await this.findOne()
   if (!config) {
     config = await this.create({})
+  }
+  if (config.storage.type === 'notion') {
+    config.storage.type = 'local'
   }
   const sources = config.storage.sources || []
   if (sources.length === 0) {

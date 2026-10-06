@@ -142,7 +142,7 @@
             </a-form-item>
             <a-form-item label="默认存储源">
               <a-radio-group :value="formState.storage.defaultSourceId" @change="handleDefaultSourceChange">
-                <a-radio v-for="s in formState.storage.sources" :key="s.id" :value="s.id" :disabled="!s.enabled">{{ s.name }}</a-radio>
+                <a-radio v-for="s in formState.storage.sources" :key="s.id" :value="s.id" :disabled="!s.enabled || s.type === 'notion'">{{ s.name }}<template v-if="s.type === 'notion'">（已下线）</template></a-radio>
               </a-radio-group>
               <p>站点默认存储源，游客、未分组用户以及存储组源失效时使用。选中即切换生效，无需保存。</p>
             </a-form-item>
@@ -445,12 +445,6 @@
                 <a-input v-model:value="activeSource.github.githubPages" placeholder="输入Github Pages, 例如: https://user.github.io" />
               </a-form-item>
             </template>
-            <template v-if="activeSource.type === 'notion'">
-              <a-form-item label="凭据来源">
-                <a-input value="使用「Notion 同步」面板的全局 Integration Token 与 Database ID" disabled />
-                <span class="test-hint">文件经 Notion File Upload 写入，对外以 /api/notion-files/ 稳定链接提供 302 访问；数据库需含「文件」Files 属性</span>
-              </a-form-item>
-            </template>
             <a-form-item label="连接测试">
               <a-space>
                 <a-button type="primary" ghost :loading="testingConnection" @click="handleTestSource">测试当前存储源</a-button>
@@ -749,12 +743,8 @@
                   <span class="proxy-hint">{{ notionMsg }}</span>
                 </div>
                 <div class="proxy-actions">
-                  <a-button @click="backfillNotion" :loading="notionBackfilling">回填存量文件</a-button>
-                  <span class="proxy-hint">把数据库中已有的文件分批导入为图片记录，可反复执行（按内容去重）</span>
-                </div>
-                <div v-if="notionBackfill" class="proxy-hint">
-                  扫描 {{ notionBackfill.scanned }} 个，新建 {{ notionBackfill.created }} 张，跳过 {{ notionBackfill.skipped }} 个，失败 {{ notionBackfill.failures.length }} 个
-                  <span v-for="(f, i) in notionBackfill.failures" :key="i">；{{ f.name }}：{{ f.error }}</span>
+                  <a-button @click="createNotionColumns" :loading="notionColumnsCreating">自动创建属性列</a-button>
+                  <span class="proxy-hint">{{ notionMsg }}</span>
                 </div>
                 <div v-if="notionState.lastCheckAt" class="proxy-hint">
                   上次校验：{{ formatDate(notionState.lastCheckAt) }}
@@ -1037,8 +1027,6 @@ const notionState = ref(null)
 const notionLoading = ref(false)
 const notionTesting = ref(false)
 const notionMsg = ref('')
-const notionBackfill = ref(null)
-const notionBackfilling = ref(false)
 const notionColumnsCreating = ref(false)
 
 // 自动创建缺失属性列：title 列重命名为「文件名」，其余按指引补齐
@@ -1115,44 +1103,6 @@ const copyNotionGuide = async () => {
     message.success('属性列清单已复制')
   } catch {
     message.error('复制失败，请手动选择表格文本')
-  }
-}
-
-// 分批回填 Notion 存量文件：单批 50 个，携带 cursor 连续执行直至 done
-const backfillNotion = async () => {
-  notionBackfilling.value = true
-  notionMsg.value = ''
-  notionBackfill.value = null
-  try {
-    let cursor = null
-    let done = false
-    let rounds = 0
-    const summary = { scanned: 0, created: 0, skipped: 0, failures: [] }
-    while (!done && rounds < 200) {
-      rounds += 1
-      const { data } = await axios.post('/api/admin/notion/backfill',
-        { limit: 50, cursor },
-        { timeout: 300000 }
-      )
-      summary.scanned += data.scanned || 0
-      summary.created += data.created || 0
-      summary.skipped += data.skipped || 0
-      summary.failures.push(...(data.failures || []))
-      done = !!data.done
-      cursor = data.cursor || null
-    }
-    summary.failures = summary.failures.slice(0, 20)
-    notionBackfill.value = summary
-    notionMsg.value = done
-      ? `回填完成：新建 ${summary.created} 张`
-      : `已达批次上限，已新建 ${summary.created} 张，可再次执行继续`
-    if (summary.created > 0) message.success(notionMsg.value)
-    else message.info(notionMsg.value)
-  } catch (error) {
-    notionMsg.value = error.response?.data?.error || error.message || '回填失败'
-    message.error(notionMsg.value)
-  } finally {
-    notionBackfilling.value = false
   }
 }
 

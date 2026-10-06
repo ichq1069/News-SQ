@@ -53,8 +53,11 @@ app.use('/api/parse', parseRoutes)
 // 静态文件服务
 app.use(express.static(path.join(__dirname, '../public')))
 
-// 所有未匹配的路由都返回前端页面
-app.get('*', (req, res) => {
+// 所有未匹配的路由都返回前端页面；API 路径未匹配时按 404 处理（如下线的 /api/notion-files）
+app.get('*', (req, res, next) => {
+  if (req.path.startsWith('/api')) {
+    return res.status(404).json({ error: `Cannot GET ${req.path}` })
+  }
   res.sendFile(path.join(__dirname, '../public/index.html'))
 })
 
