@@ -18,6 +18,7 @@ import { sanitizeTags, TAGS_MAX_COUNT } from '../utils/tags.js'
 import { Config } from '../models/Config.js'
 import { NotionSync } from '../models/NotionSync.js'
 import { getNotionContext, pushImage } from '../services/notion.js'
+import { getCaptureTime } from '../utils/exif.js'
 import sharp from 'sharp'
 import fs from 'fs/promises'
 import path from 'path'
@@ -45,10 +46,19 @@ const statsCache = new NodeCache({ stdTTL: 60 })
 // 多级筛选条件构建：type/tags/albumId/username/dateFrom-dateTo/searchQuery 以 AND 组合
 // 返回 { conditions, notFound }，notFound=true 表示指定用户名不存在（结果必为空）
 const buildImageConditions = async (body = {}) => {
-  const { searchQuery, type, tags, albumId, username, dateFrom, dateTo } = body
+  const { searchQuery, type, tags, albumId, username, dateFrom, dateTo, mediaType } = body
   const conditions = []
   if (type) {
     conditions.push({ type: String(type).trim() })
+  }
+  // 媒体类型筛选（与存储类型 type 相互独立）；无 mediaType 字段的存量记录按图片处理
+  if (mediaType && mediaType !== 'all') {
+    const mt = String(mediaType).trim()
+    if (mt === 'image') {
+      conditions.push({ $or: [{ mediaType: 'image' }, { mediaType: { $exists: false } }, { mediaType: null }] })
+    } else if (mt === 'video') {
+      conditions.push({ mediaType: 'video' })
+    }
   }
   if (tags) {
     const tagList = (Array.isArray(tags) ? tags : String(tags).split(','))
@@ -268,6 +278,36 @@ router.post('/images/facets', auth, checkRole(['admin']), async (req, res) => {
       albums: albums.map(a => ({ _id: String(a._id), name: a.name })),
       types: types.filter(Boolean)
     })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 回填拍摄时间：EXIF 优先，本地文件缺失回退上传时间
+router.post('/images/backfill-captured-at', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const cursor = Image.find({ capturedAt: null }).select('_id filePath createdAt').lean().cursor()
+    let processed = 0
+    let fromExif = 0
+    let fromUpload = 0
+    for await (const doc of cursor) {
+      let capturedAt = null
+      if (doc.filePath) {
+        try {
+          await fs.access(doc.filePath)
+          capturedAt = await getCaptureTime(doc.filePath)
+        } catch { /* 本地文件缺失回退上传时间 */ }
+      }
+      if (capturedAt) {
+        fromExif++
+      } else {
+        capturedAt = doc.createdAt
+        fromUpload++
+      }
+      await Image.updateOne({ _id: doc._id }, { $set: { capturedAt } })
+      processed++
+    }
+    res.json({ processed, fromExif, fromUpload })
   } catch ({ message }) {
     res.status(500).json({ error: message })
   }

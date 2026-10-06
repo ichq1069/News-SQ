@@ -125,6 +125,22 @@ const imageSchema = new mongoose.Schema({
   // 添加备注字段
   remarks: {
     type: String
+  },
+  // 媒体类型：image=图片，video=视频
+  mediaType: {
+    type: String,
+    enum: ['image', 'video'],
+    default: 'image'
+  },
+  // 拍摄时间：EXIF DateTimeOriginal，缺失或视频回退上传时间
+  capturedAt: {
+    type: Date,
+    default: null
+  },
+  // 视频时长（秒），图片为 null
+  duration: {
+    type: Number,
+    default: null
   }
 }, { timestamps: true })
 
@@ -132,6 +148,9 @@ const imageSchema = new mongoose.Schema({
 imageSchema.index({ name: 'text', md5: 'text', sha1: 'text', remarks: 'text', tags: 'text' })
 imageSchema.index({ user: 1, date: -1 })
 imageSchema.index({ album: 1, date: -1 })
+imageSchema.index({ album: 1, mediaType: 1 })
+imageSchema.index({ album: 1, capturedAt: -1 })
+imageSchema.index({ capturedAt: 1 })
 imageSchema.index({ isPublic: 1, date: -1 })
 imageSchema.index({ tags: 1 })
 

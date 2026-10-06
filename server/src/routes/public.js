@@ -235,16 +235,25 @@ router.post('/albums/:albumId/images', async (req, res) => {
         if (user) req.user = user
       } catch { /* 非法 token 按游客处理 */ }
     }
-    const { page = 1, limit = 20, sort } = req.body
+    const { page = 1, limit = 20, sort, mediaType = 'all', sortField = 'capturedAt' } = req.body
     const pageMath = Math.max(1, parseInt(page))
     const limitMath = Math.max(1, parseInt(limit))
+    if (!['all', 'image', 'video'].includes(mediaType)) {
+      return res.status(400).json({ error: 'mediaType 参数错误' })
+    }
+    if (!['capturedAt', 'createdAt'].includes(sortField)) {
+      return res.status(400).json({ error: 'sortField 参数错误' })
+    }
     // 时间排序：asc 最早在前 / desc 最新在前（默认）
     const sortDir = sort === 'asc' ? 1 : -1
     const skip = (pageMath - 1) * limitMath
     if (!mongoose.isValidObjectId(albumId)) {
       return res.status(400).json({ error: '相册 ID 格式错误' })
     }
-    const album = await Album.findById(albumId).populate('user', 'username').exec()
+    const album = await Album.findById(albumId)
+      .populate('user', 'username')
+      .populate('coverImage', 'thumb url')
+      .exec()
     if (!album) {
       return res.status(404).json({ error: '相册不存在或不是公开相册' })
     }
@@ -253,16 +262,102 @@ router.post('/albums/:albumId/images', async (req, res) => {
       return res.status(access.status).json(access.payload)
     }
     // 相册公开即分享授权，不再按图片 isPublic 过滤
-    const images = await Image.find({ album: albumId })
-      .sort({ date: sortDir })
-      .select('url thumb type tags width height date')
-      .skip(skip)
-      .limit(limitMath)
-      .exec()
-    const total = await Image.countDocuments({ album: albumId })
+    const mediaFilter = mediaType === 'all' ? {} : { mediaType }
+    // aggregate 不做类型转换，album 需显式转 ObjectId，否则匹配不到
+    const query = { album: new mongoose.Types.ObjectId(albumId), ...mediaFilter }
+    // capturedAt 缺失时回退 createdAt 排序，与需求的回退语义一致
+    const sortSpec = { _sortTime: sortDir }
+    const images = await Image.aggregate([
+      { $match: query },
+      { $addFields: { _sortTime: { $ifNull: [`$${sortField}`, '$createdAt'] } } },
+      { $sort: sortSpec },
+      { $skip: skip },
+      { $limit: limitMath },
+      {
+        $project: {
+          _sortTime: 0,
+          __v: 0
+        }
+      }
+    ])
+    const total = await Image.countDocuments(query)
+    // 首页附带头图统计：照片数 / 视频数 / 关注数
+    let stats = null
+    if (pageMath === 1) {
+      const [photos, videos] = await Promise.all([
+        Image.countDocuments({ album: albumId, mediaType: 'image' }),
+        Image.countDocuments({ album: albumId, mediaType: 'video' })
+      ])
+      stats = { photos, videos, followers: album.followerCount || 0 }
+    }
     // 分享响应不暴露访问密码哈希与白名单成员
     const { accessPassword, whitelist, ...albumPublic } = album.toObject()
-    res.json({ images, total, album: albumPublic })
+    res.json({ images, total, album: albumPublic, stats })
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
+// 手记：按日期聚合的相册内非空图片备注（分页返回扁平列表，前端按自然日分组）
+router.post('/albums/:albumId/notes', async (req, res) => {
+  try {
+    const { albumId } = req.params
+    const authHeader = req.header('Authorization')
+    if (authHeader?.startsWith('Bearer ')) {
+      try {
+        const decoded = jwt.verify(authHeader.replace('Bearer ', ''), process.env.JWT_SECRET)
+        const user = await User.findById(decoded.userId)
+        if (user) req.user = user
+      } catch { /* 非法 token 按游客处理 */ }
+    }
+    const { page = 1, limit = 20, sort, sortField = 'capturedAt' } = req.body
+    const pageMath = Math.max(1, parseInt(page))
+    const limitMath = Math.max(1, parseInt(limit))
+    if (!['capturedAt', 'createdAt'].includes(sortField)) {
+      return res.status(400).json({ error: 'sortField 参数错误' })
+    }
+    const sortDir = sort === 'asc' ? 1 : -1
+    const skip = (pageMath - 1) * limitMath
+    if (!mongoose.isValidObjectId(albumId)) {
+      return res.status(400).json({ error: '相册 ID 格式错误' })
+    }
+    const album = await Album.findById(albumId)
+      .populate('user', 'username')
+      .populate('coverImage', 'thumb url')
+      .exec()
+    if (!album) {
+      return res.status(404).json({ error: '相册不存在或不是公开相册' })
+    }
+    const access = await authorizeAlbumAccess(album, req)
+    if (!access.ok) {
+      return res.status(access.status).json(access.payload)
+    }
+    const query = { album: new mongoose.Types.ObjectId(albumId), remarks: { $exists: true, $nin: ['', null] } }
+    const notes = await Image.aggregate([
+      { $match: query },
+      { $addFields: { _sortTime: { $ifNull: [`$${sortField}`, '$createdAt'] } } },
+      { $sort: { _sortTime: sortDir } },
+      { $skip: skip },
+      { $limit: limitMath },
+      {
+        $project: {
+          _sortTime: 0,
+          __v: 0
+        }
+      }
+    ])
+    const total = await Image.countDocuments(query)
+    // 首页附带头图统计，与 images 接口一致
+    let stats = null
+    if (pageMath === 1) {
+      const [photos, videos] = await Promise.all([
+        Image.countDocuments({ album: albumId, mediaType: 'image' }),
+        Image.countDocuments({ album: albumId, mediaType: 'video' })
+      ])
+      stats = { photos, videos, followers: album.followerCount || 0 }
+    }
+    const { accessPassword, whitelist, ...albumPublic } = album.toObject()
+    res.json({ notes, total, album: albumPublic, stats })
   } catch (error) {
     res.status(500).json({ error: error.message })
   }

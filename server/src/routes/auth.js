@@ -828,7 +828,7 @@ router.post('/follow/feed', auth, async (req, res) => {
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limitMath)
-        .select('url thumb type date album user')
+        .select('url thumb type date album user mediaType duration width height')
         .populate('album', 'name permission coverImage'),
       Image.countDocuments({ album: { $in: albumIds } })
     ])

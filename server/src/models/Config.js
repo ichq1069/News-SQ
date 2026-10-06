@@ -47,7 +47,7 @@ const configSchema = new mongoose.Schema({
   upload: {
     allowedFormats: {
       type: [String],
-      default: ['jpg', 'jpeg', 'png', 'gif', 'webp']
+      default: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'mp4', 'mov']
     },
     // 同时上传数量
     concurrentUploads: {
@@ -875,6 +875,19 @@ configSchema.statics.initialize = async function () {
   } else if (!config.storage.defaultSourceId) {
     const firstEnabled = sources.find(s => s.enabled) || sources[0]
     config.storage.defaultSourceId = firstEnabled.id
+    await config.save()
+  }
+  // 存量配置的允许格式去重追加视频格式
+  const formats = config.upload?.allowedFormats || []
+  let formatsChanged = false
+  for (const fmt of ['mp4', 'mov']) {
+    if (!formats.includes(fmt)) {
+      formats.push(fmt)
+      formatsChanged = true
+    }
+  }
+  if (formatsChanged) {
+    config.upload.allowedFormats = formats
     await config.save()
   }
   return config

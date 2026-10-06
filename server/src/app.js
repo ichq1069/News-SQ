@@ -18,6 +18,7 @@ import publicRoutes from './routes/public.js'
 import parseRoutes from './routes/parse.js'
 import storageGroupRoutes from './routes/storageGroups.js'
 import { initializeImageVisibility } from './utils/initImageVisibility.js'
+import { initializeMediaTypes } from './utils/initMediaTypes.js'
 
 dotenv.config()
 
@@ -80,6 +81,8 @@ const connectDB = async () => {
       await Config.initialize()
       // 补齐历史图片的公开状态字段
       await initializeImageVisibility()
+      // 补齐历史图片的媒体类型字段
+      await initializeMediaTypes()
       return
     } catch (error) {
       retries++

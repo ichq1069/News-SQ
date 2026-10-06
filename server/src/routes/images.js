@@ -27,6 +27,8 @@ import { resolveStorage } from '../utils/storage.js'
 import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
 import { assertTagsLimit } from '../utils/tags.js'
 import { autoPush } from '../services/notion.js'
+import { getCaptureTime } from '../utils/exif.js'
+import { getVideoMeta, VIDEO_EXTENSIONS } from '../utils/videoMeta.js'
 
 const router = express.Router()
 
@@ -106,7 +108,7 @@ router.post('/images', async (req, res) => {
     // 查询图片
     let imageQuery = Image.find(query)
       .populate('album', 'name permission user')
-      .select(!token ? 'url thumb type tags album' : '')
+      .select(!token ? 'url thumb type tags album mediaType duration width height' : '')
       .sort({ date: -1 })
       .skip(skip)
       .limit(limitMath)
@@ -314,6 +316,70 @@ const decodeUploadFilename = (file) => {
   return file
 }
 
+// 视频上传：复制文件后走与图片一致的存储源、去重与入库流程
+const uploadVideoToStorage = async ({ file, req, isuser, md5, storage, sourceId, bodyIp, albumId, tags, width, height, duration, format, storageFallback }) => {
+  const uploadPath = 'uploads' + storage.local.path
+  await checkAndCreateDir(uploadPath)
+  const processedFilename = await generateFileName(file, req, isuser)
+  const processedPath = path.join(uploadPath, processedFilename)
+  await checkAndCreateDir(path.dirname(processedPath))
+  await fs.copyFile(file.path, processedPath)
+  const processedStats = await fs.stat(processedPath)
+  const sha1 = await calculateSHA1(processedPath)
+  const { url, filePath } = await pushFileToStorage({ storage, processedPath, processedFilename, uploadPath, user: req.user })
+  try {
+    await new Promise(resolve => setTimeout(resolve, 100))
+    await fs.unlink(file.path)
+  } catch (unlinkError) {
+    console.error('删除临时文件失败:', unlinkError)
+  }
+  const isPublic = String(req.body?.isPublic ?? 'true').toLowerCase() !== 'false'
+  const capturedAt = new Date()
+  const image = new Image({
+    name: file.originalname,
+    url,
+    thumb: null,
+    md5,
+    sha1,
+    tags,
+    type: storage.type,
+    storageSourceId: sourceId,
+    user: isuser ? req.user._id : null,
+    isPublic,
+    album: albumId,
+    width,
+    height,
+    date: capturedAt,
+    ip: bodyIp,
+    size: processedStats.size,
+    filePath,
+    filename: processedFilename,
+    mediaType: 'video',
+    duration,
+    capturedAt
+  })
+  await image.save()
+  if (storageFallback) {
+    image.storageFallback = storageFallback
+  }
+  autoPush(image._id)
+  const log = new UploadLog({
+    user: isuser ? req.user._id : null,
+    ip: bodyIp,
+    image: image._id,
+    originalName: file.originalname,
+    size: processedStats.size,
+    format,
+    md5,
+    width,
+    height,
+    sha1,
+    filename: processedFilename
+  })
+  await log.save()
+  return image
+}
+
 // 上传图片相关函数
 export const uploadImageToStorage = async (file, req, isuser) => {
   decodeUploadFilename(file)
@@ -342,11 +408,27 @@ export const uploadImageToStorage = async (file, req, isuser) => {
     }
     // 上传时打标：清洗后随图片入库
     const tags = assertTagsLimit(req.body?.tags)
-    // 获取图片信息
-    const { format, width, height } = await sharp(file.path).metadata()
-    // 检查图片格式
-    if (!upload.allowedFormats.includes(format)) {
-      throw new Error('不支持的图片格式')
+    const fileExt = path.extname(file.originalname).toLowerCase().slice(1)
+    const isVideo = VIDEO_EXTENSIONS.has(fileExt)
+    // 获取媒体信息：视频走 mp4box 解析，图片走 sharp
+    let format, width, height, duration = null, capturedAt = null
+    if (isVideo) {
+      const videoMeta = await getVideoMeta(file.path)
+      width = videoMeta.width
+      height = videoMeta.height
+      duration = videoMeta.duration
+      format = fileExt
+    } else {
+      const imageMeta = await sharp(file.path).metadata()
+      format = imageMeta.format
+      width = imageMeta.width
+      height = imageMeta.height
+      // 提取 EXIF 拍摄时间，缺失回退上传时间
+      capturedAt = (await getCaptureTime(file.path)) || new Date()
+      // 检查图片格式
+      if (!upload.allowedFormats.includes(format)) {
+        throw new Error('不支持的图片格式')
+      }
     }
     // 检查图片尺寸
     if (upload.minWidth && width < upload.minWidth) {
@@ -368,9 +450,16 @@ export const uploadImageToStorage = async (file, req, isuser) => {
       // 返回已上传图片的信息
       return existingImage.toObject()
     }
+    // 视频文件跳过图片处理链，直接走视频入库流程
+    if (isVideo) {
+      return uploadVideoToStorage({
+        file, req, isuser, md5, storage, sourceId, bodyIp, albumId, tags,
+        width, height, duration, format, storageFallback: storage.storageFallback
+      })
+    }
     let securityResult, labelResults
-    // 如果启用了内容安全检测
-    if (ai.enabled) {
+    // 如果启用了内容安全检测（视频跳过面向图片的检测链）
+    if (ai.enabled && !isVideo) {
       // 先上传到临时位置
       const tempPath = path.join('uploads', 'temp', `${Date.now()}.${path.extname(file.originalname)}`)
       await fs.mkdir(path.dirname(tempPath), { recursive: true })
@@ -639,11 +728,13 @@ export const uploadImageToStorage = async (file, req, isuser) => {
       album: albumId,
       width,
       height,
-      date: Date.now(),
+      date: capturedAt,
       ip: bodyIp,
       size: processedSize,
       filePath,
       filename: processedFilename,
+      mediaType: 'image',
+      capturedAt,
     })
     // 保存图片信息
     await image.save()
