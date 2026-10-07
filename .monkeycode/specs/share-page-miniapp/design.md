@@ -128,7 +128,7 @@ graph TD
 
 #### 4. 内容渲染
 
-- 瀑布流：`column-count` 4/3/2（桌面/平板/手机），`break-inside: avoid`，cell 按 `width/height` 原比例占位
+- 瀑布流：JS 按 `index % 列数` 轮流分组到独立 `.wf-col`（`display: flex` + `flex: 1`），新旧图在列间穿插，避免 CSS 多列整列顺序填充导致左新右旧；列数 4/3/2（桌面/平板/手机，`resize` rAF 同步），cell 按 `width/height` 原比例占位
 - 宫格：`repeat(auto-fill, minmax(108px, 1fr))`，`aspect-ratio: 1`，手机 3 列
 - 大图：单列、原比例、圆角 12px、纵向间距 12px
 - 日期：按 `capturedAt ?? createdAt` 自然日分组，组间日期分隔行（`YYYY年M月D日`），组内沿用宫格

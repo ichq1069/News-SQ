@@ -138,13 +138,15 @@
               </template>
 
               <div v-else-if="mode === 'waterfall'" class="media-waterfall">
-                <div
-                  v-for="(item, index) in mediaItems"
-                  :key="item._id"
-                  class="wf-cell"
-                  :style="{ aspectRatio: `${item.width || 1} / ${item.height || 1}` }"
-                >
-                  <MediaCell :item="item" @click="openLightbox('media', index)" />
+                <div v-for="(col, ci) in waterfallGroups" :key="ci" class="wf-col">
+                  <div
+                    v-for="entry in col"
+                    :key="entry.item._id"
+                    class="wf-cell"
+                    :style="{ aspectRatio: `${entry.item.width || 1} / ${entry.item.height || 1}` }"
+                  >
+                    <MediaCell :item="entry.item" @click="openLightbox('media', entry.index)" />
+                  </div>
                 </div>
               </div>
 
@@ -389,6 +391,29 @@ const notePage = ref(0)
 const noteTotal = ref(0)
 const noteLoading = ref(false)
 const noteSeq = ref(0)
+
+// 瀑布流按 index % 列数轮流分配到各列（CSS 多列按文档顺序整列填充会左新右旧），断点列数与 CSS 对齐：4/3/2
+const waterfallCols = ref(4)
+function syncWaterfallCols() {
+  const w = window.innerWidth
+  waterfallCols.value = w < 768 ? 2 : w < 1200 ? 3 : 4
+}
+const waterfallGroups = computed(() => {
+  const cols = waterfallCols.value
+  const groups = Array.from({ length: cols }, () => [])
+  mediaItems.value.forEach((item, index) => {
+    groups[index % cols].push({ item, index })
+  })
+  return groups
+})
+let waterfallResizeRaf = 0
+function onWaterfallResize() {
+  if (waterfallResizeRaf) return
+  waterfallResizeRaf = requestAnimationFrame(() => {
+    waterfallResizeRaf = 0
+    syncWaterfallCols()
+  })
+}
 
 const activeLoading = computed(() => (view.value === 'notes' ? noteLoading.value : mediaLoading.value))
 const contentCount = computed(() => (view.value === 'notes' ? noteTotal.value : mediaTotal.value))
@@ -750,6 +775,8 @@ watch([accessDenied, view], () => nextTick(setupObservers))
 
 onMounted(() => {
   canGoBack.value = !!history.state?.back
+  syncWaterfallCols()
+  window.addEventListener('resize', onWaterfallResize)
   const code = route.params.code
   if (code) {
     const decoded = decodeAlbumId(code)
@@ -772,6 +799,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   heroObserver?.disconnect()
   loadObserver?.disconnect()
+  window.removeEventListener('resize', onWaterfallResize)
+  if (waterfallResizeRaf) cancelAnimationFrame(waterfallResizeRaf)
   document.body.style.overflow = ''
 })
 </script>
@@ -1044,14 +1073,19 @@ onBeforeUnmount(() => {
   filter: brightness(1.08);
 }
 
-/* 瀑布流：多列按原始比例自然流动 */
+/* 瀑布流：JS 按 index % 列数轮流分列（新旧图穿插），列内按原比例纵向流动 */
 .media-waterfall {
-  column-count: 4;
-  column-gap: 8px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.media-waterfall .wf-col {
+  flex: 1;
+  min-width: 0;
 }
 
 .media-waterfall .wf-cell {
-  break-inside: avoid;
   margin-bottom: 8px;
   overflow: hidden;
   border-radius: 8px;
@@ -1328,8 +1362,7 @@ onBeforeUnmount(() => {
   }
 
   .media-waterfall {
-    column-count: 3;
-    column-gap: 6px;
+    gap: 6px;
   }
 }
 
@@ -1371,8 +1404,7 @@ onBeforeUnmount(() => {
   }
 
   .media-waterfall {
-    column-count: 2;
-    column-gap: 6px;
+    gap: 6px;
   }
 
   .media-waterfall .wf-cell {
