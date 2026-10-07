@@ -166,10 +166,10 @@ router.beforeEach((to, from, next) => {
     return next('/404')
   }
   if (to.name === 'My' && !token) {
-    return next('/login')
+    return next({ path: '/login', query: { redirect: to.fullPath } })
   }
   if (to.meta?.auth && !token) {
-    return next('/login')
+    return next({ path: '/login', query: { redirect: to.fullPath } })
   }
   next()
 })

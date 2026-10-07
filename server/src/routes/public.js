@@ -7,6 +7,7 @@ import { Album, AlbumVisit } from '../models/Album.js'
 import { Image } from '../models/Image.js'
 import { AlbumAccessRequest } from '../models/AlbumAccessRequest.js'
 import { auth } from '../middleware/auth.js'
+import { sendAlbumNotify, albumRequestMail } from '../utils/mailer.js'
 
 const router = express.Router()
 
@@ -249,6 +250,19 @@ router.post('/albums/:albumId/access-request', auth, async (req, res) => {
       user: req.user._id,
       message: message ? String(message).slice(0, 200) : ''
     })
+    // 通知相册主（fire-and-forget，失败不影响提交）
+    try {
+      const owner = await User.findById(album.user).select('email')
+      const mail = albumRequestMail({
+        kind: 'request',
+        albumName: album.name,
+        applicant: req.user.username,
+        message: request.message
+      })
+      sendAlbumNotify({ to: owner?.email, subject: mail.subject, html: mail.html })
+    } catch (error) {
+      console.error('申请通知触发失败:', error.message)
+    }
     res.status(201).json({ message: '申请已提交，等待相册创建者审批', request })
   } catch (error) {
     res.status(500).json({ error: error.message })

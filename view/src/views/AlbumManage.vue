@@ -298,7 +298,8 @@ const decideRequest = async (request, action) => {
   try {
     await axios.patch(`/api/auth/access-requests/${request._id}`, { action })
     message.success(action === 'approve' ? '已通过申请' : '已驳回申请')
-    fetchPendingRequests()
+    // 立即刷新相册信息与申请列表（白名单、待审批同步更新）
+    loadAlbum()
   } catch ({ response }) {
     message.error(response?.data?.error)
   }

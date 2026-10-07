@@ -57,4 +57,64 @@ export const sendVerificationCode = async (email, code, type = 'reset') => {
     console.error('发送邮件失败:', error)
     throw new Error('发送邮件失败')
   }
-} 
+}
+
+// 相册申请/审批通知模板
+export const albumRequestMail = ({ kind, albumName, applicant, message, siteUrl }) => {
+  const texts = {
+    request: {
+      title: '新的访问申请',
+      body: `用户 <strong>${applicant}</strong> 申请加入你的相册 <strong>${albumName}</strong>，请尽快处理。`,
+      extra: message ? `<p>留言：${escapeHtml(message)}</p>` : ''
+    },
+    approved: {
+      title: '申请已通过',
+      body: `你对相册 <strong>${albumName}</strong> 的访问申请已通过，现在可以访问该相册。`,
+      extra: ''
+    },
+    rejected: {
+      title: '申请未通过',
+      body: `你对相册 <strong>${albumName}</strong> 的访问申请未通过，如有疑问请联系相册创建者。`,
+      extra: ''
+    }
+  }
+  const t = texts[kind] || texts.request
+  return {
+    subject: `${t.title} - ${albumName}`,
+    html: `
+      <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
+        <h2 style="color: #1890ff;">${t.title}</h2>
+        <p>${t.body}</p>
+        ${t.extra}
+        <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #eee; color: #999; font-size: 12px;">
+          <p>此邮件由系统自动发送，请勿回复。</p>
+          <p>© ${new Date().getFullYear()} ${siteUrl || ''}</p>
+        </div>
+      </div>
+    `
+  }
+}
+
+const escapeHtml = (value) => String(value)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+
+// 相册通知通用发送：未配置/未启用/失败一律静默返回 false，不阻塞业务
+export const sendAlbumNotify = async ({ to, subject, html }) => {
+  if (!to) return false
+  try {
+    const { smtp } = await Config.findOne()
+    if (!smtp?.enabled) return false
+    const transporter = await createTransporter()
+    await transporter.sendMail({
+      from: `"${smtp.fromName}" <${smtp.from}>`,
+      to,
+      subject,
+      html
+    })
+    return true
+  } catch (error) {
+    console.error('相册通知邮件发送失败:', error.message)
+    return false
+  }
+}

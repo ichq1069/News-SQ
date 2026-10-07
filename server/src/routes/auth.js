@@ -15,6 +15,7 @@ import { AlbumFollow } from '../models/AlbumFollow.js'
 import { AlbumAccessRequest } from '../models/AlbumAccessRequest.js'
 import { describeActiveStorage } from '../utils/storage.js'
 import { sanitizeTags, TAGS_MAX_COUNT } from '../utils/tags.js'
+import { sendAlbumNotify, albumRequestMail } from '../utils/mailer.js'
 
 const router = express.Router()
 
@@ -737,11 +738,38 @@ router.patch('/access-requests/:id', auth, async (req, res) => {
       album.whitelist.addToSet(request.user)
       await album.save()
       request.status = 'approved'
+      // 自动关注：幂等，首次加入才累加关注数
+      try {
+        if (String(album.user) !== String(request.user)) {
+          const follow = await AlbumFollow.findOneAndUpdate(
+            { user: request.user, album: album._id },
+            { $setOnInsert: { user: request.user, album: album._id } },
+            { upsert: true, new: false, rawResult: true }
+          )
+          if (!follow.value) {
+            await Album.updateOne({ _id: album._id }, { $inc: { followerCount: 1 } })
+          }
+        }
+      } catch (error) {
+        console.error('审批自动关注失败:', error.message)
+      }
     } else {
       request.status = 'rejected'
     }
     request.decidedAt = new Date()
     await request.save()
+    // 通知申请人（fire-and-forget，失败不影响审批）
+    try {
+      const applicant = await User.findById(request.user).select('email username')
+      const mail = albumRequestMail({
+        kind: action === 'approve' ? 'approved' : 'rejected',
+        albumName: album.name,
+        applicant: applicant?.username || ''
+      })
+      sendAlbumNotify({ to: applicant?.email, subject: mail.subject, html: mail.html })
+    } catch (error) {
+      console.error('审批通知触发失败:', error.message)
+    }
     res.json({ message: action === 'approve' ? '已通过申请' : '已驳回申请', request })
   } catch ({ message }) {
     res.status(500).json({ error: message })

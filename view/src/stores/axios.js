@@ -63,7 +63,8 @@ instance.interceptors.response.use(response => {
   const isPublicApi = reqUrl.startsWith('/api/public/')
   if (!config?.site?.anonymousUpload && error.response?.status === 401 && !isPublicApi) {
     localStorage.removeItem('stb')
-    location.href = '/login'
+    const back = encodeURIComponent(location.pathname + location.search)
+    location.href = `/login?redirect=${back}`
   }
   removePendingRequest(error.config || {})
   return Promise.reject(error)
