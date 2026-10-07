@@ -137,6 +137,17 @@
                 </section>
               </template>
 
+              <div v-else-if="mode === 'waterfall'" class="media-waterfall">
+                <div
+                  v-for="(item, index) in mediaItems"
+                  :key="item._id"
+                  class="wf-cell"
+                  :style="{ aspectRatio: `${item.width || 1} / ${item.height || 1}` }"
+                >
+                  <MediaCell :item="item" @click="openLightbox('media', index)" />
+                </div>
+              </div>
+
               <div v-else-if="mode === 'large'" class="large-list">
                 <div
                   v-for="(item, index) in mediaItems"
@@ -309,6 +320,7 @@ const readPref = () => {
 const pref = readPref()
 
 const modeOptions = [
+  { value: 'waterfall', label: '瀑布流' },
   { value: 'grid', label: '宫格' },
   { value: 'large', label: '大图' },
   { value: 'date', label: '日期' }
@@ -920,6 +932,8 @@ onBeforeUnmount(() => {
   gap: 6px;
   cursor: pointer;
   transition: background 0.2s;
+  /* 返回按钮缺失时 space-between 只剩单子元素会居左，auto 边距保证恒在右上角 */
+  margin-left: auto;
 }
 
 .hero-more:hover {
@@ -1027,6 +1041,24 @@ onBeforeUnmount(() => {
 }
 
 .grid-cell:hover {
+  filter: brightness(1.08);
+}
+
+/* 瀑布流：多列按原始比例自然流动 */
+.media-waterfall {
+  column-count: 4;
+  column-gap: 8px;
+}
+
+.media-waterfall .wf-cell {
+  break-inside: avoid;
+  margin-bottom: 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #161a21;
+}
+
+.media-waterfall .wf-cell:hover {
   filter: brightness(1.08);
 }
 
@@ -1294,6 +1326,11 @@ onBeforeUnmount(() => {
   .media-grid {
     grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   }
+
+  .media-waterfall {
+    column-count: 3;
+    column-gap: 6px;
+  }
 }
 
 /* H5 / 小屏 */
@@ -1328,22 +1365,19 @@ onBeforeUnmount(() => {
     font-size: 15px;
   }
 
-  .bar-filter span,
-  .filter-btn span {
-    display: none;
-  }
-
-  .bar-filter,
-  .filter-btn {
-    width: 34px;
-    padding: 0;
-    justify-content: center;
-    border-radius: 50%;
-  }
-
   .media-grid {
     grid-template-columns: repeat(3, 1fr);
     gap: 4px;
+  }
+
+  .media-waterfall {
+    column-count: 2;
+    column-gap: 6px;
+  }
+
+  .media-waterfall .wf-cell {
+    margin-bottom: 6px;
+    border-radius: 6px;
   }
 
   .note-thumb {
