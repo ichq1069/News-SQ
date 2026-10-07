@@ -879,15 +879,22 @@ configSchema.statics.initialize = async function () {
   }
   // 存量配置的允许格式去重追加视频格式
   const formats = config.upload?.allowedFormats || []
-  let formatsChanged = false
+  let uploadChanged = false
   for (const fmt of ['mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v']) {
     if (!formats.includes(fmt)) {
       formats.push(fmt)
-      formatsChanged = true
+      uploadChanged = true
     }
   }
-  if (formatsChanged) {
+  if (uploadChanged) {
     config.upload.allowedFormats = formats
+  }
+  // 视频格式已启用而上限仍是默认 5MB 时提升至 45MB（nginx 50m 内），管理员仍可自行调整
+  if (formats.includes('mp4') && config.upload?.maxSize <= 5) {
+    config.upload.maxSize = 45
+    uploadChanged = true
+  }
+  if (uploadChanged) {
     await config.save()
   }
   return config

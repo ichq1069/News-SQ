@@ -133,7 +133,8 @@ router.post('/images', async (req, res) => {
 })
 
 // 添加文件命名规则处理函数
-export const generateFileName = async (file, req, isuser) => {
+// overrideExt：指定扩展名（视频等不套用图片 convertFormat）
+export const generateFileName = async (file, req, isuser, overrideExt) => {
   const { upload } = await Config.findOne()
   // 获取文件信息
   const ext = path.extname(file.originalname).toLowerCase().slice(1)
@@ -159,7 +160,7 @@ export const generateFileName = async (file, req, isuser) => {
     .replace(/{d}/g, d)
     .replace(/{Ymd}/g, Ymd)
     .replace(/{filename}/g, filename)
-    .replace(/{ext}/g, upload.convertFormat || ext)
+    .replace(/{ext}/g, overrideExt || upload.convertFormat || ext)
     .replace(/{time}/g, time)
     .replace(/{uniqid}/g, uniqid)
     .replace(/{md5}/g, md5)
@@ -320,7 +321,7 @@ const decodeUploadFilename = (file) => {
 const uploadVideoToStorage = async ({ file, req, isuser, md5, storage, sourceId, bodyIp, albumId, tags, width, height, duration, format, storageFallback }) => {
   const uploadPath = 'uploads' + storage.local.path
   await checkAndCreateDir(uploadPath)
-  const processedFilename = await generateFileName(file, req, isuser)
+  const processedFilename = await generateFileName(file, req, isuser, format)
   const processedPath = path.join(uploadPath, processedFilename)
   await checkAndCreateDir(path.dirname(processedPath))
   await fs.copyFile(file.path, processedPath)

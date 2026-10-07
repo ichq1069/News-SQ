@@ -556,7 +556,8 @@ router.post('/store', auth, checkDailyLimit, async (req, res) => {
         }
         req.body.md5 = md5
         const sha1 = await calculateSHA1(tmpPath)
-        const processedFilename = await generateFileName({ originalname, path: tmpPath }, req, true)
+        const processedFilename = await generateFileName({ originalname, path: tmpPath }, req, true,
+          path.extname(originalname).toLowerCase().slice(1) || undefined)
         processedPath = path.join(uploadPath, processedFilename)
         await fs.rename(tmpPath, processedPath)
         const { url: mediaUrl, filePath } = await pushFileToStorage({
