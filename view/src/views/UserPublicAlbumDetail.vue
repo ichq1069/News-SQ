@@ -495,7 +495,8 @@ const requesting = ref(false)
 
 const tokenKey = () => `album_access_${albumId.value}`
 const albumAccessHeaders = () => {
-  const token = localStorage.getItem(tokenKey())
+  try { localStorage.removeItem(tokenKey()) } catch { /* 清理旧版长期凭证 */ }
+  const token = sessionStorage.getItem(tokenKey())
   return token ? { 'x-album-access-token': token } : {}
 }
 
@@ -869,7 +870,7 @@ const handleUnlock = async () => {
     const { data } = await axios.post(`/api/public/albums/${albumId.value}/unlock`, {
       password: unlockPassword.value
     })
-    localStorage.setItem(tokenKey(), data.token)
+    sessionStorage.setItem(tokenKey(), data.token)
     unlockPassword.value = ''
     message.success('解锁成功')
     accessDenied.value = false
@@ -955,6 +956,8 @@ watch([accessDenied, view], () => nextTick(setupObservers))
 
 onMounted(() => {
   canGoBack.value = !!history.state?.back
+  // 分享页深底兜底：旧内核不支持 :has 时由 JS 保证顶部间隙不露白
+  document.body.style.backgroundColor = '#0a0c10'
   syncWaterfallCols()
   window.addEventListener('resize', onWaterfallResize)
   const code = route.params.code
@@ -983,6 +986,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onWaterfallResize)
   if (waterfallResizeRaf) cancelAnimationFrame(waterfallResizeRaf)
   document.body.style.overflow = ''
+  document.body.style.backgroundColor = ''
 })
 </script>
 

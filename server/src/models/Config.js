@@ -880,7 +880,7 @@ configSchema.statics.initialize = async function () {
   // 存量配置的允许格式去重追加视频格式
   const formats = config.upload?.allowedFormats || []
   let formatsChanged = false
-  for (const fmt of ['mp4', 'mov']) {
+  for (const fmt of ['mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v']) {
     if (!formats.includes(fmt)) {
       formats.push(fmt)
       formatsChanged = true

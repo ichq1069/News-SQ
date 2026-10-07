@@ -3,7 +3,7 @@
     <!-- 上传区域 -->
     <a-card class="upload-card">
       <p class="ant-upload-hint">
-        您单次最多可以上传{{ userStore.config?.upload?.concurrentUploads }}张图片, 最大文件大小：{{ userStore.config?.upload?.maxSize }}MB
+        您单次最多可以上传{{ userStore.config?.upload?.concurrentUploads }}个图片或视频文件, 最大文件大小：{{ userStore.config?.upload?.maxSize }}MB
         <span v-if="activeStorageName" class="storage-source-badge">存储源：{{ activeStorageName }}</span>
         <a-select
           v-if="isAdmin && storageSources.length > 1"
@@ -24,7 +24,7 @@
         <p class="ant-upload-drag-icon">
           <CloudUploadOutlined />
         </p>
-        <p class="ant-upload-text">点击、拖拽或粘贴图片上传</p>
+        <p class="ant-upload-text">点击、拖拽或粘贴图片或视频上传</p>
         <p class="ant-upload-hint">
           支持格式：{{ mimeTypes }}
         </p>
@@ -82,7 +82,8 @@
         <div class="file-items">
           <div v-for="file in fileList" :key="file.uid" class="file-item">
             <div class="file-preview">
-              <img :src="file.preview" :alt="file.name" />
+              <video v-if="file.type?.startsWith('video/')" :src="file.preview" muted preload="metadata"></video>
+              <img v-else :src="file.preview" :alt="file.name" />
             </div>
             <div class="file-info">
               <div class="file-name">{{ file.name }}</div>
@@ -596,8 +597,9 @@ const mimeTypes = computed(() => {
 
 const beforeUpload = (file) => {
   const isImage = file.type.startsWith('image/')
-  if (!isImage) {
-    message.error('只能上传图片文件！')
+  const isVideo = file.type.startsWith('video/')
+  if (!isImage && !isVideo) {
+    message.error('只支持图片或视频文件！')
     return false
   }
   // 创建文件预览
@@ -605,6 +607,7 @@ const beforeUpload = (file) => {
     uid: Date.now() + Math.random().toString(36).slice(2),
     name: file.name,
     size: file.size,
+    type: file.type,
     file,
     preview: URL.createObjectURL(file),
     status: 'waiting',
@@ -655,13 +658,14 @@ const handlePaste = async (event) => {
   const imageFiles = []
   for (let i = 0; i < items.length; i++) {
     const item = items[i]
-    if (item.kind === 'file' && item.type.startsWith('image/')) {
+    if (item.kind === 'file' && (item.type.startsWith('image/') || item.type.startsWith('video/'))) {
       const file = item.getAsFile()
       const preview = URL.createObjectURL(file)
       imageFiles.push({
         uid: Date.now() + i,
         name: file.name,
         size: file.size,
+        type: file.type,
         file,
         preview
       })
@@ -970,10 +974,12 @@ const uploadSingleFile = async (file) => {
   overflow: hidden;
 }
 
-.file-preview img {
+.file-preview img,
+.file-preview video {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  background: #000;
 }
 
 .file-info {

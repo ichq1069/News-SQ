@@ -418,6 +418,11 @@ html {
   image-rendering: -webkit-optimize-contrast;
 }
 
+/* 分享页整页深底，顶部任何间隙不再露出浅色 body */
+body:has(.content.standalone) {
+  background-color: #0a0c10;
+}
+
 body {
   margin: 0;
   padding: 0;

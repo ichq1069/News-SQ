@@ -208,10 +208,11 @@ router.post('/albums/:albumId/unlock', async (req, res) => {
       return res.status(401).json({ error: '访问密码错误', reason: 'password_invalid' })
     }
     unlockAttempts.delete(key)
+    // 会话级凭证：配合前端 sessionStorage，关闭页面后再次打开链接需重新验证
     const token = jwt.sign(
       { sub: 'album-access', albumId: String(album._id) },
       process.env.JWT_SECRET,
-      { expiresIn: '30d' }
+      { expiresIn: '12h' }
     )
     res.json({ token, message: '解锁成功' })
   } catch (error) {
