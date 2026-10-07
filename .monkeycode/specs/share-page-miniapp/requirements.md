@@ -23,10 +23,10 @@
 #### Acceptance Criteria
 
 1. WHEN 访客打开已授权相册的分享页，THE 分享页 SHALL 在内容区顶部展示整幅头图与渐变遮罩。
-2. WHILE 相册配置了封面图，THE 头图 SHALL 以封面图为背景；WHEN 相册无封面图，THE 头图 SHALL 以相册首张图片为背景。
-3. WHEN 背景图加载失败，THE 头图 SHALL 回退为深色渐变背景。
+2. WHILE 相册配置了封面图，THE 头图 SHALL 以封面图为背景；WHEN 封面大图加载失败，THE 头图 SHALL 依次降级为封面缩略图、相册首张图片、首条手记图片。
+3. WHEN 所有候选背景图均加载失败或相册无图片，THE 头图 SHALL 回退为深色渐变背景。
 4. WHEN 头图展示，THE 头图 SHALL 叠加显示相册名、图片数、视频数、关注数与所有者名。
-5. WHEN 访客点击头图上的分享按钮，THE 分享页 SHALL 复制当前分享链接并提示复制成功。
+5. WHEN 访客点击头图右上角的更多按钮，THE 分享页 SHALL 复制当前分享链接并提示复制成功；WHEN 无历史记录可返回，THE 更多按钮 SHALL 保持位于头图右上角。
 6. WHEN 页面滚动越过头图，THE 分享页 SHALL 显示紧凑吸顶栏；WHEN 页面位于头图内，THE 分享页 SHALL 收起紧凑吸顶栏。
 7. WHILE 视口宽度小于 768px，THE 头图 SHALL 采用约半屏高度的全宽布局；WHILE 视口宽度不小于 768px，THE 头图 SHALL 与内容列同宽并居中限宽。
 
@@ -36,13 +36,14 @@
 
 #### Acceptance Criteria
 
-1. WHEN 访客点击筛选按钮，THE 分享页 SHALL 从底部弹出包含「模式」「类型」「排序」三节的抽屉面板。
-2. WHEN 访客选择宫格模式，THE 分享页 SHALL 以等宽方格宫格展示图片。
-3. WHEN 访客选择大图模式，THE 分享页 SHALL 以单列大图流展示图片。
-4. WHEN 访客选择日期模式，THE 分享页 SHALL 按日期分组展示图片并为每组显示日期分隔行。
-5. WHEN 访客在排序节选择任一选项，THE 分享页 SHALL 按对应字段升序或降序刷新当前列表。
-6. WHEN 访客点击遮罩或抽屉关闭按钮，THE 分享页 SHALL 关闭抽屉并保留本次选择。
-7. WHILE 处于手记 Tab，THE 抽屉 SHALL 仅展示排序一节。
+1. WHEN 访客点击筛选按钮，THE 分享页 SHALL 从底部弹出包含「模式」「类型」「排序」三节的抽屉面板；WHILE 视口宽度小于 768px，THE 筛选按钮 SHALL 保留「筛选」文字。
+2. WHEN 访客选择瀑布流模式，THE 分享页 SHALL 以多列按原始宽高比流动排列展示图片。
+3. WHEN 访客选择宫格模式，THE 分享页 SHALL 以等宽方格宫格展示图片。
+4. WHEN 访客选择大图模式，THE 分享页 SHALL 以单列大图流展示图片。
+5. WHEN 访客选择日期模式，THE 分享页 SHALL 按日期分组展示图片并为每组显示日期分隔行。
+6. WHEN 访客在排序节选择任一选项，THE 分享页 SHALL 按对应字段升序或降序刷新当前列表。
+7. WHEN 访客点击遮罩或抽屉关闭按钮，THE 分享页 SHALL 关闭抽屉并保留本次选择。
+8. WHILE 处于手记 Tab，THE 抽屉 SHALL 仅展示排序一节。
 
 ### Requirement 3：内容 Tab
 

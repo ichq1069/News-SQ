@@ -9,7 +9,7 @@ Updated: 2026-10-06
 
 主要决策：
 
-1. 分享页视图模式由「瀑布流/网格」替换为参考图的「宫格/大图/日期」三模式；广场与我的页面保留瀑布流。
+1. 分享页视图模式为「瀑布流/宫格/大图/日期」四模式；广场与我的页面保留瀑布流。
 2. 类型筛选语义：全部=照片与视频混合列表，仅看照片/仅看视频=对应 Tab 内容，仅看实况=空态（平台无实况数据）。
 3. 手记=按日期聚合的非空图片备注，读接口聚合，写复用既有图片备注编辑入口。
 4. 视频卡片由客户端 `<video preload="metadata">` 渲染首帧，服务器不生成视频缩略图，不引入 ffmpeg。
@@ -106,15 +106,16 @@ graph TD
 
 #### 1. 头图区 Hero
 
-- 背景：`album.coverImage.url` → 首图 `url` → 深色渐变回退；`object-fit: cover` + 黑色渐变遮罩
-- 叠加：相册名（大标题）、`photos 照片 | videos 视频 | followers 关注` 统计行、所有者名、「分享」圆形按钮（`copyText(location.href)` + 提示）
+- 背景：候选链 `album.coverImage.url` → `coverImage.thumb` → 首图 `url` → 首条手记 `url`，失败 URL 记入集合逐个降级，全部失败回退深色渐变；`object-fit: cover` + 黑色渐变遮罩（历史数据封面可能是直连失败的远程地址，靠降级链兜底）
+- 叠加：相册名（大标题）、`photos 照片 | videos 视频 | followers 关注` 统计行、所有者名、右上角「更多」胶囊按钮（`MoreOutlined` + 文字，`navigator.clipboard` 复制链接 + 提示，`margin-left: auto` 保证无返回按钮时仍靠右）
 - 滚动：IntersectionObserver 观测头图哨兵，越过时显示紧凑吸顶栏（复用既有 `album-bar`，其内保留视图切换入口迁移至抽屉后的标题行）、未越过时隐藏
 - 响应式：`<768` 头图高 `52vh`、全宽；`>=768` 高 `480px`、限宽 1100px 居中
+- 页脚：`UserPublicAlbumDetail`/`PublicAlbumShortLink` 两路由隐藏全局版权页脚（页脚 `fixed z-101` 会压住底部 Tab `z-90`），由页面 `with-tabs` 的 `padding-bottom: 84px` 让位
 
 #### 2. 筛选抽屉 FilterDrawer
 
 - 触发：内容区右上「筛选」按钮；关闭：遮罩点击、向下拖拽手柄、关闭按钮
-- 三节：模式（宫格/大图/日期）、类型（全部/仅看照片/仅看视频/仅看实况）、排序（按拍摄时间倒/正序、按上传时间倒/正序）
+- 三节：模式（瀑布流/宫格/大图/日期）、类型（全部/仅看照片/仅看视频/仅看实况）、排序（按拍摄时间倒/正序、按上传时间倒/正序）
 - 选中态浅蓝高亮 + 对勾（对齐参考图）；选择即生效并即时收起；状态存 `localStorage` 键 `album_share_view_pref`
 - 手记 Tab 下仅渲染排序节
 
@@ -123,10 +124,11 @@ graph TD
 - `tab ∈ photos | videos | notes`，初始 `photos`
 - `type ∈ all | photo | video | live`：`all` 为混合列表（Tab 高亮态按内容推断：混合时照片、影片均不高亮）；`photo→tab photos`、`video→tab videos`、`live` 展示「暂无实况内容」空态
 - Tab 点击同步 type：照片→`photo`、影片→`video`、手记→`notes`
-- `mode ∈ grid | large | date`；`sortField`、`sortDir` 对应排序四选项
+- `mode ∈ waterfall | grid | large | date`；`sortField`、`sortDir` 对应排序四选项
 
 #### 4. 内容渲染
 
+- 瀑布流：`column-count` 4/3/2（桌面/平板/手机），`break-inside: avoid`，cell 按 `width/height` 原比例占位
 - 宫格：`repeat(auto-fill, minmax(108px, 1fr))`，`aspect-ratio: 1`，手机 3 列
 - 大图：单列、原比例、圆角 12px、纵向间距 12px
 - 日期：按 `capturedAt ?? createdAt` 自然日分组，组间日期分隔行（`YYYY年M月D日`），组内沿用宫格
