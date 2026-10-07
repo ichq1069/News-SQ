@@ -101,7 +101,7 @@
                   </template>
                 </div>
                 <div class="gate-box" v-else>
-                  <a-button type="primary" block @click="router.push('/login')">登录后申请访问</a-button>
+                  <a-button type="primary" block @click="router.push(`/login?redirect=${encodeURIComponent(route.fullPath)}`)">登录后申请访问</a-button>
                 </div>
               </div>
             </template>
@@ -759,13 +759,12 @@ const onHeroLoad = clearHeroTimer
 const armHeroTimer = () => {
   clearHeroTimer()
   if (!heroBg.value) return
-  heroLoadTimer = setTimeout(() => {
+heroLoadTimer = setTimeout(() => {
     const img = heroImgRef.value
     if (img && !img.complete) {
       markHeroFailed()
     }
-    heroLoadTimer = null
-  }, 4500)
+  }, 2000)
 }
 watch(heroBg, armHeroTimer, { immediate: true })
 

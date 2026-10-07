@@ -314,6 +314,7 @@ onMounted(async () => {
 .content.standalone {
   padding-left: 0;
   padding-top: 0;
+  background: #0a0c10;
 }
 
 .footer {
@@ -421,6 +422,13 @@ html {
 /* 分享页整页深底，顶部任何间隙不再露出浅色 body */
 body:has(.content.standalone) {
   background-color: #0a0c10;
+}
+
+/* 主题色主按钮：修正被覆盖成透明底白边的异常样式 */
+.ant-btn-primary {
+  background-color: #1677ff !important;
+  border-color: #1677ff !important;
+  color: #fff !important;
 }
 
 body {
