@@ -488,7 +488,10 @@ const goUpload = () => {
   router.push({ path: '/', query: { album: albumId } })
 }
 
-onMounted(loadAlbum)
+onMounted(() => {
+  loadAlbum()
+  fetchImages()
+})
 </script>
 
 <style scoped>
