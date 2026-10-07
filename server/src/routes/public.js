@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken'
 import bcrypt from 'bcryptjs'
 import mongoose from 'mongoose'
 import { User } from '../models/User.js'
-import { Album } from '../models/Album.js'
+import { Album, AlbumVisit } from '../models/Album.js'
 import { Image } from '../models/Image.js'
 import { AlbumAccessRequest } from '../models/AlbumAccessRequest.js'
 import { auth } from '../middleware/auth.js'
@@ -154,6 +154,38 @@ router.post('/albums', async (req, res) => {
   }
 })
 
+// 游客访问计数：设备指纹 + 唯一索引去重，首次访问才累加
+router.post('/albums/:albumId/view', async (req, res) => {
+  try {
+    const { albumId } = req.params
+    const { fingerprint } = req.body || {}
+    if (typeof fingerprint !== 'string' || fingerprint.length < 8 || fingerprint.length > 64) {
+      return res.status(400).json({ error: '无效的设备标识' })
+    }
+    if (!mongoose.isValidObjectId(albumId)) {
+      return res.status(404).json({ error: '相册不存在' })
+    }
+    const album = await Album.findById(albumId).select('viewCount')
+    if (!album) {
+      return res.status(404).json({ error: '相册不存在' })
+    }
+    let counted = false
+    try {
+      await AlbumVisit.create({ album: album._id, fingerprint })
+      await Album.updateOne({ _id: album._id }, { $inc: { viewCount: 1 } })
+      counted = true
+    } catch (error) {
+      if (error?.code !== 11000) throw error
+    }
+    const viewCount = counted
+      ? (album.viewCount || 0) + 1
+      : (album.viewCount || 0)
+    res.json({ viewCount, counted })
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
 // 私域相册密码解锁，签发相册访问凭证
 router.post('/albums/:albumId/unlock', async (req, res) => {
   try {
@@ -288,7 +320,7 @@ router.post('/albums/:albumId/images', async (req, res) => {
         Image.countDocuments({ album: albumId, mediaType: 'image' }),
         Image.countDocuments({ album: albumId, mediaType: 'video' })
       ])
-      stats = { photos, videos, followers: album.followerCount || 0 }
+      stats = { photos, videos, followers: album.followerCount || 0, viewCount: album.viewCount || 0 }
     }
     // 分享响应不暴露访问密码哈希与白名单成员
     const { accessPassword, whitelist, ...albumPublic } = album.toObject()
@@ -355,7 +387,7 @@ router.post('/albums/:albumId/notes', async (req, res) => {
         Image.countDocuments({ album: albumId, mediaType: 'image' }),
         Image.countDocuments({ album: albumId, mediaType: 'video' })
       ])
-      stats = { photos, videos, followers: album.followerCount || 0 }
+      stats = { photos, videos, followers: album.followerCount || 0, viewCount: album.viewCount || 0 }
     }
     const { accessPassword, whitelist, ...albumPublic } = album.toObject()
     const viewerIsOwner = !!req.user && String(album.user?._id ?? album.user) === String(req.user._id)

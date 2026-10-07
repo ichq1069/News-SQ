@@ -1,6 +1,6 @@
 <template>
   <div class="app">
-    <div class="app-header">
+    <div v-if="!isStandalone" class="app-header">
       <div class="app-header-left">
         <div class="hamburger" v-if="!isStandalone" @click="isMenuActive = !isMenuActive">
           <MenuOutlined />
@@ -313,6 +313,7 @@ onMounted(async () => {
 
 .content.standalone {
   padding-left: 0;
+  padding-top: 0;
 }
 
 .footer {

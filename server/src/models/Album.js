@@ -31,6 +31,11 @@ const albumSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
+  // 游客访问次数（设备指纹去重后累计）
+  viewCount: {
+    type: Number,
+    default: 0
+  },
   coverImage: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Image',
@@ -46,3 +51,22 @@ albumSchema.index({ tags: 1 })
 
 
 export const Album = mongoose.model('Album', albumSchema)
+
+// 相册访问记录：每个设备指纹对每个相册只计一次
+const albumVisitSchema = new mongoose.Schema({
+  album: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Album',
+    required: true
+  },
+  fingerprint: {
+    type: String,
+    required: true,
+    minlength: 8,
+    maxlength: 64
+  }
+}, { timestamps: true })
+
+albumVisitSchema.index({ album: 1, fingerprint: 1 }, { unique: true })
+
+export const AlbumVisit = mongoose.model('AlbumVisit', albumVisitSchema)

@@ -63,6 +63,10 @@
             <span>{{ stats.videos }} 视频</span>
             <i>·</i>
             <span>{{ stats.followers }} 关注</span>
+            <template v-if="stats.viewCount != null">
+              <i>·</i>
+              <span>{{ stats.viewCount }} 访问</span>
+            </template>
           </div>
           <div class="hero-owner" v-if="ownerName">{{ ownerName }}</div>
         </div>
@@ -73,30 +77,32 @@
         <div v-if="accessDenied" class="access-gate">
           <a-result status="lock" :sub-title="`相册「${accessInfo?.albumName || ''}」仅对授权用户开放`">
             <template #extra>
-              <div class="gate-box" v-if="accessInfo?.hasPassword">
-                <p>输入访问密码查看相册</p>
-                <a-input-password
-                  v-model:value="unlockPassword"
-                  placeholder="访问密码"
-                  class="gate-input"
-                  @press-enter="handleUnlock"
-                />
-                <a-button type="primary" :loading="unlocking" @click="handleUnlock">解锁</a-button>
-              </div>
-              <div class="gate-box" v-if="userStore.token">
-                <p v-if="accessInfo?.reason === 'request_pending'" class="pending-tip">申请已提交，等待相册创建者审批</p>
-                <template v-else>
-                  <a-input
-                    v-model:value="requestMessage"
-                    placeholder="申请留言（可选）"
+              <div class="gate-card">
+                <div class="gate-box" v-if="accessInfo?.hasPassword">
+                  <p>输入访问密码查看相册</p>
+                  <a-input-password
+                    v-model:value="unlockPassword"
+                    placeholder="访问密码"
                     class="gate-input"
-                    maxlength="200"
+                    @press-enter="handleUnlock"
                   />
-                  <a-button type="primary" :loading="requesting" @click="handleRequest">申请访问</a-button>
-                </template>
-              </div>
-              <div class="gate-box" v-else>
-                <a-button type="primary" @click="router.push('/login')">登录后申请访问</a-button>
+                  <a-button type="primary" block :loading="unlocking" @click="handleUnlock">解锁</a-button>
+                </div>
+                <div class="gate-box" v-if="userStore.token">
+                  <p v-if="accessInfo?.reason === 'request_pending'" class="pending-tip">申请已提交，等待相册创建者审批</p>
+                  <template v-else>
+                    <a-input
+                      v-model:value="requestMessage"
+                      placeholder="申请留言（可选）"
+                      class="gate-input"
+                      maxlength="200"
+                    />
+                    <a-button type="primary" block :loading="requesting" @click="handleRequest">申请访问</a-button>
+                  </template>
+                </div>
+                <div class="gate-box" v-else>
+                  <a-button type="primary" block @click="router.push('/login')">登录后申请访问</a-button>
+                </div>
               </div>
             </template>
           </a-result>
@@ -343,6 +349,7 @@ import {
 } from '@ant-design/icons-vue'
 import { useUserStore } from '@/stores/user'
 import axios from '@/stores/axios'
+import { getFingerprint } from '@/stores/fingerprint'
 import { resolveImageUrl } from '@/stores/formatDate'
 import { decodeAlbumId } from '@/stores/url'
 import GalleryLightbox from '@/components/GalleryLightbox.vue'
@@ -526,6 +533,7 @@ const loadMediaNext = async (reset = false) => {
     isOwner.value = !!data.viewerIsOwner
     if (data.stats) stats.value = data.stats
     accessDenied.value = false
+    reportAlbumView()
     return data.images.length > 0
   } catch ({ response }) {
     if (response?.status === 401) handleDenied(response)
@@ -559,6 +567,7 @@ const loadNotesNext = async (reset = false) => {
     if (data.stats) stats.value = data.stats
     isOwner.value = !!data.viewerIsOwner
     accessDenied.value = false
+    reportAlbumView()
     return data.images.length > 0
   } catch ({ response }) {
     if (response?.status === 401) handleDenied(response)
@@ -822,6 +831,25 @@ const handleMoreMenu = ({ key }) => {
   }
 }
 
+// 游客访问计数：仅未登录访客上报，设备指纹 + 后端唯一索引双重去重
+const reportAlbumView = async () => {
+  if (accessDenied.value || !album.value?._id || userStore.token) return
+  const albumKey = `stb_viewed_${album.value._id}`
+  try {
+    if (sessionStorage.getItem(albumKey)) return
+  } catch { /* 继续上报，由后端去重 */ }
+  try {
+    const { data } = await axios.post(`/api/public/albums/${album.value._id}/view`, {
+      fingerprint: getFingerprint()
+    })
+    if (typeof data?.viewCount === 'number') {
+      const base = stats.value || { photos: 0, videos: 0, followers: 0 }
+      stats.value = { ...base, viewCount: data.viewCount }
+      try { sessionStorage.setItem(albumKey, '1') } catch { /* 忽略 */ }
+    }
+  } catch { /* 计数失败不影响浏览 */ }
+}
+
 const fetchUserInfo = async (id) => {
   try {
     const { data } = await axios.post(`/api/public/users/${id}`)
@@ -972,7 +1000,7 @@ onBeforeUnmount(() => {
 /* 紧凑吸顶栏 */
 .album-bar {
   position: fixed;
-  top: 60px;
+  top: 0;
   left: 0;
   right: 0;
   z-index: 80;
@@ -1186,12 +1214,36 @@ onBeforeUnmount(() => {
 }
 
 .access-gate {
-  padding: 60px 0 20px;
+  min-height: calc(100vh - 220px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
   text-align: center;
 }
 
-.gate-box {
+.access-gate :deep(.ant-result) {
+  padding: 12px;
+  width: 100%;
+}
+
+.access-gate :deep(.ant-result-title) {
+  color: #e8eaed;
+}
+
+.gate-card {
+  width: min(340px, 88vw);
+  margin: 0 auto;
+  padding: 20px 18px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+}
+
+.gate-box + .gate-box {
   margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.12);
 }
 
 .gate-box p {
@@ -1200,8 +1252,9 @@ onBeforeUnmount(() => {
 }
 
 .gate-input {
-  max-width: 260px;
-  margin: 0 auto 10px;
+  width: 100%;
+  max-width: none;
+  margin: 0 0 10px;
 }
 
 .pending-tip {
