@@ -1,8 +1,8 @@
 import mongoose from 'mongoose'
-import { AlbumAccessRequest } from './src/models/AlbumAccessRequest.js'
-import { AlbumFollow } from './src/models/AlbumFollow.js'
-import { Album } from './src/models/Album.js'
-import { Config } from './src/models/Config.js'
+import { AlbumAccessRequest } from '../src/models/AlbumAccessRequest.js'
+import { AlbumFollow } from '../src/models/AlbumFollow.js'
+import { Album } from '../src/models/Album.js'
+import { Config } from '../src/models/Config.js'
 
 const uri = process.env.MONGODB_URI
 if (!uri) {

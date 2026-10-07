@@ -153,4 +153,4 @@ fetch(u,{headers:{'User-Agent':UA},signal:AbortSignal.timeout(25000)}).then(asyn
 " || true
 echo "=== [16] parse diagnosis done ==="
 echo "=== [17] follow migration (idempotent) ==="
-docker exec -w /app/server stb-app-1 node scripts/migrate_follow.js 2>&1 || echo "follow migration skipped"
+docker exec -w /app/server stb-app-1 node scripts/migrate_follow.js 2>&1
