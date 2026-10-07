@@ -68,6 +68,12 @@ const routes = [
     component: my
   },
   {
+    path: '/my/albums/:id/manage',
+    name: 'AlbumManage',
+    component: () => import('@/views/AlbumManage.vue'),
+    meta: { auth: true }
+  },
+  {
     path: '/reset-password',
     name: 'ResetPassword',
     component: resetpassword

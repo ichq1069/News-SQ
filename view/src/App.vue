@@ -7,7 +7,7 @@
         </div>
       </div>
       <div class="app-header-right">
-        <template v-if="userStore.token">
+        <template v-if="userStore.token && !isStandalone">
           <a-dropdown :arrow="{ pointAtCenter: true }">
             <a class="user-dropdown" @click.prevent>
               <a-avatar :size="32" :src="resolveImageUrl(userStore.config.site.url, userStore.user?.avatar)">
@@ -134,7 +134,7 @@ onUnmounted(() => {
 })
 
 // /user/ 分享页与个人主页：隐藏侧边栏，作为独立单页展示
-const isStandalone = computed(() => route.path.startsWith('/user/'))
+const isStandalone = computed(() => route.path.startsWith('/user/') || route.path.startsWith('/a/'))
 // 分享页自带底部 Tab，隐藏全局版权页脚避免互相遮挡
 const isSharePage = computed(() => ['UserPublicAlbumDetail', 'PublicAlbumShortLink'].includes(String(route.name)))
 const userIp = ref({

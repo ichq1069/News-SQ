@@ -37,6 +37,9 @@
             </a-card-meta>
             <template #actions>
               <a-button v-if="album.permission !== 'private'" type="link" @click.stop="copyAlbumShare($event, album)">分享</a-button>
+              <a-button type="link" @click.stop>
+                <router-link :to="`/my/albums/${album._id}/manage`">管理</router-link>
+              </a-button>
               <a-button type="link" @click.stop="showEditAlbumModal(album)">编辑</a-button>
               <a-button type="link" danger @click.stop="deleteAlbum(album)">删除</a-button>
             </template>
@@ -48,6 +51,9 @@
             <small v-if="selectedAlbum">({{ permissionText(selectedAlbum.permission) }})</small>
           </span>
           <span v-if="selectedAlbum" class="heading-actions">
+            <a-button>
+              <router-link :to="{ path: '/', query: { album: selectedAlbum._id } }">上传到此相册</router-link>
+            </a-button>
             <a-button @click="showAddImagesModal">添加图片</a-button>
             <a-button :type="manageMode ? 'default' : 'primary'" :danger="manageMode" @click="toggleManageMode">
               {{ manageMode ? '退出管理' : '管理图片' }}

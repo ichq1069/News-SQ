@@ -244,10 +244,12 @@ import {
 } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
 import { useUserStore } from '@/stores/user'
+import { useRoute } from 'vue-router'
 import axios from '@/stores/axios'
 import { formatFileSize, resolveImageUrl } from '@/stores/formatDate'
 
 const userStore = useUserStore()
+const route = useRoute()
 const fileList = ref([])
 const images = ref([])
 // 是否公开到图片广场
@@ -323,8 +325,13 @@ const handleAlbumSelect = async (value, target) => {
   }
 }
 
-onMounted(() => {
-  fetchMyAlbums()
+onMounted(async () => {
+  await fetchMyAlbums()
+  // 相册页直达上传：?album=<id> 命中本人相册则预选，无效参数静默忽略
+  const albumParam = route.query.album
+  if (typeof albumParam === 'string' && myAlbums.value.some((a) => a._id === albumParam)) {
+    uploadAlbumId.value = albumParam
+  }
   checkParseEnabled()
   fetchAdminSources()
 })
@@ -565,13 +572,17 @@ const handleDefaultSourceSwitch = async (sourceId) => {
   }
 }
 
-// 生成MIME类型字符串
+// 生成MIME类型字符串：图片扩展映射 image/*，视频扩展映射 video/*（否则微信等按 accept 过滤只剩图片）
+const VIDEO_EXTS = new Set(['mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v'])
 const formats = computed(() => {
   const allowedFormats = userStore.config?.upload?.allowedFormats
   if (!allowedFormats?.length) {
-    return 'image/*'
+    return 'image/*,video/*'
   }
-  return allowedFormats.map(f => `image/${f}`).join(',')
+  return allowedFormats.map((f) => {
+    const ext = String(f).toLowerCase()
+    return VIDEO_EXTS.has(ext) ? `video/${ext}` : `image/${ext}`
+  }).join(',')
 })
 
 // 生成文件扩展名字符串
