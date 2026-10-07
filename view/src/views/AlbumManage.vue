@@ -50,41 +50,41 @@
           </div>
         </div>
 
-        <template v-if="album.permission === 'restricted'">
-          <a-divider orientation="left" style="margin: 20px 0 16px;">人员</a-divider>
-          <div class="whitelist-add">
-            <a-input v-model:value="whitelistUsername" placeholder="输入注册用户名" style="width: 200px;" />
-            <a-button type="primary" :loading="whitelistLoading" style="margin-left: 8px;" @click="addWhitelist">添加白名单</a-button>
-          </div>
-          <div v-if="album.whitelist?.length" class="whitelist-list">
-            <a-tag v-for="u in album.whitelist" :key="u._id" closable @close.prevent="removeWhitelist(u)">
-              {{ u.username }}
-            </a-tag>
-          </div>
-          <a-empty v-else :image-style="{ height: '40px' }" description="白名单为空" />
+        <a-divider orientation="left" style="margin: 20px 0 16px;">用户管理</a-divider>
+        <div class="form-hint" style="margin-bottom: 8px;">私域权限下生效：访客可凭密码解锁，也可由你审批申请或加入白名单</div>
+        <div class="whitelist-add">
+          <a-input v-model:value="whitelistUsername" placeholder="输入注册用户名" style="width: 200px;" />
+          <a-button type="primary" :loading="whitelistLoading" style="margin-left: 8px;" @click="addWhitelist">添加白名单</a-button>
+        </div>
+        <div v-if="album.whitelist?.length" class="whitelist-list">
+          <a-tag v-for="u in album.whitelist" :key="u._id" closable @close.prevent="removeWhitelist(u)">
+            {{ u.username }}
+          </a-tag>
+        </div>
+        <a-empty v-else :image-style="{ height: '40px' }" description="白名单为空" />
 
-          <div class="section-subtitle">访问申请</div>
-          <a-spin :spinning="requestsLoading">
-            <div v-if="pendingRequests.length" class="request-list">
-              <div v-for="r in pendingRequests" :key="r._id" class="request-item">
-                <span class="request-user">{{ r.user?.username || '未知用户' }}</span>
-                <span v-if="r.message" class="request-msg">{{ r.message }}</span>
-                <span class="request-time">{{ formatDate(r.createdAt) }}</span>
-                <a-space>
-                  <a-button size="small" type="primary" @click="approveRequest(r)">通过</a-button>
-                  <a-button size="small" danger @click="rejectRequest(r)">驳回</a-button>
-                </a-space>
-              </div>
+        <div class="section-subtitle">访问申请</div>
+        <a-spin :spinning="requestsLoading">
+          <div v-if="pendingRequests.length" class="request-list">
+            <div v-for="r in pendingRequests" :key="r._id" class="request-item">
+              <span class="request-user">{{ r.user?.username || '未知用户' }}</span>
+              <span v-if="r.message" class="request-msg">{{ r.message }}</span>
+              <span class="request-time">{{ formatDate(r.createdAt) }}</span>
+              <a-space>
+                <a-button size="small" type="primary" @click="approveRequest(r)">通过</a-button>
+                <a-button size="small" danger @click="rejectRequest(r)">驳回</a-button>
+              </a-space>
             </div>
-            <a-empty v-else :image-style="{ height: '40px' }" description="暂无待审批申请" />
-          </a-spin>
-        </template>
+          </div>
+          <a-empty v-else :image-style="{ height: '40px' }" description="暂无待审批申请" />
+        </a-spin>
 
         <a-divider orientation="left" style="margin: 20px 0 16px;">图片</a-divider>
         <div class="manage-toolbar">
           <a-checkbox :checked="isAllSelected" @change="onSelectAllChange">全选本页</a-checkbox>
           <span class="manage-count">已选 {{ selectedIds.length }} / {{ images.length }} 张</span>
           <a-space wrap>
+            <a-button size="small" :disabled="selectedIds.length !== 1" @click="coverFromSelected">设为封面</a-button>
             <a-button size="small" :disabled="!selectedIds.length" @click="batchMoveOut">移出相册</a-button>
             <a-button size="small" :disabled="!selectedIds.length" @click="batchPublic(true)">公开</a-button>
             <a-button size="small" :disabled="!selectedIds.length" @click="batchPublic(false)">私密</a-button>
@@ -94,39 +94,17 @@
         </div>
         <a-empty v-if="images.length === 0 && !loadingImages" description="暂无图片" />
         <div v-else class="image-grid">
-          <div v-for="image in images" :key="image._id" class="image-item" :class="{ 'is-selected': selectedIds.includes(image._id) }">
-            <a-card hoverable>
-              <template #cover>
-                <div class="cover-wrap" @click="toggleSelect(image)">
-                  <a-checkbox
-                    class="select-check"
-                    :checked="selectedIds.includes(image._id)"
-                    @click.stop
-                    @change="toggleSelect(image)"
-                  />
-                  <img :src="resolveImageUrl(userStore.config.site.url, image.thumb)" :alt="image.filename" class="cover-img" />
-                </div>
-              </template>
-              <a-card-meta>
-                <template #title>
-                  <span class="filename" :title="image.filename">{{ image.filename }}</span>
-                </template>
-                <template #description>
-                  <div class="image-info">
-                    <span>{{ formatFileSize(image.size) }}</span>
-                    <a-tag v-if="image.isPublic === false" color="red">私密</a-tag>
-                    <a-tag v-if="album.coverImage?._id === image._id" color="blue">封面</a-tag>
-                  </div>
-                </template>
-              </a-card-meta>
-              <template #actions>
-                <a-button type="link" :disabled="album.coverImage?._id === image._id" @click="setCover(image)">设为封面</a-button>
-                <a-button type="link" @click="togglePublic(image)">
-                  {{ (image.isPublic ?? true) ? '设为私密' : '公开' }}
-                </a-button>
-                <a-button type="link" danger @click="removeOne(image)">移出</a-button>
-              </template>
-            </a-card>
+          <div
+            v-for="image in images"
+            :key="image._id"
+            class="grid-cell"
+            :class="{ 'is-selected': selectedIds.includes(image._id) }"
+            @click="toggleSelect(image)"
+          >
+            <img :src="resolveImageUrl(userStore.config.site.url, image.thumb)" :alt="image.filename" loading="lazy" />
+            <span v-if="album.coverImage?._id === image._id" class="cell-badge">封面</span>
+            <span v-if="image.isPublic === false" class="cell-private">私密</span>
+            <span v-if="selectedIds.includes(image._id)" class="cell-check">✓</span>
           </div>
         </div>
         <div class="pagination">
@@ -168,7 +146,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
 import qs from 'qs'
-import { formatDate, formatFileSize, resolveImageUrl } from '@/stores/formatDate'
+import { formatDate, resolveImageUrl } from '@/stores/formatDate'
 import { useUserStore } from '@/stores/user'
 import axios from '@/stores/axios'
 
@@ -364,6 +342,11 @@ const clearSelect = () => {
   selectedIds.value = []
 }
 
+const coverFromSelected = () => {
+  const img = images.value.find((i) => i._id === selectedIds.value[0])
+  if (img) setCover(img)
+}
+
 const runBatch = async (promise, refreshAlbum = false) => {
   try {
     const { data } = await promise
@@ -404,33 +387,6 @@ const batchDelete = () => {
       }))
     }
   })
-}
-
-const removeOne = (image) => {
-  Modal.confirm({
-    title: '移出相册',
-    content: `将「${image.filename}」移出后变为独立图片，确定继续？`,
-    async onOk () {
-      try {
-        await axios.patch(`/api/auth/images/${image._id}/album`, { albumId: null })
-        message.success('图片已移出相册')
-        fetchImages()
-      } catch ({ response }) {
-        message.error(response?.data?.error)
-      }
-    }
-  })
-}
-
-const togglePublic = async (image) => {
-  try {
-    const isPublic = !(image.isPublic ?? true)
-    await axios.patch(`/api/auth/images/${image._id}/public`, { isPublic })
-    image.isPublic = isPublic
-    message.success(isPublic ? '已公开到图片广场' : '已设为私密')
-  } catch ({ response }) {
-    message.error(response?.data?.error)
-  }
 }
 
 const setCover = async (image) => {
@@ -590,45 +546,64 @@ onMounted(() => {
 }
 .image-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 8px;
 }
-.image-item.is-selected :deep(.ant-card) {
-  border-color: #1677ff;
-}
-.cover-wrap {
+.grid-cell {
   position: relative;
+  aspect-ratio: 1;
+  border-radius: 6px;
+  overflow: hidden;
   cursor: pointer;
+  border: 2px solid transparent;
+  background: #1a1d22;
+  transition: border-color 0.15s;
 }
-.select-check {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  z-index: 2;
-  background: rgba(255, 255, 255, 0.9);
-  padding: 2px;
-  border-radius: 4px;
-}
-.cover-img {
+.grid-cell img {
   width: 100%;
-  height: 150px;
+  height: 100%;
   object-fit: cover;
   display: block;
 }
-.filename {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
+.grid-cell.is-selected {
+  border-color: #1677ff;
 }
-.image-info {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.cell-check {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #1677ff;
+  color: #fff;
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.55);
-  flex-wrap: wrap;
+  line-height: 18px;
+  text-align: center;
+}
+.cell-badge {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  padding: 0 5px;
+  height: 16px;
+  line-height: 16px;
+  border-radius: 3px;
+  background: rgba(22, 119, 255, 0.92);
+  color: #fff;
+  font-size: 10px;
+}
+.cell-private {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  padding: 0 5px;
+  height: 16px;
+  line-height: 16px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #ff7875;
+  font-size: 10px;
 }
 .pagination {
   margin-top: 18px;
