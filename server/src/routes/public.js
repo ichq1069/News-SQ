@@ -292,7 +292,8 @@ router.post('/albums/:albumId/images', async (req, res) => {
     }
     // 分享响应不暴露访问密码哈希与白名单成员
     const { accessPassword, whitelist, ...albumPublic } = album.toObject()
-    res.json({ images, total, album: albumPublic, stats })
+    const viewerIsOwner = !!req.user && String(album.user?._id ?? album.user) === String(req.user._id)
+    res.json({ images, total, album: albumPublic, stats, viewerIsOwner })
   } catch (error) {
     res.status(500).json({ error: error.message })
   }
@@ -357,7 +358,8 @@ router.post('/albums/:albumId/notes', async (req, res) => {
       stats = { photos, videos, followers: album.followerCount || 0 }
     }
     const { accessPassword, whitelist, ...albumPublic } = album.toObject()
-    res.json({ notes, total, album: albumPublic, stats })
+    const viewerIsOwner = !!req.user && String(album.user?._id ?? album.user) === String(req.user._id)
+    res.json({ notes, total, album: albumPublic, stats, viewerIsOwner })
   } catch (error) {
     res.status(500).json({ error: error.message })
   }

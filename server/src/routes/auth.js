@@ -897,6 +897,70 @@ router.patch('/images/:id/album', auth, async (req, res) => {
   }
 })
 
+const REMARKS_MAX_LENGTH = 2000
+
+// 修改图片备注（单图）
+router.patch('/images/:id/remarks', auth, async (req, res) => {
+  try {
+    const { id } = req.params
+    const { remarks } = req.body
+    if (typeof remarks !== 'string') {
+      return res.status(400).json({ error: '备注格式不正确' })
+    }
+    const text = remarks.trim()
+    if (text.length > REMARKS_MAX_LENGTH) {
+      return res.status(400).json({ error: `备注不能超过 ${REMARKS_MAX_LENGTH} 个字符` })
+    }
+    const image = await Image.findOne({ _id: id, user: req.user._id })
+    if (!image) {
+      return res.status(404).json({ error: '图片不存在或无权操作' })
+    }
+    image.remarks = text
+    await image.save()
+    res.json({ message: '备注更新成功', remarks: image.remarks })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 共享事件手记合并保存：文本写入组内最新上传图（代表图），其余图备注清空
+router.post('/albums/:id/notes/merge', auth, async (req, res) => {
+  try {
+    const { id } = req.params
+    const { imageIds, text } = req.body
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ error: '相册 ID 格式错误' })
+    }
+    const album = await Album.findById(id)
+    if (!album || String(album.user) !== String(req.user._id)) {
+      return res.status(404).json({ error: '图片不存在或无权操作' })
+    }
+    const uniqueIds = [...new Set(pickImageIds(imageIds))]
+    if (!uniqueIds.length) {
+      return res.status(400).json({ error: '没有可写入的图片' })
+    }
+    if (typeof text !== 'string') {
+      return res.status(400).json({ error: '备注格式不正确' })
+    }
+    const merged = text.trim()
+    if (merged.length > REMARKS_MAX_LENGTH) {
+      return res.status(400).json({ error: `备注不能超过 ${REMARKS_MAX_LENGTH} 个字符` })
+    }
+    const images = await Image.find({ _id: { $in: uniqueIds }, album: id, user: req.user._id })
+    if (images.length !== uniqueIds.length) {
+      return res.status(404).json({ error: '图片不存在或无权操作' })
+    }
+    const replica = images.reduce((a, b) => (a.createdAt >= b.createdAt ? a : b))
+    await Promise.all(images.map(img => {
+      img.remarks = img === replica ? merged : ''
+      return img.save()
+    }))
+    res.json({ message: '手记保存成功', replicaImageId: replica._id, remarks: merged })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
 // 修改图片标签
 router.patch('/images/:id/tags', auth, async (req, res) => {
   try {

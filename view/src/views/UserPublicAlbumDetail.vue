@@ -15,7 +15,7 @@
               <span :title="absoluteTime">{{ relativeTime }}更新</span>
             </div>
           </div>
-          <button v-if="!accessDenied" class="bar-filter" type="button" @click="drawerOpen = true">
+          <button v-if="!accessDenied && view !== 'notes'" class="bar-filter" type="button" @click="drawerOpen = true">
             <FilterOutlined />
             <span>筛选</span>
           </button>
@@ -92,7 +92,7 @@
           <!-- 内容工具行：计数 + 筛选入口 -->
           <div class="content-toolbar">
             <span class="content-count">{{ contentCountLabel }}</span>
-            <button class="filter-btn" type="button" @click="drawerOpen = true">
+            <button v-if="view !== 'notes'" class="filter-btn" type="button" @click="drawerOpen = true">
               <FilterOutlined />
               <span>筛选</span>
             </button>
@@ -103,22 +103,39 @@
             <a-empty description="暂无实况内容" />
           </div>
 
-          <!-- 手记流：按自然日聚合非空图片备注 -->
+          <!-- 共享事件时间轴：相邻 createdAt ≤60s 聚簇，时刻+数量 -->
           <div v-else-if="view === 'notes'" class="note-stream">
-            <a-empty v-if="!noteGroups.length && !noteLoading" description="暂无内容" />
-            <template v-else>
-              <section v-for="group in noteGroups" :key="group.key" class="note-group">
-                <div class="day-label">{{ group.label }}</div>
-                <div class="note-card" v-for="entry in group.items" :key="entry.item._id">
-                  <p class="note-text">{{ entry.item.remarks }}</p>
-                  <div class="note-thumbs">
-                    <div class="note-thumb">
-                      <MediaCell :item="entry.item" @click="openLightbox('notes', entry.index)" />
+            <a-empty v-if="!noteEvents.length && !noteLoading" description="暂无内容" />
+            <div v-else class="timeline">
+              <section v-for="ev in noteEvents" :key="ev.key" class="tl-item">
+                <div class="tl-dot"></div>
+                <div class="tl-card">
+                  <div class="tl-head">
+                    <span class="tl-time">{{ ev.timeText }} 共享了</span>
+                    <span class="tl-count">{{ ev.count }}</span>
+                    <span class="tl-time">张图片</span>
+                    <button v-if="isOwner" class="tl-edit" type="button" @click="openNoteEdit(ev)">
+                      {{ ev.hasNote ? '编辑' : '写手记' }}
+                    </button>
+                  </div>
+                  <p v-if="ev.hasNote" class="tl-note">{{ ev.noteText }}</p>
+                  <div class="tl-thumbs">
+                    <div v-for="(entry, ti) in ev.thumbs" :key="entry.item._id" class="tl-thumb">
+                      <MediaCell
+                        :item="entry.item"
+                        @click="openLightbox('notes', ti === 5 && ev.overflow > 0 ? ev.items[6].index : entry.index)"
+                      />
+                      <span
+                        v-if="ti === 5 && ev.overflow > 0"
+                        class="tl-ovl"
+                        @click.stop="openLightbox('notes', ev.items[6].index)"
+                      >+{{ ev.overflow }}</span>
                     </div>
                   </div>
                 </div>
               </section>
-            </template>
+              <div v-if="noteLoading" class="tl-loading">加载中…</div>
+            </div>
           </div>
 
           <!-- 媒体列表：宫格 / 大图 / 日期 -->
@@ -201,6 +218,24 @@
         @at-end="handleLightboxEnd"
       />
     </a-config-provider>
+
+    <!-- 手记编辑弹窗（本人） -->
+    <a-modal
+      v-model:open="noteEditVisible"
+      :title="noteEditEvent?.hasNote ? '编辑手记' : '写手记'"
+      :confirm-loading="noteEditLoading"
+      ok-text="保存"
+      cancel-text="取消"
+      @ok="saveNoteEvent"
+    >
+      <a-textarea
+        v-model:value="noteEditText"
+        :rows="6"
+        :maxlength="2000"
+        show-count
+        placeholder="记录这次共享的故事…"
+      />
+    </a-modal>
 
     <!-- 底部筛选抽屉 -->
     <teleport to="body">
@@ -391,6 +426,8 @@ const notePage = ref(0)
 const noteTotal = ref(0)
 const noteLoading = ref(false)
 const noteSeq = ref(0)
+// 访问者是否为相册本人（images 列表接口返回，控制手记编辑入口）
+const isOwner = ref(false)
 
 // 瀑布流按 index % 列数轮流分配到各列（CSS 多列按文档顺序整列填充会左新右旧），断点列数与 CSS 对齐：4/3/2
 const waterfallCols = ref(4)
@@ -419,7 +456,7 @@ const activeLoading = computed(() => (view.value === 'notes' ? noteLoading.value
 const contentCount = computed(() => (view.value === 'notes' ? noteTotal.value : mediaTotal.value))
 const contentCountLabel = computed(() => {
   if (view.value === 'live') return '0 项'
-  return view.value === 'notes' ? `${contentCount.value} 条手记` : `${contentCount.value} 项`
+  return view.value === 'notes' ? `${noteEvents.value.length} 次共享` : `${contentCount.value} 项`
 })
 const hasMore = computed(() => {
   if (accessDenied.value || view.value === 'live') return false
@@ -483,6 +520,7 @@ const loadMediaNext = async (reset = false) => {
   }
 }
 
+// 手记 Tab 数据源：全量图片按共享时间（createdAt 倒序）分页，前端聚簇为共享事件
 const loadNotesNext = async (reset = false) => {
   if (noteLoading.value) return false
   if (!reset && noteTotal.value > 0 && noteItems.value.length >= noteTotal.value) return false
@@ -490,20 +528,22 @@ const loadNotesNext = async (reset = false) => {
   const page = reset ? 1 : notePage.value + 1
   noteLoading.value = true
   try {
-    const { data } = await axios.post(`/api/public/albums/${albumId.value}/notes`, qs.stringify({
+    const { data } = await axios.post(`/api/public/albums/${albumId.value}/images`, qs.stringify({
       page,
       limit: PAGE_SIZE,
-      sort: sortDir.value,
-      sortField: sortField.value
+      sort: 'desc',
+      mediaType: 'all',
+      sortField: 'createdAt'
     }), { headers: albumAccessHeaders() })
     if (seq !== noteSeq.value) return false
-    noteItems.value = reset ? data.notes : noteItems.value.concat(data.notes)
+    noteItems.value = reset ? data.images : noteItems.value.concat(data.images)
     notePage.value = page
     noteTotal.value = data.total
     album.value = data.album
     if (data.stats) stats.value = data.stats
+    isOwner.value = !!data.viewerIsOwner
     accessDenied.value = false
-    return data.notes.length > 0
+    return data.images.length > 0
   } catch ({ response }) {
     if (response?.status === 401) handleDenied(response)
     else message.error(response?.data?.error)
@@ -567,7 +607,71 @@ const groupByDay = (list) => {
 }
 
 const mediaGroups = computed(() => groupByDay(mediaItems.value))
-const noteGroups = computed(() => groupByDay(noteItems.value))
+
+// 共享事件：倒序列表中与事件首图（最新）createdAt 差 ≤60s 的图片归入同一事件
+const EVENT_GAP_MS = 60000
+const pad2 = (n) => String(n).padStart(2, '0')
+const noteEvents = computed(() => {
+  const buckets = []
+  let cur = null
+  noteItems.value.forEach((item, index) => {
+    const t = new Date(item.createdAt).getTime()
+    if (!cur || cur.headTime - t > EVENT_GAP_MS) {
+      cur = { headTime: t, items: [] }
+      buckets.push(cur)
+    }
+    cur.items.push({ item, index })
+  })
+  const now = new Date()
+  return buckets.map((b, i) => {
+    const head = b.items[0].item
+    const d = new Date(head.createdAt)
+    const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+    const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
+    const timeText = sameDay ? hm : `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`
+    const noteParts = b.items.map(x => (x.item.remarks || '').trim()).filter(Boolean)
+    return {
+      key: `${i}-${head._id}`,
+      timeText,
+      count: b.items.length,
+      items: b.items,
+      thumbs: b.items.slice(0, 6),
+      overflow: Math.max(0, b.items.length - 6),
+      hasNote: noteParts.length > 0,
+      noteText: noteParts.join('\n'),
+      imageIds: b.items.map(x => x.item._id)
+    }
+  })
+})
+
+// 手记编辑（本人）
+const noteEditVisible = ref(false)
+const noteEditText = ref('')
+const noteEditLoading = ref(false)
+const noteEditEvent = ref(null)
+const openNoteEdit = (ev) => {
+  noteEditEvent.value = ev
+  noteEditText.value = ev.noteText
+  noteEditVisible.value = true
+}
+const saveNoteEvent = async () => {
+  const ev = noteEditEvent.value
+  if (!ev) return
+  noteEditLoading.value = true
+  try {
+    const { data } = await axios.post(`/api/auth/albums/${albumId.value}/notes/merge`, {
+      imageIds: ev.imageIds,
+      text: noteEditText.value
+    })
+    message.success(data.message || '手记保存成功')
+    noteEditVisible.value = false
+    await loadNotesNext(true)
+  } catch ({ response }) {
+    message.error(response?.data?.error || '保存失败')
+  } finally {
+    noteEditLoading.value = false
+  }
+}
 
 // 灯箱：按上下文取累计列表，跨页时向后追加
 const lightboxVisible = ref(false)
@@ -1128,40 +1232,130 @@ onBeforeUnmount(() => {
   margin-bottom: 0;
 }
 
-/* 手记流 */
-.note-group + .note-group {
-  margin-top: 22px;
+/* 共享事件时间轴 */
+.note-stream .timeline {
+  position: relative;
+  padding-left: 20px;
 }
 
-.note-card {
+.note-stream .timeline::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 1px;
+}
+
+.tl-item {
+  position: relative;
+  margin-bottom: 18px;
+}
+
+.tl-dot {
+  position: absolute;
+  left: -20px;
+  top: 7px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+}
+
+.tl-card {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 12px;
-  padding: 14px;
-  margin-bottom: 10px;
+  padding: 12px 14px;
 }
 
-.note-text {
-  margin: 0 0 10px;
+.tl-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.tl-time {
   font-size: 14px;
-  line-height: 1.7;
   color: #e8eaed;
+  font-weight: 500;
+}
+
+.tl-count {
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 10px;
+  background: rgba(59, 130, 246, 0.16);
+  color: #7db3ff;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.tl-edit {
+  margin-left: auto;
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid rgba(59, 130, 246, 0.45);
+  border-radius: 13px;
+  background: rgba(59, 130, 246, 0.12);
+  color: #7db3ff;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.tl-edit:hover {
+  background: rgba(59, 130, 246, 0.22);
+}
+
+.tl-note {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #b8bec9;
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-.note-thumbs {
+.tl-thumbs {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  grid-template-columns: repeat(6, 1fr);
   gap: 6px;
 }
 
-.note-thumb {
+.tl-thumb {
   position: relative;
   aspect-ratio: 1 / 1;
   overflow: hidden;
   border-radius: 8px;
   background: #161a21;
+}
+
+.tl-ovl {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.tl-loading {
+  text-align: center;
+  color: #6b7280;
+  font-size: 13px;
+  padding: 8px 0 4px;
 }
 
 /* 累计加载 */
@@ -1412,8 +1606,12 @@ onBeforeUnmount(() => {
     border-radius: 6px;
   }
 
-  .note-thumb {
+  .tl-thumb {
     border-radius: 6px;
+  }
+
+  .tl-thumbs {
+    grid-template-columns: repeat(3, 1fr);
   }
 }
 
