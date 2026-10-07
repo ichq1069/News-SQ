@@ -26,9 +26,11 @@
       <section v-if="!accessDenied" ref="heroRef" class="album-hero">
         <img
           v-if="heroBg"
+          ref="heroImgRef"
           class="hero-img"
           :src="heroBg"
           alt=""
+          @load="onHeroLoad"
           @error="markHeroFailed"
         />
         <div class="hero-shade"></div>
@@ -36,7 +38,19 @@
           <button v-if="canGoBack" class="bar-back" type="button" aria-label="返回" @click="router.go(-1)">
             <ArrowLeftOutlined />
           </button>
-          <button class="hero-more" type="button" aria-label="更多" @click="copyShareLink">
+          <a-dropdown v-if="isOwner && album?._id" class="hero-more-wrap" placement="bottomRight" :trigger="['click']">
+            <button class="hero-more" type="button" aria-label="更多" @click.prevent>
+              <MoreOutlined />
+              <span>更多</span>
+            </button>
+            <template #overlay>
+              <a-menu @click="handleMoreMenu">
+                <a-menu-item key="copy">复制分享链接</a-menu-item>
+                <a-menu-item key="manage">管理相册</a-menu-item>
+              </a-menu>
+            </template>
+          </a-dropdown>
+          <button v-else class="hero-more" type="button" aria-label="更多" @click="copyShareLink">
             <MoreOutlined />
             <span>更多</span>
           </button>
@@ -487,6 +501,7 @@ const handleDenied = (response) => {
   accessDenied.value = true
   accessInfo.value = response.data
   album.value = { name: response.data?.albumName }
+  isOwner.value = false
 }
 
 const loadMediaNext = async (reset = false) => {
@@ -508,6 +523,7 @@ const loadMediaNext = async (reset = false) => {
     mediaPage.value = page
     mediaTotal.value = data.total
     album.value = data.album
+    isOwner.value = !!data.viewerIsOwner
     if (data.stats) stats.value = data.stats
     accessDenied.value = false
     return data.images.length > 0
@@ -698,15 +714,16 @@ const handleLightboxEnd = async () => {
   if (appended && lightboxIndex.value === endedAt) lightboxIndex.value += 1
 }
 
-// 头图背景候选：封面大图 → 封面缩略图 → 首图 → 首条手记图，逐个尝试直至加载成功
-// （历史数据封面可能是直连失败的远程地址，失败后自动降级并保留渐变兜底）
+// 头图背景候选：优先本地缩略图（历史数据原图 url 可能是 telegram 等慢速直链，
+// 挂起期间既不显示也不触发 error），再原图、首图、首条手记图，逐个尝试直至加载成功
 const heroFailedUrls = ref(new Set())
+const heroImgRef = ref(null)
 const heroCandidates = computed(() => {
   const cover = album.value?.coverImage
   const coverObj = cover && typeof cover === 'object' ? cover : null
   const raw = [
-    coverObj?.url,
     coverObj?.thumb,
+    coverObj?.url,
     mediaItems.value[0]?.url,
     noteItems.value[0]?.url
   ].filter(Boolean)
@@ -720,6 +737,27 @@ const markHeroFailed = () => {
   next.add(heroBg.value)
   heroFailedUrls.value = next
 }
+// 慢源超时降级：候选图 4.5s 未加载完成则放弃，切到下一个候选
+let heroLoadTimer = null
+const clearHeroTimer = () => {
+  if (heroLoadTimer) {
+    clearTimeout(heroLoadTimer)
+    heroLoadTimer = null
+  }
+}
+const onHeroLoad = clearHeroTimer
+const armHeroTimer = () => {
+  clearHeroTimer()
+  if (!heroBg.value) return
+  heroLoadTimer = setTimeout(() => {
+    const img = heroImgRef.value
+    if (img && !img.complete) {
+      markHeroFailed()
+    }
+    heroLoadTimer = null
+  }, 4500)
+}
+watch(heroBg, armHeroTimer, { immediate: true })
 
 const albumName = computed(() => album.value?.name || accessInfo.value?.albumName || '...')
 
@@ -771,6 +809,16 @@ const copyShareLink = async () => {
     else message.error('复制失败，请手动复制地址栏链接')
   } catch {
     message.error('复制失败，请手动复制地址栏链接')
+  }
+}
+
+const handleMoreMenu = ({ key }) => {
+  if (key === 'copy') {
+    copyShareLink()
+    return
+  }
+  if (key === 'manage' && album.value?._id) {
+    router.push(`/my/albums/${album.value._id}/manage`)
   }
 }
 
@@ -903,6 +951,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   heroObserver?.disconnect()
   loadObserver?.disconnect()
+  clearHeroTimer()
   window.removeEventListener('resize', onWaterfallResize)
   if (waterfallResizeRaf) cancelAnimationFrame(waterfallResizeRaf)
   document.body.style.overflow = ''
@@ -1066,6 +1115,11 @@ onBeforeUnmount(() => {
   cursor: pointer;
   transition: background 0.2s;
   /* 返回按钮缺失时 space-between 只剩单子元素会居左，auto 边距保证恒在右上角 */
+  margin-left: auto;
+}
+
+/* dropdown 包裹后 button 不再是 flex 直接子元素，auto 边距挂在 wrapper 上保证恒在右上角 */
+.hero-more-wrap {
   margin-left: auto;
 }
 
