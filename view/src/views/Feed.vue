@@ -54,7 +54,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import axios from '@/stores/axios'
@@ -131,7 +131,18 @@ const formatTime = (time) => {
 
 onMounted(() => {
   fetchFollowedAlbums()
-  fetchFeed()
+  fetchFeed(true)
+})
+
+// 登录态变化（游客->登录）后立即刷新关注列表，避免展示缓存的空态
+watch(() => userStore.token, (tok, prev) => {
+  if (tok && !prev) {
+    fetchFollowedAlbums()
+    feedImages.value = []
+    feedTotal.value = 0
+    feedPage.value = 1
+    fetchFeed(true)
+  }
 })
 </script>
 
