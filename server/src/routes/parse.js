@@ -5,6 +5,7 @@ import { createWriteStream, existsSync } from 'fs'
 import { Readable } from 'stream'
 import os from 'os'
 import { auth } from '../middleware/auth.js'
+import { checkRole } from '../middleware/checkRole.js'
 import { checkDailyLimit } from '../middleware/checkDailyLimit.js'
 import { Config } from '../models/Config.js'
 import { Image } from '../models/Image.js'
@@ -641,6 +642,33 @@ router.post('/store', auth, checkDailyLimit, async (req, res) => {
     res.status(201).json({ succeeded, failed, platform })
   } catch (error) {
     res.status(error.status || 500).json({ error: error.message })
+  }
+})
+
+// 浏览器抓图：加载指定 URL，截图并提取图片列表
+router.post('/browser', auth, checkRole(['admin']), async (req, res) => {
+  const { url, screenshot = true, extractImages = true } = req.body || {}
+  if (!url || String(url).trim().length === 0) {
+    return res.status(400).json({ error: '请提供 URL' })
+  }
+  try {
+    // 验证 URL 格式
+    let parsedUrl
+    try { parsedUrl = new URL(url.trim()) } catch {
+      return res.status(400).json({ error: 'URL 格式错误' })
+    }
+    if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+      return res.status(400).json({ error: '仅支持 http/https 链接' })
+    }
+    const browserSvc = await import('../services/browser.js')
+    const result = await browserSvc.default.fetchPage(url.trim(), {
+      timeout: 30000,
+      screenshot: Boolean(screenshot),
+      extractImages: Boolean(extractImages)
+    })
+    res.json(result)
+  } catch ({ message, status }) {
+    res.status(status || 500).json({ error: message })
   }
 })
 

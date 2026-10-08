@@ -20,6 +20,7 @@ import UserPublicAlbumDetail from '@/views/UserPublicAlbumDetail.vue'
 import Feed from '@/views/Feed.vue'
 import AdminAlbums from '@/views/admin/Albums.vue'
 import AdminStorageGroups from '@/views/admin/StorageGroups.vue'
+import AdminAgents from '@/views/admin/Agents.vue'
 
 const routes = [
   {
@@ -126,6 +127,11 @@ const routes = [
         path: 'storagegroups',
         name: 'AdminStorageGroups',
         component: AdminStorageGroups
+      },
+      {
+        path: 'agents',
+        name: 'AdminAgents',
+        component: AdminAgents
       }
     ]
   },

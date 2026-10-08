@@ -1,5 +1,6 @@
 # 精简部署镜像：前端已在本地预构建（server/public），跳过 build 阶段
-FROM node:18-alpine
+# 基础镜像用 Debian：Playwright Chromium 不支持 Alpine
+FROM node:18-bookworm-slim
 
 WORKDIR /app
 
@@ -16,6 +17,10 @@ COPY server ./server
 # 仅安装生产依赖（跳过 devDeps，比全量 install 快）
 WORKDIR /app/server
 RUN pnpm install --prod --frozen-lockfile
+
+# 安装 Playwright Chromium 及系统依赖（浏览器抓图功能需要）
+ENV DEBIAN_FRONTEND=noninteractive
+RUN npx playwright install --with-deps chromium
 
 # 创建上传目录
 RUN mkdir -p uploads/watermarks

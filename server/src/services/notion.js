@@ -310,3 +310,57 @@ export const checkConnection = async ({ token, databaseId }) => {
   }
 }
 
+// 画廊视图：分页查询 Notion 数据库中的图片行
+export const listImages = async ({ token, databaseId, page = 1, limit = 30, search = '' }) => {
+  const skip = Math.max(0, (Number(page) - 1) * Number(limit))
+  const maxLimit = Math.min(Number(limit), 500)
+  const filter = {}
+  if (search && String(search).trim()) {
+    const kw = String(search).trim()
+    filter.or = [
+      { property: '名称', title: { contains: kw } },
+      { property: '标签', rich_text: { contains: kw } },
+      { property: '备注', rich_text: { contains: kw } }
+    ]
+  }
+  const body = {
+    page_size: maxLimit,
+    skip,
+    filter: Object.keys(filter).length ? filter : undefined
+  }
+  const data = await notionFetch(`/databases/${databaseId}/query`, {
+    method: 'POST',
+    body,
+    token
+  })
+  const results = (data.results || []).map((row) => {
+    const props = row.properties || {}
+    const get = (name) => {
+      const p = props[name]
+      if (!p) return ''
+      if (p.title) return p.title.map((t) => t.plain_text).join('')
+      if (p.rich_text) return p.rich_text.map((t) => t.plain_text).join('')
+      if (p.url) return p.url
+      return ''
+    }
+    return {
+      id: row.id,
+      name: get('名称'),
+      link: get('链接'),
+      tags: get('标签'),
+      note: get('备注'),
+      album: get('相册'),
+      storageType: get('存储类型'),
+      size: get('大小'),
+      uploader: get('上传者'),
+      uploadedAt: get('上传时间'),
+      md5: get('MD5')
+    }
+  })
+  return {
+    images: results,
+    total: data.next_cursor ? skip + maxLimit + 1 : skip + results.length,
+    hasMore: !!data.next_cursor
+  }
+}
+

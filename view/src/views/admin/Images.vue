@@ -23,7 +23,9 @@
     <div class="batch-bar">
       <a-button type="primary" :loading="batchPushing" @click="handleBatchPush(false)">批量推送当前筛选到 Notion</a-button>
       <a-button :loading="batchPushing" @click="handleBatchPush(true)">重试失败项</a-button>
+      <a-button @click="importBatchOpen = true">批量导入链接</a-button>
       <span class="batch-hint">按上方筛选条件推送（单次最多 500 张），重复推送自动更新既有行</span>
+      <ImportBatchModal v-model:open="importBatchOpen" @done="fetchImages" />
     </div>
     <a-modal v-model:open="batchResultOpen" title="批量推送结果" :footer="null" @ok="batchResultOpen = false">
       <p>成功 {{ batchResult?.succeeded ?? 0 }} 张，失败 {{ batchResult?.failed ?? 0 }} 张</p>
@@ -38,7 +40,9 @@
       />
     </a-modal>
     <a-spin :spinning="loading">
-      <el-table :data="images" :scrollbar-always-on="true" fit :scroll="{ x: true }">
+      <a-tabs v-model:activeKey="activeTab" style="margin-bottom: 16px;">
+        <a-tab-pane key="images" title="图片列表">
+          <el-table :data="images" :scrollbar-always-on="true" fit :scroll="{ x: true }">
         <el-table-column label="预览" fixed>
           <template #default="{ row }">
             <video
@@ -137,8 +141,13 @@
           </template>
         </el-table-column>
       </el-table>
+      <a-pagination class="pagination" v-model:current="current" v-model:page-size="pageSizeRef" :total="total" show-size-changer @change="fetchImages" />
+      </a-tab-pane>
+      <a-tab-pane key="notion-gallery" title="Notion 画廊">
+        <notion-gallery></notion-gallery>
+      </a-tab-pane>
+    </a-tabs>
     </a-spin>
-    <a-pagination class="pagination" v-model:current="current" v-model:page-size="pageSizeRef" :total="total" show-size-changer @change="fetchImages" />
     <!-- 编辑图片弹窗 -->
     <a-modal v-model:open="editModalVisible" title="编辑图片" @ok="handleUpdateImage" @cancel="editModalVisible = false">
       <a-form :model="editForm" :rules="editRules" layout="vertical" ref="editFormRef">
@@ -162,6 +171,8 @@
 <script setup>
 import { ref, onMounted, computed } from 'vue'
 import axios from '@/stores/axios'
+import NotionGallery from '@/components/NotionGallery.vue'
+import ImportBatchModal from '@/components/ImportBatchModal.vue'
 import { message, Modal } from 'ant-design-vue'
 import { useUserStore } from '@/stores/user'
 import {
@@ -171,6 +182,8 @@ import {
 import qs from 'qs'
 
 const userStore = useUserStore()
+const activeTab = ref('images')
+const importBatchOpen = ref(false)
 const images = ref([])
 const loading = ref(false)
 const current = ref(1)

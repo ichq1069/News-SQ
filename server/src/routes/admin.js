@@ -17,7 +17,9 @@ import { StorageGroup } from '../models/StorageGroup.js'
 import { sanitizeTags, TAGS_MAX_COUNT } from '../utils/tags.js'
 import { Config } from '../models/Config.js'
 import { NotionSync } from '../models/NotionSync.js'
-import { getNotionContext, pushImage } from '../services/notion.js'
+import { getNotionContext, pushImage, listImages } from '../services/notion.js'
+import { Agent } from '../models/Agent.js'
+import { ImportTask } from '../models/ImportTask.js'
 import { getCaptureTime } from '../utils/exif.js'
 import sharp from 'sharp'
 import fs from 'fs/promises'
@@ -872,5 +874,440 @@ router.delete('/albums/:id', auth, checkRole(['admin']), async (req, res) => {
     res.status(500).json({ error: message })
   }
 })
+
+// ===== AI 智能体 CRUD =====
+router.get('/agents', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1)
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 20))
+    const search = String(req.query.search || '').trim()
+    const filter = { deletedAt: null }
+    if (search) filter.name = { $regex: search, $options: 'i' }
+    const [total, agents] = await Promise.all([
+      Agent.countDocuments(filter),
+      Agent.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit)
+    ])
+    const list = agents.map((a) => ({
+      _id: a._id,
+      name: a.name,
+      skills: a.skills,
+      enabled: a.enabled,
+      createdAt: a.createdAt,
+      updatedAt: a.updatedAt
+    }))
+    res.json({ agents: list, total, page, limit })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+router.get('/agents/:id', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const agent = await Agent.findOne({ _id: req.params.id, deletedAt: null })
+    if (!agent) return res.status(404).json({ error: '智能体不存在' })
+    res.json({
+      _id: agent._id,
+      name: agent.name,
+      skills: agent.skills,
+      apiConfig: agent.getApiConfig(),
+      enabled: agent.enabled,
+      createdAt: agent.createdAt,
+      updatedAt: agent.updatedAt
+    })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+router.post('/agents', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { name, skills, apiConfig, enabled } = req.body || {}
+    if (!name || String(name).trim().length === 0) {
+      return res.status(400).json({ error: '名称必填' })
+    }
+    if (!Array.isArray(skills) || skills.length === 0) {
+      return res.status(400).json({ error: '技能列表非空' })
+    }
+    const existing = await Agent.findOne({ name: name.trim(), deletedAt: null })
+    if (existing) {
+      return res.status(409).json({ error: '名称已存在' })
+    }
+    const agent = new Agent({
+      name: name.trim(),
+      skills,
+      apiConfig: {
+        endpoint: apiConfig?.endpoint || '',
+        apiKey: apiConfig?.apiKey || '',
+        model: apiConfig?.model || 'gpt-4o',
+        temperature: Number.isFinite(Number(apiConfig?.temperature)) ? Number(apiConfig.temperature) : 0.7,
+        maxTokens: Number.isFinite(Number(apiConfig?.maxTokens)) ? Number(apiConfig.maxTokens) : 1024
+      },
+      enabled: enabled !== undefined ? Boolean(enabled) : true
+    })
+    await agent.save()
+    res.status(201).json({
+      _id: agent._id,
+      name: agent.name,
+      skills: agent.skills,
+      enabled: agent.enabled,
+      createdAt: agent.createdAt
+    })
+  } catch ({ message }) {
+    if (message && message.includes('validation')) {
+      return res.status(400).json({ error: message })
+    }
+    if (message && message.includes('E11000')) {
+      return res.status(409).json({ error: '名称已存在' })
+    }
+    res.status(500).json({ error: message })
+  }
+})
+
+router.put('/agents/:id', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const agent = await Agent.findOne({ _id: req.params.id, deletedAt: null })
+    if (!agent) return res.status(404).json({ error: '智能体不存在' })
+    const { name, skills, apiConfig, enabled } = req.body || {}
+    if (name !== undefined) {
+      const dup = await Agent.findOne({ name: name.trim(), _id: { $ne: agent._id }, deletedAt: null })
+      if (dup) return res.status(409).json({ error: '名称已存在' })
+      agent.name = name.trim()
+    }
+    if (skills !== undefined) {
+      if (!Array.isArray(skills) || skills.length === 0) {
+        return res.status(400).json({ error: '技能列表非空' })
+      }
+      agent.skills = skills
+    }
+    if (apiConfig !== undefined) {
+      agent.apiConfig = {
+        endpoint: apiConfig?.endpoint || '',
+        apiKey: apiConfig?.apiKey || '',
+        model: apiConfig?.model || 'gpt-4o',
+        temperature: Number.isFinite(Number(apiConfig?.temperature)) ? Number(apiConfig.temperature) : 0.7,
+        maxTokens: Number.isFinite(Number(apiConfig?.maxTokens)) ? Number(apiConfig.maxTokens) : 1024
+      }
+    }
+    if (enabled !== undefined) agent.enabled = Boolean(enabled)
+    await agent.save()
+    res.json({
+      _id: agent._id,
+      name: agent.name,
+      skills: agent.skills,
+      enabled: agent.enabled,
+      updatedAt: agent.updatedAt
+    })
+  } catch ({ message }) {
+    if (message && message.includes('E11000')) {
+      return res.status(409).json({ error: '名称已存在' })
+    }
+    res.status(500).json({ error: message })
+  }
+})
+
+router.delete('/agents/:id', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const agent = await Agent.findOne({ _id: req.params.id, deletedAt: null })
+    if (!agent) return res.status(404).json({ error: '智能体不存在' })
+    agent.deletedAt = new Date()
+    await agent.save()
+    res.json({ message: '已删除' })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// ===== AI 对话（SSE 流式，Notion 画廊内 AI 浏览对话）=====
+router.post('/agents/:id/chat', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const agent = await Agent.findOne({ _id: req.params.id, deletedAt: null })
+    if (!agent) return res.status(404).json({ error: '智能体不存在' })
+    if (!agent.enabled) return res.status(400).json({ error: '智能体已禁用' })
+    const { message: userMsg, context } = req.body || {}
+    if (!userMsg || String(userMsg).trim().length === 0) {
+      return res.status(400).json({ error: '消息不能为空' })
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream')
+    res.setHeader('Cache-Control', 'no-cache')
+    res.setHeader('Connection', 'keep-alive')
+    const send = (evt) => res.write(`data: ${JSON.stringify(evt)}\n\n`)
+
+    const sendThinking = (text) => send({ type: 'thinking', content: text })
+    const sendTool = (tool, args) => send({ type: 'tool_call', tool, args })
+    const sendResult = (text) => send({ type: 'result', content: text })
+
+    const skills = agent.skills || []
+    const cfg = agent.getApiConfig()
+    const text = String(userMsg).trim()
+
+    // 技能路由：Notion 查询
+    if (skills.includes('notion_query') && /列出|查看|搜索|画廊|标签|notion|图片/.test(text)) {
+      sendThinking('解析到 Notion 查询意图…')
+      try {
+        const config = await Config.findOne({})
+        if (!config?.notion?.token || !config?.notion?.databaseId) {
+          sendResult('未配置 Notion 凭据，请先在系统配置中完成 Notion 设置。')
+        } else {
+          sendTool('notion_query', { search: text.slice(0, 50) })
+          const result = await listImages({
+            token: config.notion.token,
+            databaseId: config.notion.databaseId,
+            page: 1,
+            limit: 10,
+            search: ''
+          })
+          const lines = result.images.map((img, i) => `${i + 1}. ${img.name || '未命名'}${img.tags ? `（标签: ${img.tags}）` : ''}`)
+          sendResult(`Notion 数据库共 ${result.total} 条记录，前 ${result.images.length} 条：\n\n${lines.join('\n')}\n\n画廊已同步展示。`)
+        }
+      } catch (e) {
+        sendResult(`Notion 查询失败：${e.message}`)
+      }
+      sendThinking('')
+      res.write('data: [DONE]\n\n')
+      return res.end()
+    }
+
+    // 技能路由：浏览器抓取
+    if (skills.includes('browser_navigate') && /打开|访问|浏览|截图|抓取|http/.test(text)) {
+      const urlMatch = text.match(/https?:\/\/[^\s，。]+/)
+      if (!urlMatch) {
+        sendResult('请在指令中提供完整 URL（以 http:// 或 https:// 开头）。')
+        sendThinking('')
+        res.write('data: [DONE]\n\n')
+        return res.end()
+      }
+      sendThinking('调用浏览器加载页面…')
+      try {
+        sendTool('browser_navigate', { url: urlMatch[0] })
+        const browserSvc = await import('../services/browser.js')
+        const result = await browserSvc.default.fetchPage(urlMatch[0], {
+          timeout: 30000, screenshot: true, extractImages: true
+        })
+        const lines = result.images.slice(0, 10).map((img, i) => `${i + 1}. ${img.alt || img.src.slice(0, 80)} (${img.width}x${img.height})`)
+        sendResult(`页面标题：${result.title || '(无)'}\n\n提取到 ${result.images.length} 张图片：\n\n${lines.join('\n') || '未提取到图片'}`)
+      } catch (e) {
+        sendResult(`浏览器抓取失败：${e.message}`)
+      }
+      sendThinking('')
+      res.write('data: [DONE]\n\n')
+      return res.end()
+    }
+
+    // 默认：调用 Agent 配置的 LLM
+    if (!cfg.endpoint || !cfg.apiKey) {
+      sendResult('该智能体未配置 LLM API（endpoint / apiKey 为空），且当前指令未匹配到浏览器或 Notion 技能。请在智能体设置中完善 API 配置，或使用支持的指令（如"打开 https://…"、"列出 Notion 图片"）。')
+      sendThinking('')
+      res.write('data: [DONE]\n\n')
+      return res.end()
+    }
+
+    sendThinking('调用 LLM 分析…')
+    try {
+      const resp = await fetch(`${cfg.endpoint.replace(/\/$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${cfg.apiKey}`
+        },
+        body: JSON.stringify({
+          model: cfg.model,
+          temperature: cfg.temperature,
+          max_tokens: cfg.maxTokens,
+          messages: [
+            { role: 'system', content: `你是图床管理端的 AI 助手，当前页面：${context?.page || 'unknown'}。技能：${skills.join(', ')}。回答保持简洁，用中文。` },
+            { role: 'user', content: text }
+          ]
+        }),
+        signal: AbortSignal.timeout(60000)
+      })
+      if (!resp.ok) {
+        const errText = await resp.text().catch(() => '')
+        sendResult(`LLM 请求失败（HTTP ${resp.status}）：${errText.slice(0, 200)}`)
+      } else {
+        const data = await resp.json()
+        const content = data.choices?.[0]?.message?.content || '(无响应)'
+        sendResult(content)
+      }
+    } catch (e) {
+      sendResult(`LLM 调用异常：${e.message}`)
+    }
+    sendThinking('')
+    res.write('data: [DONE]\n\n')
+    res.end()
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// ===== Notion 画廊 =====
+router.get('/notion/gallery', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const config = await Config.findOne({})
+    const token = config?.notion?.token
+    const databaseId = config?.notion?.databaseId
+    if (!token || !databaseId) {
+      return res.status(400).json({ error: '未配置 Notion 凭据，请先在 Notion 设置中配置' })
+    }
+    const page = Math.max(1, parseInt(req.query.page) || 1)
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 30))
+    const search = String(req.query.search || '').trim()
+    const result = await listImages({ token, databaseId, page, limit, search })
+    res.json(result)
+  } catch ({ message, status }) {
+    res.status(status || 500).json({ error: message })
+  }
+})
+
+// ===== 链接批量导入 =====
+router.post('/import-batch', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { name, links } = req.body || {}
+    if (!Array.isArray(links) || links.length === 0) {
+      return res.status(400).json({ error: '请至少输入一个链接' })
+    }
+    if (links.length > 200) {
+      return res.status(400).json({ error: '单次最多 200 个链接' })
+    }
+    const task = new ImportTask({
+      name: name || '导入任务',
+      links,
+      createdBy: req.user._id,
+      status: 'pending',
+      progress: { total: links.length, processed: 0, succeeded: 0, failed: 0 },
+      results: links.map((link) => ({ link, status: 'pending' }))
+    })
+    await task.save()
+    // 异步执行导入（不等待）
+    runImportTask(task._id).catch(() => {})
+    res.status(201).json({ taskId: task._id, status: task.status })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+router.get('/import-batch/:id', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const task = await ImportTask.findOne({ _id: req.params.id, deletedAt: null })
+    if (!task) return res.status(404).json({ error: '任务不存在' })
+    res.json({
+      _id: task._id,
+      name: task.name,
+      status: task.status,
+      progress: task.progress,
+      results: task.results,
+      createdAt: task.createdAt,
+      updatedAt: task.updatedAt
+    })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+router.post('/import-batch/:id/cancel', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const task = await ImportTask.findOne({ _id: req.params.id, deletedAt: null })
+    if (!task) return res.status(404).json({ error: '任务不存在' })
+    if (task.status === 'running') {
+      task.status = 'cancelled'
+      await task.save()
+    }
+    res.json({ message: task.status === 'cancelled' ? '已取消' : '无需取消' })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 异步执行导入任务（内部 HTTP 自调用 /api/parse 与 /api/parse/store，完整复用解析转存链路）
+const runImportTask = async (taskId) => {
+  const task = await ImportTask.findById(taskId)
+  if (!task) return
+  task.status = 'running'
+  await task.save()
+  try {
+    const jwt = (await import('jsonwebtoken')).default
+    const port = process.env.PORT || 25519
+    const base = `http://127.0.0.1:${port}`
+    const creator = task.createdBy
+      ? await User.findById(task.createdBy)
+      : await User.findOne({ role: 'admin' })
+    if (!creator) throw new Error('未找到执行用户')
+    const token = jwt.sign({ userId: creator._id }, process.env.JWT_SECRET, { expiresIn: '2h' })
+    const headers = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    }
+    const httpPost = async (path, body) => {
+      const resp = await fetch(`${base}${path}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(120000)
+      })
+      const data = await resp.json().catch(() => ({}))
+      if (!resp.ok) {
+        throw new Error(data.error || `HTTP ${resp.status}`)
+      }
+      return data
+    }
+
+    for (let i = 0; i < task.links.length; i++) {
+      if (task.status === 'cancelled') break
+      const link = task.links[i]
+      const result = task.results[i]
+      try {
+        // 解析
+        result.status = 'parsing'
+        await task.save()
+        const parsed = await httpPost('/api/parse', { url: link })
+        result.status = 'parsed'
+        await task.save()
+
+        // 选择媒体：全部图片（最多 10 张）+ 视频
+        const items = []
+        if (Array.isArray(parsed.images)) {
+          parsed.images.slice(0, 10).forEach((_, idx) => items.push({ type: 'image', index: idx }))
+        }
+        if (parsed.videoUrl) items.push({ type: 'video', index: 0 })
+        if (!items.length) {
+          result.status = 'failed'
+          result.error = '解析无有效媒体'
+          task.progress.processed += 1
+          task.progress.failed += 1
+          await task.save()
+          continue
+        }
+
+        // 转存
+        result.status = 'storing'
+        await task.save()
+        const stored = await httpPost('/api/parse/store', {
+          url: link,
+          items,
+          isPublic: 'true'
+        })
+        const firstOk = (stored.succeeded || [])[0]
+        result.status = 'success'
+        result.imageId = firstOk?._id || null
+        task.progress.processed += 1
+        task.progress.succeeded += 1
+      } catch (e) {
+        result.status = 'failed'
+        result.error = e.message || '导入失败'
+        task.progress.processed += 1
+        task.progress.failed += 1
+      }
+      await task.save()
+    }
+
+    if (task.status !== 'cancelled') {
+      task.status = task.progress.failed === 0 ? 'completed' : 'failed'
+    }
+    await task.save()
+  } catch (e) {
+    task.status = 'failed'
+    await task.save()
+  }
+}
 
 export default router 
