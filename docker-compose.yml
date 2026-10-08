@@ -4,7 +4,7 @@ services:
   app:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.slim
     ports:
       - "127.0.0.1:25519:25519"
     volumes:
