@@ -54,6 +54,7 @@
             <span class="ac-tool-name">{{ msg.tool.name || msg.tool }}</span>
           </div>
           <div v-if="msg.content" class="ac-msg-text" v-html="renderMarkdown(msg.content)"></div>
+          <img v-if="msg.screenshot" :src="msg.screenshot" class="ac-shot" alt="页面截图" />
         </div>
       </div>
     </div>
@@ -226,6 +227,8 @@ const sendChat = async () => {
             assistantMsg.tool = { name: evt.tool, args: evt.args }
           } else if (evt.type === 'result') {
             assistantMsg.content = (assistantMsg.content || '') + evt.content
+          } else if (evt.type === 'screenshot') {
+            assistantMsg.screenshot = evt.data
           }
         } catch { /* ignore malformed */ }
         await nextTick()
@@ -373,6 +376,15 @@ onMounted(() => {
   border-radius: 6px;
   padding: 3px 8px;
   margin-bottom: 6px;
+}
+
+.ac-shot {
+  display: block;
+  max-width: 360px;
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid rgba(5, 0, 0, 0.08);
+  margin-top: 6px;
 }
 
 .ac-input {

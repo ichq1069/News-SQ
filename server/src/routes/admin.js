@@ -1189,9 +1189,10 @@ router.post('/agents/:id/chat', auth, checkRole(['admin']), async (req, res) => 
       return res.end()
     }
 
-    // 技能路由：浏览器抓取
-    if (skills.includes('browser_navigate') && /打开|访问|浏览|截图|抓取|http/.test(text)) {
-      const urlMatch = text.match(/https?:\/\/[^\s，。]+/)
+    // 技能路由：浏览器抓取（navigate / extract / screenshot 共用 fetchPage）
+    const browserSkill = ['browser_navigate', 'browser_extract', 'browser_screenshot'].find((s) => skills.includes(s))
+    if (browserSkill && /打开|访问|浏览|截图|抓取|提取|正文|http/i.test(text)) {
+      const urlMatch = text.match(/https?:\/\/[^\s，。）)】"'）]+/)
       if (!urlMatch) {
         sendResult('请在指令中提供完整 URL（以 http:// 或 https:// 开头）。')
         sendThinking('')
@@ -1200,12 +1201,14 @@ router.post('/agents/:id/chat', auth, checkRole(['admin']), async (req, res) => 
       }
       sendThinking('调用浏览器加载页面…')
       try {
-        sendTool('browser_navigate', { url: urlMatch[0] })
+        sendTool(browserSkill, { url: urlMatch[0] })
         const browserSvc = await import('../services/browser.js')
         const result = await browserSvc.default.fetchPage(urlMatch[0], {
           timeout: 30000, screenshot: true, extractImages: true
         })
-        const lines = result.images.slice(0, 10).map((img, i) => `${i + 1}. ${img.alt || img.src.slice(0, 80)} (${img.width}x${img.height})`)
+        if (result.screenshot) send({ type: 'screenshot', data: result.screenshot })
+        const lines = result.images.slice(0, 20).map((img, i) =>
+          `${i + 1}. ${img.alt || '(无标题)'} (${img.width}x${img.height})\n   ${img.src}`)
         sendResult(`页面标题：${result.title || '(无)'}\n\n提取到 ${result.images.length} 张图片：\n\n${lines.join('\n') || '未提取到图片'}`)
       } catch (e) {
         sendResult(`浏览器抓取失败：${e.message}`)
