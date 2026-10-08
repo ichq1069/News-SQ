@@ -36,9 +36,10 @@ Entries discovered by the Agent during task execution should follow this format:
 - Context: Discovered by Agent while performing 部署与本地环境验证
 - Category: Operations & Deployment
 - Instructions:
-  - 远端部署：单连接 `tar czf -`（排除 .git/.github/node_modules/.pnpm-store/server/.env/server/uploads/server/public/.monkeycode/*.log/.env/view/dist）通过 ssh 管道解压到 `/opt/stb`，随后 `docker compose up -d --build`；Dockerfile 为多阶段构建，前端在容器内 `pnpm --filter=./view build`
-  - 目标机 161.97.156.14 端口 22，凭据通过执行时环境变量 SSHPASS + sshpass -e 传递，凭据不写入任何文件
-  - 部署后验证链：前端 200 → `/api/auth/config` 无 storage 泄漏 → 新增管理端点无 token 返回 401 → `/api/images` 返回数据
+  - 远端部署：先 scp `/tmp/opencode/stb-all.tgz` 到 `/tmp/stb-all.tgz`（带重试循环，scp 管道会掩盖退出码，必须直接判 scp 返回值），再 `rm -f /opt/stb/.deploy_state && tar xzf /tmp/stb-all.tgz -C /opt/stb`，最后执行 `bash /opt/stb/remote-deploy.sh`；成功判据 `grep RD_EXIT=0`
+  - tar 内容：view server package.json pnpm-lock.yaml docker-compose.yml Dockerfile Dockerfile.slim remote-deploy.sh .buildver，排除 .git/.github/node_modules/.pnpm-store/server/.env/server/uploads/.monkeycode/*.log/.env/view/dist；server/public（预构建前端）必须包含
+  - 构建走 Dockerfile.slim（node:20-bookworm-slim，本地预构建跳过容器内 vite build）；`.buildver` 写 `<git短sha>-<yymmddhhmmss>`，先 commit 再写 version.js/.buildver（两者不入 commit），随后必须重建前端
+  - 目标机 161.97.156.14 端口 22，用 vm_key 直连（见下），部署后验证链：前端 200 → bundle 版本串 → admin API 带 token → 新端点无 token 返回 401
 
 [Project Knowledge Entry]
 - Date: 2026-10-04
@@ -97,3 +98,14 @@ Entries discovered by the Agent during task execution should follow this format:
   - mihomo `allow-lan` 需为 true 才监听容器网络（false 只听 127.0.0.1，app 容器连不通）；改 `/opt/stb/proxy/config.yaml` 后 `docker compose restart proxy` 生效；`POST /api/admin/proxy/test` 已内置 localAddress CONNECT 探测
   - SSH 部署受 KEX 层限速（约 10 分钟冷却），部署命令一律带重试循环：attempt×5、失败间隔 610s；成功判据必须用整条 ssh 命令的退出码（remote-deploy.sh 脚本本身不打印 DEPLOY_OK，grep 该字符串会导致部署成功后空转重试）
   - 验证真实上传链路需不同内容文件（同 MD5 秒传去重不发存储）；telegram 源出错文本带 `（代理 <地址>）` 后缀可直接定位代理配置
+
+[Project Knowledge Entry]
+- Date: 2026-10-08
+- Context: Discovered by Agent while 安装 Playwright 依赖并部署浏览器抓图功能
+- Category: Troubleshooting & Debugging
+- Instructions:
+  - /workspace/server 内 npm install 新包必失败（ali-oss 触发 husky prepare 脚本 `husky: not found`，--ignore-scripts/--force 均无效）；绕法：在 /tmp 独立目录 `npm init -y` 后安装，再把包 cp -r 到 server/node_modules；正式依赖仍需写入 server/package.json 并 `pnpm install --lockfile-only` 更新锁文件
+  - Playwright 1.64 要求 Node ≥20 且不支持 Alpine（镜像内报 `Playwright requires Node.js 20 or higher`）；Dockerfile.slim 已换 node:20-bookworm-slim 并在构建期 `npx playwright install --with-deps chromium`
+  - Playwright 启动参数含 --single-process/--no-zygote 会报 `Target page, context or browser has been closed`；ESM 中加载必须 `await import('playwright')`，require 抛 `require is not defined`，且 launch 失败要重置缓存 promise 否则后续调用永远复用 rejected 结果
+  - Notion query API 只支持 start_cursor 链式翻页（传 skip 报 `body.skip should be not present`）；属性名必须跟随数据库实际 schema（title 列可能是「文件名」而非「名称」），select/date/multi_select/number 类型各有独立取值结构
+  - 本地集成测试可不依赖系统 mongod：二进制在 `/root/.cache/mongodb-binaries/`，直接 spawn（--port 27099 --dbpath 临时目录）+ TCP 探活即可；mongodb-memory-server 的 10s 启动超时在本环境不可靠

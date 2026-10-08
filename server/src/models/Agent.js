@@ -1,33 +1,8 @@
 import mongoose from 'mongoose'
-import crypto from 'crypto'
+import { encryptSecret, decryptSecret } from '../utils/crypto.js'
 
-const ENCRYPTION_KEY = process.env.AGENT_KEY_SECRET || process.env.JWT_SECRET || 'default-agent-key'
-const ALGORITHM = 'aes-256-gcm'
-
-const encrypt = (text) => {
-  if (!text) return ''
-  const iv = crypto.randomBytes(16)
-  const cipher = crypto.createCipheriv(ALGORITHM, Buffer.from(ENCRYPTION_KEY.padEnd(32).slice(0, 32)), iv)
-  let encrypted = cipher.update(text, 'utf8', 'hex')
-  encrypted += cipher.final('hex')
-  const authTag = cipher.getAuthTag().toString('hex')
-  return `${iv.toString('hex')}:${authTag}:${encrypted}`
-}
-
-const decrypt = (text) => {
-  if (!text) return ''
-  const [ivHex, authTag, encrypted] = text.split(':')
-  if (!ivHex || !authTag || !encrypted) return text
-  const decipher = crypto.createDecipheriv(
-    ALGORITHM,
-    Buffer.from(ENCRYPTION_KEY.padEnd(32).slice(0, 32)),
-    Buffer.from(ivHex, 'hex')
-  )
-  decipher.setAuthTag(Buffer.from(authTag, 'hex'))
-  let decrypted = decipher.update(encrypted, 'hex', 'utf8')
-  decrypted += decipher.final('utf8')
-  return decrypted
-}
+const encrypt = encryptSecret
+const decrypt = decryptSecret
 
 const agentSchema = new mongoose.Schema({
   name: {
@@ -57,6 +32,8 @@ const agentSchema = new mongoose.Schema({
     temperature: { type: Number, default: 0.7, min: 0, max: 2 },
     maxTokens: { type: Number, default: 1024, min: 1, max: 8192 }
   },
+  // 引用模型配置（优先于 apiConfig 手填参数）
+  modelConfigId: { type: mongoose.Schema.Types.ObjectId, ref: 'ModelConfig', default: null },
   enabled: { type: Boolean, default: true },
   deletedAt: { type: Date, default: null }
 }, { timestamps: true })
@@ -65,7 +42,8 @@ agentSchema.index({ deletedAt: 1 })
 agentSchema.index({ enabled: 1 })
 
 agentSchema.pre('save', function(next) {
-  if (this.apiConfig && this.apiConfig.apiKey) {
+  // 仅在密钥字段被修改时加密，避免每次保存对密文二次加密
+  if (this.isModified('apiConfig.apiKey') && this.apiConfig && this.apiConfig.apiKey) {
     this.apiConfig.apiKey = encrypt(this.apiConfig.apiKey)
   }
   next()

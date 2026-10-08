@@ -19,6 +19,8 @@ import { Config } from '../models/Config.js'
 import { NotionSync } from '../models/NotionSync.js'
 import { getNotionContext, pushImage, listImages } from '../services/notion.js'
 import { Agent } from '../models/Agent.js'
+import { ModelConfig } from '../models/ModelConfig.js'
+import { maskSecret } from '../utils/crypto.js'
 import { ImportTask } from '../models/ImportTask.js'
 import { getCaptureTime } from '../utils/exif.js'
 import sharp from 'sharp'
@@ -27,6 +29,57 @@ import path from 'path'
 import bcrypt from 'bcryptjs'
 
 const router = express.Router()
+
+// 由接口地址推导模型列表地址（纯函数）
+// openai：去掉末段 chat/completions（若有）后拼 models；custom：去掉最后一个路径段后拼 models
+export const resolveModelsUrl = (endpoint, protocol = 'openai') => {
+  let base = String(endpoint || '').trim().replace(/[?#].*$/, '').replace(/\/+$/, '')
+  if (protocol === 'openai') {
+    base = base.replace(/\/chat\/completions$/, '').replace(/\/completions$/, '')
+    return `${base}/models`
+  }
+  const protocolIdx = base.indexOf('//')
+  const lastSlash = base.lastIndexOf('/')
+  if (lastSlash > protocolIdx + 2) base = base.slice(0, lastSlash)
+  return `${base}/models`
+}
+
+// 由接口地址归一出对话地址（纯函数）：已带 /chat/completions 原样返回，否则拼接
+export const resolveChatUrl = (endpoint) => {
+  const base = String(endpoint || '').trim().replace(/[?#].*$/, '').replace(/\/+$/, '')
+  if (/\/chat\/completions$/.test(base)) return base
+  return `${base}/chat/completions`
+}
+
+// 解析模型列表响应：数组或 {data:[...]}，元素为字符串或 {id|name}
+export const parseModelsResponse = (data) => {
+  const list = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : null
+  if (!list) return null
+  return list
+    .map((item) => (typeof item === 'string' ? item : item?.id || item?.name))
+    .filter(Boolean)
+}
+
+// 校验 http/https URL
+const isValidHttpUrl = (value) => {
+  try {
+    const u = new URL(String(value).trim())
+    return ['http:', 'https:'].includes(u.protocol)
+  } catch {
+    return false
+  }
+}
+
+// 解析请求所用密钥：优先请求体，其次按 id 取库内已存密钥（编辑态未改密钥场景）
+const resolveRequestApiKey = async (apiKey, id) => {
+  const inline = String(apiKey || '').trim()
+  if (inline) return inline
+  if (id) {
+    const stored = await ModelConfig.findOne({ _id: id, deletedAt: null })
+    if (stored) return stored.getApiKey()
+  }
+  return ''
+}
 
 // 校验存储组可绑定：必须存在且启用；空值归一为 null
 const normalizeStorageGroupId = async (value) => {
@@ -892,6 +945,7 @@ router.get('/agents', auth, checkRole(['admin']), async (req, res) => {
       name: a.name,
       skills: a.skills,
       enabled: a.enabled,
+      modelConfigId: a.modelConfigId || null,
       createdAt: a.createdAt,
       updatedAt: a.updatedAt
     }))
@@ -905,11 +959,14 @@ router.get('/agents/:id', auth, checkRole(['admin']), async (req, res) => {
   try {
     const agent = await Agent.findOne({ _id: req.params.id, deletedAt: null })
     if (!agent) return res.status(404).json({ error: '智能体不存在' })
+    const cfg = agent.getApiConfig()
     res.json({
       _id: agent._id,
       name: agent.name,
       skills: agent.skills,
-      apiConfig: agent.getApiConfig(),
+      // 密钥脱敏回显，不返回明文
+      apiConfig: { ...cfg, apiKey: '', apiKeyMasked: maskSecret(cfg.apiKey) },
+      modelConfigId: agent.modelConfigId || null,
       enabled: agent.enabled,
       createdAt: agent.createdAt,
       updatedAt: agent.updatedAt
@@ -921,7 +978,7 @@ router.get('/agents/:id', auth, checkRole(['admin']), async (req, res) => {
 
 router.post('/agents', auth, checkRole(['admin']), async (req, res) => {
   try {
-    const { name, skills, apiConfig, enabled } = req.body || {}
+    const { name, skills, apiConfig, enabled, modelConfigId } = req.body || {}
     if (!name || String(name).trim().length === 0) {
       return res.status(400).json({ error: '名称必填' })
     }
@@ -931,6 +988,12 @@ router.post('/agents', auth, checkRole(['admin']), async (req, res) => {
     const existing = await Agent.findOne({ name: name.trim(), deletedAt: null })
     if (existing) {
       return res.status(409).json({ error: '名称已存在' })
+    }
+    let resolvedModelConfigId = null
+    if (modelConfigId) {
+      const mc = await ModelConfig.findOne({ _id: modelConfigId, deletedAt: null })
+      if (!mc) return res.status(400).json({ error: '模型配置不存在' })
+      resolvedModelConfigId = mc._id
     }
     const agent = new Agent({
       name: name.trim(),
@@ -942,6 +1005,7 @@ router.post('/agents', auth, checkRole(['admin']), async (req, res) => {
         temperature: Number.isFinite(Number(apiConfig?.temperature)) ? Number(apiConfig.temperature) : 0.7,
         maxTokens: Number.isFinite(Number(apiConfig?.maxTokens)) ? Number(apiConfig.maxTokens) : 1024
       },
+      modelConfigId: resolvedModelConfigId,
       enabled: enabled !== undefined ? Boolean(enabled) : true
     })
     await agent.save()
@@ -950,6 +1014,7 @@ router.post('/agents', auth, checkRole(['admin']), async (req, res) => {
       name: agent.name,
       skills: agent.skills,
       enabled: agent.enabled,
+      modelConfigId: agent.modelConfigId,
       createdAt: agent.createdAt
     })
   } catch ({ message }) {
@@ -967,7 +1032,7 @@ router.put('/agents/:id', auth, checkRole(['admin']), async (req, res) => {
   try {
     const agent = await Agent.findOne({ _id: req.params.id, deletedAt: null })
     if (!agent) return res.status(404).json({ error: '智能体不存在' })
-    const { name, skills, apiConfig, enabled } = req.body || {}
+    const { name, skills, apiConfig, enabled, modelConfigId } = req.body || {}
     if (name !== undefined) {
       const dup = await Agent.findOne({ name: name.trim(), _id: { $ne: agent._id }, deletedAt: null })
       if (dup) return res.status(409).json({ error: '名称已存在' })
@@ -980,12 +1045,23 @@ router.put('/agents/:id', auth, checkRole(['admin']), async (req, res) => {
       agent.skills = skills
     }
     if (apiConfig !== undefined) {
+      // 密钥留空保持原值（取明文回填，由 pre-save 统一加密一次）
+      const plainOldKey = agent.apiConfig?.apiKey ? agent.getApiConfig().apiKey : ''
       agent.apiConfig = {
         endpoint: apiConfig?.endpoint || '',
-        apiKey: apiConfig?.apiKey || '',
+        apiKey: String(apiConfig?.apiKey || '').trim() || plainOldKey,
         model: apiConfig?.model || 'gpt-4o',
         temperature: Number.isFinite(Number(apiConfig?.temperature)) ? Number(apiConfig.temperature) : 0.7,
         maxTokens: Number.isFinite(Number(apiConfig?.maxTokens)) ? Number(apiConfig.maxTokens) : 1024
+      }
+    }
+    if (modelConfigId !== undefined) {
+      if (modelConfigId) {
+        const mc = await ModelConfig.findOne({ _id: modelConfigId, deletedAt: null })
+        if (!mc) return res.status(400).json({ error: '模型配置不存在' })
+        agent.modelConfigId = mc._id
+      } else {
+        agent.modelConfigId = null
       }
     }
     if (enabled !== undefined) agent.enabled = Boolean(enabled)
@@ -995,6 +1071,7 @@ router.put('/agents/:id', auth, checkRole(['admin']), async (req, res) => {
       name: agent.name,
       skills: agent.skills,
       enabled: agent.enabled,
+      modelConfigId: agent.modelConfigId,
       updatedAt: agent.updatedAt
     })
   } catch ({ message }) {
@@ -1038,8 +1115,30 @@ router.post('/agents/:id/chat', auth, checkRole(['admin']), async (req, res) => 
     const sendResult = (text) => send({ type: 'result', content: text })
 
     const skills = agent.skills || []
-    const cfg = agent.getApiConfig()
     const text = String(userMsg).trim()
+
+    // 模型来源：优先引用模型配置，失效则提示；未引用则用手填参数
+    let cfg
+    if (agent.modelConfigId) {
+      const modelCfg = await ModelConfig.findOne({ _id: agent.modelConfigId, deletedAt: null })
+      if (!modelCfg) {
+        sendThinking('')
+        sendResult('所选模型配置已失效，请重新选择')
+        res.write('data: [DONE]\n\n')
+        return res.end()
+      }
+      cfg = {
+        endpoint: resolveChatUrl(modelCfg.endpoint),
+        apiKey: modelCfg.getApiKey(),
+        model: modelCfg.modelId,
+        temperature: agent.apiConfig?.temperature ?? 0.7,
+        maxTokens: agent.apiConfig?.maxTokens ?? 1024
+      }
+      sendTool('model_config', { name: modelCfg.name, model: modelCfg.modelId })
+    } else {
+      cfg = agent.getApiConfig()
+      if (cfg.endpoint) cfg.endpoint = resolveChatUrl(cfg.endpoint)
+    }
 
     // 技能路由：Notion 查询
     if (skills.includes('notion_query') && /列出|查看|搜索|画廊|标签|notion|图片/.test(text)) {
@@ -1104,7 +1203,7 @@ router.post('/agents/:id/chat', auth, checkRole(['admin']), async (req, res) => 
 
     sendThinking('调用 LLM 分析…')
     try {
-      const resp = await fetch(`${cfg.endpoint.replace(/\/$/, '')}/chat/completions`, {
+      const resp = await fetch(cfg.endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1135,6 +1234,183 @@ router.post('/agents/:id/chat', auth, checkRole(['admin']), async (req, res) => 
     sendThinking('')
     res.write('data: [DONE]\n\n')
     res.end()
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// ===== 模型配置 =====
+router.get('/model-configs', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const list = await ModelConfig.find({ deletedAt: null }).sort({ updatedAt: -1 })
+    res.json({ configs: list.map((c) => c.toSafeJSON()), total: list.length })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+router.post('/model-configs', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { name, endpoint, protocol = 'openai', modelId, apiKey } = req.body || {}
+    if (!name || String(name).trim().length === 0) {
+      return res.status(400).json({ error: '名称必填' })
+    }
+    if (!endpoint || !isValidHttpUrl(endpoint)) {
+      return res.status(400).json({ error: '接口地址格式错误' })
+    }
+    if (!modelId || String(modelId).trim().length === 0) {
+      return res.status(400).json({ error: '模型 ID 必填' })
+    }
+    const existing = await ModelConfig.findOne({ name: String(name).trim(), deletedAt: null })
+    if (existing) {
+      return res.status(409).json({ error: '名称已存在' })
+    }
+    const config = new ModelConfig({
+      name: String(name).trim(),
+      endpoint: String(endpoint).trim(),
+      protocol: protocol === 'custom' ? 'custom' : 'openai',
+      modelId: String(modelId).trim()
+    })
+    config.setApiKey(String(apiKey || ''))
+    await config.save()
+    res.status(201).json(config.toSafeJSON())
+  } catch ({ message }) {
+    if (message && message.includes('validation')) {
+      return res.status(400).json({ error: message })
+    }
+    if (message && message.includes('E11000')) {
+      return res.status(409).json({ error: '名称已存在' })
+    }
+    res.status(500).json({ error: message })
+  }
+})
+
+router.put('/model-configs/:id', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const config = await ModelConfig.findOne({ _id: req.params.id, deletedAt: null })
+    if (!config) return res.status(404).json({ error: '模型配置不存在' })
+    const { name, endpoint, protocol, modelId, apiKey } = req.body || {}
+    if (name !== undefined) {
+      const trimmed = String(name).trim()
+      if (trimmed.length === 0) return res.status(400).json({ error: '名称必填' })
+      const dup = await ModelConfig.findOne({ name: trimmed, deletedAt: null, _id: { $ne: config._id } })
+      if (dup) return res.status(409).json({ error: '名称已存在' })
+      config.name = trimmed
+    }
+    if (endpoint !== undefined) {
+      if (!isValidHttpUrl(endpoint)) return res.status(400).json({ error: '接口地址格式错误' })
+      config.endpoint = String(endpoint).trim()
+    }
+    if (protocol !== undefined) config.protocol = protocol === 'custom' ? 'custom' : 'openai'
+    if (modelId !== undefined) {
+      if (String(modelId).trim().length === 0) return res.status(400).json({ error: '模型 ID 必填' })
+      config.modelId = String(modelId).trim()
+    }
+    // 密钥留空表示保持不变
+    if (apiKey !== undefined && String(apiKey).trim().length > 0) {
+      config.setApiKey(String(apiKey).trim())
+    }
+    await config.save()
+    res.json(config.toSafeJSON())
+  } catch ({ message }) {
+    if (message && message.includes('validation')) {
+      return res.status(400).json({ error: message })
+    }
+    res.status(500).json({ error: message })
+  }
+})
+
+router.delete('/model-configs/:id', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const config = await ModelConfig.findOne({ _id: req.params.id, deletedAt: null })
+    if (!config) return res.status(404).json({ error: '模型配置不存在' })
+    config.deletedAt = new Date()
+    await config.save()
+    res.json({ message: '已删除' })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+router.post('/model-configs/fetch-models', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { endpoint, protocol = 'openai', apiKey, id } = req.body || {}
+    if (!endpoint || !isValidHttpUrl(endpoint)) {
+      return res.status(400).json({ error: '接口地址格式错误' })
+    }
+    const key = await resolveRequestApiKey(apiKey, id)
+    if (!key) return res.status(400).json({ error: '请输入 API Key' })
+    const url = resolveModelsUrl(endpoint, protocol)
+    let resp
+    try {
+      resp = await fetch(url, {
+        headers: { Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(15000)
+      })
+    } catch (e) {
+      const msg = (e.name === 'TimeoutError' || e.name === 'AbortError') ? '请求超时' : '接口地址无法访问'
+      return res.status(400).json({ error: msg })
+    }
+    if (resp.status === 401 || resp.status === 403) {
+      return res.status(400).json({ error: '鉴权失败，请检查 API Key' })
+    }
+    if (!resp.ok) {
+      return res.status(400).json({ error: `模型列表请求失败（HTTP ${resp.status}）` })
+    }
+    const data = await resp.json().catch(() => null)
+    const models = parseModelsResponse(data)
+    if (!models || models.length === 0) {
+      return res.status(400).json({ error: '模型列表格式无法识别' })
+    }
+    res.json({ models, url })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+router.post('/model-configs/test', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { endpoint, protocol = 'openai', apiKey, modelId, id } = req.body || {}
+    if (!endpoint || !isValidHttpUrl(endpoint)) {
+      return res.status(400).json({ error: '接口地址格式错误' })
+    }
+    if (!modelId || String(modelId).trim().length === 0) {
+      return res.status(400).json({ error: '模型 ID 必填' })
+    }
+    const key = await resolveRequestApiKey(apiKey, id)
+    if (!key) return res.status(400).json({ error: '请输入 API Key' })
+    const url = resolveChatUrl(endpoint)
+    let resp
+    try {
+      resp = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${key}`
+        },
+        body: JSON.stringify({
+          model: String(modelId).trim(),
+          messages: [{ role: 'user', content: 'ping' }],
+          max_tokens: 1
+        }),
+        signal: AbortSignal.timeout(20000)
+      })
+    } catch (e) {
+      const msg = (e.name === 'TimeoutError' || e.name === 'AbortError') ? '测试请求超时' : '网络不可达'
+      return res.status(400).json({ error: msg })
+    }
+    if (resp.status === 401 || resp.status === 403) {
+      return res.status(400).json({ error: '鉴权失败，请检查 API Key' })
+    }
+    if (resp.status === 404) {
+      return res.status(400).json({ error: '接口不存在或模型不存在' })
+    }
+    const data = await resp.json().catch(() => null)
+    if (!resp.ok) {
+      const detail = data?.error?.message || data?.message || ''
+      return res.status(400).json({ error: `测试失败（HTTP ${resp.status}）${detail ? '：' + detail : ''}` })
+    }
+    res.json({ ok: true, model: data?.model || String(modelId).trim() })
   } catch ({ message }) {
     res.status(500).json({ error: message })
   }
