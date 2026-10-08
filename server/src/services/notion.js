@@ -314,53 +314,73 @@ export const checkConnection = async ({ token, databaseId }) => {
 export const listImages = async ({ token, databaseId, page = 1, limit = 30, search = '' }) => {
   const skip = Math.max(0, (Number(page) - 1) * Number(limit))
   const maxLimit = Math.min(Number(limit), 500)
+  const schema = await fetchDatabaseSchema({ token, databaseId })
+  const titleProp = schema.titleProp || '文件名'
   const filter = {}
   if (search && String(search).trim()) {
     const kw = String(search).trim()
-    filter.or = [
-      { property: '名称', title: { contains: kw } },
-      { property: '标签', rich_text: { contains: kw } },
-      { property: '备注', rich_text: { contains: kw } }
-    ]
+    const or = []
+    if (schema.all.has(titleProp)) or.push({ property: titleProp, title: { contains: kw } })
+    if (schema.all.has('标签')) or.push({ property: '标签', multi_select: { contains: kw } })
+    if (schema.all.has('备注')) or.push({ property: '备注', rich_text: { contains: kw } })
+    if (or.length) filter.or = or
   }
-  const body = {
-    page_size: maxLimit,
-    skip,
-    filter: Object.keys(filter).length ? filter : undefined
+  // Notion 仅支持 start_cursor 链式翻页，按需向前翻页取到目标区间
+  const collected = []
+  let cursor
+  let done = false
+  while (collected.length < skip + maxLimit && !done) {
+    const body = {
+      page_size: Math.min(100, skip + maxLimit - collected.length),
+      filter: Object.keys(filter).length ? filter : undefined
+    }
+    if (cursor) body.start_cursor = cursor
+    const data = await notionFetch(`/databases/${databaseId}/query`, {
+      method: 'POST',
+      body,
+      token
+    })
+    collected.push(...(data.results || []))
+    if (!data.has_more || !data.next_cursor) {
+      done = true
+    } else {
+      cursor = data.next_cursor
+    }
   }
-  const data = await notionFetch(`/databases/${databaseId}/query`, {
-    method: 'POST',
-    body,
-    token
-  })
-  const results = (data.results || []).map((row) => {
+  const results = collected.slice(skip, skip + maxLimit).map((row) => {
     const props = row.properties || {}
-    const get = (name) => {
+    const plain = (seg) => seg?.plain_text ?? seg?.text?.content ?? ''
+    const text = (name) => {
       const p = props[name]
       if (!p) return ''
-      if (p.title) return p.title.map((t) => t.plain_text).join('')
-      if (p.rich_text) return p.rich_text.map((t) => t.plain_text).join('')
+      if (p.title) return p.title.map(plain).join('')
+      if (p.rich_text) return p.rich_text.map(plain).join('')
       if (p.url) return p.url
+      if (p.select) return p.select?.name || ''
+      if (p.multi_select) return p.multi_select.map((t) => t.name).join('、')
+      if (p.date) return p.date?.start || ''
+      if (typeof p.number === 'number') return p.number
       return ''
     }
     return {
       id: row.id,
-      name: get('名称'),
-      link: get('链接'),
-      tags: get('标签'),
-      note: get('备注'),
-      album: get('相册'),
-      storageType: get('存储类型'),
-      size: get('大小'),
-      uploader: get('上传者'),
-      uploadedAt: get('上传时间'),
-      md5: get('MD5')
+      name: text(titleProp),
+      link: text('链接'),
+      tags: text('标签'),
+      note: text('备注'),
+      album: text('相册'),
+      storageType: text('存储类型'),
+      size: text('大小(MB)'),
+      uploader: text('上传者'),
+      uploadedAt: text('上传时间'),
+      md5: text('MD5')
     }
   })
+  const hasMore = done ? collected.length > skip + maxLimit : true
   return {
     images: results,
-    total: data.next_cursor ? skip + maxLimit + 1 : skip + results.length,
-    hasMore: !!data.next_cursor
+    total: hasMore ? skip + results.length + 1 : collected.length,
+    hasMore
   }
 }
 
