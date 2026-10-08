@@ -1162,34 +1162,8 @@ router.post('/agents/:id/chat', auth, checkRole(['admin']), async (req, res) => 
       if (cfg.endpoint) cfg.endpoint = resolveChatUrl(cfg.endpoint)
     }
 
-    // 技能路由：Notion 查询
-    if (skills.includes('notion_query') && /列出|查看|搜索|画廊|标签|notion|图片/.test(text)) {
-      sendThinking('解析到 Notion 查询意图…')
-      try {
-        const config = await Config.findOne({})
-        if (!config?.notion?.token || !config?.notion?.databaseId) {
-          sendResult('未配置 Notion 凭据，请先在系统配置中完成 Notion 设置。')
-        } else {
-          sendTool('notion_query', { search: text.slice(0, 50) })
-          const result = await listImages({
-            token: config.notion.token,
-            databaseId: config.notion.databaseId,
-            page: 1,
-            limit: 10,
-            search: ''
-          })
-          const lines = result.images.map((img, i) => `${i + 1}. ${img.name || '未命名'}${img.tags ? `（标签: ${img.tags}）` : ''}`)
-          sendResult(`Notion 数据库共 ${result.total} 条记录，前 ${result.images.length} 条：\n\n${lines.join('\n')}\n\n画廊已同步展示。`)
-        }
-      } catch (e) {
-        sendResult(`Notion 查询失败：${e.message}`)
-      }
-      sendThinking('')
-      res.write('data: [DONE]\n\n')
-      return res.end()
-    }
-
     // 技能路由：浏览器抓取（navigate / extract / screenshot 共用 fetchPage）
+    // 消息含 URL 时浏览器意图优先于 Notion 查询，避免"图片"等泛词误路由
     const browserSkill = ['browser_navigate', 'browser_extract', 'browser_screenshot'].find((s) => skills.includes(s))
     if (browserSkill && /打开|访问|浏览|截图|抓取|提取|正文|http/i.test(text)) {
       const urlMatch = text.match(/https?:\/\/[^\s，。）)】"'）]+/)
@@ -1212,6 +1186,33 @@ router.post('/agents/:id/chat', auth, checkRole(['admin']), async (req, res) => 
         sendResult(`页面标题：${result.title || '(无)'}\n\n提取到 ${result.images.length} 张图片：\n\n${lines.join('\n') || '未提取到图片'}`)
       } catch (e) {
         sendResult(`浏览器抓取失败：${e.message}`)
+      }
+      sendThinking('')
+      res.write('data: [DONE]\n\n')
+      return res.end()
+    }
+
+    // 技能路由：Notion 查询
+    if (skills.includes('notion_query') && /列出|查看|搜索|画廊|标签|notion/i.test(text)) {
+      sendThinking('解析到 Notion 查询意图…')
+      try {
+        const config = await Config.findOne({})
+        if (!config?.notion?.token || !config?.notion?.databaseId) {
+          sendResult('未配置 Notion 凭据，请先在系统配置中完成 Notion 设置。')
+        } else {
+          sendTool('notion_query', { search: text.slice(0, 50) })
+          const result = await listImages({
+            token: config.notion.token,
+            databaseId: config.notion.databaseId,
+            page: 1,
+            limit: 10,
+            search: ''
+          })
+          const lines = result.images.map((img, i) => `${i + 1}. ${img.name || '未命名'}${img.tags ? `（标签: ${img.tags}）` : ''}`)
+          sendResult(`Notion 数据库共 ${result.total} 条记录，前 ${result.images.length} 条：\n\n${lines.join('\n')}\n\n画廊已同步展示。`)
+        }
+      } catch (e) {
+        sendResult(`Notion 查询失败：${e.message}`)
       }
       sendThinking('')
       res.write('data: [DONE]\n\n')
