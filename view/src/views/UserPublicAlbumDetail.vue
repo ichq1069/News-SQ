@@ -219,8 +219,20 @@
                 <div class="tl-card">
                   <div class="tl-head">
                     <span class="tl-time">{{ ev.timeText }} 共享了</span>
-                    <span class="tl-count">{{ ev.count }}</span>
-                    <span class="tl-time">张图片</span>
+                    <template v-if="ev.imageCount && ev.videoCount">
+                      <span class="tl-count">{{ ev.imageCount }}</span>
+                      <span class="tl-time">张图片</span>
+                      <span class="tl-count">{{ ev.videoCount }}</span>
+                      <span class="tl-time">部影片</span>
+                    </template>
+                    <template v-else-if="ev.videoCount">
+                      <span class="tl-count">{{ ev.videoCount }}</span>
+                      <span class="tl-time">部影片</span>
+                    </template>
+                    <template v-else>
+                      <span class="tl-count">{{ ev.imageCount }}</span>
+                      <span class="tl-time">张图片</span>
+                    </template>
                     <button v-if="isOwner" class="tl-edit" type="button" @click="openNoteEdit(ev)">
                       {{ ev.hasNote ? '编辑' : '写手记' }}
                     </button>
@@ -323,6 +335,16 @@
         v-model:visible="lightboxVisible"
         v-model:index="lightboxIndex"
         @at-end="handleLightboxEnd"
+      />
+
+      <!-- 影片模式：仿抖音竖向全屏流 -->
+      <FilmFeed
+        v-model:visible="filmOpen"
+        :items="mediaItems"
+        :loading="mediaLoading"
+        :has-more="hasMore"
+        :total="view === 'video' ? mediaTotal : 0"
+        @load-more="loadMediaNext"
       />
     </a-config-provider>
 
@@ -441,6 +463,7 @@ import { getFingerprint } from '@/stores/fingerprint'
 import { resolveImageUrl, formatFileSize } from '@/stores/formatDate'
 import { decodeAlbumId } from '@/stores/url'
 import GalleryLightbox from '@/components/GalleryLightbox.vue'
+import FilmFeed from '@/components/FilmFeed.vue'
 import MediaCell from '@/components/MediaCell.vue'
 import qs from 'qs'
 
@@ -510,6 +533,17 @@ const activeTab = computed(() => {
 })
 const setTab = (tab) => {
   view.value = tab === 'photos' ? 'photo' : tab === 'videos' ? 'video' : 'notes'
+  if (tab === 'videos') openFilmFeed()
+}
+
+// 影片 Tab：直接进入全屏竖向影片流（复用 view=video 的分页列表）
+const filmOpen = ref(false)
+const openFilmFeed = () => {
+  filmOpen.value = true
+  // view 切换引发的重载由 watch(view) 负责；已是影片视图但列表为空时补拉
+  if (view.value === 'video' && !mediaItems.value.length && !mediaLoading.value) {
+    loadMediaNext(true)
+  }
 }
 const applySort = (opt) => {
   sortField.value = opt.field
@@ -845,10 +879,13 @@ const noteEvents = computed(() => {
     const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
     const timeText = sameDay ? hm : `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`
     const noteParts = b.items.map(x => (x.item.remarks || '').trim()).filter(Boolean)
+    const videoCount = b.items.filter(x => x.item.mediaType === 'video').length
     return {
       key: `${i}-${head._id}`,
       timeText,
       count: b.items.length,
+      imageCount: b.items.length - videoCount,
+      videoCount,
       items: b.items,
       thumbs: b.items.slice(0, 6),
       overflow: Math.max(0, b.items.length - 6),

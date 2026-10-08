@@ -27,4 +27,5 @@ export const getVideoMeta = async (filePath) => {
   }
 }
 
-export const VIDEO_EXTENSIONS = new Set(['mp4', 'mov'])
+// 与 Config.upload.allowedFormats 迁移集合保持一致，避免白名单外的视频走进 sharp 图片管线
+export const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v'])

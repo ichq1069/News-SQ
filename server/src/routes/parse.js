@@ -12,6 +12,7 @@ import { Image } from '../models/Image.js'
 import { Album } from '../models/Album.js'
 import { resolveStorage } from '../utils/storage.js'
 import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
+import { getVideoMeta } from '../utils/videoMeta.js'
 import { uploadImageToStorage, pushFileToStorage, generateFileName } from './images.js'
 
 const router = express.Router()
@@ -566,6 +567,8 @@ router.post('/store', auth, checkDailyLimit, async (req, res) => {
         })
         pushed = true
         const stat = await fs.stat(processedPath)
+        // 元数据须在本地中转文件清理前解析
+        const videoMeta = await getVideoMeta(processedPath)
         // remote 源清理本地中转文件，local 源保留作为最终文件
         if (storage.type !== 'local') {
           await fs.unlink(processedPath).catch(() => {})
@@ -605,14 +608,16 @@ router.post('/store', auth, checkDailyLimit, async (req, res) => {
           user: req.user._id,
           isPublic: publicFlag,
           album: album?._id || null,
-          width: 0,
-          height: 0,
+          width: videoMeta.width,
+          height: videoMeta.height,
           date: Date.now(),
           ip: clientIp,
           size: stat?.size ?? 0,
           filePath,
           source: 'parse',
-          platform
+          platform,
+          mediaType: 'video',
+          duration: videoMeta.duration
         })
         await image.save()
         return recordCommon(image)
