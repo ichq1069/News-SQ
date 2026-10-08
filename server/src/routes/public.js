@@ -106,6 +106,27 @@ router.post('/users/:userId/albums', async (req, res) => {
   }
 })
 
+// 游客可上传的公开相册（开启游客上传开关的公开相册）
+router.get('/albums/allow-tourist-upload', async (req, res) => {
+  try {
+    const { page = 1, limit = 50 } = req.query
+    const pageMath = Math.max(1, parseInt(page))
+    const limitMath = Math.max(1, parseInt(limit))
+    const skip = (pageMath - 1) * limitMath
+    const filter = { allowTouristUpload: true, permission: 'public' }
+    const albums = await Album.find(filter)
+      .sort({ createdAt: -1 })
+      .populate('coverImage', 'thumb url')
+      .skip(skip)
+      .limit(limitMath)
+      .exec()
+    const total = await Album.countDocuments(filter)
+    res.json({ albums, total })
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
 // 全站公开图集列表（圈子广场），返回至少含一张图片的公开/私域相册
 router.post('/albums', async (req, res) => {
   try {

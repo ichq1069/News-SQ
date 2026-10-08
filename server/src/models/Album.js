@@ -36,11 +36,16 @@ const albumSchema = new mongoose.Schema({
     type: Number,
     default: 0
   },
-  coverImage: {
+coverImage: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Image',
     default: null
   },
+  // 是否允许游客上传：相册级开关，默认关闭
+  allowTouristUpload: {
+    type: Boolean,
+    default: false
+  }
 }, { timestamps: true })
 
 // 添加索引以优化查询
@@ -48,6 +53,7 @@ albumSchema.index({ user: 1, createdAt: -1 })
 albumSchema.index({ user: 1, permission: 1, createdAt: -1 })
 albumSchema.index({ permission: 1, updatedAt: -1 })
 albumSchema.index({ tags: 1 })
+albumSchema.index({ allowTouristUpload: 1 })
 
 
 export const Album = mongoose.model('Album', albumSchema)

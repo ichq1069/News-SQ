@@ -37,9 +37,9 @@
         <a-switch v-model:checked="uploadIsPublic" checked-children="公开" un-checked-children="私密" />
         <span class="visibility-label">{{ uploadIsPublic ? '上传后公开到图片广场，随时可在"我的"里切换' : '上传后仅自己可见' }}</span>
         <a-select
-          v-if="userStore.token"
+          v-if="userStore.token || config?.site?.anonymousUpload"
           v-model:value="uploadAlbumId"
-          placeholder="存入相册（可选，输入名称直接新建）"
+          placeholder="存入相册（可选，游客仅可选开启游客上传的相册）"
           allow-clear
           show-search
           :filter-option="false"
@@ -54,6 +54,12 @@
             创建新相册「{{ uploadPicker.candidate }}」
           </a-select-option>
         </a-select>
+        <a-input
+          v-if="!userStore.token && uploadAlbumId"
+          v-model:value="uploadEmail"
+          placeholder="游客上传请填写邮箱（用于审核通知与登录后关联）"
+          style="width: 240px; margin-left: 12px;"
+        />
         <a-select
           v-model:value="uploadTags"
           mode="tags"
@@ -261,6 +267,7 @@ const images = ref([])
 const uploadIsPublic = ref(true)
 // 上传存入的相册（可选）
 const uploadAlbumId = ref(undefined)
+const uploadEmail = ref('')
 // 本次上传附加的标签（随每张图片入库）
 const uploadTags = ref([])
 const myAlbums = ref([])
@@ -272,6 +279,19 @@ const fetchMyAlbums = async () => {
   }
   try {
     const { data } = await axios.post('/api/auth/albums/my')
+    myAlbums.value = data.albums || []
+  } catch {
+    myAlbums.value = []
+  }
+}
+
+const fetchTouristAlbums = async () => {
+  if (userStore.token) {
+    myAlbums.value = []
+    return
+  }
+  try {
+    const { data } = await axios.get('/api/public/albums/allow-tourist-upload')
     myAlbums.value = data.albums || []
   } catch {
     myAlbums.value = []
@@ -332,6 +352,7 @@ const handleAlbumSelect = async (value, target) => {
 
 onMounted(async () => {
   await fetchMyAlbums()
+  await fetchTouristAlbums()
   // 相册页直达上传：?album=<id> 命中本人相册则预选，无效参数静默忽略
   const albumParam = route.query.album
   if (typeof albumParam === 'string' && myAlbums.value.some((a) => a._id === albumParam)) {
@@ -640,6 +661,9 @@ const uploadImage = async (file, onProgress) => {
     }
     if (uploadAlbumId.value) {
       formData.append('albumId', uploadAlbumId.value)
+    }
+    if (!userStore.token && uploadEmail.value) {
+      formData.append('email', uploadEmail.value)
     }
     const isTourist = config?.site?.anonymousUpload && !token ? '/api/tourist/upload' : '/api/upload'
     const { data } = await axios.post(isTourist, formData, {

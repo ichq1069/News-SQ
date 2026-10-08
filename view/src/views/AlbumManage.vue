@@ -38,6 +38,10 @@
             </div>
             <div class="form-hint">访客可凭密码解锁，也可由你审批申请或加入白名单</div>
           </a-form-item>
+          <a-form-item label="游客上传">
+            <a-switch v-model:value="form.allowTouristUpload" />
+            <span class="form-hint" style="margin-left: 8px;">开启后游客可向该相册上传图片，需填写邮箱，上传后进入待审核</span>
+          </a-form-item>
           <a-button type="primary" :loading="savingBasic" :disabled="!form.name.trim()" @click="saveBasic">保存基本信息</a-button>
         </a-form>
 
@@ -77,6 +81,22 @@
             </div>
           </div>
           <a-empty v-else :image-style="{ height: '40px' }" description="暂无待审批申请" />
+        </a-spin>
+
+        <div class="section-subtitle">游客上传审核</div>
+        <a-spin :spinning="touristUploadsLoading">
+          <div v-if="touristUploads.length" class="request-list">
+            <div v-for="t in touristUploads" :key="t._id" class="request-item">
+              <img class="thumb-mini" :src="resolveImageUrl(userStore.config.site.url, t.thumb)" :alt="t.filename" />
+              <span class="request-user">{{ t.uploaderEmail || '未知游客' }}</span>
+              <span class="request-time">{{ formatDate(t.createdAt) }}</span>
+              <a-space>
+                <a-button size="small" type="primary" @click="approveTouristUpload(t)">通过</a-button>
+                <a-button size="small" danger @click="rejectTouristUpload(t)">驳回</a-button>
+              </a-space>
+            </div>
+          </div>
+          <a-empty v-else :image-style="{ height: '40px' }" description="暂无待审核游客上传" />
         </a-spin>
 
         <a-divider orientation="left" style="margin: 20px 0 16px;">图片</a-divider>
@@ -157,7 +177,7 @@ const userStore = useUserStore()
 const albumId = route.params.id
 const loading = ref(false)
 const album = ref(null)
-const form = reactive({ name: '', permission: 'public' })
+const form = reactive({ name: '', permission: 'public', allowTouristUpload: false })
 const passwordInput = ref('')
 const savingBasic = ref(false)
 
@@ -165,6 +185,8 @@ const whitelistUsername = ref('')
 const whitelistLoading = ref(false)
 const pendingRequests = ref([])
 const requestsLoading = ref(false)
+const touristUploads = ref([])
+const touristUploadsLoading = ref(false)
 
 const images = ref([])
 const total = ref(0)
@@ -200,6 +222,7 @@ const applyAlbum = (data) => {
   album.value = data
   form.name = data.name || ''
   form.permission = data.permission || 'public'
+  form.allowTouristUpload = data.allowTouristUpload || false
   passwordInput.value = ''
 }
 
@@ -233,13 +256,28 @@ const fetchPendingRequests = async () => {
   }
 }
 
+const fetchTouristUploads = async () => {
+  touristUploadsLoading.value = true
+  try {
+    const { data } = await axios.get(`/api/auth/albums/${albumId}/tourist-uploads`, {
+      params: { status: 'pending' }
+    })
+    touristUploads.value = data.images || []
+  } catch {
+    touristUploads.value = []
+  } finally {
+    touristUploadsLoading.value = false
+  }
+}
+
 const saveBasic = async () => {
   if (!form.name.trim()) return
   savingBasic.value = true
   try {
     const payload = {
       name: form.name.trim(),
-      permission: form.permission
+      permission: form.permission,
+      allowTouristUpload: form.allowTouristUpload
     }
     if (form.permission === 'restricted' && passwordInput.value) {
       payload.accessPassword = passwordInput.value
@@ -250,6 +288,7 @@ const saveBasic = async () => {
     if (form.permission === 'restricted') {
       fetchPendingRequests()
     }
+    fetchTouristUploads()
   } catch ({ response }) {
     message.error(response?.data?.error)
   } finally {
@@ -307,6 +346,19 @@ const decideRequest = async (request, action) => {
 
 const approveRequest = (request) => decideRequest(request, 'approve')
 const rejectRequest = (request) => decideRequest(request, 'reject')
+
+const decideTouristUpload = async (image, action) => {
+  try {
+    await axios.post(`/api/auth/albums/${albumId}/tourist-uploads/${image._id}/${action}`)
+    message.success(action === 'approve' ? '已通过' : '已驳回')
+    fetchTouristUploads()
+  } catch ({ response }) {
+    message.error(response?.data?.error || '操作失败')
+  }
+}
+
+const approveTouristUpload = (image) => decideTouristUpload(image, 'approve')
+const rejectTouristUpload = (image) => decideTouristUpload(image, 'reject')
 
 const fetchImages = async () => {
   loadingImages.value = true
@@ -448,6 +500,7 @@ const goUpload = () => {
 onMounted(() => {
   loadAlbum()
   fetchImages()
+  fetchTouristUploads()
 })
 </script>
 

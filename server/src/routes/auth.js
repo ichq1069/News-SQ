@@ -13,11 +13,24 @@ import { VerificationCode } from '../models/VerificationCode.js'
 import { Album } from '../models/Album.js'
 import { AlbumFollow } from '../models/AlbumFollow.js'
 import { AlbumAccessRequest } from '../models/AlbumAccessRequest.js'
+import { TouristUploadAudit } from '../models/TouristUploadAudit.js'
 import { describeActiveStorage } from '../utils/storage.js'
 import { sanitizeTags, TAGS_MAX_COUNT } from '../utils/tags.js'
 import { sendAlbumNotify, albumRequestMail } from '../utils/mailer.js'
 
 const router = express.Router()
+
+// 将游客上传（指定邮箱且未关联账户）的图片关联到当前用户，幂等
+const linkTouristImages = async (user) => {
+  try {
+    await Image.updateMany(
+      { uploaderEmail: user.email, user: null },
+      { $set: { user: user._id } }
+    )
+  } catch (error) {
+    console.error('关联历史游客图片失败:', error.message)
+  }
+}
 
 // 过滤出合法的图片ID，避免非法 ObjectId 触发 500
 const pickImageIds = (imageIds) => (Array.isArray(imageIds) ? imageIds.filter(id => mongoose.isValidObjectId(id)) : [])
@@ -251,6 +264,8 @@ router.post('/register', async (req, res) => {
       status: 'active'
     })
     await user.save()
+    // 关联该邮箱的历史游客上传图片（幂等）
+    await linkTouristImages(user)
     // 如果使用了邀请码，更新邀请码状态
     if (site.inviteCodeRequired && inviteCode) {
       const codeRecord = await InviteCode.findOne({ code: inviteCode })
@@ -295,6 +310,8 @@ router.post('/login', async (req, res) => {
     // 更新最后登录时间
     user.lastLogin = Date.now()
     await user.save()
+    // 关联该邮箱的历史游客上传图片（幂等）
+    await linkTouristImages(user)
     const token = jwt.sign({ userId: _id, role }, process.env.JWT_SECRET)
     res.json({
       token,
@@ -494,7 +511,7 @@ router.post('/user/verify-code', auth, async (req, res) => {
 // 创建相册
 router.post('/albums', auth, async (req, res) => {
   try {
-    const { name, permission, tags, coverImage, accessPassword } = req.body
+    const { name, permission, tags, coverImage, accessPassword, allowTouristUpload } = req.body
     const userId = req.user._id
 
     if (!name) {
@@ -505,7 +522,8 @@ router.post('/albums', auth, async (req, res) => {
       user: userId,
       permission: permission || 'public',
       tags: tags || [],
-      coverImage: coverImage || null
+      coverImage: coverImage || null,
+      allowTouristUpload: !!allowTouristUpload
     })
     if (permission === 'restricted' && accessPassword) {
       album.accessPassword = await bcrypt.hash(String(accessPassword), 10)
@@ -579,7 +597,7 @@ router.patch('/albums/:id', auth, async (req, res) => {
       return res.status(404).json({ error: '相册不存在或无权修改' })
     }
     // 允许更新的字段
-    const allowedUpdates = ['name', 'permission', 'coverImage']
+    const allowedUpdates = ['name', 'permission', 'coverImage', 'allowTouristUpload']
     const actualUpdates = {}
     Object.keys(updates).forEach(key => {
       if (allowedUpdates.includes(key)) {
@@ -774,6 +792,90 @@ router.patch('/access-requests/:id', auth, async (req, res) => {
   } catch ({ message }) {
     res.status(500).json({ error: message })
   }
+})
+
+// ===== 游客上传审核 =====
+
+// 查看待审核图片（相册主可见自己相册，管理员可见全部）
+router.get('/albums/:id/tourist-uploads', auth, async (req, res) => {
+  try {
+    const { id } = req.params
+    const { status = 'pending' } = req.query
+    const album = await Album.findById(id)
+    if (!album) {
+      return res.status(404).json({ error: '相册不存在' })
+    }
+    if (String(album.user) !== String(req.user._id) && req.user.role !== 'admin') {
+      return res.status(403).json({ error: '无权查看该相册的审核队列' })
+    }
+    const filter = { album: album._id, status }
+    const images = await Image.find(filter).sort({ createdAt: -1 }).limit(100)
+    res.json({ images })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 审核游客上传图片（通过/拒绝），幂等
+const reviewTouristUpload = async (req, res, action) => {
+  try {
+    const { id, imageId } = req.params
+    const { reason } = req.body
+    if (!mongoose.isValidObjectId(imageId)) {
+      return res.status(400).json({ error: '图片 ID 格式错误' })
+    }
+    const album = await Album.findById(id)
+    if (!album) {
+      return res.status(404).json({ error: '相册不存在' })
+    }
+    if (String(album.user) !== String(req.user._id) && req.user.role !== 'admin') {
+      return res.status(403).json({ error: '无权审核该相册' })
+    }
+    const image = await Image.findOne({ _id: imageId, album: album._id })
+    if (!image) {
+      return res.status(404).json({ error: '图片不存在或不属于该相册' })
+    }
+    if (image.status !== 'pending') {
+      return res.status(409).json({ error: '该图片已被处理', status: image.status })
+    }
+    const uploaderEmail = image.uploaderEmail
+    image.status = action === 'approve' ? 'approved' : 'rejected'
+    await image.save()
+    // 审核留痕
+    await TouristUploadAudit.create({
+      image: image._id,
+      album: album._id,
+      reviewer: req.user._id,
+      action,
+      reason: action === 'reject' ? (reason || '') : ''
+    })
+    // 邮箱通知上传者（fire-and-forget）
+    if (uploaderEmail) {
+      try {
+        const mail = albumRequestMail({
+          kind: action === 'approve' ? 'approved' : 'rejected',
+          albumName: album.name,
+          applicant: '',
+          message: action === 'reject' ? (reason || '') : '',
+          siteUrl: ''
+        })
+        sendAlbumNotify({ to: uploaderEmail, subject: mail.subject, html: mail.html })
+      } catch (notifyError) {
+        console.error('审核通知触发失败:', notifyError.message)
+      }
+    }
+    res.json({ message: action === 'approve' ? '已通过' : '已拒绝', image })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+}
+
+router.post('/albums/:id/tourist-uploads/:imageId/approve', auth, async (req, res) => {
+  await reviewTouristUpload(req, res, 'approve')
+})
+
+router.post('/albums/:id/tourist-uploads/:imageId/reject', auth, async (req, res) => {
+  await reviewTouristUpload(req, res, 'reject')
 })
 
 // ===== 关注与动态 =====

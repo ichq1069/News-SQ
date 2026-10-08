@@ -116,6 +116,18 @@ const imageSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  // 审核状态：游客上传进入 pending，审核人通过/拒绝后变更
+  // 普通用户上传默认 approved，不影响既有逻辑
+  status: {
+    type: String,
+    enum: ['pending', 'approved', 'rejected'],
+    default: 'approved'
+  },
+  // 游客上传时的上传者邮箱，用于审核通知与登录后身份关联
+  uploaderEmail: {
+    type: String,
+    default: null
+  },
   // 图片标签
   tags: [{
     type: String,
@@ -153,6 +165,8 @@ imageSchema.index({ album: 1, capturedAt: -1 })
 imageSchema.index({ capturedAt: 1 })
 imageSchema.index({ isPublic: 1, date: -1 })
 imageSchema.index({ tags: 1 })
+imageSchema.index({ status: 1, album: 1 })
+imageSchema.index({ uploaderEmail: 1, user: 1 })
 
 // 图片增删改时刷新所属相册 updatedAt（圈子「最近更新时间」）
 const touchAlbum = (albumId) => {

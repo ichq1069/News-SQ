@@ -348,6 +348,8 @@ const uploadVideoToStorage = async ({ file, req, isuser, md5, storage, sourceId,
     user: isuser ? req.user._id : null,
     isPublic,
     album: albumId,
+    status: (albumId && !isuser) ? 'pending' : 'approved',
+    uploaderEmail: (albumId && !isuser) ? (req.body?.email || null) : null,
     width,
     height,
     date: capturedAt,
@@ -399,12 +401,16 @@ export const uploadImageToStorage = async (file, req, isuser) => {
     if (file.size > upload.maxSize * 1024 * 1024) {
       throw new Error(`文件大小不能超过 ${upload.maxSize}MB`)
     }
-    // 目标相册：仅登录用户且相册属于本人时生效
+    // 目标相册：登录用户仅限本人相册；游客上传到相册时由路由层已校验 allowTouristUpload
     let albumId = null
-    if (isuser && req.body?.albumId) {
-      const targetAlbum = await Album.findOne({ _id: req.body.albumId, user: req.user._id })
-      if (targetAlbum) {
-        albumId = targetAlbum._id
+    if (req.body?.albumId) {
+      if (isuser) {
+        const targetAlbum = await Album.findOne({ _id: req.body.albumId, user: req.user._id })
+        if (targetAlbum) {
+          albumId = targetAlbum._id
+        }
+      } else {
+        albumId = req.body.albumId
       }
     }
     // 上传时打标：清洗后随图片入库
@@ -727,6 +733,9 @@ export const uploadImageToStorage = async (file, req, isuser) => {
       user: isuser ? req.user._id : null,
       isPublic,
       album: albumId,
+      // 游客上传到相册：进入待审核；其余保持 approved
+      status: (albumId && !isuser) ? 'pending' : 'approved',
+      uploaderEmail: (albumId && !isuser) ? (req.body?.email || null) : null,
       width,
       height,
       date: capturedAt,
@@ -795,6 +804,19 @@ router.post('/upload', auth, upload.single('image'), checkIpWhitelist, checkDail
 // 游客上传
 router.post('/tourist/upload', upload.single('image'), checkIpWhitelist, checkDailyLimit, async (req, res) => {
   try {
+    const { albumId, email } = req.body
+    // 相册游客上传：校验相册开关与上传邮箱
+    if (albumId) {
+      const album = await Album.findById(albumId)
+      if (!album || !album.allowTouristUpload) {
+        await fs.unlink(req.file.path).catch(() => {})
+        return res.status(403).json({ error: '该相册不允许游客上传' })
+      }
+      if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(email))) {
+        await fs.unlink(req.file.path).catch(() => {})
+        return res.status(400).json({ error: '请填写正确的上传邮箱' })
+      }
+    }
     const image = await uploadImageToStorage(req.file, req, false)
     res.status(201).json(image)
   } catch ({ message }) {
