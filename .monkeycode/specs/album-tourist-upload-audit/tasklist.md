@@ -12,7 +12,7 @@ Feature: album-tourist-upload-audit
 - [x] **T6 身份关联** — 注册/登录后按邮箱关联历史游客图片
 - [x] **T7 前端** — 相册设置开关、游客上传表单邮箱、审核队列 UI
 - [x] **T8 测试** — 本地 10/10 集成测试通过
-- [ ] **T8 部署** — commit → `.buildver` → tar → DEPLOY 循环 → 线上验证
+- [x] **T8 部署** — commit `1aa3e2d` → `.buildver` → tar → DEPLOY 循环 RD_EXIT=0 → 线上验证通过
 
 ## Dependencies
 
