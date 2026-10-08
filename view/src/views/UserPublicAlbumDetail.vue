@@ -112,11 +112,98 @@
           <!-- 内容工具行：计数 + 筛选入口 -->
           <div class="content-toolbar">
             <span class="content-count">{{ contentCountLabel }}</span>
-            <button v-if="view !== 'notes'" class="filter-btn" type="button" @click="drawerOpen = true">
-              <FilterOutlined />
-              <span>筛选</span>
+<button v-if="view !== 'notes'" class="filter-btn" type="button" @click="drawerOpen = true">
+            <FilterOutlined />
+            <span>筛选</span>
+          </button>
+          <button v-if="canTouristUpload" class="tourist-upload-btn" type="button" @click="touristUploadOpen = true">
+            <CloudUploadOutlined />
+            <span>上传</span>
+          </button>
+        </div>
+
+        <!-- 游客上传面板 -->
+        <div v-if="canTouristUpload && touristUploadOpen" class="tourist-upload-panel">
+          <div class="tourist-upload-head">
+            <span>上传到「{{ albumName }}」</span>
+            <button type="button" class="tourist-upload-close" @click="touristUploadOpen = false">
+              <CloseOutlined />
             </button>
           </div>
+          <a-upload-dragger
+            v-if="!touristUploading"
+            :beforeUpload="beforeTouristUpload"
+            :accept="touristFormats"
+            multiple
+            :maxCount="touristMaxCount"
+            :showUploadList="false"
+            class="tourist-upload-drag"
+          >
+            <p class="ant-upload-drag-icon">
+              <CloudUploadOutlined />
+            </p>
+            <p class="ant-upload-text">点击、拖拽或粘贴图片或视频上传</p>
+            <p class="ant-upload-hint">支持图片与视频格式</p>
+          </a-upload-dragger>
+          <div v-if="!userStore.token && touristUploadOpen" class="tourist-email-row">
+            <a-input
+              v-model:value="touristEmail"
+              placeholder="游客上传请填写邮箱（用于审核通知与登录后关联）"
+              class="tourist-email-input"
+            />
+          </div>
+          <div class="tourist-file-list" v-if="touristFileList.length > 0">
+            <div class="tourist-file-list-head">
+              <span>文件列表 ({{ touristFileList.length }})</span>
+              <div class="tourist-file-actions">
+                <a-button type="primary" @click="startTouristUpload" :loading="touristUploading" :disabled="!touristFileList.some(f => f.status === 'waiting')">
+                  上传
+                </a-button>
+                <a-button @click="clearTouristList" :disabled="!touristFileList.some(f => f.status === 'waiting' || f.status === 'uploading')">
+                  清空
+                </a-button>
+              </div>
+            </div>
+            <div class="tourist-file-items">
+              <div v-for="file in touristFileList" :key="file.uid" class="tourist-file-item">
+                <div class="tourist-file-preview">
+                  <video v-if="file.type?.startsWith('video/')" :src="file.preview" muted preload="metadata"></video>
+                  <img v-else :src="file.preview" :alt="file.name" />
+                </div>
+                <div class="tourist-file-info">
+                  <div class="tourist-file-name">{{ file.name }}</div>
+                  <div class="tourist-file-size">{{ formatFileSize(file.size) }}</div>
+                  <div class="tourist-file-status">
+                    <template v-if="file.status === 'uploading'">
+                      <a-progress :percent="file.percent" size="small" />
+                    </template>
+                    <template v-else-if="file.status === 'success'">
+                      <span class="tourist-success-text">上传成功</span>
+                    </template>
+                    <template v-else-if="file.status === 'error'">
+                      <span class="tourist-error-text">{{ file.error }}</span>
+                    </template>
+                  </div>
+                </div>
+                <div class="tourist-file-actions">
+                  <a-tooltip title="上传" v-if="file.status === 'waiting'">
+                    <a-button type="text" @click="uploadTouristFile(file)">
+                      <CloudUploadOutlined />
+                    </a-button>
+                  </a-tooltip>
+                  <a-tooltip title="移除" v-if="file.status !== 'uploading'">
+                    <a-button type="text" danger @click="removeTouristFile(file)">
+                      <CloseOutlined />
+                    </a-button>
+                  </a-tooltip>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div v-else-if="!touristUploading" class="tourist-empty-tip">
+            <a-empty description="暂无文件，请选择图片或视频上传" />
+          </div>
+        </div>
 
           <!-- 实况空态：平台无实况数据 -->
           <div v-if="view === 'live'" class="empty-block">
@@ -345,12 +432,13 @@ import {
   CloseOutlined,
   PictureOutlined,
   PlayCircleOutlined,
-  EditOutlined
+  EditOutlined,
+  CloudUploadOutlined
 } from '@ant-design/icons-vue'
 import { useUserStore } from '@/stores/user'
 import axios from '@/stores/axios'
 import { getFingerprint } from '@/stores/fingerprint'
-import { resolveImageUrl } from '@/stores/formatDate'
+import { resolveImageUrl, formatFileSize } from '@/stores/formatDate'
 import { decodeAlbumId } from '@/stores/url'
 import GalleryLightbox from '@/components/GalleryLightbox.vue'
 import MediaCell from '@/components/MediaCell.vue'
@@ -449,6 +537,107 @@ const noteLoading = ref(false)
 const noteSeq = ref(0)
 // 访问者是否为相册本人（images 列表接口返回，控制手记编辑入口）
 const isOwner = ref(false)
+
+// 游客上传：相册开启游客上传 且 访问者非本人 且 平台允许上传
+const canTouristUpload = computed(() =>
+  !!album.value?.allowTouristUpload && !isOwner.value && (userStore.token || !!userStore.config?.site?.anonymousUpload)
+)
+const touristUploadOpen = ref(false)
+const touristFileList = ref([])
+const touristEmail = ref('')
+const touristUploading = ref(false)
+const touristMaxCount = computed(() => userStore.config?.upload?.concurrentUploads || 4)
+const touristFormats = computed(() => {
+  const cfg = userStore.config?.upload
+  const list = []
+  if (cfg?.acceptImage !== false) list.push('image/*')
+  if (cfg?.acceptVideo !== false) list.push('video/*')
+  return list.length ? list.join(',') : 'image/*,video/*'
+})
+
+const beforeTouristUpload = (file) => {
+  const isImage = file.type.startsWith('image/')
+  const isVideo = file.type.startsWith('video/')
+  if (!isImage && !isVideo) {
+    message.error('只支持图片或视频文件！')
+    return false
+  }
+  touristFileList.value.push({
+    uid: Date.now() + Math.random().toString(36).slice(2),
+    name: file.name,
+    size: file.size,
+    type: file.type,
+    file,
+    preview: URL.createObjectURL(file),
+    status: 'waiting',
+    percent: 0,
+    error: ''
+  })
+  return false
+}
+
+const removeTouristFile = (file) => {
+  const index = touristFileList.value.findIndex(f => f.uid === file.uid)
+  if (index > -1) touristFileList.value.splice(index, 1)
+}
+
+const clearTouristList = () => {
+  touristFileList.value = touristFileList.value.filter(f => f.status === 'success' || f.status === 'error')
+}
+
+const uploadTouristFile = async (file) => {
+  const index = touristFileList.value.findIndex(f => f.uid === file.uid)
+  if (index === -1) return
+  touristFileList.value[index].status = 'uploading'
+  touristFileList.value[index].percent = 0
+  try {
+    const { ip, config, token } = userStore
+    const formData = new FormData()
+    formData.append('image', file.file)
+    formData.append('ip', ip?.ipv4 ? ip?.ipv4 : ip?.ipv6)
+    formData.append('isPublic', 'true')
+    formData.append('albumId', album.value._id)
+    if (!userStore.token && touristEmail.value) {
+      formData.append('email', touristEmail.value)
+    }
+    const isTourist = config?.site?.anonymousUpload && !token ? '/api/tourist/upload' : '/api/upload'
+    const { data } = await axios.post(isTourist, formData, {
+      timeout: 120000,
+      allowConcurrent: true,
+      onUploadProgress: (e) => {
+        const idx = touristFileList.value.findIndex(f => f.uid === file.uid)
+        if (idx > -1) touristFileList.value[idx].percent = Math.round((e.loaded / e.total) * 100)
+      }
+    })
+    touristFileList.value[index].status = 'success'
+    touristFileList.value[index].url = resolveImageUrl(config?.site?.url, data.url)
+    touristFileList.value[index].thumb = data.thumb ? resolveImageUrl(config?.site?.url, data.thumb) : ''
+    message.success('上传成功')
+    return data
+  } catch (error) {
+    touristFileList.value[index].status = 'error'
+    touristFileList.value[index].error = error.message || '上传失败'
+    throw error
+  }
+}
+
+const startTouristUpload = async () => {
+  const waitingFiles = touristFileList.value.filter(f => f.status === 'waiting')
+  if (waitingFiles.length === 0) return
+  touristUploading.value = true
+  let cursor = 0
+  const worker = async () => {
+    while (cursor < waitingFiles.length) {
+      const file = waitingFiles[cursor]
+      cursor += 1
+      await uploadTouristFile(file)
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.min(touristMaxCount.value, waitingFiles.length) }, () => worker())
+  )
+  touristUploading.value = false
+}
 
 // 瀑布流按 index % 列数轮流分配到各列（CSS 多列按文档顺序整列填充会左新右旧），断点列数与 CSS 对齐：4/3/2
 const waterfallCols = ref(4)
@@ -1733,5 +1922,140 @@ onBeforeUnmount(() => {
   .bar-meta {
     font-size: 11px;
   }
+}
+
+.tourist-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  border: 1px solid #1677ff;
+  border-radius: 6px;
+  color: #1677ff;
+  background: transparent;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.tourist-upload-btn:hover {
+  background: #e6f4ff;
+}
+
+.tourist-upload-panel {
+  margin: 12px 0 16px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #f0f0f0;
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+}
+.tourist-upload-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #262626;
+}
+.tourist-upload-close {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 16px;
+  color: #8c8c8c;
+}
+.tourist-upload-close:hover {
+  color: #262626;
+}
+.tourist-upload-drag {
+  background: #fafafa;
+}
+.tourist-upload-drag .ant-upload-drag-icon {
+  color: #1677ff;
+}
+.tourist-email-row {
+  margin: 12px 0;
+}
+.tourist-email-input {
+  max-width: 420px;
+}
+.tourist-file-list {
+  margin-top: 16px;
+}
+.tourist-file-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: #8c8c8c;
+}
+.tourist-file-actions {
+  display: flex;
+  gap: 8px;
+}
+.tourist-file-items {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tourist-file-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  background: #fafafa;
+  border-radius: 8px;
+}
+.tourist-file-preview {
+  width: 56px;
+  height: 56px;
+  border-radius: 6px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #f0f0f0;
+}
+.tourist-file-preview img,
+.tourist-file-preview video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tourist-file-info {
+  flex: 1;
+  min-width: 0;
+}
+.tourist-file-name {
+  font-size: 13px;
+  color: #262626;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tourist-file-size {
+  font-size: 12px;
+  color: #8c8c8c;
+  margin-top: 2px;
+}
+.tourist-file-status {
+  margin-top: 6px;
+  font-size: 12px;
+}
+.tourist-success-text {
+  color: #52c41a;
+}
+.tourist-error-text {
+  color: #ff4d4f;
+}
+.tourist-file-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tourist-empty-tip {
+  margin-top: 16px;
+  text-align: center;
+  color: #8c8c8c;
 }
 </style>
