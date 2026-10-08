@@ -20,7 +20,7 @@
         </a-select>
       </p>
       <!-- 上传区域 -->
-      <a-upload-dragger :beforeUpload="beforeUpload" :accept="formats" multiple :maxCount="userStore.config?.upload?.concurrentUploads" :showUploadList="false">
+      <a-upload-dragger v-if="canUpload" :beforeUpload="beforeUpload" :accept="formats" multiple :maxCount="userStore.config?.upload?.concurrentUploads" :showUploadList="false">
         <p class="ant-upload-drag-icon">
           <CloudUploadOutlined />
         </p>
@@ -29,7 +29,11 @@
           支持格式：{{ mimeTypes }}
         </p>
       </a-upload-dragger>
-      <div class="upload-visibility">
+      <div v-else class="upload-guest-disabled">
+        <p class="ant-upload-text">游客上传已关闭，请登录后上传</p>
+        <a-button type="primary" @click="loginPrompt">登录后上传</a-button>
+      </div>
+      <div v-if="canUpload" class="upload-visibility">
         <a-switch v-model:checked="uploadIsPublic" checked-children="公开" un-checked-children="私密" />
         <span class="visibility-label">{{ uploadIsPublic ? '上传后公开到图片广场，随时可在"我的"里切换' : '上传后仅自己可见' }}</span>
         <a-select
@@ -245,7 +249,7 @@ import {
 } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
 import { useUserStore } from '@/stores/user'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import axios from '@/stores/axios'
 import { formatFileSize, resolveImageUrl } from '@/stores/formatDate'
 
@@ -535,6 +539,12 @@ const activeStorageName = computed(() => {
 
 // 管理员在上传区直接切换站点默认存储源
 const isAdmin = computed(() => userStore.user?.role === 'admin')
+// 是否允许上传：登录用户始终可传；游客仅在开启匿名上传时可传
+const canUpload = computed(() => userStore.token || !!userStore.config?.site?.anonymousUpload)
+const router = useRouter()
+const loginPrompt = () => {
+  router.push({ path: '/login', query: { redirect: route.fullPath } })
+}
 const storageSources = ref([])
 const defaultSourceId = ref('')
 const switchingSource = ref(false)
@@ -654,6 +664,7 @@ const uploadImage = async (file, onProgress) => {
 
 // 处理粘贴上传
 const handlePaste = async (event) => {
+  if (!canUpload.value) return
   const items = (event.clipboardData || window.Clipboard).items
   const imageFiles = []
   for (let i = 0; i < items.length; i++) {
@@ -778,6 +789,15 @@ const uploadSingleFile = async (file) => {
 
 .upload-visibility {
   margin-top: 12px;
+}
+
+.upload-guest-disabled {
+  padding: 32px 0;
+  text-align: center;
+}
+
+.upload-guest-disabled .ant-upload-text {
+  margin-bottom: 12px;
 }
 
 .visibility-label {
