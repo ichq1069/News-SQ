@@ -39,7 +39,7 @@
             <div class="form-hint">访客可凭密码解锁，也可由你审批申请或加入白名单</div>
           </a-form-item>
           <a-form-item label="游客上传">
-            <a-switch v-model:value="form.allowTouristUpload" />
+            <a-switch v-model:checked="form.allowTouristUpload" />
             <span class="form-hint" style="margin-left: 8px;">开启后游客可向该相册上传图片，需填写邮箱，上传后进入待审核</span>
           </a-form-item>
           <a-button type="primary" :loading="savingBasic" :disabled="!form.name.trim()" @click="saveBasic">保存基本信息</a-button>
