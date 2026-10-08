@@ -59,14 +59,14 @@
         </div>
 
         <!-- 末页加载 / 分页失败 -->
-        <div v-if="isAtTail && (loading || loadMoreFailed)" class="ff-tail" @click.stop>
+        <div v-if="isAtTail && (loading || loadMoreFailed)" class="ff-tail" :style="bottomStyle" @click.stop>
           <a-spin v-if="loading" />
           <button v-else class="ff-empty-btn" type="button" @click="requestLoadMore">加载失败，点击重试</button>
         </div>
       </div>
 
       <!-- 底部备注 -->
-      <div v-if="currentRemarks" class="ff-bottom">
+      <div v-if="currentRemarks" class="ff-bottom" :style="bottomStyle">
         <p>{{ currentRemarks }}</p>
       </div>
     </div>
@@ -82,7 +82,9 @@ const props = defineProps({
   items: { type: Array, default: () => [] },
   loading: { type: Boolean, default: false },
   hasMore: { type: Boolean, default: false },
-  total: { type: Number, default: 0 }
+  total: { type: Number, default: 0 },
+  // 底部导航栏等悬浮层高度：流内底部 UI 上移避让
+  bottomInset: { type: Number, default: 0 }
 })
 const emit = defineEmits(['update:visible', 'load-more'])
 
@@ -124,6 +126,8 @@ const currentRemarks = computed(() => {
 })
 
 const isAtTail = computed(() => props.items.length > 0 && index.value >= props.items.length - 1)
+
+const bottomStyle = computed(() => ({ marginBottom: `${props.bottomInset}px` }))
 
 const videoSrc = (item) => {
   const url = item?.url || ''

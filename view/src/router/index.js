@@ -21,6 +21,7 @@ import Feed from '@/views/Feed.vue'
 import AdminAlbums from '@/views/admin/Albums.vue'
 import AdminStorageGroups from '@/views/admin/StorageGroups.vue'
 import AdminAgents from '@/views/admin/Agents.vue'
+import AdminAiChat from '@/views/admin/AiChat.vue'
 
 const routes = [
   {
@@ -132,6 +133,11 @@ const routes = [
         path: 'agents',
         name: 'AdminAgents',
         component: AdminAgents
+      },
+      {
+        path: 'ai-chat',
+        name: 'AdminAiChat',
+        component: AdminAiChat
       }
     ]
   },

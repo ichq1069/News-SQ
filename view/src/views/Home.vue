@@ -37,7 +37,7 @@
         <a-switch v-model:checked="uploadIsPublic" checked-children="公开" un-checked-children="私密" />
         <span class="visibility-label">{{ uploadIsPublic ? '上传后公开到图片广场，随时可在"我的"里切换' : '上传后仅自己可见' }}</span>
         <a-select
-          v-if="userStore.token || config?.site?.anonymousUpload"
+          v-if="userStore.token || userStore.config?.site?.anonymousUpload"
           v-model:value="uploadAlbumId"
           placeholder="存入相册（可选，游客仅可选开启游客上传的相册）"
           allow-clear
@@ -286,10 +286,8 @@ const fetchMyAlbums = async () => {
 }
 
 const fetchTouristAlbums = async () => {
-  if (userStore.token) {
-    myAlbums.value = []
-    return
-  }
+  // 登录用户的数据由 fetchMyAlbums 提供，此处只服务游客，不清空已有列表
+  if (userStore.token) return
   try {
     const { data } = await axios.get('/api/public/albums/allow-tourist-upload')
     myAlbums.value = data.albums || []

@@ -20,6 +20,7 @@ import { NotionSync } from '../models/NotionSync.js'
 import { getNotionContext, pushImage, listImages } from '../services/notion.js'
 import { Agent } from '../models/Agent.js'
 import { ModelConfig } from '../models/ModelConfig.js'
+import { ChatHistory } from '../models/ChatHistory.js'
 import { maskSecret } from '../utils/crypto.js'
 import { ImportTask } from '../models/ImportTask.js'
 import { getCaptureTime } from '../utils/exif.js'
@@ -1108,7 +1109,28 @@ router.post('/agents/:id/chat', auth, checkRole(['admin']), async (req, res) => 
     res.setHeader('Content-Type', 'text/event-stream')
     res.setHeader('Cache-Control', 'no-cache')
     res.setHeader('Connection', 'keep-alive')
-    const send = (evt) => res.write(`data: ${JSON.stringify(evt)}\n\n`)
+
+    // 记录本轮结果，事件流结束时追加到对话历史（失败不影响对话）
+    let finalResult = ''
+    let lastTool = ''
+    const send = (evt) => {
+      if (evt.type === 'result') finalResult = String(evt.content || '')
+      if (evt.type === 'tool_call' && evt.tool && evt.tool !== 'model_config') lastTool = evt.tool
+      res.write(`data: ${JSON.stringify(evt)}\n\n`)
+    }
+    const origEnd = res.end.bind(res)
+    res.end = (...args) => {
+      if (finalResult) {
+        ChatHistory.findOne({ user: req.user._id, agent: agent._id })
+          .then((doc) => {
+            const history = doc || new ChatHistory({ user: req.user._id, agent: agent._id, messages: [] })
+            history.appendExchange(String(userMsg).trim(), { content: finalResult, tool: lastTool })
+            return history.save()
+          })
+          .catch(() => {})
+      }
+      return origEnd(...args)
+    }
 
     const sendThinking = (text) => send({ type: 'thinking', content: text })
     const sendTool = (tool, args) => send({ type: 'tool_call', tool, args })
@@ -1234,6 +1256,33 @@ router.post('/agents/:id/chat', auth, checkRole(['admin']), async (req, res) => 
     sendThinking('')
     res.write('data: [DONE]\n\n')
     res.end()
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// ===== AI 对话历史（按用户 + 智能体维度持久化）=====
+router.get('/ai-chat/history', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { agentId } = req.query
+    if (!agentId || !mongoose.isValidObjectId(agentId)) {
+      return res.status(400).json({ error: '参数错误' })
+    }
+    const history = await ChatHistory.findOne({ user: req.user._id, agent: agentId })
+    res.json({ messages: history?.messages || [] })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+router.delete('/ai-chat/history', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { agentId } = req.query
+    if (!agentId || !mongoose.isValidObjectId(agentId)) {
+      return res.status(400).json({ error: '参数错误' })
+    }
+    await ChatHistory.deleteOne({ user: req.user._id, agent: agentId })
+    res.json({ ok: true })
   } catch ({ message }) {
     res.status(500).json({ error: message })
   }

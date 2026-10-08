@@ -313,8 +313,8 @@
         </template>
       </div>
 
-      <!-- 底部固定 Tab -->
-      <nav v-if="!accessDenied" class="album-tabs">
+      <!-- 底部固定 Tab（影片流打开时浮于其上） -->
+      <nav v-if="!accessDenied" class="album-tabs" :class="{ 'film-mode': filmOpen }">
         <button class="tab-item" :class="{ active: activeTab === 'photos' }" type="button" @click="setTab('photos')">
           <PictureOutlined />
           <span>照片</span>
@@ -344,6 +344,7 @@
         :loading="mediaLoading"
         :has-more="hasMore"
         :total="view === 'video' ? mediaTotal : 0"
+        :bottom-inset="56"
         @load-more="loadMediaNext"
       />
     </a-config-provider>
@@ -534,6 +535,7 @@ const activeTab = computed(() => {
 const setTab = (tab) => {
   view.value = tab === 'photos' ? 'photo' : tab === 'videos' ? 'video' : 'notes'
   if (tab === 'videos') openFilmFeed()
+  else filmOpen.value = false
 }
 
 // 影片 Tab：直接进入全屏竖向影片流（复用 view=video 的分页列表）
@@ -1718,6 +1720,11 @@ onBeforeUnmount(() => {
   -webkit-backdrop-filter: blur(14px);
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   padding-bottom: env(safe-area-inset-bottom, 0);
+}
+
+/* 影片流（z-index 1200）打开时，Tab 栏浮于其上，保持页面导航可达 */
+.album-tabs.film-mode {
+  z-index: 1210;
 }
 
 .tab-item {

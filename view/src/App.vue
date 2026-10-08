@@ -167,6 +167,7 @@ const adminMenus = [
   { name: 'images', title: '图片管理' },
   { name: 'albums', title: '相册管理' },
   { name: 'agents', title: 'AI 智能体' },
+  { name: 'ai-chat', title: 'AI 对话' },
   { name: 'invitecodes', title: '邀请码管理' },
   { name: 'config', title: '系统配置' }
 ]
