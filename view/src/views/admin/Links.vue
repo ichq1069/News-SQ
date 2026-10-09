@@ -19,10 +19,52 @@
           placeholder="CSS 选择器（可选，默认自动识别条目）"
           allow-clear
         />
+        <a-checkbox v-model:checked="collect.earlyStop">无新增提前结束</a-checkbox>
         <a-button type="primary" :loading="collecting" @click="submitCollect">开始收集</a-button>
       </div>
       <div class="collect-hint">
-        按页码逐页抓取条目链接入库（第 1 页用原地址，后续页拼 /page/N/，也可用含 {page} 的模板）；进度与结果在「日志 - 导入任务」查看
+        按页码逐页抓取条目链接入库（第 1 页用原地址，后续页拼 /page/N/，也可用含 {page} 的模板）；「无新增提前结束」适用于最新内容排第一页的站点，进度与结果在「日志 - 导入任务」查看
+      </div>
+    </a-card>
+
+    <!-- 定时收集 -->
+    <a-card class="collect-card" title="定时收集">
+      <div class="collect-form">
+        <a-input
+          v-model:value="scheduleForm.url"
+          class="collect-url"
+          placeholder="列表页地址，如 https://example.com/category/magazine/"
+          allow-clear
+        />
+        <span class="collect-label">页码</span>
+        <a-input-number v-model:value="scheduleForm.pageFrom" :min="1" :max="1000" class="page-input" />
+        <span class="collect-sep">至</span>
+        <a-input-number v-model:value="scheduleForm.pageTo" :min="1" :max="1000" class="page-input" />
+        <a-select v-model:value="scheduleForm.intervalMinutes" class="interval-select">
+          <a-select-option :value="60">每小时</a-select-option>
+          <a-select-option :value="180">每 3 小时</a-select-option>
+          <a-select-option :value="360">每 6 小时</a-select-option>
+          <a-select-option :value="720">每 12 小时</a-select-option>
+          <a-select-option :value="1440">每天</a-select-option>
+          <a-select-option :value="10080">每周</a-select-option>
+        </a-select>
+        <a-checkbox v-model:checked="scheduleForm.earlyStop">无新增提前结束</a-checkbox>
+        <a-button type="primary" :loading="schedCreating" @click="createSchedule">添加计划</a-button>
+      </div>
+      <div class="collect-hint">
+        适合会不定期更新、最新内容排第一页的站点：到点自动抓取指定页码，某页无新增即提前结束；首次建议先手动全量收集再添加计划
+      </div>
+      <div v-if="schedules.length" class="sched-list">
+        <div v-for="s in schedules" :key="s._id" class="sched-row">
+          <a-switch v-model:checked="s.enabled" size="small" @change="toggleSchedule(s)" />
+          <span class="sched-url" :title="s.url">{{ s.url }}</span>
+          <span class="sched-meta">
+            第 {{ s.pageFrom }}-{{ s.pageTo }} 页 · {{ intervalLabel(s.intervalMinutes) }}{{ s.earlyStop ? ' · 无新增提前结束' : '' }}
+          </span>
+          <span class="sched-meta">上次 {{ s.lastRunAt ? formatDate(s.lastRunAt) : '未运行' }}</span>
+          <a-button size="small" @click="runSchedule(s)">立即运行</a-button>
+          <a-button size="small" danger @click="removeSchedule(s)">删除</a-button>
+        </div>
       </div>
     </a-card>
 
@@ -95,7 +137,8 @@
         <a-select
           v-model:value="targetAlbumId"
           class="album-select"
-          placeholder="选择相册"
+          placeholder="不选则按条目标题自动创建私密相册"
+          allow-clear
           show-search
           :filter-option="filterAlbumOption"
         >
@@ -104,9 +147,11 @@
             <span class="album-count">{{ al.imageCount || 0 }} 张</span>
           </a-select-option>
         </a-select>
-        <a-button type="primary" :disabled="!targetAlbumId" @click="confirmImport">打开导入</a-button>
+        <a-button type="primary" :loading="albumConfirming" @click="confirmImport">
+          {{ targetAlbumId ? '打开导入' : '自动创建并导入' }}
+        </a-button>
       </div>
-      <div class="collect-hint">上次选择的相册会自动带入</div>
+      <div class="collect-hint">上次选择的相册会自动带入；不选相册时将以条目标题新建私密相册</div>
     </a-modal>
 
     <!-- 网页导入弹窗（复用现有组件） -->
@@ -125,8 +170,11 @@ import { ref, reactive, onMounted } from 'vue'
 import { message, Modal } from 'ant-design-vue'
 import axios from '@/stores/axios'
 import { formatDate } from '@/stores/formatDate'
+import { useUserStore } from '@/stores/user'
 import AlbumWebImport from '@/components/AlbumWebImport.vue'
 import qs from 'qs'
+
+const userStore = useUserStore()
 
 const entries = ref([])
 const total = ref(0)
@@ -136,10 +184,15 @@ const loading = ref(false)
 const statusFilter = ref('')
 const searchText = ref('')
 
-const collect = reactive({ url: '', pageFrom: 1, pageTo: 1, selector: '' })
+const collect = reactive({ url: '', pageFrom: 1, pageTo: 1, selector: '', earlyStop: true })
 const collecting = ref(false)
 
+const scheduleForm = reactive({ url: '', pageFrom: 1, pageTo: 1, intervalMinutes: 1440, earlyStop: true })
+const schedules = ref([])
+const schedCreating = ref(false)
+
 const albumModalOpen = ref(false)
+const albumConfirming = ref(false)
 const albums = ref([])
 const targetAlbumId = ref(undefined)
 const pendingEntry = ref(null)
@@ -193,7 +246,8 @@ const submitCollect = async () => {
       url,
       pageFrom: collect.pageFrom,
       pageTo: collect.pageTo,
-      selector: collect.selector.trim()
+      selector: collect.selector.trim(),
+      earlyStop: collect.earlyStop
     })
     if (data.taskId) {
       message.success(`收集任务已创建，共 ${data.total} 页，进度可在「日志 - 导入任务」查看`)
@@ -227,16 +281,44 @@ const openImport = (row) => {
   albumModalOpen.value = true
 }
 
-const confirmImport = () => {
+const confirmImport = async () => {
   const entry = pendingEntry.value
-  const album = albums.value.find((al) => al._id === targetAlbumId.value)
-  if (!entry || !album) return
-  localStorage.setItem('linkImportAlbumId', album._id)
-  albumModalOpen.value = false
-  webImport.albumId = album._id
-  webImport.albumName = album.name
-  webImport.initialUrl = entry.url
-  webImport.open = true
+  if (!entry) return
+  albumConfirming.value = true
+  try {
+    let albumId = targetAlbumId.value
+    let albumName = ''
+    if (albumId) {
+      const album = albums.value.find((al) => al._id === albumId)
+      albumName = album?.name || ''
+      localStorage.setItem('linkImportAlbumId', albumId)
+    } else {
+      // 未选相册：按条目标题自动创建私密相册
+      const title = (entry.title || '').trim().slice(0, 60)
+      const fallback = `链接导入 ${new Date().toISOString().slice(5, 16).replace(/[-T:]/g, '')}`
+      const { data } = await axios.post('/api/admin/albums/new', {
+        userId: userStore.user?._id,
+        name: title || fallback,
+        permission: 'private'
+      })
+      albumId = data?.album?._id
+      albumName = data?.album?.name || (title || fallback)
+      if (!albumId) {
+        message.error(data?.error || '自动创建相册失败')
+        return
+      }
+      message.success(`已自动创建私密相册「${albumName}」`)
+    }
+    albumModalOpen.value = false
+    webImport.albumId = albumId
+    webImport.albumName = albumName
+    webImport.initialUrl = entry.url
+    webImport.open = true
+  } catch ({ response }) {
+    message.error(response?.data?.error || '自动创建相册失败')
+  } finally {
+    albumConfirming.value = false
+  }
 }
 
 const handleImported = async () => {
@@ -263,9 +345,96 @@ const removeEntry = (row) => {
   })
 }
 
+const fetchSchedules = async () => {
+  try {
+    const { data } = await axios.get('/api/admin/link-schedules')
+    schedules.value = data.schedules || []
+  } catch ({ response }) {
+    message.error(response?.data?.error || '加载定时计划失败')
+  }
+}
+
+const intervalLabel = (m) => {
+  if (m % 10080 === 0) return `每 ${m / 10080} 周`
+  if (m % 1440 === 0) return `每 ${m / 1440} 天`
+  if (m % 60 === 0) return `每 ${m / 60} 小时`
+  return `每 ${m} 分钟`
+}
+
+const createSchedule = async () => {
+  const url = scheduleForm.url.trim()
+  if (!url) {
+    message.warning('请输入列表页地址')
+    return
+  }
+  if (scheduleForm.pageTo < scheduleForm.pageFrom) {
+    message.warning('结束页不能小于起始页')
+    return
+  }
+  schedCreating.value = true
+  try {
+    await axios.post('/api/admin/link-schedules', {
+      url,
+      pageFrom: scheduleForm.pageFrom,
+      pageTo: scheduleForm.pageTo,
+      intervalMinutes: scheduleForm.intervalMinutes,
+      earlyStop: scheduleForm.earlyStop
+    })
+    message.success('定时收集计划已添加')
+    scheduleForm.url = ''
+    await fetchSchedules()
+  } catch ({ response }) {
+    message.error(response?.data?.error || '添加计划失败')
+  } finally {
+    schedCreating.value = false
+  }
+}
+
+const toggleSchedule = async (s) => {
+  try {
+    await axios.patch(`/api/admin/link-schedules/${s._id}`, { enabled: s.enabled })
+    message.success(s.enabled ? '计划已启用' : '计划已暂停')
+  } catch ({ response }) {
+    s.enabled = !s.enabled
+    message.error(response?.data?.error || '操作失败')
+  }
+}
+
+const runSchedule = async (s) => {
+  try {
+    const { data } = await axios.post(`/api/admin/link-schedules/${s._id}/run`)
+    if (data?.taskId) {
+      message.success('已启动收集，进度在「日志 - 导入任务」查看')
+      await fetchSchedules()
+    }
+  } catch ({ response }) {
+    message.error(response?.data?.error || '启动失败')
+  }
+}
+
+const removeSchedule = (s) => {
+  Modal.confirm({
+    title: '删除定时计划',
+    content: `将删除「${s.url}」的定时收集计划，已收集的链接保留，确认删除？`,
+    okText: '删除',
+    okType: 'danger',
+    cancelText: '取消',
+    async onOk() {
+      try {
+        await axios.delete(`/api/admin/link-schedules/${s._id}`)
+        message.success('已删除')
+        await fetchSchedules()
+      } catch ({ response }) {
+        message.error(response?.data?.error || '删除失败')
+      }
+    }
+  })
+}
+
 onMounted(() => {
   fetchEntries()
   fetchAlbums()
+  fetchSchedules()
 })
 </script>
 
@@ -296,6 +465,36 @@ onMounted(() => {
 
 .page-input {
   width: 90px;
+}
+
+.interval-select {
+  width: 120px;
+}
+
+.sched-list {
+  margin-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 8px;
+}
+
+.sched-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 13px;
+}
+
+.sched-url {
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.sched-meta {
+  color: rgba(255, 255, 255, 0.45);
 }
 
 .collect-sep {

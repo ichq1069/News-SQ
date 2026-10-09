@@ -19,6 +19,7 @@ import parseRoutes from './routes/parse.js'
 import storageGroupRoutes from './routes/storageGroups.js'
 import { initializeImageVisibility } from './utils/initImageVisibility.js'
 import { initializeMediaTypes } from './utils/initMediaTypes.js'
+import { startLinkScheduler } from './services/linkScheduler.js'
 
 dotenv.config()
 
@@ -103,6 +104,7 @@ const startServer = async () => {
     await connectDB()
     app.listen(process.env.PORT, () => {
       console.log(`后端服务正在${process.env.PORT}端口上运行`)
+      startLinkScheduler()
     })
   } catch (error) {
     console.error('启动后端服务失败：', error)

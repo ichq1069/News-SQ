@@ -24,6 +24,7 @@ import { ChatHistory } from '../models/ChatHistory.js'
 import { maskSecret } from '../utils/crypto.js'
 import { ImportTask } from '../models/ImportTask.js'
 import { LinkEntry } from '../models/LinkEntry.js'
+import { LinkSchedule } from '../models/LinkSchedule.js'
 import { attachCoverFallback } from '../utils/cover.js'
 import { getCaptureTime } from '../utils/exif.js'
 import sharp from 'sharp'
@@ -1621,6 +1622,125 @@ router.delete('/link-entries/:id', auth, checkRole(['admin']), async (req, res) 
   try {
     const result = await LinkEntry.deleteOne({ _id: req.params.id })
     if (!result.deletedCount) return res.status(404).json({ error: '条目不存在' })
+    res.json({ success: true })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 校验定时收集请求体，返回错误信息或规范化数据
+const validateScheduleBody = (body, { partial = false } = {}) => {
+  const data = {}
+  if (body.url !== undefined || !partial) {
+    let u
+    try { u = new URL(String(body.url || '').trim()) } catch {
+      return { error: '请提供有效的列表页地址' }
+    }
+    if (!['http:', 'https:'].includes(u.protocol)) return { error: '仅支持 http/https 地址' }
+    data.url = u.href
+  }
+  if (body.pageFrom !== undefined || body.pageTo !== undefined || !partial) {
+    const from = Number(body.pageFrom ?? data.pageFrom ?? 1)
+    const to = Number(body.pageTo ?? 1)
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from) {
+      return { error: '页码范围无效' }
+    }
+    if (to - from + 1 > 1000) return { error: '单个收集任务最多 1000 页' }
+    data.pageFrom = from
+    data.pageTo = to
+  }
+  if (body.pageUrlPattern !== undefined) {
+    const p = String(body.pageUrlPattern || '').trim()
+    if (p && !p.includes('{page}')) return { error: '页码模板需包含 {page} 占位符' }
+    data.pageUrlPattern = p
+  }
+  if (body.selector !== undefined) data.selector = String(body.selector || '').slice(0, 200)
+  if (body.intervalMinutes !== undefined || !partial) {
+    const m = Number(body.intervalMinutes ?? 1440)
+    if (!Number.isInteger(m) || m < 1 || m > 525600) return { error: '间隔需在 1 分钟到 1 年之间' }
+    data.intervalMinutes = m
+  }
+  if (body.earlyStop !== undefined) data.earlyStop = Boolean(body.earlyStop)
+  if (body.enabled !== undefined) data.enabled = Boolean(body.enabled)
+  return { data }
+}
+
+// 定时收集列表
+router.get('/link-schedules', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const schedules = await LinkSchedule.find()
+      .sort({ createdAt: -1 })
+      .select('url pageFrom pageTo pageUrlPattern selector intervalMinutes earlyStop enabled lastRunAt lastTaskId createdAt')
+      .lean()
+    res.json({ schedules })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 创建定时收集
+router.post('/link-schedules', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { error, data } = validateScheduleBody(req.body || {})
+    if (error) return res.status(400).json({ error })
+    const schedule = await LinkSchedule.create({ ...data, createdBy: req.user._id })
+    res.status(201).json({ schedule })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 更新定时收集（开关/参数）
+router.patch('/link-schedules/:id', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { error, data } = validateScheduleBody(req.body || {}, { partial: true })
+    if (error) return res.status(400).json({ error })
+    const schedule = await LinkSchedule.findByIdAndUpdate(req.params.id, { $set: data }, { new: true })
+    if (!schedule) return res.status(404).json({ error: '计划不存在' })
+    res.json({ schedule })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 立即运行一次定时收集
+router.post('/link-schedules/:id/run', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const schedule = await LinkSchedule.findById(req.params.id)
+    if (!schedule) return res.status(404).json({ error: '计划不存在' })
+    if (schedule.lastTaskId) {
+      const t = await ImportTask.findById(schedule.lastTaskId).select('status').lean()
+      if (t && ['pending', 'running'].includes(t.status)) {
+        return res.status(400).json({ error: '上一次收集任务尚未结束' })
+      }
+    }
+    const { startCollectTask } = await import('../routes/parse.js')
+    const host = new URL(schedule.url).host
+    const { taskId } = await startCollectTask({
+      listUrl: schedule.url,
+      pageFrom: schedule.pageFrom,
+      pageTo: schedule.pageTo,
+      pageUrlPattern: schedule.pageUrlPattern,
+      selector: schedule.selector,
+      earlyStop: schedule.earlyStop,
+      createdBy: req.user._id,
+      name: `手动运行：${host}`.slice(0, 64),
+      meta: { scheduleId: String(schedule._id) }
+    })
+    schedule.lastRunAt = new Date()
+    schedule.lastTaskId = taskId
+    await schedule.save()
+    res.status(201).json({ taskId })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 删除定时收集
+router.delete('/link-schedules/:id', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const result = await LinkSchedule.deleteOne({ _id: req.params.id })
+    if (!result.deletedCount) return res.status(404).json({ error: '计划不存在' })
     res.json({ success: true })
   } catch ({ message }) {
     res.status(500).json({ error: message })

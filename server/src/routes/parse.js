@@ -964,9 +964,37 @@ const derivePageUrl = (baseUrl, page, pattern) => {
   return `${baseUrl.replace(/\/+$/, '')}/page/${page}/`
 }
 
+// 创建并启动一个收集任务（HTTP 路由与定时调度共用），返回 { taskId, total }
+export const startCollectTask = async ({ listUrl, pageFrom, pageTo, pageUrlPattern = '', selector = '', earlyStop = true, createdBy = null, name = '', meta: extraMeta = {} }) => {
+  const total = pageTo - pageFrom + 1
+  const task = new ImportTask({
+    name: (name || `链接收集：${new URL(listUrl).host}`).slice(0, 64),
+    type: 'collect',
+    createdBy,
+    links: [],
+    meta: {
+      mode: 'collect',
+      listUrl,
+      pageFrom,
+      pageTo,
+      pageUrlPattern,
+      selector,
+      earlyStop: Boolean(earlyStop),
+      added: 0,
+      stoppedEarly: false,
+      ...extraMeta
+    },
+    results: [],
+    progress: { total, processed: 0, succeeded: 0, failed: 0 }
+  })
+  await task.save()
+  runCollectTask(task._id).catch(({ message }) => console.error('链接收集任务执行失败:', message))
+  return { taskId: task._id, total }
+}
+
 // 提交列表页链接收集任务：按页码范围逐页抓取条目链接入库
 router.post('/collect-links', auth, checkRole(['admin']), async (req, res) => {
-  const { url, pageFrom = 1, pageTo = 1, pageUrlPattern = '', selector = '' } = req.body || {}
+  const { url, pageFrom = 1, pageTo = 1, pageUrlPattern = '', selector = '', earlyStop = true } = req.body || {}
   try {
     let listUrl
     try { listUrl = new URL(String(url || '').trim()) } catch {
@@ -987,26 +1015,16 @@ router.post('/collect-links', auth, checkRole(['admin']), async (req, res) => {
     if (pattern && !pattern.includes('{page}')) {
       return res.status(400).json({ error: '页码模板需包含 {page} 占位符' })
     }
-    const task = new ImportTask({
-      name: `链接收集：${listUrl.host}`.slice(0, 64),
-      type: 'collect',
-      createdBy: req.user._id,
-      links: [],
-      meta: {
-        mode: 'collect',
-        listUrl: listUrl.href,
-        pageFrom: from,
-        pageTo: to,
-        pageUrlPattern: pattern,
-        selector: String(selector || '').slice(0, 200),
-        added: 0
-      },
-      results: [],
-      progress: { total: to - from + 1, processed: 0, succeeded: 0, failed: 0 }
+    const { taskId, total } = await startCollectTask({
+      listUrl: listUrl.href,
+      pageFrom: from,
+      pageTo: to,
+      pageUrlPattern: pattern,
+      selector: String(selector || '').slice(0, 200),
+      earlyStop: earlyStop !== false,
+      createdBy: req.user._id
     })
-    await task.save()
-    runCollectTask(task._id).catch(({ message }) => console.error('链接收集任务执行失败:', message))
-    res.status(201).json({ taskId: task._id, status: task.status, total: to - from + 1 })
+    res.status(201).json({ taskId, status: 'pending', total })
   } catch ({ message, status }) {
     res.status(status || 500).json({ error: message })
   }
@@ -1023,9 +1041,11 @@ const runCollectTask = async (taskId) => {
     const browserSvc = await import('../services/browser.js')
     const meta = { ...(task.meta || {}) }
     let added = 0
+    let stoppedEarly = false
     for (let page = meta.pageFrom; page <= meta.pageTo; page++) {
       const fresh = await ImportTask.findById(taskId).select('status').lean()
       if (!fresh || fresh.status === 'cancelled') break
+      const addedBefore = added
       const pageUrl = derivePageUrl(meta.listUrl, page, meta.pageUrlPattern)
       let pageStatus = 'success'
       let error = ''
@@ -1064,17 +1084,24 @@ const runCollectTask = async (taskId) => {
       task.progress.processed = task.results.length
       task.progress.succeeded = task.results.filter((r) => r.status === 'success').length
       task.progress.failed = task.results.filter((r) => r.status === 'failed').length
-      task.meta = { ...meta, added }
+      task.meta = { ...meta, added, stoppedEarly }
       await task.save()
       // 某页失败后停止后续页抓取
       if (pageStatus === 'failed') break
+      // 增量早停：当前页无任何新增条目时，后续页只会更旧，直接结束
+      if (meta.earlyStop && pageStatus === 'success' && added === addedBefore) {
+        stoppedEarly = true
+        task.meta = { ...meta, added, stoppedEarly }
+        await task.save()
+        break
+      }
     }
 
     const current = await ImportTask.findById(taskId).select('status').lean()
     if (current?.status !== 'cancelled') {
       task.status = task.progress.failed > 0 ? 'failed' : 'completed'
     }
-    task.meta = { ...meta, added }
+    task.meta = { ...meta, added, stoppedEarly }
     await task.save()
   } catch ({ message }) {
     console.error('链接收集任务失败:', message)

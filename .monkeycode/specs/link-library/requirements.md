@@ -84,3 +84,28 @@
 2. WHEN 管理员提交超过 30 张图片的同步链接导入请求, THE 系统 SHALL 受理该请求
 3. WHEN 单页抓取返回图片清单, THE 系统 SHALL 最多返回 1000 条图片记录
 4. WHEN 导入任务逐张处理图片, THE 系统 SHALL 保持逐张进度持久化与取消能力
+
+### Requirement 7: 链接导入自动创建私密相册
+
+**User Story:** AS 管理员, I want 从链接库导入时可以不选相册, so that 每次导入按条目标题自动落一个私密相册, 省去手工建相册。
+
+#### Acceptance Criteria
+
+1. WHEN 管理员打开链接条目的相册选择弹窗且不选择任何相册, THE 系统 SHALL 允许点击确认
+2. WHEN 确认时未选择相册, THE 系统 SHALL 调用相册创建接口以条目标题（标题为空时用时间戳回退名）创建 `private` 权限的新相册
+3. WHEN 自动创建成功, THE 系统 SHALL 用新相册打开网页导入弹窗并提示已创建的相册名
+4. WHEN 自动创建失败, THE 系统 SHALL 展示错误信息并停留在相册选择弹窗
+
+### Requirement 8: 链接收集定时任务
+
+**User Story:** AS 管理员, I want 为收集页配置定时计划, so that 源站不定期更新时自动刷取新条目, 无需人工重复提交。
+
+#### Acceptance Criteria
+
+1. WHEN 管理员提交列表页地址与间隔, THE 系统 SHALL 创建启用状态的定时计划
+2. WHEN 计划到达执行间隔, THE 系统 SHALL 自动创建一次收集任务并记录 `lastRunAt` 与 `lastTaskId`
+3. WHEN 上一次收集任务仍处于 pending/running, THE 系统 SHALL 跳过本轮触发
+4. WHEN 管理员暂停计划, THE 系统 SHALL 不再自动触发, 仍允许手动立即运行
+5. WHEN 管理员删除计划, THE 系统 SHALL 停止后续自动触发, 已收集链接与历史任务保留
+6. WHEN 站点内容按倒序排列（最新内容恒在第一页）且某页无任何新增条目, THE 系统 SHALL 在早停开关开启时提前结束该收集任务并标记 `stoppedEarly`
+7. WHEN 管理员手动收集时关闭早停, THE 系统 SHALL 按页码范围抓取全部页直至完成或失败

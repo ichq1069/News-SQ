@@ -128,6 +128,9 @@
             <template v-if="detailTask.meta?.added != null">
               · 新增 {{ detailTask.meta.added }} 条
             </template>
+            <template v-if="detailTask.meta?.stoppedEarly">
+              · 无新增提前结束
+            </template>
           </span>
         </div>
         <a-progress
