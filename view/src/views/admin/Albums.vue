@@ -88,6 +88,8 @@
       v-model:open="webImport.open"
       :album-id="webImport.id"
       :album-name="webImport.name"
+      :initial-url="webImport.initialUrl"
+      :initial-data="webImport.initialData"
       @imported="fetchAlbums"
     />
   </div>
@@ -191,11 +193,14 @@ const userStore = useUserStore()
 const webCreate = ref(false)
 const webCreateUrl = ref('')
 const webTitleLoading = ref(false)
-const webImport = reactive({ open: false, id: '', name: '' })
+const webImport = reactive({ open: false, id: '', name: '', initialUrl: '', initialData: null })
+
+const webFetchResult = ref(null)
 
 const showWebCreateModal = () => {
   showCreateModal()
   webCreate.value = true
+  webFetchResult.value = null
 }
 
 const fetchWebTitle = async () => {
@@ -205,6 +210,7 @@ const fetchWebTitle = async () => {
     return
   }
   webTitleLoading.value = true
+  webFetchResult.value = null
   try {
     const resp = await fetch('/api/parse/browser', {
       method: 'POST',
@@ -212,23 +218,29 @@ const fetchWebTitle = async () => {
         'Content-Type': 'application/json',
         Authorization: userStore.token ? `Bearer ${userStore.token}` : ''
       },
-      body: JSON.stringify({ url: u, screenshot: false, extractImages: false })
+      body: JSON.stringify({ url: u, screenshot: true, extractImages: true })
     })
     const data = await resp.json().catch(() => ({}))
     if (!resp.ok) {
       message.error(data.error || '抓取失败')
       return
     }
+    webFetchResult.value = {
+      url: u,
+      title: data.title || '',
+      screenshot: data.screenshot || '',
+      images: data.images || []
+    }
     let title = (data.title || '').trim()
     if (!title) {
       try { title = new URL(u).hostname } catch { title = '' }
     }
     if (!title) {
-      message.warning('未取到标题')
+      message.warning('未取到标题，可手动填写')
       return
     }
     albumForm.value.name = title.slice(0, 100)
-    message.success('已填入网页标题')
+    message.success(`已填入网页标题，抓到 ${webFetchResult.value.images.length} 张图片`)
   } catch (e) {
     message.error(e.message || '抓取失败')
   } finally {
@@ -239,6 +251,8 @@ const fetchWebTitle = async () => {
 const openWebImport = (row) => {
   webImport.id = row._id
   webImport.name = row.name
+  webImport.initialUrl = ''
+  webImport.initialData = null
   webImport.open = true
 }
 
@@ -276,6 +290,10 @@ const handleModalOk = async () => {
       if (webCreate.value && created?.album?._id) {
         webImport.id = created.album._id
         webImport.name = created.album.name
+        webImport.initialUrl = webCreateUrl.value.trim()
+        webImport.initialData = (webFetchResult.value && webFetchResult.value.url === webImport.initialUrl)
+          ? webFetchResult.value
+          : null
         webImport.open = true
       }
     } else {

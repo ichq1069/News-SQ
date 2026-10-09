@@ -113,7 +113,9 @@ import { useUserStore } from '@/stores/user'
 const props = defineProps({
   open: { type: Boolean, default: false },
   albumId: { type: String, default: '' },
-  albumName: { type: String, default: '' }
+  albumName: { type: String, default: '' },
+  initialUrl: { type: String, default: '' },
+  initialData: { type: Object, default: null }
 })
 const emit = defineEmits(['update:open', 'imported'])
 
@@ -140,7 +142,7 @@ watch(() => props.open, (val) => {
 })
 
 const resetState = () => {
-  url.value = ''
+  url.value = props.initialUrl || ''
   fetching.value = false
   importing.value = false
   pageInfo.value = null
@@ -148,6 +150,21 @@ const resetState = () => {
   step.value = 'select'
   result.value = null
   progress.value = { done: 0, total: 0 }
+  showShot.value = false
+  // 网页创建相册流程：标题抓取时已一并提取图片，直接复用，免二次抓取
+  if (props.initialData && Array.isArray(props.initialData.images)) {
+    pageInfo.value = {
+      title: props.initialData.title || '',
+      screenshot: props.initialData.screenshot || ''
+    }
+    images.value = props.initialData.images.map((img) => ({ ...img, checked: true, loadError: false }))
+    if (!images.value.length) {
+      message.warning('该网页未提取到图片')
+    }
+    return
+  }
+  // 填了网页地址但没抓过：打开即自动抓取
+  if (url.value) fetchPage()
 }
 
 const fetchPage = async () => {
