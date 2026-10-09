@@ -63,7 +63,7 @@
               alt=""
               draggable="false"
               @load="fullReady = true"
-              @error="fullFailed = true"
+              @error="onFullError"
             />
             <div v-if="(!previewSrc || previewFailed) && !fullReady && !fullFailed" class="glb-loading">
               <a-spin size="large" />
@@ -117,9 +117,16 @@ const fullReady = ref(false)
 // 原图加载失败时保留预览层兜底，避免显示裂图
 const fullFailed = ref(false)
 const previewFailed = ref(false)
+// 容灾回退链当前位置：原始地址 → Tele → R2 → 主存储
+const fbIndex = ref(0)
 const stripRef = ref(null)
 
-const currentSrc = computed(() => props.images[props.index]?.src || '')
+const currentChain = computed(() => {
+  const item = props.images[props.index]
+  if (Array.isArray(item?.chain) && item.chain.length) return item.chain
+  return item?.src ? [item.src] : []
+})
+const currentSrc = computed(() => currentChain.value[fbIndex.value] || '')
 const isVideo = computed(() => props.images[props.index]?.mediaType === 'video')
 // 视频加媒体片段定位到首帧，暂停时也能看到画面
 const videoSrc = computed(() => (isVideo.value ? `${currentSrc.value}#t=0.1` : ''))
@@ -129,11 +136,22 @@ const previewSrc = computed(() => {
   return item?.thumb || item?.src || ''
 })
 
+// 原图失败先切回退链下一地址，链用尽才进入失败态
+const onFullError = () => {
+  if (fbIndex.value < currentChain.value.length - 1) {
+    fbIndex.value += 1
+    fullReady.value = false
+  } else {
+    fullFailed.value = true
+  }
+}
+
 // 切换图片时重置加载态，先显示缩略图预览，原图 load 后淡入
 watch(() => props.index, () => {
   fullReady.value = false
   fullFailed.value = false
   previewFailed.value = false
+  fbIndex.value = 0
   preloadNeighbours()
   scrollStripToActive()
 }, { immediate: false })
@@ -143,6 +161,7 @@ watch(() => props.visible, (val) => {
     fullReady.value = false
     fullFailed.value = false
     previewFailed.value = false
+    fbIndex.value = 0
     document.body.style.overflow = 'hidden'
     nextTick(() => {
       preloadNeighbours()

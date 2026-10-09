@@ -419,11 +419,19 @@ router.post('/images/push-notion-batch', auth, checkRole(['admin']), async (req,
       .populate('album', 'name')
 
     const retryOnlyFailed = req.body?.retryOnlyFailed === true || req.body?.retryOnlyFailed === 'true'
-    let targets = images
+    // 已同步存在的不再重复推送
+    const syncedIds = new Set(
+      (await NotionSync.find({
+        image: { $in: images.map(img => img._id) },
+        status: 'synced',
+        pageId: { $ne: '' }
+      }).distinct('image')).map(String)
+    )
+    let targets = images.filter(img => !syncedIds.has(String(img._id)))
     if (retryOnlyFailed) {
       const failedIds = (await NotionSync.find({ status: 'failed' }).distinct('image'))
         .map(String)
-      targets = images.filter(img => failedIds.includes(String(img._id)))
+      targets = targets.filter(img => failedIds.includes(String(img._id)))
     }
 
     let succeeded = 0
@@ -439,6 +447,7 @@ router.post('/images/push-notion-batch', auth, checkRole(['admin']), async (req,
     res.json({
       succeeded,
       failed: failures.length,
+      skipped: images.length - targets.length,
       total: targets.length,
       failures: failures.slice(0, 20),
       truncated: images.length >= NOTION_BATCH_LIMIT

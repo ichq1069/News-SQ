@@ -1,7 +1,14 @@
 <template>
   <a-modal :open="modelValue" @update:open="handleOpenChange" :class="['gallery-modal', { isUser: userStore.token }]" :maskClosable="false" :closable="false" title=" ">
     <div class="modal-image-container">
-      <a-image class="modal-image" placeholder :src="resolveImageUrl(userStore.config.site.url, imageInfo.url)" :preview="false" />
+      <a-image
+        :key="imageInfo?._id"
+        class="modal-image"
+        placeholder
+        :src="bigChain[0]"
+        :preview="false"
+        @error="onBigImgError"
+      />
     </div>
     <a-descriptions bordered :column="1" size="middle" v-if="userStore.token">
       <a-descriptions-item label="上传用户">
@@ -16,6 +23,21 @@
       </a-descriptions-item>
       <a-descriptions-item label="图片名称">{{ imageInfo.filename }}</a-descriptions-item>
       <a-descriptions-item label="原始名称">{{ imageInfo.name }}</a-descriptions-item>
+      <a-descriptions-item label="存储位置" v-if="storageBadgesList.length">
+        <a-tag v-for="b in storageBadgesList" :key="b.key" :color="b.color">{{ b.label }}</a-tag>
+      </a-descriptions-item>
+      <a-descriptions-item label="来源网页" v-if="imageInfo?.sourcePageUrl">
+        <a :href="imageInfo.sourcePageUrl" target="_blank" rel="noopener">{{ imageInfo.sourcePageTitle || imageInfo.sourcePageUrl }}</a>
+        <div v-if="imageInfo.sourcePageTitle" class="src-line">{{ imageInfo.sourcePageUrl }}</div>
+      </a-descriptions-item>
+      <a-descriptions-item label="图片标题" v-if="imageInfo?.originAlt">{{ imageInfo.originAlt }}</a-descriptions-item>
+      <a-descriptions-item label="原始图片地址" v-if="imageInfo?.originUrl">
+        <a :href="imageInfo.originUrl" target="_blank" rel="noopener" class="src-line">{{ imageInfo.originUrl }}</a>
+      </a-descriptions-item>
+      <a-descriptions-item label="容灾地址" v-if="imageInfo?.telegramUrl || imageInfo?.r2Url">
+        <div v-if="imageInfo.telegramUrl" class="src-line">Tele：{{ imageInfo.telegramUrl }}</div>
+        <div v-if="imageInfo.r2Url" class="src-line">R2：{{ imageInfo.r2Url }}</div>
+      </a-descriptions-item>
       <a-descriptions-item label="图片大小">{{ formatFileSize(imageInfo.size) }}</a-descriptions-item>
       <a-descriptions-item label="物理路径">{{ imageInfo.filePath }}</a-descriptions-item>
       <a-descriptions-item label="图片类型">image/{{ imageInfo.filename.split('.').pop() }}</a-descriptions-item>
@@ -49,6 +71,8 @@ import { useUserStore } from '@/stores/user'
 import { useRouter } from 'vue-router'
 import { LeftOutlined, RightOutlined } from '@ant-design/icons-vue'
 import { formatDate, formatFileSize, copyImages, resolveImageUrl } from '@/stores/formatDate'
+import { buildImageChain, storageBadges, advanceImageFallback } from '@/stores/imageFallback'
+import { computed } from 'vue'
 
 const router = useRouter()
 const props = defineProps({
@@ -73,6 +97,11 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'update:imageInfo', 'update:imageKey'])
 
 const userStore = useUserStore()
+
+// 容灾回退链与存储标记
+const bigChain = computed(() => buildImageChain(props.imageInfo, userStore.config?.site?.url))
+const storageBadgesList = computed(() => storageBadges(props.imageInfo))
+const onBigImgError = (event) => advanceImageFallback(event, props.imageInfo, userStore.config?.site?.url)
 
 // 处理弹窗显示状态变化
 const handleOpenChange = (value) => {
@@ -108,7 +137,13 @@ const goUserPage = (imageInfo, type) => {
 }
 </script>
 
-<style scoped></style>
+<style scoped>
+.src-line {
+  font-size: 12px;
+  color: #8b93a3;
+  word-break: break-all;
+}
+</style>
 
 <style>
 .gallery-modal {

@@ -13,6 +13,7 @@
       class="media-cell-image"
       :src="imageSrc"
       :preview="{ visible: false }"
+      @error="onImgError"
     />
     <span v-if="isVideo" class="media-cell-play" aria-hidden="true">
       <svg viewBox="0 0 48 48" width="28" height="28">
@@ -28,6 +29,7 @@
 import { computed } from 'vue'
 import { useUserStore } from '@/stores/user'
 import { resolveImageUrl } from '@/stores/formatDate'
+import { advanceImageFallback } from '@/stores/imageFallback'
 
 const props = defineProps({
   item: { type: Object, required: true }
@@ -41,6 +43,9 @@ const isVideo = computed(() => props.item?.mediaType === 'video')
 const imageSrc = computed(() =>
   resolveImageUrl(userStore.config?.site?.url, props.item?.thumb || props.item?.url)
 )
+
+// 缩略图失败先落主图，主图失败按 原始地址 → Tele → R2 → 主存储 继续回退
+const onImgError = (event) => advanceImageFallback(event, props.item, userStore.config?.site?.url)
 
 // #t=0.1 让浏览器 seek 到首帧并渲染出来，替代缺失的视频缩略图
 const videoSrc = computed(() => {

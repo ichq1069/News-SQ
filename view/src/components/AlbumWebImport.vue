@@ -219,13 +219,13 @@ const invertSelection = () => {
 }
 
 const startImport = async () => {
-  const selected = images.value.filter((i) => i.checked).map((i) => i.src)
+  const selected = images.value.filter(i => i.checked).map(i => ({ url: i.src, alt: i.alt || '' }))
   if (!selected.length || importing.value) return
   importing.value = true
   result.value = { succeeded: [], skipped: [], failed: [] }
   progress.value = { done: 0, total: selected.length }
 
-  const BATCH = 10
+  const BATCH = 5
   for (let i = 0; i < selected.length; i += BATCH) {
     const batch = selected.slice(i, i + BATCH)
     try {
@@ -237,6 +237,7 @@ const startImport = async () => {
         },
         body: JSON.stringify({
           url: url.value.trim(),
+          pageTitle: pageInfo.value?.title || '',
           imageUrls: batch,
           albumId: props.albumId,
           isPublic: publicFlag.value ? 'true' : 'false'
@@ -244,7 +245,7 @@ const startImport = async () => {
       })
       const data = await resp.json().catch(() => ({}))
       if (!resp.ok) {
-        result.value.failed.push(...batch.map((b) => ({ url: b, error: data.error || '请求失败' })))
+        result.value.failed.push(...batch.map((b) => ({ url: b.url, error: data.error || '请求失败' })))
         progress.value.done += batch.length
         break
       }
@@ -254,7 +255,7 @@ const startImport = async () => {
       progress.value.done += batch.length
       await nextTick()
     } catch (e) {
-      result.value.failed.push(...batch.map((b) => ({ url: b, error: e.message || '网络错误' })))
+      result.value.failed.push(...batch.map((b) => ({ url: b.url, error: e.message || '网络错误' })))
       progress.value.done += batch.length
       break
     }

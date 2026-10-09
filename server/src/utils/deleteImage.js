@@ -11,6 +11,24 @@ import { UploadLog } from '../models/UploadLog.js'
 import { resolveStorageForImage } from './storage.js'
 import { NotionSync } from '../models/NotionSync.js'
 
+// 多副本镜像清理：best-effort，副本删除失败不阻断主记录删除
+const deleteMirrors = async (imageInfo, storage) => {
+  if (imageInfo.r2Key) {
+    try {
+      await deleteFromR2(imageInfo.r2Key, storage)
+    } catch (error) {
+      console.warn(`R2 镜像删除失败（${imageInfo.filename}）:`, error.message)
+    }
+  }
+  if (imageInfo.telegramFileId && imageInfo.type !== 'telegram') {
+    try {
+      await deleteFromTelegram(imageInfo.telegramFileId, storage)
+    } catch (error) {
+      console.warn(`Telegram 镜像删除失败（${imageInfo.filename}）:`, error.message)
+    }
+  }
+}
+
 export const deleteImage = async (imageInfo, id) => {
   try {
     const { _id, type, url, filename, filePath, thumb } = imageInfo
@@ -73,6 +91,8 @@ export const deleteImage = async (imageInfo, id) => {
       const thumbFilePath = path.join(process.cwd(), thumb)
       await fs.unlink(thumbFilePath)
     }
+    // 清理多副本镜像（R2 / Telegram）
+    await deleteMirrors(imageInfo, storage)
     // 删除数据库记录
     await Image.deleteOne({ _id })
     // 删除相关的上传日志

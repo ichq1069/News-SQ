@@ -13,7 +13,7 @@ import { Album } from '../models/Album.js'
 import { resolveStorage } from '../utils/storage.js'
 import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
 import { getVideoMeta } from '../utils/videoMeta.js'
-import { uploadImageToStorage, pushFileToStorage, generateFileName } from './images.js'
+import { uploadImageToStorage, pushFileToStorage, generateFileName, pushImageMirrors } from './images.js'
 
 const router = express.Router()
 
@@ -652,7 +652,7 @@ router.post('/store', auth, checkDailyLimit, async (req, res) => {
 
 // 网页导入：批量下载所选图片并转存入相册（管理员，重复 md5 跳过并标记）
 router.post('/store-urls', auth, checkRole(['admin']), async (req, res) => {
-  const { url, imageUrls, albumId, isPublic } = req.body || {}
+  const { url, imageUrls, albumId, isPublic, pageTitle } = req.body || {}
   try {
     if (!url || String(url).trim().length === 0) {
       return res.status(400).json({ error: '请提供来源网页地址' })
@@ -664,9 +664,15 @@ router.post('/store-urls', auth, checkRole(['admin']), async (req, res) => {
     if (!['http:', 'https:'].includes(sourceUrl.protocol)) {
       return res.status(400).json({ error: '仅支持 http/https 网页地址' })
     }
-    const list = Array.isArray(imageUrls)
-      ? imageUrls.filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u))
-      : []
+    const list = (Array.isArray(imageUrls) ? imageUrls : [])
+      .map((item) => {
+        if (typeof item === 'string') return { url: item, alt: '' }
+        if (item && typeof item === 'object' && typeof item.url === 'string') {
+          return { url: item.url, alt: String(item.alt || '') }
+        }
+        return null
+      })
+      .filter((item) => item && /^https?:\/\//i.test(item.url))
     if (list.length === 0) {
       return res.status(400).json({ error: '请选择要导入的图片' })
     }
@@ -697,12 +703,15 @@ router.post('/store-urls', auth, checkRole(['admin']), async (req, res) => {
 
     const maxImageBytes = (config.upload?.maxSize || 5) * 1024 * 1024
     const publicFlag = String(isPublic ?? 'true').toLowerCase() !== 'false'
+    const pageSourceUrl = sourceUrl.href
+    const pageSourceTitle = pageTitle ? String(pageTitle).slice(0, 300) : null
+    const { storage: mirrorStorage } = await resolveStorage(req.user, config)
     const succeeded = []
     const skipped = []
     const failed = []
 
     for (let i = 0; i < list.length; i++) {
-      const imageUrl = list[i]
+      const { url: imageUrl, alt: imageAlt } = list[i]
       const tmpPath = path.join(os.tmpdir(), `webimp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
       try {
         const stat = await downloadMedia(imageUrl, tmpPath, { referer: sourceUrl.href, maxBytes: maxImageBytes }, imageUrl)
@@ -724,7 +733,13 @@ router.post('/store-urls', auth, checkRole(['admin']), async (req, res) => {
         image.source = 'parse'
         image.platform = 'web_import'
         image.originUrl = imageUrl
+        image.sourcePageUrl = pageSourceUrl
+        image.sourcePageTitle = pageSourceTitle
+        image.originAlt = imageAlt ? String(imageAlt).slice(0, 300) : null
         image.album = album._id
+        await image.save()
+        // 多副本镜像：R2 / Telegram 追加副本，失败仅记录不阻断导入
+        await pushImageMirrors(image, mirrorStorage, req.user)
         await image.save()
         succeeded.push({ index: i, url: imageUrl, id: image._id, name: image.name })
       } catch (error) {

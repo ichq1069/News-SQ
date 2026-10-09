@@ -462,6 +462,7 @@ import { useUserStore } from '@/stores/user'
 import axios from '@/stores/axios'
 import { getFingerprint } from '@/stores/fingerprint'
 import { resolveImageUrl, formatFileSize } from '@/stores/formatDate'
+import { buildImageChain } from '@/stores/imageFallback'
 import { decodeAlbumId } from '@/stores/url'
 import GalleryLightbox from '@/components/GalleryLightbox.vue'
 import FilmFeed from '@/components/FilmFeed.vue'
@@ -936,7 +937,8 @@ const lightboxList = computed(() => (lightboxContext.value === 'notes' ? noteIte
 const lightboxImages = computed(() => lightboxList.value.map((item) => ({
   src: resolveImageUrl(userStore.config?.site?.url, item.url),
   thumb: item.thumb ? resolveImageUrl(userStore.config?.site?.url, item.thumb) : '',
-  mediaType: item.mediaType
+  mediaType: item.mediaType,
+  chain: buildImageChain(item, userStore.config?.site?.url)
 })))
 
 const openLightbox = (context, index) => {

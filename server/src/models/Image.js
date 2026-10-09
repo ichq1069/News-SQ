@@ -95,6 +95,39 @@ const imageSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  // 网页导入：来源网页地址
+  sourcePageUrl: {
+    type: String,
+    default: null
+  },
+  // 网页导入：来源网页标题
+  sourcePageTitle: {
+    type: String,
+    default: null
+  },
+  // 网页导入：来源页图片 alt 文本（图片标题）
+  originAlt: {
+    type: String,
+    default: null
+  },
+  // 多副本镜像：R2 地址与对象 key（key 与 uploadToR2 的 key 规则一致，无副本为空）
+  r2Url: {
+    type: String,
+    default: null
+  },
+  r2Key: {
+    type: String,
+    default: null
+  },
+  // 多副本镜像：Telegram 直链与消息 id（删除用；主存储为 telegram 时 fileId 落在 filePath，此处为空）
+  telegramUrl: {
+    type: String,
+    default: null
+  },
+  telegramFileId: {
+    type: String,
+    default: null
+  },
   // 上传时使用的存储源 id，删除时按该源处理；旧数据为空
   storageSourceId: {
     type: String,

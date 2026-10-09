@@ -317,6 +317,41 @@ const decodeUploadFilename = (file) => {
   return file
 }
 
+// 多副本镜像：向 R2 / Telegram 追加同一文件的副本；配置缺失或副本失败时保留主存储结果不阻断
+export const pushImageMirrors = async (image, storage, user) => {
+  if (!image || !storage) return
+  const localRelPath = `uploads${storage.local?.path || '/'}${image.filename}`
+  const r2cfg = storage.r2 || {}
+  if (storage.type === 'r2') {
+    image.r2Url = image.url
+    image.r2Key = null
+  } else if (r2cfg.accountId && r2cfg.accessKeyId && r2cfg.secretAccessKey && r2cfg.bucket && r2cfg.publicUrl) {
+    try {
+      image.r2Key = localRelPath
+      image.r2Url = await uploadToR2(localRelPath, storage)
+    } catch (error) {
+      console.warn(`R2 镜像上传失败（${image.filename}）:`, error.message)
+      image.r2Url = null
+      image.r2Key = null
+    }
+  }
+  const telecfg = storage.telegram || {}
+  if (storage.type === 'telegram') {
+    image.telegramUrl = image.url
+    image.telegramFileId = null
+  } else if (telecfg.botToken && telecfg.chatId) {
+    try {
+      const result = await uploadToTelegram(localRelPath, image.filename, user, storage)
+      image.telegramUrl = result.url
+      image.telegramFileId = result.fileId
+    } catch (error) {
+      console.warn(`Telegram 镜像上传失败（${image.filename}）:`, error.message)
+      image.telegramUrl = null
+      image.telegramFileId = null
+    }
+  }
+}
+
 // 视频上传：复制文件后走与图片一致的存储源、去重与入库流程
 const uploadVideoToStorage = async ({ file, req, isuser, md5, storage, sourceId, bodyIp, albumId, tags, width, height, duration, format, storageFallback }) => {
   const uploadPath = 'uploads' + storage.local.path

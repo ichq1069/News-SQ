@@ -28,7 +28,7 @@
       <ImportBatchModal v-model:open="importBatchOpen" @done="fetchImages" />
     </div>
     <a-modal v-model:open="batchResultOpen" title="批量推送结果" :footer="null" @ok="batchResultOpen = false">
-      <p>成功 {{ batchResult?.succeeded ?? 0 }} 张，失败 {{ batchResult?.failed ?? 0 }} 张</p>
+      <p>成功 {{ batchResult?.succeeded ?? 0 }} 张，失败 {{ batchResult?.failed ?? 0 }} 张<template v-if="batchResult?.skipped">，跳过已同步 {{ batchResult.skipped }} 张</template></p>
       <p v-if="batchResult?.truncated" class="batch-hint">筛选结果超过 500 张，已推送最新的 500 张，可再次点击继续推送剩余</p>
       <a-table
         v-if="batchResult?.failures?.length"
@@ -53,9 +53,14 @@
               muted
               playsinline
             ></video>
-            <a-image v-else :src="resolveImageUrl(userStore.config.site.url, row.thumb)" :fallback="resolveImageUrl(userStore.config.site.url, row.url)" :preview="{
-              src: resolveImageUrl(userStore.config.site.url, row.url)
-            }" />
+            <a-image
+              v-else
+              :src="resolveImageUrl(userStore.config.site.url, row.thumb) || previewChain(row)[0]"
+              :fallback="previewChain(row)[0]"
+              :preview="{
+                src: previewChain(row)[0]
+              }"
+            />
           </template>
         </el-table-column>
         <el-table-column prop="name" label="文件名" />
@@ -82,9 +87,10 @@
             {{ row.remarks || '暂无备注' }}
           </template>
         </el-table-column>
-        <el-table-column label="类型">
+        <el-table-column label="存储" min-width="150">
           <template #default="{ row }">
-            {{ imageStoreType[row.type] }}
+            <a-tag v-for="b in storageBadges(row)" :key="b.key" :color="b.color">{{ b.label }}</a-tag>
+            <span v-if="!storageBadges(row).length" class="dim-text">—</span>
           </template>
         </el-table-column>
         <el-table-column label="媒体类型" width="90">
@@ -180,6 +186,7 @@ import {
   imageHealthStatus, imageCheckResult, copyImages, resolveImageUrl
 } from '@/stores/formatDate'
 import qs from 'qs'
+import { buildImageChain, storageBadges } from '@/stores/imageFallback'
 
 const userStore = useUserStore()
 const activeTab = ref('images')
@@ -299,13 +306,13 @@ const handleBatchPush = async (retryOnlyFailed) => {
     const { data } = await axios.post('/api/admin/images/push-notion-batch', {
       ...buildFilterParams(),
       retryOnlyFailed
-    })
+    }, { timeout: 300000 })
     batchResult.value = data
     batchResultOpen.value = true
     if (data.failed === 0 && data.succeeded > 0) {
-      message.success(`推送完成：成功 ${data.succeeded} 张`)
+      message.success(`推送完成：成功 ${data.succeeded} 张${data.skipped ? `，跳过已同步 ${data.skipped} 张` : ''}`)
     } else if (data.failed > 0) {
-      message.warning(`推送完成：成功 ${data.succeeded} 张，失败 ${data.failed} 张`)
+      message.warning(`推送完成：成功 ${data.succeeded} 张，失败 ${data.failed} 张${data.skipped ? `，跳过已同步 ${data.skipped} 张` : ''}`)
     } else {
       message.info(retryOnlyFailed ? '没有需要重试的失败项' : '当前筛选没有可推送的图片')
     }
@@ -315,6 +322,9 @@ const handleBatchPush = async (retryOnlyFailed) => {
     batchPushing.value = false
   }
 }
+
+// 容灾回退链：原始地址 → Tele → R2 → 主存储
+const previewChain = (row) => buildImageChain(row, userStore.config?.site?.url)
 
 // 处理搜索
 const handleSearch = () => {
