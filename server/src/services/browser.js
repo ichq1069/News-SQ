@@ -32,7 +32,7 @@ const closeBrowser = async () => {
   }
 }
 
-const fetchPage = async (url, { timeout = 30000, screenshot = true, extractImages = true } = {}) => {
+const fetchPage = async (url, { timeout = 30000, settleTimeout = 12000, screenshot = true, extractImages = true } = {}) => {
   const b = await getBrowser()
   const context = await b.newContext({
     viewport: { width: 1440, height: 900 },
@@ -41,15 +41,17 @@ const fetchPage = async (url, { timeout = 30000, screenshot = true, extractImage
   let page
   try {
     page = await context.newPage()
+
+    // 第一步：无头浏览器访问地址，等 DOM 就绪即认为可达（不做网络空闲等待，持续请求的站点也能过）
     let response
     try {
       response = await page.goto(url, {
-        waitUntil: 'networkidle',
+        waitUntil: 'domcontentloaded',
         timeout
       })
     } catch (e) {
       if (e.message.includes('timeout') || e.message.includes('Timeout')) {
-        const err = new Error('页面加载超时')
+        const err = new Error('页面访问超时（第一步：加载 DOM 未完成），请稍后重试或更换 URL')
         err.status = 408
         throw err
       }
@@ -71,6 +73,20 @@ const fetchPage = async (url, { timeout = 30000, screenshot = true, extractImage
 
     const title = await page.title().catch(() => '')
 
+    // 第二步：DOM 就绪后等待页面完成加载并触发懒加载，此步失败不致命（已有 DOM 可继续提取）
+    await page.waitForLoadState('networkidle', { timeout: settleTimeout }).catch(() => {})
+    await page.waitForLoadState('load', { timeout: 5000 }).catch(() => {})
+    await page.evaluate(async () => {
+      const step = Math.max(400, Math.floor(window.innerHeight * 0.8))
+      const maxY = Math.min(document.body.scrollHeight || 0, 6000)
+      for (let y = 0; y <= maxY; y += step) {
+        window.scrollTo(0, y)
+        await new Promise((r) => setTimeout(r, 150))
+      }
+      window.scrollTo(0, 0)
+    }).catch(() => {})
+    await page.waitForTimeout(800)
+
     let screenshotData = null
     if (screenshot) {
       const buf = await page.screenshot({ type: 'jpeg', quality: 60, fullPage: false })
@@ -80,23 +96,39 @@ const fetchPage = async (url, { timeout = 30000, screenshot = true, extractImage
     let images = []
     if (extractImages) {
       images = await page.evaluate(() => {
+        const PLACEHOLDER = /placeholder|spacer|blank|loading|lazy[_-]?placeholder|transparent|1x1|blank\.gif|default\.gif|pixel/i
+        const pickSrc = (img) => {
+          for (const attr of ['src', 'data-src', 'data-original', 'data-lazy-src', 'data-actualsrc']) {
+            const v = img.getAttribute(attr)
+            if (v) return v
+          }
+          const srcset = img.getAttribute('srcset') || img.getAttribute('data-srcset')
+          if (srcset) return srcset.split(',')[0].trim().split(/\s+/)[0]
+          return img.currentSrc || ''
+        }
         const imgs = Array.from(document.querySelectorAll('img'))
         const seen = new Set()
         return imgs
           .map((img) => {
-            const src = img.getAttribute('src') || img.getAttribute('data-src') || img.currentSrc
+            const src = pickSrc(img)
             if (!src) return null
+            let href = ''
             try {
               const u = new URL(src, document.baseURI)
               if (!u.protocol.startsWith('http')) return null
-              if (seen.has(u.href)) return null
-              seen.add(u.href)
+              href = u.href
+              if (seen.has(href)) return null
+              if (PLACEHOLDER.test(u.pathname)) return null
+              seen.add(href)
             } catch { return null }
+            const w = img.naturalWidth || 0
+            const h = img.naturalHeight || 0
+            if ((w === 1 && h === 1) || (w > 0 && w < 20 && h > 0 && h < 20)) return null
             return {
-              src: src,
+              src: href,
               alt: (img.getAttribute('alt') || '').slice(0, 200),
-              width: img.naturalWidth || 0,
-              height: img.naturalHeight || 0
+              width: w,
+              height: h
             }
           })
           .filter(Boolean)
