@@ -14,6 +14,7 @@
         </template>
       </a-input-search>
       <a-button type="primary" @click="showCreateModal">新建相册</a-button>
+      <a-button @click="showWebCreateModal">网页创建相册</a-button>
     </div>
     <a-spin :spinning="loading">
       <el-table :data="albums" :scrollbar-always-on="true" fit :scroll="{ x: true }">
@@ -42,6 +43,7 @@
         <el-table-column label="操作" fixed="right">
           <template #default="{ row }">
             <a-button type="link" @click="showEditModal(row)">编辑</a-button>
+            <a-button type="link" @click="openWebImport(row)">网页导入</a-button>
             <a-button type="link" danger @click="showConfirm(row)">删除</a-button>
           </template>
         </el-table-column>
@@ -60,6 +62,12 @@
         <a-form-item label="相册名称" name="name">
           <a-input v-model:value="albumForm.name" placeholder="请输入相册名称" />
         </a-form-item>
+        <a-form-item v-if="modalType === 'create' && webCreate" label="从网页获取名称">
+          <div class="web-create-row">
+            <a-input v-model:value="webCreateUrl" placeholder="输入网页地址，抓取标题作为相册名称" allow-clear />
+            <a-button :loading="webTitleLoading" @click="fetchWebTitle">抓取标题</a-button>
+          </div>
+        </a-form-item>
         <a-form-item label="权限" name="permission">
           <a-select v-model:value="albumForm.permission">
             <a-select-option value="public">公开</a-select-option>
@@ -76,14 +84,22 @@
         </a-form-item>
       </a-form>
     </a-modal>
+    <AlbumWebImport
+      v-model:open="webImport.open"
+      :album-id="webImport.id"
+      :album-name="webImport.name"
+      @imported="fetchAlbums"
+    />
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, reactive } from 'vue'
 import { message, Modal } from 'ant-design-vue'
 import axios from '@/stores/axios'
 import { formatDate } from '@/stores/formatDate'
+import { useUserStore } from '@/stores/user'
+import AlbumWebImport from '@/components/AlbumWebImport.vue'
 import qs from 'qs'
 
 // 状态变量
@@ -159,6 +175,8 @@ const searchUser = async (value) => {
 // 显示新建弹窗
 const showCreateModal = () => {
   modalType.value = 'create'
+  webCreate.value = false
+  webCreateUrl.value = ''
   albumForm.value = {
     userId: undefined,
     name: '',
@@ -166,6 +184,62 @@ const showCreateModal = () => {
     accessPassword: ''
   }
   modalVisible.value = true
+}
+
+// 网页创建相册：复用新建弹窗，附带抓取标题填入名称
+const userStore = useUserStore()
+const webCreate = ref(false)
+const webCreateUrl = ref('')
+const webTitleLoading = ref(false)
+const webImport = reactive({ open: false, id: '', name: '' })
+
+const showWebCreateModal = () => {
+  showCreateModal()
+  webCreate.value = true
+}
+
+const fetchWebTitle = async () => {
+  const u = webCreateUrl.value.trim()
+  if (!/^https?:\/\//i.test(u)) {
+    message.warning('请输入以 http:// 或 https:// 开头的网页地址')
+    return
+  }
+  webTitleLoading.value = true
+  try {
+    const resp = await fetch('/api/parse/browser', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: userStore.token ? `Bearer ${userStore.token}` : ''
+      },
+      body: JSON.stringify({ url: u, screenshot: false, extractImages: false })
+    })
+    const data = await resp.json().catch(() => ({}))
+    if (!resp.ok) {
+      message.error(data.error || '抓取失败')
+      return
+    }
+    let title = (data.title || '').trim()
+    if (!title) {
+      try { title = new URL(u).hostname } catch { title = '' }
+    }
+    if (!title) {
+      message.warning('未取到标题')
+      return
+    }
+    albumForm.value.name = title.slice(0, 100)
+    message.success('已填入网页标题')
+  } catch (e) {
+    message.error(e.message || '抓取失败')
+  } finally {
+    webTitleLoading.value = false
+  }
+}
+
+const openWebImport = (row) => {
+  webImport.id = row._id
+  webImport.name = row.name
+  webImport.open = true
 }
 
 // 显示编辑弹窗
@@ -185,14 +259,31 @@ const handleModalOk = async () => {
     const payload = { ...albumForm.value }
     if (!payload.accessPassword) delete payload.accessPassword
     if (modalType.value === 'create') {
-      await axios.post('/api/admin/albums/new', payload)
+      const { data: dupData } = await axios.post('/api/admin/albums', qs.stringify({
+        page: 1, limit: 50, name: payload.name
+      }))
+      const dup = (dupData.albums || []).find(
+        (a) => a.name === payload.name && a.user?._id === payload.userId
+      )
+      if (dup) {
+        message.error('该用户下已存在同名相册')
+        return
+      }
+      const { data: created } = await axios.post('/api/admin/albums/new', payload)
       message.success('创建相册成功')
+      modalVisible.value = false
+      fetchAlbums()
+      if (webCreate.value && created?.album?._id) {
+        webImport.id = created.album._id
+        webImport.name = created.album.name
+        webImport.open = true
+      }
     } else {
       await axios.put(`/api/admin/albums/${albumForm.value._id}`, payload)
       message.success('更新相册成功')
+      modalVisible.value = false
+      fetchAlbums()
     }
-    modalVisible.value = false
-    fetchAlbums()
   } catch ({ response }) {
     message.error(response?.data?.error)
   }
@@ -237,6 +328,11 @@ onMounted(fetchAlbums)
   font-size: 12px;
   color: #999;
   margin-top: 4px;
+}
+
+.web-create-row {
+  display: flex;
+  gap: 8px;
 }
 
 .search-area {

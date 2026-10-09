@@ -650,6 +650,96 @@ router.post('/store', auth, checkDailyLimit, async (req, res) => {
   }
 })
 
+// 网页导入：批量下载所选图片并转存入相册（管理员，重复 md5 跳过并标记）
+router.post('/store-urls', auth, checkRole(['admin']), async (req, res) => {
+  const { url, imageUrls, albumId, isPublic } = req.body || {}
+  try {
+    if (!url || String(url).trim().length === 0) {
+      return res.status(400).json({ error: '请提供来源网页地址' })
+    }
+    let sourceUrl
+    try { sourceUrl = new URL(String(url).trim()) } catch {
+      return res.status(400).json({ error: '网页地址格式错误' })
+    }
+    if (!['http:', 'https:'].includes(sourceUrl.protocol)) {
+      return res.status(400).json({ error: '仅支持 http/https 网页地址' })
+    }
+    const list = Array.isArray(imageUrls)
+      ? imageUrls.filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u))
+      : []
+    if (list.length === 0) {
+      return res.status(400).json({ error: '请选择要导入的图片' })
+    }
+    if (list.length > 30) {
+      return res.status(400).json({ error: '单次最多导入 30 张，请分批进行' })
+    }
+    if (!albumId) {
+      return res.status(400).json({ error: '缺少目标相册' })
+    }
+    if (!/^[0-9a-fA-F]{24}$/.test(String(albumId))) {
+      return res.status(400).json({ error: '目标相册不存在或不属于你' })
+    }
+    const album = await Album.findOne({ _id: albumId, user: req.user._id })
+    if (!album) {
+      return res.status(400).json({ error: '目标相册不存在或不属于你' })
+    }
+
+    const config = await Config.findOne()
+    const clientIp = req.body.ip && !String(req.body.ip).includes('127.0.0.1')
+      ? String(req.body.ip)
+      : (String(req.ip).includes('::1') || String(req.ip).includes('127.0.0.1')
+        ? (req.body.ip || req.ip)
+        : req.ip)
+    const { ip: ipConfig } = config
+    if (ipConfig?.enabled && (ipConfig.blacklist || []).includes(clientIp)) {
+      return res.status(403).json({ error: 'IP在黑名单中' })
+    }
+
+    const maxImageBytes = (config.upload?.maxSize || 5) * 1024 * 1024
+    const publicFlag = String(isPublic ?? 'true').toLowerCase() !== 'false'
+    const succeeded = []
+    const skipped = []
+    const failed = []
+
+    for (let i = 0; i < list.length; i++) {
+      const imageUrl = list[i]
+      const tmpPath = path.join(os.tmpdir(), `webimp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
+      try {
+        const stat = await downloadMedia(imageUrl, tmpPath, { referer: sourceUrl.href, maxBytes: maxImageBytes }, imageUrl)
+        const md5 = await calculateMD5(tmpPath)
+        const existing = await Image.findOne({ md5 })
+        if (existing) {
+          skipped.push({ index: i, url: imageUrl, id: existing._id, reason: '已存在相同图片' })
+          continue
+        }
+        const ext = mediaExt(imageUrl, '', 'jpg')
+        const originalname = `${sanitizeFilename(album.name, 'album')}_${Date.now().toString(36)}_${i + 1}.${ext}`
+        req.body.ip = clientIp
+        req.body.md5 = md5
+        req.body.albumId = albumId
+        req.body.isPublic = String(publicFlag)
+        delete req.body.tags
+        const saved = await uploadImageToStorage({ path: tmpPath, size: stat.size, originalname }, req, true)
+        const image = typeof saved?.save === 'function' ? saved : await Image.findById(saved._id)
+        image.source = 'parse'
+        image.platform = 'web_import'
+        image.originUrl = imageUrl
+        image.album = album._id
+        await image.save()
+        succeeded.push({ index: i, url: imageUrl, id: image._id, name: image.name })
+      } catch (error) {
+        failed.push({ index: i, url: imageUrl, error: error.message })
+      } finally {
+        await fs.unlink(tmpPath).catch(() => {})
+      }
+    }
+
+    res.status(201).json({ succeeded, skipped, failed })
+  } catch ({ message, status }) {
+    res.status(status || 500).json({ error: message })
+  }
+})
+
 // 浏览器抓图：加载指定 URL，截图并提取图片列表
 router.post('/browser', auth, checkRole(['admin']), async (req, res) => {
   const { url, screenshot = true, extractImages = true } = req.body || {}
