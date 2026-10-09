@@ -1181,8 +1181,8 @@ router.post('/agents/:id/chat', auth, checkRole(['admin']), async (req, res) => 
           timeout: 30000, screenshot: true, extractImages: true
         })
         if (result.screenshot) send({ type: 'screenshot', data: result.screenshot })
-        const lines = result.images.slice(0, 20).map((img, i) =>
-          `${i + 1}. ${img.alt || '(无标题)'} (${img.width}x${img.height})\n   ${img.src}`)
+        const lines = result.images.map((img, i) =>
+          `${i + 1}. ${img.alt || '(无标题)'} (${img.width || '?'}x${img.height || '?'})\n   ${img.src}`)
         sendResult(`页面标题：${result.title || '(无)'}\n\n提取到 ${result.images.length} 张图片：\n\n${lines.join('\n') || '未提取到图片'}`)
       } catch (e) {
         sendResult(`浏览器抓取失败：${e.message}`)

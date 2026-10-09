@@ -97,33 +97,45 @@ const fetchPage = async (url, { timeout = 30000, settleTimeout = 12000, screensh
     if (extractImages) {
       images = await page.evaluate(() => {
         const PLACEHOLDER = /placeholder|spacer|blank|loading|lazy[_-]?placeholder|transparent|1x1|blank\.gif|default\.gif|pixel/i
+        // 懒加载图（a3-lazy-load 等）真实链接在 data-src 系列属性，src 常为 1x1 占位——data-src 优先，逐个候选跳过占位图
         const pickSrc = (img) => {
-          for (const attr of ['src', 'data-src', 'data-original', 'data-lazy-src', 'data-actualsrc']) {
+          const candidates = []
+          for (const attr of ['data-src', 'data-original', 'data-lazy-src', 'data-actualsrc']) {
             const v = img.getAttribute(attr)
-            if (v) return v
+            if (v) candidates.push(v)
           }
-          const srcset = img.getAttribute('srcset') || img.getAttribute('data-srcset')
-          if (srcset) return srcset.split(',')[0].trim().split(/\s+/)[0]
-          return img.currentSrc || ''
+          const srcset = img.getAttribute('data-srcset') || img.getAttribute('srcset')
+          if (srcset) candidates.push(srcset.split(',')[0].trim().split(/\s+/)[0])
+          const src = img.getAttribute('src')
+          if (src) candidates.push(src)
+          if (img.currentSrc) candidates.push(img.currentSrc)
+          for (const c of candidates) {
+            try {
+              const u = new URL(c, document.baseURI)
+              if (!u.protocol.startsWith('http')) continue
+              if (PLACEHOLDER.test(u.pathname)) continue
+              return u.href
+            } catch { continue }
+          }
+          return ''
         }
         const imgs = Array.from(document.querySelectorAll('img'))
         const seen = new Set()
         return imgs
           .map((img) => {
-            const src = pickSrc(img)
-            if (!src) return null
-            let href = ''
-            try {
-              const u = new URL(src, document.baseURI)
-              if (!u.protocol.startsWith('http')) return null
-              href = u.href
-              if (seen.has(href)) return null
-              if (PLACEHOLDER.test(u.pathname)) return null
-              seen.add(href)
-            } catch { return null }
-            const w = img.naturalWidth || 0
-            const h = img.naturalHeight || 0
-            if ((w === 1 && h === 1) || (w > 0 && w < 20 && h > 0 && h < 20)) return null
+            const href = pickSrc(img)
+            if (!href || seen.has(href)) return null
+            seen.add(href)
+            // 尺寸过滤只对已渲染的真实图生效；懒加载未激活的图 naturalWidth 是占位尺寸，不可信，保留并记 0
+            const renderedSrc = img.getAttribute('src') || ''
+            let w = img.naturalWidth || 0
+            let h = img.naturalHeight || 0
+            if (renderedSrc && !PLACEHOLDER.test(renderedSrc)) {
+              if ((w === 1 && h === 1) || (w > 0 && w < 20 && h > 0 && h < 20)) return null
+            } else {
+              w = 0
+              h = 0
+            }
             return {
               src: href,
               alt: (img.getAttribute('alt') || '').slice(0, 200),
@@ -132,7 +144,7 @@ const fetchPage = async (url, { timeout = 30000, settleTimeout = 12000, screensh
             }
           })
           .filter(Boolean)
-          .slice(0, 50)
+          .slice(0, 100)
       })
     }
 
