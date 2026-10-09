@@ -90,6 +90,9 @@
             <el-table-column label="创建时间" width="170">
               <template #default="{ row }">{{ formatDate(row.createdAt) }}</template>
             </el-table-column>
+            <el-table-column label="更新时间" width="170">
+              <template #default="{ row }">{{ row.updatedAt ? formatDate(row.updatedAt) : '-' }}</template>
+            </el-table-column>
             <el-table-column label="操作" width="160" fixed="right">
               <template #default="{ row }">
                 <a-button type="link" size="small" @click="openTaskDetail(row._id)">查看进度</a-button>

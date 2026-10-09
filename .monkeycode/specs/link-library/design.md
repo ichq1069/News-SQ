@@ -99,7 +99,8 @@ POST /api/admin/albums/new            (admin)  自动建相册复用：{ userId,
 
 | 组件 | 位置 | 职责 |
 |---|---|---|
-| `Links.vue` | `view/src/views/admin/Links.vue` 新建 | 收集表单（含早停开关）+ 定时计划卡片 + 条目列表（筛选/搜索/分页/删除）+ 自动建相册导入 |
+| `Links.vue` | `view/src/views/admin/Links.vue` 新建 | 收集表单（含早停开关）+ 定时计划卡片（列表/编辑弹窗）+ 条目列表（筛选/搜索/分页/删除）+ 自动建相册导入 |
+| 任务日志列 | `view/src/views/admin/Logs.vue` | 导入任务表增「更新时间」列（后端列表已返回 updatedAt，终态即结束时间） |
 | 路由 | `view/src/router/index.js` | admin 子路由 `links` |
 | 导航 | `view/src/App.vue:170` `adminMenus` | 增加 `{ name:'links', title:'链接库' }` |
 | 导入弹窗 | `AlbumWebImport.vue` 复用 | 经 `Links.vue` 选相册后带 `albumId + initialUrl` 打开；无需改动组件 |
@@ -177,7 +178,7 @@ POST /api/admin/albums/new            (admin)  自动建相册复用：{ userId,
 6. **链接库接口**：分页/`status` 筛选/`q` 搜索/删除
 7. **fetchPage extractLinks**：mock 列表页 → links 含条目标题、过滤分页与分类、去重、≤200；images 超 100 条时返回 >100（slice 1000 生效）
 8. **早停（R8.6/8.7）**：全部已收集页早停 → `completed + processed=1 + stoppedEarly=true`；`earlyStop:false` → 继续翻页至 404 `failed + processed=3`
-9. **定时计划（R8.1~8.5）**：创建/列表/校验（非法 URL、间隔 0 → 400）/暂停开关/立即运行/删除；tick 2s 自动建任务（`type=collect`、名 `定时收集`、`meta.scheduleId`）；间隔内不重复触发
+9. **定时计划（R8.1~8.9）**：创建/列表/校验（非法 URL、间隔 0 → 400）/暂停开关/PATCH 全字段编辑（页码、模板、选择器、间隔、早停、启用）/立即运行/删除；tick 2s 自动建任务（`type=collect`、名 `定时收集`、`meta.scheduleId`）；间隔内不重复触发；任务列表每条均含 `createdAt` 与 `updatedAt`
 10. 回归：既有 97 用例保持绿
 
 ## References

@@ -62,11 +62,68 @@
             第 {{ s.pageFrom }}-{{ s.pageTo }} 页 · {{ intervalLabel(s.intervalMinutes) }}{{ s.earlyStop ? ' · 无新增提前结束' : '' }}
           </span>
           <span class="sched-meta">上次 {{ s.lastRunAt ? formatDate(s.lastRunAt) : '未运行' }}</span>
+          <a-button size="small" @click="openScheduleEdit(s)">查看/编辑</a-button>
           <a-button size="small" @click="runSchedule(s)">立即运行</a-button>
           <a-button size="small" danger @click="removeSchedule(s)">删除</a-button>
         </div>
       </div>
     </a-card>
+
+    <!-- 编辑/查看定时计划 -->
+    <a-modal
+      v-model:open="schedEditOpen"
+      title="定时收集计划"
+      :confirm-loading="schedSaving"
+      ok-text="保存"
+      cancel-text="取消"
+      @ok="saveSchedule"
+    >
+      <a-form layout="vertical">
+        <a-form-item label="列表页地址">
+          <a-input v-model:value="schedEdit.url" placeholder="https://example.com/category/magazine/" allow-clear />
+        </a-form-item>
+        <div class="edit-inline">
+          <a-form-item label="起始页" class="edit-inline-item">
+            <a-input-number v-model:value="schedEdit.pageFrom" :min="1" :max="1000" class="page-input" />
+          </a-form-item>
+          <a-form-item label="结束页" class="edit-inline-item">
+            <a-input-number v-model:value="schedEdit.pageTo" :min="1" :max="1000" class="page-input" />
+          </a-form-item>
+          <a-form-item label="执行间隔" class="edit-inline-item">
+            <a-select v-model:value="schedEdit.intervalMinutes" class="interval-select">
+              <a-select-option :value="60">每小时</a-select-option>
+              <a-select-option :value="180">每 3 小时</a-select-option>
+              <a-select-option :value="360">每 6 小时</a-select-option>
+              <a-select-option :value="720">每 12 小时</a-select-option>
+              <a-select-option :value="1440">每天</a-select-option>
+              <a-select-option :value="10080">每周</a-select-option>
+            </a-select>
+          </a-form-item>
+        </div>
+        <a-form-item label="页码模板（可选，需含 {page} 占位符）">
+          <a-input v-model:value="schedEdit.pageUrlPattern" placeholder="如 https://example.com/category/magazine/page/{page}/" allow-clear />
+        </a-form-item>
+        <a-form-item label="CSS 选择器（可选，默认自动识别条目）">
+          <a-input v-model:value="schedEdit.selector" placeholder="如 article .entry-title a" allow-clear />
+        </a-form-item>
+        <div class="edit-inline">
+          <a-form-item label="无新增提前结束" class="edit-inline-item">
+            <a-switch v-model:checked="schedEdit.earlyStop" />
+          </a-form-item>
+          <a-form-item label="启用计划" class="edit-inline-item">
+            <a-switch v-model:checked="schedEdit.enabled" />
+          </a-form-item>
+        </div>
+        <div class="sched-detail">
+          <div>上次运行：{{ schedEdit.lastRunAt ? formatDate(schedEdit.lastRunAt) : '未运行' }}</div>
+          <div v-if="schedLastTask">
+            上次任务：{{ taskStatusLabel(schedLastTask.status) }} · {{ schedLastTask.progress?.processed || 0 }}/{{ schedLastTask.progress?.total || 0 }} 页
+            · {{ schedLastTask.updatedAt ? formatDate(schedLastTask.updatedAt) : '-' }}
+          </div>
+          <div>创建时间：{{ schedEdit.createdAt ? formatDate(schedEdit.createdAt) : '-' }}</div>
+        </div>
+      </a-form>
+    </a-modal>
 
     <!-- 链接列表 -->
     <div class="toolbar">
@@ -431,6 +488,82 @@ const removeSchedule = (s) => {
   })
 }
 
+const schedEditOpen = ref(false)
+const schedSaving = ref(false)
+const schedLastTask = ref(null)
+const schedEdit = reactive({
+  _id: '',
+  url: '',
+  pageFrom: 1,
+  pageTo: 1,
+  pageUrlPattern: '',
+  selector: '',
+  intervalMinutes: 1440,
+  earlyStop: true,
+  enabled: true,
+  lastRunAt: null,
+  createdAt: null
+})
+
+const taskStatusLabel = (status) =>
+  ({ pending: '等待中', running: '运行中', completed: '已完成', failed: '失败', cancelled: '已取消' }[status] || status || '-')
+
+const openScheduleEdit = async (s) => {
+  Object.assign(schedEdit, {
+    _id: s._id,
+    url: s.url,
+    pageFrom: s.pageFrom,
+    pageTo: s.pageTo,
+    pageUrlPattern: s.pageUrlPattern || '',
+    selector: s.selector || '',
+    intervalMinutes: s.intervalMinutes,
+    earlyStop: s.earlyStop !== false,
+    enabled: s.enabled !== false,
+    lastRunAt: s.lastRunAt || null,
+    createdAt: s.createdAt || null
+  })
+  schedLastTask.value = null
+  schedEditOpen.value = true
+  if (s.lastTaskId) {
+    try {
+      const { data } = await axios.get(`/api/admin/import-batch/${s.lastTaskId}`)
+      schedLastTask.value = data
+    } catch { /* 上次任务可能已软删，忽略 */ }
+  }
+}
+
+const saveSchedule = async () => {
+  const url = schedEdit.url.trim()
+  if (!url) {
+    message.warning('请输入列表页地址')
+    return
+  }
+  if (schedEdit.pageTo < schedEdit.pageFrom) {
+    message.warning('结束页不能小于起始页')
+    return
+  }
+  schedSaving.value = true
+  try {
+    await axios.patch(`/api/admin/link-schedules/${schedEdit._id}`, {
+      url,
+      pageFrom: schedEdit.pageFrom,
+      pageTo: schedEdit.pageTo,
+      pageUrlPattern: schedEdit.pageUrlPattern.trim(),
+      selector: schedEdit.selector.trim(),
+      intervalMinutes: schedEdit.intervalMinutes,
+      earlyStop: schedEdit.earlyStop,
+      enabled: schedEdit.enabled
+    })
+    message.success('计划已保存')
+    schedEditOpen.value = false
+    await fetchSchedules()
+  } catch ({ response }) {
+    message.error(response?.data?.error || '保存失败')
+  } finally {
+    schedSaving.value = false
+  }
+}
+
 onMounted(() => {
   fetchEntries()
   fetchAlbums()
@@ -483,6 +616,7 @@ onMounted(() => {
   gap: 10px;
   padding: 6px 0;
   font-size: 13px;
+  flex-wrap: wrap;
 }
 
 .sched-url {
@@ -495,6 +629,25 @@ onMounted(() => {
 
 .sched-meta {
   color: rgba(255, 255, 255, 0.45);
+}
+
+.edit-inline {
+  display: flex;
+  gap: 12px;
+}
+
+.edit-inline-item {
+  flex: 1;
+}
+
+.sched-detail {
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 6px;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.65);
+  line-height: 22px;
 }
 
 .collect-sep {
