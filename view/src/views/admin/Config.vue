@@ -576,6 +576,11 @@
                 <a-select-option value="png">PNG</a-select-option>
                 <a-select-option value="webp">WEBP</a-select-option>
               </a-select>
+              <p>开启图片压缩时，输出格式跟随此处选择（默认 WEBP）</p>
+            </a-form-item>
+            <a-form-item label="保留原图">
+              <a-switch v-model:checked="formState.upload.keepOriginal" checked-children="开" un-checked-children="关" />
+              <p>转换格式时同时保留上传的原始文件，可在图片信息弹窗中打开</p>
             </a-form-item>
             <a-form-item label="图片压缩">
               <a-switch v-model:checked="formState.upload.qualityOpen" checked-children="启用" un-checked-children="禁用" />

@@ -41,6 +41,11 @@ coverImage: {
     ref: 'Image',
     default: null
   },
+  // 读时回填：无手动封面时 = date 倒序首张图片 {_id, thumb, url}（不持久化业务语义）
+  coverFallback: {
+    type: mongoose.Schema.Types.Mixed,
+    default: null
+  },
   // 是否允许游客上传：相册级开关，默认关闭
   allowTouristUpload: {
     type: Boolean,

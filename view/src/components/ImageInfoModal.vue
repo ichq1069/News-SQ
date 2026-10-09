@@ -34,6 +34,10 @@
       <a-descriptions-item label="原始图片地址" v-if="imageInfo?.originUrl">
         <a :href="imageInfo.originUrl" target="_blank" rel="noopener" class="src-line">{{ imageInfo.originUrl }}</a>
       </a-descriptions-item>
+      <a-descriptions-item label="原图保留" v-if="imageInfo?.originalUrl">
+        <a :href="imageInfo.originalUrl" target="_blank" rel="noopener" class="src-line">{{ imageInfo.originalUrl }}</a>
+        <div v-if="imageInfo.originalFilename" class="src-line">文件名：{{ imageInfo.originalFilename }}</div>
+      </a-descriptions-item>
       <a-descriptions-item label="容灾地址" v-if="imageInfo?.telegramUrl || imageInfo?.r2Url">
         <div v-if="imageInfo.telegramUrl" class="src-line">Tele：{{ imageInfo.telegramUrl }}</div>
         <div v-if="imageInfo.r2Url" class="src-line">R2：{{ imageInfo.r2Url }}</div>

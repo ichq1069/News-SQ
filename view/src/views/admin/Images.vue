@@ -29,7 +29,7 @@
     </div>
     <a-modal v-model:open="batchResultOpen" title="批量推送结果" :footer="null" @ok="batchResultOpen = false">
       <p>成功 {{ batchResult?.succeeded ?? 0 }} 张，失败 {{ batchResult?.failed ?? 0 }} 张<template v-if="batchResult?.skipped">，跳过已同步 {{ batchResult.skipped }} 张</template></p>
-      <p v-if="batchResult?.truncated" class="batch-hint">筛选结果超过 500 张，已推送最新的 500 张，可再次点击继续推送剩余</p>
+      <p v-if="batchResult?.pending > 0" class="batch-hint">当前筛选还有 {{ batchResult.pending }} 张未推送，可再次点击继续推送</p>
       <a-table
         v-if="batchResult?.failures?.length"
         :data-source="batchResult.failures"
@@ -309,10 +309,13 @@ const handleBatchPush = async (retryOnlyFailed) => {
     }, { timeout: 300000 })
     batchResult.value = data
     batchResultOpen.value = true
+    const pendingHint = data.pending > 0 ? `，还有 ${data.pending} 张未推送` : ''
     if (data.failed === 0 && data.succeeded > 0) {
-      message.success(`推送完成：成功 ${data.succeeded} 张${data.skipped ? `，跳过已同步 ${data.skipped} 张` : ''}`)
+      message.success(`推送完成：成功 ${data.succeeded} 张${data.skipped ? `，跳过已同步 ${data.skipped} 张` : ''}${pendingHint}`)
     } else if (data.failed > 0) {
-      message.warning(`推送完成：成功 ${data.succeeded} 张，失败 ${data.failed} 张${data.skipped ? `，跳过已同步 ${data.skipped} 张` : ''}`)
+      message.warning(`推送完成：成功 ${data.succeeded} 张，失败 ${data.failed} 张${data.skipped ? `，跳过已同步 ${data.skipped} 张` : ''}${pendingHint}`)
+    } else if (data.pending > 0) {
+      message.info(`本批已推送，还有 ${data.pending} 张未推送，可再次点击继续`)
     } else {
       message.info(retryOnlyFailed ? '没有需要重试的失败项' : '当前筛选没有可推送的图片')
     }

@@ -29,69 +29,93 @@ const deleteMirrors = async (imageInfo, storage) => {
   }
 }
 
+// 按存储类型删除单个存储文件（主图与原图副本共用）
+export const deleteStorageFile = async (type, meta, storage) => {
+  const { url = '', filename = '', filePath = '' } = meta
+  switch (type) {
+    case 'local':
+      await fs.unlink(path.join(process.cwd(), url))
+      break
+    case 'oss':
+      await deleteFromOSS(filename, storage)
+      break
+    case 'cos': {
+      let key = filePath
+      const slashCount = (key.match(/\//g) || []).length
+      if (slashCount === 1) key = key.substring(1)
+      await deleteFromCOS(key, storage)
+      break
+    }
+    case 's3':
+      await deleteFromS3(filePath, storage)
+      break
+    case 'r2':
+      await deleteFromR2(filePath, storage)
+      break
+    case 'qiniu':
+      await deleteFromQiNiu(filename, storage)
+      break
+    case 'upyun':
+      await deleteFromUpyun(filePath, storage)
+      break
+    case 'sftp':
+      await deleteFromSftp(filePath, storage)
+      break
+    case 'ftp':
+      await deleteFromFtp(filePath, storage)
+      break
+    case 'webdav':
+      await deleteFromWebdav(filePath, storage)
+      break
+    case 'telegram':
+      await deleteFromTelegram(filePath, storage)
+      break
+    case 'github':
+      await deleteFromGithub(filePath, storage)
+      break
+    case 'notion':
+      // Notion 文件存储已下线：文件侧无对象可删
+      break
+    default:
+      throw new Error(`未知的存储类型: ${type}`)
+  }
+}
+
+// 原图副本清理：best-effort，删除失败不阻断主记录删除
+const deleteOriginalCopy = async (imageInfo, storage) => {
+  if (!imageInfo.originalUrl) return
+  try {
+    await deleteStorageFile(imageInfo.type, {
+      url: imageInfo.originalUrl,
+      filename: imageInfo.originalFilename || '',
+      filePath: imageInfo.originalPath || ''
+    }, storage)
+  } catch ({ message }) {
+    console.warn(`原图副本删除失败（${imageInfo.filename}）:`, message)
+  }
+}
+
 export const deleteImage = async (imageInfo, id) => {
   try {
     const { _id, type, url, filename, filePath, thumb } = imageInfo
     // 按图片记录上的存储源删除，源已删除时回退全局配置
     const storage = await resolveStorageForImage(imageInfo)
     // 根据存储类型删除文件
-    switch (type) {
-      case 'local':
-        await Image.findByIdAndDelete(id)
-        const localFilePath = path.join(process.cwd(), url)
-        await fs.unlink(localFilePath)
-        break
-      case 'oss':
-        await deleteFromOSS(filename, storage)
-        break
-      case 'cos':
-        const slashCount = (filePath.match(/\//g) || []).length
-        if (slashCount === 1) {
-          imageInfo.filePath = filePath.substring(1)
-        }
-        await deleteFromCOS(imageInfo.filePath, storage)
-        break
-      case 's3':
-        await deleteFromS3(filePath, storage)
-        break
-      case 'r2':
-        await deleteFromR2(filePath, storage)
-        break
-      case 'qiniu':
-        await deleteFromQiNiu(filename, storage)
-        break
-      case 'upyun':
-        await deleteFromUpyun(filePath, storage)
-        break
-      case 'sftp':
-        await deleteFromSftp(filePath, storage)
-        break
-      case 'ftp':
-        await deleteFromFtp(filePath, storage)
-        break
-      case 'webdav':
-        await deleteFromWebdav(filePath, storage)
-        break
-      case 'telegram':
-        await deleteFromTelegram(filePath, storage)
-        break
-      case 'github':
-        await deleteFromGithub(filePath, storage)
-        break
-      case 'notion': {
-        // Notion 文件存储已下线：仅清理元数据同步记录
-        await NotionSync.deleteOne({ image: _id })
-        break
-      }
-      default:
-        throw new Error(`未知的存储类型: ${type}`)
+    if (type === 'local') {
+      await Image.findByIdAndDelete(id)
+    }
+    await deleteStorageFile(type, { url, filename, filePath }, storage)
+    if (type === 'notion') {
+      // Notion 文件存储已下线：仅清理元数据同步记录
+      await NotionSync.deleteOne({ image: _id })
     }
     if (thumb) {
       // 删除本地缩略图
       const thumbFilePath = path.join(process.cwd(), thumb)
       await fs.unlink(thumbFilePath)
     }
-    // 清理多副本镜像（R2 / Telegram）
+    // 清理原图副本与多副本镜像（R2 / Telegram）
+    await deleteOriginalCopy(imageInfo, storage)
     await deleteMirrors(imageInfo, storage)
     // 删除数据库记录
     await Image.deleteOne({ _id })

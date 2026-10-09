@@ -26,7 +26,7 @@
           </a-card>
           <a-card hoverable v-for="album in albums" :key="album._id" @click="selectAlbum(album)">
             <template #cover>
-              <a-image v-if="album.coverImage" :src="resolveImageUrl(userStore.config.site.url, album.coverImage.thumb)" :preview="false" />
+              <a-image v-if="album.coverImage || album.coverFallback" :src="resolveImageUrl(userStore.config.site.url, (album.coverImage || album.coverFallback).thumb)" :preview="false" />
               <div v-else class="none-cover">无封面</div>
             </template>
             <a-card-meta :title="album.name">

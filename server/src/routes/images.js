@@ -620,8 +620,9 @@ export const uploadImageToStorage = async (file, req, isuser) => {
       }
     }
     if (upload.qualityOpen) {
-      // 如果没有指定格式转换，但指定了质量，则使用原始格式
-      switch (format) {
+      // 质量参数按目标格式设置：优先转换格式，未配置转换时保持源格式
+      const targetFormat = String(upload.convertFormat || format).toLowerCase()
+      switch (targetFormat) {
         case 'jpeg':
         case 'jpg':
           imageProcessor = imageProcessor.jpeg({
@@ -741,6 +742,35 @@ export const uploadImageToStorage = async (file, req, isuser) => {
     // 计算处理后的图片的 SHA-1 值
     const sha1 = await calculateSHA1(processedPath)
     const { url, filePath } = await pushFileToStorage({ storage, processedPath, processedFilename, uploadPath, user: req.user })
+    // 保留原图副本：推送到当前存储源，失败仅告警且不影响主图
+    let originalUrl = null
+    let originalPath = null
+    let originalFilename = null
+    if (upload.keepOriginal) {
+      try {
+        originalFilename = await generateFileName(file, req, isuser, fileExt)
+        const originalLocalPath = path.join(uploadPath, originalFilename)
+        await checkAndCreateDir(path.dirname(originalLocalPath))
+        await fs.copyFile(file.path, originalLocalPath)
+        const pushed = await pushFileToStorage({
+          storage,
+          processedPath: originalLocalPath,
+          processedFilename: originalFilename,
+          uploadPath,
+          user: req.user
+        })
+        originalUrl = pushed.url
+        originalPath = pushed.filePath
+        if (storage.type !== 'local') {
+          await fs.unlink(originalLocalPath)
+        }
+      } catch ({ message }) {
+        console.warn('保留原图失败:', message)
+        originalUrl = null
+        originalPath = null
+        originalFilename = null
+      }
+    }
     // 清理本地未处理的图片源文件
     try {
       // 等待一小段时间确保文件不再被使用
@@ -780,6 +810,9 @@ export const uploadImageToStorage = async (file, req, isuser) => {
       filename: processedFilename,
       mediaType: 'image',
       capturedAt,
+      originalUrl,
+      originalPath,
+      originalFilename,
     })
     // 保存图片信息
     await image.save()

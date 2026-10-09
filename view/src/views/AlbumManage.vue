@@ -49,8 +49,8 @@
         <div class="cover-row">
           <a-button style="margin-right: 10px;" @click="openCoverSelect">选择封面</a-button>
           <a-button v-if="album.coverImage" danger @click="removeCover">移除封面</a-button>
-          <div v-if="album.coverImage" class="cover-preview">
-            <img :src="resolveImageUrl(userStore.config.site.url, album.coverImage.thumb)" alt="封面" />
+          <div v-if="album.coverImage || album.coverFallback" class="cover-preview">
+            <img :src="resolveImageUrl(userStore.config.site.url, (album.coverImage || album.coverFallback).thumb)" alt="封面" />
           </div>
         </div>
 

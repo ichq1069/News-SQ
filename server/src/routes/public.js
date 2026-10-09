@@ -8,6 +8,7 @@ import { Image } from '../models/Image.js'
 import { AlbumAccessRequest } from '../models/AlbumAccessRequest.js'
 import { auth } from '../middleware/auth.js'
 import { sendAlbumNotify, albumRequestMail } from '../utils/mailer.js'
+import { attachCoverFallback, attachCoverFallbackOne } from '../utils/cover.js'
 
 const router = express.Router()
 
@@ -100,6 +101,7 @@ router.post('/users/:userId/albums', async (req, res) => {
       .exec()
 
     const total = await Album.countDocuments({ user: userId, permission: 'public' })
+    await attachCoverFallback(albums)
     res.json({ albums, total })
   } catch (error) {
     res.status(500).json({ error: error.message })
@@ -121,6 +123,7 @@ router.get('/albums/allow-tourist-upload', async (req, res) => {
       .limit(limitMath)
       .exec()
     const total = await Album.countDocuments(filter)
+    await attachCoverFallback(albums)
     res.json({ albums, total })
   } catch (error) {
     res.status(500).json({ error: error.message })
@@ -170,6 +173,7 @@ router.post('/albums', async (req, res) => {
       { path: 'user', select: 'username' }
     ])
     const total = aggregated.total[0]?.count || 0
+    await attachCoverFallback(albums)
     res.json({ albums, total })
   } catch (error) {
     res.status(500).json({ error: error.message })
@@ -359,6 +363,7 @@ router.post('/albums/:albumId/images', async (req, res) => {
       stats = { photos, videos, followers: album.followerCount || 0, viewCount: album.viewCount || 0 }
     }
     // 分享响应不暴露访问密码哈希与白名单成员
+    await attachCoverFallbackOne(album)
     const { accessPassword, whitelist, ...albumPublic } = album.toObject()
     const viewerIsOwner = !!req.user && String(album.user?._id ?? album.user) === String(req.user._id)
     res.json({ images, total, album: albumPublic, stats, viewerIsOwner })
@@ -425,6 +430,7 @@ router.post('/albums/:albumId/notes', async (req, res) => {
       ])
       stats = { photos, videos, followers: album.followerCount || 0, viewCount: album.viewCount || 0 }
     }
+    await attachCoverFallbackOne(album)
     const { accessPassword, whitelist, ...albumPublic } = album.toObject()
     const viewerIsOwner = !!req.user && String(album.user?._id ?? album.user) === String(req.user._id)
     res.json({ notes, total, album: albumPublic, stats, viewerIsOwner })

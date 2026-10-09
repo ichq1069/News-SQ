@@ -110,6 +110,19 @@ const imageSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  // 原图副本：访问地址、存储 key/本地路径与文件名（keepOriginal 关闭或推送失败时为空）
+  originalUrl: {
+    type: String,
+    default: null
+  },
+  originalPath: {
+    type: String,
+    default: null
+  },
+  originalFilename: {
+    type: String,
+    default: null
+  },
   // 多副本镜像：R2 地址与对象 key（key 与 uploadToR2 的 key 规则一致，无副本为空）
   r2Url: {
     type: String,

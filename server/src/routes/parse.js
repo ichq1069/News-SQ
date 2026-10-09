@@ -10,6 +10,8 @@ import { checkDailyLimit } from '../middleware/checkDailyLimit.js'
 import { Config } from '../models/Config.js'
 import { Image } from '../models/Image.js'
 import { Album } from '../models/Album.js'
+import { User } from '../models/User.js'
+import { ImportTask } from '../models/ImportTask.js'
 import { resolveStorage } from '../utils/storage.js'
 import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
 import { getVideoMeta } from '../utils/videoMeta.js'
@@ -651,6 +653,77 @@ router.post('/store', auth, checkDailyLimit, async (req, res) => {
 })
 
 // 网页导入：批量下载所选图片并转存入相册（管理员，重复 md5 跳过并标记）
+// 网页导入单张处理：批内去重 → 来源 URL 预查重 → 下载 md5 查重 → 转存 → 来源字段 → 多副本镜像
+// 同步导入（/store-urls）与后台任务（runWebImportTask）共用
+export const importWebImage = async ({
+  imageUrl, alt = '', index, sourceUrl, pageSourceTitle = null,
+  album, publicFlag, clientIp, maxImageBytes, mirrorStorage, req, seenInBatch
+}) => {
+  if (seenInBatch.has(imageUrl)) {
+    return { status: 'skipped', item: { index, url: imageUrl, reason: '本批次内重复' } }
+  }
+  seenInBatch.add(imageUrl)
+  const existingByOrigin = await Image.findOne({ originUrl: imageUrl })
+  if (existingByOrigin) {
+    return { status: 'skipped', item: { index, url: imageUrl, id: existingByOrigin._id, reason: '来源地址已导入过' } }
+  }
+  const tmpPath = path.join(os.tmpdir(), `webimp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
+  try {
+    const stat = await downloadMedia(imageUrl, tmpPath, { referer: sourceUrl.href, maxBytes: maxImageBytes }, imageUrl)
+    const md5 = await calculateMD5(tmpPath)
+    const existing = await Image.findOne({ md5 })
+    if (existing) {
+      return { status: 'skipped', item: { index, url: imageUrl, id: existing._id, reason: '已存在相同图片' } }
+    }
+    const ext = mediaExt(imageUrl, '', 'jpg')
+    const originalname = `${sanitizeFilename(album.name, 'album')}_${Date.now().toString(36)}_${index + 1}.${ext}`
+    const scopedReq = {
+      ...req,
+      body: {
+        ...(req.body || {}),
+        ip: clientIp,
+        md5,
+        albumId: String(album._id),
+        isPublic: String(publicFlag)
+      }
+    }
+    delete scopedReq.body.tags
+    const saved = await uploadImageToStorage({ path: tmpPath, size: stat.size, originalname }, scopedReq, true)
+    const image = typeof saved?.save === 'function' ? saved : await Image.findById(saved._id)
+    image.source = 'parse'
+    image.platform = 'web_import'
+    image.originUrl = imageUrl
+    image.sourcePageUrl = sourceUrl.href
+    image.sourcePageTitle = pageSourceTitle
+    image.originAlt = alt ? String(alt).slice(0, 300) : null
+    image.album = album._id
+    await image.save()
+    // 多副本镜像：R2 / Telegram 追加副本，失败仅记录不阻断导入
+    await pushImageMirrors(image, mirrorStorage, req.user)
+    await image.save()
+    return { status: 'success', item: { index, url: imageUrl, id: image._id, name: image.name } }
+  } catch (error) {
+    return { status: 'failed', item: { index, url: imageUrl, error: error.message } }
+  } finally {
+    await fs.unlink(tmpPath).catch(() => {})
+  }
+}
+
+// 批量检查来源 URL 是否已导入（前端勾选界面标记已导入项）
+router.post('/check-imported', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const urls = (Array.isArray(req.body?.urls) ? req.body.urls : [])
+      .map((u) => String(u))
+      .filter((u) => /^https?:\/\//i.test(u))
+      .slice(0, 100)
+    if (urls.length === 0) return res.json({ existing: [] })
+    const rows = await Image.find({ originUrl: { $in: urls } }).select('originUrl').lean()
+    res.json({ existing: [...new Set(rows.map((r) => r.originUrl))] })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
 router.post('/store-urls', auth, checkRole(['admin']), async (req, res) => {
   const { url, imageUrls, albumId, isPublic, pageTitle } = req.body || {}
   try {
@@ -709,44 +782,27 @@ router.post('/store-urls', auth, checkRole(['admin']), async (req, res) => {
     const succeeded = []
     const skipped = []
     const failed = []
+    const seenInBatch = new Set()
 
     for (let i = 0; i < list.length; i++) {
       const { url: imageUrl, alt: imageAlt } = list[i]
-      const tmpPath = path.join(os.tmpdir(), `webimp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
-      try {
-        const stat = await downloadMedia(imageUrl, tmpPath, { referer: sourceUrl.href, maxBytes: maxImageBytes }, imageUrl)
-        const md5 = await calculateMD5(tmpPath)
-        const existing = await Image.findOne({ md5 })
-        if (existing) {
-          skipped.push({ index: i, url: imageUrl, id: existing._id, reason: '已存在相同图片' })
-          continue
-        }
-        const ext = mediaExt(imageUrl, '', 'jpg')
-        const originalname = `${sanitizeFilename(album.name, 'album')}_${Date.now().toString(36)}_${i + 1}.${ext}`
-        req.body.ip = clientIp
-        req.body.md5 = md5
-        req.body.albumId = albumId
-        req.body.isPublic = String(publicFlag)
-        delete req.body.tags
-        const saved = await uploadImageToStorage({ path: tmpPath, size: stat.size, originalname }, req, true)
-        const image = typeof saved?.save === 'function' ? saved : await Image.findById(saved._id)
-        image.source = 'parse'
-        image.platform = 'web_import'
-        image.originUrl = imageUrl
-        image.sourcePageUrl = pageSourceUrl
-        image.sourcePageTitle = pageSourceTitle
-        image.originAlt = imageAlt ? String(imageAlt).slice(0, 300) : null
-        image.album = album._id
-        await image.save()
-        // 多副本镜像：R2 / Telegram 追加副本，失败仅记录不阻断导入
-        await pushImageMirrors(image, mirrorStorage, req.user)
-        await image.save()
-        succeeded.push({ index: i, url: imageUrl, id: image._id, name: image.name })
-      } catch (error) {
-        failed.push({ index: i, url: imageUrl, error: error.message })
-      } finally {
-        await fs.unlink(tmpPath).catch(() => {})
-      }
+      const outcome = await importWebImage({
+        imageUrl,
+        alt: imageAlt,
+        index: i,
+        sourceUrl,
+        pageSourceTitle,
+        album,
+        publicFlag,
+        clientIp,
+        maxImageBytes,
+        mirrorStorage,
+        req,
+        seenInBatch
+      })
+      if (outcome.status === 'success') succeeded.push(outcome.item)
+      else if (outcome.status === 'skipped') skipped.push(outcome.item)
+      else failed.push(outcome.item)
     }
 
     res.status(201).json({ succeeded, skipped, failed })
@@ -754,6 +810,148 @@ router.post('/store-urls', auth, checkRole(['admin']), async (req, res) => {
     res.status(status || 500).json({ error: message })
   }
 })
+
+// 网页导入后台任务：校验入参后建任务立即返回 taskId，处理过程在后台逐张执行
+router.post('/web-import', auth, checkRole(['admin']), async (req, res) => {
+  const { url, imageUrls, albumId, isPublic, pageTitle } = req.body || {}
+  try {
+    if (!url || String(url).trim().length === 0) {
+      return res.status(400).json({ error: '请提供来源网页地址' })
+    }
+    let sourceUrl
+    try { sourceUrl = new URL(String(url).trim()) } catch {
+      return res.status(400).json({ error: '网页地址格式错误' })
+    }
+    if (!['http:', 'https:'].includes(sourceUrl.protocol)) {
+      return res.status(400).json({ error: '仅支持 http/https 网页地址' })
+    }
+    const list = (Array.isArray(imageUrls) ? imageUrls : [])
+      .map((item) => {
+        if (typeof item === 'string') return { url: item, alt: '' }
+        if (item && typeof item === 'object' && typeof item.url === 'string') {
+          return { url: item.url, alt: String(item.alt || '') }
+        }
+        return null
+      })
+      .filter((item) => item && /^https?:\/\//i.test(item.url))
+    if (list.length === 0) {
+      return res.status(400).json({ error: '请选择要导入的图片' })
+    }
+    if (list.length > 100) {
+      return res.status(400).json({ error: '单次最多导入 100 张' })
+    }
+    if (!albumId || !/^[0-9a-fA-F]{24}$/.test(String(albumId))) {
+      return res.status(400).json({ error: '目标相册不存在或不属于你' })
+    }
+    const album = await Album.findOne({ _id: albumId, user: req.user._id })
+    if (!album) {
+      return res.status(400).json({ error: '目标相册不存在或不属于你' })
+    }
+
+    const config = await Config.findOne()
+    const clientIp = req.body.ip && !String(req.body.ip).includes('127.0.0.1')
+      ? String(req.body.ip)
+      : (String(req.ip).includes('::1') || String(req.ip).includes('127.0.0.1')
+        ? (req.body.ip || req.ip)
+        : req.ip)
+    const { ip: ipConfig } = config
+    if (ipConfig?.enabled && (ipConfig.blacklist || []).includes(clientIp)) {
+      return res.status(403).json({ error: 'IP在黑名单中' })
+    }
+
+    // 网页导入默认私有，仅显式传 true 时公开
+    const publicFlag = String(isPublic ?? 'false').toLowerCase() === 'true'
+    const pageSourceUrl = sourceUrl.href
+    const pageSourceTitle = pageTitle ? String(pageTitle).slice(0, 300) : null
+    const task = new ImportTask({
+      name: `网页导入：${pageSourceTitle || sourceUrl.host}`.slice(0, 64),
+      type: 'web',
+      createdBy: req.user._id,
+      links: list.map((item) => item.url),
+      meta: {
+        sourceUrl: pageSourceUrl,
+        pageTitle: pageSourceTitle,
+        albumId: String(album._id),
+        albumName: album.name,
+        isPublic: publicFlag,
+        clientIp
+      },
+      results: list.map((item) => ({ link: item.url, status: 'pending', alt: item.alt || '' })),
+      progress: { total: list.length, processed: 0, succeeded: 0, failed: 0 }
+    })
+    await task.save()
+    // 后台执行（不等待响应）
+    runWebImportTask(task._id).catch(({ message }) => console.error('网页导入任务执行失败:', message))
+    res.status(201).json({ taskId: task._id, status: task.status, total: list.length })
+  } catch ({ message, status }) {
+    res.status(status || 500).json({ error: message })
+  }
+})
+
+// 后台执行网页导入任务：逐张处理并持久化进度，支持取消
+const runWebImportTask = async (taskId) => {
+  const task = await ImportTask.findById(taskId)
+  if (!task) return
+  // 已在启动前被取消的任务不再执行
+  if (task.status === 'cancelled') return
+  task.status = 'running'
+  await task.save()
+  try {
+    const config = await Config.findOne()
+    const meta = task.meta || {}
+    const album = await Album.findOne({ _id: meta.albumId, user: task.createdBy })
+    if (!album) throw new Error('目标相册不存在或不属于你')
+    let sourceUrl
+    try { sourceUrl = new URL(meta.sourceUrl) } catch { throw new Error('来源网页地址无效') }
+    const creator = await User.findById(task.createdBy)
+    if (!creator) throw new Error('未找到执行用户')
+    const { storage: mirrorStorage } = await resolveStorage(creator, config)
+    const maxImageBytes = (config.upload?.maxSize || 5) * 1024 * 1024
+    const taskReq = { user: creator, body: {}, ip: meta.clientIp || '127.0.0.1' }
+    const seenInBatch = new Set()
+
+    for (let i = 0; i < task.results.length; i++) {
+      // 每张前从库读状态，确保取消操作立即生效
+      const fresh = await ImportTask.findById(taskId).select('status').lean()
+      if (!fresh || fresh.status === 'cancelled') break
+      const entry = task.results[i]
+      const outcome = await importWebImage({
+        imageUrl: entry.link,
+        alt: entry.alt || '',
+        index: i,
+        sourceUrl,
+        pageSourceTitle: meta.pageTitle || null,
+        album,
+        publicFlag: meta.isPublic !== false,
+        clientIp: meta.clientIp || '127.0.0.1',
+        maxImageBytes,
+        mirrorStorage,
+        req: taskReq,
+        seenInBatch
+      })
+      entry.status = outcome.status === 'success' ? 'success' : outcome.status
+      entry.imageId = outcome.item.id || null
+      entry.error = outcome.status === 'failed'
+        ? outcome.item.error
+        : (outcome.status === 'skipped' ? outcome.item.reason : '')
+      task.progress.processed += 1
+      if (outcome.status === 'success') task.progress.succeeded += 1
+      else if (outcome.status === 'failed') task.progress.failed += 1
+      await task.save()
+    }
+
+    const current = await ImportTask.findById(taskId).select('status').lean()
+    if (current?.status !== 'cancelled') {
+      task.status = task.progress.failed === 0 ? 'completed' : 'failed'
+    }
+    await task.save()
+  } catch ({ message }) {
+    console.error('网页导入任务失败:', message)
+    task.status = 'failed'
+    task.meta = { ...(task.meta || {}), error: message }
+    await task.save()
+  }
+}
 
 // 浏览器抓图：加载指定 URL，截图并提取图片列表
 router.post('/browser', auth, checkRole(['admin']), async (req, res) => {

@@ -23,6 +23,7 @@ import { ModelConfig } from '../models/ModelConfig.js'
 import { ChatHistory } from '../models/ChatHistory.js'
 import { maskSecret } from '../utils/crypto.js'
 import { ImportTask } from '../models/ImportTask.js'
+import { attachCoverFallback } from '../utils/cover.js'
 import { getCaptureTime } from '../utils/exif.js'
 import sharp from 'sharp'
 import fs from 'fs/promises'
@@ -409,34 +410,37 @@ router.post('/images/push-notion-batch', auth, checkRole(['admin']), async (req,
     }
     const { conditions, notFound } = await buildImageConditions(req.body)
     if (notFound) {
-      return res.json({ succeeded: 0, failed: 0, total: 0, failures: [] })
+      return res.json({ succeeded: 0, failed: 0, skipped: 0, pending: 0, total: 0, failures: [] })
     }
     const query = conditions.length > 0 ? { $and: conditions } : {}
-    const images = await Image.find(query)
-      .sort({ date: -1 })
-      .limit(NOTION_BATCH_LIMIT)
-      .populate('user', 'username')
-      .populate('album', 'name')
-
+    // 先取筛选集全量 id 并排除已同步，最后截取单次上限，连续点击可推进剩余
+    const allIds = (await Image.find(query).sort({ date: -1 }).select('_id').lean())
+      .map((doc) => doc._id)
     const retryOnlyFailed = req.body?.retryOnlyFailed === true || req.body?.retryOnlyFailed === 'true'
-    // 已同步存在的不再重复推送
     const syncedIds = new Set(
       (await NotionSync.find({
-        image: { $in: images.map(img => img._id) },
+        image: { $in: allIds },
         status: 'synced',
         pageId: { $ne: '' }
       }).distinct('image')).map(String)
     )
-    let targets = images.filter(img => !syncedIds.has(String(img._id)))
+    const pendingIds = allIds.filter((id) => !syncedIds.has(String(id)))
+    let targets = pendingIds
     if (retryOnlyFailed) {
-      const failedIds = (await NotionSync.find({ status: 'failed' }).distinct('image'))
-        .map(String)
-      targets = targets.filter(img => failedIds.includes(String(img._id)))
+      const failedIds = new Set(
+        (await NotionSync.find({ status: 'failed' }).distinct('image')).map(String)
+      )
+      targets = pendingIds.filter((id) => failedIds.has(String(id)))
     }
+    const batchIds = targets.slice(0, NOTION_BATCH_LIMIT)
+    const images = await Image.find({ _id: { $in: batchIds } })
+      .sort({ date: -1 })
+      .populate('user', 'username')
+      .populate('album', 'name')
 
     let succeeded = 0
     const failures = []
-    for (const image of targets) {
+    for (const image of images) {
       try {
         await pushImage(image, ctx)
         succeeded += 1
@@ -447,10 +451,11 @@ router.post('/images/push-notion-batch', auth, checkRole(['admin']), async (req,
     res.json({
       succeeded,
       failed: failures.length,
-      skipped: images.length - targets.length,
-      total: targets.length,
+      skipped: allIds.length - pendingIds.length,
+      pending: targets.length - batchIds.length,
+      total: batchIds.length,
       failures: failures.slice(0, 20),
-      truncated: images.length >= NOTION_BATCH_LIMIT
+      truncated: targets.length > batchIds.length
     })
   } catch ({ message }) {
     res.status(500).json({ error: message })
@@ -810,6 +815,7 @@ router.post('/albums', auth, checkRole(['admin']), async (req, res) => {
       })
     )
     const total = await Album.countDocuments(query)
+    await attachCoverFallback(albumsWithCount)
     res.json({ albums: albumsWithCount, total })
   } catch ({ message }) {
     res.status(500).json({ error: message })
@@ -1498,6 +1504,28 @@ router.get('/notion/gallery', auth, checkRole(['admin']), async (req, res) => {
 })
 
 // ===== 链接批量导入 =====
+// 导入任务列表（网页导入与链接导入共用，供日志页回看）
+router.get('/import-batch', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1)
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 20))
+    const type = ['link', 'web'].includes(req.query.type) ? req.query.type : null
+    const query = { deletedAt: null, ...(type ? { type } : {}) }
+    const [tasks, total] = await Promise.all([
+      ImportTask.find(query)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .select('name type status progress createdAt updatedAt')
+        .lean(),
+      ImportTask.countDocuments(query)
+    ])
+    res.json({ tasks, total, page, limit })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
 router.post('/import-batch', auth, checkRole(['admin']), async (req, res) => {
   try {
     const { name, links } = req.body || {}
@@ -1531,6 +1559,8 @@ router.get('/import-batch/:id', auth, checkRole(['admin']), async (req, res) => 
     res.json({
       _id: task._id,
       name: task.name,
+      type: task.type,
+      meta: task.meta,
       status: task.status,
       progress: task.progress,
       results: task.results,
@@ -1546,7 +1576,7 @@ router.post('/import-batch/:id/cancel', auth, checkRole(['admin']), async (req, 
   try {
     const task = await ImportTask.findOne({ _id: req.params.id, deletedAt: null })
     if (!task) return res.status(404).json({ error: '任务不存在' })
-    if (task.status === 'running') {
+    if (['pending', 'running'].includes(task.status)) {
       task.status = 'cancelled'
       await task.save()
     }

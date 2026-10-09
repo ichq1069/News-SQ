@@ -77,7 +77,11 @@ const configSchema = new mongoose.Schema({
     convertFormat: {
       type: String,
       enum: ['', 'jpeg', 'jpg', 'png', 'webp', 'gif'],
-      default: ''
+      default: 'webp'
+    },
+    keepOriginal: {
+      type: Boolean,
+      default: true
     },
     qualityOpen: {
       type: Boolean,

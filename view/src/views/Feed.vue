@@ -7,7 +7,7 @@
         <div class="followed-grid" v-else>
           <a-card hoverable v-for="album in followedAlbums" :key="album._id" class="followed-card" @click="goAlbum(album)">
             <template #cover>
-              <img v-if="album.coverImage" :src="resolveImageUrl(userStore.config.site.url, album.coverImage.thumb)" class="followed-cover" alt="cover" />
+              <img v-if="album.coverImage || album.coverFallback" :src="resolveImageUrl(userStore.config.site.url, (album.coverImage || album.coverFallback).thumb)" class="followed-cover" alt="cover" />
               <div v-else class="followed-cover followed-cover-placeholder">暂无封面</div>
             </template>
             <a-card-meta :title="album.name">

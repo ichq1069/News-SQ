@@ -17,6 +17,7 @@ import { TouristUploadAudit } from '../models/TouristUploadAudit.js'
 import { describeActiveStorage } from '../utils/storage.js'
 import { sanitizeTags, TAGS_MAX_COUNT } from '../utils/tags.js'
 import { sendAlbumNotify, albumRequestMail } from '../utils/mailer.js'
+import { attachCoverFallback, attachCoverFallbackOne } from '../utils/cover.js'
 
 const router = express.Router()
 
@@ -560,6 +561,7 @@ router.post('/albums/my', auth, async (req, res) => {
 
     // 可以同时获取独立图片的数量
     const standaloneCount = await Image.countDocuments({ user: userId, album: null })
+    await attachCoverFallback(albums)
     res.json({ albums, standaloneCount })
   } catch ({ message }) {
     console.error('获取我的相册列表失败:', message)
@@ -579,6 +581,7 @@ router.get('/albums/:id', auth, async (req, res) => {
     if (!album) {
       return res.status(404).json({ error: '相册不存在或无权访问' })
     }
+    await attachCoverFallbackOne(album)
     res.json({ album })
   } catch ({ message }) {
     res.status(500).json({ error: message })
@@ -629,6 +632,7 @@ router.patch('/albums/:id', auth, async (req, res) => {
     const updatedAlbum = await Album.findById(album._id)
       .populate('coverImage', 'thumb url')
       .select('-accessPassword')
+    await attachCoverFallbackOne(updatedAlbum)
     res.json({ message: '相册更新成功', album: updatedAlbum })
   } catch ({ message }) {
     res.status(500).json({ error: message })
@@ -932,6 +936,7 @@ router.post('/follow/albums', auth, async (req, res) => {
       { $project: { imageCount: 1 } }
     ])
     const countMap = Object.fromEntries(counts.map(c => [String(c._id), c.imageCount]))
+    await attachCoverFallback(albums)
     res.json({
       albums: albums.map(a => ({ ...a.toObject(), imageCount: countMap[String(a._id)] || 0 }))
     })
@@ -962,6 +967,7 @@ router.post('/follow/feed', auth, async (req, res) => {
         .populate('album', 'name permission coverImage'),
       Image.countDocuments({ album: { $in: albumIds } })
     ])
+    await attachCoverFallback(images.map((image) => image.album).filter(Boolean))
     res.json({ images, total })
   } catch ({ message }) {
     res.status(500).json({ error: message })

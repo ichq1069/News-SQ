@@ -4,8 +4,6 @@
     :title="`网页导入图片 · ${albumName || ''}`"
     :width="900"
     :footer="null"
-    :mask-closable="!importing"
-    :closable="!importing"
     destroy-on-close
     @cancel="handleClose"
   >
@@ -34,10 +32,11 @@
         <a-button size="small" @click="invertSelection">反选</a-button>
         <a-button size="small" @click="selectAll(false)">清空</a-button>
         <span class="wi-selected">已选 {{ selectedCount }} / {{ images.length }} 张</span>
+        <span class="wi-public-label">公开到图片广场</span>
         <a-switch
           v-model:checked="publicFlag"
-          checked-children="公开"
-          un-checked-children="私密"
+          checked-children="开"
+          un-checked-children="关"
           :disabled="importing"
         />
         <a-checkbox v-model:checked="showShot" :disabled="importing">页面截图</a-checkbox>
@@ -58,6 +57,7 @@
           </template>
           <div v-else class="wi-placeholder">预览失败<br />仍可导入</div>
           <span class="wi-dim">{{ img.width || '?' }}x{{ img.height || '?' }}</span>
+          <span v-if="img.imported" class="wi-imported">已导入</span>
           <span class="wi-check">
             <CheckOutlined v-if="img.checked" />
           </span>
@@ -72,6 +72,7 @@
           <span v-if="importing" class="wi-progress">
             处理中 {{ progress.done }} / {{ progress.total }}
             <a-progress :percent="progressPercent" size="small" style="width: 160px" />
+            <a-button size="small" @click="handleClose">转入后台</a-button>
           </span>
         </template>
         <template v-else>
@@ -97,7 +98,7 @@
       <div v-if="result.skipped.length" class="wi-result-list">
         <div v-for="(s, i) in result.skipped" :key="i" class="wi-result-item skip">
           <span class="wi-url">{{ s.url }}</span>
-          <span class="wi-reason">已存在相同图片</span>
+          <span class="wi-reason">{{ s.reason || '已存在相同图片' }}</span>
         </div>
       </div>
     </div>
@@ -105,7 +106,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, nextTick } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { CheckOutlined } from '@ant-design/icons-vue'
 import { useUserStore } from '@/stores/user'
@@ -127,21 +128,106 @@ const importing = ref(false)
 const pageInfo = ref(null)
 const images = ref([])
 const step = ref('select')
-const publicFlag = ref(true)
+const publicFlag = ref(false)
 const showShot = ref(false)
 const progress = ref({ done: 0, total: 0 })
 const result = ref(null)
+let taskId = ''
+let pollTimer = null
 
 const selectedCount = computed(() => images.value.filter((i) => i.checked).length)
 const progressPercent = computed(() =>
   progress.value.total ? Math.round((progress.value.done / progress.value.total) * 100) : 0
 )
 
+const authHeaders = () => ({
+  'Content-Type': 'application/json',
+  Authorization: userStore.token ? `Bearer ${userStore.token}` : ''
+})
+
+// 抓取后批量查询已导入来源 URL：命中的默认取消勾选并标角标
+const markImported = async (list) => {
+  const urls = list.map((img) => img.src).filter(Boolean)
+  if (!urls.length) return list
+  try {
+    const resp = await fetch('/api/parse/check-imported', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ urls })
+    })
+    const data = await resp.json().catch(() => ({}))
+    const existing = new Set(resp.ok ? (data.existing || []) : [])
+    return list.map((img) => ({
+      ...img,
+      imported: existing.has(img.src),
+      checked: !existing.has(img.src)
+    }))
+  } catch {
+    return list
+  }
+}
+
+const stopPoll = () => {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+const aggregateResult = (taskData) => {
+  const rows = taskData.results || []
+  result.value = {
+    succeeded: rows.filter((r) => r.status === 'success').map((r) => ({ url: r.link, id: r.imageId })),
+    skipped: rows.filter((r) => r.status === 'skipped').map((r) => ({ url: r.link, reason: r.error || '已存在相同图片' })),
+    failed: rows.filter((r) => r.status === 'failed').map((r) => ({ url: r.link, error: r.error || '导入失败' }))
+  }
+}
+
+const finishTask = (taskData) => {
+  stopPoll()
+  importing.value = false
+  progress.value = {
+    done: taskData.progress?.processed || 0,
+    total: taskData.progress?.total || progress.value.total
+  }
+  aggregateResult(taskData)
+  step.value = 'done'
+  if (result.value.succeeded.length) emit('imported')
+}
+
+const startPoll = () => {
+  stopPoll()
+  pollTimer = setInterval(async () => {
+    if (!taskId) return
+    try {
+      const resp = await fetch(`/api/admin/import-batch/${taskId}`, { headers: authHeaders() })
+      const data = await resp.json().catch(() => ({}))
+      if (!resp.ok) {
+        stopPoll()
+        importing.value = false
+        message.error(data.error || '查询任务进度失败')
+        return
+      }
+      progress.value = {
+        done: data.progress?.processed || 0,
+        total: data.progress?.total || progress.value.total
+      }
+      if (['completed', 'failed', 'cancelled'].includes(data.status)) {
+        finishTask(data)
+      }
+    } catch {
+      // 网络抖动继续轮询
+    }
+  }, 1500)
+}
+
 watch(() => props.open, (val) => {
   if (val) resetState()
 })
 
 const resetState = () => {
+  stopPoll()
+  taskId = ''
   url.value = props.initialUrl || ''
   fetching.value = false
   importing.value = false
@@ -157,10 +243,8 @@ const resetState = () => {
       title: props.initialData.title || '',
       screenshot: props.initialData.screenshot || ''
     }
-    images.value = props.initialData.images.map((img) => ({ ...img, checked: true, loadError: false }))
-    if (!images.value.length) {
-      message.warning('该网页未提取到图片')
-    }
+    const raw = props.initialData.images.map((img) => ({ ...img, checked: true, loadError: false }))
+    markImported(raw).then((marked) => { images.value = marked })
     return
   }
   // 填了网页地址但没抓过：打开即自动抓取
@@ -180,10 +264,7 @@ const fetchPage = async () => {
   try {
     const resp = await fetch('/api/parse/browser', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: userStore.token ? `Bearer ${userStore.token}` : ''
-      },
+      headers: authHeaders(),
       body: JSON.stringify({ url: u, screenshot: true, extractImages: true })
     })
     const data = await resp.json().catch(() => ({}))
@@ -192,7 +273,9 @@ const fetchPage = async () => {
       return
     }
     pageInfo.value = { title: data.title || '', screenshot: data.screenshot || '' }
-    images.value = (data.images || []).map((img) => ({ ...img, checked: true, loadError: false }))
+    const raw = (data.images || []).map((img) => ({ ...img, checked: true, loadError: false }))
+    images.value = raw
+    images.value = await markImported(raw)
     if (!images.value.length) {
       message.warning('该网页未提取到图片')
     }
@@ -225,56 +308,46 @@ const startImport = async () => {
   result.value = { succeeded: [], skipped: [], failed: [] }
   progress.value = { done: 0, total: selected.length }
 
-  const BATCH = 5
-  for (let i = 0; i < selected.length; i += BATCH) {
-    const batch = selected.slice(i, i + BATCH)
-    try {
-      const resp = await fetch('/api/parse/store-urls', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: userStore.token ? `Bearer ${userStore.token}` : ''
-        },
-        body: JSON.stringify({
-          url: url.value.trim(),
-          pageTitle: pageInfo.value?.title || '',
-          imageUrls: batch,
-          albumId: props.albumId,
-          isPublic: publicFlag.value ? 'true' : 'false'
-        })
+  try {
+    const resp = await fetch('/api/parse/web-import', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({
+        url: url.value.trim(),
+        pageTitle: pageInfo.value?.title || '',
+        imageUrls: selected,
+        albumId: props.albumId,
+        isPublic: publicFlag.value ? 'true' : 'false'
       })
-      const data = await resp.json().catch(() => ({}))
-      if (!resp.ok) {
-        result.value.failed.push(...batch.map((b) => ({ url: b.url, error: data.error || '请求失败' })))
-        progress.value.done += batch.length
-        break
-      }
-      result.value.succeeded.push(...(data.succeeded || []))
-      result.value.skipped.push(...(data.skipped || []))
-      result.value.failed.push(...(data.failed || []))
-      progress.value.done += batch.length
-      await nextTick()
-    } catch (e) {
-      result.value.failed.push(...batch.map((b) => ({ url: b.url, error: e.message || '网络错误' })))
-      progress.value.done += batch.length
-      break
+    })
+    const data = await resp.json().catch(() => ({}))
+    if (!resp.ok) {
+      importing.value = false
+      result.value.failed = selected.map((b) => ({ url: b.url, error: data.error || '提交失败' }))
+      step.value = 'done'
+      return
     }
+    taskId = data.taskId
+    startPoll()
+  } catch (e) {
+    importing.value = false
+    result.value.failed = selected.map((b) => ({ url: b.url, error: e.message || '网络错误' }))
+    step.value = 'done'
   }
-
-  importing.value = false
-  step.value = 'done'
-  if (result.value.succeeded.length) emit('imported')
 }
 
 const resetToInput = () => {
+  stopPoll()
+  taskId = ''
   pageInfo.value = null
   images.value = []
   result.value = null
   step.value = 'select'
+  progress.value = { done: 0, total: 0 }
 }
 
 const handleClose = () => {
-  if (importing.value) return
+  // 导入中关闭 = 转入后台继续执行，任务进度可在日志页回看
   emit('update:open', false)
 }
 </script>
@@ -314,6 +387,11 @@ const handleClose = () => {
   font-size: 12px;
   color: #8b93a3;
   margin-right: auto;
+}
+
+.wi-public-label {
+  font-size: 12px;
+  color: #8b93a3;
 }
 
 .wi-shot {
@@ -401,6 +479,17 @@ const handleClose = () => {
 
 .wi-cell.checked .wi-check {
   background: #4c9aff;
+}
+
+.wi-imported {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  font-size: 10px;
+  color: #fff;
+  background: rgba(250, 173, 20, 0.9);
+  padding: 1px 5px;
+  border-radius: 3px;
 }
 
 .wi-footer {

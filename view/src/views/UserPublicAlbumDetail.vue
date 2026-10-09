@@ -959,7 +959,7 @@ const handleLightboxEnd = async () => {
 const heroFailedUrls = ref(new Set())
 const heroImgRef = ref(null)
 const heroCandidates = computed(() => {
-  const cover = album.value?.coverImage
+  const cover = album.value?.coverImage || album.value?.coverFallback
   const coverObj = cover && typeof cover === 'object' ? cover : null
   const raw = [
     coverObj?.thumb,

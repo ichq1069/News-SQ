@@ -82,7 +82,7 @@
           <div class="album-grid" v-else>
             <a-card hoverable v-for="album in publicAlbums" :key="album._id" class="album-card" @click="goAlbumPage(album)">
               <template #cover>
-                <img v-if="album.coverImage" :src="resolveImageUrl(userStore.config.site.url, album.coverImage.thumb)" class="album-cover" alt="cover" />
+                <img v-if="album.coverImage || album.coverFallback" :src="resolveImageUrl(userStore.config.site.url, (album.coverImage || album.coverFallback).thumb)" class="album-cover" alt="cover" />
                 <div v-else class="album-cover album-cover-placeholder">暂无封面</div>
                 <a-tag v-if="album.permission === 'restricted'" color="orange" class="restricted-badge">私域</a-tag>
               </template>

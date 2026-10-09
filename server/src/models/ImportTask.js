@@ -7,6 +7,17 @@ const importTaskSchema = new mongoose.Schema({
     trim: true,
     maxlength: 64
   },
+  // 任务类型：link=链接批量导入，web=网页图片导入
+  type: {
+    type: String,
+    enum: ['link', 'web'],
+    default: 'link'
+  },
+  // 网页导入上下文：来源页、目标相册与可见性
+  meta: {
+    type: mongoose.Schema.Types.Mixed,
+    default: null
+  },
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
@@ -39,7 +50,8 @@ const importTaskSchema = new mongoose.Schema({
         enum: ['pending', 'parsing', 'parsed', 'storing', 'success', 'failed', 'skipped']
       },
       imageId: { type: mongoose.Schema.Types.ObjectId, ref: 'Image', default: null },
-      error: { type: String, default: '' }
+      error: { type: String, default: '' },
+      alt: { type: String, default: '' }
     }
   ],
   deletedAt: { type: Date, default: null }
