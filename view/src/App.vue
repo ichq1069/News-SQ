@@ -162,6 +162,7 @@ const menus = computed(() => {
 const adminMenus = [
   { name: 'dashboard', title: '仪表盘' },
   { name: 'logs', title: '日志管理' },
+  { name: 'links', title: '链接库' },
   { name: 'users', title: '用户管理' },
   { name: 'storagegroups', title: '存储组管理' },
   { name: 'images', title: '图片管理' },

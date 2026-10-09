@@ -23,6 +23,7 @@ import { ModelConfig } from '../models/ModelConfig.js'
 import { ChatHistory } from '../models/ChatHistory.js'
 import { maskSecret } from '../utils/crypto.js'
 import { ImportTask } from '../models/ImportTask.js'
+import { LinkEntry } from '../models/LinkEntry.js'
 import { attachCoverFallback } from '../utils/cover.js'
 import { getCaptureTime } from '../utils/exif.js'
 import sharp from 'sharp'
@@ -1509,7 +1510,7 @@ router.get('/import-batch', auth, checkRole(['admin']), async (req, res) => {
   try {
     const page = Math.max(1, parseInt(req.query.page) || 1)
     const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 20))
-    const type = ['link', 'web'].includes(req.query.type) ? req.query.type : null
+    const type = ['link', 'web', 'collect'].includes(req.query.type) ? req.query.type : null
     const query = { deletedAt: null, ...(type ? { type } : {}) }
     const [tasks, total] = await Promise.all([
       ImportTask.find(query)
@@ -1581,6 +1582,46 @@ router.post('/import-batch/:id/cancel', auth, checkRole(['admin']), async (req, 
       await task.save()
     }
     res.json({ message: task.status === 'cancelled' ? '已取消' : '无需取消' })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 链接库列表：分页 + 导入状态筛选 + 标题/URL 搜索
+router.get('/link-entries', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1)
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20))
+    const query = {}
+    if (['unimported', 'imported'].includes(req.query.status)) {
+      query.status = req.query.status
+    }
+    const q = String(req.query.q || '').trim()
+    if (q) {
+      const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
+      query.$or = [{ title: rx }, { url: rx }]
+    }
+    const [entries, total] = await Promise.all([
+      LinkEntry.find(query)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .select('url title sourceListUrl status importedAt createdAt')
+        .lean(),
+      LinkEntry.countDocuments(query)
+    ])
+    res.json({ entries, total, page, limit })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 删除链接库条目（不影响已导入图片）
+router.delete('/link-entries/:id', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const result = await LinkEntry.deleteOne({ _id: req.params.id })
+    if (!result.deletedCount) return res.status(404).json({ error: '条目不存在' })
+    res.json({ success: true })
   } catch ({ message }) {
     res.status(500).json({ error: message })
   }

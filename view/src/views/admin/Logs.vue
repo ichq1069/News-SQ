@@ -62,6 +62,7 @@
             <a-radio-button value="">全部</a-radio-button>
             <a-radio-button value="web">网页导入</a-radio-button>
             <a-radio-button value="link">链接导入</a-radio-button>
+            <a-radio-button value="collect">链接收集</a-radio-button>
           </a-radio-group>
           <a-button size="small" @click="fetchTasks()">刷新</a-button>
         </div>
@@ -69,7 +70,7 @@
           <el-table :data="tasks" fit>
             <el-table-column prop="name" label="任务名称" min-width="220" show-overflow-tooltip />
             <el-table-column label="类型" width="90">
-              <template #default="{ row }">{{ row.type === 'web' ? '网页导入' : '链接导入' }}</template>
+              <template #default="{ row }">{{ taskTypeLabel(row.type) }}</template>
             </el-table-column>
             <el-table-column label="状态" width="100">
               <template #default="{ row }">
@@ -121,6 +122,12 @@
           <a-tag :color="taskStatusColor(detailTask.status)">{{ taskStatusLabel(detailTask.status) }}</a-tag>
           <span v-if="detailTask.type === 'web' && detailTask.meta?.sourceUrl" class="detail-source">
             来源：{{ detailTask.meta.sourceUrl }}
+          </span>
+          <span v-if="detailTask.type === 'collect' && detailTask.meta?.listUrl" class="detail-source">
+            列表页：{{ detailTask.meta.listUrl }}
+            <template v-if="detailTask.meta?.added != null">
+              · 新增 {{ detailTask.meta.added }} 条
+            </template>
           </span>
         </div>
         <a-progress
@@ -381,6 +388,7 @@ const resultStatusMap = {
 
 const taskStatusLabel = (s) => taskStatusMap[s]?.label || s
 const taskStatusColor = (s) => taskStatusMap[s]?.color || 'default'
+const taskTypeLabel = (t) => (t === 'web' ? '网页导入' : t === 'collect' ? '链接收集' : '链接导入')
 const resultStatusLabel = (s) => resultStatusMap[s]?.label || s
 const resultStatusColor = (s) => resultStatusMap[s]?.color || 'default'
 

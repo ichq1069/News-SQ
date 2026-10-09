@@ -12,6 +12,7 @@ import { Image } from '../models/Image.js'
 import { Album } from '../models/Album.js'
 import { User } from '../models/User.js'
 import { ImportTask } from '../models/ImportTask.js'
+import { LinkEntry } from '../models/LinkEntry.js'
 import { resolveStorage } from '../utils/storage.js'
 import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
 import { getVideoMeta } from '../utils/videoMeta.js'
@@ -749,9 +750,6 @@ router.post('/store-urls', auth, checkRole(['admin']), async (req, res) => {
     if (list.length === 0) {
       return res.status(400).json({ error: '请选择要导入的图片' })
     }
-    if (list.length > 30) {
-      return res.status(400).json({ error: '单次最多导入 30 张，请分批进行' })
-    }
     if (!albumId) {
       return res.status(400).json({ error: '缺少目标相册' })
     }
@@ -836,9 +834,6 @@ router.post('/web-import', auth, checkRole(['admin']), async (req, res) => {
       .filter((item) => item && /^https?:\/\//i.test(item.url))
     if (list.length === 0) {
       return res.status(400).json({ error: '请选择要导入的图片' })
-    }
-    if (list.length > 100) {
-      return res.status(400).json({ error: '单次最多导入 100 张' })
     }
     if (!albumId || !/^[0-9a-fA-F]{24}$/.test(String(albumId))) {
       return res.status(400).json({ error: '目标相册不存在或不属于你' })
@@ -945,6 +940,13 @@ const runWebImportTask = async (taskId) => {
       task.status = task.progress.failed === 0 ? 'completed' : 'failed'
     }
     await task.save()
+    // 来源页在链接库中时，成功导入任意图片后标记为已导入
+    if (task.progress.succeeded >= 1 && meta.sourceUrl) {
+      await LinkEntry.updateOne(
+        { url: meta.sourceUrl },
+        { $set: { status: 'imported', importedAt: new Date() } }
+      ).catch(() => {})
+    }
   } catch ({ message }) {
     console.error('网页导入任务失败:', message)
     task.status = 'failed'
@@ -953,9 +955,138 @@ const runWebImportTask = async (taskId) => {
   }
 }
 
+// 推导列表页第 N 页地址：pattern 含 {page} 直接替换，否则第 1 页用原地址，第 N 页拼 /page/N/
+const derivePageUrl = (baseUrl, page, pattern) => {
+  if (pattern && pattern.includes('{page}')) {
+    return pattern.replace('{page}', String(page))
+  }
+  if (page <= 1) return baseUrl
+  return `${baseUrl.replace(/\/+$/, '')}/page/${page}/`
+}
+
+// 提交列表页链接收集任务：按页码范围逐页抓取条目链接入库
+router.post('/collect-links', auth, checkRole(['admin']), async (req, res) => {
+  const { url, pageFrom = 1, pageTo = 1, pageUrlPattern = '', selector = '' } = req.body || {}
+  try {
+    let listUrl
+    try { listUrl = new URL(String(url || '').trim()) } catch {
+      return res.status(400).json({ error: '请提供有效的列表页地址' })
+    }
+    if (!['http:', 'https:'].includes(listUrl.protocol)) {
+      return res.status(400).json({ error: '仅支持 http/https 地址' })
+    }
+    const from = Number(pageFrom)
+    const to = Number(pageTo)
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from) {
+      return res.status(400).json({ error: '页码范围无效，起始页需小于等于结束页且从 1 开始' })
+    }
+    if (to - from + 1 > 1000) {
+      return res.status(400).json({ error: '单个收集任务最多 1000 页，请分批提交' })
+    }
+    const pattern = String(pageUrlPattern || '').trim()
+    if (pattern && !pattern.includes('{page}')) {
+      return res.status(400).json({ error: '页码模板需包含 {page} 占位符' })
+    }
+    const task = new ImportTask({
+      name: `链接收集：${listUrl.host}`.slice(0, 64),
+      type: 'collect',
+      createdBy: req.user._id,
+      links: [],
+      meta: {
+        mode: 'collect',
+        listUrl: listUrl.href,
+        pageFrom: from,
+        pageTo: to,
+        pageUrlPattern: pattern,
+        selector: String(selector || '').slice(0, 200),
+        added: 0
+      },
+      results: [],
+      progress: { total: to - from + 1, processed: 0, succeeded: 0, failed: 0 }
+    })
+    await task.save()
+    runCollectTask(task._id).catch(({ message }) => console.error('链接收集任务执行失败:', message))
+    res.status(201).json({ taskId: task._id, status: task.status, total: to - from + 1 })
+  } catch ({ message, status }) {
+    res.status(status || 500).json({ error: message })
+  }
+})
+
+// 后台执行链接收集任务：逐页抓取条目链接并去重入库，失败即停止后续页
+const runCollectTask = async (taskId) => {
+  const task = await ImportTask.findById(taskId)
+  if (!task) return
+  if (task.status === 'cancelled') return
+  task.status = 'running'
+  await task.save()
+  try {
+    const browserSvc = await import('../services/browser.js')
+    const meta = { ...(task.meta || {}) }
+    let added = 0
+    for (let page = meta.pageFrom; page <= meta.pageTo; page++) {
+      const fresh = await ImportTask.findById(taskId).select('status').lean()
+      if (!fresh || fresh.status === 'cancelled') break
+      const pageUrl = derivePageUrl(meta.listUrl, page, meta.pageUrlPattern)
+      let pageStatus = 'success'
+      let error = ''
+      try {
+        const r = await browserSvc.default.fetchPage(pageUrl, {
+          timeout: 30000,
+          settleTimeout: 12000,
+          screenshot: false,
+          extractImages: false,
+          extractLinks: true,
+          linkSelector: meta.selector || ''
+        })
+        for (const l of (r.links || [])) {
+          try {
+            const upsert = await LinkEntry.updateOne(
+              { url: l.url },
+              {
+                $setOnInsert: {
+                  url: l.url,
+                  title: l.title,
+                  sourceListUrl: pageUrl,
+                  status: 'unimported',
+                  createdBy: task.createdBy
+                }
+              },
+              { upsert: true }
+            )
+            if (upsert.upsertedCount) added += 1
+          } catch { /* 单条入库失败不影响整页 */ }
+        }
+      } catch (e) {
+        pageStatus = 'failed'
+        error = String(e.message || e).slice(0, 300)
+      }
+      task.results.push({ link: pageUrl, status: pageStatus, error: pageStatus === 'failed' ? error : '' })
+      task.progress.processed = task.results.length
+      task.progress.succeeded = task.results.filter((r) => r.status === 'success').length
+      task.progress.failed = task.results.filter((r) => r.status === 'failed').length
+      task.meta = { ...meta, added }
+      await task.save()
+      // 某页失败后停止后续页抓取
+      if (pageStatus === 'failed') break
+    }
+
+    const current = await ImportTask.findById(taskId).select('status').lean()
+    if (current?.status !== 'cancelled') {
+      task.status = task.progress.failed > 0 ? 'failed' : 'completed'
+    }
+    task.meta = { ...meta, added }
+    await task.save()
+  } catch ({ message }) {
+    console.error('链接收集任务失败:', message)
+    task.status = 'failed'
+    task.meta = { ...(task.meta || {}), error: message }
+    await task.save()
+  }
+}
+
 // 浏览器抓图：加载指定 URL，截图并提取图片列表
 router.post('/browser', auth, checkRole(['admin']), async (req, res) => {
-  const { url, screenshot = true, extractImages = true } = req.body || {}
+  const { url, screenshot = true, extractImages = true, extractLinks = false, linkSelector = '' } = req.body || {}
   if (!url || String(url).trim().length === 0) {
     return res.status(400).json({ error: '请提供 URL' })
   }
@@ -972,7 +1103,9 @@ router.post('/browser', auth, checkRole(['admin']), async (req, res) => {
     const result = await browserSvc.default.fetchPage(url.trim(), {
       timeout: 30000,
       screenshot: Boolean(screenshot),
-      extractImages: Boolean(extractImages)
+      extractImages: Boolean(extractImages),
+      extractLinks: Boolean(extractLinks),
+      linkSelector: String(linkSelector || '')
     })
     res.json(result)
   } catch ({ message, status }) {

@@ -7,10 +7,10 @@ const importTaskSchema = new mongoose.Schema({
     trim: true,
     maxlength: 64
   },
-  // 任务类型：link=链接批量导入，web=网页图片导入
+  // 任务类型：link=链接批量导入，web=网页图片导入，collect=列表页链接收集
   type: {
     type: String,
-    enum: ['link', 'web'],
+    enum: ['link', 'web', 'collect'],
     default: 'link'
   },
   // 网页导入上下文：来源页、目标相册与可见性
@@ -23,13 +23,10 @@ const importTaskSchema = new mongoose.Schema({
     ref: 'User',
     default: null
   },
+  // 任务链接清单；collect 类型任务为空，由路由层对 link/web 类型强制非空
   links: {
     type: [String],
-    required: [true, '链接列表非空'],
-    validate: {
-      validator: (v) => Array.isArray(v) && v.length > 0 && v.length <= 200,
-      message: '请至少输入一个链接，单次最多 200 个'
-    }
+    default: []
   },
   status: {
     type: String,

@@ -32,7 +32,7 @@ const closeBrowser = async () => {
   }
 }
 
-const fetchPage = async (url, { timeout = 30000, settleTimeout = 12000, screenshot = true, extractImages = true } = {}) => {
+const fetchPage = async (url, { timeout = 30000, settleTimeout = 12000, screenshot = true, extractImages = true, extractLinks = false, linkSelector = '' } = {}) => {
   const b = await getBrowser()
   const context = await b.newContext({
     viewport: { width: 1440, height: 900 },
@@ -144,12 +144,53 @@ const fetchPage = async (url, { timeout = 30000, settleTimeout = 12000, screensh
             }
           })
           .filter(Boolean)
-          .slice(0, 100)
+          .slice(0, 1000)
       })
     }
 
+    let links = []
+    if (extractLinks) {
+      links = await page.evaluate((selector) => {
+        const EXCLUDE = /\/page\/\d+\/?$|\/category\/|\/tag\/|\/author\/|\/feed\/?$|(^|\/)wp-|\?[^#]*\b(paged|page)\b/i
+        const scope = selector
+          ? Array.from(document.querySelectorAll(selector))
+          : (() => {
+              const candidates = document.querySelectorAll('article a[href], .post a[href], main a[href], #content a[href]')
+              if (candidates.length) return Array.from(candidates)
+              return [document.body].filter(Boolean)
+            })()
+        const base = new URL(document.baseURI)
+        const seen = new Set()
+        const out = []
+        const push = (anchor) => {
+          const href = anchor.getAttribute('href')
+          if (!href) return
+          let u
+          try { u = new URL(href, document.baseURI) } catch { return }
+          if (!u.protocol.startsWith('http')) return
+          if (u.hostname !== base.hostname) return
+          if (u.href === base.href) return
+          if (u.pathname === '/') return
+          if (EXCLUDE.test(u.pathname + u.search)) return
+          if (seen.has(u.href)) return
+          const img = anchor.querySelector('img')
+          const text = (anchor.textContent || '').trim().replace(/\s+/g, ' ')
+          const alt = (img && img.getAttribute('alt') ? img.getAttribute('alt').trim() : '')
+          const title = (text || alt).slice(0, 200)
+          if (!title) return
+          seen.add(u.href)
+          out.push({ url: u.href, title })
+        }
+        scope.forEach((root) => {
+          if (root.tagName === 'A') push(root)
+          root.querySelectorAll && root.querySelectorAll('a[href]').forEach(push)
+        })
+        return out.slice(0, 200)
+      }, linkSelector || '')
+    }
+
     await page.close()
-    return { title, screenshot: screenshotData, images }
+    return { title, screenshot: screenshotData, images, links }
   } catch (e) {
     if (page) await page.close().catch(() => {})
     throw e

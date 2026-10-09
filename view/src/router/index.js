@@ -11,6 +11,7 @@ import users from '@/views/admin/Users.vue'
 import images from '@/views/admin/Images.vue'
 import config from '@/views/admin/Config.vue'
 import log from '@/views/admin/Logs.vue'
+import links from '@/views/admin/Links.vue'
 import resetpassword from '@/views/ResetPassword.vue'
 import settings from '@/views/Settings.vue'
 import { useUserStore } from '@/stores/user'
@@ -113,6 +114,11 @@ const routes = [
         path: 'logs',
         name: 'AdminLogs',
         component: log
+      },
+      {
+        path: 'links',
+        name: 'AdminLinks',
+        component: links
       },
       {
         path: 'invitecodes',
