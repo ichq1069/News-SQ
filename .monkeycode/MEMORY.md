@@ -86,7 +86,8 @@ Entries discovered by the Agent during task execution should follow this format:
   - nginx（宿主机）stb.wo58.cn 443 的 upstream 是 `http://127.0.0.1:25519`，因此 compose 里 app 端口可安全绑定 `127.0.0.1:25519:25519`；mongodb 的 `27017:27017` 宿主机映射已移除（曾全网监听且无认证，疑似删库攻击入口），容器重建不动 named volume
   - 库 `READ_ME_TO_RECOVER_YOUR_DATA`（collection `README`）是删库勒索标记残留，数据已在重建账号时恢复，库保留作取证
   - 每日备份：`/opt/stb/backup-mongo.sh`（mongodump 全库 --archive --gzip 到 /opt/stb/backups，不自动轮转），cron `/etc/cron.d/stb-mongo-backup` 每天 03:30；恢复用 `mongorestore --archive --gzip`
-  - zsh 陷阱：`UID`/`GID` 是只读特殊变量，脚本里赋值会报 bad math expression，用 USERID/GROUP_ID 等名字
+  - zsh 陷阱：`UID`/`GID` 是只读特殊变量，脚本里赋值会报 bad math expression，用 USERID/GROUP_ID 等名字；zsh 默认不对未加引号变量分词，`SSHP='-i key ...'` 后 `$SSHP` 会整串被当作单个参数（报 Identity file ... not accessible），ssh/scp 选项必须内联书写或用 `${=SSHP}`；反引号在双引号命令替换里仍会被 shell 执行（`python3 -c "含 `code` 的串"` 会把 code 当命令跑且串被污染），多行 Python 一律用 `<<'EOF'` heredoc
+  - 远端内联脚本陷阱：`ssh host 'docker exec ... node -e "..."'` 双引号内的 `$in`/`$set` 会被本地 shell 展开成空，须写 `\$in`/`\$set`；mongoose v8 原生 collection 查询里 `ObjectId(x)` 必须写 `new mongoose.Types.ObjectId(x)`（无 new 抛 TypeError）
 
 [Project Knowledge Entry]
 - Date: 2026-10-04
@@ -111,4 +112,37 @@ Entries discovered by the Agent during task execution should follow this format:
   - 本地集成测试可不依赖系统 mongod：二进制在 `/root/.cache/mongodb-binaries/`，直接 spawn（--port 27099 --dbpath 临时目录）+ TCP 探活即可；mongodb-memory-server 的 10s 启动超时在本环境不可靠
   - 集成测试 spawn 的 `node src/app.js` 收 SIGTERM 不退出，finally 必须 SIGKILL；否则残留进程占 25519，下一轮测试全 401「请先登录」
   - vite build 实测峰值约 2.0GiB（background_terminal memory_percent 至少设 30）；系统内存紧张时先杀旧 `pnpm dev`（vite dev server 约 715MB）
-  - 版本文件必须先 commit 再写 version.js/.buildver 再启动构建；与构建并行写版本号会污染 bundle，须重建
+  - 版本文件必须先 commit 再写 version.js/.buildver 再启动构建；与构建并行写版本号会污染 bundle，须重建；version.js 格式固定为 `export const APP_VERSION = '<sha>-<yymmddhhmmss>'`（单引号，导出名必须 APP_VERSION，改名会导致 vite build 报 not exported）
+
+[Project Knowledge Entry]
+- Date: 2026-10-10
+- Context: Discovered by Agent while 排查线上 ERR_HTTP2_PROTOCOL_ERROR 与访问缓慢
+- Category: Troubleshooting & Debugging
+- Instructions:
+  - stb.wo58.cn 的 nginx 站点配置在控制面板路径 `/www/server/panel/vhost/nginx/stb.wo58.cn.conf`（宝塔），upstream 为 `http://127.0.0.1:25519`；`nginx -T` 可 dump 全部 server 块，`nginx -t` 校验后 `nginx -s reload` 生效（改前先 cp 备份）
+  - 故障现象：CN 移动端（访问日志 User-Agent 为 iPhone/Edg 移动版，客户端 IP 如 49.93.249.18 为国内）访问所有 `/assets/*.js` 面包屑状态「挂起」、首屏 11s+，并与 `ERR_HTTP2_PROTOCOL_ERROR` 并存；服务端本身健康（load<1、内存充足、本地 curl 资产 7ms、经域名 220ms）
+  - 根因一：站点开了 HTTP/3（`listen 443 quic; http3 on;` + Alt-Svc 广播 h3 + `quic_gso on; quic_retry on`），国内移动网络常限速/阻断 UDP 443，Chrome 学到 h3 后尝试 QUIC 卡住→资产挂起
+  - 根因二：`ssl_early_data on`（TLS1.3 0-RTT）是 Chrome 报 `ERR_HTTP2_PROTOCOL_ERROR` 的已知诱因
+  - 修复：注释掉 `listen 443 quic`/`http3 on`/`quic_retry`/`quic_gso`，`ssl_early_data on`；Alt-Svc 改为 `add_header Alt-Svc "clear";` 主动让浏览器清除 h3；`ssl_protocols` 收为 TLSv1.2 TLSv1.3
+  - 性能：hash 资产原为 `cache-control: public, max-age=0`（每次访问重验），加 `location ^~ /assets/` 代理并 `proxy_hide_header Cache-Control` + `add_header Cache-Control "public, immutable, max-age=31536000"`；该机 nginx 1.30.4 无 brotli 模块（仅 gzip）
+  - 首屏主要体积集中在入口 `index-*.js`（2.5MB，gzip 后约 700KB），其余 chunk 均 <120KB；跨洲带宽是残余慢的主因，进一步优化需减包或上 CDN
+
+[Project Knowledge Entry]
+- Date: 2026-10-10
+- Context: Discovered by Agent while 排查 Google Photos 分享页「网页导入抓不到图片」
+- Category: Troubleshooting & Debugging
+- Instructions:
+  - `server/src` 改动无热重载：改完必须用 background_terminal 先 kill 旧的 `bash /tmp/opencode/dev_env.sh` 再重新拉起（mongod 数据在 /tmp/opencode/stb-mongo-dev 持久保留）；`services/browser.js` 是路由里动态 import 的，重启前旧代码一直生效，容易误判成「改了没用」
+  - 抓图链路调试入口是 `POST /api/parse/browser`（admin token 存 /tmp/opencode/admin_token.txt），返回 `{title, screenshot, images[]}`；复现页面问题用 /tmp/pw-install 的 playwright-core + chromium-1248，沿用服务端同款 UA/viewport（1440x900, Chrome/124 UA）
+  - 页面渲染形态决定提取方式：`img` 计数为 0 而带 `background-image` 的 div 有值时，说明站点用 CSS 背景图渲染（Google Photos 即如此）；同时看 `body.scrollHeight` 是否等于视口高度，等于则滚动发生在内部容器，窗口滚动完全无效
+  - Google 直链可用 `=wNNN-hNNN-...` 换 `=s0` 取原图（实测体积差 5~8 倍），该归一化统一在 `toOriginalImageUrl` 里做，`check-imported` 查询用归一化形态、回包还原成前端传入形态
+  - 该分享页抓取耗时 25~50s（跨境网络抖动），线上 nginx `proxy_read_timeout` 默认 60s，上线前需确认该超时或收紧 settleTimeout/滚动步数
+
+[Project Knowledge Entry]
+- Date: 2026-10-10
+- Context: Discovered by Agent while 开发 Google 相册登录态接入与预览渐进加载
+- Category: Troubleshooting & Debugging
+- Instructions:
+  - Playwright addCookies：url 与 path 互斥（同时给报 either url or path），domain 形态必须带 path；粘贴 Cookie 统一经 `parseCookieText` 归一（server/src/services/googleAuth.js），域名过滤要兼容仅带 url 形态的 Cookie
+  - 未登录访问 photos.google.com 约 7s 后被 JS 跳到 www.google.com/photos/about，登录态校验必须等跳转落定、以最终 hostname==photos.google.com 为准，2.5s 内判定会把假 Cookie 误判成有效
+  - 本环境访问 accounts.google.com 不稳定（goto 30s 超时或表单不渲染），账密登录只做如实报错的兜底，主路径是 Cookie 导入；回归脚本 /tmp/opencode/{test_gauth_e2e.mjs,ui_preview.mjs,cookie_echo_server.mjs}（回显服务 8098）

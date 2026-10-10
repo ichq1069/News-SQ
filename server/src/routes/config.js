@@ -8,6 +8,8 @@ import { checkRole } from '../middleware/checkRole.js'
 import { Config, SOURCE_TYPES } from '../models/Config.js'
 import { testStorageSource } from '../utils/storageTest.js'
 import { checkConnection, ensureDatabaseColumns, getNotionContext } from '../services/notion.js'
+import { encryptSecret, decryptSecret } from '../utils/crypto.js'
+import { parseCookieText, validateSession, loginWithPassword } from '../services/googleAuth.js'
 import sharp from 'sharp'
 import fs from 'fs/promises'
 
@@ -57,7 +59,8 @@ router.post('/config', auth, checkRole(['admin']), async (req, res) => {
   try {
     await Config.initialize()
     const config = await Config.findOne()
-    const { _id, __v, ...configWithoutId } = config.toObject()
+    // googlePhotos 凭据只经专用接口读写，通用配置读写不带出也不覆盖
+    const { _id, __v, googlePhotos, ...configWithoutId } = config.toObject()
     // 未落库过规则时展示内置默认，便于直接编辑
     if (!Array.isArray(configWithoutId.parse?.rules) || configWithoutId.parse.rules.length === 0) {
       configWithoutId.parse = { ...configWithoutId.parse, rules: DEFAULT_PARSE_RULES.map(r => ({ ...r })) }
@@ -168,6 +171,17 @@ router.put('/config', auth, checkRole(['admin']), async (req, res) => {
       const error = validateParseRules(body.parse.rules)
       if (error) {
         return res.status(400).json({ error })
+      }
+    }
+    if (body.upload) {
+      if (body.upload.phashThreshold !== undefined) {
+        const threshold = body.upload.phashThreshold
+        if (!Number.isInteger(threshold) || threshold < 0 || threshold > 64) {
+          return res.status(400).json({ error: '判重阈值需为 0-64 的整数' })
+        }
+      }
+      if (body.upload.dedupEnabled !== undefined && typeof body.upload.dedupEnabled !== 'boolean') {
+        return res.status(400).json({ error: '感知去重开关取值无效' })
       }
     }
     await Config.findOneAndUpdate({}, { $set: body }, { new: true, upsert: true })
@@ -302,6 +316,122 @@ router.post('/notion/create-columns', auth, checkRole(['admin']), async (req, re
     } catch (error) {
       res.status(502).json({ error: `创建属性列失败：${error.message}` })
     }
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// Google 相册接入配置（凭据加密存储，读取只回显状态）
+router.get('/google-photos-config', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const config = await Config.findOne()
+    const gp = config?.googlePhotos || {}
+    res.json({
+      enabled: !!gp.enabled,
+      mode: gp.mode === 'password' ? 'password' : 'cookie',
+      email: gp.email || '',
+      hasPassword: !!gp.password,
+      hasCookie: !!gp.cookieText,
+      cookieAt: gp.cookieAt || null,
+      status: gp.status || '',
+      lastError: gp.lastError || '',
+      lastLoginAt: gp.lastLoginAt || null
+    })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 保存 Google 相册基础配置（Cookie/密码密文落库）
+router.put('/google-photos-config', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { enabled, mode, email, password, cookieText } = req.body
+    const $set = {}
+    if (enabled !== undefined) $set['googlePhotos.enabled'] = !!enabled
+    if (mode !== undefined) {
+      if (!['cookie', 'password'].includes(mode)) {
+        return res.status(400).json({ error: '接入模式仅支持 cookie / password' })
+      }
+      $set['googlePhotos.mode'] = mode
+    }
+    if (email !== undefined) $set['googlePhotos.email'] = String(email || '').trim()
+    if (password !== undefined) {
+      const value = String(password)
+      if (value) $set['googlePhotos.password'] = encryptSecret(value)
+      else $set['googlePhotos.password'] = ''
+    }
+    if (cookieText !== undefined) {
+      const trimmed = String(cookieText || '').trim()
+      if (trimmed) {
+        const parsed = parseCookieText(trimmed)
+        if (parsed.error) return res.status(400).json({ error: parsed.error })
+        $set['googlePhotos.cookieText'] = encryptSecret(trimmed)
+        $set['googlePhotos.cookieAt'] = new Date()
+      } else {
+        $set['googlePhotos.cookieText'] = ''
+        $set['googlePhotos.cookieAt'] = null
+      }
+    }
+    if (Object.keys($set).length === 0) {
+      return res.status(400).json({ error: '没有可保存的配置项' })
+    }
+    await Config.findOneAndUpdate({}, { $set }, { upsert: true })
+    res.json({ message: 'Google 相册配置已保存' })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 测试登录态：cookie 模式校验 Cookie 可达性；password 模式走无头浏览器登录并保存会话
+router.post('/google-photos/test', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const body = req.body || {}
+    const config = await Config.findOne()
+    const gp = config?.googlePhotos || {}
+    const mode = ['cookie', 'password'].includes(body.mode)
+      ? body.mode
+      : (gp.mode === 'password' ? 'password' : 'cookie')
+    let result
+    if (mode === 'password') {
+      const email = String(body.email ?? gp.email ?? '').trim()
+      const password = body.password !== undefined ? String(body.password) : decryptSecret(gp.password || '')
+      result = await loginWithPassword({ email, password })
+      const $set = {
+        'googlePhotos.email': email,
+        'googlePhotos.status': result.status,
+        'googlePhotos.lastError': result.ok ? '' : result.error,
+        'googlePhotos.lastLoginAt': new Date()
+      }
+      if (result.ok) {
+        // 登录成功的会话即为可用 Cookie，落库后抓取与下载链路直接复用
+        $set['googlePhotos.cookieText'] = encryptSecret(JSON.stringify(result.cookies))
+        $set['googlePhotos.cookieAt'] = new Date()
+      } else if (password) {
+        $set['googlePhotos.password'] = encryptSecret(password)
+      }
+      await Config.findOneAndUpdate({}, { $set }, { upsert: true })
+    } else {
+      // cookie 模式：请求可携带新 Cookie，先解析入库再校验
+      const trimmed = String(body.cookieText ?? '').trim()
+      if (trimmed) {
+        const parsed = parseCookieText(trimmed)
+        if (parsed.error) return res.status(400).json({ error: parsed.error })
+        await Config.findOneAndUpdate({}, { $set: {
+          'googlePhotos.cookieText': encryptSecret(trimmed),
+          'googlePhotos.cookieAt': new Date()
+        } }, { upsert: true })
+      }
+      result = await validateSession()
+      await Config.findOneAndUpdate({}, { $set: {
+        'googlePhotos.status': result.status,
+        'googlePhotos.lastError': result.ok ? '' : result.error,
+        'googlePhotos.lastLoginAt': new Date()
+      } }, { upsert: true })
+    }
+    if (!result.ok) {
+      return res.status(400).json({ error: result.error, status: result.status })
+    }
+    res.json({ message: result.message || 'Google 相册登录态有效', status: 'ok' })
   } catch ({ message }) {
     res.status(500).json({ error: message })
   }

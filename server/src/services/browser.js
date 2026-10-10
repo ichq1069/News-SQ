@@ -1,3 +1,5 @@
+import { cookiesForFetch } from './googleAuth.js'
+
 let browser = null
 let browserPromise = null
 
@@ -38,6 +40,11 @@ const fetchPage = async (url, { timeout = 30000, settleTimeout = 12000, screensh
     viewport: { width: 1440, height: 900 },
     userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
   })
+  // Google 相册登录态：配置启用时注入匹配域名的 Cookie（私有相册抓取）
+  try {
+    const cookies = await cookiesForFetch(new URL(url).hostname)
+    if (cookies.length) await context.addCookies(cookies)
+  } catch { /* Cookie 配置异常不阻断抓取 */ }
   let page
   try {
     page = await context.newPage()
@@ -73,30 +80,28 @@ const fetchPage = async (url, { timeout = 30000, settleTimeout = 12000, screensh
 
     const title = await page.title().catch(() => '')
 
-    // 第二步：DOM 就绪后等待页面完成加载并触发懒加载，此步失败不致命（已有 DOM 可继续提取）
+    // 第二步：DOM 就绪后等待页面完成加载，此步失败不致命（已有 DOM 可继续提取）
     await page.waitForLoadState('networkidle', { timeout: settleTimeout }).catch(() => {})
     await page.waitForLoadState('load', { timeout: 5000 }).catch(() => {})
-    await page.evaluate(async () => {
-      const step = Math.max(400, Math.floor(window.innerHeight * 0.8))
-      const maxY = Math.min(document.body.scrollHeight || 0, 6000)
-      for (let y = 0; y <= maxY; y += step) {
-        window.scrollTo(0, y)
-        await new Promise((r) => setTimeout(r, 150))
-      }
-      window.scrollTo(0, 0)
-    }).catch(() => {})
-    await page.waitForTimeout(800)
-
-    let screenshotData = null
-    if (screenshot) {
-      const buf = await page.screenshot({ type: 'jpeg', quality: 60, fullPage: false })
-      screenshotData = 'data:image/jpeg;base64,' + buf.toString('base64')
-    }
 
     let images = []
     if (extractImages) {
-      images = await page.evaluate(() => {
+      // 滚动与收集放在同一次 evaluate：虚拟列表滚出视口即卸载，只在滚动结束后取一次会漏掉中段图片
+      images = await page.evaluate(async () => {
         const PLACEHOLDER = /placeholder|spacer|blank|loading|lazy[_-]?placeholder|transparent|1x1|blank\.gif|default\.gif|pixel/i
+        const seen = new Set()
+        const picked = []
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+        const add = (raw, alt, w, h) => {
+          if (!raw || picked.length >= 1000) return
+          let u
+          try { u = new URL(raw, document.baseURI) } catch { return }
+          if (!u.protocol.startsWith('http')) return
+          if (PLACEHOLDER.test(u.pathname)) return
+          if (seen.has(u.href)) return
+          seen.add(u.href)
+          picked.push({ src: u.href, alt: String(alt || '').slice(0, 200), width: w || 0, height: h || 0 })
+        }
         // 懒加载图（a3-lazy-load 等）真实链接在 data-src 系列属性，src 常为 1x1 占位——data-src 优先，逐个候选跳过占位图
         const pickSrc = (img) => {
           const candidates = []
@@ -109,43 +114,95 @@ const fetchPage = async (url, { timeout = 30000, settleTimeout = 12000, screensh
           const src = img.getAttribute('src')
           if (src) candidates.push(src)
           if (img.currentSrc) candidates.push(img.currentSrc)
-          for (const c of candidates) {
+          return candidates.find((c) => {
             try {
               const u = new URL(c, document.baseURI)
-              if (!u.protocol.startsWith('http')) continue
-              if (PLACEHOLDER.test(u.pathname)) continue
-              return u.href
-            } catch { continue }
-          }
-          return ''
+              return u.protocol.startsWith('http') && !PLACEHOLDER.test(u.pathname)
+            } catch { return false }
+          }) || ''
         }
-        const imgs = Array.from(document.querySelectorAll('img'))
-        const seen = new Set()
-        return imgs
-          .map((img) => {
+        const collect = () => {
+          // 1) 传统 <img>
+          document.querySelectorAll('img').forEach((img) => {
             const href = pickSrc(img)
-            if (!href || seen.has(href)) return null
-            seen.add(href)
+            if (!href) return
             // 尺寸过滤只对已渲染的真实图生效；懒加载未激活的图 naturalWidth 是占位尺寸，不可信，保留并记 0
             const renderedSrc = img.getAttribute('src') || ''
             let w = img.naturalWidth || 0
             let h = img.naturalHeight || 0
             if (renderedSrc && !PLACEHOLDER.test(renderedSrc)) {
-              if ((w === 1 && h === 1) || (w > 0 && w < 20 && h > 0 && h < 20)) return null
+              if ((w === 1 && h === 1) || (w > 0 && w < 20 && h > 0 && h < 20)) return
             } else {
               w = 0
               h = 0
             }
-            return {
-              src: href,
-              alt: (img.getAttribute('alt') || '').slice(0, 200),
-              width: w,
-              height: h
-            }
+            add(href, img.getAttribute('alt'), w, h)
           })
-          .filter(Boolean)
-          .slice(0, 1000)
+          // 2) CSS 背景图：Google Photos 等相册网格把缩略图画在 div 的 background-image 上，页面里一个 <img> 都没有
+          const nodes = document.body ? document.body.querySelectorAll('*') : []
+          let scanned = 0
+          for (const el of nodes) {
+            if (scanned++ > 15000 || picked.length >= 1000) break
+            let bg = ''
+            try { bg = getComputedStyle(el).backgroundImage } catch { continue }
+            if (!bg || bg === 'none' || !bg.includes('url(')) continue
+            const m = bg.match(/url\((['"]?)([^'")]+)\1\)/)
+            if (!m) continue
+            const rect = el.getBoundingClientRect()
+            // 背景图没有 naturalWidth，按渲染尺寸挡掉头像/logo/图标（Google 头像为 10~32px）
+            if (rect.width < 48 || rect.height < 48) continue
+            add(m[2], el.getAttribute('title') || el.getAttribute('aria-label'), Math.round(rect.width), Math.round(rect.height))
+          }
+        }
+        const stepSleep = 220
+        collect()
+        // 窗口滚动：传统整页滚动站点触发懒加载
+        const stepY = Math.max(400, Math.floor(window.innerHeight * 0.8))
+        for (let i = 0; i < 8; i++) {
+          if (window.scrollY + window.innerHeight >= (document.body.scrollHeight || 0) - 5) break
+          window.scrollBy(0, stepY)
+          await sleep(stepSleep)
+          collect()
+        }
+        window.scrollTo(0, 0)
+        // 内部滚动容器：SPA 内容区自己滚动时 body 高度不变，window 滚动无效
+        const scrollers = Array.from(document.querySelectorAll('body *')).filter((el) => {
+          const s = getComputedStyle(el)
+          return (s.overflowY === 'auto' || s.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 300 && el.clientHeight > 240
+        }).slice(0, 3)
+        for (const el of scrollers) {
+          const step = Math.max(300, Math.floor(el.clientHeight * 0.8))
+          for (let i = 0; i < 12; i++) {
+            if (el.scrollTop + el.clientHeight >= el.scrollHeight - 5) break
+            el.scrollTop += step
+            await sleep(stepSleep)
+            collect()
+          }
+          el.scrollTop = 0
+          await sleep(150)
+          collect()
+        }
+        return picked
       })
+    } else {
+      await page.evaluate(async () => {
+        const step = Math.max(400, Math.floor(window.innerHeight * 0.8))
+        const maxY = Math.min(document.body.scrollHeight || 0, 6000)
+        for (let y = 0; y <= maxY; y += step) {
+          window.scrollTo(0, y)
+          await new Promise((r) => setTimeout(r, 150))
+        }
+        window.scrollTo(0, 0)
+      }).catch(() => {})
+      await page.waitForTimeout(800)
+    }
+
+    await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {})
+
+    let screenshotData = null
+    if (screenshot) {
+      const buf = await page.screenshot({ type: 'jpeg', quality: 60, fullPage: false })
+      screenshotData = 'data:image/jpeg;base64,' + buf.toString('base64')
     }
 
     let links = []

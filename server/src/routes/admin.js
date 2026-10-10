@@ -27,6 +27,8 @@ import { LinkEntry } from '../models/LinkEntry.js'
 import { LinkSchedule } from '../models/LinkSchedule.js'
 import { attachCoverFallback } from '../utils/cover.js'
 import { getCaptureTime } from '../utils/exif.js'
+import { computePhash } from '../utils/phash.js'
+import { APP_VERSION } from '../version.js'
 import sharp from 'sharp'
 import fs from 'fs/promises'
 import path from 'path'
@@ -558,6 +560,82 @@ router.post('/images/backfill-captured-at', auth, checkRole(['admin']), async (r
   }
 })
 
+// 为缺少感知指纹的存量图片回填指纹；本地文件优先，缺失时回退远端副本，可重复执行
+router.post('/images/backfill-phash', auth, checkRole(['admin']), async (req, res) => {
+  const tmpRoot = path.join(os.tmpdir(), `stb-phash-${Date.now()}-${process.pid}`)
+  try {
+    await fs.mkdir(tmpRoot, { recursive: true })
+    const config = await Config.findOne()
+    const siteUrl = config?.site?.url
+    const cursor = Image.find({ phash: null, mediaType: { $ne: 'video' } })
+      .select('type filePath originalPath originalUrl url r2Url')
+      .lean()
+      .cursor()
+    let processed = 0
+    let fromLocal = 0
+    let fromRemote = 0
+    let skipped = 0
+    let failed = 0
+    let seq = 0
+    for await (const doc of cursor) {
+      let sourcePath = null
+      let sourceKind = 'local'
+      let tmpFile = null
+      try {
+        if (doc.type === 'local') {
+          for (const rel of [doc.originalPath, doc.filePath].filter(Boolean)) {
+            const local = path.join(process.cwd(), rel)
+            try {
+              await fs.access(local)
+              sourcePath = local
+              break
+            } catch { /* 当前副本缺失，尝试下一个 */ }
+          }
+        }
+        if (!sourcePath) {
+          const candidates = [doc.originalUrl, doc.url, doc.r2Url]
+            .map(value => absoluteUrl(siteUrl, value))
+            .filter(Boolean)
+          for (const remote of candidates) {
+            if (sourcePath) break
+            try {
+              const resp = await axios.get(remote, { responseType: 'stream', timeout: 20000, maxRedirects: 5 })
+              tmpFile = path.join(tmpRoot, `p${seq++}`)
+              await new Promise((resolve, reject) => {
+                const ws = createWriteStream(tmpFile)
+                resp.data.pipe(ws)
+                ws.on('finish', resolve)
+                ws.on('error', reject)
+                resp.data.on('error', reject)
+              })
+              sourcePath = tmpFile
+              sourceKind = 'remote'
+            } catch { /* 当前副本不可达，尝试下一个副本地址 */ }
+          }
+        }
+        if (!sourcePath) {
+          skipped++
+          continue
+        }
+        const phash = await computePhash(sourcePath)
+        await Image.updateOne({ _id: doc._id }, { $set: { phash } })
+        processed++
+        if (sourceKind === 'remote') fromRemote++
+        else fromLocal++
+      } catch {
+        failed++
+      } finally {
+        if (tmpFile) await fs.unlink(tmpFile).catch(() => {})
+      }
+    }
+    res.json({ processed, fromLocal, fromRemote, skipped, failed })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  } finally {
+    fs.rm(tmpRoot, { recursive: true, force: true }).catch(() => {})
+  }
+})
+
 // 单张图片推送 Notion
 router.post('/images/:id/push-notion', auth, checkRole(['admin']), async (req, res) => {
   try {
@@ -782,6 +860,10 @@ router.post('/stats', auth, checkRole(['admin']), async (req, res) => {
         }
       ],
       system: [
+        {
+          name: '版本号',
+          value: APP_VERSION
+        },
         {
           name: '操作系统',
           value: `${osInfo.type} ${osInfo.release}`

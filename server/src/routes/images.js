@@ -2,6 +2,7 @@ import express from 'express'
 import multer from 'multer'
 import path from 'path'
 import sharp from 'sharp'
+import jwt from 'jsonwebtoken'
 import { User } from '../models/User.js'
 import { auth } from '../middleware/auth.js'
 import { Image } from '../models/Image.js'
@@ -25,10 +26,14 @@ import {
 } from '../utils/security.js'
 import { resolveStorage } from '../utils/storage.js'
 import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
-import { assertTagsLimit } from '../utils/tags.js'
+import { computePhash, findPhashDuplicate } from '../utils/phash.js'
+import { assertTagsLimit, sanitizeTags } from '../utils/tags.js'
 import { autoPush } from '../services/notion.js'
 import { getCaptureTime } from '../utils/exif.js'
 import { getVideoMeta, VIDEO_EXTENSIONS } from '../utils/videoMeta.js'
+import AdmZip from 'adm-zip'
+import { ZipImportJob } from '../models/ZipImportJob.js'
+import { enqueueZipJob } from '../services/zipImportQueue.js'
 
 const router = express.Router()
 
@@ -485,12 +490,38 @@ export const uploadImageToStorage = async (file, req, isuser) => {
       // 删除上传的图片
       await fs.unlink(file.path)
       // 秒传命中本人图片时写入相册归属
-      if (albumId && existingImage.user && String(existingImage.user) === String(req.user._id)) {
+      if (albumId && existingImage.user && String(existingImage.user) === String(req.user?._id)) {
         existingImage.album = albumId
         await existingImage.save()
       }
-      // 返回已上传图片的信息
-      return existingImage.toObject()
+      // 返回已上传图片的信息（dedup: 'md5' 供导入队列区分秒传与新入库）
+      return { ...existingImage.toObject(), dedup: 'md5' }
+    }
+    // 感知指纹去重：图片始终计算指纹入库，比对受开关与阈值控制
+    let phash = null
+    if (!isVideo) {
+      try {
+        phash = await computePhash(file.path)
+      } catch {
+        // 指纹计算失败时放弃感知信息，上传流程继续
+        phash = null
+      }
+      if (phash && upload.dedupEnabled !== false) {
+        try {
+          const threshold = Number.isInteger(upload.phashThreshold) ? upload.phashThreshold : 4
+          const nearDuplicate = await findPhashDuplicate(phash, threshold)
+          if (nearDuplicate) {
+            await fs.unlink(file.path)
+            if (albumId && nearDuplicate.user && String(nearDuplicate.user) === String(req.user?._id)) {
+              nearDuplicate.album = albumId
+              await nearDuplicate.save()
+            }
+            return { ...nearDuplicate.toObject(), dedup: 'phash' }
+          }
+        } catch {
+          // 比对失败时跳过感知判重，上传流程继续
+        }
+      }
     }
     // 视频文件跳过图片处理链，直接走视频入库流程
     if (isVideo) {
@@ -810,6 +841,7 @@ export const uploadImageToStorage = async (file, req, isuser) => {
       filename: processedFilename,
       mediaType: 'image',
       capturedAt,
+      phash,
       originalUrl,
       originalPath,
       originalFilename,
@@ -898,6 +930,161 @@ router.post('/tourist/upload', upload.single('image'), checkIpWhitelist, checkDa
       }
     }
     return res.status(400).json({ error: message })
+  }
+})
+
+// 压缩包导入：multer 落盘至 uploads/tmp/zip-import/<token>.zip
+const zipUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => {
+      const dir = path.join('uploads', 'tmp', 'zip-import')
+      fs.mkdir(dir, { recursive: true })
+        .then(() => cb(null, dir))
+        .catch(cb)
+    },
+    filename: (req, file, cb) => {
+      const token = crypto.randomBytes(16).toString('hex')
+      req.zipToken = token
+      cb(null, `${token}.zip`)
+    }
+  }),
+  limits: { fileSize: (Number(process.env.ZIP_IMPORT_MAX_ZIP_MB) || 2048) * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (path.extname(file.originalname).toLowerCase() !== '.zip') {
+      return cb(new Error('仅支持 .zip 压缩包'))
+    }
+    cb(null, true)
+  }
+})
+
+const cleanupZipFile = (file) => {
+  if (file?.path) fs.unlink(file.path).catch(() => {})
+}
+
+const handleZipSubmit = async (req, res, isuser) => {
+  if (!req.file) return res.status(400).json({ error: '请选择压缩包文件' })
+  try {
+    // 同用户（游客按 IP）活动任务互斥
+    const activeFilter = isuser
+      ? { user: req.user._id, status: { $in: ['pending', 'processing'] } }
+      : { tourist: true, ip: resolveClientIp(req), status: { $in: ['pending', 'processing'] } }
+    const active = await ZipImportJob.findOne(activeFilter).select('token')
+    if (active) {
+      cleanupZipFile(req.file)
+      return res.status(409).json({ error: '已有导入任务正在进行中', duplicateActive: active.token })
+    }
+
+    const { site, upload } = await Config.findOne()
+    const allowedFormats = new Set(
+      (upload.allowedFormats || []).map(value => String(value).toLowerCase().replace(/^\./, ''))
+    )
+    // 结构校验：压缩包可读、条目数与解压总量上限
+    let entries
+    try {
+      entries = new AdmZip(req.file.path).getEntries().filter(entry => !entry.isDirectory)
+    } catch ({ message }) {
+      cleanupZipFile(req.file)
+      return res.status(400).json({ error: `压缩包损坏或格式不正确：${message}` })
+    }
+    const maxEntries = Number(process.env.ZIP_IMPORT_MAX_ENTRIES) || 10000
+    if (entries.length > maxEntries) {
+      cleanupZipFile(req.file)
+      return res.status(400).json({ error: `压缩包条目数超过上限 ${maxEntries}` })
+    }
+    const maxTotalBytes = (Number(process.env.ZIP_IMPORT_MAX_TOTAL_MB) || 2048) * 1024 * 1024
+    const totalBytes = entries.reduce((sum, entry) => sum + (entry.header?.size || 0), 0)
+    if (totalBytes > maxTotalBytes) {
+      cleanupZipFile(req.file)
+      return res.status(400).json({ error: `压缩包解压后数据量超过上限 ${Math.floor(maxTotalBytes / (1024 * 1024))}MB` })
+    }
+    const importable = entries.filter(entry => {
+      const ext = path.extname(entry.entryName).toLowerCase().slice(1)
+      return allowedFormats.has(ext) && !VIDEO_EXTENSIONS.has(ext)
+    })
+    if (importable.length === 0) {
+      cleanupZipFile(req.file)
+      return res.status(400).json({ error: '压缩包内没有可导入的图片' })
+    }
+
+    const { albumId, email } = req.body
+    // 游客上传到相册：校验相册开关与上传邮箱（与单图游客上传一致）
+    if (albumId && !isuser) {
+      const album = await Album.findById(albumId)
+      if (!album || !album.allowTouristUpload) {
+        cleanupZipFile(req.file)
+        return res.status(403).json({ error: '该相册不允许游客上传' })
+      }
+      if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(email))) {
+        cleanupZipFile(req.file)
+        return res.status(400).json({ error: '请填写正确的上传邮箱' })
+      }
+    }
+
+    const job = new ZipImportJob({
+      token: req.zipToken,
+      status: 'pending',
+      user: isuser ? req.user._id : null,
+      tourist: !isuser,
+      ip: resolveClientIp(req),
+      email: isuser ? '' : String(email || ''),
+      albumId: albumId || null,
+      isPublic: String(req.body?.isPublic ?? 'true').toLowerCase() !== 'false',
+      tags: sanitizeTags(req.body?.tags),
+      zipPath: req.file.path,
+      total: importable.length
+    })
+    await job.save()
+    enqueueZipJob(job.token)
+    res.status(202).json({ token: job.token, total: job.total })
+  } catch ({ message }) {
+    cleanupZipFile(req.file)
+    res.status(400).json({ error: message })
+  }
+}
+
+// 用户提交压缩包导入
+router.post('/upload/zip', auth, zipUpload.single('zip'), checkIpWhitelist, checkDailyLimit, async (req, res) => {
+  await handleZipSubmit(req, res, true)
+})
+
+// 游客提交压缩包导入
+router.post('/tourist/upload/zip', zipUpload.single('zip'), checkIpWhitelist, checkDailyLimit, async (req, res) => {
+  await handleZipSubmit(req, res, false)
+})
+
+// 导入进度查询：登录者凭归属校验，游客凭 token 校验
+const attachUserIfPresent = async (req, res, next) => {
+  try {
+    const raw = req.header('Authorization')?.replace('Bearer ', '')
+    if (raw) {
+      const decoded = jwt.verify(raw, process.env.JWT_SECRET)
+      const user = await User.findById(decoded.userId)
+      if (user) req.user = user
+    }
+  } catch {
+    // 无有效登录态时按游客处理，由任务归属继续校验
+  }
+  next()
+}
+
+router.get('/upload/zip/:token', attachUserIfPresent, async (req, res) => {
+  try {
+    const job = await ZipImportJob.findOne({ token: req.params.token })
+      .select('status total processed counts errors failureReason user tourist createdAt updatedAt')
+    if (!job) return res.status(404).json({ error: '导入任务不存在' })
+    if (req.user && job.user && String(job.user) !== String(req.user._id)) {
+      return res.status(403).json({ error: '无权查看该导入任务' })
+    }
+    res.json({
+      status: job.status,
+      total: job.total,
+      processed: job.processed,
+      counts: job.counts,
+      errors: job.errors,
+      failureReason: job.failureReason
+    })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
   }
 })
 

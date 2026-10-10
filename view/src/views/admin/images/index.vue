@@ -497,7 +497,10 @@ const copyFieldDefs: Array<{ key: string; label: string; get: (row: ImageRow) =>
   { key: 'main', label: '主文件', get: row => row.url },
   { key: 'original', label: '原图副本', get: row => row.originalUrl },
   { key: 'r2', label: 'R2 副本', get: row => row.r2Url },
-  { key: 'telegram', label: 'Telegram 直链', get: row => row.telegramUrl }
+  { key: 'telegram', label: 'Telegram 直链', get: row => row.telegramUrl },
+  // 网页/链接导入的图片才会带 originUrl，上传图片无此字段，按非空自动隐藏
+  { key: 'origin', label: '图片原始链接', get: row => row.originUrl },
+  { key: 'sourcePage', label: '来源网页链接', get: row => row.sourcePageUrl }
 ];
 
 const copyOptionsFor = (row: ImageRow) =>

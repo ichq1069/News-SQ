@@ -534,6 +534,21 @@
               </NSpace>
               <p>为缺少拍摄时间的存量图片解析 EXIF，本地文件缺失时回退上传时间</p>
             </NFormItem>
+            <NFormItem label="感知去重">
+              <NSwitch v-model:value="formState.upload.dedupEnabled" checked-children="启用" unchecked-children="禁用" />
+              <p>上传新图片时按感知指纹与全库比对，距离不超过阈值则直接复用既有图片（MD5 精确去重始终生效）</p>
+            </NFormItem>
+            <NFormItem label="判重阈值(0-64)">
+              <NInputNumber v-model:value="formState.upload.phashThreshold" :min="0" :max="64" />
+              <p>值越小判定越严格，0 表示指纹完全一致才判重，建议 2-4</p>
+            </NFormItem>
+            <NFormItem label="感知指纹回填">
+              <NSpace align="center">
+                <NButton :loading="phashBackfilling" @click="handleBackfillPhash">回填历史指纹</NButton>
+                <span v-if="phashBackfillMsg" class="proxy-hint">{{ phashBackfillMsg }}</span>
+              </NSpace>
+              <p>为缺少指纹的存量图片计算感知指纹，使其可参与新上传的判重比对</p>
+            </NFormItem>
             <NFormItem label="最大文件大小(MB)">
               <NInputNumber v-model:value="formState.upload.maxSize" :min="1" :max="100" />
             </NFormItem>
@@ -751,6 +766,52 @@
                   {{ notionState.lastCheckOk ? '（通过）' : notionState.lastCheckOk === false ? `（失败：${notionState.lastCheckError}）` : '（未校验）' }}
                 </div>
                 <div v-if="notionState.hasToken" class="proxy-hint">当前 Token：{{ notionState.tokenMasked }}</div>
+              </div>
+            </NSpin>
+          </NCollapseItem>
+
+          <NCollapseItem title="Google 相册登录态" name="12">
+            <NSpin :show="gpLoading">
+              <div v-if="gpState">
+                <p class="parse-hint">
+                  抓取私有相册与原图下载需要登录态。推荐在自己的浏览器登录 Google 后导出 Cookie（cookies.txt 或 JSON）粘贴保存；账密登录为兜底，可能触发人机验证。
+                </p>
+                <NFormItem label="接入模式">
+                  <NSelect :value="gpState.mode" :options="gpModeOptions" style="width: 240px" @update:value="(v: string) => (gpState.mode = v)" />
+                </NFormItem>
+                <NFormItem label="Google 账号">
+                  <NInput v-model:value="gpState.email" placeholder="xxx@gmail.com" />
+                </NFormItem>
+                <NFormItem v-if="gpState.mode === 'password'" label="账号密码">
+                  <NInput v-model:value="gpState.password" type="password" show-password-on="click" placeholder="已保存时留空保持不变" />
+                </NFormItem>
+                <NFormItem v-else label="Cookie">
+                  <NInput
+                    v-model:value="gpState.cookieText"
+                    type="textarea"
+                    :rows="5"
+                    placeholder="粘贴浏览器导出的 cookies.txt 或 JSON 内容（已保存时留空保持不变）"
+                  />
+                </NFormItem>
+                <NFormItem label="启用注入">
+                  <NSwitch v-model:value="gpState.enabled" checked-children="启用" unchecked-children="禁用" />
+                  <span class="proxy-hint">启用后抓取网页、下载 Google 图片时携带登录态</span>
+                </NFormItem>
+                <div class="proxy-actions">
+                  <NButton type="primary" @click="saveGooglePhotos">保存</NButton>
+                  <NButton :loading="gpTesting" @click="testGooglePhotos">测试登录态</NButton>
+                  <NButton tag="a" href="https://accounts.google.com" target="_blank" rel="noopener noreferrer">打开 Google 登录页</NButton>
+                  <span class="proxy-hint">{{ gpMsg }}</span>
+                </div>
+                <div class="proxy-hint">
+                  状态：{{ gpStatusLabel }}
+                  <template v-if="gpState.lastLoginAt">（{{ formatDate(gpState.lastLoginAt) }}）</template>
+                </div>
+                <div v-if="gpState.lastError" class="proxy-hint">{{ gpState.lastError }}</div>
+                <div v-if="gpState.hasCookie" class="proxy-hint">
+                  已保存 Cookie<template v-if="gpState.cookieAt">：{{ formatDate(gpState.cookieAt) }}</template>
+                </div>
+                <div v-if="gpState.mode === 'password' && gpState.hasPassword" class="proxy-hint">已保存密码</div>
               </div>
             </NSpin>
           </NCollapseItem>
@@ -1094,6 +1155,23 @@ const handleBackfillCapturedAt = async () => {
   }
 };
 
+const phashBackfilling = ref(false);
+const phashBackfillMsg = ref('');
+const handleBackfillPhash = async () => {
+  phashBackfilling.value = true;
+  phashBackfillMsg.value = '';
+  try {
+    const { data } = await axios.post('/api/admin/images/backfill-phash', {}, { timeout: 600000 });
+    phashBackfillMsg.value = `完成：回填 ${data.processed} 张（本地 ${data.fromLocal}，远端 ${data.fromRemote}），跳过无源文件 ${data.skipped} 张，失败 ${data.failed} 张`;
+    message.success(phashBackfillMsg.value);
+  } catch (error: any) {
+    phashBackfillMsg.value = error.response?.data?.error || '回填失败';
+    message.error(phashBackfillMsg.value);
+  } finally {
+    phashBackfilling.value = false;
+  }
+};
+
 const NOTION_COLUMNS = [
   { name: '文件名', type: 'Title（标题）', source: '图片文件名' },
   { name: '文件', type: 'Files（文件）', source: 'Notion 源图片文件，存储源必需' },
@@ -1190,6 +1268,83 @@ const copyNotionGuide = async () => {
   }
 };
 
+const gpState = ref<any>(null);
+const gpLoading = ref(false);
+const gpTesting = ref(false);
+const gpMsg = ref('');
+
+const gpModeOptions = [
+  { label: 'Cookie 导入（推荐）', value: 'cookie' },
+  { label: '账密自动登录（兜底）', value: 'password' }
+];
+
+const gpStatusLabel = computed(() => {
+  const status = gpState.value?.status || '';
+  const map: Record<string, string> = {
+    ok: '有效',
+    invalid: 'Cookie 失效',
+    challenge: '需要人机验证',
+    login_failed: '登录失败'
+  };
+  return map[status] || '未测试';
+});
+
+const loadGooglePhotos = async () => {
+  gpLoading.value = true;
+  try {
+    const { data } = await axios.get('/api/admin/google-photos-config');
+    gpState.value = { password: '', cookieText: '', ...data };
+  } catch {
+    message.error('获取 Google 相册配置失败');
+  } finally {
+    gpLoading.value = false;
+  }
+};
+
+const gpPayload = () => {
+  const state = gpState.value;
+  const payload: Record<string, unknown> = { mode: state.mode, email: state.email || '' };
+  if (state.mode === 'password') {
+    if (state.password) payload.password = state.password;
+  } else if (String(state.cookieText || '').trim()) {
+    payload.cookieText = state.cookieText;
+  }
+  return payload;
+};
+
+const saveGooglePhotos = async () => {
+  gpLoading.value = true;
+  gpMsg.value = '';
+  try {
+    const payload = { enabled: !!gpState.value.enabled, ...gpPayload() };
+    const { data } = await axios.put('/api/admin/google-photos-config', payload);
+    gpMsg.value = data.message;
+    message.success(data.message);
+    await loadGooglePhotos();
+  } catch (error: any) {
+    gpMsg.value = error.response?.data?.error || '保存失败';
+    message.error(gpMsg.value);
+  } finally {
+    gpLoading.value = false;
+  }
+};
+
+const testGooglePhotos = async () => {
+  gpTesting.value = true;
+  gpMsg.value = '';
+  try {
+    const { data } = await axios.post('/api/admin/google-photos/test', gpPayload(), { timeout: 70000 });
+    gpMsg.value = data.message || '登录态有效';
+    message.success(gpMsg.value);
+    await loadGooglePhotos();
+  } catch (error: any) {
+    gpMsg.value = error.response?.data?.error || '测试失败';
+    message.error(gpMsg.value);
+  } finally {
+    gpTesting.value = false;
+  }
+};
+
 const handleSubmit = async () => {
   submitting.value = true;
   try {
@@ -1223,6 +1378,7 @@ onMounted(() => {
   fetchConfig();
   loadProxy();
   loadNotion();
+  loadGooglePhotos();
 });
 </script>
 

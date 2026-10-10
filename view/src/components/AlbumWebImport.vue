@@ -53,7 +53,17 @@
           @click="toggle(i)"
         >
           <template v-if="!img.loadError">
-            <img :src="img.src" loading="lazy" alt="" @error="img.loadError = true" />
+            <img
+              :src="img.src"
+              v-fullsrc="{
+                thumb: img.src,
+                full: toOriginalImageUrl(img.src),
+                onLoaded: (w, h) => onFullLoaded(i, w, h)
+              }"
+              loading="lazy"
+              alt=""
+              @error="img.loadError = true"
+            />
           </template>
           <div v-else class="wi-placeholder">预览失败<br />仍可导入</div>
           <span class="wi-dim">{{ img.width || '?' }}x{{ img.height || '?' }}</span>
@@ -110,6 +120,7 @@ import { ref, computed, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { CheckOutlined } from '@ant-design/icons-vue'
 import { useUserStore } from '@/stores/user'
+import { toOriginalImageUrl } from '@/stores/url'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -284,6 +295,52 @@ const fetchPage = async () => {
   } finally {
     fetching.value = false
   }
+}
+
+// 预览先用页面缩略图秒开，进入视口后换载原图；原图失败回退缩略图，不触发占位
+const vFullsrc = {
+  mounted(el, binding) {
+    const { thumb, full } = binding.value || {}
+    if (!full || !thumb || full === thumb) return
+    el.dataset.srcState = 'thumb'
+    const onError = (e) => {
+      if (el.dataset.srcState !== 'full') return
+      e.stopImmediatePropagation()
+      el.dataset.srcState = 'thumb'
+      el.src = thumb
+    }
+    // capture 阶段先于模板 @error：原图失败回退缩略图，不冒泡成 loadError 占位
+    el.addEventListener('error', onError, true)
+    const onLoad = () => {
+      if (el.dataset.srcState !== 'full') return
+      const { onLoaded } = binding.value || {}
+      if (onLoaded) onLoaded(el.naturalWidth, el.naturalHeight)
+    }
+    el.addEventListener('load', onLoad)
+    const io = new IntersectionObserver((entries) => {
+      if (!entries.some((en) => en.isIntersecting)) return
+      io.disconnect()
+      el.dataset.srcState = 'full'
+      el.src = full
+    }, { rootMargin: '400px 0px' })
+    io.observe(el)
+    el.fullsrcCleanup = () => {
+      io.disconnect()
+      el.removeEventListener('error', onError, true)
+      el.removeEventListener('load', onLoad)
+    }
+  },
+  unmounted(el) {
+    if (el.fullsrcCleanup) el.fullsrcCleanup()
+  }
+}
+
+// 原图加载完成后把尺寸标注更新为真实像素
+const onFullLoaded = (i, w, h) => {
+  const item = images.value[i]
+  if (!item || !w || !h) return
+  item.width = w
+  item.height = h
 }
 
 const toggle = (i) => {

@@ -180,6 +180,7 @@ onMounted(async () => {
   }
   checkParseEnabled();
   fetchAdminSources();
+  await resumeZipJob();
 });
 
 watch(
@@ -520,6 +521,9 @@ const uploadImage = async (file: File, onProgress?: (p: { percent: number }) => 
   } as AxiosRequestConfig);
   images.value.unshift(data);
   onUploadSuccess(data.filename, resolveImageUrl(config?.site?.url as string, data.url));
+  if (data?.dedup === 'phash') {
+    window.$message?.info('检测到相似图片已存在，已复用既有图片');
+  }
   return data as UploadResponse;
 };
 
@@ -570,6 +574,162 @@ const removeFile = (file: FileItem) => {
 // 清空列表
 const clearList = () => {
   fileList.value = fileList.value.filter(f => f.status === 'success' || f.status === 'error');
+};
+
+// ===== 压缩包异步导入 =====
+const zipFileRef = ref<HTMLInputElement | null>(null);
+const zipImportToken = ref<string | null>(null);
+type ZipJobStatus = 'pending' | 'processing' | 'done' | 'failed';
+const zipImportStatus = ref<ZipJobStatus>('pending');
+const zipImportTotal = ref(0);
+const zipImportProcessed = ref(0);
+const zipImportCounts = ref<Record<string, number>>({});
+const zipImportFailureReason = ref('');
+const zipImportErrors = ref<string[]>([]);
+let zipImportTimer: ReturnType<typeof setInterval> | null = null;
+
+const zipImportVisible = computed(() => !!zipImportToken.value);
+const zipImportPercent = computed(() =>
+  zipImportTotal.value ? Math.round((zipImportProcessed.value / zipImportTotal.value) * 100) : 0
+);
+const zipImportStatusText = computed(() => {
+  switch (zipImportStatus.value) {
+    case 'pending': return '等待中';
+    case 'processing': return `处理中 ${zipImportProcessed.value}/${zipImportTotal.value}`;
+    case 'done': return '导入完成';
+    case 'failed': return '导入失败';
+  }
+});
+const zipProgressStatus = computed(() => {
+  if (zipImportStatus.value === 'done') return 'success';
+  if (zipImportStatus.value === 'failed') return 'error';
+  return 'info';
+});
+const zipTagType = computed(() => {
+  if (zipImportStatus.value === 'done') return 'success';
+  if (zipImportStatus.value === 'failed') return 'error';
+  return 'info';
+});
+
+const stopZipPolling = () => {
+  if (zipImportTimer) {
+    clearInterval(zipImportTimer);
+    zipImportTimer = null;
+  }
+};
+
+const showZipSummary = () => {
+  const c = zipImportCounts.value;
+  const parts: string[] = [];
+  if (c.imported) parts.push(`成功导入 ${c.imported} 个`);
+  if (c.md5Hits) parts.push(`MD5 秒传 ${c.md5Hits} 个`);
+  if (c.phashHits) parts.push(`感知去重 ${c.phashHits} 个`);
+  if (c.skippedNonImage) parts.push(`跳过非图片 ${c.skippedNonImage} 个`);
+  if (c.skippedTooLarge) parts.push(`跳过超限 ${c.skippedTooLarge} 个`);
+  if (c.skippedUnsafe) parts.push(`跳过不安全路径 ${c.skippedUnsafe} 个`);
+  if (c.failed) parts.push(`失败 ${c.failed} 个`);
+  if (zipImportStatus.value === 'done') {
+    const msg = parts.length ? `压缩包导入完成：${parts.join('，')}` : '压缩包导入完成，无新增图片';
+    window.$message?.success(msg);
+  } else {
+    window.$message?.error(zipImportFailureReason.value || '导入失败');
+  }
+};
+
+const applyZipJob = (data: any) => {
+  // 轮询接口不回传 token，仅在提交/恢复响应带 token 时更新，避免清空导致进度卡消失
+  if (data.token) zipImportToken.value = data.token;
+  zipImportTotal.value = data.total || 0;
+  zipImportProcessed.value = data.processed || 0;
+  zipImportCounts.value = data.counts || {};
+  zipImportFailureReason.value = data.failureReason || '';
+  zipImportErrors.value = Array.isArray(data.errors) ? data.errors.slice(0, 50) : [];
+  zipImportStatus.value = data.status;
+  if (data.status === 'done' || data.status === 'failed') {
+    stopZipPolling();
+    if (typeof window !== 'undefined') sessionStorage.removeItem('zipImportToken');
+    showZipSummary();
+  }
+};
+
+const pollZipJob = async () => {
+  if (!zipImportToken.value) return;
+  try {
+    const { data } = await axios.get(`/api/upload/zip/${zipImportToken.value}`);
+    applyZipJob(data);
+  } catch {
+    // 404/403 不中断轮询，等待终态或超时
+  }
+};
+
+const startZipPolling = () => {
+  stopZipPolling();
+  pollZipJob();
+  zipImportTimer = setInterval(() => { pollZipJob(); }, 1500);
+};
+
+const openZipPicker = () => {
+  zipFileRef.value?.click();
+};
+
+const onZipChange = async (e: Event) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files && input.files[0];
+  input.value = ''; // 允许重复选择同一文件
+  if (!file) return;
+  if (!/\.zip$/i.test(file.name)) {
+    window.$message?.error('请选择 .zip 压缩包');
+    return;
+  }
+  const { config, token } = userStore;
+  const formData = new FormData();
+  formData.append('zip', file);
+  if (uploadAlbumId.value) formData.append('albumId', uploadAlbumId.value);
+  if (!userStore.token && uploadEmail.value) formData.append('email', uploadEmail.value);
+  formData.append('isPublic', String(uploadIsPublic.value));
+  const isTourist = config?.site?.anonymousUpload && !token ? '/api/tourist/upload/zip' : '/api/upload/zip';
+  try {
+    const { data, status } = await axios.post(isTourist, formData, {
+      timeout: 120000,
+      allowConcurrent: true
+    } as AxiosRequestConfig);
+    if (status === 202 || status === 201) {
+      applyZipJob(data);
+      if (typeof window !== 'undefined') sessionStorage.setItem('zipImportToken', data.token);
+      startZipPolling();
+      window.$message?.success('已提交压缩包，正在后台导入…');
+    }
+  } catch (error: any) {
+    const payload = error.response?.data;
+    const respStatus = error.response?.status;
+    if (respStatus === 409 && payload?.duplicateActive) {
+      // 已有进行中的任务，恢复轮询
+      zipImportToken.value = payload.duplicateActive;
+      if (typeof window !== 'undefined') sessionStorage.setItem('zipImportToken', payload.duplicateActive);
+      startZipPolling();
+      window.$message?.warning('已恢复进行中的导入任务');
+    } else if (respStatus === 403) {
+      window.$message?.error(payload?.error || '无权限');
+    } else {
+      window.$message?.error(payload?.error || '提交失败');
+    }
+  }
+};
+
+// 恢复进行中的导入任务
+const resumeZipJob = async () => {
+  if (typeof window === 'undefined') return;
+  const token = sessionStorage.getItem('zipImportToken');
+  if (!token) return;
+  try {
+    const { data } = await axios.get(`/api/upload/zip/${token}`);
+    applyZipJob(data);
+    if (zipImportStatus.value === 'pending' || zipImportStatus.value === 'processing') {
+      startZipPolling();
+    }
+  } catch {
+    sessionStorage.removeItem('zipImportToken');
+  }
 };
 
 // 复制单个链接
@@ -648,11 +808,43 @@ function onTagsChange(value: string[]) {
           :accept="formats"
           @change="onInputChange"
         />
+        <div class="zip-import-row">
+          <input
+            ref="zipFileRef"
+            type="file"
+            hidden
+            accept=".zip"
+            @change="onZipChange"
+          />
+          <NButton @click="openZipPicker">
+            <CloudUploadOutlined /> 导入压缩包
+          </NButton>
+        </div>
       </div>
       <div v-else class="upload-guest-disabled">
         <p class="dropzone-text">游客上传已关闭，请登录后上传</p>
         <NButton type="primary" @click="loginPrompt">登录后上传</NButton>
       </div>
+      <NCard v-if="zipImportVisible" class="zip-import-card" size="small">
+        <div class="zip-import-head">
+          <span>压缩包导入</span>
+          <NTag :type="zipTagType">{{ zipImportStatusText }}</NTag>
+        </div>
+        <NProgress :percent="zipImportPercent" :status="zipProgressStatus" />
+        <div class="zip-import-counts">
+          <span v-if="zipImportCounts.imported">成功 {{ zipImportCounts.imported }}</span>
+          <span v-if="zipImportCounts.md5Hits">秒传 {{ zipImportCounts.md5Hits }}</span>
+          <span v-if="zipImportCounts.phashHits">去重 {{ zipImportCounts.phashHits }}</span>
+          <span v-if="zipImportCounts.skippedNonImage">非图片 {{ zipImportCounts.skippedNonImage }}</span>
+          <span v-if="zipImportCounts.skippedTooLarge">超限 {{ zipImportCounts.skippedTooLarge }}</span>
+          <span v-if="zipImportCounts.skippedUnsafe">不安全 {{ zipImportCounts.skippedUnsafe }}</span>
+          <span v-if="zipImportCounts.failed">失败 {{ zipImportCounts.failed }}</span>
+        </div>
+        <div v-if="zipImportStatus === 'failed'" class="zip-import-error">{{ zipImportFailureReason }}</div>
+        <div v-if="zipImportErrors.length" class="zip-import-errors">
+          <div v-for="(err, i) in zipImportErrors" :key="i">{{ err }}</div>
+        </div>
+      </NCard>
       <div v-if="canUpload" class="upload-visibility">
         <NSwitch
           v-model:value="uploadIsPublic"
@@ -1141,5 +1333,38 @@ function onTagsChange(value: string[]) {
 
 .parse-fail {
   font-size: 12px;
+}
+
+.zip-import-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.zip-import-card {
+  margin-top: 16px;
+}
+
+.zip-import-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.zip-import-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: #666;
+}
+
+.zip-import-error,
+.zip-import-errors {
+  margin-top: 8px;
+  font-size: 13px;
+  color: #ff4d4f;
 }
 </style>

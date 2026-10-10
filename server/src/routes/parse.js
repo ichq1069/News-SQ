@@ -17,6 +17,7 @@ import { resolveStorage } from '../utils/storage.js'
 import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
 import { getVideoMeta } from '../utils/videoMeta.js'
 import { uploadImageToStorage, pushFileToStorage, generateFileName, pushImageMirrors } from './images.js'
+import { cookieHeaderForUrl } from '../services/googleAuth.js'
 
 const router = express.Router()
 
@@ -352,12 +353,12 @@ router.post('/', auth, checkDailyLimit, async (req, res) => {
   }
 })
 
-// 下载到文件（流式，带大小上限）
-const downloadToFile = async (url, destPath, { referer, maxBytes }) => {
+// 下载到文件（流式，带大小上限）；cookie 供 Google 私有图片等需登录态的下载
+const downloadToFile = async (url, destPath, { referer, maxBytes, cookie }) => {
   let resp
   try {
     resp = await fetch(url, {
-      headers: { 'User-Agent': UA, Referer: referer || '' },
+      headers: { 'User-Agent': UA, Referer: referer || '', ...(cookie ? { Cookie: cookie } : {}) },
       signal: AbortSignal.timeout(300000)
     })
   } catch (error) {
@@ -654,12 +655,22 @@ router.post('/store', auth, checkDailyLimit, async (req, res) => {
 })
 
 // 网页导入：批量下载所选图片并转存入相册（管理员，重复 md5 跳过并标记）
+// Google 图片 CDN 在路径尾部拼尺寸参数（=w226-h319-no），网页上拿到的都是缩略图；
+// 统一换成 =s0 取原图，同时保证「检查已导入」与 originUrl 去重两边对同一个形态
+export const toOriginalImageUrl = (raw) => {
+  const value = String(raw || '')
+  if (!/\.googleusercontent\.com\//i.test(value)) return value
+  if (!/=[whs]\d+(?:-[a-z0-9]+)*$/i.test(value)) return value
+  return value.replace(/=[whs]\d+(?:-[a-z0-9]+)*$/i, '=s0')
+}
+
 // 网页导入单张处理：批内去重 → 来源 URL 预查重 → 下载 md5 查重 → 转存 → 来源字段 → 多副本镜像
 // 同步导入（/store-urls）与后台任务（runWebImportTask）共用
 export const importWebImage = async ({
-  imageUrl, alt = '', index, sourceUrl, pageSourceTitle = null,
+  imageUrl: rawImageUrl, alt = '', index, sourceUrl, pageSourceTitle = null,
   album, publicFlag, clientIp, maxImageBytes, mirrorStorage, req, seenInBatch
 }) => {
+  const imageUrl = toOriginalImageUrl(rawImageUrl)
   if (seenInBatch.has(imageUrl)) {
     return { status: 'skipped', item: { index, url: imageUrl, reason: '本批次内重复' } }
   }
@@ -670,7 +681,8 @@ export const importWebImage = async ({
   }
   const tmpPath = path.join(os.tmpdir(), `webimp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
   try {
-    const stat = await downloadMedia(imageUrl, tmpPath, { referer: sourceUrl.href, maxBytes: maxImageBytes }, imageUrl)
+    const cookie = await cookieHeaderForUrl(imageUrl)
+    const stat = await downloadMedia(imageUrl, tmpPath, { referer: sourceUrl.href, maxBytes: maxImageBytes, cookie }, imageUrl)
     const md5 = await calculateMD5(tmpPath)
     const existing = await Image.findOne({ md5 })
     if (existing) {
@@ -713,13 +725,24 @@ export const importWebImage = async ({
 // 批量检查来源 URL 是否已导入（前端勾选界面标记已导入项）
 router.post('/check-imported', auth, checkRole(['admin']), async (req, res) => {
   try {
-    const urls = (Array.isArray(req.body?.urls) ? req.body.urls : [])
+    const inputs = (Array.isArray(req.body?.urls) ? req.body.urls : [])
       .map((u) => String(u))
       .filter((u) => /^https?:\/\//i.test(u))
       .slice(0, 100)
-    if (urls.length === 0) return res.json({ existing: [] })
-    const rows = await Image.find({ originUrl: { $in: urls } }).select('originUrl').lean()
-    res.json({ existing: [...new Set(rows.map((r) => r.originUrl))] })
+    if (inputs.length === 0) return res.json({ existing: [] })
+    // 库里存的是原图形态（toOriginalImageUrl），查询前先归一，回包再还原成前端传来的形态
+    const byCanonical = new Map()
+    for (const u of inputs) {
+      const key = toOriginalImageUrl(u)
+      if (!byCanonical.has(key)) byCanonical.set(key, [])
+      byCanonical.get(key).push(u)
+    }
+    const rows = await Image.find({ originUrl: { $in: [...byCanonical.keys()] } }).select('originUrl').lean()
+    const existing = new Set()
+    for (const row of rows) {
+      for (const u of byCanonical.get(row.originUrl) || []) existing.add(u)
+    }
+    res.json({ existing: [...existing] })
   } catch ({ message }) {
     res.status(500).json({ error: message })
   }

@@ -13,6 +13,14 @@ export const resolveImageUrl = (base: string | undefined | null, url: string | u
   return `${origin}/${path}`;
 };
 
+// Google 图片缩略形态（=w226-h319-no 等）换原图形态（=s0），与服务端 toOriginalImageUrl 保持一致
+export const toOriginalImageUrl = (url: string | undefined | null) => {
+  const value = String(url || '');
+  if (!/\.googleusercontent\.com\//i.test(value)) return value;
+  if (!/=[whs]\d+(?:-[a-z0-9]+)*$/i.test(value)) return value;
+  return value.replace(/=[whs]\d+(?:-[a-z0-9]+)*$/i, '=s0');
+};
+
 // 相册短链：24 位十六进制 ObjectId → 16 字符 base64url，分享链接从 /user/{uid}/album/{aid} 缩到 /a/{code}
 export const encodeAlbumId = (id: string | undefined | null) => {
   const hex = String(id || '');

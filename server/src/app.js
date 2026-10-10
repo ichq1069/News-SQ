@@ -20,6 +20,7 @@ import storageGroupRoutes from './routes/storageGroups.js'
 import { initializeImageVisibility } from './utils/initImageVisibility.js'
 import { initializeMediaTypes } from './utils/initMediaTypes.js'
 import { startLinkScheduler } from './services/linkScheduler.js'
+import { recoverZipJobs } from './services/zipImportQueue.js'
 
 dotenv.config()
 
@@ -102,6 +103,7 @@ const connectDB = async () => {
 const startServer = async () => {
   try {
     await connectDB()
+    await recoverZipJobs()
     app.listen(process.env.PORT, () => {
       console.log(`后端服务正在${process.env.PORT}端口上运行`)
       startLinkScheduler()

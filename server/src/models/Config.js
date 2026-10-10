@@ -105,6 +105,16 @@ const configSchema = new mongoose.Schema({
     path: {
       type: String,
       default: 'uploads'
+    },
+    // 感知指纹去重开关
+    dedupEnabled: {
+      type: Boolean,
+      default: true
+    },
+    // 判重阈值：汉明距离 0-64，越小越严格
+    phashThreshold: {
+      type: Number,
+      default: 4
     }
   },
   watermark: {
@@ -846,6 +856,22 @@ const configSchema = new mongoose.Schema({
     lastCheckAt: { type: Date, default: null },
     lastCheckOk: { type: Boolean, default: null },
     lastCheckError: { type: String, default: '' }
+  },
+  // Google 相册接入：网页抓取与图片下载的登录态
+  googlePhotos: {
+    enabled: { type: Boolean, default: false },
+    // cookie：粘贴浏览器导出的 Cookie；password：无头浏览器账密登录（Cookie 不可用时的兜底）
+    mode: { type: String, enum: ['cookie', 'password'], default: 'cookie' },
+    email: { type: String, default: '' },
+    // encryptSecret 加密存储
+    password: { type: String, default: '' },
+    // encryptSecret 加密存储，Netscape cookies.txt 或 JSON 数组
+    cookieText: { type: String, default: '' },
+    cookieAt: { type: Date, default: null },
+    // ok / invalid / challenge / login_failed
+    status: { type: String, default: '' },
+    lastError: { type: String, default: '' },
+    lastLoginAt: { type: Date, default: null }
   }
 }, { timestamps: true })
 

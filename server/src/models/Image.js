@@ -71,6 +71,11 @@ const imageSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  // 感知指纹 dHash64（16 位 hex），null 表示未计算
+  phash: {
+    type: String,
+    default: null
+  },
   filePath: {
     type: String,
     required: true
