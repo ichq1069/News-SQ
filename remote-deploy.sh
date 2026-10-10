@@ -72,9 +72,9 @@ echo
 echo "=== [6] domain checks ==="
 curl -s -o /dev/null -w 'domain_config=%{http_code}\n' -X POST https://stb.wo58.cn/api/auth/config -H 'Content-Type: application/json' -d '{}'
 curl -s -o /dev/null -w 'domain_share=%{http_code}\n' -X POST https://stb.wo58.cn/api/public/albums/6ac25e3e85708f62570de511/images -H 'Content-Type: application/json' -d '{"page":1,"limit":20}'
-IDX=$(curl -s https://stb.wo58.cn/ | grep -o 'assets/js/index-[^"]*\.js' | head -1)
+IDX=$(curl -s https://stb.wo58.cn/ | grep -oE 'assets/(js/)?index-[^"]*\.js' | head -1)
 echo "bundle=$IDX"
-curl -s "https://stb.wo58.cn/$IDX" | grep -o "管理图片\|链接解析\|存入所选\|本地代理" | sort | uniq -c
+curl -s "https://stb.wo58.cn/$IDX" | grep -o "SOY_\|管理图片\|链接解析\|存入所选\|本地代理" | sort | uniq -c
 
 echo "=== [7] new feature endpoints ==="
 echo -n "parse_config="; curl -s https://stb.wo58.cn/api/parse/config

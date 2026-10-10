@@ -31,6 +31,9 @@ import sharp from 'sharp'
 import fs from 'fs/promises'
 import path from 'path'
 import bcrypt from 'bcryptjs'
+import axios from 'axios'
+import { ZipArchive } from 'archiver'
+import { createWriteStream } from 'fs'
 
 const router = express.Router()
 
@@ -339,6 +342,189 @@ router.post('/images/facets', auth, checkRole(['admin']), async (req, res) => {
     })
   } catch ({ message }) {
     res.status(500).json({ error: message })
+  }
+})
+
+// 相对路径按站点 URL 拼为绝对地址；已绝对或缺站点配置时按原样返回
+const absoluteUrl = (siteUrl, value) => {
+  if (!value) return ''
+  const str = String(value)
+  if (/^https?:\/\//i.test(str)) return str
+  if (!siteUrl) return str
+  return `${String(siteUrl).replace(/\/+$/, '')}${str.startsWith('/') ? '' : '/'}${str}`
+}
+
+// 导出共用查询：列表同款筛选 + 可选选中 id 集合（交集）
+const buildExportQuery = async (body = {}) => {
+  const { conditions, notFound } = await buildImageConditions(body)
+  if (notFound) return { empty: true, query: {} }
+  const query = conditions.length > 0 ? { $and: conditions } : {}
+  const imageIds = Array.isArray(body.imageIds)
+    ? body.imageIds.filter(id => mongoose.isValidObjectId(id))
+    : []
+  if (imageIds.length > 0) query._id = { $in: imageIds }
+  return { empty: false, query }
+}
+
+// 导出链接清单：CSV（UTF-8 BOM），列固定九项
+const CSV_EXPORT_FIELDS = ['名称', '文件名', '主文件链接', '原图链接', 'R2链接', 'Telegram链接', '存储类型', '大小', '创建时间']
+
+router.post('/images/export-links', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { empty, query } = await buildExportQuery(req.body || {})
+    const config = await Config.findOne()
+    const siteUrl = config?.site?.url
+    const rows = []
+    if (!empty) {
+      const cursor = Image.find(query)
+        .select('name filename url originalUrl r2Url telegramUrl type size date')
+        .sort({ date: -1 })
+        .lean()
+        .cursor()
+      for await (const doc of cursor) {
+        rows.push([
+          doc.name || '',
+          doc.filename || '',
+          absoluteUrl(siteUrl, doc.url),
+          absoluteUrl(siteUrl, doc.originalUrl),
+          absoluteUrl(siteUrl, doc.r2Url),
+          absoluteUrl(siteUrl, doc.telegramUrl),
+          doc.type || '',
+          doc.size != null ? String(doc.size) : '',
+          doc.date ? new Date(doc.date).toISOString() : ''
+        ])
+      }
+    }
+    const csv = '\uFEFF' + Papa.unparse({ fields: CSV_EXPORT_FIELDS, data: rows })
+    if (!siteUrl) res.set('X-Export-Warning', 'site-url-missing')
+    res.set('Content-Type', 'text/csv; charset=utf-8')
+    res.set('Content-Disposition', `attachment; filename="images-export-${Date.now()}.csv"`)
+    res.send(csv)
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 导出文件包：流式 zip；上限默认 300 张（可用 ZIP_EXPORT_LIMIT 调整），远端源先落临时文件，失败跳过计数
+const ZIP_EXPORT_LIMIT = Math.max(1, Number(process.env.ZIP_EXPORT_LIMIT) || 300)
+const ZIP_REMOTE_BUDGET = 1024 * 1024 * 1024
+
+router.post('/images/export-zip', auth, checkRole(['admin']), async (req, res) => {
+  const tmpRoot = path.join(os.tmpdir(), `stb-zip-${Date.now()}-${process.pid}`)
+  let archive = null
+  const cleanup = () => {
+    fs.rm(tmpRoot, { recursive: true, force: true }).catch(() => {})
+  }
+  try {
+    const { empty, query } = await buildExportQuery(req.body || {})
+    const docs = empty
+      ? []
+      : await Image.find(query)
+          .select('name filename url filePath originalUrl r2Url telegramUrl type size date mediaType')
+          .sort({ date: -1 })
+          .limit(ZIP_EXPORT_LIMIT + 1)
+          .lean()
+    if (docs.length > ZIP_EXPORT_LIMIT) {
+      return res.status(400).json({
+        error: `导出文件包单次最多 ${ZIP_EXPORT_LIMIT} 张，请缩小筛选范围或使用「导出链接清单」`
+      })
+    }
+    if (docs.length === 0) return res.status(400).json({ error: '当前筛选没有可导出的图片' })
+    const config = await Config.findOne()
+    const siteUrl = config?.site?.url
+
+    await fs.mkdir(tmpRoot, { recursive: true })
+    const entries = []
+    const usedNames = new Set()
+    let skipped = 0
+    let tmpBytes = 0
+    let seq = 0
+    const uniqueName = raw => {
+      const base = path.basename(String(raw || 'image')).replace(/[\\/:*?"<>|]+/g, '_') || 'image'
+      let name = base
+      let n = 1
+      while (usedNames.has(name)) {
+        const ext = path.extname(base)
+        name = `${path.basename(base, ext)}(${n})${ext}`
+        n += 1
+      }
+      usedNames.add(name)
+      return name
+    }
+
+    for (const doc of docs) {
+      try {
+        const fallbackName = doc.filename || doc.name || String(doc._id)
+        if (doc.type === 'local' && doc.filePath) {
+          const localPath = path.join(process.cwd(), doc.filePath)
+          try {
+            await fs.access(localPath)
+            entries.push({ name: uniqueName(fallbackName), file: localPath })
+            continue
+          } catch {
+            // 本地文件缺失时按远端副本回退
+          }
+        }
+        const candidates = [doc.url, doc.originalUrl, doc.r2Url]
+          .map(value => absoluteUrl(siteUrl, value))
+          .filter(Boolean)
+        if (candidates.length === 0 || tmpBytes >= ZIP_REMOTE_BUDGET) {
+          skipped += 1
+          continue
+        }
+        let fetched = false
+        for (const remote of candidates) {
+          if (fetched) break
+          try {
+            const resp = await axios.get(remote, { responseType: 'stream', timeout: 20000, maxRedirects: 5 })
+            const tmpFile = path.join(tmpRoot, `r${seq++}`)
+            await new Promise((resolve, reject) => {
+              const ws = createWriteStream(tmpFile)
+              resp.data.pipe(ws)
+              ws.on('finish', resolve)
+              ws.on('error', reject)
+              resp.data.on('error', reject)
+            })
+            tmpBytes += (await fs.stat(tmpFile)).size
+            entries.push({ name: uniqueName(fallbackName), file: tmpFile })
+            fetched = true
+          } catch {
+            // 当前副本不可达，尝试下一个副本地址
+          }
+        }
+        if (!fetched) skipped += 1
+      } catch {
+        skipped += 1
+      }
+    }
+
+    if (entries.length === 0) {
+      cleanup()
+      return res.status(400).json({ error: '所选图片的文件均无法读取，无法生成文件包' })
+    }
+
+    res.set('Content-Type', 'application/zip')
+    res.set('Content-Disposition', `attachment; filename="images-export-${Date.now()}.zip"`)
+    res.set('X-Export-Skipped', String(skipped))
+
+    archive = new ZipArchive({ zlib: { level: 6 } })
+    archive.on('error', err => {
+      if (!res.headersSent) res.status(500).json({ error: err.message })
+      else res.destroy(err)
+      cleanup()
+    })
+    res.on('close', () => {
+      if (!res.writableEnded && archive) {
+        try { archive.abort() } catch { /* 已中止 */ }
+      }
+      cleanup()
+    })
+    for (const entry of entries) archive.file(entry.file, { name: entry.name })
+    archive.pipe(res)
+    await archive.finalize()
+  } catch ({ message }) {
+    cleanup()
+    if (!res.headersSent) res.status(500).json({ error: message })
   }
 })
 

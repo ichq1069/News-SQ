@@ -1,0 +1,71 @@
+import type { Router } from 'vue-router';
+import { useRouteStore } from '@/store/modules/route';
+import { useUserStore } from '@/stores/user';
+
+/**
+ * create route guard
+ *
+ * 保留 soybean 的路由 store 初始化，业务鉴权语义与旧版前端一致：
+ * - 配置开关页（Docs/Register/Gallery）未开启时 404
+ * - /admin 需登录且为 admin 角色，否则 404
+ * - 需登录路由未登录时跳登录页并携带 redirect 回跳
+ *
+ * @param router router instance
+ */
+export function createRouteGuard(router: Router) {
+  router.beforeEach(async to => {
+    const routeStore = useRouteStore();
+
+    // initialize the constant route
+    if (!routeStore.isInitConstantRoute) {
+      await routeStore.initConstantRoute();
+      await useUserStore().initAppData();
+
+      const path = to.fullPath;
+
+      return { path, replace: true, query: to.query, hash: to.hash };
+    }
+
+    // legacy startup flow: site config must be available for later config-gated checks
+    const userStore = useUserStore();
+    await userStore.initAppData();
+
+    // static 模式下 auth 路由本地生成，与登录态无关，初始化一次即可
+    if (!routeStore.isInitAuthRoute) {
+      await routeStore.initAuthRoute();
+
+      const path = to.fullPath;
+
+      return { path, replace: true, query: to.query, hash: to.hash };
+    }
+
+    const { config, token, user } = userStore;
+
+    if (to.name === 'docs' && !config?.site?.api) {
+      return '/404';
+    }
+
+    if (to.name === 'register' && !config?.site?.register) {
+      return '/404';
+    }
+
+    if (to.name === 'gallery' && !config?.site?.gallery) {
+      return '/404';
+    }
+
+    // 旧版 /admin 父路由 redirect 到仪表盘
+    if (to.path === '/admin') {
+      return '/admin/dashboard';
+    }
+
+    if (to.path.startsWith('/admin') && (!token || user?.role !== 'admin')) {
+      return '/404';
+    }
+
+    if (to.meta?.auth && !token) {
+      return { path: '/login', query: { redirect: to.fullPath } };
+    }
+
+    return undefined;
+  });
+}
