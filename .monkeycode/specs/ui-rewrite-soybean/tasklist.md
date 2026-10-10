@@ -1,0 +1,72 @@
+# 需求实施计划 — ui-rewrite-soybean
+
+- [ ] 1. M1 新前端骨架落位（view-next/）
+  - [ ] 1.1 以 Soybean Admin 稳定版模板为骨架创建 `view-next/`（目录结构、tsconfig、uno.config.ts、settings、基础 layouts）
+    - 依赖集：naive-ui、unocss、@unocss 系、vue-router 4、pinia（沿用）、typescript、vite 6
+    - 删除模板自带的示例业务页与 mock，保留底座（设计文档「底座与工程」表）
+  - [ ] 1.2 迁移 vite 配置基线（设计文档 vite 配置行，对应 R7.1）
+    - `proxy`（/api、/uploads → localhost:25519）、`alias @`、`allowedHosts`、`dev --port 25518`
+    - `build.outDir = '../server/public'`、`APP_VERSION` 注入方式与旧前端一致
+  - [ ] 1.3 stores 迁移为 TypeScript（设计文档 Data Models，对应 R5.1、R6.1）
+    - `axios.js → axios.ts`：拦截器、`Authorization: Bearer`、localStorage `stb` 键、401 清理语义逐行对齐
+    - `user/formatDate/fingerprint/url/breakpoints/imageFallback/getIp` 转 TS，保持导出签名不变
+  - [ ] 1.4 路由与守卫迁移（对应 R6.1~R6.3、R3.4）
+    - 25 条路由路径与组件映射到 `view-next/src/router`（分享页两条路由指向保留组件）
+    - 守卫逻辑：token 判定、`redirect` 查询参数、`/admin*` 角色检查语义对齐 `view/src/router/index.js:180-193`
+  - [ ] 1.5 分享页原样搬入（对应 R4.1、R4.2）
+    - `UserPublicAlbumDetail.vue` 及依赖组件（MediaCell、GalleryLightbox、瀑布流依赖）复制进 `view-next`，代码与样式保持逐字节一致
+    - `vue-waterfall-plugin-next`、`markdown-it`、`clipboard` 保留在依赖中
+  - [ ] 1.6 品牌主题配置（设计文档「主题」行）
+    - Soybean 主题变量设置为现有品牌主色，暗色模式可用
+  - [ ] 1.7* M1 构建与代理验收
+    - `vite build` 成功产出到 `server/public` 且 bundle 含 `APP_VERSION`
+    - dev 下登录页经 `/api` 代理可访问后端
+- [ ] 检查点：M1 骨架可跑、分享页可打开，如有疑问请询问用户
+
+- [ ] 2. M2 后台 11 页迁移（设计文档页面清单「后台」，对应 R2.1~R2.4）
+  - [ ] 2.1 后台布局与菜单（adminMenus → Soybean 布局侧边导航，11 项菜单项与路由注册）
+  - [ ] 2.2 Dashboard 仪表盘页
+  - [ ] 2.3 Users 用户管理页
+  - [ ] 2.4 Images 图片管理页（列表/筛选/批量/详情/删除，含 `check-imported` 与存储徽标）
+  - [ ] 2.5 Albums 相册管理页（含游客上传审核、权限、分享）
+  - [ ] 2.6 StorageGroups 存储组页
+  - [ ] 2.7 Config 站点配置页（上传/解析/代理/镜像/模型等全部配置分组）
+  - [ ] 2.8 Logs 日志页（上传日志 Tab + 导入任务 Tab，含创建时间/更新时间列、详情、取消）
+  - [ ] 2.9 Links 链接库页（收集表单含早停、定时计划 CRUD 与编辑弹窗、条目表、相册选择与自动建相册）
+  - [ ] 2.10 InviteCodes 邀请码页
+  - [ ] 2.11 Agents 智能体页
+  - [ ] 2.12 AiChat AI 对话页（流式/历史/技能快捷指令）
+  - [ ] 2.13* 后台功能对照核对
+    - 每页记录「操作 → API 端点 → 预期」与旧前端逐一对照，接口集合一致（设计文档正确性 1）
+    - Naive UI 错误提示覆盖后端中文 `error` 字段（R2.4）
+- [ ] 检查点：11 个后台页功能对照全过，如有疑问请询问用户
+
+- [ ] 3. M3 前台与个人 13 页迁移（设计文档页面清单「前台」，对应 R3.1~R3.5）
+  - [ ] 3.1 前台布局壳（顶栏导航、登录态入口、暗色切换，统一设计语言）
+  - [ ] 3.2 认证三页：Login、Register、ResetPassword（`redirect` 回跳、验证码、邀请码流程）
+  - [ ] 3.3 Home 首页
+  - [ ] 3.4 Gallery 图库页（瀑布流、灯箱、筛选）
+  - [ ] 3.5 Feed 动态流页
+  - [ ] 3.6 My 我的页（相册/图片管理入口、统计）
+  - [ ] 3.7 Settings 设置页（资料、密码、存储、主题）
+  - [ ] 3.8 Docs 文档页
+  - [ ] 3.9 Not 页与 404/异常页
+  - [ ] 3.10 AlbumManage 相册管理页（图片操作、网页导入入口 `AlbumWebImport` 迁移）
+  - [ ] 3.11 UserPage 用户主页
+  - [ ] 3.12* 前台功能对照核对
+    - 登录回跳、路由守卫重定向、核心浏览与相册操作与旧版对照（R3.1~R3.4）
+- [ ] 检查点：前台页面对照全过，如有疑问请询问用户
+
+- [ ] 4. M4 切换准备
+  - [ ] 4.1 依赖与引用清理
+    - 移除 `ant-design-vue`、`element-plus`、`@ant-design/icons-vue`，全局检索零引用
+    - `view-next/package.json` 与构建脚本对齐（name、scripts 与 `pnpm --filter ./view` 兼容）
+  - [ ] 4.2 Playwright E2E 冒烟脚本
+    - 覆盖：登录/回跳、后台核心页打开、图片管理操作、链接库收集与计划、分享页渲染
+  - [ ] 4.3 功能对照清单文件
+    - 24 页「页面 → 操作 → API → 预期」核对表输出到 spec 目录
+  - [ ] 4.4 目录交换：`view-next/` 替换 `view/`（旧 `view/` 以 git 历史保留）
+  - [ ] 4.5* 切换后构建验收
+    - `vite build` 成功、bundle 特征串（版本、Naive UI、新菜单文案）、`server/public` 结构完整
+    - 现有 108 条后端集成测试保持全绿（API 契约零改动，设计文档正确性 5）
+- [ ] 检查点：切换后构建与回归全过，如有疑问请询问用户
