@@ -113,7 +113,7 @@ Entries discovered by the Agent during task execution should follow this format:
   - 本地集成测试可不依赖系统 mongod：二进制在 `/root/.cache/mongodb-binaries/`，直接 spawn（--port 27099 --dbpath 临时目录）+ TCP 探活即可；mongodb-memory-server 的 10s 启动超时在本环境不可靠
   - 集成测试 spawn 的 `node src/app.js` 收 SIGTERM 不退出，finally 必须 SIGKILL；否则残留进程占 25519，下一轮测试全 401「请先登录」
   - vite build 实测峰值约 2.0GiB（background_terminal memory_percent 至少设 30）；系统内存紧张时先杀旧 `pnpm dev`（vite dev server 约 715MB）
-  - 版本文件必须先 commit 再写 version.js/.buildver 再启动构建；与构建并行写版本号会污染 bundle，须重建；version.js 格式固定为 `export const APP_VERSION = '<sha>-<yymmddhhmmss>'`（单引号，导出名必须 APP_VERSION，改名会导致 vite build 报 not exported）
+  - 版本文件必须先 commit 再写 version.js/.buildver 再启动构建；与构建并行写版本号会污染 bundle，须重建；version.js 格式固定为 `export const APP_VERSION = '<sha>-<yymmddhhmmss>'`（单引号，导出名必须 APP_VERSION：view 侧改名 vite build 报 not exported，server 侧改名不报错但容器启动即 `does not provide an export named 'APP_VERSION'` 崩溃循环、线上 502；server/src/version.js 是 git 跟踪文件，改值前先 `git show HEAD:` 确认提交态导出名）
 
 [Project Knowledge Entry]
 - Date: 2026-10-10
