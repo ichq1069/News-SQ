@@ -574,7 +574,10 @@ router.get('/albums/:id', auth, async (req, res) => {
   try {
     const { id } = req.params
     const userId = req.user._id
-    const album = await Album.findOne({ _id: id, user: userId })
+    const album = await (req.user.role === 'admin'
+      ? Album.findById(id)
+      : Album.findOne({ _id: id, user: userId })
+    )
       .populate('coverImage', 'thumb url')
       .populate('whitelist', 'username avatar')
       .select('-accessPassword')
@@ -665,7 +668,9 @@ router.post('/albums/:id/whitelist', auth, async (req, res) => {
   try {
     const { id } = req.params
     const { username } = req.body
-    const album = await Album.findOne({ _id: id, user: req.user._id })
+    const album = await (req.user.role === 'admin'
+      ? Album.findById(id)
+      : Album.findOne({ _id: id, user: req.user._id }))
     if (!album) {
       return res.status(404).json({ error: '相册不存在或无权管理' })
     }
@@ -676,7 +681,7 @@ router.post('/albums/:id/whitelist', auth, async (req, res) => {
     if (!target) {
       return res.status(400).json({ error: '用户不存在' })
     }
-    if (String(target._id) === String(req.user._id)) {
+    if (String(target._id) === String(album.user)) {
       return res.status(400).json({ error: '相册创建者默认可访问' })
     }
     album.whitelist.addToSet(target._id)
@@ -696,7 +701,9 @@ router.post('/albums/:id/whitelist', auth, async (req, res) => {
 router.delete('/albums/:id/whitelist/:userId', auth, async (req, res) => {
   try {
     const { id, userId } = req.params
-    const album = await Album.findOne({ _id: id, user: req.user._id })
+    const album = await (req.user.role === 'admin'
+      ? Album.findById(id)
+      : Album.findOne({ _id: id, user: req.user._id }))
     if (!album) {
       return res.status(404).json({ error: '相册不存在或无权管理' })
     }
@@ -715,7 +722,9 @@ router.delete('/albums/:id/whitelist/:userId', auth, async (req, res) => {
 router.get('/albums/:id/access-requests', auth, async (req, res) => {
   try {
     const { id } = req.params
-    const album = await Album.findOne({ _id: id, user: req.user._id })
+    const album = await (req.user.role === 'admin'
+      ? Album.findById(id)
+      : Album.findOne({ _id: id, user: req.user._id }))
     if (!album) {
       return res.status(404).json({ error: '相册不存在或无权查看' })
     }
@@ -749,7 +758,9 @@ router.patch('/access-requests/:id', auth, async (req, res) => {
     if (!request) {
       return res.status(404).json({ error: '申请不存在' })
     }
-    const album = await Album.findOne({ _id: request.album, user: req.user._id })
+    const album = await (req.user.role === 'admin'
+      ? Album.findById(request.album)
+      : Album.findOne({ _id: request.album, user: req.user._id }))
     if (!album) {
       return res.status(404).json({ error: '相册不存在或无权审批' })
     }

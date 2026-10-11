@@ -1214,6 +1214,66 @@ router.delete('/albums/:id', auth, checkRole(['admin']), async (req, res) => {
   }
 })
 
+// ===== 游客上传与访问申请全站审核队列（管理员） =====
+
+// 全站游客上传审核队列（uploaderEmail 非空即游客上传）
+router.get('/tourist-uploads', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1)
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20))
+    // status 缺省取 pending，显式传空串表示不过滤状态（全部）
+    const status = req.query.status === undefined ? 'pending' : String(req.query.status)
+    const filter = { uploaderEmail: { $exists: true, $ne: null } }
+    if (['pending', 'approved', 'rejected'].includes(status)) {
+      filter.status = status
+    }
+    const [total, images] = await Promise.all([
+      Image.countDocuments(filter),
+      Image.find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .select('name thumb url status uploaderEmail createdAt album')
+        .populate({
+          path: 'album',
+          select: 'name user',
+          populate: { path: 'user', select: 'username' }
+        })
+        .lean()
+    ])
+    res.json({ images, total })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 全站访问申请队列
+router.get('/access-requests', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1)
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20))
+    // status 缺省取 pending，显式传空串表示不过滤状态（全部）
+    const status = req.query.status === undefined ? 'pending' : String(req.query.status)
+    const filter = {}
+    if (['pending', 'approved', 'rejected'].includes(status)) {
+      filter.status = status
+    }
+    const [total, requests] = await Promise.all([
+      AlbumAccessRequest.countDocuments(filter),
+      AlbumAccessRequest.find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .populate('user', 'username avatar')
+        .populate('album', 'name')
+        .lean()
+    ])
+    res.json({ requests, total })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
 // ===== AI 智能体 CRUD =====
 router.get('/agents', auth, checkRole(['admin']), async (req, res) => {
   try {

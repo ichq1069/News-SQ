@@ -57,6 +57,11 @@ const activeKey = computed(() => {
   return name;
 });
 
+function handleMenuSelect(key: string) {
+  const item = menuItems.find(menu => menu.name === key);
+  if (item) router.push(item.url);
+}
+
 const isLoggedIn = computed(() => Boolean(userStore.token));
 const avatarSrc = computed(() =>
   resolveImageUrl(userStore.config?.site?.url || '', userStore.user?.avatar || '')
@@ -119,7 +124,7 @@ onMounted(() => {
       </RouterLink>
 
       <div class="front-menu-wrap">
-        <NMenu mode="horizontal" :value="activeKey" :options="menus" />
+        <NMenu mode="horizontal" :value="activeKey" :options="menus" @update:value="handleMenuSelect" />
       </div>
 
       <div class="front-actions">

@@ -1,9 +1,22 @@
 <template>
   <div class="config-container">
     <NSpin :show="loading">
-      <NForm :model="formState" label-placement="top" @submit.prevent="handleSubmit">
-        <NCollapse v-model:expanded-names="activeKeyRef" arrow-placement="right">
-          <NCollapseItem title="站点设置" name="1">
+      <div class="cfg-layout">
+        <nav class="cfg-nav" aria-label="配置分组">
+          <button
+            v-for="group in configGroups"
+            :key="group.name"
+            type="button"
+            class="cfg-nav-item"
+            :class="{ active: activeKeyRef === group.name }"
+            @click="activeKeyRef = group.name"
+          >
+            {{ group.title }}
+          </button>
+        </nav>
+        <NForm :model="formState" label-placement="top" class="cfg-main" @submit.prevent="handleSubmit">
+          <div v-if="activeKeyRef === '1'" class="cfg-group">
+            <h3 class="cfg-group-title">站点设置</h3>
             <NFormItem label="网站标题" required>
               <NInput v-model:value="formState.site.title" />
             </NFormItem>
@@ -28,9 +41,10 @@
             <NFormItem v-if="formState.site.register" label="是否开启邀请码注册">
               <NSwitch v-model:value="formState.site.inviteCodeRequired" checked-children="启用" unchecked-children="禁用" />
             </NFormItem>
-          </NCollapseItem>
+          </div>
 
-          <NCollapseItem title="SMTP设置" name="2">
+          <div v-if="activeKeyRef === '2'" class="cfg-group">
+            <h3 class="cfg-group-title">SMTP设置</h3>
             <template v-if="formState.site.register">
               <NFormItem label="是否开启邮箱验证">
                 <NSwitch v-model:value="formState.smtp.enabled" checked-children="启用" unchecked-children="禁用" />
@@ -59,9 +73,10 @@
                 </NFormItem>
               </template>
             </template>
-          </NCollapseItem>
+          </div>
 
-          <NCollapseItem title="水印设置" name="3">
+          <div v-if="activeKeyRef === '3'" class="cfg-group">
+            <h3 class="cfg-group-title">水印设置</h3>
             <NFormItem>
               <NSwitch v-model:value="formState.watermark.enabled" checked-children="启用" unchecked-children="禁用" />
             </NFormItem>
@@ -109,9 +124,10 @@
                 <NSelect v-model:value="formState.watermark[formState.watermark.type].position" :options="positionOptions" />
               </NFormItem>
             </template>
-          </NCollapseItem>
+          </div>
 
-          <NCollapseItem title="存储设置" name="4">
+          <div v-if="activeKeyRef === '4'" class="cfg-group">
+            <h3 class="cfg-group-title">存储设置</h3>
             <NFormItem label="存储源">
               <NSpace wrap>
                 <NSelect
@@ -455,9 +471,10 @@
                 </NSpace>
               </NFormItem>
             </template>
-          </NCollapseItem>
+          </div>
 
-          <NCollapseItem title="鉴黄设置" name="5">
+          <div v-if="activeKeyRef === '5'" class="cfg-group">
+            <h3 class="cfg-group-title">鉴黄设置</h3>
             <NFormItem label="鉴黄开关">
               <NSwitch v-model:value="formState.ai.enabled" checked-children="启用" unchecked-children="禁用" />
               <p>设置上传是否需要应用第三方审查，违规的图片会被标记为不健康的图片，或直接被删除。</p>
@@ -521,9 +538,10 @@
                 </NFormItem>
               </template>
             </template>
-          </NCollapseItem>
+          </div>
 
-          <NCollapseItem title="上传设置" name="6">
+          <div v-if="activeKeyRef === '6'" class="cfg-group">
+            <h3 class="cfg-group-title">上传设置</h3>
             <NFormItem label="允许的上传格式">
               <NSelect v-model:value="formState.upload.allowedFormats" multiple :options="formatOptions" placeholder="选择允许的上传格式" />
             </NFormItem>
@@ -602,9 +620,10 @@
                 </NCollapseItem>
               </NCollapse>
             </NFormItem>
-          </NCollapseItem>
+          </div>
 
-          <NCollapseItem title="IP设置" name="7">
+          <div v-if="activeKeyRef === '7'" class="cfg-group">
+            <h3 class="cfg-group-title">IP设置</h3>
             <NFormItem label="黑名单开关">
               <NSwitch v-model:value="formState.ip.enabled" checked-children="启用" unchecked-children="禁用" />
             </NFormItem>
@@ -617,9 +636,10 @@
                 @update:value="handleIpBlacklistChange"
               />
             </NFormItem>
-          </NCollapseItem>
+          </div>
 
-          <NCollapseItem title="社会化登录" name="8">
+          <div v-if="activeKeyRef === '8'" class="cfg-group">
+            <h3 class="cfg-group-title">社会化登录</h3>
             <NFormItem label="启用社会化登录">
               <NSwitch v-model:value="formState.oauth.enabled" checked-children="启用" unchecked-children="禁用" />
             </NFormItem>
@@ -667,9 +687,10 @@
                 </NFormItem>
               </template>
             </template>
-          </NCollapseItem>
+          </div>
 
-          <NCollapseItem title="本地代理" name="9">
+          <div v-if="activeKeyRef === '9'" class="cfg-group">
+            <h3 class="cfg-group-title">本地代理</h3>
             <NSpin :show="proxyLoading">
               <div v-if="proxyState">
                 <NFormItem label="启用本地代理">
@@ -699,9 +720,10 @@
                 </div>
               </div>
             </NSpin>
-          </NCollapseItem>
+          </div>
 
-          <NCollapseItem title="解析设置" name="10">
+          <div v-if="activeKeyRef === '10'" class="cfg-group">
+            <h3 class="cfg-group-title">解析设置</h3>
             <p class="parse-hint">
               按链接域名匹配解析服务，命中多条规则时按顺序逐条尝试，全部失败才报错。未命中规则时使用内置解析（小红书专用接口 + 通用解析服务）。
             </p>
@@ -716,9 +738,10 @@
               <NButton size="small" type="error" ghost @click="() => removeParseRule(index)">删除</NButton>
             </div>
             <NButton block dashed @click="addParseRule">新增解析规则</NButton>
-          </NCollapseItem>
+          </div>
 
-          <NCollapseItem title="Notion 同步" name="11">
+          <div v-if="activeKeyRef === '11'" class="cfg-group">
+            <h3 class="cfg-group-title">Notion 同步</h3>
             <NSpin :show="notionLoading">
               <div v-if="notionState">
                 <p class="parse-hint">
@@ -768,9 +791,10 @@
                 <div v-if="notionState.hasToken" class="proxy-hint">当前 Token：{{ notionState.tokenMasked }}</div>
               </div>
             </NSpin>
-          </NCollapseItem>
+          </div>
 
-          <NCollapseItem title="Google 相册登录态" name="12">
+          <div v-if="activeKeyRef === '12'" class="cfg-group">
+            <h3 class="cfg-group-title">Google 相册登录态</h3>
             <NSpin :show="gpLoading">
               <div v-if="gpState">
                 <p class="parse-hint">
@@ -814,12 +838,12 @@
                 <div v-if="gpState.mode === 'password' && gpState.hasPassword" class="proxy-hint">已保存密码</div>
               </div>
             </NSpin>
-          </NCollapseItem>
-        </NCollapse>
-        <div class="submit-row">
-          <NButton type="primary" :loading="submitting" @click="handleSubmit">保存设置</NButton>
-        </div>
-      </NForm>
+          </div>
+          <div class="submit-row">
+            <NButton type="primary" :loading="submitting" @click="handleSubmit">保存设置</NButton>
+          </div>
+        </NForm>
+      </div>
     </NSpin>
   </div>
 </template>
@@ -839,6 +863,22 @@ const loading = ref(false);
 const submitting = ref(false);
 const ipBlacklistText = ref('');
 const activeKeyRef = ref<string | number>('1');
+
+// 左侧分组导航（与模板中 cfg-group 的 name 一一对应）
+const configGroups = [
+  { name: '1', title: '站点设置' },
+  { name: '2', title: 'SMTP 设置' },
+  { name: '3', title: '水印设置' },
+  { name: '4', title: '存储设置' },
+  { name: '5', title: '鉴黄设置' },
+  { name: '6', title: '上传设置' },
+  { name: '7', title: 'IP 设置' },
+  { name: '8', title: '社会化登录' },
+  { name: '9', title: '本地代理' },
+  { name: '10', title: '解析设置' },
+  { name: '11', title: 'Notion 同步' },
+  { name: '12', title: 'Google 相册登录态' }
+];
 
 const imageStoreArray = Object.entries(imageStoreType)
   .filter(([key]) => key !== 'get')
@@ -1385,6 +1425,83 @@ onMounted(() => {
 <style scoped>
 .config-container {
   padding: 24px;
+}
+
+.cfg-layout {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.cfg-nav {
+  position: sticky;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: 180px;
+  gap: 4px;
+  padding: 8px;
+  background: rgba(128, 128, 128, 0.12);
+  border-radius: 8px;
+}
+
+.cfg-nav-item {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 14px;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.cfg-nav-item:hover {
+  background: rgba(128, 128, 128, 0.18);
+}
+
+.cfg-nav-item.active {
+  color: var(--primary-color, #1677ff);
+  font-weight: 600;
+  background: rgba(22, 119, 255, 0.12);
+}
+
+.cfg-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.cfg-group {
+  padding: 4px 0 8px;
+}
+
+.cfg-group-title {
+  margin: 0 0 16px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+@media (max-width: 768px) {
+  .cfg-layout {
+    flex-direction: column;
+  }
+
+  .cfg-nav {
+    position: static;
+    width: 100%;
+    flex-direction: row;
+    overflow-x: auto;
+  }
+
+  .cfg-nav-item {
+    flex: none;
+    width: auto;
+    white-space: nowrap;
+  }
 }
 
 .proxy-actions {
