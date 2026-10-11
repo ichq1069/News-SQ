@@ -433,7 +433,7 @@ const uploadVideoToStorage = async ({ file, req, isuser, md5, storage, sourceId,
 }
 
 // 上传图片相关函数
-export const uploadImageToStorage = async (file, req, isuser) => {
+export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
   decodeUploadFilename(file)
   const md5 = await calculateMD5(file.path)
   try {
@@ -450,10 +450,11 @@ export const uploadImageToStorage = async (file, req, isuser) => {
     if (file.size > upload.maxSize * 1024 * 1024) {
       throw new Error(`文件大小不能超过 ${upload.maxSize}MB`)
     }
-    // 目标相册：登录用户仅限本人相册；游客上传到相册时由路由层已校验 allowTouristUpload
+    // 目标相册：登录用户仅限本人相册（zip 队列在提交时已校验过归属，走 trustAlbum 直通）；
+    // 游客上传到相册时由路由层已校验 allowTouristUpload
     let albumId = null
     if (req.body?.albumId) {
-      if (isuser) {
+      if (isuser && !opts.trustAlbum) {
         const targetAlbum = await Album.findOne({ _id: req.body.albumId, user: req.user._id })
         if (targetAlbum) {
           albumId = targetAlbum._id
@@ -1034,6 +1035,20 @@ const handleZipSubmit = async (req, res, isuser) => {
       if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(email))) {
         cleanupZipFile(req.file)
         return res.status(400).json({ error: '请填写正确的上传邮箱' })
+      }
+    }
+    // 登录用户：本人相册或管理角色（admin/founder）可导入，越权目标直接失败
+    if (albumId && isuser) {
+      const album = await Album.findById(albumId)
+      if (!album) {
+        cleanupZipFile(req.file)
+        return res.status(403).json({ error: '目标相册不存在' })
+      }
+      const owns = String(album.user) === String(req.user._id)
+      const privileged = req.user.founder || req.user.role === 'admin'
+      if (!owns && !privileged) {
+        cleanupZipFile(req.file)
+        return res.status(403).json({ error: '仅可导入到本人相册' })
       }
     }
 

@@ -814,9 +814,10 @@ function onTagsChange(value: string[]) {
             type="file"
             hidden
             accept=".zip"
+            @click.stop
             @change="onZipChange"
           />
-          <NButton @click="openZipPicker">
+          <NButton @click.stop="openZipPicker">
             <CloudUploadOutlined /> 导入压缩包
           </NButton>
         </div>

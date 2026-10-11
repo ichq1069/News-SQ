@@ -1136,6 +1136,7 @@ router.post('/albums', auth, checkRole(['admin']), async (req, res) => {
       .select('-accessPassword')
       .sort({ createdAt: -1 })
       .populate('user', 'username')
+      .populate('coverImage', 'thumb url')
       .skip(skip)
       .limit(limitMath)
       .lean()
@@ -1312,7 +1313,7 @@ router.post('/albums/new', auth, checkRole(['admin']), async (req, res) => {
 router.put('/albums/:id', auth, checkRole(['admin']), async (req, res) => {
   try {
     const { id } = req.params
-    const { name, permission, accessPassword, coverImage } = req.body
+    const { name, permission, accessPassword, coverImage, allowTouristUpload } = req.body
     // 验证相册是否存在
     const album = await Album.findById(id)
     if (!album) {
@@ -1321,6 +1322,13 @@ router.put('/albums/:id', auth, checkRole(['admin']), async (req, res) => {
     // 验证权限值是否有效
     if (permission && !['public', 'private', 'restricted'].includes(permission)) {
       return res.status(400).json({ error: '无效的权限值' })
+    }
+    // 游客上传开关：布尔值校验
+    if (allowTouristUpload !== undefined) {
+      if (typeof allowTouristUpload !== 'boolean') {
+        return res.status(400).json({ error: 'allowTouristUpload 必须为布尔值' })
+      }
+      album.allowTouristUpload = allowTouristUpload
     }
     // 封面图片：null 清除，其余须为存在的图片 ID
     if (coverImage !== undefined) {

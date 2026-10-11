@@ -28,6 +28,7 @@
           </div>
           <NButton type="primary" @click="showCreateModal">新建相册</NButton>
           <NButton @click="showWebCreateModal">网页创建相册</NButton>
+          <NButton @click="openZipImport(null)">导入压缩包</NButton>
         </div>
 
         <NDataTable
@@ -35,7 +36,7 @@
           :data="albums"
           :loading="loading"
           :row-key="(row: AlbumRow) => row._id"
-          :scroll-x="980"
+          :scroll-x="1500"
           size="small"
         />
         <div class="pagination">
@@ -116,6 +117,7 @@
             @update:value="onImageAlbumChange"
           />
           <NButton size="small" :disabled="!selectedAlbumId" @click="fetchAlbumImages()">刷新</NButton>
+          <NButton size="small" @click="openZipImport(selectedAlbumId)">导入压缩包</NButton>
           <template v-if="selectedAlbumId && selectedImageIds.length">
             <NButton size="small" type="primary" @click="openBatchMove">移动到相册</NButton>
             <NDropdown trigger="click" :options="batchActionOptions" @select="handleBatchAction">
@@ -315,13 +317,38 @@
           v-if="albumForm.permission === 'restricted'"
           :label="modalType === 'edit' ? '访问密码（留空保持不变）' : '访问密码'"
         >
-          <NInput
-            v-model:value="albumForm.accessPassword"
-            type="password"
-            show-password-on="click"
-            :placeholder="modalType === 'edit' ? '设置或修改访问密码，留空保持不变' : '私域访问密码（可选）'"
-          />
+          <div class="web-create-row">
+            <NInput
+              v-model:value="albumForm.accessPassword"
+              type="password"
+              show-password-on="click"
+              :placeholder="
+                clearPassword
+                  ? '密码已清除，保存后生效'
+                  : modalType === 'edit'
+                    ? '设置或修改访问密码，留空保持不变'
+                    : '私域访问密码（可选）'
+              "
+            />
+            <NButton v-if="modalType === 'edit' && !clearPassword" @click="onClearPassword">清除密码</NButton>
+          </div>
           <div class="form-hint">访客可凭密码解锁，也可由相册主审批或加入白名单</div>
+        </NFormItem>
+        <NFormItem v-if="modalType === 'edit'" label="游客上传">
+          <div class="web-create-row" style="align-items: center">
+            <NSwitch v-model:value="albumForm.allowTouristUpload" />
+            <span class="form-hint" style="margin-top: 0">开启后游客可向该相册上传图片，进入审核队列</span>
+          </div>
+        </NFormItem>
+        <NFormItem v-if="modalType === 'edit' && editCover?.thumb" label="当前封面">
+          <div class="web-create-row" style="align-items: center">
+            <img
+              :src="resolveImageUrl(userStore.config?.site?.url as string, editCover.thumb)"
+              class="cover-preview"
+              alt="cover"
+            />
+            <NButton size="small" type="error" quaternary @click="removeAlbumCover">移除封面</NButton>
+          </div>
         </NFormItem>
       </NForm>
       <template #footer>
@@ -357,6 +384,59 @@
       </template>
     </NModal>
 
+    <NModal
+      v-model:show="zipModalVisible"
+      preset="card"
+      title="导入压缩包"
+      class="album-modal"
+      style="width: 540px"
+    >
+      <div class="zip-form">
+        <NSelect
+          v-model:value="zipTargetAlbum"
+          filterable
+          clearable
+          :options="albumOptions"
+          placeholder="选择目标相册（留空导入为独立图片）"
+        />
+        <NButton
+          type="primary"
+          :disabled="zipImportVisible && (zipImportStatus === 'pending' || zipImportStatus === 'processing')"
+          @click="openZipPicker"
+        >
+          选择 .zip 文件
+        </NButton>
+        <input ref="zipFileRef" type="file" hidden accept=".zip" @change="onZipChange" />
+      </div>
+      <p class="form-hint">压缩包内的图片将导入所选相册；已有任务进行中时会自动恢复其进度。</p>
+
+      <div v-if="zipImportVisible" class="zip-progress-card">
+        <div class="zip-progress-head">
+          <NTag :type="zipTagType" size="small">{{ zipImportStatusText }}</NTag>
+          <span class="zip-counts">
+            <span v-if="zipImportCounts.imported">成功 {{ zipImportCounts.imported }}</span>
+            <span v-if="zipImportCounts.md5Hits">秒传 {{ zipImportCounts.md5Hits }}</span>
+            <span v-if="zipImportCounts.phashHits">去重 {{ zipImportCounts.phashHits }}</span>
+            <span v-if="zipImportCounts.skippedNonImage">非图片 {{ zipImportCounts.skippedNonImage }}</span>
+            <span v-if="zipImportCounts.skippedTooLarge">超限 {{ zipImportCounts.skippedTooLarge }}</span>
+            <span v-if="zipImportCounts.skippedUnsafe">不安全 {{ zipImportCounts.skippedUnsafe }}</span>
+            <span v-if="zipImportCounts.failed">失败 {{ zipImportCounts.failed }}</span>
+          </span>
+        </div>
+        <NProgress :percentage="zipImportPercent" :status="zipProgressStatus" />
+        <div v-if="zipImportStatus === 'failed'" class="zip-error-line">{{ zipImportFailureReason }}</div>
+        <div v-if="zipImportErrors.length" class="zip-error-list">
+          <div v-for="(err, idx) in zipImportErrors" :key="idx" class="zip-error-line">{{ err }}</div>
+        </div>
+      </div>
+
+      <template #footer>
+        <NSpace justify="end">
+          <NButton @click="zipModalVisible = false">关闭</NButton>
+        </NSpace>
+      </template>
+    </NModal>
+
     <AlbumWebImport
       v-model:open="webImport.open"
       :album-id="webImport.id"
@@ -369,13 +449,15 @@
 </template>
 
 <script setup lang="tsx">
-import { computed, h, onMounted, ref, reactive, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { computed, h, onMounted, onUnmounted, ref, reactive, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { NButton, NTag, NSpace, NDropdown } from 'naive-ui';
 import type { FormInst, FormRules, DataTableColumns, SelectOption } from 'naive-ui';
 import { useMessage, useDialog } from 'naive-ui';
+import type { AxiosRequestConfig } from 'axios';
 import axios from '@/stores/axios';
-import { formatDate, resolveImageUrl } from '@/stores/formatDate';
+import { formatDate, resolveImageUrl, copyText } from '@/stores/formatDate';
+import { encodeAlbumId } from '@/stores/url';
 import { useUserStore } from '@/stores/user';
 import AlbumWebImport from '@/components/AlbumWebImport.vue';
 import qs from 'qs';
@@ -383,6 +465,12 @@ import qs from 'qs';
 interface AlbumUser {
   _id: string;
   username: string;
+}
+
+interface AlbumCover {
+  _id?: string;
+  thumb?: string;
+  url?: string;
 }
 
 interface AlbumRow {
@@ -393,11 +481,17 @@ interface AlbumRow {
   imageCount: number;
   createdAt?: string;
   updatedAt?: string;
+  allowTouristUpload?: boolean;
+  viewCount?: number;
+  followerCount?: number;
+  coverImage?: AlbumCover | string | null;
+  coverFallback?: AlbumCover | null;
 }
 
 const message = useMessage();
 const dialog = useDialog();
 const userStore = useUserStore();
+const router = useRouter();
 
 const albums = ref<AlbumRow[]>([]);
 const loading = ref(false);
@@ -421,8 +515,12 @@ const albumForm = ref({
   userId: null as string | null,
   name: '',
   permission: 'private',
-  accessPassword: ''
+  accessPassword: '',
+  allowTouristUpload: false
 });
+
+const clearPassword = ref(false);
+const editCover = ref<AlbumCover | null>(null);
 
 const formRules: FormRules = {
   userId: [{ required: true, message: '请选择用户', trigger: ['change'] }],
@@ -451,6 +549,29 @@ const columns = computed<DataTableColumns<AlbumRow>>(() => [
   { title: '相册名称', key: 'name', minWidth: 140 },
   { title: '所属用户', key: 'user', minWidth: 100, render: row => row.user?.username || '' },
   {
+    title: '封面',
+    key: 'cover',
+    minWidth: 70,
+    render: row => {
+      const cover =
+        row.coverImage && typeof row.coverImage === 'object' ? row.coverImage : row.coverFallback;
+      const thumb = cover?.thumb;
+      return thumb
+        ? h('img', {
+            src: resolveImageUrl(userStore.config?.site?.url as string, thumb),
+            style: {
+              width: '44px',
+              height: '44px',
+              objectFit: 'cover',
+              borderRadius: '4px',
+              display: 'block'
+            },
+            alt: 'cover'
+          })
+        : '-';
+    }
+  },
+  {
     title: '权限',
     key: 'permission',
     minWidth: 80,
@@ -460,15 +581,51 @@ const columns = computed<DataTableColumns<AlbumRow>>(() => [
     }
   },
   { title: '图片数量', key: 'imageCount', minWidth: 90, sorter: (a, b) => a.imageCount - b.imageCount },
+  {
+    title: '游客上传',
+    key: 'allowTouristUpload',
+    minWidth: 80,
+    render: row =>
+      h(
+        NTag,
+        { size: 'small', bordered: false, type: row.allowTouristUpload ? 'success' : 'default' },
+        () => (row.allowTouristUpload ? '开' : '关')
+      )
+  },
+  { title: '浏览量', key: 'viewCount', minWidth: 80, render: row => String(row.viewCount ?? 0) },
+  { title: '关注数', key: 'followerCount', minWidth: 80, render: row => String(row.followerCount ?? 0) },
   { title: '创建时间', key: 'createdAt', minWidth: 150, render: row => formatDate(row.createdAt) },
   { title: '最后修改时间', key: 'updatedAt', minWidth: 150, render: row => formatDate(row.updatedAt) },
   {
     title: '操作',
     key: 'actions',
     fixed: 'right',
-    minWidth: 180,
+    minWidth: 300,
     render: row =>
       h(NSpace, { size: 4 }, () => [
+        ...(row.permission !== 'private'
+          ? [
+              h(
+                NButton,
+                {
+                  size: 'tiny',
+                  quaternary: true,
+                  onClick: (e: MouseEvent) =>
+                    copyText(e, `${userStore.config?.site?.url}/a/${encodeAlbumId(row._id)}`)
+                },
+                () => '分享'
+              )
+            ]
+          : []),
+        h(
+          NButton,
+          {
+            size: 'tiny',
+            quaternary: true,
+            onClick: () => router.push({ path: '/', query: { album: row._id } })
+          },
+          () => '上传到此相册'
+        ),
         h(NButton, { size: 'tiny', quaternary: true, type: 'primary', onClick: () => showEditModal(row) }, () => '编辑'),
         h(NButton, { size: 'tiny', quaternary: true, onClick: () => openWebImport(row) }, () => '网页导入'),
         h(
@@ -1329,7 +1486,16 @@ const showCreateModal = () => {
   webCreate.value = false;
   webCreateUrl.value = '';
   webFetchResult.value = null;
-  albumForm.value = { _id: '', userId: null, name: '', permission: 'private', accessPassword: '' };
+  albumForm.value = {
+    _id: '',
+    userId: null,
+    name: '',
+    permission: 'private',
+    accessPassword: '',
+    allowTouristUpload: false
+  };
+  clearPassword.value = false;
+  editCover.value = null;
   userOptions.value = [];
   modalVisible.value = true;
 };
@@ -1390,15 +1556,36 @@ const openWebImport = (row: AlbumRow) => {
 const showEditModal = (record: AlbumRow) => {
   modalType.value = 'edit';
   webCreate.value = false;
+  clearPassword.value = false;
+  editCover.value =
+    record.coverImage && typeof record.coverImage === 'object' ? record.coverImage : null;
   albumForm.value = {
     _id: record._id,
     userId: record.user?._id || null,
     name: record.name,
     permission: record.permission,
-    accessPassword: ''
+    accessPassword: '',
+    allowTouristUpload: !!record.allowTouristUpload
   };
   userOptions.value = record.user ? [{ label: record.user.username, value: record.user._id }] : [];
   modalVisible.value = true;
+};
+
+const onClearPassword = () => {
+  clearPassword.value = true;
+  albumForm.value.accessPassword = '';
+};
+
+const removeAlbumCover = async () => {
+  if (!albumForm.value._id) return;
+  try {
+    await axios.put(`/api/admin/albums/${albumForm.value._id}`, { coverImage: null });
+    editCover.value = null;
+    message.success('已移除封面');
+    fetchAlbums();
+  } catch (error: any) {
+    message.error(error?.response?.data?.error || '移除封面失败');
+  }
 };
 
 const handleModalOk = async () => {
@@ -1411,11 +1598,17 @@ const handleModalOk = async () => {
     name: albumForm.value.name,
     permission: albumForm.value.permission
   };
-  if (albumForm.value.permission === 'restricted' && albumForm.value.accessPassword) {
-    payload.accessPassword = albumForm.value.accessPassword;
+  if (albumForm.value.permission === 'restricted') {
+    if (modalType.value === 'edit' && clearPassword.value) {
+      payload.accessPassword = null;
+    } else if (albumForm.value.accessPassword) {
+      payload.accessPassword = albumForm.value.accessPassword;
+    }
   }
   if (modalType.value === 'create') {
     payload.userId = albumForm.value.userId;
+  } else {
+    payload.allowTouristUpload = albumForm.value.allowTouristUpload;
   }
   saving.value = true;
   try {
@@ -1475,11 +1668,174 @@ const showConfirm = (record: AlbumRow) => {
   });
 };
 
+// ===== 后台压缩包导入 =====
+const ZIP_TOKEN_KEY = 'adminZipImportToken';
+const zipFileRef = ref<HTMLInputElement | null>(null);
+const zipModalVisible = ref(false);
+const zipTargetAlbum = ref<string | null>(null);
+const zipImportToken = ref<string | null>(null);
+type ZipJobStatus = 'pending' | 'processing' | 'done' | 'failed';
+const zipImportStatus = ref<ZipJobStatus>('pending');
+const zipImportTotal = ref(0);
+const zipImportProcessed = ref(0);
+const zipImportCounts = ref<Record<string, number>>({});
+const zipImportFailureReason = ref('');
+const zipImportErrors = ref<string[]>([]);
+let zipImportTimer: ReturnType<typeof setInterval> | null = null;
+
+const zipImportVisible = computed(() => !!zipImportToken.value);
+const zipImportPercent = computed(() =>
+  zipImportTotal.value ? Math.round((zipImportProcessed.value / zipImportTotal.value) * 100) : 0
+);
+const zipImportStatusText = computed(() => {
+  if (zipImportStatus.value === 'pending') return '等待中';
+  if (zipImportStatus.value === 'processing')
+    return `处理中 ${zipImportProcessed.value}/${zipImportTotal.value}`;
+  if (zipImportStatus.value === 'done') return '导入完成';
+  return '导入失败';
+});
+const zipProgressStatus = computed(() => {
+  if (zipImportStatus.value === 'done') return 'success';
+  if (zipImportStatus.value === 'failed') return 'error';
+  return 'info';
+});
+const zipTagType = computed(() => {
+  if (zipImportStatus.value === 'done') return 'success';
+  if (zipImportStatus.value === 'failed') return 'error';
+  return 'info';
+});
+
+const stopZipPolling = () => {
+  if (zipImportTimer) {
+    clearInterval(zipImportTimer);
+    zipImportTimer = null;
+  }
+};
+
+const showZipSummary = () => {
+  const c = zipImportCounts.value;
+  const parts: string[] = [];
+  if (c.imported) parts.push(`成功导入 ${c.imported} 个`);
+  if (c.md5Hits) parts.push(`MD5 秒传 ${c.md5Hits} 个`);
+  if (c.phashHits) parts.push(`感知去重 ${c.phashHits} 个`);
+  if (c.skippedNonImage) parts.push(`跳过非图片 ${c.skippedNonImage} 个`);
+  if (c.skippedTooLarge) parts.push(`跳过超限 ${c.skippedTooLarge} 个`);
+  if (c.skippedUnsafe) parts.push(`跳过不安全路径 ${c.skippedUnsafe} 个`);
+  if (c.failed) parts.push(`失败 ${c.failed} 个`);
+  if (zipImportStatus.value === 'done') {
+    const msg = parts.length ? `压缩包导入完成：${parts.join('，')}` : '压缩包导入完成，无新增图片';
+    message.success(msg);
+    fetchAlbums();
+    if (activeTab.value === 'images' && selectedAlbumId.value) fetchAlbumImages();
+  } else {
+    message.error(zipImportFailureReason.value || '导入失败');
+  }
+};
+
+const applyZipJob = (data: any) => {
+  if (data.token) zipImportToken.value = data.token;
+  zipImportTotal.value = data.total || 0;
+  zipImportProcessed.value = data.processed || 0;
+  zipImportCounts.value = data.counts || {};
+  zipImportFailureReason.value = data.failureReason || '';
+  zipImportErrors.value = Array.isArray(data.errors) ? data.errors.slice(0, 50) : [];
+  zipImportStatus.value = data.status;
+  if (data.status === 'done' || data.status === 'failed') {
+    stopZipPolling();
+    if (typeof window !== 'undefined') sessionStorage.removeItem(ZIP_TOKEN_KEY);
+    showZipSummary();
+  }
+};
+
+const pollZipJob = async () => {
+  if (!zipImportToken.value) return;
+  try {
+    const { data } = await axios.get(`/api/upload/zip/${zipImportToken.value}`);
+    applyZipJob(data);
+  } catch {
+    // 404/403 不中断轮询，等待终态
+  }
+};
+
+const startZipPolling = () => {
+  stopZipPolling();
+  pollZipJob();
+  zipImportTimer = setInterval(() => { pollZipJob(); }, 1500);
+};
+
+const openZipImport = (albumId: string | null = null) => {
+  zipTargetAlbum.value = albumId;
+  zipModalVisible.value = true;
+  if (!albumOptions.value.length) loadAlbumOptions();
+};
+
+const openZipPicker = () => {
+  zipFileRef.value?.click();
+};
+
+const onZipChange = async (e: Event) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  if (!/\.zip$/i.test(file.name)) {
+    message.error('请选择 .zip 压缩包');
+    return;
+  }
+  const formData = new FormData();
+  formData.append('zip', file);
+  if (zipTargetAlbum.value) formData.append('albumId', zipTargetAlbum.value);
+  try {
+    const { data, status } = await axios.post('/api/upload/zip', formData, {
+      timeout: 120000,
+      allowConcurrent: true
+    } as AxiosRequestConfig);
+    if (status === 202 || status === 201) {
+      applyZipJob(data);
+      if (typeof window !== 'undefined') sessionStorage.setItem(ZIP_TOKEN_KEY, data.token);
+      startZipPolling();
+      message.success('已提交压缩包，正在后台导入…');
+    }
+  } catch (error: any) {
+    const payload = error.response?.data;
+    const respStatus = error.response?.status;
+    if (respStatus === 409 && payload?.duplicateActive) {
+      zipImportToken.value = payload.duplicateActive;
+      if (typeof window !== 'undefined') sessionStorage.setItem(ZIP_TOKEN_KEY, payload.duplicateActive);
+      startZipPolling();
+      message.warning('已恢复进行中的导入任务');
+    } else {
+      message.error(payload?.error || '提交失败');
+    }
+  }
+};
+
+const resumeZipJob = async () => {
+  if (typeof window === 'undefined') return;
+  const token = sessionStorage.getItem(ZIP_TOKEN_KEY);
+  if (!token) return;
+  try {
+    const { data } = await axios.get(`/api/upload/zip/${token}`);
+    applyZipJob(data);
+    if (zipImportStatus.value === 'pending' || zipImportStatus.value === 'processing') {
+      startZipPolling();
+      zipModalVisible.value = true;
+    }
+  } catch {
+    sessionStorage.removeItem(ZIP_TOKEN_KEY);
+  }
+};
+
 onMounted(() => {
   fetchAlbums();
   loadAlbumOptions();
   loadAllMembers();
   applyTabFromQuery();
+  resumeZipJob();
+});
+
+onUnmounted(() => {
+  stopZipPolling();
 });
 </script>
 
@@ -1594,5 +1950,54 @@ onMounted(() => {
 
 .muted-cell {
   color: #bbb;
+}
+
+.cover-preview {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.zip-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.zip-progress-card {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.zip-progress-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.zip-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 12px;
+  color: #888;
+}
+
+.zip-error-list {
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+.zip-error-line {
+  font-size: 12px;
+  color: #d03050;
+  word-break: break-all;
 }
 </style>

@@ -29,9 +29,12 @@ function useMixMenu() {
     const { config, token, user } = userStore;
 
     return routeStore.menus.filter(menu => {
+      // 后台菜单已扁平化为一级项（admin_*），founder 门控按前缀保持原语义
+      if (menu.key === 'admin' || menu.key.startsWith('admin_')) {
+        return !!user?.founder;
+      }
+
       switch (menu.key) {
-        case 'admin':
-          return !!user?.founder;
         case 'gallery':
           return !!config?.site?.gallery;
         case 'docs':

@@ -107,7 +107,8 @@ const runJob = async (token) => {
         const image = await uploadImageToStorage(
           { path: targetPath, size: data.length, originalname: baseName },
           pseudoReq,
-          isuser
+          isuser,
+          { trustAlbum: true }
         )
         if (image.dedup === 'phash') job.counts.phashHits++
         else if (image.dedup === 'md5') job.counts.md5Hits++

@@ -1,4 +1,3 @@
-import ClipboardJS from 'clipboard';
 import { createDiscreteApi } from 'naive-ui';
 import { resolveImageUrl } from '@/stores/url';
 
@@ -41,40 +40,47 @@ export const formatFileSize = (bytes: number) => {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 };
 
+// 复制到剪贴板：在点击回调内同步执行。
+// ClipboardJS 在事件回调里构造时会晚于当前事件派发，首次点击收不到 click，故改用直接写入。
+const copyToClipboard = (text: string) => {
+  const succeed = () => message.success('链接已复制到剪贴板');
+  const fail = () => message.error('复制失败, 请检查当前浏览器是否支持复制功能');
+
+  const legacyCopy = () => {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.top = '-9999px';
+    textarea.style.left = '-9999px';
+    document.body.appendChild(textarea);
+    textarea.select();
+    let copied = false;
+    try {
+      copied = document.execCommand('copy');
+    } catch {
+      copied = false;
+    }
+    document.body.removeChild(textarea);
+    if (copied) succeed();
+    else fail();
+  };
+
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).then(succeed).catch(legacyCopy);
+  } else {
+    legacyCopy();
+  }
+};
+
 // 复制任意文本
 export const copyText = (event: Event, text: string) => {
-  const target = event.target as HTMLElement;
-  const clipboard = new ClipboardJS(target, {
-    text: () => text
-  });
-  clipboard.on('success', e => {
-    e.clearSelection();
-    message.success('链接已复制到剪贴板');
-    clipboard.destroy();
-  });
-  clipboard.on('error', () => {
-    message.error('复制失败, 请检查当前浏览器是否支持Clipboard.js');
-    clipboard.destroy();
-  });
+  copyToClipboard(text);
 };
 
 // 复制链接
-export const copyImages = (event: Event, image: { url?: string }, userStore: { config: { site: { url?: string } } | null }) => {
-  const target = event.target as HTMLElement;
-  const clipboard = new ClipboardJS(target, {
-    text: () => {
-      return resolveImageUrl(userStore.config?.site?.url, image.url);
-    }
-  });
-  clipboard.on('success', e => {
-    e.clearSelection();
-    message.success('链接已复制到剪贴板');
-    clipboard.destroy();
-  });
-  clipboard.on('error', () => {
-    message.error('复制失败, 请检查当前浏览器是否支持Clipboard.js');
-    clipboard.destroy();
-  });
+export const copyImages = (event: Event, image: { url?: string }, userStore: { config: { site?: { url?: string } } | null }) => {
+  copyToClipboard(resolveImageUrl(userStore.config?.site?.url, image.url));
 };
 
 // 图片所属存储类型

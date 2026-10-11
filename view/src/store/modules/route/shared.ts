@@ -111,6 +111,12 @@ export function sortRoutesByOrder(routes: ElegantConstRoute[]) {
 }
 
 /**
+ * 透明展开为一级菜单的父级路由：保留路由结构（elegant-router 生成文件不改），
+ * 仅在菜单渲染时跳过父级分组，直接铺平其子项
+ */
+const FLATTEN_MENU_PARENTS = new Set(['admin']);
+
+/**
  * Get global menus by auth routes
  *
  * @param routes Auth routes
@@ -120,6 +126,11 @@ export function getGlobalMenusByAuthRoutes(routes: ElegantConstRoute[]) {
 
   routes.forEach(route => {
     if (!route.meta?.hideInMenu) {
+      if (FLATTEN_MENU_PARENTS.has(route.name) && route.children?.length) {
+        menus.push(...getGlobalMenusByAuthRoutes(route.children));
+        return;
+      }
+
       const menu = getGlobalMenuByBaseRoute(route);
 
       if (route.children?.some(child => !child.meta?.hideInMenu)) {
