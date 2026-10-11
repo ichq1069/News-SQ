@@ -4,6 +4,7 @@ import { GLOBAL_HEADER_MENU_ID, GLOBAL_SIDER_MENU_ID } from '@/constants/app';
 import { useAppStore } from '@/store/modules/app';
 import { useThemeStore } from '@/store/modules/theme';
 import { useRouterPush } from '@/hooks/common/router';
+import { renderMenuLabel } from '../menuLabel';
 import { useMenu, useMixMenuContext } from '../context';
 import FirstLevelMenu from '../components/first-level-menu.vue';
 
@@ -42,6 +43,7 @@ function handleSelectMenu(key: RouteKey) {
       :value="selectedKey"
       :options="secondLevelMenus"
       :indent="18"
+      :render-label="renderMenuLabel"
       responsive
       @update:value="routerPushByKeyWithMetaQuery"
     />

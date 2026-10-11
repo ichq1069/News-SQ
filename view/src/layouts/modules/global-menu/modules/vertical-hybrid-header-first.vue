@@ -9,6 +9,7 @@ import { useAppStore } from '@/store/modules/app';
 import { useRouteStore } from '@/store/modules/route';
 import { useThemeStore } from '@/store/modules/theme';
 import { useRouterPush } from '@/hooks/common/router';
+import { renderMenuLabel } from '../menuLabel';
 import { useMenu, useMixMenuContext } from '../context';
 import GlobalLogo from '../../global-logo/index.vue';
 import FirstLevelMenu from '../components/first-level-menu.vue';
@@ -115,6 +116,7 @@ watch(
       :value="activeFirstLevelMenuKey"
       :options="firstLevelMenus"
       :indent="18"
+      :render-label="renderMenuLabel"
       responsive
       @update:value="handleSelectMenu"
     />
@@ -160,6 +162,7 @@ watch(
               :options="childLevelMenus"
               :inverted="inverted"
               :indent="18"
+              :render-label="renderMenuLabel"
               @update:value="routerPushByKeyWithMetaQuery"
             />
           </SimpleScrollbar>

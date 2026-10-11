@@ -1,5 +1,6 @@
 import type { Router } from 'vue-router';
 import { useRouteStore } from '@/store/modules/route';
+import { useAuthStore } from '@/store/modules/auth';
 import { useUserStore } from '@/stores/user';
 
 /**
@@ -20,6 +21,9 @@ export function createRouteGuard(router: Router) {
     if (!routeStore.isInitConstantRoute) {
       await routeStore.initConstantRoute();
       await useUserStore().initAppData();
+
+      // 回填 soybean auth store（token/userInfo），使顶栏登录态与守卫一致
+      await useAuthStore().initUserInfo();
 
       const path = to.fullPath;
 

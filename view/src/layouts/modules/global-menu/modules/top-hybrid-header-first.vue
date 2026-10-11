@@ -8,6 +8,7 @@ import { useAppStore } from '@/store/modules/app';
 import { useRouteStore } from '@/store/modules/route';
 import { useThemeStore } from '@/store/modules/theme';
 import { useRouterPush } from '@/hooks/common/router';
+import { renderMenuLabel } from '../menuLabel';
 import { useMenu, useMixMenuContext } from '../context';
 
 defineOptions({
@@ -65,6 +66,7 @@ watch(
       :value="activeFirstLevelMenuKey"
       :options="firstLevelMenus"
       :indent="18"
+      :render-label="renderMenuLabel"
       responsive
       @update:value="handleSelectMenu"
     />
@@ -80,6 +82,7 @@ watch(
         :collapsed-icon-size="22"
         :options="secondLevelMenus"
         :indent="18"
+        :render-label="renderMenuLabel"
         @update:value="routerPushByKeyWithMetaQuery"
       />
     </SimpleScrollbar>

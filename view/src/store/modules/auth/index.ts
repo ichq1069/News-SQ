@@ -191,7 +191,8 @@ export const useAuthStore = defineStore(SetupStoreId.Auth, () => {
   }
 
   async function initUserInfo() {
-    const maybeToken = getToken();
+    // legacy 会话可能只存在于 userStore（stb persist），回填时两者取或
+    const maybeToken = getToken() || useUserStore().token || '';
 
     if (maybeToken) {
       token.value = maybeToken;

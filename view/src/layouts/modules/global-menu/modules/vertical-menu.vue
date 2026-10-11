@@ -7,6 +7,7 @@ import { useAppStore } from '@/store/modules/app';
 import { useRouteStore } from '@/store/modules/route';
 import { useThemeStore } from '@/store/modules/theme';
 import { useRouterPush } from '@/hooks/common/router';
+import { renderMenuLabel } from '../menuLabel';
 import { useMenu } from '../context';
 
 defineOptions({
@@ -54,6 +55,7 @@ watch(
         :options="routeStore.menus"
         :inverted="inverted"
         :indent="18"
+        :render-label="renderMenuLabel"
         @update:value="routerPushByKeyWithMetaQuery"
       />
     </SimpleScrollbar>

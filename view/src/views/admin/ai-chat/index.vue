@@ -28,7 +28,7 @@
       <span class="ac-skills-label">技能快捷指令：</span>
       <NButton
         v-for="s in shortcutList"
-        :key="s.skill"
+        :key="s.label"
         size="small"
         @click="applyShortcut(s)"
       >
@@ -59,28 +59,75 @@
             <span class="ac-tool-name">{{ msg.tool.name }}</span>
           </div>
           <div v-if="msg.content" class="ac-msg-text" v-html="renderMarkdown(msg.content)"></div>
+          <div v-if="msg.images?.length" class="ac-msg-images">
+            <img
+              v-for="(src, imgIdx) in msg.images"
+              :key="imgIdx"
+              :src="resolvePending(src)"
+              class="ac-msg-image"
+              alt="对话图片"
+            />
+          </div>
           <img v-if="msg.screenshot" :src="msg.screenshot" class="ac-shot" alt="页面截图" />
         </div>
       </div>
     </div>
 
     <div class="ac-input">
-      <NInput
-        v-model:value="chatInput"
-        type="textarea"
-        :autosize="{ minRows: 2, maxRows: 6 }"
-        placeholder="输入消息，Enter 发送，Shift+Enter 换行"
-        :disabled="!activeAgentId || sending"
-        @keydown="handleEnter"
+      <div v-if="pendingImages.length" class="ac-pending-images">
+        <div v-for="(src, idx) in pendingImages" :key="idx" class="ac-pending-item">
+          <img :src="resolvePending(src)" alt="待发送图片" />
+          <span class="ac-pending-remove" @click="removePendingImage(idx)">×</span>
+        </div>
+      </div>
+      <div class="ac-input-row">
+        <NInput
+          v-model:value="chatInput"
+          type="textarea"
+          :autosize="{ minRows: 2, maxRows: 6 }"
+          placeholder="输入消息，Enter 发送，Shift+Enter 换行；粘贴图片链接可随消息解析"
+          :disabled="!activeAgentId || sending"
+          @keydown="handleEnter"
+        />
+        <div class="ac-input-actions">
+          <NButton :disabled="!activeAgentId || sending" @click="openFilePicker">图片</NButton>
+          <NPopover trigger="click" placement="top-end" :width="400" @update:show="onGalleryShow">
+            <template #trigger>
+              <NButton :disabled="!activeAgentId || sending">从图库</NButton>
+            </template>
+            <div class="ac-gallery">
+              <NSpin :show="galleryLoading">
+                <div v-if="galleryImages.length" class="ac-gallery-grid">
+                  <div
+                    v-for="img in galleryImages"
+                    :key="img._id"
+                    class="ac-gallery-item"
+                    @click="pickGalleryImage(img)"
+                  >
+                    <img :src="resolvePending(img.thumb || img.url)" alt="图库图片" />
+                  </div>
+                </div>
+                <NEmpty v-else description="暂无图片" size="small" style="margin: 16px 0" />
+              </NSpin>
+            </div>
+          </NPopover>
+          <NButton
+            type="primary"
+            :loading="sending"
+            :disabled="!activeAgentId || (!chatInput.trim() && !pendingImages.length)"
+            @click="sendChat"
+          >
+            发送
+          </NButton>
+        </div>
+      </div>
+      <input
+        ref="fileInputRef"
+        type="file"
+        accept="image/*"
+        style="display: none"
+        @change="handleFileChange"
       />
-      <NButton
-        type="primary"
-        :loading="sending"
-        :disabled="!activeAgentId || !chatInput.trim()"
-        @click="sendChat"
-      >
-        发送
-      </NButton>
     </div>
   </div>
 </template>
@@ -88,9 +135,11 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
+import type { AxiosRequestConfig } from 'axios';
 import MarkdownIt from 'markdown-it';
 import { NButton, NEmpty, NInput, NSelect, NSpin, useDialog, useMessage } from 'naive-ui';
 import axios from '@/stores/axios';
+import { resolveImageUrl } from '@/stores/formatDate';
 import { useUserStore } from '@/stores/user';
 
 defineOptions({ name: 'admin-ai-chat' });
@@ -108,6 +157,7 @@ interface ChatMessage {
   thinking?: string;
   tool?: { name: string; args?: unknown } | null;
   screenshot?: string;
+  images?: string[];
 }
 
 interface SkillShortcut {
@@ -151,16 +201,101 @@ const SKILL_SHORTCUTS: SkillShortcut[] = [
   { skill: 'desc_translate', label: '翻译图片描述', text: '把图片描述翻译成英文：' },
   { skill: 'image_audit', label: '审核图片内容', text: '审核图片内容：' },
   { skill: 'nsfw_check', label: '敏感内容检查', text: '检查图片是否包含敏感内容：' },
-  { skill: 'notion_update', label: '同步信息到 Notion', text: '把图片信息同步回 Notion：' }
+  { skill: 'notion_update', label: '同步信息到 Notion', text: '把图片信息同步回 Notion：' },
+  { skill: 'db_query', label: '查询数据库', text: '统计 images 集合中 status=pending 的数量' },
+  { skill: 'navigate', label: '打开系统配置', text: '打开系统配置' },
+  { skill: 'navigate', label: '打开模型配置', text: '打开模型配置' },
+  { skill: 'navigate', label: '打开相册管理', text: '打开相册管理' },
+  { skill: 'navigate', label: '打开图片管理', text: '打开图片管理' },
+  { skill: 'navigate', label: '打开日志', text: '打开日志' }
 ];
 
 const shortcutList = computed(() => {
   const skills = activeAgent.value?.skills || [];
-  return SKILL_SHORTCUTS.filter(s => skills.includes(s.skill));
+  // navigate 为服务端关键词直判，任何智能体都可用
+  return SKILL_SHORTCUTS.filter(s => s.skill === 'navigate' || skills.includes(s.skill));
 });
 
 const applyShortcut = (s: SkillShortcut) => {
   chatInput.value = s.text;
+};
+
+// ===== 对话图片：本地上传 / 图片链接 / 图库选择 =====
+const pendingImages = ref<string[]>([]);
+const fileInputRef = ref<HTMLInputElement | null>(null);
+const galleryImages = ref<{ _id: string; url: string; thumb?: string }[]>([]);
+const galleryLoading = ref(false);
+const MAX_CHAT_IMAGE_BYTES = 10 * 1024 * 1024;
+
+const resolvePending = (src: string) =>
+  resolveImageUrl(userStore.config?.site?.url || '', src);
+
+const openFilePicker = () => {
+  fileInputRef.value?.click();
+};
+
+const addPendingImage = (url: string) => {
+  if (url && !pendingImages.value.includes(url)) {
+    pendingImages.value.push(url);
+  }
+};
+
+const removePendingImage = (idx: number) => {
+  pendingImages.value.splice(idx, 1);
+};
+
+const handleFileChange = async (e: Event) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  if (file.size > MAX_CHAT_IMAGE_BYTES) {
+    message.warning('图片不能超过 10MB');
+    return;
+  }
+  const formData = new FormData();
+  formData.append('image', file);
+  try {
+    const { data } = await axios.post('/api/upload', formData, {
+      timeout: 120000,
+      allowConcurrent: true
+    } as AxiosRequestConfig);
+    if (data?.url) {
+      addPendingImage(data.url);
+      message.success('已添加图片');
+    } else {
+      message.error(data?.error || '上传失败');
+    }
+  } catch (err: any) {
+    message.error(err?.response?.data?.error || '图片上传失败');
+  }
+};
+
+const onGalleryShow = async (show: boolean) => {
+  if (!show) return;
+  galleryLoading.value = true;
+  try {
+    const { data } = await axios.post('/api/admin/images', { page: 1, limit: 12 });
+    galleryImages.value = data.images || [];
+  } catch {
+    message.error('获取图库图片失败');
+  } finally {
+    galleryLoading.value = false;
+  }
+};
+
+const pickGalleryImage = (img: { _id: string; url: string; thumb?: string }) => {
+  addPendingImage(img.url);
+  message.success('已添加图片');
+};
+
+// 发送时从消息文本识别图片链接（http(s) ...png|jpg|...）
+const TEXT_IMAGE_URL_RE =
+  /https?:\/\/[^\s，。）)】"'）]+\.(?:png|jpe?g|gif|webp|bmp|svg)(?:\?[^\s，。）)】"'）]*)?/gi;
+
+const collectTextImageUrls = (text: string): string[] => {
+  const matches = text.match(TEXT_IMAGE_URL_RE) || [];
+  return Array.from(new Set(matches));
 };
 
 const fetchAgents = async () => {
@@ -240,9 +375,12 @@ const handleEnter = (e: KeyboardEvent) => {
 
 const sendChat = async () => {
   const text = chatInput.value.trim();
-  if (!text || sending.value || !activeAgentId.value) return;
+  if ((!text && !pendingImages.value.length) || sending.value || !activeAgentId.value) return;
+  const images = Array.from(new Set([...pendingImages.value, ...collectTextImageUrls(text)]));
+  const displayText = text || '（发送了图片）';
   chatInput.value = '';
-  messages.value.push({ role: 'user', content: text });
+  pendingImages.value = [];
+  messages.value.push({ role: 'user', content: displayText, images: images.length ? images : undefined });
   const assistantMsg: ChatMessage = { role: 'assistant', content: '', thinking: '', tool: null };
   messages.value.push(assistantMsg);
   sending.value = true;
@@ -256,7 +394,11 @@ const sendChat = async () => {
         'Content-Type': 'application/json',
         Authorization: userStore.token ? `Bearer ${userStore.token}` : ''
       },
-      body: JSON.stringify({ message: text, context: { page: 'ai_chat' } })
+      body: JSON.stringify({
+        message: displayText,
+        context: { page: 'ai_chat' },
+        images
+      })
     });
     if (!resp.ok) {
       const err = await resp.json().catch(() => ({ error: '请求失败' }));
@@ -286,6 +428,11 @@ const sendChat = async () => {
             assistantMsg.content = (assistantMsg.content || '') + evt.content;
           } else if (evt.type === 'screenshot') {
             assistantMsg.screenshot = evt.data;
+          } else if (evt.type === 'navigate') {
+            assistantMsg.tool = { name: 'navigate', args: { path: evt.path } };
+            if (evt.path && typeof evt.path === 'string') {
+              router.push(evt.path);
+            }
           }
         } catch {
           /* ignore malformed */
@@ -448,8 +595,8 @@ onMounted(() => {
 
 .ac-input {
   display: flex;
-  align-items: flex-end;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   padding: 12px 16px;
   border-top: 1px solid rgba(5, 0, 0, 0.06);
   background: #fff;
@@ -457,5 +604,90 @@ onMounted(() => {
 
 .ac-input :deep(.n-input) {
   resize: none;
+}
+
+.ac-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.ac-input-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.ac-pending-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ac-pending-item {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(5, 0, 0, 0.1);
+}
+
+.ac-pending-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ac-pending-remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 16px;
+  height: 16px;
+  line-height: 14px;
+  text-align: center;
+  font-size: 12px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  border-bottom-left-radius: 4px;
+}
+
+.ac-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.ac-gallery-item {
+  cursor: pointer;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid rgba(5, 0, 0, 0.08);
+}
+
+.ac-gallery-item img {
+  width: 100%;
+  height: 72px;
+  object-fit: cover;
+  display: block;
+}
+
+.ac-msg-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.ac-msg-image {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid rgba(5, 0, 0, 0.08);
 }
 </style>

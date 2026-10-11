@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue';
+import { computed, defineAsyncComponent, onMounted, onUnmounted } from 'vue';
 import { AdminLayout, LAYOUT_SCROLL_EL_ID } from '@sa/materials';
 import type { LayoutMode } from '@sa/materials';
 import { useAppStore } from '@/store/modules/app';
 import { useThemeStore } from '@/store/modules/theme';
+import { useReviewStore } from '@/store/modules/review';
 import { provideMixMenuContext } from '../modules/global-menu/context';
 import GlobalContent from '../modules/global-content/index.vue';
 import GlobalFooter from '../modules/global-footer/index.vue';
@@ -114,6 +115,16 @@ function getSiderAndCollapsedWidth(isCollapsed: boolean) {
 
   return finalWidth;
 }
+
+const reviewStore = useReviewStore();
+
+onMounted(() => {
+  reviewStore.startPolling();
+});
+
+onUnmounted(() => {
+  reviewStore.stopPolling();
+});
 </script>
 
 <template>

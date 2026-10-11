@@ -4,10 +4,14 @@ import { createReusableTemplate } from '@vueuse/core';
 import type { RouteKey } from '@elegant-router/types';
 import { transformColorWithOpacity } from '@sa/color';
 import { SimpleScrollbar } from '@sa/materials';
+import { NBadge } from 'naive-ui';
+import { useReviewStore } from '@/store/modules/review';
 
 defineOptions({
   name: 'FirstLevelMenu'
 });
+
+const reviewStore = useReviewStore();
 
 interface Props {
   menus: App.Global.Menu[];
@@ -36,6 +40,8 @@ interface MixMenuItemProps {
   active: boolean;
   /** Mini size */
   isMini?: boolean;
+  /** Menu key (used by the review badge) */
+  menuKey?: string;
 }
 const [DefineMixMenuItem, MixMenuItem] = createReusableTemplate<MixMenuItemProps>();
 
@@ -59,7 +65,7 @@ function toggleSiderCollapse() {
 
 <template>
   <!-- define component: MixMenuItem -->
-  <DefineMixMenuItem v-slot="{ label, icon, active, isMini }">
+  <DefineMixMenuItem v-slot="{ label, icon, active, isMini, menuKey }">
     <div
       class="mx-4px mb-6px flex-col-center cursor-pointer rounded-8px bg-transparent px-4px py-8px transition-300 hover:bg-[rgb(0,0,0,0.08)]"
       :class="{
@@ -74,6 +80,12 @@ function toggleSiderCollapse() {
         :class="[isMini ? 'h-0 pt-0' : 'h-20px pt-4px']"
       >
         {{ label }}
+        <NBadge
+          v-if="menuKey === 'admin_albums' && reviewStore.pendingTotal > 0"
+          :value="reviewStore.pendingTotal"
+          :max="99"
+          :show="true"
+        />
       </p>
     </div>
   </DefineMixMenuItem>
@@ -89,6 +101,7 @@ function toggleSiderCollapse() {
         :icon="menu.icon"
         :active="menu.key === activeMenuKey"
         :is-mini="siderCollapse"
+        :menu-key="menu.key"
         @click="handleClickMixMenu(menu.routeKey)"
       />
     </SimpleScrollbar>

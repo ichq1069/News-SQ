@@ -53,6 +53,12 @@
 
       <NTabPane name="users" tab="相册用户">
         <div class="users-toolbar">
+          <NInput
+            v-model:value="memberSearch"
+            clearable
+            placeholder="搜索用户名"
+            style="width: 200px"
+          />
           <NSelect
             v-model:value="selectedAlbumId"
             filterable
@@ -82,7 +88,132 @@
           />
           <p class="form-hint">白名单仅对私域相册生效；用户加入白名单后，其待审批的访问申请会自动通过。</p>
         </template>
-        <NEmpty v-else description="请先选择一个相册" style="margin-top: 24px;" />
+        <template v-else>
+          <NDataTable
+            :columns="memberColumns"
+            :data="filteredMembers"
+            :loading="membersLoading"
+            :row-key="(row: MemberRow) => row._id"
+            :scroll-x="760"
+            size="small"
+          />
+          <p class="form-hint">
+            默认展示全部相册的白名单成员；点击所属相册标签上的移除图标可将该用户移出对应相册。
+            清空上方相册选择可回到全量视图，选择某个相册可单独管理其白名单。
+          </p>
+        </template>
+      </NTabPane>
+
+      <NTabPane name="images" tab="相册图片">
+        <div class="users-toolbar">
+          <NSelect
+            v-model:value="selectedAlbumId"
+            filterable
+            clearable
+            class="album-select"
+            placeholder="选择相册以管理其图片"
+            :options="albumOptions"
+            @update:value="onImageAlbumChange"
+          />
+          <NButton size="small" :disabled="!selectedAlbumId" @click="fetchAlbumImages()">刷新</NButton>
+          <template v-if="selectedAlbumId && selectedImageIds.length">
+            <NButton size="small" type="primary" @click="openBatchMove">移动到相册</NButton>
+            <NDropdown trigger="click" :options="batchActionOptions" @select="handleBatchAction">
+              <NButton size="small">批量操作（{{ selectedImageIds.length }}）</NButton>
+            </NDropdown>
+          </template>
+        </div>
+
+        <template v-if="selectedAlbumId">
+          <NSpin :show="imagesLoading">
+            <NDataTable
+              v-model:checked-row-keys="selectedImageIds"
+              :columns="albumImageColumns"
+              :data="albumImages"
+              :loading="imagesLoading"
+              :row-key="(row: AlbumImageRow) => row._id"
+              :scroll-x="960"
+              size="small"
+            />
+            <div class="pagination">
+              <NPagination
+                v-model:page="imagePage"
+                :page-size="imagePageSize"
+                :item-count="imageTotal"
+                show-size-picker
+                :page-sizes="[10, 20, 50]"
+                @update:page="fetchAlbumImages"
+              />
+            </div>
+            <NEmpty
+              v-if="!imagesLoading && !albumImages.length"
+              description="该相册暂无图片"
+              style="margin-top: 24px"
+            />
+          </NSpin>
+        </template>
+        <NEmpty v-else description="请先选择一个相册" style="margin-top: 24px" />
+
+        <NModal
+          v-model:show="imageEdit.open"
+          preset="card"
+          title="编辑图片"
+          style="width: 520px"
+        >
+          <NForm label-placement="left" label-width="80">
+            <NFormItem label="备注">
+              <NInput
+                v-model:value="imageEdit.remarks"
+                type="textarea"
+                :rows="3"
+                placeholder="输入图片备注"
+              />
+            </NFormItem>
+            <NFormItem label="标签">
+              <NSelect
+                v-model:value="imageEdit.tags"
+                multiple
+                filterable
+                tag
+                placeholder="输入标签后回车"
+                :options="imageEdit.tags.map(t => ({ label: t, value: t }))"
+              />
+            </NFormItem>
+          </NForm>
+          <template #footer>
+            <NSpace justify="end">
+              <NButton @click="imageEdit.open = false">取消</NButton>
+              <NButton type="primary" :loading="imageEdit.saving" @click="saveImageEdit">保存</NButton>
+            </NSpace>
+          </template>
+        </NModal>
+
+        <NModal
+          v-model:show="batchMove.open"
+          preset="card"
+          title="移动到相册"
+          style="width: 460px"
+        >
+          <NSelect
+            v-model:value="batchMove.target"
+            filterable
+            placeholder="选择目标相册"
+            :options="moveTargetOptions"
+          />
+          <template #footer>
+            <NSpace justify="end">
+              <NButton @click="batchMove.open = false">取消</NButton>
+              <NButton
+                type="primary"
+                :disabled="!batchMove.target"
+                :loading="batchMove.saving"
+                @click="confirmBatchMove"
+              >
+                确定移动（{{ selectedImageIds.length }} 张）
+              </NButton>
+            </NSpace>
+          </template>
+        </NModal>
       </NTabPane>
 
       <NTabPane name="review" tab="审核">
@@ -239,7 +370,8 @@
 
 <script setup lang="tsx">
 import { computed, h, onMounted, ref, reactive, watch } from 'vue';
-import { NButton, NTag, NSpace } from 'naive-ui';
+import { useRoute } from 'vue-router';
+import { NButton, NTag, NSpace, NDropdown } from 'naive-ui';
 import type { FormInst, FormRules, DataTableColumns, SelectOption } from 'naive-ui';
 import { useMessage, useDialog } from 'naive-ui';
 import axios from '@/stores/axios';
@@ -348,17 +480,48 @@ const columns = computed<DataTableColumns<AlbumRow>>(() => [
   }
 ]);
 
+const fetchAlbums = async () => {
+  loading.value = true;
+  try {
+    const { data } = await axios.post('/api/admin/albums', qs.stringify({
+      page: current.value,
+      limit: limit.value,
+      name: name.value,
+      username: userName.value,
+      permission: permission.value || ''
+    }));
+    albums.value = data.albums || [];
+    total.value = data.total || 0;
+  } catch (error: any) {
+    message.error(error?.response?.data?.error || '获取相册列表失败');
+  } finally {
+    loading.value = false;
+  }
+};
+
 const onSearchChange = () => {
   if (!userName.value && !name.value) fetchAlbums();
 };
 
 // ===== 页签：相册列表 / 相册用户 / 审核 =====
-const activeTab = ref<'list' | 'users' | 'review'>('list');
+const activeTab = ref<'list' | 'users' | 'images' | 'review'>('list');
 
 // ---- 相册用户（私域白名单） ----
 interface WhitelistRow {
   _id: string;
   username: string;
+}
+
+interface MemberAlbumRef {
+  albumId: string;
+  albumName: string;
+}
+
+interface MemberRow {
+  _id: string;
+  username: string;
+  albumCount: number;
+  albums: MemberAlbumRef[];
 }
 
 const albumOptions = ref<{ label: string; value: string }[]>([]);
@@ -367,6 +530,46 @@ const whitelistRows = ref<WhitelistRow[]>([]);
 const whitelistLoading = ref(false);
 const whitelistSaving = ref(false);
 const whitelistUsername = ref('');
+
+const members = ref<MemberRow[]>([]);
+const membersLoading = ref(false);
+const memberSearch = ref('');
+
+const filteredMembers = computed<MemberRow[]>(() => {
+  const kw = memberSearch.value.trim().toLowerCase();
+  if (!kw) return members.value;
+  return members.value.filter(m => m.username.toLowerCase().includes(kw));
+});
+
+const loadAllMembers = async () => {
+  membersLoading.value = true;
+  try {
+    const { data } = await axios.get('/api/admin/whitelist-members');
+    members.value = data.members || [];
+  } catch (error: any) {
+    message.error(error?.response?.data?.error || '获取白名单成员失败');
+  } finally {
+    membersLoading.value = false;
+  }
+};
+
+const removeMemberAlbum = (row: MemberRow, album: MemberAlbumRef) => {
+  dialog.warning({
+    title: '移出白名单',
+    content: `确定将 ${row.username} 移出相册「${album.albumName}」的白名单吗？`,
+    positiveText: '确定',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      try {
+        await axios.delete(`/api/auth/albums/${album.albumId}/whitelist/${row._id}`);
+        message.success('已移出白名单');
+        await loadAllMembers();
+      } catch (error: any) {
+        message.error(error?.response?.data?.error || '移除失败');
+      }
+    }
+  });
+};
 
 const loadAlbumOptions = async () => {
   try {
@@ -415,6 +618,7 @@ const addWhitelist = async () => {
     message.success('已加入白名单');
     whitelistUsername.value = '';
     loadWhitelist(selectedAlbumId.value);
+    loadAllMembers();
   } catch (error: any) {
     message.error(error?.response?.data?.error || '加入白名单失败');
   } finally {
@@ -434,6 +638,7 @@ const removeWhitelist = (row: WhitelistRow) => {
         await axios.delete(`/api/auth/albums/${selectedAlbumId.value}/whitelist/${row._id}`);
         message.success('已移出白名单');
         loadWhitelist(selectedAlbumId.value);
+        loadAllMembers();
       } catch (error: any) {
         message.error(error?.response?.data?.error || '移除失败');
       }
@@ -459,6 +664,317 @@ const whitelistColumns = computed<DataTableColumns<WhitelistRow>>(() => [
         { size: 'tiny', quaternary: true, type: 'error', onClick: () => removeWhitelist(row) },
         () => '移除'
       )
+  }
+]);
+
+const memberColumns = computed<DataTableColumns<MemberRow>>(() => [
+  { title: '用户名', key: 'username', width: 140 },
+  {
+    title: '所属相册',
+    key: 'albums',
+    minWidth: 320,
+    render: row =>
+      h(NSpace, { size: 4, wrap: true }, () =>
+        row.albums.map(album =>
+          h(
+            NTag,
+            {
+              size: 'small',
+              key: album.albumId,
+              closable: true,
+              onClose: () => removeMemberAlbum(row, album)
+            },
+            () => album.albumName
+          )
+        )
+      )
+  },
+  { title: '相册数', key: 'albumCount', width: 80, align: 'center' },
+  {
+    title: '用户 ID',
+    key: '_id',
+    minWidth: 240,
+    render: row => h('span', { class: 'mono-id' }, row._id)
+  }
+]);
+
+// ---- 相册图片（第 4 页签：单图增删改查 + 批量操作） ----
+interface AlbumImageRow {
+  _id: string;
+  name: string;
+  url: string;
+  thumb?: string;
+  remarks?: string;
+  tags?: string[];
+  isPublic?: boolean;
+  date?: string;
+  createdAt?: string;
+}
+
+const albumImages = ref<AlbumImageRow[]>([]);
+const imagesLoading = ref(false);
+const imagePage = ref(1);
+const imagePageSize = ref(10);
+const imageTotal = ref(0);
+const selectedImageIds = ref<string[]>([]);
+
+const imageEdit = reactive({
+  open: false,
+  id: '',
+  remarks: '',
+  tags: [] as string[],
+  saving: false
+});
+
+const batchMove = reactive({
+  open: false,
+  target: null as string | null,
+  saving: false
+});
+
+const batchActionOptions = [
+  { label: '移出相册', key: 'remove-album' },
+  { label: '设为公开', key: 'public' },
+  { label: '设为私密', key: 'private' },
+  { label: '删除', key: 'delete' }
+];
+
+const rowActionOptions = [
+  { label: '设为封面', key: 'cover' },
+  { label: '移出相册', key: 'remove-album' },
+  { label: '设为公开', key: 'public' },
+  { label: '设为私密', key: 'private' },
+  { label: '删除', key: 'delete' }
+];
+
+const moveTargetOptions = computed(() =>
+  albumOptions.value.filter(opt => opt.value !== selectedAlbumId.value)
+);
+
+const fetchAlbumImages = async () => {
+  if (!selectedAlbumId.value) {
+    albumImages.value = [];
+    imageTotal.value = 0;
+    selectedImageIds.value = [];
+    return;
+  }
+  imagesLoading.value = true;
+  try {
+    const { data } = await axios.post(
+      '/api/admin/images',
+      qs.stringify({
+        page: imagePage.value,
+        limit: imagePageSize.value,
+        albumId: selectedAlbumId.value
+      })
+    );
+    albumImages.value = data.images || [];
+    imageTotal.value = data.total || 0;
+    const visibleIds = new Set(albumImages.value.map(row => row._id));
+    selectedImageIds.value = selectedImageIds.value.filter(id => visibleIds.has(id));
+  } catch (error: any) {
+    message.error(error?.response?.data?.error || '获取相册图片失败');
+  } finally {
+    imagesLoading.value = false;
+  }
+};
+
+const onImageAlbumChange = () => {
+  imagePage.value = 1;
+  selectedImageIds.value = [];
+  fetchAlbumImages();
+};
+
+const refreshAfterImageChange = () => {
+  fetchAlbumImages();
+  fetchAlbums();
+};
+
+const runBatch = async (action: string, ids: string[]) => {
+  if (!ids.length) {
+    message.warning('请先选择图片');
+    return;
+  }
+  try {
+    const { data } = await axios.post('/api/admin/images/batch', { action, ids });
+    message.success(`已处理 ${data.affected || 0} 张图片`);
+    selectedImageIds.value = selectedImageIds.value.filter(id => !ids.includes(id));
+    refreshAfterImageChange();
+  } catch (error: any) {
+    message.error(error?.response?.data?.error || '批量操作失败');
+  }
+};
+
+const confirmDeleteImages = (ids: string[]) => {
+  if (!ids.length) {
+    message.warning('请先选择图片');
+    return;
+  }
+  dialog.warning({
+    title: '删除图片',
+    content: `确定删除选中的 ${ids.length} 张图片吗？删除后不可恢复。`,
+    positiveText: '确定',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      await runBatch('delete', ids);
+    }
+  });
+};
+
+const handleBatchAction = (key: string) => {
+  const ids = [...selectedImageIds.value];
+  if (key === 'delete') {
+    confirmDeleteImages(ids);
+    return;
+  }
+  runBatch(key, ids);
+};
+
+const openBatchMove = () => {
+  if (!selectedImageIds.value.length) {
+    message.warning('请先选择图片');
+    return;
+  }
+  batchMove.target = null;
+  batchMove.open = true;
+};
+
+const confirmBatchMove = async () => {
+  if (!batchMove.target) return;
+  batchMove.saving = true;
+  try {
+    const { data } = await axios.post('/api/admin/images/batch', {
+      action: 'move',
+      ids: [...selectedImageIds.value],
+      targetAlbumId: batchMove.target
+    });
+    message.success(`已移动 ${data.affected || 0} 张图片`);
+    batchMove.open = false;
+    selectedImageIds.value = [];
+    refreshAfterImageChange();
+  } catch (error: any) {
+    message.error(error?.response?.data?.error || '移动失败');
+  } finally {
+    batchMove.saving = false;
+  }
+};
+
+const openImageEdit = (row: AlbumImageRow) => {
+  imageEdit.id = row._id;
+  imageEdit.remarks = row.remarks || '';
+  imageEdit.tags = [...(row.tags || [])];
+  imageEdit.open = true;
+};
+
+const saveImageEdit = async () => {
+  imageEdit.saving = true;
+  try {
+    await axios.patch(`/api/admin/images/${imageEdit.id}`, {
+      remarks: imageEdit.remarks,
+      tags: imageEdit.tags
+    });
+    message.success('图片已更新');
+    imageEdit.open = false;
+    fetchAlbumImages();
+  } catch (error: any) {
+    message.error(error?.response?.data?.error || '保存失败');
+  } finally {
+    imageEdit.saving = false;
+  }
+};
+
+const setAlbumCover = async (row: AlbumImageRow) => {
+  if (!selectedAlbumId.value) return;
+  try {
+    await axios.put(`/api/admin/albums/${selectedAlbumId.value}`, { coverImage: row._id });
+    message.success('已设为相册封面');
+    fetchAlbums();
+  } catch (error: any) {
+    message.error(error?.response?.data?.error || '设置封面失败');
+  }
+};
+
+const handleRowAction = (row: AlbumImageRow, key: string) => {
+  if (key === 'cover') {
+    setAlbumCover(row);
+    return;
+  }
+  if (key === 'delete') {
+    confirmDeleteImages([row._id]);
+    return;
+  }
+  runBatch(key, [row._id]);
+};
+
+const albumImageColumns = computed<DataTableColumns<AlbumImageRow>>(() => [
+  { type: 'selection' },
+  {
+    title: '缩略图',
+    key: 'thumb',
+    width: 80,
+    render: row =>
+      h('img', {
+        src: resolveImageUrl(userStore.config?.site?.url || '', row.thumb || row.url),
+        style: 'width:56px;height:56px;object-fit:cover;border-radius:4px;cursor:pointer;'
+      })
+  },
+  {
+    title: '名称 / 备注',
+    key: 'name',
+    minWidth: 220,
+    ellipsis: { tooltip: true },
+    render: row =>
+      h('div', {}, [
+        h('div', {}, row.name || '—'),
+        row.remarks
+          ? h('div', { style: 'font-size:12px;color:#8b93a3;' }, row.remarks)
+          : null
+      ])
+  },
+  {
+    title: '标签',
+    key: 'tags',
+    width: 170,
+    render: row =>
+      h(NSpace, { size: 4, wrap: true }, () =>
+        (row.tags || []).map(tag => h(NTag, { size: 'tiny' }, () => tag))
+      )
+  },
+  {
+    title: '公开状态',
+    key: 'isPublic',
+    width: 90,
+    render: row =>
+      h(
+        NTag,
+        { size: 'small', type: row.isPublic === false ? 'warning' : 'success' },
+        () => (row.isPublic === false ? '私密' : '公开')
+      )
+  },
+  {
+    title: '创建时间',
+    key: 'date',
+    width: 160,
+    render: row => formatDate(row.date || row.createdAt)
+  },
+  {
+    title: '操作',
+    key: 'actions',
+    fixed: 'right',
+    width: 150,
+    render: row =>
+      h(NSpace, { size: 4 }, () => [
+        h(
+          NButton,
+          { size: 'tiny', quaternary: true, type: 'primary', onClick: () => openImageEdit(row) },
+          () => '编辑'
+        ),
+        h(
+          NDropdown,
+          { trigger: 'click', options: rowActionOptions, onSelect: (key: string) => handleRowAction(row, key) },
+          { default: () => h(NButton, { size: 'tiny', quaternary: true }, () => '更多') }
+        )
+      ])
   }
 ]);
 
@@ -775,30 +1291,24 @@ watch(activeTab, tab => {
     fetchUploads();
     fetchRequests();
   }
+  if (tab === 'images') {
+    fetchAlbumImages();
+  }
 });
+
+// 通知角标/铃铛跳转：?tab=review 直达审核页签
+const route = useRoute();
+const applyTabFromQuery = () => {
+  const tab = String(route.query.tab || '');
+  if (tab === 'review' || tab === 'list' || tab === 'users') {
+    activeTab.value = tab;
+  }
+};
+watch(() => route.query.tab, applyTabFromQuery);
 
 const onPageSizeChange = () => {
   current.value = 1;
   fetchAlbums();
-};
-
-const fetchAlbums = async () => {
-  loading.value = true;
-  try {
-    const { data } = await axios.post('/api/admin/albums', qs.stringify({
-      page: current.value,
-      limit: limit.value,
-      name: name.value,
-      username: userName.value,
-      permission: permission.value || ''
-    }));
-    albums.value = data.albums || [];
-    total.value = data.total || 0;
-  } catch (error: any) {
-    message.error(error?.response?.data?.error || '获取相册列表失败');
-  } finally {
-    loading.value = false;
-  }
 };
 
 const searchUser = async (value: string) => {
@@ -968,6 +1478,8 @@ const showConfirm = (record: AlbumRow) => {
 onMounted(() => {
   fetchAlbums();
   loadAlbumOptions();
+  loadAllMembers();
+  applyTabFromQuery();
 });
 </script>
 

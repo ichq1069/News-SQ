@@ -71,6 +71,9 @@
                 <NFormItem label="SMTP 密码" required>
                   <NInput v-model:value="formState.smtp.password" type="password" show-password-on="click" placeholder="输入 SMTP 密码" />
                 </NFormItem>
+                <NFormItem label="审核提醒收件人">
+                  <NInput v-model:value="formState.notify.reviewEmails" placeholder="逗号分隔多个邮箱；留空则发送给全部管理员" />
+                </NFormItem>
               </template>
             </template>
           </div>
@@ -852,6 +855,7 @@
 import { ref, computed, onMounted, watch } from 'vue';
 import type { DataTableColumns } from 'naive-ui';
 import { useMessage } from 'naive-ui';
+import { useRoute } from 'vue-router';
 import axios from '@/stores/axios';
 import { useUserStore } from '@/stores/user';
 import { imageStoreType, resolveImageUrl, formatDate } from '@/stores/formatDate';
@@ -887,6 +891,7 @@ const imageStoreArray = Object.entries(imageStoreType)
 const formState = ref<Record<string, any>>({
   site: {},
   smtp: {},
+  notify: { reviewEmails: '' },
   upload: {},
   storage: { sources: [], defaultSourceId: '' },
   watermark: { image: {}, text: {} },
@@ -1093,6 +1098,9 @@ const fetchConfig = async () => {
     const { ip } = data;
     if (!Array.isArray(data.parse?.rules)) {
       data.parse = { ...data.parse, rules: [] };
+    }
+    if (!data.notify) {
+      data.notify = { reviewEmails: '' };
     }
     if (!Array.isArray(data.storage?.sources) || data.storage.sources.length === 0) {
       const type = data.storage?.type || 'local';
@@ -1415,6 +1423,20 @@ watch(activeKeyRef, newValue => {
 
 onMounted(() => {
   activeKeyRef.value = userStore.activeKey || '1';
+  const group = String(useRoute().query.group || '').trim();
+  if (group) {
+    // 归一化：忽略大小写与空格（如 "SMTP设置" 匹配 "SMTP 设置"）
+    const norm = (s: string) => s.replace(/\s+/g, '').toLowerCase();
+    const target = norm(group);
+    const matched = configGroups.find(
+      g =>
+        g.name === group ||
+        norm(g.title) === target ||
+        norm(g.title).includes(target) ||
+        target.includes(norm(g.title))
+    );
+    if (matched) activeKeyRef.value = matched.name;
+  }
   fetchConfig();
   loadProxy();
   loadNotion();

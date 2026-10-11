@@ -169,7 +169,8 @@ const skillOptions = [
   { value: 'browser_screenshot', label: '浏览器-截图' },
   { value: 'browser_extract', label: '浏览器-提取图片' },
   { value: 'notion_query', label: 'Notion-查询' },
-  { value: 'notion_update', label: 'Notion-更新' }
+  { value: 'notion_update', label: 'Notion-更新' },
+  { value: 'db_query', label: '数据库-只读查询' }
 ];
 
 const formState = reactive({

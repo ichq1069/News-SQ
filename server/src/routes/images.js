@@ -29,6 +29,7 @@ import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
 import { computePhash, findPhashDuplicate } from '../utils/phash.js'
 import { assertTagsLimit, sanitizeTags } from '../utils/tags.js'
 import { autoPush } from '../services/notion.js'
+import { createReviewNotification } from '../utils/reviewNotify.js'
 import { getCaptureTime } from '../utils/exif.js'
 import { getVideoMeta, VIDEO_EXTENSIONS } from '../utils/videoMeta.js'
 import AdmZip from 'adm-zip'
@@ -406,6 +407,14 @@ const uploadVideoToStorage = async ({ file, req, isuser, md5, storage, sourceId,
     image.storageFallback = storageFallback
   }
   autoPush(image._id)
+  // 游客待审视频：站内通知 + 邮件提醒（fire-and-forget）
+  if (image.status === 'pending') {
+    createReviewNotification({
+      type: 'tourist_upload',
+      albumId,
+      applicant: image.uploaderEmail || undefined
+    })
+  }
   const log = new UploadLog({
     user: isuser ? req.user._id : null,
     ip: bodyIp,
@@ -848,6 +857,14 @@ export const uploadImageToStorage = async (file, req, isuser) => {
     })
     // 保存图片信息
     await image.save()
+    // 游客待审图片：站内通知 + 邮件提醒（fire-and-forget）
+    if (image.status === 'pending') {
+      createReviewNotification({
+        type: 'tourist_upload',
+        albumId,
+        applicant: image.uploaderEmail || undefined
+      })
+    }
     // 遗留 notion 源回退本地：随响应返回提示字段（不入库）
     if (storage.storageFallback) {
       image.storageFallback = storage.storageFallback

@@ -8,6 +8,7 @@ import { Image } from '../models/Image.js'
 import { AlbumAccessRequest } from '../models/AlbumAccessRequest.js'
 import { auth } from '../middleware/auth.js'
 import { sendAlbumNotify, albumRequestMail } from '../utils/mailer.js'
+import { createReviewNotification } from '../utils/reviewNotify.js'
 import { attachCoverFallback, attachCoverFallbackOne } from '../utils/cover.js'
 
 const router = express.Router()
@@ -288,6 +289,13 @@ router.post('/albums/:albumId/access-request', auth, async (req, res) => {
     } catch (error) {
       console.error('申请通知触发失败:', error.message)
     }
+    // 站内通知：待审批申请计入审核角标（fire-and-forget）
+    createReviewNotification({
+      type: 'access_request',
+      albumId: album._id,
+      albumName: album.name,
+      applicant: req.user.username
+    })
     res.status(201).json({ message: '申请已提交，等待相册创建者审批', request })
   } catch (error) {
     res.status(500).json({ error: error.message })

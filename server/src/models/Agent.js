@@ -22,7 +22,8 @@ const agentSchema = new mongoose.Schema({
     enum: [
       'image_audit', 'tag_generate', 'desc_translate', 'ocr', 'nsfw_check',
       'browser_navigate', 'browser_screenshot', 'browser_extract',
-      'notion_query', 'notion_update'
+      'notion_query', 'notion_update',
+      'db_query'
     ]
   },
   apiConfig: {

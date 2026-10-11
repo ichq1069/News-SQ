@@ -788,6 +788,14 @@ const configSchema = new mongoose.Schema({
       default: false
     }
   },
+  // 通知配置
+  notify: {
+    // 审核提醒邮件收件人（逗号分隔）；为空时回退为所有管理员邮箱
+    reviewEmails: {
+      type: String,
+      default: ''
+    }
+  },
   // 社会化配置
   oauth: {
     enabled: {

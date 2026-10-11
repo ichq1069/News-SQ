@@ -23,6 +23,8 @@ import { ModelConfig } from '../models/ModelConfig.js'
 import { ChatHistory } from '../models/ChatHistory.js'
 import { maskSecret } from '../utils/crypto.js'
 import { ImportTask } from '../models/ImportTask.js'
+import { Notification } from '../models/Notification.js'
+import { validateQueryPlan, DB_QUERY_RULES_HINT, COLLECTION_FIELDS } from '../utils/dbQueryValidator.js'
 import { LinkEntry } from '../models/LinkEntry.js'
 import { LinkSchedule } from '../models/LinkSchedule.js'
 import { attachCoverFallback } from '../utils/cover.js'
@@ -786,6 +788,66 @@ router.delete('/images/:id', auth, checkRole(['admin']), async (req, res) => {
   }
 })
 
+// 批量操作图片（相册图片页签）：移动 / 移出相册 / 公开 / 私密 / 删除
+router.post('/images/batch', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { action, ids, targetAlbumId } = req.body || {}
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: '请至少选择一张图片' })
+    }
+    const validIds = ids.filter(id => mongoose.isValidObjectId(id))
+    if (!validIds.length) {
+      return res.status(400).json({ error: '图片 ID 格式错误' })
+    }
+    if (!['move', 'remove-album', 'public', 'private', 'delete'].includes(action)) {
+      return res.status(400).json({ error: '无效的批量操作' })
+    }
+    if (action === 'move') {
+      if (!mongoose.isValidObjectId(targetAlbumId)) {
+        return res.status(400).json({ error: '目标相册 ID 格式错误' })
+      }
+      const album = await Album.findById(targetAlbumId)
+      if (!album) {
+        return res.status(404).json({ error: '目标相册不存在' })
+      }
+      const result = await Image.updateMany(
+        { _id: { $in: validIds } },
+        { $set: { album: album._id } }
+      )
+      return res.json({ affected: result.modifiedCount || 0 })
+    }
+    if (action === 'remove-album') {
+      const result = await Image.updateMany(
+        { _id: { $in: validIds } },
+        { $set: { album: null } }
+      )
+      return res.json({ affected: result.modifiedCount || 0 })
+    }
+    if (action === 'public' || action === 'private') {
+      const result = await Image.updateMany(
+        { _id: { $in: validIds } },
+        { $set: { isPublic: action === 'public' } }
+      )
+      return res.json({ affected: result.modifiedCount || 0 })
+    }
+    // delete：沿用单图删除逻辑（含存储清理），单张失败不影响其余
+    let affected = 0
+    for (const id of validIds) {
+      try {
+        const imageInfo = await Image.findById(id)
+        if (!imageInfo) continue
+        await deleteImage(imageInfo, id)
+        affected += 1
+      } catch (error) {
+        console.error('批量删除图片失败:', id, error.message)
+      }
+    }
+    res.json({ affected })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
 // 获取系统统计信息
 router.post('/stats', auth, checkRole(['admin']), async (req, res) => {
   try {
@@ -1092,6 +1154,103 @@ router.post('/albums', auth, checkRole(['admin']), async (req, res) => {
   }
 })
 
+// 聚合所有相册的白名单成员（全量列表）
+router.get('/whitelist-members', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const username = String(req.query.username || '').trim()
+    const albums = await Album.find({})
+      .select('name whitelist')
+      .populate('whitelist', 'username')
+      .lean()
+    const map = new Map()
+    for (const album of albums) {
+      for (const member of album.whitelist || []) {
+        if (!member || !member._id) continue
+        const id = String(member._id)
+        let row = map.get(id)
+        if (!row) {
+          row = { _id: id, username: member.username || '', albumCount: 0, albums: [] }
+          map.set(id, row)
+        }
+        row.albumCount += 1
+        row.albums.push({ albumId: String(album._id), albumName: album.name })
+      }
+    }
+    let members = Array.from(map.values()).sort((a, b) => String(a.username).localeCompare(String(b.username)))
+    if (username) {
+      const kw = username.toLowerCase()
+      members = members.filter(m => String(m.username).toLowerCase().includes(kw))
+    }
+    res.json({ members, total: members.length })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 审核汇总（侧边栏角标数据源，与审核列表 status=pending 同口径）
+router.get('/review-summary', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const [touristPending, accessPending, unread] = await Promise.all([
+      Image.countDocuments({ uploaderEmail: { $exists: true, $ne: null }, status: 'pending' }),
+      AlbumAccessRequest.countDocuments({ status: 'pending' }),
+      Notification.countDocuments({ readBy: { $ne: req.user._id } })
+    ])
+    res.json({ touristPending, accessPending, pendingTotal: touristPending + accessPending, unread })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 站内通知分页列表
+router.get('/notifications', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1)
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20))
+    const [items, total, unread] = await Promise.all([
+      Notification.find({})
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Notification.countDocuments({}),
+      Notification.countDocuments({ readBy: { $ne: req.user._id } })
+    ])
+    res.json({ items, total, unread, page, limit })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 单条通知标记已读
+router.patch('/notifications/:id/read', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: '通知 ID 格式错误' })
+    }
+    await Notification.updateOne(
+      { _id: req.params.id },
+      { $addToSet: { readBy: req.user._id } }
+    )
+    const unread = await Notification.countDocuments({ readBy: { $ne: req.user._id } })
+    res.json({ unread })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 全部通知标记已读
+router.post('/notifications/read-all', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    await Notification.updateMany(
+      { readBy: { $ne: req.user._id } },
+      { $addToSet: { readBy: req.user._id } }
+    )
+    res.json({ unread: 0 })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
 // 搜索用户
 router.post('/users/search', auth, checkRole(['admin']), async (req, res) => {
   try {
@@ -1153,7 +1312,7 @@ router.post('/albums/new', auth, checkRole(['admin']), async (req, res) => {
 router.put('/albums/:id', auth, checkRole(['admin']), async (req, res) => {
   try {
     const { id } = req.params
-    const { name, permission, accessPassword } = req.body
+    const { name, permission, accessPassword, coverImage } = req.body
     // 验证相册是否存在
     const album = await Album.findById(id)
     if (!album) {
@@ -1162,6 +1321,20 @@ router.put('/albums/:id', auth, checkRole(['admin']), async (req, res) => {
     // 验证权限值是否有效
     if (permission && !['public', 'private', 'restricted'].includes(permission)) {
       return res.status(400).json({ error: '无效的权限值' })
+    }
+    // 封面图片：null 清除，其余须为存在的图片 ID
+    if (coverImage !== undefined) {
+      if (coverImage === null) {
+        album.coverImage = null
+      } else if (mongoose.isValidObjectId(coverImage)) {
+        const cover = await Image.findById(coverImage)
+        if (!cover) {
+          return res.status(404).json({ error: '封面图片不存在' })
+        }
+        album.coverImage = cover._id
+      } else {
+        return res.status(400).json({ error: '封面图片 ID 格式错误' })
+      }
     }
     const prevPermission = album.permission
     // 更新相册信息
@@ -1440,16 +1613,163 @@ router.delete('/agents/:id', auth, checkRole(['admin']), async (req, res) => {
   }
 })
 
+// ===== db_query 辅助：两阶段查询协议（计划生成 → 校验执行 → 结果解读）=====
+const callChatLLM = async (cfg, messages, { temperature = 0, maxTokens = 800 } = {}) => {
+  const resp = await fetch(cfg.endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${cfg.apiKey}`
+    },
+    body: JSON.stringify({
+      model: cfg.model,
+      temperature,
+      max_tokens: maxTokens,
+      messages
+    }),
+    signal: AbortSignal.timeout(60000)
+  })
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '')
+    throw new Error(`HTTP ${resp.status}: ${errText.slice(0, 200)}`)
+  }
+  const data = await resp.json()
+  return data.choices?.[0]?.message?.content || ''
+}
+
+const extractJsonBlock = (text) => {
+  const cleaned = String(text || '').replace(/```(?:json)?/gi, '').trim()
+  const start = cleaned.indexOf('{')
+  const end = cleaned.lastIndexOf('}')
+  if (start < 0 || end <= start) return null
+  try {
+    return JSON.parse(cleaned.slice(start, end + 1))
+  } catch {
+    return null
+  }
+}
+
+const requestDbQueryPlan = async (cfg, userText) => {
+  const system =
+    '你是数据库查询计划生成器。根据用户问题输出一个 JSON 对象，禁止输出任何其他文字。' +
+    `格式：{"collection":"集合名","action":"count|find","filter":{},"limit":20,"fields":["字段名"]}。${DB_QUERY_RULES_HINT}`
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const out = await callChatLLM(cfg, [
+      { role: 'system', content: system },
+      { role: 'user', content: userText }
+    ])
+    const parsed = extractJsonBlock(out)
+    if (parsed) return parsed
+  }
+  return null
+}
+
+const findModelByCollection = (collection) => {
+  for (const model of Object.values(mongoose.models)) {
+    if (model.collection.name === collection) return model
+  }
+  return null
+}
+
+const executeDbQueryPlan = async (plan) => {
+  const Model = findModelByCollection(plan.collection)
+  if (!Model) throw new Error(`集合 ${plan.collection} 未注册模型`)
+  if (plan.action === 'count') {
+    const total = await Model.countDocuments(plan.filter)
+    return { total }
+  }
+  const query = Model.find(plan.filter).sort({ _id: -1 }).limit(plan.limit)
+  if (plan.fields && plan.fields.length) {
+    query.select(plan.fields.join(' '))
+  } else {
+    // 未给投影时按集合白名单兜底投影，避免整文档泄露敏感字段
+    query.select(['_id', ...COLLECTION_FIELDS[plan.collection]].join(' '))
+  }
+  const rows = await query.lean()
+  const total = await Model.countDocuments(plan.filter)
+  return { total, rows }
+}
+
+const answerFromQueryResult = async (cfg, userText, plan, exec) => {
+  const resultBrief = JSON.stringify(exec).slice(0, 6000)
+  const out = await callChatLLM(
+    cfg,
+    [
+      {
+        role: 'system',
+        content: '你是图床管理端 AI 助手。根据数据库查询计划与结果，用中文简洁回答用户问题，给出关键数字与结论，不要编造数据。'
+      },
+      {
+        role: 'user',
+        content: `用户问题：${userText}\n查询计划：${JSON.stringify(plan)}\n查询结果：${resultBrief}`
+      }
+    ],
+    { temperature: 0.3, maxTokens: 1000 }
+  )
+  return out || `查询完成：${JSON.stringify(exec)}`
+}
+
+// ===== 对话图片多模态：站内相对路径转 data URL，外链原样传递 =====
+const CHAT_IMAGE_MIME = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.bmp': 'image/bmp',
+  '.svg': 'image/svg+xml'
+}
+const CHAT_IMAGE_MAX_BYTES = 10 * 1024 * 1024
+const CHAT_MAX_IMAGES = 3
+
+const toImageDataUrl = async (src) => {
+  const raw = String(src || '').trim()
+  if (!raw) return null
+  if (/^https?:\/\//i.test(raw)) {
+    return raw.length <= 8000 ? raw : null
+  }
+  if (!raw.startsWith('/')) return null
+  const rel = path.posix.normalize(raw.replace(/^\/+/, ''))
+  if (rel.startsWith('..')) return null
+  const abs = path.resolve('uploads', rel.replace(/^uploads[\\/]/, ''))
+  const uploadsRoot = path.resolve('uploads')
+  if (!abs.startsWith(uploadsRoot + path.sep)) return null
+  const mime = CHAT_IMAGE_MIME[path.extname(abs).toLowerCase()]
+  if (!mime) return null
+  const stat = await fs.stat(abs).catch(() => null)
+  if (!stat || !stat.isFile() || stat.size > CHAT_IMAGE_MAX_BYTES) return null
+  const buf = await fs.readFile(abs)
+  return `data:${mime};base64,${buf.toString('base64')}`
+}
+
+const buildUserContent = async (text, imageList) => {
+  if (!imageList.length) return text
+  const parts = [{ type: 'text', text }]
+  for (const src of imageList) {
+    try {
+      const dataUrl = await toImageDataUrl(src)
+      if (dataUrl) parts.push({ type: 'image_url', image_url: { url: dataUrl } })
+    } catch {
+      // 单张解析失败跳过，其余继续
+    }
+  }
+  return parts.length > 1 ? parts : text
+}
+
 // ===== AI 对话（SSE 流式，Notion 画廊内 AI 浏览对话）=====
 router.post('/agents/:id/chat', auth, checkRole(['admin']), async (req, res) => {
   try {
     const agent = await Agent.findOne({ _id: req.params.id, deletedAt: null })
     if (!agent) return res.status(404).json({ error: '智能体不存在' })
     if (!agent.enabled) return res.status(400).json({ error: '智能体已禁用' })
-    const { message: userMsg, context } = req.body || {}
+    const { message: userMsg, context, images } = req.body || {}
     if (!userMsg || String(userMsg).trim().length === 0) {
       return res.status(400).json({ error: '消息不能为空' })
     }
+    const chatImages = (Array.isArray(images) ? images : [])
+      .map(src => String(src || '').trim())
+      .filter(Boolean)
+      .slice(0, CHAT_MAX_IMAGES)
 
     res.setHeader('Content-Type', 'text/event-stream')
     res.setHeader('Cache-Control', 'no-cache')
@@ -1507,6 +1827,33 @@ router.post('/agents/:id/chat', auth, checkRole(['admin']), async (req, res) => 
       if (cfg.endpoint) cfg.endpoint = resolveChatUrl(cfg.endpoint)
     }
 
+    // 技能路由：页面导航（路径白名单，关键词直判，优先于浏览器意图）
+    if (/打开|进入|跳转|切换|导航/.test(text) && !/https?:\/\//i.test(text)) {
+      const NAV_RULES = [
+        { re: /系统配置|站点配置|后台设置|设置页/, path: '/admin/config' },
+        { re: /模型配置|智能体|agent/i, path: '/admin/agents' },
+        { re: /AI对话|智能对话|ai.?chat/i, path: '/admin/ai-chat' },
+        { re: /相册管理|相册/, path: '/admin/albums' },
+        { re: /图片管理|图片列表|图库/, path: '/admin/images' },
+        { re: /日志|导入任务/, path: '/admin/logs' },
+        { re: /用户管理|用户列表|用户/, path: '/admin/users' },
+        { re: /数据看板|仪表盘|统计面板/, path: '/admin/dashboard' },
+        { re: /邀请码/, path: '/admin/invitecodes' },
+        { re: /存储组/, path: '/admin/storagegroups' },
+        { re: /链接管理|链接/, path: '/admin/links' }
+      ]
+      const navMatch = NAV_RULES.find(rule => rule.re.test(text))
+      if (navMatch) {
+        sendThinking(`导航到 ${navMatch.path}…`)
+        sendTool('navigate', { path: navMatch.path })
+        send({ type: 'navigate', path: navMatch.path })
+        sendResult(`已为你打开 ${navMatch.path}。`)
+        sendThinking('')
+        res.write('data: [DONE]\n\n')
+        return res.end()
+      }
+    }
+
     // 技能路由：浏览器抓取（navigate / extract / screenshot 共用 fetchPage）
     // 消息含 URL 时浏览器意图优先于 Notion 查询，避免"图片"等泛词误路由
     const browserSkill = ['browser_navigate', 'browser_extract', 'browser_screenshot'].find((s) => skills.includes(s))
@@ -1531,6 +1878,42 @@ router.post('/agents/:id/chat', auth, checkRole(['admin']), async (req, res) => 
         sendResult(`页面标题：${result.title || '(无)'}\n\n提取到 ${result.images.length} 张图片：\n\n${lines.join('\n') || '未提取到图片'}`)
       } catch (e) {
         sendResult(`浏览器抓取失败：${e.message}`)
+      }
+      sendThinking('')
+      res.write('data: [DONE]\n\n')
+      return res.end()
+    }
+
+    // 技能路由：受限集合查询（阶段1查询计划 → 校验执行 → 阶段2结果解读）
+    if (skills.includes('db_query') && /数据库|集合|多少|几张|有几个|统计|查询|count/i.test(text)) {
+      sendThinking('解析到数据库查询意图…')
+      try {
+        if (!cfg.endpoint || !cfg.apiKey) {
+          sendResult('db_query 需要智能体配置 LLM API（用于生成查询计划与解读结果），请先在智能体设置中完善 API 配置。')
+        } else {
+          const plan = await requestDbQueryPlan(cfg, text)
+          if (!plan) {
+            sendResult('未能从你的问题中解析出有效的查询计划。请换一种更具体的问法，例如"统计 images 集合中 status=pending 的数量"。')
+          } else {
+            const check = validateQueryPlan(plan)
+            if (!check.ok) {
+              sendTool('db_query', { refused: check.reason })
+              sendResult(`该查询被安全策略拒绝：${check.reason}。本次未访问数据库。`)
+            } else {
+              sendTool('db_query', {
+                collection: check.plan.collection,
+                action: check.plan.action,
+                filter: check.plan.filter,
+                limit: check.plan.limit
+              })
+              const exec = await executeDbQueryPlan(check.plan)
+              const answer = await answerFromQueryResult(cfg, text, check.plan, exec)
+              sendResult(answer)
+            }
+          }
+        }
+      } catch (e) {
+        sendResult(`数据库查询失败：${e.message}`)
       }
       sendThinking('')
       res.write('data: [DONE]\n\n')
@@ -1574,6 +1957,7 @@ router.post('/agents/:id/chat', auth, checkRole(['admin']), async (req, res) => 
 
     sendThinking('调用 LLM 分析…')
     try {
+      const userContent = await buildUserContent(text, chatImages)
       const resp = await fetch(cfg.endpoint, {
         method: 'POST',
         headers: {
@@ -1586,7 +1970,7 @@ router.post('/agents/:id/chat', auth, checkRole(['admin']), async (req, res) => 
           max_tokens: cfg.maxTokens,
           messages: [
             { role: 'system', content: `你是图床管理端的 AI 助手，当前页面：${context?.page || 'unknown'}。技能：${skills.join(', ')}。回答保持简洁，用中文。` },
-            { role: 'user', content: text }
+            { role: 'user', content: userContent }
           ]
         }),
         signal: AbortSignal.timeout(60000)
@@ -1846,7 +2230,7 @@ router.get('/import-batch', auth, checkRole(['admin']), async (req, res) => {
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
-        .select('name type status progress createdAt updatedAt')
+        .select('name type status progress meta createdAt updatedAt')
         .lean(),
       ImportTask.countDocuments(query)
     ])

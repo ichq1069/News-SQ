@@ -1,0 +1,657 @@
+<template>
+  <div>
+    <div class="logs-container">
+      <NTabs v-model:value="activeTab" type="line" @update:value="handleTabChange">
+        <NTabPane name="logs" tab="上传日志">
+          <div class="search-bar">
+            <NSpace align="center">
+              <span class="field-label">日期范围</span>
+              <NDatePicker
+                v-model:formatted-value="dateRange"
+                type="daterange"
+                clearable
+                value-format="yyyy-MM-dd"
+                style="width: 260px"
+              />
+              <span class="field-label">用户名</span>
+              <NInput v-model:value="username" clearable placeholder="请输入用户名" style="width: 160px" />
+              <span class="field-label">IP地址</span>
+              <NInput v-model:value="ip" clearable placeholder="请输入IP地址" style="width: 170px" />
+              <NButton type="primary" :disabled="!dateRange?.length && !username && !ip" @click="handleSearch">
+                搜索
+              </NButton>
+              <NButton :disabled="!dateRange?.length" @click="handleReset">重置</NButton>
+              <NButton type="error" ghost @click="handleClearAll">清空日志</NButton>
+            </NSpace>
+          </div>
+          <NSpin :show="loading">
+            <NDataTable
+              :columns="logColumns"
+              :data="logs"
+              :loading="loading"
+              :row-key="(row: LogRow) => row._id"
+              :scroll-x="900"
+              size="small"
+            />
+            <div class="pagination">
+              <NPagination
+                v-model:page="current"
+                v-model:page-size="pageSize"
+                :item-count="total"
+                show-size-picker
+                :page-sizes="[10, 20, 50]"
+                @update:page="fetchLogs"
+                @update:page-size="onLogPageSizeChange"
+              />
+            </div>
+          </NSpin>
+        </NTabPane>
+
+        <NTabPane name="tasks" tab="导入任务">
+          <div class="task-toolbar">
+            <NRadioGroup v-model:value="taskType" size="small" @update:value="handleTaskFilter">
+              <NRadioButton value="">全部</NRadioButton>
+              <NRadioButton value="web">网页导入</NRadioButton>
+              <NRadioButton value="link">链接导入</NRadioButton>
+              <NRadioButton value="collect">链接收集</NRadioButton>
+            </NRadioGroup>
+            <NButton size="small" @click="fetchTasks()">刷新</NButton>
+          </div>
+          <NSpin :show="tasksLoading">
+            <NDataTable
+              :columns="taskColumns"
+              :data="tasks"
+              :loading="tasksLoading"
+              :row-key="(row: TaskRow) => row._id"
+              :scroll-x="1000"
+              size="small"
+            />
+            <div class="pagination">
+              <NPagination
+                v-model:page="taskPage"
+                :page-size="taskPageSize"
+                :item-count="taskTotal"
+                show-size-picker
+                :page-sizes="[10, 20, 50]"
+                @update:page="fetchTasks"
+              />
+            </div>
+          </NSpin>
+        </NTabPane>
+      </NTabs>
+
+      <NModal
+        v-model:show="detailOpen"
+        preset="card"
+        title="任务进度与日志"
+        style="width: 760px"
+        @update:show="onDetailShowChange"
+      >
+        <template v-if="detailTask">
+          <div class="detail-head">
+            <span class="detail-name">{{ detailTask.name }}</span>
+            <NTag size="small" :type="taskStatusType(detailTask.status)">
+              {{ taskStatusLabel(detailTask.status) }}
+            </NTag>
+            <span v-if="detailTask.type === 'web' && detailTask.meta?.sourceUrl" class="detail-source">
+              来源：{{ detailTask.meta.sourceUrl }}
+              <template v-if="detailTask.meta?.albumName"> · 相册：{{ detailTask.meta.albumName }}</template>
+            </span>
+            <span v-if="detailTask.type === 'collect' && detailTask.meta?.listUrl" class="detail-source">
+              列表页：{{ detailTask.meta.listUrl }}
+              <template v-if="detailTask.meta?.added != null"> · 新增 {{ detailTask.meta.added }} 条</template>
+              <template v-if="detailTask.meta?.stoppedEarly"> · 无新增提前结束</template>
+            </span>
+          </div>
+          <NProgress
+            type="line"
+            :percentage="taskPercent(detailTask)"
+            :status="detailTask.status === 'failed' ? 'error' : undefined"
+          />
+          <div class="detail-counts">
+            已处理 {{ detailTask.progress?.processed || 0 }} / {{ detailTask.progress?.total || 0 }}
+            · 成功 {{ detailTask.progress?.succeeded || 0 }}
+            · 失败 {{ detailTask.progress?.failed || 0 }}
+          </div>
+          <div v-if="detailTask.meta?.error" class="detail-error">{{ detailTask.meta.error }}</div>
+          <div class="detail-list">
+            <div v-for="(r, i) in detailTask.results || []" :key="i" class="detail-item" :class="r.status">
+              <span class="detail-url" :title="r.link">{{ r.link }}</span>
+              <span class="detail-alt">{{ r.alt || '' }}</span>
+              <NTag size="small" :type="resultStatusType(r.status)">{{ resultStatusLabel(r.status) }}</NTag>
+              <span v-if="r.error" class="detail-error-text">{{ r.error }}</span>
+            </div>
+          </div>
+        </template>
+      </NModal>
+    </div>
+    <div class="stats-card">
+      <NCard title="每日上传统计" size="small">
+        <div ref="dailyChartRef" class="chart-box"></div>
+      </NCard>
+      <NCard title="IP分布统计" size="small">
+        <div ref="ipChartRef" class="chart-box"></div>
+      </NCard>
+      <NCard title="用户上传统计" size="small">
+        <div ref="userChartRef" class="chart-box"></div>
+      </NCard>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, h, ref, onMounted, onUnmounted, nextTick } from 'vue';
+import { NButton, NTag, NSpace, NProgress } from 'naive-ui';
+import type { DataTableColumns, DatePickerProps } from 'naive-ui';
+import { useMessage, useDialog } from 'naive-ui';
+import * as echarts from 'echarts';
+import axios from '@/stores/axios';
+import { formatDate, formatFileSize } from '@/stores/formatDate';
+import qs from 'qs';
+
+interface LogRow {
+  _id: string;
+  user?: { username?: string };
+  ip: string;
+  createdAt?: string;
+  originalName: string;
+  size: number;
+  width?: number;
+  height?: number;
+  format?: string;
+}
+
+interface TaskProgress {
+  processed?: number;
+  total?: number;
+  succeeded?: number;
+  failed?: number;
+}
+
+interface TaskResult {
+  link: string;
+  alt?: string;
+  status: string;
+  error?: string;
+}
+
+interface TaskRow {
+  _id: string;
+  name: string;
+  type: string;
+  status: string;
+  progress?: TaskProgress;
+  createdAt?: string;
+  updatedAt?: string;
+  meta?: {
+    sourceUrl?: string;
+    listUrl?: string;
+    added?: number;
+    stoppedEarly?: boolean;
+    error?: string;
+    albumName?: string;
+  };
+  results?: TaskResult[];
+}
+
+const message = useMessage();
+const dialog = useDialog();
+
+const loading = ref(false);
+const logs = ref<LogRow[]>([]);
+const dateRange = ref<DatePickerProps['formattedValue']>(null);
+
+const activeTab = ref<'logs' | 'tasks'>('logs');
+const tasksLoading = ref(false);
+const tasks = ref<TaskRow[]>([]);
+const taskType = ref('');
+const taskPage = ref(1);
+const taskPageSize = ref(10);
+const taskTotal = ref(0);
+const detailOpen = ref(false);
+const detailTask = ref<TaskRow | null>(null);
+let detailTimer: ReturnType<typeof setInterval> | null = null;
+
+const current = ref(1);
+const pageSize = ref(10);
+const total = ref(0);
+
+const username = ref('');
+const ip = ref('');
+
+const dailyChartRef = ref<HTMLDivElement | null>(null);
+const ipChartRef = ref<HTMLDivElement | null>(null);
+const userChartRef = ref<HTMLDivElement | null>(null);
+let dailyChart: echarts.ECharts | null = null;
+let ipChart: echarts.ECharts | null = null;
+let userChart: echarts.ECharts | null = null;
+
+const taskStatusType = (s: string): 'default' | 'info' | 'success' | 'error' | 'warning' =>
+  ({ pending: 'default', running: 'info', completed: 'success', failed: 'error', cancelled: 'warning' } as Record<string, any>)[s] || 'default';
+
+const resultStatusType = (s: string): 'default' | 'info' | 'success' | 'error' | 'warning' =>
+  ({ pending: 'default', parsing: 'info', storing: 'info', success: 'success', failed: 'error', skipped: 'warning' } as Record<string, any>)[s] || 'default';
+
+const taskStatusLabel = (s: string) =>
+  ({ pending: '等待中', running: '进行中', completed: '已完成', failed: '失败', cancelled: '已取消' } as Record<string, string>)[s] || s;
+
+const taskTypeLabel = (t: string) => (t === 'web' ? '网页导入' : t === 'collect' ? '链接收集' : '链接导入');
+
+const resultStatusLabel = (s: string) =>
+  ({ pending: '待处理', parsing: '解析中', storing: '存储中', success: '成功', failed: '失败', skipped: '跳过' } as Record<string, string>)[s] || s;
+
+const taskPercent = (task: TaskRow) =>
+  task.progress?.total ? Math.round(((task.progress.processed || 0) / task.progress.total) * 100) : 0;
+
+const logColumns = computed<DataTableColumns<LogRow>>(() => [
+  { title: '用户名', key: 'user', fixed: 'left', width: 110, render: row => row?.user?.username || '游客' },
+  { title: 'IP地址', key: 'ip', width: 140 },
+  { title: '上传时间', key: 'createdAt', width: 160, render: row => formatDate(row.createdAt) },
+  { title: '文件名', key: 'originalName', minWidth: 160 },
+  { title: '文件大小', key: 'size', width: 100, render: row => formatFileSize(row.size) },
+  { title: '图片尺寸', key: 'dim', width: 110, render: row => `${row.width || 0}x${row.height || 0}` },
+  { title: '图片格式', key: 'format', width: 90 },
+  {
+    title: '操作',
+    key: 'actions',
+    fixed: 'right',
+    width: 80,
+    render: row =>
+      h(NButton, { size: 'tiny', quaternary: true, type: 'error', onClick: () => handleDelete(row._id) }, () => '删除')
+  }
+]);
+
+const taskColumns = computed<DataTableColumns<TaskRow>>(() => [
+  { title: '任务名称', key: 'name', minWidth: 220, ellipsis: { tooltip: true } },
+  { title: '类型', key: 'type', width: 90, render: row => taskTypeLabel(row.type) },
+  {
+    title: '状态',
+    key: 'status',
+    width: 100,
+    render: row => h(NTag, { size: 'small', bordered: false, type: taskStatusType(row.status) }, () => taskStatusLabel(row.status))
+  },
+  {
+    title: '进度',
+    key: 'progress',
+    width: 180,
+    render: row =>
+      h(NSpace, { size: 4, align: 'center', wrap: false }, () => [
+        h('span', { class: 'task-progress-text' }, `${row.progress?.processed || 0} / ${row.progress?.total || 0}`),
+        h(NProgress, {
+          type: 'line',
+          percentage: taskPercent(row),
+          status: row.status === 'failed' ? 'error' : undefined,
+          style: 'width: 90px'
+        })
+      ])
+  },
+  {
+    title: '导入条数',
+    key: 'counts',
+    width: 120,
+    render: row => {
+      const succeeded = row.progress?.succeeded || 0;
+      const failed = row.progress?.failed || 0;
+      if (!row.progress?.total) return '-';
+      return h('span', { class: 'task-counts-text' }, `成功 ${succeeded} · 失败 ${failed}`);
+    }
+  },
+  { title: '创建时间', key: 'createdAt', width: 160, render: row => formatDate(row.createdAt) },
+  { title: '更新时间', key: 'updatedAt', width: 160, render: row => (row.updatedAt ? formatDate(row.updatedAt) : '-') },
+  {
+    title: '操作',
+    key: 'actions',
+    fixed: 'right',
+    width: 150,
+    render: row =>
+      h(NSpace, { size: 4 }, () => [
+        h(NButton, { size: 'tiny', quaternary: true, type: 'primary', onClick: () => openTaskDetail(row._id) }, () => '详情'),
+        ['pending', 'running'].includes(row.status)
+          ? h(NButton, { size: 'tiny', quaternary: true, type: 'error', onClick: () => cancelTask(row._id) }, () => '取消')
+          : null
+      ])
+  }
+]);
+
+const fetchLogs = async () => {
+  loading.value = true;
+  try {
+    const { data } = await axios.post('/api/admin/logs', qs.stringify({
+      page: current.value,
+      limit: pageSize.value,
+      startDate: dateRange.value?.[0] || '',
+      endDate: dateRange.value?.[1] || '',
+      ip: ip.value,
+      username: username.value
+    }));
+    logs.value = data.logs || [];
+    total.value = data.total || 0;
+  } catch {
+    message.error('获取日志列表失败');
+  } finally {
+    loading.value = false;
+  }
+};
+
+const onLogPageSizeChange = () => {
+  current.value = 1;
+  fetchLogs();
+};
+
+const fetchStats = async () => {
+  try {
+    const { data } = await axios.post('/api/admin/logs/stats', qs.stringify({
+      startDate: dateRange.value?.[0] || '',
+      endDate: dateRange.value?.[1] || ''
+    }));
+    await nextTick();
+    initCharts(data);
+  } catch {
+    message.error('获取统计信息失败');
+  }
+};
+
+const initCharts = (data: any) => {
+  dailyChart?.dispose();
+  ipChart?.dispose();
+  userChart?.dispose();
+  if (!dailyChartRef.value || !ipChartRef.value || !userChartRef.value) return;
+  dailyChart = echarts.init(dailyChartRef.value);
+  ipChart = echarts.init(ipChartRef.value);
+  userChart = echarts.init(userChartRef.value);
+  dailyChart.setOption({
+    tooltip: { trigger: 'item', formatter: (params: any) => `${params.seriesName}: ${params.value}` },
+    grid: { left: '3%', right: '4%', bottom: '15%', containLabel: true },
+    xAxis: { type: 'category', data: (data.dailyStats || []).map((item: any) => `${item._id.year}-${item._id.month}-${item._id.day}`), axisLabel: { rotate: 45 } },
+    yAxis: { type: 'value', name: '上传数量' },
+    series: [{ data: (data.dailyStats || []).map((item: any) => item.count), type: 'line', smooth: true, name: '上传数量', itemStyle: { color: '#1890ff' } }]
+  });
+  ipChart.setOption({
+    tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+    series: [{
+      type: 'pie',
+      radius: '50%',
+      data: (data.ipStats || []).map((item: any) => ({ name: item._id || '未知IP', value: item.count })),
+      emphasis: { itemStyle: { shadowBlur: 10, shadowOffsetX: 0, shadowColor: 'rgba(0, 0, 0, 0.5)' } }
+    }]
+  });
+  userChart.setOption({
+    tooltip: { trigger: 'item', formatter: (params: any) => `上传数量: ${params.value}` },
+    grid: { left: '3%', right: '4%', bottom: '15%', containLabel: true },
+    xAxis: { type: 'category', data: (data.userStats || []).map((item: any) => item.username || '未知用户'), axisLabel: { rotate: 45 } },
+    yAxis: { type: 'value', name: '上传数量' },
+    series: [{ data: (data.userStats || []).map((item: any) => item.count), type: 'bar', name: '上传数量', itemStyle: { color: '#1890ff' }, emphasis: { itemStyle: { color: '#40a9ff' } } }]
+  });
+};
+
+const fetchTasks = async (page?: number) => {
+  if (page) taskPage.value = page;
+  tasksLoading.value = true;
+  try {
+    const { data } = await axios.get('/api/admin/import-batch', {
+      params: { page: taskPage.value, limit: taskPageSize.value, type: taskType.value || undefined }
+    });
+    tasks.value = data.tasks || [];
+    taskTotal.value = data.total || 0;
+  } catch {
+    message.error('获取导入任务失败');
+  } finally {
+    tasksLoading.value = false;
+  }
+};
+
+const handleTaskFilter = () => fetchTasks(1);
+
+const handleTabChange = (key: string) => {
+  if (key === 'tasks') fetchTasks();
+};
+
+const stopDetailPoll = () => {
+  if (detailTimer) {
+    clearInterval(detailTimer);
+    detailTimer = null;
+  }
+};
+
+const refreshDetail = async () => {
+  if (!detailTask.value || !detailOpen.value) return;
+  try {
+    const { data } = await axios.get(`/api/admin/import-batch/${detailTask.value._id}`);
+    detailTask.value = data;
+    if (!['pending', 'running'].includes(data.status)) stopDetailPoll();
+  } catch {
+    stopDetailPoll();
+  }
+};
+
+const openTaskDetail = async (id: string) => {
+  try {
+    const { data } = await axios.get(`/api/admin/import-batch/${id}`);
+    detailTask.value = data;
+    detailOpen.value = true;
+    stopDetailPoll();
+    if (['pending', 'running'].includes(data.status)) {
+      detailTimer = setInterval(refreshDetail, 1500);
+    }
+  } catch {
+    message.error('获取任务详情失败');
+  }
+};
+
+const closeTaskDetail = () => {
+  stopDetailPoll();
+  detailOpen.value = false;
+  detailTask.value = null;
+  if (activeTab.value === 'tasks') fetchTasks();
+};
+
+const onDetailShowChange = (show: boolean) => {
+  if (!show) closeTaskDetail();
+};
+
+const cancelTask = async (id: string) => {
+  try {
+    await axios.post(`/api/admin/import-batch/${id}/cancel`);
+    message.success('已请求取消任务');
+    fetchTasks();
+    if (detailTask.value?._id === id) refreshDetail();
+  } catch (error: any) {
+    message.error(error.response?.data?.error || '取消失败');
+  }
+};
+
+const handleSearch = () => {
+  current.value = 1;
+  fetchLogs();
+  if (dateRange.value?.length) {
+    fetchStats();
+  }
+};
+
+const handleReset = () => {
+  if (dateRange.value?.length) {
+    handleSearch();
+  }
+  dateRange.value = null;
+  username.value = '';
+  ip.value = '';
+};
+
+const handleDelete = async (id: string) => {
+  try {
+    await axios.delete(`/api/admin/logs/${id}`);
+    message.success('删除成功');
+    fetchLogs();
+  } catch {
+    message.error('删除失败');
+  }
+};
+
+const handleClearAll = () => {
+  dialog.error({
+    title: '确认清空',
+    content: '确定要清空所有日志吗？此操作不可恢复！',
+    positiveText: '确定',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      try {
+        await axios.delete('/api/admin/logs');
+        message.success('所有日志已清空');
+        fetchLogs();
+      } catch {
+        message.error('清空失败');
+      }
+    }
+  });
+};
+
+const onResize = () => {
+  dailyChart?.resize();
+  ipChart?.resize();
+  userChart?.resize();
+};
+
+onMounted(() => {
+  fetchLogs();
+  fetchStats();
+  window.addEventListener('resize', onResize);
+});
+
+onUnmounted(() => {
+  stopDetailPoll();
+  window.removeEventListener('resize', onResize);
+  dailyChart?.dispose();
+  ipChart?.dispose();
+  userChart?.dispose();
+});
+</script>
+
+<style scoped>
+.logs-container {
+  padding: 24px;
+}
+
+.search-bar {
+  margin-bottom: 24px;
+}
+
+.field-label {
+  color: rgba(0, 0, 0, 0.55);
+  font-size: 13px;
+}
+
+.task-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.task-progress-text {
+  font-size: 12px;
+  color: #8b93a3;
+}
+
+.task-counts-text {
+  font-size: 12px;
+  color: #8b93a3;
+}
+
+.pagination {
+  margin-top: 16px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.detail-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.detail-name {
+  font-weight: 600;
+}
+
+.detail-source {
+  font-size: 12px;
+  color: #8b93a3;
+  word-break: break-all;
+}
+
+.detail-counts {
+  margin: 8px 0 12px;
+  font-size: 13px;
+  color: #5f6673;
+}
+
+.detail-error {
+  color: #ff4d4f;
+  font-size: 13px;
+  margin-bottom: 8px;
+  word-break: break-all;
+}
+
+.detail-list {
+  max-height: 360px;
+  overflow-y: auto;
+  border: 1px solid #eef0f4;
+  border-radius: 6px;
+}
+
+.detail-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid #f4f5f8;
+  font-size: 12px;
+}
+
+.detail-item:last-child {
+  border-bottom: none;
+}
+
+.detail-url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #333;
+}
+
+.detail-alt {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #8b93a3;
+}
+
+.detail-error-text {
+  color: #ff4d4f;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stats-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 0 10px;
+  gap: 15px;
+}
+
+.stats-card .n-card {
+  width: calc(33.333% - 10px);
+}
+
+.chart-box {
+  height: 300px;
+}
+</style>
