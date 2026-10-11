@@ -60,6 +60,7 @@ Entries discovered by the Agent during task execution should follow this format:
   - 本地开发三件套：mongodb-memory-server（脚本 /tmp/opencode/mongo-local.cjs，重启丢数据）、后端 `cd server && node src/app.js`（25519）、前端 `cd view && pnpm dev`（25518）
   - 前端一律走 vite 反向代理：vite.config.js 中 `/api`、`/uploads` → `http://localhost:25519`，axios baseURL 为 ''
   - 前端构建：`cd view && pnpm build`，产物输出到 `server/public`；构建类命令用 background_terminal 执行并设资源限制
+  - 裸 `logs` 规则（view/.gitignore 与根 .gitignore）曾把 view/src/views/admin/logs/ 整体忽略致该页从未入库、fresh clone build 必失败；已加 `!src/views/admin/logs/` 反向规则（2026-10-11），该页改动可正常 git add
 
 [Project Knowledge Entry]
 - Date: 2026-10-04
