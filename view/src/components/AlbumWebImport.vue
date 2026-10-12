@@ -467,6 +467,7 @@ const handleClose = () => {
       :album-id="albumId"
       :album-name="albumName"
       :prefill-urls="cloudPrefill"
+      :page-title="pageInfo?.title || ''"
       @busy="cloudBusy = $event"
       @imported="emit('imported')"
       @close="handleClose"

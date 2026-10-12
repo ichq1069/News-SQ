@@ -28,6 +28,15 @@
       <a-button size="small" type="link" :disabled="busy" @click="configOpen = true">修改密钥</a-button>
     </div>
 
+    <!-- 断点续传恢复条：上次云端导入未完成 -->
+    <div v-if="phase === 'idle' && resumeInfo" class="cw-resume">
+      <span class="cw-hint">
+        上次云端导入未完成：{{ resumeInfo.albumName || resumeInfo.albumId }} · {{ resumeInfo.total }} 张
+      </span>
+      <a-button size="small" type="primary" @click="resumePending">继续</a-button>
+      <a-button size="small" @click="discardPending">丢弃</a-button>
+    </div>
+
     <!-- 阶段 0：输入与预览 -->
     <template v-if="phase === 'idle'">
       <div class="cw-input-block">
@@ -88,6 +97,19 @@
         </a-button>
         <span v-if="submitCount === 0" class="cw-hint">输入链接并解析，或直接粘贴图片直链</span>
       </div>
+
+      <!-- 按云端批次 ID 直接入库：救回已下载未入库的批次 -->
+      <div class="cw-batch-row">
+        <a-input
+          v-model:value="batchIdInput"
+          placeholder="云端批次 ID（云端日志中的 batch_id）"
+          :disabled="busy"
+          allow-clear
+        />
+        <a-button :loading="batchImporting" :disabled="busy || !batchIdInput.trim()" @click="importByBatchId">
+          按批次入库
+        </a-button>
+      </div>
     </template>
 
     <!-- 阶段 1：云端下载 -->
@@ -98,7 +120,7 @@
         {{ cloudStat.pending }}，失败 {{ cloudStat.failed }}
       </div>
       <div class="cw-phase-actions">
-        <a-button size="small" @click="handleClose">关闭（云端继续下载）</a-button>
+        <a-button size="small" @click="handleClose">关闭（后台继续入库）</a-button>
       </div>
     </div>
 
@@ -147,7 +169,8 @@ import { useUserStore } from '@/stores/user'
 const props = defineProps({
   albumId: { type: String, default: '' },
   albumName: { type: String, default: '' },
-  prefillUrls: { type: Array, default: () => [] }
+  prefillUrls: { type: Array, default: () => [] },
+  pageTitle: { type: String, default: '' }
 })
 const emit = defineEmits(['imported', 'close', 'busy'])
 
@@ -155,6 +178,7 @@ const userStore = useUserStore()
 
 const SECRET_KEY = 'stb_cloud_import_secret'
 const BASE_KEY = 'stb_cloud_import_base'
+const PENDING_KEY = 'stb_cloud_import_pending'
 const DEFAULT_BASE = 'https://r2-down.wo58.cn'
 const MAX_STATUS_POLLS = 150
 const MAX_NETWORK_ERRORS = 3
@@ -182,6 +206,9 @@ const cloudStat = ref({ total: 0, completed: 0, pending: 0, failed: 0 })
 const importProgress = ref({ done: 0, total: 0 })
 const result = ref(null)
 const sourceUrl = ref('')
+const resumeInfo = ref(null)
+const batchIdInput = ref('')
+const batchImporting = ref(false)
 
 let batchId = ''
 let importTaskId = ''
@@ -385,6 +412,8 @@ const stopImportPoll = () => {
 
 const finishImport = (taskData) => {
   stopImportPoll()
+  clearPending()
+  resumeInfo.value = null
   const rows = taskData.results || []
   result.value = {
     succeeded: rows.filter((r) => r.status === 'success').map((r) => ({ url: r.link, id: r.imageId })),
@@ -448,34 +477,198 @@ const resolvePairs = async () => {
   )
 }
 
-const startLocalImport = async () => {
-  phase.value = 'import'
-  importProgress.value = { done: 0, total: pairs.length }
-  try {
-    const resolved = await resolvePairs()
-    const resp = await fetch('/api/parse/cloud-import', {
-      method: 'POST',
-      headers: authHeaders(),
-      body: JSON.stringify({
-        url: sourceUrl.value,
-        imageUrls: resolved.map((p) => ({ url: p.r2, originUrl: p.origin, alt: '' })),
-        albumId: props.albumId,
-        isPublic: publicFlag.value
-      })
+// 本地持久化未完成任务：关弹窗/关页面后重开可从恢复条继续
+const persistPending = () => {
+  if (!importTaskId) return
+  localStorage.setItem(
+    PENDING_KEY,
+    JSON.stringify({
+      taskId: importTaskId,
+      batchId,
+      albumId: props.albumId,
+      albumName: props.albumName,
+      total: pairs.length || importProgress.value.total,
+      ts: Date.now()
     })
+  )
+}
+
+const clearPending = () => {
+  localStorage.removeItem(PENDING_KEY)
+}
+
+const readPending = () => {
+  try {
+    const raw = localStorage.getItem(PENDING_KEY)
+    if (!raw) return null
+    const data = JSON.parse(raw)
+    if (!data || !data.taskId) return null
+    // 超过 7 天的恢复记录视为陈旧
+    if (Date.now() - (Number(data.ts) || 0) > 7 * 24 * 3600 * 1000) {
+      localStorage.removeItem(PENDING_KEY)
+      return null
+    }
+    return data
+  } catch {
+    localStorage.removeItem(PENDING_KEY)
+    return null
+  }
+}
+
+// 登记服务端入库任务：解析真实 R2 链接后立即创建，携带批次 ID 时服务端等待云端完成
+const registerImport = async (extra = {}) => {
+  const resolved = await resolvePairs()
+  const resp = await fetch('/api/parse/cloud-import', {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({
+      url: sourceUrl.value,
+      imageUrls: resolved.map((p) => ({ url: p.r2, originUrl: p.origin, alt: '' })),
+      albumId: props.albumId,
+      isPublic: publicFlag.value,
+      pageTitle: props.pageTitle || '',
+      ...extra
+    })
+  })
+  const data = await resp.json().catch(() => ({}))
+  if (!resp.ok) {
+    throw new Error(data.error || `入库请求失败（HTTP ${resp.status}）`)
+  }
+  importTaskId = String(data.taskId || '')
+  if (!importTaskId) {
+    throw new Error('未返回入库任务标识')
+  }
+  pairs = resolved
+  importProgress.value = { done: 0, total: Number(data.total) || resolved.length }
+  persistPending()
+}
+
+// 浏览器通知服务端云端下载已结束，立即执行入库并转入进度视图
+const nudgeCloudDone = async () => {
+  phase.value = 'import'
+  if (importTaskId) {
+    try {
+      const resp = await fetch(`/api/parse/cloud-import/${importTaskId}/cloud-done`, {
+        method: 'POST',
+        headers: authHeaders()
+      })
+      if (!resp.ok) {
+        const data = await resp.json().catch(() => ({}))
+        throw new Error(data.error || '通知服务端入库失败')
+      }
+    } catch (error) {
+      message.warning(error.message)
+    }
+  }
+  startImportPoll()
+}
+
+// 恢复条：继续跟进上次未完成任务
+const resumePending = async () => {
+  const info = resumeInfo.value
+  if (!info) return
+  try {
+    const resp = await fetch(`/api/admin/import-batch/${info.taskId}`, { headers: authHeaders() })
     const data = await resp.json().catch(() => ({}))
     if (!resp.ok) {
-      throw new Error(data.error || `入库请求失败（HTTP ${resp.status}）`)
+      clearPending()
+      resumeInfo.value = null
+      message.error(data.error || '恢复任务失败')
+      return
     }
-    importTaskId = String(data.taskId || '')
-    if (!importTaskId) {
-      throw new Error('未返回入库任务标识')
+    if (['completed', 'failed', 'cancelled'].includes(data.status)) {
+      const succeeded = data.progress?.succeeded || 0
+      message.info(
+        data.status === 'completed' ? `上次云端导入已完成（成功 ${succeeded} 张）` : '上次云端导入已结束'
+      )
+      clearPending()
+      resumeInfo.value = null
+      return
     }
-    importProgress.value = { done: 0, total: Number(data.total) || resolved.length }
+    importTaskId = String(info.taskId)
+    batchId = String(data.meta?.cloudBatchId || info.batchId || '')
+    importProgress.value = {
+      done: data.progress?.processed || 0,
+      total: data.progress?.total || info.total || 0
+    }
+    resumeInfo.value = null
+    // 等待云端且浏览器有密钥：恢复云端轮询，完成时通知服务端入库
+    if (data.status === 'waiting_cloud' && batchId && hasSecret()) {
+      cloudStat.value = { total: info.total || 0, completed: 0, pending: info.total || 0, failed: 0 }
+      cloudPollCount = 0
+      cloudNetFails = 0
+      cloudEmptyStatus = 0
+      phase.value = 'cloud'
+      startCloudPoll()
+      return
+    }
+    phase.value = 'import'
     startImportPoll()
+  } catch {
+    message.error('恢复任务失败')
+  }
+}
+
+const discardPending = () => {
+  clearPending()
+  resumeInfo.value = null
+  message.info('已清除本地恢复记录（服务端任务可继续，可在任务列表查看进度）')
+}
+
+// 按云端批次 ID 直接入库：救回已下载但未入库的批次
+const importByBatchId = async () => {
+  if (!hasSecret()) {
+    configOpen.value = true
+    message.warning('请先配置云端密钥')
+    return
+  }
+  const bid = batchIdInput.value.trim()
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(bid)) {
+    message.warning('批次 ID 格式错误')
+    return
+  }
+  if (!props.albumId) {
+    message.warning('目标相册无效')
+    return
+  }
+  batchImporting.value = true
+  try {
+    const st = await cloudFetch(`/api/status?batch_id=${encodeURIComponent(bid)}`, { timeout: 15000 })
+    const tasks = Array.isArray(st.tasks) ? st.tasks : []
+    const usable = tasks.filter(
+      (t) => t && (t.status === 'completed' || t.status === 'pending') && typeof t.r2_url === 'string' && t.r2_url
+    )
+    if (!usable.length) {
+      message.warning('批次无可用任务（不存在或已全部失败）')
+      return
+    }
+    if (!sourceUrl.value) sourceUrl.value = `${cloudBase()}/batch/${bid}`
+    batchId = bid
+    pairs = usable.map((t) => ({ origin: String(t.original_url || ''), r2: t.r2_url }))
+    const pendingCloud = usable.filter((t) => t.status === 'pending').length
+    cloudStat.value = {
+      total: usable.length,
+      completed: usable.length - pendingCloud,
+      pending: pendingCloud,
+      failed: 0
+    }
+    cloudPollCount = 0
+    cloudNetFails = 0
+    cloudEmptyStatus = 0
+    phase.value = 'import'
+    importProgress.value = { done: 0, total: usable.length }
+    await registerImport({ cloudBatchId: bid })
+    if (pendingCloud === 0) {
+      await nudgeCloudDone()
+      return
+    }
+    phase.value = 'cloud'
+    startCloudPoll()
   } catch (error) {
     message.error(error.message)
     phase.value = 'idle'
+  } finally {
+    batchImporting.value = false
   }
 }
 
@@ -501,7 +694,7 @@ const startCloudPoll = () => {
         if (cloudEmptyStatus >= 5 && phase.value === 'cloud') {
           stopCloudPoll()
           message.warning('云端批次为空，直接进入入库')
-          startLocalImport()
+          await nudgeCloudDone()
           return
         }
       } else {
@@ -518,8 +711,7 @@ const startCloudPoll = () => {
         stopCloudPoll()
         // 并发 tick 可能同时满足完成条件：phase 守卫保证只触发一次入库
         if (phase.value !== 'cloud') return
-        phase.value = 'import'
-        startLocalImport()
+        await nudgeCloudDone()
       }
     } catch (error) {
       if (error.kind === 'auth') {
@@ -584,9 +776,11 @@ const submitCloud = async () => {
     cloudPollCount = 0
     cloudNetFails = 0
     cloudEmptyStatus = 0
+    // 立即在服务端登记入库任务（携带批次 ID），关弹窗/关页面不丢，服务端等待云端完成
+    await registerImport({ cloudBatchId: nextBatchId })
     if (pendingAtSubmit === 0) {
-      // 全部命中云端去重（已存储）：云端不会生成批次任务，status 永远为空，跳过轮询直接入库
-      await startLocalImport()
+      // 全部命中云端去重（已存储）：云端不会生成批次任务，status 永远为空，直接通知入库
+      await nudgeCloudDone()
       return
     }
     // 触发云端立即处理（失败忽略，云端 cron 兜底）
@@ -623,6 +817,9 @@ onBeforeUnmount(() => {
   stopCloudPoll()
   stopImportPoll()
 })
+
+// 挂载时检测上次未完成的云端导入，提供恢复入口（放在函数定义之后）
+resumeInfo.value = readPending()
 </script>
 
 <style scoped>
@@ -649,6 +846,23 @@ onBeforeUnmount(() => {
 .cw-hint {
   font-size: 12px;
   color: #8b93a3;
+}
+
+.cw-resume {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: #f6f8fb;
+  border: 1px solid #e4e8f0;
+  border-radius: 6px;
+}
+
+.cw-batch-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .cw-input-block {

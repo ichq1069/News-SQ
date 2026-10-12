@@ -20,6 +20,7 @@ import storageGroupRoutes from './routes/storageGroups.js'
 import { initializeImageVisibility } from './utils/initImageVisibility.js'
 import { initializeMediaTypes } from './utils/initMediaTypes.js'
 import { startLinkScheduler } from './services/linkScheduler.js'
+import { startCloudImportScheduler } from './services/cloudImportScheduler.js'
 import { recoverZipJobs } from './services/zipImportQueue.js'
 
 dotenv.config()
@@ -108,6 +109,7 @@ const startServer = async () => {
     app.listen(process.env.PORT, () => {
       console.log(`后端服务正在${process.env.PORT}端口上运行`)
       startLinkScheduler()
+      startCloudImportScheduler()
     })
   } catch (error) {
     console.error('启动后端服务失败：', error)

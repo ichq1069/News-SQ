@@ -19,6 +19,7 @@ import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
 import { getVideoMeta } from '../utils/videoMeta.js'
 import { uploadImageToStorage, pushFileToStorage, generateFileName, pushImageMirrors } from './images.js'
 import { cookieHeaderForUrl } from '../services/googleAuth.js'
+import { cloudEnabled, cloudStatus } from '../services/cloudApi.js'
 
 const router = express.Router()
 
@@ -1055,16 +1056,89 @@ const importCloudImage = async ({
   }
 }
 
-// 后台执行云端链接入库任务：逐张探测建档并持久化进度，支持取消
-const runCloudImportTask = async (taskId) => {
+// 云端批次等待上限与空批次容忍次数：防调度器无限等待僵尸批次
+const CLOUD_WAIT_MAX_MS = 48 * 60 * 60 * 1000
+const CLOUD_EMPTY_MAX_CHECKS = 5
+const cloudImportInFlight = new Set()
+
+// 后台执行云端链接入库任务：逐张探测建档并持久化进度，支持取消；并发去重 + 云端等待态
+export const runCloudImportTask = async (taskId) => {
+  const key = String(taskId)
+  if (cloudImportInFlight.has(key)) return
+  cloudImportInFlight.add(key)
+  try {
+    await executeCloudImportTask(taskId)
+  } finally {
+    cloudImportInFlight.delete(key)
+  }
+}
+
+const executeCloudImportTask = async (taskId) => {
   const task = await ImportTask.findById(taskId)
   if (!task) return
   if (task.status === 'cancelled') return
+  const meta = task.meta || {}
+
+  // 等待云端下载完成：入库会真实下载 R2 文件算哈希，云端未完成时执行必然失败。
+  // 有服务端密钥（CLOUD_IMPORT_SECRET）由调度器自动等待；无密钥时置等待态等浏览器 nudge。
+  if (meta.cloudBatchId && !meta.cloudDone) {
+    if (!cloudEnabled()) {
+      if (task.status !== 'waiting_cloud') {
+        task.status = 'waiting_cloud'
+        await task.save()
+      }
+      return
+    }
+    const waitingSince = meta.waitingSince ? new Date(meta.waitingSince).getTime() : Date.now()
+    if (Date.now() - waitingSince > CLOUD_WAIT_MAX_MS) {
+      task.status = 'failed'
+      task.meta = { ...meta, error: '云端批次等待超时' }
+      await task.save()
+      return
+    }
+    let stat
+    try {
+      stat = await cloudStatus(meta.cloudBatchId)
+    } catch {
+      // 云端网络抖动：保持等待，下轮再查
+      if (task.status !== 'waiting_cloud') {
+        task.status = 'waiting_cloud'
+        await task.save()
+      }
+      return
+    }
+    const total = Number(stat.total) || 0
+    const pending = Number(stat.pending) || 0
+    const completed = Number(stat.completed) || 0
+    const failedCount = Number(stat.failed) || 0
+    if (total === 0 && !(Array.isArray(stat.tasks) && stat.tasks.length)) {
+      const checks = Number(meta.cloudEmptyChecks) || 0
+      if (checks + 1 >= CLOUD_EMPTY_MAX_CHECKS) {
+        task.status = 'failed'
+        task.meta = { ...meta, error: '云端批次无任务记录' }
+        await task.save()
+        return
+      }
+      task.status = 'waiting_cloud'
+      task.meta = { ...meta, cloudEmptyChecks: checks + 1 }
+      await task.save()
+      return
+    }
+    if (pending > 0 || completed + failedCount < total) {
+      if (task.status !== 'waiting_cloud') {
+        task.status = 'waiting_cloud'
+        await task.save()
+      }
+      return
+    }
+    task.meta = { ...meta, cloudDone: true }
+    await task.save()
+  }
+
   task.status = 'running'
   await task.save()
   try {
     const config = await Config.findOne()
-    const meta = task.meta || {}
     const album = await Album.findOne({ _id: meta.albumId, user: task.createdBy })
     if (!album) throw new Error('目标相册不存在或不属于你')
     let sourceUrl
@@ -1123,10 +1197,15 @@ const runCloudImportTask = async (taskId) => {
   }
 }
 
-// 云端链接入库：云下载完成后把云端返回的 r2 链接清单写入相册（零自有存储副本，管理员）
+// 云端链接入库：云下载完成后把云端返回的 r2 链接清单写入相册（零自有存储副本，管理员）。
+// 携带 cloudBatchId 时建为等待态，由服务端调度器或浏览器 nudge 在云端下载完成后执行
 router.post('/cloud-import', auth, checkRole(['admin']), async (req, res) => {
-  const { url, imageUrls, albumId, isPublic, pageTitle } = req.body || {}
+  const { url, imageUrls, albumId, isPublic, pageTitle, cloudBatchId } = req.body || {}
   try {
+    const rawCloudBatchId = cloudBatchId ? String(cloudBatchId).trim() : ''
+    if (rawCloudBatchId && !/^[A-Za-z0-9_-]{1,64}$/.test(rawCloudBatchId)) {
+      return res.status(400).json({ error: '云端批次 ID 格式错误' })
+    }
     if (!url || String(url).trim().length === 0) {
       return res.status(400).json({ error: '请提供来源网页地址' })
     }
@@ -1180,9 +1259,11 @@ router.post('/cloud-import', auth, checkRole(['admin']), async (req, res) => {
     const publicFlag = String(isPublic ?? 'false').toLowerCase() === 'true'
     const pageSourceUrl = sourceUrl.href
     const pageSourceTitle = pageTitle ? String(pageTitle).slice(0, 300) : null
+    const waitCloud = Boolean(rawCloudBatchId)
     const task = new ImportTask({
       name: `云端导入：${pageSourceTitle || sourceUrl.host}`.slice(0, 64),
       type: 'cloud',
+      status: waitCloud ? 'waiting_cloud' : 'pending',
       createdBy: req.user._id,
       links: list.map((item) => item.url),
       meta: {
@@ -1191,7 +1272,12 @@ router.post('/cloud-import', auth, checkRole(['admin']), async (req, res) => {
         albumId: String(album._id),
         albumName: album.name,
         isPublic: publicFlag,
-        clientIp
+        clientIp,
+        ...(waitCloud ? {
+          cloudBatchId: rawCloudBatchId,
+          waitingSince: new Date(),
+          cloudDone: false
+        } : {})
       },
       results: list.map((item) => ({
         link: item.url,
@@ -1206,6 +1292,29 @@ router.post('/cloud-import', auth, checkRole(['admin']), async (req, res) => {
     res.status(201).json({ taskId: task._id, status: task.status, total: list.length })
   } catch ({ message, status }) {
     res.status(status || 500).json({ error: message })
+  }
+})
+
+// 浏览器通知：云端批次下载已结束，立即执行该云端入库任务（服务端无密钥时的完成接力）
+router.post('/cloud-import/:taskId/cloud-done', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const task = await ImportTask.findOne({ _id: req.params.taskId, type: 'cloud' })
+    if (!task || String(task.createdBy) !== String(req.user._id)) {
+      return res.status(404).json({ error: '任务不存在' })
+    }
+    if (['completed', 'failed', 'cancelled'].includes(task.status)) {
+      return res.status(200).json({ taskId: task._id, status: task.status })
+    }
+    if (task.status === 'running') {
+      return res.status(200).json({ taskId: task._id, status: 'running' })
+    }
+    task.meta = { ...(task.meta || {}), cloudDone: true }
+    task.status = 'pending'
+    await task.save()
+    runCloudImportTask(task._id).catch(({ message }) => console.error('云端导入任务执行失败:', message))
+    res.status(200).json({ taskId: task._id, status: 'running' })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
   }
 })
 

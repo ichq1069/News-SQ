@@ -2384,7 +2384,7 @@ router.post('/import-batch/:id/cancel', auth, checkRole(['admin']), async (req, 
   try {
     const task = await ImportTask.findOne({ _id: req.params.id, deletedAt: null })
     if (!task) return res.status(404).json({ error: '任务不存在' })
-    if (['pending', 'running'].includes(task.status)) {
+    if (['pending', 'waiting_cloud', 'running'].includes(task.status)) {
       task.status = 'cancelled'
       await task.save()
     }

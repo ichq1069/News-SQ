@@ -30,7 +30,8 @@ const importTaskSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['pending', 'running', 'completed', 'failed', 'cancelled'],
+    // waiting_cloud：云端类型任务已登记、等待云端下载完成后再入库
+    enum: ['pending', 'waiting_cloud', 'running', 'completed', 'failed', 'cancelled'],
     default: 'pending'
   },
   progress: {

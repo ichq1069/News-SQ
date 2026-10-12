@@ -24,6 +24,8 @@ services:
       - PROXY_CONTROLLER_URL=http://proxy:9090
       - PROXY_SECRET=${PROXY_SECRET:-}
       - PARSE_BASE_URL=http://parse-video:8080
+      - CLOUD_IMPORT_SECRET=${CLOUD_IMPORT_SECRET:-}
+      - CLOUD_IMPORT_BASE=${CLOUD_IMPORT_BASE:-}
     expose:
       - 25519
   mongodb:
