@@ -21,6 +21,8 @@ const url = ref('')
 const mode = ref('local')
 const fetching = ref(false)
 const importing = ref(false)
+const cloudBusy = ref(false)
+const cloudPrefill = ref([])
 const pageInfo = ref(null)
 const images = ref([])
 const step = ref('select')
@@ -128,6 +130,8 @@ const resetState = () => {
   url.value = props.initialUrl || ''
   fetching.value = false
   importing.value = false
+  cloudBusy.value = false
+  cloudPrefill.value = []
   pageInfo.value = null
   images.value = []
   step.value = 'select'
@@ -148,6 +152,16 @@ const resetState = () => {
   if (url.value) fetchPage()
 }
 
+const isGoogleShare = (raw) => {
+  try {
+    const u = new URL(raw)
+    if (u.hostname === 'photos.app.goo.gl' || u.hostname === 'goo.gl') return true
+    return u.hostname === 'photos.google.com' && u.pathname.startsWith('/share/')
+  } catch {
+    return false
+  }
+}
+
 const fetchPage = async () => {
   const u = url.value.trim()
   if (!/^https?:\/\//i.test(u)) {
@@ -159,17 +173,18 @@ const fetchPage = async () => {
   images.value = []
   step.value = 'select'
   try {
-    const resp = await fetch('/api/parse/browser', {
+    const google = isGoogleShare(u)
+    const resp = await fetch(google ? '/api/parse/google-photos' : '/api/parse/browser', {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify({ url: u, screenshot: true, extractImages: true })
+      body: JSON.stringify(google ? { url: u } : { url: u, screenshot: true, extractImages: true })
     })
     const data = await resp.json().catch(() => ({}))
     if (!resp.ok) {
       message.error(data.error || '抓取失败')
       return
     }
-    pageInfo.value = { title: data.title || '', screenshot: data.screenshot || '' }
+    pageInfo.value = { title: data.title || '', screenshot: google ? '' : (data.screenshot || '') }
     const raw = (data.images || []).map((img) => ({ ...img, checked: true, loadError: false }))
     images.value = raw
     images.value = await markImported(raw)
@@ -244,6 +259,22 @@ const invertSelection = () => {
   images.value.forEach((img) => { img.checked = !img.checked })
 }
 
+// 云端导入：勾选地址每行一条填入云端链接表单并切换模式
+const sendToCloud = () => {
+  const selected = images.value.filter((i) => i.checked && i.src).map((i) => i.src)
+  if (!selected.length || importing.value || fetching.value) return
+  cloudPrefill.value = selected
+  mode.value = 'cloud'
+  if (!(localStorage.getItem('stb_cloud_import_secret') || '').trim()) {
+    message.warning('请先配置云端密钥')
+  }
+}
+
+// 从云端切回本地时清空预填，避免手动再切云端时回填过期地址
+watch(mode, (m) => {
+  if (m === 'local') cloudPrefill.value = []
+})
+
 const startImport = async () => {
   const selected = images.value.filter(i => i.checked).map(i => ({ url: i.src, alt: i.alt || '' }))
   if (!selected.length || importing.value) return
@@ -311,7 +342,7 @@ const handleClose = () => {
     @cancel="handleClose"
   >
     <div class="wi-mode-row">
-      <ARadioGroup v-model:value="mode" size="small" :disabled="fetching || importing">
+      <ARadioGroup v-model:value="mode" size="small" :disabled="fetching || importing || cloudBusy">
         <ARadioButton value="local">本地模式</ARadioButton>
         <ARadioButton value="cloud">云端模式</ARadioButton>
       </ARadioGroup>
@@ -391,7 +422,10 @@ const handleClose = () => {
         <div class="wi-footer">
           <template v-if="step === 'select'">
             <AButton type="primary" :loading="importing" :disabled="selectedCount === 0" @click="startImport">
-              导入所选 {{ selectedCount }} 张到相册
+              本地导入 {{ selectedCount }} 张
+            </AButton>
+            <AButton :disabled="selectedCount === 0 || importing || fetching" @click="sendToCloud">
+              云端导入 {{ selectedCount }} 张
             </AButton>
             <span v-if="importing" class="wi-progress">
               处理中 {{ progress.done }} / {{ progress.total }}
@@ -432,6 +466,8 @@ const handleClose = () => {
       v-if="mode === 'cloud'"
       :album-id="albumId"
       :album-name="albumName"
+      :prefill-urls="cloudPrefill"
+      @busy="cloudBusy = $event"
       @imported="emit('imported')"
       @close="handleClose"
     />

@@ -139,16 +139,17 @@
 </template>
 
 <script setup>
-import { ref, computed, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { message } from 'ant-design-vue'
 import { CheckOutlined } from '@ant-design/icons-vue'
 import { useUserStore } from '@/stores/user'
 
 const props = defineProps({
   albumId: { type: String, default: '' },
-  albumName: { type: String, default: '' }
+  albumName: { type: String, default: '' },
+  prefillUrls: { type: Array, default: () => [] }
 })
-const emit = defineEmits(['imported', 'close'])
+const emit = defineEmits(['imported', 'close', 'busy'])
 
 const userStore = useUserStore()
 
@@ -194,6 +195,14 @@ let cloudEmptyStatus = 0
 const busy = computed(
   () => parsing.value || submitting.value || phase.value !== 'idle'
 )
+
+// 父组件「云端导入」预填的图片直链：挂载时按行写入链接表单
+if (Array.isArray(props.prefillUrls) && props.prefillUrls.length) {
+  input.value = props.prefillUrls.join('\n')
+}
+
+// 云端流程执行中通知父组件禁用模式切换，防止轮询状态被切走
+watch(busy, (v) => emit('busy', v), { immediate: true })
 const singleLineUrl = computed(() => {
   const lines = input.value.split('\n').map((s) => s.trim()).filter(Boolean)
   return lines.length === 1 && /^https?:\/\//i.test(lines[0]) ? lines[0] : ''

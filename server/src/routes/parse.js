@@ -1394,4 +1394,77 @@ router.post('/browser', auth, checkRole(['admin']), async (req, res) => {
   }
 })
 
+// ===== 谷歌相册分享链接解析（移植自 update/worker.js，纯 HTTP + 正则，浏览器侧无头抓取不可用时的本地通道） =====
+
+const isGooglePhotosShare = (raw) => {
+  try {
+    const u = new URL(raw)
+    if (u.hostname === 'photos.app.goo.gl' || u.hostname === 'goo.gl') return true
+    return u.hostname === 'photos.google.com' && u.pathname.startsWith('/share/')
+  } catch {
+    return false
+  }
+}
+
+const extractGoogleImageUrls = (html) => {
+  const re = /https:\/\/lh[0-9]\.googleusercontent\.com\/pw\/([A-Za-z0-9_-]+)/g
+  const seen = new Set()
+  const urls = []
+  let m
+  while ((m = re.exec(html)) !== null) {
+    if (seen.has(m[1])) continue
+    seen.add(m[1])
+    urls.push('https://lh3.googleusercontent.com/pw/' + m[1] + '=d')
+  }
+  return urls
+}
+
+const extractPageTitle = (html) => {
+  const m = html.match(/<title[^>]*>([^<]+)<\/title>/i)
+  if (!m) return ''
+  return m[1].trim()
+    .replace(/\s+/g, '-')
+    .replace(/[\[\](){}]/g, '')
+    .replace(/[\/\\?%*:|"<>#&=]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+}
+
+router.post('/google-photos', auth, checkRole(['admin']), async (req, res) => {
+  const url = String(req.body?.url || '').trim()
+  if (!url) {
+    return res.status(400).json({ error: '请提供 URL' })
+  }
+  if (!isGooglePhotosShare(url)) {
+    return res.status(400).json({ error: '不是谷歌相册分享链接' })
+  }
+  try {
+    const resp = await fetch(url, {
+      signal: AbortSignal.timeout(30000),
+      redirect: 'follow',
+      headers: {
+        'User-Agent': UA,
+        'Accept': 'text/html,application/xhtml+xml'
+      }
+    })
+    if (!resp.ok) {
+      return res.status(502).json({ error: `谷歌相册页面打开失败: HTTP ${resp.status}` })
+    }
+    const html = await resp.text()
+    const srcs = extractGoogleImageUrls(html)
+    if (!srcs.length) {
+      return res.status(404).json({ error: '未从谷歌相册解析到图片，请确认链接可公开访问' })
+    }
+    res.json({
+      title: extractPageTitle(html),
+      images: srcs.map((src) => ({ src }))
+    })
+  } catch (e) {
+    if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
+      return res.status(504).json({ error: '谷歌相册解析超时，请稍后重试' })
+    }
+    res.status(502).json({ error: `谷歌相册解析失败: ${e.message || '网络错误'}` })
+  }
+})
+
 export default router
