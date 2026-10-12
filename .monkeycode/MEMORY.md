@@ -31,6 +31,12 @@ Entries discovered by the Agent during task execution should follow this format:
 
 ## Entries
 
+[User Instruction Summary]
+- Date: 2026-10-12
+- Context: 用户在会话中要求「中文回复」
+- Instructions:
+  - 所有回复、思考过程与工具调用标题使用中文；代码、命令、路径保持原样
+
 [Project Knowledge Entry]
 - Date: 2026-10-04
 - Context: Discovered by Agent while performing 部署与本地环境验证
@@ -70,21 +76,16 @@ Entries discovered by the Agent during task execution should follow this format:
   - 上传接口必须带 `-F ip=127.0.0.1`（req.body.ip 约定），`site.url` 为空会拒绝上传；游客上传需站点开启 anonymousUpload
   - 相同 MD5 触发秒传去重，返回既有图片记录；验证新上传参数需使用不同内容的文件
   - 首个注册用户自动成为 admin/founder
+  - vite dev 下 Playwright 等 `load` 事件偶发 30s 超时：改 `waitUntil: 'domcontentloaded'` + `setDefaultNavigationTimeout(60000)` + `waitForSelector` 确认表单挂载后再断言；崩溃中断的 E2E 脚本会遗留配置态（如注册 mode 停在 invite_code），重跑前先用 admin token（/tmp/opencode/boy_token.txt，boy/949389，读配置是 POST /api/admin/config 而非 GET）PUT 归一化初始状态；字段是否真实落库要查原始集合，mongoose hydration 会把 schema 默认值填充进内存文档
 
 [Project Knowledge Entry]
 - Date: 2026-10-04
-- Context: Discovered by Agent while diagnosing 线上 /api/auth/config 404
+- Context: Discovered by Agent while performing 线上 /api/auth/config 404 诊断与 stb.wo58.cn 安全收敛
 - Category: Troubleshooting & Debugging
 - Instructions:
   - 线上访问走 https://stb.wo58.cn（nginx 443 反代到 stb-app 容器），在服务器上 curl localhost:80 只会命中 nginx 默认站点，诊断接口必须直接 curl 域名或带 Host 头
   - 部署容器重建窗口（约 1-3 分钟）内公开接口可能短暂返回 `{"error":null}` 形式的 404（Config 初始化竞态），部署完成后刷新即恢复，无需改代码
   - 验证线上前端是否为最新：grep 本地 `server/public/index.html` 与线上 bundle 的 chunk hash 可能因构建环境漂移不同，以 bundle 内是否含新功能特征串为准
-
-[Project Knowledge Entry]
-- Date: 2026-10-04
-- Context: Discovered by Agent while performing 线上安全收敛与数据防护
-- Category: Operations & Deployment
-- Instructions:
   - nginx（宿主机）stb.wo58.cn 443 的 upstream 是 `http://127.0.0.1:25519`，因此 compose 里 app 端口可安全绑定 `127.0.0.1:25519:25519`；mongodb 的 `27017:27017` 宿主机映射已移除（曾全网监听且无认证，疑似删库攻击入口），容器重建不动 named volume
   - 库 `READ_ME_TO_RECOVER_YOUR_DATA`（collection `README`）是删库勒索标记残留，数据已在重建账号时恢复，库保留作取证
   - 每日备份：`/opt/stb/backup-mongo.sh`（mongodump 全库 --archive --gzip 到 /opt/stb/backups，不自动轮转），cron `/etc/cron.d/stb-mongo-backup` 每天 03:30；恢复用 `mongorestore --archive --gzip`
@@ -134,17 +135,11 @@ Entries discovered by the Agent during task execution should follow this format:
 - Context: Discovered by Agent while 排查 Google Photos 分享页「网页导入抓不到图片」
 - Category: Troubleshooting & Debugging
 - Instructions:
-  - `server/src` 改动无热重载：改完必须用 background_terminal 先 kill 旧的 `bash /tmp/opencode/dev_env.sh` 再重新拉起（mongod 数据在 /tmp/opencode/stb-mongo-dev 持久保留）；`services/browser.js` 是路由里动态 import 的，重启前旧代码一直生效，容易误判成「改了没用」
+  - `server/src` 改动无热重载：改完必须用 background_terminal 先 kill 旧的 `bash /tmp/opencode/dev_env.sh` 再重新拉起（mongod 数据在 /tmp/opencode/stb-mongo-dev 持久保留）；创建时必须 `timeout: 0`，设 1 小时会在会话中途整栈被杀且无 trap 清理、后续请求全挂却无明显报错（2026-10-12 实测 killed_by_timeout）；`services/browser.js` 是路由里动态 import 的，重启前旧代码一直生效，容易误判成「改了没用」
   - 抓图链路调试入口是 `POST /api/parse/browser`（admin token 存 /tmp/opencode/admin_token.txt），返回 `{title, screenshot, images[]}`；复现页面问题用 /tmp/pw-install 的 playwright-core + chromium-1248，沿用服务端同款 UA/viewport（1440x900, Chrome/124 UA）
   - 页面渲染形态决定提取方式：`img` 计数为 0 而带 `background-image` 的 div 有值时，说明站点用 CSS 背景图渲染（Google Photos 即如此）；同时看 `body.scrollHeight` 是否等于视口高度，等于则滚动发生在内部容器，窗口滚动完全无效
   - Google 直链可用 `=wNNN-hNNN-...` 换 `=s0` 取原图（实测体积差 5~8 倍），该归一化统一在 `toOriginalImageUrl` 里做，`check-imported` 查询用归一化形态、回包还原成前端传入形态
   - 该分享页抓取耗时 25~50s（跨境网络抖动），线上 nginx `proxy_read_timeout` 默认 60s，上线前需确认该超时或收紧 settleTimeout/滚动步数
-
-[Project Knowledge Entry]
-- Date: 2026-10-10
-- Context: Discovered by Agent while 开发 Google 相册登录态接入与预览渐进加载
-- Category: Troubleshooting & Debugging
-- Instructions:
   - Playwright addCookies：url 与 path 互斥（同时给报 either url or path），domain 形态必须带 path；粘贴 Cookie 统一经 `parseCookieText` 归一（server/src/services/googleAuth.js），域名过滤要兼容仅带 url 形态的 Cookie
   - 未登录访问 photos.google.com 约 7s 后被 JS 跳到 www.google.com/photos/about，登录态校验必须等跳转落定、以最终 hostname==photos.google.com 为准，2.5s 内判定会把假 Cookie 误判成有效
   - 本环境访问 accounts.google.com 不稳定（goto 30s 超时或表单不渲染），账密登录只做如实报错的兜底，主路径是 Cookie 导入；回归脚本 /tmp/opencode/{test_gauth_e2e.mjs,ui_preview.mjs,cookie_echo_server.mjs}（回显服务 8098）
