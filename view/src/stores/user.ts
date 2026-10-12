@@ -23,6 +23,14 @@ export interface SiteConfigInfo {
     anonymousUpload?: boolean;
     [key: string]: unknown;
   };
+  /** 注册设置（与 SMTP 解耦；后端 registration 为权威字段，site.register 仅作旧版回退） */
+  registration?: {
+    enabled?: boolean;
+    mode?: 'direct' | 'verify_code' | 'invite_code';
+  };
+  smtp?: {
+    enabled?: boolean;
+  };
   [key: string]: unknown;
 }
 

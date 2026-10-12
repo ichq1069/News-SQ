@@ -80,6 +80,14 @@
       <div v-else class="album-grid-wrap">
         <div class="album-toolbar" v-if="viewMode === 'albums'">
           <NSelect style="width: 160px;" :value="albumSort" :options="sortOptions" @update:value="handleSortChange" />
+          <NInput
+            v-model:value="albumKeyword"
+            style="width: 220px;"
+            placeholder="搜索相册名称"
+            clearable
+            @update:value="handleKeywordSearch"
+          />
+          <NButton type="primary" @click="handleKeywordSearch(albumKeyword)">搜索</NButton>
         </div>
         <NSpin :show="loadingAlbums">
           <NEmpty v-if="!loadingAlbums && publicAlbums.length === 0" description="暂无公开图集" />
@@ -190,6 +198,7 @@ const albumPage = ref(1);
 const loadingAlbums = ref(false);
 const albumSort = ref('updatedAt');
 const followedIds = ref<string[]>([]);
+const albumKeyword = ref('');
 
 const sortOptions = [
   { label: '最近更新', value: 'updatedAt' },
@@ -211,6 +220,14 @@ const fetchFollowedIds = async () => {
 
 const handleSortChange = (value: string) => {
   albumSort.value = value;
+  albumPage.value = 1;
+  albumTotal.value = 0;
+  publicAlbums.value = [];
+  fetchAlbums();
+};
+
+const handleKeywordSearch = (value: string | null) => {
+  albumKeyword.value = value || '';
   albumPage.value = 1;
   albumTotal.value = 0;
   publicAlbums.value = [];
@@ -280,7 +297,8 @@ const fetchAlbums = async () => {
       qs.stringify({
         page: albumPage.value,
         limit: 12,
-        sort: albumSort.value
+        sort: albumSort.value,
+        keyword: albumKeyword.value
       })
     );
     albumTotal.value = data.total;

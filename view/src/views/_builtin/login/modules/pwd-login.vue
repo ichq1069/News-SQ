@@ -63,7 +63,11 @@ const rules = computed<Record<keyof FormModel, App.Global.FormRule[]>>(() => {
 
 const siteConfig = computed(() => userStore.config?.site);
 const captchaShow = computed(() => !!siteConfig.value?.captcha);
-const showRegister = computed(() => !!siteConfig.value?.register);
+// 注册入口开关：以 registration 为准，无该字段时回退旧 site.register
+const showRegister = computed(() => {
+  const registration = userStore.config?.registration;
+  return registration ? !!registration.enabled : !!siteConfig.value?.register;
+});
 
 interface OAuthProviderConfig {
   enabled?: boolean;

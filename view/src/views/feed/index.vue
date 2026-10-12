@@ -1,11 +1,17 @@
 <template>
   <div class="feed-container">
     <div class="feed-section">
-      <h3>我的相册</h3>
+      <div class="feed-section-head">
+        <h3>我的相册</h3>
+        <NButton v-if="followedError" size="small" quaternary @click="fetchFollowedAlbums">重试</NButton>
+      </div>
       <NSpin :show="loadingFollowed">
-        <NEmpty v-if="!loadingFollowed && followedAlbums.length === 0" description="还没有创建相册">
+        <NAlert v-if="followedError && !loadingFollowed" type="error" :title="followedError" class="feed-error">
+          点击右上角「重试」重新加载
+        </NAlert>
+        <NEmpty v-else-if="!loadingFollowed && followedAlbums.length === 0" description="还没有创建相册">
           <template #extra>
-            <NButton type="primary" @click="router.push('/album-manage')">去创建相册</NButton>
+            <NButton type="primary" @click="router.push('/my')">去创建相册</NButton>
           </template>
         </NEmpty>
         <div class="followed-grid" v-else>
@@ -22,9 +28,15 @@
     </div>
 
     <div class="feed-section">
-      <h3>我的动态</h3>
+      <div class="feed-section-head">
+        <h3>我的动态</h3>
+        <NButton v-if="feedError" size="small" quaternary @click="reloadFeed">重试</NButton>
+      </div>
       <NSpin :show="loadingFeed">
-        <NEmpty v-if="!loadingFeed && feedImages.length === 0" description="上传的图片会出现在这里">
+        <NAlert v-if="feedError && !loadingFeed && feedImages.length === 0" type="error" :title="feedError" class="feed-error">
+          点击右上角「重试」重新加载
+        </NAlert>
+        <NEmpty v-else-if="!loadingFeed && feedImages.length === 0" description="上传的图片会出现在这里">
           <template #extra>
             <NButton type="primary" @click="router.push('/my')">去我的图片</NButton>
           </template>
@@ -80,18 +92,22 @@ interface FeedImage {
 
 const followedAlbums = ref<FeedAlbum[]>([]);
 const loadingFollowed = ref(false);
+const followedError = ref('');
 const feedImages = ref<FeedImage[]>([]);
 const feedTotal = ref(0);
 const feedPage = ref(1);
 const loadingFeed = ref(false);
+const feedError = ref('');
 
 const fetchFollowedAlbums = async () => {
   loadingFollowed.value = true;
+  followedError.value = '';
   try {
     const { data } = await axios.post('/api/auth/albums/my');
     followedAlbums.value = data.albums || [];
   } catch (error: any) {
-    window.$message?.error(error.response?.data?.error || '获取我的相册失败');
+    followedError.value = error.response?.data?.error || '获取我的相册失败';
+    window.$message?.error(followedError.value);
   } finally {
     loadingFollowed.value = false;
   }
@@ -101,6 +117,7 @@ const fetchFeed = async () => {
   if (loadingFeed.value) return;
   if (feedImages.value.length >= feedTotal.value && feedTotal.value > 0) return;
   loadingFeed.value = true;
+  feedError.value = '';
   try {
     const { data } = await axios.post('/api/auth/follow/feed', { page: feedPage.value, limit: 20 });
     feedTotal.value = data.total;
@@ -111,10 +128,18 @@ const fetchFeed = async () => {
     }
     feedPage.value++;
   } catch (error: any) {
-    window.$message?.error(error.response?.data?.error || '获取动态失败');
+    feedError.value = error.response?.data?.error || '获取动态失败';
+    window.$message?.error(feedError.value);
   } finally {
     loadingFeed.value = false;
   }
+};
+
+// 出错后重试：回到第一页重新拉取，避免分页游标错乱
+const reloadFeed = () => {
+  feedPage.value = 1;
+  feedTotal.value = 0;
+  fetchFeed();
 };
 
 const goAlbum = (album: FeedAlbum) => {
@@ -175,6 +200,22 @@ watch(
 
 .feed-section h3 {
   margin-bottom: 16px;
+}
+
+.feed-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.feed-section-head h3 {
+  margin-bottom: 0;
+}
+
+.feed-error {
+  margin-bottom: 4px;
 }
 
 .followed-grid {

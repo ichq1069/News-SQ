@@ -99,6 +99,17 @@ const customRoutes = [
       title: '相册短链',
       hideInMenu: true
     }
+  },
+  {
+    name: 'album-manage-admin',
+    path: '/albums/:id/manage',
+    component: 'layout.base$view.album-manage',
+    props: true,
+    meta: {
+      title: '相册管理',
+      i18nKey: null,
+      hideInMenu: true
+    }
   }
 ];
 
@@ -111,7 +122,8 @@ const FRONT_ROUTE_KEYS = new Set([
   'my',
   'settings',
   'userpage',
-  'album-manage'
+  'album-manage',
+  'album-manage-admin'
 ]);
 
 function applyFrontLayout(route: ElegantRoute) {

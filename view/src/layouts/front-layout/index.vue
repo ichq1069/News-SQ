@@ -70,6 +70,9 @@ const avatarSrc = computed(() =>
 
 const showAdminEntry = computed(() => userStore.isFounder || userStore.isAdmin);
 
+// 首页导航栏固定（fixed），其余页面保持 sticky 行为不变
+const isFixedHeader = computed(() => route.path === '/home');
+
 type UserMenuKey = 'user' | 'settings' | 'admin' | 'logout';
 
 type UserMenuItem = {
@@ -140,7 +143,7 @@ onMounted(() => {
 
 <template>
   <div class="front-layout">
-    <header class="front-header">
+    <header class="front-header" :class="{ 'front-header--fixed': isFixedHeader }">
       <RouterLink to="/home" class="front-logo">
         <SystemLogo class="size-32px" />
         <h1 class="front-title">{{ userStore.config?.site?.title || 'Stb 图床' }}</h1>
@@ -171,7 +174,7 @@ onMounted(() => {
       </div>
     </header>
 
-    <main class="front-content">
+    <main class="front-content" :class="{ 'front-content--fixed-header': isFixedHeader }">
       <RouterView />
     </main>
 
@@ -203,6 +206,20 @@ onMounted(() => {
   background: var(--bg-color);
   border-bottom: 1px solid var(--n-border-color, rgba(5, 0, 0, 0.06));
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+}
+
+// 首页：导航栏固定在视口顶部，滚动时不跟随滑出
+.front-header--fixed {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  width: 100%;
+}
+
+// 头部改为 fixed 后脱离文档流，内容区补回头部高度
+.front-content--fixed-header {
+  padding-top: 56px;
 }
 
 .front-logo {

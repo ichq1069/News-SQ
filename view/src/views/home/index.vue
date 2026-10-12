@@ -966,7 +966,7 @@ function onTagsChange(value: string[]) {
         v-model:show="parseVisible"
         preset="card"
         title="链接解析存入"
-        :style="{ width: '760px' }"
+        :style="{ width: 'min(760px, 92vw)' }"
         @after-leave="resetParse"
       >
         <div class="parse-box">
@@ -1053,6 +1053,13 @@ function onTagsChange(value: string[]) {
   padding: 24px;
   max-width: 1200px;
   margin: 0 auto;
+}
+
+/* 手机 <768：收紧内边距，避免内容贴边或横向溢出 */
+@media (max-width: 767.98px) {
+  .home-container {
+    padding: 14px 12px;
+  }
 }
 
 .upload-card {

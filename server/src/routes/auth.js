@@ -43,12 +43,18 @@ router.post('/config', async (req, res) => {
     if (!config) {
       return res.status(404).json({ error: config })
     }
-    const { upload, site, ai, smtp, oauth } = config
+    const { upload, site, ai, smtp, oauth, registration } = config
     const storage = await describeActiveStorage(req.user || null, config)
     res.json({
       upload,
       site,
       storage,
+      registration: {
+        enabled: registration?.enabled !== false,
+        mode: ['direct', 'verify_code', 'invite_code'].includes(registration?.mode)
+          ? registration.mode
+          : 'verify_code'
+      },
       ai: {
         enabled: ai.enabled
       },
@@ -163,11 +169,15 @@ router.post('/register/send-code', async (req, res) => {
     const { email, username } = req.body
     const config = await Config.findOne()
     // 检查是否开启注册
-    if (!config.site.register) {
+    if (!config.registration?.enabled) {
       return res.status(403).json({ error: '注册已关闭' })
     }
-    // 检查是否开启邮箱验证
-    if (!config.smtp.enabled) {
+    // 仅「邮箱验证码」模式才需要发送验证码
+    if (config.registration?.mode !== 'verify_code') {
+      return res.status(400).json({ error: '当前注册方式无需验证码' })
+    }
+    // 验证码依赖 SMTP 通道
+    if (!config.smtp?.enabled) {
       return res.status(400).json({ error: '未开启邮箱验证功能' })
     }
     // 检查用户名是否已存在
@@ -202,13 +212,14 @@ router.post('/register/send-code', async (req, res) => {
 router.post('/register', async (req, res) => {
   try {
     const { username, password, email, code, inviteCode, ip } = req.body
-    const { site, smtp } = await Config.findOne()
+    const config = await Config.findOne()
+    const { site, smtp } = config
     // 检查是否开启注册
-    if (!site.register) {
+    if (!config.registration?.enabled) {
       return res.status(403).json({ error: '注册已关闭' })
     }
-    // 检查是否开启邀请码注册
-    if (site.inviteCodeRequired) {
+    // 检查是否开启邀请码注册（仅 invite_code 模式需要）
+    if (config.registration?.mode === 'invite_code') {
       if (!inviteCode) {
         return res.status(400).json({ error: '需要提供邀请码才能注册' })
       }
@@ -227,8 +238,8 @@ router.post('/register', async (req, res) => {
     if (existingEmail) {
       return res.status(400).json({ error: '邮箱已被注册' })
     }
-    // 检查是否开启邮箱验证，并验证验证码
-    if (smtp.enabled) {
+    // 邮箱验证码仅在 verify_code 模式且 SMTP 可用时要求（SMTP 未启用时按直接注册处理）
+    if (config.registration?.mode === 'verify_code' && smtp.enabled) {
       if (!code) {
         return res.status(400).json({ error: '请输入验证码' })
       }
@@ -267,8 +278,8 @@ router.post('/register', async (req, res) => {
     await user.save()
     // 关联该邮箱的历史游客上传图片（幂等）
     await linkTouristImages(user)
-    // 如果使用了邀请码，更新邀请码状态
-    if (site.inviteCodeRequired && inviteCode) {
+    // 如果使用了邀请码，更新邀请码状态（仅 invite_code 模式）
+    if (config.registration?.mode === 'invite_code' && inviteCode) {
       const codeRecord = await InviteCode.findOne({ code: inviteCode })
       if (codeRecord) {
         codeRecord.status = 'used'
@@ -794,7 +805,7 @@ router.patch('/access-requests/:id', auth, async (req, res) => {
     // 通知申请人（fire-and-forget，失败不影响审批）
     try {
       const applicant = await User.findById(request.user).select('email username')
-      const mail = albumRequestMail({
+      const mail = await albumRequestMail({
         kind: action === 'approve' ? 'approved' : 'rejected',
         albumName: album.name,
         applicant: applicant?.username || ''
@@ -867,7 +878,7 @@ const reviewTouristUpload = async (req, res, action) => {
     // 邮箱通知上传者（fire-and-forget）
     if (uploaderEmail) {
       try {
-        const mail = albumRequestMail({
+        const mail = await albumRequestMail({
           kind: action === 'approve' ? 'approved' : 'rejected',
           albumName: album.name,
           applicant: '',

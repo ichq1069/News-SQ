@@ -49,7 +49,10 @@ export function createRouteGuard(router: Router) {
       return '/404';
     }
 
-    if (to.name === 'register' && !config?.site?.register) {
+    // 注册开关以 registration 为准，无 registration 字段时回退旧 site.register
+    const registerEnabled = config?.registration ? !!config.registration.enabled : !!config?.site?.register;
+
+    if (to.name === 'register' && !registerEnabled) {
       return '/404';
     }
 

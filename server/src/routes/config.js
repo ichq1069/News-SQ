@@ -9,6 +9,7 @@ import { Config, SOURCE_TYPES } from '../models/Config.js'
 import { testStorageSource } from '../utils/storageTest.js'
 import { checkConnection, ensureDatabaseColumns, getNotionContext } from '../services/notion.js'
 import { encryptSecret, decryptSecret } from '../utils/crypto.js'
+import { DEFAULT_TEMPLATES } from '../utils/mailer.js'
 import { parseCookieText, validateSession, loginWithPassword } from '../services/googleAuth.js'
 import sharp from 'sharp'
 import fs from 'fs/promises'
@@ -65,6 +66,8 @@ router.post('/config', auth, checkRole(['admin']), async (req, res) => {
     if (!Array.isArray(configWithoutId.parse?.rules) || configWithoutId.parse.rules.length === 0) {
       configWithoutId.parse = { ...configWithoutId.parse, rules: DEFAULT_PARSE_RULES.map(r => ({ ...r })) }
     }
+    // 邮件模板留空时发送用内置默认，带出默认内容供编辑器预览与「留空使用默认」提示
+    configWithoutId.smtpDefaults = DEFAULT_TEMPLATES
     res.json(configWithoutId)
   } catch ({ message }) {
     res.status(500).json({ error: message })
@@ -182,6 +185,32 @@ router.put('/config', auth, checkRole(['admin']), async (req, res) => {
       }
       if (body.upload.dedupEnabled !== undefined && typeof body.upload.dedupEnabled !== 'boolean') {
         return res.status(400).json({ error: '感知去重开关取值无效' })
+      }
+    }
+    // 注册设置与遗留 site.register / site.inviteCodeRequired 双向镜像，兼容旧读取方
+    if (body.registration) {
+      const mode = body.registration.mode
+      if (mode !== undefined && !['direct', 'verify_code', 'invite_code'].includes(mode)) {
+        return res.status(400).json({ error: '注册方式仅支持 直接注册 / 邮箱验证码 / 邀请码' })
+      }
+      const legacyRegister = body.registration.enabled !== false
+      const legacyInvite = mode === 'invite_code'
+      if (body.site && typeof body.site === 'object') {
+        // 随整单保存：镜像值并入 site 对象，避免 $set 出现 site 与 site.register 路径冲突
+        body.site.register = legacyRegister
+        body.site.inviteCodeRequired = legacyInvite
+      } else {
+        // 仅保存注册设置：走点路径更新，避免用空对象覆盖整个 site 子文档
+        body['site.register'] = legacyRegister
+        body['site.inviteCodeRequired'] = legacyInvite
+      }
+    } else if (body.site && (body.site.register !== undefined || body.site.inviteCodeRequired !== undefined)) {
+      body.registration = {
+        ...(body.registration || {}),
+        enabled: body.site.register !== false,
+        ...(body.site.inviteCodeRequired !== undefined
+          ? { mode: body.site.inviteCodeRequired ? 'invite_code' : 'verify_code' }
+          : {})
       }
     }
     await Config.findOneAndUpdate({}, { $set: body }, { new: true, upsert: true })

@@ -664,6 +664,11 @@ const columns = computed<DataTableColumns<AlbumRow>>(() => [
           () => '上传到此相册'
         ),
         h(NButton, { size: 'tiny', quaternary: true, type: 'primary', onClick: () => showEditModal(row) }, () => '编辑'),
+        h(
+          NButton,
+          { size: 'tiny', quaternary: true, onClick: () => router.push(`/albums/${row._id}/manage`) },
+          () => '管理'
+        ),
         h(NButton, { size: 'tiny', quaternary: true, onClick: () => openWebImport(row) }, () => '网页导入'),
         h(
           NButton,

@@ -153,7 +153,6 @@ router.post('/albums', async (req, res) => {
     const [aggregated] = await Album.aggregate([
       { $match: match },
       { $lookup: { from: 'images', localField: '_id', foreignField: 'album', pipeline: [{ $match: { status: { $nin: ['pending', 'rejected'] } } }], as: 'imgDocs' } },
-      { $match: { 'imgDocs.0': { $exists: true } } },
       {
         $addFields: {
           imageCount: { $size: '$imgDocs' },
@@ -279,7 +278,7 @@ router.post('/albums/:albumId/access-request', auth, async (req, res) => {
     // 通知相册主（fire-and-forget，失败不影响提交）
     try {
       const owner = await User.findById(album.user).select('email')
-      const mail = albumRequestMail({
+      const mail = await albumRequestMail({
         kind: 'request',
         albumName: album.name,
         applicant: req.user.username,

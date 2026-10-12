@@ -68,7 +68,10 @@
             <NButton size="small" :disabled="!selectedIds.length" @click="clearSelect">取消选择</NButton>
           </NSpace>
         </div>
-        <NEmpty v-if="images.length === 0 && !loadingImages" description="暂无图片" />
+        <NAlert v-if="imagesError && !loadingImages && images.length === 0" type="error" :title="imagesError" class="load-error">
+          <NButton size="small" @click="getMyImages">重试</NButton>
+        </NAlert>
+        <NEmpty v-else-if="images.length === 0 && !loadingImages" description="暂无图片" />
         <div v-else class="image-grid">
           <div v-for="image in images" :key="image._id" class="image-item" :class="{ 'is-selected': selectedIds.includes(image._id) }">
             <NCard hoverable size="small">
@@ -264,6 +267,7 @@ import MediaCell from '@/components/MediaCell.vue';
 
 const userStore = useUserStore();
 const loadingImages = ref(false);
+const imagesError = ref('');
 const loadingAlbums = ref(false);
 const images = ref<any[]>([]);
 const total = ref(0);
@@ -327,6 +331,7 @@ const pageSizeSelect = ref(20);
 
 const getMyImages = async () => {
   loadingImages.value = true;
+  imagesError.value = '';
   try {
     const params: Record<string, any> = {
       page: current.value,
@@ -341,7 +346,8 @@ const getMyImages = async () => {
     images.value = data.images;
     total.value = data.total;
   } catch (error: any) {
-    window.$message?.error(error.response?.data?.error || '获取图片失败');
+    imagesError.value = error.response?.data?.error || '获取图片失败';
+    window.$message?.error(imagesError.value);
   } finally {
     loadingImages.value = false;
   }
@@ -1014,6 +1020,10 @@ onMounted(() => {
 .pagination {
   text-align: center;
   margin-top: 20px;
+}
+
+.load-error {
+  margin-bottom: 12px;
 }
 
 .image-select-grid {

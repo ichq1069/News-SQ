@@ -29,6 +29,7 @@ echo "=== [0.5] generate build version ==="
 GIT_SHORT=$(cat /opt/stb/.buildver 2>/dev/null || echo dev)
 BUILD_VERSION="${GIT_SHORT}-$(TZ=Asia/Shanghai date +%y%m%d%H%M)"
 printf "export const APP_VERSION = '%s'\n" "$BUILD_VERSION" > /opt/stb/view/src/version.js
+printf "export const APP_VERSION = '%s'\n" "$BUILD_VERSION" > /opt/stb/server/src/version.js
 echo "BUILD_VERSION=${BUILD_VERSION}"
 
 # ===== Phase 1: 构建镜像（可续跑：已完成则跳过）=====

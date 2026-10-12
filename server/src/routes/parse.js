@@ -1043,7 +1043,10 @@ const importCloudImage = async ({
     await image.save()
     return { status: 'success', item: { index, url: r2Url, id: image._id, name: image.name } }
   } catch (error) {
-    if (error?.code === 11000) {
+    // 重复键（md5 已存在）判为跳过而非失败：并发导入时 findOne 与 save 之间可能竞态，
+    // 且 driver 对 E11000 的 code 属性封装不可靠，统一用消息文本判重（与 admin.js 一致）
+    const isDup = String(error?.message || '').includes('E11000') || error?.code === 11000
+    if (isDup) {
       return { status: 'skipped', item: { index, url: r2Url, reason: '已存在相同图片（并发导入）' } }
     }
     return { status: 'failed', item: { index, url: r2Url, error: error.message } }

@@ -37,8 +37,16 @@ const model: FormModel = reactive({
 });
 
 const siteConfig = computed(() => userStore.config?.site);
-const smtpEnabled = computed(() => !!(userStore.config?.smtp as { enabled?: boolean } | undefined)?.enabled);
-const inviteCodeRequired = computed(() => !!siteConfig.value?.inviteCodeRequired);
+const smtpEnabled = computed(() => !!userStore.config?.smtp?.enabled);
+// 注册方式：以 registration.mode 为准，无该字段时按旧配置回退
+const registrationMode = computed<'direct' | 'verify_code' | 'invite_code'>(() => {
+  const mode = userStore.config?.registration?.mode;
+  if (mode) return mode;
+  return siteConfig.value?.inviteCodeRequired ? 'invite_code' : 'verify_code';
+});
+// 需要邮箱验证码：verify_code 模式且 SMTP 可用（与后端校验一致）
+const needCode = computed(() => registrationMode.value === 'verify_code' && smtpEnabled.value);
+const inviteCodeRequired = computed(() => registrationMode.value === 'invite_code');
 
 // password strength: length / case / digit / symbol, same four factors as legacy
 const pwdScore = computed(() => {
@@ -57,7 +65,7 @@ const pwdColor = computed(() => ['#e5e7eb', '#ef4444', '#f59e0b', '#f59e0b', '#2
 
 const isSubmitDisabled = computed(() => {
   let disabled = !model.username || !model.email || !model.password || !model.confirmPassword;
-  if (smtpEnabled.value) {
+  if (needCode.value) {
     disabled = disabled || !model.code;
   }
   if (inviteCodeRequired.value) {
@@ -81,7 +89,7 @@ const rules = computed<Partial<Record<keyof FormModel, App.Global.FormRule[]>>>(
       { min: 3, max: 20, message: '用户名长度应在3-20个字符之间', trigger: ['input', 'blur'] }
     ],
     email: [createRequiredRule('请输入邮箱'), { type: 'email', message: '请输入有效的邮箱地址', trigger: ['input', 'blur'] }],
-    code: smtpEnabled.value ? [createRequiredRule('请输入验证码')] : [],
+    code: needCode.value ? [createRequiredRule('请输入验证码')] : [],
     password: [createRequiredRule('请输入密码'), { min: 6, message: '密码长度不能小于6位', trigger: ['input', 'blur'] }],
     confirmPassword: [createRequiredRule('请确认密码'), confirmRule],
     inviteCode: inviteCodeRequired.value ? [createRequiredRule('请输入邀请码')] : []
@@ -144,7 +152,7 @@ onMounted(() => {
     <NFormItem path="email">
       <NInput v-model:value="model.email" placeholder="请输入邮箱" />
     </NFormItem>
-    <NFormItem v-if="smtpEnabled" path="code">
+    <NFormItem v-if="needCode" path="code">
       <div class="w-full flex-y-center gap-8px">
         <NInput v-model:value="model.code" placeholder="请输入验证码" />
         <NButton

@@ -35,12 +35,6 @@
             <NFormItem label="是否游客上传">
               <NSwitch v-model:value="formState.site.anonymousUpload" checked-children="启用" unchecked-children="禁用" />
             </NFormItem>
-            <NFormItem label="是否开启注册">
-              <NSwitch v-model:value="formState.site.register" checked-children="启用" unchecked-children="禁用" />
-            </NFormItem>
-            <NFormItem v-if="formState.site.register" label="是否开启邀请码注册">
-              <NSwitch v-model:value="formState.site.inviteCodeRequired" checked-children="启用" unchecked-children="禁用" />
-            </NFormItem>
           </div>
 
           <div v-if="activeKeyRef === '2'" class="cfg-group">
@@ -79,6 +73,65 @@
                 </NSpace>
               </NFormItem>
             </template>
+
+            <div class="cfg-subsection">
+              <h4 class="cfg-subsection-title">邮件模板</h4>
+              <p class="cfg-hint">
+                主题与正文留空时使用内置默认内容；变量会在发送时替换，缺失变量原样保留并在保存时提示。
+              </p>
+              <NTabs v-model:value="templateTab" type="line" size="small">
+                <NTabPane v-for="tab in templateTabs" :key="tab.key" :name="tab.key" :tab="tab.label">
+                  <NFormItem label="邮件主题">
+                    <NInput v-model:value="formState.smtp.templates[tab.key].subject" :placeholder="`留空使用默认主题（${tab.subject}）`" />
+                  </NFormItem>
+                  <NFormItem label="邮件正文（HTML）">
+                    <NInput
+                      v-model:value="formState.smtp.templates[tab.key].body"
+                      type="textarea"
+                      :rows="10"
+                      placeholder="留空则使用内置默认正文"
+                    />
+                  </NFormItem>
+                  <div class="cfg-var-row">
+                    <span class="cfg-var-hint">可用变量：{{ tab.vars.join('  ') }}</span>
+                    <NSpace>
+                      <NButton size="small" @click="previewTemplate(tab.key)">预览</NButton>
+                      <NButton size="small" @click="resetTemplate(tab.key)">恢复默认</NButton>
+                    </NSpace>
+                  </div>
+                </NTabPane>
+              </NTabs>
+            </div>
+
+            <div class="cfg-group-actions">
+              <NButton type="primary" :loading="savingSmtp" @click="saveSmtp">保存 SMTP 设置</NButton>
+            </div>
+          </div>
+
+          <div v-if="activeKeyRef === '13'" class="cfg-group">
+            <h3 class="cfg-group-title">注册设置</h3>
+            <p class="cfg-hint">
+              注册开关与 SMTP 配置完全独立：关闭开关则拒绝全部注册请求；选择「邮箱验证码注册」但 SMTP 未启用时，注册按直接注册处理。
+            </p>
+            <NFormItem label="是否开启注册">
+              <NSwitch v-model:value="formState.registration.enabled" checked-children="启用" unchecked-children="禁用" />
+            </NFormItem>
+            <NFormItem label="注册方式">
+              <NSelect
+                v-model:value="formState.registration.mode"
+                :options="registrationModeOptions"
+                :disabled="!formState.registration.enabled"
+              />
+            </NFormItem>
+            <NFormItem v-if="formState.registration.mode === 'verify_code'" label="验证码依赖">
+              <span class="cfg-hint">需在「SMTP 设置」中启用邮箱验证后才会发送验证码。</span>
+            </NFormItem>
+            <NFormItem v-if="formState.registration.mode === 'invite_code'" label="邀请码来源">
+              <span class="cfg-hint">在「邀请码管理」中生成，注册时校验未使用的有效邀请码。</span>
+            </NFormItem>
+            <div class="cfg-group-actions">
+              <NButton type="primary" :loading="savingRegistration" @click="saveRegistration">保存注册设置</NButton>
+            </div>
           </div>
 
           <div v-if="activeKeyRef === '3'" class="cfg-group">
@@ -866,6 +919,12 @@
         </NSpace>
       </template>
     </NModal>
+
+    <NModal v-model:show="templatePreviewVisible" preset="card" :title="`模板预览 · ${templatePreviewTitle}`" style="width: 640px">
+      <div class="tpl-preview-subject">主题：{{ templatePreviewSubject }}</div>
+      <div v-if="templatePreviewHtml" class="tpl-preview-body" v-html="templatePreviewHtml"></div>
+      <div v-else class="smtp-test-hint">该类型未自定义模板，发送时将使用内置默认内容。</div>
+    </NModal>
   </div>
 </template>
 
@@ -890,6 +949,7 @@ const activeKeyRef = ref<string | number>('1');
 const configGroups = [
   { name: '1', title: '站点设置' },
   { name: '2', title: 'SMTP 设置' },
+  { name: '13', title: '注册设置' },
   { name: '3', title: '水印设置' },
   { name: '4', title: '存储设置' },
   { name: '5', title: '鉴黄设置' },
@@ -908,7 +968,8 @@ const imageStoreArray = Object.entries(imageStoreType)
 
 const formState = ref<Record<string, any>>({
   site: {},
-  smtp: {},
+  registration: { enabled: true, mode: 'verify_code' },
+  smtp: { templates: { register: { subject: '', body: '' }, reset: { subject: '', body: '' }, changeEmail: { subject: '', body: '' }, albumNotify: { subject: '', body: '' }, test: { subject: '', body: '' } } },
   notify: { reviewEmails: '' },
   upload: {},
   storage: { sources: [], defaultSourceId: '' },
@@ -918,6 +979,120 @@ const formState = ref<Record<string, any>>({
   oauth: {},
   parse: { rules: [] }
 });
+
+const registrationModeOptions = [
+  { label: '直接注册（无需验证码）', value: 'direct' },
+  { label: '邮箱验证码注册', value: 'verify_code' },
+  { label: '邀请码注册', value: 'invite_code' }
+];
+
+// 邮件模板类型：key 与后端 Config.smtp.templates 一一对应，vars 为该类型允许的变量
+const templateTabs = [
+  { key: 'register', label: '注册', subject: '注册账号 - {siteTitle}', vars: ['{code}', '{siteTitle}', '{siteUrl}', '{link}', '{date}', '{year}'] },
+  { key: 'reset', label: '找回密码', subject: '找回密码 - {siteTitle}', vars: ['{code}', '{siteTitle}', '{siteUrl}', '{link}', '{date}', '{year}'] },
+  { key: 'changeEmail', label: '修改邮箱', subject: '修改邮箱 - {siteTitle}', vars: ['{code}', '{siteTitle}', '{siteUrl}', '{link}', '{date}', '{year}'] },
+  { key: 'albumNotify', label: '相册通知', subject: '{action} - {albumName}', vars: ['{action}', '{albumName}', '{body}', '{extra}', '{siteTitle}', '{siteUrl}', '{link}', '{date}', '{year}'] },
+  { key: 'test', label: '测试邮件', subject: 'SMTP 测试邮件 - {siteTitle}', vars: ['{siteTitle}', '{siteUrl}', '{link}', '{date}', '{year}'] }
+];
+
+const templateTab = ref('register');
+// 后端带出的内置默认模板（主题/正文留空时的发送内容），用于预览回退
+const smtpDefaults = ref<Record<string, { subject?: string; body?: string }>>({});
+const savingSmtp = ref(false);
+const savingRegistration = ref(false);
+const templatePreviewVisible = ref(false);
+const templatePreviewTitle = ref('');
+const templatePreviewSubject = ref('');
+const templatePreviewHtml = ref('');
+
+// 预览用样例变量（与后端发送时注入的变量集保持一致）
+const TEMPLATE_SAMPLE_VARS: Record<string, string> = {
+  code: '123456',
+  siteTitle: '演示站点',
+  siteUrl: 'https://example.com',
+  link: 'https://example.com/login',
+  date: '2026/10/12 12:00:00',
+  year: '2026',
+  action: '新的访问申请',
+  albumName: '示例相册',
+  body: '用户 <strong>demo</strong> 申请加入你的相册 <strong>示例相册</strong>',
+  extra: '<p>留言：这是一条留言</p>'
+};
+
+// 保存前校验模板变量：未知占位符仅提示不阻断（发送时后端保留字面量）
+const validateTemplates = (): string[] => {
+  const warnings: string[] = [];
+  const templates = formState.value.smtp?.templates || {};
+  for (const tab of templateTabs) {
+    const tpl = templates[tab.key];
+    if (!tpl) continue;
+    const text = `${tpl.subject || ''}\n${tpl.body || ''}`;
+    const allowed = new Set(tab.vars.map(v => v.slice(1, -1)));
+    const found = text.match(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g) || [];
+    for (const raw of new Set(found)) {
+      if (!allowed.has(raw.slice(1, -1))) warnings.push(`「${tab.label}」含未知变量 ${raw}`);
+    }
+  }
+  return warnings;
+};
+
+const previewTemplate = (key: string) => {
+  const tab = templateTabs.find(t => t.key === key);
+  if (!tab) return;
+  const tpl = formState.value.smtp?.templates?.[key] || {};
+  const defaults = smtpDefaults.value[key] || {};
+  const replaceVars = (s: string) =>
+    s.replace(/\{([a-zA-Z][a-zA-Z0-9_]*)\}/g, (m: string, name: string) => TEMPLATE_SAMPLE_VARS[name] ?? m);
+  const subject = tpl.subject || defaults.subject || '';
+  const body = tpl.body || defaults.body || '';
+  templatePreviewTitle.value = tab.label;
+  templatePreviewSubject.value = replaceVars(subject);
+  templatePreviewHtml.value = replaceVars(body);
+  templatePreviewVisible.value = true;
+};
+
+const resetTemplate = (key: string) => {
+  const templates = formState.value.smtp.templates;
+  templates[key] = { subject: '', body: '' };
+  message.info('已清空，发送时将使用内置默认模板');
+};
+
+const saveSmtp = async () => {
+  savingSmtp.value = true;
+  try {
+    const { data } = await axios.put('/api/admin/config', {
+      smtp: formState.value.smtp,
+      notify: formState.value.notify
+    });
+    const warnings = validateTemplates();
+    if (warnings.length) message.warning(warnings.join('；'));
+    message.success(data.message);
+    if (userStore.config) {
+      userStore.config = { ...userStore.config, smtp: { enabled: !!formState.value.smtp?.enabled } };
+    }
+  } catch (error: any) {
+    message.error(error.response?.data?.error || '保存 SMTP 设置失败');
+  } finally {
+    savingSmtp.value = false;
+  }
+};
+
+const saveRegistration = async () => {
+  savingRegistration.value = true;
+  try {
+    const { data } = await axios.put('/api/admin/config', {
+      registration: formState.value.registration
+    });
+    message.success(data.message);
+    if (userStore.config) {
+      userStore.config = { ...userStore.config, registration: { ...formState.value.registration } };
+    }
+  } catch (error: any) {
+    message.error(error.response?.data?.error || '保存注册设置失败');
+  } finally {
+    savingRegistration.value = false;
+  }
+};
 
 const secureOptions = [
   { label: '无', value: 'none' },
@@ -1114,11 +1289,32 @@ const fetchConfig = async () => {
   try {
     const { data } = await axios.post('/api/admin/config');
     const { ip } = data;
+    smtpDefaults.value = data.smtpDefaults || {};
+    delete data.smtpDefaults;
     if (!Array.isArray(data.parse?.rules)) {
       data.parse = { ...data.parse, rules: [] };
     }
     if (!data.notify) {
       data.notify = { reviewEmails: '' };
+    }
+    // 注册设置：后端未返回时按旧 site 字段回退
+    if (!data.registration || typeof data.registration !== 'object') {
+      data.registration = {
+        enabled: data.site?.register !== false,
+        mode: data.site?.inviteCodeRequired ? 'invite_code' : 'verify_code'
+      };
+    }
+    // 邮件模板：保证 5 类模板结构完整，供 v-model 直接绑定
+    if (!data.smtp || typeof data.smtp !== 'object') data.smtp = {};
+    if (!data.smtp.templates || typeof data.smtp.templates !== 'object') data.smtp.templates = {};
+    for (const tab of templateTabs) {
+      const tpl = data.smtp.templates[tab.key];
+      if (!tpl || typeof tpl !== 'object') {
+        data.smtp.templates[tab.key] = { subject: '', body: '' };
+      } else {
+        tpl.subject = typeof tpl.subject === 'string' ? tpl.subject : '';
+        tpl.body = typeof tpl.body === 'string' ? tpl.body : '';
+      }
     }
     if (!Array.isArray(data.storage?.sources) || data.storage.sources.length === 0) {
       const type = data.storage?.type || 'local';
@@ -1447,6 +1643,7 @@ const handleSubmit = async () => {
     userStore.config = JSON.parse(JSON.stringify({
       site,
       upload,
+      registration: formState.value.registration,
       ai: { enabled: ai.enabled },
       oauth: {
         enabled: oauth.enabled,
@@ -1455,6 +1652,8 @@ const handleSubmit = async () => {
         linuxdo: { enabled: oauth.linuxdo.enabled }
       }
     }));
+    const warnings = validateTemplates();
+    if (warnings.length) message.warning(warnings.join('；'));
     message.success(data.message);
   } catch (error: any) {
     message.error(error.response?.data?.error || '保存配置失败');
@@ -1551,6 +1750,64 @@ onMounted(() => {
   margin: 0 0 16px;
   font-size: 16px;
   font-weight: 600;
+}
+
+.cfg-hint {
+  display: block;
+  color: #888;
+  font-size: 12px;
+  line-height: 1.7;
+  margin: 0 0 14px;
+}
+
+.cfg-subsection {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+.cfg-subsection-title {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cfg-var-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cfg-var-hint {
+  color: #999;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.cfg-group-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px dashed rgba(128, 128, 128, 0.3);
+}
+
+.tpl-preview-subject {
+  margin-bottom: 10px;
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.tpl-preview-body {
+  max-height: 360px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid rgba(128, 128, 128, 0.3);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.7;
 }
 
 @media (max-width: 768px) {

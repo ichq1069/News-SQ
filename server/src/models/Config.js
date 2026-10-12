@@ -39,9 +39,23 @@ const configSchema = new mongoose.Schema({
       default: false
     },
     // 是否开启图片广场
-    gallery: {
+gallery: {
+        type: Boolean,
+        default: true
+      }
+  },
+  // 注册设置（与 SMTP 解耦，独立控制）
+  registration: {
+    // 是否开启注册（原 site.register 开关，此处保留为唯一权威）
+    enabled: {
       type: Boolean,
       default: true
+    },
+    // 注册方式：direct 直接注册 / verify_code 邮箱验证码 / invite_code 邀请码
+    mode: {
+      type: String,
+      enum: ['direct', 'verify_code', 'invite_code'],
+      default: 'verify_code'
     }
   },
   upload: {
@@ -786,6 +800,32 @@ const configSchema = new mongoose.Schema({
     enabled: {
       type: Boolean,
       default: false
+    },
+    // 邮件模板：按类型各一套 { subject, body }，支持变量 {code} {siteTitle} {link} {date}
+    templates: {
+      type: {
+        register: {
+          subject: { type: String, default: '' },
+          body: { type: String, default: '' }
+        },
+        reset: {
+          subject: { type: String, default: '' },
+          body: { type: String, default: '' }
+        },
+        changeEmail: {
+          subject: { type: String, default: '' },
+          body: { type: String, default: '' }
+        },
+        albumNotify: {
+          subject: { type: String, default: '' },
+          body: { type: String, default: '' }
+        },
+        test: {
+          subject: { type: String, default: '' },
+          body: { type: String, default: '' }
+        }
+      },
+      default: () => ({})
     }
   },
   // 通知配置
@@ -913,6 +953,18 @@ configSchema.statics.initialize = async function () {
   } else if (!config.storage.defaultSourceId) {
     const firstEnabled = sources.find(s => s.enabled) || sources[0]
     config.storage.defaultSourceId = firstEnabled.id
+    await config.save()
+  }
+  // 存量配置：确保 registration 字段持久化（由旧 site.register / site.inviteCodeRequired 迁移而来）
+  // 注意：mongoose hydration 会把 schema 默认值填充进内存文档，直接读 config.registration 恒为对象，
+  // 因此必须查原始集合判断字段是否真实存在
+  const rawRegistration = await this.collection.findOne({}, { projection: { registration: 1 } })
+  if (!rawRegistration?.registration) {
+    config.registration = {
+      enabled: config.site?.register !== false,
+      mode: config.site?.inviteCodeRequired ? 'invite_code' : 'verify_code'
+    }
+    config.markModified('registration')
     await config.save()
   }
   // 存量配置的允许格式去重追加视频格式
