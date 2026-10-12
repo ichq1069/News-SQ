@@ -396,9 +396,13 @@
           v-model:value="zipTargetAlbum"
           filterable
           clearable
+          :disabled="zipAsIndependent"
           :options="albumOptions"
-          placeholder="选择目标相册（留空导入为独立图片）"
+          placeholder="选择目标相册（留空将按压缩包名自动创建相册）"
         />
+        <NCheckbox v-model:checked="zipAsIndependent">
+          作为独立图片导入（不关联相册）
+        </NCheckbox>
         <NButton
           type="primary"
           :disabled="zipImportVisible && (zipImportStatus === 'pending' || zipImportStatus === 'processing')"
@@ -408,14 +412,19 @@
         </NButton>
         <input ref="zipFileRef" type="file" hidden accept=".zip" @change="onZipChange" />
       </div>
-      <p class="form-hint">压缩包内的图片将导入所选相册；已有任务进行中时会自动恢复其进度。</p>
+      <p class="form-hint">压缩包内的图片将导入所选相册；留空时按压缩包文件名自动创建相册（重名会提示选择去向）；已有任务进行中时会自动恢复其进度。</p>
 
       <div v-if="zipImportVisible" class="zip-progress-card">
         <div class="zip-progress-head">
           <NTag :type="zipTagType" size="small">{{ zipImportStatusText }}</NTag>
           <span class="zip-counts">
             <span v-if="zipImportCounts.imported">成功 {{ zipImportCounts.imported }}</span>
-            <span v-if="zipImportCounts.md5Hits">秒传 {{ zipImportCounts.md5Hits }}</span>
+            <span v-if="zipImportCounts.md5Hits">
+              秒传 {{ zipImportCounts.md5Hits }}
+              <template v-if="zipImportCounts.md5Linked || zipImportCounts.md5Unlinked">
+                （已关联 {{ zipImportCounts.md5Linked || 0 }} / 未关联 {{ zipImportCounts.md5Unlinked || 0 }}）
+              </template>
+            </span>
             <span v-if="zipImportCounts.phashHits">去重 {{ zipImportCounts.phashHits }}</span>
             <span v-if="zipImportCounts.skippedNonImage">非图片 {{ zipImportCounts.skippedNonImage }}</span>
             <span v-if="zipImportCounts.skippedTooLarge">超限 {{ zipImportCounts.skippedTooLarge }}</span>
@@ -428,11 +437,39 @@
         <div v-if="zipImportErrors.length" class="zip-error-list">
           <div v-for="(err, idx) in zipImportErrors" :key="idx" class="zip-error-line">{{ err }}</div>
         </div>
+        <div v-if="zipImportLogs.length" class="zip-log-list">
+          <div class="zip-log-head">
+            <span>处理日志</span>
+            <span class="zip-log-count">{{ zipImportLogs.length }} 条</span>
+          </div>
+          <div class="zip-log-scroll">
+            <div v-for="(log, idx) in zipImportLogs" :key="idx" class="zip-log-line">
+              <NTag :type="zipLogTagType(log.action)" size="tiny">{{ zipLogActionText(log.action) }}</NTag>
+              <span class="zip-log-name">{{ log.name || '-' }}</span>
+              <span class="zip-log-reason">{{ log.reason }}</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <template #footer>
         <NSpace justify="end">
           <NButton @click="zipModalVisible = false">关闭</NButton>
+        </NSpace>
+      </template>
+    </NModal>
+
+    <NModal v-model:show="zipDupVisible" preset="card" title="同名相册" class="album-modal" style="width: 440px">
+      <div class="zip-dup-hint">已存在同名相册「{{ zipDupName }}」，请选择本次导入方式：</div>
+      <NRadioGroup v-model:value="zipDupChoice" class="zip-dup-options">
+        <NRadio value="existing">导入到已有同名相册</NRadio>
+        <NRadio value="rename">以新名称创建相册（{{ zipDupNewName }}）</NRadio>
+        <NRadio value="independent">导入为独立图片</NRadio>
+      </NRadioGroup>
+      <template #footer>
+        <NSpace justify="end">
+          <NButton @click="zipDupCancel">取消</NButton>
+          <NButton type="primary" :loading="zipDupConfirming" @click="zipDupConfirm">确认导入</NButton>
         </NSpace>
       </template>
     </NModal>
@@ -1473,7 +1510,11 @@ const searchUser = async (value: string) => {
   userSearchLoading.value = true;
   try {
     const { data } = await axios.post('/api/admin/users/search', qs.stringify({ username: value }));
-    userOptions.value = (data.users || []).map((u: AlbumUser) => ({ label: u.username, value: u._id }));
+    // 服务端返回 {value,label}（admin /users/search 契约），此前误按 username/_id 映射导致选项恒空
+    userOptions.value = (data.users || []).map((u: { value: string; label: string }) => ({
+      label: u.label,
+      value: u.value
+    }));
   } catch (error: any) {
     message.error(error?.response?.data?.error || '搜索用户失败');
   } finally {
@@ -1635,11 +1676,13 @@ const handleModalOk = async () => {
           webFetchResult.value && webFetchResult.value.url === webImport.initialUrl ? webFetchResult.value : undefined;
         webImport.open = true;
       }
+      void loadAlbumOptions();
     } else {
       await axios.put(`/api/admin/albums/${albumForm.value._id}`, payload);
       message.success('更新相册成功');
       modalVisible.value = false;
       fetchAlbums();
+      void loadAlbumOptions();
     }
   } catch (error: any) {
     message.error(error?.response?.data?.error || '操作失败');
@@ -1653,6 +1696,7 @@ const handleDelete = async (record: AlbumRow) => {
     await axios.delete(`/api/admin/albums/${record._id}`);
     message.success('删除相册成功');
     fetchAlbums();
+    void loadAlbumOptions();
   } catch (error: any) {
     message.error(error?.response?.data?.error || '删除失败');
   }
@@ -1681,7 +1725,20 @@ const zipImportProcessed = ref(0);
 const zipImportCounts = ref<Record<string, number>>({});
 const zipImportFailureReason = ref('');
 const zipImportErrors = ref<string[]>([]);
+type ZipLogItem = { name: string; action: string; reason: string };
+const zipImportLogs = ref<ZipLogItem[]>([]);
+let zipLogsLoaded = false;
 let zipImportTimer: ReturnType<typeof setInterval> | null = null;
+
+// 未选相册时的默认建相册与重名交互
+const zipAsIndependent = ref(false);
+const pendingZipFile = ref<File | null>(null);
+const zipDupVisible = ref(false);
+const zipDupConfirming = ref(false);
+const zipDupChoice = ref<'existing' | 'rename' | 'independent'>('existing');
+const zipDupName = ref('');
+const zipDupNewName = ref('');
+const zipDupExistingId = ref<string | null>(null);
 
 const zipImportVisible = computed(() => !!zipImportToken.value);
 const zipImportPercent = computed(() =>
@@ -1716,20 +1773,59 @@ const showZipSummary = () => {
   const c = zipImportCounts.value;
   const parts: string[] = [];
   if (c.imported) parts.push(`成功导入 ${c.imported} 个`);
-  if (c.md5Hits) parts.push(`MD5 秒传 ${c.md5Hits} 个`);
+  if (c.md5Hits) parts.push(`MD5 秒传 ${c.md5Hits} 个（已关联 ${c.md5Linked || 0}，未关联 ${c.md5Unlinked || 0}）`);
   if (c.phashHits) parts.push(`感知去重 ${c.phashHits} 个`);
   if (c.skippedNonImage) parts.push(`跳过非图片 ${c.skippedNonImage} 个`);
   if (c.skippedTooLarge) parts.push(`跳过超限 ${c.skippedTooLarge} 个`);
   if (c.skippedUnsafe) parts.push(`跳过不安全路径 ${c.skippedUnsafe} 个`);
   if (c.failed) parts.push(`失败 ${c.failed} 个`);
   if (zipImportStatus.value === 'done') {
-    const msg = parts.length ? `压缩包导入完成：${parts.join('，')}` : '压缩包导入完成，无新增图片';
-    message.success(msg);
+    if (!c.imported && (c.md5Hits || c.phashHits)) {
+      message.warning(
+        `目标相册无新增：全部命中查重（秒传 ${c.md5Hits || 0} 个，去重 ${c.phashHits || 0} 个），详见处理日志`
+      );
+    } else if (c.failed > 0) {
+      message.warning(`压缩包导入部分失败：${parts.join('，')}`);
+    } else if (parts.length) {
+      message.success(`压缩包导入完成：${parts.join('，')}`);
+    } else {
+      message.success('压缩包导入完成，无新增图片');
+    }
     fetchAlbums();
     if (activeTab.value === 'images' && selectedAlbumId.value) fetchAlbumImages();
   } else {
     message.error(zipImportFailureReason.value || '导入失败');
   }
+};
+
+// 终态后按需拉取条目级日志（轮询响应保持轻量）
+const loadZipLogs = async () => {
+  if (!zipImportToken.value) return;
+  try {
+    const { data } = await axios.get(`/api/upload/zip/${zipImportToken.value}`, {
+      params: { withLogs: 1 }
+    });
+    zipImportLogs.value = Array.isArray(data.logs) ? data.logs : [];
+  } catch {
+    // 日志拉取失败不阻塞结果展示
+  }
+};
+
+const ZIP_LOG_ACTION_TEXT: Record<string, string> = {
+  imported: '入库',
+  md5: '秒传',
+  phash: '去重',
+  skip: '跳过',
+  fail: '失败',
+  truncated: '提示'
+};
+const zipLogActionText = (action: string) => ZIP_LOG_ACTION_TEXT[action] || action;
+const zipLogTagType = (action: string): 'default' | 'success' | 'warning' | 'error' | 'info' => {
+  if (action === 'imported') return 'success';
+  if (action === 'md5') return 'info';
+  if (action === 'phash') return 'warning';
+  if (action === 'fail') return 'error';
+  return 'default';
 };
 
 const applyZipJob = (data: any) => {
@@ -1739,11 +1835,16 @@ const applyZipJob = (data: any) => {
   zipImportCounts.value = data.counts || {};
   zipImportFailureReason.value = data.failureReason || '';
   zipImportErrors.value = Array.isArray(data.errors) ? data.errors.slice(0, 50) : [];
-  zipImportStatus.value = data.status;
+  // 提交响应只带 token/total，按 pending 处理，避免状态短暂缺失显示为导入失败
+  zipImportStatus.value = data.status || 'pending';
   if (data.status === 'done' || data.status === 'failed') {
     stopZipPolling();
     if (typeof window !== 'undefined') sessionStorage.removeItem(ZIP_TOKEN_KEY);
     showZipSummary();
+    if (!zipLogsLoaded) {
+      zipLogsLoaded = true;
+      void loadZipLogs();
+    }
   }
 };
 
@@ -1765,12 +1866,95 @@ const startZipPolling = () => {
 
 const openZipImport = (albumId: string | null = null) => {
   zipTargetAlbum.value = albumId;
+  zipAsIndependent.value = false;
+  pendingZipFile.value = null;
   zipModalVisible.value = true;
   if (!albumOptions.value.length) loadAlbumOptions();
 };
 
 const openZipPicker = () => {
   zipFileRef.value?.click();
+};
+
+// 文件名清洗为合法相册名（非法字符替换、空白折叠、64 字截断、空值回退）
+const sanitizeZipAlbumName = (fileName: string) => {
+  const base = fileName
+    .replace(/\.zip$/i, '')
+    .replace(/[\\/:*?"<>|]/g, ' ')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 64)
+    .trim();
+  if (base) return base;
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `压缩包导入-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+};
+
+// 生成不冲突的新名称：base (2)..(20)，兜底时间戳
+const nextZipAlbumName = (base: string, existingNames: string[]) => {
+  const taken = new Set(existingNames);
+  for (let i = 2; i <= 20; i += 1) {
+    const candidate = `${base} (${i})`;
+    if (!taken.has(candidate)) return candidate;
+  }
+  return `${base} (${Date.now()})`;
+};
+
+// 创建相册供默认导入使用（归属当前管理员，权限与手动新建默认一致）
+const createAlbumForZip = async (albumName: string): Promise<string | null> => {
+  const userId = userStore.user?._id;
+  if (!userId) {
+    message.error('无法获取当前用户信息');
+    return null;
+  }
+  try {
+    const { data } = await axios.post('/api/admin/albums/new', { name: albumName, permission: 'private', userId });
+    const id = data?.album?._id;
+    if (!id) {
+      message.error('创建相册失败');
+      return null;
+    }
+    return id;
+  } catch (error: any) {
+    message.error(error?.response?.data?.error || '创建相册失败');
+    return null;
+  }
+};
+
+const submitZipFile = async (file: File, albumId: string | null) => {
+  const formData = new FormData();
+  formData.append('zip', file);
+  if (albumId) formData.append('albumId', albumId);
+  try {
+    const { data, status } = await axios.post('/api/upload/zip', formData, {
+      timeout: 120000,
+      allowConcurrent: true
+    } as AxiosRequestConfig);
+    if (status === 202 || status === 201) {
+      pendingZipFile.value = null;
+      zipImportLogs.value = [];
+      zipLogsLoaded = false;
+      applyZipJob(data);
+      if (typeof window !== 'undefined') sessionStorage.setItem(ZIP_TOKEN_KEY, data.token);
+      startZipPolling();
+      message.success('已提交压缩包，正在后台导入…');
+    }
+  } catch (error: any) {
+    const payload = error.response?.data;
+    const respStatus = error.response?.status;
+    if (respStatus === 409 && payload?.duplicateActive) {
+      pendingZipFile.value = null;
+      zipImportToken.value = payload.duplicateActive;
+      if (typeof window !== 'undefined') sessionStorage.setItem(ZIP_TOKEN_KEY, payload.duplicateActive);
+      startZipPolling();
+      message.warning('已恢复进行中的导入任务');
+    } else {
+      message.error(payload?.error || '提交失败');
+    }
+  }
 };
 
 const onZipChange = async (e: Event) => {
@@ -1782,31 +1966,69 @@ const onZipChange = async (e: Event) => {
     message.error('请选择 .zip 压缩包');
     return;
   }
-  const formData = new FormData();
-  formData.append('zip', file);
-  if (zipTargetAlbum.value) formData.append('albumId', zipTargetAlbum.value);
+  pendingZipFile.value = file;
+  // 显式选择目标相册或勾选独立图片：直接提交
+  if (zipAsIndependent.value) {
+    await submitZipFile(file, null);
+    return;
+  }
+  if (zipTargetAlbum.value) {
+    await submitZipFile(file, zipTargetAlbum.value);
+    return;
+  }
+  // 未选相册：按压缩包名默认创建相册，重名时弹三选一
+  const defaultName = sanitizeZipAlbumName(file.name);
   try {
-    const { data, status } = await axios.post('/api/upload/zip', formData, {
-      timeout: 120000,
-      allowConcurrent: true
-    } as AxiosRequestConfig);
-    if (status === 202 || status === 201) {
-      applyZipJob(data);
-      if (typeof window !== 'undefined') sessionStorage.setItem(ZIP_TOKEN_KEY, data.token);
-      startZipPolling();
-      message.success('已提交压缩包，正在后台导入…');
+    const escaped = defaultName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const { data } = await axios.post('/api/admin/albums', qs.stringify({ page: 1, limit: 50, name: escaped }));
+    const existingAlbums: Array<{ _id: string; name: string; user?: { _id?: string } }> = data.albums || [];
+    const myId = userStore.user?._id || '';
+    const matched = existingAlbums.find(a => a.name === defaultName && String(a.user?._id) === myId);
+    if (matched) {
+      zipDupName.value = defaultName;
+      zipDupNewName.value = nextZipAlbumName(defaultName, existingAlbums.map(a => a.name));
+      zipDupExistingId.value = matched._id;
+      zipDupChoice.value = 'existing';
+      zipDupVisible.value = true;
+      return;
     }
+    const albumId = await createAlbumForZip(defaultName);
+    if (!albumId) return;
+    await submitZipFile(file, albumId);
   } catch (error: any) {
-    const payload = error.response?.data;
-    const respStatus = error.response?.status;
-    if (respStatus === 409 && payload?.duplicateActive) {
-      zipImportToken.value = payload.duplicateActive;
-      if (typeof window !== 'undefined') sessionStorage.setItem(ZIP_TOKEN_KEY, payload.duplicateActive);
-      startZipPolling();
-      message.warning('已恢复进行中的导入任务');
-    } else {
-      message.error(payload?.error || '提交失败');
+    message.error(error?.response?.data?.error || '默认创建相册失败');
+  }
+};
+
+const zipDupCancel = () => {
+  zipDupVisible.value = false;
+  pendingZipFile.value = null;
+};
+
+const zipDupConfirm = async () => {
+  const file = pendingZipFile.value;
+  if (!file) {
+    zipDupVisible.value = false;
+    return;
+  }
+  zipDupConfirming.value = true;
+  try {
+    if (zipDupChoice.value === 'existing') {
+      zipDupVisible.value = false;
+      if (zipDupExistingId.value) await submitZipFile(file, zipDupExistingId.value);
+      return;
     }
+    if (zipDupChoice.value === 'rename') {
+      const albumId = await createAlbumForZip(zipDupNewName.value);
+      if (!albumId) return;
+      zipDupVisible.value = false;
+      await submitZipFile(file, albumId);
+      return;
+    }
+    zipDupVisible.value = false;
+    await submitZipFile(file, null);
+  } finally {
+    zipDupConfirming.value = false;
   }
 };
 
@@ -1999,5 +2221,62 @@ onUnmounted(() => {
   font-size: 12px;
   color: #d03050;
   word-break: break-all;
+}
+
+.zip-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.zip-log-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: #666;
+}
+
+.zip-log-count {
+  color: #999;
+}
+
+.zip-log-scroll {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.zip-log-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.zip-log-name {
+  color: #444;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zip-log-reason {
+  color: #888;
+  word-break: break-all;
+}
+
+.zip-dup-hint {
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+
+.zip-dup-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 </style>

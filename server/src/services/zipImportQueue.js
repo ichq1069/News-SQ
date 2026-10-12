@@ -9,6 +9,10 @@ import { VIDEO_EXTENSIONS } from '../utils/videoMeta.js'
 
 // 每处理 BATCH_SIZE 条持久化一次进度
 const BATCH_SIZE = 10
+// 条目级日志上限，超出后追加一条截断占位
+const MAX_JOB_LOGS = 2000
+// 任务终态续期：保留 30 天供导入历史回看（schema 默认 24h 用于 pending/processing）
+const TERMINAL_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
 const queue = []
 let pumping = false
@@ -37,7 +41,10 @@ const failJob = async (job, reason) => {
   job.status = 'failed'
   job.failureReason = reason
   job.updatedAt = new Date()
+  job.expiresAt = new Date(Date.now() + TERMINAL_RETENTION_MS)
   job.markModified('counts')
+  job.markModified('logs')
+  job.markModified('expiresAt')
   await job.save().catch(() => {})
   await cleanupJobFiles(job)
 }
@@ -95,10 +102,12 @@ const runJob = async (token) => {
       } catch {
         job.counts.failed++
         pushError(job, baseName, '读取压缩包条目失败')
+        pushZipLog(job, baseName, 'fail', '读取压缩包条目失败')
         return
       }
       if (data.length > maxSizeBytes) {
         job.counts.skippedTooLarge++
+        pushZipLog(job, baseName, 'skip', `超出单文件大小上限（${Math.round(maxSizeBytes / 1024 / 1024)}MB）`)
         return
       }
       await fs.writeFile(targetPath, data)
@@ -110,12 +119,22 @@ const runJob = async (token) => {
           isuser,
           { trustAlbum: true }
         )
-        if (image.dedup === 'phash') job.counts.phashHits++
-        else if (image.dedup === 'md5') job.counts.md5Hits++
-        else job.counts.imported++
+        if (image.dedup === 'phash') {
+          job.counts.phashHits++
+          pushZipLog(job, baseName, 'phash', phashReason(image.dedupInfo))
+        } else if (image.dedup === 'md5') {
+          job.counts.md5Hits++
+          if (image.dedupInfo?.inTarget) job.counts.md5Linked++
+          else job.counts.md5Unlinked++
+          pushZipLog(job, baseName, 'md5', md5Reason(image.dedupInfo))
+        } else {
+          job.counts.imported++
+          pushZipLog(job, baseName, 'imported', job.albumId ? '新图片入库并关联目标相册' : '新图片入库（独立图片）')
+        }
       } catch (error) {
         job.counts.failed++
         pushError(job, baseName, error?.message || '导入失败')
+        pushZipLog(job, baseName, 'fail', error?.message || '导入失败')
       }
     }
 
@@ -125,11 +144,14 @@ const runJob = async (token) => {
       if (!baseName) {
         // 路径穿越与绝对路径等不安全条目
         job.counts.skippedUnsafe++
+        pushZipLog(job, entry.entryName || '(非法路径)', 'skip', '路径不安全，已跳过')
       } else if (!allowedFormats.has(ext) || VIDEO_EXTENSIONS.has(ext)) {
         // 非图片（视频、文档、内嵌套压缩包等）跳过
         job.counts.skippedNonImage++
+        pushZipLog(job, baseName, 'skip', '非图片格式（视频/文档/压缩包等），已跳过')
       } else if (entry.header?.size > maxSizeBytes) {
         job.counts.skippedTooLarge++
+        pushZipLog(job, baseName, 'skip', `超出单文件大小上限（${Math.round(maxSizeBytes / 1024 / 1024)}MB）`)
       } else if (extractedBytes + (entry.header?.size || 0) > maxTotalBytes) {
         await failJob(job, '压缩包解压后数据量超出上限，任务已中止')
         return
@@ -156,13 +178,17 @@ const runJob = async (token) => {
         processedSinceSave = 0
         job.updatedAt = new Date()
         job.markModified('counts')
+        job.markModified('logs')
         await job.save()
       }
     }
 
     job.status = 'done'
     job.updatedAt = new Date()
+    job.expiresAt = new Date(Date.now() + TERMINAL_RETENTION_MS)
     job.markModified('counts')
+    job.markModified('logs')
+    job.markModified('expiresAt')
     await job.save()
     await cleanupJobFiles(job)
   } catch (error) {
@@ -173,6 +199,34 @@ const runJob = async (token) => {
 // errors 明细上限 50 条
 const pushError = (job, name, reason) => {
   if (job.errors.length < 50) job.errors.push({ name, reason })
+}
+
+// 条目级日志上限 2000 条，超出追加一条截断占位后停止记录
+const pushZipLog = (job, name, action, reason) => {
+  if (job.logs.length >= MAX_JOB_LOGS) {
+    const last = job.logs[job.logs.length - 1]
+    if (last?.action !== 'truncated') {
+      job.logs.push({ name: '', action: 'truncated', reason: `日志超出 ${MAX_JOB_LOGS} 条上限，后续条目已截断` })
+    }
+    return
+  }
+  job.logs.push({ name, action, reason })
+}
+
+// 秒传/去重去向文案（供条目日志与前端提示展示）
+const dedupWhere = (info) => (info?.currentAlbumName ? `原相册「${info.currentAlbumName}」` : '独立图片')
+
+const md5Reason = (info) => {
+  if (!info) return 'MD5 命中已有图片'
+  if (info.inTarget) return 'MD5 命中已有图片，已关联到目标相册'
+  if (!info.ownerIsSubmitter) return `MD5 命中他人图片，保持原归属（${dedupWhere(info)}）未关联`
+  return `MD5 命中本人图片，保持原归属（${dedupWhere(info)}）未关联`
+}
+
+const phashReason = (info) => {
+  if (!info) return '感知去重命中已有图片，未入库'
+  if (info.inTarget) return '感知去重命中，已关联到目标相册'
+  return `感知去重命中，未入库，保持原归属（${dedupWhere(info)}）`
 }
 
 const pump = async () => {

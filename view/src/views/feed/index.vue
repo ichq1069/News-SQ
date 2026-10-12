@@ -1,28 +1,32 @@
 <template>
   <div class="feed-container">
     <div class="feed-section">
-      <h3>我关注的相册</h3>
+      <h3>我的相册</h3>
       <NSpin :show="loadingFollowed">
-        <NEmpty v-if="!loadingFollowed && followedAlbums.length === 0" description="还没有关注任何相册" />
+        <NEmpty v-if="!loadingFollowed && followedAlbums.length === 0" description="还没有创建相册">
+          <template #extra>
+            <NButton type="primary" @click="router.push('/album-manage')">去创建相册</NButton>
+          </template>
+        </NEmpty>
         <div class="followed-grid" v-else>
           <NCard v-for="album in followedAlbums" :key="album._id" class="followed-card" hoverable @click="goAlbum(album)">
             <template #cover>
-              <img v-if="album.coverImage || album.coverFallback" :src="resolveImageUrl(userStore.config?.site?.url as string, (album.coverImage || album.coverFallback)?.thumb)" class="followed-cover" alt="cover" />
+              <img v-if="album.coverImage || album.coverFallback" :src="resolveImageUrl(userStore.config?.site?.url as string, (album.coverImage || album.coverFallback)?.thumb)" class="followed-cover" alt="" />
               <div v-else class="followed-cover followed-cover-placeholder">暂无封面</div>
             </template>
             <span class="followed-name">{{ album.name }}</span>
-            <div class="followed-meta">{{ album.imageCount || 0 }} 张 · {{ album.followerCount || 0 }} 关注</div>
+            <div class="followed-meta">{{ album.imageCount || 0 }} 张</div>
           </NCard>
         </div>
       </NSpin>
     </div>
 
     <div class="feed-section">
-      <h3>最新动态</h3>
+      <h3>我的动态</h3>
       <NSpin :show="loadingFeed">
-        <NEmpty v-if="!loadingFeed && feedImages.length === 0" description="关注相册的新图片会出现在这里">
+        <NEmpty v-if="!loadingFeed && feedImages.length === 0" description="上传的图片会出现在这里">
           <template #extra>
-            <NButton type="primary" @click="router.push('/gallery')">去广场发现相册</NButton>
+            <NButton type="primary" @click="router.push('/my')">去我的图片</NButton>
           </template>
         </NEmpty>
         <div class="feed-grid" v-else>
@@ -84,10 +88,10 @@ const loadingFeed = ref(false);
 const fetchFollowedAlbums = async () => {
   loadingFollowed.value = true;
   try {
-    const { data } = await axios.post('/api/auth/follow/albums');
+    const { data } = await axios.post('/api/auth/albums/my');
     followedAlbums.value = data.albums || [];
   } catch (error: any) {
-    window.$message?.error(error.response?.data?.error || '获取关注列表失败');
+    window.$message?.error(error.response?.data?.error || '获取我的相册失败');
   } finally {
     loadingFollowed.value = false;
   }
@@ -143,7 +147,7 @@ onMounted(() => {
   fetchFeed();
 });
 
-// 登录态变化（游客->登录）后立即刷新关注列表，避免展示缓存的空态
+// 登录态变化（游客->登录）后立即刷新我的相册，避免展示缓存的空态
 watch(
   () => userStore.token,
   (tok, prev) => {

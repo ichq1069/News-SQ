@@ -45,36 +45,39 @@
 
           <div v-if="activeKeyRef === '2'" class="cfg-group">
             <h3 class="cfg-group-title">SMTP设置</h3>
-            <template v-if="formState.site.register">
-              <NFormItem label="是否开启邮箱验证">
-                <NSwitch v-model:value="formState.smtp.enabled" checked-children="启用" unchecked-children="禁用" />
+            <NFormItem label="是否开启邮箱验证">
+              <NSwitch v-model:value="formState.smtp.enabled" checked-children="启用" unchecked-children="禁用" />
+            </NFormItem>
+            <template v-if="formState.smtp.enabled">
+              <NFormItem label="发件人邮箱地址" required>
+                <NInput v-model:value="formState.smtp.from" placeholder="输入发件人邮箱地址" />
               </NFormItem>
-              <template v-if="formState.smtp.enabled">
-                <NFormItem label="发件人邮箱地址" required>
-                  <NInput v-model:value="formState.smtp.from" placeholder="输入发件人邮箱地址" />
-                </NFormItem>
-                <NFormItem label="发件人名称" required>
-                  <NInput v-model:value="formState.smtp.fromName" placeholder="输入发件人名称" />
-                </NFormItem>
-                <NFormItem label="SMTP 服务器地址" required>
-                  <NInput v-model:value="formState.smtp.host" placeholder="输入 SMTP 服务器地址，例如：smtp.qiye.aliyun.com" />
-                </NFormItem>
-                <NFormItem label="SMTP 服务器端口" required>
-                  <NInput v-model:value="formState.smtp.port" placeholder="输入 SMTP 服务器端口，例如：465" />
-                </NFormItem>
-                <NFormItem label="SMTP 加密方式" required>
-                  <NSelect v-model:value="formState.smtp.secure" :options="secureOptions" />
-                </NFormItem>
-                <NFormItem label="SMTP 用户名" required>
-                  <NInput v-model:value="formState.smtp.username" placeholder="输入 SMTP 用户名" />
-                </NFormItem>
-                <NFormItem label="SMTP 密码" required>
-                  <NInput v-model:value="formState.smtp.password" type="password" show-password-on="click" placeholder="输入 SMTP 密码" />
-                </NFormItem>
-                <NFormItem label="审核提醒收件人">
-                  <NInput v-model:value="formState.notify.reviewEmails" placeholder="逗号分隔多个邮箱；留空则发送给全部管理员" />
-                </NFormItem>
-              </template>
+              <NFormItem label="发件人名称" required>
+                <NInput v-model:value="formState.smtp.fromName" placeholder="输入发件人名称" />
+              </NFormItem>
+              <NFormItem label="SMTP 服务器地址" required>
+                <NInput v-model:value="formState.smtp.host" placeholder="输入 SMTP 服务器地址，例如：smtp.qiye.aliyun.com" />
+              </NFormItem>
+              <NFormItem label="SMTP 服务器端口" required>
+                <NInput v-model:value="formState.smtp.port" placeholder="输入 SMTP 服务器端口，例如：465" />
+              </NFormItem>
+              <NFormItem label="SMTP 加密方式" required>
+                <NSelect v-model:value="formState.smtp.secure" :options="secureOptions" />
+              </NFormItem>
+              <NFormItem label="SMTP 用户名" required>
+                <NInput v-model:value="formState.smtp.username" placeholder="输入 SMTP 用户名" />
+              </NFormItem>
+              <NFormItem label="SMTP 密码" required>
+                <NInput v-model:value="formState.smtp.password" type="password" show-password-on="click" placeholder="输入 SMTP 密码" />
+              </NFormItem>
+              <NFormItem label="审核提醒收件人">
+                <NInput v-model:value="formState.notify.reviewEmails" placeholder="逗号分隔多个邮箱；留空则发送给全部管理员" />
+              </NFormItem>
+              <NFormItem label="连通性测试">
+                <NSpace>
+                  <NButton :loading="smtpTesting" @click="openSmtpTest">发送测试邮件</NButton>
+                </NSpace>
+              </NFormItem>
             </template>
           </div>
 
@@ -848,6 +851,21 @@
         </NForm>
       </div>
     </NSpin>
+
+    <NModal v-model:show="smtpTestVisible" preset="card" title="发送测试邮件" style="width: 420px">
+      <NForm label-placement="top">
+        <NFormItem label="收件邮箱" required>
+          <NInput v-model:value="smtpTestEmail" placeholder="输入接收测试邮件的邮箱地址" />
+        </NFormItem>
+      </NForm>
+      <div class="smtp-test-hint">使用当前表单中的 SMTP 配置即时发送，无需先保存。</div>
+      <template #footer>
+        <NSpace justify="end">
+          <NButton @click="smtpTestVisible = false">取消</NButton>
+          <NButton type="primary" :loading="smtpTesting" @click="sendSmtpTest">发送</NButton>
+        </NSpace>
+      </template>
+    </NModal>
   </div>
 </template>
 
@@ -1393,6 +1411,34 @@ const testGooglePhotos = async () => {
   }
 };
 
+// SMTP 测试发送：使用当前表单值即时校验连通性（无需先保存）
+const smtpTestVisible = ref(false);
+const smtpTesting = ref(false);
+const smtpTestEmail = ref('');
+
+const openSmtpTest = () => {
+  smtpTestEmail.value = '';
+  smtpTestVisible.value = true;
+};
+
+const sendSmtpTest = async () => {
+  const email = smtpTestEmail.value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    message.error('请输入正确的收件邮箱');
+    return;
+  }
+  smtpTesting.value = true;
+  try {
+    await axios.post('/api/admin/smtp/test', { smtp: formState.value.smtp, email });
+    smtpTestVisible.value = false;
+    message.success('测试邮件已发送，请到收件箱查收');
+  } catch (error: any) {
+    message.error(error?.response?.data?.error || '测试邮件发送失败');
+  } finally {
+    smtpTesting.value = false;
+  }
+};
+
 const handleSubmit = async () => {
   submitting.value = true;
   try {
@@ -1606,5 +1652,11 @@ p {
 
 .submit-row {
   margin-top: 16px;
+}
+
+.smtp-test-hint {
+  font-size: 12px;
+  color: #999;
+  margin-top: 4px;
 }
 </style>

@@ -78,6 +78,37 @@
             </div>
           </NSpin>
         </NTabPane>
+        <NTabPane name="zip" tab="压缩包导入">
+          <div class="task-toolbar">
+            <NRadioGroup v-model:value="zipStatusFilter" size="small" @update:value="handleZipFilter">
+              <NRadioButton value="">全部</NRadioButton>
+              <NRadioButton value="done">已完成</NRadioButton>
+              <NRadioButton value="failed">失败</NRadioButton>
+              <NRadioButton value="processing">进行中</NRadioButton>
+            </NRadioGroup>
+            <NButton size="small" @click="fetchZipImports()">刷新</NButton>
+          </div>
+          <NSpin :show="zipLoading">
+            <NDataTable
+              :columns="zipImportColumns"
+              :data="zipImports"
+              :loading="zipLoading"
+              :row-key="(row: ZipImportRow) => row.token"
+              :scroll-x="1000"
+              size="small"
+            />
+            <div class="pagination">
+              <NPagination
+                v-model:page="zipPage"
+                :page-size="zipPageSize"
+                :item-count="zipTotal"
+                show-size-picker
+                :page-sizes="[10, 20, 50]"
+                @update:page="fetchZipImports"
+              />
+            </div>
+          </NSpin>
+        </NTabPane>
       </NTabs>
 
       <NModal
@@ -121,6 +152,32 @@
               <NTag size="small" :type="resultStatusType(r.status)">{{ resultStatusLabel(r.status) }}</NTag>
               <span v-if="r.error" class="detail-error-text">{{ r.error }}</span>
             </div>
+          </div>
+        </template>
+      </NModal>
+
+      <NModal v-model:show="zipDetailOpen" preset="card" title="压缩包导入详情" style="width: 760px">
+        <template v-if="zipDetail">
+          <div class="detail-head">
+            <span class="detail-name">{{ zipDetail.fileName || zipDetail.token }}</span>
+            <NTag size="small" :type="zipJobStatusType(zipDetail.status)">{{ zipJobStatusLabel(zipDetail.status) }}</NTag>
+            <span class="detail-source">共 {{ zipDetail.total || 0 }} 项 · 已处理 {{ zipDetail.processed || 0 }}</span>
+          </div>
+          <div class="detail-counts">
+            入库 {{ zipDetail.counts?.imported || 0 }}
+            · 秒传 {{ zipDetail.counts?.md5Hits || 0 }}（已关联 {{ zipDetail.counts?.md5Linked || 0 }} / 未关联 {{ zipDetail.counts?.md5Unlinked || 0 }}）
+            · 去重 {{ zipDetail.counts?.phashHits || 0 }}
+            · 跳过 {{ zipSkipTotal }}
+            · 失败 {{ zipDetail.counts?.failed || 0 }}
+          </div>
+          <div v-if="zipDetail.failureReason" class="detail-error">{{ zipDetail.failureReason }}</div>
+          <div class="detail-list">
+            <div v-for="(log, i) in zipDetail.logs || []" :key="i" class="detail-item">
+              <NTag size="small" :type="zipLogTagType(log.action)">{{ zipLogActionText(log.action) }}</NTag>
+              <span class="detail-url" :title="log.name">{{ log.name || '-' }}</span>
+              <span class="zip-log-detail-reason">{{ log.reason }}</span>
+            </div>
+            <div v-if="!zipDetail.logs?.length" class="detail-empty">暂无条目日志</div>
           </div>
         </template>
       </NModal>
@@ -201,7 +258,7 @@ const loading = ref(false);
 const logs = ref<LogRow[]>([]);
 const dateRange = ref<DatePickerProps['formattedValue']>(null);
 
-const activeTab = ref<'logs' | 'tasks'>('logs');
+const activeTab = ref<'logs' | 'tasks' | 'zip'>('logs');
 const tasksLoading = ref(false);
 const tasks = ref<TaskRow[]>([]);
 const taskType = ref('');
@@ -242,6 +299,126 @@ const resultStatusLabel = (s: string) =>
 
 const taskPercent = (task: TaskRow) =>
   task.progress?.total ? Math.round(((task.progress.processed || 0) / task.progress.total) * 100) : 0;
+
+// ===== 压缩包导入历史 =====
+type ZipLogEntry = { name: string; action: string; reason: string };
+interface ZipImportRow {
+  token: string;
+  fileName?: string;
+  status: string;
+  total: number;
+  processed: number;
+  counts: Record<string, number>;
+  failureReason?: string;
+  createdAt: string;
+  updatedAt?: string;
+  logs?: ZipLogEntry[];
+}
+const zipLoading = ref(false);
+const zipImports = ref<ZipImportRow[]>([]);
+const zipStatusFilter = ref('');
+const zipPage = ref(1);
+const zipPageSize = ref(10);
+const zipTotal = ref(0);
+const zipDetailOpen = ref(false);
+const zipDetail = ref<ZipImportRow | null>(null);
+
+const zipSkipTotal = computed(() => {
+  const c = zipDetail.value?.counts || {};
+  return (c.skippedNonImage || 0) + (c.skippedTooLarge || 0) + (c.skippedUnsafe || 0);
+});
+
+const zipJobStatusType = (s: string): 'default' | 'info' | 'success' | 'error' =>
+  ({ pending: 'default', processing: 'info', done: 'success', failed: 'error' } as Record<string, any>)[s] || 'default';
+
+const zipJobStatusLabel = (s: string) =>
+  ({ pending: '等待中', processing: '处理中', done: '已完成', failed: '失败' } as Record<string, string>)[s] || s;
+
+const ZIP_LOG_ACTION_TEXT: Record<string, string> = {
+  imported: '入库',
+  md5: '秒传',
+  phash: '去重',
+  skip: '跳过',
+  fail: '失败',
+  truncated: '提示'
+};
+const zipLogActionText = (action: string) => ZIP_LOG_ACTION_TEXT[action] || action;
+const zipLogTagType = (action: string): 'default' | 'success' | 'warning' | 'error' | 'info' => {
+  if (action === 'imported') return 'success';
+  if (action === 'md5') return 'info';
+  if (action === 'phash') return 'warning';
+  if (action === 'fail') return 'error';
+  return 'default';
+};
+
+const openZipDetail = async (token: string) => {
+  try {
+    const { data } = await axios.get(`/api/admin/zip-imports/${token}`);
+    zipDetail.value = data;
+    zipDetailOpen.value = true;
+  } catch {
+    message.error('获取导入详情失败');
+  }
+};
+
+const zipImportColumns = computed<DataTableColumns<ZipImportRow>>(() => [
+  {
+    title: '压缩包',
+    key: 'fileName',
+    minWidth: 200,
+    ellipsis: { tooltip: true },
+    render: row => row.fileName || row.token
+  },
+  {
+    title: '状态',
+    key: 'status',
+    width: 100,
+    render: row =>
+      h(NTag, { size: 'small', bordered: false, type: zipJobStatusType(row.status) }, () => zipJobStatusLabel(row.status))
+  },
+  { title: '进度', key: 'progress', width: 120, render: row => `${row.processed || 0} / ${row.total || 0}` },
+  {
+    title: '汇总',
+    key: 'counts',
+    width: 260,
+    render: row => {
+      const c = row.counts || {};
+      const parts: string[] = [];
+      if (c.imported) parts.push(`入库 ${c.imported}`);
+      if (c.md5Hits) parts.push(`秒传 ${c.md5Hits}`);
+      if (c.phashHits) parts.push(`去重 ${c.phashHits}`);
+      if (c.failed) parts.push(`失败 ${c.failed}`);
+      return h('span', { class: 'task-counts-text' }, parts.join(' · ') || '-');
+    }
+  },
+  { title: '创建时间', key: 'createdAt', width: 160, render: row => formatDate(row.createdAt) },
+  {
+    title: '操作',
+    key: 'actions',
+    fixed: 'right',
+    width: 80,
+    render: row =>
+      h(NButton, { size: 'tiny', quaternary: true, type: 'primary', onClick: () => openZipDetail(row.token) }, () => '详情')
+  }
+]);
+
+const fetchZipImports = async (page?: number) => {
+  if (page) zipPage.value = page;
+  zipLoading.value = true;
+  try {
+    const { data } = await axios.get('/api/admin/zip-imports', {
+      params: { page: zipPage.value, limit: zipPageSize.value, status: zipStatusFilter.value || undefined }
+    });
+    zipImports.value = data.tasks || [];
+    zipTotal.value = data.total || 0;
+  } catch {
+    message.error('获取压缩包导入历史失败');
+  } finally {
+    zipLoading.value = false;
+  }
+};
+
+const handleZipFilter = () => fetchZipImports(1);
 
 const logColumns = computed<DataTableColumns<LogRow>>(() => [
   { title: '用户名', key: 'user', fixed: 'left', width: 110, render: row => row?.user?.username || '游客' },
@@ -404,6 +581,7 @@ const handleTaskFilter = () => fetchTasks(1);
 
 const handleTabChange = (key: string) => {
   if (key === 'tasks') fetchTasks();
+  if (key === 'zip') fetchZipImports();
 };
 
 const stopDetailPoll = () => {
@@ -637,6 +815,21 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.zip-log-detail-reason {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #8b93a3;
+}
+
+.detail-empty {
+  padding: 20px;
+  text-align: center;
+  color: #8b93a3;
+  font-size: 12px;
 }
 
 .stats-card {

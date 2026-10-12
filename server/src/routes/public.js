@@ -152,7 +152,7 @@ router.post('/albums', async (req, res) => {
     const sortSpec = sortMap[sort] || sortMap.updatedAt
     const [aggregated] = await Album.aggregate([
       { $match: match },
-      { $lookup: { from: 'images', localField: '_id', foreignField: 'album', as: 'imgDocs' } },
+      { $lookup: { from: 'images', localField: '_id', foreignField: 'album', pipeline: [{ $match: { status: { $nin: ['pending', 'rejected'] } } }], as: 'imgDocs' } },
       { $match: { 'imgDocs.0': { $exists: true } } },
       {
         $addFields: {
@@ -341,10 +341,10 @@ router.post('/albums/:albumId/images', async (req, res) => {
     if (!access.ok) {
       return res.status(access.status).json(access.payload)
     }
-    // 相册公开即分享授权，不再按图片 isPublic 过滤
+    // 相册公开即分享授权，不再按图片 isPublic 过滤；待审/已拒绝图片在公开读取侧统一隐藏
     const mediaFilter = mediaType === 'all' ? {} : { mediaType }
     // aggregate 不做类型转换，album 需显式转 ObjectId，否则匹配不到
-    const query = { album: new mongoose.Types.ObjectId(albumId), ...mediaFilter }
+    const query = { album: new mongoose.Types.ObjectId(albumId), ...mediaFilter, status: { $nin: ['pending', 'rejected'] } }
     // capturedAt 缺失时回退 createdAt 排序，与需求的回退语义一致
     const sortSpec = { _sortTime: sortDir }
     const images = await Image.aggregate([
@@ -365,8 +365,8 @@ router.post('/albums/:albumId/images', async (req, res) => {
     let stats = null
     if (pageMath === 1) {
       const [photos, videos] = await Promise.all([
-        Image.countDocuments({ album: albumId, mediaType: 'image' }),
-        Image.countDocuments({ album: albumId, mediaType: 'video' })
+        Image.countDocuments({ album: albumId, mediaType: 'image', status: { $nin: ['pending', 'rejected'] } }),
+        Image.countDocuments({ album: albumId, mediaType: 'video', status: { $nin: ['pending', 'rejected'] } })
       ])
       stats = { photos, videos, followers: album.followerCount || 0, viewCount: album.viewCount || 0 }
     }
@@ -414,7 +414,7 @@ router.post('/albums/:albumId/notes', async (req, res) => {
     if (!access.ok) {
       return res.status(access.status).json(access.payload)
     }
-    const query = { album: new mongoose.Types.ObjectId(albumId), remarks: { $exists: true, $nin: ['', null] } }
+    const query = { album: new mongoose.Types.ObjectId(albumId), remarks: { $exists: true, $nin: ['', null] }, status: { $nin: ['pending', 'rejected'] } }
     const notes = await Image.aggregate([
       { $match: query },
       { $addFields: { _sortTime: { $ifNull: [`$${sortField}`, '$createdAt'] } } },
@@ -433,8 +433,8 @@ router.post('/albums/:albumId/notes', async (req, res) => {
     let stats = null
     if (pageMath === 1) {
       const [photos, videos] = await Promise.all([
-        Image.countDocuments({ album: albumId, mediaType: 'image' }),
-        Image.countDocuments({ album: albumId, mediaType: 'video' })
+        Image.countDocuments({ album: albumId, mediaType: 'image', status: { $nin: ['pending', 'rejected'] } }),
+        Image.countDocuments({ album: albumId, mediaType: 'video', status: { $nin: ['pending', 'rejected'] } })
       ])
       stats = { photos, videos, followers: album.followerCount || 0, viewCount: album.viewCount || 0 }
     }

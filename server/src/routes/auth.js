@@ -942,7 +942,7 @@ router.post('/follow/albums', auth, async (req, res) => {
     albums.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
     const counts = await Album.aggregate([
       { $match: { _id: { $in: albums.map(a => a._id) } } },
-      { $lookup: { from: 'images', localField: '_id', foreignField: 'album', as: 'imgDocs' } },
+      { $lookup: { from: 'images', localField: '_id', foreignField: 'album', pipeline: [{ $match: { status: { $nin: ['pending', 'rejected'] } } }], as: 'imgDocs' } },
       { $addFields: { imageCount: { $size: '$imgDocs' } } },
       { $project: { imageCount: 1 } }
     ])
@@ -956,7 +956,7 @@ router.post('/follow/albums', auth, async (req, res) => {
   }
 })
 
-// 动态 feed：所关注相册的最新图片流水
+// 动态 feed：我的最新图片流水（仅本人已通过审核的图片）
 router.post('/follow/feed', auth, async (req, res) => {
   try {
     const userId = req.user._id
@@ -964,19 +964,15 @@ router.post('/follow/feed', auth, async (req, res) => {
     const pageMath = Math.max(1, parseInt(page))
     const limitMath = Math.min(50, Math.max(1, parseInt(limit)))
     const skip = (pageMath - 1) * limitMath
-    const follows = await AlbumFollow.find({ user: userId }).select('album').lean()
-    const albumIds = follows.map(f => f.album)
-    if (albumIds.length === 0) {
-      return res.json({ images: [], total: 0 })
-    }
+    const query = { user: userId, status: 'approved' }
     const [images, total] = await Promise.all([
-      Image.find({ album: { $in: albumIds } })
+      Image.find(query)
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limitMath)
         .select('url thumb type date album user mediaType duration width height')
         .populate('album', 'name permission coverImage'),
-      Image.countDocuments({ album: { $in: albumIds } })
+      Image.countDocuments(query)
     ])
     await attachCoverFallback(images.map((image) => image.album).filter(Boolean))
     res.json({ images, total })

@@ -7,10 +7,10 @@ const importTaskSchema = new mongoose.Schema({
     trim: true,
     maxlength: 64
   },
-  // 任务类型：link=链接批量导入，web=网页图片导入，collect=列表页链接收集
+  // 任务类型：link=链接批量导入，web=网页图片导入，collect=列表页链接收集，cloud=云端链接入库
   type: {
     type: String,
-    enum: ['link', 'web', 'collect'],
+    enum: ['link', 'web', 'collect', 'cloud'],
     default: 'link'
   },
   // 网页导入上下文：来源页、目标相册与可见性
@@ -42,6 +42,8 @@ const importTaskSchema = new mongoose.Schema({
   results: [
     {
       link: { type: String, required: true },
+      // 云端任务的原始来源直链（入库时写入 Image.originUrl），其余类型为空
+      originUrl: { type: String, default: '' },
       status: {
         type: String,
         enum: ['pending', 'parsing', 'parsed', 'storing', 'success', 'failed', 'skipped']

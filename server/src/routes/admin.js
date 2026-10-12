@@ -23,11 +23,13 @@ import { ModelConfig } from '../models/ModelConfig.js'
 import { ChatHistory } from '../models/ChatHistory.js'
 import { maskSecret } from '../utils/crypto.js'
 import { ImportTask } from '../models/ImportTask.js'
+import { ZipImportJob } from '../models/ZipImportJob.js'
 import { Notification } from '../models/Notification.js'
 import { validateQueryPlan, DB_QUERY_RULES_HINT, COLLECTION_FIELDS } from '../utils/dbQueryValidator.js'
 import { LinkEntry } from '../models/LinkEntry.js'
 import { LinkSchedule } from '../models/LinkSchedule.js'
 import { attachCoverFallback } from '../utils/cover.js'
+import { sendTestMail } from '../utils/mailer.js'
 import { getCaptureTime } from '../utils/exif.js'
 import { computePhash } from '../utils/phash.js'
 import { APP_VERSION } from '../version.js'
@@ -1192,7 +1194,13 @@ router.get('/whitelist-members', auth, checkRole(['admin']), async (req, res) =>
 router.get('/review-summary', auth, checkRole(['admin']), async (req, res) => {
   try {
     const [touristPending, accessPending, unread] = await Promise.all([
-      Image.countDocuments({ uploaderEmail: { $exists: true, $ne: null }, status: 'pending' }),
+      Image.countDocuments({
+        status: 'pending',
+        $or: [
+          { uploaderEmail: { $exists: true, $ne: null } },
+          { reviewSource: { $exists: true, $ne: null } }
+        ]
+      }),
       AlbumAccessRequest.countDocuments({ status: 'pending' }),
       Notification.countDocuments({ readBy: { $ne: req.user._id } })
     ])
@@ -1404,7 +1412,13 @@ router.get('/tourist-uploads', auth, checkRole(['admin']), async (req, res) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20))
     // status 缺省取 pending，显式传空串表示不过滤状态（全部）
     const status = req.query.status === undefined ? 'pending' : String(req.query.status)
-    const filter = { uploaderEmail: { $exists: true, $ne: null } }
+    // 进过审核队列的记录：历史游客上传按 uploaderEmail 识别，登录投递按 reviewSource 识别
+    const filter = {
+      $or: [
+        { uploaderEmail: { $exists: true, $ne: null } },
+        { reviewSource: { $exists: true, $ne: null } }
+      ]
+    }
     if (['pending', 'approved', 'rejected'].includes(status)) {
       filter.status = status
     }
@@ -2227,6 +2241,78 @@ router.get('/notion/gallery', auth, checkRole(['admin']), async (req, res) => {
 
 // ===== 链接批量导入 =====
 // 导入任务列表（网页导入与链接导入共用，供日志页回看）
+// SMTP 连通性测试：使用当前表单值即时发送，不落库、不记录密码
+router.post('/smtp/test', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { smtp, email } = req.body || {}
+    const host = String(smtp?.host || '').trim()
+    const port = Number(smtp?.port)
+    const from = String(smtp?.from || '').trim()
+    const username = String(smtp?.username || '').trim()
+    const toEmail = String(email || '').trim()
+    if (!host) return res.status(400).json({ error: '请填写 SMTP 服务器地址' })
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      return res.status(400).json({ error: '请填写正确的 SMTP 端口（1-65535）' })
+    }
+    if (!from) return res.status(400).json({ error: '请填写发件人邮箱地址' })
+    if (!username) return res.status(400).json({ error: '请填写 SMTP 用户名' })
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
+      return res.status(400).json({ error: '请填写正确的收件邮箱' })
+    }
+    try {
+      await sendTestMail({
+        host,
+        port,
+        secure: String(smtp?.secure || 'none') === 'ssl' ? 'ssl' : 'none',
+        from,
+        fromName: String(smtp?.fromName || ''),
+        username,
+        password: String(smtp?.password || '')
+      }, toEmail)
+      res.json({ success: true })
+    } catch (error) {
+      res.status(400).json({ error: `测试邮件发送失败：${error?.message || '未知错误'}` })
+    }
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 压缩包导入历史列表（仅登录用户任务；终态续期 30 天，pending/processing 24h）
+router.get('/zip-imports', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1)
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 20))
+    const status = ['pending', 'processing', 'done', 'failed'].includes(req.query.status) ? req.query.status : null
+    const query = { user: { $ne: null }, ...(status ? { status } : {}) }
+    const [tasks, total] = await Promise.all([
+      ZipImportJob.find(query)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .select('token fileName status total processed counts failureReason createdAt updatedAt')
+        .lean(),
+      ZipImportJob.countDocuments(query)
+    ])
+    res.json({ tasks, total, page, limit })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 压缩包导入任务详情（含条目级日志）
+router.get('/zip-imports/:token', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const job = await ZipImportJob.findOne({ token: req.params.token, user: { $ne: null } })
+      .select('token fileName status total processed counts errors logs failureReason albumId user createdAt updatedAt')
+      .lean()
+    if (!job) return res.status(404).json({ error: '导入任务不存在' })
+    res.json(job)
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
 router.get('/import-batch', auth, checkRole(['admin']), async (req, res) => {
   try {
     const page = Math.max(1, parseInt(req.query.page) || 1)

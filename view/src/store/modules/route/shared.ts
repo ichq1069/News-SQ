@@ -111,10 +111,78 @@ export function sortRoutesByOrder(routes: ElegantConstRoute[]) {
 }
 
 /**
- * 透明展开为一级菜单的父级路由：保留路由结构（elegant-router 生成文件不改），
- * 仅在菜单渲染时跳过父级分组，直接铺平其子项
+ * 后台导航二级分组：admin 子级按业务归入可折叠分组（naive NMenu submenu 原生折叠），
+ * 路由树（elegant-router 生成文件）完全不动；分组 key 用 admin_grp_* 非路由键，
+ * 兼容 global-menu/context 的 founder 门控 key.startsWith('admin_')
  */
-const FLATTEN_MENU_PARENTS = new Set(['admin']);
+export const ADMIN_MENU_GROUPS = [
+  {
+    key: 'admin_grp_content',
+    label: '内容管理',
+    icon: 'mdi:folder-outline',
+    members: ['admin_albums', 'admin_images', 'admin_links']
+  },
+  {
+    key: 'admin_grp_users',
+    label: '用户权限',
+    icon: 'mdi:account-multiple-outline',
+    members: ['admin_users', 'admin_invitecodes']
+  },
+  {
+    key: 'admin_grp_ai',
+    label: 'AI 能力',
+    icon: 'mdi:robot-outline',
+    members: ['admin_agents', 'admin_ai-chat']
+  },
+  {
+    key: 'admin_grp_system',
+    label: '系统',
+    icon: 'mdi:cog-outline',
+    members: ['admin_logs', 'admin_storagegroups', 'admin_config']
+  }
+] as const;
+
+/**
+ * Wrap flat admin child menus into collapsible groups
+ *
+ * admin_dashboard stays a top-level item (first); unmatched leftovers are
+ * appended flat as a defensive fallback.
+ */
+function groupAdminMenus(menus: App.Global.Menu[]): App.Global.Menu[] {
+  const { SvgIconVNode } = useSvgIcon();
+  const remaining = new Map(menus.map(menu => [menu.key, menu]));
+  const grouped: App.Global.Menu[] = [];
+
+  const dashboard = remaining.get('admin_dashboard');
+  if (dashboard) {
+    grouped.push(dashboard);
+    remaining.delete('admin_dashboard');
+  }
+
+  ADMIN_MENU_GROUPS.forEach(group => {
+    const children = group.members
+      .map(key => remaining.get(key))
+      .filter((menu): menu is App.Global.Menu => Boolean(menu));
+
+    children.forEach(menu => remaining.delete(menu.key));
+
+    if (!children.length) return;
+
+    grouped.push({
+      key: group.key,
+      label: group.label,
+      i18nKey: null,
+      routeKey: 'admin' as RouteKey,
+      routePath: '/admin' as RouteMap[RouteKey],
+      icon: SvgIconVNode({ icon: group.icon, fontSize: 20 }),
+      children
+    });
+  });
+
+  remaining.forEach(menu => grouped.push(menu));
+
+  return grouped;
+}
 
 /**
  * Get global menus by auth routes
@@ -126,8 +194,8 @@ export function getGlobalMenusByAuthRoutes(routes: ElegantConstRoute[]) {
 
   routes.forEach(route => {
     if (!route.meta?.hideInMenu) {
-      if (FLATTEN_MENU_PARENTS.has(route.name) && route.children?.length) {
-        menus.push(...getGlobalMenusByAuthRoutes(route.children));
+      if (route.name === 'admin' && route.children?.length) {
+        menus.push(...groupAdminMenus(getGlobalMenusByAuthRoutes(route.children)));
         return;
       }
 

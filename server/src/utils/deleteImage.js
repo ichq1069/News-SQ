@@ -33,6 +33,10 @@ const deleteMirrors = async (imageInfo, storage) => {
 export const deleteStorageFile = async (type, meta, storage) => {
   const { url = '', filename = '', filePath = '' } = meta
   switch (type) {
+    case 'cloud':
+      // 云端链接图片：文件字节在外部云端存储，本地无可删对象，直接放行走记录删除
+      return
+
     case 'local':
       await fs.unlink(path.join(process.cwd(), url))
       break

@@ -45,6 +45,11 @@ const zipImportJobSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  // 原始压缩包文件名（历史列表展示；zipPath 任务结束即清理）
+  fileName: {
+    type: String,
+    default: ''
+  },
   total: {
     type: Number,
     default: 0
@@ -56,6 +61,8 @@ const zipImportJobSchema = new mongoose.Schema({
   counts: {
     imported: { type: Number, default: 0 },
     md5Hits: { type: Number, default: 0 },
+    md5Linked: { type: Number, default: 0 },
+    md5Unlinked: { type: Number, default: 0 },
     phashHits: { type: Number, default: 0 },
     skippedNonImage: { type: Number, default: 0 },
     skippedTooLarge: { type: Number, default: 0 },
@@ -64,6 +71,11 @@ const zipImportJobSchema = new mongoose.Schema({
   },
   errors: {
     type: [{ name: String, reason: String }],
+    default: []
+  },
+  // 条目级处理日志（入库/秒传/去重/跳过/失败），队列侧上限 2000 条
+  logs: {
+    type: [{ name: String, action: String, reason: String }],
     default: []
   },
   failureReason: {

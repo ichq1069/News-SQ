@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
+import type { VNode } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { MenuOption } from 'naive-ui';
 import { NButton } from 'naive-ui';
@@ -71,6 +72,28 @@ const showAdminEntry = computed(() => userStore.isFounder || userStore.isAdmin);
 
 type UserMenuKey = 'user' | 'settings' | 'admin' | 'logout';
 
+type UserMenuItem = {
+  key: UserMenuKey;
+  label: string;
+  icon?: () => VNode;
+};
+
+const userMenuOptions = computed<UserMenuItem[]>(() => {
+  const opts: UserMenuItem[] = [
+    { key: 'user', label: '个人主页', icon: SvgIconVNode({ icon: 'mdi:account-circle-outline', fontSize: 18 }) },
+    { key: 'settings', label: '账号设置', icon: SvgIconVNode({ icon: 'mdi:cog-outline', fontSize: 18 }) }
+  ];
+  if (showAdminEntry.value) {
+    opts.push({ key: 'admin', label: '后台管理', icon: SvgIconVNode({ icon: 'mdi:shield-half-full', fontSize: 18 }) });
+  }
+  opts.push({ key: 'logout', label: '退出登录', icon: SvgIconVNode({ icon: 'mdi:logout', fontSize: 18 }) });
+  return opts;
+});
+
+function onSelectUserMenu(key: string | number) {
+  handleUserMenu(key as UserMenuKey);
+}
+
 function handleUserMenu(key: UserMenuKey) {
   if (key === 'user' && userStore.user?._id) {
     router.push(`/user/${userStore.user._id}`);
@@ -138,7 +161,7 @@ onMounted(() => {
           注册 / 登录
         </NButton>
 
-        <NDropdown v-else trigger="click" placement="bottom-end" @select="handleUserMenu">
+        <NDropdown v-else trigger="click" placement="bottom-end" :options="userMenuOptions" @select="onSelectUserMenu">
           <div class="front-user">
             <NAvatar :size="32" :src="avatarSrc" round>
               {{ userStore.user?.username?.slice(0, 1) || 'U' }}

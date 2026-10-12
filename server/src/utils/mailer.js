@@ -1,19 +1,38 @@
 import nodemailer from 'nodemailer'
 import { Config } from '../models/Config.js'
 
-// 创建邮件发送器
-const createTransporter = async () => {
-  const { smtp } = await Config.findOne()
+// 创建邮件发送器（smtpConfig 缺省时读取 Config 中保存的配置）
+const createTransporter = async (smtpConfig) => {
+  const smtp = smtpConfig || (await Config.findOne()).smtp
   // 根据加密方式设置 secure 选项
   const secure = smtp.secure === 'ssl' ? true : false
   return nodemailer.createTransport({
     host: smtp.host,
-    port: smtp.port,
+    port: Number(smtp.port),
     secure: secure,
     auth: {
       user: smtp.username,
       pass: smtp.password
     }
+  })
+}
+
+// 发送 SMTP 测试邮件：使用调用方传入的当前表单配置，即时发送不落库
+export const sendTestMail = async (smtpConfig, toEmail) => {
+  const { site } = await Config.findOne()
+  const transporter = await createTransporter(smtpConfig)
+  await transporter.sendMail({
+    from: `"${smtpConfig.fromName || site.title}" <${smtpConfig.from}>`,
+    to: toEmail,
+    subject: `SMTP 测试邮件 - ${site.title}`,
+    html: `
+      <div style="max-width: 600px; margin: 0 auto; padding: 20px; font-family: sans-serif;">
+        <h2 style="color: #1890ff;">${site.title} - SMTP 测试邮件</h2>
+        <p>这是一封来自 ${site.title} 的 SMTP 连通性测试邮件。</p>
+        <p>发送时间：${new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}</p>
+        <p style="color: #999; font-size: 12px;">收到此邮件说明 SMTP 配置可用，本邮件无需回复。</p>
+      </div>
+    `
   })
 }
 

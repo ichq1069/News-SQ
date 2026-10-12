@@ -179,6 +179,12 @@ const imageSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  // 进入审核队列的来源：guest=游客上传，member=登录用户投递到他人相册；未进过队列为 null
+  reviewSource: {
+    type: String,
+    enum: ['guest', 'member', null],
+    default: null
+  },
   // 图片标签
   tags: [{
     type: String,

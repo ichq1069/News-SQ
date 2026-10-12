@@ -1,126 +1,10 @@
-<template>
-  <a-modal
-    :open="open"
-    :title="`网页导入图片 · ${albumName || ''}`"
-    :width="900"
-    :footer="null"
-    destroy-on-close
-    @cancel="handleClose"
-  >
-    <!-- 步骤 1：输入网页地址 -->
-    <div class="wi-input-row">
-      <a-input
-        v-model:value="url"
-        placeholder="输入网页地址，例如 https://example.com/photo-page"
-        allow-clear
-        :disabled="fetching || importing"
-        @press-enter="fetchPage"
-      />
-      <a-button type="primary" :loading="fetching" :disabled="importing" @click="fetchPage">
-        抓取图片
-      </a-button>
-    </div>
-    <div v-if="pageInfo" class="wi-title-bar">
-      <span class="wi-page-title">{{ pageInfo.title || '(无标题)' }}</span>
-      <span class="wi-count">共 {{ images.length }} 张</span>
-    </div>
-
-    <!-- 步骤 2：选图 -->
-    <template v-if="step === 'select' && pageInfo">
-      <div class="wi-toolbar">
-        <a-button size="small" @click="selectAll(true)">全选</a-button>
-        <a-button size="small" @click="invertSelection">反选</a-button>
-        <a-button size="small" @click="selectAll(false)">清空</a-button>
-        <span class="wi-selected">已选 {{ selectedCount }} / {{ images.length }} 张</span>
-        <span class="wi-public-label">公开到图片广场</span>
-        <a-switch
-          v-model:checked="publicFlag"
-          checked-children="开"
-          un-checked-children="关"
-          :disabled="importing"
-        />
-        <a-checkbox v-model:checked="showShot" :disabled="importing">页面截图</a-checkbox>
-      </div>
-      <div v-if="showShot && pageInfo.screenshot" class="wi-shot">
-        <img :src="pageInfo.screenshot" alt="页面截图" />
-      </div>
-      <div class="wi-grid">
-        <div
-          v-for="(img, i) in images"
-          :key="i"
-          class="wi-cell"
-          :class="{ checked: img.checked, importing }"
-          @click="toggle(i)"
-        >
-          <template v-if="!img.loadError">
-            <img
-              :src="img.src"
-              v-fullsrc="{
-                thumb: img.src,
-                full: toOriginalImageUrl(img.src),
-                onLoaded: (w, h) => onFullLoaded(i, w, h)
-              }"
-              loading="lazy"
-              alt=""
-              @error="img.loadError = true"
-            />
-          </template>
-          <div v-else class="wi-placeholder">预览失败<br />仍可导入</div>
-          <span class="wi-dim">{{ img.width || '?' }}x{{ img.height || '?' }}</span>
-          <span v-if="img.imported" class="wi-imported">已导入</span>
-          <span class="wi-check">
-            <CheckOutlined v-if="img.checked" />
-          </span>
-        </div>
-      </div>
-
-      <div class="wi-footer">
-        <template v-if="step === 'select'">
-          <a-button type="primary" :loading="importing" :disabled="selectedCount === 0" @click="startImport">
-            导入所选 {{ selectedCount }} 张到相册
-          </a-button>
-          <span v-if="importing" class="wi-progress">
-            处理中 {{ progress.done }} / {{ progress.total }}
-            <a-progress :percent="progressPercent" size="small" style="width: 160px" />
-            <a-button size="small" @click="handleClose">转入后台</a-button>
-          </span>
-        </template>
-        <template v-else>
-          <a-button @click="resetToInput">再导入一批</a-button>
-          <a-button type="primary" @click="handleClose">完成</a-button>
-        </template>
-      </div>
-    </template>
-
-    <!-- 步骤 3：结果明细 -->
-    <div v-if="step === 'done' && result" class="wi-result">
-      <div class="wi-result-summary">
-        <span class="ok">成功 {{ result.succeeded.length }}</span>
-        <span class="skip">已存在跳过 {{ result.skipped.length }}</span>
-        <span class="fail">失败 {{ result.failed.length }}</span>
-      </div>
-      <div v-if="result.failed.length" class="wi-result-list">
-        <div v-for="(f, i) in result.failed" :key="i" class="wi-result-item fail">
-          <span class="wi-url">{{ f.url }}</span>
-          <span class="wi-reason">{{ f.error }}</span>
-        </div>
-      </div>
-      <div v-if="result.skipped.length" class="wi-result-list">
-        <div v-for="(s, i) in result.skipped" :key="i" class="wi-result-item skip">
-          <span class="wi-url">{{ s.url }}</span>
-          <span class="wi-reason">{{ s.reason || '已存在相同图片' }}</span>
-        </div>
-      </div>
-    </div>
-  </a-modal>
-</template>
-
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { CheckOutlined } from '@ant-design/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { toOriginalImageUrl } from '@/stores/url'
+import CloudWebImport from '@/components/CloudWebImport.vue'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
@@ -134,6 +18,7 @@ const emit = defineEmits(['update:open', 'imported'])
 const userStore = useUserStore()
 
 const url = ref('')
+const mode = ref('local')
 const fetching = ref(false)
 const importing = ref(false)
 const pageInfo = ref(null)
@@ -239,6 +124,7 @@ watch(() => props.open, (val) => {
 const resetState = () => {
   stopPoll()
   taskId = ''
+  mode.value = 'local'
   url.value = props.initialUrl || ''
   fetching.value = false
   importing.value = false
@@ -380,7 +266,13 @@ const startImport = async () => {
     const data = await resp.json().catch(() => ({}))
     if (!resp.ok) {
       importing.value = false
-      result.value.failed = selected.map((b) => ({ url: b.url, error: data.error || '提交失败' }))
+      // 请求体超限（413 / body-parser 报文）给出可读中文提示，替换英文裸错误
+      const rawError = String(data.error || '')
+      const tooLarge = resp.status === 413 || rawError.toLowerCase().includes('entity too large')
+      const errorMsg = tooLarge
+        ? '图片列表过大，请减少单次导入数量'
+        : (data.error || '提交失败')
+      result.value.failed = selected.map((b) => ({ url: b.url, error: errorMsg }))
       step.value = 'done'
       return
     }
@@ -409,7 +301,156 @@ const handleClose = () => {
 }
 </script>
 
+<template>
+  <AModal
+    :open="open"
+    :title="`网页导入图片 · ${albumName || ''}`"
+    :width="900"
+    :footer="null"
+    destroy-on-close
+    @cancel="handleClose"
+  >
+    <div class="wi-mode-row">
+      <ARadioGroup v-model:value="mode" size="small" :disabled="fetching || importing">
+        <ARadioButton value="local">本地模式</ARadioButton>
+        <ARadioButton value="cloud">云端模式</ARadioButton>
+      </ARadioGroup>
+      <span class="wi-mode-hint">
+        {{ mode === 'cloud' ? '云端解析并下载到云端存储，本地仅保存图片链接' : '本地浏览器抓取并转存到本站存储' }}
+      </span>
+    </div>
+
+    <div v-show="mode === 'local'">
+      <!-- 步骤 1：输入网页地址 -->
+      <div class="wi-input-row">
+        <AInput
+          v-model:value="url"
+          placeholder="输入网页地址，例如 https://example.com/photo-page"
+          allow-clear
+          :disabled="fetching || importing"
+          @press-enter="fetchPage"
+        />
+        <AButton type="primary" :loading="fetching" :disabled="importing" @click="fetchPage">
+          抓取图片
+        </AButton>
+      </div>
+      <div v-if="pageInfo" class="wi-title-bar">
+        <span class="wi-page-title">{{ pageInfo.title || '(无标题)' }}</span>
+        <span class="wi-count">共 {{ images.length }} 张</span>
+      </div>
+
+      <!-- 步骤 2：选图 -->
+      <template v-if="step === 'select' && pageInfo">
+        <div class="wi-toolbar">
+          <AButton size="small" @click="selectAll(true)">全选</AButton>
+          <AButton size="small" @click="invertSelection">反选</AButton>
+          <AButton size="small" @click="selectAll(false)">清空</AButton>
+          <span class="wi-selected">已选 {{ selectedCount }} / {{ images.length }} 张</span>
+          <span class="wi-public-label">公开到图片广场</span>
+          <ASwitch
+            v-model:checked="publicFlag"
+            checked-children="开"
+            un-checked-children="关"
+            :disabled="importing"
+          />
+          <ACheckbox v-model:checked="showShot" :disabled="importing">页面截图</ACheckbox>
+        </div>
+        <div v-if="showShot && pageInfo.screenshot" class="wi-shot">
+          <img :src="pageInfo.screenshot" alt="页面截图" />
+        </div>
+        <div class="wi-grid">
+          <div
+            v-for="(img, i) in images"
+            :key="i"
+            class="wi-cell"
+            :class="{ checked: img.checked, importing }"
+            @click="toggle(i)"
+          >
+            <template v-if="!img.loadError">
+              <img
+                v-fullsrc="{
+                  thumb: img.src,
+                  full: toOriginalImageUrl(img.src),
+                  onLoaded: (w, h) => onFullLoaded(i, w, h)
+                }"
+                :src="img.src"
+                loading="lazy"
+                alt=""
+                @error="img.loadError = true"
+              />
+            </template>
+            <div v-else class="wi-placeholder">预览失败<br />仍可导入</div>
+            <span class="wi-dim">{{ img.width || '?' }}x{{ img.height || '?' }}</span>
+            <span v-if="img.imported" class="wi-imported">已导入</span>
+            <span class="wi-check">
+              <CheckOutlined v-if="img.checked" />
+            </span>
+          </div>
+        </div>
+
+        <div class="wi-footer">
+          <template v-if="step === 'select'">
+            <AButton type="primary" :loading="importing" :disabled="selectedCount === 0" @click="startImport">
+              导入所选 {{ selectedCount }} 张到相册
+            </AButton>
+            <span v-if="importing" class="wi-progress">
+              处理中 {{ progress.done }} / {{ progress.total }}
+              <AProgress :percent="progressPercent" size="small" style="width: 160px" />
+              <AButton size="small" @click="handleClose">转入后台</AButton>
+            </span>
+          </template>
+          <template v-else>
+            <AButton @click="resetToInput">再导入一批</AButton>
+            <AButton type="primary" @click="handleClose">完成</AButton>
+          </template>
+        </div>
+      </template>
+
+      <!-- 步骤 3：结果明细 -->
+      <div v-if="step === 'done' && result" class="wi-result">
+        <div class="wi-result-summary">
+          <span class="ok">成功 {{ result.succeeded.length }}</span>
+          <span class="skip">已存在跳过 {{ result.skipped.length }}</span>
+          <span class="fail">失败 {{ result.failed.length }}</span>
+        </div>
+        <div v-if="result.failed.length" class="wi-result-list">
+          <div v-for="(f, i) in result.failed" :key="i" class="wi-result-item fail">
+            <span class="wi-url">{{ f.url }}</span>
+            <span class="wi-reason">{{ f.error }}</span>
+          </div>
+        </div>
+        <div v-if="result.skipped.length" class="wi-result-list">
+          <div v-for="(s, i) in result.skipped" :key="i" class="wi-result-item skip">
+            <span class="wi-url">{{ s.url }}</span>
+            <span class="wi-reason">{{ s.reason || '已存在相同图片' }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <CloudWebImport
+      v-if="mode === 'cloud'"
+      :album-id="albumId"
+      :album-name="albumName"
+      @imported="emit('imported')"
+      @close="handleClose"
+    />
+  </AModal>
+</template>
+
 <style scoped>
+.wi-mode-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.wi-mode-hint {
+  font-size: 12px;
+  color: #8b93a3;
+}
+
 .wi-input-row {
   display: flex;
   gap: 10px;

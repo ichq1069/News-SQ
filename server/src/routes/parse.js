@@ -4,6 +4,7 @@ import fs from 'fs/promises'
 import { createWriteStream, existsSync } from 'fs'
 import { Readable } from 'stream'
 import os from 'os'
+import sharp from 'sharp'
 import { auth } from '../middleware/auth.js'
 import { checkRole } from '../middleware/checkRole.js'
 import { checkDailyLimit } from '../middleware/checkDailyLimit.js'
@@ -846,7 +847,11 @@ router.post('/web-import', auth, checkRole(['admin']), async (req, res) => {
     if (!['http:', 'https:'].includes(sourceUrl.protocol)) {
       return res.status(400).json({ error: '仅支持 http/https 网页地址' })
     }
-    const list = (Array.isArray(imageUrls) ? imageUrls : [])
+    const rawList = Array.isArray(imageUrls) ? imageUrls : []
+    if (rawList.length > 1000) {
+      return res.status(400).json({ error: '单次最多导入 1000 张图片' })
+    }
+    const list = rawList
       .map((item) => {
         if (typeof item === 'string') return { url: item, alt: '' }
         if (item && typeof item === 'object' && typeof item.url === 'string') {
@@ -977,6 +982,229 @@ const runWebImportTask = async (taskId) => {
     await task.save()
   }
 }
+
+// 云端链接入库单张处理：批内去重 → 来源查重 → 探测下载（只算元数据不入自有存储）→ 直建记录
+const importCloudImage = async ({
+  r2Url, originUrl = '', alt = '', index, sourceUrl, pageSourceTitle = null,
+  album, publicFlag, clientIp, maxImageBytes, req, seenInBatch
+}) => {
+  if (seenInBatch.has(r2Url)) {
+    return { status: 'skipped', item: { index, url: r2Url, reason: '本批次内重复' } }
+  }
+  seenInBatch.add(r2Url)
+  const canonicalOrigin = originUrl ? toOriginalImageUrl(originUrl) : ''
+  if (canonicalOrigin) {
+    const existingByOrigin = await Image.findOne({ originUrl: canonicalOrigin })
+    if (existingByOrigin) {
+      return { status: 'skipped', item: { index, url: r2Url, id: existingByOrigin._id, reason: '来源地址已导入过' } }
+    }
+  }
+  const tmpPath = path.join(os.tmpdir(), `cloudimp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
+  try {
+    const stat = await downloadToFile(r2Url, tmpPath, { maxBytes: maxImageBytes })
+    const md5 = await calculateMD5(tmpPath)
+    const existing = await Image.findOne({ md5 })
+    if (existing) {
+      return { status: 'skipped', item: { index, url: r2Url, id: existing._id, reason: '已存在相同图片' } }
+    }
+    const sha1 = await calculateSHA1(tmpPath)
+    const meta = await sharp(tmpPath).metadata()
+    if (!meta.width || !meta.height) throw new Error('无法读取图片尺寸')
+    const ext = mediaExt(r2Url, meta.format, 'jpg')
+    const baseName = (() => {
+      try { return path.basename(new URL(r2Url).pathname) } catch { return '' }
+    })()
+    const displayName = sanitizeFilename(baseName, `cloud_${Date.now().toString(36)}_${index + 1}.${ext}`)
+    const image = new Image({
+      name: displayName,
+      filename: displayName,
+      url: r2Url,
+      thumb: null,
+      md5,
+      sha1,
+      type: 'cloud',
+      width: meta.width,
+      height: meta.height,
+      ip: clientIp,
+      size: stat.size,
+      filePath: r2Url,
+      user: req.user?._id || null,
+      album: album._id,
+      isPublic: publicFlag,
+      status: 'approved',
+      source: 'parse',
+      platform: 'cloud_import',
+      originUrl: canonicalOrigin || null,
+      sourcePageUrl: sourceUrl.href,
+      sourcePageTitle: pageSourceTitle,
+      originAlt: alt ? String(alt).slice(0, 300) : null,
+      mediaType: 'image'
+    })
+    await image.save()
+    return { status: 'success', item: { index, url: r2Url, id: image._id, name: image.name } }
+  } catch (error) {
+    if (error?.code === 11000) {
+      return { status: 'skipped', item: { index, url: r2Url, reason: '已存在相同图片（并发导入）' } }
+    }
+    return { status: 'failed', item: { index, url: r2Url, error: error.message } }
+  } finally {
+    await fs.unlink(tmpPath).catch(() => {})
+  }
+}
+
+// 后台执行云端链接入库任务：逐张探测建档并持久化进度，支持取消
+const runCloudImportTask = async (taskId) => {
+  const task = await ImportTask.findById(taskId)
+  if (!task) return
+  if (task.status === 'cancelled') return
+  task.status = 'running'
+  await task.save()
+  try {
+    const config = await Config.findOne()
+    const meta = task.meta || {}
+    const album = await Album.findOne({ _id: meta.albumId, user: task.createdBy })
+    if (!album) throw new Error('目标相册不存在或不属于你')
+    let sourceUrl
+    try { sourceUrl = new URL(meta.sourceUrl) } catch { throw new Error('来源网页地址无效') }
+    const creator = await User.findById(task.createdBy)
+    if (!creator) throw new Error('未找到执行用户')
+    const maxImageBytes = (config.upload?.maxSize || 5) * 1024 * 1024
+    const taskReq = { user: creator, body: {}, ip: meta.clientIp || '127.0.0.1' }
+    const seenInBatch = new Set()
+
+    for (let i = 0; i < task.results.length; i++) {
+      const fresh = await ImportTask.findById(taskId).select('status').lean()
+      if (!fresh || fresh.status === 'cancelled') break
+      const entry = task.results[i]
+      const outcome = await importCloudImage({
+        r2Url: entry.link,
+        originUrl: entry.originUrl || '',
+        alt: entry.alt || '',
+        index: i,
+        sourceUrl,
+        pageSourceTitle: meta.pageTitle || null,
+        album,
+        publicFlag: meta.isPublic !== false,
+        clientIp: meta.clientIp || '127.0.0.1',
+        maxImageBytes,
+        req: taskReq,
+        seenInBatch
+      })
+      entry.status = outcome.status === 'success' ? 'success' : outcome.status
+      entry.imageId = outcome.item.id || null
+      entry.error = outcome.status === 'failed'
+        ? outcome.item.error
+        : (outcome.status === 'skipped' ? outcome.item.reason : '')
+      task.progress.processed += 1
+      if (outcome.status === 'success') task.progress.succeeded += 1
+      else if (outcome.status === 'failed') task.progress.failed += 1
+      await task.save()
+    }
+
+    const current = await ImportTask.findById(taskId).select('status').lean()
+    if (current?.status !== 'cancelled') {
+      task.status = task.progress.failed === 0 ? 'completed' : 'failed'
+    }
+    await task.save()
+    if (task.progress.succeeded >= 1 && meta.sourceUrl) {
+      await LinkEntry.updateOne(
+        { url: meta.sourceUrl },
+        { $set: { status: 'imported', importedAt: new Date() } }
+      ).catch(() => {})
+    }
+  } catch ({ message }) {
+    console.error('云端导入任务失败:', message)
+    task.status = 'failed'
+    task.meta = { ...(task.meta || {}), error: message }
+    await task.save()
+  }
+}
+
+// 云端链接入库：云下载完成后把云端返回的 r2 链接清单写入相册（零自有存储副本，管理员）
+router.post('/cloud-import', auth, checkRole(['admin']), async (req, res) => {
+  const { url, imageUrls, albumId, isPublic, pageTitle } = req.body || {}
+  try {
+    if (!url || String(url).trim().length === 0) {
+      return res.status(400).json({ error: '请提供来源网页地址' })
+    }
+    let sourceUrl
+    try { sourceUrl = new URL(String(url).trim()) } catch {
+      return res.status(400).json({ error: '网页地址格式错误' })
+    }
+    if (!['http:', 'https:'].includes(sourceUrl.protocol)) {
+      return res.status(400).json({ error: '仅支持 http/https 网页地址' })
+    }
+    const rawList = Array.isArray(imageUrls) ? imageUrls : []
+    if (rawList.length > 1000) {
+      return res.status(400).json({ error: '单次最多导入 1000 张图片' })
+    }
+    const list = rawList
+      .map((item) => {
+        if (typeof item === 'string') return { url: item, originUrl: '', alt: '' }
+        if (item && typeof item === 'object' && typeof item.url === 'string') {
+          return {
+            url: item.url,
+            originUrl: typeof item.originUrl === 'string' ? item.originUrl : '',
+            alt: String(item.alt || '')
+          }
+        }
+        return null
+      })
+      .filter((item) => item && /^https?:\/\//i.test(item.url))
+    if (list.length === 0) {
+      return res.status(400).json({ error: '请选择要导入的图片' })
+    }
+    if (!albumId || !/^[0-9a-fA-F]{24}$/.test(String(albumId))) {
+      return res.status(400).json({ error: '目标相册不存在或不属于你' })
+    }
+    const album = await Album.findOne({ _id: albumId, user: req.user._id })
+    if (!album) {
+      return res.status(400).json({ error: '目标相册不存在或不属于你' })
+    }
+
+    const config = await Config.findOne()
+    const clientIp = req.body.ip && !String(req.body.ip).includes('127.0.0.1')
+      ? String(req.body.ip)
+      : (String(req.ip).includes('::1') || String(req.ip).includes('127.0.0.1')
+        ? (req.body.ip || req.ip)
+        : req.ip)
+    const { ip: ipConfig } = config
+    if (ipConfig?.enabled && (ipConfig.blacklist || []).includes(clientIp)) {
+      return res.status(403).json({ error: 'IP在黑名单中' })
+    }
+
+    // 云端导入默认私有，仅显式传 true 时公开
+    const publicFlag = String(isPublic ?? 'false').toLowerCase() === 'true'
+    const pageSourceUrl = sourceUrl.href
+    const pageSourceTitle = pageTitle ? String(pageTitle).slice(0, 300) : null
+    const task = new ImportTask({
+      name: `云端导入：${pageSourceTitle || sourceUrl.host}`.slice(0, 64),
+      type: 'cloud',
+      createdBy: req.user._id,
+      links: list.map((item) => item.url),
+      meta: {
+        sourceUrl: pageSourceUrl,
+        pageTitle: pageSourceTitle,
+        albumId: String(album._id),
+        albumName: album.name,
+        isPublic: publicFlag,
+        clientIp
+      },
+      results: list.map((item) => ({
+        link: item.url,
+        originUrl: item.originUrl,
+        status: 'pending',
+        alt: item.alt || ''
+      })),
+      progress: { total: list.length, processed: 0, succeeded: 0, failed: 0 }
+    })
+    await task.save()
+    runCloudImportTask(task._id).catch(({ message }) => console.error('云端导入任务执行失败:', message))
+    res.status(201).json({ taskId: task._id, status: task.status, total: list.length })
+  } catch ({ message, status }) {
+    res.status(status || 500).json({ error: message })
+  }
+})
 
 // 推导列表页第 N 页地址：pattern 含 {page} 直接替换，否则第 1 页用原地址，第 N 页拼 /page/N/
 const derivePageUrl = (baseUrl, page, pattern) => {

@@ -99,8 +99,8 @@ router.post('/images', async (req, res) => {
     const pageMath = Math.max(1, parseInt(page))
     const limitMath = Math.max(1, parseInt(limit))
     const skip = (pageMath - 1) * limitMath
-    // 可见性条件：只显示用户公开的图片
-    const visibilityCondition = { isPublic: true }
+    // 可见性条件：只显示用户公开且已通过审核的图片
+    const visibilityCondition = { isPublic: true, status: { $nin: ['pending', 'rejected'] } }
     const query = { ...visibilityCondition }
     if (tags && tags.length > 0) {
       let tagsArray = Array.isArray(tags) ? tags : tags.split(',').map(tag => tag.trim()).filter(tag => tag.length > 0)
@@ -359,7 +359,7 @@ export const pushImageMirrors = async (image, storage, user) => {
 }
 
 // 视频上传：复制文件后走与图片一致的存储源、去重与入库流程
-const uploadVideoToStorage = async ({ file, req, isuser, md5, storage, sourceId, bodyIp, albumId, tags, width, height, duration, format, storageFallback }) => {
+const uploadVideoToStorage = async ({ file, req, isuser, md5, storage, sourceId, bodyIp, albumId, needsReview = false, tags, width, height, duration, format, storageFallback }) => {
   const uploadPath = 'uploads' + storage.local.path
   await checkAndCreateDir(uploadPath)
   const processedFilename = await generateFileName(file, req, isuser, format)
@@ -389,8 +389,9 @@ const uploadVideoToStorage = async ({ file, req, isuser, md5, storage, sourceId,
     user: isuser ? req.user._id : null,
     isPublic,
     album: albumId,
-    status: (albumId && !isuser) ? 'pending' : 'approved',
-    uploaderEmail: (albumId && !isuser) ? (req.body?.email || null) : null,
+    status: needsReview ? 'pending' : 'approved',
+    uploaderEmail: needsReview ? (req.body?.email || (isuser ? req.user?.email : null) || null) : null,
+    reviewSource: needsReview ? (isuser ? 'member' : 'guest') : null,
     width,
     height,
     date: capturedAt,
@@ -450,19 +451,29 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
     if (file.size > upload.maxSize * 1024 * 1024) {
       throw new Error(`文件大小不能超过 ${upload.maxSize}MB`)
     }
-    // 目标相册：登录用户仅限本人相册（zip 队列在提交时已校验过归属，走 trustAlbum 直通）；
-    // 游客上传到相册时由路由层已校验 allowTouristUpload
+    // 目标相册：登录用户上传到本人相册直接归属；他人相册需开启游客上传，
+    // 按游客审核语义进入待审（touristAlbum）。zip 队列提交时已校验过归属，走 trustAlbum 直通
     let albumId = null
+    let touristAlbum = false
     if (req.body?.albumId) {
       if (isuser && !opts.trustAlbum) {
-        const targetAlbum = await Album.findOne({ _id: req.body.albumId, user: req.user._id })
+        const targetAlbum = await Album.findById(req.body.albumId)
         if (targetAlbum) {
-          albumId = targetAlbum._id
+          if (String(targetAlbum.user) === String(req.user._id)) {
+            albumId = targetAlbum._id
+          } else if (targetAlbum.allowTouristUpload) {
+            albumId = targetAlbum._id
+            touristAlbum = true
+          } else {
+            throw new Error('该相册不允许游客上传')
+          }
         }
       } else {
         albumId = req.body.albumId
       }
     }
+    // 非本人相册的上传一律进入审核（游客或登录用户）
+    const needsReview = Boolean(albumId) && (!isuser || touristAlbum)
     // 上传时打标：清洗后随图片入库
     const tags = assertTagsLimit(req.body?.tags)
     const fileExt = path.extname(file.originalname).toLowerCase().slice(1)
@@ -499,13 +510,25 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
     if (existingImage) {
       // 删除上传的图片
       await fs.unlink(file.path)
-      // 秒传命中本人图片时写入相册归属
-      if (albumId && existingImage.user && String(existingImage.user) === String(req.user?._id)) {
+      // 秒传去向：本人图片写入相册归属；他人图片保持原归属不动
+      const ownerIsSubmitter = Boolean(existingImage.user) && String(existingImage.user) === String(req.user?._id)
+      let inTarget = Boolean(albumId) && existingImage.album && String(existingImage.album) === String(albumId)
+      if (albumId && ownerIsSubmitter) {
         existingImage.album = albumId
         await existingImage.save()
+        inTarget = true
+      }
+      let currentAlbumName = null
+      if (!inTarget && existingImage.album) {
+        const oldAlbum = await Album.findById(existingImage.album).select('name').lean()
+        currentAlbumName = oldAlbum?.name || null
       }
       // 返回已上传图片的信息（dedup: 'md5' 供导入队列区分秒传与新入库）
-      return { ...existingImage.toObject(), dedup: 'md5' }
+      return {
+        ...existingImage.toObject(),
+        dedup: 'md5',
+        dedupInfo: { inTarget, ownerIsSubmitter, currentAlbumName }
+      }
     }
     // 感知指纹去重：图片始终计算指纹入库，比对受开关与阈值控制
     let phash = null
@@ -522,11 +545,23 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
           const nearDuplicate = await findPhashDuplicate(phash, threshold)
           if (nearDuplicate) {
             await fs.unlink(file.path)
-            if (albumId && nearDuplicate.user && String(nearDuplicate.user) === String(req.user?._id)) {
+            const ownerIsSubmitter = Boolean(nearDuplicate.user) && String(nearDuplicate.user) === String(req.user?._id)
+            let inTarget = Boolean(albumId) && nearDuplicate.album && String(nearDuplicate.album) === String(albumId)
+            if (albumId && ownerIsSubmitter) {
               nearDuplicate.album = albumId
               await nearDuplicate.save()
+              inTarget = true
             }
-            return { ...nearDuplicate.toObject(), dedup: 'phash' }
+            let currentAlbumName = null
+            if (!inTarget && nearDuplicate.album) {
+              const oldAlbum = await Album.findById(nearDuplicate.album).select('name').lean()
+              currentAlbumName = oldAlbum?.name || null
+            }
+            return {
+              ...nearDuplicate.toObject(),
+              dedup: 'phash',
+              dedupInfo: { inTarget, ownerIsSubmitter, currentAlbumName }
+            }
           }
         } catch {
           // 比对失败时跳过感知判重，上传流程继续
@@ -536,7 +571,7 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
     // 视频文件跳过图片处理链，直接走视频入库流程
     if (isVideo) {
       return uploadVideoToStorage({
-        file, req, isuser, md5, storage, sourceId, bodyIp, albumId, tags,
+        file, req, isuser, md5, storage, sourceId, bodyIp, albumId, needsReview, tags,
         width, height, duration, format, storageFallback: storage.storageFallback
       })
     }
@@ -839,9 +874,10 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
       user: isuser ? req.user._id : null,
       isPublic,
       album: albumId,
-      // 游客上传到相册：进入待审核；其余保持 approved
-      status: (albumId && !isuser) ? 'pending' : 'approved',
-      uploaderEmail: (albumId && !isuser) ? (req.body?.email || null) : null,
+      // 非本人相册的上传（游客或登录用户）进入待审核；本人相册直接通过
+      status: needsReview ? 'pending' : 'approved',
+      uploaderEmail: needsReview ? (req.body?.email || (isuser ? req.user?.email : null) || null) : null,
+      reviewSource: needsReview ? (isuser ? 'member' : 'guest') : null,
       width,
       height,
       date: capturedAt,
@@ -1063,6 +1099,7 @@ const handleZipSubmit = async (req, res, isuser) => {
       isPublic: String(req.body?.isPublic ?? 'true').toLowerCase() !== 'false',
       tags: sanitizeTags(req.body?.tags),
       zipPath: req.file.path,
+      fileName: String(req.file.originalname || ''),
       total: importable.length
     })
     await job.save()
@@ -1101,8 +1138,14 @@ const attachUserIfPresent = async (req, res, next) => {
 
 router.get('/upload/zip/:token', attachUserIfPresent, async (req, res) => {
   try {
+    // 轮询默认保持轻量；终态后前端按需 withLogs=1 拉取条目级日志
+    const withLogs = req.query.withLogs === '1'
     const job = await ZipImportJob.findOne({ token: req.params.token })
-      .select('status total processed counts errors failureReason user tourist createdAt updatedAt')
+      .select(
+        withLogs
+          ? 'status total processed counts errors logs failureReason user tourist createdAt updatedAt'
+          : 'status total processed counts errors failureReason user tourist createdAt updatedAt'
+      )
     if (!job) return res.status(404).json({ error: '导入任务不存在' })
     if (req.user && job.user && String(job.user) !== String(req.user._id)) {
       return res.status(403).json({ error: '无权查看该导入任务' })
@@ -1113,7 +1156,8 @@ router.get('/upload/zip/:token', attachUserIfPresent, async (req, res) => {
       processed: job.processed,
       counts: job.counts,
       errors: job.errors,
-      failureReason: job.failureReason
+      failureReason: job.failureReason,
+      ...(withLogs ? { logs: job.logs || [] } : {})
     })
   } catch ({ message }) {
     res.status(500).json({ error: message })

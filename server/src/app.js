@@ -33,9 +33,10 @@ app.set('trust proxy', false) // default is false
 app.use(requestIP.mw({ attributeName: 'clientIP' }))
 // 中间件
 app.use(cors())
-app.use(express.json())
+// 4mb：网页导入单次可提交约 1000 条 Google 图片 URL（单条约 2.5KB）
+app.use(express.json({ limit: '4mb' }))
 app.use(bodyParser.urlencoded({ extended: true }))
-app.use(bodyParser.json())
+app.use(bodyParser.json({ limit: '4mb' }))
 app.use('/uploads', express.static('uploads', {
   // 文件名含毫秒时间戳不会被覆盖，允许浏览器强缓存一年，灯箱二次打开直接命中本地缓存
   maxAge: '365d',

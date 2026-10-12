@@ -29,9 +29,9 @@ function useMixMenu() {
     const { config, token, user } = userStore;
 
     return routeStore.menus.filter(menu => {
-      // 后台菜单已扁平化为一级项（admin_*），founder 门控按前缀保持原语义
+      // 后台菜单（admin_* 与 admin_grp_* 分组）对 founder 或 admin 角色可见
       if (menu.key === 'admin' || menu.key.startsWith('admin_')) {
-        return !!user?.founder;
+        return !!(user?.founder || user?.role === 'admin');
       }
 
       switch (menu.key) {
@@ -65,9 +65,14 @@ function useMixMenu() {
   }
 
   function getActiveFirstLevelMenuKey() {
-    const [firstLevelRouteName] = selectedKey.value.split('_');
+    const current = selectedKey.value;
+    // 分组后 admin_albums 等二级键按「父级包含该子项」反查一级键，
+    // 兼容 admin_grp_* 分组与普通嵌套路由，替代按 '_' 切分的推导
+    const hit = allMenus.value.find(
+      menu => menu.key === current || Boolean(menu.children?.some(child => child.key === current))
+    );
 
-    setActiveFirstLevelMenuKey(firstLevelRouteName);
+    setActiveFirstLevelMenuKey(hit?.key ?? '');
   }
 
   const isActiveFirstLevelMenuHasChildren = computed(() => {
@@ -99,18 +104,18 @@ function useMixMenu() {
   }
 
   function getActiveSecondLevelMenuKey() {
-    const keys = selectedKey.value.split('_');
+    const current = selectedKey.value;
+    const firstMenu = allMenus.value.find(menu => menu.key === activeFirstLevelMenuKey.value);
+    const hit = firstMenu?.children?.find(
+      child => child.key === current || Boolean(child.children?.some(grand => grand.key === current))
+    );
 
-    if (keys.length < 2) {
+    if (!hit) {
       setActiveSecondLevelMenuKey('');
       return;
     }
 
-    const [firstLevelRouteName, level2SuffixName] = keys;
-
-    const secondLevelRouteName = `${firstLevelRouteName}_${level2SuffixName}`;
-
-    setActiveSecondLevelMenuKey(secondLevelRouteName);
+    setActiveSecondLevelMenuKey(hit.key);
   }
 
   const isActiveSecondLevelMenuHasChildren = computed(() => {

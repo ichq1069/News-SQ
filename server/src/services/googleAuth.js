@@ -71,7 +71,21 @@ const parseNetscape = (text) => {
   return cookies
 }
 
-// 解析粘贴的 Cookie 文本：Netscape cookies.txt 或 JSON 数组/ storageState
+// 浏览器 Cookie 面板/请求头复制的 name=value; name=value 文本：本存储仅服务 Google 相册，默认 .google.com 域（覆盖 photos 等全部子域）
+const parseHeaderString = (text) => {
+  const cookies = []
+  for (const part of String(text).split(/[;\n\r]+/)) {
+    const eq = part.indexOf('=')
+    if (eq <= 0) continue
+    const name = part.slice(0, eq).trim()
+    const value = part.slice(eq + 1).trim()
+    if (!name || !value) continue
+    cookies.push({ name, value, domain: '.google.com', path: '/', secure: true })
+  }
+  return cookies
+}
+
+// 解析粘贴的 Cookie 文本：Netscape cookies.txt、JSON 数组/storageState 或头部串
 export const parseCookieText = (text) => {
   const raw = String(text || '').trim()
   if (!raw) return { cookies: [], error: 'Cookie 内容为空' }
@@ -87,8 +101,10 @@ export const parseCookieText = (text) => {
     cookies = list.map(normalizeJsonCookie).filter(Boolean)
   } else {
     cookies = parseNetscape(raw)
+    // 无制表符时按头部串回退（cookies.txt 依赖制表符结构，不误伤）
+    if (!cookies.length && !raw.includes('\t')) cookies = parseHeaderString(raw)
   }
-  if (!cookies.length) return { cookies: [], error: '未识别到有效 Cookie，请使用 cookies.txt 或 JSON 导出格式' }
+  if (!cookies.length) return { cookies: [], error: '未识别到有效 Cookie，请使用 cookies.txt、JSON 数组或 name=value; 头部串格式' }
   return { cookies, error: '' }
 }
 

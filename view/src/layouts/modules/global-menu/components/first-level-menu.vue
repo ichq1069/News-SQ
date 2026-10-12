@@ -5,13 +5,11 @@ import type { RouteKey } from '@elegant-router/types';
 import { transformColorWithOpacity } from '@sa/color';
 import { SimpleScrollbar } from '@sa/materials';
 import { NBadge } from 'naive-ui';
-import { useReviewStore } from '@/store/modules/review';
+import { getMenuBadge } from '../menuLabel';
 
 defineOptions({
   name: 'FirstLevelMenu'
 });
-
-const reviewStore = useReviewStore();
 
 interface Props {
   menus: App.Global.Menu[];
@@ -81,8 +79,8 @@ function toggleSiderCollapse() {
       >
         {{ label }}
         <NBadge
-          v-if="menuKey === 'admin_albums' && reviewStore.pendingTotal > 0"
-          :value="reviewStore.pendingTotal"
+          v-if="menuKey && getMenuBadge(menuKey)"
+          :value="getMenuBadge(menuKey) || 0"
           :max="99"
           :show="true"
         />

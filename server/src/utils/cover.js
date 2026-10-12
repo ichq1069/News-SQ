@@ -7,7 +7,7 @@ export const attachCoverFallback = async (albums) => {
   if (pending.length === 0) return albums
   const ids = pending.map((album) => album._id)
   const rows = await Image.aggregate([
-    { $match: { album: { $in: ids }, mediaType: { $ne: 'video' } } },
+    { $match: { album: { $in: ids }, mediaType: { $ne: 'video' }, status: { $nin: ['pending', 'rejected'] } } },
     { $addFields: { _sortTime: { $ifNull: ['$date', '$createdAt'] } } },
     { $sort: { _sortTime: -1 } },
     {
