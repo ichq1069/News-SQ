@@ -54,8 +54,27 @@
               <NRadioButton value="web">网页导入</NRadioButton>
               <NRadioButton value="link">链接导入</NRadioButton>
               <NRadioButton value="collect">链接收集</NRadioButton>
+              <NRadioButton value="cloud">云端</NRadioButton>
             </NRadioGroup>
             <NButton size="small" @click="fetchTasks()">刷新</NButton>
+          </div>
+          <div class="cloud-tick-panel">
+            <NSpace align="center" size="small" wrap>
+              <span class="cloud-tick-title">云端入库触发</span>
+              <NTag size="small" :bordered="false" :type="cloudTickInfo?.cloudEnabled ? 'success' : 'warning'">
+                云端密钥 {{ cloudTickInfo ? (cloudTickInfo.cloudEnabled ? '已配置' : '未配置') : '未知' }}
+              </NTag>
+              <span v-if="cloudTickInfo" class="cloud-tick-text">
+                等待 {{ cloudTickInfo.waiting }} · 补录 {{ cloudTickInfo.rechecking || 0 }} · 本轮启动 {{ cloudTickInfo.triggered }}
+              </span>
+              <span v-if="cloudTickInfo?.at" class="cloud-tick-text">最近触发 {{ cloudTickInfo.at }}</span>
+              <NButton size="small" type="primary" :loading="cloudTickLoading" @click="triggerCloudTick">立即触发</NButton>
+            </NSpace>
+            <div v-if="cloudTickError" class="cloud-tick-warn">{{ cloudTickError }}</div>
+            <div v-else-if="cloudTickInfo && !cloudTickInfo.cloudEnabled" class="cloud-tick-warn">
+              服务端未配置 CLOUD_IMPORT_SECRET，触发不会推进任务
+            </div>
+            <div class="cloud-tick-hint">外部 cron：GET /api/parse/cloud-import/tick?secret=&lt;CLOUD_IMPORT_TICK_SECRET&gt;（服务器每分钟调用）</div>
           </div>
           <NSpin :show="tasksLoading">
             <NDataTable
@@ -269,6 +288,11 @@ const detailOpen = ref(false);
 const detailTask = ref<TaskRow | null>(null);
 let detailTimer: ReturnType<typeof setInterval> | null = null;
 
+type CloudTickResult = { cloudEnabled: boolean; waiting: number; rechecking?: number; triggered: number; at?: string };
+const cloudTickInfo = ref<CloudTickResult | null>(null);
+const cloudTickError = ref('');
+const cloudTickLoading = ref(false);
+
 const current = ref(1);
 const pageSize = ref(10);
 const total = ref(0);
@@ -284,15 +308,15 @@ let ipChart: echarts.ECharts | null = null;
 let userChart: echarts.ECharts | null = null;
 
 const taskStatusType = (s: string): 'default' | 'info' | 'success' | 'error' | 'warning' =>
-  ({ pending: 'default', running: 'info', completed: 'success', failed: 'error', cancelled: 'warning' } as Record<string, any>)[s] || 'default';
+  ({ pending: 'default', waiting_cloud: 'warning', running: 'info', completed: 'success', failed: 'error', cancelled: 'warning' } as Record<string, any>)[s] || 'default';
 
 const resultStatusType = (s: string): 'default' | 'info' | 'success' | 'error' | 'warning' =>
   ({ pending: 'default', parsing: 'info', storing: 'info', success: 'success', failed: 'error', skipped: 'warning' } as Record<string, any>)[s] || 'default';
 
 const taskStatusLabel = (s: string) =>
-  ({ pending: '等待中', running: '进行中', completed: '已完成', failed: '失败', cancelled: '已取消' } as Record<string, string>)[s] || s;
+  ({ pending: '等待中', waiting_cloud: '等待云端', running: '进行中', completed: '已完成', failed: '失败', cancelled: '已取消' } as Record<string, string>)[s] || s;
 
-const taskTypeLabel = (t: string) => (t === 'web' ? '网页导入' : t === 'collect' ? '链接收集' : '链接导入');
+const taskTypeLabel = (t: string) => (t === 'web' ? '网页导入' : t === 'collect' ? '链接收集' : t === 'cloud' ? '云端导入' : '链接导入');
 
 const resultStatusLabel = (s: string) =>
   ({ pending: '待处理', parsing: '解析中', storing: '存储中', success: '成功', failed: '失败', skipped: '跳过' } as Record<string, string>)[s] || s;
@@ -577,10 +601,28 @@ const fetchTasks = async (page?: number) => {
   }
 };
 
+const triggerCloudTick = async () => {
+  cloudTickLoading.value = true;
+  cloudTickError.value = '';
+  try {
+    const { data } = await axios.get('/api/parse/cloud-import/tick');
+    cloudTickInfo.value = data;
+    if (!data.cloudEnabled) message.warning('服务端未配置 CLOUD_IMPORT_SECRET');
+  } catch (error: any) {
+    cloudTickError.value = error.response?.data?.error || '触发失败';
+    message.error(cloudTickError.value);
+  } finally {
+    cloudTickLoading.value = false;
+  }
+};
+
 const handleTaskFilter = () => fetchTasks(1);
 
 const handleTabChange = (key: string) => {
-  if (key === 'tasks') fetchTasks();
+  if (key === 'tasks') {
+    fetchTasks();
+    triggerCloudTick();
+  }
   if (key === 'zip') fetchZipImports();
 };
 
@@ -723,6 +765,37 @@ onUnmounted(() => {
   align-items: center;
   gap: 12px;
   margin-bottom: 16px;
+}
+
+.cloud-tick-panel {
+  background: rgba(24, 160, 88, 0.06);
+  border: 1px solid rgba(24, 160, 88, 0.25);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin-bottom: 16px;
+}
+
+.cloud-tick-title {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.cloud-tick-text {
+  font-size: 12px;
+  color: #8b93a3;
+}
+
+.cloud-tick-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #8b93a3;
+  word-break: break-all;
+}
+
+.cloud-tick-warn {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #d03050;
 }
 
 .task-progress-text {

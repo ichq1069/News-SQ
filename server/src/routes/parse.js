@@ -4,7 +4,7 @@ import fs from 'fs/promises'
 import { createWriteStream, existsSync } from 'fs'
 import { Readable } from 'stream'
 import os from 'os'
-import sharp from 'sharp'
+import { createHash } from 'crypto'
 import { auth } from '../middleware/auth.js'
 import { checkRole } from '../middleware/checkRole.js'
 import { checkDailyLimit } from '../middleware/checkDailyLimit.js'
@@ -19,7 +19,7 @@ import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
 import { getVideoMeta } from '../utils/videoMeta.js'
 import { uploadImageToStorage, pushFileToStorage, generateFileName, pushImageMirrors } from './images.js'
 import { cookieHeaderForUrl } from '../services/googleAuth.js'
-import { cloudEnabled, cloudStatus } from '../services/cloudApi.js'
+import { cloudEnabled, cloudQuery, cloudStatus } from '../services/cloudApi.js'
 
 const router = express.Router()
 
@@ -985,9 +985,11 @@ const runWebImportTask = async (taskId) => {
 }
 
 // 云端链接入库单张处理：批内去重 → 来源查重 → 探测下载（只算元数据不入自有存储）→ 直建记录
-const importCloudImage = async ({
+// 直存建档：把云端返回的 R2 链接直接写入图片记录（不下载文件、不本地算内容哈希）。
+// md5/sha1 以链接字符串内容作占位（md5 兼作唯一键兜重），宽高记 0，文件大小取云端 file_size。
+const storeCloudLink = async ({
   r2Url, originUrl = '', alt = '', index, sourceUrl, pageSourceTitle = null,
-  album, publicFlag, clientIp, maxImageBytes, req, seenInBatch
+  album, publicFlag, clientIp, req, seenInBatch, fileSize = 0
 }) => {
   if (seenInBatch.has(r2Url)) {
     return { status: 'skipped', item: { index, url: r2Url, reason: '本批次内重复' } }
@@ -1000,18 +1002,14 @@ const importCloudImage = async ({
       return { status: 'skipped', item: { index, url: r2Url, id: existingByOrigin._id, reason: '来源地址已导入过' } }
     }
   }
-  const tmpPath = path.join(os.tmpdir(), `cloudimp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
   try {
-    const stat = await downloadToFile(r2Url, tmpPath, { maxBytes: maxImageBytes })
-    const md5 = await calculateMD5(tmpPath)
+    const md5 = createHash('md5').update(r2Url).digest('hex')
     const existing = await Image.findOne({ md5 })
     if (existing) {
-      return { status: 'skipped', item: { index, url: r2Url, id: existing._id, reason: '已存在相同图片' } }
+      return { status: 'skipped', item: { index, url: r2Url, id: existing._id, reason: '已存在相同链接' } }
     }
-    const sha1 = await calculateSHA1(tmpPath)
-    const meta = await sharp(tmpPath).metadata()
-    if (!meta.width || !meta.height) throw new Error('无法读取图片尺寸')
-    const ext = mediaExt(r2Url, meta.format, 'jpg')
+    const sha1 = createHash('sha1').update(r2Url).digest('hex')
+    const ext = mediaExt(r2Url, null, 'jpg')
     const baseName = (() => {
       try { return path.basename(new URL(r2Url).pathname) } catch { return '' }
     })()
@@ -1024,10 +1022,10 @@ const importCloudImage = async ({
       md5,
       sha1,
       type: 'cloud',
-      width: meta.width,
-      height: meta.height,
+      width: 0,
+      height: 0,
       ip: clientIp,
-      size: stat.size,
+      size: Number(fileSize) || 0,
       filePath: r2Url,
       user: req.user?._id || null,
       album: album._id,
@@ -1048,17 +1046,77 @@ const importCloudImage = async ({
     // 且 driver 对 E11000 的 code 属性封装不可靠，统一用消息文本判重（与 admin.js 一致）
     const isDup = String(error?.message || '').includes('E11000') || error?.code === 11000
     if (isDup) {
-      return { status: 'skipped', item: { index, url: r2Url, reason: '已存在相同图片（并发导入）' } }
+      return { status: 'skipped', item: { index, url: r2Url, reason: '已存在相同链接（并发导入）' } }
     }
     return { status: 'failed', item: { index, url: r2Url, error: error.message } }
-  } finally {
-    await fs.unlink(tmpPath).catch(() => {})
   }
 }
 
-// 云端批次等待上限与空批次容忍次数：防调度器无限等待僵尸批次
+// 按 results[].status 重算进度：增量入库与补录修正共用
+const recomputeProgress = (task) => {
+  const progress = { total: task.results.length, processed: 0, succeeded: 0, failed: 0 }
+  for (const row of task.results) {
+    if (row.status === 'pending') continue
+    progress.processed += 1
+    if (row.status === 'success') progress.succeeded += 1
+    else if (row.status === 'failed') progress.failed += 1
+  }
+  task.progress = progress
+}
+
+const applyCloudEntryOutcome = (entry, outcome) => {
+  entry.status = outcome.status === 'success' ? 'success' : outcome.status
+  entry.imageId = outcome.item.id || null
+  entry.error = outcome.status === 'failed'
+    ? outcome.item.error
+    : (outcome.status === 'skipped' ? outcome.item.reason : '')
+}
+
+const prepareCloudStoreContext = async (task) => {
+  const meta = task.meta || {}
+  const album = await Album.findOne({ _id: meta.albumId, user: task.createdBy })
+  if (!album) throw new Error('目标相册不存在或不属于你')
+  let sourceUrl
+  try { sourceUrl = new URL(meta.sourceUrl) } catch { throw new Error('来源网页地址无效') }
+  const creator = await User.findById(task.createdBy)
+  if (!creator) throw new Error('未找到执行用户')
+  return { album, sourceUrl, taskReq: { user: creator, body: {}, ip: meta.clientIp || '127.0.0.1' } }
+}
+
+const buildCloudTaskMaps = (tasks) => {
+  const byOrigin = new Map()
+  const byLink = new Map()
+  for (const ct of Array.isArray(tasks) ? tasks : []) {
+    if (ct.original_url) byOrigin.set(String(ct.original_url), ct)
+    if (ct.r2_url) byLink.set(String(ct.r2_url), ct)
+  }
+  return { byOrigin, byLink }
+}
+
+const lookupCloudTask = (maps, entry) => {
+  if (!maps) return null
+  if (entry.originUrl && maps.byOrigin.has(entry.originUrl)) return maps.byOrigin.get(entry.originUrl)
+  if (entry.link && maps.byLink.has(entry.link)) return maps.byLink.get(entry.link)
+  return null
+}
+
+const stayCloudWaiting = async (task) => {
+  if (task.status !== 'waiting_cloud') {
+    task.status = 'waiting_cloud'
+    await task.save()
+  }
+}
+
+const failCloudTask = async (task, error) => {
+  task.status = 'failed'
+  task.meta = { ...(task.meta || {}), error }
+  await task.save()
+}
+
+// 云端批次等待上限、空批次容忍次数与失败补录窗口：防调度器无限等待/复查僵尸批次
 const CLOUD_WAIT_MAX_MS = 48 * 60 * 60 * 1000
 const CLOUD_EMPTY_MAX_CHECKS = 5
+const CLOUD_RECHECK_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 const cloudImportInFlight = new Set()
 
 // 后台执行云端链接入库任务：逐张探测建档并持久化进度，支持取消；并发去重 + 云端等待态
@@ -1073,38 +1131,93 @@ export const runCloudImportTask = async (taskId) => {
   }
 }
 
+// 失败任务补录：按来源地址复查云端存储状态，云端侧重试成功后直存修正（需求 7）
+const recheckFailedCloudTask = async (task) => {
+  const meta = task.meta || {}
+  if (!meta.recheckOnTick || !meta.recheckUntil) return
+  if (new Date(meta.recheckUntil).getTime() < Date.now()) return
+  if (!cloudEnabled()) return
+  const targets = []
+  task.results.forEach((entry, index) => {
+    if (entry.status === 'failed' && entry.originUrl) targets.push({ entry, index })
+  })
+  if (!targets.length) return
+  let ctx
+  try {
+    ctx = await prepareCloudStoreContext(task)
+  } catch {
+    return
+  }
+  const seenInBatch = new Set()
+  for (const { entry, index } of targets) {
+    let query
+    try {
+      query = await cloudQuery(entry.originUrl)
+    } catch {
+      return
+    }
+    if (!query?.stored || !query.r2_url) continue
+    const outcome = await storeCloudLink({
+      r2Url: query.r2_url,
+      originUrl: entry.originUrl,
+      alt: entry.alt || '',
+      index,
+      sourceUrl: ctx.sourceUrl,
+      pageSourceTitle: meta.pageTitle || null,
+      album: ctx.album,
+      publicFlag: meta.isPublic !== false,
+      clientIp: meta.clientIp || '127.0.0.1',
+      req: ctx.taskReq,
+      seenInBatch,
+      fileSize: query.file_size
+    })
+    if (outcome.status === 'failed') continue
+    applyCloudEntryOutcome(entry, outcome)
+  }
+  recomputeProgress(task)
+  if (!task.results.some((entry) => entry.status === 'failed')) {
+    task.status = 'completed'
+    task.meta = { ...meta, recheckOnTick: false }
+    if (task.progress.succeeded >= 1 && meta.sourceUrl) {
+      await LinkEntry.updateOne(
+        { url: meta.sourceUrl },
+        { $set: { status: 'imported', importedAt: new Date() } }
+      ).catch(() => {})
+    }
+  }
+  await task.save()
+}
+
 const executeCloudImportTask = async (taskId) => {
   const task = await ImportTask.findById(taskId)
   if (!task) return
-  if (task.status === 'cancelled') return
+  if (['completed', 'cancelled'].includes(task.status)) return
   const meta = task.meta || {}
 
-  // 等待云端下载完成：入库会真实下载 R2 文件算哈希，云端未完成时执行必然失败。
-  // 有服务端密钥（CLOUD_IMPORT_SECRET）由调度器自动等待；无密钥时置等待态等浏览器 nudge。
+  if (task.status === 'failed') {
+    await recheckFailedCloudTask(task)
+    return
+  }
+
+  let cloudMaps = null
+
+  // 等待块：查询云端批次状态，增量直存已完成项，批次结束时结算（不下载文件）
   if (meta.cloudBatchId && !meta.cloudDone) {
     if (!cloudEnabled()) {
-      if (task.status !== 'waiting_cloud') {
-        task.status = 'waiting_cloud'
-        await task.save()
-      }
+      await stayCloudWaiting(task)
       return
     }
     const waitingSince = meta.waitingSince ? new Date(meta.waitingSince).getTime() : Date.now()
     if (Date.now() - waitingSince > CLOUD_WAIT_MAX_MS) {
-      task.status = 'failed'
-      task.meta = { ...meta, error: '云端批次等待超时' }
-      await task.save()
+      await failCloudTask(task, '云端批次等待超时')
       return
     }
     let stat
     try {
       stat = await cloudStatus(meta.cloudBatchId)
     } catch {
-      // 云端网络抖动：保持等待，下轮再查
-      if (task.status !== 'waiting_cloud') {
-        task.status = 'waiting_cloud'
-        await task.save()
-      }
+      // 云端网络抖动/批次未知：保持等待，下轮再查
+      await stayCloudWaiting(task)
       return
     }
     const total = Number(stat.total) || 0
@@ -1114,9 +1227,7 @@ const executeCloudImportTask = async (taskId) => {
     if (total === 0 && !(Array.isArray(stat.tasks) && stat.tasks.length)) {
       const checks = Number(meta.cloudEmptyChecks) || 0
       if (checks + 1 >= CLOUD_EMPTY_MAX_CHECKS) {
-        task.status = 'failed'
-        task.meta = { ...meta, error: '云端批次无任务记录' }
-        await task.save()
+        await failCloudTask(task, '云端批次无任务记录')
         return
       }
       task.status = 'waiting_cloud'
@@ -1124,63 +1235,118 @@ const executeCloudImportTask = async (taskId) => {
       await task.save()
       return
     }
-    if (pending > 0 || completed + failedCount < total) {
-      if (task.status !== 'waiting_cloud') {
-        task.status = 'waiting_cloud'
-        await task.save()
-      }
+
+    cloudMaps = buildCloudTaskMaps(stat.tasks)
+    let ctx
+    try {
+      ctx = await prepareCloudStoreContext(task)
+    } catch ({ message }) {
+      await failCloudTask(task, message)
       return
     }
-    task.meta = { ...meta, cloudDone: true }
+    const seenInBatch = new Set()
+
+    // 增量直存：云端已完成且本站仍待处理的条目随每轮检查写入相册，进度实时可见
+    for (let i = 0; i < task.results.length; i++) {
+      const fresh = await ImportTask.findById(taskId).select('status').lean()
+      if (!fresh || fresh.status === 'cancelled') return
+      const entry = task.results[i]
+      if (entry.status !== 'pending') continue
+      const cloudTask = lookupCloudTask(cloudMaps, entry)
+      if (!cloudTask || cloudTask.status !== 'completed') continue
+      const outcome = await storeCloudLink({
+        r2Url: cloudTask.r2_url || entry.link,
+        originUrl: entry.originUrl || '',
+        alt: entry.alt || '',
+        index: i,
+        sourceUrl: ctx.sourceUrl,
+        pageSourceTitle: meta.pageTitle || null,
+        album: ctx.album,
+        publicFlag: meta.isPublic !== false,
+        clientIp: meta.clientIp || '127.0.0.1',
+        req: ctx.taskReq,
+        seenInBatch,
+        fileSize: cloudTask.file_size
+      })
+      applyCloudEntryOutcome(entry, outcome)
+      recomputeProgress(task)
+      await task.save()
+    }
+
+    // 云端仍在下载：保持等待态，已入库部分持续可见
+    if (pending > 0 || completed + failedCount < total) {
+      await stayCloudWaiting(task)
+      return
+    }
+
+    // 批次结束：云端失败/缺失任务的待处理条目标记失败（带来源地址的进入补录窗口）；
+    // 云端已完成但本站未存上的留给共同收尾路径继续直存
+    for (let i = 0; i < task.results.length; i++) {
+      const entry = task.results[i]
+      if (entry.status !== 'pending') continue
+      const cloudTask = lookupCloudTask(cloudMaps, entry)
+      if (cloudTask?.status === 'completed') continue
+      entry.status = 'failed'
+      entry.imageId = null
+      entry.error = cloudTask?.error
+        || (cloudTask ? `云端任务状态：${cloudTask.status}` : '云端批次无此任务')
+    }
+    recomputeProgress(task)
+    const hasRecheckable = task.results.some((entry) => entry.status === 'failed' && entry.originUrl)
+    task.meta = {
+      ...meta,
+      cloudDone: true,
+      ...(hasRecheckable
+        ? { recheckOnTick: true, recheckUntil: new Date(Date.now() + CLOUD_RECHECK_WINDOW_MS) }
+        : {})
+    }
     await task.save()
   }
 
   task.status = 'running'
   await task.save()
   try {
-    const config = await Config.findOne()
-    const album = await Album.findOne({ _id: meta.albumId, user: task.createdBy })
-    if (!album) throw new Error('目标相册不存在或不属于你')
-    let sourceUrl
-    try { sourceUrl = new URL(meta.sourceUrl) } catch { throw new Error('来源网页地址无效') }
-    const creator = await User.findById(task.createdBy)
-    if (!creator) throw new Error('未找到执行用户')
-    const maxImageBytes = (config.upload?.maxSize || 5) * 1024 * 1024
-    const taskReq = { user: creator, body: {}, ip: meta.clientIp || '127.0.0.1' }
+    const ctx = await prepareCloudStoreContext(task)
     const seenInBatch = new Set()
 
     for (let i = 0; i < task.results.length; i++) {
       const fresh = await ImportTask.findById(taskId).select('status').lean()
       if (!fresh || fresh.status === 'cancelled') break
       const entry = task.results[i]
-      const outcome = await importCloudImage({
-        r2Url: entry.link,
+      if (entry.status !== 'pending') continue
+      const cloudTask = lookupCloudTask(cloudMaps, entry)
+      const r2Url = cloudTask?.status === 'completed' && cloudTask.r2_url ? cloudTask.r2_url : entry.link
+      const outcome = await storeCloudLink({
+        r2Url,
         originUrl: entry.originUrl || '',
         alt: entry.alt || '',
         index: i,
-        sourceUrl,
+        sourceUrl: ctx.sourceUrl,
         pageSourceTitle: meta.pageTitle || null,
-        album,
+        album: ctx.album,
         publicFlag: meta.isPublic !== false,
         clientIp: meta.clientIp || '127.0.0.1',
-        maxImageBytes,
-        req: taskReq,
-        seenInBatch
+        req: ctx.taskReq,
+        seenInBatch,
+        fileSize: cloudTask?.file_size || 0
       })
-      entry.status = outcome.status === 'success' ? 'success' : outcome.status
-      entry.imageId = outcome.item.id || null
-      entry.error = outcome.status === 'failed'
-        ? outcome.item.error
-        : (outcome.status === 'skipped' ? outcome.item.reason : '')
-      task.progress.processed += 1
-      if (outcome.status === 'success') task.progress.succeeded += 1
-      else if (outcome.status === 'failed') task.progress.failed += 1
+      applyCloudEntryOutcome(entry, outcome)
+      recomputeProgress(task)
       await task.save()
     }
 
     const current = await ImportTask.findById(taskId).select('status').lean()
     if (current?.status !== 'cancelled') {
       task.status = task.progress.failed === 0 ? 'completed' : 'failed'
+      if (task.status === 'failed') {
+        const hasRecheckable = task.results.some((entry) => entry.status === 'failed' && entry.originUrl)
+        task.meta = {
+          ...(task.meta || {}),
+          ...(hasRecheckable
+            ? { recheckOnTick: true, recheckUntil: new Date(Date.now() + CLOUD_RECHECK_WINDOW_MS) }
+            : {})
+        }
+      }
     }
     await task.save()
     if (task.progress.succeeded >= 1 && meta.sourceUrl) {
@@ -1191,14 +1357,12 @@ const executeCloudImportTask = async (taskId) => {
     }
   } catch ({ message }) {
     console.error('云端导入任务失败:', message)
-    task.status = 'failed'
-    task.meta = { ...(task.meta || {}), error: message }
-    await task.save()
+    await failCloudTask(task, message)
   }
 }
 
-// 云端链接入库：云下载完成后把云端返回的 r2 链接清单写入相册（零自有存储副本，管理员）。
-// 携带 cloudBatchId 时建为等待态，由服务端调度器或浏览器 nudge 在云端下载完成后执行
+// 云端链接入库：把云端返回的 r2 链接清单直接存成图片记录（零自有存储副本、不重复下载，管理员）。
+// 携带 cloudBatchId 时建为等待态，由服务端调度器/HTTP 触发或浏览器 nudge 增量直存
 router.post('/cloud-import', auth, checkRole(['admin']), async (req, res) => {
   const { url, imageUrls, albumId, isPublic, pageTitle, cloudBatchId } = req.body || {}
   try {
@@ -1317,6 +1481,27 @@ router.post('/cloud-import/:taskId/cloud-done', auth, checkRole(['admin']), asyn
     res.status(500).json({ error: message })
   }
 })
+
+// 外部定时触发（crontab/宝塔每分钟调用）：推进等待中的云端入库任务。
+// 鉴权二选一：CLOUD_IMPORT_TICK_SECRET（x-tick-secret 头或 ?secret= 参数），或管理员 Bearer
+const tickOrAdmin = (req, res, next) => {
+  const tickSecret = (process.env.CLOUD_IMPORT_TICK_SECRET || '').trim()
+  const provided = String(req.headers['x-tick-secret'] || req.query.secret || '')
+  if (tickSecret && provided === tickSecret) return next()
+  auth(req, res, () => checkRole(['admin'])(req, res, next))
+}
+
+const handleCloudImportTick = async (req, res) => {
+  try {
+    const { runCloudImportWaitingOnce } = await import('../services/cloudImportScheduler.js')
+    const result = await runCloudImportWaitingOnce({ background: true })
+    res.json({ ...result, at: new Date().toISOString() })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+}
+router.get('/cloud-import/tick', tickOrAdmin, handleCloudImportTick)
+router.post('/cloud-import/tick', tickOrAdmin, handleCloudImportTick)
 
 // 推导列表页第 N 页地址：pattern 含 {page} 直接替换，否则第 1 页用原地址，第 N 页拼 /page/N/
 const derivePageUrl = (baseUrl, page, pattern) => {

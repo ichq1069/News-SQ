@@ -2317,7 +2317,7 @@ router.get('/import-batch', auth, checkRole(['admin']), async (req, res) => {
   try {
     const page = Math.max(1, parseInt(req.query.page) || 1)
     const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 20))
-    const type = ['link', 'web', 'collect'].includes(req.query.type) ? req.query.type : null
+    const type = ['link', 'web', 'collect', 'cloud'].includes(req.query.type) ? req.query.type : null
     const query = { deletedAt: null, ...(type ? { type } : {}) }
     const [tasks, total] = await Promise.all([
       ImportTask.find(query)

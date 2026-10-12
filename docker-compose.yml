@@ -26,6 +26,7 @@ services:
       - PARSE_BASE_URL=http://parse-video:8080
       - CLOUD_IMPORT_SECRET=${CLOUD_IMPORT_SECRET:-}
       - CLOUD_IMPORT_BASE=${CLOUD_IMPORT_BASE:-}
+      - CLOUD_IMPORT_TICK_SECRET=${CLOUD_IMPORT_TICK_SECRET:-}
     expose:
       - 25519
   mongodb:

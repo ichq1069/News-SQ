@@ -4,28 +4,44 @@ import { cloudEnabled } from './cloudApi.js'
 let timer = null
 const inFlight = new Set()
 
-// 执行一轮等待云端的入库任务：有服务端密钥时自动检查云端批次并推进
-export const runCloudImportWaitingOnce = async () => {
-  if (!cloudEnabled()) return 0
-  const tasks = await ImportTask.find({
-    type: 'cloud',
-    status: 'waiting_cloud',
-    'meta.cloudBatchId': { $exists: true }
-  }).select('_id').limit(20).lean()
-  let started = 0
+// 推进一轮云端入库任务（等待态增量直存 + 失败项补录复查）：
+// - background=false（内置定时器）：串行 await 执行完再返回
+// - background=true（HTTP 触发接口）：立即返回，执行转入后台，由 inFlight 去重防重复
+export const runCloudImportWaitingOnce = async ({ background = false } = {}) => {
+  if (!cloudEnabled()) return { cloudEnabled: false, waiting: 0, triggered: 0 }
+  const [waitingTasks, recheckTasks] = await Promise.all([
+    ImportTask.find({
+      type: 'cloud',
+      status: 'waiting_cloud',
+      'meta.cloudBatchId': { $exists: true }
+    }).select('_id').limit(15).lean(),
+    ImportTask.find({
+      type: 'cloud',
+      status: 'failed',
+      'meta.recheckOnTick': true,
+      'meta.recheckUntil': { $gt: new Date() }
+    }).select('_id').limit(5).lean()
+  ])
+  const tasks = [...waitingTasks, ...recheckTasks]
+  let triggered = 0
   for (const t of tasks) {
     const key = String(t._id)
     if (inFlight.has(key)) continue
     inFlight.add(key)
-    try {
-      const { runCloudImportTask } = await import('../routes/parse.js')
-      await runCloudImportTask(t._id).catch(({ message }) => console.error('云端导入等待推进失败:', message))
-      started += 1
-    } finally {
-      inFlight.delete(key)
-    }
+    const run = (async () => {
+      try {
+        const { runCloudImportTask } = await import('../routes/parse.js')
+        await runCloudImportTask(t._id)
+      } catch ({ message }) {
+        console.error('云端导入等待推进失败:', message)
+      } finally {
+        inFlight.delete(key)
+      }
+    })()
+    triggered += 1
+    if (!background) await run
   }
-  return started
+  return { cloudEnabled: true, waiting: waitingTasks.length, rechecking: recheckTasks.length, triggered }
 }
 
 export const startCloudImportScheduler = () => {
