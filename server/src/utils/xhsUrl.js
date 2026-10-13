@@ -4,6 +4,12 @@
 
 const SENSITIVE_PARAM_RE = /^(sign|sig|token|timestamp|expires|auth|key|signature|policy|security-token)$/i
 
+// XHS 图片路径段：/notes_pre_post/{id}!ext 或 /note_pre_post_uhdr/{id}!ext
+// 签名 URL（sns-webpic-qc.xhscdn.com/日期/hash/notes_pre_post/{id}）会过期，
+// 提取该段可拼接为无签名的 ci.xiaohongshu.com 直连形式（实测 200 可访问）
+const XHS_CDN_SEGMENT_RE = /\/(notes_pre_post|note_pre_post_uhdr)\/([A-Za-z0-9]+(?:![^/?#]*)?)/
+const XHS_CDN_HOST_RE = /(^|\.)xhscdn\.com$|(^|\.)xiaohongshu\.com$/
+
 export const sanitizeImageUrl = (raw) => {
   const url = String(raw || '').trim()
   if (!url) return ''
@@ -21,8 +27,14 @@ export const sanitizeImageUrl = (raw) => {
       kept.push(`${key}=${value}`)
     }
   }
+  const query = kept.length ? `?${kept.join('&')}` : ''
+  // XHS CDN 规范化：路径含 notes_pre_post 段时重写为 ci.xiaohongshu.com 直连
+  const segment = parsed.pathname.match(XHS_CDN_SEGMENT_RE)
+  if (segment && XHS_CDN_HOST_RE.test(parsed.hostname)) {
+    return `https://ci.xiaohongshu.com${segment[0]}${query}`
+  }
   const base = `${parsed.protocol}//${parsed.host}${parsed.pathname}`
-  return kept.length ? `${base}?${kept.join('&')}` : base
+  return query ? `${base}${query}` : base
 }
 
 // 从用户主页 URL 提取 XHS user_id（path 最后一段），用于增量记录的稳定键

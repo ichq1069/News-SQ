@@ -118,3 +118,27 @@
 1. WHEN 非管理员用户请求小红书导入接口, THE 系统 SHALL 拒绝并返回 401/403
 2. WHEN 管理员调用导入接口, THE 系统 SHALL 校验 `XHS_SERVICE_TOKEN` 并携带至 XHS 服务请求
 3. WHEN XHS 服务地址为内网地址, THE 系统 SHALL 仅从 STB 后端发起调用，前端不直接访问 XHS 服务
+
+### Requirement 10: 短链解析
+
+**User Story:** AS 管理员, I want 粘贴小红书分享短链（xhslink.cn/xhslink.com）也能导入, so that 我可以直接从 App 分享面板复制链接使用。
+
+#### Acceptance Criteria
+
+1. WHEN 管理员提交 xhslink.cn/xhslink.com 短链, THE 系统 SHALL 先 HTTP 跟随重定向解析出真实笔记/主页 URL 再调用 XHS 服务
+2. WHEN 短链解析超时（>8s）, THE 系统 SHALL 返回"短链解析超时，请直接使用完整链接"错误
+3. WHEN 短链指向的最终 URL 为笔记页, THE 系统 SHALL 按笔记流程处理；为主页页则按主页流程处理
+4. WHEN 短链域名不属于 xhslink.cn/xhslink.com, THE 系统 SHALL 按普通 URL 处理
+
+### Requirement 11: 主动推送到 STB
+
+**User Story:** AS 管理员, I want XHS 服务爬取完成后主动将笔记推送到 STB, so that 我无需手动拉取，内容自动进入 STB 相册。
+
+#### Acceptance Criteria
+
+1. WHEN XHS 服务完成一次笔记爬取, THE XHS 服务 SHALL 将规范化笔记数据 POST 到 STB 的推送接收端点
+2. WHEN STB 接收推送, THE 系统 SHALL 验证 `XHS_PUSH_SECRET` 环境变量配置的密钥，未配置则拒绝推送
+3. WHEN 推送数据校验通过, THE 系统 SHALL 将笔记图片以直链模式导入指定相册（相册名由推送方指定或默认按作者名）
+4. WHEN STB 管理员在导入界面点击"推送导入", THE 系统 SHALL 通过 STB 后端调用 XHS 服务的推送端点，触发爬取+推送流程
+5. WHEN XHS 推送端点未配置 STB 地址, THE 系统 SHALL 返回"STB 推送地址未配置"错误
+6. WHEN 推送图片 md5 已存在, THE 系统 SHALL 跳过并计入"已存在"统计

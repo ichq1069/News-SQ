@@ -1861,12 +1861,12 @@ const storeXhsBackup = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, 
     } catch { return 'jpg' }
   })()
   const filename = `xhs_${Date.now().toString(36)}_${index}.${ext}`
-  const relDir = `uploads/temp`
-  const tempPath = path.join(relDir, filename)
-  await fs.mkdir(relDir, { recursive: true })
+  const uploadPath = `uploads${storage.local?.path || '/'}`
+  // 写入 uploadPath（pushFileToStorage 的 R2/OSS 等从该路径读取）
+  const tempPath = path.join(uploadPath, filename)
+  await fs.mkdir(uploadPath, { recursive: true })
   await fs.writeFile(tempPath, buf)
   try {
-    const uploadPath = `uploads${storage.local?.path || '/'}`
     const { url, filePath } = await pushFileToStorage({
       storage, processedPath: tempPath, processedFilename: filename, uploadPath, user: req.user
     })
@@ -2201,8 +2201,8 @@ router.post('/xhs-import/receive', async (req, res) => {
       album = await findOrCreateAlbum(owner._id, fallbackName)
     }
 
-    // 构造伪 req 供 storeXhsLink 使用（需要 ip 和 user）
-    const pseudoReq = { ip: req.ip || '', user: { _id: owner._id } }
+    // 构造伪 req 供 storeXhsBackup 使用（需要 ip 和 user）
+    const pseudoReq = { ip: req.ip || '', user: owner }
 
     const seenInBatch = new Set()
     let created = 0
@@ -2229,7 +2229,7 @@ router.post('/xhs-import/receive', async (req, res) => {
         seenInBatch.add(imageUrl)
         let outcome
         try {
-          outcome = await storeXhsLink({
+          outcome = await storeXhsBackup({
             imageUrl, album, req: pseudoReq, tags: noteTags,
             noteTitle: note.title, noteUrl: note.note_url, index
           })
@@ -2240,6 +2240,8 @@ router.post('/xhs-import/receive', async (req, res) => {
         else if (outcome.status === 'skipped') skipped += 1
         else failed += 1
         index += 1
+        // 下载间隔，降低风控风险
+        await new Promise(r => setTimeout(r, 600))
       }
     }
 

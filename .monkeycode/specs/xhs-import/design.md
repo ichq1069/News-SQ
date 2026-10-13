@@ -129,3 +129,61 @@ storageSourceId: String  // 指向 Config.storage.sources[].id
 [^4]: 当前工作区 `/tmp/opencode/XHS_ALL_IN_ONE/backend/app/adapters/xhs/pc_api_adapter.py` 适配层
 [^5]: 当前工作区 `/workspace/.monkeycode/specs/per-user-multi-storage/design.md` 存储源复用
 [^6]: 当前工作区 `/workspace/server/src/routes/parse.js:1366` cloud-import 路由先例
+
+## 短链解析（Requirement 10）
+
+小红书 App 分享产出 `https://xhslink.cn/o/xxx` 短链，SDK 的 `get_note_info` 取 `path.split("/")[-1]` 当 note_id，短链最后一段是分享码而非真实 note_id，导致 502。
+
+**修复位置**：STB 侧（`services/xhsClient.js`），在调 XHS 前 expand：
+
+1. `classifyXhsUrl` 识别短链域名 `xhslink.cn` / `xhslink.com`（`/o/` 或任意 path）
+2. 新增 `expandXhsShortUrl(url)`：`fetch(url, { redirect: 'follow', timeout: 8s })`，从响应 HTML 提取 `https://www.xiaohongshu.com/explore/{note_id}?...` 或 `/user/profile/{user_id}?...`
+3. `resolveNote` / `resolveUserPage` 调用前先 expand，classify 结果以 expand 后的 URL 为准
+
+## 主动推送（Requirement 11）
+
+XHS 服务侧新增推送端点，STB 侧新增接收端点。数据流：
+
+```
+管理员点击"推送导入"
+  → STB 前端 POST /api/parse/xhs-import/push { url, kind }
+  → STB 后端调 XHS POST /api/platforms/xhs/push { account_id, url, stb_base_url, stb_push_secret }
+  → XHS 爬取笔记（复用 get_note_info / get_user_notes_page）
+  → XHS POST {stb_base_url}/api/parse/xhs-import/receive { notes, album_name, secret }
+  → STB 接收端验证 secret，直链入库目标相册
+  → XHS 返回推送结果给 STB
+  → STB 返回给前端
+```
+
+### XHS 侧新端点
+
+```
+POST /api/platforms/xhs/push
+Body: { account_id, url, stb_base_url, stb_push_secret, album_name?, incremental? }
+Resp: { pushed: number, skipped: number, failed: number, notes: NormalizedNote[] }
+```
+
+实现：复用 `pc_api_adapter.get_note_info` / `get_user_notes_page`，对每个 note POST 到 STB receive 端点。STB 地址从请求体传入（XHS 无 STB env 依赖，解耦部署）。
+
+### STB 侧新端点
+
+```
+POST /api/parse/xhs-import/push      // 前端触发，代理调 XHS push
+Body: { url, kind, albumId?, albumName? }
+
+POST /api/parse/xhs-import/receive   // XHS 推送接收，无 auth，验证 XHS_PUSH_SECRET
+Body: { notes: NormalizedNote[], album_name?, album_id?, secret }
+Resp: { created, skipped, failed, album_id }
+```
+
+`receive` 端点复用 `commit` 的入库逻辑（`sanitizeNoteImages` + `pushFileToStorage` 直链模式 + `findOrCreateAlbum`），区别在于无 JWT auth，改用 `XHS_PUSH_SECRET` 环境变量校验。
+
+### 环境变量
+
+| 变量 | 用途 |
+| --- | --- |
+| `XHS_API_BASE` | XHS 服务地址 |
+| `XHS_SERVICE_TOKEN` / `XHS_SERVICE_USERNAME` / `XHS_SERVICE_PASSWORD` | XHS 服务账号 |
+| `XHS_ACCOUNT_ID` | 小红书账号 ID |
+| `XHS_PUSH_SECRET` | STB 接收推送的密钥（XHS 推送时带上） |
+| `STB_BASE_URL` | XHS 推送时的 STB 地址（STB 后端可自动推导） |
