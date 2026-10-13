@@ -52,7 +52,7 @@
           <NButton style="margin-right: 10px;" @click="openCoverSelect">选择封面</NButton>
           <NButton v-if="album.coverImage" type="error" @click="removeCover">移除封面</NButton>
           <div v-if="album.coverImage || album.coverFallback" class="cover-preview">
-            <img :src="resolveImageUrl(userStore.config?.site?.url, (album.coverImage || album.coverFallback)?.thumb)" alt="封面" />
+            <img :src="resolveImageUrl(userStore.config?.site?.url, (album.coverImage || album.coverFallback)?.thumb || (album.coverImage || album.coverFallback)?.url)" alt="封面" />
           </div>
         </div>
 
@@ -123,7 +123,7 @@
             :class="{ 'is-selected': selectedIds.includes(image._id) }"
             @click="toggleSelect(image)"
           >
-            <img :src="resolveImageUrl(userStore.config?.site?.url, image.thumb)" :alt="image.filename" loading="lazy" />
+            <img :src="resolveImageUrl(userStore.config?.site?.url, image.thumb || image.url)" :alt="image.filename" loading="lazy" />
             <span v-if="album.coverImage?._id === image._id" class="cell-badge">封面</span>
             <span v-if="image.isPublic === false" class="cell-private">私密</span>
             <span v-if="selectedIds.includes(image._id)" class="cell-check">✓</span>
@@ -146,7 +146,7 @@
         <NEmpty v-if="coverImages.length === 0 && !loadingCoverImages" description="暂无图片可选" />
         <div v-else class="cover-select-grid">
           <div v-for="image in coverImages" :key="image._id" class="cover-select-item" @click="pickCover(image)">
-            <img :src="resolveImageUrl(userStore.config?.site?.url, image.thumb)" :alt="image.filename" />
+            <img :src="resolveImageUrl(userStore.config?.site?.url, image.thumb || image.url)" :alt="image.filename" />
             <p class="cover-select-name">{{ image.filename }}</p>
           </div>
         </div>
@@ -181,8 +181,8 @@ interface AlbumDetail {
   name: string;
   permission?: string;
   allowTouristUpload?: boolean;
-  coverImage?: { _id: string; thumb?: string } | null;
-  coverFallback?: { thumb?: string } | null;
+  coverImage?: { _id: string; thumb?: string; url?: string } | null;
+  coverFallback?: { thumb?: string; url?: string } | null;
   whitelist?: AlbumUser[];
   [key: string]: any;
 }
@@ -191,6 +191,7 @@ interface AlbumImage {
   _id: string;
   filename?: string;
   thumb?: string;
+  url?: string;
   isPublic?: boolean;
   [key: string]: any;
 }
