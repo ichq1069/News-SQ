@@ -694,9 +694,24 @@ const retryCloudTask = async (id: string) => {
   if (retryingId.value) return;
   retryingId.value = id;
   try {
-    const { data } = await axios.post(`/api/parse/cloud-import/${id}/retry-recheck`);
-    const p = data.progress || {};
-    if (data.status === 'completed') {
+    // 409=补录一轮正在后台执行（调度轮询或上一次点击未返回），自动等待后重试
+    let data: any = null;
+    let waited = false;
+    for (let i = 0; i < 24; i += 1) {
+      try {
+        ({ data } = await axios.post(`/api/parse/cloud-import/${id}/retry-recheck`));
+        break;
+      } catch (error: any) {
+        if (error.response?.status !== 409 || i === 23) throw error;
+        if (!waited) {
+          message.info('补录正在后台执行，自动等待结果…');
+          waited = true;
+        }
+        await new Promise((r) => setTimeout(r, 2500));
+      }
+    }
+    const p = data?.progress || {};
+    if (data?.status === 'completed') {
       message.success(`补录完成：成功 ${p.succeeded || 0} 张`);
     } else {
       message.warning(`补录一轮结束：成功 ${p.succeeded || 0} 张，仍有失败 ${p.failed || 0} 张，窗口内将自动继续`);

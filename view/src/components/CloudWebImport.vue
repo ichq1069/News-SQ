@@ -644,11 +644,19 @@ const retryRecheck = async (taskId) => {
   if (!taskId || retrying.value) return null
   retrying.value = true
   try {
-    const resp = await fetch(`/api/parse/cloud-import/${taskId}/retry-recheck`, {
-      method: 'POST',
-      headers: authHeaders()
-    })
-    const data = await resp.json().catch(() => ({}))
+    let resp
+    let data
+    // 409=补录一轮正在后台执行（调度轮询或上一次点击未返回），自动等待后重试
+    for (let i = 0; i < 24; i += 1) {
+      resp = await fetch(`/api/parse/cloud-import/${taskId}/retry-recheck`, {
+        method: 'POST',
+        headers: authHeaders()
+      })
+      data = await resp.json().catch(() => ({}))
+      if (resp.status !== 409) break
+      if (i === 0) message.info('补录正在后台执行，自动等待结果…')
+      await new Promise((r) => setTimeout(r, 2500))
+    }
     if (!resp.ok) throw new Error(data.error || '补录重试失败')
     const p = data.progress || {}
     if (data.status === 'completed') {
