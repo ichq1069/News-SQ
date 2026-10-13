@@ -57,7 +57,15 @@
     <NSpin :show="loading">
       <NTabs v-model:value="activeTab" type="line" class="tabs">
         <NTabPane name="images" tab="图片列表">
+          <div class="view-bar">
+            <NRadioGroup v-model:value="viewMode" size="small">
+              <NRadioButton value="table" label="表格" />
+              <NRadioButton value="grid" label="网格" />
+            </NRadioGroup>
+            <span v-if="viewMode === 'grid'" class="batch-hint">已选 {{ checkedRowKeys.length }} 张</span>
+          </div>
           <NDataTable
+            v-if="viewMode === 'table'"
             remote
             :columns="columns"
             :data="images"
@@ -66,6 +74,28 @@
             :scroll-x="2400"
             size="small"
           />
+          <div v-else class="image-grid">
+            <div
+              v-for="row in images"
+              :key="row._id"
+              class="grid-card card-hover"
+              :class="{ selected: checkedRowKeys.includes(row._id) }"
+              @click="toggleRowChecked(row._id)"
+            >
+              <div class="grid-thumb">
+                <img :src="gridImageSrc(row)" loading="lazy" referrerpolicy="no-referrer" alt="" />
+                <NCheckbox
+                  class="grid-check"
+                  :checked="checkedRowKeys.includes(row._id)"
+                  @update:checked="toggleRowChecked(row._id)"
+                  @click.stop
+                />
+              </div>
+              <div class="grid-meta" :title="row.name">
+                <span class="grid-name">{{ row.name }}</span>
+              </div>
+            </div>
+          </div>
           <div class="pagination">
             <NPagination
               v-model:page="current"
@@ -113,7 +143,7 @@
 
 <script setup lang="tsx">
 import { computed, h, onMounted, ref } from 'vue';
-import { NButton, NTag, NImage, NDropdown } from 'naive-ui';
+import { NButton, NTag, NImage, NDropdown, NCheckbox, NRadioButton, NRadioGroup } from 'naive-ui';
 import type { FormInst, FormRules, DataTableColumns } from 'naive-ui';
 import { Image as AImage } from 'ant-design-vue';
 import axios from '@/stores/axios';
@@ -231,6 +261,18 @@ const pushNotionBusyId = ref<string | null>(null);
 const exportingLinks = ref(false);
 const exportingZip = ref(false);
 const checkedRowKeys = ref<string[]>([]);
+const viewMode = ref<'table' | 'grid'>('table');
+
+const toggleRowChecked = (id: string) => {
+  const index = checkedRowKeys.value.indexOf(id);
+  if (index >= 0) {
+    checkedRowKeys.value.splice(index, 1);
+  } else {
+    checkedRowKeys.value.push(id);
+  }
+};
+
+const gridImageSrc = (row: ImageRow) => resolveImageUrl(userStore.config?.site?.url, row.thumb || row.url) || '';
 const batchPushing = ref(false);
 const batchResult = ref<any>(null);
 const batchResultOpen = ref(false);
@@ -751,6 +793,65 @@ onMounted(() => {
 
 .tabs {
   margin-bottom: 16px;
+}
+
+.view-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.image-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px;
+}
+
+.grid-card {
+  border: 1px solid rgba(128, 128, 128, 0.25);
+  border-radius: 6px;
+  overflow: hidden;
+  cursor: pointer;
+  background: rgb(var(--container-bg-color));
+}
+
+.grid-card.selected {
+  border-color: rgb(var(--primary-color));
+}
+
+.grid-thumb {
+  position: relative;
+  aspect-ratio: 1;
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.grid-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.grid-check {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.grid-meta {
+  padding: 6px 8px;
+}
+
+.grid-name {
+  display: block;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pagination {

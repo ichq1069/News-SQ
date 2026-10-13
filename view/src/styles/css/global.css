@@ -13,3 +13,17 @@ html {
   overflow-x: hidden;
   color: rgb(var(--base-text-color));
 }
+
+/* XHS-aligned card hover: lift + primary border + soft blue shadow */
+.card-hover {
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.card-hover:hover {
+  transform: translateY(-2px);
+  border-color: rgb(var(--primary-color));
+  box-shadow: 0 4px 16px rgba(22, 104, 220, 0.12);
+}

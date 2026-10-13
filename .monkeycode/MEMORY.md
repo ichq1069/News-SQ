@@ -143,3 +143,15 @@ Entries discovered by the Agent during task execution should follow this format:
   - Playwright addCookies：url 与 path 互斥（同时给报 either url or path），domain 形态必须带 path；粘贴 Cookie 统一经 `parseCookieText` 归一（server/src/services/googleAuth.js），域名过滤要兼容仅带 url 形态的 Cookie
   - 未登录访问 photos.google.com 约 7s 后被 JS 跳到 www.google.com/photos/about，登录态校验必须等跳转落定、以最终 hostname==photos.google.com 为准，2.5s 内判定会把假 Cookie 误判成有效
   - 本环境访问 accounts.google.com 不稳定（goto 30s 超时或表单不渲染），账密登录只做如实报错的兜底，主路径是 Cookie 导入；回归脚本 /tmp/opencode/{test_gauth_e2e.mjs,ui_preview.mjs,cookie_echo_server.mjs}（回显服务 8098）
+
+[Project Knowledge Entry]
+- Date: 2026-10-13
+- Context: Discovered by Agent while 实现 XHS 接入 r2-down 并部署 STB 前端
+- Category: Troubleshooting & Debugging / Build Methods
+- Instructions:
+  - r2-down（Cloudflare Worker）无法直连小红书 CDN：xhscdn 拦截 CF 出口 IP，submit 返回「未从该网页解析到图片」；解法是 XHS 先本地落盘，再以 `PUBLIC_MEDIA_BASE/api/files/media/{file}`（默认 https://xhs-down.wo58.cn）公网 URL 提交 r2-down，实测可转存并 query 回真实 R2 链接
+  - r2-down API：全端点 `?secret=` query 鉴权；路径已含 `?` 时拼接密钥必须用 `&`，否则 401 被误判为密钥无效；`/api/query` 按来源 URL 换真实 R2 链接（submit 返回的 r2_url 对已存储对象名不一致）
+  - XHS systemd 环境：`xhs-all-in-one` drop-in 目录 `/etc/systemd/system/xhs-all-in-one.service.d/`（不存在需 mkdir -p）；CLOUD_IMPORT_SECRET 取自 /opt/stb/.env（与 STB 云下载共用）
+  - STB 生产镜像 Dockerfile.slim 使用「本地预构建前端」：`pnpm build` 产物在 `server/public`，镜像只 COPY `server/`（不含 view 构建）；只 scp view/src 改动会导致镜像内前端还是旧版
+  - 正确部署包 = `view/src` 改动 + `/workspace/server/public`（`tar -C server public`）一起 scp 到 /opt/stb，再 `rm -f .deploy_state && bash remote-deploy.sh && docker compose up -d --force-recreate app`
+  - remote-deploy 的 playwright chromium 层在 COPY server 变更后会缓存失效（重新下载 191MB，约 8 分钟）；compose up 后立刻 curl 可能 000（容器未就绪），需 sleep 数秒复验

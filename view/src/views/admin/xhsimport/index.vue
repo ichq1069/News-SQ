@@ -39,7 +39,7 @@
           </NSpace>
 
           <div class="notes-grid">
-            <div v-for="note in notes" :key="note.note_id" class="note-card">
+            <div v-for="note in notes" :key="note.note_id" class="note-card card-hover">
               <div class="note-header">
                 <NCheckbox
                   :checked="isNoteChecked(note)"
@@ -53,11 +53,11 @@
                 <div
                   v-for="(img, imgIdx) in note.image_urls"
                   :key="img"
-                  class="img-cell"
+                  class="img-cell card-hover"
                   :class="{ checked: isImageChecked(img) }"
                   @click="toggleImage(img)"
                 >
-                  <img :src="img" :alt="`${note.title}_${imgIdx}`" loading="lazy" />
+                  <img :src="img" :alt="`${note.title}_${imgIdx}`" loading="lazy" referrerpolicy="no-referrer" />
                   <NCheckbox
                     :checked="isImageChecked(img)"
                     class="img-check"

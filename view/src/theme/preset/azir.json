@@ -5,9 +5,9 @@
   "version": "1.0.1",
   "themeScheme": "light",
   "recommendColor": true,
-  "themeColor": "#78a878",
+  "themeColor": "#1668dc",
   "otherColor": {
-    "info": "#89b989",
+    "info": "#1668dc",
     "success": "#99c299",
     "warning": "#d4bb9d",
     "error": "#c49a9a"
@@ -17,7 +17,7 @@
     "light": {
       "colors": {
         "container": "rgb(255, 255, 255)",
-        "layout": "rgb(247, 250, 252)",
+        "layout": "rgb(245, 245, 245)",
         "inverted": "rgb(0, 20, 40)",
         "base-text": "rgb(31, 31, 31)"
       },
@@ -29,9 +29,9 @@
     },
     "dark": {
       "colors": {
-        "container": "rgb(28, 28, 28)",
-        "layout": "rgb(18, 18, 18)",
-        "base-text": "rgb(224, 224, 224)"
+        "container": "rgb(31, 31, 31)",
+        "layout": "rgb(20, 20, 20)",
+        "base-text": "rgb(220, 220, 220)"
       }
     }
   },
