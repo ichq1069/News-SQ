@@ -1264,14 +1264,13 @@ router.post('/notifications/read-all', auth, checkRole(['admin']), async (req, r
 router.post('/users/search', auth, checkRole(['admin']), async (req, res) => {
   try {
     const { username } = req.body
-    if (!username) {
-      return res.json({ users: [] })
-    }
-    // 查询用户
-    const users = await User.find(
-      { username: { $regex: username, $options: 'i' } },
-      'username _id'
-    ).limit(10)
+    const query = username
+      ? { username: { $regex: String(username), $options: 'i' } }
+      : {}
+    // 空搜索时返回最近注册的一批用户，供下拉直接选择
+    const users = await User.find(query, 'username _id')
+      .sort({ createdAt: -1 })
+      .limit(50)
     const formattedUsers = users.map(user => ({
       value: user._id,
       label: user.username

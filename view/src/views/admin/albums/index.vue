@@ -294,8 +294,9 @@
           <NSelect
             v-model:value="albumForm.userId"
             filterable
+            remote
             clearable
-            placeholder="请选择用户"
+            placeholder="可直接下拉选择，或输入搜索"
             :options="userOptions"
             :loading="userSearchLoading"
             @search="searchUser"
@@ -1510,12 +1511,11 @@ const onPageSizeChange = () => {
   fetchAlbums();
 };
 
-const searchUser = async (value: string) => {
-  if (!value) return;
+const loadUserOptions = async (keyword = '') => {
   userSearchLoading.value = true;
   try {
-    const { data } = await axios.post('/api/admin/users/search', qs.stringify({ username: value }));
-    // 服务端返回 {value,label}（admin /users/search 契约），此前误按 username/_id 映射导致选项恒空
+    const { data } = await axios.post('/api/admin/users/search', qs.stringify({ username: keyword }));
+    // 服务端返回 {value,label}（admin /users/search 契约）
     userOptions.value = (data.users || []).map((u: { value: string; label: string }) => ({
       label: u.label,
       value: u.value
@@ -1525,6 +1525,10 @@ const searchUser = async (value: string) => {
   } finally {
     userSearchLoading.value = false;
   }
+};
+
+const searchUser = async (value: string) => {
+  await loadUserOptions(value || '');
 };
 
 const showCreateModal = () => {
@@ -1542,7 +1546,8 @@ const showCreateModal = () => {
   };
   clearPassword.value = false;
   editCover.value = null;
-  userOptions.value = [];
+  // 预加载用户列表，打开即可直接下拉选择
+  loadUserOptions();
   modalVisible.value = true;
 };
 
