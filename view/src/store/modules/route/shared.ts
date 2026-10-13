@@ -120,7 +120,7 @@ export const ADMIN_MENU_GROUPS = [
     key: 'admin_grp_content',
     label: '内容管理',
     icon: 'mdi:folder-outline',
-    members: ['admin_albums', 'admin_images', 'admin_links']
+    members: ['admin_albums', 'admin_images', 'admin_links', 'admin_xhsimport']
   },
   {
     key: 'admin_grp_users',

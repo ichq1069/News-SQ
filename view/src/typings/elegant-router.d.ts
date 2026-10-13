@@ -32,6 +32,7 @@ declare module "@elegant-router/types" {
     "admin_logs": "/admin/logs";
     "admin_storagegroups": "/admin/storagegroups";
     "admin_users": "/admin/users";
+    "admin_xhsimport": "/admin/xhsimport";
     "album-detail": "/user/:userId/album/:albumId";
     "album-manage": "/my/albums/:id/manage";
     "docs": "/docs";
@@ -125,6 +126,7 @@ declare module "@elegant-router/types" {
     | "admin_logs"
     | "admin_storagegroups"
     | "admin_users"
+    | "admin_xhsimport"
     | "album-detail"
     | "album-manage"
     | "docs"

@@ -33,6 +33,7 @@ export const views: Record<LastLevelRouteKey, RouteComponent | (() => Promise<Ro
   admin_logs: () => import("@/views/admin/logs/index.vue"),
   admin_storagegroups: () => import("@/views/admin/storagegroups/index.vue"),
   admin_users: () => import("@/views/admin/users/index.vue"),
+  admin_xhsimport: () => import("@/views/admin/xhsimport/index.vue"),
   "album-detail": () => import("@/views/album-detail/index.vue"),
   "album-manage": () => import("@/views/album-manage/index.vue"),
   docs: () => import("@/views/docs/index.vue"),

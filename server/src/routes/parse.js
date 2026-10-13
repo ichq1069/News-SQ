@@ -20,6 +20,10 @@ import { getVideoMeta } from '../utils/videoMeta.js'
 import { uploadImageToStorage, pushFileToStorage, generateFileName, pushImageMirrors } from './images.js'
 import { cookieHeaderForUrl } from '../services/googleAuth.js'
 import { cloudEnabled, cloudQuery, cloudStatus } from '../services/cloudApi.js'
+import { xhsConfigured, resolveNote, resolveUserPage, getXhsAccountId } from '../services/xhsClient.js'
+import { sanitizeImageUrl, extractXhsUserId, classifyXhsUrl } from '../utils/xhsUrl.js'
+import { sanitizeTags } from '../utils/tags.js'
+import { XhsImportRecord } from '../models/XhsImportRecord.js'
 
 const router = express.Router()
 
@@ -1786,6 +1790,383 @@ router.post('/google-photos', auth, checkRole(['admin']), async (req, res) => {
       return res.status(504).json({ error: '谷歌相册解析超时，请稍后重试' })
     }
     res.status(502).json({ error: `谷歌相册解析失败: ${e.message || '网络错误'}` })
+  }
+})
+
+// ==================== 小红书导入（xhs-import） ====================
+// 经 XHS_ALL_IN_ONE（内置 Spider_XHS）获取笔记/主页图片 URL，管理员导入相册。
+// 默认直链入库（清洗时间戳/签名参数）；可切换备用存储源下载入库。
+
+const XHS_ORIGIN = 'https://www.xiaohongshu.com'
+
+// 将 normalized note 的 image_urls 逐张清洗
+const sanitizeNoteImages = (note) => {
+  const raw = Array.isArray(note?.image_urls) ? note.image_urls : []
+  const cleaned = []
+  const seen = new Set()
+  for (const u of raw) {
+    const c = sanitizeImageUrl(u)
+    if (c && !seen.has(c)) {
+      seen.add(c)
+      cleaned.push(c)
+    }
+  }
+  return cleaned
+}
+
+// 查找或创建相册：按 name+user 匹配，重名复用
+const findOrCreateAlbum = async (userId, albumName) => {
+  const name = String(albumName || '').trim().slice(0, 100)
+  if (!name) throw new Error('相册名称不能为空')
+  const existing = await Album.findOne({ name, user: userId })
+  if (existing) return existing
+  const album = new Album({ name, user: userId, permission: 'public' })
+  await album.save()
+  return album
+}
+
+// 备用存储：下载图片到临时文件 → pushFileToStorage → 清理
+// backupSourceId 指定存储源；缺省回退用户解析源
+const storeXhsBackup = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, index, backupSourceId }) => {
+  const config = await Config.findOne()
+  let storage, sourceId
+  const sources = config?.storage?.sources || []
+  const picked = backupSourceId ? sources.find(s => s && s.id === backupSourceId && s.enabled) : null
+  if (picked) {
+    const base = config.storage
+    storage = {
+      ...base,
+      type: picked.type,
+      [picked.type]: {
+        ...(base[picked.type] && typeof base[picked.type] === 'object' ? base[picked.type].toObject?.() ?? { ...base[picked.type] } : {}),
+        ...(picked[picked.type] || {})
+      }
+    }
+    sourceId = picked.id
+  } else {
+    ({ storage, sourceId } = await resolveStorage(req.user, config))
+  }
+  const resp = await fetch(imageUrl, {
+    signal: AbortSignal.timeout(30000),
+    headers: { 'User-Agent': UA, 'Referer': `${XHS_ORIGIN}/` }
+  })
+  if (!resp.ok) throw new Error(`图片下载失败 HTTP ${resp.status}`)
+  const buf = Buffer.from(await resp.arrayBuffer())
+  if (!buf.length) throw new Error('图片内容为空')
+  const ext = (() => {
+    try {
+      const p = new URL(imageUrl).pathname
+      const m = p.match(/\.([a-zA-Z0-9]{2,5})$/)
+      return m ? m[1].toLowerCase() : 'jpg'
+    } catch { return 'jpg' }
+  })()
+  const filename = `xhs_${Date.now().toString(36)}_${index}.${ext}`
+  const relDir = `uploads/temp`
+  const tempPath = path.join(relDir, filename)
+  await fs.mkdir(relDir, { recursive: true })
+  await fs.writeFile(tempPath, buf)
+  try {
+    const uploadPath = `uploads${storage.local?.path || '/'}`
+    const { url, filePath } = await pushFileToStorage({
+      storage, processedPath: tempPath, processedFilename: filename, uploadPath, user: req.user
+    })
+    const md5 = createHash('md5').update(imageUrl).digest('hex')
+    const existing = await Image.findOne({ md5 })
+    if (existing) {
+      return { status: 'skipped', reason: '已存在相同链接', id: existing._id }
+    }
+    const sha1 = createHash('sha1').update(imageUrl).digest('hex')
+    const image = new Image({
+      name: filename,
+      filename,
+      url,
+      thumb: url,
+      md5,
+      sha1,
+      type: storage.type,
+      width: 0,
+      height: 0,
+      ip: req.ip,
+      size: buf.length,
+      filePath,
+      user: req.user?._id || null,
+      album: album._id,
+      isPublic: true,
+      status: 'approved',
+      source: 'parse',
+      platform: 'xhs',
+      originUrl: imageUrl,
+      sourcePageUrl: noteUrl || null,
+      sourcePageTitle: noteTitle || null,
+      originAlt: noteTitle ? String(noteTitle).slice(0, 300) : null,
+      tags: tags || [],
+      mediaType: 'image',
+      storageSourceId: sourceId || null
+    })
+    await image.save()
+    return { status: 'success', id: image._id }
+  } finally {
+    await fs.unlink(tempPath).catch(() => {})
+  }
+}
+
+// 直链模式：清洗后 URL 直接入库（语义对齐 storeCloudLink）
+const storeXhsLink = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, index }) => {
+  const md5 = createHash('md5').update(imageUrl).digest('hex')
+  const existing = await Image.findOne({ md5 })
+  if (existing) {
+    return { status: 'skipped', reason: '已存在相同链接', id: existing._id }
+  }
+  try {
+    const sha1 = createHash('sha1').update(imageUrl).digest('hex')
+    const ext = (() => {
+      try {
+        const p = new URL(imageUrl).pathname
+        const m = p.match(/\.([a-zA-Z0-9]{2,5})$/)
+        return m ? m[1].toLowerCase() : 'jpg'
+      } catch { return 'jpg' }
+    })()
+    const baseName = (() => {
+      try { return path.basename(new URL(imageUrl).pathname) } catch { return '' }
+    })()
+    const displayName = (baseName || `xhs_${Date.now().toString(36)}_${index}.${ext}`).slice(0, 120)
+    const image = new Image({
+      name: displayName,
+      filename: displayName,
+      url: imageUrl,
+      thumb: imageUrl,
+      md5,
+      sha1,
+      type: 'cloud',
+      width: 0,
+      height: 0,
+      ip: req.ip,
+      size: 0,
+      filePath: imageUrl,
+      user: req.user?._id || null,
+      album: album._id,
+      isPublic: true,
+      status: 'approved',
+      source: 'parse',
+      platform: 'xhs',
+      originUrl: imageUrl,
+      sourcePageUrl: noteUrl || null,
+      sourcePageTitle: noteTitle || null,
+      originAlt: noteTitle ? String(noteTitle).slice(0, 300) : null,
+      tags: tags || [],
+      mediaType: 'image'
+    })
+    await image.save()
+    return { status: 'success', id: image._id, name: image.name }
+  } catch (error) {
+    const isDup = String(error?.message || '').includes('E11000') || error?.code === 11000
+    if (isDup) return { status: 'skipped', reason: '已存在相同链接（并发导入）' }
+    return { status: 'failed', error: error.message }
+  }
+}
+
+// GET /xhs-import/config：服务是否配置 + 可选备用存储源列表
+router.get('/xhs-import/config', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const configured = xhsConfigured()
+    let storageSources = []
+    if (configured) {
+      const config = await Config.findOne()
+      storageSources = ((config?.storage?.sources) || [])
+        .filter(s => s && s.enabled && s.type !== 'local' && s.type !== 'notion')
+        .map(s => ({ id: s.id, name: s.name || s.type, type: s.type }))
+    }
+    res.json({ configured, storageSources })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// POST /xhs-import/resolve：解析笔记/主页，返回清洗后的 notes 预览
+// body: { kind: 'note'|'user', url, cursor?, incremental? }
+router.post('/xhs-import/resolve', auth, checkRole(['admin']), async (req, res) => {
+  const kind = req.body?.kind === 'user' ? 'user' : 'note'
+  const url = String(req.body?.url || '').trim()
+  const cursor = String(req.body?.cursor || '')
+  const incremental = Boolean(req.body?.incremental)
+  if (!url) return res.status(400).json({ error: '请提供链接' })
+  try {
+    if (kind === 'note') {
+      const accountId = await getXhsAccountId()
+      const normalized = await resolveNote({ account_id: accountId, url })
+      const images = sanitizeNoteImages(normalized)
+      if (!images.length) return res.status(404).json({ error: '链接无效或笔记不存在（未解析到图片）' })
+      return res.json({
+        kind: 'note',
+        notes: [{
+          note_id: String(normalized.note_id || ''),
+          note_url: normalized.note_url || url,
+          title: String(normalized.title || '').slice(0, 200),
+          content: String(normalized.content || '').slice(0, 500),
+          author_name: String(normalized.author_name || ''),
+          author_id: String(normalized.author_id || ''),
+          tags: Array.isArray(normalized.tags) ? normalized.tags.slice(0, 10) : [],
+          image_urls: images
+        }],
+        next_cursor: '',
+        has_more: false
+      })
+    }
+    // kind === 'user'
+    const accountId = await getXhsAccountId()
+    const page = await resolveUserPage({ account_id: accountId, user_url: url, cursor })
+    const allItems = Array.isArray(page.items) ? page.items : []
+    let notes = allItems.map((n, i) => ({
+      note_id: String(n.note_id || ''),
+      note_url: n.note_url || '',
+      title: String(n.title || '').slice(0, 200),
+      content: String(n.content || '').slice(0, 500),
+      author_name: String(n.author_name || ''),
+      author_id: String(n.author_id || ''),
+      tags: Array.isArray(n.tags) ? n.tags.slice(0, 10) : [],
+      image_urls: sanitizeNoteImages(n),
+      _idx: i
+    })).filter(n => n.note_id && n.image_urls.length)
+    let filtered = false
+    if (incremental) {
+      const userId = extractXhsUserId(url)
+      const record = userId ? await XhsImportRecord.findOne({ userId }) : null
+      const known = new Set(record?.importedNoteIds || [])
+      if (known.size > 0) {
+        const before = notes.length
+        notes = notes.filter(n => !known.has(n.note_id))
+        filtered = before !== notes.length
+      }
+    }
+    notes = notes.map(({ _idx, ...rest }) => rest)
+    res.json({
+      kind: 'user',
+      notes,
+      next_cursor: String(page.next_cursor || ''),
+      has_more: Boolean(page.has_more),
+      incremental_filtered: filtered
+    })
+  } catch (e) {
+    const msg = e.message || '解析失败'
+    if (msg.includes('超时')) return res.status(504).json({ error: msg })
+    if (msg.includes('Cookie')) return res.status(502).json({ error: msg })
+    if (msg.includes('频繁') || msg.includes('限流')) return res.status(429).json({ error: msg })
+    res.status(502).json({ error: msg })
+  }
+})
+
+// POST /xhs-import/commit：将预览 notes 入库
+// body: {
+//   kind, url, notes: [{note_id,note_url,title,author_name,image_urls,tags}],
+//   albumId? | albumName?, mode: 'select'|'all', storageMode: 'link'|'backup'
+// }
+router.post('/xhs-import/commit', auth, checkRole(['admin']), async (req, res) => {
+  const kind = req.body?.kind === 'user' ? 'user' : 'note'
+  const url = String(req.body?.url || '').trim()
+  const notes = Array.isArray(req.body?.notes) ? req.body.notes : []
+  const albumId = req.body?.albumId ? String(req.body.albumId) : ''
+  const albumName = String(req.body?.albumName || '').trim()
+  const mode = req.body?.mode === 'all' ? 'all' : 'select'
+  const storageMode = req.body?.storageMode === 'backup' ? 'backup' : 'link'
+  const backupSourceId = req.body?.backupSourceId ? String(req.body.backupSourceId) : ''
+  if (!notes.length) return res.status(400).json({ error: '没有可导入的笔记' })
+
+  try {
+    let album
+    if (albumId) {
+      album = await Album.findOne({ _id: albumId, user: req.user._id })
+      if (!album) return res.status(400).json({ error: '目标相册不存在或不属于你' })
+    } else {
+      const fallbackName = albumName || notes[0]?.author_name || `小红书导入_${Date.now().toString(36)}`
+      album = await findOrCreateAlbum(req.user._id, fallbackName)
+    }
+
+    const seenInBatch = new Set()
+    let created = 0
+    let skipped = 0
+    let failed = 0
+    const failures = []
+    const importedNoteIds = []
+    let index = 0
+
+    for (const note of notes) {
+      const noteId = String(note.note_id || '')
+      if (noteId) importedNoteIds.push(noteId)
+      const noteTags = sanitizeTags([
+        ...(Array.isArray(note.tags) ? note.tags : []),
+        note.title ? String(note.title).slice(0, 30) : ''
+      ].filter(Boolean))
+      const urls = Array.isArray(note.image_urls) ? note.image_urls : []
+      for (const rawUrl of urls) {
+        const imageUrl = sanitizeImageUrl(rawUrl)
+        if (!imageUrl || seenInBatch.has(imageUrl)) {
+          if (imageUrl) skipped += 1
+          index += 1
+          continue
+        }
+        seenInBatch.add(imageUrl)
+        let outcome
+        try {
+          if (storageMode === 'backup') {
+            outcome = await storeXhsBackup({
+              imageUrl, album, req, tags: noteTags,
+              noteTitle: note.title, noteUrl: note.note_url, index,
+              backupSourceId
+            })
+          } else {
+            outcome = await storeXhsLink({
+              imageUrl, album, req, tags: noteTags,
+              noteTitle: note.title, noteUrl: note.note_url, index
+            })
+          }
+        } catch (e) {
+          outcome = { status: 'failed', error: e.message }
+        }
+        if (outcome.status === 'success') created += 1
+        else if (outcome.status === 'skipped') skipped += 1
+        else {
+          failed += 1
+          if (failures.length < 20) failures.push({ url: imageUrl, error: outcome.error || '未知错误' })
+        }
+        index += 1
+        // 备用存储模式下载间隔，降低风控风险
+        if (storageMode === 'backup') {
+          await new Promise(r => setTimeout(r, 600))
+        }
+      }
+    }
+
+    // 主页导入：合并更新增量记录
+    if (kind === 'user') {
+      const userId = extractXhsUserId(url)
+      if (userId && importedNoteIds.length) {
+        await XhsImportRecord.findOneAndUpdate(
+          { userId },
+          {
+            $set: {
+              userUrl: url,
+              authorName: notes[0]?.author_name || '',
+              lastImportedAt: new Date()
+            },
+            $addToSet: { importedNoteIds: { $each: importedNoteIds } }
+          },
+          { upsert: true }
+        ).catch(() => {})
+      }
+    }
+
+    res.json({
+      albumId: album._id,
+      albumName: album.name,
+      mode,
+      storageMode,
+      created,
+      skipped,
+      failed,
+      failures
+    })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
   }
 })
 

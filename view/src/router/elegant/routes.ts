@@ -170,6 +170,17 @@ export const generatedRoutes: GeneratedRoute[] = [
           order: 4,
           i18nKey: null
         }
+      },
+      {
+        name: 'admin_xhsimport',
+        path: '/admin/xhsimport',
+        component: 'view.admin_xhsimport',
+        meta: {
+          title: '小红书导入',
+          icon: 'mdi:image-multiple-outline',
+          order: 6,
+          i18nKey: null
+        }
       }
     ]
   },

@@ -242,6 +242,7 @@ const local: App.I18n.Schema = {
     admin_logs: 'Logs',
     admin_storagegroups: 'Storage Groups',
     admin_users: 'Users',
+    admin_xhsimport: 'XHS Import',
     'album-detail': 'Album Detail',
     'album-manage': 'Album Manage',
     docs: 'Docs',

@@ -238,6 +238,7 @@ const local: App.I18n.Schema = {
     admin_logs: '日志管理',
     admin_storagegroups: '存储组管理',
     admin_users: '用户管理',
+    admin_xhsimport: '小红书导入',
     'album-detail': '相册详情',
     'album-manage': '相册管理',
     docs: '接口文档',
