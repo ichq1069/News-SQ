@@ -20,7 +20,7 @@ import { getVideoMeta } from '../utils/videoMeta.js'
 import { uploadImageToStorage, pushFileToStorage, generateFileName, pushImageMirrors } from './images.js'
 import { cookieHeaderForUrl } from '../services/googleAuth.js'
 import { cloudEnabled, cloudQuery, cloudStatus } from '../services/cloudApi.js'
-import { xhsConfigured, resolveNote, resolveUserPage, getXhsAccountId } from '../services/xhsClient.js'
+import { xhsConfigured, resolveNote, resolveUserPage, getXhsAccountId, triggerPush, expandIfNeeded } from '../services/xhsClient.js'
 import { sanitizeImageUrl, extractXhsUserId, classifyXhsUrl } from '../utils/xhsUrl.js'
 import { sanitizeTags } from '../utils/tags.js'
 import { XhsImportRecord } from '../models/XhsImportRecord.js'
@@ -2167,6 +2167,145 @@ router.post('/xhs-import/commit', auth, checkRole(['admin']), async (req, res) =
     })
   } catch ({ message }) {
     res.status(500).json({ error: message })
+  }
+})
+
+// POST /xhs-import/receive：XHS 推送接收端点（无 JWT，验证 XHS_PUSH_SECRET）
+// body: { notes: NormalizedNote[], album_name?, album_id?, user_id?, secret }
+// 复用 storeXhsLink 直链入库
+router.post('/xhs-import/receive', async (req, res) => {
+  const secret = String(req.body?.secret || '').trim()
+  const expected = String(process.env.XHS_PUSH_SECRET || '').trim()
+  if (!expected) return res.status(503).json({ error: 'STB 未配置 XHS_PUSH_SECRET' })
+  if (!secret || secret !== expected) return res.status(401).json({ error: '推送密钥无效' })
+
+  const notes = Array.isArray(req.body?.notes) ? req.body.notes : []
+  const albumName = String(req.body?.album_name || '').trim()
+  const albumId = req.body?.album_id ? String(req.body.album_id) : ''
+  const userId = req.body?.user_id ? String(req.body.user_id) : ''
+  if (!notes.length) return res.status(400).json({ error: '没有可导入的笔记' })
+
+  try {
+    // 推送场景：归属用户由推送方指定，未指定时取第一个管理员
+    let owner = null
+    if (userId) owner = await User.findById(userId)
+    if (!owner) owner = await User.findOne({ role: 'admin', status: 'active' })
+    if (!owner) return res.status(500).json({ error: '无可用管理员账号接收推送' })
+
+    let album
+    if (albumId) {
+      album = await Album.findOne({ _id: albumId, user: owner._id })
+      if (!album) return res.status(400).json({ error: '目标相册不存在' })
+    } else {
+      const fallbackName = albumName || notes[0]?.author_name || `小红书推送_${Date.now().toString(36)}`
+      album = await findOrCreateAlbum(owner._id, fallbackName)
+    }
+
+    // 构造伪 req 供 storeXhsLink 使用（需要 ip 和 user）
+    const pseudoReq = { ip: req.ip || '', user: { _id: owner._id } }
+
+    const seenInBatch = new Set()
+    let created = 0
+    let skipped = 0
+    let failed = 0
+    let index = 0
+    const importedNoteIds = []
+
+    for (const note of notes) {
+      const noteId = String(note.note_id || '')
+      if (noteId) importedNoteIds.push(noteId)
+      const noteTags = sanitizeTags([
+        ...(Array.isArray(note.tags) ? note.tags : []),
+        note.title ? String(note.title).slice(0, 30) : ''
+      ].filter(Boolean))
+      const urls = Array.isArray(note.image_urls) ? note.image_urls : []
+      for (const rawUrl of urls) {
+        const imageUrl = sanitizeImageUrl(rawUrl)
+        if (!imageUrl || seenInBatch.has(imageUrl)) {
+          if (imageUrl) skipped += 1
+          index += 1
+          continue
+        }
+        seenInBatch.add(imageUrl)
+        let outcome
+        try {
+          outcome = await storeXhsLink({
+            imageUrl, album, req: pseudoReq, tags: noteTags,
+            noteTitle: note.title, noteUrl: note.note_url, index
+          })
+        } catch (e) {
+          outcome = { status: 'failed', error: e.message }
+        }
+        if (outcome.status === 'success') created += 1
+        else if (outcome.status === 'skipped') skipped += 1
+        else failed += 1
+        index += 1
+      }
+    }
+
+    // 主页推送：合并增量记录
+    const sourceUrl = notes[0]?.note_url || ''
+    if (importedNoteIds.length && sourceUrl) {
+      const userIdKey = extractXhsUserId(sourceUrl)
+      if (userIdKey) {
+        await XhsImportRecord.findOneAndUpdate(
+          { userId: userIdKey },
+          {
+            $set: { userUrl: sourceUrl, authorName: notes[0]?.author_name || '', lastImportedAt: new Date() },
+            $addToSet: { importedNoteIds: { $each: importedNoteIds } }
+          },
+          { upsert: true }
+        ).catch(() => {})
+      }
+    }
+
+    res.json({ album_id: album._id, album_name: album.name, created, skipped, failed })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// POST /xhs-import/push：管理员触发 XHS 推送（代理调 XHS push 端点）
+// body: { url, kind, albumId?, albumName? }
+router.post('/xhs-import/push', auth, checkRole(['admin']), async (req, res) => {
+  const url = String(req.body?.url || '').trim()
+  const kind = req.body?.kind === 'user' ? 'user' : 'note'
+  const albumId = req.body?.albumId ? String(req.body.albumId) : ''
+  const albumName = String(req.body?.albumName || '').trim()
+  const pushSecret = String(process.env.XHS_PUSH_SECRET || '').trim()
+  if (!url) return res.status(400).json({ error: '请提供链接' })
+  if (!pushSecret) return res.status(503).json({ error: '未配置 XHS_PUSH_SECRET' })
+  if (!xhsConfigured()) return res.status(503).json({ error: 'XHS 服务未配置' })
+
+  // STB 自身地址：优先 env，其次从请求推导
+  const stbBase = (process.env.STB_BASE_URL || '').trim().replace(/\/+$/, '')
+    || `${req.protocol}://${req.get('host')}`
+
+  try {
+    const accountId = await getXhsAccountId()
+    // 短链先 expand，XHS push 端点拿真实 URL
+    const { url: realUrl } = await expandIfNeeded(url)
+    const result = await triggerPush({
+      account_id: accountId,
+      url: realUrl,
+      stb_base_url: stbBase,
+      stb_push_secret: pushSecret,
+      album_name: albumName,
+      incremental: kind === 'user'
+    })
+    res.json({
+      kind,
+      pushed: result?.pushed ?? 0,
+      skipped: result?.skipped ?? 0,
+      failed: result?.failed ?? 0,
+      album_id: result?.album_id || '',
+      notes: Array.isArray(result?.notes) ? result.notes.length : 0
+    })
+  } catch (e) {
+    const msg = e.message || '推送失败'
+    if (msg.includes('超时')) return res.status(504).json({ error: msg })
+    if (msg.includes('Cookie')) return res.status(502).json({ error: msg })
+    res.status(502).json({ error: msg })
   }
 })
 

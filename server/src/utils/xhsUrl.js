@@ -47,3 +47,61 @@ export const classifyXhsUrl = (raw) => {
   } catch { /* fallthrough */ }
   return ''
 }
+
+// 短链域名识别：xhslink.cn / xhslink.com（App 分享产出）
+const SHORT_DOMAINS = new Set(['xhslink.cn', 'xhslink.com'])
+export const isXhsShortUrl = (raw) => {
+  try {
+    const parsed = new URL(String(raw || '').trim())
+    return SHORT_DOMAINS.has(parsed.hostname)
+  } catch { return false }
+}
+
+// 从短链重定向后的 HTML 中提取真实笔记/主页 URL
+// 目标形如 https://www.xiaohongshu.com/explore/{note_id}?... 或 /user/profile/{user_id}?...
+// 兼容：重定向到登录页时，真实 URL 在 redirectPath 查询参数中（URL 编码）
+export const extractXhsShareUrl = (html) => {
+  const text = String(html || '')
+  // 优先 explore（笔记）
+  const explore = text.match(/https?:\/\/(?:www\.)?xiaohongshu\.com\/explore\/[A-Za-z0-9]+[^"'\s<>]*/)
+  if (explore) return explore[0]
+  // 其次 user/profile（主页）
+  const profile = text.match(/https?:\/\/(?:www\.)?xiaohongshu\.com\/user\/profile\/[A-Za-z0-9]+[^"'\s<>]*/)
+  if (profile) return profile[0]
+  // discovery/item 兜底（旧版笔记页）
+  const discovery = text.match(/https?:\/\/(?:www\.)?xiaohongshu\.com\/discovery\/item\/[A-Za-z0-9]+[^"'\s<>]*/)
+  if (discovery) return discovery[0]
+  // 登录重定向：redirectPath 参数中携带真实 URL（需解码）
+  const redirect = text.match(/redirectPath=([^&"'\s<>]+)/)
+  if (redirect) {
+    try {
+      const decoded = decodeURIComponent(redirect[1])
+      const inner = decoded.match(/https?:\/\/(?:www\.)?xiaohongshu\.com\/(explore|user\/profile|discovery\/item)\/[A-Za-z0-9]+[^"'\s<>]*/)
+      if (inner) return inner[0]
+    } catch { /* fallthrough */ }
+  }
+  return ''
+}
+
+// 短链 expand：跟随重定向拿到最终页面 HTML，提取真实 URL
+// 返回 { url, kind }；失败返回 { url: '', error: '...' }
+export const expandXhsShortUrl = async (raw) => {
+  const input = String(raw || '').trim()
+  let resp
+  try {
+    resp = await fetch(input, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(8000),
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
+    })
+  } catch (e) {
+    const msg = (e?.name === 'TimeoutError' || e?.name === 'AbortError')
+      ? '短链解析超时，请直接使用完整链接'
+      : '短链解析失败，请直接使用完整链接'
+    return { url: '', error: msg }
+  }
+  const html = await resp.text().catch(() => '')
+  const realUrl = extractXhsShareUrl(html)
+  if (!realUrl) return { url: '', error: '短链未指向有效的小红书页面' }
+  return { url: realUrl, kind: classifyXhsUrl(realUrl) || 'note' }
+}

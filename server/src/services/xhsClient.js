@@ -3,6 +3,8 @@
 //   或 XHS_SERVICE_USERNAME + XHS_SERVICE_PASSWORD（自动登录并缓存 Token，过期自动刷新一次）
 // 前端不直连 XHS 服务；所有请求限速由调用方控制（commit 侧 ≥3s/页）
 
+import { isXhsShortUrl, expandXhsShortUrl, classifyXhsUrl } from '../utils/xhsUrl.js'
+
 const apiBase = () => (process.env.XHS_API_BASE || '').trim().replace(/\/+$/, '')
 const serviceToken = () => (process.env.XHS_SERVICE_TOKEN || '').trim()
 const serviceUser = () => (process.env.XHS_SERVICE_USERNAME || '').trim()
@@ -71,19 +73,36 @@ const xhsFetch = async (pathAndQuery, { method = 'POST', body, timeout = 15000, 
   return data
 }
 
+// 短链 expand：若为 xhslink.cn/xhslink.com 短链，先解析出真实 URL 再返回
+// 非短链原样返回。返回 { url, kind } 或抛错
+export const expandIfNeeded = async (url) => {
+  if (!isXhsShortUrl(url)) {
+    return { url, kind: classifyXhsUrl(url) || 'note' }
+  }
+  const result = await expandXhsShortUrl(url)
+  if (result.error) throw new Error(result.error)
+  return result
+}
+
 // 单篇笔记详情：返回 normalized note（含 image_urls）
-export const resolveNote = ({ account_id, url }) =>
-  xhsFetch('/api/xhs/pc/notes/detail', {
-    body: { account_id, url },
+// 支持短链：先 expand 再调 XHS
+export const resolveNote = async ({ account_id, url }) => {
+  const { url: realUrl } = await expandIfNeeded(url)
+  return xhsFetch('/api/xhs/pc/notes/detail', {
+    body: { account_id, url: realUrl },
     timeout: 20000
   })
+}
 
 // 主页单页笔记：返回 { items: NormalizedNote[], next_cursor, has_more }
-export const resolveUserPage = ({ account_id, user_url, cursor = '' }) =>
-  xhsFetch('/api/xhs/crawl/user-notes-page', {
-    body: { account_id, user_url, cursor },
+// 支持短链：先 expand 再调 XHS
+export const resolveUserPage = async ({ account_id, user_url, cursor = '' }) => {
+  const { url: realUrl } = await expandIfNeeded(user_url)
+  return xhsFetch('/api/xhs/crawl/user-notes-page', {
+    body: { account_id, user_url: realUrl, cursor },
     timeout: 30000
   })
+}
 
 // 取服务账号可用的 PC 平台账号 id（XHS 侧绑定的小红书账号）
 // 简化：由部署方在 env 指定 XHS_ACCOUNT_ID；未指定时尝试拉取账号列表第一个
@@ -99,3 +118,12 @@ export const getXhsAccountId = async () => {
   cachedAccountId = first.id
   return first.id
 }
+
+// 触发 XHS 主动推送：调 XHS 的 push 端点，XHS 爬完后 POST 到 STB receive 端点
+// body: { account_id, url, stb_base_url, stb_push_secret, album_name?, incremental? }
+// 返回: { pushed, skipped, failed, notes }
+export const triggerPush = ({ account_id, url, stb_base_url, stb_push_secret, album_name, incremental }) =>
+  xhsFetch('/api/xhs/crawl/push', {
+    body: { account_id, url, stb_base_url, stb_push_secret, album_name, incremental },
+    timeout: 120000
+  })
