@@ -37,6 +37,15 @@
       <a-button size="small" @click="discardPending">丢弃</a-button>
     </div>
 
+    <!-- 上次云端导入失败：提供补录重试入口 -->
+    <div v-if="phase === 'idle' && failedResume" class="cw-resume">
+      <span class="cw-hint">
+        上次云端导入失败：成功 {{ failedResume.succeeded }} · 失败 {{ failedResume.failed }} 张
+      </span>
+      <a-button size="small" type="primary" :loading="retrying" @click="retryFailedResume">补录重试</a-button>
+      <a-button size="small" @click="dismissFailedResume">清除</a-button>
+    </div>
+
     <!-- 阶段 0：输入与预览 -->
     <template v-if="phase === 'idle'">
       <div class="cw-input-block">
@@ -140,6 +149,10 @@
         <span class="skip">已存在跳过 {{ result.skipped.length }}</span>
         <span class="fail">失败 {{ result.failed.length }}</span>
       </div>
+      <div v-if="result.failed.length" class="cw-retry-row">
+        <a-button size="small" :loading="retrying" @click="retryDoneTask">云端补录重试</a-button>
+        <span class="cw-hint">云端补成功的条目可再次入库</span>
+      </div>
       <div v-if="result.failed.length" class="cw-result-list">
         <div v-for="(f, i) in result.failed" :key="i" class="cw-result-item fail">
           <span class="cw-url">{{ f.url }}</span>
@@ -207,6 +220,8 @@ const importProgress = ref({ done: 0, total: 0 })
 const result = ref(null)
 const sourceUrl = ref('')
 const resumeInfo = ref(null)
+const failedResume = ref(null)
+const retrying = ref(false)
 const batchIdInput = ref('')
 const batchImporting = ref(false)
 
@@ -577,6 +592,15 @@ const resumePending = async () => {
       return
     }
     if (['completed', 'failed', 'cancelled'].includes(data.status)) {
+      if (data.status === 'failed' && data.type === 'cloud') {
+        failedResume.value = {
+          taskId: info.taskId,
+          succeeded: data.progress?.succeeded || 0,
+          failed: data.progress?.failed || 0
+        }
+        resumeInfo.value = null
+        return
+      }
       const succeeded = data.progress?.succeeded || 0
       message.info(
         data.status === 'completed' ? `上次云端导入已完成（成功 ${succeeded} 张）` : '上次云端导入已结束'
@@ -613,6 +637,68 @@ const discardPending = () => {
   clearPending()
   resumeInfo.value = null
   message.info('已清除本地恢复记录（服务端任务可继续，可在任务列表查看进度）')
+}
+
+// 补录重试：对失败的云端任务立即复查一次并续窗；成功清恢复记录，未完则刷新计数
+const retryRecheck = async (taskId) => {
+  if (!taskId || retrying.value) return null
+  retrying.value = true
+  try {
+    const resp = await fetch(`/api/parse/cloud-import/${taskId}/retry-recheck`, {
+      method: 'POST',
+      headers: authHeaders()
+    })
+    const data = await resp.json().catch(() => ({}))
+    if (!resp.ok) throw new Error(data.error || '补录重试失败')
+    const p = data.progress || {}
+    if (data.status === 'completed') {
+      message.success(`云端补录完成：共成功 ${p.succeeded || 0} 张`)
+      clearPending()
+      resumeInfo.value = null
+      failedResume.value = null
+    } else {
+      message.warning(`补录一轮结束：成功 ${p.succeeded || 0} 张，仍有失败 ${p.failed || 0} 张`)
+    }
+    return data
+  } catch (error) {
+    message.error(error.message || '补录重试失败')
+    return null
+  } finally {
+    retrying.value = false
+  }
+}
+
+const retryFailedResume = async () => {
+  const info = failedResume.value
+  if (!info) return
+  const data = await retryRecheck(info.taskId)
+  if (data && data.status !== 'completed') {
+    failedResume.value = {
+      ...info,
+      succeeded: data.progress?.succeeded || 0,
+      failed: data.progress?.failed || 0
+    }
+  }
+}
+
+const dismissFailedResume = () => {
+  failedResume.value = null
+  message.info('已清除本地恢复记录')
+}
+
+// 结果视图的补录重试：完成后按最新任务状态刷新计数
+const retryDoneTask = async () => {
+  const data = await retryRecheck(importTaskId)
+  if (!data) return
+  try {
+    const resp = await fetch(`/api/admin/import-batch/${importTaskId}`, { headers: authHeaders() })
+    if (resp.ok) {
+      const task = await resp.json().catch(() => ({}))
+      finishImport(task)
+    }
+  } catch {
+    // 拉取失败保留旧结果
+  }
 }
 
 // 按云端批次 ID 直接入库：救回已下载但未入库的批次
@@ -857,6 +943,13 @@ resumeInfo.value = readPending()
   background: #f6f8fb;
   border: 1px solid #e4e8f0;
   border-radius: 6px;
+}
+
+.cw-retry-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
 }
 
 .cw-batch-row {

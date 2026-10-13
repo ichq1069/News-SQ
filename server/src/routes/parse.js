@@ -1018,7 +1018,7 @@ const storeCloudLink = async ({
       name: displayName,
       filename: displayName,
       url: r2Url,
-      thumb: null,
+      thumb: r2Url,
       md5,
       sha1,
       type: 'cloud',
@@ -1502,6 +1502,34 @@ const handleCloudImportTick = async (req, res) => {
 }
 router.get('/cloud-import/tick', tickOrAdmin, handleCloudImportTick)
 router.post('/cloud-import/tick', tickOrAdmin, handleCloudImportTick)
+
+// 补录重试：管理员对失败的云端任务立即复查一次并续补录窗口 7 天（与调度轮询共享 inFlight 防重）
+router.post('/cloud-import/:taskId/retry-recheck', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const task = await ImportTask.findOne({ _id: req.params.taskId, type: 'cloud' })
+    if (!task) return res.status(404).json({ error: '任务不存在' })
+    if (task.status !== 'failed') {
+      return res.status(400).json({ error: '仅失败的云端任务可补录重试' })
+    }
+    task.meta = {
+      ...(task.meta || {}),
+      recheckOnTick: true,
+      recheckUntil: new Date(Date.now() + 7 * 24 * 3600 * 1000)
+    }
+    await task.save()
+    const { runCloudTaskOnce } = await import('../services/cloudImportScheduler.js')
+    const run = await runCloudTaskOnce(task._id)
+    if (!run.ok) return res.status(409).json({ error: '任务正在执行中，请稍后再试' })
+    const updated = await ImportTask.findById(task._id).select('status progress').lean()
+    res.json({
+      taskId: task._id,
+      status: updated?.status || task.status,
+      progress: updated?.progress || task.progress
+    })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
 
 // 推导列表页第 N 页地址：pattern 含 {page} 直接替换，否则第 1 页用原地址，第 N 页拼 /page/N/
 const derivePageUrl = (baseUrl, page, pattern) => {

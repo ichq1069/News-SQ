@@ -44,6 +44,20 @@ export const runCloudImportWaitingOnce = async ({ background = false } = {}) => 
   return { cloudEnabled: true, waiting: waitingTasks.length, rechecking: recheckTasks.length, triggered }
 }
 
+// 手动触发单个任务（补录重试入口）：与轮询共享 inFlight，busy 时拒绝
+export const runCloudTaskOnce = async (taskId) => {
+  const key = String(taskId)
+  if (inFlight.has(key)) return { ok: false, reason: 'busy' }
+  inFlight.add(key)
+  try {
+    const { runCloudImportTask } = await import('../routes/parse.js')
+    await runCloudImportTask(taskId)
+  } finally {
+    inFlight.delete(key)
+  }
+  return { ok: true }
+}
+
 export const startCloudImportScheduler = () => {
   if (timer) return
   const tickMs = Number(process.env.CLOUD_IMPORT_TICK_MS) || 60000

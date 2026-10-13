@@ -286,6 +286,7 @@ const taskPageSize = ref(10);
 const taskTotal = ref(0);
 const detailOpen = ref(false);
 const detailTask = ref<TaskRow | null>(null);
+const retryingId = ref('');
 let detailTimer: ReturnType<typeof setInterval> | null = null;
 
 type CloudTickResult = { cloudEnabled: boolean; waiting: number; rechecking?: number; triggered: number; at?: string };
@@ -507,6 +508,15 @@ const taskColumns = computed<DataTableColumns<TaskRow>>(() => [
     render: row =>
       h(NSpace, { size: 4 }, () => [
         h(NButton, { size: 'tiny', quaternary: true, type: 'primary', onClick: () => openTaskDetail(row._id) }, () => '详情'),
+        row.type === 'cloud' && row.status === 'failed'
+          ? h(NButton, {
+              size: 'tiny',
+              quaternary: true,
+              type: 'warning',
+              loading: retryingId.value === row._id,
+              onClick: () => retryCloudTask(row._id)
+            }, () => '补录重试')
+          : null,
         ['pending', 'running'].includes(row.status)
           ? h(NButton, { size: 'tiny', quaternary: true, type: 'error', onClick: () => cancelTask(row._id) }, () => '取消')
           : null
@@ -677,6 +687,26 @@ const cancelTask = async (id: string) => {
     if (detailTask.value?._id === id) refreshDetail();
   } catch (error: any) {
     message.error(error.response?.data?.error || '取消失败');
+  }
+};
+
+const retryCloudTask = async (id: string) => {
+  if (retryingId.value) return;
+  retryingId.value = id;
+  try {
+    const { data } = await axios.post(`/api/parse/cloud-import/${id}/retry-recheck`);
+    const p = data.progress || {};
+    if (data.status === 'completed') {
+      message.success(`补录完成：成功 ${p.succeeded || 0} 张`);
+    } else {
+      message.warning(`补录一轮结束：成功 ${p.succeeded || 0} 张，仍有失败 ${p.failed || 0} 张，窗口内将自动继续`);
+    }
+    fetchTasks();
+    if (detailTask.value?._id === id) refreshDetail();
+  } catch (error: any) {
+    message.error(error.response?.data?.error || '补录重试失败');
+  } finally {
+    retryingId.value = '';
   }
 };
 
