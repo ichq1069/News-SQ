@@ -83,7 +83,10 @@ export const extractXhsShareUrl = (html) => {
   return ''
 }
 
-// 短链 expand：跟随重定向拿到最终页面 HTML，提取真实 URL
+// 短链 expand：跟随重定向拿到最终页面，提取真实 URL
+// 兼容两种情况：
+//   1. 重定向后直接落到 explore/discovery/user 页面（HTML 或 final URL 含真实链接）
+//   2. 重定向到登录页，真实 URL 在 final URL 的 redirectPath 查询参数中（URL 编码）
 // 返回 { url, kind }；失败返回 { url: '', error: '...' }
 export const expandXhsShortUrl = async (raw) => {
   const input = String(raw || '').trim()
@@ -100,8 +103,35 @@ export const expandXhsShortUrl = async (raw) => {
       : '短链解析失败，请直接使用完整链接'
     return { url: '', error: msg }
   }
+
+  // 1) 先从最终 URL 提取（登录重定向时 redirectPath 在查询参数里）
+  const finalUrl = resp.url || ''
+  const fromFinal = extractRealUrlFromText(finalUrl)
+  if (fromFinal) return { url: fromFinal, kind: classifyXhsUrl(fromFinal) || 'note' }
+
+  // 2) 再从 HTML body 提取
   const html = await resp.text().catch(() => '')
-  const realUrl = extractXhsShareUrl(html)
-  if (!realUrl) return { url: '', error: '短链未指向有效的小红书页面' }
-  return { url: realUrl, kind: classifyXhsUrl(realUrl) || 'note' }
+  const fromHtml = extractXhsShareUrl(html)
+  if (fromHtml) return { url: fromHtml, kind: classifyXhsUrl(fromHtml) || 'note' }
+
+  return { url: '', error: '短链未指向有效的小红书页面' }
+}
+
+// 从任意文本（URL 或 HTML）中提取真实 xiaohongshu 链接
+// 支持 redirectPath 参数解码
+const extractRealUrlFromText = (text) => {
+  if (!text) return ''
+  // 直接包含真实链接
+  const direct = extractXhsShareUrl(text)
+  if (direct) return direct
+  // redirectPath 参数（URL 编码）
+  const m = text.match(/redirectPath=([^&"'\s<>]+)/)
+  if (m) {
+    try {
+      const decoded = decodeURIComponent(m[1])
+      const inner = extractXhsShareUrl(decoded)
+      if (inner) return inner
+    } catch { /* fallthrough */ }
+  }
+  return ''
 }
