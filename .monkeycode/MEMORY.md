@@ -167,3 +167,14 @@ Entries discovered by the Agent during task execution should follow this format:
   - STB `pnpm build` 失败根因：`src/**` 下旧模板 `.js` 与 soybean `.ts` 成对影子文件（Vite resolve 优先 `.js`），已全部改名 `*.js.legacy`；双 config 时移走 `vite.config.js` → `vite.config.js.legacy` 用 `vite.config.ts`；`emptyOutDir:true` 会先清空 `server/public`，构建前必须备份
   - STB `server/public` 烘焙在镜像内（compose 未挂载），宿主机改产物后 `docker cp` 到 `stb-app-1:/app/server/public/` 才生效；旧 hash chunk 残留无害，index.html 指向新 chunk 即可
   - xhscdn 直链过期返回 403，无 Cookie 时无法补下；残余未标记资产需绑定真实 Cookie 刷新 URL（P1）
+
+[Project Knowledge Entry]
+- Date: 2026-10-14
+- Context: Discovered by Agent while 实施 xhs-content-workflow T2/T6/T7（博主库 + ApiLog + 发现页合并）
+- Category: Build Methods / Environment Configuration / Troubleshooting & Debugging
+- Instructions:
+  - XHS alembic 双库陷阱：`backend/alembic.ini` 的 `sqlalchemy.url` 默认是 `sqlite:///./backend/app/storage/spider_xhs.db`，运行时应用 DB 是 `settings.database_url` → `sqlite:///./data/spider_xhs.db`；`alembic upgrade` 写错库会 stamp 不一致。新表优先用 `Base.metadata.create_all(..., tables=[Model.__table__])` 后把 **data DB** 的 `alembic_version` stamp 到 head
+  - 单一 head 校验：多文件 revision 相同时用 `ScriptDirectory.get_heads()`；`down_revision` 必须接到当前真 head（如 `b8c1e7a2f9d4`），否则 `Multiple head revisions`
+  - 前端 `npm run build` 产物由 FastAPI `StaticFiles` 挂载（`settings.frontend_serve_static`）；改完 build + `systemctl restart xhs-all-in-one` 即生效，无需 nginx 单独部署前端
+  - antd Table `rowSelection.onChange` 参数类型是 `Key[]`（含 bigint），写 `(string|number)[]` 会 tsc 报错，应写 `Key[]` 并 `Number(k)` 转换
+  - 新路由注册在 `/opt/xhs/frontend/src/app/router.tsx`；菜单在 `components/layout/app-shell.tsx` 的 `mainNavItems`；旧「关键词采集」菜单已删，路由 `Navigate` 到 `/platforms/xhs/discovery?tab=collect`
