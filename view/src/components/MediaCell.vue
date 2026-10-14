@@ -8,11 +8,14 @@
       muted
       playsinline
     ></video>
-    <a-image
+    <img
       v-else
       class="media-cell-image"
       :src="imageSrc"
-      :preview="{ visible: false }"
+      alt=""
+      loading="lazy"
+      referrerpolicy="no-referrer"
+      draggable="false"
       @error="onImgError"
     />
     <span v-if="isVideo" class="media-cell-play" aria-hidden="true">
@@ -90,10 +93,10 @@ const durationLabel = computed(() => {
   object-fit: cover;
 }
 
-.media-cell-image :deep(.ant-image),
-.media-cell-image :deep(img) {
+.media-cell-image {
   width: 100%;
   height: 100%;
+  display: block;
   object-fit: cover;
 }
 

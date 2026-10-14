@@ -30,6 +30,7 @@
           class="hero-img"
           :src="heroBg"
           alt=""
+          referrerpolicy="no-referrer"
           @load="onHeroLoad"
           @error="markHeroFailed"
         />

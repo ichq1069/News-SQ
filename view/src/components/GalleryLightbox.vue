@@ -53,6 +53,7 @@
               :src="previewSrc"
               alt=""
               draggable="false"
+              referrerpolicy="no-referrer"
               @error="previewFailed = true"
             />
             <img
@@ -62,6 +63,7 @@
               :src="currentSrc"
               alt=""
               draggable="false"
+              referrerpolicy="no-referrer"
               @load="fullReady = true"
               @error="onFullError"
             />
@@ -92,7 +94,7 @@
               preload="metadata"
               muted
             ></video>
-            <img v-else :src="item.thumb || item.src" alt="" loading="lazy" draggable="false" />
+            <img v-else :src="item.thumb || item.src" alt="" loading="lazy" draggable="false" referrerpolicy="no-referrer" />
           </button>
         </div>
       </div>

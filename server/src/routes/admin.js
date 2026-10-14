@@ -1296,16 +1296,22 @@ router.post('/albums/new', auth, checkRole(['admin']), async (req, res) => {
     if (!user) {
       return res.status(404).json({ error: '用户不存在' })
     }
-    // 创建相册
-    const album = new Album({
-      user: userId,
-      name,
-      permission,
-      ...(typeof accessPassword === 'string' && accessPassword.trim()
-        ? { accessPassword: await bcrypt.hash(accessPassword.trim(), 10) }
-        : {})
-    })
-    await album.save()
+    // 创建相册；reuseExisting 时同名同用户复用，避免链接导入重复建相册
+    let album = null
+    if (req.body.reuseExisting) {
+      album = await Album.findOne({ user: userId, name: String(name).trim() })
+    }
+    if (!album) {
+      album = new Album({
+        user: userId,
+        name,
+        permission,
+        ...(typeof accessPassword === 'string' && accessPassword.trim()
+          ? { accessPassword: await bcrypt.hash(accessPassword.trim(), 10) }
+          : {})
+      })
+      await album.save()
+    }
     // 返回创建后的相册信息（包含用户信息）
     const createdAlbum = await Album.findById(album._id)
       .populate('user', 'username')

@@ -155,3 +155,15 @@ Entries discovered by the Agent during task execution should follow this format:
   - STB 生产镜像 Dockerfile.slim 使用「本地预构建前端」：`pnpm build` 产物在 `server/public`，镜像只 COPY `server/`（不含 view 构建）；只 scp view/src 改动会导致镜像内前端还是旧版
   - 正确部署包 = `view/src` 改动 + `/workspace/server/public`（`tar -C server public`）一起 scp 到 /opt/stb，再 `rm -f .deploy_state && bash remote-deploy.sh && docker compose up -d --force-recreate app`
   - remote-deploy 的 playwright chromium 层在 COPY server 变更后会缓存失效（重新下载 191MB，约 8 分钟）；compose up 后立刻 curl 可能 000（容器未就绪），需 sleep 数秒复验
+
+[Project Knowledge Entry]
+- Date: 2026-10-14
+- Context: Discovered by Agent while 完成 P0 收口（STB 正规重建、XHS 云扫尾、SQLite 写锁）
+- Category: Troubleshooting & Debugging / Build Methods
+- Instructions:
+  - SQLite 写锁根因：后台任务若在长 HTTP 前 `db.flush()`（如 `_run_note_jobs` 曾在下载前标 running 即 flush），整个事务期间占用写锁，poller/API 的 commit 全部 `database is locked` 并回滚；修复模式 = 先短事务 `db.commit()` 释放锁，HTTP 全部做完后再写库提交；诊断用 `BEGIN IMMEDIATE` 连续探测 + `lsof` 看 PID 持有 db-wal
+  - XHS cloud_poller：select 仅 `status=="pending"`（partial/failed 为终态，停无限轮询）；兜底 `query_asset` 必须在模块级 import（曾在函数外 NameError 被 debug 吞掉导致空批次 completed 但资产未标）；commit 用 `_commit_with_retry` 防锁
+  - r2-down 单次 submit 上限 200 条，超限 HTTP 400「每次最多 200 个链接」；补投脚本须分批，且运行时要从 `/proc/<pid>/environ` 按 NUL 导出 `R2_DOWN_BASE/SECRET`（ssh 直跑缺 env 会 `r2_enabled=False` 静默不提交）
+  - STB `pnpm build` 失败根因：`src/**` 下旧模板 `.js` 与 soybean `.ts` 成对影子文件（Vite resolve 优先 `.js`），已全部改名 `*.js.legacy`；双 config 时移走 `vite.config.js` → `vite.config.js.legacy` 用 `vite.config.ts`；`emptyOutDir:true` 会先清空 `server/public`，构建前必须备份
+  - STB `server/public` 烘焙在镜像内（compose 未挂载），宿主机改产物后 `docker cp` 到 `stb-app-1:/app/server/public/` 才生效；旧 hash chunk 残留无害，index.html 指向新 chunk 即可
+  - xhscdn 直链过期返回 403，无 Cookie 时无法补下；残余未标记资产需绑定真实 Cookie 刷新 URL（P1）

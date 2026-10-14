@@ -24,6 +24,7 @@ import { xhsConfigured, resolveNote, resolveUserPage, getXhsAccountId, triggerPu
 import { sanitizeImageUrl, extractXhsUserId, classifyXhsUrl } from '../utils/xhsUrl.js'
 import { sanitizeTags } from '../utils/tags.js'
 import { XhsImportRecord } from '../models/XhsImportRecord.js'
+import { XhsReceiveRecord } from '../models/XhsReceiveRecord.js'
 
 const router = express.Router()
 
@@ -991,9 +992,10 @@ const runWebImportTask = async (taskId) => {
 // 云端链接入库单张处理：批内去重 → 来源查重 → 探测下载（只算元数据不入自有存储）→ 直建记录
 // 直存建档：把云端返回的 R2 链接直接写入图片记录（不下载文件、不本地算内容哈希）。
 // md5/sha1 以链接字符串内容作占位（md5 兼作唯一键兜重），宽高记 0，文件大小取云端 file_size。
-const storeCloudLink = async ({
+export const storeCloudLink = async ({
   r2Url, originUrl = '', alt = '', index, sourceUrl, pageSourceTitle = null,
-  album, publicFlag, clientIp, req, seenInBatch, fileSize = 0
+  album, publicFlag, clientIp, req, seenInBatch, fileSize = 0,
+  cloudMd5 = '', cloudSha1 = '', cloudSha256 = ''
 }) => {
   if (seenInBatch.has(r2Url)) {
     return { status: 'skipped', item: { index, url: r2Url, reason: '本批次内重复' } }
@@ -1007,12 +1009,13 @@ const storeCloudLink = async ({
     }
   }
   try {
-    const md5 = createHash('md5').update(r2Url).digest('hex')
+    // 优先使用云端内容 md5 做唯一键（跨链接内容查重）；无 hash 时退回链接占位
+    const md5 = String(cloudMd5 || '').trim().toLowerCase() || createHash('md5').update(r2Url).digest('hex')
     const existing = await Image.findOne({ md5 })
     if (existing) {
-      return { status: 'skipped', item: { index, url: r2Url, id: existing._id, reason: '已存在相同链接' } }
+      return { status: 'skipped', item: { index, url: r2Url, id: existing._id, reason: '已存在相同内容' } }
     }
-    const sha1 = createHash('sha1').update(r2Url).digest('hex')
+    const sha1 = String(cloudSha1 || '').trim().toLowerCase() || createHash('sha1').update(r2Url).digest('hex')
     const ext = mediaExt(r2Url, null, 'jpg')
     const baseName = (() => {
       try { return path.basename(new URL(r2Url).pathname) } catch { return '' }
@@ -1025,6 +1028,7 @@ const storeCloudLink = async ({
       thumb: r2Url,
       md5,
       sha1,
+      sha256: String(cloudSha256 || '').trim().toLowerCase(),
       type: 'cloud',
       width: 0,
       height: 0,
@@ -1096,6 +1100,9 @@ const buildCloudTaskMaps = (tasks) => {
   }
   return { byOrigin, byLink }
 }
+
+// 云端完成态：completed 或去重命中 duplicate（worker DB 落库为 completed，API 枚举含 duplicate）
+const isCloudDone = (ct) => Boolean(ct) && (ct.status === 'completed' || ct.status === 'duplicate')
 
 const lookupCloudTask = (maps, entry) => {
   if (!maps) return null
@@ -1173,7 +1180,10 @@ const recheckFailedCloudTask = async (task) => {
       clientIp: meta.clientIp || '127.0.0.1',
       req: ctx.taskReq,
       seenInBatch,
-      fileSize: query.file_size
+      fileSize: query.file_size,
+      cloudMd5: query.md5 || '',
+      cloudSha1: query.sha1 || '',
+      cloudSha256: query.sha256 || ''
     })
     if (outcome.status === 'failed') continue
     applyCloudEntryOutcome(entry, outcome)
@@ -1257,7 +1267,7 @@ const executeCloudImportTask = async (taskId) => {
       const entry = task.results[i]
       if (entry.status !== 'pending') continue
       const cloudTask = lookupCloudTask(cloudMaps, entry)
-      if (!cloudTask || cloudTask.status !== 'completed') continue
+      if (!isCloudDone(cloudTask)) continue
       const outcome = await storeCloudLink({
         r2Url: cloudTask.r2_url || entry.link,
         originUrl: entry.originUrl || '',
@@ -1270,7 +1280,10 @@ const executeCloudImportTask = async (taskId) => {
         clientIp: meta.clientIp || '127.0.0.1',
         req: ctx.taskReq,
         seenInBatch,
-        fileSize: cloudTask.file_size
+        fileSize: cloudTask.file_size,
+        cloudMd5: cloudTask.md5 || '',
+        cloudSha1: cloudTask.sha1 || '',
+        cloudSha256: cloudTask.sha256 || ''
       })
       applyCloudEntryOutcome(entry, outcome)
       recomputeProgress(task)
@@ -1289,7 +1302,7 @@ const executeCloudImportTask = async (taskId) => {
       const entry = task.results[i]
       if (entry.status !== 'pending') continue
       const cloudTask = lookupCloudTask(cloudMaps, entry)
-      if (cloudTask?.status === 'completed') continue
+      if (isCloudDone(cloudTask)) continue
       entry.status = 'failed'
       entry.imageId = null
       entry.error = cloudTask?.error
@@ -1319,7 +1332,7 @@ const executeCloudImportTask = async (taskId) => {
       const entry = task.results[i]
       if (entry.status !== 'pending') continue
       const cloudTask = lookupCloudTask(cloudMaps, entry)
-      const r2Url = cloudTask?.status === 'completed' && cloudTask.r2_url ? cloudTask.r2_url : entry.link
+      const r2Url = isCloudDone(cloudTask) && cloudTask.r2_url ? cloudTask.r2_url : entry.link
       const outcome = await storeCloudLink({
         r2Url,
         originUrl: entry.originUrl || '',
@@ -1332,7 +1345,10 @@ const executeCloudImportTask = async (taskId) => {
         clientIp: meta.clientIp || '127.0.0.1',
         req: ctx.taskReq,
         seenInBatch,
-        fileSize: cloudTask?.file_size || 0
+        fileSize: cloudTask?.file_size || 0,
+        cloudMd5: cloudTask?.md5 || '',
+        cloudSha1: cloudTask?.sha1 || '',
+        cloudSha256: cloudTask?.sha256 || ''
       })
       applyCloudEntryOutcome(entry, outcome)
       recomputeProgress(task)
@@ -1428,6 +1444,9 @@ router.post('/cloud-import', auth, checkRole(['admin']), async (req, res) => {
     const pageSourceUrl = sourceUrl.href
     const pageSourceTitle = pageTitle ? String(pageTitle).slice(0, 300) : null
     const waitCloud = Boolean(rawCloudBatchId)
+    if (rawCloudBatchId) {
+      console.log(`[cloud-import] task create batch_id=${rawCloudBatchId} album=${album._id} images=${list.length}`)
+    }
     const task = new ImportTask({
       name: `云端导入：${pageSourceTitle || sourceUrl.host}`.slice(0, 64),
       type: 'cloud',
@@ -1499,6 +1518,9 @@ const handleCloudImportTick = async (req, res) => {
   try {
     const { runCloudImportWaitingOnce } = await import('../services/cloudImportScheduler.js')
     const result = await runCloudImportWaitingOnce({ background: true })
+    if (result && (result.ran || result.completed || result.waiting)) {
+      console.log('[cloud-import] tick', JSON.stringify(result))
+    }
     res.json({ ...result, at: new Date().toISOString() })
   } catch ({ message }) {
     res.status(500).json({ error: message })
@@ -1827,6 +1849,28 @@ const findOrCreateAlbum = async (userId, albumName) => {
 
 // 备用存储：下载图片到临时文件 → pushFileToStorage → 清理
 // backupSourceId 指定存储源；缺省回退用户解析源
+// 判断图片 URL 是否已指向本站文件域名（site.url / 存储 publicUrl 等）
+// 命中时推送接收直接链接入库，避免下载重传导致同图双份
+const selfHostedUrlCheck = async (imageUrl) => {
+  try {
+    const target = new URL(imageUrl)
+    const hosts = new Set()
+    const config = await Config.findOne()
+    const siteUrl = config?.site?.url
+    if (siteUrl) hosts.add(new URL(siteUrl).hostname)
+    const storage = config?.storage || {}
+    for (const key of ['r2', 'oss', 'cos', 's3', 'qiniu', 'upyun']) {
+      const d = storage[key]?.domain || storage[key]?.publicUrl || storage[key]?.endpoint
+      if (typeof d === 'string' && d.includes('.')) {
+        try { hosts.add(new URL(d.includes('://') ? d : `https://${d}`).hostname) } catch { /* skip invalid */ }
+      }
+    }
+    return hosts.has(target.hostname)
+  } catch {
+    return false
+  }
+}
+
 const storeXhsBackup = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, index, backupSourceId }) => {
   const config = await Config.findOne()
   let storage, sourceId
@@ -1957,7 +2001,7 @@ const storeXhsLink = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, in
       mediaType: 'image'
     })
     await image.save()
-    return { status: 'success', id: image._id, name: image.name }
+    return { status: 'success', id: image._id, name: image.name, linkOnly: true }
   } catch (error) {
     const isDup = String(error?.message || '').includes('E11000') || error?.code === 11000
     if (isDup) return { status: 'skipped', reason: '已存在相同链接（并发导入）' }
@@ -2170,6 +2214,25 @@ router.post('/xhs-import/commit', auth, checkRole(['admin']), async (req, res) =
   }
 })
 
+// GET /xhs-import/albums：XHS 推送用相册列表（secret 鉴权）
+router.get('/xhs-import/albums', async (req, res) => {
+  const secret = String(req.query?.secret || req.headers['x-push-secret'] || '').trim()
+  const expected = String(process.env.XHS_PUSH_SECRET || '').trim()
+  if (!expected) return res.status(503).json({ error: 'STB 未配置 XHS_PUSH_SECRET' })
+  if (!secret || secret !== expected) return res.status(401).json({ error: '推送密钥无效' })
+
+  try {
+    const owner = await User.findOne({ role: 'admin', status: 'active' })
+    if (!owner) return res.status(500).json({ error: '无可用管理员账号' })
+    const albums = await Album.find({ user: owner._id }, 'name').sort({ name: 1 }).limit(500).lean()
+    res.json({ albums: albums.map(a => ({ id: String(a._id), name: a.name || '' })) })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// POST /xhs-import/receive
+
 // POST /xhs-import/receive：XHS 推送接收端点（无 JWT，验证 XHS_PUSH_SECRET）
 // body: { notes: NormalizedNote[], album_name?, album_id?, user_id?, secret }
 // 复用 storeXhsLink 直链入库
@@ -2208,6 +2271,7 @@ router.post('/xhs-import/receive', async (req, res) => {
     let created = 0
     let skipped = 0
     let failed = 0
+    let linked = 0
     let index = 0
     const importedNoteIds = []
 
@@ -2229,10 +2293,20 @@ router.post('/xhs-import/receive', async (req, res) => {
         seenInBatch.add(imageUrl)
         let outcome
         try {
-          outcome = await storeXhsBackup({
-            imageUrl, album, req: pseudoReq, tags: noteTags,
-            noteTitle: note.title, noteUrl: note.note_url, index
-          })
+          // 已在本站文件域名下的图片直接链接入库，避免下载重传产生重复文件
+          const isSelf = await selfHostedUrlCheck(imageUrl)
+          if (isSelf) {
+            outcome = await storeXhsLink({
+              imageUrl, album, req: pseudoReq, tags: noteTags,
+              noteTitle: note.title, noteUrl: note.note_url, index
+            })
+            if (outcome.status === 'success') linked += 1
+          } else {
+            outcome = await storeXhsBackup({
+              imageUrl, album, req: pseudoReq, tags: noteTags,
+              noteTitle: note.title, noteUrl: note.note_url, index
+            })
+          }
         } catch (e) {
           outcome = { status: 'failed', error: e.message }
         }
@@ -2240,9 +2314,22 @@ router.post('/xhs-import/receive', async (req, res) => {
         else if (outcome.status === 'skipped') skipped += 1
         else failed += 1
         index += 1
-        // 下载间隔，降低风控风险
-        await new Promise(r => setTimeout(r, 600))
+        // 下载间隔，降低风控风险（直链入库无需间隔）
+        if (!outcome.linkOnly) await new Promise(r => setTimeout(r, 600))
       }
+    }
+
+    // 接收记录：便于核查链路
+    try {
+      await XhsReceiveRecord.create({
+        noteIds: importedNoteIds,
+        albumId: String(album._id),
+        albumName: album.name || '',
+        created, skipped, failed, linked,
+        ip: req.ip || ''
+      })
+    } catch (e) {
+      console.error('XhsReceiveRecord save failed:', e.message)
     }
 
     // 主页推送：合并增量记录
@@ -2308,6 +2395,20 @@ router.post('/xhs-import/push', auth, checkRole(['admin']), async (req, res) => 
     if (msg.includes('超时')) return res.status(504).json({ error: msg })
     if (msg.includes('Cookie')) return res.status(502).json({ error: msg })
     res.status(502).json({ error: msg })
+  }
+})
+
+// GET /xhs-import/receive-records：接收记录列表（核查链路）
+router.get('/xhs-import/receive-records', auth, async (req, res) => {
+  try {
+    const limit = Math.min(parseInt(req.query.limit, 10) || 50, 200)
+    const records = await XhsReceiveRecord.find()
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean()
+    res.json({ records })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
   }
 })
 

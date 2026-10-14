@@ -313,15 +313,22 @@ const cloudFetch = async (pathAndQuery, { method = 'GET', body, timeout = 30000 
     }
     throw new CloudApiError('network', '无法连接云端服务（检查网络或云端跨域配置）')
   }
-  const data = await resp.json().catch(() => ({}))
+  const raw = await resp.json().catch(() => ({}))
   if (resp.status === 401) {
     configOpen.value = true
-    throw new CloudApiError('auth', data.error || '云端密钥无效或未配置')
+    throw new CloudApiError('auth', raw.error || '云端密钥无效或未配置')
   }
   if (!resp.ok) {
-    throw new CloudApiError('api', data.error || `云端服务返回 HTTP ${resp.status}`)
+    throw new CloudApiError('api', raw.error || `云端服务返回 HTTP ${resp.status}`)
   }
-  return data
+  // 新版云端统一 { success, data }；旧版直接业务字段
+  if (raw && typeof raw === 'object' && 'success' in raw) {
+    if (raw.success === false) {
+      throw new CloudApiError('api', raw.error || '云端返回失败')
+    }
+    return raw.data && typeof raw.data === 'object' ? raw.data : {}
+  }
+  return raw
 }
 
 // 批量标记已导入来源：命中的默认取消勾选并标角标
@@ -851,19 +858,35 @@ const submitCloud = async () => {
   try {
     const data = await cloudFetch('/api/submit', { method: 'POST', body: { urls }, timeout: 120000 })
     const nextBatchId = String(data.batch_id || '')
-    const results = Array.isArray(data.results) ? data.results : []
+    // 新版 items（含 r2_url 预生成）；旧版 results
+    const results = Array.isArray(data.items) && data.items.length
+      ? data.items
+      : Array.isArray(data.results)
+        ? data.results
+        : []
     const nextPairs = results
       .filter((r) => r && typeof r.r2_url === 'string' && r.r2_url)
       .map((r) => ({ origin: String(r.original_url || ''), r2: r.r2_url }))
-    if (!nextBatchId || !nextPairs.length) {
-      throw new CloudApiError('api', '云端未返回任务标识或下载地址')
+    if (!nextBatchId) {
+      throw new CloudApiError('api', '云端未返回任务标识')
+    }
+    if (!nextPairs.length) {
+      // 新版提交时 items 可能尚无 r2_url（异步预生成）：允许空 pairs，后续轮询补齐
+      if (!results.length) {
+        throw new CloudApiError('api', '云端未返回任务列表')
+      }
     }
     batchId = nextBatchId
     pairs = nextPairs
-    const pendingAtSubmit = results.filter((r) => r.status !== 'completed').length
+    // 新版：pending/duplicate 中 pending 需下载；旧版非 completed 视为待处理
+    const pendingAtSubmit = results.filter((r) => {
+      const st = String(r.status || '').toLowerCase()
+      return st !== 'completed' && st !== 'duplicate' && st !== 'done'
+    }).length
+    const totalN = results.length || nextPairs.length
     cloudStat.value = {
-      total: nextPairs.length,
-      completed: nextPairs.length - pendingAtSubmit,
+      total: totalN,
+      completed: Math.max(0, totalN - pendingAtSubmit),
       pending: pendingAtSubmit,
       failed: 0
     }
