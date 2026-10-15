@@ -53,7 +53,7 @@ Entries discovered by the Agent during task execution should follow this format:
 - Context: Discovered by Agent while performing 远程部署（含 SSH 限速根因诊断）
 - Category: Troubleshooting & Debugging
 - Instructions:
-  - SSH 频繁连接会触发 `kex_exchange_identification: Connection closed by remote host` 限速断开，失败的重试会延长限速窗口，失败后等 10 分钟冷却再连；限速发生在 KEX 层，密码与密钥一视同仁，服务器侧（ufw/fail2ban/hosts.deny/MaxStartups）均无对应规则，根因在网络路径（云商防护），服务器无可改配置
+  - SSH 频繁连接会触发 `kex_exchange_identification: Connection closed by remote host` 限速断开，失败的重试会延长限速窗口，失败后等 10 分钟冷却再连；限速发生在 KEX 层，密码与密钥一视同仁，服务器侧（ufw/fail2ban/hosts.deny/MaxStartups）均无对应规则，根因在网络路径（云商防护），服务器无可改配置；因此部署命令一律带重试循环（attempt×5、间隔 610s），成功判据必须用整条 ssh 命令的退出码（remote-deploy.sh 不打印 DEPLOY_OK，grep 该字符串会导致部署成功后空转重试）
   - 用户提供的密钥存 `/tmp/opencode/vm_key`（chmod 600，不进仓库不回显），连接参数：`ssh -i /tmp/opencode/vm_key -4 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -p 22 root@161.97.156.14`
   - 部署务必合并为单次 SSH 连接：tar 流走 stdin 解压到 /opt/stb，远端命令 `tar xzf - -C /opt/stb && bash /opt/stb/remote-deploy.sh`；remote-deploy.sh 内含 SSH 诊断、compose up、批量端点冒烟、域名与新特性（bundle 特征串、parse/proxy 端点）验证
   - background_terminal 中 SSHPASS 环境变量不继承，`sshpass -e` 会立即报 "SSHPASS environment variable not set" 失败；部署直接用 vm_key 免密直连（无需 sshpass 包装），2026-10-06 实测 DEPLOY_EXIT=0
@@ -100,7 +100,6 @@ Entries discovered by the Agent during task execution should follow this format:
   - `https://jxapi.wo58.cn/xhs` 只识别 `GET ?url=`；POST JSON 与 form 均返回 HTTP 200 + `code:400 "请输入链接"` + `data:{}`，判成功必须检查业务 `code` 字段，`data:{}` 会被误当成功导致 422；短链由服务端自行展开
   - Telegram 上传代理链：`config.proxy.localAddress` 必须是 `http://proxy:7890`（compose 内 mihomo）；`https://stb-proxy.wo58.cn` 是 nginx 网站反代，对 CONNECT 返回 405 且隧道内证书为 stb-proxy 自身（altnames 报错）
   - mihomo `allow-lan` 需为 true 才监听容器网络（false 只听 127.0.0.1，app 容器连不通）；改 `/opt/stb/proxy/config.yaml` 后 `docker compose restart proxy` 生效；`POST /api/admin/proxy/test` 已内置 localAddress CONNECT 探测
-  - SSH 部署受 KEX 层限速（约 10 分钟冷却），部署命令一律带重试循环：attempt×5、失败间隔 610s；成功判据必须用整条 ssh 命令的退出码（remote-deploy.sh 脚本本身不打印 DEPLOY_OK，grep 该字符串会导致部署成功后空转重试）
   - 验证真实上传链路需不同内容文件（同 MD5 秒传去重不发存储）；telegram 源出错文本带 `（代理 <地址>）` 后缀可直接定位代理配置
 
 [Project Knowledge Entry]
@@ -145,36 +144,21 @@ Entries discovered by the Agent during task execution should follow this format:
   - 本环境访问 accounts.google.com 不稳定（goto 30s 超时或表单不渲染），账密登录只做如实报错的兜底，主路径是 Cookie 导入；回归脚本 /tmp/opencode/{test_gauth_e2e.mjs,ui_preview.mjs,cookie_echo_server.mjs}（回显服务 8098）
 
 [Project Knowledge Entry]
-- Date: 2026-10-13
-- Context: Discovered by Agent while 实现 XHS 接入 r2-down 并部署 STB 前端
-- Category: Troubleshooting & Debugging / Build Methods
-- Instructions:
-  - r2-down（Cloudflare Worker）无法直连小红书 CDN：xhscdn 拦截 CF 出口 IP，submit 返回「未从该网页解析到图片」；解法是 XHS 先本地落盘，再以 `PUBLIC_MEDIA_BASE/api/files/media/{file}`（默认 https://xhs-down.wo58.cn）公网 URL 提交 r2-down，实测可转存并 query 回真实 R2 链接
-  - r2-down API：全端点 `?secret=` query 鉴权；路径已含 `?` 时拼接密钥必须用 `&`，否则 401 被误判为密钥无效；`/api/query` 按来源 URL 换真实 R2 链接（submit 返回的 r2_url 对已存储对象名不一致）
-  - XHS systemd 环境：`xhs-all-in-one` drop-in 目录 `/etc/systemd/system/xhs-all-in-one.service.d/`（不存在需 mkdir -p）；CLOUD_IMPORT_SECRET 取自 /opt/stb/.env（与 STB 云下载共用）
-  - STB 生产镜像 Dockerfile.slim 使用「本地预构建前端」：`pnpm build` 产物在 `server/public`，镜像只 COPY `server/`（不含 view 构建）；只 scp view/src 改动会导致镜像内前端还是旧版
-  - 正确部署包 = `view/src` 改动 + `/workspace/server/public`（`tar -C server public`）一起 scp 到 /opt/stb，再 `rm -f .deploy_state && bash remote-deploy.sh && docker compose up -d --force-recreate app`
-  - remote-deploy 的 playwright chromium 层在 COPY server 变更后会缓存失效（重新下载 191MB，约 8 分钟）；compose up 后立刻 curl 可能 000（容器未就绪），需 sleep 数秒复验
-
-[Project Knowledge Entry]
 - Date: 2026-10-14
-- Context: Discovered by Agent while 完成 P0 收口（STB 正规重建、XHS 云扫尾、SQLite 写锁）
-- Category: Troubleshooting & Debugging / Build Methods
+- Context: Discovered by Agent while 实现 xhs-content-workflow 与 xhs-telegram-sync
+- Category: Troubleshooting & Debugging / Build Methods / Environment Configuration
 - Instructions:
-  - SQLite 写锁根因：后台任务若在长 HTTP 前 `db.flush()`（如 `_run_note_jobs` 曾在下载前标 running 即 flush），整个事务期间占用写锁，poller/API 的 commit 全部 `database is locked` 并回滚；修复模式 = 先短事务 `db.commit()` 释放锁，HTTP 全部做完后再写库提交；诊断用 `BEGIN IMMEDIATE` 连续探测 + `lsof` 看 PID 持有 db-wal
-  - XHS cloud_poller：select 仅 `status=="pending"`（partial/failed 为终态，停无限轮询）；兜底 `query_asset` 必须在模块级 import（曾在函数外 NameError 被 debug 吞掉导致空批次 completed 但资产未标）；commit 用 `_commit_with_retry` 防锁
-  - r2-down 单次 submit 上限 200 条，超限 HTTP 400「每次最多 200 个链接」；补投脚本须分批，且运行时要从 `/proc/<pid>/environ` 按 NUL 导出 `R2_DOWN_BASE/SECRET`（ssh 直跑缺 env 会 `r2_enabled=False` 静默不提交）
-  - STB `pnpm build` 失败根因：`src/**` 下旧模板 `.js` 与 soybean `.ts` 成对影子文件（Vite resolve 优先 `.js`），已全部改名 `*.js.legacy`；双 config 时移走 `vite.config.js` → `vite.config.js.legacy` 用 `vite.config.ts`；`emptyOutDir:true` 会先清空 `server/public`，构建前必须备份
-  - STB `server/public` 烘焙在镜像内（compose 未挂载），宿主机改产物后 `docker cp` 到 `stb-app-1:/app/server/public/` 才生效；旧 hash chunk 残留无害，index.html 指向新 chunk 即可
-  - xhscdn 直链过期返回 403，无 Cookie 时无法补下；残余未标记资产需绑定真实 Cookie 刷新 URL（P1）
-
-[Project Knowledge Entry]
-- Date: 2026-10-14
-- Context: Discovered by Agent while 实施 xhs-content-workflow T2/T6/T7（博主库 + ApiLog + 发现页合并）
-- Category: Build Methods / Environment Configuration / Troubleshooting & Debugging
-- Instructions:
-  - XHS alembic 双库陷阱：`backend/alembic.ini` 的 `sqlalchemy.url` 默认是 `sqlite:///./backend/app/storage/spider_xhs.db`，运行时应用 DB 是 `settings.database_url` → `sqlite:///./data/spider_xhs.db`；`alembic upgrade` 写错库会 stamp 不一致。新表优先用 `Base.metadata.create_all(..., tables=[Model.__table__])` 后把 **data DB** 的 `alembic_version` stamp 到 head
-  - 单一 head 校验：多文件 revision 相同时用 `ScriptDirectory.get_heads()`；`down_revision` 必须接到当前真 head（如 `b8c1e7a2f9d4`），否则 `Multiple head revisions`
-  - 前端 `npm run build` 产物由 FastAPI `StaticFiles` 挂载（`settings.frontend_serve_static`）；改完 build + `systemctl restart xhs-all-in-one` 即生效，无需 nginx 单独部署前端
-  - antd Table `rowSelection.onChange` 参数类型是 `Key[]`（含 bigint），写 `(string|number)[]` 会 tsc 报错，应写 `Key[]` 并 `Number(k)` 转换
-  - 新路由注册在 `/opt/xhs/frontend/src/app/router.tsx`；菜单在 `components/layout/app-shell.tsx` 的 `mainNavItems`；旧「关键词采集」菜单已删，路由 `Navigate` 到 `/platforms/xhs/discovery?tab=collect`
+  - XHS 部署：`systemctl restart xhs-all-in-one`；Python 用 `/opt/xhs/venv/bin/python`；前端 build 产物由 FastAPI StaticFiles 挂载，build 后 restart 即生效
+  - alembic 双库：`backend/alembic.ini` 默认 URL 是 `backend/app/storage`，运行时以 `settings.database_url` 为准（现为 MySQL）；新表 `Base.metadata.create_all` 后 `down_revision` 接当前真 head
+  - 数据库已切 MySQL 5.7（宝塔）：`config/default.yaml` `type: mysql`，账号 `spider_xhs`/`xhs_Mm949389_2026`，库 `spider_xhs`；`config.py` 空 database_url 时按 type 拼 URL（env `CONFIG_FILE` 必须指定）
+  - SQLite→MySQL 迁移：脚本 `/tmp/xhs_migrate_sqlite_to_mysql.py`（字母序插表须 `SET FOREIGN_KEY_CHECKS=0` 否则 FK 1452，完后逐表 COUNT）；备份 `/www/backup/xhs_db_backup_20261015_055927/`；回滚=停服覆盖 db + yaml type 改回 sqlite + 重启
+  - SQLite 遗留坑（旧库仍有效）：写锁用短事务 `commit()` 释放；默认 QueuePool 5+10 会被下载+轮询耗尽（已扩 32+64）
+  - cloud_poller：只轮询 `status=="pending"`；`query_asset` 必须模块级 import；commit 用 `_commit_with_retry`
+  - r2-down：单批 ≤200；鉴权 `?secret=`，路径已有 query 用 `&`；xhscdn 403 需 Cookie 刷新 URL
+  - Creator 发布排障：`code=-1`+406 是概率性边缘拒绝，同 Cookie 重发可过（SDK apis.post_note 已有 3 次重试，adapter 上传路径 `_post_uploaded_image_note` 曾缺失、后补）；`as.xiaohongshu.com` ds 签名接口偶发 >8s 慢响应，`dsl.py` 须 timeout=(5,15)+重试；独立进程 import backend 用 `PYTHONPATH=/opt/xhs`（cwd 不够）
+  - 媒体签名：`/api/files/media` 要 `?exp&sig`（HMAC，`core/signed_url.py`）；展示/r2-down/TG/crawl 的 URL 响应时签发；`PublishAsset.file_path` 给 adapter 本地读必须保持裸路径（split("/")[-1] 依赖）；白名单仅 wx_pay/zfb_pay 收款码
+  - 前端页面：路由 `src/app/router.tsx`，菜单 `components/layout/app-shell.tsx`；`platforms/xhs/` 下页面相对导入是 `../../../lib/api`；antd Table rowSelection 用 `Key[]`
+  - Telegram 同步：种子 bot `Tkimg_bot`/chat `-1003848996181`；token Fernet 加密、接口掩码；`auto_sync` 跟 cloud_poller；同步仅处理 `cloud_marked_at` 非空 image；真实发送已冒烟（message_id=4216）；群校验 `POST /api/settings/telegram/resolve-chat`（Bearer 认证，cookie 不行）
+  - 补丁方式：本地写 `/tmp/*.py` scp 到 stb 再执行；脚本内不可对同一文件 `read_text()` 重读；SSH 并发易 kex 断开，串行执行
+  - STB 部署：`view/src` + `server/public` 一起 scp；`remote-deploy.sh`；compose 后 sleep 再 curl；playwright chromium 层 COPY server 后会缓存失效
+  - UI/分页/转存/破图等实现细节见 `.monkeycode/specs/xhs-content-workflow/tasklist.md`，此处不重复

@@ -91,7 +91,7 @@ router.post('/images', async (req, res) => {
   try {
     const { site } = await Config.findOne()
     if (!site.gallery) {
-      res.status(500).json({ error: '图片广场功能未开启' })
+      res.status(403).json({ error: '图片广场功能未开启' })
       return
     }
     const { page, limit, tags } = req.body

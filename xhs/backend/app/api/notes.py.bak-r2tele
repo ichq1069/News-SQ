@@ -1,0 +1,1750 @@
+from __future__ import annotations
+
+import csv
+import io
+import json
+from urllib.parse import quote
+from pathlib import Path
+from typing import Any, Literal, Optional
+from uuid import uuid4
+
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
+from loguru import logger
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, or_, select
+from sqlalchemy.orm import Session
+
+from backend.app.api.platforms.xhs.pc import (
+    _cookies_to_string,
+    get_xhs_pc_api_adapter_factory,
+    normalize_comment_payload,
+)
+import threading
+
+from backend.app.core.config import get_settings
+from backend.app.core.database import get_db
+from backend.app.core.deps import get_current_user
+from backend.app.core.time import shanghai_now
+from backend.app.core.security import decrypt_text
+from backend.app.models import (
+    AccountCookieVersion,
+    AiDraft,
+    CloudAssetBatch,
+    DraftAsset,
+    DownloadJob,
+    KeywordCollectRun,
+    KeywordCollectTask,
+    Note,
+    NoteAsset,
+    NoteComment,
+    PlatformAccount,
+    PushRecord,
+    Tag,
+    TrackedUser,
+    User,
+    note_tags,
+)
+from backend.app.schemas.common import paginated
+
+_WRITE_LOCK = threading.RLock()
+
+
+def _sleep_between_requests(seconds: float) -> None:
+    import time as _time
+    if seconds > 0:
+        _time.sleep(min(seconds, 60))
+
+
+router = APIRouter(prefix="/notes", tags=["notes"])
+
+
+class BatchSaveNoteItem(BaseModel):
+    note_id: str = Field(min_length=1, max_length=128)
+    note_url: str = ""
+    title: str = ""
+    content: str = ""
+    author_id: str = ""
+    author_name: str = ""
+    cover_url: str = ""
+    video_url: str = ""
+    video_addr: str = ""
+    image_urls: list[str] = Field(default_factory=list)
+    raw: dict[str, Any] = Field(default_factory=dict)
+
+
+class BatchSaveNotesRequest(BaseModel):
+    account_id: int
+    fetch_comments: bool = False
+    notes: list[BatchSaveNoteItem] = Field(min_length=1)
+
+
+class BatchTagNotesRequest(BaseModel):
+    note_ids: list[int] = Field(min_length=1)
+    tag_ids: list[int] = Field(default_factory=list)
+    mode: Literal["replace", "add", "remove"] = "replace"
+
+
+class BatchCreateDraftsRequest(BaseModel):
+    note_ids: list[int] = Field(min_length=1)
+    intent: str = Field(default="rewrite", max_length=32)
+
+
+class ExportNotesRequest(BaseModel):
+    note_ids: list[int] = Field(min_length=1)
+    format: Literal["json", "csv"] = "json"
+
+
+def _serialize_tag(tag: Tag) -> dict:
+    return {
+        "id": tag.id,
+        "name": tag.name,
+        "color": tag.color,
+    }
+
+
+def _get_note_tags(db: Session, note_id: int) -> list[dict]:
+    tags = db.scalars(
+        select(Tag)
+        .join(note_tags, Tag.id == note_tags.c.tag_id)
+        .where(note_tags.c.note_id == note_id)
+        .order_by(Tag.id.asc())
+    ).all()
+    return [_serialize_tag(tag) for tag in tags]
+
+
+def _get_note_assets(db: Session, note: Note) -> list[NoteAsset]:
+    return db.scalars(select(NoteAsset).where(NoteAsset.note_id == note.id).order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())).all()
+
+
+def _asset_display_url(asset: NoteAsset) -> str:
+    if asset.local_path:
+        return f"/api/files/media/{asset.local_path}"
+    return asset.url
+
+
+def _serialize_note(db: Session, note: Note) -> dict:
+    assets = _get_note_assets(db, note)
+    image_assets = [asset for asset in assets if asset.asset_type == "image"]
+    video_assets = [asset for asset in assets if asset.asset_type == "video"]
+    asset_urls = [_asset_display_url(asset) for asset in assets if asset.url or asset.local_path]
+    raw = note.raw_json if isinstance(note.raw_json, dict) else {}
+    raw_cover = raw.get("cover_url") if isinstance(raw.get("cover_url"), str) else ""
+    return {
+        "id": note.id,
+        "platform": note.platform,
+        "platform_account_id": note.platform_account_id,
+        "note_id": note.note_id,
+        "title": note.title,
+        "content": note.content,
+        "author_name": note.author_name,
+        "author_id": getattr(note, "author_id", "") or "",
+        "raw_json": note.raw_json,
+        "asset_urls": asset_urls,
+        "assets": [
+            {
+                "id": asset.id,
+                "asset_type": asset.asset_type,
+                "url": _asset_display_url(asset),
+            }
+            for asset in assets
+            if asset.url or asset.local_path
+        ],
+        "cover_url": _asset_display_url(image_assets[0]) if image_assets else raw_cover,
+        "video_url": _asset_display_url(video_assets[0]) if video_assets else "",
+        "video_addr": _asset_display_url(video_assets[0]) if video_assets else "",
+        "cloud_marked": note.cloud_marked_at is not None,
+        "cloud_marked_at": note.cloud_marked_at.isoformat() if note.cloud_marked_at else None,
+        "stb_pushed": note.stb_pushed_at is not None,
+        "stb_pushed_at": note.stb_pushed_at.isoformat() if note.stb_pushed_at else None,
+        "created_at": note.created_at.isoformat(),
+    }
+
+
+def _serialize_note_with_tags(db: Session, note: Note) -> dict:
+    serialized = _serialize_note(db, note)
+    serialized["tags"] = _get_note_tags(db, note.id)
+    return serialized
+
+
+def _build_notes_csv(db: Session, notes: list[Note]) -> str:
+    output = io.StringIO()
+    fieldnames = ["note_id", "title", "author_name", "content", "tags", "created_at"]
+    writer = csv.DictWriter(output, fieldnames=fieldnames)
+    writer.writeheader()
+    for note in notes:
+        tags = ",".join(tag["name"] for tag in _get_note_tags(db, note.id))
+        writer.writerow(
+            {
+                "note_id": note.note_id,
+                "title": note.title,
+                "author_name": note.author_name,
+                "content": note.content,
+                "tags": tags,
+                "created_at": note.created_at.isoformat(),
+            }
+        )
+    return output.getvalue()
+
+
+def _serialize_asset(asset: NoteAsset) -> dict:
+    return {
+        "id": asset.id,
+        "note_id": asset.note_id,
+        "asset_type": asset.asset_type,
+        "url": _asset_display_url(asset),
+        "local_path": asset.local_path,
+        "download_url": f"/api/files/media/{asset.local_path}" if asset.local_path else "",
+        "sort_order": asset.sort_order,
+        "cloud_marked": asset.cloud_marked_at is not None,
+        "cloud_marked_at": asset.cloud_marked_at.isoformat() if asset.cloud_marked_at else None,
+        "telegram_synced": asset.telegram_synced_at is not None,
+        "telegram_synced_at": asset.telegram_synced_at.isoformat() if asset.telegram_synced_at else None,
+    }
+
+
+def _serialize_comment(comment: NoteComment) -> dict:
+    return {
+        "id": comment.id,
+        "note_id": comment.note_id,
+        "comment_id": comment.comment_id,
+        "user_name": comment.user_name,
+        "user_id": comment.user_id,
+        "content": comment.content,
+        "like_count": comment.like_count,
+        "parent_comment_id": comment.parent_comment_id,
+        "created_at_remote": comment.created_at_remote,
+        "raw_json": comment.raw_json,
+    }
+
+
+def _serialize_draft(draft: AiDraft) -> dict:
+    return {
+        "id": draft.id,
+        "platform": draft.platform,
+        "title": draft.title,
+        "body": draft.body,
+        "source_note_id": draft.source_note_id,
+        "created_at": draft.created_at.isoformat(),
+    }
+
+
+def _get_owned_account(db: Session, current_user: User, account_id: int) -> PlatformAccount:
+    account = db.get(PlatformAccount, account_id)
+    if account is None or account.user_id != current_user.id or account.platform != "xhs":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
+    return account
+
+
+def _get_latest_account_cookies(db: Session, account: PlatformAccount) -> str:
+    cookie_version = db.scalars(
+        select(AccountCookieVersion)
+        .where(AccountCookieVersion.platform_account_id == account.id)
+        .order_by(AccountCookieVersion.created_at.desc())
+    ).first()
+    if cookie_version is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Account has no cookies")
+    return _cookies_to_string(decrypt_text(cookie_version.encrypted_cookies))
+
+
+def _get_owned_note(db: Session, current_user: User, note_id: int) -> Note:
+    note = db.get(Note, note_id)
+    if note is None or note.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found")
+    return note
+
+
+def _get_unique_owned_notes(db: Session, current_user: User, note_ids: list[int]) -> list[Note]:
+    return [_get_owned_note(db, current_user, note_id) for note_id in dict.fromkeys(note_ids)]
+
+
+@router.get("/ids")
+def get_note_ids(
+    platform: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    statement = (
+        select(Note.note_id)
+        .where(Note.user_id == current_user.id)
+    )
+    if platform:
+        statement = statement.where(Note.platform == platform)
+    note_ids = db.scalars(statement).all()
+    return {"items": list(note_ids)}
+
+
+@router.get("")
+def get_notes(
+    platform: Optional[str] = None,
+    q: Optional[str] = None,
+    tag_id: Optional[int] = None,
+    has_assets: Optional[bool] = None,
+    has_comments: Optional[bool] = None,
+    cloud_marked: Optional[bool] = None,
+    stb_pushed: Optional[bool] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    statement = (
+        select(Note)
+        .where(Note.user_id == current_user.id)
+    )
+    if platform:
+        statement = statement.where(Note.platform == platform)
+    if q:
+        keyword = f"%{q.strip()}%"
+        statement = statement.where(
+            or_(
+                Note.title.ilike(keyword),
+                Note.content.ilike(keyword),
+                Note.author_name.ilike(keyword),
+                Note.note_id.ilike(keyword),
+            )
+        )
+    if tag_id is not None:
+        tag = db.get(Tag, tag_id)
+        if tag is None or tag.user_id != current_user.id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tag not found")
+        statement = statement.where(Note.id.in_(select(note_tags.c.note_id).where(note_tags.c.tag_id == tag_id)))
+    if has_assets is True:
+        statement = statement.where(Note.id.in_(select(NoteAsset.note_id)))
+    elif has_assets is False:
+        statement = statement.where(Note.id.not_in(select(NoteAsset.note_id)))
+    if has_comments is True:
+        statement = statement.where(Note.id.in_(select(NoteComment.note_id)))
+    elif has_comments is False:
+        statement = statement.where(Note.id.not_in(select(NoteComment.note_id)))
+    if cloud_marked is True:
+        statement = statement.where(Note.cloud_marked_at.is_not(None))
+    elif cloud_marked is False:
+        statement = statement.where(Note.cloud_marked_at.is_(None))
+    if stb_pushed is True:
+        statement = statement.where(Note.stb_pushed_at.is_not(None))
+    elif stb_pushed is False:
+        statement = statement.where(Note.stb_pushed_at.is_(None))
+    notes = db.scalars(statement.order_by(Note.created_at.desc())).all()
+    return paginated([_serialize_note_with_tags(db, note) for note in notes], page, page_size)
+
+
+@router.post("/batch-create-drafts")
+def batch_create_drafts(
+    payload: BatchCreateDraftsRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    notes = _get_unique_owned_notes(db, current_user, payload.note_ids)
+    drafts: list[AiDraft] = []
+    for note in notes:
+        draft = AiDraft(
+            user_id=current_user.id,
+            platform=note.platform,
+            title=note.title,
+            body=note.content,
+            source_note_id=note.id,
+        )
+        db.add(draft)
+        db.flush()
+        source_assets = db.scalars(
+            select(NoteAsset)
+            .where(NoteAsset.note_id == note.id)
+            .order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())
+        ).all()
+        for idx, na in enumerate(source_assets):
+            db.add(DraftAsset(
+                draft_id=draft.id,
+                asset_type=na.asset_type,
+                url=na.url,
+                local_path=na.local_path,
+                sort_order=idx,
+            ))
+        drafts.append(draft)
+
+    db.commit()
+    for draft in drafts:
+        db.refresh(draft)
+
+    return {
+        "created_count": len(drafts),
+        "items": [_serialize_draft(draft) for draft in drafts],
+    }
+
+
+@router.get("/download-jobs")
+def list_download_jobs(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    status_filter: Optional[str] = Query(None, alias="status"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+):
+    """下载队列列表。"""
+    q = select(DownloadJob).where(DownloadJob.user_id == current_user.id)
+    if status_filter:
+        q = q.where(DownloadJob.status == status_filter)
+    all_jobs = db.scalars(q.order_by(DownloadJob.id.desc())).all()
+    items = all_jobs
+    rows = []
+    for j in items:
+        note = db.get(Note, j.note_id)
+        rows.append({
+            "id": j.id,
+            "note_id": j.note_id,
+            "note_title": (note.title if note else "") or "",
+            "status": j.status,
+            "total_assets": j.total_assets,
+            "downloaded": j.downloaded,
+            "failed_count": j.failed_count,
+            "error": j.error or "",
+            "created_at": j.created_at.isoformat() if j.created_at else None,
+            "updated_at": j.updated_at.isoformat() if j.updated_at else None,
+            "finished_at": j.finished_at.isoformat() if j.finished_at else None,
+        })
+    return paginated(rows, page, page_size)
+
+
+@router.post("/download-jobs/{job_id}/retry")
+def retry_download_job(
+    job_id: int,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """重试失败的下载任务：清空未落盘资产 local_path 并重新入队。"""
+    job = db.scalars(
+        select(DownloadJob).where(
+            DownloadJob.id == job_id,
+            DownloadJob.user_id == current_user.id,
+        )
+    ).first()
+    if job is None:
+        raise HTTPException(status_code=404, detail="Download job not found")
+    if job.status == "running":
+        return {"ok": True, "job_id": job.id, "status": "running", "already": True}
+    note = db.get(Note, job.note_id)
+    if note is None:
+        raise HTTPException(status_code=404, detail="Note not found")
+    account = db.get(PlatformAccount, note.platform_account_id)
+    assets = db.scalars(
+        select(NoteAsset).where(NoteAsset.note_id == note.id)
+    ).all()
+    # pending 也允许：幂等重入队，避免卡在排队无法重试
+    if job.status != "pending":
+        job.status = "pending"
+    job.downloaded = 0
+    job.failed_count = 0
+    job.error = None
+    job.finished_at = None
+    job.total_assets = len(assets)
+    db.commit()
+    background_tasks.add_task(
+        _run_note_jobs,
+        [{
+            "note_id": note.id,
+            "account_id": account.id if account else 0,
+            "user_id": current_user.id,
+            "fetch_comments": False,
+            "note_url": (note.raw_json or {}).get("note_url", "") if isinstance(note.raw_json, dict) else "",
+        }],
+    )
+    return {"ok": True, "job_id": job.id}
+
+
+@router.get("/push-records")
+def list_push_records(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+):
+    """XHS -> STB 推送记录。"""
+    q = select(PushRecord).where(PushRecord.user_id == current_user.id)
+    items = db.scalars(q.order_by(PushRecord.id.desc())).all()
+    rows = [{
+        "id": r.id,
+        "target_url": r.target_url,
+        "note_ids": r.note_ids or [],
+        "album_id": r.album_id,
+        "created": r.created,
+        "skipped": r.skipped,
+        "failed": r.failed,
+        "error": r.error or "",
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    } for r in items]
+    return paginated(rows, page, page_size)
+
+
+@router.get("/user-hall")
+def user_hall_of_fame(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(24, ge=1, le=100),
+    q: Optional[str] = Query(None),
+):
+    """采集用户名人堂：全量数据库按作者聚合（不限内容库）+ 自动追踪记录。"""
+    from sqlalchemy import func
+    name_cond = Note.author_name != ""
+    if q and q.strip():
+        name_cond = name_cond and Note.author_name.ilike(f"%{q.strip()}%")
+    agg = db.execute(
+        select(
+            Note.author_name,
+            func.count(Note.id).label("note_count"),
+            func.max(Note.created_at).label("last_note_at"),
+        )
+        .where(Note.user_id == current_user.id, name_cond)
+        .group_by(Note.author_name)
+        .order_by(func.count(Note.id).desc(), func.max(Note.created_at).desc())
+    ).all()
+    rows = []
+    for name, count, last_at in agg:
+        tracked = db.scalars(
+            select(TrackedUser).where(
+                TrackedUser.user_id == current_user.id,
+                TrackedUser.author_name == name,
+            )
+        ).first()
+        author_id = (tracked.author_id if tracked and tracked.author_id else "") or ""
+        avatar = ""
+        samples = db.scalars(
+            select(Note).where(
+                Note.user_id == current_user.id,
+                Note.author_name == name,
+            ).order_by(Note.id.desc()).limit(3)
+        ).all()
+        for sn in samples:
+            if not author_id:
+                author_id = (getattr(sn, "author_id", "") or "") or _extract_author_id(sn.raw_json)
+            if not avatar:
+                avatar = _extract_author_avatar(sn.raw_json)
+            if author_id and avatar:
+                break
+        rows.append({
+            "author_name": name,
+            "author_id": author_id,
+            "author_avatar": avatar,
+            "note_count": int(count),
+            "last_note_at": last_at.isoformat() if last_at else None,
+            "tracked": tracked is not None,
+            "tracked_at": tracked.created_at.isoformat() if tracked and tracked.created_at else None,
+        })
+    return paginated(rows, page, page_size)
+
+
+
+
+def _extract_user_xsec(raw: object) -> str:
+    """从笔记 raw 中挖作者主页 xsec_token（user.xsec_token）。"""
+    if not isinstance(raw, dict):
+        return ""
+    for key in ("user", "author"):
+        obj = raw.get(key)
+        if isinstance(obj, dict):
+            tok = obj.get("xsec_token")
+            if isinstance(tok, str) and tok.strip():
+                return tok.strip()
+    data = raw.get("data")
+    if isinstance(data, dict):
+        items = data.get("items") or data.get("notes") or []
+        if isinstance(items, list) and items:
+            card = items[0]
+            if isinstance(card, dict):
+                return _extract_user_xsec(card.get("note_card") or card.get("note") or card)
+    card = raw.get("note_card") or raw.get("note")
+    if isinstance(card, dict):
+        return _extract_user_xsec(card)
+    return ""
+
+
+def _extract_author_avatar(raw: object) -> str:
+    if not isinstance(raw, dict):
+        return ""
+    for key in ("author_avatar", "avatar", "head_photo"):
+        val = raw.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    for key in ("user", "author"):
+        obj = raw.get(key)
+        if isinstance(obj, dict):
+            for k in ("avatar", "head_photo", "image"):
+                val = obj.get(k)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+    data = raw.get("data")
+    if isinstance(data, dict):
+        items = data.get("items") or data.get("notes") or []
+        if isinstance(items, list) and items:
+            return _extract_author_avatar(items[0])
+    card = raw.get("note_card") or raw.get("note")
+    if isinstance(card, dict):
+        return _extract_author_avatar(card)
+    return ""
+
+
+def _extract_author_id(raw: object) -> str:
+    """从 raw_json 任意层级挖出小红书 user_id。"""
+    if not isinstance(raw, dict):
+        return ""
+    for key in ("author_id", "user_id"):
+        val = raw.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    for key in ("user", "author"):
+        obj = raw.get(key)
+        if isinstance(obj, dict):
+            for k in ("user_id", "id", "userId"):
+                val = obj.get(k)
+                if isinstance(val, (str, int)) and str(val).strip() and str(val) != "0":
+                    return str(val).strip()
+    data = raw.get("data")
+    if isinstance(data, dict):
+        for list_key in ("items", "notes"):
+            arr = data.get(list_key)
+            if isinstance(arr, list) and arr:
+                return _extract_author_id(arr[0])
+    card = raw.get("note_card") or raw.get("note")
+    if isinstance(card, dict):
+        return _extract_author_id(card)
+    return ""
+
+
+class CollectAuthorNotesRequest(BaseModel):
+    max_notes: int = Field(default=100, ge=1, le=200)
+    time_sleep: float = Field(default=0.4, ge=0, le=5)
+    user_id: str = Field(default="", max_length=64)
+    user_url: str = Field(default="", max_length=512)
+
+
+@router.post("/authors/{author_name}/collect")
+def collect_author_notes(
+    author_name: str,
+    payload: CollectAuthorNotesRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    adapter_factory=Depends(get_xhs_pc_api_adapter_factory),
+):
+    """自动抓取作者主页全部笔记并保存到内容库（名人堂一键追踪）。"""
+    from backend.app.api.platforms.xhs.pc import (
+        _normalize_detail_payload,
+        _normalize_search_item,
+        _get_owned_pc_account_cookies,
+    )
+    from backend.app.api.platforms.xhs.crawl import _save_normalized_notes
+    max_notes = payload.max_notes if payload else 100
+    time_sleep = payload.time_sleep if payload else 0.4
+
+    account = db.scalars(
+        select(PlatformAccount).where(
+            PlatformAccount.user_id == current_user.id,
+            PlatformAccount.platform == "xhs",
+            PlatformAccount.sub_type == "pc",
+        ).order_by(PlatformAccount.id.asc())
+    ).first()
+    if account is None:
+        raise HTTPException(status_code=400, detail="需要先绑定 PC 类型小红书账号")
+
+    tracked = db.scalars(
+        select(TrackedUser).where(
+            TrackedUser.user_id == current_user.id,
+            TrackedUser.author_name == author_name,
+        )
+    ).first()
+    author_id = ((payload.user_id.strip() if payload and payload.user_id else "") or (tracked.author_id if tracked and tracked.author_id else "") or "")
+    if not author_id:
+        sample = db.scalars(
+            select(Note).where(
+                Note.user_id == current_user.id,
+                Note.author_name == author_name,
+            ).order_by(Note.id.desc()).limit(5)
+        ).all()
+        for sample_note in sample:
+            raw = sample_note.raw_json if isinstance(sample_note.raw_json, dict) else {}
+            author_id = _extract_author_id(raw)
+            if not author_id and getattr(sample_note, "author_id", ""):
+                author_id = str(sample_note.author_id)
+            if author_id:
+                break
+    if not author_id:
+        raise HTTPException(status_code=404, detail="缺少该作者的用户 ID，请先通过搜索/主页抓取一条该作者笔记")
+
+    user_url = f"https://www.xiaohongshu.com/user/profile/{author_id}"
+    if payload and payload.user_url:
+        candidate = payload.user_url.strip()
+        if candidate.startswith("https://www.xiaohongshu.com/user/profile/") and author_id in candidate:
+            user_url = candidate
+    if "xsec_token=" not in user_url:
+        xsec = ""
+        samples = db.scalars(
+            select(Note).where(
+                Note.user_id == current_user.id,
+                Note.author_name == author_name,
+            ).order_by(Note.id.desc()).limit(5)
+        ).all()
+        for sn in samples:
+            xsec = _extract_user_xsec(sn.raw_json)
+            if xsec:
+                break
+        if xsec:
+            sep = "&" if "?" in user_url else "?"
+            user_url = f"{user_url}{sep}xsec_token={quote(xsec, safe='=&')}&xsec_source=pc_user"
+        else:
+            user_url = f"{user_url}?xsec_source=pc_user"
+    cookies = _get_owned_pc_account_cookies(db, current_user, account.id)
+    adapter = adapter_factory(cookies)
+
+    normalized: list[dict[str, Any]] = []
+    cursor = ""
+    page_idx = 0
+    last_error = ""
+    while len(normalized) < max_notes:
+        page_idx += 1
+        ok, message, raw_payload = adapter.get_user_notes_page(user_url, cursor=cursor)
+        if not ok or not isinstance(raw_payload, dict):
+            last_error = message or "user notes page failed"
+            break
+        data = raw_payload.get("data") if isinstance(raw_payload.get("data"), dict) else {}
+        raw_notes = data.get("notes") or []
+        if not raw_notes:
+            break
+        for raw_item in raw_notes:
+            if len(normalized) >= max_notes:
+                break
+            if not isinstance(raw_item, dict):
+                continue
+            search_note = _normalize_search_item(raw_item)
+            note_url = search_note.get("note_url") or ""
+            detail_note = search_note
+            if note_url:
+                ds, _dm, dp = adapter.get_note_info(note_url)
+                if ds:
+                    detail_note = _normalize_detail_payload(dp or {}, source_url=note_url)
+                    detail_note["note_url"] = detail_note.get("note_url") or note_url
+                    if not detail_note.get("author_id"):
+                        detail_note["author_id"] = search_note.get("author_id") or ""
+                    if not detail_note.get("author_name"):
+                        detail_note["author_name"] = search_note.get("author_name") or author_name
+                else:
+                    continue
+            if not detail_note.get("author_name"):
+                detail_note["author_name"] = author_name
+            if not detail_note.get("author_id"):
+                detail_note["author_id"] = author_id
+            normalized.append(detail_note)
+            if time_sleep > 0:
+                _sleep_between_requests(time_sleep)
+        if len(normalized) >= max_notes:
+            break
+        if not data.get("has_more"):
+            break
+        cursor = str(data.get("cursor") or "")
+        if not cursor:
+            break
+        if time_sleep > 0:
+            _sleep_between_requests(time_sleep)
+
+    saved = _save_normalized_notes(db, account, normalized) if normalized else []
+    # track author with id
+    _track_author(db, current_user.id, author_name, author_id)
+    # also track authors from saved notes
+    for n in saved:
+        _track_author(db, current_user.id, n.author_name or author_name, author_id)
+    db.commit()
+
+    if tracked is None:
+        tracked = db.scalars(
+            select(TrackedUser).where(
+                TrackedUser.user_id == current_user.id,
+                TrackedUser.author_name == author_name,
+            )
+        ).first()
+    if tracked is not None and author_id:
+        tracked.author_id = author_id
+        db.commit()
+
+    return {
+        "author_name": author_name,
+        "author_id": author_id,
+        "user_url": user_url,
+        "fetched": len(normalized),
+        "saved_count": len(saved),
+        "pages": page_idx,
+        "error": last_error,
+    }
+
+
+@router.get("/authors/{author_name}/notes")
+def list_author_notes(
+    author_name: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+):
+    """按作者过滤内容库笔记（名人堂点击跳转）。"""
+    q = select(Note).where(
+        Note.user_id == current_user.id,
+        (Note.author_name == author_name) | (Note.author_id == author_name),
+    )
+    notes = db.scalars(q.order_by(Note.id.desc())).all()
+    return paginated([_serialize_note_with_tags(db, n) for n in notes], page, page_size)
+
+@router.get("/{note_id}")
+def get_note(
+    note_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return _serialize_note_with_tags(db, _get_owned_note(db, current_user, note_id))
+
+
+@router.delete("/{note_id}")
+def delete_note(
+    note_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    note = _get_owned_note(db, current_user, note_id)
+    db.execute(delete(note_tags).where(note_tags.c.note_id == note.id))
+    db.execute(delete(NoteAsset).where(NoteAsset.note_id == note.id))
+    db.execute(delete(NoteComment).where(NoteComment.note_id == note.id))
+    db.query(AiDraft).filter(AiDraft.source_note_id == note.id).update({"source_note_id": None})
+    db.delete(note)
+    db.commit()
+    return {"id": note_id, "status": "deleted"}
+
+
+@router.get("/{note_id}/assets")
+def get_note_assets(
+    note_id: int,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    note = _get_owned_note(db, current_user, note_id)
+    assets = db.scalars(select(NoteAsset).where(NoteAsset.note_id == note.id).order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())).all()
+    return paginated([_serialize_asset(asset) for asset in assets], page, page_size)
+
+
+class AddNoteAssetRequest(BaseModel):
+    asset_type: str = Field(pattern="^(image|video)$")
+    url: str = Field(default="", max_length=2048)
+    local_path: str = Field(default="", max_length=512)
+
+
+@router.post("/{note_id}/resubmit-cloud")
+def resubmit_note_cloud(
+    note_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """把仍留在本地、尚未 cloud_marked 的资产重新提交 r2-down。"""
+    note = _get_owned_note(db, current_user, note_id)
+    pending = list(db.scalars(
+        select(NoteAsset).where(
+            NoteAsset.note_id == note.id,
+            NoteAsset.cloud_marked_at.is_(None),
+            NoteAsset.local_path != "",
+        )
+    ).all())
+    if not pending:
+        return {"submitted": False, "pending": 0, "reason": "无待云转存本地资产"}
+    submitted = _submit_cloud_assets(db, pending, current_user.id)
+    db.commit()
+    return {"submitted": submitted, "pending": len(pending)}
+
+
+@router.post("/{note_id}/assets")
+def add_note_asset(
+    note_id: int,
+    payload: AddNoteAssetRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    note = _get_owned_note(db, current_user, note_id)
+    if not payload.url and not payload.local_path:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="url or local_path is required")
+    asset = NoteAsset(
+        note_id=note.id,
+        asset_type=payload.asset_type,
+        url=payload.url,
+        local_path=payload.local_path,
+    )
+    db.add(asset)
+    db.commit()
+    db.refresh(asset)
+    return _serialize_asset(asset)
+
+
+@router.delete("/{note_id}/assets/{asset_id}")
+def delete_note_asset(
+    note_id: int,
+    asset_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    note = _get_owned_note(db, current_user, note_id)
+    asset = db.scalars(
+        select(NoteAsset).where(NoteAsset.id == asset_id, NoteAsset.note_id == note.id)
+    ).first()
+    if asset is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+    db.delete(asset)
+    db.commit()
+    return {"id": asset_id, "status": "deleted"}
+
+
+class ReorderAssetsRequest(BaseModel):
+    asset_ids: list[int] = Field(min_length=1)
+
+
+@router.put("/{note_id}/assets/reorder")
+def reorder_note_assets(
+    note_id: int,
+    payload: ReorderAssetsRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    note = _get_owned_note(db, current_user, note_id)
+    assets = db.scalars(select(NoteAsset).where(NoteAsset.note_id == note.id)).all()
+    asset_map = {a.id: a for a in assets}
+    for idx, aid in enumerate(payload.asset_ids):
+        if aid in asset_map:
+            asset_map[aid].sort_order = idx
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/{note_id}/comments")
+def get_note_comments(
+    note_id: int,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    note = _get_owned_note(db, current_user, note_id)
+    comments = db.scalars(
+        select(NoteComment).where(NoteComment.note_id == note.id).order_by(NoteComment.id.asc())
+    ).all()
+    return paginated([_serialize_comment(comment) for comment in comments], page, page_size)
+
+
+def _download_asset(url: str, user_id: int, asset_type: str) -> str | None:
+    from backend.app.services.asset_downloader import download_asset_to_local
+    return download_asset_to_local(url, user_id, asset_type)
+
+
+def _submit_cloud_assets(db: Session, pending_assets: list[NoteAsset], user_id: int) -> bool:
+    """R2 配置时把已本地落盘素材的公网 URL 提交 r2-down；返回 True 表示已提交"""
+    from backend.app.core.config import get_settings
+    from backend.app.services.r2down import r2_enabled, submit_batch
+
+    if not r2_enabled():
+        return False
+    settings = get_settings()
+    media_base = settings.public_media_base.rstrip("/")
+    entries: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for asset in pending_assets:
+        if not asset.local_path or asset.local_path in seen:
+            continue
+        seen.add(asset.local_path)
+        entries.append(
+            {
+                "asset_id": asset.id,
+                "source_url": asset.url,
+                "submit_url": f"{media_base}/api/files/media/{asset.local_path}",
+            }
+        )
+    if not entries:
+        return True
+    try:
+        batch_id = submit_batch([entry["submit_url"] for entry in entries])
+    except Exception as exc:
+        logger.error(f"r2-down submit failed, keep local assets: {exc}")
+        return False
+    db.add(
+        CloudAssetBatch(
+            batch_id=batch_id,
+            user_id=user_id,
+            status="pending",
+            urls=entries,
+            failed_urls=[],
+        )
+    )
+    logger.info(f"r2-down batch {batch_id} submitted with {len(entries)} urls")
+    return True
+
+
+
+def _track_author(db: Session, user_id: int, author_name: str, author_id: str = "") -> None:
+    """自动追踪保存笔记作者（内容库聚合用）。"""
+    name = (author_name or "").strip()
+    if not name:
+        return
+    row = db.scalars(
+        select(TrackedUser).where(
+            TrackedUser.user_id == user_id,
+            TrackedUser.author_name == name,
+        )
+    ).first()
+    if row is None:
+        row = TrackedUser(user_id=user_id, author_name=name, note_count=0)
+        db.add(row)
+    aid = (author_id or "").strip()
+    if aid:
+        row.author_id = aid
+    row.note_count = int(row.note_count or 0) + 1
+    row.last_seen_at = shanghai_now()
+
+
+def _run_note_jobs(jobs: list[dict[str, Any]]) -> None:
+    """保存后的后台队列：串行下载素材、拉取评论，保存请求立即返回不被拒绝"""
+    from backend.app.core.database import SessionLocal
+
+    if not jobs:
+        return
+    db = SessionLocal()
+    try:
+        for job in jobs:
+            note = db.get(Note, job["note_id"])
+            if note is None:
+                continue
+            dj = db.scalars(
+                select(DownloadJob).where(
+                    DownloadJob.note_id == note.id,
+                    DownloadJob.status.in_(["pending", "running"]),
+                )
+            ).first()
+            need_dl = db.scalars(
+                select(NoteAsset).where(
+                    NoteAsset.note_id == note.id,
+                    NoteAsset.local_path == "",
+                )
+            ).all()
+            open_submitted: set[int] = set()
+            try:
+                from backend.app.models import CloudAssetBatch as _CAB
+
+                for ob in db.scalars(select(_CAB).where(_CAB.status.in_(["pending", "processing"]))).all():
+                    for e in ob.urls or []:
+                        if isinstance(e, dict) and e.get("asset_id"):
+                            try:
+                                open_submitted.add(int(e["asset_id"]))
+                            except Exception:
+                                pass
+            except Exception:
+                pass
+            need_cloud = db.scalars(
+                select(NoteAsset).where(
+                    NoteAsset.note_id == note.id,
+                    NoteAsset.local_path != "",
+                    NoteAsset.cloud_marked_at.is_(None),
+                )
+            ).all()
+            # 下载/云提交均为 HTTP：期间不得持有 SQLite 写事务，先短事务标记 running
+            if dj is not None:
+                dj.status = "running"
+                db.commit()
+            ok_count = 0
+            fail_count = 0
+            for asset in need_dl:
+                local_name = _download_asset(asset.url, job["user_id"], asset.asset_type)
+                if local_name:
+                    asset.local_path = local_name
+                    ok_count += 1
+                else:
+                    fail_count += 1
+            if dj is not None:
+                dj = db.get(DownloadJob, dj.id)
+                if dj is not None:
+                    dj.downloaded = int(dj.downloaded or 0) + ok_count
+                    dj.failed_count = int(dj.failed_count or 0) + fail_count
+            cloud_candidates = [a for a in need_dl if a.local_path] + [
+                a for a in need_cloud if a.id not in open_submitted
+            ]
+            _submit_cloud_assets(db, cloud_candidates, job["user_id"])
+            if job.get("fetch_comments") and job.get("note_url"):
+                account = db.get(PlatformAccount, job["account_id"])
+                if account is not None:
+                    try:
+                        adapter = get_xhs_pc_api_adapter_factory()(
+                            _get_latest_account_cookies(db, account)
+                        )
+                        success, message, raw_payload = adapter.get_note_comments(job["note_url"])
+                        if success:
+                            db.execute(delete(NoteComment).where(NoteComment.note_id == note.id))
+                            for comment in normalize_comment_payload(raw_payload):
+                                db.add(
+                                    NoteComment(
+                                        note_id=note.id,
+                                        comment_id=comment["comment_id"],
+                                        user_name=comment["user_name"],
+                                        user_id=comment["user_id"],
+                                        content=comment["content"],
+                                        like_count=comment["like_count"],
+                                        parent_comment_id=comment["parent_comment_id"],
+                                        created_at_remote=comment["created_at_remote"],
+                                        raw_json=comment["raw_json"],
+                                    )
+                                )
+                        else:
+                            logger.warning(
+                                f"batch-save queued comments failed for note {note.id}: {message}"
+                            )
+                    except Exception as exc:
+                        logger.warning(
+                            f"batch-save queued comments error for note {note.id}: {exc}"
+                        )
+            if dj is not None:
+                dj = db.get(DownloadJob, dj.id)
+                if dj is not None:
+                    fresh = db.scalars(
+                        select(NoteAsset).where(NoteAsset.note_id == note.id)
+                    ).all()
+                    ok_total = sum(1 for a in fresh if a.local_path or a.cloud_marked_at is not None)
+                    total = len(fresh) or int(dj.total_assets or 0)
+                    dj.total_assets = total
+                    dj.downloaded = ok_total
+                    dj.failed_count = max(total - ok_total, 0)
+                    if total and ok_total >= total:
+                        dj.status = "done"
+                        dj.error = None
+                    elif ok_total > 0:
+                        dj.status = "partial"
+                        if not dj.error:
+                            dj.error = f"{total - ok_total} asset(s) missing"
+                    else:
+                        dj.status = "failed"
+                        if not dj.error:
+                            dj.error = fail_count and f"{fail_count} asset(s) download failed" or "no asset downloaded"
+                    dj.finished_at = shanghai_now()
+            db.commit()
+    except Exception as exc:
+        db.rollback()
+        logger.error(f"batch-save background jobs failed: {exc}")
+    finally:
+        db.close()
+
+
+@router.post("/batch-save")
+def batch_save_notes(
+    payload: BatchSaveNotesRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    with _WRITE_LOCK:
+        return _batch_save_notes_locked(payload, background_tasks, current_user, db)
+
+
+def _batch_save_notes_locked(
+    payload: BatchSaveNotesRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User,
+    db: Session,
+):
+    account = _get_owned_account(db, current_user, payload.account_id)
+    if payload.fetch_comments and account.sub_type != "pc":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="PC account is required to fetch comments")
+    saved_notes: list[Note] = []
+    jobs: list[dict[str, Any]] = []
+
+    rejected: list[dict[str, Any]] = []
+    for note_payload in payload.notes:
+        raw_mt = ""
+        if isinstance(note_payload.raw, dict):
+            raw_mt = str(note_payload.raw.get("model_type") or "")
+        if raw_mt in ("hot_query", "rec_query") or (
+            isinstance(note_payload.raw, dict) and "hot_query" in note_payload.raw and not (note_payload.raw.get("note_card") or note_payload.raw.get("note"))
+        ):
+            rejected.append({"note_id": note_payload.note_id, "reason": "hot_query_card"})
+            continue
+        existing = db.scalars(
+            select(Note).where(
+                Note.user_id == current_user.id,
+                Note.note_id == note_payload.note_id,
+            )
+        ).first()
+        if existing is None:
+            existing = Note(
+                user_id=current_user.id,
+                platform_account_id=account.id,
+                platform=account.platform,
+                note_id=note_payload.note_id,
+            )
+            db.add(existing)
+
+        existing.title = note_payload.title
+        existing.content = note_payload.content
+        existing.author_name = note_payload.author_name
+        merged_raw = dict(note_payload.raw) if note_payload.raw else {}
+        if note_payload.note_url:
+            merged_raw["note_url"] = note_payload.note_url
+        if note_payload.author_id:
+            merged_raw["author_id"] = note_payload.author_id
+        existing.raw_json = merged_raw
+        db.flush()
+        db.execute(delete(NoteAsset).where(NoteAsset.note_id == existing.id))
+        image_candidates = [*note_payload.image_urls] or ([note_payload.cover_url] if note_payload.cover_url else [])
+        unique_image_urls = [url for index, url in enumerate(image_candidates) if url and url not in image_candidates[:index]]
+        for image_url in unique_image_urls:
+            db.add(NoteAsset(note_id=existing.id, asset_type="image", url=image_url, local_path=""))
+        video_url = note_payload.video_url or note_payload.video_addr
+        if video_url:
+            db.add(NoteAsset(note_id=existing.id, asset_type="video", url=video_url, local_path=""))
+        jobs.append(
+            {
+                "note_id": existing.id,
+                "account_id": account.id,
+                "user_id": current_user.id,
+                "fetch_comments": bool(payload.fetch_comments),
+                "note_url": note_payload.note_url or "",
+            }
+        )
+        pending_count = len(unique_image_urls) + (1 if video_url else 0)
+        existing_job = db.scalars(
+            select(DownloadJob).where(
+                DownloadJob.note_id == existing.id,
+                DownloadJob.status.in_(["pending", "running"]),
+            )
+        ).first()
+        if existing_job is None:
+            db.add(
+                DownloadJob(
+                    user_id=current_user.id,
+                    note_id=existing.id,
+                    status="pending",
+                    total_assets=pending_count,
+                )
+            )
+        else:
+            existing_job.status = "pending"
+            existing_job.total_assets = pending_count
+            existing_job.downloaded = 0
+            existing_job.failed_count = 0
+            existing_job.error = None
+        _track_author(db, current_user.id, note_payload.author_name, note_payload.author_id)
+        saved_notes.append(existing)
+
+    db.commit()
+    for note in saved_notes:
+        db.refresh(note)
+    background_tasks.add_task(_run_note_jobs, jobs)
+
+    return {
+        "saved_count": len(saved_notes),
+        "queued_count": len(jobs),
+        "rejected": rejected,
+        "items": [_serialize_note_with_tags(db, note) for note in saved_notes],
+    }
+
+
+@router.post("/batch-tag")
+def batch_tag_notes(
+    payload: BatchTagNotesRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    notes: list[Note] = []
+    for note_id in dict.fromkeys(payload.note_ids):
+        notes.append(_get_owned_note(db, current_user, note_id))
+
+    tag_ids = list(dict.fromkeys(payload.tag_ids))
+    for tag_id in tag_ids:
+        tag = db.get(Tag, tag_id)
+        if tag is None or tag.user_id != current_user.id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tag not found")
+
+    for note in notes:
+        if payload.mode == "replace":
+            db.execute(delete(note_tags).where(note_tags.c.note_id == note.id))
+            for tag_id in tag_ids:
+                db.execute(note_tags.insert().values(note_id=note.id, tag_id=tag_id))
+            continue
+
+        if payload.mode == "add":
+            existing_tag_ids = set(
+                db.scalars(select(note_tags.c.tag_id).where(note_tags.c.note_id == note.id)).all()
+            )
+            for tag_id in tag_ids:
+                if tag_id not in existing_tag_ids:
+                    db.execute(note_tags.insert().values(note_id=note.id, tag_id=tag_id))
+            continue
+
+        if tag_ids:
+            db.execute(
+                delete(note_tags).where(
+                    note_tags.c.note_id == note.id,
+                    note_tags.c.tag_id.in_(tag_ids),
+                )
+            )
+
+    db.commit()
+    return {
+        "updated_count": len(notes),
+        "items": [_serialize_note_with_tags(db, note) for note in notes],
+    }
+
+
+@router.post("/export")
+def export_notes(
+    payload: ExportNotesRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    notes = _get_unique_owned_notes(db, current_user, payload.note_ids)
+    export_dir = Path(get_settings().storage_dir) / "exports"
+    export_dir.mkdir(parents=True, exist_ok=True)
+    exported_at = shanghai_now()
+    file_name = f"xhs-notes-u{current_user.id}-{exported_at.strftime('%Y%m%d%H%M%S')}-{uuid4().hex[:8]}.{payload.format}"
+    file_path = export_dir / file_name
+    if payload.format == "csv":
+        file_path.write_text("\ufeff" + _build_notes_csv(db, notes), encoding="utf-8")
+    else:
+        export_payload = {
+            "platform": "xhs",
+            "format": payload.format,
+            "exported_at": exported_at.isoformat(),
+            "total": len(notes),
+            "items": [_serialize_note_with_tags(db, note) for note in notes],
+        }
+        file_path.write_text(json.dumps(export_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {
+        "exported_count": len(notes),
+        "file_name": file_name,
+        "file_path": str(file_path.resolve()),
+        "download_url": f"/api/files/exports/{file_name}",
+    }
+
+
+class DownloadJobRetryRequest(BaseModel):
+    pass
+
+
+class BrowserTransferRequest(BaseModel):
+    asset_ids: list[int] = Field(min_length=1, max_length=100)
+
+
+class CloudMarkRequest(BaseModel):
+    asset_ids: list[int] = Field(default_factory=list)
+    note_ids: list[int] = Field(default_factory=list)
+
+
+@router.post("/assets/browser-transfer")
+def browser_transfer_assets(
+    payload: BrowserTransferRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """返回待浏览器转存的素材列表；前端优先 fetch+ingest，失败可请求服务端浏览器通道。"""
+    assets = db.scalars(
+        select(NoteAsset).where(NoteAsset.id.in_(payload.asset_ids))
+    ).all()
+    owned = []
+    for a in assets:
+        note = db.get(Note, a.note_id)
+        if note and note.user_id == current_user.id:
+            owned.append(a)
+    pending = []
+    for a in owned:
+        if a.cloud_marked_at is not None:
+            continue
+        pending.append({
+            "asset_id": a.id,
+            "note_id": a.note_id,
+            "url": a.url,
+            "asset_type": a.asset_type,
+            "local_path": a.local_path or "",
+            "ingest_url": f"/api/notes/assets/ingest?asset_id={a.id}",
+        })
+    return {"total": len(pending), "items": pending}
+
+
+@router.post("/assets/ingest")
+async def ingest_asset_bytes(
+    asset_id: int,
+    file: UploadFile = File(...),
+    submit_cloud: bool = Query(True),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """用户浏览器上传已下载的字节流：落盘 + 可选提交 r2-down。"""
+    from backend.app.services.browser_transfer import save_media_bytes
+
+    asset = db.get(NoteAsset, asset_id)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    note = db.get(Note, asset.note_id)
+    if note is None or note.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    content = await file.read()
+    if len(content) < 50:
+        raise HTTPException(status_code=400, detail="Empty upload")
+    name = save_media_bytes(
+        content,
+        asset.url or file.filename or "",
+        current_user.id,
+        asset.asset_type,
+        file.content_type or "",
+    )
+    if not name:
+        raise HTTPException(status_code=500, detail="Save failed")
+    asset.local_path = name
+    db.commit()
+    submitted = False
+    if submit_cloud:
+        submitted = _submit_cloud_assets(db, [asset], current_user.id)
+        db.commit()
+    return {"ok": True, "asset_id": asset.id, "local_path": name, "cloud_submitted": bool(submitted)}
+
+
+@router.post("/assets/browser-fetch")
+def browser_fetch_asset(
+    payload: BrowserTransferRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """服务端浏览器（Playwright）拉流并转存 R2 —— CORS/403 回退通道。"""
+    assets = db.scalars(select(NoteAsset).where(NoteAsset.id.in_(payload.asset_ids))).all()
+    targets = []
+    for a in assets:
+        note = db.get(Note, a.note_id)
+        if not note or note.user_id != current_user.id:
+            continue
+        if a.cloud_marked_at is not None:
+            continue
+        targets.append({"asset_id": a.id, "url": a.url, "asset_type": a.asset_type})
+    if not targets:
+        return {"queued": 0, "items": []}
+
+    def _worker(rows: list[dict]) -> None:
+        from backend.app.core.database import SessionLocal
+        from backend.app.services.browser_transfer import fetch_bytes_via_browser, save_media_bytes
+
+        wdb = SessionLocal()
+        results = []
+        saved_assets = []
+        uid = current_user.id
+        try:
+            for row in rows:
+                asset = wdb.get(NoteAsset, row["asset_id"])
+                if asset is None:
+                    continue
+                note = wdb.get(Note, asset.note_id)
+                uid = note.user_id if note else current_user.id
+                content = fetch_bytes_via_browser(asset.url or row["url"])
+                if not content:
+                    results.append({"asset_id": asset.id, "ok": False, "error": "fetch_failed"})
+                    continue
+                name = save_media_bytes(content, asset.url or row["url"], uid, asset.asset_type)
+                if not name:
+                    results.append({"asset_id": asset.id, "ok": False, "error": "save_failed"})
+                    continue
+                asset.local_path = name
+                wdb.commit()
+                saved_assets.append(asset)
+                results.append({"asset_id": asset.id, "ok": True, "local_path": name})
+            if saved_assets:
+                _submit_cloud_assets(wdb, saved_assets, uid)
+                wdb.commit()
+            logger.info(f"browser-fetch done: results={len(results)} cloud_batch_assets={len(saved_assets)}")
+        except Exception as exc:
+            logger.error(f"browser-fetch worker: {exc}")
+            wdb.rollback()
+        finally:
+            wdb.close()
+
+    background_tasks.add_task(_worker, targets)
+    return {"queued": len(targets), "items": targets}
+
+
+@router.post("/assets/cloud-mark")
+def cloud_mark_assets(
+    payload: CloudMarkRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """手动云存储：按 asset 或 note 勾选未云存素材提交 r2-down。"""
+    assets: list[NoteAsset] = []
+    if payload.asset_ids:
+        rows = db.scalars(select(NoteAsset).where(NoteAsset.id.in_(payload.asset_ids))).all()
+        assets.extend(rows)
+    if payload.note_ids:
+        for nid in payload.note_ids:
+            note = _get_owned_note(db, current_user, nid)
+            assets.extend(db.scalars(select(NoteAsset).where(NoteAsset.note_id == note.id)).all())
+    owned = []
+    seen = set()
+    for a in assets:
+        if a.id in seen:
+            continue
+        seen.add(a.id)
+        note = db.get(Note, a.note_id)
+        if note and note.user_id == current_user.id:
+            owned.append(a)
+    pending = [a for a in owned if a.cloud_marked_at is None]
+    if not pending:
+        return {"submitted": False, "pending": 0, "reason": "无待云存素材"}
+    ok = _submit_cloud_assets(db, pending, current_user.id)
+    db.commit()
+    try:
+        from backend.app.services.library_storage import enqueue_notes_storage
+        enqueue_notes_storage(db, list({a.note_id for a in pending}), current_user.id)
+    except Exception as exc:
+        logger.debug(f"enqueue storage after cloud-mark: {exc}")
+    return {"submitted": bool(ok), "pending": len(pending)}
+
+
+@router.post("/assets/{asset_id}/refresh-url")
+def refresh_asset_url(
+    asset_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """过期图刷新：从 note.raw_json 重取图链或服务端浏览器重拉。"""
+    asset = db.get(NoteAsset, asset_id)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    note = db.get(Note, asset.note_id)
+    if note is None or note.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Asset not found")
+
+    raw = note.raw_json if isinstance(note.raw_json, dict) else {}
+    candidates: list[str] = []
+
+    def _collect_urls(obj: Any, out: list[str]) -> None:
+        if isinstance(obj, str) and obj.startswith("http") and ("xhscdn" in obj or "xiaohongshu" in obj):
+            out.append(obj)
+        elif isinstance(obj, dict):
+            for v in obj.values():
+                _collect_urls(v, out)
+        elif isinstance(obj, list):
+            for v in obj:
+                _collect_urls(v, out)
+
+    # 1) re-fetch note detail for freshly signed URLs (CDN expiry recovery)
+    try:
+        account = db.get(PlatformAccount, note.platform_account_id)
+        if account is not None:
+            from backend.app.api.platforms.xhs.pc import (
+                _cookies_to_string,
+                get_xhs_pc_api_adapter_factory,
+            )
+            from backend.app.core.security import decrypt_text
+            from backend.app.models import AccountCookieVersion
+
+            cv = db.scalars(
+                select(AccountCookieVersion)
+                .where(AccountCookieVersion.platform_account_id == account.id)
+                .order_by(AccountCookieVersion.created_at.desc())
+            ).first()
+            if cv is not None:
+                note_url = (raw.get("note_url") if isinstance(raw.get("note_url"), str) else "") or (
+                    f"https://www.xiaohongshu.com/explore/{note.note_id}"
+                )
+                ok_d, _msg_d, raw_d = get_xhs_pc_api_adapter_factory()(
+                    _cookies_to_string(decrypt_text(cv.encrypted_cookies))
+                ).get_note_info(note_url)
+                if ok_d and isinstance(raw_d, dict):
+                    data_d = raw_d.get("data") if isinstance(raw_d.get("data"), dict) else {}
+                    inner_d = data_d.get("data") if isinstance(data_d.get("data"), dict) else {}
+                    images_d = inner_d.get("image_list") if isinstance(inner_d, dict) else None
+                    fresh_urls: list[str] = []
+                    if isinstance(images_d, list):
+                        for img in images_d:
+                            u = ""
+                            if isinstance(img, dict):
+                                u = img.get("url_default") or img.get("url") or img.get("original") or ""
+                                if not u and isinstance(img.get("info_list"), list) and img.get("info_list"):
+                                    first = img["info_list"][0]
+                                    if isinstance(first, dict):
+                                        u = first.get("url", "")
+                            elif isinstance(img, str):
+                                u = img
+                            if u:
+                                fresh_urls.append(str(u))
+                    if fresh_urls:
+                        note.raw_json = raw_d
+                        siblings = db.scalars(
+                            select(NoteAsset)
+                            .where(NoteAsset.note_id == note.id)
+                            .order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())
+                        ).all()
+                        idx = next((i for i, a in enumerate(siblings) if a.id == asset.id), None)
+                        new_url = fresh_urls[idx] if idx is not None and idx < len(fresh_urls) else fresh_urls[0]
+                        if new_url:
+                            asset.url = new_url
+                            db.commit()
+                            return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id, "via": "detail"}
+    except Exception as exc:
+        logger.info(f"refresh-by-url detail refetch skipped: {exc}")
+
+    _collect_urls(raw, candidates)
+    # prefer urls not equal to current broken one
+    for url in candidates:
+        if url and url != asset.url:
+            asset.url = url
+            db.commit()
+            return {"ok": True, "url": url, "asset_id": asset.id}
+    try:
+        from backend.app.services.browser_transfer import fetch_bytes_via_browser, save_media_bytes
+        data_b = fetch_bytes_via_browser(asset.url, timeout=45)
+        if data_b:
+            file_name = save_media_bytes(
+                content=data_b,
+                source_url=asset.url,
+                user_id=current_user.id,
+                asset_type=asset.asset_type or "image",
+            )
+            if file_name:
+                asset.local_path = file_name
+                db.commit()
+                return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id, "via": "browser"}
+        return {"ok": False, "error": "no_alternate_url", "asset_id": asset.id}
+    except Exception as exc:
+        logger.warning(f"refresh-url browser fallback failed: {exc}")
+        return {"ok": False, "error": f"no_alternate_url: {exc}", "asset_id": asset.id}
+
+
+class RefreshByUrlRequest(BaseModel):
+    url: str = Field(min_length=4, max_length=2048)
+
+
+def _url_tail(url: str) -> str:
+    try:
+        from urllib.parse import urlsplit
+        parts = [x for x in urlsplit(url).path.split("/") if x]
+        if not parts:
+            return url[-40:]
+        return "/".join(parts[-2:]) if len(parts) >= 2 else parts[-1]
+    except Exception:
+        return url[-40:]
+
+
+def _refresh_note_asset_core(db: Session, asset: NoteAsset, note: Note, current_user: User) -> dict:
+    raw = note.raw_json if isinstance(note.raw_json, dict) else {}
+    candidates: list[str] = []
+
+    def _collect_urls(obj: Any, out: list[str]) -> None:
+        if isinstance(obj, str) and obj.startswith("http") and ("xhscdn" in obj or "xiaohongshu" in obj):
+            out.append(obj)
+        elif isinstance(obj, dict):
+            for v in obj.values():
+                _collect_urls(v, out)
+        elif isinstance(obj, list):
+            for v in obj:
+                _collect_urls(v, out)
+
+    _collect_urls(raw, candidates)
+    current = asset.url or ""
+    imageish = [u for u in candidates if u and u != current and "avatar" not in u]
+    if not imageish:
+        imageish = [u for u in candidates if u and u != current]
+    for url in imageish:
+        if url:
+            asset.url = url
+            if asset.local_path:
+                pass
+            db.commit()
+            return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id}
+    try:
+        from backend.app.services.browser_transfer import fetch_bytes_via_browser, save_media_bytes
+        data_b = fetch_bytes_via_browser(asset.url or current, timeout=45)
+        if data_b:
+            file_name = save_media_bytes(
+                content=data_b,
+                source_url=asset.url or current,
+                user_id=current_user.id,
+                asset_type=asset.asset_type or "image",
+            )
+            if file_name:
+                asset.local_path = file_name
+                db.commit()
+                return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id, "via": "browser"}
+        return {"ok": False, "error": "no_alternate_url", "asset_id": asset.id}
+    except Exception as exc:
+        logger.warning(f"refresh-by-url browser fallback failed: {exc}")
+        return {"ok": False, "error": f"no_alternate_url: {exc}", "asset_id": asset.id}
+
+
+@router.post("/assets/refresh-by-url")
+def refresh_asset_url_by_url(
+    payload: RefreshByUrlRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """按旧图链刷新 NoteAsset，并回写 DraftAsset/PublishAsset 中的失效引用。"""
+    from backend.app.models import DraftAsset, PublishAsset, PublishJob
+
+    old_url = (payload.url or "").strip()
+    if not old_url.startswith("http") and not old_url.startswith("/"):
+        raise HTTPException(status_code=400, detail="invalid url")
+    tail = _url_tail(old_url)
+
+    url_cond = NoteAsset.url == old_url
+    if tail:
+        url_cond = or_(url_cond, NoteAsset.url.like(f"%{tail}%"))
+    asset = db.scalars(
+        select(NoteAsset).join(Note, NoteAsset.note_id == Note.id).where(
+            Note.user_id == current_user.id,
+            url_cond,
+        )
+    ).first()
+
+    draft_assets = []
+    if asset is None and tail:
+        draft_assets = list(db.scalars(
+            select(DraftAsset).join(AiDraft, DraftAsset.draft_id == AiDraft.id).where(
+                AiDraft.user_id == current_user.id,
+                DraftAsset.url.like(f"%{tail}%"),
+            )
+        ).all())
+        if draft_assets:
+            src_draft = db.get(AiDraft, draft_assets[0].draft_id)
+            source_note_id = src_draft.source_note_id if src_draft else None
+            if source_note_id:
+                asset = db.scalars(
+                    select(NoteAsset).join(Note, NoteAsset.note_id == Note.id).where(
+                        Note.user_id == current_user.id,
+                        NoteAsset.note_id == source_note_id,
+                        NoteAsset.asset_type == "image",
+                    ).order_by(NoteAsset.id.asc())
+                ).first()
+
+    if asset is None:
+        return {"ok": False, "error": "asset_not_found"}
+
+    note = db.get(Note, asset.note_id)
+    if note is None or note.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Asset not found")
+
+    old_display = _asset_display_url(asset)
+    result = _refresh_note_asset_core(db, asset, note, current_user)
+    new_display = result.get("url") or old_display
+    if result.get("ok"):
+        if not draft_assets and tail:
+            draft_assets = list(db.scalars(
+                select(DraftAsset).where(DraftAsset.url.like(f"%{tail}%"))
+            ).all())
+        for da in draft_assets:
+            if da.url and (da.url == old_display or (tail and tail in da.url)):
+                da.url = new_display
+        pub_rows = db.execute(
+            select(PublishAsset.id).join(PublishJob, PublishAsset.publish_job_id == PublishJob.id).where(
+                PublishJob.user_id == current_user.id,
+                PublishAsset.file_path.like(f"%{tail}%") if tail else PublishAsset.file_path == old_url,
+            )
+        ).all()
+        for (pid,) in pub_rows:
+            pa = db.get(PublishAsset, pid)
+            if pa is not None:
+                pa.file_path = new_display
+        db.commit()
+    result["draft_assets_updated"] = len(draft_assets) if result.get("ok") else 0
+    return result
