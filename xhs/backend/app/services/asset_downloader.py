@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -7,32 +8,128 @@ from loguru import logger
 
 from backend.app.core.config import get_settings
 
+_MAX_ATTEMPTS = 3
+_RETRY_BACKOFF_SECONDS = (1.0, 3.0)
+_CHUNK_SIZE = 64 * 1024
+_MIN_BYTES = 100
 
-def download_asset_to_local(url: str, user_id: int, asset_type: str) -> str | None:
+
+def download_asset_to_local(
+    url: str,
+    user_id: int,
+    asset_type: str,
+    extra_headers: dict[str, str] | None = None,
+    platform: str = "xhs",
+) -> str | None:
     if not url or not url.startswith(("http://", "https://")):
         return None
+    last_exc: Exception | None = None
+    for attempt in range(1, _MAX_ATTEMPTS + 1):
+        try:
+            file_name = _stream_download_once(
+                url,
+                user_id=user_id,
+                asset_type=asset_type,
+                extra_headers=extra_headers,
+                platform=platform,
+            )
+            # 返回 None 表示响应过小/为空，重试同样结果
+            return file_name
+        except Exception as exc:
+            last_exc = exc
+            logger.warning(
+                f"Asset download attempt {attempt}/{_MAX_ATTEMPTS} failed for {url[:80]}: {exc}"
+            )
+            if attempt < _MAX_ATTEMPTS:
+                time.sleep(_RETRY_BACKOFF_SECONDS[attempt - 1])
+    logger.warning(f"Asset download gave up for {url[:80]}: {last_exc}")
+    return None
+
+
+
+def _proxy_for_platform(platform: str) -> dict[str, str] | None:
+    """Instagram/X CDN may only be reachable through the configured global proxy."""
+    key = (platform or "").strip().lower()
+    if key not in ("ins", "x"):
+        return None
     try:
-        import requests
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
-        }
-        # 视频文件可能很大，超时放宽到 600 秒（10 分钟）
-        timeout = 600 if asset_type == "video" else 30
-        resp = requests.get(url, timeout=timeout, headers=headers, allow_redirects=True)
+        from sqlalchemy import select
+
+        from backend.app.core.database import SessionLocal
+
+        db = SessionLocal()
+        try:
+            if key == "ins":
+                from backend.app.models import InsSetting
+
+                row = db.scalars(select(InsSetting).order_by(InsSetting.id.asc())).first()
+            else:
+                from backend.app.models import XSetting
+
+                row = db.scalars(select(XSetting).order_by(XSetting.id.asc())).first()
+            proxy = (row.proxy if row else "") or ""
+            proxy = proxy.strip()
+            return {"http": proxy, "https": proxy} if proxy else None
+        finally:
+            db.close()
+    except Exception:
+        return None
+
+def _stream_download_once(
+    url: str,
+    *,
+    user_id: int,
+    asset_type: str,
+    extra_headers: dict[str, str] | None,
+    platform: str,
+) -> str | None:
+    import requests
+
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+    }
+    if extra_headers:
+        headers.update(extra_headers)
+    # (connect, read)：连接快速失败；读超时是"两次数据块之间"的间隔，非总时长
+    timeout = (15, 30) if asset_type == "video" else (10, 30)
+    # 单素材总时长上限：避免 CDN 持续慢速传输导致任务长时间"看起来卡住"
+    deadline = 900 if asset_type == "video" else 120
+    started = time.monotonic()
+    with requests.get(
+        url,
+        timeout=timeout,
+        headers=headers,
+        proxies=_proxy_for_platform(platform),
+        allow_redirects=True,
+        stream=True,
+    ) as resp:
         resp.raise_for_status()
-        content = resp.content
-        if len(content) < 100:
-            return None
         ext = _guess_extension(url, resp.headers.get("content-type", ""), asset_type)
-        file_name = f"xhs-asset-u{user_id}-{uuid4().hex}{ext}"
+        safe_platform = (platform or "xhs").strip().lower() or "xhs"
+        file_name = f"{safe_platform}-asset-u{user_id}-{uuid4().hex}{ext}"
         media_dir = Path(get_settings().storage_dir) / "media"
         media_dir.mkdir(parents=True, exist_ok=True)
-        (media_dir / file_name).write_bytes(content)
-        return file_name
-    except Exception as exc:
-        logger.warning(f"Asset download failed for {url[:80]}: {exc}")
-        return None
+        target = media_dir / file_name
+        part = media_dir / f"{file_name}.part"
+        written = 0
+        try:
+            with open(part, "wb") as fh:
+                for chunk in resp.iter_content(chunk_size=_CHUNK_SIZE):
+                    if not chunk:
+                        continue
+                    if time.monotonic() - started > deadline:
+                        raise TimeoutError(f"asset download exceeded {deadline}s")
+                    fh.write(chunk)
+                    written += len(chunk)
+            if written < _MIN_BYTES:
+                part.unlink(missing_ok=True)
+                return None
+            part.replace(target)
+            return file_name
+        except Exception:
+            part.unlink(missing_ok=True)
+            raise
 
 
 def _guess_extension(url: str, content_type: str, asset_type: str) -> str:

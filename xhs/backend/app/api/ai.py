@@ -204,7 +204,7 @@ def _recorded_image_task(
         task.progress = 100
         task.payload = {**(task.payload or {}), "error": str(exc)}
         db.commit()
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"AI image generation failed: {exc}") from exc
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"AI image request failed: {exc}") from exc
 
     task.status = "completed"
     task.progress = 100
@@ -476,15 +476,16 @@ def describe_image(
     payload: DescribeImageRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    image_ai_client: ImageAiClient = Depends(get_image_ai_client),
+    text_ai_client: TextAiClient = Depends(get_text_ai_client),
 ):
-    model_config, api_key = _image_model_context(db, current_user)
+    # 图片理解走文本模型（视觉理解由多模态文本模型提供），图片模型只负责生图
+    model_config, api_key = _text_model_context(db, current_user)
     task, text = _recorded_image_task(
         db=db,
         current_user=current_user,
         task_type="ai_image_describe",
         payload={"model_config_id": model_config.id, "image_url": payload.image_url, "instruction": payload.instruction},
-        action=lambda: image_ai_client.describe_image(
+        action=lambda: text_ai_client.describe_image(
             model_config=model_config,
             api_key=api_key,
             image_url=payload.image_url,

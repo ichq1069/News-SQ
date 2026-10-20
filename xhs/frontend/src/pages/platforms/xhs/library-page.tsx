@@ -1,3 +1,4 @@
+import { proxiedMediaUrl } from "../../../lib/media";
 import {
   BookOutlined,
   CheckSquareOutlined,
@@ -18,8 +19,9 @@ import {
   ReloadOutlined,
   ShareAltOutlined,
   StarOutlined,
+  SwapOutlined,
   TagsOutlined} from "@ant-design/icons";
-import { pushNotesToStb, cloudMarkAssets, browserTransferAssets, browserFetchAssets, ingestAssetFile, refreshAssetUrl } from "../../../lib/api";
+import { pushNotesToStb, cloudMarkAssets, browserTransferAssets, browserFetchAssets, ingestAssetFile, refreshAssetUrl, resolveAssetSource, type AssetSourceKind } from "../../../lib/api";
 import {
   Alert,
   Button,
@@ -28,6 +30,7 @@ import {
   Col,
   Descriptions,
   Drawer,
+  Dropdown,
   Empty,
   Image,
   Input,
@@ -47,7 +50,7 @@ import {
   Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import {
@@ -55,6 +58,7 @@ import {
   batchTagNotes,
   createDraftFromNote,
   createTag,
+  deleteNoteAsset,
   deleteSavedNote,
   downloadExportFile,
   exportSavedNotes,
@@ -66,19 +70,20 @@ import {
   fetchTags,
 } from "../../../lib/api";
 import { formatShanghaiTime } from "../../../lib/time";
+import { useDragSelect, rangeKeys, DragSelectOverlay } from "../../../hooks/use-drag-select";
 import type { NoteAsset, NoteComment, NotesExportResponse, SavedNote, Tag as TagType } from "../../../types";
 
 const { Title, Text, Paragraph } = Typography;
 
 function formatSavedTime(v: string): string { return formatShanghaiTime(v); }
-function getRawNoteType(note: SavedNote): string { const t = note.raw_json?.model_type ?? note.raw_json?.type; return typeof t === "string" ? t : "note"; }
+function getRawNoteType(note: SavedNote): string { const t = note.raw_json?.work_type ?? note.raw_json?.model_type ?? note.raw_json?.type; return typeof t === "string" ? t : "note"; }
 function getNotePublishTime(note: SavedNote): string {
   const raw = note.raw_json ?? {};
   const data = (raw.data && typeof raw.data === "object") ? raw.data as Record<string, unknown> : {};
   const items = Array.isArray(data.items) ? data.items : [];
   const item = (items[0] && typeof items[0] === "object") ? items[0] as Record<string, unknown> : {};
   const card = (item.note_card && typeof item.note_card === "object") ? item.note_card as Record<string, unknown> : {};
-  const ts = card.time ?? card.create_time ?? card.last_update_time ?? raw.time ?? raw.create_time;
+  const ts = card.time ?? card.create_time ?? card.last_update_time ?? raw.create_time ?? raw.time;
   if (ts) {
     const n = typeof ts === "number" ? ts : Number(ts);
     if (Number.isFinite(n) && n > 0) return new Date(n > 1e12 ? n : n * 1000).toLocaleDateString("zh-CN");
@@ -147,9 +152,9 @@ function getNoteTags(note: SavedNote): string[] {
 }
 function getNoteEngagement(note: SavedNote): { likes: number; collects: number; comments: number; shares: number } {
   const raw = note.raw_json ?? {};
-  // Direct fields (from search results)
-  const likes = Number(raw.liked_count ?? raw.likes ?? 0);
-  const collects = Number(raw.collected_count ?? raw.collects ?? 0);
+  // Direct fields (from search results / douyin statistics)
+  const likes = Number(raw.liked_count ?? raw.digg_count ?? raw.likes ?? 0);
+  const collects = Number(raw.collected_count ?? raw.collect_count ?? raw.collects ?? 0);
   const comments = Number(raw.comment_count ?? raw.comments ?? 0);
   const shares = Number(raw.share_count ?? raw.shares ?? 0);
   if (likes || collects || comments || shares) return { likes, collects, comments, shares };
@@ -226,11 +231,37 @@ function assetSourceLabel(a: { url?: string; local_path?: string; cloud_marked?:
   }
 }
 
-function GalleryView({ notes }: { notes: SavedNote[] }) {
+const sourceKindLabel: Record<AssetSourceKind, string> = {
+  dynamic: "动态解析",
+  r2: "R2",
+  tele: "Telegram",
+};
+
+const sourceKindColor: Record<AssetSourceKind, string> = {
+  dynamic: "blue",
+  r2: "green",
+  tele: "geekblue",
+};
+
+const sourceKindOptions = (["dynamic", "r2", "tele"] as AssetSourceKind[]).map((value) => ({
+  value,
+  label: `切到${sourceKindLabel[value]}`,
+}));
+
+function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDeleted?: () => void }) {
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [isPushing, setIsPushing] = useState(false);
   const [isCloudWorking, setIsCloudWorking] = useState(false);
   const [isBrowserWorking, setIsBrowserWorking] = useState(false);
+  const [deletingAssetId, setDeletingAssetId] = useState<number | undefined>(undefined);
+  const anchorKeyRef = useRef<string | null>(null);
+  const ds = useDragSelect((keys, additive) => {
+    setSelectedKeys((s) => {
+      const n = additive ? new Set(s) : new Set<string>();
+      for (const k of keys) n.add(k);
+      return n;
+    });
+  });
   const [pushMsg, setPushMsg] = useState<string | null>(null);
   const [albumOptions, setAlbumOptions] = useState<{ id: string; name: string }[]>([]);
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | undefined>(undefined);
@@ -270,6 +301,53 @@ function GalleryView({ notes }: { notes: SavedNote[] }) {
   }
   const [imgUrlOverrides, setImgUrlOverrides] = useState<Record<string, string>>({});
   const [refreshingKeys, setRefreshingKeys] = useState<Set<string>>(new Set());
+  const [sourceOverrides, setSourceOverrides] = useState<Record<string, { url: string; source: AssetSourceKind }>>({});
+  const [resolveTarget, setResolveTarget] = useState<AssetSourceKind | undefined>(undefined);
+  const [isResolving, setIsResolving] = useState(false);
+
+  async function applySource(key: string, kind: AssetSourceKind) {
+    const img = images.find((i) => i.key === key);
+    if (!img?.assetId) { message.info("该图没有资产记录，无法切源"); return; }
+    if (refreshingKeys.has(key)) return;
+    setRefreshingKeys((s) => new Set(s).add(key));
+    try {
+      const r = await resolveAssetSource(img.assetId, kind);
+      if (r.ok && r.url) {
+        setSourceOverrides((o) => ({ ...o, [key]: { url: r.url!, source: kind } }));
+        message.success(`已切到${sourceKindLabel[kind]}源`);
+      } else {
+        message.error(r.error || "切源失败");
+      }
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "切源失败");
+    } finally {
+      setRefreshingKeys((s) => { const n = new Set(s); n.delete(key); return n; });
+    }
+  }
+
+  async function applySourceBulk(kind: AssetSourceKind) {
+    const targets = images.filter((i) => selectedKeys.has(i.key) && i.assetId);
+    if (!targets.length) { message.info("请先勾选图片（需有资产记录）"); return; }
+    setIsResolving(true);
+    setPushMsg(null);
+    let ok = 0;
+    const errors: string[] = [];
+    for (const t of targets) {
+      try {
+        const r = await resolveAssetSource(t.assetId!, kind);
+        if (r.ok && r.url) {
+          setSourceOverrides((o) => ({ ...o, [t.key]: { url: r.url!, source: kind } }));
+          ok += 1;
+        } else {
+          errors.push(`${t.title.slice(0, 12)}：${r.error || "失败"}`);
+        }
+      } catch (e) {
+        errors.push(`${t.title.slice(0, 12)}：${e instanceof Error ? e.message : "失败"}`);
+      }
+    }
+    setIsResolving(false);
+    setPushMsg(`切到${sourceKindLabel[kind]}源：成功 ${ok}${errors.length ? `，失败 ${errors.length}（${errors[0]}）` : ""}`);
+  }
   async function refreshBrokenImage(img: { key: string; url: string; assetId?: number }) {
     if (!img.assetId || refreshingKeys.has(img.key)) return;
     setRefreshingKeys((s) => new Set(s).add(img.key));
@@ -301,15 +379,10 @@ function GalleryView({ notes }: { notes: SavedNote[] }) {
   }, []);
 
   const toggleImage = (key: string) => {
-    const img = images.find((i) => i.key === key);
-    const noteId = img?.noteId;
     setSelectedKeys((prev) => {
       const next = new Set(prev);
-      const group = images.filter((i) => i.noteId === noteId).map((i) => i.key);
-      const allOn = group.every((k) => next.has(k));
-      for (const k of group) {
-        if (allOn) next.delete(k); else next.add(k);
-      }
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
   };
@@ -344,6 +417,19 @@ function GalleryView({ notes }: { notes: SavedNote[] }) {
   };
   const selectAll = () => setSelectedKeys(new Set(images.map((i) => i.key)));
   const clearSel = () => setSelectedKeys(new Set());
+  const deleteImage = async (img: { noteId: number; assetId?: number }) => {
+    if (!img.assetId) { message.info("该图没有资产记录，无法删除"); return; }
+    setDeletingAssetId(img.assetId);
+    try {
+      await deleteNoteAsset(img.noteId, img.assetId);
+      message.success("已移入回收站");
+      onAssetDeleted?.();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "删除失败");
+    } finally {
+      setDeletingAssetId(undefined);
+    }
+  };
   const exportLinks = (format: "txt" | "csv") => {
     const picked = selectedKeys.size ? images.filter((i) => selectedKeys.has(i.key)) : images;
     if (!picked.length) return;
@@ -403,10 +489,22 @@ function GalleryView({ notes }: { notes: SavedNote[] }) {
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
         <Text type="secondary">共 {images.length} 张图片（来自 {notes.length} 篇笔记）</Text>
         <Text type="secondary">已选 {selectedKeys.size} 张</Text>
+        <Text type="secondary" style={{ fontSize: 12 }}>Shift+点击区间选 · 按住拖动框选</Text>
         <Button size="small" onClick={selectAll}>全选</Button>
         <Button size="small" onClick={clearSel}>清空</Button>
         <Button size="small" onClick={() => exportLinks("txt")}>导出直链 TXT</Button>
         <Button size="small" onClick={() => exportLinks("csv")}>导出直链 CSV</Button>
+        <Select
+          size="small"
+          style={{ width: 130 }}
+          placeholder="选择切源"
+          value={resolveTarget}
+          onChange={(v) => setResolveTarget(v)}
+          options={sourceKindOptions}
+        />
+        <Tooltip title="切源：为勾选的图片切换展示源——动态解析（从作品数据重取图链）/ R2（云存储直链）/ Telegram（同步文件地址）。">
+          <Button size="small" icon={<SwapOutlined />} loading={isResolving} disabled={!resolveTarget} onClick={() => { if (resolveTarget) void applySourceBulk(resolveTarget); }}>应用切源</Button>
+        </Tooltip>
         <Tooltip title="云存储所选：服务端直传 R2——把服务器已下载落盘的图片直接上传云存储，速度快；服务端取不到文件时改用浏览器转存。">
           <Button size="small" type="primary" ghost loading={isCloudWorking} disabled={!selectedKeys.size} onClick={() => void cloudMarkSelected()}>云存储所选</Button>
         </Tooltip>
@@ -438,13 +536,23 @@ function GalleryView({ notes }: { notes: SavedNote[] }) {
         </Button>
         {pushMsg && <Alert message={pushMsg} type="info" showIcon closable onClose={() => setPushMsg(null)} />}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 12 }}>
-        {images.map((img, i) => (
-          <div key={img.key} style={{ position: "relative", borderRadius: 6, overflow: "hidden", background: "#1a1a1a" }}>
-            <Checkbox checked={selectedKeys.has(img.key)} onChange={() => toggleImage(img.key)}
+      <div
+        ref={ds.containerRef}
+        {...ds.handlers}
+        style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: 12, position: "relative" }}
+      >
+        <DragSelectOverlay box={ds.box} />
+        {images.map((img) => {
+          const ov = sourceOverrides[img.key];
+          const sourceLabel = ov ? sourceKindLabel[ov.source] : img.source;
+          const sourceColor = ov ? sourceKindColor[ov.source] : img.cloud ? "green" : img.source === "本地" || img.source === "本地服务" ? "blue" : "default";
+          const displayUrl = ov?.url || imgUrlOverrides[img.key] || img.url;
+          return (
+          <div key={img.key} data-ds-key={img.key} style={{ position: "relative", borderRadius: 6, overflow: "hidden", background: "#1a1a1a" }}>
+            <Checkbox checked={selectedKeys.has(img.key)} onChange={() => { anchorKeyRef.current = img.key; toggleImage(img.key); }}
               style={{ position: "absolute", top: 8, left: 8, zIndex: 2 }} />
             <img
-              src={imgUrlOverrides[img.key] || img.url}
+              src={displayUrl}
               alt={img.title}
               referrerPolicy="no-referrer"
               loading="lazy"
@@ -454,16 +562,231 @@ function GalleryView({ notes }: { notes: SavedNote[] }) {
                 void refreshBrokenImage(img);
               }}
               style={{ width: "100%", aspectRatio: "1/1", objectFit: "cover", display: "block", cursor: "pointer" }}
-              onClick={() => toggleImage(img.key)}
-              onDoubleClick={() => window.open(imgUrlOverrides[img.key] || img.url, "_blank")}
-              title="点击选中/取消整篇笔记图片，双击预览"
+              onClick={(e) => {
+                if (ds.consumeDragged()) return;
+                if (e.shiftKey) {
+                  const all = images.map((i) => i.key);
+                  const range = rangeKeys(all, anchorKeyRef.current, img.key);
+                  setSelectedKeys((s) => { const n = new Set(s); for (const k of range) n.add(k); return n; });
+                  anchorKeyRef.current = img.key;
+                  return;
+                }
+                anchorKeyRef.current = img.key;
+                toggleImage(img.key);
+              }}
+              onDoubleClick={() => window.open(displayUrl, "_blank")}
+              title="点击选中；Shift+点击区间选；按住拖动可框选；双击预览"
             />
             {refreshingKeys.has(img.key) ? (
-              <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", background: "rgba(0,0,0,.35)" }}>刷新中…</div>
+              <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", background: "rgba(0,0,0,.35)" }}>解析中…</div>
             ) : null}
             <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, padding: "4px 8px", background: "linear-gradient(transparent, rgba(0,0,0,.8))", display: "flex", alignItems: "center", gap: 6 }}>
               <Text ellipsis style={{ color: "#fff", fontSize: 12, flex: 1 }}>{img.title}</Text>
-              <Tag style={{ margin: 0, fontSize: 10, lineHeight: "14px", padding: "0 4px" }} color={img.cloud ? "green" : img.source === "本地" || img.source === "本地服务" ? "blue" : "default"}>{img.source}</Tag>
+              <Tag style={{ margin: 0, fontSize: 10, lineHeight: "14px", padding: "0 4px" }} color={sourceColor}>{sourceLabel}</Tag>
+              <Dropdown
+                trigger={["hover"]}
+                menu={{
+                  items: sourceKindOptions.map((o) => ({ key: o.value, label: o.label, disabled: !img.assetId || isResolving })),
+                  onClick: ({ key }) => void applySource(img.key, key as AssetSourceKind),
+                }}
+              >
+                <SwapOutlined
+                  title="切源"
+                  style={{ color: "#fff", fontSize: 12, cursor: img.assetId ? "pointer" : "not-allowed", opacity: 0.85 }}
+                />
+              </Dropdown>
+              {img.assetId ? (
+                <Popconfirm
+                  title="移入回收站？"
+                  description="图片资产将进入回收站，可在回收站恢复或彻底删除。"
+                  okText="移入"
+                  cancelText="取消"
+                  onConfirm={() => void deleteImage(img)}
+                >
+                  <DeleteOutlined
+                    title="删除"
+                    style={{ color: "#fff", fontSize: 12, cursor: "pointer", opacity: deletingAssetId === img.assetId ? 0.3 : 0.85 }}
+                  />
+                </Popconfirm>
+              ) : null}
+            </div>
+          </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function VideoGalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDeleted?: () => void }) {
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [isWorking, setIsWorking] = useState(false);
+  const [workMsg, setWorkMsg] = useState<string | null>(null);
+  const anchorKeyRef = useRef<string | null>(null);
+  const ds = useDragSelect((keys, additive) => {
+    setSelectedKeys((s) => {
+      const n = additive ? new Set(s) : new Set<string>();
+      for (const k of keys) n.add(k);
+      return n;
+    });
+  });
+  const videos: { key: string; url: string; noteId: number; title: string; assetId?: number; cloud: boolean }[] = [];
+  for (const note of notes) {
+    const assets = note.assets?.filter((a) => a.asset_type === "video") || [];
+    for (const a of assets) {
+      if (a.url) {
+        videos.push({
+          key: `${note.id}|${a.id}`,
+          url: a.url,
+          noteId: note.id,
+          title: note.title || "未命名",
+          assetId: a.id,
+          cloud: !!a.cloud_marked,
+        });
+      }
+    }
+  }
+  const toggleVideo = (key: string) =>
+    setSelectedKeys((s) => {
+      const n = new Set(s);
+      if (n.has(key)) n.delete(key);
+      else n.add(key);
+      return n;
+    });
+  const selectAll = () => setSelectedKeys(new Set(videos.map((v) => v.key)));
+  const clearSel = () => setSelectedKeys(new Set());
+  const targets = () => videos.filter((v) => selectedKeys.has(v.key) && v.assetId);
+  const exportLinks = (format: "txt" | "csv") => {
+    const picked = selectedKeys.size ? videos.filter((v) => selectedKeys.has(v.key)) : videos;
+    if (!picked.length) return;
+    let content: string;
+    let mime: string;
+    let ext: string;
+    if (format === "csv") {
+      const esc = (s: string) => '"' + s.replace(/"/g, '""') + '"';
+      content = "url,note_id,title\n" + picked.map((v) => [esc(v.url), String(v.noteId), esc(v.title)].join(",")).join("\n");
+      mime = "text/csv;charset=utf-8";
+      ext = "csv";
+    } else {
+      content = picked.map((v) => v.url).join("\n");
+      mime = "text/plain;charset=utf-8";
+      ext = "txt";
+    }
+    const bom = format === "csv" ? "\ufeff" : "";
+    const blob = new Blob([bom + content], { type: mime });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "xhs-video-links-" + Date.now() + "." + ext;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const deleteVideos = async (items: { noteId: number; assetId?: number }[]) => {
+    if (!items.length) return;
+    setIsWorking(true);
+    setWorkMsg(null);
+    let ok = 0;
+    let fail = 0;
+    for (const v of items) {
+      if (!v.assetId) continue;
+      try {
+        await deleteNoteAsset(v.noteId, v.assetId);
+        ok++;
+      } catch {
+        fail++;
+      }
+    }
+    setIsWorking(false);
+    setWorkMsg(`已移入回收站：成功 ${ok}，失败 ${fail}`);
+    setSelectedKeys(new Set());
+    onAssetDeleted?.();
+  };
+  const cloudSelected = async () => {
+    const t = targets();
+    if (!t.length) { message.info("请先勾选视频（需有资产记录）"); return; }
+    setIsWorking(true);
+    setWorkMsg(null);
+    try {
+      const r = await cloudMarkAssets({ asset_ids: t.map((v) => v.assetId!) });
+      setWorkMsg(r.submitted ? `已提交云存储 ${r.pending} 个视频（已云存自动跳过）` : (r.reason || "无待云存视频"));
+    } catch (e) {
+      setWorkMsg(`云存失败：${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setIsWorking(false);
+    }
+  };
+  if (!videos.length) return <Empty description="暂无视频素材" />;
+  const pickedCount = targets().length;
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
+        <Text type="secondary">共 {videos.length} 个视频（来自 {notes.length} 篇笔记）</Text>
+        <Text type="secondary">已选 {selectedKeys.size} 个</Text>
+        <Text type="secondary" style={{ fontSize: 12 }}>Shift+点击区间选 · 按住拖动框选</Text>
+        <Button size="small" onClick={selectAll}>全选</Button>
+        <Button size="small" onClick={clearSel}>清空</Button>
+        <Button size="small" onClick={() => exportLinks("txt")}>导出直链 TXT</Button>
+        <Button size="small" onClick={() => exportLinks("csv")}>导出直链 CSV</Button>
+        <Button size="small" icon={<CloudUploadOutlined />} loading={isWorking} disabled={!pickedCount} onClick={() => void cloudSelected()}>
+          云存所选
+        </Button>
+        <Popconfirm
+          title={`移入回收站 ${pickedCount} 个视频？`}
+          description="视频资产将进入回收站，可在回收站恢复或彻底删除。"
+          okText="移入"
+          cancelText="取消"
+          onConfirm={() => void deleteVideos(targets())}
+        >
+          <Button size="small" danger loading={isWorking} disabled={!pickedCount}>删除所选</Button>
+        </Popconfirm>
+        {workMsg && <Alert message={workMsg} type="info" showIcon closable onClose={() => setWorkMsg(null)} />}
+      </div>
+      <div
+        ref={ds.containerRef}
+        {...ds.handlers}
+        style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12, position: "relative" }}
+      >
+        <DragSelectOverlay box={ds.box} />
+        {videos.map((v) => (
+          <div key={v.key} data-ds-key={v.key} style={{ position: "relative", borderRadius: 6, overflow: "hidden", background: "#1a1a1a" }}>
+            <Checkbox
+              checked={selectedKeys.has(v.key)}
+              onChange={() => { anchorKeyRef.current = v.key; toggleVideo(v.key); }}
+              style={{ position: "absolute", top: 8, left: 8, zIndex: 2 }}
+            />
+            <video
+              src={v.url}
+              preload="metadata"
+              muted
+              controls={false}
+              style={{ width: "100%", aspectRatio: "16/9", objectFit: "cover", display: "block" }}
+              title="点击选中；Shift+点击区间选；按住拖动可框选"
+              onClick={(e) => {
+                if (ds.consumeDragged()) return;
+                if (e.shiftKey) {
+                  const all = videos.map((x) => x.key);
+                  const range = rangeKeys(all, anchorKeyRef.current, v.key);
+                  setSelectedKeys((s) => { const n = new Set(s); for (const k of range) n.add(k); return n; });
+                  anchorKeyRef.current = v.key;
+                  return;
+                }
+                anchorKeyRef.current = v.key;
+                toggleVideo(v.key);
+              }}
+            />
+            <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, padding: "4px 8px", background: "linear-gradient(transparent, rgba(0,0,0,.8))", display: "flex", alignItems: "center", gap: 6 }}>
+              <Text ellipsis style={{ color: "#fff", fontSize: 12, flex: 1 }}>{v.title}</Text>
+              {v.cloud && <Tag style={{ margin: 0, fontSize: 10, lineHeight: "14px", padding: "0 4px" }} color="green">云存</Tag>}
+              {v.assetId ? (
+                <Popconfirm
+                  title="移入回收站？"
+                  description="视频资产将进入回收站，可在回收站恢复或彻底删除。"
+                  okText="移入"
+                  cancelText="取消"
+                  onConfirm={() => void deleteVideos([v])}
+                >
+                  <DeleteOutlined title="删除" style={{ color: "#fff", fontSize: 12, cursor: "pointer", opacity: 0.85 }} />
+                </Popconfirm>
+              ) : null}
             </div>
           </div>
         ))}
@@ -472,8 +795,9 @@ function GalleryView({ notes }: { notes: SavedNote[] }) {
   );
 }
 
-export function XhsLibraryPage() {
+export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
   const navigate = useNavigate();
+  const isXhs = platform === "xhs";
   const [searchParams, setSearchParams] = useSearchParams();
   const authorFilter = searchParams.get("author") || "";
   const [notes, setNotes] = useState<SavedNote[]>([]);
@@ -540,7 +864,7 @@ export function XhsLibraryPage() {
     const reqPage = override?.page ?? page;
     const reqSize = override?.page_size ?? pageSize;
     try {
-      const r = await fetchSavedNotes({ platform: "xhs", ...base, page: reqPage, page_size: reqSize });
+      const r = await fetchSavedNotes({ platform, ...base, page: reqPage, page_size: reqSize });
       setNotes(r.items); setTotal(r.total);
       const ids = new Set(r.items.map((n) => n.id));
       setSelectedNoteIds((c) => c.filter((id) => ids.has(id)));
@@ -548,6 +872,18 @@ export function XhsLibraryPage() {
   }
 
   useEffect(() => { void loadNotes({ page: 1, page_size: pageSize }); void loadTags(); void loadAlbums(); }, [authorFilter, pageSize]);
+
+  const focusNoteId = Number(searchParams.get("note_id") || 0);
+  const noteFocusHandled = useRef(false);
+  useEffect(() => {
+    if (noteFocusHandled.current || !focusNoteId || Number.isNaN(focusNoteId)) return;
+    if (isLoading) return;
+    noteFocusHandled.current = true;
+    const found = notes.find((n) => n.id === focusNoteId);
+    if (found) { void openDetail(found); return; }
+    void fetchSavedNote(focusNoteId, true).then((d) => openDetail(d)).catch(() => { /* 笔记可能不存在或已删 */ });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notes, isLoading, focusNoteId]);
 
   async function loadAlbums() {
     try { const list = await fetchStbAlbums(); setBatchAlbumOptions(list || []); } catch { setBatchAlbumOptions([]); }
@@ -642,7 +978,7 @@ export function XhsLibraryPage() {
 
   async function handleDeleteNote(note: SavedNote) {
     Modal.confirm({
-      title: "确定删除？", content: "相关素材、评论和标签关系也会一起删除。",
+      title: "移入回收站？", content: "笔记与素材将移入回收站，可在回收站恢复；评论与标签关系保留。",
       onOk: async () => {
         try {
           await deleteSavedNote(note.id);
@@ -650,10 +986,21 @@ export function XhsLibraryPage() {
           setSelectedNoteIds((c) => c.filter((id) => id !== note.id));
           setTotal((c) => Math.max(0, c - 1));
           if (selectedNote?.id === note.id) closeDetail();
-          setBatchActionMessage("已删除笔记。");
-        } catch { setBatchActionMessage("删除失败。"); }
+          setBatchActionMessage("已移入回收站。");
+        } catch { setBatchActionMessage("操作失败。"); }
       },
     });
+  }
+
+  async function removeAssetFromNote(asset: NoteAsset) {
+    if (!selectedNote) return;
+    try {
+      await deleteNoteAsset(selectedNote.id, asset.id);
+      setSelectedAssets((c) => c.filter((x) => x.id !== asset.id));
+      setDetailActionMessage("该素材已移入回收站，可在回收站恢复或彻底删除。");
+    } catch {
+      setDetailActionMessage("素材删除失败。");
+    }
   }
 
   function selectedNoteHasTag(tagId: number): boolean { return Boolean(selectedNote?.tags?.some((t) => t.id === tagId)); }
@@ -691,9 +1038,9 @@ export function XhsLibraryPage() {
       }
       setNotes((c) => c.filter((n) => !selectedNoteIds.includes(n.id)));
       setTotal((c) => Math.max(0, c - selectedNoteIds.length));
-      setBatchActionMessage(`已删除 ${selectedNoteIds.length} 条笔记。`);
+      setBatchActionMessage(`已将 ${selectedNoteIds.length} 条笔记移入回收站。`);
       setSelectedNoteIds([]);
-    } catch { setBatchActionMessage("批量删除失败。"); }
+    } catch { setBatchActionMessage("批量操作失败。"); }
     finally { setIsBatchWorking(false); }
   }
 
@@ -760,9 +1107,9 @@ export function XhsLibraryPage() {
 
       <Row gutter={16} style={{ marginBottom: 16 }}>
         <Col span={6}><Card size="small"><Statistic title="已保存笔记" value={total} /></Card></Col>
-        <Col span={6}><Card size="small"><Statistic title="当前视图" value={viewMode === "card" ? "卡片" : viewMode === "gallery" ? "图片库" : "表格"} /></Card></Col>
+        <Col span={6}><Card size="small"><Statistic title="当前视图" value={viewMode === "card" ? "卡片" : viewMode === "gallery" ? "图片库" : viewMode === "video-gallery" ? "视频库" : "表格"} /></Card></Col>
         <Col span={6}><Card size="small"><Statistic title="已选择" value={selectedNoteIds.length} suffix="条" /></Card></Col>
-        <Col span={6}><Card size="small"><Statistic title="平台" value="XHS" /></Card></Col>
+        <Col span={6}><Card size="small"><Statistic title="平台" value={platform.toUpperCase()} /></Card></Col>
       </Row>
 
       <Card size="small" style={{ marginBottom: 16 }}>
@@ -795,7 +1142,7 @@ export function XhsLibraryPage() {
               options={[{ value: "1", label: "是" }, { value: "0", label: "否" }]}
             />
           </Col>
-          <Col><Segmented value={viewMode} onChange={(v) => setViewMode(v as string)} options={[{ label: "卡片", value: "card" }, { label: "表格", value: "table" }, { label: "图片库", value: "gallery" }]} /></Col>
+          <Col><Segmented value={viewMode} onChange={(v) => setViewMode(v as string)} options={[{ label: "卡片", value: "card" }, { label: "表格", value: "table" }, { label: "图片库", value: "gallery" }, { label: "视频库", value: "video-gallery" }]} /></Col>
           <Col><Button onClick={clearFilters}>重置</Button></Col>
           <Col><Button type="primary" onClick={() => { setPage(1); void loadNotes({ page: 1, page_size: pageSize }); }} loading={isLoading}>筛选</Button></Col>
         </Row>
@@ -806,7 +1153,9 @@ export function XhsLibraryPage() {
           <Space wrap>
             <Checkbox checked={notes.length > 0 && notes.every((n) => selectedNoteIdSet.has(n.id))} onChange={toggleVisibleSelection}>选择当前页</Checkbox>
             <Text strong>{selectedNoteIds.length} 条已选</Text>
-            <Button icon={<CheckSquareOutlined />} disabled={isBatchWorking || !selectedNoteIds.length} onClick={createBatchRewriteDrafts} size="small">批量加入草稿工坊</Button>
+            {isXhs && (
+              <Button icon={<CheckSquareOutlined />} disabled={isBatchWorking || !selectedNoteIds.length} onClick={createBatchRewriteDrafts} size="small">批量加入草稿工坊</Button>
+            )}
             <Tooltip title="云存储所选：服务端直传 R2——服务器已有本地文件的素材直接上传云存储；服务端取不到文件时改用浏览器转存。">
               <Button type="primary" ghost icon={<CloudUploadOutlined />} disabled={isBatchWorking || !selectedNoteIds.length} onClick={() => void cloudMarkSelectedNotes()} size="small">云存储所选</Button>
             </Tooltip>
@@ -835,8 +1184,8 @@ export function XhsLibraryPage() {
             <Button type="primary" icon={<DownloadOutlined />} disabled={isBatchWorking || !selectedNoteIds.length} onClick={() => exportSelectedNotes("json")} size="small">JSON</Button>
             <Button icon={<DownloadOutlined />} disabled={isBatchWorking || !selectedNoteIds.length} onClick={() => exportSelectedNotes("csv")} size="small">CSV</Button>
             {latestExport && <Button icon={<DownloadOutlined />} disabled={isBatchWorking} onClick={downloadLatestExport} size="small">下载</Button>}
-            <Popconfirm title={`确定删除选中的 ${selectedNoteIds.length} 条笔记？`} onConfirm={batchDeleteNotes}>
-              <Button danger icon={<DeleteOutlined />} disabled={isBatchWorking || !selectedNoteIds.length} size="small">批量删除</Button>
+            <Popconfirm title={`确定将选中的 ${selectedNoteIds.length} 条笔记移入回收站？`} onConfirm={batchDeleteNotes}>
+              <Button danger icon={<DeleteOutlined />} disabled={isBatchWorking || !selectedNoteIds.length} size="small">批量移入回收站</Button>
             </Popconfirm>
             <Button disabled={!selectedNoteIds.length} onClick={clearSelection} size="small">清空选择</Button>
           </Space>
@@ -847,9 +1196,11 @@ export function XhsLibraryPage() {
       {error && <Alert message={error} type="error" showIcon style={{ marginBottom: 16 }} />}
 
       {isLoading ? <Spin size="large" style={{ display: "block", textAlign: "center", margin: "48px 0" }} /> : notes.length === 0 ? (
-        <Empty description="内容库还是空的"><Link to="/platforms/xhs/discovery"><Button type="primary" icon={<BookOutlined />}>去发现笔记</Button></Link></Empty>
+        <Empty description="内容库还是空的"><Link to={isXhs ? "/platforms/xhs/discovery" : platform === "ins" ? "/platforms/ins/crawl" : "/platforms/douyin/search"}><Button type="primary" icon={<BookOutlined />}>去发现笔记</Button></Link></Empty>
       ) : viewMode === "gallery" ? (
-        <GalleryView notes={notes} />
+        <GalleryView notes={notes} onAssetDeleted={() => { setPage(1); void loadNotes({ page: 1, page_size: pageSize }); }} />
+      ) : viewMode === "video-gallery" ? (
+        <VideoGalleryView notes={notes} onAssetDeleted={() => { setPage(1); void loadNotes({ page: 1, page_size: pageSize }); }} />
       ) : viewMode === "table" ? (
         <Card size="small">
           <Table<SavedNote> columns={tableColumns} dataSource={notes} rowKey="id" size="small"
@@ -875,7 +1226,7 @@ export function XhsLibraryPage() {
                   cover={
                     <div style={{ position: "relative", background: "#262626" }}>
                       <Checkbox checked={selectedNoteIdSet.has(note.id)} onClick={(e) => { e.stopPropagation(); toggleNoteSelection(note.id); }} style={{ position: "absolute", top: 8, left: 8, zIndex: 2 }} />
-                      {cover ? <img src={cover} alt={note.title} referrerPolicy="no-referrer" style={{ width: "100%", aspectRatio: "1/1", objectFit: "cover", display: "block" }} /> : <div style={{ width: "100%", aspectRatio: "1/1", display: "flex", alignItems: "center", justifyContent: "center", color: "rgba(255,255,255,.2)", fontSize: 28 }}><PictureOutlined /></div>}
+                      {cover ? <img src={proxiedMediaUrl(cover, note.platform)} alt={note.title} referrerPolicy="no-referrer" style={{ width: "100%", aspectRatio: "1/1", objectFit: "cover", display: "block" }} /> : <div style={{ width: "100%", aspectRatio: "1/1", display: "flex", alignItems: "center", justifyContent: "center", color: "rgba(255,255,255,.2)", fontSize: 28 }}><PictureOutlined /></div>}
                       <Tag color={kind.includes("video") ? "purple" : "blue"} style={{ position: "absolute", top: 8, right: 8 }} icon={kind.includes("video") ? <PlayCircleOutlined /> : <PictureOutlined />}>{kind.includes("video") ? "视频" : "图文"}</Tag>
                     </div>
                   }>
@@ -958,22 +1309,45 @@ export function XhsLibraryPage() {
 
             <Space wrap style={{ marginBottom: 16 }}>
               <Button icon={<CopyOutlined />} onClick={copySelectedNote} size="small">复制内容</Button>
-              <Button icon={<FileAddOutlined />} onClick={addToDrafts} loading={isCreatingDraft} size="small">加入草稿工坊</Button>
-              <Button icon={<EditOutlined />} onClick={() => createDraft("rewrite")} loading={isCreatingDraft} size="small">AI 改写</Button>
-              <Popconfirm title="确定删除？" onConfirm={() => void handleDeleteNote(selectedNote)}><Button danger icon={<DeleteOutlined />} size="small">删除</Button></Popconfirm>
+              {isXhs && (
+                <>
+                  <Button icon={<FileAddOutlined />} onClick={addToDrafts} loading={isCreatingDraft} size="small">加入草稿工坊</Button>
+                  <Button icon={<EditOutlined />} onClick={() => createDraft("rewrite")} loading={isCreatingDraft} size="small">AI 改写</Button>
+                </>
+              )}
+              <Popconfirm title="移入回收站？" onConfirm={() => void handleDeleteNote(selectedNote)}><Button danger icon={<DeleteOutlined />} size="small">移入回收站</Button></Popconfirm>
             </Space>
 
             {selectedAssets.length > 0 && (
               <div style={{ marginBottom: 16 }}>
-                <Text strong style={{ display: "block", marginBottom: 6 }}>素材 ({selectedAssets.length})</Text>
+                <Text strong style={{ display: "block", marginBottom: 6 }}>
+                  素材 ({selectedAssets.length})
+                  <Text type="secondary" style={{ fontWeight: "normal", fontSize: 12, marginLeft: 8 }}>
+                    悬停单张可单独移入回收站
+                  </Text>
+                </Text>
                 <Image.PreviewGroup>
                   <Space size={8} wrap>
                     {selectedAssets.map((a) => (
-                      a.asset_type === "video" ? (
-                        <div key={a.id} style={{ width: 80, height: 80, background: "#262626", borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                          <Button type="link" icon={<PlayCircleOutlined />} href={a.url} target="_blank" rel="noreferrer">视频</Button>
-                        </div>
-                      ) : <Image key={a.id} src={a.url} width={80} height={80} style={{ objectFit: "cover", borderRadius: 6 }} referrerPolicy="no-referrer" />
+                      <div key={a.id} style={{ position: "relative", width: 80, height: 80 }}>
+                        {a.asset_type === "video" ? (
+                          <div style={{ width: 80, height: 80, background: "#262626", borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                            <Button type="link" icon={<PlayCircleOutlined />} href={a.url} target="_blank" rel="noreferrer">视频</Button>
+                          </div>
+                        ) : <Image src={a.url} width={80} height={80} style={{ objectFit: "cover", borderRadius: 6 }} referrerPolicy="no-referrer" />}
+                        <Popconfirm
+                          title="将该素材移入回收站？"
+                          description="仅删除这一张（或该视频），笔记其余素材保留。"
+                          onConfirm={() => void removeAssetFromNote(a)}
+                        >
+                          <Button
+                            danger
+                            size="small"
+                            icon={<DeleteOutlined />}
+                            style={{ position: "absolute", top: 2, right: 2, width: 20, height: 20, minWidth: 20, padding: 0, opacity: 0.75 }}
+                          />
+                        </Popconfirm>
+                      </div>
                     ))}
                   </Space>
                 </Image.PreviewGroup>

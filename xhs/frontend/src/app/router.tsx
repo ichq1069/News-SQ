@@ -1,14 +1,18 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { AppShell } from "../components/layout/app-shell";
+import { DouyinAppShell } from "../components/layout/douyin-app-shell";
+import { HubShell } from "../components/layout/hub-shell";
 import { ComingSoonPage } from "../components/platforms/coming-soon";
 import { ProtectedRoute, PublicOnlyRoute } from "../components/ui/protected-route";
 import { LoginPage } from "../pages/login/login-page";
 import { ModelConfigPage } from "../pages/models/model-config-page";
 import { PlatformSelectPage } from "../pages/platform-select/platform-select-page";
 import { SettingsPage } from "../pages/settings/settings-page";
+import { AdminPage } from "../pages/admin/admin-page";
 import { ApiLogsPage } from "../pages/logs/api-logs-page";
 import { TelegramSyncPage } from "../pages/platforms/xhs/telegram-sync-page";
+import { TrashPage } from "../pages/platforms/xhs/trash-page";
 import { TaskCenterPage } from "../pages/tasks/task-center-page";
 import { AutoOpsPage } from "../pages/platforms/xhs/auto-ops-page";
 import { XhsAccountsPage } from "../pages/platforms/xhs/accounts-page";
@@ -20,15 +24,39 @@ import { XhsDiscoveryPage } from "../pages/platforms/xhs/discovery-page";
 import { XhsDraftsPage } from "../pages/platforms/xhs/rewrite-page";
 import { XhsKeywordsPage } from "../pages/platforms/xhs/keywords-page";
 import { XhsLibraryPage } from "../pages/platforms/xhs/library-page";
+import { HubPage } from "../pages/platforms/hub/hub-page";
+import { HubTasksPage } from "../pages/platforms/hub/hub-tasks-page";
 import { XhsDownloadQueuePage } from "../pages/platforms/xhs/download-queue-page";
-import { XhsUserHallPage } from "../pages/platforms/xhs/user-hall-page";
+import { AuthorHubPage } from "../pages/platforms/xhs/author-hub-page";
 import { AuthorNotesPage } from "../pages/platforms/xhs/author-notes-page";
-import { XhsBloggerPage } from "../pages/platforms/xhs/blogger-page";
 import { XhsMonitoringPage } from "../pages/platforms/xhs/monitoring-page";
 import { XhsImageStudioPage } from "../pages/platforms/xhs/image-studio-page";
 import { XhsPublishPage } from "../pages/platforms/xhs/publish-page";
 import { XhsVideoStudioPage } from "../pages/platforms/xhs/video-studio-page";
 import { XhsSectionPage } from "../pages/platforms/xhs/xhs-section-page";
+import { DouyinAccountsPage } from "../pages/platforms/douyin/douyin-accounts-page";
+import { DouyinAuthorHallPage } from "../pages/platforms/douyin/douyin-author-hall-page";
+import { DouyinCrawlPage } from "../pages/platforms/douyin/douyin-crawl-page";
+import { DouyinDashboardPage } from "../pages/platforms/douyin/douyin-dashboard-page";
+import { DouyinSearchPage } from "../pages/platforms/douyin/douyin-search-page";
+import { DouyinWorksPage } from "../pages/platforms/douyin/douyin-works-page";
+import { InsAppShell } from "../components/layout/ins-app-shell";
+import { InsAccountsPage } from "../pages/platforms/ins/ins-accounts-page";
+import { InsCrawlPage } from "../pages/platforms/ins/ins-crawl-page";
+import { InsDashboardPage } from "../pages/platforms/ins/ins-dashboard-page";
+import { XAppShell } from "../components/layout/x-app-shell";
+import { XAccountsPage } from "../pages/platforms/x/x-accounts-page";
+import { XCrawlPage } from "../pages/platforms/x/x-crawl-page";
+import { XDashboardPage } from "../pages/platforms/x/x-dashboard-page";
+import { WeiboAppShell } from "../components/layout/weibo-app-shell";
+import { WeiboDashboardPage } from "../pages/platforms/weibo/weibo-dashboard-page";
+import { WeiboAccountsPage } from "../pages/platforms/weibo/weibo-accounts-page";
+import { WeiboCrawlPage } from "../pages/platforms/weibo/weibo-crawl-page";
+import { WeiboSearchPage } from "../pages/platforms/weibo/weibo-search-page";
+import { WeiboLinkPage } from "../pages/platforms/weibo/weibo-link-page";
+import { WeiboWorksPage } from "../pages/platforms/weibo/weibo-works-page";
+import { WeiboPublishPage } from "../pages/platforms/weibo/weibo-publish-page";
+import { PlatformAuthorHallPage } from "../pages/platforms/shared/platform-author-hall-page";
 
 export function AppRouter() {
   return (
@@ -62,6 +90,21 @@ export function AppRouter() {
         <Route
           element={
             <ProtectedRoute>
+              <HubShell />
+            </ProtectedRoute>
+          }
+        >
+          <Route path="/hub" element={<HubPage />} />
+          <Route path="/hub/tasks" element={<HubTasksPage />} />
+          <Route path="/hub/trash" element={<TrashPage />} />
+          <Route path="/hub/models" element={<ModelConfigPage />} />
+          <Route path="/hub/logs" element={<ApiLogsPage />} />
+          <Route path="/hub/settings" element={<SettingsPage />} />
+          <Route path="/hub/admin" element={<AdminPage />} />
+        </Route>
+        <Route
+          element={
+            <ProtectedRoute>
               <AppShell />
             </ProtectedRoute>
           }
@@ -73,11 +116,11 @@ export function AppRouter() {
           <Route path="/platforms/xhs/crawler" element={<XhsCrawlerPage />} />
           <Route path="/platforms/xhs/keywords" element={<XhsKeywordsPage />} />
           <Route path="/platforms/xhs/library" element={<XhsLibraryPage />} />
-          <Route path="/platforms/xhs/download-queue" element={<XhsDownloadQueuePage />} />
-          <Route path="/platforms/xhs/user-hall" element={<XhsUserHallPage />} />
+          <Route path="/platforms/xhs/download-queue" element={<XhsDownloadQueuePage platform="xhs" />} />
+          <Route path="/platforms/xhs/user-hall" element={<AuthorHubPage defaultTab="authors" />} />
           <Route path="/platforms/xhs/authors/:authorName" element={<AuthorNotesPage />} />
           <Route path="/platforms/xhs/keyword-collect" element={<Navigate to="/platforms/xhs/discovery?tab=collect" replace />} />
-          <Route path="/platforms/xhs/blogger" element={<XhsBloggerPage />} />
+          <Route path="/platforms/xhs/blogger" element={<Navigate to="/platforms/xhs/user-hall?tab=snapshots" replace />} />
           <Route path="/platforms/xhs/drafts" element={<XhsDraftsPage />} />
           <Route path="/platforms/xhs/benchmarks" element={<XhsBenchmarksPage />} />
           <Route path="/platforms/xhs/image-studio" element={<XhsImageStudioPage />} />
@@ -90,6 +133,113 @@ export function AppRouter() {
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/logs" element={<ApiLogsPage />} />
           <Route path="/platforms/xhs/telegram-sync" element={<TelegramSyncPage />} />
+          <Route path="/trash" element={<TrashPage />} />
+        </Route>
+        <Route
+          element={
+            <ProtectedRoute>
+              <DouyinAppShell />
+            </ProtectedRoute>
+          }
+        >
+          <Route path="/platforms/douyin/dashboard" element={<DouyinDashboardPage />} />
+          <Route path="/platforms/douyin/author-hall" element={<DouyinAuthorHallPage />} />
+          <Route path="/platforms/douyin/accounts" element={<DouyinAccountsPage />} />
+          <Route path="/platforms/douyin/crawl" element={<DouyinCrawlPage />} />
+          <Route path="/platforms/douyin/search" element={<DouyinSearchPage />} />
+          <Route path="/platforms/douyin/works" element={<DouyinWorksPage />} />
+          <Route path="/platforms/douyin/download-queue" element={<XhsDownloadQueuePage platform="douyin" />} />
+          <Route path="/platforms/douyin/library" element={<XhsLibraryPage platform="douyin" />} />
+          <Route path="/platforms/douyin/image-studio" element={<XhsImageStudioPage />} />
+          <Route path="/platforms/douyin/video-studio" element={<XhsVideoStudioPage />} />
+          <Route path="/platforms/douyin/telegram-sync" element={<TelegramSyncPage />} />
+        </Route>
+        <Route
+          element={
+            <ProtectedRoute>
+              <InsAppShell />
+            </ProtectedRoute>
+          }
+        >
+          <Route path="/platforms/ins/dashboard" element={<InsDashboardPage />} />
+          <Route path="/platforms/ins/accounts" element={<InsAccountsPage />} />
+          <Route path="/platforms/ins/crawl" element={<InsCrawlPage />} />
+          <Route path="/platforms/ins/works" element={<XhsLibraryPage platform="ins" />} />
+          <Route path="/platforms/ins/library" element={<XhsLibraryPage platform="ins" />} />
+          <Route
+            path="/platforms/ins/author-hall"
+            element={
+              <PlatformAuthorHallPage
+                platform="ins"
+                eyebrow="Spider Instagram"
+                title="Instagram 名人堂"
+                description="按已入库作品数聚合的 Instagram 作者榜。"
+                emptyText="暂无 Instagram 作者。采集带作者名的作品后会自动出现在这里。"
+                accent="magenta"
+              />
+            }
+          />
+          <Route path="/platforms/ins/download-queue" element={<XhsDownloadQueuePage platform="ins" />} />
+          <Route path="/platforms/ins/telegram-sync" element={<TelegramSyncPage />} />
+        </Route>
+        <Route
+          element={
+            <ProtectedRoute>
+              <XAppShell />
+            </ProtectedRoute>
+          }
+        >
+          <Route path="/platforms/x/dashboard" element={<XDashboardPage />} />
+          <Route path="/platforms/x/accounts" element={<XAccountsPage />} />
+          <Route path="/platforms/x/crawl" element={<XCrawlPage />} />
+          <Route path="/platforms/x/works" element={<XhsLibraryPage platform="x" />} />
+          <Route path="/platforms/x/library" element={<XhsLibraryPage platform="x" />} />
+          <Route
+            path="/platforms/x/author-hall"
+            element={
+              <PlatformAuthorHallPage
+                platform="x"
+                eyebrow="Spider X"
+                title="X 名人堂"
+                description="按已入库作品数聚合的 X 作者榜。"
+                emptyText="暂无 X 作者。采集带作者名的作品后会自动出现在这里。"
+                accent="default"
+              />
+            }
+          />
+          <Route path="/platforms/x/download-queue" element={<XhsDownloadQueuePage platform="x" />} />
+          <Route path="/platforms/x/telegram-sync" element={<TelegramSyncPage />} />
+        </Route>
+        <Route
+          element={
+            <ProtectedRoute>
+              <WeiboAppShell />
+            </ProtectedRoute>
+          }
+        >
+          <Route path="/platforms/weibo/dashboard" element={<WeiboDashboardPage />} />
+          <Route path="/platforms/weibo/accounts" element={<WeiboAccountsPage />} />
+          <Route path="/platforms/weibo/crawl" element={<WeiboCrawlPage />} />
+          <Route path="/platforms/weibo/search" element={<WeiboSearchPage />} />
+          <Route path="/platforms/weibo/link" element={<WeiboLinkPage />} />
+          <Route path="/platforms/weibo/works" element={<WeiboWorksPage />} />
+          <Route path="/platforms/weibo/download-queue" element={<XhsDownloadQueuePage platform="weibo" />} />
+          <Route path="/platforms/weibo/library" element={<XhsLibraryPage platform="weibo" />} />
+          <Route
+            path="/platforms/weibo/author-hall"
+            element={
+              <PlatformAuthorHallPage
+                platform="weibo"
+                eyebrow="Spider Weibo"
+                title="微博名人堂"
+                description="按已入库作品数聚合的微博作者榜。"
+                emptyText="暂无微博作者。采集带作者名的作品后会自动出现在这里。"
+                accent="orange"
+              />
+            }
+          />
+          <Route path="/platforms/weibo/publish" element={<WeiboPublishPage />} />
+          <Route path="/platforms/weibo/telegram-sync" element={<TelegramSyncPage />} />
         </Route>
       </Routes>
     </BrowserRouter>

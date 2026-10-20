@@ -29,6 +29,22 @@ Entries discovered by the Agent during task execution should follow this format:
 - When merging, update the context or date information.
 - This helps avoid redundant entries and keeps the memory file tidy.
 
+## 项目唯一名称对照（避免项目错改）
+
+> 用途：给三个易混淆的项目/模块指定唯一标识，本地与 AI 在对话、提交、改动前先用下表确认目标，杜绝跨项目误改。
+> 判别顺序：先看「运行时标识（端口/域名/路由前缀）」，再看「代码路径」。SQ-RED 与 SQ-DY **同仓库同端口**，唯一区分是代码子目录 + 路由前缀。
+
+| 唯一名称 | 含义 | 本地代码路径 | 运行时标识（判别关键） |
+|---------|------|------------|----------------------|
+| **SQ-RED** | 社群 SQ 项目·小红书模块 | `/workspace/xhs`（小红书前后端）`backend/app/api/platforms/xhs/`、`backend/app/adapters/xhs/`、`backend/app/services/`、`frontend/src/pages/platforms/xhs/` | 服务器 `/opt/xhs`，`http://127.0.0.1:18000`，线上 `xhs-down.wo58.cn`；API 前缀 `/api/xhs/*`、`/api/notes/*`；路由 `/platforms/xhs/*`；Python FastAPI + React |
+| **SQ-DY** | 社群 SQ 项目·抖音模块 | `/workspace/xhs`（抖音前后端）`backend/app/api/platforms/douyin/`、`backend/app/platforms/douyin/`、`frontend/src/pages/platforms/douyin/`、`frontend/src/components/layout/douyin-app-shell.tsx` | **与 SQ-RED 同仓库、同 `/opt/xhs`、同 `:18000`**；仅靠 API 前缀 `/api/douyin/*`、路由 `/platforms/douyin/*`、Shell `DouyinAppShell` 区分 |
+| **STB** | STB 项目（独立仓库，非社群 SQ 子集） | `/workspace/server`（Express/Mongo 后端 `server/src/`）+ `/workspace/view`（vite 前端，build→`server/public`） | `http://127.0.0.1:25519`，线上 `stb.wo58.cn`；MongoDB；接收小红书推送端点 `/api/parse/xhs-import/receive`；前端 dev `:25518` 代理到 `:25519` |
+
+改动前自检：
+- 改动路径落在 `xhs/backend/app/api/platforms/douyin` 或 `.../platforms/douyin`、`.../douyin-app-shell` → 目标是 **SQ-DY**；落在 `xhs/backend/app/api/platforms/xhs`、`adapters/xhs`、`pages/platforms/xhs` → 目标是 **SQ-RED**；落在 `server/`、`view/` → 目标是 **STB**。
+- SQ-RED 与 SQ-DY 共用数据库与运行时，改共享层（`models/`、`services/`、`api/notes.py`）会同时影响两模块，动之前确认影响面。
+- 对外展示名（页面标题、Shell logo、health `service`、Docker `container_name`）已统一为「社群 SQ」（`sq-hub`）；基础设施标识（`spider_xhs` 库名、`/opt/xhs` 目录、`spider_xhs_refresh_token` env）保持不变。
+
 ## Entries
 
 [User Instruction Summary]
@@ -47,14 +63,17 @@ Entries discovered by the Agent during task execution should follow this format:
   - 构建走 Dockerfile.slim（node:20-bookworm-slim，本地预构建跳过容器内 vite build）；`.buildver` 写 `<git短sha>-<yymmddhhmmss>`，先 commit 再写 version.js/.buildver（两者不入 commit），随后必须重建前端
   - 新增依赖后必须在仓库根 `pnpm install` 同步 pnpm-lock.yaml 并提交：远端 Docker 构建执行 `pnpm install --prod --frozen-lockfile`，锁文件缺条目会直接构建失败（2026-10-10 adm-zip 实测）
   - 目标机 161.97.156.14 端口 22，用 vm_key 直连（见下），部署后验证链：前端 200 → bundle 版本串 → admin API 带 token → 新端点无 token 返回 401
+  - STB 镜像丢失（docker image prune 后）会导致 `docker compose up` 报 `No such image: stb-parse-video:latest`；构建报 `failed to prepare ... parent snapshot does not exist` 时改用 `DOCKER_BUILDKIT=0 docker compose build app` 即可绕过（legacy builder，无需清缓存，2026-10-20 实测）；站点上传体积受全局 `client_max_body_size 50m` 限制，需在 `/www/server/panel/vhost/nginx/stb.wo58.cn.conf` 单独设 `client_max_body_size 2048m` 与 `client_body_timeout/proxy_read_timeout/proxy_send_timeout 1800s` 后 `nginx -t && systemctl reload nginx`
+  - 镜像持久化：`docker save stb-app:latest | gzip -1 > /opt/stb/backups/stb-app-<yymmdd>.tar.gz`（另存 parse-video）；恢复脚本 `/opt/stb/restore-images.sh` 会检测缺失镜像并从 backups `docker load` 后 `docker compose up -d`；`docker.service` 已 enabled，四容器 `restart: unless-stopped`，关机重开可自动起（前提镜像未被 prune）
+  - STB 容器启停：`cd /opt/stb && docker compose up -d`；`stb-proxy-1` 若报 `RWLayer of container ... unexpectedly nil`，先 `docker compose rm -sf proxy` 再 up（不动 ./proxy 绑定配置）；2026-10-19 该容器快照损坏无法启动，已用 `docker run -d --name stb-proxy-fix -p 127.0.0.1:7890:7890 -p 127.0.0.1:9090:9090 -v /opt/stb/proxy:/root/.config/mihomo metacubex/mihomo:latest` 替代；服务器直连 Instagram 登录页会失败，INS 浏览器登录必须走 `http://127.0.0.1:7890`；健康判据 `curl -X POST http://127.0.0.1:25519/api/auth/config -d '{}'` 返回 200
 
 [Project Knowledge Entry]
 - Date: 2026-10-04
 - Context: Discovered by Agent while performing 远程部署（含 SSH 限速根因诊断）
 - Category: Troubleshooting & Debugging
 - Instructions:
-  - SSH 频繁连接会触发 `kex_exchange_identification: Connection closed by remote host` 限速断开，失败的重试会延长限速窗口，失败后等 10 分钟冷却再连；限速发生在 KEX 层，密码与密钥一视同仁，服务器侧（ufw/fail2ban/hosts.deny/MaxStartups）均无对应规则，根因在网络路径（云商防护），服务器无可改配置；因此部署命令一律带重试循环（attempt×5、间隔 610s），成功判据必须用整条 ssh 命令的退出码（remote-deploy.sh 不打印 DEPLOY_OK，grep 该字符串会导致部署成功后空转重试）
-  - 用户提供的密钥存 `/tmp/opencode/vm_key`（chmod 600，不进仓库不回显），连接参数：`ssh -i /tmp/opencode/vm_key -4 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -p 22 root@161.97.156.14`
+  - SSH 频繁连接会触发 `kex_exchange_identification: Connection closed by remote host` 限速断开，失败的重试会延长限速窗口；限速发生在 KEX 层，密码与密钥一视同仁。根因（2026-10-18 确认）：服务器 fail2ban 防暴力破解误伤——服务器长期被 45.148.10.141 等扫描器爆破 root，Agent 高频重连被连带封禁；早期"云商防护、服务器无可改配置"的判断有误；彻底解法=登服务器执行 fail2ban `unbanip` + `/etc/fail2ban/jail.local` 写 `ignoreip = 127.0.0.1/8 103.156.242.196`（Agent 出口 IP）+ `iptables -I INPUT -s <IP> -p tcp --dport 22 -j ACCEPT` + hosts.allow，2026-10-18 已根治，此后 SSH 不再限流；部署仍建议合并单次连接，成功判据用整条 ssh 命令的退出码（remote-deploy.sh 不打印 DEPLOY_OK，grep 该字符串会导致部署成功后空转重试）
+  - 用户提供的密钥存 `/tmp/opencode/vm_key`（chmod 600，不进仓库不回显），**SSH 端口 2026-10-18 已改为 22590**（防爆破根治，原 22 已关闭），连接参数：`ssh -i /tmp/opencode/vm_key -4 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -p 22590 root@161.97.156.14`
   - 部署务必合并为单次 SSH 连接：tar 流走 stdin 解压到 /opt/stb，远端命令 `tar xzf - -C /opt/stb && bash /opt/stb/remote-deploy.sh`；remote-deploy.sh 内含 SSH 诊断、compose up、批量端点冒烟、域名与新特性（bundle 特征串、parse/proxy 端点）验证
   - background_terminal 中 SSHPASS 环境变量不继承，`sshpass -e` 会立即报 "SSHPASS environment variable not set" 失败；部署直接用 vm_key 免密直连（无需 sshpass 包装），2026-10-06 实测 DEPLOY_EXIT=0
 
@@ -144,21 +163,23 @@ Entries discovered by the Agent during task execution should follow this format:
   - 本环境访问 accounts.google.com 不稳定（goto 30s 超时或表单不渲染），账密登录只做如实报错的兜底，主路径是 Cookie 导入；回归脚本 /tmp/opencode/{test_gauth_e2e.mjs,ui_preview.mjs,cookie_echo_server.mjs}（回显服务 8098）
 
 [Project Knowledge Entry]
-- Date: 2026-10-14
-- Context: Discovered by Agent while 实现 xhs-content-workflow 与 xhs-telegram-sync
+- Date: 2026-10-15
+- Context: Discovered by Agent while 实施 library-hall-enhancements 与 pickup-filter-autotrack（XHS 迁移/测试/部署）
 - Category: Troubleshooting & Debugging / Build Methods / Environment Configuration
 - Instructions:
   - XHS 部署：`systemctl restart xhs-all-in-one`；Python 用 `/opt/xhs/venv/bin/python`；前端 build 产物由 FastAPI StaticFiles 挂载，build 后 restart 即生效
-  - alembic 双库：`backend/alembic.ini` 默认 URL 是 `backend/app/storage`，运行时以 `settings.database_url` 为准（现为 MySQL）；新表 `Base.metadata.create_all` 后 `down_revision` 接当前真 head
-  - 数据库已切 MySQL 5.7（宝塔）：`config/default.yaml` `type: mysql`，账号 `spider_xhs`/`xhs_Mm949389_2026`，库 `spider_xhs`；`config.py` 空 database_url 时按 type 拼 URL（env `CONFIG_FILE` 必须指定）
-  - SQLite→MySQL 迁移：脚本 `/tmp/xhs_migrate_sqlite_to_mysql.py`（字母序插表须 `SET FOREIGN_KEY_CHECKS=0` 否则 FK 1452，完后逐表 COUNT）；备份 `/www/backup/xhs_db_backup_20261015_055927/`；回滚=停服覆盖 db + yaml type 改回 sqlite + 重启
+     - alembic 关键：迁移链 head 至 `d2b6f9c3e5a1`（…→f1a7c2d9e4b6→a9f2c1d4b7e8→c4e8b1f7a2d6→d2b6f9c3e5a1）；`config.admin_username`（默认 boy）启动时把该用户提升为 admin，并只在仅有一行 telegram_settings 且 user_id 为空时把它认领给管理员；应用启动 `_run_alembic_migrations`（database.py）在 MySQL 有 alembic_version 时走 `upgrade head`——新迁移 `down_revision` 必须接当前真 head，否则双 head 启动崩溃循环（status=3/NOTIMPLEMENTED）；生产已手工 ALTER 的列，迁移 upgrade 必须幂等（sa.inspect 检查列存在再 add），否则 Duplicate column 同样崩溃；MySQL 从 create_all+脚本迁移而来，`backend/alembic.ini` 默认 URL 是 sqlite 错路径，手动跑 alembic 须 `export DATABASE_URL=mysql+...`；`backend/app/storage/spider_xhs.db` 是历史误迁移的假库，线上真库为 MySQL `data/spider_xhs.db` 同名 sqlite 仅作遗留；MySQL 建表禁止 TEXT/BLOB 带 server_default（报 1101），SQLite 下 c3d8 已改为 no-op 因 legacy author_id 默认值非常量
+  - 数据库已切 MySQL 5.7（宝塔）：`config/default.yaml` `type: mysql`，账号 `spider_xhs`/`xhs_Mm949389_2026`，库 `spider_xhs`；SQLite→MySQL 迁移脚本 `/tmp/xhs_migrate_sqlite_to_mysql.py`；备份 `/www/backup/xhs_db_backup_20261015_055927/`
   - SQLite 遗留坑（旧库仍有效）：写锁用短事务 `commit()` 释放；默认 QueuePool 5+10 会被下载+轮询耗尽（已扩 32+64）
   - cloud_poller：只轮询 `status=="pending"`；`query_asset` 必须模块级 import；commit 用 `_commit_with_retry`
   - r2-down：单批 ≤200；鉴权 `?secret=`，路径已有 query 用 `&`；xhscdn 403 需 Cookie 刷新 URL
-  - Creator 发布排障：`code=-1`+406 是概率性边缘拒绝，同 Cookie 重发可过（SDK apis.post_note 已有 3 次重试，adapter 上传路径 `_post_uploaded_image_note` 曾缺失、后补）；`as.xiaohongshu.com` ds 签名接口偶发 >8s 慢响应，`dsl.py` 须 timeout=(5,15)+重试；独立进程 import backend 用 `PYTHONPATH=/opt/xhs`（cwd 不够）
-  - 媒体签名：`/api/files/media` 要 `?exp&sig`（HMAC，`core/signed_url.py`）；展示/r2-down/TG/crawl 的 URL 响应时签发；`PublishAsset.file_path` 给 adapter 本地读必须保持裸路径（split("/")[-1] 依赖）；白名单仅 wx_pay/zfb_pay 收款码
-  - 前端页面：路由 `src/app/router.tsx`，菜单 `components/layout/app-shell.tsx`；`platforms/xhs/` 下页面相对导入是 `../../../lib/api`；antd Table rowSelection 用 `Key[]`
-  - Telegram 同步：种子 bot `Tkimg_bot`/chat `-1003848996181`；token Fernet 加密、接口掩码；`auto_sync` 跟 cloud_poller；同步仅处理 `cloud_marked_at` 非空 image；真实发送已冒烟（message_id=4216）；群校验 `POST /api/settings/telegram/resolve-chat`（Bearer 认证，cookie 不行）
-  - 补丁方式：本地写 `/tmp/*.py` scp 到 stb 再执行；脚本内不可对同一文件 `read_text()` 重读；SSH 并发易 kex 断开，串行执行
-  - STB 部署：`view/src` + `server/public` 一起 scp；`remote-deploy.sh`；compose 后 sleep 再 curl；playwright chromium 层 COPY server 后会缓存失效
-  - UI/分页/转存/破图等实现细节见 `.monkeycode/specs/xhs-content-workflow/tasklist.md`，此处不重复
+  - Creator 发布排障：`code=-1`+406 概率性边缘拒绝，同 Cookie 重发可过（adapter 上传路径已有重试）；`as.xiaohongshu.com` ds 签名接口偶发 >8s，`dsl.py` 须 timeout=(5,15)+重试；独立进程 import backend 用 `PYTHONPATH=/opt/xhs`（cwd 不够）
+  - 媒体签名：`/api/files/media` 要 `?exp&sig`（HMAC，`core/signed_url.py`）；`PublishAsset.file_path` 给 adapter 本地读必须保持裸路径；白名单仅 wx_pay/zfb_pay
+  - 前端页面：路由 `src/app/router.tsx`，菜单 `components/layout/app-shell.tsx`；`platforms/xhs/` 相对导入 `../../../lib/api`；融合页 `author-hub-page.tsx` 三视图（?tab=authors/snapshots/pickup）；`/platforms/xhs/blogger` 为前端重定向到 `user-hall?tab=snapshots`，菜单只有「名人堂」（TeamOutlined）
+  - 本地 `npx tsc` 是 tsgo fork（TNB ACTIVE），报 `TS5108 node10 removed` 配置级错误——typecheck/build 必须 ssh 到服务器 `/opt/xhs/frontend` 跑；注意 `cmd | tail; echo $?` 拿到的是 tail 退出码，判构建结果要看显式 `echo TSC_EXIT=$?` 分步
+  - 全量回归基线 5 个预先存在失败（勿误判为新回归）：image utilities ×2（断言落后于 media 签名 URL/401 认证行为）、db init sqlite times（服务器 TZ=UTC 差 8 小时）、batch_save comments ×2（Fake 评论适配器未被调用）；跑全量前先对照此清单
+  - 测试 Fake adapter 模式：override `lambda: FakeCls`，生产代码 `adapter_factory(cookies)` 要求 Fake 有 `__init__(self, cookies)`，方法为实例方法（classmethod 无 self 会 TypeError takes no arguments）
+  - Telegram 同步：配置按 `telegram_settings.user_id` 隔离，chat 可分平台（`chat_id_xhs/douyin/ins/x/weibo`，空则回退 `chat_id`）；旧单行配置启动时归属 admin；token Fernet 加密、接口掩码；群校验 `POST /api/settings/telegram/resolve-chat`（Bearer 认证）
+  - 补丁方式：本地写 `/tmp/*.py` scp 到 stb 再执行；脚本内不可对同一文件 `read_text()` 重读；SSH 限流根因=服务器 fail2ban 防爆破误伤（2026-10-18 已在服务器 jail.local 写 ignoreip=103.156.242.196 根治）；白名单后仍偶发 kex_exchange_identification 拒连（服务器长期被扫描器爆破，sshd MaxStartups 概率性丢连接），**带重试循环 attempt×5 间隔 15s 即可通过**，无需长冷却；连接前仍应把待办合并成单脚本一次做完（内嵌 base64 heredoc 直写传文件，`ssh stb 'bash -s' < script`）；后台终端 `sleep + ssh` 的 timeout 必须 > sleep+执行总时长；zsh 下 `pkill -f "ssh.*stb"` 会自匹配 shell 命令行导致挂死，用 `ps -eo pid,args` 列出后精确 kill
+  - X(Twitter) 接入用 vendored `backend/vendor/xapis`（XApis fork renamed top-level packages to `x_apis/x_builder/x_utils/x_static` to avoid douyin `builder/utils` collision; loader inserts vendor root into sys.path）；`curl_cffi` 已装；服务器可直连 X（guest activate 实测成功），代理可留空；X 采集/设置路由 `/api/platforms/x/*`，TG 开关 `x_auto_sync`；作品详情必须用 `XAPI.get_work_result`（`TweetDetail` 响应没有 `tweetResult`，误用会全量报「作品不存在或不可见」）；INS 用 `backend/vendor/ins_apis`（仅依赖 requests），部署 rsync 单文件易漏该目录，缺失时 import-cookie 返回 500「No module named 'backend.vendor.ins_apis'」，须整目录上传并 restart；INS 会话判定依赖 UA：桌面 UA 会 302，iPhone UA 才返回 400 spam/checkpoint，adapter 已切 iPhone UA；账号受限时 current_user 返回 `{"spam":true}`，`edit/web_form_data` 返回 `checkpoint_required`（`/accounts/suspended/`）；浏览器 HAR 中 Cookie 被净化且 `x-ig-www-claim` 为会话级 HMAC，不能靠 HAR 恢复会话
+  - UI/分页/转存/破图等实现细节见 `.monkeycode/specs/xhs-content-workflow/tasklist.md` 与 `library-hall-enhancements/tasklist.md`，此处不重复

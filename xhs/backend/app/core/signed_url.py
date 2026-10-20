@@ -27,6 +27,17 @@ def sign_media_url(file_name: str, *, age_seconds: int = MEDIA_URL_MAX_AGE_SECON
     return f"/api/files/media/{file_name}?exp={exp}&sig={media_sig(file_name, exp)}"
 
 
+def sign_remote_image_url(url: str, *, age_seconds: int = 24 * 3600) -> str:
+    """Fallback display URL for remote images that failed to download."""
+    from urllib.parse import quote
+
+    exp = int(time.time()) + int(age_seconds)
+    return (
+        f"/api/files/remote-image?url={quote(url, safe='')}"
+        f"&exp={exp}&sig={media_sig(url, exp)}"
+    )
+
+
 def verify_media_sig(file_name: str, exp: int | None, sig: str | None) -> bool:
     if not exp or not sig:
         return False

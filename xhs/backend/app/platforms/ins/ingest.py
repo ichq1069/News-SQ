@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from backend.app.models import Note, NoteAsset, PlatformAccount
+
+_INS_REFERER = {"Referer": "https://www.instagram.com/"}
+
+
+def _download_asset(url: str, user_id: int, asset_type: str) -> str:
+    from backend.app.services.asset_downloader import download_asset_to_local
+
+    return (
+        download_asset_to_local(
+            url,
+            user_id,
+            asset_type,
+            extra_headers=_INS_REFERER,
+            platform="ins",
+        )
+        or ""
+    )
+
+
+def upsert_works(
+    db: Session,
+    user_id: int,
+    account: PlatformAccount,
+    rows: list[dict[str, Any]],
+    *,
+    download_media: bool = False,
+    source: str = "ins_crawl",
+) -> dict[str, Any]:
+    created = 0
+    skipped = 0
+    assets_failed = 0
+    saved_ids: list[int] = []
+
+    for row in rows:
+        note_id = str(row.get("note_id") or "").strip()
+        if not note_id:
+            skipped += 1
+            continue
+        existing = db.scalars(
+            select(Note).where(
+                Note.user_id == user_id,
+                Note.platform == "ins",
+                Note.note_id == note_id,
+                Note.deleted_at.is_(None),
+            )
+        ).first()
+        if existing is not None:
+            skipped += 1
+            continue
+
+        raw = dict(row.get("raw") or {})
+        raw.setdefault("work_url", str(row.get("work_url") or ""))
+        raw.setdefault("author_username", str(row.get("author_name") or ""))
+        note = Note(
+            user_id=user_id,
+            platform_account_id=account.id,
+            platform="ins",
+            note_id=note_id,
+            title=str(row.get("title") or "")[:512],
+            content=str(row.get("content") or ""),
+            author_name=str(row.get("author_name") or "")[:128],
+            author_id=str(row.get("author_id") or "")[:64],
+            source=source,
+            raw_json=raw or None,
+        )
+        try:
+            with db.begin_nested():
+                db.add(note)
+                db.flush()
+        except IntegrityError:
+            skipped += 1
+            continue
+        created += 1
+        saved_ids.append(note.id)
+
+        image_urls: list[str] = []
+        for url in row.get("image_urls") or []:
+            if url and url not in image_urls:
+                image_urls.append(str(url))
+        for index, url in enumerate(image_urls):
+            local_path = ""
+            if download_media:
+                local_path = _download_asset(url, user_id, "image")
+                if not local_path:
+                    assets_failed += 1
+            db.add(
+                NoteAsset(
+                    note_id=note.id,
+                    asset_type="image",
+                    url=url,
+                    local_path=local_path,
+                    sort_order=index,
+                )
+            )
+
+        video_urls: list[str] = []
+        for url in row.get("video_urls") or []:
+            if url and url not in video_urls:
+                video_urls.append(str(url))
+        if not video_urls and row.get("video_url"):
+            video_urls.append(str(row.get("video_url")))
+        for index, url in enumerate(video_urls):
+            db.add(
+                NoteAsset(
+                    note_id=note.id,
+                    asset_type="video",
+                    url=url,
+                    local_path="",
+                    sort_order=index,
+                )
+            )
+
+    db.commit()
+    if saved_ids:
+        try:
+            from backend.app.services.library_storage import enqueue_notes_storage
+
+            enqueue_notes_storage(db, saved_ids, user_id)
+        except Exception:
+            db.rollback()
+    return {
+        "created": created,
+        "skipped": skipped,
+        "assets_failed": assets_failed,
+        "note_ids": saved_ids,
+    }

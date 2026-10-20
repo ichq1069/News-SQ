@@ -5,6 +5,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 
 import {
+  cancelTelegramBatch,
   fetchTelegramBatch,
   fetchTelegramConfig,
   resolveTelegramChat,
@@ -17,6 +18,14 @@ import {
 import type { TelegramConfig, TelegramSyncBatch, TelegramSyncItem } from "../../../types";
 
 const { Title, Text } = Typography;
+
+const CHAT_PLATFORMS = [
+  { key: "xhs", label: "小红书" },
+  { key: "douyin", label: "抖音" },
+  { key: "ins", label: "Instagram" },
+  { key: "x", label: "X" },
+  { key: "weibo", label: "微博" },
+];
 
 export function TelegramSyncPage() {
   const [cfg, setCfg] = useState<TelegramConfig | null>(null);
@@ -52,8 +61,8 @@ export function TelegramSyncPage() {
 
   useEffect(() => { loadStoredChatOptions(); }, [loadStoredChatOptions]);
 
-  const verifyAndAddChat = async () => {
-    const chatId = String(form.getFieldValue("chat_id") || "").trim();
+  const verifyAndAddChat = async (platform: string) => {
+    const chatId = String(form.getFieldValue(["chat_ids", platform]) || "").trim();
     if (!chatId) {
       message.warning("请先输入群/频道 ID");
       return;
@@ -69,7 +78,8 @@ export function TelegramSyncPage() {
       list = [chat, ...list.filter((c) => c.id !== chat.id)].slice(0, 20);
       localStorage.setItem("xhs-tg-chat-candidates", JSON.stringify(list));
       loadStoredChatOptions();
-      form.setFieldsValue({ chat_id: chat.id });
+      const current = (form.getFieldValue("chat_ids") || {}) as Record<string, string>;
+      form.setFieldsValue({ chat_ids: { ...current, [platform]: chat.id } });
       message.success(`已验证并加入候选：${chat.title || chat.id}（${chat.type}）`);
     } catch (e) {
       message.error(`验证失败：${e instanceof Error ? e.message : String(e)}`);
@@ -86,7 +96,17 @@ export function TelegramSyncPage() {
       form.setFieldsValue({
         enabled: c.enabled,
         auto_sync: c.auto_sync,
+        video_auto_sync: c.video_auto_sync ?? true,
+        ins_auto_sync: c.ins_auto_sync ?? false,
+        x_auto_sync: c.x_auto_sync ?? false,
         chat_id: c.chat_id,
+        chat_ids: {
+          xhs: c.chat_ids?.xhs || c.chat_id || "",
+          douyin: c.chat_ids?.douyin || "",
+          ins: c.chat_ids?.ins || "",
+          x: c.chat_ids?.x || "",
+          weibo: c.chat_ids?.weibo || "",
+        },
         proxy: c.proxy,
         timeout: c.timeout,
         base_api_url: c.base_api_url,
@@ -122,10 +142,14 @@ export function TelegramSyncPage() {
     const values = await form.validateFields();
     setSaving(true);
     try {
-      const payload: Record<string, unknown> = {
+      const payload: Parameters<typeof updateTelegramConfig>[0] = {
         enabled: !!values.enabled,
         auto_sync: !!values.auto_sync,
+        video_auto_sync: values.video_auto_sync !== false,
+        ins_auto_sync: !!values.ins_auto_sync,
+        x_auto_sync: !!values.x_auto_sync,
         chat_id: values.chat_id,
+        chat_ids: values.chat_ids || {},
         proxy: values.proxy,
         timeout: values.timeout,
         base_api_url: values.base_api_url,
@@ -150,7 +174,15 @@ export function TelegramSyncPage() {
     try {
       const r = await testTelegramConfig();
       if (r.ok) {
-        message.success(`连接成功：bot @${r.bot || "?"}${r.chat ? ` / 群「${r.chat}」` : ""}${r.chat_error ? `（群：${r.chat_error}）` : ""}`);
+        const chats = Object.entries(r.chats || {})
+          .map(([platform, title]) => `${platform}:${title}`)
+          .join(" / ");
+        const errors = Object.entries(r.chat_errors || {})
+          .map(([platform, detail]) => `${platform}:${detail}`)
+          .join(" / ");
+        message.success(
+          `连接成功：bot @${r.bot || "?"}${chats ? ` / 群 ${chats}` : ""}${errors ? `（${errors}）` : ""}`
+        );
       } else {
         message.error(`测试失败：${r.error || "unknown"}`);
       }
@@ -161,7 +193,7 @@ export function TelegramSyncPage() {
     }
   }
 
-  async function runAll(force = false) {
+  async function runAll() {
     setSyncing(true);
     try {
       const note_ids = noteIdsText
@@ -170,15 +202,27 @@ export function TelegramSyncPage() {
         .filter((n) => Number.isFinite(n) && n > 0);
       const r = await runTelegramSync({
         note_ids: note_ids.length ? note_ids : undefined,
-        force,
-        limit: 200,
       });
-      message.success(`已入队批次 #${r.batch_id}，资产 ${r.queued} 个`);
+      message.success(`已入队全量核查批次 #${r.batch_id}，待同步资产 ${r.queued} 个`);
       setTimeout(() => void loadHistory(), 800);
     } catch (e) {
       message.error(e instanceof Error ? e.message : "同步失败");
     } finally {
       setSyncing(false);
+    }
+  }
+
+  async function cancelRunning(id: number) {
+    try {
+      const r = await cancelTelegramBatch(id);
+      if (r.ok) {
+        message.success(`批次 #${id} 已取消`);
+        void loadHistory();
+      } else {
+        message.warning(r.error || "取消失败");
+      }
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "取消失败");
     }
   }
 
@@ -206,7 +250,7 @@ export function TelegramSyncPage() {
   }
 
   const statusColor = (s: string) =>
-    s === "success" ? "green" : s === "partial" || s === "running" ? "orange" : s === "failed" ? "red" : "default";
+    s === "success" ? "green" : s === "partial" || s === "running" ? "orange" : s === "failed" ? "red" : s === "cancelled" ? "purple" : "default";
 
   const columns = [
     { title: "ID", dataIndex: "id", width: 70 },
@@ -236,6 +280,11 @@ export function TelegramSyncPage() {
           <Button size="small" onClick={() => void openDetail(r.id)}>详情</Button>
           {r.failed > 0 ? (
             <Button size="small" onClick={() => void retryFailed(r.id)}>重试失败</Button>
+          ) : null}
+          {r.status === "running" ? (
+            <Popconfirm title={`取消批次 #${r.id}？当前素材完成后停止`} onConfirm={() => void cancelRunning(r.id)}>
+              <Button size="small" danger>取消</Button>
+            </Popconfirm>
           ) : null}
         </Space>
       ),
@@ -294,7 +343,32 @@ export function TelegramSyncPage() {
               </Form.Item>
             </Col>
             <Col span={6}>
-              <Form.Item name="auto_sync" label="云存成功后自动同步" valuePropName="checked">
+              <Form.Item name="auto_sync" label="云存后自动同步图片" valuePropName="checked">
+                <Switch />
+              </Form.Item>
+            </Col>
+            <Col span={6}>
+              <Form.Item name="video_auto_sync" label="云存后自动同步视频" valuePropName="checked" initialValue>
+                <Switch />
+              </Form.Item>
+            </Col>
+            <Col span={6}>
+              <Form.Item
+                name="ins_auto_sync"
+                label="Instagram 云存后自动同步"
+                valuePropName="checked"
+                extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>图片与视频均自动同步到 Telegram</Typography.Text>}
+              >
+                <Switch />
+              </Form.Item>
+            </Col>
+            <Col span={6}>
+              <Form.Item
+                name="x_auto_sync"
+                label="X 云存后自动同步"
+                valuePropName="checked"
+                extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>图片与视频均自动同步到 Telegram</Typography.Text>}
+              >
                 <Switch />
               </Form.Item>
             </Col>
@@ -303,32 +377,33 @@ export function TelegramSyncPage() {
                 <InputNumber min={5} max={120} style={{ width: "100%" }} />
               </Form.Item>
             </Col>
-            <Col span={6}>
-              <Form.Item
-                name="chat_id"
-                label="Chat ID"
-                rules={[{ required: true, message: "选择或填写群/频道 ID" }]}
-                extra={
-                  <Space size={6} wrap>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      粘贴群 ID 点右侧验证，成功后进候选下拉单选
-                    </Typography.Text>
-                    <Button size="small" loading={loadingChats} onClick={() => void verifyAndAddChat()}>
-                      验证并加入
-                    </Button>
-                  </Space>
-                }
-              >
-                <AutoComplete
-                  options={chatOptions}
-                  placeholder="-100xxxxxxxxxx"
-                  allowClear
-                  filterOption={(input, option) =>
-                    String(option?.label ?? "").toLowerCase().includes(input.toLowerCase())
+            {CHAT_PLATFORMS.map((platform) => (
+              <Col span={12} key={platform.key}>
+                <Form.Item
+                  name={["chat_ids", platform.key]}
+                  label={`${platform.label} 群组 ID`}
+                  extra={
+                    <Space size={6} wrap>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        粘贴群 ID 点右侧验证，成功后进候选下拉单选；留空表示该平台不同步
+                      </Typography.Text>
+                      <Button size="small" loading={loadingChats} onClick={() => void verifyAndAddChat(platform.key)}>
+                        验证并加入
+                      </Button>
+                    </Space>
                   }
-                />
-              </Form.Item>
-            </Col>
+                >
+                  <AutoComplete
+                    options={chatOptions}
+                    placeholder="-100xxxxxxxxxx"
+                    allowClear
+                    filterOption={(input, option) =>
+                      String(option?.label ?? "").toLowerCase().includes(input.toLowerCase())
+                    }
+                  />
+                </Form.Item>
+              </Col>
+            ))}
             <Col span={12}>
               <Form.Item name="bot_token" label="Bot Token" tooltip="留空则保持现有 token">
                 <Input.Password placeholder={cfg?.has_bot_token ? `当前：${cfg.bot_token_masked}` : "输入 Bot Token"} autoComplete="off" />
@@ -354,7 +429,7 @@ export function TelegramSyncPage() {
         <Alert
           type="info"
           showIcon
-          message="默认已预填 STB 现网 Telegram；保存后对后续同步立即生效。同步仅处理已云存成功的图片。"
+          message="按平台分别配置群组后可把不同平台素材投递到不同群；未单独配置的平台回退到默认 Chat ID。配置按当前账号隔离保存。"
         />
       </Card>
 
@@ -368,15 +443,12 @@ export function TelegramSyncPage() {
       >
         <Space.Compact style={{ width: "100%" }}>
           <Input
-            placeholder="可选：note_id 列表，逗号分隔；留空则同步全部未同步云存图片（上限 200）"
+            placeholder="可选：note_id 列表，逗号分隔；留空则核查全部云存素材，未同步的继续同步，已同步的跳过"
             value={noteIdsText}
             onChange={(e) => setNoteIdsText(e.target.value)}
           />
-          <Button type="primary" loading={syncing} onClick={() => void runAll(false)}>
-            同步未同步图片
-          </Button>
-          <Button loading={syncing} onClick={() => void runAll(true)}>
-            强制全量重发
+          <Button type="primary" loading={syncing} onClick={() => void runAll()}>
+            全量核查并同步
           </Button>
         </Space.Compact>
         <div style={{ marginTop: 8 }}>

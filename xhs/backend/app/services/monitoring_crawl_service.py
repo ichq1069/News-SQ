@@ -115,7 +115,7 @@ def _note_engagement(note: Note) -> int:
 def _make_snapshot(db: Session, target: MonitoringTarget, user: User) -> MonitoringSnapshot:
     notes = db.scalars(
         select(Note)
-        .where(Note.user_id == user.id, Note.platform == "xhs")
+        .where(Note.user_id == user.id, Note.platform == "xhs", Note.deleted_at.is_(None))
         .order_by(Note.created_at.desc())
     ).all()
 
@@ -212,7 +212,7 @@ def execute_monitoring_refresh(
     ok, normalized_items, error_msg = _crawl_for_target(adapter, target)
 
     if ok and normalized_items:
-        _save_normalized_notes(db, account, normalized_items)
+        _save_normalized_notes(db, account, normalized_items, source="monitoring")
 
     snapshot = _make_snapshot(db, target, user)
 

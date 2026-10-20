@@ -47,13 +47,19 @@ def _content_type(name: str) -> str:
 
 
 def put_local_media(local_path: str) -> str:
-    """Upload storage media file to R2 under key `xhs/{filename}` and return public URL."""
+    """Upload storage media file to R2 under key `{platform}/{filename}` and return public URL.
+
+    The platform segment is derived from the filename prefix (e.g. `douyin-asset-...`
+    -> `douyin/`, `xhs-asset-...` -> `xhs/`) so douyin and xhs objects stay isolated.
+    """
     s = get_settings()
     name = Path(local_path).name
     fp = Path(s.storage_dir) / "media" / name
     if not fp.is_file():
         raise FileNotFoundError(f"local media missing: {name}")
-    key = f"xhs/{name}"
+    platform = name.split("-asset-")[0] if "-asset-" in name else "xhs"
+    platform = platform.strip().lower() or "xhs"
+    key = f"{platform}/{name}"
     _client().upload_file(
         str(fp),
         s.r2_bucket.strip(),
@@ -64,3 +70,18 @@ def put_local_media(local_path: str) -> str:
     url = f"{base}/{key}"
     logger.info(f"r2 direct upload ok: {key} -> {url}")
     return url
+
+
+def delete_object(key: str) -> bool:
+    """Delete an R2 object by key. Returns True when the delete call succeeds."""
+    if not r2_direct_enabled():
+        logger.warning(f"r2 direct not configured, skip delete: {key}")
+        return False
+    s = get_settings()
+    try:
+        _client().delete_object(Bucket=s.r2_bucket.strip(), Key=key)
+        logger.info(f"r2 delete ok: {key}")
+        return True
+    except Exception as exc:
+        logger.warning(f"r2 delete failed: {key}: {exc}")
+        return False

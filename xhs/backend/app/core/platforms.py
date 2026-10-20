@@ -12,6 +12,8 @@ class PlatformId(str, Enum):
     WEIBO = "weibo"
     XIANYU = "xianyu"
     TAOBAO = "taobao"
+    INS = "ins"
+    X = "x"
 
 
 @dataclass(frozen=True)
@@ -32,11 +34,13 @@ class PlatformMeta:
 
 _PLATFORMS: List[PlatformMeta] = [
     PlatformMeta(PlatformId.XHS, "小红书", "XiaoHongShu", True, "enabled", "#ff2442", "xhs"),
-    PlatformMeta(PlatformId.DOUYIN, "抖音", "Douyin", False, "coming_soon", "#111111", "douyin"),
+    PlatformMeta(PlatformId.DOUYIN, "抖音", "Douyin", True, "enabled", "#111111", "douyin"),
     PlatformMeta(PlatformId.KUAISHOU, "快手", "Kuaishou", False, "coming_soon", "#ff7a00", "kuaishou"),
-    PlatformMeta(PlatformId.WEIBO, "微博", "Weibo", False, "coming_soon", "#e6162d", "weibo"),
+    PlatformMeta(PlatformId.WEIBO, "微博", "Weibo", True, "enabled", "#e6162d", "weibo"),
     PlatformMeta(PlatformId.XIANYU, "闲鱼", "Xianyu", False, "coming_soon", "#ffe100", "xianyu"),
     PlatformMeta(PlatformId.TAOBAO, "淘宝", "Taobao", False, "coming_soon", "#ff5000", "taobao"),
+    PlatformMeta(PlatformId.INS, "Instagram", "Instagram", True, "enabled", "#E1306C", "ins"),
+    PlatformMeta(PlatformId.X, "X (Twitter)", "X", True, "enabled", "#111111", "x"),
 ]
 
 

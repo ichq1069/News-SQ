@@ -1,4 +1,4 @@
-export type PlatformId = "xhs" | "douyin" | "kuaishou" | "weibo" | "xianyu" | "taobao";
+export type PlatformId = "xhs" | "douyin" | "kuaishou" | "weibo" | "xianyu" | "taobao" | "ins" | "x";
 
 export type PlatformMeta = {
   id: PlatformId;
@@ -33,6 +33,7 @@ export type DashboardOverview = {
 export type PlatformUser = {
   id: number;
   username: string;
+  role?: string;
 };
 
 export type AuthTokens = {
@@ -48,7 +49,7 @@ export type AuthPayload = AuthTokens & {
 export type PlatformAccount = {
   id: number;
   platform: PlatformId;
-  sub_type: "pc" | "creator" | null;
+  sub_type: "pc" | "creator" | "web" | null;
   external_user_id?: string;
   nickname: string;
   avatar_url?: string;
@@ -730,10 +731,13 @@ export type DownloadJobRecord = {
   id: number;
   note_id: number;
   note_title: string;
+  platform: string;
+  source: string;
   status: string;
   total_assets: number;
   downloaded: number;
   failed_count: number;
+  attempt_count: number;
   error: string;
   created_at: string | null;
   updated_at: string | null;
@@ -756,10 +760,25 @@ export type UserHallAuthor = {
   author_name: string;
   author_id?: string;
   note_count: number;
+  home_total?: number | null;
   last_note_at: string | null;
   tracked: boolean;
   tracked_at: string | null;
   author_avatar?: string;
+  auto_track?: boolean;
+  auto_track_account_id?: number | null;
+  last_auto_pickup_at?: string | null;
+  last_auto_error?: string;
+};
+
+export type IgnoredNote = {
+  id: number;
+  note_id: string;
+  title: string;
+  cover_url: string;
+  author_name: string;
+  in_library: boolean;
+  created_at: string;
 };
 
 export type KeywordCollectRun = {
@@ -826,6 +845,23 @@ export type BloggerCollectPayload = {
   channel?: string;
 };
 
+export type CrawlUserNotesPageResult = {
+  items: XhsSearchNote[];
+  next_cursor: string;
+  has_more: boolean;
+  result_count: number;
+  home_note_total: number | null;
+  skipped_in_library?: number;
+  skipped_ignored?: number;
+};
+
+export type ImportUserNotesResult = {
+  created: number;
+  skipped: number;
+  failed: number;
+  errors: { note_id: string; error: string }[];
+};
+
 export type ApiLogItem = {
   id: number;
   endpoint: string;
@@ -843,11 +879,16 @@ export type ApiLogItem = {
 };
 
 export type TelegramConfig = {
+  user_id?: number | null;
   enabled: boolean;
   auto_sync: boolean;
+  video_auto_sync: boolean;
+  ins_auto_sync: boolean;
+  x_auto_sync: boolean;
   bot_token_masked: string;
   has_bot_token: boolean;
   chat_id: string;
+  chat_ids?: Record<string, string>;
   proxy: string;
   timeout: number;
   base_api_url: string;
@@ -877,4 +918,391 @@ export type TelegramSyncItem = {
   error?: string | null;
   message_id?: string | null;
   created_at: string | null;
+};
+
+export type DouyinAccount = {
+  id: number;
+  platform: string;
+  sub_type?: string | null;
+  external_user_id?: string | null;
+  nickname: string;
+  avatar_url: string;
+  status: string;
+  status_message: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+  action?: string;
+};
+
+export type DouyinWorkRow = {
+  note_id: string;
+  title: string;
+  content: string;
+  author_name: string;
+  author_id: string;
+  author_avatar?: string;
+  user_url?: string;
+  work_url: string;
+  work_type: string;
+  cover_url: string;
+  video_url: string;
+  image_urls: string[];
+  topics: string[];
+  create_time: number;
+  digg_count: number;
+  comment_count: number;
+  collect_count: number;
+  share_count: number;
+  follower_count?: number;
+};
+
+export type DouyinUserWorksResult = {
+  items: DouyinWorkRow[];
+  max_cursor: string;
+  has_more: number;
+  created: number;
+  skipped: number;
+  assets_failed: number;
+};
+
+export type DouyinSearchResult = {
+  items: DouyinWorkRow[];
+  offset: string;
+  has_more: number;
+};
+
+export type DouyinStoredWork = {
+  id: number;
+  note_id: string;
+  title: string;
+  content: string;
+  author_name: string;
+  author_id: string;
+  work_url: string;
+  work_type: string;
+  cover_url: string;
+  image_urls: string[];
+  digg_count: number;
+  comment_count: number;
+  collect_count: number;
+  share_count: number;
+  create_time: number;
+  created_at: string | null;
+};
+
+export type DouyinQrStart = { session_id: string };
+export type DouyinQrStatus = {
+  status: string;
+  qr_url: string;
+  qr_image_data_url?: string;
+  error: string;
+  account_id?: number;
+  account?: DouyinAccount;
+};
+
+export type TrashNoteItem = {
+  kind: "note";
+  id: number;
+  platform: string;
+  title: string;
+  author_name: string;
+  asset_count: number;
+  deleted_at: string;
+};
+
+export type TrashAssetItem = {
+  kind: "asset";
+  id: number;
+  note_id: number;
+  platform: string;
+  note_title: string;
+  asset_type: string;
+  url: string;
+  local_path: string;
+  cloud_marked: boolean;
+  deleted_at: string;
+};
+
+export type CleanupResult = {
+  db_removed: number;
+  local_removed: number;
+  r2_removed: number;
+  r2_skipped_shared: number;
+  tele_removed: number;
+  failed: string[];
+};
+
+export type HubAsset = {
+  id: number;
+  note_id: number;
+  platform: string;
+  note_title: string;
+  author_name: string;
+  asset_type: string;
+  url: string;
+  local_path: string;
+  cloud_marked: boolean;
+  telegram_synced: boolean;
+  stb_pushed: boolean;
+  created_at: number;
+};
+
+export type HubNote = {
+  id: number;
+  platform: string;
+  title: string;
+  author_name: string;
+  source: string;
+  asset_count: number;
+  cloud_marked: boolean;
+};
+
+export type WeiboWorkRow = {
+  note_id: string;
+  title: string;
+  content: string;
+  author_name: string;
+  author_id: string;
+  author_avatar?: string;
+  user_url?: string;
+  work_url: string;
+  work_type: string;
+  cover_url: string;
+  video_url: string;
+  image_urls: string[];
+  topics: string[];
+  create_time: number;
+  digg_count: number;
+  comment_count: number;
+  repost_count: number;
+  follower_count?: number;
+  is_long_text?: boolean;
+  retweeted_note_id?: string;
+};
+
+export type WeiboUserPostsResult = {
+  items: WeiboWorkRow[];
+  fetched: number;
+  next_since_id: string;
+  has_more: boolean;
+  total: number | null;
+  created: number;
+  skipped: number;
+  assets_failed: number;
+};
+
+export type WeiboSearchResult = {
+  items: WeiboWorkRow[];
+  warning: string;
+  created: number;
+  skipped: number;
+  assets_failed: number;
+};
+
+export type WeiboFetchDetailResult = {
+  item: WeiboWorkRow;
+  created: number;
+  skipped: number;
+  assets_failed: number;
+};
+
+export type WeiboHotSearchItem = {
+  word: string;
+  num?: number | string | null;
+  rank?: number | string | null;
+  label_name?: string;
+  topic_scheme?: string;
+};
+
+export type WeiboPublishResult = {
+  ok: boolean;
+  note_id: string;
+  task_id: number;
+};
+
+export type InsSetting = {
+  proxy: string;
+  updated_at?: string | null;
+};
+
+export type InsCrawlItem = {
+  id: number;
+  shortcode: string;
+  url: string;
+  status: "pending" | "success" | "failed" | "skipped" | string;
+  note_id?: number | null;
+  error?: string;
+};
+
+export type CrawlBatchJob = {
+  id: number;
+  total: number;
+  username: string;
+};
+
+export type InsCrawlJob = {
+  id: number;
+  account_id: number;
+  username: string;
+  status: "pending" | "running" | "completed" | "partial" | "failed" | "cancelled" | string;
+  total: number;
+  succeeded: number;
+  failed: number;
+  skipped: number;
+  error?: string;
+  created_at: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+  items?: InsCrawlItem[];
+  filtered?: number;
+  batch_count?: number;
+  batch_jobs?: CrawlBatchJob[];
+};
+
+export type InsPreviewResult = {
+  username: string;
+  user_id: string;
+  total: number;
+  duplicates?: number;
+  urls: string[];
+};
+
+export type XSetting = {
+  proxy: string;
+  updated_at?: string | null;
+};
+
+export type XCrawlItem = {
+  id: number;
+  shortcode: string;
+  url: string;
+  status: "pending" | "success" | "failed" | "skipped" | string;
+  note_id?: number | null;
+  error?: string;
+};
+
+export type XCrawlJob = {
+  id: number;
+  account_id: number;
+  username: string;
+  status: "pending" | "running" | "completed" | "partial" | "failed" | "cancelled" | string;
+  total: number;
+  succeeded: number;
+  failed: number;
+  skipped: number;
+  error?: string;
+  created_at: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+  items?: XCrawlItem[];
+  filtered?: number;
+  batch_count?: number;
+  batch_jobs?: CrawlBatchJob[];
+};
+
+export type XPreviewItem = {
+  work_id: string;
+  url: string;
+  title: string;
+  text?: string;
+  work_type: string;
+  create_time: string;
+  cover_url?: string;
+  image_urls?: string[];
+  video_urls?: string[];
+  like_count?: number;
+  reply_count?: number;
+  retweet_count?: number;
+};
+
+export type XPreviewResult = {
+  username: string;
+  user_id: string;
+  total: number;
+  duplicates?: number;
+  urls: string[];
+  items?: XPreviewItem[];
+};
+
+
+export type AdminOverview = {
+  users: number;
+  notes: number;
+  assets: number;
+  accounts: number;
+  platform_notes: { platform: string; count: number }[];
+  recent_users: { id: number; username: string; role: string; created_at: string | null }[];
+};
+
+export type AdminUserSummary = {
+  id: number;
+  username: string;
+  role: string;
+  created_at: string | null;
+  note_count: number;
+  asset_count: number;
+  account_count: number;
+  platform_notes?: { platform: string; count: number }[];
+  accounts?: AdminAccount[];
+};
+
+export type AdminAccount = {
+  id: number;
+  user_id: number;
+  platform: string;
+  sub_type: string;
+  external_user_id: string;
+  nickname: string;
+  avatar_url: string;
+  status: string;
+  status_message: string;
+  profile: Record<string, unknown>;
+  created_at: string | null;
+  updated_at: string | null;
+};
+
+export type AdminNote = {
+  id: number;
+  user_id: number;
+  username: string;
+  platform: string;
+  note_id: string;
+  title: string;
+  author_name: string;
+  author_id: string;
+  source: string;
+  asset_count: number;
+  cloud_marked: boolean;
+  created_at: string | null;
+};
+
+export type AdminNoteAsset = {
+  id: number;
+  asset_type: "image" | "video";
+  url: string;
+  local_path: string;
+  file_size: number;
+  cloud_marked: boolean;
+  telegram_synced: boolean;
+};
+
+export type AdminNoteDetail = AdminNote & {
+  content: string;
+  raw: Record<string, unknown>;
+  assets: AdminNoteAsset[];
+};
+
+export type AdminAsset = {
+  id: number;
+  note_id: number;
+  user_id: number;
+  username: string;
+  platform: string;
+  note_title: string;
+  author_name: string;
+  asset_type: "image" | "video";
+  url: string;
+  file_size: number;
+  cloud_marked: boolean;
+  telegram_synced: boolean;
 };

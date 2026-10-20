@@ -11,7 +11,7 @@ from uuid import uuid4
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
 from loguru import logger
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from backend.app.api.platforms.xhs.pc import (
@@ -114,17 +114,72 @@ def _get_note_tags(db: Session, note_id: int) -> list[dict]:
 
 
 def _get_note_assets(db: Session, note: Note) -> list[NoteAsset]:
-    return db.scalars(select(NoteAsset).where(NoteAsset.note_id == note.id).order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())).all()
+    return db.scalars(
+        select(NoteAsset)
+        .where(NoteAsset.note_id == note.id, NoteAsset.deleted_at.is_(None))
+        .order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())
+    ).all()
+
+
+def _preload_note_assets(db: Session, note_ids: list[int]) -> dict[int, list[NoteAsset]]:
+    """批量预取资产，避免列表页逐条查询。"""
+    if not note_ids:
+        return {}
+    rows = db.scalars(
+        select(NoteAsset)
+        .where(NoteAsset.note_id.in_(note_ids), NoteAsset.deleted_at.is_(None))
+        .order_by(NoteAsset.note_id.asc(), NoteAsset.sort_order.asc(), NoteAsset.id.asc())
+    ).all()
+    grouped: dict[int, list[NoteAsset]] = {}
+    for asset in rows:
+        grouped.setdefault(asset.note_id, []).append(asset)
+    return grouped
+
+
+def _preload_note_tags(db: Session, note_ids: list[int]) -> dict[int, list[dict]]:
+    """批量预取标签，避免列表页逐条查询。"""
+    if not note_ids:
+        return {}
+    rows = db.execute(
+        select(note_tags.c.note_id, Tag)
+        .join(Tag, Tag.id == note_tags.c.tag_id)
+        .where(note_tags.c.note_id.in_(note_ids))
+        .order_by(note_tags.c.note_id.asc(), Tag.id.asc())
+    ).all()
+    grouped: dict[int, list[dict]] = {}
+    for note_id, tag in rows:
+        grouped.setdefault(note_id, []).append(_serialize_tag(tag))
+    return grouped
+
+
+_HOTLINK_PROTECTED_HOST_SUFFIXES = (
+    ".sinaimg.cn",
+    ".sinaimg.com",
+    ".weibo.com",
+    ".weibocdn.com",
+    ".mwfb.cn",
+)
+
+
+def _is_hotlink_protected(url: str) -> bool:
+    from urllib.parse import urlparse
+
+    host = (urlparse(url).hostname or "").lower()
+    return any(host.endswith(suffix) for suffix in _HOTLINK_PROTECTED_HOST_SUFFIXES)
 
 
 def _asset_display_url(asset: NoteAsset) -> str:
     if asset.local_path:
         return sign_media_url(asset.local_path)
+    if asset.asset_type == "image" and asset.url and _is_hotlink_protected(asset.url):
+        from backend.app.core.signed_url import sign_remote_image_url
+
+        return sign_remote_image_url(asset.url)
     return asset.url
 
 
-def _serialize_note(db: Session, note: Note) -> dict:
-    assets = _get_note_assets(db, note)
+def _serialize_note(db: Session, note: Note, assets: list[NoteAsset] | None = None) -> dict:
+    assets = _get_note_assets(db, note) if assets is None else assets
     image_assets = [asset for asset in assets if asset.asset_type == "image"]
     video_assets = [asset for asset in assets if asset.asset_type == "video"]
     asset_urls = [_asset_display_url(asset) for asset in assets if asset.url or asset.local_path]
@@ -161,21 +216,28 @@ def _serialize_note(db: Session, note: Note) -> dict:
     }
 
 
-def _serialize_note_with_tags(db: Session, note: Note) -> dict:
-    serialized = _serialize_note(db, note)
-    serialized["tags"] = _get_note_tags(db, note.id)
+def _serialize_note_with_tags(
+    db: Session,
+    note: Note,
+    *,
+    assets: list[NoteAsset] | None = None,
+    tags: list[dict] | None = None,
+) -> dict:
+    serialized = _serialize_note(db, note, assets=assets)
+    serialized["tags"] = _get_note_tags(db, note.id) if tags is None else tags
     return serialized
 
 
 def _build_notes_csv(db: Session, notes: list[Note]) -> str:
     output = io.StringIO()
-    fieldnames = ["note_id", "title", "author_name", "content", "tags", "created_at"]
+    fieldnames = ["platform", "note_id", "title", "author_name", "content", "tags", "created_at"]
     writer = csv.DictWriter(output, fieldnames=fieldnames)
     writer.writeheader()
     for note in notes:
         tags = ",".join(tag["name"] for tag in _get_note_tags(db, note.id))
         writer.writerow(
             {
+                "platform": note.platform,
                 "note_id": note.note_id,
                 "title": note.title,
                 "author_name": note.author_name,
@@ -247,9 +309,11 @@ def _get_latest_account_cookies(db: Session, account: PlatformAccount) -> str:
     return _cookies_to_string(decrypt_text(cookie_version.encrypted_cookies))
 
 
-def _get_owned_note(db: Session, current_user: User, note_id: int) -> Note:
+def _get_owned_note(db: Session, current_user: User, note_id: int, *, include_deleted: bool = False) -> Note:
     note = db.get(Note, note_id)
     if note is None or note.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found")
+    if not include_deleted and note.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found")
     return note
 
@@ -266,7 +330,7 @@ def get_note_ids(
 ):
     statement = (
         select(Note.note_id)
-        .where(Note.user_id == current_user.id)
+        .where(Note.user_id == current_user.id, Note.deleted_at.is_(None))
     )
     if platform:
         statement = statement.where(Note.platform == platform)
@@ -290,7 +354,7 @@ def get_notes(
 ):
     statement = (
         select(Note)
-        .where(Note.user_id == current_user.id)
+        .where(Note.user_id == current_user.id, Note.deleted_at.is_(None))
     )
     if platform:
         statement = statement.where(Note.platform == platform)
@@ -325,8 +389,24 @@ def get_notes(
         statement = statement.where(Note.stb_pushed_at.is_not(None))
     elif stb_pushed is False:
         statement = statement.where(Note.stb_pushed_at.is_(None))
-    notes = db.scalars(statement.order_by(Note.created_at.desc())).all()
-    return paginated([_serialize_note_with_tags(db, note) for note in notes], page, page_size)
+    total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
+    offset = (page - 1) * page_size
+    notes = db.scalars(
+        statement.order_by(Note.created_at.desc(), Note.id.desc()).offset(offset).limit(page_size)
+    ).all()
+    note_ids = [note.id for note in notes]
+    assets_by_note = _preload_note_assets(db, note_ids)
+    tags_by_note = _preload_note_tags(db, note_ids)
+    items = [
+        _serialize_note_with_tags(
+            db,
+            note,
+            assets=assets_by_note.get(note.id, []),
+            tags=tags_by_note.get(note.id, []),
+        )
+        for note in notes
+    ]
+    return {"total": total, "page": page, "page_size": page_size, "items": items}
 
 
 @router.post("/batch-create-drafts")
@@ -377,38 +457,54 @@ def list_download_jobs(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     status_filter: Optional[str] = Query(None, alias="status"),
+    platform: Optional[str] = Query(None),
+    source: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ):
-    """下载队列列表。"""
-    q = select(DownloadJob).where(DownloadJob.user_id == current_user.id)
+    """下载队列列表。platform 按所属笔记平台过滤（隔离小红书/抖音）；source 按笔记来源过滤。"""
+    q = (
+        select(DownloadJob, Note)
+        .join(Note, DownloadJob.note_id == Note.id, isouter=True)
+        .where(DownloadJob.user_id == current_user.id)
+    )
     if status_filter:
         q = q.where(DownloadJob.status == status_filter)
-    all_jobs = db.scalars(q.order_by(DownloadJob.id.desc())).all()
-    items = all_jobs
-    rows = []
-    for j in items:
-        note = db.get(Note, j.note_id)
-        rows.append({
-            "id": j.id,
-            "note_id": j.note_id,
-            "note_title": (note.title if note else "") or "",
-            "status": j.status,
-            "total_assets": j.total_assets,
-            "downloaded": j.downloaded,
-            "failed_count": j.failed_count,
-            "error": j.error or "",
-            "created_at": j.created_at.isoformat() if j.created_at else None,
-            "updated_at": j.updated_at.isoformat() if j.updated_at else None,
-            "finished_at": j.finished_at.isoformat() if j.finished_at else None,
+    if platform:
+        q = q.where(Note.platform == platform)
+    if source:
+        q = q.where(Note.source == source)
+    total = db.scalar(select(func.count()).select_from(q.subquery())) or 0
+    offset = (page - 1) * page_size
+    rows = db.execute(
+        q.order_by(DownloadJob.id.desc()).offset(offset).limit(page_size)
+    ).all()
+    result = []
+    for job, note in rows:
+        result.append({
+            "id": job.id,
+            "note_id": job.note_id,
+            "note_title": ((note.title if note else "") or ""),
+            "platform": ((note.platform if note else "") or ""),
+            "source": ((note.source if note else "") or ""),
+            "status": job.status,
+            "total_assets": job.total_assets,
+            "downloaded": job.downloaded,
+            "failed_count": job.failed_count,
+            "attempt_count": job.attempt_count or 0,
+            "error": job.error or "",
+            "created_at": job.created_at.isoformat() if job.created_at else None,
+            "updated_at": job.updated_at.isoformat() if job.updated_at else None,
+            "finished_at": job.finished_at.isoformat() if job.finished_at else None,
         })
-    return paginated(rows, page, page_size)
+    return {"total": total, "page": page, "page_size": page_size, "items": result}
 
 
 @router.post("/download-jobs/{job_id}/retry")
 def retry_download_job(
     job_id: int,
     background_tasks: BackgroundTasks,
+    force: bool = Query(False),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -421,34 +517,27 @@ def retry_download_job(
     ).first()
     if job is None:
         raise HTTPException(status_code=404, detail="Download job not found")
-    if job.status == "running":
+    if job.status == "running" and not force:
         return {"ok": True, "job_id": job.id, "status": "running", "already": True}
     note = db.get(Note, job.note_id)
     if note is None:
         raise HTTPException(status_code=404, detail="Note not found")
     account = db.get(PlatformAccount, note.platform_account_id)
     assets = db.scalars(
-        select(NoteAsset).where(NoteAsset.note_id == note.id)
+        select(NoteAsset).where(NoteAsset.note_id == note.id, NoteAsset.deleted_at.is_(None))
     ).all()
-    # pending 也允许：幂等重入队，避免卡在排队无法重试
-    if job.status != "pending":
-        job.status = "pending"
+    # 置为 pending 由下载调度器统一串行领取，避免多入口并发重复下载
+    from backend.app.services.download_runtime import clear_active
+
+    clear_active(job.id)
+    job.status = "pending"
     job.downloaded = 0
     job.failed_count = 0
+    job.attempt_count = 0
     job.error = None
     job.finished_at = None
     job.total_assets = len(assets)
     db.commit()
-    background_tasks.add_task(
-        _run_note_jobs,
-        [{
-            "note_id": note.id,
-            "account_id": account.id if account else 0,
-            "user_id": current_user.id,
-            "fetch_comments": False,
-            "note_url": (note.raw_json or {}).get("note_url", "") if isinstance(note.raw_json, dict) else "",
-        }],
-    )
     return {"ok": True, "job_id": job.id}
 
 
@@ -483,37 +572,58 @@ def user_hall_of_fame(
     page: int = Query(1, ge=1),
     page_size: int = Query(24, ge=1, le=100),
     q: Optional[str] = Query(None),
+    platform: Optional[str] = Query(None),
 ):
-    """采集用户名人堂：全量数据库按作者聚合（不限内容库）+ 自动追踪记录。"""
+    """采集用户名人堂：按作者聚合（可选 platform 过滤隔离小红书/抖音）+ 自动追踪记录。"""
     from sqlalchemy import func
     name_cond = Note.author_name != ""
     if q and q.strip():
         name_cond = name_cond and Note.author_name.ilike(f"%{q.strip()}%")
+    note_cond = [Note.user_id == current_user.id, name_cond]
+    if platform:
+        note_cond.append(Note.platform == platform)
     agg = db.execute(
         select(
             Note.author_name,
             func.count(Note.id).label("note_count"),
             func.max(Note.created_at).label("last_note_at"),
         )
-        .where(Note.user_id == current_user.id, name_cond)
+        .where(*note_cond)
         .group_by(Note.author_name)
         .order_by(func.count(Note.id).desc(), func.max(Note.created_at).desc())
     ).all()
+    covered_names = {row[0] for row in agg}
+    # 自动追踪目前仅小红书可执行；追踪记录按 platform 隔离，其他平台不会串入。
+    tracked_platform = platform or "xhs"
+    include_tracked = tracked_platform in ("xhs",)
+    if include_tracked:
+        for t in db.scalars(
+            select(TrackedUser).where(
+                TrackedUser.user_id == current_user.id,
+                TrackedUser.platform == tracked_platform,
+            )
+        ).all():
+            if t.author_name and t.author_name not in covered_names:
+                if q and q.strip() and q.strip().lower() not in t.author_name.lower():
+                    continue
+                agg = list(agg) + [(t.author_name, 0, None)]
+                covered_names.add(t.author_name)
     rows = []
     for name, count, last_at in agg:
         tracked = db.scalars(
             select(TrackedUser).where(
                 TrackedUser.user_id == current_user.id,
+                TrackedUser.platform == tracked_platform,
                 TrackedUser.author_name == name,
             )
         ).first()
         author_id = (tracked.author_id if tracked and tracked.author_id else "") or ""
         avatar = ""
+        sample_cond = [Note.user_id == current_user.id, Note.author_name == name]
+        if platform:
+            sample_cond.append(Note.platform == platform)
         samples = db.scalars(
-            select(Note).where(
-                Note.user_id == current_user.id,
-                Note.author_name == name,
-            ).order_by(Note.id.desc()).limit(3)
+            select(Note).where(*sample_cond, Note.deleted_at.is_(None)).order_by(Note.id.desc()).limit(3)
         ).all()
         for sn in samples:
             if not author_id:
@@ -527,11 +637,72 @@ def user_hall_of_fame(
             "author_id": author_id,
             "author_avatar": avatar,
             "note_count": int(count),
+            "home_total": tracked.home_total if tracked and tracked.home_total is not None else None,
             "last_note_at": last_at.isoformat() if last_at else None,
             "tracked": tracked is not None,
             "tracked_at": tracked.created_at.isoformat() if tracked and tracked.created_at else None,
+            "auto_track": bool(tracked and tracked.auto_track),
+            "auto_track_account_id": tracked.auto_track_account_id if tracked else None,
+            "last_auto_pickup_at": (
+                tracked.last_auto_pickup_at.isoformat()
+                if tracked and tracked.last_auto_pickup_at
+                else None
+            ),
+            "last_auto_error": tracked.last_auto_error if tracked and tracked.last_auto_error else "",
         })
     return paginated(rows, page, page_size)
+
+
+class AutoTrackRequest(BaseModel):
+    author_name: str = Field(min_length=1, max_length=128)
+    enabled: bool
+    account_id: Optional[int] = None
+    platform: str = Field(default="xhs", pattern="^(xhs|douyin|weibo|ins|x)$")
+
+
+@router.post("/user-hall/auto-track")
+def set_user_hall_auto_track(
+    payload: AutoTrackRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """开启/关闭名人堂作者的自动追踪抓取（开启时绑定抓取账号）。"""
+    name = payload.author_name.strip()
+    tracked = db.scalars(
+        select(TrackedUser).where(
+            TrackedUser.user_id == current_user.id,
+            TrackedUser.platform == payload.platform,
+            TrackedUser.author_name == name,
+        )
+    ).first()
+    if tracked is None:
+        tracked = TrackedUser(
+            user_id=current_user.id,
+            platform=payload.platform,
+            author_name=name,
+            note_count=0,
+        )
+        db.add(tracked)
+    if payload.enabled:
+        if payload.account_id is not None:
+            account = db.get(PlatformAccount, payload.account_id)
+            if account is None or account.user_id != current_user.id:
+                raise HTTPException(status_code=403, detail="账号不属于当前用户")
+            tracked.auto_track_account_id = payload.account_id
+        tracked.auto_track = 1
+    else:
+        tracked.auto_track = 0
+    db.commit()
+    db.refresh(tracked)
+    return {
+        "author_name": tracked.author_name,
+        "auto_track": bool(tracked.auto_track),
+        "auto_track_account_id": tracked.auto_track_account_id,
+        "last_auto_pickup_at": (
+            tracked.last_auto_pickup_at.isoformat() if tracked.last_auto_pickup_at else None
+        ),
+        "last_auto_error": tracked.last_auto_error or "",
+    }
 
 
 
@@ -649,6 +820,7 @@ def collect_author_notes(
     tracked = db.scalars(
         select(TrackedUser).where(
             TrackedUser.user_id == current_user.id,
+            TrackedUser.platform == "xhs",
             TrackedUser.author_name == author_name,
         )
     ).first()
@@ -658,6 +830,7 @@ def collect_author_notes(
             select(Note).where(
                 Note.user_id == current_user.id,
                 Note.author_name == author_name,
+                Note.deleted_at.is_(None),
             ).order_by(Note.id.desc()).limit(5)
         ).all()
         for sample_note in sample:
@@ -681,6 +854,7 @@ def collect_author_notes(
             select(Note).where(
                 Note.user_id == current_user.id,
                 Note.author_name == author_name,
+                Note.deleted_at.is_(None),
             ).order_by(Note.id.desc()).limit(5)
         ).all()
         for sn in samples:
@@ -757,6 +931,7 @@ def collect_author_notes(
         tracked = db.scalars(
             select(TrackedUser).where(
                 TrackedUser.user_id == current_user.id,
+                TrackedUser.platform == "xhs",
                 TrackedUser.author_name == author_name,
             )
         ).first()
@@ -787,6 +962,7 @@ def list_author_notes(
     q = select(Note).where(
         Note.user_id == current_user.id,
         (Note.author_name == author_name) | (Note.author_id == author_name),
+        Note.deleted_at.is_(None),
     )
     notes = db.scalars(q.order_by(Note.id.desc())).all()
     return paginated([_serialize_note_with_tags(db, n) for n in notes], page, page_size)
@@ -806,14 +982,18 @@ def delete_note(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    note = _get_owned_note(db, current_user, note_id)
-    db.execute(delete(note_tags).where(note_tags.c.note_id == note.id))
-    db.execute(delete(NoteAsset).where(NoteAsset.note_id == note.id))
-    db.execute(delete(NoteComment).where(NoteComment.note_id == note.id))
+    """软删除：笔记及其资产移入回收站，保留 tags/comments 以支持恢复。"""
+    note = _get_owned_note(db, current_user, note_id, include_deleted=True)
+    now = shanghai_now()
+    note.deleted_at = now
+    db.execute(
+        update(NoteAsset)
+        .where(NoteAsset.note_id == note.id, NoteAsset.deleted_at.is_(None))
+        .values(deleted_at=now)
+    )
     db.query(AiDraft).filter(AiDraft.source_note_id == note.id).update({"source_note_id": None})
-    db.delete(note)
     db.commit()
-    return {"id": note_id, "status": "deleted"}
+    return {"id": note_id, "status": "trashed"}
 
 
 @router.get("/{note_id}/assets")
@@ -825,7 +1005,9 @@ def get_note_assets(
     db: Session = Depends(get_db),
 ):
     note = _get_owned_note(db, current_user, note_id)
-    assets = db.scalars(select(NoteAsset).where(NoteAsset.note_id == note.id).order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())).all()
+    assets = db.scalars(
+        select(NoteAsset).where(NoteAsset.note_id == note.id, NoteAsset.deleted_at.is_(None)).order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())
+    ).all()
     return paginated([_serialize_asset(asset) for asset in assets], page, page_size)
 
 
@@ -886,15 +1068,16 @@ def delete_note_asset(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    """软删除：单个资产移入回收站。"""
     note = _get_owned_note(db, current_user, note_id)
     asset = db.scalars(
         select(NoteAsset).where(NoteAsset.id == asset_id, NoteAsset.note_id == note.id)
     ).first()
     if asset is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
-    db.delete(asset)
+    asset.deleted_at = shanghai_now()
     db.commit()
-    return {"id": asset_id, "status": "deleted"}
+    return {"id": asset_id, "status": "trashed"}
 
 
 class ReorderAssetsRequest(BaseModel):
@@ -933,9 +1116,9 @@ def get_note_comments(
     return paginated([_serialize_comment(comment) for comment in comments], page, page_size)
 
 
-def _download_asset(url: str, user_id: int, asset_type: str) -> str | None:
+def _download_asset(url: str, user_id: int, asset_type: str, platform: str = "xhs") -> str | None:
     from backend.app.services.asset_downloader import download_asset_to_local
-    return download_asset_to_local(url, user_id, asset_type)
+    return download_asset_to_local(url, user_id, asset_type, platform=platform)
 
 
 def _submit_cloud_assets(db: Session, pending_assets: list[NoteAsset], user_id: int) -> bool:
@@ -1058,7 +1241,9 @@ def _submit_cloud_via_r2down(db: Session, pending_assets: list[NoteAsset], user_
 
 
 
-def _track_author(db: Session, user_id: int, author_name: str, author_id: str = "") -> None:
+def _track_author(
+    db: Session, user_id: int, author_name: str, author_id: str = "", platform: str = "xhs"
+) -> None:
     """自动追踪保存笔记作者（内容库聚合用）。"""
     name = (author_name or "").strip()
     if not name:
@@ -1066,11 +1251,12 @@ def _track_author(db: Session, user_id: int, author_name: str, author_id: str = 
     row = db.scalars(
         select(TrackedUser).where(
             TrackedUser.user_id == user_id,
+            TrackedUser.platform == platform,
             TrackedUser.author_name == name,
         )
     ).first()
     if row is None:
-        row = TrackedUser(user_id=user_id, author_name=name, note_count=0)
+        row = TrackedUser(user_id=user_id, platform=platform, author_name=name, note_count=0)
         db.add(row)
     aid = (author_id or "").strip()
     if aid:
@@ -1086,11 +1272,29 @@ def _run_note_jobs(jobs: list[dict[str, Any]]) -> None:
     if not jobs:
         return
     db = SessionLocal()
+    active_ids: set[int] = set()
     try:
         for job in jobs:
             note = db.get(Note, job["note_id"])
             if note is None:
+                orphan = db.scalars(
+                    select(DownloadJob).where(
+                        DownloadJob.note_id == job["note_id"],
+                        DownloadJob.status.in_(["pending", "running"]),
+                    )
+                ).first()
+                if orphan is not None:
+                    orphan.status = "failed"
+                    orphan.error = "所属笔记已被删除，下载任务终止"
+                    orphan.finished_at = shanghai_now()
+                    db.commit()
                 continue
+            from backend.app.services.download_runtime import (
+                clear_active,
+                heartbeat,
+                mark_active,
+            )
+
             dj = db.scalars(
                 select(DownloadJob).where(
                     DownloadJob.note_id == note.id,
@@ -1101,6 +1305,7 @@ def _run_note_jobs(jobs: list[dict[str, Any]]) -> None:
                 select(NoteAsset).where(
                     NoteAsset.note_id == note.id,
                     NoteAsset.local_path == "",
+                    NoteAsset.deleted_at.is_(None),
                 )
             ).all()
             open_submitted: set[int] = set()
@@ -1121,26 +1326,35 @@ def _run_note_jobs(jobs: list[dict[str, Any]]) -> None:
                     NoteAsset.note_id == note.id,
                     NoteAsset.local_path != "",
                     NoteAsset.cloud_marked_at.is_(None),
+                    NoteAsset.deleted_at.is_(None),
                 )
             ).all()
             # 下载/云提交均为 HTTP：期间不得持有 SQLite 写事务，先短事务标记 running
+            base_downloaded = int(dj.downloaded or 0) if dj is not None else 0
+            base_failed = int(dj.failed_count or 0) if dj is not None else 0
             if dj is not None:
                 dj.status = "running"
                 db.commit()
+                mark_active(dj.id)
+                active_ids.add(dj.id)
             ok_count = 0
             fail_count = 0
             for asset in need_dl:
-                local_name = _download_asset(asset.url, job["user_id"], asset.asset_type)
+                if dj is not None:
+                    heartbeat(dj.id)
+                local_name = _download_asset(asset.url, job["user_id"], asset.asset_type, note.platform)
                 if local_name:
                     asset.local_path = local_name
                     ok_count += 1
                 else:
                     fail_count += 1
-            if dj is not None:
-                dj = db.get(DownloadJob, dj.id)
+                # 每处理完一个素材就提交并刷新 updated_at，供调度器判断任务是否仍存活
                 if dj is not None:
-                    dj.downloaded = int(dj.downloaded or 0) + ok_count
-                    dj.failed_count = int(dj.failed_count or 0) + fail_count
+                    dj = db.get(DownloadJob, dj.id)
+                    if dj is not None:
+                        dj.downloaded = base_downloaded + ok_count
+                        dj.failed_count = base_failed + fail_count
+                db.commit()
             cloud_candidates = [a for a in need_dl if a.local_path] + [
                 a for a in need_cloud if a.id not in open_submitted
             ]
@@ -1181,7 +1395,7 @@ def _run_note_jobs(jobs: list[dict[str, Any]]) -> None:
                 dj = db.get(DownloadJob, dj.id)
                 if dj is not None:
                     fresh = db.scalars(
-                        select(NoteAsset).where(NoteAsset.note_id == note.id)
+                        select(NoteAsset).where(NoteAsset.note_id == note.id, NoteAsset.deleted_at.is_(None))
                     ).all()
                     ok_total = sum(1 for a in fresh if a.local_path or a.cloud_marked_at is not None)
                     total = len(fresh) or int(dj.total_assets or 0)
@@ -1201,10 +1415,16 @@ def _run_note_jobs(jobs: list[dict[str, Any]]) -> None:
                             dj.error = fail_count and f"{fail_count} asset(s) download failed" or "no asset downloaded"
                     dj.finished_at = shanghai_now()
             db.commit()
+            if dj is not None:
+                clear_active(dj.id)
     except Exception as exc:
         db.rollback()
         logger.error(f"batch-save background jobs failed: {exc}")
     finally:
+        from backend.app.services.download_runtime import clear_active
+
+        for active_id in active_ids:
+            clear_active(active_id)
         db.close()
 
 
@@ -1253,12 +1473,17 @@ def _batch_save_notes_locked(
                 platform_account_id=account.id,
                 platform=account.platform,
                 note_id=note_payload.note_id,
+                source="batch_save",
             )
             db.add(existing)
+        elif not existing.source:
+            existing.source = "batch_save"
 
         existing.title = note_payload.title
         existing.content = note_payload.content
         existing.author_name = note_payload.author_name
+        # 重新入库命中回收站笔记时复活
+        existing.deleted_at = None
         merged_raw = dict(note_payload.raw) if note_payload.raw else {}
         if note_payload.note_url:
             merged_raw["note_url"] = note_payload.note_url
@@ -1266,12 +1491,26 @@ def _batch_save_notes_locked(
             merged_raw["author_id"] = note_payload.author_id
         existing.raw_json = merged_raw
         db.flush()
-        db.execute(delete(NoteAsset).where(NoteAsset.note_id == existing.id))
+        # 覆盖旧资产前经 AssetReaper 清理本地/R2/TG（requirements R1.6）
+        stale_assets = db.scalars(
+            select(NoteAsset).where(NoteAsset.note_id == existing.id)
+        ).all()
+        from backend.app.services.asset_reaper import reaper_reap_asset
+
+        for stale in stale_assets:
+            reaper_reap_asset(db, stale, remove_row=True)
+        db.flush()
         image_candidates = [*note_payload.image_urls] or ([note_payload.cover_url] if note_payload.cover_url else [])
-        unique_image_urls = [url for index, url in enumerate(image_candidates) if url and url not in image_candidates[:index]]
+        from backend.app.services.url_clean import clean_media_url
+
+        unique_image_urls: list[str] = []
+        for url in image_candidates:
+            cleaned = clean_media_url(url) if url else ""
+            if cleaned and cleaned not in unique_image_urls:
+                unique_image_urls.append(cleaned)
         for image_url in unique_image_urls:
             db.add(NoteAsset(note_id=existing.id, asset_type="image", url=image_url, local_path=""))
-        video_url = note_payload.video_url or note_payload.video_addr
+        video_url = clean_media_url(note_payload.video_url or note_payload.video_addr or "")
         if video_url:
             db.add(NoteAsset(note_id=existing.id, asset_type="video", url=video_url, local_path=""))
         jobs.append(
@@ -1381,10 +1620,11 @@ def export_notes(
     file_name = f"xhs-notes-u{current_user.id}-{exported_at.strftime('%Y%m%d%H%M%S')}-{uuid4().hex[:8]}.{payload.format}"
     file_path = export_dir / file_name
     if payload.format == "csv":
-        file_path.write_text("\ufeff" + _build_notes_csv(db, notes), encoding="utf-8")
+        file_path.write_text("﻿" + _build_notes_csv(db, notes), encoding="utf-8")
     else:
+        platforms = sorted({note.platform for note in notes})
         export_payload = {
-            "platform": "xhs",
+            "platforms": platforms,
             "format": payload.format,
             "exported_at": exported_at.isoformat(),
             "total": len(notes),
@@ -1594,17 +1834,8 @@ def refresh_asset_url(
         raise HTTPException(status_code=404, detail="Asset not found")
 
     raw = note.raw_json if isinstance(note.raw_json, dict) else {}
-    candidates: list[str] = []
-
-    def _collect_urls(obj: Any, out: list[str]) -> None:
-        if isinstance(obj, str) and obj.startswith("http") and ("xhscdn" in obj or "xiaohongshu" in obj):
-            out.append(obj)
-        elif isinstance(obj, dict):
-            for v in obj.values():
-                _collect_urls(v, out)
-        elif isinstance(obj, list):
-            for v in obj:
-                _collect_urls(v, out)
+    candidates: list[str] = _collect_image_candidates(note, raw)
+    from backend.app.services.url_clean import clean_media_url
 
     # 1) re-fetch note detail for freshly signed URLs (CDN expiry recovery)
     try:
@@ -1646,7 +1877,7 @@ def refresh_asset_url(
                             elif isinstance(img, str):
                                 u = img
                             if u:
-                                fresh_urls.append(str(u))
+                                fresh_urls.append(clean_media_url(str(u)))
                     if fresh_urls:
                         note.raw_json = raw_d
                         siblings = db.scalars(
@@ -1663,7 +1894,6 @@ def refresh_asset_url(
     except Exception as exc:
         logger.info(f"refresh-by-url detail refetch skipped: {exc}")
 
-    _collect_urls(raw, candidates)
     # prefer urls not equal to current broken one
     for url in candidates:
         if url and url != asset.url:
@@ -1705,21 +1935,56 @@ def _url_tail(url: str) -> str:
         return url[-40:]
 
 
-def _refresh_note_asset_core(db: Session, asset: NoteAsset, note: Note, current_user: User) -> dict:
-    raw = note.raw_json if isinstance(note.raw_json, dict) else {}
+def _collect_image_candidates(note: Note, raw: Any) -> list[str]:
+    """从笔记 raw_json 收集可替换的图片候选链（小红书按 xhscdn 递归，抖音按归一化字段）。"""
     candidates: list[str] = []
 
-    def _collect_urls(obj: Any, out: list[str]) -> None:
+    def _walk(obj: Any) -> None:
         if isinstance(obj, str) and obj.startswith("http") and ("xhscdn" in obj or "xiaohongshu" in obj):
-            out.append(obj)
+            candidates.append(obj)
         elif isinstance(obj, dict):
             for v in obj.values():
-                _collect_urls(v, out)
+                _walk(v)
         elif isinstance(obj, list):
             for v in obj:
-                _collect_urls(v, out)
+                _walk(v)
 
-    _collect_urls(raw, candidates)
+    if isinstance(raw, dict):
+        if note.platform == "douyin":
+            image_urls = raw.get("image_urls")
+            if isinstance(image_urls, list):
+                for u in image_urls:
+                    if isinstance(u, str) and u.startswith("http"):
+                        candidates.append(u)
+            cover_url = raw.get("cover_url")
+            if isinstance(cover_url, str) and cover_url.startswith("http"):
+                candidates.append(cover_url)
+        else:
+            for key in ("image_urls", "images", "cover_url"):
+                value = raw.get(key)
+                if isinstance(value, str) and value.startswith("http"):
+                    candidates.append(value)
+                elif isinstance(value, list):
+                    for u in value:
+                        if isinstance(u, str) and u.startswith("http"):
+                            candidates.append(u)
+    _walk(raw)
+    from backend.app.services.url_clean import clean_media_url
+
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for url in candidates:
+        cleaned = clean_media_url(url)
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            ordered.append(cleaned)
+    return ordered
+
+
+def _refresh_note_asset_core(db: Session, asset: NoteAsset, note: Note, current_user: User) -> dict:
+    raw = note.raw_json if isinstance(note.raw_json, dict) else {}
+    candidates: list[str] = _collect_image_candidates(note, raw)
+
     current = asset.url or ""
     imageish = [u for u in candidates if u and u != current and "avatar" not in u]
     if not imageish:
@@ -1749,6 +2014,65 @@ def _refresh_note_asset_core(db: Session, asset: NoteAsset, note: Note, current_
     except Exception as exc:
         logger.warning(f"refresh-by-url browser fallback failed: {exc}")
         return {"ok": False, "error": f"no_alternate_url: {exc}", "asset_id": asset.id}
+
+
+class AssetSourceResolveRequest(BaseModel):
+    source: str = Field(pattern="^(dynamic|r2|tele)$")
+
+
+@router.post("/assets/{asset_id}/resolve-source")
+def resolve_asset_source(
+    asset_id: int,
+    payload: AssetSourceResolveRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """内容库切源：返回指定源的可访问图片地址。
+
+    dynamic = 动态解析（从 raw_json 重取图链/浏览器重拉）；r2 = 云存储 R2 链接；
+    tele = Telegram 同步文件地址（按 message_id 反查）。
+    """
+    asset = db.get(NoteAsset, asset_id)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    note = db.get(Note, asset.note_id)
+    if note is None or note.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Asset not found")
+
+    source = payload.source
+    if source == "dynamic":
+        result = _refresh_note_asset_core(db, asset, note, current_user)
+        if not result.get("ok"):
+            return result
+        if result.get("via") == "browser":
+            return {"ok": True, "url": str(result.get("url") or ""), "source": "dynamic", "via": "browser"}
+        db.refresh(asset)
+        return {"ok": True, "url": asset.url or str(result.get("url") or ""), "source": "dynamic"}
+
+    if source == "r2":
+        from backend.app.services.r2down import query_hash, query_r2_url, r2_enabled
+
+        if not r2_enabled():
+            return {"ok": False, "error": "R2 服务未配置", "source": "r2"}
+        url = ""
+        try:
+            if asset.url:
+                url = query_r2_url(asset.url) or ""
+        except Exception as exc:
+            logger.warning(f"resolve r2 asset={asset.id} by url failed: {exc}")
+        if not url and (asset.md5 or asset.sha1 or asset.sha256):
+            try:
+                info = query_hash(md5=asset.md5 or "", sha1=asset.sha1 or "", sha256=asset.sha256 or "")
+                url = str(info.get("r2_url") or "")
+            except Exception as exc:
+                logger.warning(f"resolve r2 asset={asset.id} by hash failed: {exc}")
+        if not url:
+            return {"ok": False, "error": "该素材尚未云存到 R2，可先用「云存储所选」上传", "source": "r2"}
+        return {"ok": True, "url": url, "source": "r2"}
+
+    from backend.app.services.telegram_sync import resolve_telegram_file_url
+
+    return {**resolve_telegram_file_url(db, asset.id), "source": "tele"}
 
 
 @router.post("/assets/refresh-by-url")

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.database import Base
@@ -38,6 +38,8 @@ class DownloadJob(Base):
     total_assets: Mapped[int] = mapped_column(Integer, default=0)
     downloaded: Mapped[int] = mapped_column(Integer, default=0)
     failed_count: Mapped[int] = mapped_column(Integer, default=0)
+    # 自动/手动重试累计次数；成功或人工重试后归零，用于避免死循环
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
@@ -83,8 +85,28 @@ class TrackedUser(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    platform: Mapped[str] = mapped_column(String(16), default="xhs", server_default="xhs", index=True)
     author_name: Mapped[str] = mapped_column(String(128), default="", index=True)
     author_id: Mapped[str] = mapped_column(String(128), default="", index=True)
     note_count: Mapped[int] = mapped_column(Integer, default=0)
+    home_total: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    home_total_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    auto_track: Mapped[int] = mapped_column(Integer, default=0)
+    auto_track_account_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("platform_accounts.id"), nullable=True
+    )
+    last_auto_pickup_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_auto_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+
+class IgnoredNote(Base):
+    """用户在主页抓取列表中忽略的笔记（跨次抓取持久隐藏）。"""
+    __tablename__ = "ignored_notes"
+    __table_args__ = (UniqueConstraint("user_id", "note_id", name="uq_ignored_user_note"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    note_id: Mapped[str] = mapped_column(String(128), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)

@@ -163,7 +163,7 @@ def create_draft(
 
     if source_note:
         source_assets = db.scalars(
-            select(NoteAsset).where(NoteAsset.note_id == source_note.id).order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())
+            select(NoteAsset).where(NoteAsset.note_id == source_note.id, NoteAsset.deleted_at.is_(None)).order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())
         ).all()
         for idx, na in enumerate(source_assets):
             db.add(DraftAsset(

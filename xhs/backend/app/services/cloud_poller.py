@@ -174,7 +174,7 @@ def mark_notes_cloud_ready(db, note_ids) -> int:
         note = db.get(Note, int(note_id))
         if note is None:
             continue
-        note_assets = list(db.scalars(select(NoteAsset).where(NoteAsset.note_id == note.id)).all())
+        note_assets = list(db.scalars(select(NoteAsset).where(NoteAsset.note_id == note.id, NoteAsset.deleted_at.is_(None))).all())
         if not note_assets:
             continue
         images = [a for a in note_assets if a.asset_type == "image"]
@@ -319,7 +319,7 @@ def poll_cloud_batches_once() -> None:
                     asset = db.get(NoteAsset, int(aid))
                     if (
                         asset
-                        and asset.asset_type == "image"
+                        and asset.asset_type in ("image", "video")
                         and asset.cloud_marked_at
                         and asset.telegram_synced_at is None
                     ):

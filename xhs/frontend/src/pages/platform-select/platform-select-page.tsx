@@ -1,6 +1,7 @@
-import { LogoutOutlined } from "@ant-design/icons";
-import { Button, Space, Typography } from "antd";
+import { DatabaseOutlined, LogoutOutlined } from "@ant-design/icons";
+import { Button, Card, Space, Typography } from "antd";
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import { PlatformSelector } from "../../components/layout/platform-selector";
 import { useAuth } from "../../hooks/use-auth";
@@ -12,6 +13,7 @@ const { Title, Text } = Typography;
 
 export function PlatformSelectPage() {
   const auth = useAuth();
+  const navigate = useNavigate();
   const [platforms, setPlatforms] = useState<PlatformMeta[]>(fallbackPlatforms);
 
   useEffect(() => {
@@ -57,7 +59,7 @@ export function PlatformSelectPage() {
               选择平台工作区
             </Title>
             <Text type="secondary">
-              小红书已开放，其它平台保留扩展入口。
+              小红书与抖音已开放，其它平台保留扩展入口。
             </Text>
           </div>
           <Button
@@ -69,6 +71,23 @@ export function PlatformSelectPage() {
         </div>
 
         <PlatformSelector platforms={platforms} />
+
+        <Card
+          size="small"
+          style={{ marginTop: 20, cursor: "pointer" }}
+          hoverable
+          onClick={() => navigate("/hub")}
+        >
+          <Space>
+            <DatabaseOutlined />
+            <div>
+              <Text strong>统管平台</Text>
+              <Text type="secondary" style={{ marginLeft: 12, fontSize: 12 }}>
+                跨平台汇总小红书与抖音的媒体素材与笔记
+              </Text>
+            </div>
+          </Space>
+        </Card>
       </div>
     </div>
   );

@@ -15,6 +15,7 @@ from backend.app.core.deps import get_current_user
 from backend.app.core.security import decrypt_text
 from backend.app.models import AccountCookieVersion, PlatformAccount, User
 from backend.app.services.mock_data import sample_notes
+from backend.app.services.url_clean import clean_media_url
 
 router = APIRouter(prefix="/xhs/pc", tags=["xhs-pc"])
 
@@ -78,7 +79,7 @@ def _metric(value: Any) -> int:
 
 def _first_url(value: Any) -> str:
     if isinstance(value, str):
-        return value
+        return clean_media_url(value)
     if isinstance(value, list) and value:
         return _first_url(value[0])
     if isinstance(value, dict):
@@ -86,10 +87,10 @@ def _first_url(value: Any) -> str:
         if isinstance(info_list, list) and len(info_list) > 1 and isinstance(info_list[1], dict):
             preferred_url = info_list[1].get("url")
             if preferred_url:
-                return str(preferred_url)
+                return clean_media_url(str(preferred_url))
         for key in ("url_default", "url_pre", "url", "src"):
             if value.get(key):
-                return str(value[key])
+                return clean_media_url(str(value[key]))
         for nested in ("info_list", "image_list", "images"):
             if value.get(nested):
                 return _first_url(value[nested])
@@ -98,7 +99,7 @@ def _first_url(value: Any) -> str:
 
 def _all_urls(value: Any) -> list[str]:
     if isinstance(value, str):
-        return [value] if value else []
+        return [clean_media_url(value)] if value else []
     if isinstance(value, list):
         urls: list[str] = []
         for item in value:
@@ -257,7 +258,7 @@ def _normalize_search_item(item: dict[str, Any]) -> dict[str, Any]:
 def _video_url(card: dict[str, Any]) -> str:
     for key in ("video_addr", "video_url"):
         if card.get(key):
-            return str(card[key])
+            return clean_media_url(str(card[key]))
     video_info = card.get("video") if isinstance(card.get("video"), dict) else {}
     stream_info = video_info.get("media", {}).get("stream", {}) if isinstance(video_info, dict) else {}
     for codec in ("h264", "h265", "av1"):
@@ -265,7 +266,7 @@ def _video_url(card: dict[str, Any]) -> str:
         if isinstance(streams, list) and streams:
             first_stream = streams[0] if isinstance(streams[0], dict) else {}
             if first_stream.get("master_url") or first_stream.get("url"):
-                return str(first_stream.get("master_url") or first_stream.get("url"))
+                return clean_media_url(str(first_stream.get("master_url") or first_stream.get("url")))
     consumer = video_info.get("consumer") if isinstance(video_info.get("consumer"), dict) else {}
     origin_key = consumer.get("origin_video_key")
     return f"https://sns-video-bd.xhscdn.com/{origin_key}" if origin_key else ""

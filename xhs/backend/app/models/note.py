@@ -30,9 +30,11 @@ class Note(Base):
     content: Mapped[str] = mapped_column(Text, default="")
     author_name: Mapped[str] = mapped_column(String(128), default="", index=True)
     author_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    source: Mapped[str] = mapped_column(String(32), default="", index=True)
     raw_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     cloud_marked_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     stb_pushed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
 
 
@@ -51,6 +53,7 @@ class NoteAsset(Base):
     sha1: Mapped[str] = mapped_column(String(64), default="", index=True)
     sha256: Mapped[str] = mapped_column(String(64), default="", index=True)
     file_size: Mapped[int] = mapped_column(Integer, default=0)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
 
 
 class NoteComment(Base):

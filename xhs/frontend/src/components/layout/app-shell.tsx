@@ -5,6 +5,7 @@ import {
   CloudDownloadOutlined,
   DashboardOutlined,
   DatabaseOutlined,
+  DeleteOutlined,
   FileTextOutlined,
   KeyOutlined,
   LogoutOutlined,
@@ -20,6 +21,7 @@ import {
   ThunderboltOutlined,
   StarOutlined,
   SunOutlined,
+  TeamOutlined,
   UserOutlined,
   VideoCameraOutlined,
 } from "@ant-design/icons";
@@ -44,6 +46,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import KeepAliveRouteOutlet from "keepalive-for-react-router";
 
 import { useAuth } from "../../hooks/use-auth";
+import { filterNavItems } from "../../lib/menu-prefs";
 import { useThemeMode } from "../../app/providers";
 import { fetchNotifications, markAllNotificationsRead, markNotificationRead } from "../../lib/api";
 import type { AppNotification } from "../../types";
@@ -58,8 +61,7 @@ const mainNavItems: MenuProps["items"] = [
   { key: "/platforms/xhs/crawler", icon: <CloudDownloadOutlined />, label: "数据抓取" },
   { key: "/platforms/xhs/keywords", icon: <KeyOutlined />, label: "关键词组" },
   { key: "/platforms/xhs/download-queue", icon: <CloudDownloadOutlined />, label: "下载队列" },
-  { key: "/platforms/xhs/user-hall", icon: <StarOutlined />, label: "名人堂" },
-  { key: "/platforms/xhs/blogger", icon: <DatabaseOutlined />, label: "博主库" },
+  { key: "/platforms/xhs/user-hall", icon: <TeamOutlined />, label: "名人堂" },
   { key: "/platforms/xhs/analytics", icon: <BarChartOutlined />, label: "数据洞察" },
   { key: "/platforms/xhs/benchmarks", icon: <AimOutlined />, label: "竞品监控" },
   { key: "/platforms/xhs/image-studio", icon: <StarOutlined />, label: "图片工坊" },
@@ -71,9 +73,11 @@ const mainNavItems: MenuProps["items"] = [
 ];
 
 const footerNavItems: MenuProps["items"] = [
+  { key: "/hub", icon: <DatabaseOutlined />, label: "统管平台" },
   { key: "/tasks", icon: <ScheduleOutlined />, label: "任务中心" },
   { key: "/models", icon: <RobotOutlined />, label: "模型配置" },
   { key: "/platforms/xhs/telegram-sync", icon: <SendOutlined />, label: "Telegram 同步" },
+  { key: "/trash", icon: <DeleteOutlined />, label: "回收站" },
   { key: "/logs", icon: <FileTextOutlined />, label: "操作日志" },
   { key: "/settings", icon: <SettingOutlined />, label: "设置" },
 ];
@@ -167,7 +171,7 @@ export function AppShell() {
           >
             <Space align="center" size={collapsed ? 0 : 8}>
               <img src="/logo.jpg" alt="Logo" style={{ width: 28, height: 28, borderRadius: 6, objectFit: "cover", flexShrink: 0 }} />
-              {!collapsed && <span style={{ fontWeight: 600, fontSize: 14, color: "rgba(255,255,255,.85)" }}>Spider XHS</span>}
+              {!collapsed && <span style={{ fontWeight: 600, fontSize: 14, color: "rgba(255,255,255,.85)" }}>社群 SQ</span>}
             </Space>
             {!collapsed && <Button type="text" size="small" icon={<MenuFoldOutlined />} onClick={(e) => { e.stopPropagation(); setCollapsed(true); }} style={{ color: "rgba(255,255,255,.35)" }} />}
           </div>
@@ -179,12 +183,12 @@ export function AppShell() {
 
           {/* Main nav — scrollable */}
           <div style={{ flex: 1, overflowY: "auto", overflowX: "hidden" }}>
-            <Menu theme="dark" mode="inline" selectedKeys={selectedKeys} onClick={handleMenuClick} items={mainNavItems} style={{ borderRight: 0 }} />
+            <Menu theme="dark" mode="inline" selectedKeys={selectedKeys} onClick={handleMenuClick} items={filterNavItems(mainNavItems, "xhs")} style={{ borderRight: 0 }} />
           </div>
 
           {/* Footer — pinned to bottom */}
           <div style={{ flexShrink: 0, borderTop: "1px solid #303030" }}>
-            <Menu theme="dark" mode="inline" selectedKeys={selectedKeys} onClick={handleMenuClick} items={footerNavItems} style={{ borderRight: 0 }} />
+            <Menu theme="dark" mode="inline" selectedKeys={selectedKeys} onClick={handleMenuClick} items={filterNavItems(footerNavItems, "xhs")} style={{ borderRight: 0 }} />
             <div style={{ padding: collapsed ? "8px 0" : "8px 16px", borderTop: "1px solid #262626", display: "flex", alignItems: "center", gap: 8, justifyContent: collapsed ? "center" : "flex-start" }}>
               <Avatar size={22} icon={<UserOutlined />} style={{ background: "#1668dc", flexShrink: 0, fontSize: 11 }}>{(auth.user?.username ?? "U")[0].toUpperCase()}</Avatar>
               {!collapsed && (

@@ -68,7 +68,7 @@ function statusColor(status: string): string {
   }
 }
 
-export function TaskCenterPage() {
+export function TaskCenterPage({ allPlatforms = false }: { allPlatforms?: boolean }) {
   const [tasks, setTasks] = useState<TaskRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isActionLoading, setIsActionLoading] = useState(false);
@@ -82,7 +82,7 @@ export function TaskCenterPage() {
     setError(null);
     try {
       const [taskResult, statusResult] = await Promise.all([
-        fetchTasks("xhs"),
+        fetchTasks(allPlatforms ? undefined : "xhs"),
         fetchSchedulerStatus(),
       ]);
       setTasks(taskResult.items);
@@ -136,10 +136,17 @@ export function TaskCenterPage() {
     setIsActionLoading(true);
     setMessage(null);
     try {
-      const result = await runDueTasks("xhs");
-      setMessage(
-        `到期任务执行完成：执行 ${result.executed_count} 个，失败 ${result.failed_count} 个。`
-      );
+      if (allPlatforms) {
+        const [a, b] = await Promise.all([runDueTasks("xhs"), runDueTasks("douyin")]);
+        setMessage(
+          `到期任务执行完成：执行 ${a.executed_count + b.executed_count} 个，失败 ${a.failed_count + b.failed_count} 个。`
+        );
+      } else {
+        const result = await runDueTasks("xhs");
+        setMessage(
+          `到期任务执行完成：执行 ${result.executed_count} 个，失败 ${result.failed_count} 个。`
+        );
+      }
       await loadTasks();
     } catch {
       setMessage("到期任务执行失败。");
@@ -149,6 +156,15 @@ export function TaskCenterPage() {
   }
 
   const columns: ColumnsType<TaskRecord> = [
+    ...(allPlatforms
+      ? [{
+          title: "平台",
+          dataIndex: "platform",
+          key: "platform",
+          width: 90,
+          render: (p: string) => (p === "douyin" ? "抖音" : "小红书"),
+        }]
+      : []),
     {
       title: "类型",
       dataIndex: "task_type",

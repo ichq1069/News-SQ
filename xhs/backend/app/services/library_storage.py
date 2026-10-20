@@ -15,7 +15,7 @@ def enqueue_note_storage(db: Session, note_id: int, user_id: int) -> bool:
     note = db.get(Note, note_id)
     if note is None:
         return False
-    assets = db.scalars(select(NoteAsset).where(NoteAsset.note_id == note_id)).all()
+    assets = db.scalars(select(NoteAsset).where(NoteAsset.note_id == note_id, NoteAsset.deleted_at.is_(None))).all()
     if not assets:
         return False
     need = any(

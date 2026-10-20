@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from backend.app.core.config import get_settings
@@ -160,6 +160,49 @@ async def download_media(file_name: str, exp: int | None = None, sig: str | None
     if not file_path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media file not found")
     return FileResponse(file_path, filename=file_name, media_type=_media_type(file_name))
+
+
+_REMOTE_IMAGE_HOST_SUFFIXES = (".sinaimg.cn", ".weibo.com", ".weibocdn.com", ".mwfb.cn", ".sinaimg.com")
+_REMOTE_IMAGE_MAX_BYTES = 15 * 1024 * 1024
+
+
+@router.get("/remote-image")
+def remote_image(url: str, exp: int | None = None, sig: str | None = None):
+    """Signed proxy for remote images whose local download failed (hotlink protection)."""
+    if not verify_media_sig(url, exp, sig):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Remote image signature required")
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in ("http", "https") or not any(host.endswith(s) for s in _REMOTE_IMAGE_HOST_SUFFIXES):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Remote host not allowed")
+    import requests
+
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Referer": "https://weibo.com/",
+    }
+    try:
+        upstream = requests.get(url, headers=headers, timeout=(10, 30), stream=True)
+        upstream.raise_for_status()
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"Upstream fetch failed: {exc}") from exc
+    content_type = (upstream.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if not content_type.startswith("image/"):
+        upstream.close()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Upstream did not return an image")
+    body = bytearray()
+    try:
+        for chunk in upstream.iter_content(chunk_size=64 * 1024):
+            if not chunk:
+                continue
+            body.extend(chunk)
+            if len(body) > _REMOTE_IMAGE_MAX_BYTES:
+                raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Remote image too large")
+    finally:
+        upstream.close()
+    return Response(content=bytes(body), media_type=content_type, headers={"Cache-Control": "private, max-age=3600"})
 
 
 @router.get("/exports/{file_name}")

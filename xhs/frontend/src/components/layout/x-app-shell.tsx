@@ -1,0 +1,111 @@
+import {
+  CloudDownloadOutlined,
+  DashboardOutlined,
+  DatabaseOutlined,
+  DeleteOutlined,
+  FileTextOutlined,
+  LogoutOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  RobotOutlined,
+  ScheduleOutlined,
+  SendOutlined,
+  SettingOutlined,
+  TrophyOutlined,
+  UserOutlined,
+} from "@ant-design/icons";
+import { Avatar, Button, Layout, Menu, Space, Typography } from "antd";
+import type { MenuProps } from "antd";
+import { useState } from "react";
+import { useLocation, useNavigate, Outlet } from "react-router-dom";
+
+import { useAuth } from "../../hooks/use-auth";
+import { filterNavItems } from "../../lib/menu-prefs";
+
+const { Sider, Content } = Layout;
+const { Text } = Typography;
+
+const mainNavItems: MenuProps["items"] = [
+  { key: "/platforms/x/dashboard", icon: <DashboardOutlined />, label: "总览" },
+  { key: "/platforms/x/accounts", icon: <UserOutlined />, label: "账号" },
+  { key: "/platforms/x/crawl", icon: <DashboardOutlined />, label: "作品采集" },
+  { key: "/platforms/x/works", icon: <DatabaseOutlined />, label: "X 作品" },
+  { key: "/platforms/x/download-queue", icon: <CloudDownloadOutlined />, label: "下载队列" },
+  { key: "/platforms/x/author-hall", icon: <TrophyOutlined />, label: "名人堂" },
+  { key: "/platforms/x/library", icon: <DatabaseOutlined />, label: "内容库" },
+  { key: "/platforms/x/telegram-sync", icon: <SendOutlined />, label: "Telegram 同步" },
+];
+
+const footerNavItems: MenuProps["items"] = [
+  { key: "/hub", icon: <DatabaseOutlined />, label: "统管平台" },
+  { key: "/tasks", icon: <ScheduleOutlined />, label: "任务中心" },
+  { key: "/models", icon: <RobotOutlined />, label: "模型配置" },
+  { key: "/trash", icon: <DeleteOutlined />, label: "回收站" },
+  { key: "/logs", icon: <FileTextOutlined />, label: "操作日志" },
+  { key: "/settings", icon: <SettingOutlined />, label: "设置" },
+];
+
+export function XAppShell() {
+  const auth = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [collapsed, setCollapsed] = useState(false);
+
+  const handleMenuClick: MenuProps["onClick"] = ({ key }) => navigate(key);
+  const selectedKeys = [location.pathname];
+  const siderWidth = collapsed ? 64 : 220;
+
+  return (
+    <Layout style={{ minHeight: "100vh" }}>
+      <Sider
+        collapsed={collapsed}
+        width={220}
+        collapsedWidth={64}
+        theme="dark"
+        trigger={null}
+        style={{ height: "100vh", position: "fixed", left: 0, top: 0, bottom: 0, borderRight: "1px solid #303030", overflow: "hidden" }}
+      >
+        <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+          <div
+            style={{ padding: collapsed ? "14px 0" : "14px 16px", display: "flex", alignItems: "center", justifyContent: collapsed ? "center" : "space-between", borderBottom: "1px solid #303030", flexShrink: 0, cursor: "pointer" }}
+            onClick={() => navigate("/platform-select")}
+          >
+            <Space align="center" size={collapsed ? 0 : 8}>
+              <div style={{ width: 28, height: 28, borderRadius: 6, background: "#111111", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, color: "#fff", fontSize: 14, flexShrink: 0 }}>X</div>
+              {!collapsed && <span style={{ fontWeight: 600, fontSize: 14, color: "rgba(255,255,255,.85)" }}>社群 SQ · X</span>}
+            </Space>
+            {!collapsed && <Button type="text" size="small" icon={<MenuFoldOutlined />} onClick={(e) => { e.stopPropagation(); setCollapsed(true); }} style={{ color: "rgba(255,255,255,.35)" }} />}
+          </div>
+          {collapsed && (
+            <div style={{ textAlign: "center", padding: "6px 0", borderBottom: "1px solid #262626", flexShrink: 0 }}>
+              <Button type="text" size="small" icon={<MenuUnfoldOutlined />} onClick={() => setCollapsed(false)} style={{ color: "rgba(255,255,255,.35)" }} />
+            </div>
+          )}
+
+          <div style={{ flex: 1, overflowY: "auto", overflowX: "hidden" }}>
+            <Menu theme="dark" mode="inline" selectedKeys={selectedKeys} onClick={handleMenuClick} items={filterNavItems(mainNavItems, "x")} style={{ borderRight: 0 }} />
+          </div>
+
+          <div style={{ flexShrink: 0, borderTop: "1px solid #303030" }}>
+            <Menu theme="dark" mode="inline" selectedKeys={selectedKeys} onClick={handleMenuClick} items={filterNavItems(footerNavItems, "x")} style={{ borderRight: 0 }} />
+            <div style={{ padding: collapsed ? "8px 0" : "8px 16px", borderTop: "1px solid #262626", display: "flex", alignItems: "center", gap: 8, justifyContent: collapsed ? "center" : "flex-start" }}>
+              <Avatar size={22} icon={<UserOutlined />} style={{ background: "#111111", flexShrink: 0, fontSize: 11 }}>{(auth.user?.username ?? "U")[0].toUpperCase()}</Avatar>
+              {!collapsed && (
+                <>
+                  <Text type="secondary" ellipsis style={{ fontSize: 12, flex: 1, lineHeight: "22px" }}>{auth.user?.username ?? "用户"}</Text>
+                  <Button type="text" icon={<LogoutOutlined />} onClick={() => void auth.logout()} size="small" style={{ color: "rgba(255,255,255,0.35)", flexShrink: 0 }} />
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </Sider>
+
+      <Layout style={{ marginLeft: siderWidth, transition: "margin-left 0.2s" }}>
+        <Content style={{ padding: 24, minHeight: "100vh", overflow: "auto" }}>
+          <Outlet />
+        </Content>
+      </Layout>
+    </Layout>
+  );
+}

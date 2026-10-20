@@ -81,7 +81,7 @@ def add_blogger_notes_to_library(
     created_ids: set[int] = set()
     for b in rows:
         existing = db.scalars(
-            select(Note).where(Note.user_id == current_user.id, Note.note_id == b.blogger_note_id)
+            select(Note).where(Note.user_id == current_user.id, Note.note_id == b.blogger_note_id, Note.deleted_at.is_(None))
         ).first()
         if existing is not None:
             if not b.in_content_library:
@@ -97,6 +97,7 @@ def add_blogger_notes_to_library(
             content=b.content,
             author_name=b.author_name or "",
             author_id=b.author_id or "",
+            source="hall_save",
             raw_json=b.raw_json or {},
         )
         db.add(note)

@@ -3,8 +3,10 @@ from backend.app.models.api_log import ApiLog
 from backend.app.models.blogger import BloggerNote
 from backend.app.models.telegram import TelegramSetting, TelegramSyncBatch, TelegramSyncItem
 from backend.app.models.auto_task import AutoTask
+from backend.app.models.ins import InsCrawlItem, InsCrawlJob, InsSetting
+from backend.app.models.x import XCrawlItem, XCrawlJob, XSetting
 from backend.app.models.cloud_batch import CloudAssetBatch
-from backend.app.models.job import DownloadJob, KeywordCollectRun, KeywordCollectTask, PushRecord, TrackedUser
+from backend.app.models.job import DownloadJob, IgnoredNote, KeywordCollectRun, KeywordCollectTask, PushRecord, TrackedUser
 from backend.app.models.keyword_group import KeywordGroup
 from backend.app.models.login_session import LoginSession
 from backend.app.models.monitoring import MonitoringSnapshot, MonitoringTarget
@@ -29,6 +31,13 @@ __all__ = [
     "DEFAULT_TEXT_MODEL_NAME",
     "DownloadJob",
     "DraftAsset",
+    "IgnoredNote",
+    "InsCrawlItem",
+    "InsCrawlJob",
+    "InsSetting",
+    "XCrawlItem",
+    "XCrawlJob",
+    "XSetting",
     "KeywordCollectRun",
     "KeywordCollectTask",
     "KeywordGroup",

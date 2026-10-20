@@ -7,7 +7,7 @@ from typing import Any, Generator, Literal
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from backend.app.api.platforms.xhs.pc import (
@@ -18,11 +18,12 @@ from backend.app.api.platforms.xhs.pc import (
     normalize_comment_payload,
     get_xhs_pc_api_adapter_factory,
 )
+from backend.app.api.notes import _asset_display_url
 from backend.app.api.tasks import serialize_task
 from backend.app.core.database import get_db
 from backend.app.core.signed_url import sign_media_url
 from backend.app.core.deps import get_current_user
-from backend.app.models import CloudAssetBatch, Note, NoteAsset, PlatformAccount, Task, User, PushRecord
+from backend.app.models import CloudAssetBatch, IgnoredNote, Note, NoteAsset, PlatformAccount, Task, TrackedUser, User, PushRecord
 router = APIRouter(prefix="/xhs/crawl", tags=["xhs-crawl"])
 
 
@@ -51,6 +52,15 @@ class CrawlUserNotesPageRequest(BaseModel):
     account_id: int
     user_url: str = Field(min_length=1)
     cursor: str = ""
+
+
+class ImportUserNotesRequest(BaseModel):
+    account_id: int
+    items: list[dict[str, Any]] = Field(min_length=1, max_length=200)
+
+
+class IgnoreNoteRequest(BaseModel):
+    note_id: str = Field(min_length=1, max_length=128)
 
 
 class DataCrawlRequest(BaseModel):
@@ -157,6 +167,7 @@ def _save_normalized_notes(
     db: Session,
     account: PlatformAccount,
     normalized_items: list[dict[str, Any]],
+    source: str = "",
 ) -> list[Note]:
     saved: list[Note] = []
     for normalized in normalized_items:
@@ -169,6 +180,8 @@ def _save_normalized_notes(
         if note is None:
             note = Note(user_id=account.user_id, platform_account_id=account.id, platform=account.platform, note_id=note_id)
             db.add(note)
+        if source:
+            note.source = source
         note.title = str(normalized.get("title") or "")
         note.content = str(normalized.get("content") or "")
         note.author_name = str(normalized.get("author_name") or "")
@@ -180,8 +193,16 @@ def _save_normalized_notes(
             note.author_id = str(normalized.get("author_id") or "")
         if normalized.get("author_name"):
             note.author_name = str(normalized.get("author_name") or note.author_name or "")
+        # 重新采集命中回收站笔记时复活
+        note.deleted_at = None
         db.flush()
-        db.execute(delete(NoteAsset).where(NoteAsset.note_id == note.id))
+        # 覆盖旧资产前经 AssetReaper 清理本地/R2/TG（requirements R1.6）
+        from backend.app.services.asset_reaper import reaper_reap_asset
+
+        stale_assets = db.scalars(select(NoteAsset).where(NoteAsset.note_id == note.id)).all()
+        for stale in stale_assets:
+            reaper_reap_asset(db, stale, remove_row=True)
+        db.flush()
         for url in _image_urls(normalized):
             local_name = _download_asset(url, account.user_id, "image")
             db.add(NoteAsset(note_id=note.id, asset_type="image", url=url, local_path=local_name or ""))
@@ -265,7 +286,7 @@ def crawl_search_notes(
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=message or "XHS search crawl failed")
 
     normalized_items = [_normalize_search_item(item) for item in _data_items(raw_payload)]
-    saved_notes = _save_normalized_notes(db, account, normalized_items) if payload.save_to_library else []
+    saved_notes = _save_normalized_notes(db, account, normalized_items, source="search") if payload.save_to_library else []
     task = _complete_task(
         db,
         task,
@@ -305,7 +326,7 @@ def crawl_note_urls(
         else:
             errors.append({"url": url, "error": message or "XHS note detail crawl failed"})
 
-    saved_notes = _save_normalized_notes(db, account, normalized_items) if payload.save_to_library else []
+    saved_notes = _save_normalized_notes(db, account, normalized_items, source="note_url") if payload.save_to_library else []
     task = _complete_task(
         db,
         task,
@@ -320,6 +341,77 @@ def crawl_note_urls(
     }
 
 
+def _cache_home_total(db: Session, account: PlatformAccount, user_url: str, total: int) -> None:
+    """将主页笔记总数缓存到 tracked_users（静默失败）。"""
+    import urllib.parse
+
+    try:
+        path_parts = [p for p in urllib.parse.urlparse(user_url).path.split("/") if p]
+        author_id = path_parts[-1] if path_parts else ""
+    except Exception:
+        author_id = ""
+    if not author_id:
+        return
+    try:
+        tracked = db.scalars(
+            select(TrackedUser).where(
+                TrackedUser.user_id == account.user_id,
+                TrackedUser.platform == "xhs",
+                TrackedUser.author_id == author_id,
+            )
+        ).first()
+        if tracked is None:
+            return
+        from backend.app.core.time import shanghai_now
+
+        tracked.home_total = int(total)
+        tracked.home_total_at = shanghai_now()
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
+MAX_EMPTY_REFETCH_PAGES = 5
+
+
+def _split_filtered_notes(
+    db: Session, user_id: int, items: list[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], int, int]:
+    """按当前用户已入库与已忽略拆分，返回 (保留项, 已入库数, 已忽略数)。"""
+    note_ids = [str(i.get("note_id") or "") for i in items]
+    valid_ids = [nid for nid in note_ids if nid]
+    in_library: set[str] = set()
+    ignored: set[str] = set()
+    if valid_ids:
+        in_library = {
+            str(r[0])
+            for r in db.execute(
+                select(Note.note_id).where(Note.user_id == user_id, Note.note_id.in_(valid_ids), Note.deleted_at.is_(None))
+            ).all()
+        }
+        ignored = {
+            str(r[0])
+            for r in db.execute(
+                select(IgnoredNote.note_id).where(
+                    IgnoredNote.user_id == user_id, IgnoredNote.note_id.in_(valid_ids)
+                )
+            ).all()
+        }
+    kept: list[dict[str, Any]] = []
+    skipped_library = skipped_ignored = 0
+    for item in items:
+        nid = str(item.get("note_id") or "")
+        if not nid:
+            continue
+        if nid in in_library:
+            skipped_library += 1
+        elif nid in ignored:
+            skipped_ignored += 1
+        else:
+            kept.append(item)
+    return kept, skipped_library, skipped_ignored
+
+
 @router.post("/user-notes-page")
 def crawl_user_notes_page(
     payload: CrawlUserNotesPageRequest,
@@ -327,32 +419,190 @@ def crawl_user_notes_page(
     db: Session = Depends(get_db),
     adapter_factory=Depends(get_xhs_pc_api_adapter_factory),
 ):
-    """Single page of user posted notes, normalized, no library save, no download."""
-    cookies = _get_owned_pc_account_cookies(db, current_user, payload.account_id)
-    success, message, raw_payload = adapter_factory(cookies).get_user_notes_page(
-        payload.user_url, cursor=payload.cursor
-    )
-    if not success or not isinstance(raw_payload, dict):
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=message or "XHS user notes page crawl failed",
-        )
+    """Single page of user posted notes, normalized, no library save, no download.
 
-    data = raw_payload.get("data") if isinstance(raw_payload.get("data"), dict) else {}
-    raw_notes = data.get("notes") or []
-    normalized_items = [
-        _normalize_search_item(item)
-        for item in raw_notes
-        if isinstance(item, dict)
-    ]
-    next_cursor = str(data.get("cursor") or "")
-    has_more = bool(data.get("has_more"))
+    Filters notes already in the library or ignored by the current user; when the
+    filtered page is empty and more pages exist, up to MAX_EMPTY_REFETCH_PAGES
+    following pages are fetched automatically.
+    """
+    cookies = _get_owned_pc_account_cookies(db, current_user, payload.account_id)
+    adapter = adapter_factory(cookies)
+    cursor = payload.cursor
+    kept_items: list[dict[str, Any]] = []
+    skipped_in_library = skipped_ignored = 0
+    next_cursor = ""
+    has_more = False
+    home_note_total: int | None = None
+    pages_fetched = 0
+    while pages_fetched < MAX_EMPTY_REFETCH_PAGES:
+        success, message, raw_payload = adapter.get_user_notes_page(
+            payload.user_url, cursor=cursor
+        )
+        if not success or not isinstance(raw_payload, dict):
+            if pages_fetched == 0:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=message or "XHS user notes page crawl failed",
+                )
+            break
+        pages_fetched += 1
+        data = raw_payload.get("data") if isinstance(raw_payload.get("data"), dict) else {}
+        raw_notes = data.get("notes") or []
+        normalized_items = [
+            _normalize_search_item(item)
+            for item in raw_notes
+            if isinstance(item, dict)
+        ]
+        page_items, page_lib, page_ign = _split_filtered_notes(
+            db, current_user.id, normalized_items
+        )
+        kept_items.extend(page_items)
+        skipped_in_library += page_lib
+        skipped_ignored += page_ign
+        next_cursor = str(data.get("cursor") or "")
+        has_more = bool(data.get("has_more"))
+        if kept_items or not has_more:
+            break
+        if not next_cursor:
+            break
+        cursor = next_cursor
+    try:
+        home_note_total = adapter.get_user_total_notes(payload.user_url)
+    except Exception:
+        home_note_total = None
+    account = db.get(PlatformAccount, payload.account_id)
+    if account is not None and home_note_total is not None:
+        _cache_home_total(db, account, payload.user_url, home_note_total)
     return {
-        "items": normalized_items,
+        "items": kept_items,
         "next_cursor": next_cursor,
         "has_more": has_more,
-        "result_count": len(normalized_items),
+        "result_count": len(kept_items),
+        "home_note_total": home_note_total,
+        "skipped_in_library": skipped_in_library,
+        "skipped_ignored": skipped_ignored,
     }
+
+
+@router.post("/user-notes/import")
+def import_user_notes(
+    payload: ImportUserNotesRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """批量将主页笔记列表（已勾选）写入内容库，按 note_id 去重。"""
+    account = _owned_pc_account(db, current_user, payload.account_id)
+    note_ids = [str(item.get("note_id") or "").strip() for item in payload.items]
+    valid_ids = [nid for nid in note_ids if nid]
+    existing_ids: set[str] = set()
+    if valid_ids:
+        rows = db.execute(
+            select(Note.note_id).where(
+                Note.user_id == account.user_id,
+                Note.note_id.in_(valid_ids),
+                Note.deleted_at.is_(None),
+            )
+        ).all()
+        existing_ids = {str(r[0]) for r in rows}
+    created = skipped = failed = 0
+    errors: list[dict[str, str]] = []
+    for item in payload.items:
+        note_id = str(item.get("note_id") or "").strip()
+        if not note_id:
+            failed += 1
+            errors.append({"note_id": "", "error": "missing note_id"})
+            continue
+        if note_id in existing_ids:
+            skipped += 1
+            continue
+        try:
+            _save_normalized_notes(db, account, [item], source="user_crawl")
+            db.commit()
+            existing_ids.add(note_id)
+            created += 1
+        except Exception as exc:
+            db.rollback()
+            failed += 1
+            errors.append({"note_id": note_id, "error": str(exc)[:300]})
+    return {"created": created, "skipped": skipped, "failed": failed, "errors": errors}
+
+
+@router.get("/ignored-notes")
+def list_ignored_notes(
+    page: int = 1,
+    page_size: int = 24,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """当前用户已忽略笔记分页列表（尽力关联笔记标题/封面）。"""
+    page = max(page, 1)
+    page_size = max(1, min(page_size, 100))
+    total = db.scalar(
+        select(func.count()).select_from(IgnoredNote).where(IgnoredNote.user_id == current_user.id)
+    ) or 0
+    rows = db.scalars(
+        select(IgnoredNote)
+        .where(IgnoredNote.user_id == current_user.id)
+        .order_by(IgnoredNote.created_at.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    note_ids = [r.note_id for r in rows]
+    notes_map: dict[str, Note] = {}
+    if note_ids:
+        for n in db.scalars(
+            select(Note).where(Note.user_id == current_user.id, Note.note_id.in_(note_ids), Note.deleted_at.is_(None))
+        ).all():
+            notes_map[n.note_id] = n
+    items = []
+    for r in rows:
+        n = notes_map.get(r.note_id)
+        items.append(
+            {
+                "id": r.id,
+                "note_id": r.note_id,
+                "title": (n.title if n else "") or "",
+                "cover_url": ((n.cover_url if n else "") or ""),
+                "author_name": (n.author_name if n else "") or "",
+                "in_library": n is not None,
+                "created_at": r.created_at.isoformat() if r.created_at else "",
+            }
+        )
+    return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+
+@router.post("/ignored-notes")
+def ignore_note(
+    payload: IgnoreNoteRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """忽略一条笔记（幂等）。"""
+    exists = db.scalar(
+        select(IgnoredNote.id).where(
+            IgnoredNote.user_id == current_user.id, IgnoredNote.note_id == payload.note_id
+        )
+    )
+    if exists is None:
+        db.add(IgnoredNote(user_id=current_user.id, note_id=payload.note_id))
+        db.commit()
+    return {"note_id": payload.note_id, "ignored": True}
+
+
+@router.delete("/ignored-notes/{note_id}")
+def unignore_note(
+    note_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """取消忽略（幂等）。"""
+    db.execute(
+        delete(IgnoredNote).where(
+            IgnoredNote.user_id == current_user.id, IgnoredNote.note_id == note_id
+        )
+    )
+    db.commit()
+    return {"note_id": note_id, "ignored": False}
 
 
 @router.post("/user-notes")
@@ -376,7 +626,7 @@ def crawl_user_notes(
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=message or "XHS user notes crawl failed")
 
     normalized_items = [_normalize_search_item(item) for item in _data_items(raw_payload)]
-    saved_notes = _save_normalized_notes(db, account, normalized_items) if payload.save_to_library else []
+    saved_notes = _save_normalized_notes(db, account, normalized_items, source="user_crawl") if payload.save_to_library else []
     task = _complete_task(
         db,
         task,
@@ -595,7 +845,7 @@ def crawl_data(
         saved_count = 0
         try:
             if normalized_for_save:
-                saved_notes = _save_normalized_notes(db, account, normalized_for_save)
+                saved_notes = _save_normalized_notes(db, account, normalized_for_save, source="data_crawl")
                 saved_count = len(saved_notes)
                 for n in saved_notes:
                     from backend.app.api.notes import _track_author as _ta
@@ -621,6 +871,34 @@ def crawl_data(
         })
 
     return StreamingResponse(generate(), media_type="text/event-stream")
+
+
+class SaveResultRequest(BaseModel):
+    account_id: int
+    note: dict[str, Any]
+
+
+@router.post("/save-result")
+def save_crawl_result(
+    payload: SaveResultRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _owned_pc_account(db, current_user, payload.account_id)
+    note_id = str(payload.note.get("note_id") or "").strip()
+    if not note_id:
+        raise HTTPException(status_code=422, detail="抓取结果缺少 note_id")
+    existing = db.scalars(
+        select(Note).where(
+            Note.user_id == current_user.id,
+            Note.note_id == note_id,
+            Note.deleted_at.is_(None),
+        )
+    ).first()
+    if existing is not None:
+        return {"saved": 0, "already": True, "note_id": note_id}
+    saved = _save_normalized_notes(db, account, [payload.note], source="data_crawl")
+    return {"saved": len(saved), "already": False, "note_id": note_id}
 
 
 class PushToStbRequest(BaseModel):
@@ -658,6 +936,7 @@ def _push_notes_to_stb(
     album_id: str = "",
 ) -> dict[str, Any]:
     """POST normalized notes to STB receive endpoint."""
+    import os
     import urllib.request
 
     payload = json.dumps(
@@ -676,7 +955,10 @@ def _push_notes_to_stb(
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=60) as resp:
+    # The STB receive endpoint downloads each image synchronously, so large
+    # batches can take well over a minute. Default to 5 minutes, overridable.
+    timeout = int(os.environ.get("STB_PUSH_TIMEOUT", "300") or "300")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         body = resp.read().decode("utf-8")
     return json.loads(body) if body else {}
 
@@ -784,7 +1066,7 @@ class PushNotesByIdsRequest(BaseModel):
 def _push_asset_display_url(asset: NoteAsset) -> str:
     if asset.local_path:
         return sign_media_url(asset.local_path)
-    return asset.url or ""
+    return _asset_display_url(asset)
 
 
 def _push_absolute_url(display_url: str) -> str:
@@ -838,7 +1120,7 @@ def push_notes_by_ids(
     if not note_ids:
         raise HTTPException(status_code=400, detail="note_ids or images required")
     notes = db.scalars(
-        select(Note).where(Note.user_id == current_user.id, Note.id.in_(note_ids))
+        select(Note).where(Note.user_id == current_user.id, Note.id.in_(note_ids), Note.deleted_at.is_(None))
     ).all()
     if not notes:
         raise HTTPException(status_code=404, detail="No matching notes found")
@@ -847,7 +1129,7 @@ def push_notes_by_ids(
     album_name = payload.album_name
     for note in notes:
         assets = db.scalars(
-            select(NoteAsset).where(NoteAsset.note_id == note.id)
+            select(NoteAsset).where(NoteAsset.note_id == note.id, NoteAsset.deleted_at.is_(None))
         ).all()
         pick = selected_images.get(note.id)
         image_urls: list[str] = []

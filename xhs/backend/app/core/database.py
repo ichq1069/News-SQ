@@ -53,6 +53,7 @@ def init_db(bind=engine) -> None:
     import backend.app.models  # noqa: F401
 
     _run_alembic_migrations()
+    _bootstrap_admin(bind)
     _normalize_model_config_names(bind)
     _normalize_sqlite_datetime_storage(bind)
 
@@ -83,6 +84,34 @@ def _run_alembic_migrations() -> None:
             command.upgrade(alembic_cfg, "head")
     except ImportError:
         Base.metadata.create_all(bind=engine)
+
+
+def _bootstrap_admin(bind) -> None:
+    """把配置指定的用户提升为总管理员（幂等，便于首次部署）。"""
+    username = (get_settings().admin_username or "").strip()
+    if not username:
+        return
+    inspector = inspect(bind)
+    if "users" not in set(inspector.get_table_names()):
+        return
+    with bind.begin() as connection:
+        connection.execute(
+            text("UPDATE users SET role = 'admin' WHERE username = :username AND role <> 'admin'"),
+            {"username": username},
+        )
+        if "telegram_settings" in set(inspector.get_table_names()):
+            admin_id = connection.execute(
+                text("SELECT id FROM users WHERE username = :username"),
+                {"username": username},
+            ).scalar()
+            rows = connection.execute(
+                text("SELECT id, user_id FROM telegram_settings ORDER BY id")
+            ).all()
+            if admin_id and len(rows) == 1 and rows[0][1] is None:
+                connection.execute(
+                    text("UPDATE telegram_settings SET user_id = :user_id WHERE id = :row_id"),
+                    {"user_id": admin_id, "row_id": rows[0][0]},
+                )
 
 
 def _normalize_model_config_names(bind) -> None:

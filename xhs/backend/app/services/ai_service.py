@@ -63,6 +63,16 @@ class TextAiClient(Protocol):
     ) -> str:
         ...
 
+    def describe_image(
+        self,
+        *,
+        model_config: ModelConfig,
+        api_key: str,
+        image_url: str,
+        instruction: str,
+    ) -> str:
+        ...
+
 
 class ImageAiClient(Protocol):
     def generate_cover(
@@ -262,6 +272,50 @@ class OpenAICompatibleTextClient:
         )
 
 
+    def describe_image(
+        self,
+        *,
+        model_config: ModelConfig,
+        api_key: str,
+        image_url: str,
+        instruction: str,
+    ) -> str:
+        if not model_config.base_url:
+            raise ValueError("Text model base_url is required")
+        if not model_config.model_name:
+            raise ValueError("Text model model_name is required")
+        if not api_key:
+            raise ValueError("Text model api_key is required")
+        endpoint = f"{model_config.base_url.rstrip('/')}/chat/completions"
+        response = requests.post(
+            endpoint,
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={
+                "model": model_config.model_name,
+                "messages": [
+                    {"role": "system", "content": "你是小红书图片分析助手。"},
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": instruction or "描述这张图片适合的小红书卖点。"},
+                            {"type": "image_url", "image_url": {"url": image_url}},
+                        ],
+                    },
+                ],
+            },
+            timeout=120,
+        )
+        response.raise_for_status()
+        payload = _load_json_response(response)
+        try:
+            content = payload["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise ValueError("AI response missing choices[0].message.content") from exc
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("AI image description is empty")
+        return content.strip()
+
+
 class OpenAICompatibleImageClient:
     def _validate(self, *, model_config: ModelConfig, api_key: str) -> None:
         if not model_config.base_url:
@@ -335,18 +389,30 @@ class OpenAICompatibleImageClient:
 
     @staticmethod
     def _resolve_image_ref(url: str) -> str:
-        if url.startswith("http://") or url.startswith("https://"):
-            return url
-        if url.startswith("/api/files/media/"):
-            import base64
-            from pathlib import Path
-            from backend.app.core.config import get_settings
-            file_name = url.split("/")[-1]
+        # 图片可能带签名查询串（?exp=...&sig=...），必须按路径取文件名，
+        # 否则会把相对地址直接交给上游导致 400。
+        import base64
+        from pathlib import Path
+        from urllib.parse import unquote, urlparse
+
+        from backend.app.core.config import get_settings
+
+        parsed = urlparse(url or "")
+        path = unquote(parsed.path or "")
+        marker = "/api/files/media/"
+        if marker in path:
+            file_name = Path(path.split(marker, 1)[1]).name
             local = Path(get_settings().storage_dir) / "media" / file_name
             if local.is_file():
                 raw = local.read_bytes()
                 ext = local.suffix.lower().lstrip(".")
-                mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif", "webp": "image/webp"}.get(ext, "image/png")
+                mime = {
+                    "jpg": "image/jpeg",
+                    "jpeg": "image/jpeg",
+                    "png": "image/png",
+                    "gif": "image/gif",
+                    "webp": "image/webp",
+                }.get(ext, "image/png")
                 return f"data:{mime};base64,{base64.b64encode(raw).decode()}"
         return url
 

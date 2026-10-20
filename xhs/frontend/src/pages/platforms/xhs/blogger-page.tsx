@@ -67,7 +67,7 @@ export function XhsBloggerPage() {
       try {
         const map = new Map<string, UserHallAuthor>();
         for (let p = 1; p <= 3; p += 1) {
-          const r = await fetchUserHall({ page: p, page_size: 100 });
+          const r = await fetchUserHall({ page: p, page_size: 100, platform: "xhs" });
           for (const a of r.items || []) map.set(a.author_name, a);
           if ((r.items || []).length < 100) break;
         }

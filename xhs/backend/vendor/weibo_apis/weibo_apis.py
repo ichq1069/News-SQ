@@ -1,0 +1,114 @@
+import re
+import json
+
+import requests
+from .weibo_utils import get_common_headers, trans_cookies, get_html_headers
+
+
+class WeiboApis():
+
+    def __init__(self):
+        self.base_url = "https://weibo.com"
+
+
+    def get_self_info(self, cookies_str):
+        cookies = trans_cookies(cookies_str)
+        headers = get_html_headers()
+        url = "https://weibo.com/"
+        response = requests.get(url, headers=headers, cookies=cookies, timeout=60)
+        res_text = response.text
+        user_info = re.findall(r'try\{window\.\$CONFIG = (.*?);}catch\(e\)\{window\.\$CONFIG', res_text)[0]
+        user_info = json.loads(user_info)
+        uid = user_info['user']['id']
+        nick = user_info['user']['watermark']['nick']
+        return str(uid), nick
+
+    """
+        获取用户信息
+        :param userId: 用户id
+        :param cookies_str: cookies
+    """
+    def getUserInfo(self, userId: str, cookies_str: str, proxies: dict = None):
+        success = True
+        msg = "成功"
+        res_json = None
+        try:
+            api = "/ajax/profile/info"
+            params = {
+                "uid": userId
+            }
+            cookies = trans_cookies(cookies_str)
+            headers = get_common_headers(cookies)
+            response = requests.get(self.base_url + api, headers=headers, cookies=cookies, params=params, timeout=60)
+            res_json = response.json()
+        except Exception as e:
+            success = False
+            msg = str(e)
+        return success, msg, res_json
+
+    def getUserPosted(self, userId: str, page: str, since_id: str, cookies_str: str, proxies: dict = None):
+        success = True
+        msg = "成功"
+        res_json = None
+        try:
+            api = "/ajax/statuses/mymblog"
+            params = {
+                "uid": userId,
+                "page": page,
+                "feature": "0"
+            }
+            if since_id:
+                params["since_id"] = since_id
+            cookies = trans_cookies(cookies_str)
+            headers = get_common_headers(cookies)
+            response = requests.get(self.base_url + api, headers=headers, cookies=cookies, params=params, timeout=60)
+            res_json = response.json()
+        except Exception as e:
+            print(f'爬取失败: {e}')
+            success = False
+            msg = str(e)
+        return success, msg, res_json
+
+
+    def getWordComments(self, userId, mid, cookies_str: str, proxies: dict = None):
+        success = True
+        msg = "成功"
+        res_json = None
+        try:
+            url = "https://weibo.com/ajax/statuses/buildComments"
+            params = {
+                "is_reload": "1",
+                "id": mid,
+                "is_show_bulletin": "2",
+                "is_mix": "0",
+                "count": "10",
+                "uid": userId,
+                "fetch_level": "0",
+                "locale": "zh-CN"
+            }
+            cookies = trans_cookies(cookies_str)
+            headers = get_common_headers(cookies)
+            response = requests.get(url, headers=headers, cookies=cookies, params=params, timeout=60)
+            res_json = response.json()
+        except Exception as e:
+            success = False
+            msg = str(e)
+        return success, msg, res_json
+
+
+    def getWorkInfo(self, url: str, cookies_str: str, proxies: dict = None):
+        success = True
+        msg = "成功"
+        res_json = None
+        try:
+            cookies = trans_cookies(cookies_str)
+            headers = get_common_headers(cookies)
+            response = requests.get(url, headers=headers, cookies=cookies, timeout=60)
+            res_text = response.text
+            res_text = re.findall(r'window\.\$CONFIG = (.*?);}catch\(e\)\{window\.\$CONFIG = \{\};}', res_text)[0]
+            res_json = json.loads(res_text)
+        except Exception as e:
+            success = False
+            msg = str(e)
+        return success, msg, res_json
+

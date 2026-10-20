@@ -49,6 +49,11 @@ import type { GeneratedImageAsset, SavedNote, UserImageFile } from "../../../typ
 const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
 
+function extractAiError(err: unknown, fallback: string): string {
+  const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+  return typeof detail === "string" && detail.trim() ? detail : fallback;
+}
+
 function isRenderableImage(value: string): boolean {
   return (
     value.startsWith("http://") ||
@@ -137,8 +142,8 @@ export function XhsImageStudioPage() {
         setAssets((prev) => [result.asset!, ...prev]);
       }
       setMessage("图片生成成功。");
-    } catch {
-      setError("AI 图片生成失败，请确认已配置图片生成模型。");
+    } catch (err) {
+      setError(extractAiError(err, "AI 图片生成失败，请确认已配置图片生成模型。"));
     } finally {
       setIsGenerating(false);
     }
@@ -159,8 +164,8 @@ export function XhsImageStudioPage() {
       });
       setDescription(result.text);
       setMessage("图片描述已生成。");
-    } catch {
-      setError("图片描述失败，请确认已配置支持视觉理解的图片模型。");
+    } catch (err) {
+      setError(extractAiError(err, "图片描述失败，请确认已配置支持视觉理解的文本模型。"));
     } finally {
       setIsDescribing(false);
     }

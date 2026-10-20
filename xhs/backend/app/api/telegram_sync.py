@@ -18,8 +18,12 @@ settings_router = APIRouter(prefix="/settings", tags=["settings"])
 class TelegramConfigUpdate(BaseModel):
     enabled: Optional[bool] = None
     auto_sync: Optional[bool] = None
+    video_auto_sync: Optional[bool] = None
+    ins_auto_sync: Optional[bool] = None
+    x_auto_sync: Optional[bool] = None
     bot_token: Optional[str] = Field(default=None, max_length=256)
     chat_id: Optional[str] = Field(default=None, max_length=64)
+    chat_ids: Optional[dict[str, str]] = None
     proxy: Optional[str] = Field(default=None, max_length=512)
     timeout: Optional[int] = Field(default=None, ge=5, le=120)
     base_api_url: Optional[str] = Field(default=None, max_length=256)
@@ -30,12 +34,12 @@ class RunSyncRequest(BaseModel):
     note_ids: Optional[list[int]] = Field(default=None, max_length=500)
     asset_ids: Optional[list[int]] = Field(default=None, max_length=500)
     force: bool = False
-    limit: Optional[int] = Field(default=None, ge=1, le=500)
+    limit: Optional[int] = Field(default=None, ge=1, le=5000)
 
 
 @settings_router.get("/telegram")
 def get_telegram_config(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    row = tg.get_setting_row(db, create=True)
+    row = tg.get_setting_row(db, user_id=current_user.id, create=True)
     return tg.serialize_setting(row)
 
 
@@ -48,10 +52,15 @@ def update_telegram_config(
     try:
         row = tg.save_setting(
             db,
+            user_id=current_user.id,
             enabled=payload.enabled,
             auto_sync=payload.auto_sync,
+            video_auto_sync=payload.video_auto_sync,
+            ins_auto_sync=payload.ins_auto_sync,
+            x_auto_sync=payload.x_auto_sync,
             bot_token=payload.bot_token,
             chat_id=payload.chat_id,
+            chat_ids=payload.chat_ids,
             proxy=payload.proxy,
             timeout=payload.timeout,
             base_api_url=payload.base_api_url,
@@ -64,7 +73,7 @@ def update_telegram_config(
 
 @settings_router.post("/telegram/test")
 def test_telegram_config(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return tg.test_connection(db)
+    return tg.test_connection(db, current_user.id)
 
 
 
@@ -83,7 +92,7 @@ def resolve_telegram_chat(
     chat_id = (payload.chat_id or "").strip()
     if not chat_id:
         raise HTTPException(status_code=400, detail="chat_id required")
-    row = tg.get_setting_row(db, create=False)
+    row = tg.get_setting_row(db, user_id=current_user.id, create=False)
     token = tg.get_bot_token(row) if row is not None else ""
     if not row or not token:
         raise HTTPException(status_code=503, detail="bot_token_missing")
@@ -120,7 +129,7 @@ def run_telegram_sync(
     db: Session = Depends(get_db),
 ):
     # touch row 确保已初始化
-    tg.get_setting_row(db, create=True)
+    tg.get_setting_row(db, user_id=current_user.id, create=True)
     result = tg.run_sync_background(
         current_user.id,
         note_ids=payload.note_ids,
@@ -142,7 +151,7 @@ def telegram_history(
     page_size: int = 20,
     current_user: User = Depends(get_current_user),
 ):
-    return tg.list_batches(page=max(page, 1), page_size=min(max(page_size, 1), 100))
+    return tg.list_batches(page=max(page, 1), page_size=min(max(page_size, 1), 100), user_id=current_user.id)
 
 
 @router.get("/batches/{batch_id}")
@@ -152,7 +161,9 @@ def telegram_batch_detail(
     page_size: int = 50,
     current_user: User = Depends(get_current_user),
 ):
-    detail = tg.get_batch_detail(batch_id, page=max(page, 1), page_size=min(max(page_size, 1), 200))
+    detail = tg.get_batch_detail(
+        batch_id, page=max(page, 1), page_size=min(max(page_size, 1), 200), user_id=current_user.id
+    )
     if detail.get("error") == "not_found":
         raise HTTPException(status_code=404, detail="Batch not found")
     return detail
@@ -166,4 +177,17 @@ def telegram_retry_failed(
     result = tg.retry_failed(batch_id, current_user.id)
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result.get("error") or "retry_failed")
+    return result
+
+
+@router.post("/batches/{batch_id}/cancel")
+def telegram_cancel_batch(
+    batch_id: int,
+    current_user: User = Depends(get_current_user),
+):
+    result = tg.request_cancel(batch_id, current_user.id)
+    if not result.get("ok"):
+        detail = result.get("error") or "cancel_failed"
+        code = 404 if detail == "not_found" else 400
+        raise HTTPException(status_code=code, detail=detail)
     return result

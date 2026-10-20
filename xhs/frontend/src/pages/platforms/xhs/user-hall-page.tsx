@@ -31,7 +31,7 @@ export function UserHallPage() {
   const load = async (p = page, ps = pageSize) => {
     setLoading(true);
     try {
-      const r = await fetchUserHall({ page: p, page_size: ps });
+      const r = await fetchUserHall({ page: p, page_size: ps, platform: "xhs" });
       setAuthors(r.items || []);
       setTotal(r.total || 0);
     } catch {
@@ -164,7 +164,12 @@ export function UserHallPage() {
                   }
                   description={
                     <Space direction="vertical" size={2}>
-                      <Text type="secondary">{a.note_count} 篇</Text>
+                      <Text type="secondary">
+                        {a.home_total != null ? `主页共 ${a.home_total} 篇` : "主页总笔记数未采集"}
+                        <Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+                          已入库 {a.note_count} 篇
+                        </Text>
+                      </Text>
                       {collecting === a.author_name ? (
                         <Text type="warning">抓取中…</Text>
                       ) : (

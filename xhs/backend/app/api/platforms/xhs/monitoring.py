@@ -130,6 +130,7 @@ def _matching_notes(db: Session, current_user: User, target: MonitoringTarget) -
         .where(
             Note.user_id == current_user.id,
             Note.platform == "xhs",
+            Note.deleted_at.is_(None),
         )
         .order_by(Note.created_at.desc(), Note.id.desc())
     ).all()

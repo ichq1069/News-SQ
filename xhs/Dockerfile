@@ -1,12 +1,12 @@
 # ==============================================================================
-# Spider_XHS Multi-Stage Dockerfile
+# 社群 SQ Multi-Stage Dockerfile
 # ==============================================================================
 # Stage 1: Build the frontend (React + Vite)
 # Stage 2: Build the Python application with pre-built frontend assets
 #
 # Usage:
-#   docker build -t spider-xhs .
-#   docker run -p 8000:8000 -v ./data:/app/data -v ./config:/app/config spider-xhs
+#   docker build -t sq-hub .
+#   docker run -p 8000:8000 -v ./data:/app/data -v ./config:/app/config sq-hub
 # ==============================================================================
 
 # ---------------------------------------------------------------------------

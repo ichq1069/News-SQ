@@ -14,7 +14,7 @@ client = TestClient(app)
 def test_health_endpoint_returns_ok():
     response = client.get("/api/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "spider-xhs"}
+    assert response.json() == {"status": "ok", "service": "sq-hub"}
 
 
 def test_platforms_endpoint_exposes_product_registry():
@@ -24,7 +24,10 @@ def test_platforms_endpoint_exposes_product_registry():
     assert payload["total"] == 6
     assert payload["items"][0]["id"] == "xhs"
     assert payload["items"][0]["enabled"] is True
-    assert payload["items"][1]["status"] == "coming_soon"
+    assert payload["items"][1]["id"] == "douyin"
+    assert payload["items"][1]["enabled"] is True
+    assert payload["items"][1]["status"] == "enabled"
+    assert payload["items"][2]["status"] == "coming_soon"
 
 
 def test_xhs_analytics_overview_requires_authentication(tmp_path):
@@ -43,7 +46,7 @@ def test_backend_foundation_modules_import():
     from backend.app.models import PlatformAccount, Note, Task, User
 
     settings = get_settings()
-    assert settings.app_name == "Spider_XHS"
+    assert settings.app_name == "社群 SQ"
     assert Base is not None
     assert User.__tablename__ == "users"
     assert PlatformAccount.__tablename__ == "platform_accounts"
@@ -3936,7 +3939,7 @@ def test_notes_library_delete_removes_owned_note_children_and_rejects_cross_user
             headers={"Authorization": f"Bearer {owner_token}"},
         )
         assert owner_response.status_code == 200
-        assert owner_response.json() == {"id": note_id, "status": "deleted"}
+        assert owner_response.json() == {"id": note_id, "status": "trashed"}
 
         detail_response = client.get(
             f"/api/notes/{note_id}",
@@ -3944,13 +3947,38 @@ def test_notes_library_delete_removes_owned_note_children_and_rejects_cross_user
         )
         assert detail_response.status_code == 404
 
+        trash_response = client.get(
+            "/api/trash?kind=note",
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert trash_response.status_code == 200
+        assert any(item["id"] == note_id for item in trash_response.json()["items"])
+
+        db = next(app.dependency_overrides[get_db]())
+        try:
+            kept_note = db.get(Note, note_id)
+            assert kept_note is not None
+            assert kept_note.deleted_at is not None
+            kept_asset = db.query(NoteAsset).filter(NoteAsset.note_id == note_id).first()
+            assert kept_asset is not None
+            assert kept_asset.deleted_at is not None
+            assert db.query(NoteComment).filter(NoteComment.note_id == note_id).count() == 1
+            assert db.execute(select(note_tags).where(note_tags.c.note_id == note_id)).first() is not None
+            assert db.query(AiDraft).filter(AiDraft.source_note_id == note_id).count() == 0
+        finally:
+            db.close()
+
+        purge_response = client.delete(
+            f"/api/trash/note/{note_id}",
+            headers={"Authorization": f"Bearer {owner_token}"},
+        )
+        assert purge_response.status_code == 200
+        assert purge_response.json()["status"] == "purged"
+
         db = next(app.dependency_overrides[get_db]())
         try:
             assert db.get(Note, note_id) is None
             assert db.query(NoteAsset).filter(NoteAsset.note_id == note_id).count() == 0
-            assert db.query(NoteComment).filter(NoteComment.note_id == note_id).count() == 0
-            assert db.execute(select(note_tags).where(note_tags.c.note_id == note_id)).first() is None
-            assert db.query(AiDraft).filter(AiDraft.source_note_id == note_id).count() == 0
         finally:
             db.close()
     finally:
@@ -6461,3 +6489,390 @@ def test_run_monitoring_refresh_for_all_users_refreshes_active_targets(tmp_path)
             db.close()
     finally:
         app.dependency_overrides.pop(db_dependency, None)
+
+
+class FakeXhsUserNotesPageAdapter:
+    calls = []
+
+    def __init__(self, cookies):
+        self.cookies = cookies
+
+    def get_user_notes_page(self, user_url, cursor=""):
+        self.__class__.calls.append({"user_url": user_url, "cursor": cursor})
+        return True, "", {
+            "data": {
+                "user": {"notes_count": 88},
+                "notes": [
+                    {
+                        "id": "hn-001",
+                        "note_card": {
+                            "type": "normal",
+                            "display_title": "主页笔记一",
+                            "user": {"user_id": "u-88", "nickname": "主页作者", "avatar": "https://a/av.png"},
+                            "cover": {"url": "https://a/c1.jpg"},
+                        },
+                    }
+                ],
+                "cursor": "cursor-2",
+                "has_more": True,
+            }
+        }
+
+    def get_user_total_notes(self, user_url):
+        return 88
+
+
+def test_tracked_user_home_total_columns_are_nullable():
+    home_total_col = _tracked_user_column("home_total")
+    home_total_at_col = _tracked_user_column("home_total_at")
+    assert home_total_col.nullable is True
+    assert home_total_at_col.nullable is True
+
+
+def _tracked_user_column(name: str):
+    from backend.app.models import TrackedUser
+
+    return TrackedUser.__table__.c[name]
+
+
+def test_user_notes_page_returns_home_total_and_caches_tracked_user(tmp_path):
+    from backend.app.api.platforms.xhs.pc import get_xhs_pc_api_adapter_factory
+    from backend.app.core.database import get_db
+    from backend.app.models import Note, TrackedUser
+
+    db_dependency, access_token, account_id = _create_pc_account_with_cookie(tmp_path, "home-total-owner")
+    db = next(app.dependency_overrides[get_db]())
+    try:
+        db.add(Note(user_id=1, platform="xhs", platform_account_id=account_id, note_id="exist-1", author_name="主页作者", author_id="u-88"))
+        db.add(TrackedUser(user_id=1, author_name="主页作者", author_id="u-88"))
+        db.commit()
+    finally:
+        db.close()
+    FakeXhsUserNotesPageAdapter.calls = []
+    app.dependency_overrides[get_xhs_pc_api_adapter_factory] = lambda: FakeXhsUserNotesPageAdapter
+    try:
+        response = client.post(
+            "/api/xhs/crawl/user-notes-page",
+            headers={"Authorization": f"Bearer {access_token}"},
+            json={"account_id": account_id, "user_url": "https://www.xiaohongshu.com/user/profile/u-88?xsec_token=t"},
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["home_note_total"] == 88
+        assert payload["result_count"] == 1
+        db = next(app.dependency_overrides[get_db]())
+        try:
+            tracked = db.query(TrackedUser).filter(TrackedUser.user_id == 1).first()
+            assert tracked.home_total == 88
+            assert tracked.home_total_at is not None
+        finally:
+            db.close()
+    finally:
+        app.dependency_overrides.pop(get_xhs_pc_api_adapter_factory, None)
+        app.dependency_overrides.pop(db_dependency, None)
+
+
+def test_user_notes_import_validates_bounds_and_dedupes(tmp_path):
+    from backend.app.core.database import get_db
+    from backend.app.models import Note
+
+    db_dependency, access_token, account_id = _create_pc_account_with_cookie(tmp_path, "import-owner")
+    auth_headers = {"Authorization": f"Bearer {access_token}"}
+
+    empty = client.post(
+        "/api/xhs/crawl/user-notes/import",
+        headers=auth_headers,
+        json={"account_id": account_id, "items": []},
+    )
+    assert empty.status_code == 422
+
+    too_many = client.post(
+        "/api/xhs/crawl/user-notes/import",
+        headers=auth_headers,
+        json={"account_id": account_id, "items": [{"note_id": f"n{i}"} for i in range(201)]},
+    )
+    assert too_many.status_code == 422
+
+    item = {
+        "note_id": "imp-001",
+        "note_url": "https://www.xiaohongshu.com/explore/imp-001",
+        "title": "导入笔记",
+        "content": "内容",
+        "author_id": "u-1",
+        "author_name": "导入作者",
+        "cover_url": "",
+        "image_urls": [],
+    }
+    first = client.post(
+        "/api/xhs/crawl/user-notes/import",
+        headers=auth_headers,
+        json={"account_id": account_id, "items": [item]},
+    )
+    assert first.status_code == 200
+    assert first.json() == {"created": 1, "skipped": 0, "failed": 0, "errors": []}
+
+    second = client.post(
+        "/api/xhs/crawl/user-notes/import",
+        headers=auth_headers,
+        json={"account_id": account_id, "items": [item]},
+    )
+    assert second.status_code == 200
+    assert second.json()["created"] == 0
+    assert second.json()["skipped"] == 1
+
+    db = next(app.dependency_overrides[get_db]())
+    try:
+        count = db.query(Note).filter(Note.user_id == 1, Note.note_id == "imp-001").count()
+        assert count == 1
+    finally:
+        db.close()
+        app.dependency_overrides.pop(db_dependency, None)
+
+
+def test_user_hall_returns_home_total_nullable(tmp_path):
+    from backend.app.core.database import get_db
+    from backend.app.models import Note, TrackedUser
+
+    db_dependency, access_token, account_id = _create_pc_account_with_cookie(tmp_path, "hall-owner")
+    db = next(app.dependency_overrides[get_db]())
+    try:
+        db.add(Note(user_id=1, platform="xhs", platform_account_id=account_id, note_id="h-1", author_name="有总数作者", author_id="u-9"))
+        db.add(Note(user_id=1, platform="xhs", platform_account_id=account_id, note_id="h-2", author_name="无总数作者", author_id="u-10"))
+        db.add(TrackedUser(user_id=1, author_name="有总数作者", author_id="u-9", home_total=42))
+        db.commit()
+    finally:
+        db.close()
+    try:
+        response = client.get("/api/notes/user-hall", headers={"Authorization": f"Bearer {access_token}"})
+        assert response.status_code == 200
+        items = {row["author_name"]: row for row in response.json()["items"]}
+        assert items["有总数作者"]["home_total"] == 42
+        assert items["有总数作者"]["note_count"] == 1
+        assert items["无总数作者"]["home_total"] is None
+    finally:
+        app.dependency_overrides.pop(db_dependency, None)
+
+
+class FakePagedUserNotesAdapter:
+    """按 cursor 返回不同页：pages[cursor] = (notes_raw, next_cursor, has_more)."""
+
+    pages: dict = {}
+    calls: list = []
+
+    def __init__(self, cookies):
+        self.cookies = cookies
+
+    def get_user_notes_page(self, user_url, cursor=""):
+        self.__class__.calls.append({"user_url": user_url, "cursor": cursor})
+        raw, next_cursor, has_more = self.__class__.pages.get(cursor, ([], "", False))
+        return True, "", {
+            "data": {
+                "user": {"notes_count": 9},
+                "notes": raw,
+                "cursor": next_cursor,
+                "has_more": has_more,
+            }
+        }
+
+    def get_user_total_notes(self, user_url):
+        return 9
+
+
+def _raw_note(note_id: str, title: str) -> dict:
+    return {
+        "id": note_id,
+        "note_card": {
+            "type": "normal",
+            "display_title": title,
+            "user": {"user_id": "u-p", "nickname": "分页作者", "avatar": "https://a/av.png"},
+            "cover": {"url": "https://a/c.jpg"},
+        },
+    }
+
+
+def test_ignored_notes_idempotent_list_and_unignore(tmp_path):
+    db_dependency, access_token, account_id = _create_pc_account_with_cookie(tmp_path, "ignore-owner")
+    headers = {"Authorization": f"Bearer {access_token}"}
+    try:
+        for _ in range(2):
+            r = client.post(
+                "/api/xhs/crawl/ignored-notes",
+                headers=headers,
+                json={"note_id": "ig-1"},
+            )
+            assert r.status_code == 200
+            assert r.json()["ignored"] is True
+
+        listing = client.get("/api/xhs/crawl/ignored-notes", headers=headers)
+        assert listing.status_code == 200
+        payload = listing.json()
+        assert payload["total"] == 1
+        assert payload["items"][0]["note_id"] == "ig-1"
+        assert payload["items"][0]["in_library"] is False
+
+        removed = client.delete("/api/xhs/crawl/ignored-notes/ig-1", headers=headers)
+        assert removed.status_code == 200
+        assert removed.json()["ignored"] is False
+
+        listing = client.get("/api/xhs/crawl/ignored-notes", headers=headers)
+        assert listing.json()["total"] == 0
+
+        again = client.delete("/api/xhs/crawl/ignored-notes/ig-1", headers=headers)
+        assert again.status_code == 200
+    finally:
+        app.dependency_overrides.pop(db_dependency, None)
+
+
+def test_user_notes_page_filters_library_ignored_and_refetches(tmp_path):
+    from backend.app.api.platforms.xhs.pc import get_xhs_pc_api_adapter_factory
+    from backend.app.core.database import get_db
+    from backend.app.models import Note
+
+    db_dependency, access_token, account_id = _create_pc_account_with_cookie(tmp_path, "filter-owner")
+    db = next(app.dependency_overrides[get_db]())
+    try:
+        db.add(Note(user_id=1, platform="xhs", platform_account_id=account_id, note_id="in-lib-1", author_name="分页作者"))
+        db.commit()
+    finally:
+        db.close()
+    headers = {"Authorization": f"Bearer {access_token}"}
+    client.post("/api/xhs/crawl/ignored-notes", headers=headers, json={"note_id": "ig-1"})
+
+    FakePagedUserNotesAdapter.calls = []
+    FakePagedUserNotesAdapter.pages = {
+        "": ([_raw_note("in-lib-1", "已入库"), _raw_note("ig-1", "已忽略")], "c2", True),
+        "c2": ([_raw_note("new-1", "新笔记"), _raw_note("in-lib-1", "已入库再遇")], "c3", True),
+    }
+    app.dependency_overrides[get_xhs_pc_api_adapter_factory] = lambda: FakePagedUserNotesAdapter
+    try:
+        r = client.post(
+            "/api/xhs/crawl/user-notes-page",
+            headers=headers,
+            json={"account_id": account_id, "user_url": "https://www.xiaohongshu.com/user/profile/u-p"},
+        )
+        assert r.status_code == 200
+        payload = r.json()
+        ids = [i["note_id"] for i in payload["items"]]
+        assert ids == ["new-1"]
+        assert payload["result_count"] == 1
+        assert payload["skipped_in_library"] == 2
+        assert payload["skipped_ignored"] == 1
+        assert payload["has_more"] is True
+        assert payload["next_cursor"] == "c3"
+        assert [c["cursor"] for c in FakePagedUserNotesAdapter.calls] == ["", "c2"]
+        assert payload["home_note_total"] == 9
+    finally:
+        app.dependency_overrides.pop(get_xhs_pc_api_adapter_factory, None)
+        app.dependency_overrides.pop(db_dependency, None)
+
+
+def test_autotrack_switch_and_account_permission(tmp_path):
+    db_dependency, access_token, account_id = _create_pc_account_with_cookie(tmp_path, "autotrack-owner")
+    headers = {"Authorization": f"Bearer {access_token}"}
+    try:
+        bad = client.post(
+            "/api/notes/user-hall/auto-track",
+            headers=headers,
+            json={"author_name": "追踪作者", "enabled": True, "account_id": 99999},
+        )
+        assert bad.status_code == 403
+
+        on = client.post(
+            "/api/notes/user-hall/auto-track",
+            headers=headers,
+            json={"author_name": "追踪作者", "enabled": True, "account_id": account_id},
+        )
+        assert on.status_code == 200
+        assert on.json()["auto_track"] is True
+        assert on.json()["auto_track_account_id"] == account_id
+
+        hall = client.get("/api/notes/user-hall?q=追踪作者", headers=headers)
+        hit = [x for x in hall.json()["items"] if x["author_name"] == "追踪作者"]
+        assert hit and hit[0]["auto_track"] is True
+
+        off = client.post(
+            "/api/notes/user-hall/auto-track",
+            headers=headers,
+            json={"author_name": "追踪作者", "enabled": False},
+        )
+        assert off.status_code == 200
+        assert off.json()["auto_track"] is False
+    finally:
+        app.dependency_overrides.pop(db_dependency, None)
+
+
+def test_author_autotrack_service_picks_up_and_records_errors(tmp_path, monkeypatch):
+    from backend.app.core.database import Base
+    from backend.app.core.security import encrypt_text
+    from backend.app.models import AccountCookieVersion, Note, PlatformAccount, TrackedUser, User
+    from backend.app.services import author_autotrack_service as svc
+
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'autotrack.db'}", connect_args={"check_same_thread": False}
+    )
+    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    db = TestingSessionLocal()
+    try:
+        user = User(username="autotrack-user", password_hash="x")
+        db.add(user)
+        db.flush()
+        account = PlatformAccount(
+            user_id=user.id,
+            platform="xhs",
+            sub_type="pc",
+            external_user_id="auto-acc",
+            nickname="抓取账号",
+            status="active",
+        )
+        db.add(account)
+        db.flush()
+        db.add(
+            AccountCookieVersion(
+                platform_account_id=account.id,
+                encrypted_cookies=encrypt_text('{"a1":"a1","web_session":"s"}'),
+            )
+        )
+        db.add(
+            TrackedUser(
+                user_id=user.id,
+                author_name="可抓作者",
+                author_id="u-auto",
+                auto_track=1,
+                auto_track_account_id=account.id,
+            )
+        )
+        db.add(TrackedUser(user_id=user.id, author_name="缺ID作者", author_id="", auto_track=1))
+        db.commit()
+        user_id = user.id
+    finally:
+        db.close()
+
+    FakePagedUserNotesAdapter.calls = []
+    FakePagedUserNotesAdapter.pages = {
+        "": ([_raw_note("auto-new-1", "自动新笔记")], "", False),
+    }
+    monkeypatch.setattr(svc, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(svc, "get_xhs_pc_api_adapter_factory", lambda: FakePagedUserNotesAdapter)
+
+    handled = svc.check_due_authors()
+    assert handled == 2
+
+    db = TestingSessionLocal()
+    try:
+        notes = db.scalars(select(Note).where(Note.user_id == user_id)).all()
+        assert [n.note_id for n in notes] == ["auto-new-1"]
+        ok = db.scalars(
+            select(TrackedUser).where(TrackedUser.author_name == "可抓作者")
+        ).first()
+        assert ok.last_auto_error == ""
+        assert ok.last_auto_pickup_at is not None
+        assert ok.home_total == 9
+        missing = db.scalars(
+            select(TrackedUser).where(TrackedUser.author_name == "缺ID作者")
+        ).first()
+        assert missing.last_auto_error
+        assert missing.auto_track == 1
+    finally:
+        db.close()

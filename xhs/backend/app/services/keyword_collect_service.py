@@ -5,10 +5,12 @@ from typing import Optional
 from apscheduler.schedulers.background import BackgroundScheduler
 from loguru import logger
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from backend.app.core.database import SessionLocal
 from backend.app.core.time import shanghai_now
 from backend.app.models import KeywordCollectRun, KeywordCollectTask, Note, PlatformAccount
+from backend.app.services.url_clean import clean_media_url
 
 
 def _normalize_item(raw: dict) -> dict:
@@ -39,15 +41,15 @@ def _normalize_item(raw: dict) -> dict:
                     first = img["info_list"][0] if isinstance(img["info_list"][0], dict) else {}
                     url = first.get("url", "")
                 if url:
-                    images.append(str(url))
+                    images.append(clean_media_url(str(url)))
             elif isinstance(img, str):
-                images.append(img)
+                images.append(clean_media_url(img))
     return {
         "note_id": note_id,
         "title": str(display)[:200],
         "content": str(raw.get("desc") or raw.get("content") or "")[:2000],
         "author_name": str(user.get("nickname") or user.get("nick_name") or raw.get("author_name") or ""),
-        "cover_url": str(cover.get("url_default") or cover.get("url") or ""),
+        "cover_url": clean_media_url(str(cover.get("url_default") or cover.get("url") or "")),
         "video_url": "",
         "image_urls": images,
         "note_url": f"https://www.xiaohongshu.com/explore/{note_id}" if note_id else "",
@@ -122,6 +124,7 @@ def run_keyword_task_once(task_id: int) -> dict:
                             select(Note).where(
                                 Note.user_id == task.user_id,
                                 Note.note_id == nid,
+                                Note.deleted_at.is_(None),
                             )
                         ).first()
                         if existing is not None:
@@ -136,6 +139,7 @@ def run_keyword_task_once(task_id: int) -> dict:
                                 title=note.get("title", ""),
                                 content=note.get("content", ""),
                                 author_name=note.get("author_name", ""),
+                                source="keyword",
                                 raw_json=note.get("raw") or {},
                             )
                             db.add(n)
@@ -153,6 +157,9 @@ def run_keyword_task_once(task_id: int) -> dict:
                                 logger.warning(f"keyword enqueue storage failed: {enq_exc}")
                                 db.rollback()
                             added += 1
+                        except IntegrityError:
+                            db.rollback()
+                            skipped += 1
                         except Exception as exc:
                             db.rollback()
                             logger.warning(f"keyword {keyword} save note failed: {exc}")

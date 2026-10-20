@@ -3,11 +3,13 @@ from __future__ import annotations
 from typing import Any
 
 from backend.app.adapters.xhs.request_env import direct_xhs_request_env
+from backend.app.services import crawl_guard
 
 
 class XhsPcApiAdapter:
     def __init__(self, cookies: str) -> None:
         self.cookies = cookies
+        self._guard_key = crawl_guard.key_for_cookie("xhs", cookies)
 
     def _api(self):
         from apis.xhs_pc_apis import XHS_Apis
@@ -27,6 +29,7 @@ class XhsPcApiAdapter:
         pos_distance: int = 0,
         geo: str = "",
     ) -> Any:
+        crawl_guard.pace("xhs", self._guard_key)
         with direct_xhs_request_env():
             return self._api().search_note(
                 query=keyword,
@@ -40,14 +43,17 @@ class XhsPcApiAdapter:
             )
 
     def get_note_info(self, url: str) -> Any:
+        crawl_guard.pace("xhs", self._guard_key)
         with direct_xhs_request_env():
             return self._api().get_note_info(url=url)
 
     def get_note_comments(self, note_url: str) -> Any:
+        crawl_guard.pace("xhs", self._guard_key)
         with direct_xhs_request_env():
             return self._api().get_note_all_comment(url=note_url)
 
     def get_user_notes(self, user_url: str) -> Any:
+        crawl_guard.pace("xhs", self._guard_key)
         with direct_xhs_request_env():
             return self._api().get_user_all_notes(user_url=user_url)
 
@@ -63,6 +69,7 @@ class XhsPcApiAdapter:
         query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
         xsec_token = (query.get("xsec_token") or [""])[-1]
         xsec_source = (query.get("xsec_source") or ["pc_search"])[-1] or "pc_search"
+        crawl_guard.pace("xhs", self._guard_key)
         with direct_xhs_request_env():
             return self._api().get_user_note_info(
                 user_id=user_id,
@@ -70,6 +77,27 @@ class XhsPcApiAdapter:
                 xsec_token=xsec_token,
                 xsec_source=xsec_source,
             )
+
+    def get_user_total_notes(self, user_url: str) -> int | None:
+        """Fetch the author's total posted notes count (data.posted via user/otherinfo)."""
+        import urllib.parse
+
+        parsed = urllib.parse.urlparse(user_url)
+        path_parts = [part for part in parsed.path.split("/") if part]
+        if not path_parts:
+            return None
+        user_id = path_parts[-1]
+        crawl_guard.pace("xhs", self._guard_key)
+        with direct_xhs_request_env():
+            success, _message, res_json = self._api().get_user_info(user_id)
+        if not success or not isinstance(res_json, dict):
+            return None
+        data = res_json.get("data") if isinstance(res_json.get("data"), dict) else {}
+        posted = data.get("posted")
+        try:
+            return int(posted) if posted is not None else None
+        except (TypeError, ValueError):
+            return None
 
     def get_self_info(self) -> Any:
         with direct_xhs_request_env():

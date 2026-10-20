@@ -64,20 +64,15 @@ def download_asset_to_local(url: str, user_id: int, asset_type: str) -> str | No
 
 
 def _http_download(url: str, user_id: int, asset_type: str) -> str | None:
-    import requests
+    from backend.app.services.asset_downloader import download_asset_to_local
 
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
-        "Referer": "https://www.xiaohongshu.com/",
-    }
-    timeout = 600 if asset_type == "video" else 30
-    resp = requests.get(url, timeout=timeout, headers=headers, allow_redirects=True)
-    resp.raise_for_status()
-    content = resp.content
-    if len(content) < 100:
-        return None
-    return save_media_bytes(content, url, user_id, asset_type, resp.headers.get("content-type", ""))
+    return download_asset_to_local(
+        url,
+        user_id,
+        asset_type,
+        extra_headers={"Referer": "https://www.xiaohongshu.com/"},
+        platform="xhs",
+    )
 
 
 def fetch_bytes_via_browser(url: str, timeout: int = 60) -> bytes | None:

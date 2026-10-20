@@ -2,11 +2,11 @@ version: "3.8"
 
 services:
   # --------------------------------------------------------------------------
-  # Spider_XHS Application
+  # 社群 SQ Application
   # --------------------------------------------------------------------------
   app:
     build: .
-    container_name: spider-xhs
+    container_name: sq-hub
     ports:
       - "8000:8000"
     volumes:

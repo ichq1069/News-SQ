@@ -3,19 +3,20 @@ import {
   CloseCircleOutlined,
   CloudDownloadOutlined,
   CommentOutlined,
+  DatabaseOutlined,
   FileExcelOutlined,
   LinkOutlined,
   LoadingOutlined,
   ReloadOutlined,
   SearchOutlined,
 } from "@ant-design/icons";
-import { Alert, Button, Card, Checkbox, Col, Empty, Form, Input, InputNumber, Row, Select, Space, Spin, Table, Tag, Typography } from "antd";
+import { Alert, Button, Card, Checkbox, Col, Empty, Form, Input, InputNumber, message, Row, Select, Space, Spin, Table, Tag, Typography } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { crawlXhsDataStream, fetchAccounts } from "../../../lib/api";
-import type { PlatformAccount, XhsDataCrawlItem, XhsDataCrawlMode } from "../../../types";
+import { crawlXhsDataStream, fetchAccounts, saveXhsCrawlResult } from "../../../lib/api";
+import type { PlatformAccount, XhsDataCrawlItem, XhsDataCrawlMode, XhsSearchNote } from "../../../types";
 
 const { Title, Text } = Typography;
 
@@ -178,6 +179,8 @@ export function XhsCrawlerPage() {
   const [isLoadingAccounts, setIsLoadingAccounts] = useState(true);
   const [isRunning, setIsRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [savingNotes, setSavingNotes] = useState<Set<string>>(new Set());
+  const [savedNotes, setSavedNotes] = useState<Set<string>>(new Set());
 
   const pcAccounts = useMemo(() => accounts.filter((a) => a.platform === "xhs" && a.sub_type === "pc"), [accounts]);
 
@@ -223,6 +226,22 @@ export function XhsCrawlerPage() {
     finally { setIsRunning(false); }
   }
 
+  async function handleSaveResult(note: XhsSearchNote) {
+    if (!selectedAccountId || !note?.note_id) return;
+    const noteId = note.note_id;
+    setSavingNotes((prev) => new Set(prev).add(noteId));
+    try {
+      const r = await saveXhsCrawlResult(selectedAccountId, note);
+      setSavedNotes((prev) => new Set(prev).add(noteId));
+      if (r.already) message.info(`《${note.title || noteId}》已在内容库`);
+      else message.success(`已入库《${note.title || noteId}》`);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "入库失败");
+    } finally {
+      setSavingNotes((prev) => { const next = new Set(prev); next.delete(noteId); return next; });
+    }
+  }
+
   useEffect(() => { void loadAccounts(); }, []);
 
   const noPcAccount = !isLoadingAccounts && pcAccounts.length === 0;
@@ -240,6 +259,26 @@ export function XhsCrawlerPage() {
     { title: "互动", key: "engagement", width: 180, render: (_, item) => item.note ? <Text type="secondary" style={{ fontSize: 12 }}>赞{item.note.likes} 藏{item.note.collects} 评{item.note.comments}</Text> : "-" },
     { title: "评论", key: "comments", width: 80, render: (_, item) => <Space size={4}><CommentOutlined />{item.comment_count}</Space> },
     { title: "错误", dataIndex: "error", ellipsis: true, render: (err: string) => err ? <Text type="danger" style={{ fontSize: 12 }}>{err}</Text> : "-" },
+    {
+      title: "操作", key: "action", width: 110,
+      render: (_, item) => {
+        if (item.status === "failed" || !item.note?.note_id) return <Text type="secondary">-</Text>;
+        const noteId = item.note.note_id;
+        const saving = savingNotes.has(noteId);
+        const saved = savedNotes.has(noteId);
+        return (
+          <Button
+            size="small"
+            icon={saving ? <LoadingOutlined /> : <DatabaseOutlined />}
+            loading={saving}
+            disabled={saved}
+            onClick={() => void handleSaveResult(item.note!)}
+          >
+            {saved ? "已入库" : "入库"}
+          </Button>
+        );
+      },
+    },
   ];
 
   return (

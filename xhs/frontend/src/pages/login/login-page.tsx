@@ -142,7 +142,7 @@ export function LoginPage() {
                   display: "block",
                 }}
               >
-                Spider_XHS
+                社群 SQ
               </Text>
               <Text strong style={{ fontSize: 14 }}>
                 Operations OS
@@ -158,7 +158,7 @@ export function LoginPage() {
               lineHeight: 1.4,
             }}
           >
-            小红书运营，从抓取到发布一屏推进。
+            社群运营，从抓取到发布一屏推进。
           </Title>
           <Paragraph
             type="secondary"
@@ -322,7 +322,7 @@ export function LoginPage() {
               }}
             >
               {mode === "login"
-                ? "登录后选择小红书工作区开始运营。"
+                ? "登录后选择工作区开始运营。"
                 : "注册后会自动进入平台选择页。"}
             </Text>
           </Card>

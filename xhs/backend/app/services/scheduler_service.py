@@ -401,6 +401,7 @@ def _matching_notes_for_target(db: Session, target: MonitoringTarget, platform: 
         .where(
             Note.user_id == target.user_id,
             Note.platform == platform,
+            Note.deleted_at.is_(None),
         )
         .order_by(Note.created_at.desc(), Note.id.desc())
     ).all()
@@ -701,6 +702,12 @@ def _check_single_account(db: Session, account: PlatformAccount, now: datetime) 
     from backend.app.adapters.xhs.pc_login_adapter import XhsPcLoginAdapter
     from backend.app.adapters.xhs.creator_login_adapter import XhsCreatorLoginAdapter
     from backend.app.services.account_service import decode_cookie_text
+    from backend.app.services.cookie_health import (
+        CONSECUTIVE_FAIL_THRESHOLD,
+        is_auth_failure,
+        register_transient_failure,
+        reset_failures,
+    )
 
     cookie_version = db.scalars(
         select(AccountCookieVersion)
@@ -708,24 +715,36 @@ def _check_single_account(db: Session, account: PlatformAccount, now: datetime) 
         .order_by(AccountCookieVersion.created_at.desc())
     ).first()
     if cookie_version is None:
+        old_status = account.status
         account.status = "expired"
         account.status_message = "No stored cookie version"
         account.updated_at = now
-        return "expired"
+        return old_status
 
     adapter = XhsCreatorLoginAdapter() if account.sub_type == "creator" else XhsPcLoginAdapter()
     try:
         cookies_text = decrypt_text(cookie_version.encrypted_cookies)
         adapter.get_user_info(decode_cookie_text(cookies_text))
         old_status = account.status
+        reset_failures(account.id)
         account.status = "active"
         account.status_message = ""
         account.updated_at = now
         return old_status
     except Exception as exc:
         old_status = account.status
-        account.status = "expired"
-        account.status_message = str(exc)
+        if is_auth_failure(exc):
+            reset_failures(account.id)
+            account.status = "expired"
+            account.status_message = str(exc)
+        else:
+            # 瞬时故障（网络/风控/接口抖动）不直接判过期；连续多次失败才确认失效
+            fails = register_transient_failure(account.id)
+            if fails >= CONSECUTIVE_FAIL_THRESHOLD:
+                account.status = "expired"
+                account.status_message = f"连续 {fails} 次健康检查失败，判定失效: {exc}"
+            else:
+                account.status_message = f"健康检查失败(第 {fails} 次，暂不判过期): {exc}"
         account.updated_at = now
         return old_status
 

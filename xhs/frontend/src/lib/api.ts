@@ -20,6 +20,7 @@ import type {
   BatchCreateDraftsResponse,
   BatchTagNotesPayload,
   BatchTagNotesResponse,
+  CleanupResult,
   ComposeImagePayload,
   CreateDraftPayload,
   DashboardOverview,
@@ -33,6 +34,12 @@ import type {
   GenerateTagsPayload,
   GenerateTitlePayload,
   ImageUtilityFile,
+  InsCrawlJob,
+  XCrawlJob,
+  XPreviewResult,
+  XSetting,
+  InsPreviewResult,
+  InsSetting,
   KeywordGroup,
   KeywordGroupDetail,
   KeywordGroupPayload,
@@ -65,6 +72,10 @@ import type {
   SaveNotesResponse,
   SendDraftToPublishPayload,
   Tag,
+  HubAsset,
+  HubNote,
+  TrashAssetItem,
+  TrashNoteItem,
   UserImageFile,
   TagPayload,
   TaskRecord,
@@ -77,6 +88,11 @@ import type {
   XhsQrLoginSession,
   DownloadJobRecord,
   PushRecord,
+  AdminAsset,
+  AdminNote,
+  AdminNoteDetail,
+  AdminOverview,
+  AdminUserSummary,
   UserHallAuthor,
   KeywordCollectTask,
   KeywordCollectTaskPayload,
@@ -218,6 +234,24 @@ export async function fetchXhsOverview(): Promise<DashboardOverview> {
   return response.data;
 }
 
+export type DouyinOverview = {
+  platform: string;
+  today_crawls: number;
+  saved_notes: number;
+  video_count: number;
+  image_count: number;
+  healthy_accounts: number;
+  at_risk_accounts: number;
+  total_engagement: number;
+  top_authors: { author_name: string; note_count: number }[];
+  recent_activity: { type: string; title: string; status: string }[];
+};
+
+export async function fetchDouyinOverview(): Promise<DouyinOverview> {
+  const response = await http.get<DouyinOverview>("/douyin/analytics/overview");
+  return response.data;
+}
+
 export async function fetchXhsTopContent(): Promise<{ items: AnalyticsTopContent[] }> {
   const response = await http.get<{ items: AnalyticsTopContent[] }>("/xhs/analytics/top-content");
   return response.data;
@@ -327,6 +361,70 @@ export async function fetchSavedNoteComments(noteId: number, page = 1): Promise<
 
 export async function deleteSavedNote(noteId: number): Promise<{ id: number; status: string }> {
   const response = await http.delete<{ id: number; status: string }>(`/notes/${noteId}`);
+  return response.data;
+}
+
+export async function fetchTrash(
+  kind: "note" | "asset",
+  params?: { page?: number; page_size?: number; platform?: string }
+): Promise<Paginated<TrashNoteItem | TrashAssetItem>> {
+  const response = await http.get<Paginated<TrashNoteItem | TrashAssetItem>>("/trash", {
+    params: { kind, ...params }
+  });
+  return response.data;
+}
+
+export async function restoreTrashNote(noteId: number): Promise<{ id: number; status: string }> {
+  const response = await http.post<{ id: number; status: string }>(`/trash/note/${noteId}/restore`);
+  return response.data;
+}
+
+export async function restoreTrashAsset(assetId: number): Promise<{ id: number; status: string }> {
+  const response = await http.post<{ id: number; status: string }>(`/trash/asset/${assetId}/restore`);
+  return response.data;
+}
+
+export async function purgeTrashNote(noteId: number): Promise<{ id: number; status: string; result: CleanupResult }> {
+  const response = await http.delete<{ id: number; status: string; result: CleanupResult }>(`/trash/note/${noteId}`);
+  return response.data;
+}
+
+export async function purgeTrashAsset(assetId: number): Promise<{ id: number; status: string; result: CleanupResult }> {
+  const response = await http.delete<{ id: number; status: string; result: CleanupResult }>(`/trash/asset/${assetId}`);
+  return response.data;
+}
+
+export async function clearTrash(): Promise<{
+  succeeded: number;
+  failed: number;
+  reasons: string[];
+  cleared_at: string;
+}> {
+  const response = await http.post<{ succeeded: number; failed: number; reasons: string[]; cleared_at: string }>(
+    "/trash/clear"
+  );
+  return response.data;
+}
+
+export async function fetchHubAssets(params?: {
+  page?: number;
+  page_size?: number;
+  platform?: string;
+  asset_type?: string;
+  cloud_marked?: boolean;
+  stb_pushed?: boolean;
+}): Promise<Paginated<HubAsset>> {
+  const response = await http.get<Paginated<HubAsset>>("/hub/assets", { params });
+  return response.data;
+}
+
+export async function fetchHubNotes(params?: {
+  page?: number;
+  page_size?: number;
+  platform?: string;
+  q?: string;
+}): Promise<Paginated<HubNote>> {
+  const response = await http.get<Paginated<HubNote>>("/hub/notes", { params });
   return response.data;
 }
 
@@ -442,6 +540,14 @@ export async function crawlXhsDataStream(
     }
   }
   return result;
+}
+
+export async function saveXhsCrawlResult(
+  accountId: number,
+  note: XhsSearchNote,
+): Promise<{ saved: number; already: boolean; note_id: string }> {
+  const response = await http.post("/xhs/crawl/save-result", { account_id: accountId, note });
+  return response.data;
 }
 
 export async function fetchXhsNoteDetail(payload: { account_id: number; url: string }): Promise<XhsSearchNote> {
@@ -893,17 +999,17 @@ export async function pushNotesToStb(payload: {
   album_name?: string;
   album_id?: string;
 }): Promise<{ pushed: number; skipped: number; failed: number; album_id: string; notes_count: number }> {
-  const response = await http.post("/xhs/crawl/push-notes", payload);
+  const response = await http.post("/xhs/crawl/push-notes", payload, { timeout: 300000 });
   return response.data;
 }
 
-export async function fetchDownloadJobs(params?: { page?: number; page_size?: number; status?: string }): Promise<Paginated<DownloadJobRecord>> {
+export async function fetchDownloadJobs(params?: { page?: number; page_size?: number; status?: string; platform?: string; source?: string }): Promise<Paginated<DownloadJobRecord>> {
   const r = await http.get("/notes/download-jobs", { params });
   return r.data;
 }
 
-export async function retryDownloadJob(jobId: number): Promise<{ ok: boolean; job_id: number }> {
-  const r = await http.post(`/notes/download-jobs/${jobId}/retry`);
+export async function retryDownloadJob(jobId: number, force = false): Promise<{ ok: boolean; job_id: number }> {
+  const r = await http.post(`/notes/download-jobs/${jobId}/retry`, null, { params: { force } });
   return r.data;
 }
 
@@ -941,12 +1047,25 @@ export async function refreshAssetUrl(assetId: number): Promise<{ ok: boolean; u
   return r.data;
 }
 
+export type AssetSourceKind = "dynamic" | "r2" | "tele";
+
+export async function resolveAssetSource(
+  assetId: number,
+  source: AssetSourceKind,
+): Promise<{ ok: boolean; url?: string; error?: string; source?: string; via?: string }> {
+  const r = await http.post<{ ok: boolean; url?: string; error?: string; source?: string; via?: string }>(
+    `/notes/assets/${assetId}/resolve-source`,
+    { source },
+  );
+  return r.data;
+}
+
 export async function fetchPushRecords(params?: { page?: number; page_size?: number }): Promise<Paginated<PushRecord>> {
   const r = await http.get("/notes/push-records", { params });
   return r.data;
 }
 
-export async function fetchUserHall(params?: { page?: number; page_size?: number; q?: string }): Promise<Paginated<UserHallAuthor>> {
+export async function fetchUserHall(params?: { page?: number; page_size?: number; q?: string; platform?: string }): Promise<Paginated<UserHallAuthor>> {
   const r = await http.get("/notes/user-hall", { params });
   return r.data;
 }
@@ -1033,6 +1152,53 @@ export async function collectAuthorToBlogger(payload: import("../types").Blogger
   return r.data;
 }
 
+export async function crawlUserNotesPage(payload: {
+  account_id: number;
+  user_url: string;
+  cursor?: string;
+}): Promise<import("../types").CrawlUserNotesPageResult> {
+  const r = await http.post("/xhs/crawl/user-notes-page", payload);
+  return r.data;
+}
+
+export async function importUserNotes(payload: {
+  account_id: number;
+  items: import("../types").XhsSearchNote[];
+}): Promise<import("../types").ImportUserNotesResult> {
+  const r = await http.post("/xhs/crawl/user-notes/import", payload);
+  return r.data;
+}
+
+export async function setUserHallAutoTrack(payload: {
+  author_name: string;
+  enabled: boolean;
+  account_id?: number;
+}): Promise<{
+  author_name: string;
+  auto_track: boolean;
+  auto_track_account_id: number | null;
+  last_auto_pickup_at: string | null;
+  last_auto_error: string;
+}> {
+  const r = await http.post("/notes/user-hall/auto-track", payload);
+  return r.data;
+}
+
+export async function fetchIgnoredNotes(params?: { page?: number; page_size?: number }): Promise<Paginated<import("../types").IgnoredNote>> {
+  const r = await http.get("/xhs/crawl/ignored-notes", { params });
+  return r.data;
+}
+
+export async function ignoreNote(noteId: string): Promise<{ note_id: string; ignored: boolean }> {
+  const r = await http.post("/xhs/crawl/ignored-notes", { note_id: noteId });
+  return r.data;
+}
+
+export async function unignoreNote(noteId: string): Promise<{ note_id: string; ignored: boolean }> {
+  const r = await http.delete(`/xhs/crawl/ignored-notes/${encodeURIComponent(noteId)}`);
+  return r.data;
+}
+
 export async function fetchApiLogs(params?: {
   page?: number;
   page_size?: number;
@@ -1058,7 +1224,15 @@ export async function resolveTelegramChat(chatId: string): Promise<{ id: string;
   return r.data;
 }
 
-export async function testTelegramConfig(): Promise<{ ok: boolean; bot?: string; chat?: string; error?: string; chat_error?: string }> {
+export async function testTelegramConfig(): Promise<{
+  ok: boolean;
+  bot?: string;
+  chat?: string;
+  chats?: Record<string, string>;
+  chat_errors?: Record<string, string>;
+  error?: string;
+  chat_error?: string;
+}> {
   const r = await http.post("/settings/telegram/test", {});
   return r.data;
 }
@@ -1092,4 +1266,492 @@ export async function fetchTelegramBatch(batchId: number, params?: { page?: numb
 export async function retryTelegramBatch(batchId: number): Promise<{ ok: boolean; batch_id?: number; error?: string }> {
   const r = await http.post(`/telegram-sync/batches/${batchId}/retry-failed`, {});
   return r.data;
+}
+
+export async function cancelTelegramBatch(batchId: number): Promise<{ ok: boolean; batch_id?: number; status?: string; error?: string }> {
+  const r = await http.post(`/telegram-sync/batches/${batchId}/cancel`, {});
+  return r.data;
+}
+
+// ---- Douyin platform ----
+
+export async function fetchDouyinAccounts(): Promise<import("../types").DouyinAccount[]> {
+  const r = await http.get("/douyin/accounts");
+  return r.data.items;
+}
+
+export async function createDouyinAccount(cookieString: string): Promise<import("../types").DouyinAccount> {
+  const r = await http.post("/douyin/accounts", { cookie_string: cookieString });
+  return r.data;
+}
+
+export async function deleteDouyinAccount(accountId: number): Promise<{ deleted: boolean; id: number }> {
+  const r = await http.delete(`/douyin/accounts/${accountId}`);
+  return r.data;
+}
+
+export async function testDouyinAccount(accountId: number): Promise<import("../types").DouyinAccount> {
+  const r = await http.post(`/douyin/accounts/${accountId}/test`, {});
+  return r.data;
+}
+
+export async function startDouyinQrLogin(): Promise<import("../types").DouyinQrStart> {
+  const r = await http.post("/douyin/login/qr", {});
+  return r.data;
+}
+
+export async function fetchDouyinQrStatus(sessionId: string): Promise<import("../types").DouyinQrStatus> {
+  const r = await http.get(`/douyin/login/qr/${sessionId}/status`);
+  return r.data;
+}
+
+export async function sendDouyinSms(phone: string): Promise<{ session_id: string }> {
+  const r = await http.post("/douyin/login/sms/send", { phone });
+  return r.data;
+}
+
+export async function loginDouyinSms(payload: { phone: string; code: string; session_id: string }): Promise<import("../types").DouyinAccount> {
+  const r = await http.post("/douyin/login/sms/login", payload);
+  return r.data;
+}
+
+export async function fetchDouyinUserWorks(payload: {
+  account_id: number;
+  user_url: string;
+  max_cursor?: string;
+  save?: boolean;
+}): Promise<import("../types").DouyinUserWorksResult> {
+  const r = await http.post("/douyin/crawl/user-works", payload);
+  return r.data;
+}
+
+export async function fetchDouyinWorkDetail(payload: { account_id: number; url: string }): Promise<import("../types").DouyinWorkRow> {
+  const r = await http.post("/douyin/crawl/work-detail", payload);
+  return r.data;
+}
+
+export async function resolveDouyinWorkMedia(payload: { account_id: number; url: string }): Promise<{ video_url: string; cover_url: string }> {
+  const r = await http.post("/douyin/crawl/work-media/resolve", payload);
+  return r.data;
+}
+
+export async function searchDouyinWorks(payload: {
+  account_id: number;
+  query: string;
+  offset?: string;
+  sort_type?: string;
+  publish_time?: string;
+  content_type?: string;
+}): Promise<import("../types").DouyinSearchResult> {
+  const r = await http.post("/douyin/works/search", payload);
+  return r.data;
+}
+
+export async function ingestDouyinWorks(payload: { account_id: number; rows: import("../types").DouyinWorkRow[] }): Promise<{
+  created: number;
+  skipped: number;
+  assets_failed: number;
+  note_ids: number[];
+}> {
+  const r = await http.post("/douyin/works/ingest", payload);
+  return r.data;
+}
+
+export async function fetchDouyinStoredWorks(params?: { page?: number; page_size?: number; work_type?: string }): Promise<{
+  items: import("../types").DouyinStoredWork[];
+  page: number;
+  page_size: number;
+  total: number;
+}> {
+  const r = await http.get("/douyin/works", { params });
+  return r.data;
+}
+
+// ---------- Weibo ----------
+
+export async function importWeiboAccount(cookieString: string): Promise<PlatformAccount> {
+  const response = await http.post<PlatformAccount>("/accounts/import-cookie", {
+    platform: "weibo",
+    cookie_string: cookieString,
+  });
+  return response.data;
+}
+
+export async function checkWeiboAccount(accountId: number): Promise<PlatformAccount> {
+  const response = await http.post<PlatformAccount>(`/accounts/${accountId}/check`, {});
+  return response.data;
+}
+
+export type WeiboUserPostsPayload = {
+  account_id: number;
+  uid: string;
+  page?: number;
+  since_id?: string;
+  save?: boolean;
+};
+
+export async function weiboUserPosts(payload: WeiboUserPostsPayload) {
+  const r = await http.post<import("../types").WeiboUserPostsResult>("/platforms/weibo/user-posts", payload);
+  return r.data;
+}
+
+export type WeiboSearchPayload = {
+  account_id: number;
+  keyword: string;
+  page?: number;
+  save_ids?: string[];
+};
+
+export async function weiboSearch(payload: WeiboSearchPayload) {
+  const r = await http.post<import("../types").WeiboSearchResult>("/platforms/weibo/search", payload);
+  return r.data;
+}
+
+export type WeiboFetchDetailPayload = {
+  link: string;
+  account_id?: number | null;
+  save?: boolean;
+};
+
+export async function weiboFetchDetail(payload: WeiboFetchDetailPayload) {
+  const r = await http.post<import("../types").WeiboFetchDetailResult>("/platforms/weibo/fetch-detail", payload);
+  return r.data;
+}
+
+export async function weiboHotSearch(keyword = "") {
+  const r = await http.post<{ items: import("../types").WeiboHotSearchItem[]; warning: string }>(
+    "/platforms/weibo/hot-search",
+    { keyword },
+  );
+  return r.data;
+}
+
+export type WeiboPublishImagePayload = {
+  account_id: number;
+  content: string;
+  image_file_names: string[];
+  topics?: string[];
+  visible?: string;
+};
+
+export type WeiboPublishVideoPayload = {
+  account_id: number;
+  content: string;
+  video_file_name: string;
+  topics?: string[];
+  visible?: string;
+};
+
+export async function weiboPublishImage(payload: WeiboPublishImagePayload) {
+  const r = await http.post<import("../types").WeiboPublishResult>("/platforms/weibo/publish/image", payload);
+  return r.data;
+}
+
+export async function weiboPublishVideo(payload: WeiboPublishVideoPayload) {
+  const r = await http.post<import("../types").WeiboPublishResult>("/platforms/weibo/publish/video", payload);
+  return r.data;
+}
+
+// ---------- Instagram ----------
+
+export async function importInsAccount(cookieString: string, username = ""): Promise<PlatformAccount> {
+  const response = await http.post<PlatformAccount>("/accounts/import-cookie", {
+    platform: "ins",
+    cookie_string: cookieString,
+    username,
+  });
+  return response.data;
+}
+
+export async function checkInsAccount(accountId: number): Promise<PlatformAccount> {
+  const response = await http.post<PlatformAccount>(`/accounts/${accountId}/check`, {});
+  return response.data;
+}
+
+export async function fetchInsSettings(): Promise<InsSetting> {
+  const response = await http.get<InsSetting>("/platforms/ins/settings");
+  return response.data;
+}
+
+export async function saveInsSettings(proxy: string): Promise<InsSetting> {
+  const response = await http.put<InsSetting>("/platforms/ins/settings", { proxy });
+  return response.data;
+}
+
+export async function previewInsProfile(accountId: number, username: string): Promise<InsPreviewResult> {
+  const response = await http.post<InsPreviewResult>("/platforms/ins/preview", {
+    account_id: accountId,
+    username,
+  });
+  return response.data;
+}
+
+export async function createInsCrawl(payload: {
+  account_id: number;
+  username?: string;
+  urls?: string[];
+}): Promise<InsCrawlJob> {
+  const response = await http.post<InsCrawlJob>("/platforms/ins/crawl", payload);
+  return response.data;
+}
+
+export async function fetchInsJobs(page = 1, pageSize = 20): Promise<Paginated<InsCrawlJob>> {
+  const response = await http.get<Paginated<InsCrawlJob>>("/platforms/ins/jobs", {
+    params: { page, page_size: pageSize },
+  });
+  return response.data;
+}
+
+export async function fetchInsJob(jobId: number): Promise<InsCrawlJob> {
+  const response = await http.get<InsCrawlJob>(`/platforms/ins/jobs/${jobId}`);
+  return response.data;
+}
+
+export async function cancelInsJob(jobId: number): Promise<InsCrawlJob> {
+  const response = await http.post<InsCrawlJob>(`/platforms/ins/jobs/${jobId}/cancel`, {});
+  return response.data;
+}
+
+export async function retryInsJob(jobId: number): Promise<InsCrawlJob> {
+  const response = await http.post<InsCrawlJob>(`/platforms/ins/jobs/${jobId}/retry-failed`, {});
+  return response.data;
+}
+
+export type BrowserLoginSession = {
+  session_id: string;
+  width: number;
+  height: number;
+};
+
+export type BrowserLoginFrame = {
+  seq: number;
+  w?: number;
+  h?: number;
+  img?: string;
+  closed?: boolean;
+  error?: string;
+};
+
+export type BrowserLoginInput =
+  | { type: "mouse_move"; x: number; y: number }
+  | { type: "mouse_down"; x: number; y: number; button?: string }
+  | { type: "mouse_up"; x: number; y: number; button?: string }
+  | { type: "wheel"; delta_y: number }
+  | { type: "text"; text: string }
+  | { type: "key"; key: string };
+
+export async function startInsBrowserLogin(proxy: string): Promise<BrowserLoginSession> {
+  const response = await http.post<BrowserLoginSession>("/platforms/ins/browser-login/start", { proxy });
+  return response.data;
+}
+
+export async function fetchInsBrowserFrame(sessionId: string, after: number): Promise<BrowserLoginFrame> {
+  const response = await http.get<BrowserLoginFrame>(`/platforms/ins/browser-login/${sessionId}/frame`, {
+    params: { after },
+    timeout: 30000,
+  });
+  return response.data;
+}
+
+export async function sendInsBrowserInput(sessionId: string, payload: BrowserLoginInput): Promise<void> {
+  await http.post(`/platforms/ins/browser-login/${sessionId}/input`, payload, { timeout: 15000 });
+}
+
+export async function finishInsBrowserLogin(sessionId: string): Promise<PlatformAccount> {
+  const response = await http.post<PlatformAccount>(`/platforms/ins/browser-login/${sessionId}/finish`, {}, { timeout: 120000 });
+  return response.data;
+}
+
+export async function cancelInsBrowserLogin(sessionId: string): Promise<void> {
+  await http.post(`/platforms/ins/browser-login/${sessionId}/cancel`, {}, { timeout: 15000 });
+}
+
+export async function startXBrowserLogin(proxy: string): Promise<BrowserLoginSession> {
+  const response = await http.post<BrowserLoginSession>("/platforms/x/browser-login/start", { proxy });
+  return response.data;
+}
+
+export async function fetchXBrowserFrame(sessionId: string, after: number): Promise<BrowserLoginFrame> {
+  const response = await http.get<BrowserLoginFrame>(`/platforms/x/browser-login/${sessionId}/frame`, {
+    params: { after },
+    timeout: 30000,
+  });
+  return response.data;
+}
+
+export async function sendXBrowserInput(sessionId: string, payload: BrowserLoginInput): Promise<void> {
+  await http.post(`/platforms/x/browser-login/${sessionId}/input`, payload, { timeout: 15000 });
+}
+
+export async function finishXBrowserLogin(sessionId: string): Promise<PlatformAccount> {
+  const response = await http.post<PlatformAccount>(`/platforms/x/browser-login/${sessionId}/finish`, {}, { timeout: 120000 });
+  return response.data;
+}
+
+export async function cancelXBrowserLogin(sessionId: string): Promise<void> {
+  await http.post(`/platforms/x/browser-login/${sessionId}/cancel`, {}, { timeout: 15000 });
+}
+
+export async function startWeiboBrowserLogin(proxy: string): Promise<BrowserLoginSession> {
+  const response = await http.post<BrowserLoginSession>("/platforms/weibo/browser-login/start", { proxy });
+  return response.data;
+}
+
+export async function fetchWeiboBrowserFrame(sessionId: string, after: number): Promise<BrowserLoginFrame> {
+  const response = await http.get<BrowserLoginFrame>(`/platforms/weibo/browser-login/${sessionId}/frame`, {
+    params: { after },
+    timeout: 30000,
+  });
+  return response.data;
+}
+
+export async function sendWeiboBrowserInput(sessionId: string, payload: BrowserLoginInput): Promise<void> {
+  await http.post(`/platforms/weibo/browser-login/${sessionId}/input`, payload, { timeout: 15000 });
+}
+
+export async function finishWeiboBrowserLogin(sessionId: string): Promise<PlatformAccount> {
+  const response = await http.post<PlatformAccount>(`/platforms/weibo/browser-login/${sessionId}/finish`, {}, { timeout: 120000 });
+  return response.data;
+}
+
+export async function cancelWeiboBrowserLogin(sessionId: string): Promise<void> {
+  await http.post(`/platforms/weibo/browser-login/${sessionId}/cancel`, {}, { timeout: 15000 });
+}
+
+// ---------- X (Twitter) ----------
+
+export async function importXAccount(cookieString: string, username = ""): Promise<PlatformAccount> {
+  const response = await http.post<PlatformAccount>("/accounts/import-cookie", {
+    platform: "x",
+    cookie_string: cookieString,
+    username,
+  });
+  return response.data;
+}
+
+export async function checkXAccount(accountId: number): Promise<PlatformAccount> {
+  const response = await http.post<PlatformAccount>(`/accounts/${accountId}/check`, {});
+  return response.data;
+}
+
+export async function fetchXSettings(): Promise<XSetting> {
+  const response = await http.get<XSetting>("/platforms/x/settings");
+  return response.data;
+}
+
+export async function saveXSettings(proxy: string): Promise<XSetting> {
+  const response = await http.put<XSetting>("/platforms/x/settings", { proxy });
+  return response.data;
+}
+
+export async function previewXProfile(accountId: number, username: string): Promise<XPreviewResult> {
+  const response = await http.post<XPreviewResult>("/platforms/x/preview", {
+    account_id: accountId,
+    username,
+  });
+  return response.data;
+}
+
+export async function createXCrawl(payload: {
+  account_id: number;
+  username?: string;
+  urls?: string[];
+}): Promise<XCrawlJob> {
+  const response = await http.post<XCrawlJob>("/platforms/x/crawl", payload);
+  return response.data;
+}
+
+export async function fetchXJobs(page = 1, pageSize = 20): Promise<Paginated<XCrawlJob>> {
+  const response = await http.get<Paginated<XCrawlJob>>("/platforms/x/jobs", {
+    params: { page, page_size: pageSize },
+  });
+  return response.data;
+}
+
+export async function fetchXJob(jobId: number): Promise<XCrawlJob> {
+  const response = await http.get<XCrawlJob>(`/platforms/x/jobs/${jobId}`);
+  return response.data;
+}
+
+export async function cancelXJob(jobId: number): Promise<XCrawlJob> {
+  const response = await http.post<XCrawlJob>(`/platforms/x/jobs/${jobId}/cancel`, {});
+  return response.data;
+}
+
+export interface InsEgressInfo {
+  checked_at: string;
+  proxy: string;
+  proxy_configured: boolean;
+  direct: { ip: string; error: string };
+  proxied: { ip: string; error: string };
+  instagram: { state: string; status: number; detail: string };
+  direct_changed: boolean;
+  proxy_changed: boolean;
+  history: { checked_at: string; direct_ip: string; proxy_ip: string; instagram_state: string }[];
+}
+
+export async function fetchInsEgress(force = false): Promise<InsEgressInfo> {
+  const r = await http.get("/platforms/ins/egress", { params: { force } });
+  return r.data;
+}
+
+export async function retryXJob(jobId: number, force = false): Promise<XCrawlJob> {
+  const response = await http.post<XCrawlJob>(`/platforms/x/jobs/${jobId}/retry-failed`, null, { params: { force } });
+  return response.data;
+}
+
+
+export async function fetchAdminOverview(): Promise<AdminOverview> {
+  const response = await http.get<AdminOverview>("/admin/overview");
+  return response.data;
+}
+
+export async function fetchAdminUsers(params: {
+  q?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<Paginated<AdminUserSummary>> {
+  const response = await http.get<Paginated<AdminUserSummary>>("/admin/users", { params });
+  return response.data;
+}
+
+export async function fetchAdminUserDetail(userId: number): Promise<AdminUserSummary> {
+  const response = await http.get<AdminUserSummary>(`/admin/users/${userId}`);
+  return response.data;
+}
+
+export async function updateAdminUserRole(userId: number, role: "user" | "admin"): Promise<{ id: number; username: string; role: string }> {
+  const response = await http.put(`/admin/users/${userId}/role`, { role });
+  return response.data;
+}
+
+export async function fetchAdminNotes(params: {
+  user_id?: number;
+  platform?: string;
+  q?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<Paginated<AdminNote>> {
+  const response = await http.get<Paginated<AdminNote>>("/admin/notes", { params });
+  return response.data;
+}
+
+export async function fetchAdminNoteDetail(noteId: number): Promise<AdminNoteDetail> {
+  const response = await http.get<AdminNoteDetail>(`/admin/notes/${noteId}`);
+  return response.data;
+}
+
+export async function fetchAdminAssets(params: {
+  user_id?: number;
+  platform?: string;
+  asset_type?: "image" | "video";
+  page?: number;
+  page_size?: number;
+}): Promise<Paginated<AdminAsset>> {
+  const response = await http.get<Paginated<AdminAsset>>("/admin/assets", { params });
+  return response.data;
+}
+
+export async function deleteAdminAsset(assetId: number): Promise<void> {
+  await http.delete(`/admin/assets/${assetId}`);
 }

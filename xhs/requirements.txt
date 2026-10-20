@@ -1,4 +1,5 @@
 PyExecJS
+PySocks
 requests
 loguru
 python-dotenv
@@ -25,3 +26,9 @@ Pillow>=9.2
 pyyaml
 
 curl_cffi
+beautifulsoup4
+# Douyin vendor (DouYin_Spider): Response_pb2 needs protobuf runtime >=5.27.
+# blackboxprotobuf declares protobuf==3.10 but runs fine alongside; install with
+# --no-deps to avoid the resolver downgrading protobuf. Only used by IM paths.
+protobuf>=5.27
+blackboxprotobuf

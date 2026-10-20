@@ -11,13 +11,29 @@ from fastapi.staticfiles import StaticFiles
 from backend.app.api import accounts, ai, auth, auto_tasks, drafts, files, keyword_collect, keyword_groups, login_sessions, model_configs, notes, notifications, publish, tags, tasks
 from backend.app.api.platforms import registry
 from backend.app.api.platforms.xhs import analytics, crawl, creator, monitoring, pc
-from backend.app.api import blogger, api_logs, telegram_sync
+from backend.app.api.platforms.douyin import accounts as douyin_accounts
+from backend.app.api.platforms.douyin import analytics as douyin_analytics
+from backend.app.api.platforms.douyin import crawl as douyin_crawl
+from backend.app.api.platforms.douyin import login as douyin_login
+from backend.app.api.platforms.douyin import search as douyin_search
+from backend.app.api.platforms.weibo import browser_login as weibo_browser_login
+from backend.app.api.platforms.weibo import collector as weibo_collector
+from backend.app.api.platforms.weibo import publisher as weibo_publisher
+from backend.app.api.platforms.ins import router as ins_router
+from backend.app.api.platforms.x import router as x_router
+from backend.app.api import admin, blogger, api_logs, hub, media_proxy, telegram_sync, trash
 from backend.app.core.config import get_settings
 from backend.app.core.database import init_db
 from backend.app.services.scheduler_service import run_due_auto_tasks, shutdown_due_publish_scheduler, start_due_publish_scheduler
 from backend.app.services.cloud_poller import shutdown_cloud_poller, start_cloud_poller
 from backend.app.services.keyword_collect_service import start_keyword_collect_poller
+from backend.app.services.author_autotrack_service import (
+    shutdown_author_autotrack_scheduler,
+    start_author_autotrack_scheduler,
+)
 from backend.app.services.download_scheduler import shutdown_download_scheduler, start_download_scheduler
+from backend.app.services.x_crawl_service import shutdown_x_job_watchdog, start_x_job_watchdog
+from backend.app.services.ins_crawl_service import shutdown_ins_job_watchdog, start_ins_job_watchdog
 
 
 @asynccontextmanager
@@ -29,19 +45,28 @@ async def lifespan(app: FastAPI):
         scheduler = start_due_publish_scheduler(settings.scheduler_interval_seconds)
     cloud_poller = start_cloud_poller()
     keyword_poller = start_keyword_collect_poller()
+    autotrack_poller = start_author_autotrack_scheduler()
     download_stop = start_download_scheduler()
+    x_watchdog_stop = start_x_job_watchdog()
+    ins_watchdog_stop = start_ins_job_watchdog()
     api_log_stop = start_api_log_pruner()
     app.state.scheduler = scheduler
     app.state.cloud_poller = cloud_poller
     app.state.keyword_poller = keyword_poller
+    app.state.autotrack_poller = autotrack_poller
     app.state.download_stop = download_stop
+    app.state.x_watchdog_stop = x_watchdog_stop
+    app.state.ins_watchdog_stop = ins_watchdog_stop
     app.state.api_log_stop = api_log_stop
     try:
         yield
     finally:
         shutdown_due_publish_scheduler(scheduler)
         shutdown_cloud_poller(cloud_poller)
+        shutdown_author_autotrack_scheduler(autotrack_poller)
         shutdown_download_scheduler(download_stop)
+        shutdown_x_job_watchdog(x_watchdog_stop)
+        shutdown_ins_job_watchdog(ins_watchdog_stop)
         if api_log_stop is not None:
             api_log_stop.set()
         if keyword_poller is not None and keyword_poller.running:
@@ -64,13 +89,17 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health", tags=["health"])
     def health() -> dict:
-        return {"status": "ok", "service": "spider-xhs"}
+        return {"status": "ok", "service": "sq-hub"}
 
     app.include_router(registry.router, prefix="/api")
     app.include_router(auth.router, prefix="/api")
     app.include_router(accounts.router, prefix="/api")
+    app.include_router(media_proxy.router, prefix="/api")
     app.include_router(login_sessions.router, prefix="/api")
     app.include_router(notes.router, prefix="/api")
+    app.include_router(trash.router, prefix="/api")
+    app.include_router(hub.router, prefix="/api")
+    app.include_router(admin.router, prefix="/api")
     app.include_router(files.router, prefix="/api")
     app.include_router(drafts.router, prefix="/api")
     app.include_router(ai.router, prefix="/api")
@@ -85,6 +114,16 @@ def create_app() -> FastAPI:
     app.include_router(creator.router, prefix="/api")
     app.include_router(crawl.router, prefix="/api")
     app.include_router(monitoring.router, prefix="/api")
+    app.include_router(douyin_accounts.router, prefix="/api")
+    app.include_router(douyin_login.router, prefix="/api")
+    app.include_router(douyin_crawl.router, prefix="/api")
+    app.include_router(douyin_search.router, prefix="/api")
+    app.include_router(douyin_analytics.router, prefix="/api")
+    app.include_router(weibo_collector.router, prefix="/api")
+    app.include_router(weibo_browser_login.router, prefix="/api")
+    app.include_router(weibo_publisher.router, prefix="/api")
+    app.include_router(ins_router.router, prefix="/api")
+    app.include_router(x_router.router, prefix="/api")
     app.include_router(auto_tasks.router, prefix="/api")
     app.include_router(keyword_collect.router, prefix="/api")
     app.include_router(blogger.router, prefix="/api")

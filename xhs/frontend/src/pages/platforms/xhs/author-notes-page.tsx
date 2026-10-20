@@ -45,9 +45,10 @@ export function AuthorNotesPage() {
   const [cloudCount, setCloudCount] = useState(0);
 
   const load = useCallback(
-    async (p = page, ps = pageSize) => {
+    async (p = page, ps = pageSize, opts?: { silent?: boolean }) => {
+      const silent = opts?.silent ?? false;
       if (!author) return;
-      setLoading(true);
+      if (!silent) setLoading(true);
       try {
         const r = await fetchAuthorNotes(author, { page: p, page_size: ps });
         setNotes(r.items || []);
@@ -56,9 +57,9 @@ export function AuthorNotesPage() {
         const fromNote = (r.items || []).map((n) => n.author_id || "").find((x) => !!x);
         if (fromNote) setAuthorId(fromNote);
       } catch {
-        message.error("加载该作者笔记失败");
+        if (!silent) message.error("加载该作者笔记失败");
       } finally {
-        setLoading(false);
+        if (!silent) setLoading(false);
       }
     },
     [author, page, pageSize],
@@ -69,7 +70,7 @@ export function AuthorNotesPage() {
     // resolve author meta from user hall
     void (async () => {
       try {
-        const r = await fetchUserHall({ page: 1, page_size: 100, q: author });
+        const r = await fetchUserHall({ page: 1, page_size: 100, q: author, platform: "xhs" });
         const hit = (r.items || []).find((a) => a.author_name === author) || (r.items || [])[0];
         if (hit) {
           setAuthorId(hit.author_id || "");
@@ -80,6 +81,23 @@ export function AuthorNotesPage() {
       }
     })();
   }, [author, pageSize]);
+
+  // poll every 15s to pick up newly saved notes; skip when tab hidden
+  useEffect(() => {
+    const tick = () => {
+      if (document.hidden) return;
+      void load(page, pageSize, { silent: true });
+    };
+    const onVisibility = () => {
+      if (!document.hidden) tick();
+    };
+    const timer = window.setInterval(tick, 15000);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [load, page, pageSize]);
 
   const collect = async () => {
     if (!author) return;

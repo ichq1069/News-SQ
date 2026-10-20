@@ -79,8 +79,8 @@ def _load_yaml_config() -> Dict[str, Any]:
 
 
 class Settings(BaseSettings):
-    app_name: str = "Spider_XHS"
-    api_title: str = "Spider_XHS Operations Platform"
+    app_name: str = "社群 SQ"
+    api_title: str = "社群 SQ Operations Platform"
     environment: str = "development"
 
     # Database
@@ -95,6 +95,7 @@ class Settings(BaseSettings):
 
     # Security
     secret_key: str = "dev-only-change-me"
+    admin_username: str = "boy"
     fernet_key: str = ""
 
     # Server
