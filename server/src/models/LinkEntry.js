@@ -18,12 +18,21 @@ const linkEntrySchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['unimported', 'imported'],
+    enum: ['unimported', 'imported', 'partial'],
     default: 'unimported'
   },
   importedAt: {
     type: Date,
     default: null
+  },
+  // 网页导入结果统计：用于区分已导入 / 已部分导入
+  importedCount: {
+    type: Number,
+    default: 0
+  },
+  failedCount: {
+    type: Number,
+    default: 0
   },
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,

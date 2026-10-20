@@ -544,11 +544,29 @@ const handlePaste = async (event: ClipboardEvent) => {
   }
 };
 
+const isValidUploadEmail = (value: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value.trim());
+// 游客上传到相册必须填写有效邮箱；返回 false 时前端直接提示，避免无反馈
+const ensureAlbumEmail = () => {
+  if (userStore.token || !uploadAlbumId.value) return true;
+  if (isValidUploadEmail(uploadEmail.value)) return true;
+  window.$message?.error('请先填写正确的邮箱，再上传到相册');
+  return false;
+};
+
 // 开始上传：多文件并发传输，同一时间最多 4 个任务，单文件成败互不影响
 const UPLOAD_CONCURRENCY = 4;
 const startUpload = async () => {
-  const waitingFiles = fileList.value.filter(f => f.status === 'waiting');
+  if (!ensureAlbumEmail()) return;
+  const waitingFiles = fileList.value.filter(f => f.status === 'waiting' || f.status === 'error');
   if (waitingFiles.length === 0) return;
+  // 失败文件在补充邮箱等信息后可直接重试
+  waitingFiles.forEach(file => {
+    if (file.status === 'error') {
+      file.status = 'waiting';
+      file.error = '';
+      file.percent = 0;
+    }
+  });
 
   uploading.value = true;
   let cursor = 0;
@@ -561,6 +579,10 @@ const startUpload = async () => {
   };
   await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, waitingFiles.length) }, () => worker()));
   uploading.value = false;
+  const failed = waitingFiles.filter(file => file.status === 'error');
+  if (failed.length) {
+    window.$message?.error(`${failed.length} 个文件上传失败：${failed[0].error || '请稍后重试'}`);
+  }
 };
 
 // 移除文件
@@ -681,6 +703,7 @@ const onZipChange = async (e: Event) => {
     window.$message?.error('请选择 .zip 压缩包');
     return;
   }
+  if (!ensureAlbumEmail()) return;
   const { config, token } = userStore;
   const formData = new FormData();
   formData.append('zip', file);
@@ -690,7 +713,8 @@ const onZipChange = async (e: Event) => {
   const isTourist = config?.site?.anonymousUpload && !token ? '/api/tourist/upload/zip' : '/api/upload/zip';
   try {
     const { data, status } = await axios.post(isTourist, formData, {
-      timeout: 120000,
+      // 大压缩包（数百 MB）需要较长上传时间，避免前端先超时
+      timeout: 1800000,
       allowConcurrent: true
     } as AxiosRequestConfig);
     if (status === 202 || status === 201) {
@@ -710,6 +734,8 @@ const onZipChange = async (e: Event) => {
       window.$message?.warning('已恢复进行中的导入任务');
     } else if (respStatus === 403) {
       window.$message?.error(payload?.error || '无权限');
+    } else if (respStatus === 413) {
+      window.$message?.error('压缩包超过服务器上传体积限制，请压缩后重试');
     } else {
       window.$message?.error(payload?.error || '提交失败');
     }
@@ -755,6 +781,9 @@ const uploadSingleFile = async (file: FileItem) => {
       fileList.value[idx].status = 'success';
       fileList.value[idx].url = resolveImageUrl(userStore.config?.site?.url as string, result.url);
       fileList.value[idx].thumb = resolveImageUrl(userStore.config?.site?.url as string, result.thumb || '');
+      if ((result as any).status === 'pending') {
+        window.$message?.success('已提交审核，通过后才会在相册中展示');
+      }
     }
   } catch (error: any) {
     const idx = fileList.value.findIndex(f => f.uid === file.uid);

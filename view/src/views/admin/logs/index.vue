@@ -162,14 +162,52 @@
             已处理 {{ detailTask.progress?.processed || 0 }} / {{ detailTask.progress?.total || 0 }}
             · 成功 {{ detailTask.progress?.succeeded || 0 }}
             · 失败 {{ detailTask.progress?.failed || 0 }}
+            · 已忽略 {{ detailTask.progress?.ignored || 0 }}
+            <NButton
+              v-if="canRetryWebTask"
+              class="detail-retry-btn"
+              size="tiny"
+              type="primary"
+              ghost
+              :loading="retryingDetail"
+              @click="retryWebTaskInDetail"
+            >
+              重试失败 {{ detailFailedCount }} 张
+            </NButton>
           </div>
           <div v-if="detailTask.meta?.error" class="detail-error">{{ detailTask.meta.error }}</div>
           <div class="detail-list">
             <div v-for="(r, i) in detailTask.results || []" :key="i" class="detail-item" :class="r.status">
-              <span class="detail-url" :title="r.link">{{ r.link }}</span>
+              <img
+                v-if="r.status === 'skipped' && r.existingThumb"
+                :src="r.existingThumb"
+                class="detail-thumb"
+                loading="lazy"
+                referrerpolicy="no-referrer"
+                alt=""
+              />
+              <span class="detail-url" :title="r.link">
+                {{ r.link }}
+                <span v-if="r.existingName" class="detail-existing-name">· 已有：{{ r.existingName }}</span>
+              </span>
               <span class="detail-alt">{{ r.alt || '' }}</span>
               <NTag size="small" :type="resultStatusType(r.status)">{{ resultStatusLabel(r.status) }}</NTag>
               <span v-if="r.error" class="detail-error-text">{{ r.error }}</span>
+              <a
+                v-if="r.status === 'skipped' && r.existingThumb"
+                :href="r.existingThumb"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="detail-link"
+              >查看已有图片</a>
+              <NButton
+                v-if="detailTask.type === 'web' && r.status === 'skipped' && !['pending', 'running'].includes(detailTask.status)"
+                size="tiny"
+                :loading="forcingDetailIndex === i"
+                @click="forceReimportInDetail(i)"
+              >
+                判定不同，重新下载
+              </NButton>
             </div>
           </div>
         </template>
@@ -242,6 +280,7 @@ interface TaskProgress {
   total?: number;
   succeeded?: number;
   failed?: number;
+  ignored?: number;
 }
 
 interface TaskResult {
@@ -249,6 +288,9 @@ interface TaskResult {
   alt?: string;
   status: string;
   error?: string;
+  imageId?: string;
+  existingThumb?: string;
+  existingName?: string;
 }
 
 interface TaskRow {
@@ -287,7 +329,17 @@ const taskTotal = ref(0);
 const detailOpen = ref(false);
 const detailTask = ref<TaskRow | null>(null);
 const retryingId = ref('');
+const retryingDetail = ref(false);
+const forcingDetailIndex = ref(-1);
 let detailTimer: ReturnType<typeof setInterval> | null = null;
+
+const detailFailedCount = computed(() => detailTask.value?.progress?.failed || 0);
+const canRetryWebTask = computed(() => {
+  const task = detailTask.value;
+  if (!task || task.type !== 'web') return false;
+  if (['pending', 'running'].includes(task.status)) return false;
+  return detailFailedCount.value > 0;
+});
 
 type CloudTickResult = { cloudEnabled: boolean; waiting: number; rechecking?: number; triggered: number; at?: string };
 const cloudTickInfo = ref<CloudTickResult | null>(null);
@@ -312,7 +364,7 @@ const taskStatusType = (s: string): 'default' | 'info' | 'success' | 'error' | '
   ({ pending: 'default', waiting_cloud: 'warning', running: 'info', completed: 'success', failed: 'error', cancelled: 'warning' } as Record<string, any>)[s] || 'default';
 
 const resultStatusType = (s: string): 'default' | 'info' | 'success' | 'error' | 'warning' =>
-  ({ pending: 'default', parsing: 'info', storing: 'info', success: 'success', failed: 'error', skipped: 'warning' } as Record<string, any>)[s] || 'default';
+  ({ pending: 'default', parsing: 'info', storing: 'info', success: 'success', failed: 'error', skipped: 'warning', ignored: 'default' } as Record<string, any>)[s] || 'default';
 
 const taskStatusLabel = (s: string) =>
   ({ pending: '等待中', waiting_cloud: '等待云端', running: '进行中', completed: '已完成', failed: '失败', cancelled: '已取消' } as Record<string, string>)[s] || s;
@@ -320,7 +372,7 @@ const taskStatusLabel = (s: string) =>
 const taskTypeLabel = (t: string) => (t === 'web' ? '网页导入' : t === 'collect' ? '链接收集' : t === 'cloud' ? '云端导入' : '链接导入');
 
 const resultStatusLabel = (s: string) =>
-  ({ pending: '待处理', parsing: '解析中', storing: '存储中', success: '成功', failed: '失败', skipped: '跳过' } as Record<string, string>)[s] || s;
+  ({ pending: '待处理', parsing: '解析中', storing: '存储中', success: '成功', failed: '失败', skipped: '跳过', ignored: '已忽略' } as Record<string, string>)[s] || s;
 
 const taskPercent = (task: TaskRow) =>
   task.progress?.total ? Math.round(((task.progress.processed || 0) / task.progress.total) * 100) : 0;
@@ -690,6 +742,51 @@ const cancelTask = async (id: string) => {
   }
 };
 
+const retryWebTaskInDetail = async () => {
+  const task = detailTask.value;
+  if (!task || retryingDetail.value) return;
+  retryingDetail.value = true;
+  try {
+    const { data } = await axios.post(`/api/parse/web-import/${task._id}/retry`);
+    const retried = data?.retried || 0;
+    if (retried > 0) {
+      message.success(`已提交重试：${retried} 张`);
+      await refreshDetail();
+      if (detailTask.value && ['pending', 'running'].includes(detailTask.value.status)) {
+        stopDetailPoll();
+        detailTimer = setInterval(refreshDetail, 1500);
+      }
+      fetchTasks();
+    } else {
+      message.info(data?.message || '没有可重试的失败条目');
+    }
+  } catch (error: any) {
+    message.error(error.response?.data?.error || '重试失败');
+  } finally {
+    retryingDetail.value = false;
+  }
+};
+
+const forceReimportInDetail = async (index: number) => {
+  const task = detailTask.value;
+  if (!task || forcingDetailIndex.value >= 0) return;
+  forcingDetailIndex.value = index;
+  try {
+    await axios.post(`/api/parse/web-import/${task._id}/force/${index}`);
+    message.success('已提交强制重新下载');
+    await refreshDetail();
+    if (detailTask.value && ['pending', 'running'].includes(detailTask.value.status)) {
+      stopDetailPoll();
+      detailTimer = setInterval(refreshDetail, 1500);
+    }
+    fetchTasks();
+  } catch (error: any) {
+    message.error(error.response?.data?.error || '强制重新下载失败');
+  } finally {
+    forcingDetailIndex.value = -1;
+  }
+};
+
 const retryCloudTask = async (id: string) => {
   if (retryingId.value) return;
   retryingId.value = id;
@@ -883,6 +980,10 @@ onUnmounted(() => {
   color: #5f6673;
 }
 
+.detail-retry-btn {
+  margin-left: 10px;
+}
+
 .detail-error {
   color: #ff4d4f;
   font-size: 13px;
@@ -925,6 +1026,24 @@ onUnmounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: #8b93a3;
+}
+
+.detail-thumb {
+  width: 36px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid #f0f0f0;
+  flex: none;
+}
+
+.detail-existing-name {
+  color: #8b93a3;
+}
+
+.detail-link {
+  flex: none;
+  font-size: 12px;
 }
 
 .detail-error-text {

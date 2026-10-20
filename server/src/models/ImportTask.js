@@ -38,7 +38,8 @@ const importTaskSchema = new mongoose.Schema({
     total: { type: Number, default: 0 },
     processed: { type: Number, default: 0 },
     succeeded: { type: Number, default: 0 },
-    failed: { type: Number, default: 0 }
+    failed: { type: Number, default: 0 },
+    ignored: { type: Number, default: 0 }
   },
   results: [
     {
@@ -47,9 +48,14 @@ const importTaskSchema = new mongoose.Schema({
       originUrl: { type: String, default: '' },
       status: {
         type: String,
-        enum: ['pending', 'parsing', 'parsed', 'storing', 'success', 'failed', 'skipped']
+        enum: ['pending', 'parsing', 'parsed', 'storing', 'success', 'failed', 'skipped', 'ignored']
       },
       imageId: { type: mongoose.Schema.Types.ObjectId, ref: 'Image', default: null },
+      // 跳过时关联的已有图片预览与名称，便于用户确认是否真的相同
+      existingThumb: { type: String, default: '' },
+      existingName: { type: String, default: '' },
+      // 用户判定内容不同后，下一次执行跳过来源 URL 去重
+      forceRequested: { type: Boolean, default: false },
       error: { type: String, default: '' },
       alt: { type: String, default: '' }
     }

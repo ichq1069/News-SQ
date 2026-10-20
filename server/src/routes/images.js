@@ -30,6 +30,7 @@ import { computePhash, findPhashDuplicate } from '../utils/phash.js'
 import { assertTagsLimit, sanitizeTags } from '../utils/tags.js'
 import { autoPush } from '../services/notion.js'
 import { createReviewNotification } from '../utils/reviewNotify.js'
+import { sendAlbumNotify, imageReviewMail } from '../utils/mailer.js'
 import { getCaptureTime } from '../utils/exif.js'
 import { getVideoMeta, VIDEO_EXTENSIONS } from '../utils/videoMeta.js'
 import AdmZip from 'adm-zip'
@@ -358,6 +359,19 @@ export const pushImageMirrors = async (image, storage, user) => {
   }
 }
 
+// 待审上传提交回执：告知上传者图片已进入审核（fire-and-forget）
+const notifyPendingUploader = async ({ email, albumId, filename }) => {
+  if (!email || !albumId) return
+  try {
+    const album = await Album.findById(albumId).select('name').lean()
+    if (!album) return
+    const mail = await imageReviewMail({ kind: 'submitted', albumName: album.name, filename })
+    await sendAlbumNotify({ to: email, subject: mail.subject, html: mail.html })
+  } catch (error) {
+    console.error('待审回执邮件发送失败:', error.message)
+  }
+}
+
 // 视频上传：复制文件后走与图片一致的存储源、去重与入库流程
 const uploadVideoToStorage = async ({ file, req, isuser, md5, storage, sourceId, bodyIp, albumId, needsReview = false, tags, width, height, duration, format, storageFallback }) => {
   const uploadPath = 'uploads' + storage.local.path
@@ -415,6 +429,7 @@ const uploadVideoToStorage = async ({ file, req, isuser, md5, storage, sourceId,
       albumId,
       applicant: image.uploaderEmail || undefined
     })
+    notifyPendingUploader({ email: image.uploaderEmail, albumId, filename: image.name })
   }
   const log = new UploadLog({
     user: isuser ? req.user._id : null,
@@ -901,6 +916,7 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
         albumId,
         applicant: image.uploaderEmail || undefined
       })
+      notifyPendingUploader({ email: image.uploaderEmail, albumId, filename: image.name })
     }
     // 遗留 notion 源回退本地：随响应返回提示字段（不入库）
     if (storage.storageFallback) {

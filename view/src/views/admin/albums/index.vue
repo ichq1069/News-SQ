@@ -526,6 +526,15 @@ interface AlbumRow {
   coverFallback?: AlbumCover | null;
 }
 
+const openAlbumShare = (row: AlbumRow) => {
+  const ownerId = row.user?._id;
+  if (!ownerId) {
+    window.$message?.warning('该相册缺少所属用户，无法打开分享页');
+    return;
+  }
+  window.open(`/user/${ownerId}/album/${row._id}`, '_blank');
+};
+
 const message = useMessage();
 const dialog = useDialog();
 const userStore = useUserStore();
@@ -584,7 +593,20 @@ const webFetchResult = ref<{ url: string; title: string; screenshot: string; ima
 const webImport = reactive({ open: false, id: '', name: '', initialUrl: '', initialData: undefined as Record<string, any> | undefined });
 
 const columns = computed<DataTableColumns<AlbumRow>>(() => [
-  { title: '相册名称', key: 'name', minWidth: 140 },
+  {
+    title: '相册名称',
+    key: 'name',
+    minWidth: 140,
+    render: row =>
+      h(
+        'a',
+        {
+          style: 'color:#2080f0;cursor:pointer;',
+          onClick: () => openAlbumShare(row)
+        },
+        row.name || '—'
+      )
+  },
   { title: '所属用户', key: 'user', minWidth: 100, render: row => row.user?.username || '' },
   {
     title: '封面',
@@ -641,6 +663,15 @@ const columns = computed<DataTableColumns<AlbumRow>>(() => [
     minWidth: 300,
     render: row =>
       h(NSpace, { size: 4 }, () => [
+        h(
+          NButton,
+          {
+            size: 'tiny',
+            quaternary: true,
+            onClick: () => openAlbumShare(row)
+          },
+          () => '查看'
+        ),
         ...(row.permission !== 'private'
           ? [
               h(

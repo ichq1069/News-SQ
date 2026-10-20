@@ -361,18 +361,29 @@ router.post('/', auth, checkDailyLimit, async (req, res) => {
 })
 
 // 下载到文件（流式，带大小上限）；cookie 供 Google 私有图片等需登录态的下载
-const downloadToFile = async (url, destPath, { referer, maxBytes, cookie }) => {
+const downloadToFile = async (url, destPath, { referer, maxBytes, cookie, timeoutMs }) => {
   let resp
   try {
     resp = await fetch(url, {
       headers: { 'User-Agent': UA, Referer: referer || '', ...(cookie ? { Cookie: cookie } : {}) },
-      signal: AbortSignal.timeout(300000)
+      signal: AbortSignal.timeout(timeoutMs || 120000)
     })
   } catch (error) {
-    throw new Error(`媒体下载失败：${error.message}`)
+    const wrapped = new Error(`媒体下载失败：${error.message}`)
+    wrapped.transient = true
+    throw wrapped
   }
   if (!resp.ok) {
-    throw new Error(`媒体下载失败：HTTP ${resp.status}`)
+    const error = new Error(`媒体下载失败：HTTP ${resp.status}`)
+    error.status = resp.status
+    throw error
+  }
+  // 跟踪链接/统计接口常返回 HTML 或 JSON，按要求不计入导入数量，也不重试
+  const contentType = String(resp.headers.get('content-type') || '').toLowerCase()
+  if (contentType.includes('text/html') || contentType.includes('application/json')) {
+    const error = new Error(contentType.includes('text/html') ? '媒体内容为空（返回网页）' : '媒体内容为空（返回 JSON）')
+    error.invalidMedia = true
+    throw error
   }
   const contentLength = Number(resp.headers.get('content-length') || 0)
   if (maxBytes && contentLength > maxBytes) {
@@ -400,12 +411,25 @@ const downloadToFile = async (url, destPath, { referer, maxBytes, cookie }) => {
   const stat = await fs.stat(destPath)
   if (stat.size === 0) {
     await fs.unlink(destPath).catch(() => {})
-    throw new Error('媒体下载内容为空')
+    const error = new Error('媒体内容为空（无数据），已忽略')
+    error.invalidMedia = true
+    throw error
   }
   return stat
 }
 
-// 下载媒体，遇 404 依次尝试回退候选：无扩展 ci -> 裸 id ci -> 原始链接
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+// 超时、连接重置、429/5xx 属于可重试的瞬时错误；403 等鉴权/资源错误直接失败
+const isTransientDownloadError = (error) => {
+  if (error?.invalidMedia) return false
+  if (error?.transient) return true
+  const status = Number(error?.status) || 0
+  if (status === 408 || status === 429 || status >= 500) return true
+  return /timeout|timed out|abort|ECONN|ENOTFOUND|EAI_AGAIN|socket|network|fetch failed/i.test(String(error?.message || ''))
+}
+
+// 下载媒体：连续瞬时错误最多重试 3 次；遇 404 依次尝试回退候选
 const downloadMedia = async (url, destPath, opts, originUrl) => {
   const attempts = [url]
   const noExt = xhsFallbackUrl(url)
@@ -413,13 +437,18 @@ const downloadMedia = async (url, destPath, opts, originUrl) => {
   const bare = xhsBareUrl(url)
   if (bare) attempts.push(bare)
   if (originUrl && originUrl !== url && !attempts.includes(originUrl)) attempts.push(originUrl)
+  const maxTries = 3
   let lastError = null
   for (const attempt of attempts) {
-    try {
-      return await downloadToFile(attempt, destPath, opts)
-    } catch (error) {
-      lastError = error
-      if (!/HTTP 404/.test(String(error.message))) throw error
+    for (let tryIndex = 1; tryIndex <= maxTries; tryIndex += 1) {
+      try {
+        return await downloadToFile(attempt, destPath, opts)
+      } catch (error) {
+        lastError = error
+        if (error.status === 404) break
+        if (!isTransientDownloadError(error) || tryIndex >= maxTries) throw error
+        await sleep(tryIndex * 1000)
+      }
     }
   }
   throw lastError
@@ -560,7 +589,7 @@ router.post('/store', auth, checkDailyLimit, async (req, res) => {
       let processedPath = ''
       let pushed = false
       try {
-        await downloadMedia(entry.mediaUrl, tmpPath, { referer: url, maxBytes: maxVideoBytes }, entry.originUrl)
+        await downloadMedia(entry.mediaUrl, tmpPath, { referer: url, maxBytes: maxVideoBytes, timeoutMs: 600000 }, entry.originUrl)
         const md5 = await calculateMD5(tmpPath)
         const existing = await Image.findOne({ md5 })
         if (existing) {
@@ -675,25 +704,43 @@ export const toOriginalImageUrl = (raw) => {
 // 同步导入（/store-urls）与后台任务（runWebImportTask）共用
 export const importWebImage = async ({
   imageUrl: rawImageUrl, alt = '', index, sourceUrl, pageSourceTitle = null,
-  album, publicFlag, clientIp, maxImageBytes, mirrorStorage, req, seenInBatch
+  album, publicFlag, clientIp, maxImageBytes, mirrorStorage, req, seenInBatch, force = false
 }) => {
   const imageUrl = toOriginalImageUrl(rawImageUrl)
   if (seenInBatch.has(imageUrl)) {
     return { status: 'skipped', item: { index, url: imageUrl, reason: '本批次内重复' } }
   }
   seenInBatch.add(imageUrl)
-  const existingByOrigin = await Image.findOne({ originUrl: imageUrl })
+  const existingByOrigin = force ? null : await Image.findOne({ originUrl: imageUrl }).select('name thumb url').lean()
   if (existingByOrigin) {
-    return { status: 'skipped', item: { index, url: imageUrl, id: existingByOrigin._id, reason: '来源地址已导入过' } }
+    return {
+      status: 'skipped',
+      item: {
+        index,
+        url: imageUrl,
+        id: existingByOrigin._id,
+        reason: '来源地址已导入过，可查看已有图片确认是否相同',
+        existing: { name: existingByOrigin.name || '', thumb: existingByOrigin.thumb || existingByOrigin.url || '' }
+      }
+    }
   }
   const tmpPath = path.join(os.tmpdir(), `webimp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
   try {
     const cookie = await cookieHeaderForUrl(imageUrl)
     const stat = await downloadMedia(imageUrl, tmpPath, { referer: sourceUrl.href, maxBytes: maxImageBytes, cookie }, imageUrl)
     const md5 = await calculateMD5(tmpPath)
-    const existing = await Image.findOne({ md5 })
+    const existing = await Image.findOne({ md5 }).select('name thumb url').lean()
     if (existing) {
-      return { status: 'skipped', item: { index, url: imageUrl, id: existing._id, reason: '已存在相同图片' } }
+      return {
+        status: 'skipped',
+        item: {
+          index,
+          url: imageUrl,
+          id: existing._id,
+          reason: '已存在相同图片，可查看已有图片确认；如判定不同可强制下载',
+          existing: { name: existing.name || '', thumb: existing.thumb || existing.url || '' }
+        }
+      }
     }
     const ext = mediaExt(imageUrl, '', 'jpg')
     const originalname = `${sanitizeFilename(album.name, 'album')}_${Date.now().toString(36)}_${index + 1}.${ext}`
@@ -723,6 +770,9 @@ export const importWebImage = async ({
     await image.save()
     return { status: 'success', item: { index, url: imageUrl, id: image._id, name: image.name } }
   } catch (error) {
+    if (error.invalidMedia) {
+      return { status: 'ignored', item: { index, url: imageUrl, reason: error.message } }
+    }
     return { status: 'failed', item: { index, url: imageUrl, error: error.message } }
   } finally {
     await fs.unlink(tmpPath).catch(() => {})
@@ -810,6 +860,7 @@ router.post('/store-urls', auth, checkRole(['admin']), async (req, res) => {
     const succeeded = []
     const skipped = []
     const failed = []
+    const ignored = []
     const seenInBatch = new Set()
 
     for (let i = 0; i < list.length; i++) {
@@ -830,10 +881,11 @@ router.post('/store-urls', auth, checkRole(['admin']), async (req, res) => {
       })
       if (outcome.status === 'success') succeeded.push(outcome.item)
       else if (outcome.status === 'skipped') skipped.push(outcome.item)
+      else if (outcome.status === 'ignored') ignored.push(outcome.item)
       else failed.push(outcome.item)
     }
 
-    res.status(201).json({ succeeded, skipped, failed })
+    res.status(201).json({ succeeded, skipped, failed, ignored })
   } catch ({ message, status }) {
     res.status(status || 500).json({ error: message })
   }
@@ -906,7 +958,7 @@ router.post('/web-import', auth, checkRole(['admin']), async (req, res) => {
         clientIp
       },
       results: list.map((item) => ({ link: item.url, status: 'pending', alt: item.alt || '' })),
-      progress: { total: list.length, processed: 0, succeeded: 0, failed: 0 }
+      progress: { total: list.length, processed: 0, succeeded: 0, failed: 0, ignored: 0 }
     })
     await task.save()
     // 后台执行（不等待响应）
@@ -918,7 +970,7 @@ router.post('/web-import', auth, checkRole(['admin']), async (req, res) => {
 })
 
 // 后台执行网页导入任务：逐张处理并持久化进度，支持取消
-const runWebImportTask = async (taskId) => {
+export const runWebImportTask = async (taskId) => {
   const task = await ImportTask.findById(taskId)
   if (!task) return
   // 已在启动前被取消的任务不再执行
@@ -944,6 +996,9 @@ const runWebImportTask = async (taskId) => {
       const fresh = await ImportTask.findById(taskId).select('status').lean()
       if (!fresh || fresh.status === 'cancelled') break
       const entry = task.results[i]
+      const force = !!entry.forceRequested
+      // 重试场景：已成功/已跳过/已忽略的条目无需再次处理；强制下载的条目不跳过
+      if (!force && ['success', 'skipped', 'ignored'].includes(entry.status)) continue
       const outcome = await importWebImage({
         imageUrl: entry.link,
         alt: entry.alt || '',
@@ -956,29 +1011,44 @@ const runWebImportTask = async (taskId) => {
         maxImageBytes,
         mirrorStorage,
         req: taskReq,
-        seenInBatch
+        seenInBatch,
+        force
       })
-      entry.status = outcome.status === 'success' ? 'success' : outcome.status
+      entry.status = outcome.status
+      entry.forceRequested = false
       entry.imageId = outcome.item.id || null
+      entry.existingThumb = outcome.item.existing?.thumb || ''
+      entry.existingName = outcome.item.existing?.name || ''
       entry.error = outcome.status === 'failed'
         ? outcome.item.error
-        : (outcome.status === 'skipped' ? outcome.item.reason : '')
+        : (outcome.status === 'success' ? '' : outcome.item.reason)
       task.progress.processed += 1
       if (outcome.status === 'success') task.progress.succeeded += 1
       else if (outcome.status === 'failed') task.progress.failed += 1
+      else if (outcome.status === 'ignored') task.progress.ignored += 1
       await task.save()
     }
 
     const current = await ImportTask.findById(taskId).select('status').lean()
     if (current?.status !== 'cancelled') {
-      task.status = task.progress.failed === 0 ? 'completed' : 'failed'
+      // 只要有一张成功即视为完成；全失败才是失败，全部跳过也视为完成
+      task.status = task.progress.succeeded > 0 || task.progress.failed === 0 ? 'completed' : 'failed'
     }
     await task.save()
-    // 来源页在链接库中时，成功导入任意图片后标记为已导入
-    if (task.progress.succeeded >= 1 && meta.sourceUrl) {
+    // 来源页在链接库中时，按成功/失败数量回写已创建/已导入/已部分导入
+    if (meta.sourceUrl) {
+      const succeeded = task.progress.succeeded || 0
+      const failed = task.progress.failed || 0
+      const skipped = task.results.filter((r) => r.status === 'skipped').length
+      const ignored = task.results.filter((r) => r.status === 'ignored').length
+      const total = task.results.length || 0
+      // 空内容/非图片的条目不计入导入数量，避免误报「已部分导入」
+      const effectiveTotal = Math.max(total - ignored, 0)
+      const imported = succeeded + skipped
+      const status = imported <= 0 ? 'unimported' : (failed > 0 || imported < effectiveTotal) ? 'partial' : 'imported'
       await LinkEntry.updateOne(
         { url: meta.sourceUrl },
-        { $set: { status: 'imported', importedAt: new Date() } }
+        { $set: { status, importedCount: imported, failedCount: failed, importedAt: imported > 0 ? new Date() : null } }
       ).catch(() => {})
     }
   } catch ({ message }) {
@@ -988,6 +1058,85 @@ const runWebImportTask = async (taskId) => {
     await task.save()
   }
 }
+
+// 网页导入失败重试：仅重置失败条目并续跑，已成功/已跳过的条目保持不变
+router.post('/web-import/:taskId/retry', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const task = await ImportTask.findOne({ _id: req.params.taskId, type: 'web', deletedAt: null })
+    if (!task) return res.status(404).json({ error: '任务不存在' })
+    if (['running', 'pending'].includes(task.status)) {
+      return res.status(409).json({ error: '任务正在执行中，请稍后再试' })
+    }
+    let pending = 0
+    for (const entry of task.results) {
+      if (entry.status === 'failed') {
+        entry.status = 'pending'
+        entry.error = ''
+        entry.imageId = null
+        pending += 1
+      }
+    }
+    if (pending === 0) {
+      return res.json({ taskId: task._id, status: task.status, retried: 0, message: '没有可重试的失败条目' })
+    }
+    const succeeded = task.results.filter((r) => r.status === 'success').length
+    const skipped = task.results.filter((r) => r.status === 'skipped').length
+    const ignored = task.results.filter((r) => r.status === 'ignored').length
+    task.progress = {
+      total: task.results.length,
+      processed: succeeded + skipped + ignored,
+      succeeded,
+      failed: 0,
+      ignored
+    }
+    task.status = 'pending'
+    await task.save()
+    runWebImportTask(task._id).catch(({ message }) => console.error('网页导入重试失败:', message))
+    res.status(202).json({ taskId: task._id, status: 'running', retried: pending })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 网页导入强制重新下载：用户查看已有图片后判定内容不同时，跳过来源 URL 去重重新下载
+// （内容 md5 仍会校验，真正相同的内容仍按跳过处理）
+router.post('/web-import/:taskId/force/:index', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const task = await ImportTask.findOne({ _id: req.params.taskId, type: 'web', deletedAt: null })
+    if (!task) return res.status(404).json({ error: '任务不存在' })
+    if (['running', 'pending'].includes(task.status)) {
+      return res.status(409).json({ error: '任务正在执行中，请稍后再试' })
+    }
+    const index = Number(req.params.index)
+    const entry = Number.isInteger(index) ? task.results[index] : null
+    if (!entry) return res.status(404).json({ error: '条目不存在' })
+    if (entry.status !== 'skipped') {
+      return res.status(400).json({ error: '仅已跳过的条目可以强制重新下载' })
+    }
+    entry.status = 'pending'
+    entry.forceRequested = true
+    entry.error = ''
+    entry.imageId = null
+    entry.existingThumb = ''
+    entry.existingName = ''
+    const succeeded = task.results.filter((r) => r.status === 'success').length
+    const skipped = task.results.filter((r) => r.status === 'skipped').length
+    const ignored = task.results.filter((r) => r.status === 'ignored').length
+    task.progress = {
+      total: task.results.length,
+      processed: succeeded + skipped + ignored,
+      succeeded,
+      failed: 0,
+      ignored
+    }
+    task.status = 'pending'
+    await task.save()
+    runWebImportTask(task._id).catch(({ message }) => console.error('网页导入强制下载失败:', message))
+    res.status(202).json({ taskId: task._id, status: 'running', index })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
 
 // 云端链接入库单张处理：批内去重 → 来源查重 → 探测下载（只算元数据不入自有存储）→ 直建记录
 // 直存建档：把云端返回的 R2 链接直接写入图片记录（不下载文件、不本地算内容哈希）。
@@ -1472,7 +1621,7 @@ router.post('/cloud-import', auth, checkRole(['admin']), async (req, res) => {
         status: 'pending',
         alt: item.alt || ''
       })),
-      progress: { total: list.length, processed: 0, succeeded: 0, failed: 0 }
+      progress: { total: list.length, processed: 0, succeeded: 0, failed: 0, ignored: 0 }
     })
     await task.save()
     runCloudImportTask(task._id).catch(({ message }) => console.error('云端导入任务执行失败:', message))

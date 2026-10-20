@@ -6,6 +6,8 @@ import { User } from '../models/User.js'
 import { Config } from '../models/Config.js'
 import { UploadLog } from '../models/UploadLog.js'
 import { VIDEO_EXTENSIONS } from '../utils/videoMeta.js'
+import { Album } from '../models/Album.js'
+import { sendAlbumNotify, imageReviewMail } from '../utils/mailer.js'
 
 // 每处理 BATCH_SIZE 条持久化一次进度
 const BATCH_SIZE = 10
@@ -47,6 +49,23 @@ const failJob = async (job, reason) => {
   job.markModified('expiresAt')
   await job.save().catch(() => {})
   await cleanupJobFiles(job)
+}
+
+// 游客压缩包导入完成回执：汇总告知已提交审核（单封，随任务完成发送）
+const notifyZipUploader = async (job) => {
+  if (!job.tourist || !job.email || !job.albumId || !job.counts?.imported) return
+  try {
+    const album = await Album.findById(job.albumId).select('name').lean()
+    if (!album) return
+    const mail = await imageReviewMail({
+      kind: 'submitted',
+      albumName: album.name,
+      filename: `${job.counts.imported} 个文件`
+    })
+    await sendAlbumNotify({ to: job.email, subject: mail.subject, html: mail.html })
+  } catch (error) {
+    console.error('压缩包待审回执发送失败:', error.message)
+  }
 }
 
 const runJob = async (token) => {
@@ -190,6 +209,7 @@ const runJob = async (token) => {
     job.markModified('logs')
     job.markModified('expiresAt')
     await job.save()
+    notifyZipUploader(job)
     await cleanupJobFiles(job)
   } catch (error) {
     await failJob(job, error?.message || '任务执行异常')

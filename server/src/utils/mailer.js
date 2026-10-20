@@ -208,6 +208,45 @@ export const albumRequestMail = async ({ kind, albumName, applicant, message, si
   return { subject, html }
 }
 
+// 图片审核邮件：提交待审/通过/拒绝三类文案，与访问申请（albumRequestMail）区分
+export const imageReviewMail = async ({ kind, albumName, filename, reason, siteUrl }) => {
+  const { smtp, site } = await Config.findOne()
+  const name = escapeHtml(albumName || '相册')
+  const file = filename ? ` <strong>${escapeHtml(filename)}</strong>` : ''
+  const texts = {
+    submitted: {
+      action: '图片已提交审核',
+      body: `你上传到相册 <strong>${name}</strong> 的图片${file} 已提交审核，审核结果会通过邮件通知。`,
+      extra: '<p>审核期间该图片不会公开显示。</p>'
+    },
+    approved: {
+      action: '图片审核已通过',
+      body: `你上传到相册 <strong>${name}</strong> 的图片${file} 已通过审核，现在可以在相册中查看。`,
+      extra: ''
+    },
+    rejected: {
+      action: '图片审核未通过',
+      body: `你上传到相册 <strong>${name}</strong> 的图片${file} 未通过审核。`,
+      extra: reason ? `<p>审核说明：${escapeHtml(reason)}</p>` : ''
+    }
+  }
+  const t = texts[kind] || texts.submitted
+  const albumUrl = siteUrl || site.url
+  const now = new Date()
+  const { subject, html } = renderTemplate('albumNotify', {
+    action: t.action,
+    albumName: albumName || '相册',
+    body: t.body,
+    extra: t.extra,
+    siteTitle: site.title,
+    siteUrl: albumUrl,
+    link: albumUrl,
+    date: now.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }),
+    year: now.getFullYear()
+  }, smtp?.templates)
+  return { subject, html }
+}
+
 const escapeHtml = (value) => String(value)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&#39;')

@@ -253,8 +253,9 @@ const intervalOptions = [
 
 const statusOptions = [
   { label: '全部状态', value: '' },
-  { label: '未导入', value: 'unimported' },
-  { label: '已导入', value: 'imported' }
+  { label: '已创建（未导入）', value: 'unimported' },
+  { label: '已导入', value: 'imported' },
+  { label: '已部分导入', value: 'partial' }
 ];
 
 const albumOptions = computed(() =>
@@ -277,12 +278,11 @@ const entryColumns = computed<DataTableColumns<EntryRow>>(() => [
     title: '状态',
     key: 'status',
     width: 90,
-    render: row =>
-      h(
-        NTag,
-        { size: 'small', bordered: false, type: row.status === 'imported' ? 'success' : 'default' },
-        () => (row.status === 'imported' ? '已导入' : '未导入')
-      )
+    render: row => {
+      const label = row.status === 'imported' ? '已导入' : row.status === 'partial' ? '已部分导入' : '已创建'
+      const type = row.status === 'imported' ? 'success' : row.status === 'partial' ? 'warning' : 'default'
+      return h(NTag, { size: 'small', bordered: false, type }, () => label)
+    }
   },
   { title: '导入时间', key: 'importedAt', width: 170, render: row => (row.importedAt ? formatDate(row.importedAt) : '-') },
   { title: '收集时间', key: 'createdAt', width: 170, render: row => formatDate(row.createdAt) },

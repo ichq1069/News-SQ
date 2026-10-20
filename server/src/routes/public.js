@@ -38,10 +38,13 @@ const recordUnlockFail = (key) => {
 }
 
 // 相册访问授权：public 直通；restricted 走相册主/白名单/访问凭证；private 仅相册主
+// 管理员在后台需要预览任意相册，因此授予全量访问权限
 const authorizeAlbumAccess = async (album, req) => {
   if (album.permission === 'public') return { ok: true }
   const userId = req.user?._id
-  if (userId && String(album.user) === String(userId)) return { ok: true }
+  if (userId && req.user.role === 'admin') return { ok: true }
+  const ownerId = album.user?._id ?? album.user
+  if (userId && String(ownerId) === String(userId)) return { ok: true }
   if (album.permission === 'private') {
     return { ok: false, status: 404, payload: { error: '相册不存在或不是公开相册' } }
   }

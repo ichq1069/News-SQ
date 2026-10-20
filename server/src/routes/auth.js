@@ -16,7 +16,7 @@ import { AlbumAccessRequest } from '../models/AlbumAccessRequest.js'
 import { TouristUploadAudit } from '../models/TouristUploadAudit.js'
 import { describeActiveStorage } from '../utils/storage.js'
 import { sanitizeTags, TAGS_MAX_COUNT } from '../utils/tags.js'
-import { sendAlbumNotify, albumRequestMail } from '../utils/mailer.js'
+import { sendAlbumNotify, albumRequestMail, imageReviewMail } from '../utils/mailer.js'
 import { attachCoverFallback, attachCoverFallbackOne } from '../utils/cover.js'
 
 const router = express.Router()
@@ -878,12 +878,12 @@ const reviewTouristUpload = async (req, res, action) => {
     // 邮箱通知上传者（fire-and-forget）
     if (uploaderEmail) {
       try {
-        const mail = await albumRequestMail({
+        // 图片审核结果使用独立文案，区别于相册访问申请通过/驳回
+        const mail = await imageReviewMail({
           kind: action === 'approve' ? 'approved' : 'rejected',
           albumName: album.name,
-          applicant: '',
-          message: action === 'reject' ? (reason || '') : '',
-          siteUrl: ''
+          filename: image.name,
+          reason: action === 'reject' ? (reason || '') : ''
         })
         sendAlbumNotify({ to: uploaderEmail, subject: mail.subject, html: mail.html })
       } catch (notifyError) {

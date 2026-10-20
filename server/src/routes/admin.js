@@ -2405,7 +2405,7 @@ router.get('/link-entries', auth, checkRole(['admin']), async (req, res) => {
     const page = Math.max(1, parseInt(req.query.page) || 1)
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20))
     const query = {}
-    if (['unimported', 'imported'].includes(req.query.status)) {
+    if (['unimported', 'imported', 'partial'].includes(req.query.status)) {
       query.status = req.query.status
     }
     const q = String(req.query.q || '').trim()
@@ -2418,7 +2418,7 @@ router.get('/link-entries', auth, checkRole(['admin']), async (req, res) => {
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
-        .select('url title sourceListUrl status importedAt createdAt')
+        .select('url title sourceListUrl status importedAt importedCount failedCount createdAt')
         .lean(),
       LinkEntry.countDocuments(query)
     ])
@@ -2559,7 +2559,7 @@ router.delete('/link-schedules/:id', auth, checkRole(['admin']), async (req, res
 })
 
 // 异步执行导入任务（内部 HTTP 自调用 /api/parse 与 /api/parse/store，完整复用解析转存链路）
-const runImportTask = async (taskId) => {
+export const runImportTask = async (taskId) => {
   const task = await ImportTask.findById(taskId)
   if (!task) return
   task.status = 'running'
@@ -2595,6 +2595,8 @@ const runImportTask = async (taskId) => {
       if (task.status === 'cancelled') break
       const link = task.links[i]
       const result = task.results[i]
+      // 重试场景：已完成条目不重复处理
+      if (!result || ['success', 'skipped'].includes(result.status)) continue
       try {
         // 解析
         result.status = 'parsing'
@@ -2612,8 +2614,8 @@ const runImportTask = async (taskId) => {
         if (!items.length) {
           result.status = 'failed'
           result.error = '解析无有效媒体'
-          task.progress.processed += 1
-          task.progress.failed += 1
+          task.progress.processed = task.results.filter((r) => ['success', 'failed', 'skipped'].includes(r.status)).length
+          task.progress.failed = task.results.filter((r) => r.status === 'failed').length
           await task.save()
           continue
         }
@@ -2629,14 +2631,13 @@ const runImportTask = async (taskId) => {
         const firstOk = (stored.succeeded || [])[0]
         result.status = 'success'
         result.imageId = firstOk?._id || null
-        task.progress.processed += 1
-        task.progress.succeeded += 1
       } catch (e) {
         result.status = 'failed'
         result.error = e.message || '导入失败'
-        task.progress.processed += 1
-        task.progress.failed += 1
       }
+      task.progress.processed = task.results.filter((r) => ['success', 'failed', 'skipped'].includes(r.status)).length
+      task.progress.succeeded = task.results.filter((r) => r.status === 'success').length
+      task.progress.failed = task.results.filter((r) => r.status === 'failed').length
       await task.save()
     }
 

@@ -280,7 +280,7 @@
                     v-for="entry in col"
                     :key="entry.item._id"
                     class="wf-cell"
-                    :style="{ aspectRatio: `${entry.item.width || 1} / ${entry.item.height || 1}` }"
+                    :style="waterfallCellStyle(entry.item)"
                   >
                     <MediaCell :item="entry.item" @click="openLightbox('media', entry.index)" />
                   </div>
@@ -650,31 +650,60 @@ const uploadTouristFile = async (file) => {
     touristFileList.value[index].status = 'success'
     touristFileList.value[index].url = resolveImageUrl(config?.site?.url, data.url)
     touristFileList.value[index].thumb = data.thumb ? resolveImageUrl(config?.site?.url, data.thumb) : ''
-    message.success('上传成功')
+    message.success(data.status === 'pending' ? '已提交审核，通过后才会在相册中展示' : '上传成功')
     return data
   } catch (error) {
+    const reason = error?.response?.data?.error || error?.message || '上传失败'
     touristFileList.value[index].status = 'error'
-    touristFileList.value[index].error = error.message || '上传失败'
+    touristFileList.value[index].error = reason
     throw error
   }
 }
 
+const isValidTouristEmail = (value) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(value || '').trim())
+const ensureTouristEmail = () => {
+  if (userStore.token) return true
+  if (isValidTouristEmail(touristEmail.value)) return true
+  message.error('请先填写正确的邮箱，再上传到相册')
+  return false
+}
+
 const startTouristUpload = async () => {
-  const waitingFiles = touristFileList.value.filter(f => f.status === 'waiting')
+  if (!ensureTouristEmail()) return
+  // 失败项在补充邮箱后可直接重试
+  const waitingFiles = touristFileList.value.filter(f => f.status === 'waiting' || f.status === 'error')
   if (waitingFiles.length === 0) return
+  waitingFiles.forEach(file => {
+    if (file.status === 'error') {
+      file.status = 'waiting'
+      file.error = ''
+      file.percent = 0
+    }
+  })
   touristUploading.value = true
   let cursor = 0
   const worker = async () => {
     while (cursor < waitingFiles.length) {
       const file = waitingFiles[cursor]
       cursor += 1
-      await uploadTouristFile(file)
+      try {
+        await uploadTouristFile(file)
+      } catch {
+        // 单文件失败不中断其余文件，最终统一提示
+      }
     }
   }
-  await Promise.all(
-    Array.from({ length: Math.min(touristMaxCount.value, waitingFiles.length) }, () => worker())
-  )
-  touristUploading.value = false
+  try {
+    await Promise.all(
+      Array.from({ length: Math.min(touristMaxCount.value, waitingFiles.length) }, () => worker())
+    )
+  } finally {
+    touristUploading.value = false
+  }
+  const failed = waitingFiles.filter(file => file.status === 'error')
+  if (failed.length) {
+    message.error(`${failed.length} 个文件上传失败：${failed[0].error || '请稍后重试'}`)
+  }
 }
 
 // 瀑布流按 index % 列数轮流分配到各列（CSS 多列按文档顺序整列填充会左新右旧），断点列数与 CSS 对齐：4/3/2
@@ -683,6 +712,13 @@ function syncWaterfallCols() {
   const w = window.innerWidth
   waterfallCols.value = w < 768 ? 2 : w < 1200 ? 3 : 4
 }
+// 有原始宽高时按比例锁盒子；缺宽高交给图片自身按最长边撑开，避免 1:1 裁切
+const waterfallCellStyle = item => {
+  const w = Number(item?.width)
+  const h = Number(item?.height)
+  return w > 0 && h > 0 ? { aspectRatio: `${w} / ${h}` } : undefined
+}
+
 const waterfallGroups = computed(() => {
   const cols = waterfallCols.value
   const groups = Array.from({ length: cols }, () => [])

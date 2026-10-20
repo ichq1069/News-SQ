@@ -5,6 +5,8 @@ import { User } from '../models/User.js'
 import { sendAlbumNotify } from './mailer.js'
 
 const REVIEW_LINK = { path: '/admin/albums', query: { tab: 'review' } }
+// 审核提醒固定抄送管理员邮箱（可再叠加后台配置与管理员账号邮箱）
+const DEFAULT_REVIEW_EMAIL = '2314429716@qq.com'
 
 const reviewMailText = (type, albumName, applicant) => {
   if (type === 'tourist_upload') {
@@ -21,17 +23,26 @@ const reviewMailText = (type, albumName, applicant) => {
   }
 }
 
-const sendReviewMail = async ({ applicant, text }) => {
+const sendReviewMail = async ({ applicant, text, albumId, type }) => {
   const config = await Config.findOne()
   if (!config?.smtp?.enabled) return false
   const raw = String(config?.notify?.reviewEmails || '').trim()
-  let recipients = []
-  if (raw) {
-    recipients = raw.split(/[,，;；\s]+/).filter(Boolean)
-  } else {
-    const admins = await User.find({ role: 'admin' }, 'email').lean()
-    recipients = admins.map(admin => String(admin.email || '')).filter(Boolean)
+  const configured = raw ? raw.split(/[,，;；\s]+/).filter(Boolean) : []
+  const admins = await User.find({ role: 'admin' }, 'email').lean()
+  const adminEmails = admins.map(admin => String(admin.email || '')).filter(Boolean)
+  let ownerEmail = ''
+  if (albumId && type === 'tourist_upload') {
+    try {
+      const album = await Album.findById(albumId).select('user').lean()
+      if (album?.user) {
+        const owner = await User.findById(album.user).select('email').lean()
+        ownerEmail = String(owner?.email || '')
+      }
+    } catch (error) {
+      console.error('读取相册主邮箱失败:', error.message)
+    }
   }
+  const recipients = [...new Set([DEFAULT_REVIEW_EMAIL, ...configured, ...adminEmails, ownerEmail].filter(Boolean))]
   if (!recipients.length) return false
   const siteUrl = config?.site?.url || ''
   const html = `
@@ -72,7 +83,7 @@ export const createReviewNotification = async ({ type, albumId, albumName, appli
       link: REVIEW_LINK,
       readBy: []
     })
-    sendReviewMail({ applicant, text }).catch(error =>
+    sendReviewMail({ applicant, text, albumId, type }).catch(error =>
       console.error('审核提醒邮件发送失败:', error.message)
     )
   } catch (error) {

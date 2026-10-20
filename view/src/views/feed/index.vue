@@ -42,10 +42,10 @@
           </template>
         </NEmpty>
         <div class="feed-grid" v-else>
-          <div v-for="item in feedImages" :key="item._id" class="feed-item">
+          <div v-for="(item, index) in feedImages" :key="item._id" class="feed-item">
             <NCard hoverable size="small">
               <template #cover>
-                <MediaCell :item="item" @click="showPreview(item)" />
+                <MediaCell :item="item" @click="showPreview(index)" />
               </template>
               <span class="feed-album-name" v-if="item.album" @click="goImageAlbum(item.album)">{{ item.album.name }}</span>
               <div class="feed-time">{{ formatTime(item.createdAt) }}</div>
@@ -57,16 +57,26 @@
         </div>
       </NSpin>
     </div>
+
+    <GalleryLightbox
+      :images="lightboxImages"
+      :loading="loadingFeed"
+      v-model:visible="lightboxVisible"
+      v-model:index="lightboxIndex"
+      @at-end="handleLightboxEnd"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import axios from '@/stores/axios';
 import { useUserStore } from '@/stores/user';
 import { resolveImageUrl } from '@/stores/formatDate';
 import MediaCell from '@/components/MediaCell.vue';
+import GalleryLightbox from '@/components/GalleryLightbox.vue';
+import { buildImageChain } from '@/stores/imageFallback';
 
 const router = useRouter();
 const userStore = useUserStore();
@@ -152,8 +162,27 @@ const goImageAlbum = (album: FeedAlbum) => {
   if (userId) router.push(`/user/${userId}/album/${album._id}`);
 };
 
-const showPreview = (item: FeedImage) => {
-  window.open(resolveImageUrl(userStore.config?.site?.url as string, item.url), '_blank');
+const lightboxVisible = ref(false);
+const lightboxIndex = ref(0);
+const lightboxImages = computed(() =>
+  feedImages.value.map(item => ({
+    src: resolveImageUrl(userStore.config?.site?.url as string, item.url),
+    thumb: item.thumb ? resolveImageUrl(userStore.config?.site?.url as string, item.thumb) : '',
+    mediaType: item.mediaType,
+    chain: buildImageChain(item, userStore.config?.site?.url as string)
+  }))
+);
+
+const showPreview = (index: number) => {
+  lightboxIndex.value = index;
+  lightboxVisible.value = true;
+};
+
+const handleLightboxEnd = async () => {
+  const endedAt = feedImages.value.length - 1;
+  const before = feedImages.value.length;
+  await fetchFeed();
+  if (feedImages.value.length > before && lightboxIndex.value === endedAt) lightboxIndex.value += 1;
 };
 
 const formatTime = (time?: string) => {

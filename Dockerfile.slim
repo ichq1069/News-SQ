@@ -11,10 +11,7 @@ RUN npm install -g pnpm
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
 COPY server/package.json ./server/
 
-# 复制后端代码 + 预构建的前端产物（server/public）
-COPY server ./server
-
-# 仅安装生产依赖（跳过 devDeps，比全量 install 快）
+# 先安装生产依赖与 Playwright，避免每次改代码都重装依赖
 WORKDIR /app/server
 RUN pnpm install --prod --frozen-lockfile
 
@@ -22,10 +19,15 @@ RUN pnpm install --prod --frozen-lockfile
 ENV DEBIAN_FRONTEND=noninteractive
 RUN npx playwright install --with-deps chromium
 
+# 复制后端代码 + 预构建的前端产物（server/public）
+WORKDIR /app
+COPY server ./server
+
 # 创建上传目录
-RUN mkdir -p uploads/watermarks
+RUN mkdir -p server/uploads/watermarks
 
 # 生成随机 JWT_SECRET 并创建 .env 文件
+WORKDIR /app/server
 RUN node -e "require('fs').writeFileSync('.env', \
     'JWT_SECRET=' + require('crypto').randomBytes(64).toString('hex') + '\n' + \
     '# 端口号\n' + \

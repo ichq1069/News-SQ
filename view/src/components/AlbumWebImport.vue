@@ -73,10 +73,18 @@ const stopPoll = () => {
 }
 
 const aggregateResult = (taskData) => {
-  const rows = taskData.results || []
+  const rows = (taskData.results || []).map((r, index) => ({ ...r, index }))
   result.value = {
     succeeded: rows.filter((r) => r.status === 'success').map((r) => ({ url: r.link, id: r.imageId })),
-    skipped: rows.filter((r) => r.status === 'skipped').map((r) => ({ url: r.link, reason: r.error || '已存在相同图片' })),
+    skipped: rows.filter((r) => r.status === 'skipped').map((r) => ({
+      url: r.link,
+      index: r.index,
+      id: r.imageId,
+      thumb: r.existingThumb || '',
+      name: r.existingName || '',
+      reason: r.error || '已存在相同图片'
+    })),
+    ignored: rows.filter((r) => r.status === 'ignored').map((r) => ({ url: r.link, reason: r.error || '非图片内容，已忽略' })),
     failed: rows.filter((r) => r.status === 'failed').map((r) => ({ url: r.link, error: r.error || '导入失败' }))
   }
 }
@@ -316,6 +324,60 @@ const startImport = async () => {
   }
 }
 
+const retryFailed = async () => {
+  if (!taskId || importing.value) return
+  importing.value = true
+  try {
+    const resp = await fetch(`/api/parse/web-import/${taskId}/retry`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({})
+    })
+    const data = await resp.json().catch(() => ({}))
+    if (!resp.ok) {
+      importing.value = false
+      message.error(data.error || '重试失败')
+      return
+    }
+    if (!data.retried) {
+      importing.value = false
+      message.info(data.message || '没有可重试的失败条目')
+      return
+    }
+    result.value = { succeeded: result.value?.succeeded || [], skipped: result.value?.skipped || [], ignored: result.value?.ignored || [], failed: [] }
+    progress.value = { done: data.retried ? 0 : progress.value.done, total: data.retried }
+    startPoll()
+  } catch (e) {
+    importing.value = false
+    message.error(e.message || '网络错误')
+  }
+}
+
+const forcingIndex = ref(-1)
+
+const forceReimport = async (item) => {
+  if (!taskId || importing.value || forcingIndex.value >= 0) return
+  forcingIndex.value = item.index
+  try {
+    const resp = await fetch(`/api/parse/web-import/${taskId}/force/${item.index}`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({})
+    })
+    const data = await resp.json().catch(() => ({}))
+    if (!resp.ok) {
+      message.error(data.error || '强制重新下载失败')
+      return
+    }
+    importing.value = true
+    startPoll()
+  } catch (e) {
+    message.error(e.message || '网络错误')
+  } finally {
+    forcingIndex.value = -1
+  }
+}
+
 const resetToInput = () => {
   stopPoll()
   taskId = ''
@@ -445,7 +507,21 @@ const handleClose = () => {
         <div class="wi-result-summary">
           <span class="ok">成功 {{ result.succeeded.length }}</span>
           <span class="skip">已存在跳过 {{ result.skipped.length }}</span>
+          <span class="ignore">已忽略 {{ result.ignored?.length || 0 }}</span>
           <span class="fail">失败 {{ result.failed.length }}</span>
+          <span v-if="importing" class="wi-progress">
+            <ASpin size="small" /> 处理中
+          </span>
+          <AButton
+            v-if="result.failed.length"
+            size="small"
+            type="primary"
+            :loading="importing"
+            style="margin-left: 12px"
+            @click="retryFailed"
+          >
+            重试失败 {{ result.failed.length }} 张
+          </AButton>
         </div>
         <div v-if="result.failed.length" class="wi-result-list">
           <div v-for="(f, i) in result.failed" :key="i" class="wi-result-item fail">
@@ -455,8 +531,27 @@ const handleClose = () => {
         </div>
         <div v-if="result.skipped.length" class="wi-result-list">
           <div v-for="(s, i) in result.skipped" :key="i" class="wi-result-item skip">
-            <span class="wi-url">{{ s.url }}</span>
+            <img v-if="s.thumb" :src="s.thumb" class="wi-existing-thumb" loading="lazy" referrerpolicy="no-referrer" alt="" />
+            <span class="wi-url">
+              {{ s.url }}
+              <span v-if="s.name" class="wi-existing-name">· 已有：{{ s.name }}</span>
+            </span>
             <span class="wi-reason">{{ s.reason || '已存在相同图片' }}</span>
+            <a v-if="s.thumb" :href="s.thumb" target="_blank" rel="noopener noreferrer" class="wi-link">查看已有图片</a>
+            <AButton
+              size="small"
+              :loading="forcingIndex === s.index"
+              :disabled="importing"
+              @click="forceReimport(s)"
+            >
+              判定不同，重新下载
+            </AButton>
+          </div>
+        </div>
+        <div v-if="result.ignored?.length" class="wi-result-list">
+          <div v-for="(s, i) in result.ignored" :key="i" class="wi-result-item ignore">
+            <span class="wi-url">{{ s.url }}</span>
+            <span class="wi-reason">{{ s.reason }}</span>
           </div>
         </div>
       </div>
@@ -664,11 +759,38 @@ const handleClose = () => {
 
 .wi-result-item {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 10px;
+  gap: 6px 10px;
   font-size: 12px;
   padding: 3px 0;
   border-bottom: 1px dashed rgba(5, 0, 0, 0.06);
+}
+
+.wi-existing-thumb {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid rgba(5, 0, 0, 0.08);
+  flex: none;
+}
+
+.wi-existing-name {
+  color: #8b93a3;
+}
+
+.wi-link {
+  flex: none;
+  font-size: 12px;
+}
+
+.wi-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #8b93a3;
 }
 
 .wi-result-item .wi-url {
@@ -681,4 +803,6 @@ const handleClose = () => {
 
 .wi-result-item.fail .wi-reason { color: #ff4d4f; flex: none; }
 .wi-result-item.skip .wi-reason { color: #faad14; flex: none; }
+.wi-result-item.ignore .wi-reason { color: #8b93a3; flex: none; }
+.wi-result-summary .ignore { color: #8b93a3; }
 </style>

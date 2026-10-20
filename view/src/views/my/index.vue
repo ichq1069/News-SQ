@@ -21,7 +21,7 @@
             <span class="overview-title">独立图片</span>
             <div class="overview-desc">共 {{ standaloneCount }} 张</div>
           </NCard>
-          <NCard v-for="album in albums" :key="album._id" class="album-overview-card" hoverable @click="selectAlbum(album)">
+          <NCard v-for="album in albums" :key="album._id" class="album-overview-card" hoverable @click="openAlbum(album)">
             <template #cover>
               <img v-if="album.coverImage || album.coverFallback" :src="resolveImageUrl(userStore.config?.site?.url as string, (album.coverImage || album.coverFallback)?.thumb)" class="album-cover-img" alt="cover" />
               <div v-else class="none-cover">无封面</div>
@@ -30,6 +30,7 @@
             <div class="overview-desc">{{ permissionText(album.permission) }} · {{ album.imageCount || 0 }} 张</div>
             <div class="album-updated">{{ formatDate(album.updatedAt) }}更新</div>
             <div class="album-card-actions" @click.stop>
+              <NButton text type="primary" size="small" @click="selectAlbum(album)">浏览图片</NButton>
               <NButton v-if="album.permission !== 'private'" text type="primary" size="small" @click="copyAlbumShare($event, album)">分享</NButton>
               <NButton text type="primary" size="small">
                 <router-link :to="`/my/albums/${album._id}/manage`">管理</router-link>
@@ -255,6 +256,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import type { FormInst, FormRules } from 'naive-ui';
 import qs from 'qs';
 import { formatDate, formatFileSize, copyImages, copyText, resolveImageUrl } from '@/stores/formatDate';
@@ -266,6 +268,7 @@ import ImageInfoModal from '@/components/ImageInfoModal.vue';
 import MediaCell from '@/components/MediaCell.vue';
 
 const userStore = useUserStore();
+const router = useRouter();
 const loadingImages = ref(false);
 const imagesError = ref('');
 const loadingAlbums = ref(false);
@@ -478,6 +481,11 @@ const showImageInfo = (image: any) => {
 const handlePageChange = (page: number) => {
   current.value = page;
   getMyImages();
+};
+
+const openAlbum = (album: MyAlbum) => {
+  if (!userStore.user?._id) return;
+  router.push(`/user/${userStore.user._id}/album/${album._id}`);
 };
 
 const selectAlbum = (album: MyAlbum | null) => {
