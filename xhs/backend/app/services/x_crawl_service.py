@@ -150,6 +150,8 @@ def _serialize_job(job: XCrawlJob, *, items: list[XCrawlItem] | None = None) -> 
     payload: dict[str, Any] = {
         "id": job.id,
         "account_id": job.account_id,
+        "display_platform": "x",
+        "note_db_id": next((item.note_id for item in (items or []) if item.note_id), None),
         "username": job.username,
         "status": job.status,
         "total": job.total,
@@ -187,7 +189,18 @@ def list_jobs(db: Session, current_user: User, page: int = 1, page_size: int = 2
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
-    return {"total": total, "page": page, "page_size": page_size, "items": [_serialize_job(row) for row in rows]}
+    by_job: dict[int, list] = {}
+    if rows:
+        for item in db.scalars(
+            select(XCrawlItem).where(XCrawlItem.job_id.in_([row.id for row in rows])).order_by(XCrawlItem.id.asc())
+        ).all():
+            by_job.setdefault(item.job_id, []).append(item)
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "items": [_serialize_job(row, items=by_job.get(row.id, [])) for row in rows],
+    }
 
 
 def get_job_detail(db: Session, current_user: User, job_id: int) -> dict[str, Any]:
@@ -442,6 +455,7 @@ def _run_job(job_id: int, token: str) -> None:
                 select(XCrawlItem).where(XCrawlItem.job_id == job.id).order_by(XCrawlItem.id.asc())
             ).all()
         ]
+        auto_note_ids: set[int] = set()
         for item_id in item_ids:
             if not _token_valid(job_id, token):
                 return
@@ -463,6 +477,8 @@ def _run_job(job_id: int, token: str) -> None:
                 if result["created"]:
                     item.status = "success"
                     item.note_id = result["note_ids"][0] if result["note_ids"] else None
+                    if item.note_id:
+                        auto_note_ids.add(int(item.note_id))
                     job.succeeded += 1
                 else:
                     item.status = "skipped"
@@ -484,6 +500,14 @@ def _run_job(job_id: int, token: str) -> None:
                     return
             db.commit()
             _touch(job_id, token)
+
+        if auto_note_ids:
+            try:
+                from backend.app.services.telegram_sync import maybe_auto_sync
+
+                maybe_auto_sync(job.user_id, note_ids=sorted(auto_note_ids))
+            except Exception as exc:
+                logger.warning("telegram auto sync after crawl skipped: %s", exc)
 
         if not _token_valid(job_id, token):
             return

@@ -153,11 +153,19 @@ const reloadFeed = () => {
 };
 
 const goAlbum = (album: FeedAlbum) => {
+  if (album.permission && album.permission !== 'public') {
+    router.push(`/my?album=${album._id}`);
+    return;
+  }
   const userId = album.user?._id || album.user;
   if (userId) router.push(`/user/${userId}/album/${album._id}`);
 };
 
 const goImageAlbum = (album: FeedAlbum) => {
+  if (album.permission && album.permission !== 'public') {
+    router.push(`/my?album=${album._id}`);
+    return;
+  }
   const userId = album.user?._id || album.user;
   if (userId) router.push(`/user/${userId}/album/${album._id}`);
 };

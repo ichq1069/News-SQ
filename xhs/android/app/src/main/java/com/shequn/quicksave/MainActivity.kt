@@ -1,0 +1,60 @@
+package com.shequn.quicksave
+
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import com.shequn.quicksave.ui.QuickLaunchBus
+import com.shequn.quicksave.ui.QuickSaveApp
+import com.shequn.quicksave.ui.theme.QuickSaveTheme
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
+        val container = (application as QuickSaveApplication).container
+        lifecycleScope.launch {
+            container.session.bootstrapIfNeeded()
+        }
+        if (FloatingIconService.isEnabled(this)) {
+            FloatingIconService.startIfPermitted(this)
+        }
+        handleLaunchIntent(intent)
+        setContent {
+            QuickSaveTheme {
+                QuickSaveApp(container)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        FloatingIconService.setAppVisible(true)
+    }
+
+    override fun onPause() {
+        FloatingIconService.setAppVisible(false)
+        super.onPause()
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(FloatingIconService.EXTRA_FROM_FLOATING, false) == true) {
+            intent.removeExtra(FloatingIconService.EXTRA_FROM_FLOATING)
+            QuickLaunchBus.notifyFloating()
+        }
+    }
+}

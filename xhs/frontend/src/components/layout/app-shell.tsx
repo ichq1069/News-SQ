@@ -8,6 +8,7 @@ import {
   DeleteOutlined,
   FileTextOutlined,
   KeyOutlined,
+  LinkOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -56,6 +57,7 @@ const { Title, Text } = Typography;
 
 const mainNavItems: MenuProps["items"] = [
   { key: "/platforms/xhs/dashboard", icon: <DashboardOutlined />, label: "总览" },
+  { key: "/quick-save", icon: <LinkOutlined />, label: "链接速存" },
   { key: "/platforms/xhs/accounts", icon: <SafetyCertificateOutlined />, label: "账号矩阵" },
   { key: "/platforms/xhs/discovery", icon: <SearchOutlined />, label: "笔记发现" },
   { key: "/platforms/xhs/crawler", icon: <CloudDownloadOutlined />, label: "数据抓取" },

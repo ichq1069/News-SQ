@@ -96,7 +96,8 @@ import type {
   UserHallAuthor,
   KeywordCollectTask,
   KeywordCollectTaskPayload,
-  StbAlbumOption
+  StbAlbumOption,
+  QuickSaveResponse,
 } from "../types";
 
 const http = axios.create({
@@ -1100,6 +1101,11 @@ export async function runKeywordCollectTask(taskId: number): Promise<{ ok: boole
   return r.data;
 }
 
+export async function quickSaveLink(text: string): Promise<QuickSaveResponse> {
+  const r = await http.post("/quick-save", { text, save: true });
+  return r.data;
+}
+
 export async function fetchStbAlbums(): Promise<StbAlbumOption[]> {
   const r = await http.get("/xhs/crawl/stb-albums");
   return r.data.albums || [];
@@ -1244,6 +1250,17 @@ export async function runTelegramSync(payload: {
   limit?: number;
 }): Promise<{ ok: boolean; batch_id: number; queued: number }> {
   const r = await http.post("/telegram-sync/run", payload);
+  return r.data;
+}
+
+export async function runTelegramVideoSync(payload: {
+  note_ids?: number[];
+  asset_ids?: number[];
+  delivery: "server" | "direct";
+  force?: boolean;
+  limit?: number;
+}): Promise<{ ok: boolean; batch_id: number; queued: number }> {
+  const r = await http.post("/telegram-sync/videos", payload);
   return r.data;
 }
 

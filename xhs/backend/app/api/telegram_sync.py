@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -77,6 +77,14 @@ def test_telegram_config(current_user: User = Depends(get_current_user), db: Ses
 
 
 
+class RunVideoSyncRequest(BaseModel):
+    note_ids: Optional[list[int]] = Field(default=None, max_length=500)
+    asset_ids: Optional[list[int]] = Field(default=None, max_length=500)
+    delivery: Literal["server", "direct"] = "server"
+    force: bool = False
+    limit: Optional[int] = Field(default=None, ge=1, le=5000)
+
+
 class ChatIdPayload(BaseModel):
     chat_id: str = Field(min_length=1, max_length=64)
 
@@ -137,6 +145,35 @@ def run_telegram_sync(
         force=payload.force,
         trigger="manual",
         limit=payload.limit,
+    )
+    if not result.get("ok"):
+        detail = result.get("error") or "failed"
+        code = 400 if detail in ("telegram_disabled", "telegram_misconfigured") else 500
+        raise HTTPException(status_code=code, detail=detail)
+    return result
+
+
+@router.post("/videos")
+def run_video_sync(
+    payload: RunVideoSyncRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """同步视频：server=先下载到服务器再上传，direct=Telegram 直接拉取公网地址。"""
+    tg.get_setting_row(db, user_id=current_user.id, create=True)
+    if not payload.note_ids and not payload.asset_ids:
+        raise HTTPException(status_code=400, detail="note_ids or asset_ids required")
+    trigger = "video_direct" if payload.delivery == "direct" else "video_server"
+    result = tg.run_sync_background(
+        current_user.id,
+        note_ids=payload.note_ids,
+        asset_ids=payload.asset_ids,
+        force=payload.force,
+        trigger=trigger,
+        limit=payload.limit,
+        asset_types=("video",),
+        require_cloud_marked=False,
+        delivery=payload.delivery,
     )
     if not result.get("ok"):
         detail = result.get("error") or "failed"

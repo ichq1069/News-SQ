@@ -213,12 +213,30 @@
         </template>
       </NModal>
 
-      <NModal v-model:show="zipDetailOpen" preset="card" title="压缩包导入详情" style="width: 760px">
+      <NModal
+        v-model:show="zipDetailOpen"
+        preset="card"
+        title="压缩包导入详情"
+        style="width: 760px"
+        @update:show="onZipDetailShowChange"
+      >
         <template v-if="zipDetail">
           <div class="detail-head">
             <span class="detail-name">{{ zipDetail.fileName || zipDetail.token }}</span>
             <NTag size="small" :type="zipJobStatusType(zipDetail.status)">{{ zipJobStatusLabel(zipDetail.status) }}</NTag>
             <span class="detail-source">共 {{ zipDetail.total || 0 }} 项 · 已处理 {{ zipDetail.processed || 0 }}</span>
+          </div>
+          <div class="detail-counts">
+            上传者 {{ zipOwnerText }}
+            · R2 备份 {{ zipBackupLabel(zipDetail.backup?.status) }}
+            <a
+              v-if="zipDetail.backup?.status === 'done' && zipDetail.backup?.url"
+              :href="zipDetail.backup.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="detail-link"
+            >查看备份</a>
+            <span v-if="zipDetail.backup?.error" class="detail-error-text">{{ zipDetail.backup.error }}</span>
           </div>
           <div class="detail-counts">
             入库 {{ zipDetail.counts?.imported || 0 }}
@@ -379,6 +397,12 @@ const taskPercent = (task: TaskRow) =>
 
 // ===== 压缩包导入历史 =====
 type ZipLogEntry = { name: string; action: string; reason: string };
+interface ZipBackup {
+  status?: string;
+  key?: string;
+  url?: string;
+  error?: string;
+}
 interface ZipImportRow {
   token: string;
   fileName?: string;
@@ -387,6 +411,11 @@ interface ZipImportRow {
   processed: number;
   counts: Record<string, number>;
   failureReason?: string;
+  backup?: ZipBackup;
+  user?: { username?: string; email?: string } | string | null;
+  tourist?: boolean;
+  email?: string;
+  ip?: string;
   createdAt: string;
   updatedAt?: string;
   logs?: ZipLogEntry[];
@@ -399,6 +428,15 @@ const zipPageSize = ref(10);
 const zipTotal = ref(0);
 const zipDetailOpen = ref(false);
 const zipDetail = ref<ZipImportRow | null>(null);
+let zipListTimer: ReturnType<typeof setTimeout> | null = null;
+let zipDetailTimer: ReturnType<typeof setInterval> | null = null;
+
+const zipOwnerText = computed(() => {
+  const user = zipDetail.value?.user;
+  if (user && typeof user === 'object') return user.username || user.email || '-';
+  if (zipDetail.value?.tourist) return `游客 ${zipDetail.value.email || zipDetail.value.ip || ''}`.trim();
+  return typeof user === 'string' ? user : '-';
+});
 
 const zipSkipTotal = computed(() => {
   const c = zipDetail.value?.counts || {};
@@ -411,12 +449,16 @@ const zipJobStatusType = (s: string): 'default' | 'info' | 'success' | 'error' =
 const zipJobStatusLabel = (s: string) =>
   ({ pending: '等待中', processing: '处理中', done: '已完成', failed: '失败' } as Record<string, string>)[s] || s;
 
+const zipBackupLabel = (s?: string) =>
+  ({ pending: '等待中', uploading: '上传中', done: '已完成', failed: '失败', skipped: '已跳过' } as Record<string, string>)[s || ''] || '未开始';
+
 const ZIP_LOG_ACTION_TEXT: Record<string, string> = {
   imported: '入库',
   md5: '秒传',
   phash: '去重',
   skip: '跳过',
   fail: '失败',
+  backup: '备份',
   truncated: '提示'
 };
 const zipLogActionText = (action: string) => ZIP_LOG_ACTION_TEXT[action] || action;
@@ -425,7 +467,28 @@ const zipLogTagType = (action: string): 'default' | 'success' | 'warning' | 'err
   if (action === 'md5') return 'info';
   if (action === 'phash') return 'warning';
   if (action === 'fail') return 'error';
+  if (action === 'backup') return 'info';
   return 'default';
+};
+
+const stopZipDetailPoll = () => {
+  if (zipDetailTimer) {
+    clearInterval(zipDetailTimer);
+    zipDetailTimer = null;
+  }
+};
+
+const refreshZipDetail = async () => {
+  if (!zipDetail.value || !zipDetailOpen.value) return;
+  try {
+    const { data } = await axios.get(`/api/admin/zip-imports/${zipDetail.value.token}`);
+    zipDetail.value = data;
+    if (!['pending', 'processing'].includes(data.status) && data.backup?.status !== 'uploading') {
+      stopZipDetailPoll();
+    }
+  } catch {
+    stopZipDetailPoll();
+  }
 };
 
 const openZipDetail = async (token: string) => {
@@ -433,8 +496,19 @@ const openZipDetail = async (token: string) => {
     const { data } = await axios.get(`/api/admin/zip-imports/${token}`);
     zipDetail.value = data;
     zipDetailOpen.value = true;
+    stopZipDetailPoll();
+    if (['pending', 'processing'].includes(data.status) || data.backup?.status === 'uploading') {
+      zipDetailTimer = setInterval(refreshZipDetail, 2000);
+    }
   } catch {
     message.error('获取导入详情失败');
+  }
+};
+
+const onZipDetailShowChange = (show: boolean) => {
+  if (!show) {
+    stopZipDetailPoll();
+    zipDetail.value = null;
   }
 };
 
@@ -445,6 +519,18 @@ const zipImportColumns = computed<DataTableColumns<ZipImportRow>>(() => [
     minWidth: 200,
     ellipsis: { tooltip: true },
     render: row => row.fileName || row.token
+  },
+  {
+    title: '来源',
+    key: 'owner',
+    width: 150,
+    ellipsis: { tooltip: true },
+    render: row => {
+      const user = row.user;
+      if (user && typeof user === 'object') return user.username || user.email || '-';
+      if (row.tourist) return `游客 ${row.email || row.ip || ''}`.trim();
+      return typeof user === 'string' ? user : '-';
+    }
   },
   {
     title: '状态',
@@ -468,6 +554,12 @@ const zipImportColumns = computed<DataTableColumns<ZipImportRow>>(() => [
       return h('span', { class: 'task-counts-text' }, parts.join(' · ') || '-');
     }
   },
+  {
+    title: 'R2 备份',
+    key: 'backup',
+    width: 100,
+    render: row => zipBackupLabel(row.backup?.status)
+  },
   { title: '创建时间', key: 'createdAt', width: 160, render: row => formatDate(row.createdAt) },
   {
     title: '操作',
@@ -488,6 +580,14 @@ const fetchZipImports = async (page?: number) => {
     });
     zipImports.value = data.tasks || [];
     zipTotal.value = data.total || 0;
+    if (zipListTimer) {
+      clearTimeout(zipListTimer);
+      zipListTimer = null;
+    }
+    const active = (data.tasks || []).some(
+      (row: ZipImportRow) => ['pending', 'processing'].includes(row.status) || row.backup?.status === 'uploading'
+    );
+    if (active) zipListTimer = setTimeout(() => fetchZipImports(), 5000);
   } catch {
     message.error('获取压缩包导入历史失败');
   } finally {
@@ -881,6 +981,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   stopDetailPoll();
+  stopZipDetailPoll();
+  if (zipListTimer) clearTimeout(zipListTimer);
   window.removeEventListener('resize', onResize);
   dailyChart?.dispose();
   ipChart?.dispose();

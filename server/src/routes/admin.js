@@ -1282,12 +1282,37 @@ router.post('/users/search', auth, checkRole(['admin']), async (req, res) => {
 })
 
 // 创建相册
+
+const normalizeAlbumDomain = (input) => {
+  const raw = String(input || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/\.$/, '')
+  if (!raw) return ''
+  if (!/^(?!-)(?:[a-z0-9-]{1,63}\.)+[a-z]{2,}$/.test(raw)) return null
+  return raw
+}
+
+const assertDomainAvailable = async (domain, albumId = null) => {
+  if (!domain) return
+  const query = { customDomain: domain }
+  if (albumId) query._id = { $ne: albumId }
+  const exists = await Album.findOne(query).select('_id name').lean()
+  if (exists) {
+    const error = new Error(`域名已被相册「${exists.name}」使用`)
+    error.status = 409
+    throw error
+  }
+}
+
 router.post('/albums/new', auth, checkRole(['admin']), async (req, res) => {
   try {
-    const { userId, name, permission, accessPassword } = req.body
+    const { userId, name, permission, accessPassword, customDomain } = req.body
     if (!userId || !name || !permission) {
       return res.status(400).json({ error: '用户ID、相册名称和权限为必填项' })
     }
+    const domain = customDomain === undefined ? '' : normalizeAlbumDomain(customDomain)
+    if (domain === null) {
+      return res.status(400).json({ error: '域名格式不正确，例如 album.example.com' })
+    }
+    await assertDomainAvailable(domain)
     if (!['public', 'private', 'restricted'].includes(permission)) {
       return res.status(400).json({ error: '无效的权限值' })
     }
@@ -1306,10 +1331,15 @@ router.post('/albums/new', auth, checkRole(['admin']), async (req, res) => {
         user: userId,
         name,
         permission,
+        ...(domain ? { customDomain: domain } : {}),
         ...(typeof accessPassword === 'string' && accessPassword.trim()
           ? { accessPassword: await bcrypt.hash(accessPassword.trim(), 10) }
           : {})
       })
+      await album.save()
+    } else if (domain) {
+      await assertDomainAvailable(domain, album._id)
+      album.customDomain = domain
       await album.save()
     }
     // 返回创建后的相册信息（包含用户信息）
@@ -1317,8 +1347,8 @@ router.post('/albums/new', auth, checkRole(['admin']), async (req, res) => {
       .populate('user', 'username')
       .lean()
     res.json({ message: '相册创建成功', album: createdAlbum })
-  } catch ({ message }) {
-    res.status(500).json({ error: message })
+  } catch (error) {
+    res.status(error?.status || 500).json({ error: error?.message || '操作失败' })
   }
 })
 
@@ -1326,7 +1356,7 @@ router.post('/albums/new', auth, checkRole(['admin']), async (req, res) => {
 router.put('/albums/:id', auth, checkRole(['admin']), async (req, res) => {
   try {
     const { id } = req.params
-    const { name, permission, accessPassword, coverImage, allowTouristUpload } = req.body
+    const { name, permission, accessPassword, coverImage, allowTouristUpload, customDomain } = req.body
     // 验证相册是否存在
     const album = await Album.findById(id)
     if (!album) {
@@ -1335,6 +1365,14 @@ router.put('/albums/:id', auth, checkRole(['admin']), async (req, res) => {
     // 验证权限值是否有效
     if (permission && !['public', 'private', 'restricted'].includes(permission)) {
       return res.status(400).json({ error: '无效的权限值' })
+    }
+    if (customDomain !== undefined) {
+      const domain = normalizeAlbumDomain(customDomain)
+      if (domain === null) {
+        return res.status(400).json({ error: '域名格式不正确，例如 album.example.com' })
+      }
+      await assertDomainAvailable(domain, album._id)
+      album.customDomain = domain || undefined
     }
     // 游客上传开关：布尔值校验
     if (allowTouristUpload !== undefined) {
@@ -1382,8 +1420,8 @@ router.put('/albums/:id', auth, checkRole(['admin']), async (req, res) => {
       .populate('user', 'username')
       .lean()
     res.json({ message: '相册更新成功', album: updatedAlbum })
-  } catch ({ message }) {
-    res.status(500).json({ error: message })
+  } catch (error) {
+    res.status(error?.status || 500).json({ error: error?.message || '操作失败' })
   }
 })
 
@@ -2289,13 +2327,14 @@ router.get('/zip-imports', auth, checkRole(['admin']), async (req, res) => {
     const page = Math.max(1, parseInt(req.query.page) || 1)
     const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 20))
     const status = ['pending', 'processing', 'done', 'failed'].includes(req.query.status) ? req.query.status : null
-    const query = { user: { $ne: null }, ...(status ? { status } : {}) }
+    const query = { ...(status ? { status } : {}) }
     const [tasks, total] = await Promise.all([
       ZipImportJob.find(query)
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
-        .select('token fileName status total processed counts failureReason createdAt updatedAt')
+        .select('token fileName status total processed counts failureReason backup user tourist email ip createdAt updatedAt')
+        .populate('user', 'username email')
         .lean(),
       ZipImportJob.countDocuments(query)
     ])
@@ -2308,8 +2347,9 @@ router.get('/zip-imports', auth, checkRole(['admin']), async (req, res) => {
 // 压缩包导入任务详情（含条目级日志）
 router.get('/zip-imports/:token', auth, checkRole(['admin']), async (req, res) => {
   try {
-    const job = await ZipImportJob.findOne({ token: req.params.token, user: { $ne: null } })
-      .select('token fileName status total processed counts errors logs failureReason albumId user createdAt updatedAt')
+    const job = await ZipImportJob.findOne({ token: req.params.token })
+      .select('token fileName status total processed counts errors logs failureReason backup albumId user tourist email ip createdAt updatedAt')
+      .populate('user', 'username email')
       .lean()
     if (!job) return res.status(404).json({ error: '导入任务不存在' })
     res.json(job)

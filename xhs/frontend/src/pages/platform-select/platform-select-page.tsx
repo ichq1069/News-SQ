@@ -1,6 +1,11 @@
-import { DatabaseOutlined, LogoutOutlined } from "@ant-design/icons";
-import { Button, Card, Space, Typography } from "antd";
+import { CrownOutlined, DatabaseOutlined, LogoutOutlined } from "@ant-design/icons";
+import { Button, Card, Space, Tag, Typography } from "antd";
 import { useEffect, useState } from "react";
+
+const SYSTEM_VERSION = "2.0.0";
+const MODULE_VERSION = "1.0.0";
+
+const HIDDEN_PLATFORM_IDS = new Set(["xianyu", "taobao"]);
 import { useNavigate } from "react-router-dom";
 
 import { PlatformSelector } from "../../components/layout/platform-selector";
@@ -14,10 +19,14 @@ const { Title, Text } = Typography;
 export function PlatformSelectPage() {
   const auth = useAuth();
   const navigate = useNavigate();
-  const [platforms, setPlatforms] = useState<PlatformMeta[]>(fallbackPlatforms);
+  const [platforms, setPlatforms] = useState<PlatformMeta[]>(
+    fallbackPlatforms.filter((item) => !HIDDEN_PLATFORM_IDS.has(item.id)),
+  );
 
   useEffect(() => {
-    fetchPlatforms().then(setPlatforms);
+    fetchPlatforms().then((items) =>
+      setPlatforms(items.filter((item) => !HIDDEN_PLATFORM_IDS.has(item.id))),
+    );
   }, []);
 
   return (
@@ -59,8 +68,14 @@ export function PlatformSelectPage() {
               选择平台工作区
             </Title>
             <Text type="secondary">
-              小红书与抖音已开放，其它平台保留扩展入口。
+              选择需要进入的社媒工作区。
             </Text>
+            <div style={{ marginTop: 10 }}>
+              <Space size={8}>
+                <Tag color="blue" style={{ marginInlineEnd: 0 }}>系统版本 v{SYSTEM_VERSION}</Tag>
+                <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>模块版本 v{MODULE_VERSION}</Tag>
+              </Space>
+            </div>
           </div>
           <Button
             icon={<LogoutOutlined />}
@@ -88,6 +103,25 @@ export function PlatformSelectPage() {
             </div>
           </Space>
         </Card>
+
+        {(auth.user?.role ?? "user") === "admin" && (
+          <Card
+            size="small"
+            style={{ marginTop: 12, cursor: "pointer", borderColor: "#d6e4ff", background: "linear-gradient(135deg, #f0f6ff 0%, #f7f2ff 100%)" }}
+            hoverable
+            onClick={() => navigate("/admin")}
+          >
+            <Space>
+              <CrownOutlined style={{ color: "#4f8cff" }} />
+              <div>
+                <Text strong>总管理后台</Text>
+                <Text type="secondary" style={{ marginLeft: 12, fontSize: 12 }}>
+                  独立管理端：用户、笔记与全站素材治理
+                </Text>
+              </div>
+            </Space>
+          </Card>
+        )}
       </div>
     </div>
   );

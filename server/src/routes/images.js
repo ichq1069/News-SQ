@@ -33,7 +33,6 @@ import { createReviewNotification } from '../utils/reviewNotify.js'
 import { sendAlbumNotify, imageReviewMail } from '../utils/mailer.js'
 import { getCaptureTime } from '../utils/exif.js'
 import { getVideoMeta, VIDEO_EXTENSIONS } from '../utils/videoMeta.js'
-import AdmZip from 'adm-zip'
 import { ZipImportJob } from '../models/ZipImportJob.js'
 import { enqueueZipJob } from '../services/zipImportQueue.js'
 
@@ -1044,38 +1043,7 @@ const handleZipSubmit = async (req, res, isuser) => {
       return res.status(409).json({ error: '已有导入任务正在进行中', duplicateActive: active.token })
     }
 
-    const { site, upload } = await Config.findOne()
-    const allowedFormats = new Set(
-      (upload.allowedFormats || []).map(value => String(value).toLowerCase().replace(/^\./, ''))
-    )
-    // 结构校验：压缩包可读、条目数与解压总量上限
-    let entries
-    try {
-      entries = new AdmZip(req.file.path).getEntries().filter(entry => !entry.isDirectory)
-    } catch ({ message }) {
-      cleanupZipFile(req.file)
-      return res.status(400).json({ error: `压缩包损坏或格式不正确：${message}` })
-    }
-    const maxEntries = Number(process.env.ZIP_IMPORT_MAX_ENTRIES) || 10000
-    if (entries.length > maxEntries) {
-      cleanupZipFile(req.file)
-      return res.status(400).json({ error: `压缩包条目数超过上限 ${maxEntries}` })
-    }
-    const maxTotalBytes = (Number(process.env.ZIP_IMPORT_MAX_TOTAL_MB) || 2048) * 1024 * 1024
-    const totalBytes = entries.reduce((sum, entry) => sum + (entry.header?.size || 0), 0)
-    if (totalBytes > maxTotalBytes) {
-      cleanupZipFile(req.file)
-      return res.status(400).json({ error: `压缩包解压后数据量超过上限 ${Math.floor(maxTotalBytes / (1024 * 1024))}MB` })
-    }
-    const importable = entries.filter(entry => {
-      const ext = path.extname(entry.entryName).toLowerCase().slice(1)
-      return allowedFormats.has(ext) && !VIDEO_EXTENSIONS.has(ext)
-    })
-    if (importable.length === 0) {
-      cleanupZipFile(req.file)
-      return res.status(400).json({ error: '压缩包内没有可导入的图片' })
-    }
-
+    // 压缩包结构、条目数与解压总量在后台任务中校验，上传接口只负责落盘与入队
     const { albumId, email } = req.body
     // 游客上传到相册：校验相册开关与上传邮箱（与单图游客上传一致）
     if (albumId && !isuser) {
@@ -1116,11 +1084,11 @@ const handleZipSubmit = async (req, res, isuser) => {
       tags: sanitizeTags(req.body?.tags),
       zipPath: req.file.path,
       fileName: String(req.file.originalname || ''),
-      total: importable.length
+      total: 0
     })
     await job.save()
     enqueueZipJob(job.token)
-    res.status(202).json({ token: job.token, total: job.total })
+    res.status(202).json({ token: job.token, total: job.total, status: job.status, backup: job.backup })
   } catch ({ message }) {
     cleanupZipFile(req.file)
     res.status(400).json({ error: message })
@@ -1159,8 +1127,8 @@ router.get('/upload/zip/:token', attachUserIfPresent, async (req, res) => {
     const job = await ZipImportJob.findOne({ token: req.params.token })
       .select(
         withLogs
-          ? 'status total processed counts errors logs failureReason user tourist createdAt updatedAt'
-          : 'status total processed counts errors failureReason user tourist createdAt updatedAt'
+          ? 'status total processed counts errors logs failureReason backup user tourist createdAt updatedAt'
+          : 'status total processed counts errors failureReason backup user tourist createdAt updatedAt'
       )
     if (!job) return res.status(404).json({ error: '导入任务不存在' })
     if (req.user && job.user && String(job.user) !== String(req.user._id)) {
@@ -1173,6 +1141,7 @@ router.get('/upload/zip/:token', attachUserIfPresent, async (req, res) => {
       counts: job.counts,
       errors: job.errors,
       failureReason: job.failureReason,
+      backup: job.backup,
       ...(withLogs ? { logs: job.logs || [] } : {})
     })
   } catch ({ message }) {

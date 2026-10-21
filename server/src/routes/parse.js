@@ -2382,6 +2382,99 @@ router.get('/xhs-import/albums', async (req, res) => {
 
 // POST /xhs-import/receive
 
+// 从外链下载视频并入库（推送导入复用 /store 的视频存储链路）
+const storeParseVideo = async ({
+  mediaUrl, title, referer, coverUrl, coverOrigin,
+  album, req, storage, sourceId, uploadPath,
+  maxVideoBytes, maxImageBytes, publicFlag, platform
+}) => {
+  const safeTitle = sanitizeFilename(title, 'video')
+  const fakeExt = mediaExt(mediaUrl, '', 'mp4')
+  const originalname = `${safeTitle}.${fakeExt}`
+  const tmpName = `parse_tmp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  const tmpPath = path.join(uploadPath, tmpName)
+  let processedPath = ''
+  let pushed = false
+  try {
+    await downloadMedia(mediaUrl, tmpPath, { referer, maxBytes: maxVideoBytes, timeoutMs: 600000 }, mediaUrl)
+    const md5 = await calculateMD5(tmpPath)
+    const existing = await Image.findOne({ md5 })
+    if (existing) {
+      await fs.unlink(tmpPath).catch(() => {})
+      return existing
+    }
+    req.body.md5 = md5
+    const sha1 = await calculateSHA1(tmpPath)
+    const processedFilename = await generateFileName({ originalname, path: tmpPath }, req, true,
+      path.extname(originalname).toLowerCase().slice(1) || undefined)
+    processedPath = path.join(uploadPath, processedFilename)
+    await fs.mkdir(path.dirname(processedPath), { recursive: true }).catch(() => {})
+    await fs.rename(tmpPath, processedPath)
+    const { url: mediaStoredUrl, filePath } = await pushFileToStorage({
+      storage, processedPath, processedFilename, uploadPath, user: req.user
+    })
+    pushed = true
+    const stat = await fs.stat(processedPath)
+    const videoMeta = await getVideoMeta(processedPath)
+    if (storage.type !== 'local') {
+      await fs.unlink(processedPath).catch(() => {})
+    }
+    let thumb = ''
+    if (coverUrl) {
+      try {
+        const thumbPath = path.join(uploadPath, `${processedFilename}.cover`)
+        await downloadMedia(coverUrl, thumbPath, { referer, maxBytes: maxImageBytes }, coverOrigin || coverUrl)
+        const thumbExt = mediaExt(coverUrl, '', 'jpg')
+        const thumbName = `${processedFilename}.cover.${thumbExt}`
+        const thumbDest = path.join(uploadPath, thumbName)
+        await fs.rename(thumbPath, thumbDest).catch(() => {})
+        const thumbPushed = await pushFileToStorage({
+          storage, processedPath: thumbDest, processedFilename: thumbName, uploadPath, user: req.user
+        })
+        thumb = thumbPushed.url
+        if (storage.type !== 'local') {
+          await fs.unlink(thumbDest).catch(() => {})
+        }
+      } catch {
+        thumb = ''
+      }
+    }
+    const image = new Image({
+      name: originalname,
+      filename: processedFilename,
+      url: mediaStoredUrl,
+      thumb,
+      md5,
+      sha1,
+      safe: 'Pass',
+      label: 'Normal',
+      type: storage.type,
+      storageSourceId: sourceId,
+      user: req.user._id,
+      isPublic: publicFlag,
+      album: album?._id || null,
+      width: videoMeta.width,
+      height: videoMeta.height,
+      date: Date.now(),
+      ip: req.ip,
+      size: stat?.size ?? 0,
+      filePath,
+      source: 'parse',
+      platform,
+      mediaType: 'video',
+      duration: videoMeta.duration
+    })
+    await image.save()
+    return image
+  } catch (error) {
+    if (!pushed) {
+      await fs.unlink(tmpPath).catch(() => {})
+      if (processedPath) await fs.unlink(processedPath).catch(() => {})
+    }
+    throw error
+  }
+}
+
 // POST /xhs-import/receive：XHS 推送接收端点（无 JWT，验证 XHS_PUSH_SECRET）
 // body: { notes: NormalizedNote[], album_name?, album_id?, user_id?, secret }
 // 复用 storeXhsLink 直链入库
@@ -2414,7 +2507,18 @@ router.post('/xhs-import/receive', async (req, res) => {
     }
 
     // 构造伪 req 供 storeXhsBackup 使用（需要 ip 和 user）
-    const pseudoReq = { ip: req.ip || '', user: owner }
+    const pseudoReq = { ip: req.ip || '', user: owner, body: {} }
+
+    let mediaCtx = null
+    const ensureMediaCtx = async () => {
+      if (mediaCtx) return mediaCtx
+      const receiveConfig = await Config.findOne()
+      const maxVideoBytes = ((receiveConfig?.parse?.maxVideoSizeMb) || 500) * 1024 * 1024
+      const maxImageBytes = ((receiveConfig?.upload?.maxSize) || 20) * 1024 * 1024
+      const { storage, sourceId } = await resolveStorage(owner, receiveConfig)
+      mediaCtx = { storage, sourceId, maxVideoBytes, maxImageBytes, uploadPath: 'uploads' + storage.local.path }
+      return mediaCtx
+    }
 
     const seenInBatch = new Set()
     let created = 0
@@ -2465,6 +2569,41 @@ router.post('/xhs-import/receive', async (req, res) => {
         index += 1
         // 下载间隔，降低风控风险（直链入库无需间隔）
         if (!outcome.linkOnly) await new Promise(r => setTimeout(r, 600))
+      }
+
+      const videoUrls = Array.isArray(note.video_urls) ? note.video_urls : []
+      for (const rawUrl of videoUrls) {
+        const videoUrl = String(rawUrl || '').trim()
+        if (!/^https?:\/\//i.test(videoUrl) || seenInBatch.has(videoUrl)) {
+          if (videoUrl) skipped += 1
+          index += 1
+          continue
+        }
+        seenInBatch.add(videoUrl)
+        try {
+          const ctx = await ensureMediaCtx()
+          await storeParseVideo({
+            mediaUrl: videoUrl,
+            title: note.title || `video_${index}`,
+            referer: note.note_url || videoUrl,
+            coverUrl: String(note.cover_url || ''),
+            coverOrigin: String(note.cover_url || ''),
+            album,
+            req: pseudoReq,
+            storage: ctx.storage,
+            sourceId: ctx.sourceId,
+            uploadPath: ctx.uploadPath,
+            maxVideoBytes: ctx.maxVideoBytes,
+            maxImageBytes: ctx.maxImageBytes,
+            publicFlag: 'true',
+            platform: 'xhs'
+          })
+          created += 1
+        } catch (e) {
+          console.error('xhs-import video failed:', e.message)
+          failed += 1
+        }
+        index += 1
       }
     }
 

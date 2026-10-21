@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "../components/layout/app-shell";
 import { DouyinAppShell } from "../components/layout/douyin-app-shell";
 import { HubShell } from "../components/layout/hub-shell";
+import { AdminShell } from "../components/layout/admin-shell";
 import { ComingSoonPage } from "../components/platforms/coming-soon";
 import { ProtectedRoute, PublicOnlyRoute } from "../components/ui/protected-route";
 import { LoginPage } from "../pages/login/login-page";
@@ -16,6 +17,7 @@ import { TrashPage } from "../pages/platforms/xhs/trash-page";
 import { TaskCenterPage } from "../pages/tasks/task-center-page";
 import { AutoOpsPage } from "../pages/platforms/xhs/auto-ops-page";
 import { XhsAccountsPage } from "../pages/platforms/xhs/accounts-page";
+import { QuickSavePage } from "../pages/quick-save/quick-save-page";
 import { XhsAnalyticsPage } from "../pages/platforms/xhs/analytics-page";
 import { XhsBenchmarksPage } from "../pages/platforms/xhs/benchmarks-page";
 import { XhsDashboard } from "../pages/platforms/xhs/xhs-dashboard";
@@ -100,7 +102,16 @@ export function AppRouter() {
           <Route path="/hub/models" element={<ModelConfigPage />} />
           <Route path="/hub/logs" element={<ApiLogsPage />} />
           <Route path="/hub/settings" element={<SettingsPage />} />
-          <Route path="/hub/admin" element={<AdminPage />} />
+          <Route path="/hub/admin" element={<Navigate to="/admin" replace />} />
+        </Route>
+        <Route
+          element={
+            <ProtectedRoute>
+              <AdminShell />
+            </ProtectedRoute>
+          }
+        >
+          <Route path="/admin" element={<AdminPage />} />
         </Route>
         <Route
           element={
@@ -109,6 +120,7 @@ export function AppRouter() {
             </ProtectedRoute>
           }
         >
+          <Route path="/quick-save" element={<QuickSavePage />} />
           <Route path="/platforms/xhs/dashboard" element={<XhsDashboard />} />
           <Route path="/platforms/xhs/accounts" element={<XhsAccountsPage />} />
           <Route path="/platforms/xhs/analytics" element={<XhsAnalyticsPage />} />

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Alert,
   Avatar,
@@ -18,7 +19,6 @@ import {
   Spin,
   Statistic,
   Table,
-  Tabs,
   Tag,
   Typography,
 } from "antd";
@@ -49,7 +49,7 @@ import type {
   AdminUserSummary,
 } from "../../types";
 
-const { Text, Title, Paragraph } = Typography;
+const { Text, Paragraph } = Typography;
 
 const PLATFORM_LABELS: Record<string, string> = {
   xhs: "小红书",
@@ -75,7 +75,9 @@ const formatTime = (value: string | null) => (value ? new Date(value).toLocaleSt
 export function AdminPage() {
   const auth = useAuth();
   const isAdmin = (auth.user?.role ?? "user") === "admin";
-  const [tab, setTab] = useState("overview");
+  const [searchParams] = useSearchParams();
+  const rawTab = searchParams.get("tab") || "overview";
+  const tab = ["overview", "users", "notes", "assets"].includes(rawTab) ? rawTab : "overview";
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -91,6 +93,8 @@ export function AdminPage() {
   const [notePage, setNotePage] = useState(1);
   const [noteQuery, setNoteQuery] = useState("");
   const [notePlatform, setNotePlatform] = useState("");
+  const [noteUserId, setNoteUserId] = useState<number | undefined>(undefined);
+  const [noteOwners, setNoteOwners] = useState<AdminUserSummary[]>([]);
   const [noteDetail, setNoteDetail] = useState<AdminNoteDetail | null>(null);
 
   const [assets, setAssets] = useState<AdminAsset[]>([]);
@@ -130,6 +134,7 @@ export function AdminPage() {
       const data = await fetchAdminNotes({
         q: noteQuery || undefined,
         platform: notePlatform || undefined,
+        user_id: noteUserId,
         page: notePage,
         page_size: 20,
       });
@@ -140,7 +145,7 @@ export function AdminPage() {
     } finally {
       setLoading(false);
     }
-  }, [noteQuery, notePlatform, notePage]);
+  }, [noteQuery, notePlatform, noteUserId, notePage]);
 
   const loadAssets = useCallback(async () => {
     setLoading(true);
@@ -159,6 +164,13 @@ export function AdminPage() {
       setLoading(false);
     }
   }, [assetPlatform, assetType, assetPage]);
+
+  useEffect(() => {
+    if (!isAdmin || tab !== "notes" || noteOwners.length > 0) return;
+    void fetchAdminUsers({ page: 1, page_size: 100 })
+      .then((data) => setNoteOwners(data.items))
+      .catch(() => setNoteOwners([]));
+  }, [isAdmin, tab, noteOwners.length]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -401,6 +413,22 @@ export function AdminPage() {
             setNotePage(1);
           }}
         />
+        <Select
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          placeholder="归属用户"
+          style={{ width: 180 }}
+          value={noteUserId}
+          options={noteOwners.map((user) => ({
+            value: user.id,
+            label: `${user.username} (#${user.id})`,
+          }))}
+          onChange={(value) => {
+            setNoteUserId(value);
+            setNotePage(1);
+          }}
+        />
         <Button icon={<ReloadOutlined />} onClick={() => void loadNotes()}>
           刷新
         </Button>
@@ -519,23 +547,11 @@ export function AdminPage() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: "100%" }}>
-      <div>
-        <Title level={4} style={{ marginBottom: 4 }}>
-          总管理后台
-        </Title>
-        <Text type="secondary">跨用户查看与治理全部笔记、素材与社交账号。</Text>
-      </div>
       {error && <Alert type="error" showIcon message={error} closable onClose={() => setError(null)} />}
-      <Tabs
-        activeKey={tab}
-        onChange={setTab}
-        items={[
-          { key: "overview", label: "总览", children: overviewTab },
-          { key: "users", label: "用户", children: usersTab },
-          { key: "notes", label: "笔记", children: notesTab },
-          { key: "assets", label: "素材", children: assetsTab },
-        ]}
-      />
+      {tab === "overview" && overviewTab}
+      {tab === "users" && usersTab}
+      {tab === "notes" && notesTab}
+      {tab === "assets" && assetsTab}
 
       <Drawer width={560} open={Boolean(userDetail)} onClose={() => setUserDetail(null)} title="用户详情">
         {userDetail && (

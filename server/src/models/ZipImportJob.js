@@ -45,6 +45,14 @@ const zipImportJobSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  // 原始压缩包 R2 备份：与导入任务并发执行，失败不影响导入
+  backup: {
+    status: { type: String, enum: ['pending', 'uploading', 'done', 'failed', 'skipped'], default: 'pending' },
+    key: { type: String, default: '' },
+    url: { type: String, default: '' },
+    error: { type: String, default: '' },
+    at: { type: Date, default: null }
+  },
   // 原始压缩包文件名（历史列表展示；zipPath 任务结束即清理）
   fileName: {
     type: String,

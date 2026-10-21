@@ -601,6 +601,9 @@ const clearList = () => {
 // ===== 压缩包异步导入 =====
 const zipFileRef = ref<HTMLInputElement | null>(null);
 const zipImportToken = ref<string | null>(null);
+const zipUploading = ref(false);
+const zipUploadPercent = ref(0);
+const zipBackup = ref<{ status?: string; url?: string; error?: string } | null>(null);
 type ZipJobStatus = 'pending' | 'processing' | 'done' | 'failed';
 const zipImportStatus = ref<ZipJobStatus>('pending');
 const zipImportTotal = ref(0);
@@ -610,17 +613,34 @@ const zipImportFailureReason = ref('');
 const zipImportErrors = ref<string[]>([]);
 let zipImportTimer: ReturnType<typeof setInterval> | null = null;
 
-const zipImportVisible = computed(() => !!zipImportToken.value);
-const zipImportPercent = computed(() =>
-  zipImportTotal.value ? Math.round((zipImportProcessed.value / zipImportTotal.value) * 100) : 0
-);
+const zipImportVisible = computed(() => !!zipImportToken.value || zipUploading.value);
+const zipImportPercent = computed(() => {
+  if (zipUploading.value) return zipUploadPercent.value;
+  return zipImportTotal.value ? Math.round((zipImportProcessed.value / zipImportTotal.value) * 100) : 0;
+});
 const zipImportStatusText = computed(() => {
+  if (zipUploading.value) return `上传中 ${zipUploadPercent.value}%`;
   switch (zipImportStatus.value) {
-    case 'pending': return '等待中';
-    case 'processing': return `处理中 ${zipImportProcessed.value}/${zipImportTotal.value}`;
+    case 'pending': return '后台排队中';
+    case 'processing': return `解压导入 ${zipImportProcessed.value}/${zipImportTotal.value}`;
     case 'done': return '导入完成';
     case 'failed': return '导入失败';
   }
+});
+const zipBackupText = computed(() => {
+  const status = zipBackup.value?.status;
+  if (!status || status === 'pending') return 'R2 备份等待中';
+  if (status === 'uploading') return 'R2 备份上传中';
+  if (status === 'done') return 'R2 备份完成';
+  if (status === 'skipped') return 'R2 未配置，已跳过备份';
+  return 'R2 备份失败';
+});
+const zipBackupType = computed(() => {
+  const status = zipBackup.value?.status;
+  if (status === 'done') return 'success';
+  if (status === 'failed') return 'error';
+  if (status === 'skipped') return 'warning';
+  return 'info';
 });
 const zipProgressStatus = computed(() => {
   if (zipImportStatus.value === 'done') return 'success';
@@ -628,6 +648,7 @@ const zipProgressStatus = computed(() => {
   return 'info';
 });
 const zipTagType = computed(() => {
+  if (zipUploading.value) return 'info';
   if (zipImportStatus.value === 'done') return 'success';
   if (zipImportStatus.value === 'failed') return 'error';
   return 'info';
@@ -666,6 +687,7 @@ const applyZipJob = (data: any) => {
   zipImportCounts.value = data.counts || {};
   zipImportFailureReason.value = data.failureReason || '';
   zipImportErrors.value = Array.isArray(data.errors) ? data.errors.slice(0, 50) : [];
+  zipBackup.value = data.backup || null;
   zipImportStatus.value = data.status;
   if (data.status === 'done' || data.status === 'failed') {
     stopZipPolling();
@@ -711,19 +733,38 @@ const onZipChange = async (e: Event) => {
   if (!userStore.token && uploadEmail.value) formData.append('email', uploadEmail.value);
   formData.append('isPublic', String(uploadIsPublic.value));
   const isTourist = config?.site?.anonymousUpload && !token ? '/api/tourist/upload/zip' : '/api/upload/zip';
+  stopZipPolling();
+  zipImportToken.value = null;
+  zipImportTotal.value = 0;
+  zipImportProcessed.value = 0;
+  zipImportCounts.value = {};
+  zipImportErrors.value = [];
+  zipImportFailureReason.value = '';
+  zipBackup.value = null;
+  zipUploadPercent.value = 0;
+  zipUploading.value = true;
   try {
     const { data, status } = await axios.post(isTourist, formData, {
       // 大压缩包（数百 MB）需要较长上传时间，避免前端先超时
       timeout: 1800000,
-      allowConcurrent: true
+      allowConcurrent: true,
+      onUploadProgress: (event: any) => {
+        if (!event.total) return;
+        zipUploadPercent.value = Math.min(99, Math.round((event.loaded / event.total) * 100));
+      }
     } as AxiosRequestConfig);
     if (status === 202 || status === 201) {
+      zipUploadPercent.value = 100;
+      zipUploading.value = false;
       applyZipJob(data);
       if (typeof window !== 'undefined') sessionStorage.setItem('zipImportToken', data.token);
       startZipPolling();
-      window.$message?.success('已提交压缩包，正在后台导入…');
+      window.$message?.success('压缩包已上传，后台解压导入中…');
+    } else {
+      zipUploading.value = false;
     }
   } catch (error: any) {
+    zipUploading.value = false;
     const payload = error.response?.data;
     const respStatus = error.response?.status;
     if (respStatus === 409 && payload?.duplicateActive) {
@@ -801,6 +842,19 @@ function onTagsChange(value: string[]) {
 
 <template>
   <div class="home-container" @paste="handlePaste">
+    <section class="hero">
+      <div class="hero-kicker">MODERN IMAGE HOSTING</div>
+      <h1 class="hero-title">把灵感，<span>安放在云端</span></h1>
+      <p class="hero-desc">
+        拖拽即传，原图直链，多端随时分享。图片与视频一并托管，自动去重、相册归档、一键复制。
+      </p>
+      <div class="hero-points">
+        <span>极速上传</span>
+        <span>智能去重</span>
+        <span>私有相册</span>
+        <span>多格式直链</span>
+      </div>
+    </section>
     <NCard class="upload-card">
       <p class="upload-hint">
         您单次最多可以上传{{ uploadCfg?.concurrentUploads }}个图片或视频文件, 最大文件大小：{{ uploadCfg?.maxSize }}MB
@@ -858,7 +912,10 @@ function onTagsChange(value: string[]) {
       <NCard v-if="zipImportVisible" class="zip-import-card" size="small">
         <div class="zip-import-head">
           <span>压缩包导入</span>
-          <NTag :type="zipTagType">{{ zipImportStatusText }}</NTag>
+          <NSpace align="center" size="small">
+            <NTag v-if="!zipUploading" :type="zipBackupType" size="small">{{ zipBackupText }}</NTag>
+            <NTag :type="zipTagType">{{ zipImportStatusText }}</NTag>
+          </NSpace>
         </div>
         <NProgress :percent="zipImportPercent" :status="zipProgressStatus" />
         <div class="zip-import-counts">
@@ -876,17 +933,20 @@ function onTagsChange(value: string[]) {
         </div>
       </NCard>
       <div v-if="canUpload" class="upload-visibility">
-        <NSwitch
-          v-model:value="uploadIsPublic"
-          checked-children="公开"
-          unchecked-children="私密"
-        />
-        <span class="visibility-label">{{ uploadIsPublic ? '上传后公开到图片广场，随时可在"我的"里切换' : '上传后仅自己可见' }}</span>
+        <div class="visibility-toggle">
+          <NSwitch
+            v-model:value="uploadIsPublic"
+            checked-children="公开"
+            unchecked-children="私密"
+          />
+          <span class="visibility-label">{{ uploadIsPublic ? '上传后公开到图片广场，随时可在"我的"里切换' : '上传后仅自己可见' }}</span>
+        </div>
         <NSelect
           v-if="userStore.token || userStore.config?.site?.anonymousUpload"
           v-model:value="uploadAlbumId"
           class="album-select"
-          placeholder="存入相册（可选，游客仅可选开启游客上传的相册）"
+          placeholder="存入相册（可选）"
+          title="游客仅可选择开启游客上传的相册"
           clearable
           filterable
           remote
@@ -898,7 +958,8 @@ function onTagsChange(value: string[]) {
           v-if="!userStore.token && uploadAlbumId"
           v-model:value="uploadEmail"
           class="album-select"
-          placeholder="游客上传请填写邮箱（用于审核通知与登录后关联）"
+          placeholder="游客上传请填写邮箱"
+          title="用于审核通知，审核通过后可登录关联"
         />
         <NSelect
           v-model:value="uploadTags"
@@ -906,7 +967,8 @@ function onTagsChange(value: string[]) {
           multiple
           tag
           :options="[]"
-          placeholder="添加标签（最多20个，回车确认）"
+          placeholder="添加标签，回车确认"
+          title="最多添加 20 个标签"
           clearable
           :max-tag-count="3"
           @update:value="onTagsChange"
@@ -1079,20 +1141,139 @@ function onTagsChange(value: string[]) {
 
 <style scoped>
 .home-container {
-  padding: 24px;
-  max-width: 1200px;
+  padding: 48px 24px 40px;
+  max-width: 1120px;
   margin: 0 auto;
+}
+
+.hero {
+  text-align: center;
+  max-width: 760px;
+  margin: 0 auto 34px;
+}
+
+.hero-kicker {
+  display: inline-block;
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 999px;
+  color: #4f8cff;
+  background: rgba(79, 140, 255, 0.1);
+  border: 1px solid rgba(79, 140, 255, 0.16);
+}
+
+.hero-title {
+  margin: 18px 0 14px;
+  font-size: clamp(30px, 4.6vw, 46px);
+  line-height: 1.16;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.hero-title span {
+  background: linear-gradient(120deg, #4f8cff 0%, #7c5cff 55%, #12b5a5 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.hero-desc {
+  margin: 0 auto;
+  max-width: 620px;
+  font-size: 15px;
+  line-height: 1.8;
+  color: rgba(0, 0, 0, 0.55);
+}
+
+.hero-points {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.hero-points span {
+  font-size: 12px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  color: rgba(0, 0, 0, 0.6);
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  backdrop-filter: blur(6px);
+}
+
+.upload-card {
+  margin-bottom: 24px;
+  border-radius: 22px;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 30px 70px -40px rgba(15, 23, 42, 0.35);
+  backdrop-filter: blur(14px);
+}
+
+:global(html.dark) .hero-desc {
+  color: rgba(255, 255, 255, 0.62);
+}
+
+:global(html.dark) .hero-points span {
+  color: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+:global(html.dark) .upload-card {
+  background: rgba(21, 28, 45, 0.78);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 30px 70px -40px rgba(0, 0, 0, 0.8);
 }
 
 /* 手机 <768：收紧内边距，避免内容贴边或横向溢出 */
 @media (max-width: 767.98px) {
   .home-container {
-    padding: 14px 12px;
+    padding: 26px 12px 28px;
   }
-}
 
-.upload-card {
-  margin-bottom: 24px;
+  .hero {
+    margin-bottom: 22px;
+  }
+
+  .hero-title {
+    margin: 14px 0 10px;
+  }
+
+  .hero-desc {
+    font-size: 13px;
+    line-height: 1.7;
+  }
+
+  .hero-points {
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  .upload-card {
+    border-radius: 18px;
+  }
+
+  .upload-visibility {
+    gap: 10px;
+  }
+
+  .album-select,
+  .tags-select,
+  .parse-open-btn {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+  }
+
+  .parse-open-btn {
+    margin: 0;
+  }
 }
 
 .upload-hint {
@@ -1117,26 +1298,52 @@ function onTagsChange(value: string[]) {
 }
 
 .dropzone {
-  border: 1.5px dashed #d9d9d9;
-  border-radius: 8px;
-  padding: 28px 16px;
+  border: 1.5px dashed rgba(79, 140, 255, 0.35);
+  border-radius: 18px;
+  padding: 44px 16px;
   text-align: center;
   cursor: pointer;
-  transition: border-color 0.2s, background-color 0.2s;
+  background:
+    radial-gradient(520px 220px at 50% 0%, rgba(79, 140, 255, 0.08), transparent 70%),
+    rgba(79, 140, 255, 0.02);
+  transition: border-color 0.25s, background-color 0.25s, transform 0.25s, box-shadow 0.25s;
 }
 
 .dropzone:hover {
-  border-color: #1677ff;
-  background: rgba(22, 119, 255, 0.04);
+  border-color: rgba(79, 140, 255, 0.7);
+  background-color: rgba(79, 140, 255, 0.05);
+  transform: translateY(-1px);
+  box-shadow: 0 18px 40px -30px rgba(79, 140, 255, 0.6);
+}
+
+:global(html.dark) .dropzone {
+  border-color: rgba(124, 160, 255, 0.35);
+  background:
+    radial-gradient(520px 220px at 50% 0%, rgba(79, 140, 255, 0.14), transparent 70%),
+    rgba(79, 140, 255, 0.04);
 }
 
 .dropzone-icon {
-  font-size: 48px;
-  color: #40a9ff;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 14px;
+  font-size: 28px;
+  color: #fff;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #4f8cff 0%, #7c5cff 100%);
+  box-shadow: 0 16px 32px -16px rgba(79, 140, 255, 0.85);
+  transition: transform 0.25s ease;
+}
+
+.dropzone:hover .dropzone-icon {
+  transform: translateY(-2px) scale(1.03);
 }
 
 .dropzone-text {
   font-size: 16px;
+  font-weight: 600;
   margin: 8px 0;
 }
 
@@ -1145,8 +1352,26 @@ function onTagsChange(value: string[]) {
   margin-bottom: 0;
 }
 
+:global(html.dark) .dropzone-hint {
+  color: rgba(255, 255, 255, 0.45);
+}
+
 .upload-visibility {
-  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.visibility-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 100%;
+  min-width: 0;
 }
 
 .upload-guest-disabled {
@@ -1155,23 +1380,35 @@ function onTagsChange(value: string[]) {
 }
 
 .visibility-label {
-  margin-left: 8px;
   color: rgba(0, 0, 0, 0.65);
   font-size: 13px;
+  line-height: 1.5;
 }
 
 .album-select {
-  width: 240px;
-  margin-left: 12px;
+  flex: 1 1 220px;
+  width: auto;
+  min-width: 180px;
+  max-width: 320px;
 }
 
 .tags-select {
-  width: 260px;
-  margin-left: 12px;
+  flex: 1 1 220px;
+  width: auto;
+  min-width: 180px;
+  max-width: 320px;
 }
 
 .parse-open-btn {
-  margin-left: 12px;
+  flex: none;
+}
+
+:global(html.dark) .upload-visibility {
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+:global(html.dark) .visibility-label {
+  color: rgba(255, 255, 255, 0.65);
 }
 
 .file-list {

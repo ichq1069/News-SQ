@@ -12,6 +12,7 @@ import {
   fetchTelegramHistory,
   retryTelegramBatch,
   runTelegramSync,
+  runTelegramVideoSync,
   testTelegramConfig,
   updateTelegramConfig,
 } from "../../../lib/api";
@@ -41,6 +42,7 @@ export function TelegramSyncPage() {
   const [pageSize, setPageSize] = useState(20);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [syncingVideo, setSyncingVideo] = useState<"server" | "direct" | null>(null);
   const [noteIdsText, setNoteIdsText] = useState("");
   const [detail, setDetail] = useState<{ open: boolean; batchId: number | null; items: TelegramSyncItem[]; batch: TelegramSyncBatch | null }>({
     open: false,
@@ -196,10 +198,7 @@ export function TelegramSyncPage() {
   async function runAll() {
     setSyncing(true);
     try {
-      const note_ids = noteIdsText
-        .split(/[\s,，]+/)
-        .map((s) => Number(s.trim()))
-        .filter((n) => Number.isFinite(n) && n > 0);
+      const note_ids = parseNoteIds();
       const r = await runTelegramSync({
         note_ids: note_ids.length ? note_ids : undefined,
       });
@@ -209,6 +208,32 @@ export function TelegramSyncPage() {
       message.error(e instanceof Error ? e.message : "同步失败");
     } finally {
       setSyncing(false);
+    }
+  }
+
+  function parseNoteIds(): number[] {
+    return noteIdsText
+      .split(/[\s,，]+/)
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isFinite(n) && n > 0);
+  }
+
+  async function runVideos(delivery: "server" | "direct") {
+    const note_ids = parseNoteIds();
+    if (!note_ids.length) {
+      message.warning("请先填写 note_id 列表");
+      return;
+    }
+    setSyncingVideo(delivery);
+    try {
+      const r = await runTelegramVideoSync({ note_ids, delivery });
+      const mode = delivery === "direct" ? "Telegram 直传" : "下载到服务器后上传";
+      message.success(`${mode}：批次 #${r.batch_id}，待同步视频 ${r.queued} 个`);
+      setTimeout(() => void loadHistory(), 800);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "视频同步失败");
+    } finally {
+      setSyncingVideo(null);
     }
   }
 
@@ -451,9 +476,22 @@ export function TelegramSyncPage() {
             全量核查并同步
           </Button>
         </Space.Compact>
-        <div style={{ marginTop: 8 }}>
+        <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>视频专用（不受云存状态限制）：</Text>
+          <Button loading={syncingVideo === "server"} disabled={!!syncingVideo} onClick={() => void runVideos("server")}>
+            下载到服务器后上传
+          </Button>
+          <Button loading={syncingVideo === "direct"} disabled={!!syncingVideo} onClick={() => void runVideos("direct")}>
+            Telegram 直传
+          </Button>
           <Button icon={<ReloadOutlined />} onClick={() => void loadHistory()}>刷新历史</Button>
         </div>
+        <Alert
+          style={{ marginTop: 8 }}
+          type="info"
+          showIcon
+          message="视频专用同步会把所选笔记中的视频按当前顺序加入批次；服务器模式先下载视频再上传，直传模式把公网视频地址交给 Telegram 拉取。"
+        />
       </Card>
 
       <Card

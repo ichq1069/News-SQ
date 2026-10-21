@@ -192,8 +192,8 @@ export const deleteFromS3 = async (filename, storageOverride) => {
   }
 }
 
-// 上传到 R2
-export const uploadToR2 = async (filePath, storageOverride) => {
+// 上传到 R2（keyOverride 可指定对象键，默认沿用本地路径）
+export const uploadToR2 = async (filePath, storageOverride, keyOverride) => {
   try {
     const storage = storageOverride || (await Config.findOne()).storage
     const { accountId, accessKeyId, secretAccessKey, bucket, publicUrl } = storage.r2
@@ -205,7 +205,7 @@ export const uploadToR2 = async (filePath, storageOverride) => {
         secretAccessKey
       }
     })
-    const key = filePath
+    const key = keyOverride || filePath
     const command = new PutObjectCommand({
       Bucket: bucket,
       Key: key,

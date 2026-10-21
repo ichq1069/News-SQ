@@ -91,6 +91,28 @@ def _video_url(status: dict[str, Any]) -> str:
     return ""
 
 
+def _video_cover(status: dict[str, Any]) -> str:
+    page_info = status.get("page_info") or {}
+    if not isinstance(page_info, dict):
+        return ""
+    page_pic = page_info.get("page_pic") or {}
+    if isinstance(page_pic, dict):
+        for key in ("url", "pic_big", "pic_small"):
+            value = page_pic.get(key)
+            if value:
+                url = str(value)
+                if url.startswith("//"):
+                    url = "https:" + url
+                if url.startswith("http"):
+                    return url
+        pid = str(page_pic.get("pid") or "")
+        if pid:
+            return f"https://wx1.sinaimg.cn/orj480/{pid}.jpg"
+    if isinstance(page_pic, str) and page_pic.startswith("http"):
+        return page_pic
+    return ""
+
+
 def _content_text(status: dict[str, Any]) -> str:
     long_text = status.get("longText") or status.get("longTextContent")
     if isinstance(long_text, dict):
@@ -182,7 +204,7 @@ def normalize_status(status: dict[str, Any]) -> dict[str, Any]:
         "user_url": f"https://weibo.com/u/{author_id}" if author_id else "",
         "work_url": _work_url(status, author_id),
         "work_type": work_type,
-        "cover_url": image_urls[0] if image_urls else "",
+        "cover_url": image_urls[0] if image_urls else _video_cover(status),
         "video_url": video_url,
         "image_urls": image_urls,
         "topics": _topics(text),

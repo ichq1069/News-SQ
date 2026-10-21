@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.app.api_log_middleware import ApiLogMiddleware, start_api_log_pruner
 from fastapi.staticfiles import StaticFiles
 
-from backend.app.api import accounts, ai, auth, auto_tasks, drafts, files, keyword_collect, keyword_groups, login_sessions, model_configs, notes, notifications, publish, tags, tasks
+from backend.app.api import accounts, ai, auth, auto_tasks, drafts, files, keyword_collect, keyword_groups, login_sessions, model_configs, notes, notifications, publish, quick_save, tags, tasks
 from backend.app.api.platforms import registry
 from backend.app.api.platforms.xhs import analytics, crawl, creator, monitoring, pc
 from backend.app.api.platforms.douyin import accounts as douyin_accounts
@@ -32,6 +32,7 @@ from backend.app.services.author_autotrack_service import (
     start_author_autotrack_scheduler,
 )
 from backend.app.services.download_scheduler import shutdown_download_scheduler, start_download_scheduler
+from backend.app.api.quick_save import shutdown_quick_save_worker, start_quick_save_worker
 from backend.app.services.x_crawl_service import shutdown_x_job_watchdog, start_x_job_watchdog
 from backend.app.services.ins_crawl_service import shutdown_ins_job_watchdog, start_ins_job_watchdog
 
@@ -49,6 +50,7 @@ async def lifespan(app: FastAPI):
     download_stop = start_download_scheduler()
     x_watchdog_stop = start_x_job_watchdog()
     ins_watchdog_stop = start_ins_job_watchdog()
+    start_quick_save_worker()
     api_log_stop = start_api_log_pruner()
     app.state.scheduler = scheduler
     app.state.cloud_poller = cloud_poller
@@ -67,6 +69,7 @@ async def lifespan(app: FastAPI):
         shutdown_download_scheduler(download_stop)
         shutdown_x_job_watchdog(x_watchdog_stop)
         shutdown_ins_job_watchdog(ins_watchdog_stop)
+        shutdown_quick_save_worker()
         if api_log_stop is not None:
             api_log_stop.set()
         if keyword_poller is not None and keyword_poller.running:
@@ -126,6 +129,7 @@ def create_app() -> FastAPI:
     app.include_router(x_router.router, prefix="/api")
     app.include_router(auto_tasks.router, prefix="/api")
     app.include_router(keyword_collect.router, prefix="/api")
+    app.include_router(quick_save.router, prefix="/api")
     app.include_router(blogger.router, prefix="/api")
     app.include_router(api_logs.router, prefix="/api")
     app.include_router(telegram_sync.settings_router, prefix="/api")

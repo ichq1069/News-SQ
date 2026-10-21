@@ -88,6 +88,36 @@ router.post('/users/:userId', async (req, res) => {
   }
 })
 
+// 独立域名 → 相册：供前端在自定义域名下只展示该相册分享页
+router.get('/albums/by-domain', async (req, res) => {
+  try {
+    const raw = String(req.query.domain || req.hostname || '')
+      .trim()
+      .toLowerCase()
+      .replace(/:\d+$/, '')
+      .replace(/\.$/, '')
+    const host = raw.replace(/^www\./, '')
+    if (!host) return res.status(400).json({ error: '缺少域名' })
+    const album = await Album.findOne({
+      $or: [{ customDomain: host }, { customDomain: raw }]
+    })
+      .select('_id name permission user')
+      .populate('user', 'username')
+      .lean()
+    if (!album) return res.status(404).json({ error: '该域名未绑定相册' })
+    res.json({
+      album: {
+        _id: String(album._id),
+        name: album.name,
+        permission: album.permission,
+        owner: album.user?.username || ''
+      }
+    })
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
 // 获取用户公开的相册列表
 router.post('/users/:userId/albums', async (req, res) => {
   try {

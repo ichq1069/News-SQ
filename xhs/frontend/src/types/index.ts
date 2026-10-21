@@ -781,6 +781,31 @@ export type IgnoredNote = {
   created_at: string;
 };
 
+export type KeywordCollectSkipSample = {
+  note_id: string;
+  title: string;
+  reason: string;
+};
+
+export type KeywordCollectRunDetails = {
+  fetched?: number;
+  raw_total?: number;
+  pages?: number;
+  max_notes?: number;
+  stop_reason?: string;
+  message?: string;
+  skip_reasons?: Record<string, number>;
+  samples?: KeywordCollectSkipSample[];
+  account_id?: number;
+  account_nickname?: string;
+  account_status?: string;
+  account_status_message?: string;
+  fallback_used?: boolean;
+  primary_account_id?: number;
+  primary_account_nickname?: string;
+  accounts_tried?: { id: number; nickname: string; error: string }[];
+};
+
 export type KeywordCollectRun = {
   id: number;
   keyword: string;
@@ -788,13 +813,23 @@ export type KeywordCollectRun = {
   skipped: number;
   failed: number;
   error: string;
+  details: KeywordCollectRunDetails | null;
   created_at: string | null;
+};
+
+export type KeywordCollectAccount = {
+  id: number;
+  nickname: string;
+  sub_type: string;
+  status: string;
+  status_message: string;
 };
 
 export type KeywordCollectTask = {
   id: number;
   name: string;
   platform_account_id: number;
+  account: KeywordCollectAccount | null;
   keywords: string[];
   interval_minutes: number;
   max_notes_per_keyword: number;
@@ -1305,4 +1340,31 @@ export type AdminAsset = {
   file_size: number;
   cloud_marked: boolean;
   telegram_synced: boolean;
+};
+
+export type QuickSaveResult = {
+  platform: string;
+  platform_label: string;
+  original_url: string;
+  resolved_url: string;
+  status: "saved" | "exists" | "queued" | "error" | "unsupported" | "resolved";
+  error: string;
+  note_id: string;
+  title: string;
+  author_name: string;
+  cover_url: string;
+  account: { id: number; nickname: string; status: string } | null;
+  created: number;
+  skipped: number;
+  job_id: number | null;
+  message: string;
+};
+
+export type QuickSaveResponse = {
+  results: QuickSaveResult[];
+  total: number;
+  saved: number;
+  skipped: number;
+  failed: number;
+  message: string;
 };

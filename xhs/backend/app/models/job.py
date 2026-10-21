@@ -76,6 +76,8 @@ class KeywordCollectRun(Base):
     skipped: Mapped[int] = mapped_column(Integer, default=0)
     failed: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # 本轮诊断信息：抓取条数、跳过原因分布、样例、停止原因等
+    details: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, index=True)
 
 

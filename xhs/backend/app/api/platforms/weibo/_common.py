@@ -114,7 +114,12 @@ def fetch_status_json(status_id: str, cookie_str: str | None = None) -> dict[str
             payload = _get_show(SHOW_URL, {"id": status_id}, cookie_str)
             if payload.get("ok") == 1:
                 return payload
-            login_error = str(payload.get("reason") or payload.get("msg") or "login fetch failed")
+            login_error = str(
+                payload.get("reason")
+                or payload.get("msg")
+                or payload.get("message")
+                or "login fetch failed"
+            )
         except Exception as exc:
             login_error = str(exc)
 
@@ -129,7 +134,12 @@ def fetch_status_json(status_id: str, cookie_str: str | None = None) -> dict[str
         payload = response.json()
         if payload.get("ok") == 1:
             return payload
-        guest_reason = str(payload.get("reason") or payload.get("msg") or "guest fetch failed")
+        guest_reason = str(
+            payload.get("reason")
+            or payload.get("msg")
+            or payload.get("message")
+            or "guest fetch failed"
+        )
     except VisitorSessionExpired as exc:
         guest_reason = str(exc)
     except Exception as exc:

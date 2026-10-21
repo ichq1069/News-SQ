@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
-from urllib.parse import quote
+import os
+from urllib.parse import quote, urlsplit
 from pathlib import Path
 from typing import Any, Literal, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse, StreamingResponse
 from loguru import logger
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select, update
@@ -20,6 +23,7 @@ from backend.app.api.platforms.xhs.pc import (
     normalize_comment_payload,
 )
 import threading
+import time
 
 from backend.app.core.config import get_settings
 from backend.app.core.database import get_db
@@ -201,6 +205,8 @@ def _serialize_note(db: Session, note: Note, assets: list[NoteAsset] | None = No
                 "id": asset.id,
                 "asset_type": asset.asset_type,
                 "url": _asset_display_url(asset),
+                "cloud_marked": asset.cloud_marked_at is not None,
+                "telegram_synced": asset.telegram_synced_at is not None,
             }
             for asset in assets
             if asset.url or asset.local_path
@@ -325,6 +331,7 @@ def _get_unique_owned_notes(db: Session, current_user: User, note_ids: list[int]
 @router.get("/ids")
 def get_note_ids(
     platform: Optional[str] = None,
+    platforms: Optional[str] = None,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -334,6 +341,10 @@ def get_note_ids(
     )
     if platform:
         statement = statement.where(Note.platform == platform)
+    if platforms:
+        platform_values = [item.strip() for item in platforms.split(",") if item.strip()]
+        if platform_values:
+            statement = statement.where(Note.platform.in_(platform_values))
     note_ids = db.scalars(statement).all()
     return {"items": list(note_ids)}
 
@@ -341,6 +352,7 @@ def get_note_ids(
 @router.get("")
 def get_notes(
     platform: Optional[str] = None,
+    platforms: Optional[str] = None,
     q: Optional[str] = None,
     tag_id: Optional[int] = None,
     has_assets: Optional[bool] = None,
@@ -358,6 +370,10 @@ def get_notes(
     )
     if platform:
         statement = statement.where(Note.platform == platform)
+    if platforms:
+        platform_values = [item.strip() for item in platforms.split(",") if item.strip()]
+        if platform_values:
+            statement = statement.where(Note.platform.in_(platform_values))
     if q:
         keyword = f"%{q.strip()}%"
         statement = statement.where(
@@ -967,6 +983,314 @@ def list_author_notes(
     notes = db.scalars(q.order_by(Note.id.desc())).all()
     return paginated([_serialize_note_with_tags(db, n) for n in notes], page, page_size)
 
+class BatchDeleteAssetsRequest(BaseModel):
+    asset_ids: list[int] = Field(min_length=1, max_length=500)
+
+
+_THUMB_HOST_SUFFIXES = (
+    "wo58.cn",
+    "xhscdn.com",
+    "weibocdn.com",
+    "sinaimg.cn",
+    "douyinpic.com",
+    "byteimg.com",
+    "twimg.com",
+    "cdninstagram.com",
+    "hdslb.com",
+)
+
+
+def _thumb_dir() -> Path:
+    path = Path(os.environ.get("THUMB_CACHE_DIR", "/opt/xhs/data/thumbs"))
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _thumb_allowed(url: str) -> bool:
+    parsed = urlsplit(url)
+    if parsed.scheme not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").lower()
+    return any(host == suffix or host.endswith("." + suffix) for suffix in _THUMB_HOST_SUFFIXES)
+
+
+def _thumb_referer(host: str) -> str:
+    if host.endswith("xhscdn.com"):
+        return "https://www.xiaohongshu.com/"
+    if host.endswith("weibocdn.com") or host.endswith("sinaimg.cn"):
+        return "https://weibo.com/"
+    if host.endswith("douyinpic.com") or host.endswith("byteimg.com"):
+        return "https://www.douyin.com/"
+    if host.endswith("twimg.com"):
+        return "https://x.com/"
+    if host.endswith("cdninstagram.com"):
+        return "https://www.instagram.com/"
+    if host.endswith("hdslb.com"):
+        return "https://www.bilibili.com/"
+    return ""
+
+
+@router.get("/assets/thumb")
+def asset_thumb(url: str = Query(..., max_length=2048), w: int = Query(720, ge=96, le=1600)):
+    """Generate and cache a small JPEG for remote image assets."""
+    from PIL import Image, ImageOps
+
+    if not _thumb_allowed(url):
+        raise HTTPException(status_code=400, detail="unsupported thumb host")
+    parsed = urlsplit(url)
+    cache_dir = _thumb_dir()
+    key = hashlib.sha256(f"{url}|{w}".encode("utf-8")).hexdigest()
+    target = cache_dir / f"{key}.jpg"
+    if target.exists() and target.stat().st_size > 0:
+        return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000"})
+
+    import urllib.request
+
+    host = (parsed.hostname or "").lower()
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36",
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    }
+    referer = _thumb_referer(host)
+    if referer:
+        headers["Referer"] = referer
+    try:
+        request = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(request, timeout=20) as response:
+            data = response.read(30 * 1024 * 1024 + 1)
+        if len(data) > 30 * 1024 * 1024:
+            raise ValueError("image too large")
+        image = Image.open(io.BytesIO(data))
+        image = ImageOps.exif_transpose(image)
+        image.thumbnail((w, w), Image.LANCZOS)
+        if image.mode not in ("RGB", "L"):
+            image = image.convert("RGB")
+        tmp = target.with_suffix(".tmp")
+        image.save(tmp, format="JPEG", quality=82, optimize=True)
+        tmp.replace(target)
+    except Exception as exc:
+        logger.warning(f"thumb failed: {exc}")
+        raise HTTPException(status_code=502, detail="thumb generation failed")
+    return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000"})
+
+
+@router.get("/assets/video-thumb")
+def asset_video_thumb(url: str = Query(..., max_length=2048), w: int = Query(480, ge=160, le=1200)):
+    """Extract and cache a JPEG poster frame from a remote video asset."""
+    if not _thumb_allowed(url):
+        raise HTTPException(status_code=400, detail="unsupported thumb host")
+    parsed = urlsplit(url)
+    cache_dir = _thumb_dir()
+    key = hashlib.sha256(f"{url}|video|{w}".encode("utf-8")).hexdigest()
+    target = cache_dir / f"{key}.jpg"
+    if target.exists() and target.stat().st_size > 0:
+        return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000"})
+
+    import tempfile
+    import urllib.request
+
+    host = (parsed.hostname or "").lower()
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36",
+        "Accept": "video/*,*/*;q=0.8",
+    }
+    referer = _thumb_referer(host)
+    if referer:
+        headers["Referer"] = referer
+    temp_path = ""
+    try:
+        import cv2
+
+        request = urllib.request.Request(url, headers=headers)
+        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as temp:
+            temp_path = temp.name
+            with urllib.request.urlopen(request, timeout=40) as response:
+                downloaded = 0
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    downloaded += len(chunk)
+                    if downloaded > 160 * 1024 * 1024:
+                        raise ValueError("video too large")
+                    temp.write(chunk)
+        capture = cv2.VideoCapture(temp_path)
+        if not capture.isOpened():
+            raise ValueError("video not decodable")
+        total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        for position in (1, max(0, total // 10), 0):
+            capture.set(cv2.CAP_PROP_POS_FRAMES, position)
+            ok, frame = capture.read()
+            if ok and frame is not None and frame.size:
+                height, width = frame.shape[:2]
+                if width > w:
+                    frame = cv2.resize(frame, (w, max(1, int(height * w / width))), interpolation=cv2.INTER_AREA)
+                cv2.imwrite(str(target) + ".tmp.jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 82])
+                break
+        else:
+            raise ValueError("no frame extracted")
+        capture.release()
+        Path(str(target) + ".tmp.jpg").replace(target)
+    except Exception as exc:
+        logger.warning(f"video thumb failed: {exc}")
+        raise HTTPException(status_code=502, detail="video thumb generation failed")
+    finally:
+        if temp_path:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+    return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000"})
+
+
+@router.get("/assets/wall")
+def get_asset_wall(
+    platform: Optional[str] = None,
+    platforms: Optional[str] = None,
+    q: Optional[str] = None,
+    cloud_marked: Optional[bool] = None,
+    telegram_synced: Optional[bool] = None,
+    stb_pushed: Optional[bool] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(60, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """图片墙：跨笔记返回图片资产，支持云存/推送状态筛选。"""
+    statement = (
+        select(NoteAsset, Note)
+        .join(Note, Note.id == NoteAsset.note_id)
+        .where(
+            Note.user_id == current_user.id,
+            Note.deleted_at.is_(None),
+            NoteAsset.deleted_at.is_(None),
+            NoteAsset.asset_type == "image",
+        )
+    )
+    if platform:
+        statement = statement.where(Note.platform == platform)
+    if platforms:
+        platform_values = [item.strip() for item in platforms.split(",") if item.strip()]
+        if platform_values:
+            statement = statement.where(Note.platform.in_(platform_values))
+    if q:
+        keyword = f"%{q.strip()}%"
+        statement = statement.where(
+            or_(
+                Note.title.ilike(keyword),
+                Note.content.ilike(keyword),
+                Note.author_name.ilike(keyword),
+                Note.note_id.ilike(keyword),
+            )
+        )
+    if cloud_marked is not None:
+        statement = statement.where(
+            NoteAsset.cloud_marked_at.is_not(None) if cloud_marked else NoteAsset.cloud_marked_at.is_(None)
+        )
+    if telegram_synced is not None:
+        statement = statement.where(
+            NoteAsset.telegram_synced_at.is_not(None) if telegram_synced else NoteAsset.telegram_synced_at.is_(None)
+        )
+    if stb_pushed is not None:
+        statement = statement.where(
+            Note.stb_pushed_at.is_not(None) if stb_pushed else Note.stb_pushed_at.is_(None)
+        )
+    total = int(db.scalar(select(func.count()).select_from(statement.subquery())) or 0)
+    rows = db.execute(
+        statement.order_by(
+            Note.created_at.desc(),
+            Note.id.desc(),
+            NoteAsset.sort_order.asc(),
+            NoteAsset.id.asc(),
+        )
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    items = [
+        {
+            "id": asset.id,
+            "note_db_id": note.id,
+            "note_id": note.note_id,
+            "platform": note.platform,
+            "title": note.title or _first_content_line(note.content),
+            "author_name": note.author_name or "",
+            "url": _asset_display_url(asset),
+            "sort_order": asset.sort_order,
+            "cloud_marked": asset.cloud_marked_at is not None,
+            "telegram_synced": asset.telegram_synced_at is not None,
+            "stb_pushed": note.stb_pushed_at is not None,
+            "created_at": note.created_at.isoformat(),
+        }
+        for asset, note in rows
+    ]
+    return {"total": total, "page": page, "page_size": page_size, "items": items}
+
+
+def _trash_notes_without_images(db: Session, note_ids: set[int]) -> int:
+    """图片被删光后，把笔记与剩余资产一并移入回收站。"""
+    if not note_ids:
+        return 0
+    now = shanghai_now()
+    trashed = 0
+    for note_id in note_ids:
+        note = db.get(Note, note_id)
+        if note is None or note.deleted_at is not None:
+            continue
+        remaining = db.scalar(
+            select(func.count(NoteAsset.id)).where(
+                NoteAsset.note_id == note_id,
+                NoteAsset.asset_type == "image",
+                NoteAsset.deleted_at.is_(None),
+            )
+        )
+        if int(remaining or 0) > 0:
+            continue
+        note.deleted_at = now
+        db.execute(
+            update(NoteAsset)
+            .where(NoteAsset.note_id == note_id, NoteAsset.deleted_at.is_(None))
+            .values(deleted_at=now)
+        )
+        db.query(AiDraft).filter(AiDraft.source_note_id == note_id).update({"source_note_id": None})
+        trashed += 1
+    return trashed
+
+
+@router.post("/assets/batch-delete")
+def batch_delete_assets(
+    payload: BatchDeleteAssetsRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """批量软删除图片/视频资产，进入回收站。"""
+    rows = db.scalars(
+        select(NoteAsset)
+        .join(Note, Note.id == NoteAsset.note_id)
+        .where(
+            NoteAsset.id.in_(payload.asset_ids),
+            Note.user_id == current_user.id,
+            Note.deleted_at.is_(None),
+            NoteAsset.deleted_at.is_(None),
+        )
+    ).all()
+    now = shanghai_now()
+    image_note_ids = {asset.note_id for asset in rows if asset.asset_type == "image"}
+    for asset in rows:
+        asset.deleted_at = now
+    db.flush()
+    notes_trashed = _trash_notes_without_images(db, image_note_ids)
+    db.commit()
+    return {"deleted": len(rows), "notes_deleted": notes_trashed, "status": "trashed"}
+
+
+def _first_content_line(value: str, limit: int = 80) -> str:
+    for line in (value or "").splitlines():
+        text = line.strip()
+        if text:
+            return text[:limit]
+    return ""
+
+
 @router.get("/{note_id}")
 def get_note(
     note_id: int,
@@ -1076,8 +1400,10 @@ def delete_note_asset(
     if asset is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
     asset.deleted_at = shanghai_now()
+    db.flush()
+    notes_trashed = _trash_notes_without_images(db, {note.id} if asset.asset_type == "image" else set())
     db.commit()
-    return {"id": asset_id, "status": "trashed"}
+    return {"id": asset_id, "notes_deleted": notes_trashed, "status": "trashed"}
 
 
 class ReorderAssetsRequest(BaseModel):
@@ -2052,6 +2378,8 @@ def resolve_asset_source(
     if source == "r2":
         from backend.app.services.r2down import query_hash, query_r2_url, r2_enabled
 
+        if asset.cloud_marked_at is not None and (asset.url or "").startswith(("http://", "https://")):
+            return {"ok": True, "url": asset.url, "source": "r2"}
         if not r2_enabled():
             return {"ok": False, "error": "R2 服务未配置", "source": "r2"}
         url = ""
@@ -2070,9 +2398,54 @@ def resolve_asset_source(
             return {"ok": False, "error": "该素材尚未云存到 R2，可先用「云存储所选」上传", "source": "r2"}
         return {"ok": True, "url": url, "source": "r2"}
 
-    from backend.app.services.telegram_sync import resolve_telegram_file_url
+    from backend.app.core.signed_url import media_sig
 
-    return {**resolve_telegram_file_url(db, asset.id), "source": "tele"}
+    file_key = f"telegram:{asset.id}"
+    exp = int(time.time()) + 24 * 3600
+    return {
+        "ok": True,
+        "url": f"/api/notes/assets/{asset.id}/telegram-stream?exp={exp}&sig={media_sig(file_key, exp)}",
+        "source": "tele",
+    }
+
+
+@router.get("/assets/{asset_id}/telegram-stream")
+def stream_telegram_asset(
+    asset_id: int,
+    request: Request,
+    exp: int = Query(...),
+    sig: str = Query(...),
+    db: Session = Depends(get_db),
+):
+    """Proxy a Telegram-stored asset without exposing the bot token to clients."""
+    from backend.app.core.signed_url import verify_media_sig
+    from backend.app.services.telegram_sync import resolve_telegram_file_url
+    import requests
+
+    if not verify_media_sig(f"telegram:{asset_id}", exp, sig):
+        raise HTTPException(status_code=403, detail="invalid signature")
+    asset = db.get(NoteAsset, asset_id)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    resolved = resolve_telegram_file_url(db, asset_id)
+    if not resolved.get("ok"):
+        raise HTTPException(status_code=404, detail=str(resolved.get("error") or "telegram source unavailable"))
+    range_header = request.headers.get("range")
+    headers = {"Range": range_header} if range_header else {}
+    upstream = requests.get(str(resolved["url"]), headers=headers, stream=True, timeout=60)
+    passthrough = {
+        key: upstream.headers[key]
+        for key in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges")
+        if key in upstream.headers
+    }
+    if asset.asset_type == "video":
+        passthrough["Content-Type"] = "video/mp4"
+    return StreamingResponse(
+        upstream.iter_content(chunk_size=256 * 1024),
+        status_code=upstream.status_code,
+        headers=passthrough,
+        media_type=passthrough.get("Content-Type", "application/octet-stream"),
+    )
 
 
 @router.post("/assets/refresh-by-url")

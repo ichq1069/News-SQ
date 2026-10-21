@@ -1,0 +1,132 @@
+package com.shequn.quicksave.data
+
+import retrofit2.Response
+import retrofit2.http.Body
+import retrofit2.http.DELETE
+import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.POST
+import retrofit2.http.Path
+import retrofit2.http.Query
+
+interface ApiService {
+    @POST("api/auth/login")
+    suspend fun login(@Body credentials: Credentials): AuthPayload
+
+    @GET("api/auth/me")
+    suspend fun me(@Header("Authorization") authorization: String): User
+
+    @POST("api/quick-save")
+    suspend fun quickSave(@Body body: QuickSaveRequest): QuickSaveResponse
+
+    @GET("api/quick-save/accounts")
+    suspend fun quickAccounts(): QuickAccountsResponse
+
+    @GET("api/quick-save/jobs")
+    suspend fun quickJobs(
+        @Query("page") page: Int = 1,
+        @Query("page_size") pageSize: Int = 30,
+    ): Page<CrawlJob>
+
+    @GET("api/quick-save/jobs/{jobId}")
+    suspend fun quickJob(@Path("jobId") jobId: Long): CrawlJob
+
+    @GET("api/notes")
+    suspend fun notes(
+        @Query("page") page: Int = 1,
+        @Query("page_size") pageSize: Int = 20,
+        @Query("q") query: String? = null,
+        @Query("platform") platform: String? = null,
+    ): Page<SavedNote>
+
+    @GET("api/notes/assets/wall")
+    suspend fun wallAssets(
+        @Query("page") page: Int = 1,
+        @Query("page_size") pageSize: Int = 60,
+        @Query("q") query: String? = null,
+        @Query("platform") platform: String? = null,
+        @Query("platforms") platforms: String? = null,
+        @Query("cloud_marked") cloudMarked: Boolean? = null,
+        @Query("telegram_synced") telegramSynced: Boolean? = null,
+        @Query("stb_pushed") stbPushed: Boolean? = null,
+    ): Page<WallAsset>
+
+    @POST("api/notes/assets/batch-delete")
+    suspend fun batchDeleteAssets(@Body body: BatchDeleteAssetsRequest): BatchDeleteAssetsResponse
+
+    @POST("api/notes/assets/{assetId}/resolve-source")
+    suspend fun resolveAssetSource(
+        @Path("assetId") assetId: Long,
+        @Body body: AssetSourceRequest,
+    ): AssetSourceResponse
+
+    @GET("api/notes/{id}")
+    suspend fun note(@Path("id") id: Long): SavedNote
+
+    @DELETE("api/notes/{id}")
+    suspend fun deleteNote(@Path("id") id: Long): StatusResponse
+
+    @DELETE("api/notes/{noteId}/assets/{assetId}")
+    suspend fun deleteNoteAsset(
+        @Path("noteId") noteId: Long,
+        @Path("assetId") assetId: Long,
+    ): StatusResponse
+
+    @POST("api/telegram-sync/videos")
+    suspend fun syncVideosToTelegram(@Body body: TelegramVideoSyncRequest): TelegramVideoSyncResponse
+
+    @GET("api/trash")
+    suspend fun trash(
+        @Query("kind") kind: String,
+        @Query("page") page: Int = 1,
+        @Query("page_size") pageSize: Int = 20,
+    ): Page<TrashItem>
+
+    @POST("api/trash/note/{id}/restore")
+    suspend fun restoreNote(@Path("id") id: Long): StatusResponse
+
+    @POST("api/trash/asset/{id}/restore")
+    suspend fun restoreAsset(@Path("id") id: Long): StatusResponse
+
+    @DELETE("api/trash/note/{id}")
+    suspend fun purgeNote(@Path("id") id: Long): StatusResponse
+
+    @DELETE("api/trash/asset/{id}")
+    suspend fun purgeAsset(@Path("id") id: Long): StatusResponse
+
+    @POST("api/trash/clear")
+    suspend fun clearTrash(): ClearTrashResponse
+
+    @POST("api/xhs/crawl/push-notes")
+    suspend fun pushNoteToStb(@Body body: PushStbRequest): PushStbResponse
+
+    @GET("api/xhs/crawl/stb-albums")
+    suspend fun stbAlbums(): StbAlbumsResponse
+
+    @GET("api/platforms/{platform}/jobs")
+    suspend fun jobs(
+        @Path("platform") platform: String,
+        @Query("page") page: Int = 1,
+        @Query("page_size") pageSize: Int = 20,
+    ): Page<CrawlJob>
+
+    @GET("api/platforms/{platform}/jobs/{jobId}")
+    suspend fun job(
+        @Path("platform") platform: String,
+        @Path("jobId") jobId: Long,
+    ): CrawlJob
+}
+
+interface AuthApi {
+    @POST("api/auth/login")
+    suspend fun login(@Body credentials: Credentials): AuthPayload
+
+    @POST("api/auth/refresh")
+    suspend fun refresh(@Body body: RefreshRequest): RefreshPayload
+
+    @GET("api/auth/me")
+    suspend fun me(@Header("Authorization") authorization: String): User
+
+    @POST("api/auth/logout")
+    suspend fun logout(@Header("Authorization") authorization: String): Response<Unit>
+}

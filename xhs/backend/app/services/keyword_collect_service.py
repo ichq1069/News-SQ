@@ -57,8 +57,19 @@ def _normalize_item(raw: dict) -> dict:
     }
 
 
+def _is_login_error(message: str) -> bool:
+    text = str(message or "").lower()
+    return any(
+        key in text
+        for key in ("登录已过期", "登录失效", "未登录", "expired", "login required", "not logged in")
+    )
+
+
 def run_keyword_task_once(task_id: int) -> dict:
-    """执行一次关键词采集任务：遍历关键词、搜素、保存未保存新笔记。不推 STB。"""
+    """执行一次关键词采集任务：遍历关键词、搜索、保存未保存新笔记。不推 STB。
+
+    绑定的账号失效时，按顺序尝试同用户其它可用的小红书账号，直到全部过期。
+    """
     from backend.app.api.notes import _run_note_jobs, _track_author
     from backend.app.api.platforms.xhs.pc import _cookies_to_string, get_xhs_pc_api_adapter_factory
     from backend.app.core.security import decrypt_text
@@ -80,46 +91,216 @@ def run_keyword_task_once(task_id: int) -> dict:
         task = db.get(KeywordCollectTask, task_id)
         if task is None or not int(task.enabled or 0):
             return summary
-        account = db.get(PlatformAccount, task.platform_account_id)
-        if account is None:
+        primary_account = db.get(PlatformAccount, task.platform_account_id)
+        if primary_account is None:
             raise RuntimeError("platform account not found")
         user = db.get(User, task.user_id)
-        cookies = _cookies_for_account(db, account)
         adapter_factory = get_xhs_pc_api_adapter_factory()
-        adapter = adapter_factory(cookies)
+
+        # 候选账号：优先任务绑定账号，其次同用户、同平台、同类型的其它账号。
+        # 已标记 expired 的不再尝试；状态未知的排在 active 之后。
+        candidates: list[PlatformAccount] = []
+        if str(primary_account.status or "") != "expired":
+            candidates.append(primary_account)
+        others = db.scalars(
+            select(PlatformAccount)
+            .where(
+                PlatformAccount.user_id == task.user_id,
+                PlatformAccount.platform == primary_account.platform,
+                PlatformAccount.sub_type == primary_account.sub_type,
+                PlatformAccount.id != primary_account.id,
+            )
+            .order_by(PlatformAccount.id.asc())
+        ).all()
+        others = sorted(others, key=lambda a: 0 if str(a.status or "") == "active" else 1)
+        for candidate in others:
+            if str(candidate.status or "") != "expired":
+                candidates.append(candidate)
+
+        adapter_cache: dict[int, object] = {}
+
+        def _adapter_for(account: PlatformAccount):
+            if account.id not in adapter_cache:
+                cookies = _cookies_for_account(db, account)
+                adapter_cache[account.id] = adapter_factory(cookies)
+            return adapter_cache[account.id]
+
+        def _all_expired_message() -> str:
+            names = [f"{a.nickname or ('#' + str(a.id))}" for a in [primary_account, *others] if a is not None]
+            return f"所有小红书账号均已过期（{'、'.join(names) or '无可用账号'}），请重新登录后再执行"
+
         keywords = [str(k).strip() for k in (task.keywords or []) if str(k).strip()]
         max_notes = int(task.max_notes_per_keyword or 20)
+
+        if not candidates:
+            message = _all_expired_message()
+            for keyword in keywords:
+                db.add(
+                    KeywordCollectRun(
+                        task_id=task.id,
+                        keyword=keyword,
+                        added=0,
+                        skipped=0,
+                        failed=1,
+                        error=message,
+                        details={
+                            "fetched": 0,
+                            "raw_total": 0,
+                            "pages": 0,
+                            "max_notes": max_notes,
+                            "stop_reason": "all_accounts_expired",
+                            "message": message,
+                            "skip_reasons": {},
+                            "samples": [],
+                            "account_id": primary_account.id,
+                            "account_nickname": primary_account.nickname or "",
+                            "account_status": primary_account.status or "",
+                            "account_status_message": primary_account.status_message or "",
+                            "fallback_used": False,
+                            "accounts_tried": [],
+                        },
+                    )
+                )
+                summary["failed"] += 1
+                summary["keywords"].append(
+                    {
+                        "keyword": keyword,
+                        "added": 0,
+                        "skipped": 0,
+                        "failed": 1,
+                        "error": message,
+                        "stop_reason": "all_accounts_expired",
+                    }
+                )
+            db.commit()
+            task.last_run_at = shanghai_now()
+            task.last_result = summary
+            db.commit()
+            return summary
+
         for keyword in keywords:
             added = skipped = failed = 0
             error = ""
+            fetched = 0
+            raw_total = 0
+            pages = 0
+            stop_reason = "completed"
+            search_message = ""
+            skip_reasons = {
+                "already_exists": 0,
+                "duplicate": 0,
+                "invalid_item": 0,
+                "missing_note_id": 0,
+                "save_conflict": 0,
+                "save_error": 0,
+            }
+            samples: list[dict] = []
+            accounts_tried: list[dict] = []
+            tried_ids: set[int] = set()
+            current_account: Optional[PlatformAccount] = None
+
+            def mark_skip(note_id: str, title: str, reason: str) -> None:
+                skip_reasons[reason] = int(skip_reasons.get(reason, 0)) + 1
+                if len(samples) < 10:
+                    samples.append({"note_id": note_id, "title": title, "reason": reason})
+
+            def next_account() -> Optional[PlatformAccount]:
+                for candidate in candidates:
+                    if candidate.id not in tried_ids:
+                        tried_ids.add(candidate.id)
+                        return candidate
+                return None
+
+            current_account = next_account()
             try:
                 seen = set()
-                for page in range(1, 4):
+                page = 1
+                while page <= 3:
                     if added + skipped >= max_notes:
+                        stop_reason = "limit_reached"
                         break
+                    if current_account is None:
+                        error = _all_expired_message()
+                        failed += 1
+                        stop_reason = "all_accounts_expired"
+                        search_message = error
+                        break
+                    try:
+                        adapter = _adapter_for(current_account)
+                    except Exception as exc:
+                        accounts_tried.append(
+                            {
+                                "id": current_account.id,
+                                "nickname": current_account.nickname or "",
+                                "error": str(exc),
+                            }
+                        )
+                        current_account = next_account()
+                        continue
+
                     ok, msg, raw = adapter.search_note(keyword, page=page)
                     if not ok:
-                        error = msg or "search failed"
+                        msg_text = str(msg or "search failed")
+                        if _is_login_error(msg_text):
+                            current_account.status = "expired"
+                            current_account.status_message = f"采集时检测到登录失效：{msg_text}"[:500]
+                            db.commit()
+                            accounts_tried.append(
+                                {
+                                    "id": current_account.id,
+                                    "nickname": current_account.nickname or "",
+                                    "error": msg_text,
+                                }
+                            )
+                            next_candidate = next_account()
+                            if next_candidate is not None:
+                                current_account = next_candidate
+                                continue
+                            error = _all_expired_message()
+                            failed += 1
+                            stop_reason = "all_accounts_expired"
+                            search_message = error
+                            break
+                        error = msg_text
                         failed += 1
+                        stop_reason = "search_failed"
+                        search_message = f"搜索「{keyword}」失败：{error}"
                         break
+
+                    pages += 1
                     data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
                     items = data.get("items") or data.get("notes") or []
+                    if not isinstance(items, list):
+                        items = []
+                    raw_total += len(items)
                     if not items:
+                        stop_reason = "empty_result"
+                        search_message = (
+                            f"搜索「{keyword}」返回 0 条结果，可能该关键词暂无内容、账号登录失效或触发平台风控"
+                        )
                         break
                     from backend.app.api.platforms.xhs.pc import is_note_card
 
                     for raw_item in items:
                         if added + skipped >= max_notes:
+                            stop_reason = "limit_reached"
                             break
                         if not isinstance(raw_item, dict):
+                            mark_skip("", "", "invalid_item")
                             continue
                         if not is_note_card(raw_item):
+                            mark_skip("", "", "invalid_item")
                             continue
                         note = _normalize_item(raw_item)
                         nid = note.get("note_id") or ""
-                        if not nid or nid in seen:
+                        if not nid:
+                            mark_skip("", str(note.get("title") or "")[:120], "missing_note_id")
+                            continue
+                        if nid in seen:
+                            mark_skip(nid, str(note.get("title") or "")[:120], "duplicate")
                             continue
                         seen.add(nid)
+                        fetched += 1
                         existing = db.scalars(
                             select(Note).where(
                                 Note.user_id == task.user_id,
@@ -129,12 +310,13 @@ def run_keyword_task_once(task_id: int) -> dict:
                         ).first()
                         if existing is not None:
                             skipped += 1
+                            mark_skip(nid, str(note.get("title") or "")[:120], "already_exists")
                             continue
                         try:
                             n = Note(
                                 user_id=task.user_id,
-                                platform_account_id=account.id,
-                                platform=account.platform,
+                                platform_account_id=current_account.id,
+                                platform=current_account.platform,
                                 note_id=nid,
                                 title=note.get("title", ""),
                                 content=note.get("content", ""),
@@ -160,15 +342,44 @@ def run_keyword_task_once(task_id: int) -> dict:
                         except IntegrityError:
                             db.rollback()
                             skipped += 1
+                            mark_skip(nid, str(note.get("title") or "")[:120], "save_conflict")
                         except Exception as exc:
                             db.rollback()
                             logger.warning(f"keyword {keyword} save note failed: {exc}")
                             failed += 1
-                    if not data.get("has_more"):
+                            mark_skip(nid, str(note.get("title") or "")[:120], "save_error")
+                    if stop_reason in ("limit_reached", "search_failed", "empty_result", "all_accounts_expired"):
                         break
+                    if not data.get("has_more"):
+                        stop_reason = "no_more"
+                        break
+                    page += 1
+                if page > 3 and stop_reason == "completed":
+                    stop_reason = "page_limit"
+                    search_message = "已抓取 3 页，达到单轮翻页上限"
+                if fetched == 0 and added == 0 and skipped == 0 and raw_total > 0 and stop_reason not in (
+                    "search_failed",
+                    "empty_result",
+                    "exception",
+                    "all_accounts_expired",
+                ):
+                    stop_reason = "filtered_out"
+                    search_message = f"返回 {raw_total} 条内容，但没有可入库的有效笔记 ID"
             except Exception as exc:
                 error = str(exc)
                 logger.warning(f"keyword {keyword} failed: {exc}")
+                stop_reason = "exception"
+                search_message = f"执行异常：{error}"
+
+            used_account = current_account or primary_account
+            if stop_reason == "all_accounts_expired":
+                search_message = error or _all_expired_message()
+            elif _is_login_error(error):
+                hint = "该任务使用的小红书账号登录已过期，请在账号管理重新登录后再执行"
+                search_message = hint
+                if error and hint not in error:
+                    error = f"{error}；{hint}"
+
             db.add(
                 KeywordCollectRun(
                     task_id=task.id,
@@ -177,12 +388,40 @@ def run_keyword_task_once(task_id: int) -> dict:
                     skipped=skipped,
                     failed=failed,
                     error=error or None,
+                    details={
+                        "fetched": fetched,
+                        "raw_total": raw_total,
+                        "pages": pages,
+                        "max_notes": max_notes,
+                        "stop_reason": stop_reason,
+                        "message": search_message,
+                        "skip_reasons": skip_reasons,
+                        "samples": samples,
+                        "account_id": used_account.id,
+                        "account_nickname": used_account.nickname or "",
+                        "account_status": used_account.status or "",
+                        "account_status_message": used_account.status_message or "",
+                        "fallback_used": used_account.id != primary_account.id,
+                        "primary_account_id": primary_account.id,
+                        "primary_account_nickname": primary_account.nickname or "",
+                        "accounts_tried": accounts_tried,
+                    },
                 )
             )
             summary["added"] += added
             summary["skipped"] += skipped
             summary["failed"] += failed
-            summary["keywords"].append({"keyword": keyword, "added": added, "skipped": skipped, "failed": failed, "error": error})
+            summary["keywords"].append(
+                {
+                    "keyword": keyword,
+                    "added": added,
+                    "skipped": skipped,
+                    "failed": failed,
+                    "error": error,
+                    "stop_reason": stop_reason,
+                    "account": used_account.nickname or "",
+                }
+            )
             db.commit()
         task.last_run_at = shanghai_now()
         task.last_result = summary

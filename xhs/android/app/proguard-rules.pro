@@ -1,0 +1,5 @@
+-keepattributes Signature
+-keepattributes *Annotation*
+-keep class com.shequn.quicksave.data.** { *; }
+-dontwarn okhttp3.**
+-dontwarn retrofit2.**

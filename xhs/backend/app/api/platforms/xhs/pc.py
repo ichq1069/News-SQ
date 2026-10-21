@@ -260,16 +260,23 @@ def _video_url(card: dict[str, Any]) -> str:
         if card.get(key):
             return clean_media_url(str(card[key]))
     video_info = card.get("video") if isinstance(card.get("video"), dict) else {}
-    stream_info = video_info.get("media", {}).get("stream", {}) if isinstance(video_info, dict) else {}
-    for codec in ("h264", "h265", "av1"):
-        streams = stream_info.get(codec, []) if isinstance(stream_info, dict) else []
-        if isinstance(streams, list) and streams:
-            first_stream = streams[0] if isinstance(streams[0], dict) else {}
-            if first_stream.get("master_url") or first_stream.get("url"):
-                return clean_media_url(str(first_stream.get("master_url") or first_stream.get("url")))
     consumer = video_info.get("consumer") if isinstance(video_info.get("consumer"), dict) else {}
     origin_key = consumer.get("origin_video_key")
-    return f"https://sns-video-bd.xhscdn.com/{origin_key}" if origin_key else ""
+    if origin_key:
+        return f"https://sns-video-bd.xhscdn.com/{origin_key}"
+    stream_info = video_info.get("media", {}).get("stream", {}) if isinstance(video_info, dict) else {}
+    candidates: list[dict[str, Any]] = []
+    for codec in ("h264", "h265", "av1"):
+        streams = stream_info.get(codec, []) if isinstance(stream_info, dict) else []
+        if isinstance(streams, list):
+            candidates.extend([item for item in streams if isinstance(item, dict)])
+    for candidate in candidates:
+        if candidate.get("stream_type") == 258 and (candidate.get("master_url") or candidate.get("url")):
+            return clean_media_url(str(candidate.get("master_url") or candidate.get("url")))
+    for candidate in candidates:
+        if candidate.get("master_url") or candidate.get("url"):
+            return clean_media_url(str(candidate.get("master_url") or candidate.get("url")))
+    return ""
 
 
 def _normalize_detail_payload(raw_payload: dict[str, Any], source_url: str = "") -> dict[str, Any]:

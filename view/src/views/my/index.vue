@@ -77,7 +77,7 @@
           <div v-for="image in images" :key="image._id" class="image-item" :class="{ 'is-selected': selectedIds.includes(image._id) }">
             <NCard hoverable size="small">
               <template #cover>
-                <div class="cover-wrap" @click="manageMode && toggleSelect(image)">
+                <div class="cover-wrap" @click="manageMode ? toggleSelect(image) : showImageInfo(image)">
                   <NCheckbox
                     v-if="manageMode"
                     class="select-check"
@@ -256,7 +256,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import type { FormInst, FormRules } from 'naive-ui';
 import qs from 'qs';
 import { formatDate, formatFileSize, copyImages, copyText, resolveImageUrl } from '@/stores/formatDate';
@@ -268,6 +268,7 @@ import ImageInfoModal from '@/components/ImageInfoModal.vue';
 import MediaCell from '@/components/MediaCell.vue';
 
 const userStore = useUserStore();
+const route = useRoute();
 const router = useRouter();
 const loadingImages = ref(false);
 const imagesError = ref('');
@@ -362,6 +363,12 @@ const getMyAlbums = async () => {
     const { data } = await axios.post('/api/auth/albums/my');
     albums.value = data.albums || [];
     standaloneCount.value = data.standaloneCount || 0;
+    const targetId = String(route.query.album || '');
+    if (targetId && !selectedAlbum.value) {
+      const target = albums.value.find((item) => item._id === targetId);
+      if (target) selectAlbum(target);
+      else selectAlbum(null);
+    }
   } catch (error: any) {
     window.$message?.error(error.response?.data?.error || '获取相册失败');
   } finally {
@@ -474,6 +481,8 @@ const deleteImage = (image: any) => {
 };
 
 const showImageInfo = (image: any) => {
+  const index = images.value.findIndex((item) => item._id === image._id);
+  imageKey.value = index >= 0 ? index : 0;
   imageInfo.value = image;
   modalOpen.value = true;
 };
@@ -484,8 +493,7 @@ const handlePageChange = (page: number) => {
 };
 
 const openAlbum = (album: MyAlbum) => {
-  if (!userStore.user?._id) return;
-  router.push(`/user/${userStore.user._id}/album/${album._id}`);
+  router.push(`/a/${encodeAlbumId(album._id)}`);
 };
 
 const selectAlbum = (album: MyAlbum | null) => {
@@ -866,8 +874,12 @@ const removeCoverImage = () => {
 };
 
 onMounted(() => {
-  getMyAlbums();
-  selectAlbum(null);
+  if (route.query.album) {
+    getMyAlbums();
+  } else {
+    getMyAlbums();
+    selectAlbum(null);
+  }
 });
 </script>
 

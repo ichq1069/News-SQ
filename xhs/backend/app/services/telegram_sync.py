@@ -361,6 +361,23 @@ def _download_bytes(url: str, timeout: int, proxy: str) -> bytes | None:
         return None
 
 
+def _probe_media_url(url: str, timeout: int, proxy: str) -> bool:
+    try:
+        r = requests.get(
+            url,
+            timeout=min(timeout, 15),
+            proxies=_proxies(proxy),
+            headers={"Referer": "https://www.xiaohongshu.com/", "Range": "bytes=0-1023"},
+            stream=True,
+        )
+        try:
+            return r.ok and bool(r.raw.read(64))
+        finally:
+            r.close()
+    except Exception:
+        return False
+
+
 def _normalize_photo_bytes(content: bytes) -> bytes:
     """Telegram sendPhoto 仅接受 jpg/png；webp 等转 jpeg。"""
     if not content or len(content) < 16:
@@ -379,6 +396,67 @@ def _normalize_photo_bytes(content: bytes) -> bytes:
     except Exception as exc:
         logger.warning(f"telegram photo webp convert failed: {_scrub(str(exc))}")
         return content
+
+
+def _read_local_media(asset: NoteAsset) -> bytes | None:
+    if not asset.local_path:
+        return None
+    settings = get_settings()
+    media_file = Path(settings.storage_dir) / "media" / asset.local_path
+    try:
+        if media_file.is_file() and media_file.stat().st_size >= 100:
+            return media_file.read_bytes()
+    except Exception as exc:
+        logger.warning(f"telegram sync read local failed: {_scrub(str(exc))}")
+    return None
+
+
+def _resolve_r2_url(asset: NoteAsset) -> str:
+    try:
+        from backend.app.services.r2down import query_hash, query_r2_url, r2_enabled
+
+        if not r2_enabled():
+            return ""
+        if asset.url:
+            url = query_r2_url(asset.url)
+            if url:
+                return url
+        if asset.md5 or asset.sha1 or asset.sha256:
+            info = query_hash(
+                md5=asset.md5 or "",
+                sha1=asset.sha1 or "",
+                sha256=asset.sha256 or "",
+            )
+            return str(info.get("r2_url") or "")
+    except Exception as exc:
+        logger.warning(f"telegram sync resolve r2 failed: {_scrub(str(exc))}")
+    return ""
+
+
+def _collect_raw_image_urls(raw: Any, limit: int = 30) -> list[str]:
+    urls: list[str] = []
+
+    def walk(node: Any, depth: int) -> None:
+        if len(urls) >= limit or depth > 6:
+            return
+        if isinstance(node, str):
+            text = node.strip()
+            if text.startswith(("http://", "https://")) and any(
+                ext in text for ext in (".jpg", ".jpeg", ".png", ".webp", "xhscdn", "sinaimg", "weibocdn")
+            ):
+                if text not in urls:
+                    urls.append(text)
+            return
+        if isinstance(node, dict):
+            for value in node.values():
+                walk(value, depth + 1)
+            return
+        if isinstance(node, (list, tuple)):
+            for item in node:
+                walk(item, depth + 1)
+
+    walk(raw, 0)
+    return urls
 
 
 def _asset_source_url(db: Session, asset: NoteAsset) -> str:
@@ -582,10 +660,16 @@ def _friendly_send_error(error: str) -> str:
     return text
 
 
-def _needs_sync(db: Session, asset: NoteAsset, force: bool) -> tuple[bool, str]:
+def _needs_sync(
+    db: Session,
+    asset: NoteAsset,
+    force: bool,
+    *,
+    require_cloud_marked: bool = True,
+) -> tuple[bool, str]:
     if asset.asset_type not in ("image", "video"):
         return False, "unsupported_type"
-    if not asset.cloud_marked_at:
+    if require_cloud_marked and not asset.cloud_marked_at:
         return False, "not_cloud_marked"
     if force:
         return True, "force"
@@ -603,6 +687,9 @@ def run_sync(
     trigger: str = "manual",
     only_unsynced: bool = True,
     limit: Optional[int] = None,
+    asset_types: tuple[str, ...] = ("image", "video"),
+    require_cloud_marked: bool = True,
+    delivery: str = "server",
 ) -> dict[str, Any]:
     db = SessionLocal()
     try:
@@ -614,11 +701,13 @@ def run_sync(
         if not token or not has_chat:
             return {"ok": False, "error": "telegram_misconfigured"}
 
-        q = select(NoteAsset).where(
-            NoteAsset.asset_type.in_(("image", "video")),
-            NoteAsset.cloud_marked_at.is_not(None),
+        conditions = [
+            NoteAsset.asset_type.in_(asset_types),
             NoteAsset.deleted_at.is_(None),
-        )
+        ]
+        if require_cloud_marked:
+            conditions.append(NoteAsset.cloud_marked_at.is_not(None))
+        q = select(NoteAsset).where(*conditions)
         if user_id is not None:
             q = q.join(Note, Note.id == NoteAsset.note_id).where(Note.user_id == user_id)
         if note_ids:
@@ -641,7 +730,16 @@ def run_sync(
         db.refresh(batch)
 
         # 乐观：批量返回前只建 batch，由调用方在后台线程跑；此处同步执行
-        return _execute_batch(db, row, batch, assets, force=force, only_unsynced=only_unsynced)
+        return _execute_batch(
+            db,
+            row,
+            batch,
+            assets,
+            force=force,
+            only_unsynced=only_unsynced,
+            require_cloud_marked=require_cloud_marked,
+            delivery=delivery,
+        )
     except Exception as exc:
         logger.error(f"telegram run_sync failed: {exc}")
         try:
@@ -661,6 +759,8 @@ def _execute_batch(
     *,
     force: bool,
     only_unsynced: bool,
+    require_cloud_marked: bool = True,
+    delivery: str = "server",
 ) -> dict[str, Any]:
     from backend.app.models import Note
 
@@ -671,7 +771,12 @@ def _execute_batch(
             if _is_cancel_requested(batch.id):
                 cancelled = True
                 break
-            need, reason = _needs_sync(db, asset, force=force if not only_unsynced else force)
+            need, reason = _needs_sync(
+                db,
+                asset,
+                force=force if not only_unsynced else force,
+                require_cloud_marked=require_cloud_marked,
+            )
             if only_unsynced and not force and asset.telegram_synced_at is not None:
                 reason = "already_synced"
                 need = False
@@ -716,29 +821,48 @@ def _execute_batch(
                 continue
 
             source = _asset_source_url(db, asset)
-            media: bytes | str
+            media: bytes | str | None = None
             content = None
-            if asset.local_path:
-                # 优先公网可读 URL 字节
-                content = _download_bytes(source, row.timeout or 30, row.file_proxy_url or row.proxy or "")
-            if content is None and asset.url:
-                content = _download_bytes(asset.url, row.timeout or 30, row.file_proxy_url or row.proxy or "")
-            if content is None and note is not None:
+            if asset.asset_type == "video" and delivery == "direct":
+                # 直传：把公网可读地址交给 Telegram 自行拉取，避免先落服务器
+                media = source or asset.url
+                if media and not _probe_media_url(media, row.timeout or 30, row.file_proxy_url or row.proxy or ""):
+                    r2_url = _resolve_r2_url(asset)
+                    content = _download_bytes(r2_url, row.timeout or 30, row.file_proxy_url or row.proxy or "") if r2_url else None
+                    if content and len(content) <= 49 * 1024 * 1024:
+                        media = content
+                    else:
+                        db.add(
+                            TelegramSyncItem(
+                                batch_id=batch.id,
+                                asset_id=asset.id,
+                                note_id=asset.note_id,
+                                status="failed",
+                                error="source_unavailable（视频原链与 R2 均不可用，请重新保存后再推送）",
+                            )
+                        )
+                        batch.failed += 1
+                        db.commit()
+                        continue
+            else:
+                if asset.local_path:
+                    # 已落盘素材直接读文件，避免再走公网自拉
+                    content = _read_local_media(asset)
+                    if content is None:
+                        content = _download_bytes(source, row.timeout or 30, row.file_proxy_url or row.proxy or "")
+                if content is None and asset.url:
+                    content = _download_bytes(asset.url, row.timeout or 30, row.file_proxy_url or row.proxy or "")
+                if content is None:
+                    r2_url = _resolve_r2_url(asset)
+                    if r2_url:
+                        content = _download_bytes(r2_url, row.timeout or 30, row.file_proxy_url or row.proxy or "")
+            if media is None and content is None and note is not None:
                 # 云端链接可能已失效：从笔记原始数据重取候选图链再试一次
                 raw = note.raw_json if isinstance(note.raw_json, dict) else {}
-                candidates: list[str] = []
-                for key in ("image_urls", "images", "cover_url"):
-                    value = raw.get(key)
-                    if isinstance(value, str):
-                        candidates.append(value)
-                    elif isinstance(value, list):
-                        for item in value:
-                            if isinstance(item, str):
-                                candidates.append(item)
-                            elif isinstance(item, dict) and isinstance(item.get("url"), str):
-                                candidates.append(item["url"])
-                for candidate in candidates:
+                for candidate in _collect_raw_image_urls(raw):
                     if not candidate or candidate == asset.url or "avatar" in candidate:
+                        continue
+                    if asset.asset_type == "video" and not any(ext in candidate for ext in (".mp4", ".m3u8", "video")):
                         continue
                     content = _download_bytes(candidate, row.timeout or 30, row.file_proxy_url or row.proxy or "")
                     if content:
@@ -747,7 +871,12 @@ def _execute_batch(
                         break
             if content:
                 media = content
-            else:
+            if content is None and isinstance(media, str) and asset.asset_type != "video":
+                # Telegram 拉不到远端图链时，改走服务端下载后 multipart 上传
+                fetched = _download_bytes(media, row.timeout or 30, row.file_proxy_url or row.proxy or "")
+                if fetched:
+                    media = fetched
+            if media is None:
                 # 降级：发 URL（Telegram 可能拉不到）或仅 caption
                 media = asset.url or source
                 if not media:
@@ -763,6 +892,20 @@ def _execute_batch(
                     batch.failed += 1
                     db.commit()
                     continue
+            if isinstance(media, str) and not (asset.asset_type == "video" and delivery == "direct"):
+                # 服务端已确认该素材无法下载（原链失效且无本地文件），交给 Telegram 拉取只会得到 HTTP URL 错误
+                db.add(
+                    TelegramSyncItem(
+                        batch_id=batch.id,
+                        asset_id=asset.id,
+                        note_id=asset.note_id,
+                        status="failed",
+                        error="source_unavailable（素材原链已失效且服务器无本地文件，请重新保存后再推送）",
+                    )
+                )
+                batch.failed += 1
+                db.commit()
+                continue
 
             if asset.asset_type == "video":
                 result = _send_video(
@@ -782,6 +925,18 @@ def _execute_batch(
                     caption=caption[:1000],
                     filename=f"asset-{asset.id}.jpg",
                 )
+            if not result.get("ok") and asset.asset_type == "video" and isinstance(media, str):
+                # Telegram 拉取视频失败时，改由服务端下载后 multipart 上传（受 bot 50MB 限制）
+                fetched = _download_bytes(media, row.timeout or 30, row.file_proxy_url or row.proxy or "")
+                if fetched and len(fetched) <= 49 * 1024 * 1024:
+                    media = fetched
+                    result = _send_video(
+                        row,
+                        chat_id=target_chat,
+                        video=media,
+                        caption=caption[:1000],
+                        filename=f"asset-{asset.id}.mp4",
+                    )
             if result.get("ok"):
                 asset.telegram_synced_at = shanghai_now()
                 batch.success += 1
@@ -838,6 +993,8 @@ def run_sync_background(
     trigger: str = "manual",
     limit: Optional[int] = None,
     asset_types: tuple[str, ...] = ("image", "video"),
+    require_cloud_marked: bool = True,
+    delivery: str = "server",
 ) -> dict[str, Any]:
     """创建 running batch 并后台执行，立即返回 batch_id。"""
     db = SessionLocal()
@@ -845,11 +1002,13 @@ def run_sync_background(
         row = get_setting_row(db, user_id=user_id, create=True)
         if row is None or not row.enabled:
             return {"ok": False, "error": "telegram_disabled"}
-        q = select(NoteAsset).where(
+        conditions = [
             NoteAsset.asset_type.in_(asset_types),
-            NoteAsset.cloud_marked_at.is_not(None),
             NoteAsset.deleted_at.is_(None),
-        )
+        ]
+        if require_cloud_marked:
+            conditions.append(NoteAsset.cloud_marked_at.is_not(None))
+        q = select(NoteAsset).where(*conditions)
         if user_id is not None:
             q = q.join(Note, Note.id == NoteAsset.note_id).where(Note.user_id == user_id)
         if note_ids:
@@ -865,11 +1024,14 @@ def run_sync_background(
             if not force and a.telegram_synced_at is not None:
                 continue
             selected.append(a)
+        if not selected:
+            db.close()
+            return {"ok": True, "batch_id": None, "queued": 0, "total": len(assets)}
         batch = TelegramSyncBatch(
             user_id=user_id,
             status="running",
             trigger=trigger,
-            total=len(assets),
+            total=len(selected),
             skipped=len(assets) - len(selected),
             started_at=shanghai_now(),
         )
@@ -898,7 +1060,16 @@ def run_sync_background(
                 wbatch.finished_at = shanghai_now()
                 wdb.commit()
                 return
-            _execute_batch(wdb, wrow, wbatch, assets, force=force, only_unsynced=True)
+            _execute_batch(
+                wdb,
+                wrow,
+                wbatch,
+                assets,
+                force=force,
+                only_unsynced=True,
+                require_cloud_marked=require_cloud_marked,
+                delivery=delivery,
+            )
         except Exception as exc:
             logger.error(f"telegram background sync failed: {exc}")
             try:
@@ -913,7 +1084,69 @@ def run_sync_background(
     return {"ok": True, "batch_id": batch_id, "queued": len(asset_ids_sel)}
 
 
-def maybe_auto_sync(user_id: Optional[int], *, note_ids: Optional[list[int]] = None) -> dict[str, Any] | None:
+_AUTO_DEFER_LOCK = Lock()
+_AUTO_DEFER_KEYS: set[tuple[int, tuple[int, ...]]] = set()
+
+
+def _auto_counts(db: Session, user_id: int, note_ids: list[int], asset_types: tuple[str, ...]) -> tuple[int, int]:
+    from sqlalchemy import func
+
+    if not note_ids or not asset_types:
+        return 0, 0
+    base = (
+        select(func.count())
+        .select_from(NoteAsset)
+        .join(Note, Note.id == NoteAsset.note_id)
+        .where(
+            Note.user_id == user_id,
+            NoteAsset.note_id.in_(note_ids),
+            NoteAsset.deleted_at.is_(None),
+            NoteAsset.asset_type.in_(asset_types),
+        )
+    )
+    unmarked = int(db.scalar(base.where(NoteAsset.cloud_marked_at.is_(None))) or 0)
+    pending = int(
+        db.scalar(
+            base.where(
+                NoteAsset.cloud_marked_at.is_not(None),
+                NoteAsset.telegram_synced_at.is_(None),
+            )
+        )
+        or 0
+    )
+    return pending, unmarked
+
+
+def _schedule_auto_sync(user_id: int, note_ids: list[int]) -> None:
+    key = (user_id, tuple(sorted(note_ids)))
+    with _AUTO_DEFER_LOCK:
+        if key in _AUTO_DEFER_KEYS:
+            return
+        _AUTO_DEFER_KEYS.add(key)
+
+    def _worker() -> None:
+        try:
+            for _ in range(24):
+                time.sleep(5)
+                result = maybe_auto_sync(user_id, note_ids=list(key[1]), _schedule=False)
+                if result and (result.get("queued") or result.get("total")):
+                    return
+            logger.warning(f"telegram auto sync deferred timeout: user={user_id} notes={note_ids[:20]}")
+        finally:
+            with _AUTO_DEFER_LOCK:
+                _AUTO_DEFER_KEYS.discard(key)
+
+    import threading
+
+    threading.Thread(target=_worker, name="telegram-auto-wait", daemon=True).start()
+
+
+def maybe_auto_sync(
+    user_id: Optional[int],
+    *,
+    note_ids: Optional[list[int]] = None,
+    _schedule: bool = True,
+) -> dict[str, Any] | None:
     """云存成功后自动同步；图片/视频开关控制常规平台，ins/x 用独立开关。"""
     db = SessionLocal()
     try:
@@ -951,26 +1184,32 @@ def maybe_auto_sync(user_id: Optional[int], *, note_ids: Optional[list[int]] = N
             ins_ids = []
             x_ids = []
 
+        groups: list[tuple[list[int], tuple[str, ...]]] = []
+        if normal_ids and allowed:
+            groups.append((normal_ids, tuple(allowed)))
+        if ins_ids and ins_allowed:
+            groups.append((ins_ids, ("image", "video")))
+        if x_ids and x_allowed:
+            groups.append((x_ids, ("image", "video")))
+
+        pending = 0
+        unmarked = 0
+        for ids, types in groups:
+            p, u = _auto_counts(db, int(user_id or 0), ids, types)
+            pending += p
+            unmarked += u
+        if note_ids and groups:
+            if pending == 0 and unmarked > 0:
+                if _schedule:
+                    _schedule_auto_sync(int(user_id or 0), list(note_ids))
+                return {"ok": True, "queued": 0, "deferred": _schedule}
+            if pending == 0 and unmarked == 0:
+                return None
+
         results: list[dict[str, Any]] = []
         if note_ids:
-            if normal_ids and allowed:
-                results.append(
-                    run_sync_background(
-                        user_id, note_ids=normal_ids, trigger="auto", asset_types=tuple(allowed)
-                    )
-                )
-            if ins_ids and ins_allowed:
-                results.append(
-                    run_sync_background(
-                        user_id, note_ids=ins_ids, trigger="auto", asset_types=("image", "video")
-                    )
-                )
-            if x_ids and x_allowed:
-                results.append(
-                    run_sync_background(
-                        user_id, note_ids=x_ids, trigger="auto", asset_types=("image", "video")
-                    )
-                )
+            for ids, types in groups:
+                results.append(run_sync_background(user_id, note_ids=ids, trigger="auto", asset_types=types))
         else:
             asset_types = tuple(allowed) if allowed else ("image", "video")
             results.append(run_sync_background(user_id, note_ids=None, trigger="auto", asset_types=asset_types))
@@ -980,7 +1219,6 @@ def maybe_auto_sync(user_id: Optional[int], *, note_ids: Optional[list[int]] = N
         return None
     finally:
         db.close()
-
 
 def list_batches(page: int = 1, page_size: int = 20, user_id: Optional[int] = None) -> dict[str, Any]:
     from sqlalchemy import func
@@ -1152,10 +1390,13 @@ def resolve_telegram_file_url(db: Session, asset_id: int) -> dict[str, Any]:
         file_path = str(((file_payload.get("result") or {}).get("file_path")) or "")
         if not file_path:
             return {"ok": False, "error": f"getFile 失败: {file_payload.get('description') or file_resp.status_code}"}
-        prefix = (row.file_proxy_url or "").strip().rstrip("/") or base
+        proxy_prefix = (row.file_proxy_url or "").strip().rstrip("/")
+        root = (row.base_api_url or "https://api.telegram.org").rstrip("/")
+        prefix = proxy_prefix or root
+        file_url = f"{prefix}/file/bot{token}/{file_path}"
         return {
             "ok": True,
-            "url": f"{prefix}/file/bot{token}/{file_path}",
+            "url": file_url,
             "message_id": str(item.message_id or ""),
         }
     except Exception as exc:

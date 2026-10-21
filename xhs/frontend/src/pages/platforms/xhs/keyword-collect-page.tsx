@@ -1,14 +1,43 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  Button, Card, Col, Form, Input, InputNumber, message, Modal, Popconfirm, Row, Select, Space, Switch, Table, Tag, Typography,
+  Alert, Button, Card, Col, Collapse, Drawer, Form, Input, InputNumber, message, Modal, Popconfirm, Row, Select, Space, Switch, Table, Tag, Typography,
 } from "antd";
-import { PlusOutlined, ReloadOutlined, ThunderboltOutlined } from "@ant-design/icons";
+import { InfoCircleOutlined, PlusOutlined, ReloadOutlined, ThunderboltOutlined } from "@ant-design/icons";
+import { useNavigate } from "react-router-dom";
 import {
   createKeywordCollectTask, deleteKeywordCollectTask, fetchAccounts, fetchKeywordCollectTasks, runKeywordCollectTask, updateKeywordCollectTask,
 } from "../../../lib/api";
-import type { KeywordCollectTask, PlatformAccount } from "../../../types";
+import type { KeywordCollectRun, KeywordCollectTask, PlatformAccount } from "../../../types";
 
 const { Title, Text } = Typography;
+
+const SKIP_REASON_LABELS: Record<string, string> = {
+  already_exists: "内容库已存在",
+  duplicate: "本页重复",
+  invalid_item: "非笔记卡片",
+  missing_note_id: "缺少笔记 ID",
+  save_conflict: "入库唯一键冲突",
+  save_error: "入库失败",
+};
+
+const STOP_REASON_LABELS: Record<string, { label: string; color: string }> = {
+  completed: { label: "采集完成", color: "green" },
+  no_more: { label: "已无更多结果", color: "green" },
+  page_limit: { label: "达到翻页上限", color: "blue" },
+  limit_reached: { label: "达到数量上限", color: "blue" },
+  empty_result: { label: "搜索无结果", color: "orange" },
+  filtered_out: { label: "无有效笔记", color: "orange" },
+  search_failed: { label: "搜索失败", color: "red" },
+  exception: { label: "执行异常", color: "red" },
+  all_accounts_expired: { label: "全部账号过期", color: "red" },
+};
+
+function accountStatusTag(status: string) {
+  if (status === "active") return <Tag color="green">正常</Tag>;
+  if (status === "expired") return <Tag color="red">登录已过期</Tag>;
+  if (!status) return <Tag>未知</Tag>;
+  return <Tag color="orange">{status}</Tag>;
+}
 
 export function XhsKeywordCollectPage() {
   const [rows, setRows] = useState<KeywordCollectTask[]>([]);
@@ -21,6 +50,8 @@ export function XhsKeywordCollectPage() {
   const [editing, setEditing] = useState<KeywordCollectTask | null>(null);
   const [form] = Form.useForm();
   const [runningId, setRunningId] = useState<number | null>(null);
+  const [detailTask, setDetailTask] = useState<KeywordCollectTask | null>(null);
+  const navigate = useNavigate();
 
   const load = useCallback(async (p = page, ps = pageSize) => {
     setLoading(true);
@@ -87,8 +118,22 @@ export function XhsKeywordCollectPage() {
     setRunningId(id);
     try {
       const r = await runKeywordCollectTask(id);
-      const s = r.summary as { added?: number; skipped?: number; failed?: number };
-      message.success(`执行完成：新增 ${s.added ?? 0}，跳过 ${s.skipped ?? 0}，失败 ${s.failed ?? 0}`);
+      const s = r.summary as {
+        added?: number; skipped?: number; failed?: number;
+        keywords?: { keyword: string; error?: string; failed?: number; stop_reason?: string }[];
+      };
+      const added = s.added ?? 0;
+      const skipped = s.skipped ?? 0;
+      const failed = s.failed ?? 0;
+      const firstError = (s.keywords || []).find((k) => k.error || k.failed)?.error || "";
+      if (failed > 0) {
+        message.error(`执行完成：新增 ${added}，跳过 ${skipped}，失败 ${failed}${firstError ? `（${firstError}）` : ""}`);
+      } else if (added === 0) {
+        message.warning(`本次没有新增内容：跳过 ${skipped} 条，点击「详情」查看跳过原因`);
+      } else {
+        message.success(`执行完成：新增 ${added}，跳过 ${skipped}，失败 ${failed}`);
+      }
+      setDetailTask(r.task);
       void load();
     } catch (e) {
       message.error(e instanceof Error ? e.message : "执行失败");
@@ -101,6 +146,23 @@ export function XhsKeywordCollectPage() {
     { title: "ID", dataIndex: "id", width: 60 },
     { title: "名称", dataIndex: "name", ellipsis: true },
     {
+      title: "账号", width: 170,
+      render: (_: unknown, t: KeywordCollectTask) => {
+        const used = t.runs?.[0]?.details;
+        return (
+          <Space direction="vertical" size={0}>
+            <Space size={4} wrap>
+              <Text>{t.account?.nickname || `#${t.platform_account_id}`}</Text>
+              {accountStatusTag(t.account?.status || "")}
+            </Space>
+            {used?.fallback_used && used.account_nickname ? (
+              <Text type="secondary" style={{ fontSize: 12 }}>已切换：{used.account_nickname}</Text>
+            ) : null}
+          </Space>
+        );
+      },
+    },
+    {
       title: "关键词", dataIndex: "keywords", render: (ks: string[]) => (
         <Space wrap size={4}>{(ks || []).slice(0, 5).map((k) => <Tag key={k}>{k}</Tag>)}{(ks || []).length > 5 && <Tag>+{ks.length - 5}</Tag>}</Space>
       ),
@@ -112,7 +174,7 @@ export function XhsKeywordCollectPage() {
     },
     { title: "上次执行", dataIndex: "last_run_at", width: 140, render: (v: string | null) => (v ? v.slice(0, 16).replace("T", " ") : "-") },
     {
-      title: "最近结果", width: 140,
+      title: "最近结果", width: 150,
       render: (_: unknown, t: KeywordCollectTask) => {
         const lr = t.last_result as { added?: number; skipped?: number; failed?: number } | null;
         if (!lr) return "-";
@@ -120,10 +182,11 @@ export function XhsKeywordCollectPage() {
       },
     },
     {
-      title: "操作", width: 180,
+      title: "操作", width: 230,
       render: (_: unknown, t: KeywordCollectTask) => (
         <Space size={4}>
           <Button size="small" icon={<ThunderboltOutlined />} loading={runningId === t.id} onClick={() => void runNow(t.id)}>立即执行</Button>
+          <Button size="small" icon={<InfoCircleOutlined />} onClick={() => setDetailTask(t)}>详情</Button>
           <Button size="small" onClick={() => openEdit(t)}>编辑</Button>
           <Popconfirm title="删除该任务？" onConfirm={async () => { await deleteKeywordCollectTask(t.id); void load(); }}>
             <Button size="small" danger>删除</Button>
@@ -134,6 +197,64 @@ export function XhsKeywordCollectPage() {
   ];
 
   const pcAccounts = accounts.filter((a) => a.sub_type === "pc" || true);
+  const latestRun = detailTask?.runs?.[0];
+  const latestDetails = latestRun?.details || {};
+  const primaryExpired = detailTask?.account?.status === "expired";
+  const usedFallback = Boolean(latestDetails.fallback_used && latestDetails.account_nickname);
+
+  const renderRun = (r: KeywordCollectRun) => {
+    const d = r.details || {};
+    const skipEntries = Object.entries(d.skip_reasons || {}).filter(([, v]) => Number(v) > 0);
+    const stop = d.stop_reason ? STOP_REASON_LABELS[d.stop_reason] : undefined;
+    return (
+      <div>
+        {r.error ? <Alert type="error" showIcon message={r.error} style={{ marginBottom: 8 }} /> : null}
+        {!r.error && d.message ? <Alert type="warning" showIcon message={d.message} style={{ marginBottom: 8 }} /> : null}
+        <Space wrap size={[8, 4]} style={{ marginBottom: 8 }}>
+          <Tag color="blue">新增 {r.added}</Tag>
+          <Tag color={r.skipped ? "orange" : "default"}>跳过 {r.skipped}</Tag>
+          <Tag color={r.failed ? "red" : "default"}>失败 {r.failed}</Tag>
+          {stop ? <Tag color={stop.color}>{stop.label}</Tag> : null}
+          {typeof d.fetched === "number" ? <Text type="secondary">有效笔记 {d.fetched} 条</Text> : null}
+          {typeof d.raw_total === "number" ? <Text type="secondary">接口返回 {d.raw_total} 条</Text> : null}
+          {typeof d.pages === "number" ? <Text type="secondary">{d.pages} 页</Text> : null}
+          {d.account_nickname ? (
+            <Text type="secondary">
+              使用账号：{d.account_nickname}{d.fallback_used ? "（自动切换）" : ""}
+            </Text>
+          ) : null}
+        </Space>
+        {d.accounts_tried && d.accounts_tried.length > 0 ? (
+          <div style={{ marginBottom: 8 }}>
+            <Text type="secondary" style={{ marginRight: 8 }}>尝试过：</Text>
+            {d.accounts_tried.map((a) => <Tag key={a.id} color="red">{a.nickname || `#${a.id}`} 失效</Tag>)}
+          </div>
+        ) : null}
+        <div style={{ marginBottom: skipEntries.length ? 8 : 0 }}>
+          <Text type="secondary" style={{ marginRight: 8 }}>跳过/过滤明细：</Text>
+          {skipEntries.length ? skipEntries.map(([key, value]) => (
+            <Tag key={key} color="orange" style={{ marginBottom: 4 }}>
+              {SKIP_REASON_LABELS[key] || key} × {value}
+            </Tag>
+          )) : <Text type="secondary">无</Text>}
+        </div>
+        {d.samples && d.samples.length > 0 ? (
+          <Table
+            size="small"
+            pagination={false}
+            rowKey={(row) => `${row.note_id}-${row.reason}-${row.title}`}
+            dataSource={d.samples}
+            columns={[
+              { title: "笔记 ID", dataIndex: "note_id", width: 150, ellipsis: true },
+              { title: "标题", dataIndex: "title", ellipsis: true },
+              { title: "原因", dataIndex: "reason", width: 130, render: (v: string) => SKIP_REASON_LABELS[v] || v },
+            ]}
+          />
+        ) : null}
+        {!r.details ? <Text type="secondary">该历史记录没有诊断信息，重新执行后可查看跳过原因。</Text> : null}
+      </div>
+    );
+  };
 
   return (
     <Card>
@@ -155,6 +276,7 @@ export function XhsKeywordCollectPage() {
         loading={loading}
         dataSource={rows}
         columns={columns}
+        scroll={{ x: 1150 }}
         pagination={{ current: page, pageSize, total, onChange: (p, ps) => { setPage(p); setPageSize(ps); void load(p, ps); } }}
       />
       <Modal
@@ -167,7 +289,13 @@ export function XhsKeywordCollectPage() {
         <Form form={form} layout="vertical">
           <Form.Item name="name" label="任务名称"><Input placeholder="默认取第一个关键词" maxLength={128} /></Form.Item>
           <Form.Item name="platform_account_id" label="PC 账号" rules={[{ required: true, message: "请选择账号" }]}>
-            <Select placeholder="选择小红书账号" options={pcAccounts.map((a) => ({ value: a.id, label: a.nickname || `#${a.id}` }))} />
+            <Select
+              placeholder="选择小红书账号"
+              options={pcAccounts.map((a) => ({
+                value: a.id,
+                label: `${a.nickname || `#${a.id}`}${a.status === "expired" ? "（已过期）" : ""}`,
+              }))}
+            />
           </Form.Item>
           <Form.Item name="keywords" label="关键词列表" rules={[{ required: true, message: "请输入至少一个关键词" }]}>
             <Input.TextArea rows={3} placeholder="每行一个，或用逗号分隔" />
@@ -182,6 +310,77 @@ export function XhsKeywordCollectPage() {
           <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
         </Form>
       </Modal>
+      <Drawer
+        title="采集详情"
+        width={760}
+        open={Boolean(detailTask)}
+        onClose={() => setDetailTask(null)}
+        extra={detailTask ? (
+          <Button onClick={() => { const t = detailTask; setDetailTask(null); openEdit(t); }}>编辑任务</Button>
+        ) : null}
+      >
+        {detailTask ? (
+          <Space direction="vertical" size={12} style={{ width: "100%" }}>
+            <Space wrap>
+              <Text strong>{detailTask.name || `任务 #${detailTask.id}`}</Text>
+              <Text type="secondary">账号：{detailTask.account?.nickname || `#${detailTask.platform_account_id}`}</Text>
+              {accountStatusTag(detailTask.account?.status || "")}
+            </Space>
+            {primaryExpired ? (
+              usedFallback ? (
+                <Alert
+                  type="info"
+                  showIcon
+                  message={`任务绑定的账号已过期，已自动切换到「${latestDetails.account_nickname}」采集`}
+                  description="可点「编辑任务」把绑定账号改为当前可用账号，避免每轮都走回退。"
+                  action={<Button size="small" onClick={() => { const t = detailTask; setDetailTask(null); openEdit(t); }}>编辑任务</Button>}
+                />
+              ) : (
+                <Alert
+                  type="error"
+                  showIcon
+                  message="该任务绑定的小红书账号登录已过期"
+                  description={detailTask.account?.status_message || "请到账号管理重新登录，或编辑任务改绑到其它可用账号。"}
+                  action={<Button size="small" onClick={() => navigate("/platforms/xhs/accounts")}>去账号管理</Button>}
+                />
+              )
+            ) : null}
+            {latestDetails.stop_reason === "all_accounts_expired" ? (
+              <Alert
+                type="error"
+                showIcon
+                message="所有小红书账号均已过期，采集已停止"
+                description={latestDetails.message || "请在账号管理重新登录任意一个小红书账号后再执行。"}
+                action={<Button size="small" onClick={() => navigate("/platforms/xhs/accounts")}>去账号管理</Button>}
+              />
+            ) : null}
+            {latestRun && latestRun.added === 0 && latestRun.skipped === 0 && latestRun.failed === 0 ? (
+              <Alert type="warning" showIcon message="最近一轮没有采集到任何笔记" description={latestRun.details?.message || "可查看下方跳过原因与返回条数。"} />
+            ) : null}
+            {detailTask.runs.length === 0 ? (
+              <Text type="secondary">暂无执行记录，点击「立即执行」运行一次。</Text>
+            ) : (
+              <Collapse
+                size="small"
+                defaultActiveKey={[String(detailTask.runs[0].id)]}
+                items={detailTask.runs.map((r) => ({
+                  key: String(r.id),
+                  label: (
+                    <Space wrap size={4}>
+                      <Text strong>{r.keyword}</Text>
+                      <Tag color="blue">+{r.added}</Tag>
+                      <Tag color="orange">跳过 {r.skipped}</Tag>
+                      <Tag color={r.failed ? "red" : "default"}>失败 {r.failed}</Tag>
+                      <Text type="secondary">{r.created_at ? r.created_at.slice(0, 16).replace("T", " ") : ""}</Text>
+                    </Space>
+                  ),
+                  children: renderRun(r),
+                }))}
+              />
+            )}
+          </Space>
+        ) : null}
+      </Drawer>
     </Card>
   );
 }

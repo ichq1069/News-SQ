@@ -32,10 +32,18 @@ def _serialize_task(t: KeywordCollectTask, db: Session) -> dict:
         .order_by(KeywordCollectRun.id.desc())
         .limit(20)
     ).all()
+    account = db.get(PlatformAccount, t.platform_account_id)
     return {
         "id": t.id,
         "name": t.name or "",
         "platform_account_id": t.platform_account_id,
+        "account": {
+            "id": account.id,
+            "nickname": account.nickname or "",
+            "sub_type": account.sub_type or "",
+            "status": account.status or "",
+            "status_message": account.status_message or "",
+        } if account is not None else None,
         "keywords": t.keywords or [],
         "interval_minutes": t.interval_minutes,
         "max_notes_per_keyword": t.max_notes_per_keyword,
@@ -51,6 +59,7 @@ def _serialize_task(t: KeywordCollectTask, db: Session) -> dict:
             "skipped": r.skipped,
             "failed": r.failed,
             "error": r.error or "",
+            "details": r.details or None,
             "created_at": r.created_at.isoformat() if r.created_at else None,
         } for r in last_runs],
     }

@@ -23,7 +23,7 @@ from backend.app.api.tasks import serialize_task
 from backend.app.core.database import get_db
 from backend.app.core.signed_url import sign_media_url
 from backend.app.core.deps import get_current_user
-from backend.app.models import CloudAssetBatch, IgnoredNote, Note, NoteAsset, PlatformAccount, Task, TrackedUser, User, PushRecord
+from backend.app.models import CloudAssetBatch, IgnoredNote, Note, NoteAsset, PlatformAccount, Task, TrackedUser, User, PushRecord, TelegramSyncItem
 router = APIRouter(prefix="/xhs/crawl", tags=["xhs-crawl"])
 
 
@@ -1053,7 +1053,8 @@ def push_to_stb(
 
 class PushNoteImageSelection(BaseModel):
     note_id: int
-    urls: list[str] = Field(min_length=1, max_length=500)
+    urls: list[str] = Field(default_factory=list, max_length=500)
+    asset_ids: list[int] = Field(default_factory=list, max_length=500)
 
 
 class PushNotesByIdsRequest(BaseModel):
@@ -1116,6 +1117,7 @@ def push_notes_by_ids(
 ):
     """Push selected library notes (and/or image subsets) to STB receive endpoint."""
     selected_images = {item.note_id: set(item.urls) for item in payload.images}
+    selected_asset_ids = {item.note_id: set(item.asset_ids) for item in payload.images}
     note_ids = list(dict.fromkeys([*payload.note_ids, *selected_images.keys()]))
     if not note_ids:
         raise HTTPException(status_code=400, detail="note_ids or images required")
@@ -1132,21 +1134,50 @@ def push_notes_by_ids(
             select(NoteAsset).where(NoteAsset.note_id == note.id, NoteAsset.deleted_at.is_(None))
         ).all()
         pick = selected_images.get(note.id)
+        pick_ids = selected_asset_ids.get(note.id)
         image_urls: list[str] = []
+        video_urls: list[str] = []
         for a in assets:
-            if a.asset_type != "image":
+            if a.asset_type not in ("image", "video"):
                 continue
             display = _push_asset_display_url(a)
+            if a.asset_type == "video" and not a.local_path:
+                tele_ready = db.scalar(
+                    select(TelegramSyncItem.id).where(
+                        TelegramSyncItem.asset_id == a.id,
+                        TelegramSyncItem.status == "success",
+                        TelegramSyncItem.file_id.is_not(None),
+                        TelegramSyncItem.file_id != "",
+                    ).limit(1)
+                )
+                if tele_ready:
+                    import time
+                    from backend.app.core.signed_url import media_sig
+
+                    exp = int(time.time()) + 12 * 3600
+                    display = (
+                        f"/api/notes/assets/{a.id}/telegram-stream"
+                        f"?exp={exp}&sig={media_sig(f'telegram:{a.id}', exp)}"
+                    )
             if not display:
                 continue
-            if pick is not None and display not in pick and (a.url or "") not in pick:
+            if pick_ids:
+                if a.id not in pick_ids:
+                    continue
+            elif pick is not None and a.asset_type == "image" and display not in pick and (a.url or "") not in pick:
                 continue
             absolute = _push_absolute_url(display)
-            if absolute and absolute not in image_urls:
-                image_urls.append(absolute)
-        if not image_urls:
+            if not absolute:
+                continue
+            bucket = image_urls if a.asset_type == "image" else video_urls
+            if absolute not in bucket:
+                bucket.append(absolute)
+        if not image_urls and not video_urls:
             continue
         raw = note.raw_json if isinstance(note.raw_json, dict) else {}
+        raw_cover = raw.get("cover_url") or raw.get("cover") or ""
+        if isinstance(raw_cover, dict):
+            raw_cover = raw_cover.get("url") or raw_cover.get("url_default") or ""
         push_notes.append({
             "note_id": note.note_id,
             "note_url": raw.get("note_url", ""),
@@ -1155,12 +1186,14 @@ def push_notes_by_ids(
             "author_name": note.author_name or "",
             "tags": [],
             "image_urls": image_urls,
+            "video_urls": video_urls,
+            "cover_url": raw_cover if isinstance(raw_cover, str) else "",
         })
         if not album_name:
             album_name = note.author_name or ""
 
     if not push_notes:
-        raise HTTPException(status_code=404, detail="No notes with images to push")
+        raise HTTPException(status_code=404, detail="No notes with media to push")
 
     try:
         import os

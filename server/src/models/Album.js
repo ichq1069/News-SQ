@@ -50,6 +50,12 @@ coverImage: {
   allowTouristUpload: {
     type: Boolean,
     default: false
+  },
+  // 相册独立域名：访问该域名时只展示本相册分享页
+  customDomain: {
+    type: String,
+    trim: true,
+    lowercase: true
   }
 }, { timestamps: true })
 
@@ -59,6 +65,7 @@ albumSchema.index({ user: 1, permission: 1, createdAt: -1 })
 albumSchema.index({ permission: 1, updatedAt: -1 })
 albumSchema.index({ tags: 1 })
 albumSchema.index({ allowTouristUpload: 1 })
+albumSchema.index({ customDomain: 1 }, { unique: true, sparse: true })
 
 
 export const Album = mongoose.model('Album', albumSchema)

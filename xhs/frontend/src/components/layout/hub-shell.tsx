@@ -4,7 +4,6 @@ import { useLocation, useNavigate, Outlet } from "react-router-dom";
 import {
   DatabaseOutlined,
   DeleteOutlined,
-  CrownOutlined,
   FileTextOutlined,
   HomeOutlined,
   MenuFoldOutlined,
@@ -30,12 +29,6 @@ const baseNavItems: MenuProps["items"] = [
   { key: "/hub/settings", icon: <SettingOutlined />, label: "设置" },
 ];
 
-const adminNavItem: NonNullable<MenuProps["items"]>[number] = {
-  key: "/hub/admin",
-  icon: <CrownOutlined />,
-  label: "总管理后台",
-};
-
 export function HubShell() {
   const auth = useAuth();
   const navigate = useNavigate();
@@ -44,7 +37,6 @@ export function HubShell() {
 
   const selectedKeys = [location.pathname];
   const handleMenuClick: MenuProps["onClick"] = ({ key }) => navigate(key);
-  const navItems = (auth.user?.role ?? "user") === "admin" ? [...(baseNavItems ?? []), adminNavItem] : baseNavItems;
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
@@ -67,7 +59,7 @@ export function HubShell() {
             style={{ color: "rgba(255,255,255,0.65)" }}
           />
         </div>
-        <Menu theme="dark" mode="inline" selectedKeys={selectedKeys} onClick={handleMenuClick} items={filterNavItems(navItems, "hub")} style={{ borderRight: 0 }} />
+        <Menu theme="dark" mode="inline" selectedKeys={selectedKeys} onClick={handleMenuClick} items={filterNavItems(baseNavItems, "hub")} style={{ borderRight: 0 }} />
         <div style={{ padding: 12 }}>
           <Button block icon={<HomeOutlined />} onClick={() => navigate("/platform-select")} style={{ marginBottom: 8 }}>
             平台切换

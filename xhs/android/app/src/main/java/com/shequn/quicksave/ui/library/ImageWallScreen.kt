@@ -1,0 +1,569 @@
+package com.shequn.quicksave.ui.library
+
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.shequn.quicksave.AppContainer
+import com.shequn.quicksave.data.WallAsset
+import com.shequn.quicksave.data.platformLabel
+import com.shequn.quicksave.ui.components.AppBackground
+import com.shequn.quicksave.ui.components.CenterLoading
+import com.shequn.quicksave.ui.components.EmptyState
+import com.shequn.quicksave.ui.components.NetworkImage
+import com.shequn.quicksave.ui.components.StbAlbumPickerDialog
+import com.shequn.quicksave.ui.containerFactory
+import com.shequn.quicksave.ui.theme.AccentMint
+import com.shequn.quicksave.ui.theme.Danger
+import com.shequn.quicksave.ui.theme.Line
+import com.shequn.quicksave.ui.theme.Panel
+import com.shequn.quicksave.ui.theme.PanelRaised
+import com.shequn.quicksave.ui.theme.PrimaryBlue
+import com.shequn.quicksave.ui.theme.TextMuted
+import com.shequn.quicksave.ui.theme.TextPrimary
+import com.shequn.quicksave.ui.theme.TextSecondary
+
+private data class WallPlatformFilter(val value: String?, val label: String)
+
+private val wallPlatforms = listOf(
+    WallPlatformFilter(null, "全部"),
+    WallPlatformFilter("xhs", "小红书"),
+    WallPlatformFilter("douyin", "抖音"),
+    WallPlatformFilter("weibo", "微博"),
+    WallPlatformFilter("x", "X"),
+    WallPlatformFilter("instagram", "Instagram"),
+)
+
+@Composable
+fun ImageWallRoute(container: AppContainer, onBack: () -> Unit, onOpenNote: (Long) -> Unit) {
+    val viewModel: ImageWallViewModel = viewModel(
+        factory = containerFactory<ImageWallViewModel>(container) { ImageWallViewModel(it.repository, it.stbPreferences) },
+    )
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    ImageWallScreen(
+        state = state,
+        onBack = onBack,
+        onOpenNote = onOpenNote,
+        onPlatformChange = viewModel::togglePlatform,
+        onCloudChange = viewModel::setCloudMarked,
+        onTelegramChange = viewModel::setTelegramSynced,
+        onStbChange = viewModel::setStbPushed,
+        onToggleSelected = viewModel::toggleSelected,
+        onClearSelection = viewModel::clearSelection,
+        onDeleteSelected = viewModel::deleteAssets,
+        onPushSelected = viewModel::pushAssets,
+        onLoadAlbums = viewModel::loadAlbums,
+        onSelectPushAlbum = viewModel::selectPushAlbum,
+        onRefreshDefaultAlbum = viewModel::refreshDefaultAlbum,
+        onLoadMore = viewModel::loadMore,
+        onRetry = viewModel::retry,
+        onConsumeMessage = viewModel::consumeMessage,
+        onConsumeError = viewModel::consumeError,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun ImageWallScreen(
+    state: ImageWallUiState,
+    onBack: () -> Unit,
+    onOpenNote: (Long) -> Unit,
+    onPlatformChange: (String?) -> Unit,
+    onCloudChange: (Boolean?) -> Unit,
+    onTelegramChange: (Boolean?) -> Unit,
+    onStbChange: (Boolean?) -> Unit,
+    onToggleSelected: (Long) -> Unit,
+    onClearSelection: () -> Unit,
+    onDeleteSelected: (Set<Long>) -> Unit,
+    onPushSelected: (Set<Long>, String, String) -> Unit,
+    onLoadAlbums: () -> Unit,
+    onSelectPushAlbum: (com.shequn.quicksave.data.StbAlbum?) -> Unit,
+    onRefreshDefaultAlbum: () -> Unit,
+    onLoadMore: () -> Unit,
+    onRetry: () -> Unit,
+    onConsumeMessage: () -> Unit,
+    onConsumeError: () -> Unit,
+) {
+    val context = LocalContext.current
+    val gridState = rememberLazyStaggeredGridState()
+    var actionAsset by remember { mutableStateOf<WallAsset?>(null) }
+    var deleteIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var pushIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var albumName by remember { mutableStateOf(state.pushAlbum?.name.orEmpty()) }
+    var showAlbumPicker by remember { mutableStateOf(false) }
+
+    val shouldLoadMore by remember {
+        derivedStateOf {
+            val info = gridState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount > 0 && last >= info.totalItemsCount - 4
+        }
+    }
+    LaunchedEffect(shouldLoadMore, state.items.size) {
+        if (shouldLoadMore && state.items.isNotEmpty()) onLoadMore()
+    }
+    LaunchedEffect(pushIds) {
+        if (pushIds.isNotEmpty()) onRefreshDefaultAlbum()
+    }
+    LaunchedEffect(pushIds, state.pushAlbum) {
+        if (pushIds.isNotEmpty()) albumName = state.pushAlbum?.name.orEmpty()
+    }
+    LaunchedEffect(showAlbumPicker) {
+        if (showAlbumPicker) onLoadAlbums()
+    }
+    LaunchedEffect(state.message) {
+        state.message?.let {
+            Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
+            onConsumeMessage()
+        }
+    }
+    LaunchedEffect(state.error) {
+        if (!state.error.isNullOrBlank() && state.items.isNotEmpty()) {
+            Toast.makeText(context, state.error, Toast.LENGTH_SHORT).show()
+            onConsumeError()
+        }
+    }
+
+    AppBackground {
+        Column(modifier = Modifier.fillMaxSize()) {
+            CenterAlignedTopAppBar(
+                title = { Text("图片墙", style = MaterialTheme.typography.titleMedium, color = TextPrimary) },
+                navigationIcon = {
+                    TextButton(onClick = onBack) {
+                        Text("‹ 返回", style = MaterialTheme.typography.labelLarge, color = PrimaryBlue)
+                    }
+                },
+                actions = {
+                    Text(
+                        text = "共 ${state.total} 张",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                        modifier = Modifier.padding(end = 16.dp),
+                    )
+                },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                wallPlatforms.forEach { filter ->
+                    WallChip(
+                        label = filter.label,
+                        selected = if (filter.value == null) state.platforms.isEmpty() else filter.value in state.platforms,
+                        onClick = { onPlatformChange(filter.value) },
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                WallChip("云存", state.cloudMarked == true) { onCloudChange(if (state.cloudMarked == true) null else true) }
+                WallChip("未云存", state.cloudMarked == false) { onCloudChange(if (state.cloudMarked == false) null else false) }
+                WallChip("已推STB", state.stbPushed == true) { onStbChange(if (state.stbPushed == true) null else true) }
+                WallChip("未推STB", state.stbPushed == false) { onStbChange(if (state.stbPushed == false) null else false) }
+                WallChip("已推TG", state.telegramSynced == true) { onTelegramChange(if (state.telegramSynced == true) null else true) }
+                WallChip("未推TG", state.telegramSynced == false) { onTelegramChange(if (state.telegramSynced == false) null else false) }
+            }
+
+            if (state.selectionMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(PanelRaised)
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "已选 ${state.selected.size} 张",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = {
+                            onRefreshDefaultAlbum()
+                            pushIds = state.selected
+                        },
+                        enabled = !state.busy,
+                    ) { Text("推送 STB", color = AccentMint) }
+                    TextButton(
+                        onClick = { deleteIds = state.selected },
+                        enabled = !state.busy,
+                    ) { Text("删除", color = Danger) }
+                    TextButton(onClick = onClearSelection, enabled = !state.busy) {
+                        Text("取消", color = TextMuted)
+                    }
+                }
+            }
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                when {
+                    state.loading && state.items.isEmpty() -> CenterLoading(Modifier.padding(top = 70.dp))
+                    state.items.isEmpty() && !state.error.isNullOrBlank() -> EmptyState(
+                        title = "图片墙加载失败",
+                        description = state.error,
+                        modifier = Modifier.clickable(onClick = onRetry),
+                    )
+                    state.items.isEmpty() -> EmptyState(
+                        title = "还没有图片",
+                        description = "保存内容后，笔记里的所有图片会在这里展示。",
+                    )
+                    else -> LazyVerticalStaggeredGrid(
+                        columns = StaggeredGridCells.Fixed(2),
+                        state = gridState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
+                        verticalItemSpacing = 10.dp,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(state.items, key = { it.id }) { asset ->
+                            WallTile(
+                                asset = asset,
+                                selected = asset.id in state.selected,
+                                selectionMode = state.selectionMode,
+                                onClick = {
+                                    if (state.selectionMode) onToggleSelected(asset.id) else onOpenNote(asset.noteDbId)
+                                },
+                                onLongClick = { actionAsset = asset },
+                            )
+                        }
+                        item(span = StaggeredGridItemSpan.FullLine) {
+                            when {
+                                state.loadingMore -> CenterLoading()
+                                state.items.size >= state.total -> Text(
+                                    text = "已经到底了",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 16.dp),
+                                )
+                                else -> TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
+                                    Text("加载更多", color = PrimaryBlue)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    actionAsset?.let { asset ->
+        AlertDialog(
+            onDismissRequest = { actionAsset = null },
+            containerColor = Panel,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = { Text("图片操作") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = asset.title.ifBlank { "无标题内容" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TextButton(
+                        onClick = {
+                            onToggleSelected(asset.id)
+                            actionAsset = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("多选管理", color = TextPrimary) }
+                    TextButton(
+                        onClick = {
+                            onRefreshDefaultAlbum()
+                            pushIds = setOf(asset.id)
+                            actionAsset = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("推送到 STB", color = AccentMint) }
+                    TextButton(
+                        onClick = {
+                            deleteIds = setOf(asset.id)
+                            actionAsset = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("删除这张图片", color = Danger) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { actionAsset = null }) { Text("取消", color = TextMuted) }
+            },
+        )
+    }
+
+    if (pushIds.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { if (!state.busy) pushIds = emptySet() },
+            containerColor = Panel,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = { Text("推送 ${pushIds.size} 张图片到 STB") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = albumName,
+                        onValueChange = { albumName = it.take(60) },
+                        enabled = !state.busy,
+                        singleLine = true,
+                        label = { Text("相册名称（可选）") },
+                    )
+                    TextButton(
+                        onClick = { showAlbumPicker = true },
+                        enabled = !state.busy,
+                    ) {
+                        Text(
+                            text = state.pushAlbum?.let { "已选：${it.name}" } ?: "搜索或选择相册",
+                            color = PrimaryBlue,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val chosen = state.pushAlbum ?: state.defaultAlbum
+                        val chosenName = chosen?.name.orEmpty()
+                        val albumId = chosen?.id?.takeIf {
+                            it.isNotBlank() && albumName.trim() == chosenName
+                        }.orEmpty()
+                        onPushSelected(pushIds, albumName, albumId)
+                        pushIds = emptySet()
+                    },
+                    enabled = !state.busy,
+                ) { Text(if (state.busy) "推送中…" else "开始推送", color = AccentMint) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pushIds = emptySet() }, enabled = !state.busy) {
+                    Text("取消", color = TextMuted)
+                }
+            },
+        )
+    }
+
+    if (showAlbumPicker) {
+        StbAlbumPickerDialog(
+            title = "选择推送相册",
+            albums = state.albums,
+            loading = state.albumsLoading,
+            error = state.albumsError,
+            selectedId = state.pushAlbum?.id,
+            allowClear = true,
+            onDismiss = { showAlbumPicker = false },
+            onRetry = onLoadAlbums,
+            onSelect = {
+                onSelectPushAlbum(it)
+                albumName = it?.name.orEmpty()
+                showAlbumPicker = false
+            },
+        )
+    }
+
+    if (deleteIds.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { if (!state.busy) deleteIds = emptySet() },
+            containerColor = Panel,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = { Text("删除 ${deleteIds.size} 张图片？") },
+            text = { Text("图片会移入回收站，可在任务中心恢复。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteSelected(deleteIds)
+                        deleteIds = emptySet()
+                    },
+                    enabled = !state.busy,
+                ) { Text(if (state.busy) "处理中…" else "删除", color = Danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteIds = emptySet() }, enabled = !state.busy) {
+                    Text("取消", color = TextMuted)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun WallChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+        shape = CircleShape,
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = Color(0xFF101A2A),
+            labelColor = TextMuted,
+            selectedContainerColor = PrimaryBlue.copy(alpha = 0.18f),
+            selectedLabelColor = TextPrimary,
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = Line,
+            selectedBorderColor = PrimaryBlue.copy(alpha = 0.55f),
+        ),
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WallTile(
+    asset: WallAsset,
+    selected: Boolean,
+    selectionMode: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    var imageRatio by remember(asset.id) { mutableStateOf(1f) }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(imageRatio.coerceIn(0.5f, 2f))
+            .clip(RoundedCornerShape(14.dp))
+            .background(PanelRaised)
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) AccentMint else Line.copy(alpha = 0.7f),
+                shape = RoundedCornerShape(14.dp),
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
+    ) {
+        NetworkImage(
+            url = asset.url,
+            contentDescription = asset.title,
+            modifier = Modifier.fillMaxSize(),
+            onSize = { w, h ->
+                if (w > 0 && h > 0) {
+                    val next = w.toFloat() / h.toFloat()
+                    if (kotlin.math.abs(next - imageRatio) > 0.01f) imageRatio = next
+                }
+            },
+        )
+        Text(
+            text = platformLabel(asset.platform),
+            style = MaterialTheme.typography.labelSmall,
+            color = TextPrimary,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(7.dp)
+                .clip(CircleShape)
+                .background(Color(0xAA0A101C))
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+        )
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (asset.cloudMarked) {
+                WallBadge("云存", AccentMint)
+            }
+            if (asset.stbPushed) {
+                WallBadge("STB", PrimaryBlue)
+            }
+            if (asset.telegramSynced) {
+                WallBadge("TG", PrimaryBlue)
+            }
+        }
+        if (selectionMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(7.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) AccentMint else Color(0x990A101C)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Text("✓", style = MaterialTheme.typography.labelSmall, color = Color(0xFF04101F))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WallBadge(text: String, color: Color) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Color(0xCC0A101C))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}

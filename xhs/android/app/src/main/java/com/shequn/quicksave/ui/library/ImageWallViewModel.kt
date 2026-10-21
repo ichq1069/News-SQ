@@ -1,0 +1,253 @@
+package com.shequn.quicksave.ui.library
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.shequn.quicksave.data.QuickSaveRepository
+import com.shequn.quicksave.data.StbAlbum
+import com.shequn.quicksave.data.StbPreferences
+import com.shequn.quicksave.data.WallAsset
+import com.shequn.quicksave.data.userMessage
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+
+data class ImageWallUiState(
+    val items: List<WallAsset> = emptyList(),
+    val total: Int = 0,
+    val page: Int = 1,
+    val loading: Boolean = false,
+    val loadingMore: Boolean = false,
+    val platforms: Set<String> = emptySet(),
+    val cloudMarked: Boolean? = null,
+    val telegramSynced: Boolean? = null,
+    val stbPushed: Boolean? = null,
+    val defaultAlbum: StbAlbum? = null,
+    val pushAlbum: StbAlbum? = null,
+    val albums: List<StbAlbum> = emptyList(),
+    val albumsLoading: Boolean = false,
+    val albumsError: String? = null,
+    val selected: Set<Long> = emptySet(),
+    val busy: Boolean = false,
+    val error: String? = null,
+    val message: String? = null,
+) {
+    val selectionMode: Boolean get() = selected.isNotEmpty()
+}
+
+class ImageWallViewModel(
+    private val repository: QuickSaveRepository,
+    private val stbPreferences: StbPreferences,
+) : ViewModel() {
+    private val defaultAlbum = stbPreferences.defaultAlbum()
+    private val _state = MutableStateFlow(
+        ImageWallUiState(
+            defaultAlbum = defaultAlbum,
+            pushAlbum = defaultAlbum,
+        ),
+    )
+    val state: StateFlow<ImageWallUiState> = _state.asStateFlow()
+    private var ignoreRevision = 0
+
+    init {
+        load(reset = true)
+        viewModelScope.launch {
+            repository.notesRevision.drop(1).collect {
+                if (ignoreRevision > 0) {
+                    ignoreRevision -= 1
+                } else {
+                    load(reset = true)
+                }
+            }
+        }
+    }
+
+    fun togglePlatform(value: String?) {
+        if (value == null) {
+            if (_state.value.platforms.isEmpty()) return
+            _state.value = _state.value.copy(platforms = emptySet(), selected = emptySet())
+        } else {
+            val next = if (value in _state.value.platforms) {
+                _state.value.platforms - value
+            } else {
+                _state.value.platforms + value
+            }
+            _state.value = _state.value.copy(platforms = next, selected = emptySet())
+        }
+        load(reset = true)
+    }
+
+    fun setCloudMarked(value: Boolean?) {
+        if (_state.value.cloudMarked == value) return
+        _state.value = _state.value.copy(cloudMarked = value)
+        load(reset = true)
+    }
+
+    fun setTelegramSynced(value: Boolean?) {
+        if (_state.value.telegramSynced == value) return
+        _state.value = _state.value.copy(telegramSynced = value)
+        load(reset = true)
+    }
+
+    fun setStbPushed(value: Boolean?) {
+        if (_state.value.stbPushed == value) return
+        _state.value = _state.value.copy(stbPushed = value)
+        load(reset = true)
+    }
+
+    fun toggleSelected(assetId: Long) {
+        val current = _state.value
+        val next = if (assetId in current.selected) current.selected - assetId else current.selected + assetId
+        _state.value = current.copy(selected = next)
+    }
+
+    fun clearSelection() {
+        _state.value = _state.value.copy(selected = emptySet())
+    }
+
+    fun loadAlbums() {
+        if (_state.value.albumsLoading) return
+        _state.value = _state.value.copy(albumsLoading = true, albumsError = null)
+        viewModelScope.launch {
+            try {
+                val albums = repository.stbAlbums()
+                _state.value = _state.value.copy(albums = albums, albumsLoading = false)
+            } catch (error: Throwable) {
+                _state.value = _state.value.copy(
+                    albumsLoading = false,
+                    albumsError = error.userMessage(),
+                )
+            }
+        }
+    }
+
+    fun selectPushAlbum(album: StbAlbum?) {
+        _state.value = _state.value.copy(pushAlbum = album)
+    }
+
+    fun refreshDefaultAlbum() {
+        val album = stbPreferences.defaultAlbum()
+        _state.value = _state.value.copy(defaultAlbum = album, pushAlbum = album)
+    }
+
+    fun retry() {
+        load(reset = true)
+    }
+
+    fun loadMore() {
+        val current = _state.value
+        if (current.loading || current.loadingMore) return
+        if (current.items.size >= current.total) return
+        load(reset = false)
+    }
+
+    fun load(reset: Boolean) {
+        val current = _state.value
+        if (current.loading || current.loadingMore) return
+        val nextPage = if (reset) 1 else current.page + 1
+        _state.value = current.copy(loading = reset, loadingMore = !reset, error = null)
+        viewModelScope.launch {
+            try {
+                val response = repository.wallAssets(
+                    page = nextPage,
+                    query = "",
+                    platforms = current.platforms,
+                    cloudMarked = current.cloudMarked,
+                    telegramSynced = current.telegramSynced,
+                    stbPushed = current.stbPushed,
+                )
+                val merged = if (reset) response.items else current.items + response.items
+                _state.value = _state.value.copy(
+                    items = merged,
+                    total = response.total,
+                    page = nextPage,
+                    loading = false,
+                    loadingMore = false,
+                )
+            } catch (error: Throwable) {
+                _state.value = _state.value.copy(
+                    loading = false,
+                    loadingMore = false,
+                    error = error.userMessage(),
+                )
+            }
+        }
+    }
+
+    fun deleteAssets(ids: Set<Long>) {
+        val current = _state.value
+        if (current.busy || ids.isEmpty()) return
+        ignoreRevision += 1
+        _state.value = current.copy(busy = true, error = null)
+        viewModelScope.launch {
+            try {
+                val response = repository.deleteAssets(ids.toList())
+                val remaining = current.items.filterNot { it.id in ids }
+                _state.value = _state.value.copy(
+                    busy = false,
+                    selected = emptySet(),
+                    items = remaining,
+                    total = (current.total - response.deleted).coerceAtLeast(0),
+                    message = "已删除 ${response.deleted} 张图片",
+                )
+            } catch (error: Throwable) {
+                ignoreRevision = (ignoreRevision - 1).coerceAtLeast(0)
+                _state.value = _state.value.copy(busy = false, error = error.userMessage())
+            }
+        }
+    }
+
+    fun pushAssets(ids: Set<Long>, albumName: String, albumId: String) {
+        val current = _state.value
+        if (current.busy || ids.isEmpty()) return
+        val picked = current.items.filter { it.id in ids }
+        if (picked.isEmpty()) return
+        val name = albumName.trim()
+        val resolvedAlbumId = albumId.takeIf { it.isNotBlank() }
+            ?: stbPreferences.defaultAlbum()?.takeIf { it.name == name }?.id.orEmpty()
+        ignoreRevision += 1
+        _state.value = current.copy(busy = true, error = null)
+        viewModelScope.launch {
+            try {
+                val result = repository.pushAssetsToStb(picked, name, resolvedAlbumId)
+                val message = when {
+                    result.failed > 0 -> "推送完成，${result.failed} 张失败"
+                    result.pushed > 0 -> "已推送 ${result.pushed} 张到 STB"
+                    result.skipped > 0 -> "图片已存在，跳过 ${result.skipped} 张"
+                    else -> "推送完成"
+                }
+                val updated = if (result.failed == 0) {
+                    current.items.map { item ->
+                        if (item.id in ids) item.copy(stbPushed = true) else item
+                    }
+                } else {
+                    current.items
+                }
+                val remaining = if (current.stbPushed == false && result.failed == 0) {
+                    updated.filterNot { it.id in ids }
+                } else {
+                    updated
+                }
+                _state.value = _state.value.copy(
+                    busy = false,
+                    selected = emptySet(),
+                    items = remaining,
+                    total = (current.total - (current.items.size - remaining.size)).coerceAtLeast(0),
+                    message = message,
+                )
+            } catch (error: Throwable) {
+                ignoreRevision = (ignoreRevision - 1).coerceAtLeast(0)
+                _state.value = _state.value.copy(busy = false, error = error.userMessage())
+            }
+        }
+    }
+
+    fun consumeMessage() {
+        _state.value = _state.value.copy(message = null)
+    }
+
+    fun consumeError() {
+        _state.value = _state.value.copy(error = null)
+    }
+}

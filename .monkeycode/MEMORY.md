@@ -62,6 +62,7 @@ Entries discovered by the Agent during task execution should follow this format:
   - tar 内容：view server package.json pnpm-lock.yaml docker-compose.yml Dockerfile Dockerfile.slim remote-deploy.sh .buildver，排除 .git/.github/node_modules/.pnpm-store/server/.env/server/uploads/.monkeycode/*.log/.env/view/dist；server/public（预构建前端）必须包含
   - 构建走 Dockerfile.slim（node:20-bookworm-slim，本地预构建跳过容器内 vite build）；`.buildver` 写 `<git短sha>-<yymmddhhmmss>`，先 commit 再写 version.js/.buildver（两者不入 commit），随后必须重建前端
   - 新增依赖后必须在仓库根 `pnpm install` 同步 pnpm-lock.yaml 并提交：远端 Docker 构建执行 `pnpm install --prod --frozen-lockfile`，锁文件缺条目会直接构建失败（2026-10-10 adm-zip 实测）
+  - 压缩包导入：上传接口只落盘并立即 202 入队，条目校验/解压/转存全在 `zipImportQueue` 后台执行；压缩包并行备份到 R2 `zip-import/<date>/<token>-<name>`，备份状态写入任务 `backup` 字段；管理端「日志-压缩包导入」每 5s 自动刷新，详情每 2s 刷新
   - 目标机 161.97.156.14 端口 22，用 vm_key 直连（见下），部署后验证链：前端 200 → bundle 版本串 → admin API 带 token → 新端点无 token 返回 401
   - STB 镜像丢失（docker image prune 后）会导致 `docker compose up` 报 `No such image: stb-parse-video:latest`；构建报 `failed to prepare ... parent snapshot does not exist` 时改用 `DOCKER_BUILDKIT=0 docker compose build app` 即可绕过（legacy builder，无需清缓存，2026-10-20 实测）；站点上传体积受全局 `client_max_body_size 50m` 限制，需在 `/www/server/panel/vhost/nginx/stb.wo58.cn.conf` 单独设 `client_max_body_size 2048m` 与 `client_body_timeout/proxy_read_timeout/proxy_send_timeout 1800s` 后 `nginx -t && systemctl reload nginx`
   - 镜像持久化：`docker save stb-app:latest | gzip -1 > /opt/stb/backups/stb-app-<yymmdd>.tar.gz`（另存 parse-video）；恢复脚本 `/opt/stb/restore-images.sh` 会检测缺失镜像并从 backups `docker load` 后 `docker compose up -d`；`docker.service` 已 enabled，四容器 `restart: unless-stopped`，关机重开可自动起（前提镜像未被 prune）
@@ -168,7 +169,8 @@ Entries discovered by the Agent during task execution should follow this format:
 - Category: Troubleshooting & Debugging / Build Methods / Environment Configuration
 - Instructions:
   - XHS 部署：`systemctl restart xhs-all-in-one`；Python 用 `/opt/xhs/venv/bin/python`；前端 build 产物由 FastAPI StaticFiles 挂载，build 后 restart 即生效
-     - alembic 关键：迁移链 head 至 `d2b6f9c3e5a1`（…→f1a7c2d9e4b6→a9f2c1d4b7e8→c4e8b1f7a2d6→d2b6f9c3e5a1）；`config.admin_username`（默认 boy）启动时把该用户提升为 admin，并只在仅有一行 telegram_settings 且 user_id 为空时把它认领给管理员；应用启动 `_run_alembic_migrations`（database.py）在 MySQL 有 alembic_version 时走 `upgrade head`——新迁移 `down_revision` 必须接当前真 head，否则双 head 启动崩溃循环（status=3/NOTIMPLEMENTED）；生产已手工 ALTER 的列，迁移 upgrade 必须幂等（sa.inspect 检查列存在再 add），否则 Duplicate column 同样崩溃；MySQL 从 create_all+脚本迁移而来，`backend/alembic.ini` 默认 URL 是 sqlite 错路径，手动跑 alembic 须 `export DATABASE_URL=mysql+...`；`backend/app/storage/spider_xhs.db` 是历史误迁移的假库，线上真库为 MySQL `data/spider_xhs.db` 同名 sqlite 仅作遗留；MySQL 建表禁止 TEXT/BLOB 带 server_default（报 1101），SQLite 下 c3d8 已改为 no-op 因 legacy author_id 默认值非常量
+  - SQ 总管理端为独立页面 `/admin`（`AdminShell` 布局，侧栏 `?tab=overview|users|notes|assets`），`/hub/admin` 已重定向到 `/admin`；Hub 菜单不再含管理入口，管理员从 `/platform-select` 卡片进入
+     - alembic 关键：迁移链 head 至 `b3c7e1a9d5f2`（d2b6f9c3e5a1 → b3c7e1a9d5f2）（…→f1a7c2d9e4b6→a9f2c1d4b7e8→c4e8b1f7a2d6→d2b6f9c3e5a1）；`config.admin_username`（默认 boy）启动时把该用户提升为 admin，并只在仅有一行 telegram_settings 且 user_id 为空时把它认领给管理员；应用启动 `_run_alembic_migrations`（database.py）在 MySQL 有 alembic_version 时走 `upgrade head`——新迁移 `down_revision` 必须接当前真 head，否则双 head 启动崩溃循环（status=3/NOTIMPLEMENTED）；生产已手工 ALTER 的列，迁移 upgrade 必须幂等（sa.inspect 检查列存在再 add），否则 Duplicate column 同样崩溃；MySQL 从 create_all+脚本迁移而来，`backend/alembic.ini` 默认 URL 是 sqlite 错路径，手动跑 alembic 须 `export DATABASE_URL=mysql+...`；`backend/app/storage/spider_xhs.db` 是历史误迁移的假库，线上真库为 MySQL `data/spider_xhs.db` 同名 sqlite 仅作遗留；MySQL 建表禁止 TEXT/BLOB 带 server_default（报 1101），SQLite 下 c3d8 已改为 no-op 因 legacy author_id 默认值非常量
   - 数据库已切 MySQL 5.7（宝塔）：`config/default.yaml` `type: mysql`，账号 `spider_xhs`/`xhs_Mm949389_2026`，库 `spider_xhs`；SQLite→MySQL 迁移脚本 `/tmp/xhs_migrate_sqlite_to_mysql.py`；备份 `/www/backup/xhs_db_backup_20261015_055927/`
   - SQLite 遗留坑（旧库仍有效）：写锁用短事务 `commit()` 释放；默认 QueuePool 5+10 会被下载+轮询耗尽（已扩 32+64）
   - cloud_poller：只轮询 `status=="pending"`；`query_asset` 必须模块级 import；commit 用 `_commit_with_retry`
@@ -183,3 +185,11 @@ Entries discovered by the Agent during task execution should follow this format:
   - 补丁方式：本地写 `/tmp/*.py` scp 到 stb 再执行；脚本内不可对同一文件 `read_text()` 重读；SSH 限流根因=服务器 fail2ban 防爆破误伤（2026-10-18 已在服务器 jail.local 写 ignoreip=103.156.242.196 根治）；白名单后仍偶发 kex_exchange_identification 拒连（服务器长期被扫描器爆破，sshd MaxStartups 概率性丢连接），**带重试循环 attempt×5 间隔 15s 即可通过**，无需长冷却；连接前仍应把待办合并成单脚本一次做完（内嵌 base64 heredoc 直写传文件，`ssh stb 'bash -s' < script`）；后台终端 `sleep + ssh` 的 timeout 必须 > sleep+执行总时长；zsh 下 `pkill -f "ssh.*stb"` 会自匹配 shell 命令行导致挂死，用 `ps -eo pid,args` 列出后精确 kill
   - X(Twitter) 接入用 vendored `backend/vendor/xapis`（XApis fork renamed top-level packages to `x_apis/x_builder/x_utils/x_static` to avoid douyin `builder/utils` collision; loader inserts vendor root into sys.path）；`curl_cffi` 已装；服务器可直连 X（guest activate 实测成功），代理可留空；X 采集/设置路由 `/api/platforms/x/*`，TG 开关 `x_auto_sync`；作品详情必须用 `XAPI.get_work_result`（`TweetDetail` 响应没有 `tweetResult`，误用会全量报「作品不存在或不可见」）；INS 用 `backend/vendor/ins_apis`（仅依赖 requests），部署 rsync 单文件易漏该目录，缺失时 import-cookie 返回 500「No module named 'backend.vendor.ins_apis'」，须整目录上传并 restart；INS 会话判定依赖 UA：桌面 UA 会 302，iPhone UA 才返回 400 spam/checkpoint，adapter 已切 iPhone UA；账号受限时 current_user 返回 `{"spam":true}`，`edit/web_form_data` 返回 `checkpoint_required`（`/accounts/suspended/`）；浏览器 HAR 中 Cookie 被净化且 `x-ig-www-claim` 为会话级 HMAC，不能靠 HAR 恢复会话
   - UI/分页/转存/破图等实现细节见 `.monkeycode/specs/xhs-content-workflow/tasklist.md` 与 `library-hall-enhancements/tasklist.md`，此处不重复
+
+
+[Project Knowledge Entry]
+- Date: 2026-10-21
+- Context: Discovered by Agent while 构建速存 Android APK
+- Category: Build Methods
+- Instructions:
+  - 安卓构建：`cd /workspace/xhs/android && ./gradlew :app:assembleDebug --no-daemon`；Gradle 在构建结束时自动递增 `version.properties`，APK 内使用的是递增前的 versionName/versionCode（例：文件 1.0.13/14 时产出 APK 为 1.0.12/13），导出命名以 aapt2 读到的为准

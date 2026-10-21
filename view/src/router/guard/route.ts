@@ -2,6 +2,8 @@ import type { Router } from 'vue-router';
 import { useRouteStore } from '@/store/modules/route';
 import { useAuthStore } from '@/store/modules/auth';
 import { useUserStore } from '@/stores/user';
+import { encodeAlbumId } from '@/stores/url';
+import { resolveDomainAlbum } from './domain';
 
 /**
  * create route guard
@@ -44,6 +46,16 @@ export function createRouteGuard(router: Router) {
     }
 
     const { config, token, user } = userStore;
+
+    // 独立域名只允许打开绑定的相册分享页
+    const domainAlbum = await resolveDomainAlbum(config?.site?.url as string | undefined);
+    if (domainAlbum) {
+      const target = `/a/${encodeAlbumId(domainAlbum._id)}`;
+      if (to.path !== target) {
+        return { path: target, replace: true };
+      }
+      return undefined;
+    }
 
     if (to.name === 'docs' && !config?.site?.api) {
       return '/404';

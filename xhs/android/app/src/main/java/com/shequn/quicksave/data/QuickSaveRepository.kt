@@ -1,0 +1,142 @@
+package com.shequn.quicksave.data
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+
+class QuickSaveRepository(
+    private val api: ApiService,
+) {
+    val notesRevision = MutableStateFlow(0)
+
+    suspend fun quickSave(text: String, accountIds: Map<String, Long> = emptyMap()): QuickSaveResponse =
+        api.quickSave(QuickSaveRequest(text = text, accountIds = accountIds)).also { response ->
+            if (response.saved > 0) notesRevision.update { it + 1 }
+        }
+
+    suspend fun quickAccounts(): List<QuickAccount> = api.quickAccounts().items
+
+    suspend fun quickJobs(page: Int = 1, pageSize: Int = 30): Page<CrawlJob> =
+        api.quickJobs(page, pageSize)
+
+    suspend fun quickJob(jobId: Long): CrawlJob = api.quickJob(jobId)
+
+    suspend fun notes(
+        page: Int,
+        pageSize: Int = 20,
+        query: String = "",
+        platform: String? = null,
+    ): Page<SavedNote> = api.notes(
+        page = page,
+        pageSize = pageSize,
+        query = query.trim().takeIf { it.isNotBlank() },
+        platform = platform,
+    )
+
+    suspend fun wallAssets(
+        page: Int,
+        pageSize: Int = 60,
+        query: String = "",
+        platforms: Set<String> = emptySet(),
+        cloudMarked: Boolean? = null,
+        telegramSynced: Boolean? = null,
+        stbPushed: Boolean? = null,
+    ): Page<WallAsset> = api.wallAssets(
+        page = page,
+        pageSize = pageSize,
+        query = query.trim().takeIf { it.isNotBlank() },
+        platforms = platforms.joinToString(",").ifBlank { null },
+        cloudMarked = cloudMarked,
+        telegramSynced = telegramSynced,
+        stbPushed = stbPushed,
+    )
+
+    suspend fun deleteAssets(assetIds: List<Long>): BatchDeleteAssetsResponse {
+        val response = api.batchDeleteAssets(BatchDeleteAssetsRequest(assetIds))
+        notesRevision.update { it + 1 }
+        return response
+    }
+
+    suspend fun stbAlbums(): List<StbAlbum> = api.stbAlbums().albums
+
+    suspend fun pushAssetsToStb(
+        items: List<WallAsset>,
+        albumName: String = "",
+        albumId: String = "",
+    ): PushStbResponse {
+        val grouped = items.groupBy { it.noteDbId }.map { (noteId, assets) ->
+            PushStbImage(
+                noteId = noteId,
+                urls = assets.map { it.url }.distinct(),
+                assetIds = assets.map { it.id },
+            )
+        }
+        val response = api.pushNoteToStb(
+            PushStbRequest(images = grouped, albumName = albumName, albumId = albumId),
+        )
+        notesRevision.update { it + 1 }
+        return response
+    }
+
+    suspend fun note(id: Long): SavedNote = api.note(id)
+
+    suspend fun resolveAssetSource(assetId: Long, source: String): AssetSourceResponse =
+        api.resolveAssetSource(assetId, AssetSourceRequest(source))
+
+    suspend fun deleteNote(id: Long) {
+        api.deleteNote(id)
+        notesRevision.update { it + 1 }
+    }
+
+    suspend fun deleteNoteAsset(noteId: Long, assetId: Long) {
+        api.deleteNoteAsset(noteId, assetId)
+        notesRevision.update { it + 1 }
+    }
+
+    suspend fun trash(kind: String, page: Int = 1, pageSize: Int = 30): Page<TrashItem> =
+        api.trash(kind, page, pageSize)
+
+    suspend fun restoreNote(id: Long) {
+        api.restoreNote(id)
+        notesRevision.update { it + 1 }
+    }
+
+    suspend fun restoreAsset(id: Long) {
+        api.restoreAsset(id)
+        notesRevision.update { it + 1 }
+    }
+
+    suspend fun purgeNote(id: Long) {
+        api.purgeNote(id)
+        notesRevision.update { it + 1 }
+    }
+
+    suspend fun purgeAsset(id: Long) {
+        api.purgeAsset(id)
+        notesRevision.update { it + 1 }
+    }
+
+    suspend fun clearTrash(): ClearTrashResponse {
+        val response = api.clearTrash()
+        notesRevision.update { it + 1 }
+        return response
+    }
+
+    suspend fun syncVideosToTelegram(noteId: Long, delivery: String): TelegramVideoSyncResponse =
+        api.syncVideosToTelegram(
+            TelegramVideoSyncRequest(noteIds = listOf(noteId), delivery = delivery),
+        )
+
+    suspend fun pushNoteToStb(noteId: Long, albumName: String = "", albumId: String = ""): PushStbResponse {
+        val response = api.pushNoteToStb(
+            PushStbRequest(noteIds = listOf(noteId), albumName = albumName, albumId = albumId),
+        )
+        notesRevision.update { it + 1 }
+        return response
+    }
+
+    suspend fun jobs(platform: String, page: Int = 1, pageSize: Int = 20): Page<CrawlJob> =
+        api.jobs(platform, page, pageSize)
+
+    suspend fun job(platform: String, jobId: Long): CrawlJob =
+        if (platform == "quick") api.quickJob(jobId) else api.job(platform, jobId)
+}

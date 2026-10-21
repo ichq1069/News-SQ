@@ -19,9 +19,8 @@ import {
   ReloadOutlined,
   ShareAltOutlined,
   StarOutlined,
-  SwapOutlined,
   TagsOutlined} from "@ant-design/icons";
-import { pushNotesToStb, cloudMarkAssets, browserTransferAssets, browserFetchAssets, ingestAssetFile, refreshAssetUrl, resolveAssetSource, type AssetSourceKind } from "../../../lib/api";
+import { pushNotesToStb, cloudMarkAssets, browserTransferAssets, browserFetchAssets, ingestAssetFile, refreshAssetUrl, runTelegramVideoSync } from "../../../lib/api";
 import {
   Alert,
   Button,
@@ -30,7 +29,6 @@ import {
   Col,
   Descriptions,
   Drawer,
-  Dropdown,
   Empty,
   Image,
   Input,
@@ -231,23 +229,6 @@ function assetSourceLabel(a: { url?: string; local_path?: string; cloud_marked?:
   }
 }
 
-const sourceKindLabel: Record<AssetSourceKind, string> = {
-  dynamic: "动态解析",
-  r2: "R2",
-  tele: "Telegram",
-};
-
-const sourceKindColor: Record<AssetSourceKind, string> = {
-  dynamic: "blue",
-  r2: "green",
-  tele: "geekblue",
-};
-
-const sourceKindOptions = (["dynamic", "r2", "tele"] as AssetSourceKind[]).map((value) => ({
-  value,
-  label: `切到${sourceKindLabel[value]}`,
-}));
-
 function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDeleted?: () => void }) {
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [isPushing, setIsPushing] = useState(false);
@@ -301,53 +282,6 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
   }
   const [imgUrlOverrides, setImgUrlOverrides] = useState<Record<string, string>>({});
   const [refreshingKeys, setRefreshingKeys] = useState<Set<string>>(new Set());
-  const [sourceOverrides, setSourceOverrides] = useState<Record<string, { url: string; source: AssetSourceKind }>>({});
-  const [resolveTarget, setResolveTarget] = useState<AssetSourceKind | undefined>(undefined);
-  const [isResolving, setIsResolving] = useState(false);
-
-  async function applySource(key: string, kind: AssetSourceKind) {
-    const img = images.find((i) => i.key === key);
-    if (!img?.assetId) { message.info("该图没有资产记录，无法切源"); return; }
-    if (refreshingKeys.has(key)) return;
-    setRefreshingKeys((s) => new Set(s).add(key));
-    try {
-      const r = await resolveAssetSource(img.assetId, kind);
-      if (r.ok && r.url) {
-        setSourceOverrides((o) => ({ ...o, [key]: { url: r.url!, source: kind } }));
-        message.success(`已切到${sourceKindLabel[kind]}源`);
-      } else {
-        message.error(r.error || "切源失败");
-      }
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : "切源失败");
-    } finally {
-      setRefreshingKeys((s) => { const n = new Set(s); n.delete(key); return n; });
-    }
-  }
-
-  async function applySourceBulk(kind: AssetSourceKind) {
-    const targets = images.filter((i) => selectedKeys.has(i.key) && i.assetId);
-    if (!targets.length) { message.info("请先勾选图片（需有资产记录）"); return; }
-    setIsResolving(true);
-    setPushMsg(null);
-    let ok = 0;
-    const errors: string[] = [];
-    for (const t of targets) {
-      try {
-        const r = await resolveAssetSource(t.assetId!, kind);
-        if (r.ok && r.url) {
-          setSourceOverrides((o) => ({ ...o, [t.key]: { url: r.url!, source: kind } }));
-          ok += 1;
-        } else {
-          errors.push(`${t.title.slice(0, 12)}：${r.error || "失败"}`);
-        }
-      } catch (e) {
-        errors.push(`${t.title.slice(0, 12)}：${e instanceof Error ? e.message : "失败"}`);
-      }
-    }
-    setIsResolving(false);
-    setPushMsg(`切到${sourceKindLabel[kind]}源：成功 ${ok}${errors.length ? `，失败 ${errors.length}（${errors[0]}）` : ""}`);
-  }
   async function refreshBrokenImage(img: { key: string; url: string; assetId?: number }) {
     if (!img.assetId || refreshingKeys.has(img.key)) return;
     setRefreshingKeys((s) => new Set(s).add(img.key));
@@ -494,17 +428,6 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
         <Button size="small" onClick={clearSel}>清空</Button>
         <Button size="small" onClick={() => exportLinks("txt")}>导出直链 TXT</Button>
         <Button size="small" onClick={() => exportLinks("csv")}>导出直链 CSV</Button>
-        <Select
-          size="small"
-          style={{ width: 130 }}
-          placeholder="选择切源"
-          value={resolveTarget}
-          onChange={(v) => setResolveTarget(v)}
-          options={sourceKindOptions}
-        />
-        <Tooltip title="切源：为勾选的图片切换展示源——动态解析（从作品数据重取图链）/ R2（云存储直链）/ Telegram（同步文件地址）。">
-          <Button size="small" icon={<SwapOutlined />} loading={isResolving} disabled={!resolveTarget} onClick={() => { if (resolveTarget) void applySourceBulk(resolveTarget); }}>应用切源</Button>
-        </Tooltip>
         <Tooltip title="云存储所选：服务端直传 R2——把服务器已下载落盘的图片直接上传云存储，速度快；服务端取不到文件时改用浏览器转存。">
           <Button size="small" type="primary" ghost loading={isCloudWorking} disabled={!selectedKeys.size} onClick={() => void cloudMarkSelected()}>云存储所选</Button>
         </Tooltip>
@@ -543,10 +466,9 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
       >
         <DragSelectOverlay box={ds.box} />
         {images.map((img) => {
-          const ov = sourceOverrides[img.key];
-          const sourceLabel = ov ? sourceKindLabel[ov.source] : img.source;
-          const sourceColor = ov ? sourceKindColor[ov.source] : img.cloud ? "green" : img.source === "本地" || img.source === "本地服务" ? "blue" : "default";
-          const displayUrl = ov?.url || imgUrlOverrides[img.key] || img.url;
+          const sourceLabel = img.source;
+          const sourceColor = img.cloud ? "green" : img.source === "本地" || img.source === "本地服务" ? "blue" : "default";
+          const displayUrl = imgUrlOverrides[img.key] || img.url;
           return (
           <div key={img.key} data-ds-key={img.key} style={{ position: "relative", borderRadius: 6, overflow: "hidden", background: "#1a1a1a" }}>
             <Checkbox checked={selectedKeys.has(img.key)} onChange={() => { anchorKeyRef.current = img.key; toggleImage(img.key); }}
@@ -583,18 +505,6 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
             <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, padding: "4px 8px", background: "linear-gradient(transparent, rgba(0,0,0,.8))", display: "flex", alignItems: "center", gap: 6 }}>
               <Text ellipsis style={{ color: "#fff", fontSize: 12, flex: 1 }}>{img.title}</Text>
               <Tag style={{ margin: 0, fontSize: 10, lineHeight: "14px", padding: "0 4px" }} color={sourceColor}>{sourceLabel}</Tag>
-              <Dropdown
-                trigger={["hover"]}
-                menu={{
-                  items: sourceKindOptions.map((o) => ({ key: o.value, label: o.label, disabled: !img.assetId || isResolving })),
-                  onClick: ({ key }) => void applySource(img.key, key as AssetSourceKind),
-                }}
-              >
-                <SwapOutlined
-                  title="切源"
-                  style={{ color: "#fff", fontSize: 12, cursor: img.assetId ? "pointer" : "not-allowed", opacity: 0.85 }}
-                />
-              </Dropdown>
               {img.assetId ? (
                 <Popconfirm
                   title="移入回收站？"
@@ -621,6 +531,7 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
 function VideoGalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDeleted?: () => void }) {
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [isWorking, setIsWorking] = useState(false);
+  const [tgBusy, setTgBusy] = useState<"server" | "direct" | null>(null);
   const [workMsg, setWorkMsg] = useState<string | null>(null);
   const anchorKeyRef = useRef<string | null>(null);
   const ds = useDragSelect((keys, additive) => {
@@ -714,6 +625,22 @@ function VideoGalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAss
       setIsWorking(false);
     }
   };
+  const syncTelegram = async (delivery: "server" | "direct") => {
+    const picked = targets();
+    if (!picked.length) { message.info("请先勾选视频（需有资产记录）"); return; }
+    const noteIds = Array.from(new Set(picked.map((v) => v.noteId)));
+    setTgBusy(delivery);
+    setWorkMsg(null);
+    try {
+      const r = await runTelegramVideoSync({ note_ids: noteIds, delivery });
+      const mode = delivery === "direct" ? "Telegram 直传" : "下载到服务器后上传";
+      setWorkMsg(`${mode}：批次 #${r.batch_id}，待同步视频 ${r.queued} 个`);
+    } catch (e) {
+      setWorkMsg(`Telegram 同步失败：${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setTgBusy(null);
+    }
+  };
   if (!videos.length) return <Empty description="暂无视频素材" />;
   const pickedCount = targets().length;
   return (
@@ -728,6 +655,12 @@ function VideoGalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAss
         <Button size="small" onClick={() => exportLinks("csv")}>导出直链 CSV</Button>
         <Button size="small" icon={<CloudUploadOutlined />} loading={isWorking} disabled={!pickedCount} onClick={() => void cloudSelected()}>
           云存所选
+        </Button>
+        <Button size="small" loading={tgBusy === "server"} disabled={!pickedCount || !!tgBusy} onClick={() => void syncTelegram("server")}>
+          TG 服务器上传
+        </Button>
+        <Button size="small" loading={tgBusy === "direct"} disabled={!pickedCount || !!tgBusy} onClick={() => void syncTelegram("direct")}>
+          TG 直传
         </Button>
         <Popconfirm
           title={`移入回收站 ${pickedCount} 个视频？`}

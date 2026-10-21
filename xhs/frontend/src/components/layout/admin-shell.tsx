@@ -1,0 +1,141 @@
+import { Layout, Menu, Space, Tag, Typography, Button } from "antd";
+import type { MenuProps } from "antd";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import {
+  AppstoreOutlined,
+  CrownOutlined,
+  DatabaseOutlined,
+  MoonOutlined,
+  SunOutlined,
+  FileTextOutlined,
+  LogoutOutlined,
+  PictureOutlined,
+  TeamOutlined,
+} from "@ant-design/icons";
+
+import { useThemeMode } from "../../app/providers";
+import { useAuth } from "../../hooks/use-auth";
+
+const { Sider, Header, Content } = Layout;
+const { Text, Title } = Typography;
+
+const menuItems: MenuProps["items"] = [
+  { key: "overview", icon: <AppstoreOutlined />, label: "运营总览" },
+  { key: "users", icon: <TeamOutlined />, label: "用户管理" },
+  { key: "notes", icon: <FileTextOutlined />, label: "笔记内容" },
+  { key: "assets", icon: <PictureOutlined />, label: "素材管理" },
+];
+
+const sectionTitles: Record<string, { title: string; desc: string }> = {
+  overview: { title: "运营总览", desc: "全站用户、内容与素材的整体运行状态" },
+  users: { title: "用户管理", desc: "查看账号详情、调整角色与权限" },
+  notes: { title: "笔记内容", desc: "跨平台笔记检索、查看与清理" },
+  assets: { title: "素材管理", desc: "集中查看并清理占用空间的媒体素材" },
+};
+
+export function AdminShell() {
+  const auth = useAuth();
+  const { mode, toggle: toggleTheme } = useThemeMode();
+  const isDark = mode === "dark";
+  const navigate = useNavigate();
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const active = params.get("tab") || "overview";
+  const meta = sectionTitles[active] ?? sectionTitles.overview;
+
+  return (
+    <Layout style={{ minHeight: "100vh", background: isDark ? "#0a0a0a" : "#f5f7fb" }}>
+      <Sider
+        width={224}
+        theme="dark"
+        style={{
+          background: "linear-gradient(180deg, #0b1020 0%, #101a33 100%)",
+          borderRight: "1px solid rgba(255,255,255,0.06)",
+        }}
+      >
+        <div style={{ padding: "22px 18px 18px" }}>
+          <Space size={10} align="center">
+            <div
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 10,
+                display: "grid",
+                placeItems: "center",
+                background: "linear-gradient(135deg, #4f8cff 0%, #7c5cff 100%)",
+                boxShadow: "0 8px 20px rgba(79,140,255,0.35)",
+              }}
+            >
+              <CrownOutlined style={{ color: "#fff", fontSize: 17 }} />
+            </div>
+            <div>
+              <div style={{ color: "#fff", fontWeight: 700, fontSize: 15, letterSpacing: 0.3 }}>SQ ADMIN</div>
+              <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 11 }}>总管理后台</div>
+            </div>
+          </Space>
+        </div>
+
+        <Menu
+          theme="dark"
+          mode="inline"
+          selectedKeys={[active]}
+          onClick={({ key }) => navigate(`/admin?tab=${key}`)}
+          items={menuItems}
+          style={{ background: "transparent", borderRight: 0, padding: "0 10px" }}
+        />
+
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 14 }}>
+          <Button
+            block
+            icon={<DatabaseOutlined />}
+            onClick={() => navigate("/platform-select")}
+            style={{ marginBottom: 8 }}
+          >
+            返回工作台
+          </Button>
+          <Button
+            block
+            type="text"
+            icon={<LogoutOutlined />}
+            onClick={() => void auth.logout()}
+            style={{ color: "rgba(255,255,255,0.5)" }}
+          >
+            退出登录
+          </Button>
+        </div>
+      </Sider>
+
+      <Layout style={{ background: "transparent" }}>
+        <Header
+          style={{
+            background: isDark ? "#141414" : "#fff",
+            borderBottom: `1px solid ${isDark ? "#262626" : "#eef1f6"}`,
+            padding: "0 28px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div>
+            <Title level={4} style={{ margin: 0 }}>{meta.title}</Title>
+            <Text type="secondary" style={{ fontSize: 12 }}>{meta.desc}</Text>
+          </div>
+          <Space>
+            <Button
+              type="text"
+              icon={isDark ? <SunOutlined /> : <MoonOutlined />}
+              onClick={toggleTheme}
+            >
+              {isDark ? "亮色" : "暗色"}
+            </Button>
+            <Tag color="blue" style={{ borderRadius: 999, marginInlineEnd: 0 }}>管理员</Tag>
+            <Text>{auth.user?.username || "admin"}</Text>
+          </Space>
+        </Header>
+        <Content style={{ padding: 24 }}>
+          <Outlet />
+        </Content>
+      </Layout>
+    </Layout>
+  );
+}
