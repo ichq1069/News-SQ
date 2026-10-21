@@ -101,6 +101,16 @@ const customRoutes = [
     }
   },
   {
+    name: 'AlbumDomain',
+    path: '/:slug',
+    component: 'layout.blank$view.album-detail',
+    props: true,
+    meta: {
+      title: '相册分享',
+      hideInMenu: true
+    }
+  },
+  {
     name: 'album-manage-admin',
     path: '/albums/:id/manage',
     component: 'layout.base$view.album-manage',

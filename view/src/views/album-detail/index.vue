@@ -1220,24 +1220,42 @@ const setupObservers = () => {
 
 watch([accessDenied, view], () => nextTick(setupObservers))
 
-onMounted(() => {
+onMounted(async () => {
   canGoBack.value = !!history.state?.back
   // 分享页深底兜底：旧内核不支持 :has 时由 JS 保证顶部间隙不露白
   document.body.style.backgroundColor = '#0a0c10'
   syncWaterfallCols()
   window.addEventListener('resize', onWaterfallResize)
-  const code = route.params.code
-  if (code) {
-    const decoded = decodeAlbumId(code)
-    if (!decoded) {
-      message.error('链接无效')
+  if (route.name === 'AlbumDomain') {
+    try {
+      const { data } = await axios.get('/api/public/albums/by-domain', {
+        params: { domain: window.location.hostname, slug: route.params.slug }
+      })
+      const id = data?.album?._id
+      if (!id) {
+        message.error('相册链接无效')
+        return
+      }
+      albumId.value = id
+      userId.value = null
+    } catch {
+      message.error('相册链接无效')
       return
     }
-    albumId.value = decoded
-    userId.value = null
   } else {
-    userId.value = route.params.userId
-    albumId.value = route.params.albumId
+    const code = route.params.code
+    if (code) {
+      const decoded = decodeAlbumId(code)
+      if (!decoded) {
+        message.error('链接无效')
+        return
+      }
+      albumId.value = decoded
+      userId.value = null
+    } else {
+      userId.value = route.params.userId
+      albumId.value = route.params.albumId
+    }
   }
   if (userId.value) fetchUserInfo(userId.value)
   if (view.value === 'notes') loadNotesNext(true)

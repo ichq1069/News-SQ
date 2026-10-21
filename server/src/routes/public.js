@@ -10,6 +10,8 @@ import { auth } from '../middleware/auth.js'
 import { sendAlbumNotify, albumRequestMail } from '../utils/mailer.js'
 import { createReviewNotification } from '../utils/reviewNotify.js'
 import { attachCoverFallback, attachCoverFallbackOne } from '../utils/cover.js'
+import { Config } from '../models/Config.js'
+import { normalizeHost, normalizeSlug } from '../utils/domain.js'
 
 const router = express.Router()
 
@@ -88,29 +90,31 @@ router.post('/users/:userId', async (req, res) => {
   }
 })
 
-// 独立域名 → 相册：供前端在自定义域名下只展示该相册分享页
+// 相册主域名 + 后缀 → 相册：供前端在独立域名下只展示该相册分享页
 router.get('/albums/by-domain', async (req, res) => {
   try {
-    const raw = String(req.query.domain || req.hostname || '')
-      .trim()
-      .toLowerCase()
-      .replace(/:\d+$/, '')
-      .replace(/\.$/, '')
-    const host = raw.replace(/^www\./, '')
-    if (!host) return res.status(400).json({ error: '缺少域名' })
-    const album = await Album.findOne({
-      $or: [{ customDomain: host }, { customDomain: raw }]
-    })
-      .select('_id name permission user')
+    const config = await Config.findOne().select('site.albumDomain').lean()
+    const baseDomain = normalizeHost(config?.site?.albumDomain)
+    if (!baseDomain) return res.status(404).json({ error: '后台尚未配置相册主域名' })
+    const host = normalizeHost(req.query.domain || req.hostname)
+    if (!host || host !== baseDomain) {
+      return res.status(404).json({ error: '该域名不是相册主域名' })
+    }
+    const slug = normalizeSlug(req.query.slug)
+    if (!slug) return res.status(400).json({ error: '相册后缀无效' })
+    const album = await Album.findOne({ domainSlug: slug })
+      .select('_id name permission user domainSlug')
       .populate('user', 'username')
       .lean()
-    if (!album) return res.status(404).json({ error: '该域名未绑定相册' })
+    if (!album) return res.status(404).json({ error: '该后缀未绑定相册' })
     res.json({
       album: {
         _id: String(album._id),
         name: album.name,
         permission: album.permission,
-        owner: album.user?.username || ''
+        owner: album.user?.username || '',
+        slug: album.domainSlug,
+        baseDomain
       }
     })
   } catch (error) {

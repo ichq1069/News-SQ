@@ -75,25 +75,28 @@ def _is_known_url(url: str) -> bool:
 
 
 def _extract_links(text: str) -> list[str]:
-    found = URL_RE.findall(text or "")
-    found.extend(match.group(1) for match in BARE_URL_RE.finditer(text or ""))
     links: list[str] = []
     seen: set[str] = set()
-    for raw in found:
-        link = raw.strip().rstrip(".,;:!?)]}>\"'，。；：！？、）】》")
-        if not link:
-            continue
-        if not link.startswith(("http://", "https://")):
-            link = "https://" + link
-        if not _is_known_url(link):
-            continue
-        key = link.lower()
-        if key in seen:
-            continue
-        seen.add(key)
-        links.append(link)
-        if len(links) >= MAX_LINKS:
-            break
+    # 多个链接可能直接相连（中间没有空格/换行），在每个 http(s):// 前断开
+    chunks = re.split(r"(?=https?://)", text or "", flags=re.IGNORECASE)
+    for chunk in chunks:
+        found = URL_RE.findall(chunk)
+        found.extend(match.group(1) for match in BARE_URL_RE.finditer(chunk))
+        for raw in found:
+            link = raw.strip().rstrip(".,;:!?)]}>\"'，。；：！？、）】》")
+            if not link:
+                continue
+            if not link.startswith(("http://", "https://")):
+                link = "https://" + link
+            if not _is_known_url(link):
+                continue
+            key = link.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            links.append(link)
+            if len(links) >= MAX_LINKS:
+                return links
     return links
 
 

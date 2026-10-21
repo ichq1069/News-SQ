@@ -13,6 +13,13 @@ const configSchema = new mongoose.Schema({
       type: String,
       default: ''
     },
+    // 相册独立域名：配置后可用「该域名/相册后缀」直接打开相册分享页
+    albumDomain: {
+      type: String,
+      default: '',
+      trim: true,
+      lowercase: true
+    },
     // 验证码
     captcha: {
       type: Boolean,

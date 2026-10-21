@@ -28,6 +28,7 @@ import { Notification } from '../models/Notification.js'
 import { validateQueryPlan, DB_QUERY_RULES_HINT, COLLECTION_FIELDS } from '../utils/dbQueryValidator.js'
 import { LinkEntry } from '../models/LinkEntry.js'
 import { LinkSchedule } from '../models/LinkSchedule.js'
+import { normalizeSlug } from '../utils/domain.js'
 import { attachCoverFallback } from '../utils/cover.js'
 import { sendTestMail } from '../utils/mailer.js'
 import { getCaptureTime } from '../utils/exif.js'
@@ -1283,20 +1284,13 @@ router.post('/users/search', auth, checkRole(['admin']), async (req, res) => {
 
 // 创建相册
 
-const normalizeAlbumDomain = (input) => {
-  const raw = String(input || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/\.$/, '')
-  if (!raw) return ''
-  if (!/^(?!-)(?:[a-z0-9-]{1,63}\.)+[a-z]{2,}$/.test(raw)) return null
-  return raw
-}
-
-const assertDomainAvailable = async (domain, albumId = null) => {
-  if (!domain) return
-  const query = { customDomain: domain }
+const assertSlugAvailable = async (slug, albumId = null) => {
+  if (!slug) return
+  const query = { domainSlug: slug }
   if (albumId) query._id = { $ne: albumId }
   const exists = await Album.findOne(query).select('_id name').lean()
   if (exists) {
-    const error = new Error(`域名已被相册「${exists.name}」使用`)
+    const error = new Error(`后缀「${slug}」已被相册「${exists.name}」使用`)
     error.status = 409
     throw error
   }
@@ -1304,15 +1298,15 @@ const assertDomainAvailable = async (domain, albumId = null) => {
 
 router.post('/albums/new', auth, checkRole(['admin']), async (req, res) => {
   try {
-    const { userId, name, permission, accessPassword, customDomain } = req.body
+    const { userId, name, permission, accessPassword, domainSlug } = req.body
     if (!userId || !name || !permission) {
       return res.status(400).json({ error: '用户ID、相册名称和权限为必填项' })
     }
-    const domain = customDomain === undefined ? '' : normalizeAlbumDomain(customDomain)
-    if (domain === null) {
-      return res.status(400).json({ error: '域名格式不正确，例如 album.example.com' })
+    const slug = domainSlug === undefined ? '' : normalizeSlug(domainSlug)
+    if (slug === null) {
+      return res.status(400).json({ error: '后缀格式不正确，仅支持 3-32 位小写字母、数字、连字符' })
     }
-    await assertDomainAvailable(domain)
+    await assertSlugAvailable(slug)
     if (!['public', 'private', 'restricted'].includes(permission)) {
       return res.status(400).json({ error: '无效的权限值' })
     }
@@ -1331,15 +1325,15 @@ router.post('/albums/new', auth, checkRole(['admin']), async (req, res) => {
         user: userId,
         name,
         permission,
-        ...(domain ? { customDomain: domain } : {}),
+        ...(slug ? { domainSlug: slug } : {}),
         ...(typeof accessPassword === 'string' && accessPassword.trim()
           ? { accessPassword: await bcrypt.hash(accessPassword.trim(), 10) }
           : {})
       })
       await album.save()
-    } else if (domain) {
-      await assertDomainAvailable(domain, album._id)
-      album.customDomain = domain
+    } else if (slug) {
+      await assertSlugAvailable(slug, album._id)
+      album.domainSlug = slug
       await album.save()
     }
     // 返回创建后的相册信息（包含用户信息）
@@ -1356,7 +1350,7 @@ router.post('/albums/new', auth, checkRole(['admin']), async (req, res) => {
 router.put('/albums/:id', auth, checkRole(['admin']), async (req, res) => {
   try {
     const { id } = req.params
-    const { name, permission, accessPassword, coverImage, allowTouristUpload, customDomain } = req.body
+    const { name, permission, accessPassword, coverImage, allowTouristUpload, domainSlug } = req.body
     // 验证相册是否存在
     const album = await Album.findById(id)
     if (!album) {
@@ -1366,13 +1360,13 @@ router.put('/albums/:id', auth, checkRole(['admin']), async (req, res) => {
     if (permission && !['public', 'private', 'restricted'].includes(permission)) {
       return res.status(400).json({ error: '无效的权限值' })
     }
-    if (customDomain !== undefined) {
-      const domain = normalizeAlbumDomain(customDomain)
-      if (domain === null) {
-        return res.status(400).json({ error: '域名格式不正确，例如 album.example.com' })
+    if (domainSlug !== undefined) {
+      const slug = normalizeSlug(domainSlug)
+      if (slug === null) {
+        return res.status(400).json({ error: '后缀格式不正确，仅支持 3-32 位小写字母、数字、连字符' })
       }
-      await assertDomainAvailable(domain, album._id)
-      album.customDomain = domain || undefined
+      await assertSlugAvailable(slug, album._id)
+      album.domainSlug = slug || undefined
     }
     // 游客上传开关：布尔值校验
     if (allowTouristUpload !== undefined) {

@@ -193,3 +193,12 @@ Entries discovered by the Agent during task execution should follow this format:
 - Category: Build Methods
 - Instructions:
   - 安卓构建：`cd /workspace/xhs/android && ./gradlew :app:assembleDebug --no-daemon`；Gradle 在构建结束时自动递增 `version.properties`，APK 内使用的是递增前的 versionName/versionCode（例：文件 1.0.13/14 时产出 APK 为 1.0.12/13），导出命名以 aapt2 读到的为准
+
+[Project Knowledge Entry]
+- Date: 2026-10-21
+- Context: Discovered by Agent while 部署 STB 相册域名与类型检查
+- Category: Build Methods / Operations & Deployment
+- Instructions:
+  - STB 前端 `cd /workspace/view && pnpm run typecheck`（vue-tsc）与 `pnpm run build` 均可用；构建产物直接写入 `../server/public`
+  - STB 容器只 bind 了 `.env` 与 uploads 卷，改 `server/src` 或 `server/public` 后必须 `docker cp /opt/stb/server/src/. stb-app-1:/app/server/src/`（public 同理）再 `docker restart stb-app-1`，仅 rsync 到宿主机不会生效
+  - 容器内跑一次性 mongoose 脚本需 `docker exec -w /app/server -e NODE_PATH=/app/server/node_modules`，否则从 /tmp 加载不到 mongoose

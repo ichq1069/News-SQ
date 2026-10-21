@@ -23,6 +23,16 @@
             <NFormItem label="网站URL" required>
               <NInput v-model:value="formState.site.url" />
             </NFormItem>
+            <NFormItem label="相册主域名">
+              <NInput
+                v-model:value="formState.site.albumDomain"
+                placeholder="例如 mpic.dhso.top，留空不启用"
+                clearable
+              />
+              <p class="cfg-hint">
+                配置后，相册可用「该域名/后缀」直接打开分享页；只需为该域名配置一次 DNS 与 HTTPS。
+              </p>
+            </NFormItem>
             <NFormItem label="是否开启验证码">
               <NSwitch v-model:value="formState.site.captcha" checked-children="启用" unchecked-children="禁用" />
             </NFormItem>

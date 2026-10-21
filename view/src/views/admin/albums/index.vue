@@ -28,7 +28,7 @@
           </div>
           <NButton type="primary" @click="showCreateModal">新建相册</NButton>
           <NButton @click="showWebCreateModal">网页创建相册</NButton>
-          <NButton @click="showDomainHelp">独立域名说明</NButton>
+          <NButton @click="showDomainHelp">域名说明</NButton>
           <NButton @click="openZipImport(null)">导入压缩包</NButton>
         </div>
 
@@ -306,14 +306,25 @@
         <NFormItem label="相册名称" path="name">
           <NInput v-model:value="albumForm.name" placeholder="请输入相册名称" />
         </NFormItem>
-        <NFormItem label="独立域名">
-          <NInput
-            v-model:value="albumForm.customDomain"
-            placeholder="例如 album.example.com，留空不启用"
-            clearable
-          />
+        <NFormItem label="域名后缀">
+          <div class="web-create-row">
+            <NInput
+              v-model:value="albumForm.domainSlug"
+              placeholder="例如 xc001，留空不启用"
+              clearable
+            >
+              <template v-if="albumBaseDomain" #prefix>{{ albumBaseDomain }}/</template>
+            </NInput>
+            <NButton @click="generateSlug">随机生成</NButton>
+            <NButton v-if="albumBaseDomain && albumForm.domainSlug" @click="openDomainPreview">预览</NButton>
+          </div>
           <div class="form-hint">
-            绑定后访问该域名只展示此相册的分享页；需先将域名解析到本站并配置 HTTPS 证书。
+            <template v-if="albumBaseDomain">
+              完整地址：https://{{ albumBaseDomain }}/{{ albumForm.domainSlug || '后缀' }}，仅支持 3-32 位小写字母、数字、连字符。
+            </template>
+            <template v-else>
+              尚未配置相册主域名，请先到「站点设置」填写相册主域名。
+            </template>
           </div>
         </NFormItem>
         <NFormItem v-if="modalType === 'create' && webCreate" label="从网页获取名称">
@@ -527,7 +538,7 @@ interface AlbumRow {
   name: string;
   user: AlbumUser;
   permission: string;
-  customDomain?: string | null;
+  domainSlug?: string | null;
   imageCount: number;
   createdAt?: string;
   updatedAt?: string;
@@ -550,6 +561,25 @@ const openAlbumShare = (row: AlbumRow) => {
 const message = useMessage();
 const dialog = useDialog();
 const userStore = useUserStore();
+const albumBaseDomain = computed(() =>
+  String((userStore.config?.site as unknown as Record<string, unknown> | undefined)?.albumDomain || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/\/.*$/, '')
+);
+
+const generateSlug = () => {
+  const chars = 'abcdefghijkmnpqrstuvwxyz23456789';
+  let slug = '';
+  for (let i = 0; i < 8; i += 1) slug += chars[Math.floor(Math.random() * chars.length)];
+  albumForm.value.domainSlug = slug;
+};
+
+const openDomainPreview = () => {
+  if (!albumBaseDomain.value || !albumForm.value.domainSlug) return;
+  window.open(`https://${albumBaseDomain.value}/${albumForm.value.domainSlug}`, '_blank');
+};
 const router = useRouter();
 
 const albums = ref<AlbumRow[]>([]);
@@ -576,7 +606,7 @@ const albumForm = ref({
   permission: 'private',
   accessPassword: '',
   allowTouristUpload: false,
-  customDomain: ''
+  domainSlug: ''
 });
 
 const clearPassword = ref(false);
@@ -654,13 +684,14 @@ const columns = computed<DataTableColumns<AlbumRow>>(() => [
     }
   },
   {
-    title: '独立域名',
-    key: 'customDomain',
-    minWidth: 180,
-    render: row =>
-      row.customDomain
-        ? h(NTag, { size: 'small', bordered: false, type: 'info' }, () => row.customDomain)
-        : '-'
+    title: '域名后缀',
+    key: 'domainSlug',
+    minWidth: 200,
+    render: row => {
+      if (!row.domainSlug) return '-';
+      const text = albumBaseDomain.value ? `${albumBaseDomain.value}/${row.domainSlug}` : row.domainSlug;
+      return h(NTag, { size: 'small', bordered: false, type: 'info' }, () => text);
+    }
   },
   { title: '图片数量', key: 'imageCount', minWidth: 90, sorter: (a, b) => a.imageCount - b.imageCount },
   {
@@ -1586,14 +1617,14 @@ const searchUser = async (value: string) => {
 
 const showDomainHelp = () => {
   dialog.info({
-    title: '相册独立域名配置指引',
+    title: '相册域名使用说明',
     content: () =>
       h('ol', { style: 'padding-left:18px;line-height:1.8;' }, [
-        h('li', '准备域名：在域名服务商添加 A 记录指向本站服务器 IP，或添加 CNAME 指向本站主域名。'),
-        h('li', '配置 HTTPS：在反向代理（Nginx/Caddy）中为该域名签发证书，并把请求转发到本站服务端口。'),
-        h('li', '绑定相册：编辑目标相册，在「独立域名」填写完整域名（如 album.example.com）并保存。'),
-        h('li', '验证：访问该域名应自动跳转到该相册分享页，其他页面会被限制访问。'),
-        h('li', '解绑：清空相册的独立域名并保存，域名恢复为普通入口。')
+        h('li', '先在「站点设置」填写相册主域名，例如 mpic.dhso.top，并为该域名配置 DNS 解析与 HTTPS 证书。'),
+        h('li', '编辑相册时填写后缀，例如 xc001，访问 https://mpic.dhso.top/xc001 即打开该相册分享页。'),
+        h('li', '后缀可点击「随机生成」，仅支持 3-32 位小写字母、数字、连字符，且不能重复。'),
+        h('li', '主域名下只允许访问有效后缀的相册分享页，根路径与其他页面会返回 404。'),
+        h('li', '清空后缀并保存即可停用该相册的独立域名入口。')
       ]),
     positiveText: '知道了'
   });
@@ -1611,7 +1642,7 @@ const showCreateModal = () => {
     permission: 'private',
     accessPassword: '',
     allowTouristUpload: false,
-    customDomain: ''
+    domainSlug: ''
   };
   clearPassword.value = false;
   editCover.value = null;
@@ -1686,7 +1717,7 @@ const showEditModal = (record: AlbumRow) => {
     permission: record.permission,
     accessPassword: '',
     allowTouristUpload: !!record.allowTouristUpload,
-    customDomain: record.customDomain || ''
+    domainSlug: record.domainSlug || ''
   };
   userOptions.value = record.user ? [{ label: record.user.username, value: record.user._id }] : [];
   modalVisible.value = true;
@@ -1717,7 +1748,10 @@ const handleModalOk = async () => {
   }
   const payload: Record<string, unknown> = {
     name: albumForm.value.name,
-    permission: albumForm.value.permission
+    permission: albumForm.value.permission,
+    domainSlug: String(albumForm.value.domainSlug || '')
+      .trim()
+      .toLowerCase()
   };
   if (albumForm.value.permission === 'restricted') {
     if (modalType.value === 'edit' && clearPassword.value) {

@@ -11,6 +11,7 @@ import { checkConnection, ensureDatabaseColumns, getNotionContext } from '../ser
 import { encryptSecret, decryptSecret } from '../utils/crypto.js'
 import { DEFAULT_TEMPLATES } from '../utils/mailer.js'
 import { parseCookieText, validateSession, loginWithPassword } from '../services/googleAuth.js'
+import { normalizeHost } from '../utils/domain.js'
 import sharp from 'sharp'
 import fs from 'fs/promises'
 
@@ -175,6 +176,13 @@ router.put('/config', auth, checkRole(['admin']), async (req, res) => {
       if (error) {
         return res.status(400).json({ error })
       }
+    }
+    if (body.site && body.site.albumDomain !== undefined) {
+      const albumDomain = normalizeHost(body.site.albumDomain)
+      if (albumDomain === null) {
+        return res.status(400).json({ error: '相册主域名格式不正确，例如 mpic.dhso.top' })
+      }
+      body.site.albumDomain = albumDomain
     }
     if (body.upload) {
       if (body.upload.phashThreshold !== undefined) {
