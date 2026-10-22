@@ -650,7 +650,12 @@ const uploadTouristFile = async (file) => {
     touristFileList.value[index].status = 'success'
     touristFileList.value[index].url = resolveImageUrl(config?.site?.url, data.url)
     touristFileList.value[index].thumb = data.thumb ? resolveImageUrl(config?.site?.url, data.thumb) : ''
-    message.success(data.status === 'pending' ? '已提交审核，通过后才会在相册中展示' : '上传成功')
+    if (data.dedup) {
+      const label = data.status === 'pending' ? '该文件已在审核队列中，无需重复上传' : (data.status === 'rejected' ? '该文件曾上传但未通过审核' : '该文件已在相册中，无需重复上传')
+      message.info(label)
+    } else {
+      message.success(data.status === 'pending' ? '已提交审核，通过后才会在相册中展示' : '上传成功')
+    }
     return data
   } catch (error) {
     const reason = error?.response?.data?.error || error?.message || '上传失败'

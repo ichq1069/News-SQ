@@ -527,7 +527,7 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
       // 秒传去向：本人图片写入相册归属；他人图片保持原归属不动
       const ownerIsSubmitter = Boolean(existingImage.user) && String(existingImage.user) === String(req.user?._id)
       let inTarget = Boolean(albumId) && existingImage.album && String(existingImage.album) === String(albumId)
-      if (albumId && ownerIsSubmitter) {
+      if (albumId && ownerIsSubmitter && !needsReview) {
         existingImage.album = albumId
         await existingImage.save()
         inTarget = true
@@ -536,6 +536,10 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
       if (!inTarget && existingImage.album) {
         const oldAlbum = await Album.findById(existingImage.album).select('name').lean()
         currentAlbumName = oldAlbum?.name || null
+      }
+      // 待审上传不能借秒传绕过审核；未落在目标相册时明确拒绝，避免“已上传”但实际未入库
+      if (needsReview && !inTarget) {
+        throw new Error('该文件已存在，未加入当前相册')
       }
       // 返回已上传图片的信息（dedup: 'md5' 供导入队列区分秒传与新入库）
       return {
@@ -553,7 +557,8 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
         // 指纹计算失败时放弃感知信息，上传流程继续
         phash = null
       }
-      if (phash && upload.dedupEnabled !== false) {
+      // 游客/他人相册的待审上传跳过感知去重，避免相似图片被静默丢弃
+      if (phash && upload.dedupEnabled !== false && !needsReview) {
         try {
           const threshold = Number.isInteger(upload.phashThreshold) ? upload.phashThreshold : 4
           const nearDuplicate = await findPhashDuplicate(phash, threshold)
