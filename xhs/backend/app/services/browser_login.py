@@ -14,8 +14,8 @@ from loguru import logger
 from playwright.sync_api import sync_playwright
 
 SESSION_TTL_SECONDS = 900
-VIEWPORT_WIDTH = 1200
-VIEWPORT_HEIGHT = 850
+VIEWPORT_WIDTH = 1000
+VIEWPORT_HEIGHT = 720
 
 _COMMON_HOST_SUFFIXES = (
     "google.com",
@@ -309,10 +309,10 @@ class BrowserLoginSession:
                         "Page.startScreencast",
                         {
                             "format": "jpeg",
-                            "quality": 55,
+                            "quality": 45,
                             "maxWidth": VIEWPORT_WIDTH,
                             "maxHeight": VIEWPORT_HEIGHT,
-                            "everyNthFrame": 1,
+                            "everyNthFrame": 2,
                         },
                     )
                     self._dismiss_cookie_banner(page)
@@ -341,7 +341,7 @@ class BrowserLoginSession:
                         if finished:
                             self.close()
                             break
-                        page.wait_for_timeout(80)
+                        page.wait_for_timeout(120)
                         for session_id in self._pending_acks:
                             try:
                                 cdp.send("Page.screencastFrameAck", {"sessionId": session_id})

@@ -4,7 +4,7 @@ const notificationSchema = new mongoose.Schema(
   {
     type: {
       type: String,
-      enum: ['tourist_upload', 'access_request'],
+      enum: ['tourist_upload', 'duplicate_upload', 'access_request'],
       required: true
     },
     title: { type: String, required: true },

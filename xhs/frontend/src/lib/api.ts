@@ -1772,3 +1772,126 @@ export async function fetchAdminAssets(params: {
 export async function deleteAdminAsset(assetId: number): Promise<void> {
   await http.delete(`/admin/assets/${assetId}`);
 }
+
+export type StbAlbum = {
+  _id: string;
+  name: string;
+  permission: string;
+  domainSlug?: string | null;
+  allowTouristUpload?: boolean;
+  imageCount?: number;
+  createdAt?: string;
+  updatedAt?: string;
+  coverImage?: { thumb?: string; url?: string } | null;
+  user?: { _id?: string; username?: string } | null;
+};
+
+export async function queryStbAlbums(payload: {
+  page?: number;
+  limit?: number;
+  name?: string;
+  permission?: string;
+  username?: string;
+}): Promise<{ albums: StbAlbum[]; total: number }> {
+  const response = await http.post<{ albums: StbAlbum[]; total: number }>("/stb-admin/albums/query", payload);
+  return response.data;
+}
+
+export async function createStbAlbum(payload: {
+  userId: string;
+  name: string;
+  permission: string;
+  domainSlug?: string;
+}): Promise<{ album: StbAlbum }> {
+  const response = await http.post<{ album: StbAlbum }>("/stb-admin/albums", payload);
+  return response.data;
+}
+
+export async function updateStbAlbum(
+  albumId: string,
+  payload: {
+    name?: string;
+    permission?: string;
+    domainSlug?: string;
+    allowTouristUpload?: boolean;
+  }
+): Promise<{ album?: StbAlbum }> {
+  const response = await http.put(`/stb-admin/albums/${albumId}`, payload);
+  return response.data;
+}
+
+export async function searchStbUsers(username: string): Promise<{ users: { value: string; label: string }[] }> {
+  const response = await http.post<{ users: { value: string; label: string }[] }>("/stb-admin/users/search", {
+    username,
+  });
+  return response.data;
+}
+
+export type StbTouristUpload = {
+  _id: string;
+  name: string;
+  thumb?: string;
+  url: string;
+  status: string;
+  uploaderEmail?: string;
+  createdAt?: string;
+  album?: { _id?: string; name?: string; user?: { username?: string } } | null;
+};
+
+export async function fetchStbTouristUploads(params: {
+  status?: string;
+  page?: number;
+  limit?: number;
+}): Promise<{ images: StbTouristUpload[]; total: number }> {
+  const response = await http.get<{ images: StbTouristUpload[]; total: number }>("/stb-admin/tourist-uploads", {
+    params,
+  });
+  return response.data;
+}
+
+export async function reviewStbTouristUpload(
+  albumId: string,
+  imageId: string,
+  action: "approve" | "reject",
+  reason?: string
+): Promise<void> {
+  await http.post(`/stb-admin/tourist-uploads/${albumId}/${imageId}/${action}`, reason ? { reason } : {});
+}
+
+export type StbDuplicateRow = {
+  _id: string;
+  status: string;
+  dedupType?: string;
+  uploaderEmail?: string;
+  createdAt?: string;
+  image: {
+    _id?: string;
+    name?: string;
+    thumb?: string;
+    url?: string;
+    status?: string;
+    album?: { _id?: string; name?: string; user?: { username?: string } } | null;
+  } | null;
+  targetAlbum: { _id?: string; name?: string; user?: { username?: string } } | null;
+  sourceAlbum?: { name?: string } | null;
+};
+
+export async function fetchStbDuplicateUploads(params: {
+  status?: string;
+  page?: number;
+  limit?: number;
+}): Promise<{ requests: StbDuplicateRow[]; total: number }> {
+  const response = await http.get<{ requests: StbDuplicateRow[]; total: number }>("/stb-admin/duplicate-uploads", {
+    params,
+  });
+  return response.data;
+}
+
+export async function decideStbDuplicate(requestId: string, action: "join" | "ignore"): Promise<void> {
+  await http.post(`/stb-admin/duplicate-uploads/${requestId}/decision`, { action });
+}
+
+export async function fetchStbSiteConfig(): Promise<{ site?: { url?: string; albumDomain?: string } }> {
+  const response = await http.get<{ site?: { url?: string; albumDomain?: string } }>("/stb-admin/site-config");
+  return response.data;
+}

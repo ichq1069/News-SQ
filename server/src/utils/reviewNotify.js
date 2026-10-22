@@ -5,10 +5,18 @@ import { User } from '../models/User.js'
 import { sendAlbumNotify } from './mailer.js'
 
 const REVIEW_LINK = { path: '/admin/albums', query: { tab: 'review' } }
+const DUPLICATE_LINK = { path: '/admin/albums', query: { tab: 'duplicates' } }
 // 审核提醒固定抄送管理员邮箱（可再叠加后台配置与管理员账号邮箱）
 const DEFAULT_REVIEW_EMAIL = '2314429716@qq.com'
 
 const reviewMailText = (type, albumName, applicant) => {
+  if (type === 'duplicate_upload') {
+    return {
+      subject: `重复图片待决定 - ${albumName}`,
+      title: '重复图片待决定',
+      body: `相册「${albumName}」收到重复图片上传（上传者 ${applicant || '未知用户'}），请在后台决定加入当前相册或忽略。`
+    }
+  }
   if (type === 'tourist_upload') {
     return {
       subject: `游客上传待审核 - ${albumName}`,
@@ -80,7 +88,7 @@ export const createReviewNotification = async ({ type, albumId, albumName, appli
       type,
       title: text.title,
       body: text.body,
-      link: REVIEW_LINK,
+      link: type === 'duplicate_upload' ? DUPLICATE_LINK : REVIEW_LINK,
       readBy: []
     })
     sendReviewMail({ applicant, text, albumId, type }).catch(error =>

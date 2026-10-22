@@ -202,3 +202,13 @@ Entries discovered by the Agent during task execution should follow this format:
   - STB 前端 `cd /workspace/view && pnpm run typecheck`（vue-tsc）与 `pnpm run build` 均可用；构建产物直接写入 `../server/public`
   - STB 容器只 bind 了 `.env` 与 uploads 卷，改 `server/src` 或 `server/public` 后必须 `docker cp /opt/stb/server/src/. stb-app-1:/app/server/src/`（public 同理）再 `docker restart stb-app-1`，仅 rsync 到宿主机不会生效
   - 容器内跑一次性 mongoose 脚本需 `docker exec -w /app/server -e NODE_PATH=/app/server/node_modules`，否则从 /tmp 加载不到 mongoose
+
+[Project Knowledge Entry]
+- Date: 2026-10-22
+- Context: Discovered by Agent while 打通 SQ 后台原生管理 STB 相册
+- Category: Operations & Deployment / Environment Configuration
+- Instructions:
+  - SQ 调 STB 管理接口走 `backend/app/api/stb_admin.py`（`/api/stb-admin/*`，`get_current_admin` 保护），STB 侧 `middleware/auth.js` 接受 `X-STB-Service-Token`，仅对 `/api/admin/*` 与 `/api/auth/albums/*/tourist-uploads/*` 生效
+  - STB 服务令牌写在 `/opt/stb/server/.env` 的 `STB_SERVICE_TOKEN`，由容器内 dotenv 加载；SQ 侧因 `/etc/systemd/system/xhs-all-in-one.service.d` 目录为 immutable 无法新增 drop-in，改用 `/opt/xhs/.stb_service_token`（600）并由 `STB_SERVICE_TOKEN_FILE` 读取
+  - 修改 STB `.env` 后必须 `docker restart stb-app-1` 才加载新令牌；改 `auth.js` 仍走 rsync → `docker cp` → restart
+  - SQ 后台菜单新增 `?tab=albums`（`pages/admin/stb-albums-page.tsx`），内含相册列表、审核队列、重复上传三块，数据经 `/api/stb-admin/*` 原生调用

@@ -282,6 +282,39 @@
           </div>
         </div>
       </NTabPane>
+
+      <NTabPane name="duplicates" tab="重复上传">
+        <div class="review-section">
+          <div class="review-head">
+            <span class="section-subtitle">重复图片归属决策</span>
+            <NSelect
+              v-model:value="duplicateStatus"
+              class="status-select"
+              :options="duplicateStatusOptions"
+              @update:value="onDuplicateStatusChange"
+            />
+          </div>
+          <NDataTable
+            :columns="duplicateColumns"
+            :data="duplicateRows"
+            :loading="duplicateLoading"
+            :row-key="(row: DuplicateRow) => row._id"
+            :scroll-x="1100"
+            size="small"
+          />
+          <div class="pagination">
+            <NPagination
+              v-model:page="duplicatePage"
+              v-model:page-size="duplicateLimit"
+              :item-count="duplicateTotal"
+              show-size-picker
+              :page-sizes="[10, 20, 50]"
+              @update:page="fetchDuplicates"
+              @update:page-size="onDuplicatePageSizeChange"
+            />
+          </div>
+        </div>
+      </NTabPane>
     </NTabs>
 
     <NModal
@@ -1283,6 +1316,24 @@ interface AccessRequestRow {
   album: { _id?: string; name?: string } | null;
 }
 
+interface DuplicateRow {
+  _id: string;
+  status: string;
+  dedupType?: string;
+  uploaderEmail?: string;
+  createdAt?: string;
+  image: {
+    _id?: string;
+    name?: string;
+    thumb?: string;
+    url?: string;
+    status?: string;
+    album?: { _id?: string; name?: string; user?: { username?: string } } | null;
+  } | null;
+  targetAlbum: { _id?: string; name?: string; user?: { username?: string } } | null;
+  sourceAlbum?: { name?: string } | null;
+}
+
 const reviewStatusOptions = [
   { label: '待审核', value: 'pending' },
   { label: '已通过', value: 'approved' },
@@ -1433,6 +1484,188 @@ const decideRequest = async (row: AccessRequestRow, action: 'approve' | 'reject'
   }
 };
 
+// ---- 重复上传决策 ----
+const duplicateStatus = ref('pending');
+const duplicateRows = ref<DuplicateRow[]>([]);
+const duplicateLoading = ref(false);
+const duplicatePage = ref(1);
+const duplicateTotal = ref(0);
+const duplicateLimit = ref(10);
+
+const duplicateStatusOptions = [
+  { label: '待处理', value: 'pending' },
+  { label: '已加入', value: 'joined' },
+  { label: '已忽略', value: 'ignored' },
+  { label: '全部', value: 'all' }
+];
+
+const duplicateStatusLabel = (status: string) =>
+  ({ pending: '待处理', joined: '已加入', ignored: '已忽略' } as Record<string, string>)[status] ||
+  status;
+
+const fetchDuplicates = async () => {
+  duplicateLoading.value = true;
+  try {
+    const { data } = await axios.get('/api/admin/duplicate-uploads', {
+      params: {
+        status: duplicateStatus.value === 'all' ? '' : duplicateStatus.value,
+        page: duplicatePage.value,
+        limit: duplicateLimit.value
+      }
+    });
+    duplicateRows.value = data.requests || [];
+    duplicateTotal.value = data.total || 0;
+  } catch (error: any) {
+    message.error(error?.response?.data?.error || '获取重复上传队列失败');
+  } finally {
+    duplicateLoading.value = false;
+  }
+};
+
+const onDuplicateStatusChange = () => {
+  duplicatePage.value = 1;
+  fetchDuplicates();
+};
+
+const onDuplicatePageSizeChange = () => {
+  duplicatePage.value = 1;
+  fetchDuplicates();
+};
+
+const decideDuplicate = async (row: DuplicateRow, action: 'join' | 'ignore') => {
+  actingId.value = row._id;
+  try {
+    await axios.post(`/api/admin/duplicate-uploads/${row._id}/decision`, { action });
+    message.success(action === 'join' ? '已加入当前相册' : '已忽略重复上传');
+    fetchDuplicates();
+  } catch (error: any) {
+    message.error(error?.response?.data?.error || '处理失败');
+  } finally {
+    actingId.value = '';
+  }
+};
+
+const confirmJoinDuplicate = (row: DuplicateRow) => {
+  const source = row.image?.album?.name || row.sourceAlbum?.name || '未归属';
+  const target = row.targetAlbum?.name || '目标相册';
+  dialog.warning({
+    title: '加入当前相册',
+    content: `该图片将从「${source}」移动到「${target}」，确定继续？`,
+    positiveText: '确定加入',
+    negativeText: '取消',
+    onPositiveClick: () => decideDuplicate(row, 'join')
+  });
+};
+
+const duplicateThumb = (row: DuplicateRow) =>
+  row.image ? resolveImageUrl(userStore.config?.site?.url || '', row.image.thumb || row.image.url || '') : '';
+
+const duplicateColumns = computed<DataTableColumns<DuplicateRow>>(() => [
+  {
+    title: '预览',
+    key: 'thumb',
+    width: 86,
+    render: row =>
+      row.image
+        ? h('img', {
+            class: 'review-thumb',
+            src: duplicateThumb(row),
+            alt: row.image.name,
+            onClick: () =>
+              window.open(
+                resolveImageUrl(userStore.config?.site?.url || '', row.image?.url || ''),
+                '_blank'
+              )
+          })
+        : h('span', { class: 'muted-cell' }, '图片已删除')
+  },
+  {
+    title: '图片',
+    key: 'image',
+    minWidth: 160,
+    render: row =>
+      row.image
+        ? `${row.image.name || '未命名'}${row.image.status === 'pending' ? '（审核中）' : ''}`
+        : '—'
+  },
+  {
+    title: '原相册',
+    key: 'source',
+    minWidth: 150,
+    render: row => row.image?.album?.name || row.sourceAlbum?.name || '未归属'
+  },
+  {
+    title: '目标相册',
+    key: 'target',
+    minWidth: 170,
+    render: row =>
+      row.targetAlbum?.name
+        ? `${row.targetAlbum.name}（${row.targetAlbum.user?.username || '未知用户'}）`
+        : '相册已删除'
+  },
+  {
+    title: '上传邮箱',
+    key: 'uploaderEmail',
+    minWidth: 170,
+    render: row => row.uploaderEmail || '—'
+  },
+  {
+    title: '判定',
+    key: 'dedupType',
+    width: 90,
+    render: row => (row.dedupType === 'phash' ? '相似图片' : '相同文件')
+  },
+  { title: '时间', key: 'createdAt', width: 150, render: row => formatDate(row.createdAt) },
+  {
+    title: '状态',
+    key: 'status',
+    width: 90,
+    render: row =>
+      h(
+        NTag,
+        {
+          size: 'small',
+          bordered: false,
+          type: row.status === 'joined' ? 'success' : row.status === 'ignored' ? 'error' : 'warning'
+        },
+        () => duplicateStatusLabel(row.status)
+      )
+  },
+  {
+    title: '操作',
+    key: 'actions',
+    width: 160,
+    fixed: 'right',
+    render: row =>
+      row.status === 'pending'
+        ? h(NSpace, { size: 4 }, () => [
+            h(
+              NButton,
+              {
+                size: 'tiny',
+                type: 'primary',
+                quaternary: true,
+                loading: actingId.value === row._id,
+                onClick: () => confirmJoinDuplicate(row)
+              },
+              () => '加入'
+            ),
+            h(
+              NButton,
+              {
+                size: 'tiny',
+                type: 'error',
+                quaternary: true,
+                loading: actingId.value === row._id,
+                onClick: () => decideDuplicate(row, 'ignore')
+              },
+              () => '忽略'
+            )
+          ])
+        : h('span', { class: 'muted-cell' }, '—')
+  }
+]);
+
 const reviewThumb = (row: TouristImageRow) =>
   resolveImageUrl(userStore.config?.site?.url || '', row.thumb || row.url);
 
@@ -1569,11 +1802,16 @@ const requestColumns = computed<DataTableColumns<AccessRequestRow>>(() => [
 
 // 审核页签首次打开时才拉取队列，避免首页多两次请求
 let reviewLoaded = false;
+let duplicatesLoaded = false;
 watch(activeTab, tab => {
   if (tab === 'review' && !reviewLoaded) {
     reviewLoaded = true;
     fetchUploads();
     fetchRequests();
+  }
+  if (tab === 'duplicates' && !duplicatesLoaded) {
+    duplicatesLoaded = true;
+    fetchDuplicates();
   }
   if (tab === 'images') {
     fetchAlbumImages();
@@ -1584,7 +1822,7 @@ watch(activeTab, tab => {
 const route = useRoute();
 const applyTabFromQuery = () => {
   const tab = String(route.query.tab || '');
-  if (tab === 'review' || tab === 'list' || tab === 'users') {
+  if (tab === 'review' || tab === 'duplicates' || tab === 'list' || tab === 'users') {
     activeTab.value = tab;
   }
 };

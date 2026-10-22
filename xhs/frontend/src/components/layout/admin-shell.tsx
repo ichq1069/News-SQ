@@ -24,6 +24,7 @@ const menuItems: MenuProps["items"] = [
   { key: "users", icon: <TeamOutlined />, label: "用户管理" },
   { key: "notes", icon: <FileTextOutlined />, label: "笔记内容" },
   { key: "assets", icon: <PictureOutlined />, label: "素材管理" },
+  { key: "albums", icon: <AppstoreOutlined />, label: "相册管理" },
 ];
 
 const sectionTitles: Record<string, { title: string; desc: string }> = {
@@ -31,6 +32,7 @@ const sectionTitles: Record<string, { title: string; desc: string }> = {
   users: { title: "用户管理", desc: "查看账号详情、调整角色与权限" },
   notes: { title: "笔记内容", desc: "跨平台笔记检索、查看与清理" },
   assets: { title: "素材管理", desc: "集中查看并清理占用空间的媒体素材" },
+  albums: { title: "相册管理", desc: "管理 STB 图床相册、游客审核与重复上传" },
 };
 
 export function AdminShell() {

@@ -13,6 +13,7 @@ import Papa from 'papaparse'
 import { Album } from '../models/Album.js'
 import { AlbumFollow } from '../models/AlbumFollow.js'
 import { AlbumAccessRequest } from '../models/AlbumAccessRequest.js'
+import { DuplicateUpload } from '../models/DuplicateUpload.js'
 import { StorageGroup } from '../models/StorageGroup.js'
 import { sanitizeTags, TAGS_MAX_COUNT } from '../utils/tags.js'
 import { Config } from '../models/Config.js'
@@ -1474,6 +1475,78 @@ router.get('/tourist-uploads', auth, checkRole(['admin']), async (req, res) => {
         .lean()
     ])
     res.json({ images, total })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 跨相册重复上传：待管理员决定加入当前相册或忽略
+router.get('/duplicate-uploads', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page) || 1)
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20))
+    const status = req.query.status === undefined ? 'pending' : String(req.query.status)
+    const filter = {}
+    if (['pending', 'joined', 'ignored'].includes(status)) {
+      filter.status = status
+    }
+    const [total, requests] = await Promise.all([
+      DuplicateUpload.countDocuments(filter),
+      DuplicateUpload.find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .populate({
+          path: 'image',
+          select: 'name thumb url status md5 album createdAt',
+          populate: {
+            path: 'album',
+            select: 'name user',
+            populate: { path: 'user', select: 'username' }
+          }
+        })
+        .populate({
+          path: 'targetAlbum',
+          select: 'name user',
+          populate: { path: 'user', select: 'username' }
+        })
+        .populate('sourceAlbum', 'name')
+        .lean()
+    ])
+    res.json({ requests, total })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+router.post('/duplicate-uploads/:id/decision', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const action = String(req.body?.action || '')
+    if (!['join', 'ignore'].includes(action)) {
+      return res.status(400).json({ error: '无效的操作' })
+    }
+    const request = await DuplicateUpload.findById(req.params.id)
+    if (!request || request.status !== 'pending') {
+      return res.status(404).json({ error: '重复请求不存在或已处理' })
+    }
+    if (action === 'join') {
+      const [image, album] = await Promise.all([
+        Image.findById(request.image),
+        Album.findById(request.targetAlbum)
+      ])
+      if (!image) return res.status(404).json({ error: '重复图片已删除，无法加入相册' })
+      if (!album) return res.status(404).json({ error: '目标相册已删除，无法加入' })
+      if (image.status !== 'approved') {
+        return res.status(400).json({ error: '该重复图片仍在审核中，请先到审核页处理' })
+      }
+      image.album = request.targetAlbum
+      await image.save()
+    }
+    request.status = action === 'join' ? 'joined' : 'ignored'
+    request.decidedBy = req.user._id
+    request.decidedAt = new Date()
+    await request.save()
+    res.json({ ok: true, status: request.status })
   } catch ({ message }) {
     res.status(500).json({ error: message })
   }

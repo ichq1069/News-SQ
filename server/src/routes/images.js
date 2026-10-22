@@ -6,6 +6,7 @@ import jwt from 'jsonwebtoken'
 import { User } from '../models/User.js'
 import { auth } from '../middleware/auth.js'
 import { Image } from '../models/Image.js'
+import { DuplicateUpload } from '../models/DuplicateUpload.js'
 import { Album } from '../models/Album.js'
 import { Config } from '../models/Config.js'
 import { UploadLog } from '../models/UploadLog.js'
@@ -447,6 +448,44 @@ const uploadVideoToStorage = async ({ file, req, isuser, md5, storage, sourceId,
   return image
 }
 
+
+// 跨相册重复上传：不直接移动已有图片，交管理员决定加入当前相册或忽略
+const ensureDuplicateRequest = async ({ image, albumId, req, isuser, dedupType = 'md5', source = '' }) => {
+  if (!albumId || !image?._id) return null
+  if (image.album && String(image.album) === String(albumId)) return null
+  const existing = await DuplicateUpload.findOne({
+    image: image._id,
+    targetAlbum: albumId,
+    status: 'pending'
+  })
+  if (existing) return existing
+  const reviewSource = source || (isuser ? (String(image.user) === String(req.user?._id) ? 'owner' : 'member') : 'guest')
+  try {
+    const request = await DuplicateUpload.create({
+      image: image._id,
+      targetAlbum: albumId,
+      sourceAlbum: image.album,
+      uploaderEmail: String(req.body?.email || req.user?.email || ''),
+      reviewSource,
+      dedupType,
+      status: 'pending'
+    })
+    const album = await Album.findById(albumId).select('name').lean()
+    createReviewNotification({
+      type: 'duplicate_upload',
+      albumId,
+      albumName: album?.name,
+      applicant: String(req.body?.email || req.user?.email || '')
+    })
+    return request
+  } catch (error) {
+    if (error?.code === 11000) {
+      return DuplicateUpload.findOne({ image: image._id, targetAlbum: albumId, status: 'pending' })
+    }
+    throw error
+  }
+}
+
 // 上传图片相关函数
 export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
   decodeUploadFilename(file)
@@ -524,10 +563,10 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
     if (existingImage) {
       // 删除上传的图片
       await fs.unlink(file.path)
-      // 秒传去向：本人图片写入相册归属；他人图片保持原归属不动
+      // 秒传去向：同一相册直接返回；跨相册交管理员决定，导入任务仍按原归属自动落位
       const ownerIsSubmitter = Boolean(existingImage.user) && String(existingImage.user) === String(req.user?._id)
       let inTarget = Boolean(albumId) && existingImage.album && String(existingImage.album) === String(albumId)
-      if (albumId && ownerIsSubmitter && !needsReview) {
+      if (!inTarget && albumId && opts.trustAlbum && ownerIsSubmitter) {
         existingImage.album = albumId
         await existingImage.save()
         inTarget = true
@@ -537,9 +576,23 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
         const oldAlbum = await Album.findById(existingImage.album).select('name').lean()
         currentAlbumName = oldAlbum?.name || null
       }
-      // 待审上传不能借秒传绕过审核；未落在目标相册时明确拒绝，避免“已上传”但实际未入库
-      if (needsReview && !inTarget) {
-        throw new Error('该文件已存在，未加入当前相册')
+      if (!inTarget && albumId) {
+        const request = await ensureDuplicateRequest({
+          image: existingImage,
+          albumId,
+          req,
+          isuser,
+          dedupType: 'md5',
+          source: opts.trustAlbum ? 'import' : ''
+        })
+        return {
+          ...existingImage.toObject(),
+          dedup: 'md5',
+          dedupInfo: { inTarget, ownerIsSubmitter, currentAlbumName },
+          pendingDuplicate: true,
+          duplicateRequestId: request?._id ? String(request._id) : '',
+          duplicateMessage: `该文件已在相册「${currentAlbumName || '未归属'}」，已提交管理员确认是否加入当前相册`
+        }
       }
       // 返回已上传图片的信息（dedup: 'md5' 供导入队列区分秒传与新入库）
       return {
@@ -566,7 +619,7 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
             await fs.unlink(file.path)
             const ownerIsSubmitter = Boolean(nearDuplicate.user) && String(nearDuplicate.user) === String(req.user?._id)
             let inTarget = Boolean(albumId) && nearDuplicate.album && String(nearDuplicate.album) === String(albumId)
-            if (albumId && ownerIsSubmitter) {
+            if (!inTarget && albumId && opts.trustAlbum && ownerIsSubmitter) {
               nearDuplicate.album = albumId
               await nearDuplicate.save()
               inTarget = true
@@ -575,6 +628,24 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
             if (!inTarget && nearDuplicate.album) {
               const oldAlbum = await Album.findById(nearDuplicate.album).select('name').lean()
               currentAlbumName = oldAlbum?.name || null
+            }
+            if (!inTarget && albumId) {
+              const request = await ensureDuplicateRequest({
+                image: nearDuplicate,
+                albumId,
+                req,
+                isuser,
+                dedupType: 'phash',
+                source: opts.trustAlbum ? 'import' : ''
+              })
+              return {
+                ...nearDuplicate.toObject(),
+                dedup: 'phash',
+                dedupInfo: { inTarget, ownerIsSubmitter, currentAlbumName },
+                pendingDuplicate: true,
+                duplicateRequestId: request?._id ? String(request._id) : '',
+                duplicateMessage: `该文件与相册「${currentAlbumName || '未归属'}」中的图片相似，已提交管理员确认是否加入当前相册`
+              }
             }
             return {
               ...nearDuplicate.toObject(),

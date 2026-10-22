@@ -31,6 +31,7 @@ import {
 } from "@ant-design/icons";
 
 import { useAuth } from "../../hooks/use-auth";
+import { StbAlbumsPage } from "./stb-albums-page";
 import {
   deleteAdminAsset,
   fetchAdminAssets,
@@ -77,7 +78,7 @@ export function AdminPage() {
   const isAdmin = (auth.user?.role ?? "user") === "admin";
   const [searchParams] = useSearchParams();
   const rawTab = searchParams.get("tab") || "overview";
-  const tab = ["overview", "users", "notes", "assets"].includes(rawTab) ? rawTab : "overview";
+  const tab = ["overview", "users", "notes", "assets", "albums"].includes(rawTab) ? rawTab : "overview";
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -552,6 +553,7 @@ export function AdminPage() {
       {tab === "users" && usersTab}
       {tab === "notes" && notesTab}
       {tab === "assets" && assetsTab}
+      {tab === "albums" && <StbAlbumsPage />}
 
       <Drawer width={560} open={Boolean(userDetail)} onClose={() => setUserDetail(null)} title="用户详情">
         {userDetail && (

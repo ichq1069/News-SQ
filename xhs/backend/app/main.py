@@ -21,7 +21,7 @@ from backend.app.api.platforms.weibo import collector as weibo_collector
 from backend.app.api.platforms.weibo import publisher as weibo_publisher
 from backend.app.api.platforms.ins import router as ins_router
 from backend.app.api.platforms.x import router as x_router
-from backend.app.api import admin, blogger, api_logs, hub, media_proxy, telegram_sync, trash
+from backend.app.api import admin, blogger, api_logs, hub, media_proxy, stb_admin, telegram_sync, trash
 from backend.app.core.config import get_settings
 from backend.app.core.database import init_db
 from backend.app.services.scheduler_service import run_due_auto_tasks, shutdown_due_publish_scheduler, start_due_publish_scheduler
@@ -103,6 +103,7 @@ def create_app() -> FastAPI:
     app.include_router(trash.router, prefix="/api")
     app.include_router(hub.router, prefix="/api")
     app.include_router(admin.router, prefix="/api")
+    app.include_router(stb_admin.router, prefix="/api")
     app.include_router(files.router, prefix="/api")
     app.include_router(drafts.router, prefix="/api")
     app.include_router(ai.router, prefix="/api")
