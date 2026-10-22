@@ -107,7 +107,7 @@ export function PlatformSelectPage() {
         {(auth.user?.role ?? "user") === "admin" && (
           <Card
             size="small"
-            style={{ marginTop: 12, cursor: "pointer", borderColor: "#d6e4ff", background: "linear-gradient(135deg, #f0f6ff 0%, #f7f2ff 100%)" }}
+            style={{ marginTop: 12, cursor: "pointer" }}
             hoverable
             onClick={() => navigate("/admin")}
           >
