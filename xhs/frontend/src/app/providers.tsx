@@ -3,6 +3,8 @@ import zhCN from "antd/locale/zh_CN";
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
+import { loadThumbSettings } from "../lib/media";
+
 type ThemeMode = "dark" | "light";
 
 const ThemeContext = createContext<{ mode: ThemeMode; toggle: () => void }>({
@@ -58,10 +60,20 @@ export function AppProviders({ children }: AppProvidersProps) {
     return saved === "light" ? "light" : "dark";
   });
 
+  const [, setThumbReady] = useState(false);
+
   useEffect(() => {
     localStorage.setItem("theme-mode", mode);
     document.body.style.background = mode === "dark" ? "#141414" : "#f5f5f5";
   }, [mode]);
+
+  useEffect(() => {
+    let alive = true;
+    loadThumbSettings().finally(() => alive && setThumbReady(true));
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const toggle = () => setMode((m) => (m === "dark" ? "light" : "dark"));
   const isDark = mode === "dark";

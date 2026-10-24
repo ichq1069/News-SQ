@@ -1,0 +1,235 @@
+from __future__ import annotations
+
+import hashlib
+import time
+import xml.etree.ElementTree as ET
+from typing import Any, Optional
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from backend.app.models import WechatAccount, WechatKeyword, WechatMessage
+from backend.app.services.wechat.client import WechatClient
+from backend.app.services.wechat.errors import WechatError
+
+
+def verify_signature(token: str, signature: str, timestamp: str, nonce: str) -> bool:
+    if not token:
+        return False
+    raw = "".join(sorted([str(token), str(timestamp), str(nonce)]))
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest() == str(signature)
+
+
+def parse_message_xml(body: bytes) -> dict[str, Any]:
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError as exc:
+        raise WechatError(-1, "回调消息 XML 解析失败") from exc
+    data = {child.tag: (child.text or "") for child in root}
+    return data
+
+
+def _first(data: dict[str, Any], *keys: str) -> str:
+    for key in keys:
+        value = data.get(key)
+        if value is not None:
+            return str(value)
+    return ""
+
+
+def match_keyword(db: Session, account_id: int, content: str) -> Optional[WechatKeyword]:
+    text = content.strip().lower()
+    if not text:
+        return None
+    rules = db.scalars(
+        select(WechatKeyword)
+        .where(WechatKeyword.account_id == account_id, WechatKeyword.enabled.is_(True))
+        .order_by(WechatKeyword.priority.desc(), WechatKeyword.id.desc())
+    ).all()
+    for rule in rules:
+        keyword = (rule.keyword or "").strip().lower()
+        if not keyword:
+            continue
+        if rule.match_type == "exact" and text == keyword:
+            return rule
+        if rule.match_type == "contains" and keyword in text:
+            return rule
+    return None
+
+
+def record_inbound(db: Session, account: WechatAccount, data: dict[str, Any]) -> WechatMessage:
+    msg_type = _first(data, "MsgType") or "text"
+    msg_id = _first(data, "MsgId")
+    content = _first(data, "Content", "EventKey", "MediaId")
+    event = _first(data, "Event")
+    openid = _first(data, "FromUserName")
+    if msg_id:
+        existing = db.scalar(
+            select(WechatMessage).where(
+                WechatMessage.account_id == account.id,
+                WechatMessage.msg_id == msg_id,
+                WechatMessage.direction == "in",
+            )
+        )
+        if existing is not None:
+            return existing
+    message = WechatMessage(
+        account_id=account.id,
+        openid=openid,
+        msg_id=msg_id,
+        direction="in",
+        msg_type=msg_type,
+        content=content,
+        event=event,
+        status="received",
+        raw_json=data,
+    )
+    db.add(message)
+    db.commit()
+    db.refresh(message)
+    return message
+
+
+def build_text_reply(to_user: str, from_user: str, content: str) -> str:
+    safe = content.replace("]]>", "]]]]><![CDATA[>")
+    return (
+        "<xml>"
+        f"<ToUserName><![CDATA[{to_user}]]></ToUserName>"
+        f"<FromUserName><![CDATA[{from_user}]]></FromUserName>"
+        f"<CreateTime>{int(time.time())}</CreateTime>"
+        "<MsgType><![CDATA[text]]></MsgType>"
+        f"<Content><![CDATA[{safe}]]></Content>"
+        "</xml>"
+    )
+
+
+def _build_event_reply(account: WechatAccount, message: WechatMessage, data: dict[str, Any], content: str) -> str:
+    if not content:
+        return ""
+    return build_text_reply(
+        to_user=message.openid,
+        from_user=_first(data, "ToUserName") or account.original_id,
+        content=content,
+    )
+
+
+def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *, base: str = "") -> tuple[WechatMessage, Optional[WechatKeyword], str]:
+    message = record_inbound(db, account, data)
+    from backend.app.services.wechat.album_menu import handle_album_message
+
+    album_reply = handle_album_message(db, account, data, base=base)
+    if album_reply:
+        return message, None, _build_event_reply(account, message, data, album_reply)
+    if (message.msg_type or "").lower() == "event":
+        event = (message.event or "").lower()
+        if event in ("subscribe", "scan"):
+            from backend.app.services.wechat.qrcodes import handle_scan_event
+
+            _, content = handle_scan_event(db, account, event=event, event_key=message.content)
+            return message, None, _build_event_reply(account, message, data, content)
+        return message, None, ""
+    if message.msg_type != "text":
+        return message, None, ""
+    rule = match_keyword(db, account.id, message.content)
+    if rule is None:
+        return message, None, ""
+    rule.hit_count = int(rule.hit_count or 0) + 1
+    message.reply_keyword_id = rule.id
+    db.commit()
+    xml = _build_event_reply(account, message, data, rule.reply_content)
+    return message, rule, xml
+
+
+def send_text_reply(
+    db: Session,
+    account: WechatAccount,
+    *,
+    openid: str,
+    content: str,
+    source_message_id: Optional[int] = None,
+) -> WechatMessage:
+    if not openid.strip():
+        raise WechatError(-1, "OpenID 不能为空")
+    if not content.strip():
+        raise WechatError(-1, "回复内容不能为空")
+    outbound = WechatMessage(
+        account_id=account.id,
+        openid=openid.strip(),
+        direction="out",
+        msg_type="text",
+        content=content.strip(),
+        status="sending",
+        raw_json={"source_message_id": source_message_id},
+    )
+    db.add(outbound)
+    db.commit()
+    db.refresh(outbound)
+    try:
+        WechatClient(db, account).post(
+            "/cgi-bin/message/custom/send",
+            {"touser": openid.strip(), "msgtype": "text", "text": {"content": content.strip()}},
+        )
+    except WechatError as exc:
+        outbound.status = "failed"
+        outbound.raw_json = {**(outbound.raw_json or {}), "error": exc.as_dict()}
+        db.commit()
+        raise
+    outbound.status = "sent"
+    db.commit()
+    db.refresh(outbound)
+    return outbound
+
+
+def list_messages(
+    db: Session,
+    *,
+    account_id: Optional[int] = None,
+    account_ids: Optional[list[int]] = None,
+    keyword: str = "",
+    direction: str = "",
+    page: int = 1,
+    page_size: int = 30,
+) -> dict[str, Any]:
+    statement = select(WechatMessage)
+    if account_ids is not None:
+        if not account_ids:
+            return {"total": 0, "page": page, "page_size": page_size, "items": []}
+        statement = statement.where(WechatMessage.account_id.in_(account_ids))
+    if account_id:
+        statement = statement.where(WechatMessage.account_id == account_id)
+    if direction:
+        statement = statement.where(WechatMessage.direction == direction)
+    if keyword.strip():
+        pattern = f"%{keyword.strip()}%"
+        statement = statement.where(
+            or_(
+                WechatMessage.content.ilike(pattern),
+                WechatMessage.openid.ilike(pattern),
+                WechatMessage.event.ilike(pattern),
+            )
+        )
+    total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
+    rows = db.scalars(
+        statement.order_by(WechatMessage.id.desc()).offset((page - 1) * page_size).limit(page_size)
+    ).all()
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "items": [
+            {
+                "id": row.id,
+                "account_id": row.account_id,
+                "openid": row.openid,
+                "msg_id": row.msg_id,
+                "direction": row.direction,
+                "msg_type": row.msg_type,
+                "content": row.content,
+                "event": row.event,
+                "status": row.status,
+                "reply_keyword_id": row.reply_keyword_id,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+            }
+            for row in rows
+        ],
+    }

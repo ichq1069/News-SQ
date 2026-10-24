@@ -47,6 +47,7 @@ import com.shequn.quicksave.ui.components.AppBackground
 import com.shequn.quicksave.ui.components.CenterLoading
 import com.shequn.quicksave.ui.components.EmptyState
 import com.shequn.quicksave.ui.components.NetworkImage
+import com.shequn.quicksave.data.ThumbKind
 import com.shequn.quicksave.ui.components.PlatformBadge
 import com.shequn.quicksave.ui.components.StatusBadge
 import com.shequn.quicksave.ui.components.statusColor
@@ -358,6 +359,7 @@ private fun TrashCard(
             NetworkImage(
                 url = item.url,
                 contentDescription = item.noteTitle,
+                kind = ThumbKind.Small,
                 modifier = Modifier
                     .size(58.dp)
                     .clip(RoundedCornerShape(10.dp)),

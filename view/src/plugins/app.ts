@@ -2,6 +2,7 @@ import { h } from 'vue';
 import type { App } from 'vue';
 import { NButton } from 'naive-ui';
 import { $t } from '@/locales';
+import { localStg } from '@/utils/storage';
 
 export function setupAppErrorHandle(app: App) {
   app.config.errorHandler = (err, vm, info) => {
@@ -30,6 +31,16 @@ export function setupAppVersionNotification() {
       return;
     }
 
+    // Ignore stale HTML (e.g. cached by a reverse proxy/CDN): only prompt for a newer build.
+    if (buildTime < BUILD_TIME) {
+      return;
+    }
+
+    // The user already dismissed this exact build; do not prompt again.
+    if (localStg.get('dismissedUpdateBuildTime') === buildTime) {
+      return;
+    }
+
     isShow = true;
 
     // Show update notification
@@ -42,6 +53,7 @@ export function setupAppVersionNotification() {
             NButton,
             {
               onClick() {
+                localStg.set('dismissedUpdateBuildTime', buildTime);
                 n?.destroy();
                 isShow = false;
               }
@@ -61,6 +73,7 @@ export function setupAppVersionNotification() {
         ]);
       },
       onClose() {
+        localStg.set('dismissedUpdateBuildTime', buildTime);
         isShow = false;
       }
     });

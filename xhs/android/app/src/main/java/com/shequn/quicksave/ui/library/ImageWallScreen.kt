@@ -63,6 +63,7 @@ import com.shequn.quicksave.ui.components.AppBackground
 import com.shequn.quicksave.ui.components.CenterLoading
 import com.shequn.quicksave.ui.components.EmptyState
 import com.shequn.quicksave.ui.components.NetworkImage
+import com.shequn.quicksave.data.ThumbKind
 import com.shequn.quicksave.ui.components.StbAlbumPickerDialog
 import com.shequn.quicksave.ui.containerFactory
 import com.shequn.quicksave.ui.theme.AccentMint
@@ -502,6 +503,7 @@ private fun WallTile(
         NetworkImage(
             url = asset.url,
             contentDescription = asset.title,
+            kind = ThumbKind.List,
             modifier = Modifier.fillMaxSize(),
             onSize = { w, h ->
                 if (w > 0 && h > 0) {

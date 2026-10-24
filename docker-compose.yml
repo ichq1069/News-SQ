@@ -7,9 +7,13 @@ services:
       dockerfile: Dockerfile.slim
     ports:
       - "127.0.0.1:25519:25519"
+    env_file:
+      - ./server/.env
     volumes:
       - uploads_volume:/app/server/uploads
       - ./server/.env:/app/server/.env  # 挂载 .env 文件以持久化 JWT_SECRET
+      - ./server/src:/app/server/src  # 源码直接挂载，避免容器重建回滚已部署代码
+      - ./server/public:/app/server/public  # 前端产物直接挂载，保证入口与资源同版本
     depends_on:
       mongodb:
         condition: service_healthy  # 等待 mongodb 健康检查通过

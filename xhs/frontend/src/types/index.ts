@@ -241,6 +241,16 @@ export type NoteAsset = {
   telegram_synced_at?: string | null;
 };
 
+export type PrivateAsset = {
+  id: number;
+  note_id: number;
+  asset_type: "image" | "video" | string;
+  url: string;
+  note_title: string;
+  private_at: string | null;
+  telegram_synced: boolean;
+};
+
 export type NoteComment = {
   id: number;
   note_id: number;
@@ -1367,4 +1377,205 @@ export type QuickSaveResponse = {
   skipped: number;
   failed: number;
   message: string;
+};
+
+export type WechatAccount = {
+  id: number;
+  name: string;
+  app_id: string;
+  account_type: string;
+  original_id: string;
+  enabled: boolean;
+  last_error: string;
+  last_checked_at?: string | null;
+  created_at?: string | null;
+};
+
+export type WechatMaterial = {
+  id: number;
+  account_id: number;
+  media_id: string;
+  media_type: string;
+  usage: string;
+  wx_url: string;
+  filename: string;
+  file_size: number;
+  created_at?: string | null;
+};
+
+export type WechatDraftArticle = {
+  sort_order: number;
+  title: string;
+  author: string;
+  digest: string;
+  content_html: string;
+  thumb_media_id: string;
+  content_source_url: string;
+  need_open_comment: boolean;
+  only_fans_can_comment: boolean;
+  image_media_ids: string[];
+};
+
+export type WechatDraft = {
+  id: number;
+  account_id: number;
+  media_id: string;
+  article_type: "news" | "newspic";
+  title: string;
+  digest: string;
+  article_count: number;
+  status: string;
+  wx_error_code?: number | null;
+  wx_error_message: string;
+  published_url: string;
+  source_note_ids: number[];
+  created_at?: string | null;
+  updated_at?: string | null;
+  articles: WechatDraftArticle[];
+};
+
+export type WechatPublishRecord = {
+  id: number;
+  draft_id: number;
+  publish_id: string;
+  status: string;
+  article_url: string;
+  wx_error_code?: number | null;
+  wx_error_message: string;
+  updated_at?: string | null;
+};
+
+export type WechatCallbackConfig = {
+  account_id: number;
+  callback_path: string;
+  token: string;
+  enabled: boolean;
+};
+
+export type WechatKeyword = {
+  id: number;
+  account_id: number;
+  keyword: string;
+  match_type: "exact" | "contains";
+  reply_content: string;
+  priority: number;
+  enabled: boolean;
+  hit_count: number;
+  updated_at?: string | null;
+};
+
+export type WechatQrcode = {
+  id: number;
+  account_id: number;
+  name: string;
+  channel: string;
+  scene_str: string;
+  ticket: string;
+  qr_url: string;
+  subscribe_reply: string;
+  scan_reply: string;
+  enabled: boolean;
+  scan_count: number;
+  subscribe_count: number;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type WechatMessage = {
+  id: number;
+  account_id: number;
+  openid: string;
+  msg_id: string;
+  direction: "in" | "out";
+  msg_type: string;
+  content: string;
+  event: string;
+  status: string;
+  reply_keyword_id?: number | null;
+  created_at?: string | null;
+};
+
+export type WechatPlatformImage = {
+  id: number;
+  note_id: number;
+  platform: string;
+  note_title: string;
+  author_name: string;
+  url: string;
+  filename: string;
+};
+
+export type WechatStbImage = {
+  id: string;
+  url: string;
+  thumb: string;
+  raw_url?: string;
+  filename: string;
+  album_id: string;
+  created_at?: string | number | null;
+};
+
+export type WechatAlbumBinding = {
+  id: number;
+  account_id: number;
+  album_id: string;
+  album_name: string;
+  album_base_url: string;
+  keyword: string;
+  match_type: "exact" | "contains";
+  menu_key: string;
+  priority: number;
+  link_mode: string;
+  date_mode: string;
+  link_ttl_seconds: number;
+  code_ttl_seconds: number;
+  session_ttl_seconds: number;
+  in_wechat_browsing: boolean;
+  code_max_attempts: number;
+  enabled: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type WechatAlbumLink = {
+  id: number;
+  binding_id: number;
+  account_id: number;
+  album_id: string;
+  link_mode: string;
+  date_mode: string;
+  period_key: string;
+  openid_masked: string;
+  cutoff_at?: string | null;
+  status: string;
+  short_expires_at?: string | null;
+  authorized_at?: string | null;
+  consumed_at?: string | null;
+  revoked_at?: string | null;
+  first_open_at?: string | null;
+  last_open_at?: string | null;
+  open_count: number;
+  auth_level: string;
+  code_expires_at?: string | null;
+  code_attempts: number;
+  created_at?: string | null;
+};
+
+export type WechatAlbumStats = {
+  issued: number;
+  opened: number;
+  unique_viewers: number;
+  total_opens: number;
+  failed: number;
+  trend: { date: string; issued: number; opened: number; failed: number; opens: number }[];
+};
+
+export type WechatAlbumLinkEvent = {
+  id: number;
+  event_type: string;
+  viewer_hash: string;
+  ip: string;
+  user_agent: string;
+  detail?: Record<string, unknown>;
+  created_at?: string | null;
 };

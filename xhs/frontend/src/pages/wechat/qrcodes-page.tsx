@@ -1,0 +1,191 @@
+import { Button, Card, Form, Input, Modal, Select, Space, Switch, Table, Tag, Typography, message } from "antd";
+import { CopyOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import { useEffect, useState } from "react";
+
+import {
+  createWechatQrcode,
+  deleteWechatQrcode,
+  fetchWechatAccounts,
+  fetchWechatQrcodes,
+  updateWechatQrcode,
+} from "../../lib/api";
+import type { WechatAccount, WechatQrcode } from "../../types";
+
+const { Title, Text, Paragraph } = Typography;
+
+type QrcodeForm = {
+  account_id: number;
+  name: string;
+  channel: string;
+  subscribe_reply: string;
+  scan_reply: string;
+};
+
+export function WechatQrcodesPage() {
+  const [accounts, setAccounts] = useState<WechatAccount[]>([]);
+  const [accountId, setAccountId] = useState<number>();
+  const [items, setItems] = useState<WechatQrcode[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<WechatQrcode | null>(null);
+  const [form] = Form.useForm<QrcodeForm>();
+
+  const load = async (nextAccountId = accountId) => {
+    setLoading(true);
+    try {
+      const data = await fetchWechatQrcodes({ account_id: nextAccountId });
+      setItems(data.items);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void fetchWechatAccounts().then(({ items }) => {
+      const data = { items: items.filter((item) => item.enabled) };
+      setAccounts(data.items);
+      const first = data.items.find((item) => item.enabled)?.id || data.items[0]?.id;
+      if (first) {
+        setAccountId(first);
+        void load(first);
+      }
+    });
+  }, []);
+
+  const openCreate = () => {
+    if (!accountId) {
+      message.warning("请先绑定公众号");
+      return;
+    }
+    setEditing(null);
+    form.setFieldsValue({ account_id: accountId, name: "", channel: "", subscribe_reply: "", scan_reply: "" });
+    setOpen(true);
+  };
+
+  const openEdit = (record: WechatQrcode) => {
+    setEditing(record);
+    form.setFieldsValue({
+      account_id: record.account_id,
+      name: record.name,
+      channel: record.channel,
+      subscribe_reply: record.subscribe_reply,
+      scan_reply: record.scan_reply,
+    });
+    setOpen(true);
+  };
+
+  const submit = async () => {
+    const values = await form.validateFields();
+    if (editing) {
+      await updateWechatQrcode(editing.id, {
+        name: values.name,
+        subscribe_reply: values.subscribe_reply,
+        scan_reply: values.scan_reply,
+      });
+      message.success("渠道已更新");
+    } else {
+      await createWechatQrcode(values);
+      message.success("二维码已生成");
+    }
+    setOpen(false);
+    await load();
+  };
+
+  const disable = (record: WechatQrcode) => {
+    Modal.confirm({
+      title: "停用渠道二维码",
+      content: `停用后，扫码进入「${record.name || record.channel}」不再计数与自动回复。`,
+      onOk: async () => {
+        await deleteWechatQrcode(record.id);
+        message.success("已停用");
+        await load();
+      },
+    });
+  };
+
+  return (
+    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+      <Card>
+        <Space wrap>
+          <Select
+            style={{ width: 240 }}
+            placeholder="选择公众号"
+            value={accountId}
+            onChange={(value) => { setAccountId(value); void load(value); }}
+            options={accounts.map((item) => ({ value: item.id, label: item.name || item.app_id }))}
+          />
+          <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
+        </Space>
+      </Card>
+
+      <Card
+        title={<Title level={4} style={{ margin: 0 }}>渠道二维码</Title>}
+        extra={<Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>生成二维码</Button>}
+      >
+        <Paragraph type="secondary" style={{ marginTop: -8 }}>
+          每个渠道使用独立场景值。粉丝扫码关注时自动记录来源，并可按渠道配置欢迎语。二维码为永久二维码。
+        </Paragraph>
+        <Table<WechatQrcode>
+          rowKey="id"
+          loading={loading}
+          dataSource={items}
+          pagination={false}
+          columns={[
+            {
+              title: "二维码",
+              dataIndex: "qr_url",
+              width: 110,
+              render: (value: string, row) => value
+                ? <img src={value} alt={row.channel} style={{ width: 84, height: 84, objectFit: "contain", border: "1px solid #f0f0f0", borderRadius: 8 }} />
+                : <Text type="secondary">-</Text>,
+            },
+            { title: "渠道名称", dataIndex: "name", render: (value: string, row) => <Space direction="vertical" size={0}><Text strong>{value || row.channel}</Text><Text type="secondary" style={{ fontSize: 12 }}>{row.channel}</Text></Space> },
+            { title: "新增关注", dataIndex: "subscribe_count", width: 100, render: (value: number) => <Text strong>{value}</Text> },
+            { title: "扫码次数", dataIndex: "scan_count", width: 100 },
+            { title: "关注回复", dataIndex: "subscribe_reply", ellipsis: true, render: (value: string) => value || <Text type="secondary">未配置</Text> },
+            { title: "状态", dataIndex: "enabled", width: 90, render: (value: boolean) => value ? <Tag color="green">启用</Tag> : <Tag>已停用</Tag> },
+            {
+              title: "操作",
+              key: "actions",
+              width: 210,
+              render: (_, row) => (
+                <Space>
+                  <Button size="small" icon={<CopyOutlined />} disabled={!row.qr_url} onClick={() => { void navigator.clipboard.writeText(row.qr_url); message.success("二维码链接已复制"); }}>复制</Button>
+                  <Button size="small" onClick={() => openEdit(row)}>编辑</Button>
+                  <Button size="small" danger disabled={!row.enabled} onClick={() => disable(row)}>停用</Button>
+                </Space>
+              ),
+            },
+          ]}
+        />
+      </Card>
+
+      <Modal title={editing ? "编辑渠道二维码" : "生成渠道二维码"} open={open} onOk={() => void submit()} onCancel={() => setOpen(false)} destroyOnClose width={640}>
+        <Form form={form} layout="vertical">
+          <Form.Item name="name" label="渠道名称" rules={[{ required: true, message: "请填写渠道名称" }]}>
+            <Input placeholder="例如：安卓 App 用户" maxLength={64} />
+          </Form.Item>
+          <Form.Item
+            name="channel"
+            label="渠道标识"
+            rules={editing ? [] : [{ required: true, message: "请填写渠道标识" }]}
+            extra="仅支持字母、数字、下划线、短横线；生成后不可修改，用于扫码归因"
+          >
+            <Input placeholder="例如：android_app" disabled={Boolean(editing)} maxLength={64} />
+          </Form.Item>
+          <Form.Item name="subscribe_reply" label="关注欢迎语" extra="新粉丝扫码关注后自动回复，留空则不回复">
+            <Input.TextArea rows={3} maxLength={600} showCount />
+          </Form.Item>
+          <Form.Item name="scan_reply" label="已关注扫码回复" extra="已关注粉丝扫码后自动回复，留空则不回复">
+            <Input.TextArea rows={3} maxLength={600} showCount />
+          </Form.Item>
+          {editing ? (
+            <Form.Item label="启用">
+              <Switch checked={editing.enabled} onChange={(checked) => { setEditing({ ...editing, enabled: checked }); void updateWechatQrcode(editing.id, { enabled: checked }).then(() => load()); }} />
+            </Form.Item>
+          ) : null}
+        </Form>
+      </Modal>
+    </Space>
+  );
+}

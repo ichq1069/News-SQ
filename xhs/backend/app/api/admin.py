@@ -12,6 +12,7 @@ from backend.app.api.notes import _asset_display_url
 from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_admin
 from backend.app.models import Note, NoteAsset, PlatformAccount, User
+from backend.app.services.thumb_settings import load_thumb_settings, save_thumb_settings
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -347,3 +348,27 @@ def delete_asset(
     asset.deleted_at = shanghai_now()
     db.commit()
     return {"ok": True, "id": asset.id}
+
+
+class ThumbSettingsPayload(BaseModel):
+    enabled: Optional[bool] = None
+    smallWidth: Optional[int] = Field(default=None, ge=64, le=640)
+    selectWidth: Optional[int] = Field(default=None, ge=96, le=640)
+    listWidth: Optional[int] = Field(default=None, ge=96, le=1280)
+    coverWidth: Optional[int] = Field(default=None, ge=96, le=1600)
+    detailWidth: Optional[int] = Field(default=None, ge=160, le=1920)
+    largeWidth: Optional[int] = Field(default=None, ge=320, le=1920)
+    quality: Optional[int] = Field(default=None, ge=50, le=85)
+
+
+@router.get("/thumb-settings")
+def get_thumb_settings(_: User = Depends(get_current_admin)):
+    """展示缩略图设置：仅影响展示层出图，原图与数据库记录保持不变。"""
+    return load_thumb_settings()
+
+
+@router.put("/thumb-settings")
+def update_thumb_settings(payload: ThumbSettingsPayload, _: User = Depends(get_current_admin)):
+    current = load_thumb_settings()
+    current.update({key: value for key, value in payload.model_dump().items() if value is not None})
+    return save_thumb_settings(current)

@@ -53,6 +53,8 @@ def init_db(bind=engine) -> None:
     import backend.app.models  # noqa: F401
 
     _run_alembic_migrations()
+    _ensure_optional_columns(bind)
+    _ensure_wechat_tables(bind)
     _bootstrap_admin(bind)
     _normalize_model_config_names(bind)
     _normalize_sqlite_datetime_storage(bind)
@@ -84,6 +86,24 @@ def _run_alembic_migrations() -> None:
             command.upgrade(alembic_cfg, "head")
     except ImportError:
         Base.metadata.create_all(bind=engine)
+
+
+def _ensure_wechat_tables(bind) -> None:
+    """新模块不接入既有迁移链，启动时补建缺失表。"""
+    import backend.app.models  # noqa: F401
+
+    Base.metadata.create_all(bind=bind, checkfirst=True)
+
+
+def _ensure_optional_columns(bind) -> None:
+    """为存量库补列，避免只加模型字段后旧库启动即报错。"""
+    inspector = inspect(bind)
+    if "note_assets" not in set(inspector.get_table_names()):
+        return
+    columns = {column["name"] for column in inspector.get_columns("note_assets")}
+    if "private_at" not in columns:
+        with bind.begin() as conn:
+            conn.execute(text("ALTER TABLE note_assets ADD COLUMN private_at DATETIME NULL"))
 
 
 def _bootstrap_admin(bind) -> None:

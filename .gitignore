@@ -60,3 +60,24 @@ mongodb_data
 
 # 部署时生成的构建版本标识
 .buildver
+
+# 本地构建缓存与发布产物
+view/node-compile-cache/
+view-next/
+dist/releases/
+update/*.zip
+update/*.har
+quicksave-*.apk
+quicksave-*.zip
+.monkeycode-tmp-files/
+/\"\"
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 根目录残留副本
+/backend/
+
+# 根目录 APK
+/quicksave.apk

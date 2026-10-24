@@ -53,6 +53,7 @@ class NoteAsset(Base):
     sha1: Mapped[str] = mapped_column(String(64), default="", index=True)
     sha256: Mapped[str] = mapped_column(String(64), default="", index=True)
     file_size: Mapped[int] = mapped_column(Integer, default=0)
+    private_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
 
 

@@ -12,11 +12,13 @@ import logsRoutes from './routes/logs.js'
 import { errorHandler } from './middleware/errorHandler.js'
 import { Config } from './models/Config.js'
 import path from 'path'
+import fs from 'fs'
 import requestIP from 'request-ip'
 import { fileURLToPath } from 'url'
 import publicRoutes from './routes/public.js'
 import parseRoutes from './routes/parse.js'
 import storageGroupRoutes from './routes/storageGroups.js'
+import displayRoutes from './routes/display.js'
 import { initializeImageVisibility } from './utils/initImageVisibility.js'
 import { initializeMediaTypes } from './utils/initMediaTypes.js'
 import { startLinkScheduler } from './services/linkScheduler.js'
@@ -47,6 +49,7 @@ app.use('/uploads', express.static('uploads', {
 
 // 路由
 app.use('/api/auth', authRoutes)
+app.use('/api/images', displayRoutes)
 app.use('/api', imageRoutes)
 app.use('/oauth', oauthRoutes)
 app.use('/api/admin', adminRoutes)
@@ -56,14 +59,42 @@ app.use('/api/admin/storage-groups', storageGroupRoutes)
 app.use('/api/public', publicRoutes)
 app.use('/api/parse', parseRoutes)
 
-// 静态文件服务
-app.use(express.static(path.join(__dirname, '../public')))
+// 静态文件服务：Vite 产物带内容哈希，允许 CDN/浏览器强缓存；index.html 每次回源校验
+app.use(express.static(path.join(__dirname, '../public'), {
+  setHeaders(res, filePath) {
+    if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+    } else if (filePath.endsWith('index.html')) {
+      res.setHeader('Cache-Control', 'no-cache')
+    }
+  }
+}))
+
+// 旧版 index.html 可能被 CDN 缓存，仍引用已下线的入口文件名；统一回退到当前入口，避免整站白屏
+app.get(/^\/assets\/index-[A-Za-z0-9_-]+\.js$/, (req, res, next) => {
+  const requested = path.join(__dirname, '../public', req.path)
+  if (fs.existsSync(requested)) return next()
+  try {
+    const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8')
+    const match = html.match(/\/assets\/(index-[A-Za-z0-9_-]+\.js)/)
+    if (!match) return next()
+    res.set('Cache-Control', 'no-cache').type('application/javascript')
+    return res.sendFile(path.join(__dirname, '../public/assets', match[1]))
+  } catch {
+    return next()
+  }
+})
 
 // 所有未匹配的路由都返回前端页面；API 路径未匹配时按 404 处理（如下线的 /api/notion-files）
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api')) {
     return res.status(404).json({ error: `Cannot GET ${req.path}` })
   }
+  // 构建产物缺失时返回 404，避免把 index.html 当作 JS/CSS 回给 CDN 造成错误缓存
+  if (req.path.startsWith('/assets/') || /\.(js|css|map|png|jpe?g|gif|svg|webp|ico|woff2?|ttf)$/i.test(req.path)) {
+    return res.status(404).type('text/plain').send('Not Found')
+  }
+  res.set('Cache-Control', 'no-cache')
   res.sendFile(path.join(__dirname, '../public/index.html'))
 })
 

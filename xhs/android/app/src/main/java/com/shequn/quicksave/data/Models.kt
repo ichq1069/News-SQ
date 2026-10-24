@@ -308,3 +308,62 @@ data class AssetSourceResponse(
     @SerializedName("error") val error: String? = null,
     @SerializedName("source") val source: String? = null,
 )
+
+data class WechatAccount(
+    val id: Long = 0,
+    val name: String = "",
+    @SerializedName("app_id") val appId: String = "",
+    @SerializedName("account_type") val accountType: String = "service",
+    @SerializedName("original_id") val originalId: String = "",
+    val enabled: Boolean = false,
+    @SerializedName("last_error") val lastError: String = "",
+    @SerializedName("last_checked_at") val lastCheckedAt: String? = null,
+)
+
+data class WechatAccountsResponse(
+    val items: List<WechatAccount> = emptyList(),
+)
+
+data class WechatDraftArticle(
+    @SerializedName("sort_order") val sortOrder: Int = 0,
+    val title: String = "",
+    val author: String = "",
+    val digest: String = "",
+    @SerializedName("content_html") val contentHtml: String = "",
+    @SerializedName("thumb_media_id") val thumbMediaId: String = "",
+    @SerializedName("content_source_url") val contentSourceUrl: String = "",
+    @SerializedName("need_open_comment") val needOpenComment: Boolean = false,
+    @SerializedName("only_fans_can_comment") val onlyFansCanComment: Boolean = false,
+    @SerializedName("image_media_ids") val imageMediaIds: List<String> = emptyList(),
+)
+
+data class WechatDraft(
+    val id: Long = 0,
+    @SerializedName("account_id") val accountId: Long = 0,
+    @SerializedName("media_id") val mediaId: String = "",
+    @SerializedName("article_type") val articleType: String = "news",
+    val title: String = "",
+    val digest: String = "",
+    @SerializedName("article_count") val articleCount: Int = 0,
+    val status: String = "local",
+    @SerializedName("wx_error_code") val wxErrorCode: Int? = null,
+    @SerializedName("wx_error_message") val wxErrorMessage: String = "",
+    @SerializedName("published_url") val publishedUrl: String = "",
+    @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("updated_at") val updatedAt: String? = null,
+    val articles: List<WechatDraftArticle> = emptyList(),
+)
+
+data class WechatDraftPage(
+    val items: List<WechatDraft> = emptyList(),
+    val total: Int = 0,
+    val page: Int = 1,
+    @SerializedName("page_size") val pageSize: Int = 20,
+)
+
+data class CreateWechatDraftRequest(
+    @SerializedName("account_id") val accountId: Long,
+    @SerializedName("note_ids") val noteIds: List<Long>,
+    @SerializedName("article_type") val articleType: String = "news",
+    val limit: Int = 8,
+)

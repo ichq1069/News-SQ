@@ -263,6 +263,16 @@ class BrowserLoginSession:
             key = str(payload.get("key") or "")[:32]
             if key:
                 page.keyboard.press(key)
+        elif kind == "navigate":
+            target = str(payload.get("url") or "").strip()[:2048]
+            if target and not target.startswith(("http://", "https://")):
+                target = f"https://{target}"
+            if not target.startswith(("http://", "https://")):
+                return
+            try:
+                page.goto(target, wait_until="domcontentloaded", timeout=60000)
+            except Exception as exc:
+                logger.warning(f"{self.config.key} login navigate failed: {exc}")
 
     def _collect(self, context, page) -> dict[str, Any]:
         current = page.url or ""

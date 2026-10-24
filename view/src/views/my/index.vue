@@ -23,7 +23,7 @@
           </NCard>
           <NCard v-for="album in albums" :key="album._id" class="album-overview-card" hoverable @click="openAlbum(album)">
             <template #cover>
-              <img v-if="album.coverImage || album.coverFallback" :src="resolveImageUrl(userStore.config?.site?.url as string, (album.coverImage || album.coverFallback)?.thumb)" class="album-cover-img" alt="cover" />
+              <img v-if="album.coverImage || album.coverFallback" :src="displayImageUrl(userStore.config?.site?.url as string, (album.coverImage || album.coverFallback)?.thumb || (album.coverImage || album.coverFallback)?.url, thumbWidth('cover'))" class="album-cover-img" alt="cover" />
               <div v-else class="none-cover">无封面</div>
             </template>
             <span class="overview-title">{{ album.name }}</span>
@@ -86,7 +86,7 @@
                     @update:checked="toggleSelect(image)"
                   />
                   <MediaCell v-if="!manageMode" :item="image" @click="showImageInfo(image)" />
-                  <img v-else :src="resolveImageUrl(userStore.config?.site?.url as string, image.thumb)" :alt="image.filename" class="cover-img" />
+                  <img v-else :src="displayImageUrl(userStore.config?.site?.url as string, image.thumb || image.url, thumbWidth('select'))" :alt="image.filename" class="cover-img" />
                 </div>
               </template>
               <span class="image-filename">{{ image.filename }}</span>
@@ -203,7 +203,7 @@
         <div v-else class="image-select-grid">
           <div v-for="image in imagesSelect" :key="image._id" class="image-select-item" @click="selectCoverImage(image)">
             <NCard hoverable size="small">
-              <img :src="resolveImageUrl(userStore.config?.site?.url as string, image.thumb)" :alt="image.filename" class="select-thumb" />
+              <img :src="displayImageUrl(userStore.config?.site?.url as string, image.thumb || image.url, thumbWidth('select'))" :alt="image.filename" class="select-thumb" />
               <p class="select-name">{{ image.filename }}</p>
             </NCard>
           </div>
@@ -235,7 +235,7 @@
             @click="toggleAddImage(image)"
           >
             <NCard hoverable size="small">
-              <img :src="resolveImageUrl(userStore.config?.site?.url as string, image.thumb)" :alt="image.filename" class="select-thumb" />
+              <img :src="displayImageUrl(userStore.config?.site?.url as string, image.thumb || image.url, thumbWidth('select'))" :alt="image.filename" class="select-thumb" />
               <p class="select-name">{{ image.filename }}</p>
             </NCard>
           </div>
@@ -263,7 +263,7 @@ import { formatDate, formatFileSize, copyImages, copyText, resolveImageUrl } fro
 import { UploadOutlined, LinkOutlined, DownOutlined } from '@ant-design/icons-vue';
 import { useUserStore } from '@/stores/user';
 import axios from '@/stores/axios';
-import { encodeAlbumId } from '@/stores/url';
+import { displayImageUrl, encodeAlbumId, thumbWidth } from '@/stores/url';
 import ImageInfoModal from '@/components/ImageInfoModal.vue';
 import MediaCell from '@/components/MediaCell.vue';
 

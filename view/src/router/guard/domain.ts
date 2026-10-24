@@ -25,11 +25,18 @@ export function normalizeHost(input?: string): string {
   return HOST_RE.test(raw) ? raw : '';
 }
 
-export function isAlbumDomainHost(albumDomain?: string): boolean {
+export function albumDomainHosts(albumDomain?: string, albumDomains?: string[]): string[] {
+  const list = [albumDomain, ...(Array.isArray(albumDomains) ? albumDomains : [])]
+    .map(item => normalizeHost(item))
+    .filter(Boolean);
+  return [...new Set(list)];
+}
+
+export function isAlbumDomainHost(albumDomain?: string, albumDomains?: string[]): boolean {
   if (typeof window === 'undefined') return false;
-  const base = normalizeHost(albumDomain);
-  if (!base) return false;
-  return normalizeHost(window.location.hostname) === base;
+  const hosts = albumDomainHosts(albumDomain, albumDomains);
+  if (!hosts.length) return false;
+  return hosts.includes(normalizeHost(window.location.hostname));
 }
 
 export function albumDomainSlug(): string {
@@ -38,9 +45,9 @@ export function albumDomainSlug(): string {
   return SLUG_RE.test(raw) ? raw : '';
 }
 
-export async function resolveDomainAlbum(albumDomain?: string): Promise<DomainAlbum | null> {
+export async function resolveDomainAlbum(albumDomain?: string, albumDomains?: string[]): Promise<DomainAlbum | null> {
   if (typeof window === 'undefined') return null;
-  if (!isAlbumDomainHost(albumDomain)) return null;
+  if (!isAlbumDomainHost(albumDomain, albumDomains)) return null;
   const slug = albumDomainSlug();
   if (!slug) return null;
   const host = normalizeHost(window.location.hostname);

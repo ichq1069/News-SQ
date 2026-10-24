@@ -33,6 +33,17 @@
                 配置后，相册可用「该域名/后缀」直接打开分享页；只需为该域名配置一次 DNS 与 HTTPS。
               </p>
             </NFormItem>
+            <NFormItem label="附加相册域名">
+              <NInput
+                :value="(formState.site.albumDomains || []).join(', ')"
+                placeholder="多个域名用英文逗号分隔，例如 stb.wo58.cn, stb.dhso.top"
+                clearable
+                @update:value="(v: string) => { formState.site.albumDomains = v.split(',').map((item: string) => item.trim()).filter(Boolean); }"
+              />
+              <p class="cfg-hint">
+                这些域名与主域名共用同一套相册后缀，适合国内外双线或备用域名。
+              </p>
+            </NFormItem>
             <NFormItem label="是否开启验证码">
               <NSwitch v-model:value="formState.site.captcha" checked-children="启用" unchecked-children="禁用" />
             </NFormItem>
@@ -908,6 +919,44 @@
               </div>
             </NSpin>
           </div>
+          <div v-if="activeKeyRef === '14'" class="cfg-group">
+            <h3 class="cfg-group-title">缩略图设置</h3>
+            <p class="parse-hint">
+              仅影响页面展示时生成的压缩图，图片文件、数据库记录与相册转存始终保留原图；GIF/SVG 不压缩。
+            </p>
+            <NFormItem label="启用展示缩略图">
+              <NSwitch v-model:value="formState.thumbnail.enabled" checked-children="启用" unchecked-children="禁用" />
+              <span class="proxy-hint">关闭后所有页面直接加载原图，流量与加载时间会明显增加</span>
+            </NFormItem>
+            <NFormItem label="后台小图宽度">
+              <NInputNumber v-model:value="formState.thumbnail.smallWidth" :min="64" :max="640" />
+              <span class="proxy-hint">像素，用于后台表格、审核弹窗</span>
+            </NFormItem>
+            <NFormItem label="选择器宽度">
+              <NInputNumber v-model:value="formState.thumbnail.selectWidth" :min="96" :max="640" />
+              <span class="proxy-hint">像素，用于相册选图、图片条</span>
+            </NFormItem>
+            <NFormItem label="列表宽度">
+              <NInputNumber v-model:value="formState.thumbnail.listWidth" :min="96" :max="1280" />
+              <span class="proxy-hint">像素，用于图片广场、网格列表</span>
+            </NFormItem>
+            <NFormItem label="相册封面宽度">
+              <NInputNumber v-model:value="formState.thumbnail.coverWidth" :min="96" :max="1600" />
+              <span class="proxy-hint">像素，用于相册封面、动态卡片</span>
+            </NFormItem>
+            <NFormItem label="详情宽度">
+              <NInputNumber v-model:value="formState.thumbnail.detailWidth" :min="160" :max="1920" />
+              <span class="proxy-hint">像素，用于相册详情主图</span>
+            </NFormItem>
+            <NFormItem label="大图宽度">
+              <NInputNumber v-model:value="formState.thumbnail.largeWidth" :min="320" :max="1920" />
+              <span class="proxy-hint">像素，用于灯箱预览</span>
+            </NFormItem>
+            <NFormItem label="输出质量">
+              <NInputNumber v-model:value="formState.thumbnail.quality" :min="50" :max="85" />
+              <span class="proxy-hint">WebP 质量，50-85；数值越低体积越小</span>
+            </NFormItem>
+          </div>
           <div class="submit-row">
             <NButton type="primary" :loading="submitting" @click="handleSubmit">保存设置</NButton>
           </div>
@@ -969,7 +1018,8 @@ const configGroups = [
   { name: '9', title: '本地代理' },
   { name: '10', title: '解析设置' },
   { name: '11', title: 'Notion 同步' },
-  { name: '12', title: 'Google 相册登录态' }
+  { name: '12', title: 'Google 相册登录态' },
+  { name: '14', title: '缩略图设置' }
 ];
 
 const imageStoreArray = Object.entries(imageStoreType)
@@ -983,6 +1033,7 @@ const formState = ref<Record<string, any>>({
   notify: { reviewEmails: '' },
   upload: {},
   storage: { sources: [], defaultSourceId: '' },
+  thumbnail: { enabled: true, smallWidth: 160, selectWidth: 240, listWidth: 480, coverWidth: 640, detailWidth: 960, largeWidth: 1600, quality: 72 },
   watermark: { image: {}, text: {} },
   ip: { blacklist: [] },
   ai: {},
@@ -1325,6 +1376,9 @@ const fetchConfig = async () => {
         tpl.subject = typeof tpl.subject === 'string' ? tpl.subject : '';
         tpl.body = typeof tpl.body === 'string' ? tpl.body : '';
       }
+    }
+    if (!data.thumbnail || typeof data.thumbnail !== 'object') {
+      data.thumbnail = { enabled: true, smallWidth: 160, selectWidth: 240, listWidth: 480, coverWidth: 640, detailWidth: 960, largeWidth: 1600, quality: 72 };
     }
     if (!Array.isArray(data.storage?.sources) || data.storage.sources.length === 0) {
       const type = data.storage?.type || 'local';

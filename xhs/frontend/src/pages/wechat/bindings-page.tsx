@@ -1,0 +1,331 @@
+import { Button, Card, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag, Typography, message } from "antd";
+import { BarChartOutlined, CopyOutlined, ExperimentOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+
+import {
+  createWechatAlbumBinding,
+  disableWechatAlbumBinding,
+  fetchWechatAccounts,
+  fetchWechatAlbumBindings,
+  fetchWechatStbAlbums,
+  testWechatAlbumBinding,
+  updateWechatAlbumBinding,
+} from "../../lib/api";
+import type { WechatAccount, WechatAlbumBinding } from "../../types";
+
+const { Title, Text, Paragraph } = Typography;
+
+const LINK_MODE_LABELS: Record<string, string> = {
+  per_user_daily: "每人每天一条",
+  daily_public: "每天一条公共链接",
+  per_user_permanent: "每人一条长期链接",
+};
+
+const DATE_MODE_LABELS: Record<string, string> = {
+  before_today_keep: "今天之前可看（24 小时有效）",
+  before_today_expire: "今天之前可看（次日 0 点失效）",
+  before_issue_keep: "发行时刻之前可看",
+  same_day_only: "仅看当天上传",
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  issued: "待访问",
+  authorized: "已授权",
+  consumed: "已打开",
+  expired: "已过期",
+  locked: "已锁定",
+  revoked: "已撤销",
+};
+
+type BindingForm = {
+  account_id: number;
+  album_id: string;
+  album_name?: string;
+  keyword: string;
+  match_type: "exact" | "contains";
+  menu_key: string;
+  priority: number;
+  link_mode: string;
+  date_mode: string;
+  in_wechat_browsing: boolean;
+  enabled: boolean;
+};
+
+export function WechatBindingsPage() {
+  const navigate = useNavigate();
+  const [accounts, setAccounts] = useState<WechatAccount[]>([]);
+  const [accountId, setAccountId] = useState<number>();
+  const [albumOptions, setAlbumOptions] = useState<{ id: string; name: string }[]>([]);
+  const [items, setItems] = useState<WechatAlbumBinding[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<WechatAlbumBinding | null>(null);
+  const [testResult, setTestResult] = useState<{ short_url: string; code: string; account_type: string } | null>(null);
+  const [form] = Form.useForm<BindingForm>();
+  const linkMode = Form.useWatch("link_mode", form);
+
+  const dateOptions = useMemo(() => {
+    const entries = Object.entries(DATE_MODE_LABELS);
+    if (linkMode === "per_user_permanent") {
+      return entries.filter(([value]) => value === "before_today_keep" || value === "before_issue_keep");
+    }
+    return entries;
+  }, [linkMode]);
+
+  const load = async (nextAccountId = accountId) => {
+    setLoading(true);
+    try {
+      const data = await fetchWechatAlbumBindings(nextAccountId ? { account_id: nextAccountId } : {});
+      setItems(data.items);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void fetchWechatAccounts().then(({ items: rows }) => {
+      const enabled = rows.filter((item) => item.enabled);
+      setAccounts(enabled);
+      const first = enabled[0]?.id;
+      if (first) {
+        setAccountId(first);
+        void load(first);
+      }
+    });
+    void fetchWechatStbAlbums().then((rows) => setAlbumOptions(rows)).catch(() => setAlbumOptions([]));
+  }, []);
+
+  const openCreate = () => {
+    if (!accountId) {
+      message.warning("请先绑定公众号");
+      return;
+    }
+    setEditing(null);
+    form.resetFields();
+    form.setFieldsValue({
+      account_id: accountId,
+      album_id: "",
+      keyword: "相册",
+      match_type: "exact",
+      menu_key: "",
+      priority: 0,
+      link_mode: "per_user_daily",
+      date_mode: "before_today_keep",
+      in_wechat_browsing: true,
+      enabled: true,
+    });
+    setOpen(true);
+  };
+
+  const openEdit = (record: WechatAlbumBinding) => {
+    setEditing(record);
+    form.setFieldsValue({
+      account_id: record.account_id,
+      album_id: record.album_id,
+      album_name: record.album_name,
+      keyword: record.keyword,
+      match_type: record.match_type,
+      menu_key: record.menu_key,
+      priority: record.priority,
+      link_mode: record.link_mode,
+      date_mode: record.date_mode,
+      in_wechat_browsing: record.in_wechat_browsing,
+      enabled: record.enabled,
+    });
+    setOpen(true);
+  };
+
+  const submit = async () => {
+    const values = await form.validateFields();
+    if (values.link_mode === "per_user_permanent" && !["before_today_keep", "before_issue_keep"].includes(values.date_mode)) {
+      message.error("长期链接只支持“今天之前可看”或“发行时刻之前可看”");
+      return;
+    }
+    const album = albumOptions.find((item) => item.id === values.album_id);
+    if (editing) {
+      const { account_id: _accountId, album_id, ...rest } = values;
+      await updateWechatAlbumBinding(editing.id, { ...rest, album_id, album_name: album?.name || editing.album_name });
+      message.success("绑定已更新");
+    } else {
+      await createWechatAlbumBinding({ ...values, album_name: album?.name || "" });
+      message.success("相册已绑定");
+    }
+    setOpen(false);
+    await load();
+  };
+
+  const disable = (record: WechatAlbumBinding) => {
+    Modal.confirm({
+      title: "停用相册绑定",
+      content: `停用后，关键词「${record.keyword}」不再回复，已发出的链接立即失效。`,
+      onOk: async () => {
+        await disableWechatAlbumBinding(record.id);
+        message.success("已停用");
+        await load();
+      },
+    });
+  };
+
+  const test = async (record: WechatAlbumBinding) => {
+    const result = await testWechatAlbumBinding(record.id);
+    setTestResult(result);
+  };
+
+  return (
+    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+      <Card>
+        <Space wrap>
+          <Select
+            style={{ width: 240 }}
+            placeholder="选择公众号"
+            value={accountId}
+            onChange={(value) => { setAccountId(value); void load(value); }}
+            options={accounts.map((item) => ({ value: item.id, label: item.name || item.app_id }))}
+          />
+          <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
+        </Space>
+      </Card>
+
+      <Card
+        title={<Title level={4} style={{ margin: 0 }}>相册专属链接</Title>}
+        extra={<Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>绑定相册</Button>}
+      >
+        <Paragraph type="secondary" style={{ marginTop: -8 }}>
+          粉丝发送关键词或点击菜单后获取专属链接，按地址模式与日期模式限制可见内容。认证服务号使用网页授权绑定微信身份，订阅号使用一次性验证码。
+        </Paragraph>
+        <Table<WechatAlbumBinding>
+          rowKey="id"
+          loading={loading}
+          dataSource={items}
+          pagination={false}
+          columns={[
+            {
+              title: "相册",
+              dataIndex: "album_name",
+              render: (value: string, row) => (
+                <Space direction="vertical" size={0}>
+                  <Text strong>{value || row.album_id}</Text>
+                  <Text type="secondary" style={{ fontSize: 12 }}>{row.album_id}</Text>
+                </Space>
+              ),
+            },
+            {
+              title: "触发",
+              key: "trigger",
+              render: (_, row) => (
+                <Space direction="vertical" size={0}>
+                  <Text>{row.keyword}（{row.match_type === "exact" ? "精确" : "包含"}）</Text>
+                  {row.menu_key ? <Text type="secondary" style={{ fontSize: 12 }}>菜单 {row.menu_key}</Text> : null}
+                </Space>
+              ),
+            },
+            {
+              title: "模式",
+              key: "mode",
+              render: (_, row) => (
+                <Space direction="vertical" size={0}>
+                  <Text>{LINK_MODE_LABELS[row.link_mode] || row.link_mode}</Text>
+                  <Text type="secondary" style={{ fontSize: 12 }}>{DATE_MODE_LABELS[row.date_mode] || row.date_mode}</Text>
+                </Space>
+              ),
+            },
+            {
+              title: "微信内打开",
+              dataIndex: "in_wechat_browsing",
+              width: 110,
+              render: (value: boolean) => value ? <Tag color="green">直接进入</Tag> : <Tag color="orange">引导浏览器</Tag>,
+            },
+            {
+              title: "状态",
+              dataIndex: "enabled",
+              width: 90,
+              render: (value: boolean) => value ? <Tag color="green">启用</Tag> : <Tag>已停用</Tag>,
+            },
+            {
+              title: "操作",
+              key: "actions",
+              width: 300,
+              render: (_, row) => (
+                <Space wrap>
+                  <Button size="small" icon={<ExperimentOutlined />} onClick={() => void test(row)}>测试链接</Button>
+                  <Button size="small" icon={<BarChartOutlined />} onClick={() => navigate(`/wechat/bindings/${row.id}/stats`)}>统计</Button>
+                  <Button size="small" onClick={() => openEdit(row)}>编辑</Button>
+                  <Button size="small" danger disabled={!row.enabled} onClick={() => disable(row)}>停用</Button>
+                </Space>
+              ),
+            },
+          ]}
+        />
+      </Card>
+
+      <Modal
+        title={editing ? "编辑相册绑定" : "绑定相册"}
+        open={open}
+        onCancel={() => setOpen(false)}
+        onOk={() => void submit()}
+        width={640}
+        destroyOnHidden
+      >
+        <Form form={form} layout="vertical">
+          <Form.Item name="account_id" label="公众号" rules={[{ required: true, message: "请选择公众号" }]}>
+            <Select disabled={!!editing} options={accounts.map((item) => ({ value: item.id, label: item.name || item.app_id }))} />
+          </Form.Item>
+          <Form.Item name="album_id" label="STB 相册" rules={[{ required: true, message: "请选择相册" }]}>
+            <Select
+              showSearch
+              optionFilterProp="label"
+              disabled={!!editing}
+              options={albumOptions.map((item) => ({ value: item.id, label: item.name || item.id }))}
+            />
+          </Form.Item>
+          <Space style={{ width: "100%" }} size="middle" align="start">
+            <Form.Item name="keyword" label="关键词" rules={[{ required: true, message: "请输入关键词" }]} style={{ width: 210 }}>
+              <Input maxLength={64} placeholder="如：相册" />
+            </Form.Item>
+            <Form.Item name="match_type" label="匹配方式" style={{ width: 150 }}>
+              <Select options={[{ value: "exact", label: "精确匹配" }, { value: "contains", label: "包含关键词" }]} />
+            </Form.Item>
+            <Form.Item name="priority" label="优先级" style={{ width: 110 }}>
+              <InputNumber min={0} max={100} style={{ width: "100%" }} />
+            </Form.Item>
+          </Space>
+          <Form.Item name="menu_key" label="菜单事件 key（可选）" extra="公众号自定义菜单设为「点击」时填写的 key">
+            <Input maxLength={64} placeholder="如：ALBUM_DAILY" />
+          </Form.Item>
+          <Space style={{ width: "100%" }} size="middle" align="start">
+            <Form.Item name="link_mode" label="地址模式" rules={[{ required: true }]} style={{ width: 260 }}>
+              <Select options={Object.entries(LINK_MODE_LABELS).map(([value, label]) => ({ value, label }))} />
+            </Form.Item>
+            <Form.Item name="date_mode" label="日期模式" rules={[{ required: true }]} style={{ width: 300 }}>
+              <Select options={dateOptions.map(([value, label]) => ({ value, label }))} />
+            </Form.Item>
+          </Space>
+          <Space style={{ width: "100%" }} size="large">
+            <Form.Item name="in_wechat_browsing" label="微信内直接打开" valuePropName="checked">
+              <Switch checkedChildren="开启" unCheckedChildren="引导到浏览器" />
+            </Form.Item>
+            <Form.Item name="enabled" label="启用绑定" valuePropName="checked">
+              <Switch />
+            </Form.Item>
+          </Space>
+        </Form>
+      </Modal>
+
+      <Modal
+        title="测试链接"
+        open={!!testResult}
+        onCancel={() => setTestResult(null)}
+        footer={<Button onClick={() => setTestResult(null)}>关闭</Button>}
+      >
+        {testResult ? (
+          <Space direction="vertical" style={{ width: "100%" }}>
+            <Text>该链接不发送公众号消息，仅用于验证配置。</Text>
+            <Input readOnly value={testResult.short_url} addonAfter={<Button type="text" size="small" icon={<CopyOutlined />} onClick={() => { void navigator.clipboard.writeText(testResult.short_url); message.success("已复制"); }} />} />
+            {testResult.code ? <Text>验证码：<Text strong copyable>{testResult.code}</Text></Text> : <Text type="secondary">服务号无需验证码，打开后完成微信授权。</Text>}
+          </Space>
+        ) : null}
+      </Modal>
+    </Space>
+  );
+}

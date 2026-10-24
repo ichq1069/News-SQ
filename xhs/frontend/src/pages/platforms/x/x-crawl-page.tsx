@@ -1,4 +1,4 @@
-import { proxiedMediaUrl } from "../../../lib/media";
+import { proxiedMediaUrl, thumbMediaUrl, thumbWidth } from "../../../lib/media";
 import { CloudDownloadOutlined, InfoCircleOutlined, ReloadOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import {
   Alert,
@@ -9,6 +9,7 @@ import {
   Input,
   message,
   Modal,
+  Pagination,
   Popconfirm,
   Progress,
   Select,
@@ -35,6 +36,8 @@ import type { PlatformAccount, XCrawlItem, XCrawlJob, XPreviewItem } from "../..
 
 const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
+const PREVIEW_CACHE_KEY = "x-preview-cache";
+const PREVIEW_PAGE_SIZE = 60;
 
 function errText(caught: unknown): string {
   if (axios.isAxiosError(caught)) {
@@ -74,6 +77,7 @@ export function XCrawlPage() {
   const [previewItems, setPreviewItems] = useState<XPreviewItem[]>([]);
   const [previewName, setPreviewName] = useState("");
   const [previewWork, setPreviewWork] = useState<XPreviewItem | null>(null);
+  const [previewPage, setPreviewPage] = useState(1);
   const [selectedUrls, setSelectedUrls] = useState<string[]>([]);
   const [jobs, setJobs] = useState<XCrawlJob[]>([]);
   const [jobsLoading, setJobsLoading] = useState(true);
@@ -110,6 +114,38 @@ export function XCrawlPage() {
     void loadAccounts();
     void loadJobs();
   }, [loadAccounts, loadJobs]);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(PREVIEW_CACHE_KEY);
+      if (!raw) return;
+      const cached = JSON.parse(raw) as {
+        accountId?: number;
+        username?: string;
+        items?: XPreviewItem[];
+        savedAt?: number;
+      };
+      if (!cached.savedAt || Date.now() - cached.savedAt > 6 * 60 * 60 * 1000) {
+        localStorage.removeItem(PREVIEW_CACHE_KEY);
+        return;
+      }
+      const items = Array.isArray(cached.items) ? cached.items.filter((item) => item.url) : [];
+      if (items.length === 0) return;
+      setPreviewItems(items);
+      setPreviewName(cached.username || "");
+      setUsername(cached.username || "");
+      if (cached.accountId) setAccountId(cached.accountId);
+      setSelectedUrls(items.map((item) => item.url));
+      setPreviewPage(1);
+    } catch {
+      localStorage.removeItem(PREVIEW_CACHE_KEY);
+    }
+  }, []);
+
+  const previewPageItems = useMemo(() => {
+    const start = (previewPage - 1) * PREVIEW_PAGE_SIZE;
+    return previewItems.slice(start, start + PREVIEW_PAGE_SIZE);
+  }, [previewItems, previewPage]);
 
   const previewUrls = useMemo(
     () => previewItems.map((item) => item.url).filter(Boolean),
@@ -152,6 +188,15 @@ export function XCrawlPage() {
       setPreviewItems(items);
       setPreviewName(result.username);
       setSelectedUrls(items.map((item) => item.url).filter(Boolean));
+      setPreviewPage(1);
+      try {
+        localStorage.setItem(
+          PREVIEW_CACHE_KEY,
+          JSON.stringify({ accountId, username: result.username, items, savedAt: Date.now() }),
+        );
+      } catch {
+        // 缓存失败不影响预览
+      }
       if (result.total === 0) {
         message.info(
           result.duplicates
@@ -196,6 +241,8 @@ export function XCrawlPage() {
       setPreviewItems([]);
       setSelectedUrls([]);
       setUrlsText("");
+      setPreviewPage(1);
+      localStorage.removeItem(PREVIEW_CACHE_KEY);
       await loadJobs();
     } catch (caught) {
       message.error(errText(caught));
@@ -322,9 +369,9 @@ export function XCrawlPage() {
               </Popconfirm>
             </>
           )}
-          {record.failed > 0 && record.status !== "running" && record.status !== "pending" && (
+          {record.status !== "running" && record.status !== "pending" && (record.status === "failed" || record.failed > 0) && (
             <Button size="small" icon={<ReloadOutlined />} onClick={() => void handleRetry(record.id)}>
-              重试失败
+              {record.failed > 0 ? "重试失败" : "重试"}
             </Button>
           )}
         </Space>
@@ -388,7 +435,7 @@ export function XCrawlPage() {
                   indeterminate={selectedUrls.length > 0 && selectedUrls.length < previewUrls.length}
                   onChange={(event) => setSelectedUrls(event.target.checked ? previewUrls : [])}
                 >
-                  全选
+                  全选（{previewUrls.length}）
                 </Checkbox>
                 <Button type="primary" loading={submitting} disabled={selectedUrls.length === 0} onClick={() => void handleSubmitSelected()}>
                   采集选中（{selectedUrls.length}）
@@ -400,12 +447,12 @@ export function XCrawlPage() {
                   display: "grid",
                   gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))",
                   gap: 12,
-                  maxHeight: 460,
+                  maxHeight: 520,
                   overflowY: "auto",
                   paddingRight: 4,
                 }}
               >
-                {previewItems.map((item) => {
+                {previewPageItems.map((item) => {
                   const selected = selectedUrls.includes(item.url);
                   return (
                     <Card
@@ -421,7 +468,8 @@ export function XCrawlPage() {
                       cover={
                         item.cover_url ? (
                           <img
-                            src={proxiedMediaUrl(item.cover_url, "x")}
+                            src={thumbMediaUrl(item.cover_url, "x", thumbWidth("cover"))}
+                            onError={(e) => { const el = e.currentTarget; if (el.dataset.originTried !== "1") { el.dataset.originTried = "1"; el.src = proxiedMediaUrl(item.cover_url, "x"); } }}
                             alt={item.title || item.work_id}
                             loading="lazy"
                             referrerPolicy="no-referrer"
@@ -479,6 +527,18 @@ export function XCrawlPage() {
                   );
                 })}
               </div>
+              {previewItems.length > PREVIEW_PAGE_SIZE && (
+                <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
+                  <Pagination
+                    size="small"
+                    current={previewPage}
+                    pageSize={PREVIEW_PAGE_SIZE}
+                    total={previewItems.length}
+                    showSizeChanger={false}
+                    onChange={(page) => setPreviewPage(page)}
+                  />
+                </div>
+              )}
             </Card>
           )}
 

@@ -12,6 +12,8 @@ import { createReviewNotification } from '../utils/reviewNotify.js'
 import { attachCoverFallback, attachCoverFallbackOne } from '../utils/cover.js'
 import { Config } from '../models/Config.js'
 import { normalizeHost, normalizeSlug } from '../utils/domain.js'
+import { createAlbumSession, resolveAlbumSession } from '../services/albumSession.js'
+import { buildAlbumCutoff, cutoffLabel } from '../utils/albumCutoff.js'
 
 const router = express.Router()
 
@@ -42,6 +44,15 @@ const recordUnlockFail = (key) => {
 // 相册访问授权：public 直通；restricted 走相册主/白名单/访问凭证；private 仅相册主
 // 管理员在后台需要预览任意相册，因此授予全量访问权限
 const authorizeAlbumAccess = async (album, req) => {
+  const accessToken = req.header('x-album-access-token')
+  if (accessToken) {
+    try {
+      const session = await resolveAlbumSession(album._id, accessToken)
+      if (session) return { ok: true, session }
+    } catch (error) {
+      console.error('相册会话校验失败:', error.message)
+    }
+  }
   if (album.permission === 'public') return { ok: true }
   const userId = req.user?._id
   if (userId && req.user.role === 'admin') return { ok: true }
@@ -51,7 +62,7 @@ const authorizeAlbumAccess = async (album, req) => {
     return { ok: false, status: 404, payload: { error: '相册不存在或不是公开相册' } }
   }
   if (userId && album.whitelist.some(id => String(id) === String(userId))) return { ok: true }
-  const token = req.header('x-album-access-token')
+  const token = accessToken
   if (token) {
     try {
       const payload = jwt.verify(token, process.env.JWT_SECRET)
@@ -93,11 +104,15 @@ router.post('/users/:userId', async (req, res) => {
 // 相册主域名 + 后缀 → 相册：供前端在独立域名下只展示该相册分享页
 router.get('/albums/by-domain', async (req, res) => {
   try {
-    const config = await Config.findOne().select('site.albumDomain').lean()
-    const baseDomain = normalizeHost(config?.site?.albumDomain)
-    if (!baseDomain) return res.status(404).json({ error: '后台尚未配置相册主域名' })
+    const config = await Config.findOne().select('site.albumDomain site.albumDomains').lean()
+    const primary = normalizeHost(config?.site?.albumDomain)
+    const aliases = (config?.site?.albumDomains || [])
+      .map(item => normalizeHost(item))
+      .filter(Boolean)
+    const allowed = new Set([primary, ...aliases].filter(Boolean))
+    if (!allowed.size) return res.status(404).json({ error: '后台尚未配置相册主域名' })
     const host = normalizeHost(req.query.domain || req.hostname)
-    if (!host || host !== baseDomain) {
+    if (!host || !allowed.has(host)) {
       return res.status(404).json({ error: '该域名不是相册主域名' })
     }
     const slug = normalizeSlug(req.query.slug)
@@ -114,7 +129,7 @@ router.get('/albums/by-domain', async (req, res) => {
         permission: album.permission,
         owner: album.user?.username || '',
         slug: album.domainSlug,
-        baseDomain
+        baseDomain: host
       }
     })
   } catch (error) {
@@ -212,6 +227,32 @@ router.post('/albums', async (req, res) => {
     const total = aggregated.total[0]?.count || 0
     await attachCoverFallback(albums)
     res.json({ albums, total })
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
+// 公众号专属链接：用入口令牌交换短期相册会话，会话绑定相册与可见时间范围
+router.post('/albums/:albumId/session', async (req, res) => {
+  try {
+    const { albumId } = req.params
+    if (!mongoose.isValidObjectId(albumId)) {
+      return res.status(404).json({ error: '相册不存在' })
+    }
+    const album = await Album.findById(albumId).select('_id').lean()
+    if (!album) return res.status(404).json({ error: '相册不存在' })
+    const token = String((req.body || {}).token || '')
+    if (!token) return res.status(400).json({ error: '缺少访问令牌' })
+    let result
+    try {
+      result = await createAlbumSession({ albumId, token, req })
+    } catch (error) {
+      if (error?.code === 11000) return res.status(410).json({ error: '该链接已使用，请回公众号重新获取' })
+      if (error?.name === 'TokenExpiredError') return res.status(410).json({ error: '访问令牌已过期，请回公众号重新获取' })
+      if (String(error?.message || '').includes('ALBUM_LINK_SECRET')) return res.status(503).json({ error: '相册链接密钥未配置' })
+      return res.status(error?.status || 403).json({ error: error?.message || '访问令牌无效' })
+    }
+    res.json(result)
   } catch (error) {
     res.status(500).json({ error: error.message })
   }
@@ -379,8 +420,9 @@ router.post('/albums/:albumId/images', async (req, res) => {
     }
     // 相册公开即分享授权，不再按图片 isPublic 过滤；待审/已拒绝图片在公开读取侧统一隐藏
     const mediaFilter = mediaType === 'all' ? {} : { mediaType }
+    const cutoffFilter = buildAlbumCutoff(access.session)
     // aggregate 不做类型转换，album 需显式转 ObjectId，否则匹配不到
-    const query = { album: new mongoose.Types.ObjectId(albumId), ...mediaFilter, status: { $nin: ['pending', 'rejected'] } }
+    const query = { album: new mongoose.Types.ObjectId(albumId), ...mediaFilter, status: { $nin: ['pending', 'rejected'] }, ...cutoffFilter }
     // capturedAt 缺失时回退 createdAt 排序，与需求的回退语义一致
     const sortSpec = { _sortTime: sortDir }
     const images = await Image.aggregate([
@@ -401,16 +443,22 @@ router.post('/albums/:albumId/images', async (req, res) => {
     let stats = null
     if (pageMath === 1) {
       const [photos, videos] = await Promise.all([
-        Image.countDocuments({ album: albumId, mediaType: 'image', status: { $nin: ['pending', 'rejected'] } }),
-        Image.countDocuments({ album: albumId, mediaType: 'video', status: { $nin: ['pending', 'rejected'] } })
+        Image.countDocuments({ album: albumId, mediaType: 'image', status: { $nin: ['pending', 'rejected'] }, ...cutoffFilter }),
+        Image.countDocuments({ album: albumId, mediaType: 'video', status: { $nin: ['pending', 'rejected'] }, ...cutoffFilter })
       ])
       stats = { photos, videos, followers: album.followerCount || 0, viewCount: album.viewCount || 0 }
     }
     // 分享响应不暴露访问密码哈希与白名单成员
-    await attachCoverFallbackOne(album)
+    if (access.session) {
+      const cover = await Image.findOne({ album: new mongoose.Types.ObjectId(albumId), mediaType: { $ne: 'video' }, status: { $nin: ['pending', 'rejected'] }, ...cutoffFilter }).sort({ createdAt: -1 }).select('thumb url').lean()
+      album.coverFallback = cover ? { _id: cover._id, thumb: cover.thumb, url: cover.url } : null
+      album.coverImage = null
+    } else {
+      await attachCoverFallbackOne(album)
+    }
     const { accessPassword, whitelist, ...albumPublic } = album.toObject()
     const viewerIsOwner = !!req.user && String(album.user?._id ?? album.user) === String(req.user._id)
-    res.json({ images, total, album: albumPublic, stats, viewerIsOwner })
+    res.json({ images, total, album: albumPublic, stats, viewerIsOwner, cutoff: access.session?.cutoff || null, dateMode: access.session?.dateMode || '', dayStart: access.session?.dayStart || null, dayEnd: access.session?.dayEnd || null, cutoffLabel: cutoffLabel(access.session) })
   } catch (error) {
     res.status(500).json({ error: error.message })
   }
@@ -450,7 +498,8 @@ router.post('/albums/:albumId/notes', async (req, res) => {
     if (!access.ok) {
       return res.status(access.status).json(access.payload)
     }
-    const query = { album: new mongoose.Types.ObjectId(albumId), remarks: { $exists: true, $nin: ['', null] }, status: { $nin: ['pending', 'rejected'] } }
+    const cutoffFilter = buildAlbumCutoff(access.session)
+    const query = { album: new mongoose.Types.ObjectId(albumId), remarks: { $exists: true, $nin: ['', null] }, status: { $nin: ['pending', 'rejected'] }, ...cutoffFilter }
     const notes = await Image.aggregate([
       { $match: query },
       { $addFields: { _sortTime: { $ifNull: [`$${sortField}`, '$createdAt'] } } },
@@ -469,15 +518,21 @@ router.post('/albums/:albumId/notes', async (req, res) => {
     let stats = null
     if (pageMath === 1) {
       const [photos, videos] = await Promise.all([
-        Image.countDocuments({ album: albumId, mediaType: 'image', status: { $nin: ['pending', 'rejected'] } }),
-        Image.countDocuments({ album: albumId, mediaType: 'video', status: { $nin: ['pending', 'rejected'] } })
+        Image.countDocuments({ album: albumId, mediaType: 'image', status: { $nin: ['pending', 'rejected'] }, ...cutoffFilter }),
+        Image.countDocuments({ album: albumId, mediaType: 'video', status: { $nin: ['pending', 'rejected'] }, ...cutoffFilter })
       ])
       stats = { photos, videos, followers: album.followerCount || 0, viewCount: album.viewCount || 0 }
     }
-    await attachCoverFallbackOne(album)
+    if (access.session) {
+      const cover = await Image.findOne({ album: new mongoose.Types.ObjectId(albumId), mediaType: { $ne: 'video' }, status: { $nin: ['pending', 'rejected'] }, ...cutoffFilter }).sort({ createdAt: -1 }).select('thumb url').lean()
+      album.coverFallback = cover ? { _id: cover._id, thumb: cover.thumb, url: cover.url } : null
+      album.coverImage = null
+    } else {
+      await attachCoverFallbackOne(album)
+    }
     const { accessPassword, whitelist, ...albumPublic } = album.toObject()
     const viewerIsOwner = !!req.user && String(album.user?._id ?? album.user) === String(req.user._id)
-    res.json({ notes, total, album: albumPublic, stats, viewerIsOwner })
+    res.json({ notes, total, album: albumPublic, stats, viewerIsOwner, cutoff: access.session?.cutoff || null, dateMode: access.session?.dateMode || '', dayStart: access.session?.dayStart || null, dayEnd: access.session?.dayEnd || null, cutoffLabel: cutoffLabel(access.session) })
   } catch (error) {
     res.status(500).json({ error: error.message })
   }

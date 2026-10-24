@@ -32,6 +32,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +49,7 @@ import coil.imageLoader
 import com.shequn.quicksave.AppContainer
 import com.shequn.quicksave.BuildConfig
 import com.shequn.quicksave.FloatingIconService
-import com.shequn.quicksave.data.API_BASE_URL
+import com.shequn.quicksave.data.ApiHost
 import com.shequn.quicksave.data.StbAlbum
 import com.shequn.quicksave.ui.components.AppBackground
 import com.shequn.quicksave.ui.components.StbAlbumPickerDialog
@@ -59,6 +60,9 @@ import com.shequn.quicksave.ui.theme.Panel
 import com.shequn.quicksave.ui.theme.PrimaryBlue
 import com.shequn.quicksave.ui.theme.TextMuted
 import com.shequn.quicksave.ui.theme.TextPrimary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ConfigRoute(container: AppContainer, onBack: () -> Unit) {
@@ -95,6 +99,10 @@ private fun ConfigScreen(
     var pendingEnable by remember { mutableStateOf(false) }
     var cacheBytes by remember { mutableStateOf(configCacheSize(context)) }
     var confirmClearCache by remember { mutableStateOf(false) }
+    var activeHost by remember { mutableStateOf(ApiHost.activeHost()) }
+    var autoLine by remember { mutableStateOf(ApiHost.isAuto()) }
+    var probing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     val overlayLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -142,10 +150,83 @@ private fun ConfigScreen(
                             .clipCard()
                             .padding(horizontal = 16.dp, vertical = 6.dp),
                     ) {
-                        ConfigInfoRow("服务地址", API_BASE_URL.removePrefix("https://").removeSuffix("/"))
+                        ConfigInfoRow("当前线路", activeHost)
                         ConfigInfoRow("App 版本", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                         ConfigInfoRow("内容同步", "与网页工作台共用内容库")
                         ConfigInfoRow("支持平台", "小红书 / 抖音 / 微博 / X / Instagram", last = true)
+                    }
+                }
+
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clipCard()
+                            .padding(16.dp),
+                    ) {
+                        Text("服务线路", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                        Text(
+                            text = if (autoLine) "自动选择：启动与重新测速时选择延迟最低的线路" else "已手动锁定，不再自动切换",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                        Row(
+                            modifier = Modifier.padding(top = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    ApiHost.setAuto()
+                                    autoLine = true
+                                    activeHost = ApiHost.activeHost()
+                                    probing = true
+                                    scope.launch {
+                                        val best = withContext(Dispatchers.IO) { ApiHost.probeBlocking() }
+                                        probing = false
+                                        best?.let { activeHost = it }
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    if (autoLine) AccentMint.copy(alpha = 0.6f) else Line,
+                                ),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = if (autoLine) AccentMint else TextPrimary,
+                                ),
+                            ) {
+                                Text(if (probing && autoLine) "测速中" else "自动", style = MaterialTheme.typography.labelLarge)
+                            }
+                            ApiHost.options.forEach { host ->
+                                OutlinedButton(
+                                    onClick = {
+                                        ApiHost.setManual(host)
+                                        autoLine = false
+                                        activeHost = host
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        if (!autoLine && activeHost == host) AccentMint.copy(alpha = 0.6f) else Line,
+                                    ),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = if (!autoLine && activeHost == host) AccentMint else TextPrimary,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = if (host.contains("dhso")) "国内" else "国际",
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = activeHost,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
                     }
                 }
 

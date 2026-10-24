@@ -70,6 +70,7 @@ import com.shequn.quicksave.ui.components.AppBackground
 import com.shequn.quicksave.ui.components.CenterLoading
 import com.shequn.quicksave.ui.components.EmptyState
 import com.shequn.quicksave.ui.components.NetworkImage
+import com.shequn.quicksave.data.ThumbKind
 import com.shequn.quicksave.ui.components.PlatformBadge
 import com.shequn.quicksave.ui.components.resolveMediaUrl
 import kotlinx.coroutines.launch
@@ -472,6 +473,7 @@ private fun NoteDetailContent(
                             NetworkImage(
                                 url = images.first(),
                                 contentDescription = note.title,
+                                kind = ThumbKind.Detail,
                                 modifier = Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop,
                             )
@@ -510,6 +512,7 @@ private fun NoteDetailContent(
                                         NetworkImage(
                                             url = url,
                                             contentDescription = note.title,
+                                            kind = ThumbKind.Cover,
                                             modifier = Modifier.fillMaxSize(),
                                             contentScale = ContentScale.Crop,
                                         )
@@ -873,6 +876,7 @@ private fun NoteVideoPlayer(
                 NetworkImage(
                     url = poster,
                     contentDescription = label,
+                    kind = ThumbKind.Cover,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

@@ -134,6 +134,31 @@ class QuickSaveRepository(
         return response
     }
 
+    suspend fun wechatAccounts(): List<WechatAccount> = api.wechatAccounts().items
+
+    suspend fun wechatDrafts(accountId: Long? = null, page: Int = 1, pageSize: Int = 30): WechatDraftPage =
+        api.wechatDrafts(accountId, page, pageSize)
+
+    suspend fun createWechatDraft(
+        accountId: Long,
+        noteIds: List<Long>,
+        articleType: String,
+        limit: Int,
+    ): WechatDraft = api.createWechatDraft(
+        CreateWechatDraftRequest(
+            accountId = accountId,
+            noteIds = noteIds,
+            articleType = articleType,
+            limit = limit,
+        ),
+    )
+
+    suspend fun submitWechatDraft(draftId: Long): WechatDraft = api.submitWechatDraft(draftId)
+
+    suspend fun deleteWechatDraft(draftId: Long) {
+        api.deleteWechatDraft(draftId)
+    }
+
     suspend fun jobs(platform: String, page: Int = 1, pageSize: Int = 20): Page<CrawlJob> =
         api.jobs(platform, page, pageSize)
 

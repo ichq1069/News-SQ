@@ -20,6 +20,7 @@ import { XhsKeywordCollectPage } from "./keyword-collect-page";
 
 import { fetchAccounts, fetchSavedNoteIds, fetchXhsNoteComments, fetchXhsNoteDetail, saveXhsNotesToLibrary, searchXhsNotes } from "../../../lib/api";
 import type { NoteComment, PlatformAccount, XhsSearchNote, XhsSearchOptions } from "../../../types";
+import { thumbMediaUrl, thumbWidth } from "../../../lib/media";
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -255,7 +256,7 @@ function XhsDiscoverySearchPane() {
                       cover={
                         <div style={{ position: "relative", background: "#262626" }}>
                           {coverUrl
-                            ? <img src={coverUrl} alt={note.title || "封面"} referrerPolicy="no-referrer" style={{ width: "100%", aspectRatio: "1/1", objectFit: "cover", display: "block" }} />
+                            ? <img src={thumbMediaUrl(coverUrl, "", thumbWidth("cover"))} alt={note.title || "封面"} referrerPolicy="no-referrer" loading="lazy" onError={(e) => { const el = e.currentTarget; if (el.dataset.originTried !== "1") { el.dataset.originTried = "1"; el.src = coverUrl; } }} style={{ width: "100%", aspectRatio: "1/1", objectFit: "cover", display: "block" }} />
                             : <div style={{ width: "100%", aspectRatio: "1/1", display: "flex", alignItems: "center", justifyContent: "center", color: "rgba(255,255,255,.2)", fontSize: 28 }}><PictureOutlined /></div>}
                           <Tag color={kind === "视频" ? "purple" : "blue"} style={{ position: "absolute", top: 8, left: 8 }} icon={kind === "视频" ? <PlayCircleOutlined /> : <PictureOutlined />}>{kind}</Tag>
                         </div>
@@ -313,7 +314,7 @@ function XhsDiscoverySearchPane() {
             {selVideoUrl && getNoteKindLabel(selectedNote) === "视频" ? (
               <div style={{ marginBottom: 16 }}>
                 <div style={{ position: "relative", background: "#262626", borderRadius: 8, overflow: "hidden" }}>
-                  {selImgUrls.length ? <img src={selImgUrls[0]} alt="视频封面" referrerPolicy="no-referrer" style={{ width: "100%", maxHeight: 400, objectFit: "contain", display: "block" }} /> : <div style={{ height: 200, display: "flex", alignItems: "center", justifyContent: "center" }}><PlayCircleOutlined style={{ fontSize: 40, color: "rgba(255,255,255,.3)" }} /></div>}
+                  {selImgUrls.length ? <img src={thumbMediaUrl(selImgUrls[0], "", thumbWidth("detail"))} onError={(e) => { const el = e.currentTarget; if (el.dataset.originTried !== "1") { el.dataset.originTried = "1"; el.src = selImgUrls[0]; } }} alt="视频封面" referrerPolicy="no-referrer" style={{ width: "100%", maxHeight: 400, objectFit: "contain", display: "block" }} /> : <div style={{ height: 200, display: "flex", alignItems: "center", justifyContent: "center" }}><PlayCircleOutlined style={{ fontSize: 40, color: "rgba(255,255,255,.3)" }} /></div>}
                   <Tag color="purple" style={{ position: "absolute", top: 8, left: 8 }}><PlayCircleOutlined /> 视频封面</Tag>
                 </div>
                 <Button type="primary" icon={<LinkOutlined />} href={selVideoUrl} target="_blank" rel="noreferrer" style={{ marginTop: 8 }} block>打开视频</Button>
@@ -321,7 +322,7 @@ function XhsDiscoverySearchPane() {
             ) : selImgUrls.length ? (
               <div style={{ marginBottom: 16 }}>
                 <div style={{ position: "relative", background: "#262626", borderRadius: 8, overflow: "hidden", textAlign: "center" }}>
-                  <img src={selImgUrls[selMediaIdx]} alt="笔记图片" referrerPolicy="no-referrer" style={{ maxWidth: "100%", maxHeight: 400, objectFit: "contain" }} />
+                  <img src={thumbMediaUrl(selImgUrls[selMediaIdx], "", thumbWidth("detail"))} onError={(e) => { const el = e.currentTarget; if (el.dataset.originTried !== "1") { el.dataset.originTried = "1"; el.src = selImgUrls[selMediaIdx]; } }} alt="笔记图片" referrerPolicy="no-referrer" style={{ maxWidth: "100%", maxHeight: 400, objectFit: "contain" }} />
                   {selImgUrls.length > 1 && (
                     <>
                       <Button shape="circle" icon={<LeftOutlined />} size="small" style={{ position: "absolute", left: 8, top: "50%", transform: "translateY(-50%)" }} onClick={() => setDetailMediaIndex((c) => (c - 1 + selImgUrls.length) % selImgUrls.length)} />
@@ -334,7 +335,7 @@ function XhsDiscoverySearchPane() {
                   <Space size={4} style={{ marginTop: 8, overflowX: "auto" }}>
                     {selImgUrls.map((url, i) => (
                       <div key={url} onClick={() => setDetailMediaIndex(i)} style={{ width: 48, height: 48, borderRadius: 4, overflow: "hidden", cursor: "pointer", border: i === selMediaIdx ? "2px solid #1668dc" : "2px solid transparent", flexShrink: 0 }}>
-                        <img src={url} alt="" referrerPolicy="no-referrer" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                        <img src={thumbMediaUrl(url, "", thumbWidth("small"))} alt="" referrerPolicy="no-referrer" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                       </div>
                     ))}
                   </Space>

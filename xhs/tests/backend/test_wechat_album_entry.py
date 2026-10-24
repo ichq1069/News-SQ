@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from backend.app.api.wechat import album_router
+from backend.app.core.database import Base, get_db
+from backend.app.models import WechatAccount, WechatAlbumBinding
+from backend.app.services.wechat import album_links as links
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("ALBUM_LINK_SECRET", "test-secret-0123456789abcdef")
+    monkeypatch.setenv("SQ_PUBLIC_BASE", "https://sq.example.com")
+    monkeypatch.setenv("STB_PUBLIC_URL", "https://album.example.com")
+    engine = create_engine(f"sqlite:///{tmp_path / 'entry.db'}")
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    session = Session()
+    app = FastAPI()
+    app.include_router(album_router.router, prefix="/api")
+
+    def override_db():
+        yield session
+
+    app.dependency_overrides[get_db] = override_db
+    yield TestClient(app, follow_redirects=False), session
+    session.close()
+
+
+def _account(session, account_type="service"):
+    account = WechatAccount(user_id=1, name="号", app_id=f"wx-{account_type}", app_secret_enc="x", account_type=account_type)
+    session.add(account)
+    session.commit()
+    session.refresh(account)
+    return account
+
+
+def test_daily_public_entry_redirects_to_album(client):
+    http, session = client
+    account = _account(session)
+    binding = WechatAlbumBinding(
+        account_id=account.id, album_id="670f0b6f0f0f0f0f0f0f0f0f", album_name="公开",
+        keyword="公开", link_mode="daily_public", date_mode="before_today_keep",
+    )
+    session.add(binding)
+    session.commit()
+    session.refresh(binding)
+    _link, token, code = links.issue_link(session, binding)
+    assert code == ""
+    response = http.get(f"/api/wechat/album-entry/{token}")
+    assert response.status_code == 302
+    assert "album.example.com/a/" in response.headers["location"]
+    assert "t=" in response.headers["location"]
+    assert "wx_album_viewer" in response.headers.get("set-cookie", "")
+
+
+def test_subscription_code_page_and_submit(client):
+    http, session = client
+    account = _account(session, "subscription")
+    binding = WechatAlbumBinding(
+        account_id=account.id, album_id="670f0b6f0f0f0f0f0f0f0f01", album_name="订阅",
+        keyword="订阅", link_mode="per_user_daily", date_mode="before_today_keep",
+    )
+    session.add(binding)
+    session.commit()
+    session.refresh(binding)
+    link, token, code = links.issue_link(session, binding, openid="openid-sub")
+    page = http.get(f"/api/wechat/album-entry/{token}")
+    assert page.status_code == 200
+    assert "输入验证码" in page.text
+    wrong = "000000" if code != "000000" else "111111"
+    bad = http.post(f"/api/wechat/album-entry/{token}/code", json={"code": wrong})
+    assert bad.status_code == 400
+    ok = http.post(f"/api/wechat/album-entry/{token}/code", json={"code": code})
+    assert ok.status_code == 200
+    assert "album.example.com" in ok.json()["redirect"]
+    session.refresh(link)
+    assert link.status == "consumed"
+    reused = http.post(f"/api/wechat/album-entry/{token}/code", json={"code": code})
+    assert reused.status_code in (400, 410)
+
+
+def test_unknown_short_token_returns_404(client):
+    http, _session = client
+    response = http.get("/api/wechat/album-entry/not-a-real-token")
+    assert response.status_code == 404
+    assert "链接不可用" in response.text

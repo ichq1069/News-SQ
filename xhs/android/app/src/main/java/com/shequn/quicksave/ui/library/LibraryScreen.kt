@@ -63,6 +63,7 @@ import com.shequn.quicksave.ui.components.AppBackground
 import com.shequn.quicksave.ui.components.CenterLoading
 import com.shequn.quicksave.ui.components.EmptyState
 import com.shequn.quicksave.ui.components.NetworkImage
+import com.shequn.quicksave.data.ThumbKind
 import com.shequn.quicksave.ui.components.PlatformBadge
 import com.shequn.quicksave.ui.containerFactory
 import com.shequn.quicksave.ui.theme.AccentMint
@@ -406,6 +407,7 @@ private fun NoteCard(note: SavedNote, onClick: () -> Unit) {
         NetworkImage(
             url = note.coverUrl,
             contentDescription = note.title,
+            kind = ThumbKind.Small,
             modifier = Modifier
                 .width(78.dp)
                 .height(104.dp)

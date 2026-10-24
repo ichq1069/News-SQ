@@ -5,13 +5,13 @@ import hashlib
 import io
 import json
 import os
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 from pathlib import Path
 from typing import Any, Literal, Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile, status
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from loguru import logger
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select, update
@@ -27,7 +27,7 @@ import time
 
 from backend.app.core.config import get_settings
 from backend.app.core.database import get_db
-from backend.app.core.signed_url import sign_media_url
+from backend.app.core.signed_url import sign_media_url, verify_media_sig
 from backend.app.core.deps import get_current_user
 from backend.app.core.time import shanghai_now
 from backend.app.core.security import decrypt_text
@@ -184,6 +184,7 @@ def _asset_display_url(asset: NoteAsset) -> str:
 
 def _serialize_note(db: Session, note: Note, assets: list[NoteAsset] | None = None) -> dict:
     assets = _get_note_assets(db, note) if assets is None else assets
+    assets = [asset for asset in assets if asset.private_at is None]
     image_assets = [asset for asset in assets if asset.asset_type == "image"]
     video_assets = [asset for asset in assets if asset.asset_type == "video"]
     asset_urls = [_asset_display_url(asset) for asset in assets if asset.url or asset.local_path]
@@ -989,6 +990,7 @@ class BatchDeleteAssetsRequest(BaseModel):
 
 _THUMB_HOST_SUFFIXES = (
     "wo58.cn",
+    "dhso.top",
     "xhscdn.com",
     "weibocdn.com",
     "sinaimg.cn",
@@ -1030,22 +1032,57 @@ def _thumb_referer(host: str) -> str:
     return ""
 
 
-@router.get("/assets/thumb")
-def asset_thumb(url: str = Query(..., max_length=2048), w: int = Query(720, ge=96, le=1600)):
-    """Generate and cache a small JPEG for remote image assets."""
-    from PIL import Image, ImageOps
-
-    if not _thumb_allowed(url):
-        raise HTTPException(status_code=400, detail="unsupported thumb host")
+def _read_local_media(url: str) -> bytes | None:
     parsed = urlsplit(url)
-    cache_dir = _thumb_dir()
-    key = hashlib.sha256(f"{url}|{w}".encode("utf-8")).hexdigest()
-    target = cache_dir / f"{key}.jpg"
-    if target.exists() and target.stat().st_size > 0:
-        return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000"})
+    if parsed.scheme:
+        return None
+    prefix = "/api/files/media/"
+    if not parsed.path.startswith(prefix):
+        return None
+    name = unquote(parsed.path[len(prefix):])
+    if not name or Path(name).name != name or ".." in name:
+        raise HTTPException(status_code=400, detail="invalid media path")
+    params = parse_qs(parsed.query)
+    try:
+        exp = int((params.get("exp") or ["0"])[0])
+    except ValueError:
+        exp = 0
+    sig = (params.get("sig") or [""])[0]
+    if not verify_media_sig(name, exp, sig):
+        raise HTTPException(status_code=403, detail="invalid media signature")
+    path = Path(get_settings().storage_dir) / "media" / name
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="media not found")
+    if path.stat().st_size > 30 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="media too large")
+    return path.read_bytes()
 
-    import urllib.request
 
+_media_session_local = threading.local()
+
+
+def _media_session():
+    """按线程复用 HTTP 连接，避免每条缩略图都重新做 TLS 握手。"""
+    import requests
+
+    session = getattr(_media_session_local, "session", None)
+    if session is None:
+        session = requests.Session()
+        adapter = requests.adapters.HTTPAdapter(
+            pool_connections=32,
+            pool_maxsize=32,
+            pool_block=False,
+        )
+        session.mount("http://", adapter)
+        session.mount("https://", adapter)
+        _media_session_local.session = session
+    return session
+
+
+def _fetch_remote_media(url: str, platform: str) -> bytes:
+    from backend.app.api.media_proxy import _proxy_for
+
+    parsed = urlsplit(url)
     host = (parsed.hostname or "").lower()
     headers = {
         "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36",
@@ -1054,24 +1091,121 @@ def asset_thumb(url: str = Query(..., max_length=2048), w: int = Query(720, ge=9
     referer = _thumb_referer(host)
     if referer:
         headers["Referer"] = referer
-    try:
-        request = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(request, timeout=20) as response:
-            data = response.read(30 * 1024 * 1024 + 1)
-        if len(data) > 30 * 1024 * 1024:
+    with _media_session().get(
+        url,
+        timeout=(8, 20),
+        headers=headers,
+        proxies=_proxy_for(platform),
+        allow_redirects=True,
+        stream=True,
+    ) as response:
+        if response.status_code >= 400:
+            raise ValueError(f"upstream {response.status_code}")
+        declared = int(response.headers.get("content-length") or 0)
+        if declared > 30 * 1024 * 1024:
             raise ValueError("image too large")
+        buffer = bytearray()
+        for chunk in response.iter_content(chunk_size=64 * 1024):
+            if not chunk:
+                continue
+            buffer.extend(chunk)
+            if len(buffer) > 30 * 1024 * 1024:
+                raise ValueError("image too large")
+    return bytes(buffer)
+
+
+@router.get("/thumb-settings")
+def public_thumb_settings():
+    """展示缩略图设置，供前端按配置宽度请求压缩图。"""
+    from backend.app.services.thumb_settings import load_thumb_settings
+
+    settings = load_thumb_settings()
+    return {
+        "enabled": settings.get("enabled", True),
+        "smallWidth": settings.get("smallWidth"),
+        "selectWidth": settings.get("selectWidth"),
+        "listWidth": settings.get("listWidth"),
+        "coverWidth": settings.get("coverWidth"),
+        "detailWidth": settings.get("detailWidth"),
+        "largeWidth": settings.get("largeWidth"),
+    }
+
+
+def _ensure_thumb(url: str, width: int, quality: int, platform: str) -> Path:
+    local = _read_local_media(url)
+    if local is None and not _thumb_allowed(url):
+        raise HTTPException(status_code=400, detail="unsupported thumb host")
+    cache_dir = _thumb_dir()
+    key = hashlib.sha256(f"{url}|{width}|q{quality}|v3".encode("utf-8")).hexdigest()
+    target = cache_dir / f"{key}.jpg"
+    if target.exists() and target.stat().st_size > 0:
+        return target
+
+    from PIL import Image, ImageOps
+
+    try:
+        data = local if local is not None else _fetch_remote_media(url, platform)
         image = Image.open(io.BytesIO(data))
         image = ImageOps.exif_transpose(image)
-        image.thumbnail((w, w), Image.LANCZOS)
+        image.thumbnail((width, width), Image.LANCZOS)
         if image.mode not in ("RGB", "L"):
-            image = image.convert("RGB")
+            background = Image.new("RGB", image.size, (255, 255, 255))
+            rgba = image.convert("RGBA")
+            background.paste(rgba, mask=rgba.getchannel("A"))
+            image = background
         tmp = target.with_suffix(".tmp")
-        image.save(tmp, format="JPEG", quality=82, optimize=True)
+        image.save(tmp, format="JPEG", quality=quality, optimize=True, progressive=True)
         tmp.replace(target)
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.warning(f"thumb failed: {exc}")
         raise HTTPException(status_code=502, detail="thumb generation failed")
-    return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000"})
+    return target
+
+
+def warm_thumbs(urls: list[str], width: int | None = None, platform: str = "x", workers: int = 6) -> None:
+    """后台预生成封面缩略图，避免列表页首屏同时等待远程拉图。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from backend.app.services.thumb_settings import load_thumb_settings
+
+    settings = load_thumb_settings()
+    if not settings.get("enabled", True):
+        return
+    target_width = int(width or settings.get("coverWidth") or 640)
+    target_width = max(96, min(1600, target_width))
+    quality = max(50, min(85, int(settings.get("quality") or 80)))
+    unique = list(dict.fromkeys(url for url in urls if url))
+
+    def run(url: str) -> None:
+        try:
+            _ensure_thumb(url, target_width, quality, platform)
+        except Exception:
+            pass
+
+    with ThreadPoolExecutor(max_workers=max(1, min(8, workers))) as pool:
+        list(pool.map(run, unique[:600]))
+
+
+@router.get("/assets/thumb")
+def asset_thumb(
+    url: str = Query(..., max_length=4096),
+    w: int | None = Query(None, ge=96, le=1600),
+    platform: str = Query("", max_length=16),
+):
+    """按展示位宽度生成并缓存缩略图，原图与数据库记录保持不变。"""
+    from backend.app.services.thumb_settings import load_thumb_settings
+
+    settings = load_thumb_settings()
+    if not settings.get("enabled", True):
+        return RedirectResponse(url=url, status_code=302)
+    width = int(w or settings.get("listWidth") or 480)
+    width = max(96, min(1600, width))
+    quality = int(settings.get("quality") or 80)
+    quality = max(50, min(85, quality))
+    target = _ensure_thumb(url, width, quality, platform)
+    return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 @router.get("/assets/video-thumb")
@@ -1289,6 +1423,68 @@ def _first_content_line(value: str, limit: int = 80) -> str:
         if text:
             return text[:limit]
     return ""
+
+
+class AssetPrivateRequest(BaseModel):
+    private: bool = True
+
+
+@router.get("/private-assets")
+def list_private_assets(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(60, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """私密库：仅作者可见的资产，默认不进入内容库列表。"""
+    base = (
+        select(NoteAsset, Note)
+        .join(Note, Note.id == NoteAsset.note_id)
+        .where(
+            Note.user_id == current_user.id,
+            Note.deleted_at.is_(None),
+            NoteAsset.deleted_at.is_(None),
+            NoteAsset.private_at.is_not(None),
+        )
+    )
+    total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
+    rows = db.execute(
+        base.order_by(NoteAsset.private_at.desc(), NoteAsset.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    items = [
+        {
+            "id": asset.id,
+            "note_id": asset.note_id,
+            "asset_type": asset.asset_type,
+            "url": _asset_display_url(asset),
+            "note_title": note.title or _first_content_line(note.content or ""),
+            "private_at": asset.private_at.isoformat() if asset.private_at else None,
+            "telegram_synced": asset.telegram_synced_at is not None,
+        }
+        for asset, note in rows
+    ]
+    return {"total": total, "page": page, "page_size": page_size, "items": items}
+
+
+@router.post("/assets/{asset_id}/private")
+def set_asset_private(
+    asset_id: int,
+    payload: AssetPrivateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    asset = db.scalar(
+        select(NoteAsset)
+        .join(Note, Note.id == NoteAsset.note_id)
+        .where(NoteAsset.id == asset_id, Note.user_id == current_user.id)
+    )
+    if asset is None or asset.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
+    asset.private_at = shanghai_now() if payload.private else None
+    db.commit()
+    return {"id": asset.id, "private": asset.private_at is not None}
 
 
 @router.get("/{note_id}")
@@ -2432,7 +2628,7 @@ def stream_telegram_asset(
         raise HTTPException(status_code=404, detail=str(resolved.get("error") or "telegram source unavailable"))
     range_header = request.headers.get("range")
     headers = {"Range": range_header} if range_header else {}
-    upstream = requests.get(str(resolved["url"]), headers=headers, stream=True, timeout=60)
+    upstream = _media_session().get(str(resolved["url"]), headers=headers, stream=True, timeout=60)
     passthrough = {
         key: upstream.headers[key]
         for key in ("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges")

@@ -399,7 +399,7 @@
         <NFormItem v-if="modalType === 'edit' && editCover?.thumb" label="当前封面">
           <div class="web-create-row" style="align-items: center">
             <img
-              :src="resolveImageUrl(userStore.config?.site?.url as string, editCover.thumb)"
+              :src="displayImageUrl(userStore.config?.site?.url as string, editCover.thumb || editCover.url, thumbWidth('cover'))"
               class="cover-preview"
               alt="cover"
             />
@@ -550,7 +550,7 @@ import { useMessage, useDialog } from 'naive-ui';
 import type { AxiosRequestConfig } from 'axios';
 import axios from '@/stores/axios';
 import { formatDate, resolveImageUrl, copyText } from '@/stores/formatDate';
-import { encodeAlbumId } from '@/stores/url';
+import { displayImageUrl, encodeAlbumId, thumbWidth } from '@/stores/url';
 import { useUserStore } from '@/stores/user';
 import AlbumWebImport from '@/components/AlbumWebImport.vue';
 import qs from 'qs';
@@ -694,7 +694,7 @@ const columns = computed<DataTableColumns<AlbumRow>>(() => [
       const thumb = cover?.thumb;
       return thumb
         ? h('img', {
-            src: resolveImageUrl(userStore.config?.site?.url as string, thumb),
+            src: displayImageUrl(userStore.config?.site?.url as string, thumb, thumbWidth('small')),
             style: {
               width: '44px',
               height: '44px',
@@ -1231,7 +1231,7 @@ const albumImageColumns = computed<DataTableColumns<AlbumImageRow>>(() => [
     width: 80,
     render: row =>
       h('img', {
-        src: resolveImageUrl(userStore.config?.site?.url || '', row.thumb || row.url),
+        src: displayImageUrl(userStore.config?.site?.url || '', row.thumb || row.url, thumbWidth('small')),
         style: 'width:56px;height:56px;object-fit:cover;border-radius:4px;cursor:pointer;'
       })
   },
@@ -1558,7 +1558,7 @@ const confirmJoinDuplicate = (row: DuplicateRow) => {
 };
 
 const duplicateThumb = (row: DuplicateRow) =>
-  row.image ? resolveImageUrl(userStore.config?.site?.url || '', row.image.thumb || row.image.url || '') : '';
+  row.image ? displayImageUrl(userStore.config?.site?.url || '', row.image.thumb || row.image.url || '', thumbWidth('small')) : '';
 
 const duplicateColumns = computed<DataTableColumns<DuplicateRow>>(() => [
   {

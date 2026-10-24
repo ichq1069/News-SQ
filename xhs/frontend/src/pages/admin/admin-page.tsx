@@ -32,6 +32,7 @@ import {
 
 import { useAuth } from "../../hooks/use-auth";
 import { StbAlbumsPage } from "./stb-albums-page";
+import { ThumbSettingsPanel } from "./thumb-settings-panel";
 import {
   deleteAdminAsset,
   fetchAdminAssets,
@@ -42,6 +43,7 @@ import {
   fetchAdminUsers,
   updateAdminUserRole,
 } from "../../lib/api";
+import { thumbMediaUrl, thumbWidth } from "../../lib/media";
 import type {
   AdminAsset,
   AdminNote,
@@ -78,7 +80,7 @@ export function AdminPage() {
   const isAdmin = (auth.user?.role ?? "user") === "admin";
   const [searchParams] = useSearchParams();
   const rawTab = searchParams.get("tab") || "overview";
-  const tab = ["overview", "users", "notes", "assets", "albums"].includes(rawTab) ? rawTab : "overview";
+  const tab = ["overview", "users", "notes", "assets", "albums", "settings"].includes(rawTab) ? rawTab : "overview";
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -496,7 +498,7 @@ export function AdminPage() {
                       />
                     ) : (
                       <img
-                        src={asset.url}
+                        src={thumbMediaUrl(asset.url, "", thumbWidth("list"))}
                         alt={`asset-${asset.id}`}
                         style={{ width: "100%", height: 160, objectFit: "cover" }}
                       />
@@ -554,6 +556,7 @@ export function AdminPage() {
       {tab === "notes" && notesTab}
       {tab === "assets" && assetsTab}
       {tab === "albums" && <StbAlbumsPage />}
+      {tab === "settings" && <ThumbSettingsPanel />}
 
       <Drawer width={560} open={Boolean(userDetail)} onClose={() => setUserDetail(null)} title="用户详情">
         {userDetail && (
@@ -628,7 +631,7 @@ export function AdminPage() {
                         />
                       ) : (
                         <img
-                          src={asset.url}
+                          src={thumbMediaUrl(asset.url, "", thumbWidth("select"))}
                           alt={`note-asset-${asset.id}`}
                           style={{ width: "100%", height: 120, objectFit: "cover" }}
                         />

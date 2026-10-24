@@ -57,6 +57,7 @@ import type {
   NotesExportResponse,
   Paginated,
   PlatformAccount,
+  PrivateAsset,
   PlatformMeta,
   PlatformUser,
   PublishAsset,
@@ -98,6 +99,20 @@ import type {
   KeywordCollectTaskPayload,
   StbAlbumOption,
   QuickSaveResponse,
+  WechatAccount,
+  WechatAlbumBinding,
+  WechatAlbumLink,
+  WechatAlbumLinkEvent,
+  WechatAlbumStats,
+  WechatCallbackConfig,
+  WechatDraft,
+  WechatKeyword,
+  WechatMaterial,
+  WechatMessage,
+  WechatQrcode,
+  WechatPlatformImage,
+  WechatPublishRecord,
+  WechatStbImage,
 } from "../types";
 
 const http = axios.create({
@@ -347,6 +362,17 @@ export async function addNoteAsset(noteId: number, payload: { asset_type: string
 
 export async function deleteNoteAsset(noteId: number, assetId: number): Promise<void> {
   await http.delete(`/notes/${noteId}/assets/${assetId}`);
+}
+
+export async function setAssetPrivate(assetId: number, isPrivate: boolean): Promise<void> {
+  await http.post(`/notes/assets/${assetId}/private`, { private: isPrivate });
+}
+
+export async function fetchPrivateAssets(page = 1, pageSize = 60): Promise<Paginated<PrivateAsset>> {
+  const response = await http.get<Paginated<PrivateAsset>>("/notes/private-assets", {
+    params: { page, page_size: pageSize },
+  });
+  return response.data;
 }
 
 export async function reorderNoteAssets(noteId: number, assetIds: number[]): Promise<void> {
@@ -1555,7 +1581,8 @@ export type BrowserLoginInput =
   | { type: "mouse_up"; x: number; y: number; button?: string }
   | { type: "wheel"; delta_y: number }
   | { type: "text"; text: string }
-  | { type: "key"; key: string };
+  | { type: "key"; key: string }
+  | { type: "navigate"; url: string };
 
 export async function startInsBrowserLogin(proxy: string): Promise<BrowserLoginSession> {
   const response = await http.post<BrowserLoginSession>("/platforms/ins/browser-login/start", { proxy });
@@ -1717,6 +1744,27 @@ export async function retryXJob(jobId: number, force = false): Promise<XCrawlJob
   return response.data;
 }
 
+
+export type ThumbSettings = {
+  enabled: boolean;
+  smallWidth: number;
+  selectWidth: number;
+  listWidth: number;
+  coverWidth: number;
+  detailWidth: number;
+  largeWidth: number;
+  quality: number;
+};
+
+export async function fetchThumbSettings(): Promise<ThumbSettings> {
+  const response = await http.get<ThumbSettings>("/admin/thumb-settings");
+  return response.data;
+}
+
+export async function updateThumbSettings(payload: ThumbSettings): Promise<ThumbSettings> {
+  const response = await http.put<ThumbSettings>("/admin/thumb-settings", payload);
+  return response.data;
+}
 
 export async function fetchAdminOverview(): Promise<AdminOverview> {
   const response = await http.get<AdminOverview>("/admin/overview");
@@ -1894,4 +1942,316 @@ export async function decideStbDuplicate(requestId: string, action: "join" | "ig
 export async function fetchStbSiteConfig(): Promise<{ site?: { url?: string; albumDomain?: string } }> {
   const response = await http.get<{ site?: { url?: string; albumDomain?: string } }>("/stb-admin/site-config");
   return response.data;
+}
+
+export async function fetchWechatAccounts(): Promise<{ items: WechatAccount[] }> {
+  const response = await http.get<{ items: WechatAccount[] }>("/wechat/accounts");
+  return response.data;
+}
+
+export async function createWechatAccount(payload: {
+  name: string;
+  app_id: string;
+  app_secret: string;
+  account_type: string;
+  original_id?: string;
+}): Promise<{ id: number }> {
+  const response = await http.post<{ id: number }>("/wechat/accounts", payload);
+  return response.data;
+}
+
+export async function testWechatAccount(accountId: number): Promise<{ ok: boolean }> {
+  const response = await http.post<{ ok: boolean }>(`/wechat/accounts/${accountId}/test`);
+  return response.data;
+}
+
+export async function deleteWechatAccount(accountId: number): Promise<void> {
+  await http.delete(`/wechat/accounts/${accountId}`);
+}
+
+export async function fetchWechatMaterials(params: {
+  account_id?: number;
+  media_type?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<{ total: number; items: WechatMaterial[] }> {
+  const response = await http.get<{ total: number; items: WechatMaterial[] }>("/wechat/materials", { params });
+  return response.data;
+}
+
+export async function uploadWechatMaterial(payload: {
+  account_id: number;
+  usage: string;
+  media_type?: string;
+  title?: string;
+  file: File;
+}): Promise<{ id: number; media_id: string; wx_url: string }> {
+  const form = new FormData();
+  form.append("account_id", String(payload.account_id));
+  form.append("usage", payload.usage);
+  form.append("media_type", payload.media_type ?? "image");
+  form.append("title", payload.title ?? "");
+  form.append("file", payload.file);
+  const response = await http.post<{ id: number; media_id: string; wx_url: string }>("/wechat/materials/upload", form);
+  return response.data;
+}
+
+export async function deleteWechatMaterial(materialId: number): Promise<void> {
+  await http.delete(`/wechat/materials/${materialId}`);
+}
+
+export async function fetchWechatDrafts(params: {
+  keyword?: string;
+  article_type?: string;
+  status?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<{ total: number; items: WechatDraft[] }> {
+  const response = await http.get<{ total: number; items: WechatDraft[] }>("/wechat/drafts", { params });
+  return response.data;
+}
+
+export async function fetchWechatDraft(draftId: number): Promise<WechatDraft> {
+  const response = await http.get<WechatDraft>(`/wechat/drafts/${draftId}`);
+  return response.data;
+}
+
+export async function createWechatDraft(payload: {
+  account_id: number;
+  article_type: string;
+  articles: Record<string, unknown>[];
+  submit?: boolean;
+}): Promise<WechatDraft> {
+  const response = await http.post<WechatDraft>("/wechat/drafts", payload);
+  return response.data;
+}
+
+export async function createWechatDraftFromNotes(payload: {
+  account_id: number;
+  note_ids: number[];
+  article_type: string;
+  limit?: number;
+}): Promise<WechatDraft> {
+  const response = await http.post<WechatDraft>("/wechat/drafts/from-notes", payload);
+  return response.data;
+}
+
+export async function updateWechatDraft(
+  draftId: number,
+  payload: { account_id: number; article_type: string; articles: Record<string, unknown>[]; submit?: boolean }
+): Promise<WechatDraft> {
+  const response = await http.put<WechatDraft>(`/wechat/drafts/${draftId}`, payload);
+  return response.data;
+}
+
+export async function submitWechatDraft(draftId: number): Promise<WechatDraft> {
+  const response = await http.post<WechatDraft>(`/wechat/drafts/${draftId}/submit`);
+  return response.data;
+}
+
+export async function deleteWechatDraft(draftId: number): Promise<void> {
+  await http.delete(`/wechat/drafts/${draftId}`);
+}
+
+export async function previewWechatDraft(draftId: number, openid: string): Promise<void> {
+  await http.post(`/wechat/drafts/${draftId}/preview`, { openid });
+}
+
+export async function publishWechatDraft(draftId: number): Promise<{ id: number; publish_id: string; status: string }> {
+  const response = await http.post<{ id: number; publish_id: string; status: string }>(`/wechat/drafts/${draftId}/publish`);
+  return response.data;
+}
+
+export async function fetchWechatPublishRecords(params: {
+  draft_id?: number;
+  page?: number;
+  page_size?: number;
+}): Promise<{ total: number; items: WechatPublishRecord[] }> {
+  const response = await http.get<{ total: number; items: WechatPublishRecord[] }>("/wechat/publish-records", { params });
+  return response.data;
+}
+
+
+export async function fetchWechatImagePlatforms(): Promise<{ platform: string; image_count: number }[]> {
+  const response = await http.get<{ items: { platform: string; image_count: number }[] }>("/wechat/image-sources/platforms");
+  return response.data.items;
+}
+
+export async function fetchWechatPlatformImages(params: {
+  platform?: string;
+  keyword?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<{ total: number; items: WechatPlatformImage[] }> {
+  const response = await http.get<{ total: number; items: WechatPlatformImage[] }>("/wechat/image-sources/platform-images", { params });
+  return response.data;
+}
+
+export async function fetchWechatStbAlbums(): Promise<{ id: string; name: string }[]> {
+  const response = await http.get<{ items: { id: string; name: string }[] }>("/wechat/image-sources/stb-albums");
+  return response.data.items;
+}
+
+export async function fetchWechatStbImages(params: {
+  album_id?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<{ total: number; items: WechatStbImage[] }> {
+  const response = await http.get<{ total: number; items: WechatStbImage[] }>("/wechat/image-sources/stb-images", { params });
+  return response.data;
+}
+
+export async function importWechatMaterialFromUrl(payload: {
+  account_id: number;
+  url: string;
+  usage: string;
+  filename?: string;
+}): Promise<{ id: number; media_id: string; wx_url: string; usage: string }> {
+  const response = await http.post<{ id: number; media_id: string; wx_url: string; usage: string }>("/wechat/materials/from-url", payload);
+  return response.data;
+}
+
+export async function importWechatMaterialFromAsset(payload: {
+  account_id: number;
+  asset_id: number;
+  usage: string;
+}): Promise<{ id: number; media_id: string; wx_url: string; usage: string }> {
+  const response = await http.post<{ id: number; media_id: string; wx_url: string; usage: string }>("/wechat/materials/from-asset", payload);
+  return response.data;
+}
+
+export async function fetchWechatCallbackConfig(accountId: number): Promise<WechatCallbackConfig> {
+  const response = await http.get<WechatCallbackConfig>(`/wechat/accounts/${accountId}/callback`);
+  return response.data;
+}
+
+export async function saveWechatCallbackConfig(accountId: number, payload: { token: string; enabled: boolean }): Promise<WechatCallbackConfig> {
+  const response = await http.put<WechatCallbackConfig>(`/wechat/accounts/${accountId}/callback`, payload);
+  return response.data;
+}
+
+export async function fetchWechatQrcodes(params: { account_id?: number }): Promise<{ items: WechatQrcode[] }> {
+  const response = await http.get<{ items: WechatQrcode[] }>("/wechat/qrcodes", { params });
+  return response.data;
+}
+
+export async function createWechatQrcode(payload: {
+  account_id: number;
+  name?: string;
+  channel?: string;
+  subscribe_reply?: string;
+  scan_reply?: string;
+}): Promise<WechatQrcode> {
+  const response = await http.post<WechatQrcode>("/wechat/qrcodes", payload);
+  return response.data;
+}
+
+export async function updateWechatQrcode(qrcodeId: number, payload: Partial<{
+  name: string;
+  subscribe_reply: string;
+  scan_reply: string;
+  enabled: boolean;
+}>): Promise<WechatQrcode> {
+  const response = await http.put<WechatQrcode>(`/wechat/qrcodes/${qrcodeId}`, payload);
+  return response.data;
+}
+
+export async function deleteWechatQrcode(qrcodeId: number): Promise<void> {
+  await http.delete(`/wechat/qrcodes/${qrcodeId}`);
+}
+
+export async function fetchWechatKeywords(params: {
+  account_id?: number;
+  keyword?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<{ total: number; items: WechatKeyword[] }> {
+  const response = await http.get<{ total: number; items: WechatKeyword[] }>("/wechat/keywords", { params });
+  return response.data;
+}
+
+export async function createWechatKeyword(payload: {
+  account_id: number;
+  keyword: string;
+  match_type: string;
+  reply_content: string;
+  priority?: number;
+  enabled?: boolean;
+}): Promise<{ id: number }> {
+  const response = await http.post<{ id: number }>("/wechat/keywords", payload);
+  return response.data;
+}
+
+export async function updateWechatKeyword(keywordId: number, payload: Partial<{
+  keyword: string;
+  match_type: string;
+  reply_content: string;
+  priority: number;
+  enabled: boolean;
+}>): Promise<{ id: number }> {
+  const response = await http.put<{ id: number }>(`/wechat/keywords/${keywordId}`, payload);
+  return response.data;
+}
+
+export async function deleteWechatKeyword(keywordId: number): Promise<void> {
+  await http.delete(`/wechat/keywords/${keywordId}`);
+}
+
+export async function fetchWechatMessages(params: {
+  account_id?: number;
+  keyword?: string;
+  direction?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<{ total: number; items: WechatMessage[] }> {
+  const response = await http.get<{ total: number; items: WechatMessage[] }>("/wechat/messages", { params });
+  return response.data;
+}
+
+export async function replyWechatMessage(messageId: number, content: string): Promise<{ id: number; status: string }> {
+  const response = await http.post<{ id: number; status: string }>(`/wechat/messages/${messageId}/reply`, { content });
+  return response.data;
+}
+
+export async function fetchWechatAlbumBindings(params: { account_id?: number; enabled?: boolean } = {}): Promise<{ items: WechatAlbumBinding[] }> {
+  const response = await http.get<{ items: WechatAlbumBinding[] }>("/wechat/album-bindings", { params });
+  return response.data;
+}
+
+export async function createWechatAlbumBinding(payload: Partial<WechatAlbumBinding> & { account_id: number; album_id: string }): Promise<WechatAlbumBinding> {
+  const response = await http.post<WechatAlbumBinding>("/wechat/album-bindings", payload);
+  return response.data;
+}
+
+export async function updateWechatAlbumBinding(bindingId: number, payload: Partial<WechatAlbumBinding>): Promise<WechatAlbumBinding> {
+  const response = await http.put<WechatAlbumBinding>(`/wechat/album-bindings/${bindingId}`, payload);
+  return response.data;
+}
+
+export async function disableWechatAlbumBinding(bindingId: number): Promise<void> {
+  await http.delete(`/wechat/album-bindings/${bindingId}`);
+}
+
+export async function testWechatAlbumBinding(bindingId: number): Promise<{ short_url: string; code: string; account_type: string }> {
+  const response = await http.post<{ short_url: string; code: string; account_type: string }>(`/wechat/album-bindings/${bindingId}/test`);
+  return response.data;
+}
+
+export async function fetchWechatAlbumStats(params: { account_id?: number; binding_id?: number; date_from?: string; date_to?: string }): Promise<WechatAlbumStats> {
+  const response = await http.get<WechatAlbumStats>("/wechat/album-bindings/stats", { params });
+  return response.data;
+}
+
+export async function fetchWechatAlbumLinks(bindingId: number, params: { date?: string; status?: string; openid?: string; page?: number; page_size?: number }): Promise<{ total: number; page: number; page_size: number; items: WechatAlbumLink[] }> {
+  const response = await http.get<{ total: number; page: number; page_size: number; items: WechatAlbumLink[] }>(`/wechat/album-bindings/${bindingId}/links`, { params });
+  return response.data;
+}
+
+export async function fetchWechatAlbumLinkDetail(linkId: number): Promise<{ link: WechatAlbumLink; events: WechatAlbumLinkEvent[] }> {
+  const response = await http.get<{ link: WechatAlbumLink; events: WechatAlbumLinkEvent[] }>(`/wechat/album-links/${linkId}`);
+  return response.data;
+}
+
+export async function revokeWechatAlbumLink(linkId: number): Promise<void> {
+  await http.post(`/wechat/album-links/${linkId}/revoke`);
 }

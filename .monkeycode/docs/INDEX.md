@@ -34,4 +34,5 @@
 
 - `update/API.md` — r2-down 服务接口
 - `README.md` — 项目快速开始
+- `docs/功能与部署.md` — 功能总览、全新安装、存量升级、验证与回滚
 - `xhs/README.md` — XHS_ALL_IN_ONE 功能说明

@@ -1,0 +1,124 @@
+import { Layout, Menu, Space, Tag, Typography, Button } from "antd";
+import type { MenuProps } from "antd";
+import {
+  ArrowLeftOutlined,
+  FileTextOutlined,
+  MessageOutlined,
+  PictureOutlined,
+  QrcodeOutlined,
+  LinkOutlined,
+  SafetyCertificateOutlined,
+  TagsOutlined,
+  WechatOutlined,
+} from "@ant-design/icons";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
+
+import { useThemeMode } from "../../app/providers";
+
+const { Sider, Header, Content } = Layout;
+const { Text, Title } = Typography;
+
+const menuItems: MenuProps["items"] = [
+  { key: "/wechat/accounts", icon: <SafetyCertificateOutlined />, label: "账号绑定" },
+  { key: "/wechat/qrcodes", icon: <QrcodeOutlined />, label: "渠道二维码" },
+  { key: "/wechat/bindings", icon: <LinkOutlined />, label: "相册专属链接" },
+  { key: "/wechat/drafts", icon: <FileTextOutlined />, label: "公众号草稿" },
+  { key: "/wechat/gallery", icon: <PictureOutlined />, label: "公众号图库" },
+  { key: "/wechat/keywords", icon: <TagsOutlined />, label: "关键词回复" },
+  { key: "/wechat/messages", icon: <MessageOutlined />, label: "消息中心" },
+];
+
+const pageMeta: Record<string, { title: string; desc: string }> = {
+  "/wechat/accounts": { title: "账号绑定", desc: "绑定服务号并配置消息回调" },
+  "/wechat/qrcodes": { title: "渠道二维码", desc: "按渠道生成带参二维码并统计关注来源" },
+  "/wechat/bindings": { title: "相册专属链接", desc: "把公众号与 STB 相册绑定并按天发放访问链接" },
+  "/wechat/drafts": { title: "公众号草稿", desc: "从平台图库与 STB 相册组织图文内容" },
+  "/wechat/gallery": { title: "公众号图库", desc: "管理已上传到微信的图片素材" },
+  "/wechat/keywords": { title: "关键词回复", desc: "配置粉丝消息的自动回复规则" },
+  "/wechat/messages": { title: "消息中心", desc: "查看粉丝消息并发送客服回复" },
+};
+
+export function WechatAppShell() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { mode, toggle } = useThemeMode();
+  const isDark = mode === "dark";
+  const active = location.pathname.startsWith("/wechat/drafts")
+    ? "/wechat/drafts"
+    : location.pathname.startsWith("/wechat/bindings")
+      ? "/wechat/bindings"
+      : menuItems?.map((item) => (item && "key" in item ? String(item.key) : "")).find((key) => key === location.pathname) || "/wechat/drafts";
+  const meta = pageMeta[active] || pageMeta["/wechat/drafts"];
+
+  return (
+    <Layout style={{ minHeight: "100vh", background: isDark ? "#0a0a0a" : "#f5f7fb" }}>
+      <Sider
+        width={224}
+        theme="dark"
+        style={{ background: "linear-gradient(180deg, #071b10 0%, #0d2a19 100%)", borderRight: "1px solid rgba(255,255,255,0.06)" }}
+      >
+        <div style={{ padding: "22px 18px 18px" }}>
+          <Space size={10} align="center">
+            <div
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 10,
+                display: "grid",
+                placeItems: "center",
+                background: "linear-gradient(135deg, #16a34a 0%, #4ade80 100%)",
+                boxShadow: "0 8px 20px rgba(34,197,94,0.3)",
+              }}
+            >
+              <WechatOutlined style={{ color: "#fff", fontSize: 18 }} />
+            </div>
+            <div>
+              <div style={{ color: "#fff", fontWeight: 700, fontSize: 15, letterSpacing: 0.3 }}>微信公众号</div>
+              <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 11 }}>内容与粉丝运营</div>
+            </div>
+          </Space>
+        </div>
+
+        <Menu
+          theme="dark"
+          mode="inline"
+          selectedKeys={[active]}
+          onClick={({ key }) => navigate(key)}
+          items={menuItems}
+          style={{ background: "transparent", borderRight: 0, padding: "0 10px" }}
+        />
+
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 14 }}>
+          <Button block icon={<ArrowLeftOutlined />} onClick={() => navigate("/platform-select")}>
+            返回工作台
+          </Button>
+        </div>
+      </Sider>
+
+      <Layout style={{ background: "transparent" }}>
+        <Header
+          style={{
+            background: isDark ? "#141414" : "#fff",
+            borderBottom: `1px solid ${isDark ? "#262626" : "#eef1f6"}`,
+            padding: "0 28px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div>
+            <Title level={4} style={{ margin: 0 }}>{meta.title}</Title>
+            <Text type="secondary" style={{ fontSize: 12 }}>{meta.desc}</Text>
+          </div>
+          <Space>
+            <Button type="text" onClick={toggle}>{isDark ? "亮色" : "暗色"}</Button>
+            <Tag color="green" style={{ borderRadius: 999, marginInlineEnd: 0 }}>公众号模块</Tag>
+          </Space>
+        </Header>
+        <Content style={{ padding: 24 }}>
+          <Outlet />
+        </Content>
+      </Layout>
+    </Layout>
+  );
+}

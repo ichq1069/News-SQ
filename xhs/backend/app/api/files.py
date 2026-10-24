@@ -166,6 +166,21 @@ _REMOTE_IMAGE_HOST_SUFFIXES = (".sinaimg.cn", ".weibo.com", ".weibocdn.com", ".m
 _REMOTE_IMAGE_MAX_BYTES = 15 * 1024 * 1024
 
 
+def _remote_image_host_allowed(host: str) -> bool:
+    if any(host.endswith(suffix) for suffix in _REMOTE_IMAGE_HOST_SUFFIXES):
+        return True
+    import os
+    from urllib.parse import urlparse
+
+    configured = [
+        os.getenv("STB_BASE_URL") or "",
+        os.getenv("R2_PUBLIC_URL") or "",
+        os.getenv("R2_DOWN_BASE") or "",
+    ]
+    hosts = {(urlparse(value).hostname or "").lower() for value in configured}
+    return host in {item for item in hosts if item}
+
+
 @router.get("/remote-image")
 def remote_image(url: str, exp: int | None = None, sig: str | None = None):
     """Signed proxy for remote images whose local download failed (hotlink protection)."""
@@ -175,7 +190,7 @@ def remote_image(url: str, exp: int | None = None, sig: str | None = None):
 
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
-    if parsed.scheme not in ("http", "https") or not any(host.endswith(s) for s in _REMOTE_IMAGE_HOST_SUFFIXES):
+    if parsed.scheme not in ("http", "https") or not _remote_image_host_allowed(host):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Remote host not allowed")
     import requests
 

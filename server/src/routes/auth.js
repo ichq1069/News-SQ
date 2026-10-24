@@ -43,10 +43,11 @@ router.post('/config', async (req, res) => {
     if (!config) {
       return res.status(404).json({ error: config })
     }
-    const { upload, site, ai, smtp, oauth, registration } = config
+    const { upload, site, ai, smtp, oauth, registration, thumbnail } = config
     const storage = await describeActiveStorage(req.user || null, config)
     res.json({
       upload,
+      thumbnail,
       site,
       storage,
       registration: {

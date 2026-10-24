@@ -70,6 +70,7 @@ export function BrowserLoginModal({
   onImported,
 }: Props) {
   const [proxyValue, setProxyValue] = useState(proxy);
+  const [addressValue, setAddressValue] = useState("");
   const [sessionId, setSessionId] = useState("");
   const [frame, setFrame] = useState("");
   const [frameSize, setFrameSize] = useState({ w: 1200, h: 850 });
@@ -123,7 +124,14 @@ export function BrowserLoginModal({
       } catch (caught) {
         if (!aliveRef.current) return;
         const status = axios.isAxiosError(caught) ? caught.response?.status ?? 0 : 0;
-        if (status === 401 || status === 404) {
+        if (status === 401) {
+          aliveRef.current = false;
+          sessionRef.current = "";
+          setSessionId("");
+          setError("登录状态已失效，请关闭窗口并重新登录 SQ 后再打开浏览器。");
+          return;
+        }
+        if (status === 404) {
           setError(errText(caught));
           return;
         }
@@ -182,6 +190,21 @@ export function BrowserLoginModal({
     const sid = sessionRef.current;
     if (!sid) return;
     void api.input(sid, payload).catch(() => undefined);
+  };
+
+  const navigate = () => {
+    const raw = addressValue.trim();
+    if (!raw) return;
+    const target = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    try {
+      new URL(target);
+    } catch {
+      setError("网址格式不正确，请输入例如 instagram.com 或 https://www.instagram.com/");
+      return;
+    }
+    setError("");
+    send({ type: "navigate", url: target });
+    boxRef.current?.focus();
   };
 
   const viewportPoint = (event: ReactMouseEvent<HTMLImageElement>) => {
@@ -264,6 +287,18 @@ export function BrowserLoginModal({
           />
           <Button loading={starting} onClick={() => void start(proxyValue.trim())}>
             {sessionId ? "重新打开" : "打开"}
+          </Button>
+        </Space.Compact>
+        <Space.Compact style={{ width: "100%" }}>
+          <Input
+            value={addressValue}
+            onChange={(event) => setAddressValue(event.target.value)}
+            onPressEnter={navigate}
+            placeholder="输入网址，例如 instagram.com 或 https://www.instagram.com/"
+            disabled={!sessionId}
+          />
+          <Button onClick={navigate} disabled={!sessionId || !addressValue.trim()}>
+            前往
           </Button>
         </Space.Compact>
         <Alert type="info" showIcon message={hint} />

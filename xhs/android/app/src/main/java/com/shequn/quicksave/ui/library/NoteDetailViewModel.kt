@@ -2,7 +2,7 @@ package com.shequn.quicksave.ui.library
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.shequn.quicksave.data.API_BASE_URL
+import com.shequn.quicksave.data.ApiHost
 import com.shequn.quicksave.data.NoteAsset
 import com.shequn.quicksave.data.QuickSaveRepository
 import com.shequn.quicksave.data.SavedNote
@@ -142,7 +142,7 @@ class NoteDetailViewModel(
     suspend fun resolveR2Url(assetId: Long): String? = runCatching {
         repository.resolveAssetSource(assetId, "r2")
     }.getOrNull()?.takeIf { it.ok }?.url?.let { url ->
-        if (url.startsWith("/")) API_BASE_URL.trimEnd('/') + url else url
+        if (url.startsWith("/")) ApiHost.baseUrl().trimEnd('/') + url else url
     }
 
     fun clearTelegramMessage() {

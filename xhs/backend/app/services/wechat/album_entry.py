@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import html
+import json
+import secrets
+from typing import Optional
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from backend.app.core.time import shanghai_now
+from backend.app.models import WechatAccount, WechatAlbumBinding, WechatAlbumLink
+from backend.app.services.wechat import album_links as links
+
+WECHAT_UA_MARKERS = ("micromessenger", "wxwork")
+VIEWER_COOKIE = "wx_album_viewer"
+
+
+def is_wechat_ua(user_agent: str) -> bool:
+    value = (user_agent or "").lower()
+    return any(marker in value for marker in WECHAT_UA_MARKERS)
+
+
+def viewer_cookie_hash(cookie_value: str) -> str:
+    return links.hmac_hex(cookie_value, "viewer")
+
+
+def new_viewer_cookie() -> str:
+    return secrets.token_urlsafe(24)
+
+
+def _shell(title: str, body: str, *, status: int = 200, extra_head: str = "") -> tuple[str, int]:
+    document = f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="robots" content="noindex,nofollow" />
+<title>{html.escape(title)}</title>
+<style>
+:root {{ color-scheme: light dark; }}
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: #f5f6f8; color: #1f2329; }}
+.card {{ width: min(100%, 420px); background: #fff; border-radius: 18px; padding: 28px 24px; box-shadow: 0 12px 40px rgba(15, 23, 42, .08); }}
+h1 {{ margin: 0 0 12px; font-size: 20px; line-height: 1.4; }}
+p {{ margin: 0 0 12px; color: #4b5563; font-size: 14px; line-height: 1.7; }}
+.muted {{ color: #8a919f; font-size: 12px; }}
+button, .button {{ display: block; width: 100%; border: 0; border-radius: 12px; padding: 13px 16px; font-size: 15px; font-weight: 600; background: #1677ff; color: #fff; text-align: center; text-decoration: none; cursor: pointer; }}
+button:disabled {{ opacity: .6; }}
+input {{ width: 100%; border: 1px solid #d9dde5; border-radius: 12px; padding: 13px 14px; font-size: 20px; letter-spacing: .35em; text-align: center; margin: 4px 0 14px; background: transparent; color: inherit; }}
+.tip {{ border-radius: 12px; background: #f3f6fb; padding: 12px 14px; margin: 0 0 18px; font-size: 13px; color: #4b5563; line-height: 1.7; }}
+.error {{ color: #d92d20; font-size: 13px; min-height: 20px; margin-bottom: 10px; }}
+.steps {{ margin: 0 0 18px; padding-left: 20px; color: #4b5563; font-size: 14px; line-height: 1.9; }}
+@media (prefers-color-scheme: dark) {{ body {{ background: #111318; color: #f3f4f6; }} .card {{ background: #1b1e25; }} p, .steps {{ color: #b8bdc7; }} .tip {{ background: #232833; color: #c3c8d1; }} }}
+</style>
+{extra_head}
+</head>
+<body><main class="card">{body}</main></body>
+</html>"""
+    return document, status
+
+
+def error_page(title: str, message: str, *, status: int = 410) -> tuple[str, int]:
+    body = f"<h1>{html.escape(title)}</h1><p>{html.escape(message)}</p>"
+    return _shell(title, body, status=status)
+
+
+def guide_page(target_url: str, *, in_wechat: bool) -> tuple[str, int]:
+    safe_url = html.escape(target_url, quote=True)
+    script = """
+<script>
+(function () {
+  var text = %s;
+  var btn = document.getElementById('copy');
+  function done(ok) {
+    btn.textContent = ok ? '链接已复制，请到浏览器粘贴打开' : '请长按上方链接手动复制';
+    setTimeout(function () { btn.textContent = '复制访问链接'; }, 2500);
+  }
+  btn.addEventListener('click', function () {
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+      return;
+    }
+    var area = document.createElement('textarea');
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand('copy'); done(true); } catch (e) { done(false); }
+    document.body.removeChild(area);
+  });
+})();
+</script>""" % json.dumps(target_url)
+    note = "请点击右上角「···」，选择「在浏览器打开」。" if in_wechat else "请复制链接到浏览器打开。"
+    body = (
+        "<h1>请在浏览器中打开</h1>"
+        f"<p>{html.escape(note)}</p>"
+        '<p class="tip"><span class="muted">访问链接</span><br /><span id="url" style="word-break:break-all">'
+        f"{safe_url}</span></p>"
+        '<button id="copy">复制访问链接</button>'
+        '<p class="muted" style="margin-top:16px">链接仅限本人使用，请勿转发。</p>'
+    )
+    return _shell("请在浏览器中打开", body, extra_head=script)
+
+
+def code_page(token: str) -> tuple[str, int]:
+    body = """
+<h1>输入验证码</h1>
+<p>请填写公众号回复的 6 位验证码，验证后即可查看相册。</p>
+<input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000" />
+<div class="error" id="error"></div>
+<button id="submit">验证并进入</button>
+<p class="muted" style="margin-top:16px">验证码仅可使用一次。若已过期，请回公众号重新发送关键词。</p>
+<script>
+(function () {
+  var input = document.getElementById('code');
+  var error = document.getElementById('error');
+  var btn = document.getElementById('submit');
+  function submit() {
+    var code = input.value.replace(/\\D/g, '');
+    if (code.length !== 6) { error.textContent = '请输入 6 位数字验证码'; return; }
+    btn.disabled = true;
+    error.textContent = '';
+    fetch(window.location.pathname + '/code', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ code: code })
+    }).then(function (resp) { return resp.json().then(function (data) { return { ok: resp.ok, data: data }; }); })
+      .then(function (result) {
+        if (result.ok && result.data.redirect) { window.location.replace(result.data.redirect); return; }
+        var message = result.data && (result.data.message || result.data.detail);
+        error.textContent = message || '验证失败，请重试';
+      })
+      .catch(function () { error.textContent = '网络异常，请稍后重试'; })
+      .finally(function () { btn.disabled = false; });
+  }
+  btn.addEventListener('click', submit);
+  input.addEventListener('keydown', function (event) { if (event.key === 'Enter') submit(); });
+  input.focus();
+})();
+</script>"""
+    return _shell("输入验证码", body)
+
+
+def resolve_link(db: Session, token: str) -> Optional[tuple[WechatAlbumLink, WechatAlbumBinding, WechatAccount]]:
+    link = links.find_short_link(db, token)
+    if link is None:
+        return None
+    binding = db.get(WechatAlbumBinding, link.binding_id)
+    account = db.get(WechatAccount, link.account_id)
+    if binding is None or account is None:
+        return None
+    return link, binding, account
+
+
+def viewer_for(db: Session, link: WechatAlbumLink, cookie_value: str, ip: str, user_agent: str) -> str:
+    if link.openid_hash:
+        return link.openid_hash
+    if cookie_value:
+        return viewer_cookie_hash(cookie_value)
+    return links.hmac_hex(f"{ip}|{user_agent}", "fallback-viewer")
+
+
+def now_iso() -> str:
+    return shanghai_now().isoformat()

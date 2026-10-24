@@ -1,0 +1,472 @@
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any, Optional
+
+import httpx
+
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from backend.app.core.time import shanghai_now
+from backend.app.core.config import get_settings
+from backend.app.models import Note, NoteAsset, User, WechatAccount, WechatDraft, WechatDraftArticle, WechatMaterial, WechatPublishRecord
+from backend.app.services.wechat.client import WechatClient
+from backend.app.services.wechat.errors import WechatError
+from backend.app.services.wechat.materials import upload_material
+
+MAX_NEWS_ARTICLES = 8
+MAX_NEWSPIC_IMAGES = 20
+MAX_TITLE = 64
+MAX_DIGEST = 120
+MAX_CONTENT = 20000
+
+_SCRIPT_RE = re.compile(r"<(script|iframe|object|embed)[^>]*>.*?</\1>", re.I | re.S)
+_EVENT_ATTR_RE = re.compile(r"\son\w+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.I)
+
+
+def sanitize_html(value: str) -> str:
+    text = _SCRIPT_RE.sub("", value or "")
+    return _EVENT_ATTR_RE.sub("", text)
+
+
+def _replace_images(content: str, mapping: dict[str, Any]) -> str:
+    def repl(match: re.Match[str]) -> str:
+        key = match.group(1)
+        value = str(mapping.get(key) or mapping.get(str(key)) or "")
+        return value or match.group(0)
+
+    return re.sub(r"\{\{image:([^}]+)\}\}", repl, content)
+
+
+def _validate_news(article: dict[str, Any]) -> dict[str, Any]:
+    title = str(article.get("title") or "").strip()
+    content = sanitize_html(str(article.get("content_html") or article.get("content") or ""))
+    thumb = str(article.get("thumb_media_id") or "").strip()
+    digest = str(article.get("digest") or "").strip()
+    if not title:
+        raise WechatError(45003, "标题不能为空")
+    if len(title) > MAX_TITLE:
+        raise WechatError(45003, f"标题不能超过 {MAX_TITLE} 字")
+    if len(digest) > MAX_DIGEST:
+        raise WechatError(45004, f"摘要不能超过 {MAX_DIGEST} 字")
+    if not thumb:
+        raise WechatError(40007, "请先上传图文封面")
+    if not content:
+        raise WechatError(45002, "正文不能为空")
+    if len(content) > MAX_CONTENT:
+        raise WechatError(45002, f"正文不能超过 {MAX_CONTENT} 字")
+    content = _replace_images(content, article.get("content_images") or {})
+    return {
+        "article_type": "news",
+        "title": title,
+        "author": str(article.get("author") or "")[:16],
+        "digest": digest,
+        "content": content,
+        "content_source_url": str(article.get("content_source_url") or ""),
+        "thumb_media_id": thumb,
+        "need_open_comment": 1 if article.get("need_open_comment") else 0,
+        "only_fans_can_comment": 1 if article.get("only_fans_can_comment") else 0,
+    }
+
+
+def _validate_newspic(article: dict[str, Any]) -> dict[str, Any]:
+    title = str(article.get("title") or "").strip()
+    content = sanitize_html(str(article.get("content_html") or article.get("content") or ""))
+    images = [str(item) for item in (article.get("image_media_ids") or []) if str(item).strip()]
+    if not title:
+        raise WechatError(45003, "标题不能为空")
+    if len(title) > MAX_TITLE:
+        raise WechatError(45003, f"标题不能超过 {MAX_TITLE} 字")
+    if not 1 <= len(images) <= MAX_NEWSPIC_IMAGES:
+        raise WechatError(45002, f"小多图需要 1 至 {MAX_NEWSPIC_IMAGES} 张图片")
+    if len(content) > MAX_CONTENT:
+        raise WechatError(45002, f"说明文字不能超过 {MAX_CONTENT} 字")
+    return {
+        "article_type": "newspic",
+        "title": title,
+        "content": content,
+        "need_open_comment": 1 if article.get("need_open_comment") else 0,
+        "only_fans_can_comment": 1 if article.get("only_fans_can_comment") else 0,
+        "image_info": {"image_list": [{"image_media_id": media_id} for media_id in images]},
+    }
+
+
+def build_wechat_articles(article_type: str, articles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if article_type == "newspic":
+        if len(articles) != 1:
+            raise WechatError(-1, "小多图草稿只能包含一条内容")
+        return [_validate_newspic(articles[0])]
+    if article_type != "news":
+        raise WechatError(-1, "不支持的草稿类型")
+    if not 1 <= len(articles) <= MAX_NEWS_ARTICLES:
+        raise WechatError(-1, f"图文草稿需要 1 至 {MAX_NEWS_ARTICLES} 篇文章")
+    return [_validate_news(article) for article in articles]
+
+
+def _save_articles(db: Session, draft: WechatDraft, articles: list[dict[str, Any]]) -> None:
+    db.execute(delete(WechatDraftArticle).where(WechatDraftArticle.draft_id == draft.id))
+    for index, article in enumerate(articles):
+        db.add(
+            WechatDraftArticle(
+                draft_id=draft.id,
+                sort_order=index,
+                title=str(article.get("title") or ""),
+                author=str(article.get("author") or ""),
+                digest=str(article.get("digest") or ""),
+                content_html=str(article.get("content_html") or article.get("content") or ""),
+                thumb_media_id=str(article.get("thumb_media_id") or ""),
+                content_source_url=str(article.get("content_source_url") or ""),
+                need_open_comment=bool(article.get("need_open_comment")),
+                only_fans_can_comment=bool(article.get("only_fans_can_comment")),
+                image_media_ids=article.get("image_media_ids") or [],
+            )
+        )
+    draft.article_count = len(articles)
+    draft.title = str(articles[0].get("title") or "")[:128] if articles else ""
+    draft.digest = str(articles[0].get("digest") or "")[:255] if articles else ""
+
+
+def create_draft(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    *,
+    article_type: str,
+    articles: list[dict[str, Any]],
+    source_note_ids: Optional[list[int]] = None,
+    submit: bool = True,
+) -> WechatDraft:
+    wechat_articles = build_wechat_articles(article_type, articles)
+    draft = WechatDraft(
+        account_id=account.id,
+        user_id=user.id,
+        article_type=article_type,
+        status="local",
+        payload_json={"articles": wechat_articles},
+        source_note_ids=source_note_ids or [],
+    )
+    db.add(draft)
+    db.flush()
+    _save_articles(db, draft, articles)
+    if submit:
+        submit_draft(db, account, draft)
+    db.commit()
+    db.refresh(draft)
+    return draft
+
+
+def submit_draft(db: Session, account: WechatAccount, draft: WechatDraft) -> WechatDraft:
+    articles = (draft.payload_json or {}).get("articles")
+    if not isinstance(articles, list) or not articles:
+        raise WechatError(-1, "草稿内容为空，无法提交")
+    client = WechatClient(db, account)
+    try:
+        if draft.media_id:
+            for index, article in enumerate(articles):
+                client.post(
+                    "/cgi-bin/draft/update",
+                    {"media_id": draft.media_id, "index": index, "articles": article},
+                )
+        else:
+            result = client.post("/cgi-bin/draft/add", {"articles": articles})
+            draft.media_id = str(result.get("media_id") or "")
+            if not draft.media_id:
+                raise WechatError(-1, "微信未返回草稿 media_id")
+        draft.status = "submitted"
+        draft.wx_error_code = None
+        draft.wx_error_message = ""
+    except WechatError as exc:
+        draft.status = "failed"
+        draft.wx_error_code = exc.code
+        draft.wx_error_message = exc.message
+        db.commit()
+        raise
+    return draft
+
+
+def list_drafts(
+    db: Session,
+    user: User,
+    *,
+    keyword: str = "",
+    article_type: str = "",
+    status: str = "",
+    page: int = 1,
+    page_size: int = 20,
+) -> dict[str, Any]:
+    from sqlalchemy import func
+
+    statement = select(WechatDraft).where(WechatDraft.deleted_at.is_(None))
+    if user.role != "admin":
+        statement = statement.where(WechatDraft.user_id == user.id)
+    if keyword:
+        like = f"%{keyword}%"
+        statement = statement.where(WechatDraft.title.ilike(like) | WechatDraft.digest.ilike(like))
+    if article_type:
+        statement = statement.where(WechatDraft.article_type == article_type)
+    if status:
+        statement = statement.where(WechatDraft.status == status)
+    total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
+    rows = db.scalars(
+        statement.order_by(WechatDraft.updated_at.desc(), WechatDraft.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "items": [
+            {
+                "id": row.id,
+                "account_id": row.account_id,
+                "media_id": row.media_id,
+                "article_type": row.article_type,
+                "title": row.title,
+                "digest": row.digest,
+                "article_count": row.article_count,
+                "status": row.status,
+                "wx_error_code": row.wx_error_code,
+                "wx_error_message": row.wx_error_message,
+                "published_url": row.published_url,
+                "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+            }
+            for row in rows
+        ],
+    }
+
+
+def draft_detail(db: Session, draft: WechatDraft) -> dict[str, Any]:
+    articles = db.scalars(
+        select(WechatDraftArticle)
+        .where(WechatDraftArticle.draft_id == draft.id)
+        .order_by(WechatDraftArticle.sort_order.asc())
+    ).all()
+    return {
+        "id": draft.id,
+        "account_id": draft.account_id,
+        "media_id": draft.media_id,
+        "article_type": draft.article_type,
+        "title": draft.title,
+        "digest": draft.digest,
+        "article_count": draft.article_count,
+        "status": draft.status,
+        "wx_error_code": draft.wx_error_code,
+        "wx_error_message": draft.wx_error_message,
+        "published_url": draft.published_url,
+        "source_note_ids": draft.source_note_ids or [],
+        "created_at": draft.created_at.isoformat() if draft.created_at else None,
+        "updated_at": draft.updated_at.isoformat() if draft.updated_at else None,
+        "articles": [
+            {
+                "sort_order": row.sort_order,
+                "title": row.title,
+                "author": row.author,
+                "digest": row.digest,
+                "content_html": row.content_html,
+                "thumb_media_id": row.thumb_media_id,
+                "content_source_url": row.content_source_url,
+                "need_open_comment": row.need_open_comment,
+                "only_fans_can_comment": row.only_fans_can_comment,
+                "image_media_ids": row.image_media_ids or [],
+            }
+            for row in articles
+        ],
+    }
+
+
+def delete_draft(db: Session, account: WechatAccount, draft: WechatDraft) -> None:
+    if draft.media_id:
+        try:
+            WechatClient(db, account).post("/cgi-bin/draft/delete", {"media_id": draft.media_id})
+        except WechatError as exc:
+            if exc.code not in (40007, 40050):
+                raise
+    draft.deleted_at = shanghai_now()
+    db.commit()
+
+
+def preview_draft(db: Session, account: WechatAccount, draft: WechatDraft, openid: str) -> None:
+    if not draft.media_id:
+        raise WechatError(-1, "请先提交草稿到微信再预览")
+    WechatClient(db, account).post(
+        "/cgi-bin/message/mass/preview",
+        {"touser": openid, "msgtype": "mpnews", "mpnews": {"media_id": draft.media_id}},
+    )
+
+
+def publish_draft(db: Session, account: WechatAccount, draft: WechatDraft) -> WechatPublishRecord:
+    if not draft.media_id:
+        raise WechatError(-1, "请先提交草稿到微信再发布")
+    existing = db.scalar(
+        select(WechatPublishRecord).where(
+            WechatPublishRecord.draft_id == draft.id,
+            WechatPublishRecord.status.in_(("submitted", "publishing", "success")),
+        )
+    )
+    if existing is not None:
+        raise WechatError(-1, "该草稿已提交发布，请勿重复操作")
+    result = WechatClient(db, account).post("/cgi-bin/freepublish/submit", {"media_id": draft.media_id})
+    record = WechatPublishRecord(
+        draft_id=draft.id,
+        account_id=account.id,
+        publish_id=str(result.get("publish_id") or ""),
+        status="submitted",
+    )
+    draft.status = "publishing"
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+    return record
+
+
+def refresh_publish_record(db: Session, account: WechatAccount, record: WechatPublishRecord) -> WechatPublishRecord:
+    if not record.publish_id:
+        return record
+    result = WechatClient(db, account).post("/cgi-bin/freepublish/get", {"publish_id": record.publish_id})
+    status = int(result.get("publish_status") or 0)
+    if status == 0:
+        record.status = "success"
+        for item in result.get("article_detail", {}).get("item", []) or []:
+            if item.get("article_url"):
+                record.article_url = str(item["article_url"])
+                break
+        draft = db.get(WechatDraft, record.draft_id)
+        if draft is not None:
+            draft.status = "published"
+            draft.published_url = record.article_url
+            draft.published_at = shanghai_now()
+    elif status in (1, 2):
+        record.status = "publishing"
+    else:
+        record.status = "failed"
+        record.wx_error_code = status
+        record.wx_error_message = str(result.get("fail_idx") or "发布失败")
+    db.commit()
+    db.refresh(record)
+    return record
+
+
+def _asset_bytes(asset: NoteAsset) -> bytes:
+    if asset.local_path:
+        target = Path(get_settings().storage_dir) / "media" / Path(asset.local_path).name
+        if target.is_file():
+            return target.read_bytes()
+    if asset.url:
+        response = httpx.get(asset.url, timeout=30, follow_redirects=True)
+        if response.status_code == 200:
+            return response.content
+    raise WechatError(-1, "素材文件不可用，请先下载或重新抓取")
+
+
+def _asset_material(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    asset: NoteAsset,
+    usage: str,
+) -> WechatMaterial:
+    existing = db.scalar(
+        select(WechatMaterial).where(
+            WechatMaterial.account_id == account.id,
+            WechatMaterial.source_url == str(asset.id),
+            WechatMaterial.usage == usage,
+            WechatMaterial.status == "active",
+        )
+    )
+    if existing is not None:
+        return existing
+    content = _asset_bytes(asset)
+    filename = Path(asset.local_path).name if asset.local_path else f"note-{asset.note_id}-{asset.id}.jpg"
+    material = upload_material(
+        db,
+        account,
+        user,
+        filename=filename,
+        content=content,
+        usage=usage,
+        media_type="image",
+    )
+    material.source_url = str(asset.id)
+    db.commit()
+    return material
+
+
+def create_from_notes(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    *,
+    note_ids: list[int],
+    article_type: str,
+    limit: int,
+) -> WechatDraft:
+    notes = db.scalars(
+        select(Note).where(Note.id.in_(note_ids), Note.user_id == user.id, Note.deleted_at.is_(None))
+    ).all()
+    if not notes:
+        raise WechatError(-1, "未找到可用笔记")
+    articles: list[dict[str, Any]] = []
+    if article_type == "newspic":
+        media_ids: list[str] = []
+        for note in notes:
+            assets = db.scalars(
+                select(NoteAsset).where(
+                    NoteAsset.note_id == note.id,
+                    NoteAsset.asset_type == "image",
+                    NoteAsset.deleted_at.is_(None),
+                )
+            ).all()
+            for asset in assets:
+                material = _asset_material(db, account, user, asset, "newspic")
+                if material.media_id:
+                    media_ids.append(material.media_id)
+                if len(media_ids) >= min(limit, MAX_NEWSPIC_IMAGES):
+                    break
+            if len(media_ids) >= min(limit, MAX_NEWSPIC_IMAGES):
+                break
+        if not media_ids:
+            raise WechatError(-1, "所选笔记没有可用图片")
+        articles.append(
+            {
+                "title": notes[0].title or "小多图",
+                "content_html": (notes[0].content or "")[:MAX_CONTENT],
+                "image_media_ids": media_ids,
+                "need_open_comment": True,
+            }
+        )
+    else:
+        for note in notes[:limit]:
+            assets = db.scalars(
+                select(NoteAsset).where(
+                    NoteAsset.note_id == note.id,
+                    NoteAsset.asset_type == "image",
+                    NoteAsset.deleted_at.is_(None),
+                )
+            ).all()
+            if not assets:
+                continue
+            cover = _asset_material(db, account, user, assets[0], "cover")
+            content_images: dict[str, str] = {}
+            extra_html: list[str] = []
+            for index, asset in enumerate(assets[1:21]):
+                material = _asset_material(db, account, user, asset, "content")
+                if material.wx_url:
+                    content_images[str(index)] = material.wx_url
+                    extra_html.append(f'<p><img src="{{{{image:{index}}}}}" /></p>')
+            content_html = (note.content or "") + "".join(extra_html)
+            articles.append(
+                {
+                    "title": note.title or "未命名",
+                    "author": note.author_name or "",
+                    "digest": (note.content or "")[:MAX_DIGEST],
+                    "content_html": content_html[:MAX_CONTENT],
+                    "content_images": content_images,
+                    "thumb_media_id": cover.media_id,
+                    "content_source_url": "",
+                    "need_open_comment": True,
+                }
+            )
+    return create_draft(db, account, user, article_type=article_type, articles=articles, source_note_ids=note_ids, submit=False)

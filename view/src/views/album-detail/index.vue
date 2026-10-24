@@ -22,8 +22,17 @@
         </div>
       </header>
 
+      <!-- 专属链接会话错误：不加载任何相册内容 -->
+      <div v-if="sessionError" class="access-gate">
+        <a-result status="warning" title="链接不可用" :sub-title="sessionError">
+          <template #extra>
+            <a-button type="primary" @click="reloadPage">重新加载</a-button>
+          </template>
+        </a-result>
+      </div>
+
       <!-- 头图：封面背景 + 渐变遮罩 + 统计叠加 -->
-      <section v-if="!accessDenied" ref="heroRef" class="album-hero">
+      <section v-else-if="!accessDenied" ref="heroRef" class="album-hero">
         <img
           v-if="heroBg"
           ref="heroImgRef"
@@ -73,7 +82,7 @@
         </div>
       </section>
 
-      <div ref="albumBodyRef" class="album-body">
+      <div v-if="!sessionError" ref="albumBodyRef" class="album-body">
         <!-- 私域授权面板 -->
         <div v-if="accessDenied" class="access-gate">
           <a-result status="lock" :sub-title="`相册「${accessInfo?.albumName || ''}」仅对授权用户开放`">
@@ -113,6 +122,7 @@
           <!-- 内容工具行：计数 + 筛选入口 -->
           <div class="content-toolbar">
             <span class="content-count">{{ contentCountLabel }}</span>
+            <span v-if="cutoffLabel" class="cutoff-label">{{ cutoffLabel }}</span>
 <button v-if="view !== 'notes'" class="filter-btn" type="button" @click="drawerOpen = true">
             <FilterOutlined />
             <span>筛选</span>
@@ -464,12 +474,23 @@ import axios from '@/stores/axios'
 import { getFingerprint } from '@/stores/fingerprint'
 import { resolveImageUrl, formatFileSize } from '@/stores/formatDate'
 import { buildImageChain } from '@/stores/imageFallback'
-import { decodeAlbumId } from '@/stores/url'
+import { decodeAlbumId, displayImageUrl, thumbWidth } from '@/stores/url'
 import GalleryLightbox from '@/components/GalleryLightbox.vue'
 import FilmFeed from '@/components/FilmFeed.vue'
 import MediaCell from '@/components/MediaCell.vue'
 import qs from 'qs'
 
+const formatShanghaiDay = (value) => {
+  if (!value) return ''
+  return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value))
+}
+const formatShanghaiDate = (value) => {
+  if (!value) return ''
+  const parts = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(value))
+  const get = (type) => parts.find(part => part.type === type)?.value || ''
+  return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`
+}
+const reloadPage = () => window.location.reload()
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
@@ -567,6 +588,63 @@ const mediaPage = ref(0)
 const mediaTotal = ref(0)
 const mediaLoading = ref(false)
 const mediaSeq = ref(0)
+const PRELOAD_AHEAD = 50
+const mediaPrefetch = ref(null)
+const preloadCache = new Map()
+
+const mediaQueryKey = (page) =>
+  `${albumId.value}|${view.value}|${mediaApiType.value}|${sortDir.value}|${sortField.value}|${page}`
+
+// 预加载后续网格图：同一批最多 50 张，限制并发避免抢占当前视口带宽
+const preloadMediaImages = (items = []) => {
+  const urls = []
+  for (const item of items) {
+    if (item?.mediaType === 'video') continue
+    const src = displayImageUrl(userStore.config?.site?.url, item?.thumb || item?.url, thumbWidth('list'))
+    if (src && !urls.includes(src)) urls.push(src)
+    if (urls.length >= PRELOAD_AHEAD) break
+  }
+  let index = 0
+  let active = 0
+  const pump = () => {
+    while (active < 4 && index < urls.length) {
+      const src = urls[index++]
+      if (preloadCache.has(src)) continue
+      const image = new Image()
+      preloadCache.set(src, image)
+      active += 1
+      image.decoding = 'async'
+      image.onload = image.onerror = () => {
+        active -= 1
+        if (preloadCache.size > 240) preloadCache.delete(preloadCache.keys().next().value)
+        pump()
+      }
+      image.src = src
+    }
+  }
+  pump()
+}
+
+const prefetchMediaNext = async (page) => {
+  if (!albumId.value || accessDenied.value) return
+  const key = mediaQueryKey(page)
+  if (mediaPrefetch.value?.key === key) return
+  const seq = mediaSeq.value
+  try {
+    const { data } = await axios.post(`/api/public/albums/${albumId.value}/images`, qs.stringify({
+      page,
+      limit: PAGE_SIZE,
+      sort: sortDir.value,
+      mediaType: mediaApiType.value,
+      sortField: sortField.value
+    }), { headers: albumAccessHeaders() })
+    if (seq !== mediaSeq.value) return
+    preloadMediaImages(data.images || [])
+    mediaPrefetch.value = { key, page, data }
+  } catch {
+    // 预取失败保持静默，用户点击加载更多时再走正常请求
+  }
+}
 
 const noteItems = ref([])
 const notePage = ref(0)
@@ -763,6 +841,8 @@ const unlocking = ref(false)
 const requestMessage = ref('')
 const requesting = ref(false)
 
+const cutoffLabel = ref('')
+const sessionError = ref('')
 const tokenKey = () => `album_access_${albumId.value}`
 const albumAccessHeaders = () => {
   try { localStorage.removeItem(tokenKey()) } catch { /* 清理旧版长期凭证 */ }
@@ -777,6 +857,7 @@ const handleDenied = (response) => {
   noteTotal.value = 0
   stats.value = null
   accessDenied.value = true
+  mediaPrefetch.value = null
   accessInfo.value = response.data
   album.value = { name: response.data?.albumName }
   isOwner.value = false
@@ -785,8 +866,21 @@ const handleDenied = (response) => {
 const loadMediaNext = async (reset = false) => {
   if (mediaLoading.value) return false
   if (!reset && mediaTotal.value > 0 && mediaItems.value.length >= mediaTotal.value) return false
-  const seq = ++mediaSeq.value
   const page = reset ? 1 : mediaPage.value + 1
+  const cached = mediaPrefetch.value
+  if (!reset && cached?.page === page && cached.key === mediaQueryKey(page)) {
+    mediaPrefetch.value = null
+    const data = cached.data
+    mediaItems.value = mediaItems.value.concat(data.images || [])
+    mediaPage.value = page
+    mediaTotal.value = data.total
+    album.value = data.album
+    isOwner.value = !!data.viewerIsOwner
+    if (data.stats) stats.value = data.stats
+    if (mediaItems.value.length < data.total) void prefetchMediaNext(page + 1)
+    return (data.images || []).length > 0
+  }
+  const seq = ++mediaSeq.value
   mediaLoading.value = true
   try {
     const { data } = await axios.post(`/api/public/albums/${albumId.value}/images`, qs.stringify({
@@ -803,8 +897,11 @@ const loadMediaNext = async (reset = false) => {
     album.value = data.album
     isOwner.value = !!data.viewerIsOwner
     if (data.stats) stats.value = data.stats
+    if (data.cutoffLabel) cutoffLabel.value = data.cutoffLabel
     accessDenied.value = false
     reportAlbumView()
+    if (mediaItems.value.length < mediaTotal.value) void prefetchMediaNext(page + 1)
+    else mediaPrefetch.value = null
     return data.images.length > 0
   } catch ({ response }) {
     if (response?.status === 401) handleDenied(response)
@@ -836,6 +933,7 @@ const loadNotesNext = async (reset = false) => {
     noteTotal.value = data.total
     album.value = data.album
     if (data.stats) stats.value = data.stats
+    if (data.cutoffLabel) cutoffLabel.value = data.cutoffLabel
     isOwner.value = !!data.viewerIsOwner
     accessDenied.value = false
     reportAlbumView()
@@ -870,6 +968,7 @@ watch([view, sortField, sortDir], () => {
     mediaItems.value = []
     mediaPage.value = 0
     mediaTotal.value = 0
+    mediaPrefetch.value = null
     loadMediaNext(true)
   }
   scrollToContent()
@@ -980,7 +1079,7 @@ const lightboxContext = ref('media')
 const lightboxList = computed(() => (lightboxContext.value === 'notes' ? noteItems.value : mediaItems.value))
 const lightboxImages = computed(() => lightboxList.value.map((item) => ({
   src: resolveImageUrl(userStore.config?.site?.url, item.url),
-  thumb: item.thumb ? resolveImageUrl(userStore.config?.site?.url, item.thumb) : '',
+  thumb: item.thumb ? displayImageUrl(userStore.config?.site?.url, item.thumb || item.url, thumbWidth('detail')) : '',
   mediaType: item.mediaType,
   chain: buildImageChain(item, userStore.config?.site?.url)
 })))
@@ -1011,7 +1110,7 @@ const heroCandidates = computed(() => {
     mediaItems.value[0]?.url,
     noteItems.value[0]?.url
   ].filter(Boolean)
-  const resolved = raw.map(u => resolveImageUrl(userStore.config?.site?.url, u))
+  const resolved = raw.map(u => displayImageUrl(userStore.config?.site?.url, u, thumbWidth('large')))
   return [...new Set(resolved)]
 })
 const heroBg = computed(() => heroCandidates.value.find(u => !heroFailedUrls.value.has(u)) || '')
@@ -1264,6 +1363,22 @@ onMounted(async () => {
       albumId.value = route.params.albumId
     }
   }
+  const entryToken = typeof route.query.t === 'string' ? route.query.t : ''
+  if (entryToken) {
+    try {
+      const { data } = await axios.post(`/api/public/albums/${albumId.value}/session`, qs.stringify({ token: entryToken }))
+      sessionStorage.setItem(tokenKey(), data.token)
+      cutoffLabel.value = data.cutoffLabel || (data.dateMode === 'same_day_only'
+        ? `仅显示 ${formatShanghaiDay(data.dayStart)} 当天内容`
+        : (data.cutoff ? `当前可见：截至 ${formatShanghaiDate(data.cutoff)}` : ''))
+      const query = { ...route.query }
+      delete query.t
+      router.replace({ query })
+    } catch (error) {
+      sessionError.value = error?.response?.data?.error || '链接已失效，请回公众号重新获取'
+      return
+    }
+  }
   if (userId.value) fetchUserInfo(userId.value)
   if (view.value === 'notes') loadNotesNext(true)
   else loadMediaNext(true)
@@ -1282,6 +1397,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.cutoff-label { margin-left: 10px; font-size: 12px; color: #8a919f; }
 .public-album-detail {
   background: #0a0c10;
   min-height: calc(100vh - 104px);

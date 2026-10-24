@@ -69,6 +69,7 @@ import com.shequn.quicksave.data.platformLabel
 import com.shequn.quicksave.ui.QuickLaunchBus
 import com.shequn.quicksave.ui.components.AppBackground
 import com.shequn.quicksave.ui.components.NetworkImage
+import com.shequn.quicksave.data.ThumbKind
 import com.shequn.quicksave.ui.components.PlatformBadge
 import com.shequn.quicksave.ui.components.StatusBadge
 import com.shequn.quicksave.ui.components.statusColor
@@ -633,6 +634,7 @@ private fun ResultCard(
         NetworkImage(
             url = result.coverUrl,
             contentDescription = result.title,
+            kind = ThumbKind.Small,
             modifier = Modifier
                 .width(66.dp)
                 .height(86.dp)

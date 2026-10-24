@@ -59,7 +59,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shequn.quicksave.AppContainer
 import com.shequn.quicksave.BuildConfig
 import com.shequn.quicksave.FloatingIconService
-import com.shequn.quicksave.data.API_BASE_URL
 import com.shequn.quicksave.data.AccountPreferences
 import com.shequn.quicksave.data.QuickAccount
 import com.shequn.quicksave.data.User
@@ -78,7 +77,12 @@ import com.shequn.quicksave.ui.theme.TextPrimary
 import com.shequn.quicksave.ui.theme.TextSecondary
 
 @Composable
-fun ProfileRoute(container: AppContainer, user: User, onOpenConfig: () -> Unit) {
+fun ProfileRoute(
+    container: AppContainer,
+    user: User,
+    onOpenConfig: () -> Unit,
+    onOpenWechatDraft: () -> Unit,
+) {
     val viewModel: ProfileViewModel = viewModel(
         factory = containerFactory<ProfileViewModel>(container) {
             ProfileViewModel(it.session, it.repository, it.accountPreferences, it.stbPreferences)
@@ -95,6 +99,7 @@ fun ProfileRoute(container: AppContainer, user: User, onOpenConfig: () -> Unit) 
         onSelectAccount = viewModel::selectAccount,
         onUseAutoAccount = viewModel::useAutoAccount,
         onOpenConfig = onOpenConfig,
+        onOpenWechatDraft = onOpenWechatDraft,
     )
 }
 
@@ -109,6 +114,7 @@ private fun ProfileScreen(
     onSelectAccount: (String, Long) -> Unit,
     onUseAutoAccount: (String) -> Unit,
     onOpenConfig: () -> Unit,
+    onOpenWechatDraft: () -> Unit,
 ) {
     var confirmLogout by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -224,6 +230,39 @@ private fun ProfileScreen(
                 )
             }
 
+
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Panel)
+                        .border(1.dp, Line.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
+                        .clickable(onClick = onOpenWechatDraft)
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "公众号草稿",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                        )
+                        Text(
+                            text = "从内容库生成草稿并提交到公众号",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    Text(
+                        text = "进入",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = PrimaryBlue,
+                    )
+                }
+            }
 
             item {
                 Row(

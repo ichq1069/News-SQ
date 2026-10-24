@@ -16,6 +16,24 @@ from backend.app.models.platform_account import AccountCookieVersion, PlatformAc
 from backend.app.models.publish import PublishAsset, PublishJob
 from backend.app.models.task import Task
 from backend.app.models.user import User
+from backend.app.models.wechat_album import (
+    WechatAlbumBinding,
+    WechatAlbumBrowserTicket,
+    WechatAlbumLink,
+    WechatAlbumLinkEvent,
+    WechatAlbumPendingSelection,
+)
+from backend.app.models.wechat import (
+    WechatAccount,
+    WechatCallbackConfig,
+    WechatDraft,
+    WechatDraftArticle,
+    WechatKeyword,
+    WechatMaterial,
+    WechatMessage,
+    WechatPublishRecord,
+    WechatQrcode,
+)
 
 __all__ = [
     "AccountCookieVersion",
@@ -57,5 +75,19 @@ __all__ = [
     "Task",
     "TrackedUser",
     "User",
+    "WechatAccount",
+    "WechatAlbumBinding",
+    "WechatAlbumBrowserTicket",
+    "WechatAlbumLink",
+    "WechatAlbumLinkEvent",
+    "WechatAlbumPendingSelection",
+    "WechatCallbackConfig",
+    "WechatDraft",
+    "WechatDraftArticle",
+    "WechatKeyword",
+    "WechatMaterial",
+    "WechatMessage",
+    "WechatPublishRecord",
+    "WechatQrcode",
     "note_tags",
 ]

@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shequn.quicksave.AppContainer
-import com.shequn.quicksave.data.API_BASE_URL
+import com.shequn.quicksave.data.ApiHost
 import com.shequn.quicksave.ui.components.AppBackground
 import com.shequn.quicksave.ui.components.LogoMark
 import com.shequn.quicksave.ui.theme.AccentMint
@@ -228,7 +228,7 @@ private fun LoginScreen(
             }
 
             Text(
-                text = "服务地址 · ${API_BASE_URL.removePrefix("https://").removeSuffix("/")}",
+                text = "服务地址 · ${ApiHost.baseUrl().removePrefix("https://").removeSuffix("/")}",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextMuted,
                 modifier = Modifier.padding(top = 18.dp),

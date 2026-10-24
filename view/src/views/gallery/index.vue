@@ -50,7 +50,7 @@
           </div>
           <div v-else-if="images.length && layout === 'list'" class="image-list-view">
             <div class="list-row" v-for="(item, index) in images" :key="item._id">
-              <MediaCell class="list-thumb" :item="item" @click="setImageInfo(item, index)" />
+              <MediaCell class="list-thumb" :item="item" :width="thumbWidth('select')" @click="setImageInfo(item, index)" />
               <div class="list-meta">
                 <div class="list-meta-type">{{ imageStoreType[item.type || ''] || item.type }}</div>
                 <div class="image-item-tags image-item-tags-left">
@@ -143,6 +143,7 @@ import 'vue-waterfall-plugin-next/dist/style.css';
 import erro404 from '@/assets/404.svg';
 import ImageInfoModal from '@/components/ImageInfoModal.vue';
 import MediaCell from '@/components/MediaCell.vue';
+import { thumbWidth } from '@/stores/url';
 
 const userStore = useUserStore();
 const router = useRouter();

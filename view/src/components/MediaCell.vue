@@ -31,11 +31,12 @@
 <script setup>
 import { computed } from 'vue'
 import { useUserStore } from '@/stores/user'
-import { resolveImageUrl } from '@/stores/formatDate'
+import { displayImageUrl, resolveImageUrl, thumbWidth } from '@/stores/url'
 import { advanceImageFallback } from '@/stores/imageFallback'
 
 const props = defineProps({
-  item: { type: Object, required: true }
+  item: { type: Object, required: true },
+  width: { type: Number, default: 0 }
 })
 defineEmits(['click'])
 
@@ -44,7 +45,7 @@ const userStore = useUserStore()
 const isVideo = computed(() => props.item?.mediaType === 'video')
 
 const imageSrc = computed(() =>
-  resolveImageUrl(userStore.config?.site?.url, props.item?.thumb || props.item?.url)
+  displayImageUrl(userStore.config?.site?.url, props.item?.thumb || props.item?.url, props.width || thumbWidth('list'))
 )
 
 // 缩略图失败先落主图，主图失败按 原始地址 → Tele → R2 → 主存储 继续回退

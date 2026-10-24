@@ -1,5 +1,5 @@
-import { CrownOutlined, DatabaseOutlined, LogoutOutlined } from "@ant-design/icons";
-import { Button, Card, Space, Tag, Typography } from "antd";
+import { CrownOutlined, DatabaseOutlined, EditOutlined, LogoutOutlined, WechatOutlined } from "@ant-design/icons";
+import { Button, Card, Col, Row, Space, Tag, Typography } from "antd";
 import { useEffect, useState } from "react";
 
 const SYSTEM_VERSION = "2.0.0";
@@ -86,6 +86,45 @@ export function PlatformSelectPage() {
         </div>
 
         <PlatformSelector platforms={platforms} />
+
+        <Row gutter={[12, 12]} style={{ marginTop: 20 }}>
+          <Col xs={24} md={12}>
+            <Card
+              size="small"
+              hoverable
+              style={{ cursor: "pointer", height: "100%" }}
+              onClick={() => navigate("/wechat/accounts")}
+            >
+              <Space align="start">
+                <WechatOutlined style={{ color: "#22c55e", fontSize: 20, marginTop: 2 }} />
+                <div>
+                  <Text strong>微信公众号</Text>
+                  <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
+                    配置服务号 AppID、AppSecret 与 IP 白名单
+                  </Text>
+                </div>
+              </Space>
+            </Card>
+          </Col>
+          <Col xs={24} md={12}>
+            <Card
+              size="small"
+              hoverable
+              style={{ cursor: "pointer", height: "100%" }}
+              onClick={() => navigate("/wechat/drafts")}
+            >
+              <Space align="start">
+                <EditOutlined style={{ color: "#22c55e", fontSize: 20, marginTop: 2 }} />
+                <div>
+                  <Text strong>公众号草稿</Text>
+                  <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
+                    从内容库生成图文草稿、预览并提交发布
+                  </Text>
+                </div>
+              </Space>
+            </Card>
+          </Col>
+        </Row>
 
         <Card
           size="small"

@@ -16,6 +16,9 @@ interface ApiService {
     @GET("api/auth/me")
     suspend fun me(@Header("Authorization") authorization: String): User
 
+    @GET("api/notes/thumb-settings")
+    suspend fun thumbSettings(): ThumbSettingsPayload
+
     @POST("api/quick-save")
     suspend fun quickSave(@Body body: QuickSaveRequest): QuickSaveResponse
 
@@ -102,6 +105,25 @@ interface ApiService {
 
     @GET("api/xhs/crawl/stb-albums")
     suspend fun stbAlbums(): StbAlbumsResponse
+
+    @GET("api/wechat/accounts")
+    suspend fun wechatAccounts(): WechatAccountsResponse
+
+    @GET("api/wechat/drafts")
+    suspend fun wechatDrafts(
+        @Query("account_id") accountId: Long? = null,
+        @Query("page") page: Int = 1,
+        @Query("page_size") pageSize: Int = 20,
+    ): WechatDraftPage
+
+    @POST("api/wechat/drafts/from-notes")
+    suspend fun createWechatDraft(@Body body: CreateWechatDraftRequest): WechatDraft
+
+    @POST("api/wechat/drafts/{draftId}/submit")
+    suspend fun submitWechatDraft(@Path("draftId") draftId: Long): WechatDraft
+
+    @DELETE("api/wechat/drafts/{draftId}")
+    suspend fun deleteWechatDraft(@Path("draftId") draftId: Long): StatusResponse
 
     @GET("api/platforms/{platform}/jobs")
     suspend fun jobs(

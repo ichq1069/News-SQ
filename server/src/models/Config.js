@@ -20,6 +20,11 @@ const configSchema = new mongoose.Schema({
       trim: true,
       lowercase: true
     },
+    // 附加相册域名：与 albumDomain 共用同一套「域名/相册后缀」路由
+    albumDomains: {
+      type: [String],
+      default: []
+    },
     // 验证码
     captcha: {
       type: Boolean,
@@ -136,6 +141,62 @@ gallery: {
     phashThreshold: {
       type: Number,
       default: 4
+    }
+  },
+  // 展示缩略图：仅影响展示层出图尺寸与质量，原图与数据库记录始终保留原图
+  thumbnail: {
+    enabled: {
+      type: Boolean,
+      default: true
+    },
+    // 小图（后台表格）
+    smallWidth: {
+      type: Number,
+      min: 64,
+      max: 640,
+      default: 160
+    },
+    // 选择器/缩略条
+    selectWidth: {
+      type: Number,
+      min: 96,
+      max: 640,
+      default: 240
+    },
+    // 列表/网格
+    listWidth: {
+      type: Number,
+      min: 96,
+      max: 1280,
+      default: 480
+    },
+    // 相册封面
+    coverWidth: {
+      type: Number,
+      min: 96,
+      max: 1600,
+      default: 640
+    },
+    // 详情预览
+    detailWidth: {
+      type: Number,
+      min: 160,
+      max: 1920,
+      default: 960
+    },
+    // 灯箱大图
+    largeWidth: {
+      type: Number,
+      min: 320,
+      max: 1920,
+      default: 1600
+    },
+    // WebP 质量
+    quality: {
+      type: Number,
+      min: 50,
+      max: 85,
+      default: 72
     }
   },
   watermark: {

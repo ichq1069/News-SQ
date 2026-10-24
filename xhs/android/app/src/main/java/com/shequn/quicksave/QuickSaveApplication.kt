@@ -7,19 +7,32 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.shequn.quicksave.data.AccountPreferences
 import com.shequn.quicksave.data.ApiFactory
+import com.shequn.quicksave.data.ApiHost
 import com.shequn.quicksave.data.ApiService
 import com.shequn.quicksave.data.QuickSaveRepository
 import com.shequn.quicksave.data.SessionManager
 import com.shequn.quicksave.data.StbPreferences
+import com.shequn.quicksave.data.ThumbSettings
+import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
 class AppContainer(application: Application) {
+    init {
+        ApiHost.init(application)
+        ApiHost.probeAsync()
+    }
+
     private val authApi = ApiFactory.authApi()
     val session = SessionManager(application, authApi)
-    private val api: ApiService = ApiFactory.api(session)
+    val api: ApiService = ApiFactory.api(session)
     val repository = QuickSaveRepository(api)
     val accountPreferences = AccountPreferences(application)
     val stbPreferences = StbPreferences(application)
+
+    suspend fun loadThumbSettings() {
+        runCatching { api.thumbSettings() }
+            .onSuccess(ThumbSettings::update)
+    }
 }
 
 class QuickSaveApplication : Application(), ImageLoaderFactory {
@@ -33,6 +46,8 @@ class QuickSaveApplication : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader {
         val client = OkHttpClient.Builder()
+            .connectionPool(ApiFactory.connectionPool)
+            .pingInterval(60, TimeUnit.SECONDS)
             .addInterceptor { chain ->
                 var response = chain.proceed(chain.request())
                 var attempt = 0

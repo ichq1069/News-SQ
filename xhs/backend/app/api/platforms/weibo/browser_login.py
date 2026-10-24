@@ -21,13 +21,14 @@ class BrowserLoginStartPayload(BaseModel):
 
 
 class BrowserInputPayload(BaseModel):
-    type: str = Field(pattern="^(mouse_move|mouse_down|mouse_up|wheel|text|key)$")
+    type: str = Field(pattern="^(mouse_move|mouse_down|mouse_up|wheel|text|key|navigate)$")
     x: float = 0
     y: float = 0
     button: str = "left"
     delta_y: float = 0
     key: str = ""
     text: str = ""
+    url: str = ""
 
 
 @router.post("/browser-login/start")

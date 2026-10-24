@@ -39,5 +39,7 @@ declare namespace StorageType {
     };
     /** The last login user id */
     lastLoginUserId: string;
+    /** Build time for which the update notification was dismissed */
+    dismissedUpdateBuildTime: string;
   }
 }

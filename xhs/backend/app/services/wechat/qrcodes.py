@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+import re
+import uuid
+from typing import Any, Optional
+from urllib.parse import quote
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from backend.app.models import User, WechatAccount, WechatQrcode
+from backend.app.services.wechat.client import WechatClient
+from backend.app.services.wechat.errors import WechatError
+
+_CHANNEL_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_SHOW_URL = "https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket="
+
+
+def _normalize_channel(channel: str) -> str:
+    value = (channel or "").strip()
+    if not value:
+        value = f"ch_{uuid.uuid4().hex[:10]}"
+    if not _CHANNEL_RE.fullmatch(value):
+        raise WechatError(-1, "渠道标识只能包含字母、数字、下划线和短横线，最长 64 位")
+    return value
+
+
+def _detail(row: WechatQrcode) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "account_id": row.account_id,
+        "name": row.name,
+        "channel": row.channel,
+        "scene_str": row.scene_str,
+        "ticket": row.ticket,
+        "qr_url": row.qr_url,
+        "subscribe_reply": row.subscribe_reply,
+        "scan_reply": row.scan_reply,
+        "enabled": row.enabled,
+        "scan_count": row.scan_count,
+        "subscribe_count": row.subscribe_count,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def list_qrcodes(db: Session, user: User, *, account_id: Optional[int] = None) -> list[dict[str, Any]]:
+    statement = select(WechatQrcode)
+    if user.role != "admin":
+        statement = statement.where(WechatQrcode.user_id == user.id)
+    if account_id:
+        statement = statement.where(WechatQrcode.account_id == account_id)
+    rows = db.scalars(statement.order_by(WechatQrcode.id.desc())).all()
+    return [_detail(row) for row in rows]
+
+
+def create_qrcode(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    *,
+    name: str,
+    channel: str,
+    subscribe_reply: str = "",
+    scan_reply: str = "",
+) -> WechatQrcode:
+    scene = _normalize_channel(channel)
+    existing = db.scalar(
+        select(WechatQrcode).where(
+            WechatQrcode.account_id == account.id,
+            WechatQrcode.channel == scene,
+        )
+    )
+    if existing is not None:
+        raise WechatError(-1, "该渠道标识已存在，请换一个")
+    payload = WechatClient(db, account).post(
+        "/cgi-bin/qrcode/create",
+        {
+            "action_name": "QR_STR_SCENE",
+            "action_info": {"scene": {"scene_str": scene}},
+        },
+    )
+    ticket = str(payload.get("ticket") or "")
+    if not ticket:
+        raise WechatError(-1, "微信未返回二维码 ticket")
+    row = WechatQrcode(
+        account_id=account.id,
+        user_id=user.id,
+        name=(name or scene).strip()[:64],
+        channel=scene,
+        scene_str=scene,
+        ticket=ticket,
+        qr_url=f"{_SHOW_URL}{quote(ticket, safe='')}",
+        subscribe_reply=(subscribe_reply or "").strip(),
+        scan_reply=(scan_reply or "").strip(),
+        enabled=True,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def update_qrcode(
+    db: Session,
+    row: WechatQrcode,
+    *,
+    name: Optional[str] = None,
+    subscribe_reply: Optional[str] = None,
+    scan_reply: Optional[str] = None,
+    enabled: Optional[bool] = None,
+) -> WechatQrcode:
+    if name is not None:
+        row.name = name.strip()[:64]
+    if subscribe_reply is not None:
+        row.subscribe_reply = subscribe_reply.strip()
+    if scan_reply is not None:
+        row.scan_reply = scan_reply.strip()
+    if enabled is not None:
+        row.enabled = bool(enabled)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def remove_qrcode(db: Session, row: WechatQrcode) -> None:
+    row.enabled = False
+    db.commit()
+
+
+def handle_scan_event(db: Session, account: WechatAccount, *, event: str, event_key: str) -> tuple[Optional[WechatQrcode], str]:
+    scene = (event_key or "").strip()
+    if scene.startswith("qrscene_"):
+        scene = scene[len("qrscene_"):]
+    if not scene:
+        return None, ""
+    row = db.scalar(
+        select(WechatQrcode).where(
+            WechatQrcode.account_id == account.id,
+            WechatQrcode.scene_str == scene,
+            WechatQrcode.enabled.is_(True),
+        )
+    )
+    if row is None:
+        return None, ""
+    row.scan_count = int(row.scan_count or 0) + 1
+    normalized = (event or "").lower()
+    if normalized == "subscribe":
+        row.subscribe_count = int(row.subscribe_count or 0) + 1
+    reply = row.subscribe_reply if normalized == "subscribe" else row.scan_reply
+    db.commit()
+    return row, (reply or "").strip()

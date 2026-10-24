@@ -1,4 +1,4 @@
-import { proxiedMediaUrl } from "../../../lib/media";
+import { proxiedMediaUrl, thumbMediaUrl, thumbWidth } from "../../../lib/media";
 import {
   BookOutlined,
   CheckSquareOutlined,
@@ -13,6 +13,7 @@ import {
   FileTextOutlined,
   HeartOutlined,
   LinkOutlined,
+  LockOutlined,
   MessageOutlined,
   PictureOutlined,
   PlayCircleOutlined,
@@ -20,7 +21,7 @@ import {
   ShareAltOutlined,
   StarOutlined,
   TagsOutlined} from "@ant-design/icons";
-import { pushNotesToStb, cloudMarkAssets, browserTransferAssets, browserFetchAssets, ingestAssetFile, refreshAssetUrl, runTelegramVideoSync } from "../../../lib/api";
+import { pushNotesToStb, cloudMarkAssets, browserTransferAssets, browserFetchAssets, ingestAssetFile, refreshAssetUrl, runTelegramVideoSync, setAssetPrivate } from "../../../lib/api";
 import {
   Alert,
   Button,
@@ -50,6 +51,8 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+
+import { PrivateVault } from "./private-vault";
 
 import {
   batchCreateDraftsFromNotes,
@@ -235,6 +238,8 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
   const [isCloudWorking, setIsCloudWorking] = useState(false);
   const [isBrowserWorking, setIsBrowserWorking] = useState(false);
   const [deletingAssetId, setDeletingAssetId] = useState<number | undefined>(undefined);
+  const [isDeletingSelected, setIsDeletingSelected] = useState(false);
+  const [isPrivatingSelected, setIsPrivatingSelected] = useState(false);
   const anchorKeyRef = useRef<string | null>(null);
   const ds = useDragSelect((keys, additive) => {
     setSelectedKeys((s) => {
@@ -364,6 +369,46 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
       setDeletingAssetId(undefined);
     }
   };
+  const deleteSelected = async () => {
+    const targets = images.filter((i) => selectedKeys.has(i.key) && i.assetId);
+    if (!targets.length) { message.info("选中的图片没有资产记录，无法删除"); return; }
+    setIsDeletingSelected(true);
+    let ok = 0;
+    let failed = 0;
+    for (const img of targets) {
+      try {
+        await deleteNoteAsset(img.noteId, img.assetId as number);
+        ok += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setIsDeletingSelected(false);
+    setSelectedKeys(new Set());
+    if (failed) message.warning(`已删除 ${ok} 张，${failed} 张删除失败`);
+    else message.success(`已删除 ${ok} 张图片`);
+    onAssetDeleted?.();
+  };
+  const privateSelected = async () => {
+    const targets = images.filter((i) => selectedKeys.has(i.key) && i.assetId);
+    if (!targets.length) { message.info("选中的图片没有资产记录，无法移入私密库"); return; }
+    setIsPrivatingSelected(true);
+    let ok = 0;
+    let failed = 0;
+    for (const img of targets) {
+      try {
+        await setAssetPrivate(img.assetId as number, true);
+        ok += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    setIsPrivatingSelected(false);
+    setSelectedKeys(new Set());
+    if (failed) message.warning(`已移入 ${ok} 张，${failed} 张失败`);
+    else message.success(`已移入私密库 ${ok} 张`);
+    onAssetDeleted?.();
+  };
   const exportLinks = (format: "txt" | "csv") => {
     const picked = selectedKeys.size ? images.filter((i) => selectedKeys.has(i.key)) : images;
     if (!picked.length) return;
@@ -428,6 +473,12 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
         <Button size="small" onClick={clearSel}>清空</Button>
         <Button size="small" onClick={() => exportLinks("txt")}>导出直链 TXT</Button>
         <Button size="small" onClick={() => exportLinks("csv")}>导出直链 CSV</Button>
+        <Popconfirm title={`确定删除选中的 ${selectedKeys.size} 张图片？`} description="删除后可在回收站恢复" onConfirm={() => void deleteSelected()} disabled={!selectedKeys.size}>
+          <Button size="small" danger icon={<DeleteOutlined />} loading={isDeletingSelected} disabled={!selectedKeys.size}>删除所选</Button>
+        </Popconfirm>
+        <Popconfirm title={`将选中的 ${selectedKeys.size} 张图片移入私密库？`} description="移入后不在内容库显示，可在「私密库」查看" onConfirm={() => void privateSelected()} disabled={!selectedKeys.size}>
+          <Button size="small" icon={<LockOutlined />} loading={isPrivatingSelected} disabled={!selectedKeys.size}>移入私密库</Button>
+        </Popconfirm>
         <Tooltip title="云存储所选：服务端直传 R2——把服务器已下载落盘的图片直接上传云存储，速度快；服务端取不到文件时改用浏览器转存。">
           <Button size="small" type="primary" ghost loading={isCloudWorking} disabled={!selectedKeys.size} onClick={() => void cloudMarkSelected()}>云存储所选</Button>
         </Tooltip>
@@ -474,12 +525,17 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
             <Checkbox checked={selectedKeys.has(img.key)} onChange={() => { anchorKeyRef.current = img.key; toggleImage(img.key); }}
               style={{ position: "absolute", top: 8, left: 8, zIndex: 2 }} />
             <img
-              src={displayUrl}
+              src={thumbMediaUrl(displayUrl, "", thumbWidth("list"))}
               alt={img.title}
               referrerPolicy="no-referrer"
               loading="lazy"
               onError={(e) => {
                 const el = e.currentTarget as HTMLImageElement;
+                if (el.dataset.thumbTried !== "1") {
+                  el.dataset.thumbTried = "1";
+                  el.src = displayUrl;
+                  return;
+                }
                 el.style.opacity = "0.35";
                 void refreshBrokenImage(img);
               }}
@@ -772,6 +828,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
   const [isBatchWorking, setIsBatchWorking] = useState(false);
   const [latestExport, setLatestExport] = useState<NotesExportResponse | null>(null);
   const [selectedPreviewAsset, setSelectedPreviewAsset] = useState<NoteAsset | null>(null);
+  const [isVaultOpen, setIsVaultOpen] = useState(false);
 
   const selectedNoteIdSet = new Set(selectedNoteIds);
 
@@ -1035,7 +1092,12 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
             </div>
           )}
         </Col>
-        <Col><Button icon={<ReloadOutlined />} onClick={() => void loadNotes()} loading={isLoading}>刷新</Button></Col>
+        <Col>
+          <Space>
+            <Button icon={<LockOutlined />} onClick={() => setIsVaultOpen(true)}>私密库</Button>
+            <Button icon={<ReloadOutlined />} onClick={() => void loadNotes()} loading={isLoading}>刷新</Button>
+          </Space>
+        </Col>
       </Row>
 
       <Row gutter={16} style={{ marginBottom: 16 }}>
@@ -1081,7 +1143,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
         </Row>
       </Card>
 
-      {notes.length > 0 && (
+      {notes.length > 0 && viewMode !== "gallery" && viewMode !== "video-gallery" && (
         <Card size="small" style={{ marginBottom: 16 }}>
           <Space wrap>
             <Checkbox checked={notes.length > 0 && notes.every((n) => selectedNoteIdSet.has(n.id))} onChange={toggleVisibleSelection}>选择当前页</Checkbox>
@@ -1159,7 +1221,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
                   cover={
                     <div style={{ position: "relative", background: "#262626" }}>
                       <Checkbox checked={selectedNoteIdSet.has(note.id)} onClick={(e) => { e.stopPropagation(); toggleNoteSelection(note.id); }} style={{ position: "absolute", top: 8, left: 8, zIndex: 2 }} />
-                      {cover ? <img src={proxiedMediaUrl(cover, note.platform)} alt={note.title} referrerPolicy="no-referrer" style={{ width: "100%", aspectRatio: "1/1", objectFit: "cover", display: "block" }} /> : <div style={{ width: "100%", aspectRatio: "1/1", display: "flex", alignItems: "center", justifyContent: "center", color: "rgba(255,255,255,.2)", fontSize: 28 }}><PictureOutlined /></div>}
+                      {cover ? <img src={thumbMediaUrl(cover, note.platform, thumbWidth("cover"))} alt={note.title} referrerPolicy="no-referrer" loading="lazy" onError={(e) => { const el = e.currentTarget; if (el.dataset.originTried !== "1") { el.dataset.originTried = "1"; el.src = proxiedMediaUrl(cover, note.platform); } }} style={{ width: "100%", aspectRatio: "1/1", objectFit: "cover", display: "block" }} /> : <div style={{ width: "100%", aspectRatio: "1/1", display: "flex", alignItems: "center", justifyContent: "center", color: "rgba(255,255,255,.2)", fontSize: 28 }}><PictureOutlined /></div>}
                       <Tag color={kind.includes("video") ? "purple" : "blue"} style={{ position: "absolute", top: 8, right: 8 }} icon={kind.includes("video") ? <PlayCircleOutlined /> : <PictureOutlined />}>{kind.includes("video") ? "视频" : "图文"}</Tag>
                     </div>
                   }>
@@ -1323,6 +1385,8 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
           </Spin>
         )}
       </Drawer>
+
+      <PrivateVault open={isVaultOpen} onClose={() => setIsVaultOpen(false)} onChanged={() => void loadNotes()} />
     </div>
   );
 }

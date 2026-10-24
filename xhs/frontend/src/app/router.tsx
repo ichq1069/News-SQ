@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { AppShell } from "../components/layout/app-shell";
+import { WechatAppShell } from "../components/layout/wechat-app-shell";
 import { DouyinAppShell } from "../components/layout/douyin-app-shell";
 import { HubShell } from "../components/layout/hub-shell";
 import { AdminShell } from "../components/layout/admin-shell";
@@ -59,6 +60,15 @@ import { WeiboLinkPage } from "../pages/platforms/weibo/weibo-link-page";
 import { WeiboWorksPage } from "../pages/platforms/weibo/weibo-works-page";
 import { WeiboPublishPage } from "../pages/platforms/weibo/weibo-publish-page";
 import { PlatformAuthorHallPage } from "../pages/platforms/shared/platform-author-hall-page";
+import { WechatAccountsPage } from "../pages/wechat/accounts-page";
+import { WechatDraftsPage } from "../pages/wechat/drafts-page";
+import { WechatDraftEditorPage } from "../pages/wechat/draft-editor-page";
+import { WechatGalleryPage } from "../pages/wechat/gallery-page";
+import { WechatKeywordsPage } from "../pages/wechat/keywords-page";
+import { WechatMessagesPage } from "../pages/wechat/messages-page";
+import { WechatQrcodesPage } from "../pages/wechat/qrcodes-page";
+import { WechatBindingsPage } from "../pages/wechat/bindings-page";
+import { WechatBindingStatsPage } from "../pages/wechat/binding-stats-page";
 
 export function AppRouter() {
   return (
@@ -146,6 +156,23 @@ export function AppRouter() {
           <Route path="/logs" element={<ApiLogsPage />} />
           <Route path="/platforms/xhs/telegram-sync" element={<TelegramSyncPage />} />
           <Route path="/trash" element={<TrashPage />} />
+        </Route>
+        <Route
+          element={
+            <ProtectedRoute>
+              <WechatAppShell />
+            </ProtectedRoute>
+          }
+        >
+          <Route path="/wechat/accounts" element={<WechatAccountsPage />} />
+          <Route path="/wechat/qrcodes" element={<WechatQrcodesPage />} />
+          <Route path="/wechat/bindings" element={<WechatBindingsPage />} />
+          <Route path="/wechat/bindings/:bindingId/stats" element={<WechatBindingStatsPage />} />
+          <Route path="/wechat/drafts" element={<WechatDraftsPage />} />
+          <Route path="/wechat/drafts/:draftId" element={<WechatDraftEditorPage />} />
+          <Route path="/wechat/gallery" element={<WechatGalleryPage />} />
+          <Route path="/wechat/keywords" element={<WechatKeywordsPage />} />
+          <Route path="/wechat/messages" element={<WechatMessagesPage />} />
         </Route>
         <Route
           element={

@@ -15,6 +15,15 @@
 > proxy_set_header X-Real-IP $remote_addr;
 > ```
 
+## 整合版说明
+
+本仓库是 STB 图床与 SQ 社群中台的整合发行版，包含图片托管、相册分享、小红书/公众号/微博/抖音/Instagram/X 多平台运营、AI 内容生产、统一管理后台与 Android 快捷保存客户端。
+
+- 功能总览、全新安装、存量升级、验证与回滚：见 `docs/功能与部署.md`
+- 一键部署脚本：`deploy/one-click.sh`
+- 发布包构建：`deploy/package-release.sh`
+- 当前版本：`VERSION` 或 Gitee Releases
+
 ## 特点
 * [x] 支持图片广场、广场开关
 * [x] 支持设置图片质量

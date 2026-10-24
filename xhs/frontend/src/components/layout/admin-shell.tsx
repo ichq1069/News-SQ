@@ -10,6 +10,7 @@ import {
   FileTextOutlined,
   LogoutOutlined,
   PictureOutlined,
+  SettingOutlined,
   TeamOutlined,
 } from "@ant-design/icons";
 
@@ -25,6 +26,7 @@ const menuItems: MenuProps["items"] = [
   { key: "notes", icon: <FileTextOutlined />, label: "笔记内容" },
   { key: "assets", icon: <PictureOutlined />, label: "素材管理" },
   { key: "albums", icon: <AppstoreOutlined />, label: "相册管理" },
+  { key: "settings", icon: <SettingOutlined />, label: "缩略图设置" },
 ];
 
 const sectionTitles: Record<string, { title: string; desc: string }> = {
@@ -33,6 +35,7 @@ const sectionTitles: Record<string, { title: string; desc: string }> = {
   notes: { title: "笔记内容", desc: "跨平台笔记检索、查看与清理" },
   assets: { title: "素材管理", desc: "集中查看并清理占用空间的媒体素材" },
   albums: { title: "相册管理", desc: "管理 STB 图床相册、游客审核与重复上传" },
+  settings: { title: "缩略图设置", desc: "调整各展示位的缩略图尺寸与输出质量" },
 };
 
 export function AdminShell() {

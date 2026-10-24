@@ -45,7 +45,7 @@
           <div v-for="(item, index) in feedImages" :key="item._id" class="feed-item">
             <NCard hoverable size="small">
               <template #cover>
-                <MediaCell :item="item" @click="showPreview(index)" />
+                <MediaCell :item="item" :width="thumbWidth('cover')" @click="showPreview(index)" />
               </template>
               <span class="feed-album-name" v-if="item.album" @click="goImageAlbum(item.album)">{{ item.album.name }}</span>
               <div class="feed-time">{{ formatTime(item.createdAt) }}</div>
@@ -75,6 +75,7 @@ import axios from '@/stores/axios';
 import { useUserStore } from '@/stores/user';
 import { resolveImageUrl } from '@/stores/formatDate';
 import MediaCell from '@/components/MediaCell.vue';
+import { thumbWidth } from '@/stores/url';
 import GalleryLightbox from '@/components/GalleryLightbox.vue';
 import { buildImageChain } from '@/stores/imageFallback';
 

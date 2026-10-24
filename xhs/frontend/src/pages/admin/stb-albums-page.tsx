@@ -20,6 +20,8 @@ import type { ColumnsType } from "antd/es/table";
 import { PlusOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import axios from "axios";
 
+import { thumbMediaUrl, thumbWidth } from "../../lib/media";
+
 import {
   createStbAlbum,
   decideStbDuplicate,
@@ -310,7 +312,7 @@ export function StbAlbumsPage() {
         render: (_, row) => {
           const cover = row.coverImage?.thumb || row.coverImage?.url || "";
           return cover ? (
-            <Image src={imageUrl(cover)} width={54} height={54} style={{ objectFit: "cover", borderRadius: 6 }} />
+            <Image src={thumbMediaUrl(imageUrl(cover), "", thumbWidth("small"))} preview={{ src: imageUrl(cover) }} width={54} height={54} style={{ objectFit: "cover", borderRadius: 6 }} />
           ) : (
             <div style={{ width: 54, height: 54, borderRadius: 6, background: "#f0f0f0" }} />
           );
@@ -371,7 +373,7 @@ export function StbAlbumsPage() {
       key: "thumb",
       width: 84,
       render: (_, row) => (
-        <Image src={imageUrl(row.thumb || row.url)} width={54} height={54} style={{ objectFit: "cover", borderRadius: 6 }} />
+        <Image src={thumbMediaUrl(imageUrl(row.thumb || row.url), "", thumbWidth("small"))} preview={{ src: imageUrl(row.url) }} width={54} height={54} style={{ objectFit: "cover", borderRadius: 6 }} />
       ),
     },
     { title: "图片", dataIndex: "name", width: 180 },
@@ -411,7 +413,8 @@ export function StbAlbumsPage() {
       render: (_, row) =>
         row.image ? (
           <Image
-            src={imageUrl(row.image.thumb || row.image.url)}
+            src={thumbMediaUrl(imageUrl(row.image.thumb || row.image.url), "", thumbWidth("small"))}
+            preview={{ src: imageUrl(row.image.url) }}
             width={54}
             height={54}
             style={{ objectFit: "cover", borderRadius: 6 }}

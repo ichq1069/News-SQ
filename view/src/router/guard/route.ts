@@ -2,7 +2,7 @@ import type { Router } from 'vue-router';
 import { useRouteStore } from '@/store/modules/route';
 import { useAuthStore } from '@/store/modules/auth';
 import { useUserStore } from '@/stores/user';
-import { isAlbumDomainHost, resolveDomainAlbum } from './domain';
+import { albumDomainSlug, isAlbumDomainHost, resolveDomainAlbum } from './domain';
 
 /**
  * create route guard
@@ -46,15 +46,35 @@ export function createRouteGuard(router: Router) {
 
     const { config, token, user } = userStore;
 
-    // 相册主域名只允许打开「主域名/后缀」对应的相册分享页
-    const albumHost = isAlbumDomainHost(config?.site?.albumDomain as string | undefined);
+    // 未登录访问后台先登录；已登录但非管理员仍按 404 隐藏后台
+    if (to.path.startsWith('/admin')) {
+      if (!token) {
+        return { path: '/login', query: { redirect: to.fullPath } };
+      }
+      if (user?.role !== 'admin') {
+        return '/404';
+      }
+    }
+
+    // 旧版 /admin 父路由 redirect 到仪表盘
+    if (to.path === '/admin') {
+      return '/admin/dashboard';
+    }
+
+    // 相册域名优先匹配「域名/相册后缀」；未命中相册时继续走站点正常路由，
+    // 使主域名、双线备用域名上的首页、登录页和后台可以共存。
+    const albumDomain = config?.site?.albumDomain as string | undefined;
+    const albumDomains = config?.site?.albumDomains as string[] | undefined;
+    const albumHost = isAlbumDomainHost(albumDomain, albumDomains);
     if (albumHost) {
       if (to.name === '404') return undefined;
-      const domainAlbum = await resolveDomainAlbum(config?.site?.albumDomain as string | undefined);
-      if (!domainAlbum || to.name !== 'AlbumDomain') {
-        return { name: '404', replace: true };
+      const domainAlbum = await resolveDomainAlbum(albumDomain, albumDomains);
+      if (domainAlbum) {
+        if (to.name !== 'AlbumDomain') {
+          return { name: 'AlbumDomain', params: { slug: albumDomainSlug() }, replace: true };
+        }
+        return undefined;
       }
-      return undefined;
     }
 
     if (to.name === 'AlbumDomain') {
@@ -73,15 +93,6 @@ export function createRouteGuard(router: Router) {
     }
 
     if (to.name === 'gallery' && !config?.site?.gallery) {
-      return '/404';
-    }
-
-    // 旧版 /admin 父路由 redirect 到仪表盘
-    if (to.path === '/admin') {
-      return '/admin/dashboard';
-    }
-
-    if (to.path.startsWith('/admin') && (!token || user?.role !== 'admin')) {
       return '/404';
     }
 

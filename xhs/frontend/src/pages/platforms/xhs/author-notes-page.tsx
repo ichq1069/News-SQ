@@ -6,6 +6,8 @@ import {
   Button,
   Card,
   Col,
+  Divider,
+  Drawer,
   Empty,
   Image,
   List,
@@ -26,8 +28,9 @@ import {
 
 import { collectAuthorNotes, fetchAuthorNotes, fetchUserHall } from "../../../lib/api";
 import type { SavedNote } from "../../../types";
+import { thumbMediaUrl, thumbWidth } from "../../../lib/media";
 
-const { Title, Text } = Typography;
+const { Title, Text, Paragraph } = Typography;
 
 export function AuthorNotesPage() {
   const navigate = useNavigate();
@@ -43,6 +46,7 @@ export function AuthorNotesPage() {
   const [authorId, setAuthorId] = useState("");
   const [avatar, setAvatar] = useState("");
   const [cloudCount, setCloudCount] = useState(0);
+  const [detailNote, setDetailNote] = useState<SavedNote | null>(null);
 
   const load = useCallback(
     async (p = page, ps = pageSize, opts?: { silent?: boolean }) => {
@@ -210,10 +214,14 @@ export function AuthorNotesPage() {
                 <List.Item>
                   <Card
                     size="small"
+                    hoverable
+                    onClick={() => setDetailNote(n)}
                     cover={
                       cover ? (
                         <Image
-                          src={cover}
+                          src={thumbMediaUrl(cover, n.platform, thumbWidth("cover"))}
+                          fallback={cover}
+                          loading="lazy"
                           alt={n.title}
                           referrerPolicy="no-referrer"
                           style={{ aspectRatio: "1/1", objectFit: "cover", width: "100%" }}
@@ -282,6 +290,108 @@ export function AuthorNotesPage() {
           />
         )}
       </Card>
+
+      <Drawer
+        title={detailNote?.title || detailNote?.note_id || "笔记详情"}
+        open={Boolean(detailNote)}
+        onClose={() => setDetailNote(null)}
+        width={720}
+      >
+        {detailNote && (
+          <Space direction="vertical" size={16} style={{ width: "100%" }}>
+            <Space wrap size={8}>
+              <Tag color="blue">{detailNote.platform === "xhs" ? "小红书" : detailNote.platform}</Tag>
+              <Tag>{detailNote.author_name || author}</Tag>
+              <Tag color={detailNote.cloud_marked ? "green" : "default"}>
+                {detailNote.cloud_marked ? "已云存储" : "未云转存"}
+              </Tag>
+              <Tag color={detailNote.stb_pushed ? "purple" : "default"}>
+                {detailNote.stb_pushed ? "已推 STB" : "未推 STB"}
+              </Tag>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {detailNote.created_at ? detailNote.created_at.replace("T", " ").slice(0, 19) : ""}
+              </Text>
+            </Space>
+
+            {(() => {
+              const info = (detailNote.raw_json?.interact_info ?? {}) as Record<string, unknown>;
+              const items = [
+                ["点赞", info.liked_count],
+                ["收藏", info.collected_count],
+                ["评论", info.comment_count],
+                ["分享", info.share_count],
+              ].filter(([, value]) => value !== undefined && value !== null && value !== "");
+              if (items.length === 0) return null;
+              return (
+                <Space wrap size={24}>
+                  {items.map(([label, value]) => (
+                    <Statistic key={String(label)} title={String(label)} value={String(value)} />
+                  ))}
+                </Space>
+              );
+            })()}
+
+            <div>
+              <Text strong>正文</Text>
+              <Paragraph style={{ whiteSpace: "pre-wrap", marginTop: 8, marginBottom: 0 }}>
+                {detailNote.content || "（无正文）"}
+              </Paragraph>
+            </div>
+
+            <Divider style={{ margin: 0 }} />
+
+            <div>
+              <Text strong>素材（{(detailNote.asset_urls || []).length}）</Text>
+              <Image.PreviewGroup>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))",
+                    gap: 10,
+                    marginTop: 10,
+                  }}
+                >
+                  {(detailNote.asset_urls || []).map((url, index) => (
+                    <Image
+                      key={`${url}-${index}`}
+                      src={thumbMediaUrl(url, detailNote.platform, thumbWidth("detail"))}
+                      fallback={url}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      style={{ aspectRatio: "1/1", objectFit: "cover", borderRadius: 6 }}
+                    />
+                  ))}
+                </div>
+              </Image.PreviewGroup>
+            </div>
+
+            <Space>
+              <Button
+                type="link"
+                href={
+                  detailNote.platform === "xhs"
+                    ? `https://www.xiaohongshu.com/explore/${detailNote.note_id}`
+                    : undefined
+                }
+                target="_blank"
+                disabled={detailNote.platform !== "xhs"}
+              >
+                打开原笔记
+              </Button>
+              <Button
+                icon={<DatabaseOutlined />}
+                onClick={() =>
+                  navigate(
+                    `/platforms/xhs/library?author=${encodeURIComponent(detailNote.author_name || author)}`,
+                  )
+                }
+              >
+                在内容库查看
+              </Button>
+            </Space>
+          </Space>
+        )}
+      </Drawer>
     </div>
   );
 }

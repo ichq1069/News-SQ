@@ -23,6 +23,17 @@ export interface SiteConfigInfo {
     anonymousUpload?: boolean;
     [key: string]: unknown;
   };
+  /** 展示缩略图设置（仅影响展示层出图尺寸与质量） */
+  thumbnail?: {
+    enabled?: boolean;
+    smallWidth?: number;
+    selectWidth?: number;
+    listWidth?: number;
+    coverWidth?: number;
+    detailWidth?: number;
+    largeWidth?: number;
+    quality?: number;
+  };
   /** 注册设置（与 SMTP 解耦；后端 registration 为权威字段，site.register 仅作旧版回退） */
   registration?: {
     enabled?: boolean;

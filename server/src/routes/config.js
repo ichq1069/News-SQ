@@ -184,6 +184,20 @@ router.put('/config', auth, checkRole(['admin']), async (req, res) => {
       }
       body.site.albumDomain = albumDomain
     }
+    if (body.site && body.site.albumDomains !== undefined) {
+      if (!Array.isArray(body.site.albumDomains)) {
+        return res.status(400).json({ error: '附加相册域名需为数组' })
+      }
+      const domains = []
+      for (const item of body.site.albumDomains) {
+        const host = normalizeHost(item)
+        if (host === null) {
+          return res.status(400).json({ error: '附加相册域名格式不正确，例如 stb.wo58.cn' })
+        }
+        if (host && !domains.includes(host)) domains.push(host)
+      }
+      body.site.albumDomains = domains
+    }
     if (body.upload) {
       if (body.upload.phashThreshold !== undefined) {
         const threshold = body.upload.phashThreshold
@@ -193,6 +207,28 @@ router.put('/config', auth, checkRole(['admin']), async (req, res) => {
       }
       if (body.upload.dedupEnabled !== undefined && typeof body.upload.dedupEnabled !== 'boolean') {
         return res.status(400).json({ error: '感知去重开关取值无效' })
+      }
+    }
+    if (body.thumbnail) {
+      const ranges = {
+        smallWidth: [64, 640],
+        selectWidth: [96, 640],
+        listWidth: [96, 1280],
+        coverWidth: [96, 1600],
+        detailWidth: [160, 1920],
+        largeWidth: [320, 1920],
+        quality: [50, 85]
+      }
+      for (const [key, [min, max]] of Object.entries(ranges)) {
+        if (body.thumbnail[key] === undefined) continue
+        const value = Number(body.thumbnail[key])
+        if (!Number.isInteger(value) || value < min || value > max) {
+          return res.status(400).json({ error: `缩略图 ${key} 需为 ${min}-${max} 的整数` })
+        }
+        body.thumbnail[key] = value
+      }
+      if (body.thumbnail.enabled !== undefined && typeof body.thumbnail.enabled !== 'boolean') {
+        return res.status(400).json({ error: '缩略图开关取值无效' })
       }
     }
     // 注册设置与遗留 site.register / site.inviteCodeRequired 双向镜像，兼容旧读取方

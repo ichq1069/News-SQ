@@ -37,7 +37,9 @@ import java.net.URLEncoder
 import com.shequn.quicksave.ui.theme.AccentMint
 import com.shequn.quicksave.ui.theme.Danger
 import com.shequn.quicksave.ui.theme.Ink
-import com.shequn.quicksave.data.API_BASE_URL
+import com.shequn.quicksave.data.ApiHost
+import com.shequn.quicksave.data.ThumbKind
+import com.shequn.quicksave.data.ThumbSettings
 import com.shequn.quicksave.ui.theme.PanelRaised
 import com.shequn.quicksave.ui.theme.PrimaryBlue
 import com.shequn.quicksave.ui.theme.TextMuted
@@ -80,16 +82,22 @@ fun NetworkImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    kind: ThumbKind = ThumbKind.Cover,
+    widthOverride: Int? = null,
     onSize: ((Int, Int) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val placeholder = remember { ColorPainter(PanelRaised) }
-    val resolved = remember(url) { resolveMediaUrl(url) }
+    val revision = ThumbSettings.revision
+    val requestUrl = remember(url, kind, widthOverride, revision) {
+        thumbnailUrl(url, kind, widthOverride)
+    }
+    val resolved = remember(requestUrl) { resolveMediaUrl(requestUrl) }
     val cacheKey = remember(resolved) { mediaCacheKey(resolved) }
     val request = remember(resolved, cacheKey, context) {
         resolved.takeIf { it.isNotBlank() }?.let {
             ImageRequest.Builder(context)
-                .data(thumbnailUrl(it))
+                .data(it)
                 .memoryCacheKey(cacheKey)
                 .diskCacheKey(cacheKey)
                 .crossfade(160)
@@ -130,28 +138,64 @@ private val thumbHosts = listOf(
 
 private val videoExtensions = listOf(".mp4", ".m3u8", ".webm", ".mov", ".flv")
 
-fun thumbnailUrl(url: String, width: Int = 720): String {
+private const val MEDIA_PATH = "/api/files/media/"
+
+private fun localMediaPath(url: String): String? {
+    val index = url.indexOf(MEDIA_PATH)
+    if (index < 0) return null
+    return url.substring(index)
+}
+
+private fun platformForHost(host: String): String? = when {
+    host == "twimg.com" || host.endsWith(".twimg.com") -> "x"
+    host == "cdninstagram.com" || host.endsWith(".cdninstagram.com") -> "ins"
+    else -> null
+}
+
+fun thumbnailUrl(
+    url: String,
+    kind: ThumbKind = ThumbKind.Cover,
+    widthOverride: Int? = null,
+): String {
     if (url.isBlank()) return url
-    if (url.contains("/api/notes/assets/thumb") || url.contains("/api/notes/assets/video-thumb")) return url
-    val lower = url.lowercase().substringBefore("?")
-    if (lower.contains("/api/files/media/")) return url
-    val isVideo = videoExtensions.any { lower.endsWith(it) }
-    val host = runCatching { java.net.URI(url).host.orEmpty().lowercase() }.getOrDefault("")
-    if (host.isBlank()) return url
-    if (thumbHosts.none { host == it || host.endsWith(".$it") }) return url
-    val encoded = URLEncoder.encode(url, "UTF-8")
-    val base = API_BASE_URL.trimEnd('/')
-    return if (isVideo) {
-        "$base/api/notes/assets/video-thumb?url=$encoded&w=480"
-    } else {
-        "$base/api/notes/assets/thumb?url=$encoded&w=$width"
+    if (url.contains("/api/notes/assets/thumb") || url.contains("/api/notes/assets/video-thumb")) {
+        return resolveMediaUrl(url)
     }
+    val original = resolveMediaUrl(url)
+    if (!ThumbSettings.enabled) return original
+    val localPath = localMediaPath(url)
+    val lower = url.lowercase().substringBefore("?")
+    val isVideo = videoExtensions.any { lower.endsWith(it) }
+    if (localPath != null && isVideo) return original
+    val host = if (localPath == null) {
+        runCatching { URI(url).host.orEmpty().lowercase() }.getOrDefault("")
+    } else {
+        ""
+    }
+    if (localPath == null) {
+        if (host.isBlank()) return original
+        if (thumbHosts.none { host == it || host.endsWith(".$it") }) return original
+    }
+    val width = widthOverride ?: if (isVideo) {
+        ThumbSettings.width(ThumbKind.Cover).coerceIn(160, 1200)
+    } else {
+        ThumbSettings.width(kind)
+    }.coerceIn(96, 1600)
+    val target = localPath ?: url
+    val encoded = URLEncoder.encode(target, "UTF-8")
+    val base = ApiHost.baseUrl().trimEnd('/')
+    if (isVideo) {
+        return "$base/api/notes/assets/video-thumb?url=$encoded&w=$width"
+    }
+    val platform = platformForHost(host)
+    val suffix = platform?.let { "&platform=$it" }.orEmpty()
+    return "$base/api/notes/assets/thumb?url=$encoded&w=$width$suffix"
 }
 
 fun resolveMediaUrl(url: String): String {
     if (url.isBlank()) return url
     if (url.startsWith("http://") || url.startsWith("https://")) return url
-    if (url.startsWith("/")) return API_BASE_URL.trimEnd('/') + url
+    if (url.startsWith("/")) return ApiHost.baseUrl().trimEnd('/') + url
     return url
 }
 

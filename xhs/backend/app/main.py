@@ -21,9 +21,11 @@ from backend.app.api.platforms.weibo import collector as weibo_collector
 from backend.app.api.platforms.weibo import publisher as weibo_publisher
 from backend.app.api.platforms.ins import router as ins_router
 from backend.app.api.platforms.x import router as x_router
-from backend.app.api import admin, blogger, api_logs, hub, media_proxy, stb_admin, telegram_sync, trash
+from backend.app.api import admin, blogger, api_logs, hub, media_proxy, stb_admin, telegram_sync, trash, wechat
+from backend.app.api.wechat import album_router
 from backend.app.core.config import get_settings
 from backend.app.core.database import init_db
+from backend.app.core.net import prefer_ipv4
 from backend.app.services.scheduler_service import run_due_auto_tasks, shutdown_due_publish_scheduler, start_due_publish_scheduler
 from backend.app.services.cloud_poller import shutdown_cloud_poller, start_cloud_poller
 from backend.app.services.keyword_collect_service import start_keyword_collect_poller
@@ -39,6 +41,7 @@ from backend.app.services.ins_crawl_service import shutdown_ins_job_watchdog, st
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    prefer_ipv4()
     init_db()
     settings = get_settings()
     scheduler = None
@@ -114,6 +117,8 @@ def create_app() -> FastAPI:
     app.include_router(keyword_groups.router, prefix="/api")
     app.include_router(publish.router, prefix="/api")
     app.include_router(analytics.router, prefix="/api")
+    app.include_router(wechat.router, prefix="/api")
+    app.include_router(album_router.router, prefix="/api")
     app.include_router(pc.router, prefix="/api")
     app.include_router(creator.router, prefix="/api")
     app.include_router(crawl.router, prefix="/api")

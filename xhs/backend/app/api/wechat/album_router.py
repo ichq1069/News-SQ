@@ -1,0 +1,565 @@
+from __future__ import annotations
+
+import os
+import re
+from datetime import datetime, timedelta
+from typing import Any, Optional
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from backend.app.core.database import get_db
+from backend.app.core.deps import get_current_user
+from backend.app.core.time import SHANGHAI_TZ, shanghai_now
+from backend.app.models import (
+    User,
+    WechatAccount,
+    WechatAlbumBinding,
+    WechatAlbumBrowserTicket,
+    WechatAlbumLink,
+    WechatAlbumLinkEvent,
+)
+from backend.app.services.wechat import album_entry as entry_service
+from backend.app.services.wechat import album_links as link_service
+from backend.app.services.wechat.errors import WechatError
+
+router = APIRouter(tags=["wechat-album"])
+_ALBUM_ID = re.compile(r"^[0-9a-fA-F]{24}$")
+
+
+def _account(db: Session, user: User, account_id: int) -> WechatAccount:
+    account = db.get(WechatAccount, account_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail="公众号账号不存在")
+    if account.user_id != user.id and user.role != "admin":
+        raise HTTPException(status_code=403, detail="无权操作该公众号")
+    return account
+
+
+def _binding(db: Session, user: User, binding_id: int) -> WechatAlbumBinding:
+    binding = db.get(WechatAlbumBinding, binding_id)
+    if binding is None:
+        raise HTTPException(status_code=404, detail="相册绑定不存在")
+    _account(db, user, binding.account_id)
+    return binding
+
+
+def _scope(db: Session, user: User):
+    statement = select(WechatAlbumBinding).join(WechatAccount, WechatAccount.id == WechatAlbumBinding.account_id)
+    if user.role != "admin":
+        statement = statement.where(WechatAccount.user_id == user.id)
+    return statement
+
+
+def _detail(binding: WechatAlbumBinding) -> dict[str, Any]:
+    return {
+        "id": binding.id,
+        "account_id": binding.account_id,
+        "album_id": binding.album_id,
+        "album_name": binding.album_name,
+        "album_base_url": binding.album_base_url,
+        "keyword": binding.keyword,
+        "match_type": binding.match_type,
+        "menu_key": binding.menu_key,
+        "priority": binding.priority,
+        "link_mode": binding.link_mode,
+        "date_mode": binding.date_mode,
+        "date_field": binding.date_field,
+        "link_ttl_seconds": binding.link_ttl_seconds,
+        "code_ttl_seconds": binding.code_ttl_seconds,
+        "session_ttl_seconds": binding.session_ttl_seconds,
+        "in_wechat_browsing": bool(binding.in_wechat_browsing),
+        "code_max_attempts": binding.code_max_attempts,
+        "enabled": bool(binding.enabled),
+        "created_at": binding.created_at.isoformat() if binding.created_at else None,
+        "updated_at": binding.updated_at.isoformat() if binding.updated_at else None,
+    }
+
+
+def _link_detail(link: WechatAlbumLink) -> dict[str, Any]:
+    return {
+        "id": link.id,
+        "binding_id": link.binding_id,
+        "account_id": link.account_id,
+        "album_id": link.album_id,
+        "link_mode": link.link_mode,
+        "date_mode": link.date_mode,
+        "period_key": link.period_key,
+        "openid_masked": link.openid_masked,
+        "cutoff_at": link.cutoff_at.isoformat() if link.cutoff_at else None,
+        "status": link.status,
+        "short_expires_at": link.short_expires_at.isoformat() if link.short_expires_at else None,
+        "authorized_at": link.authorized_at.isoformat() if link.authorized_at else None,
+        "consumed_at": link.consumed_at.isoformat() if link.consumed_at else None,
+        "revoked_at": link.revoked_at.isoformat() if link.revoked_at else None,
+        "first_open_at": link.first_open_at.isoformat() if link.first_open_at else None,
+        "last_open_at": link.last_open_at.isoformat() if link.last_open_at else None,
+        "open_count": int(link.open_count or 0),
+        "auth_level": link.auth_level,
+        "code_expires_at": link.code_expires_at.isoformat() if link.code_expires_at else None,
+        "code_attempts": int(link.code_attempts or 0),
+        "created_at": link.created_at.isoformat() if link.created_at else None,
+    }
+
+
+class BindingPayload(BaseModel):
+    account_id: int
+    album_id: str = Field(min_length=24, max_length=24)
+    album_name: str = Field(default="", max_length=128)
+    album_base_url: str = Field(default="", max_length=255)
+    keyword: str = Field(default="相册", max_length=64)
+    match_type: str = "exact"
+    menu_key: str = Field(default="", max_length=64)
+    priority: int = Field(default=0, ge=0, le=100)
+    link_mode: str = "per_user_daily"
+    date_mode: str = "before_today_keep"
+    link_ttl_seconds: int = Field(default=86400, ge=300, le=2592000)
+    code_ttl_seconds: int = Field(default=600, ge=60, le=3600)
+    session_ttl_seconds: int = Field(default=7200, ge=300, le=86400)
+    in_wechat_browsing: bool = True
+    code_max_attempts: int = Field(default=5, ge=1, le=20)
+    enabled: bool = True
+
+
+class BindingUpdatePayload(BaseModel):
+    account_id: Optional[int] = None
+    album_id: Optional[str] = None
+    album_name: Optional[str] = None
+    album_base_url: Optional[str] = None
+    keyword: Optional[str] = None
+    match_type: Optional[str] = None
+    menu_key: Optional[str] = None
+    priority: Optional[int] = Field(default=None, ge=0, le=100)
+    link_mode: Optional[str] = None
+    date_mode: Optional[str] = None
+    link_ttl_seconds: Optional[int] = Field(default=None, ge=300, le=2592000)
+    code_ttl_seconds: Optional[int] = Field(default=None, ge=60, le=3600)
+    session_ttl_seconds: Optional[int] = Field(default=None, ge=300, le=86400)
+    in_wechat_browsing: Optional[bool] = None
+    code_max_attempts: Optional[int] = Field(default=None, ge=1, le=20)
+    enabled: Optional[bool] = None
+
+
+@router.get("/wechat/album-bindings")
+def list_bindings(
+    account_id: Optional[int] = None,
+    enabled: Optional[bool] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    statement = _scope(db, current_user)
+    if account_id:
+        _account(db, current_user, account_id)
+        statement = statement.where(WechatAlbumBinding.account_id == account_id)
+    if enabled is not None:
+        statement = statement.where(WechatAlbumBinding.enabled.is_(enabled))
+    rows = db.scalars(statement.order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id.desc())).all()
+    return {"items": [_detail(row) for row in rows]}
+
+
+@router.post("/wechat/album-bindings")
+def create_binding(payload: BindingPayload, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _account(db, current_user, payload.account_id)
+    if not _ALBUM_ID.match(payload.album_id):
+        raise HTTPException(status_code=400, detail="相册 ID 格式错误")
+    try:
+        link_service.validate_modes(payload.link_mode, payload.date_mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if payload.match_type not in ("exact", "contains"):
+        raise HTTPException(status_code=400, detail="无效的匹配方式")
+    exists = db.scalar(
+        select(WechatAlbumBinding).where(
+            WechatAlbumBinding.account_id == payload.account_id,
+            WechatAlbumBinding.album_id == payload.album_id,
+        )
+    )
+    if exists:
+        raise HTTPException(status_code=400, detail="该相册已绑定此公众号")
+    binding = WechatAlbumBinding(**payload.model_dump())
+    if not binding.album_base_url:
+        binding.album_base_url = (os.getenv("STB_PUBLIC_URL") or "https://mpic.dhso.top").rstrip("/")
+    db.add(binding)
+    db.commit()
+    db.refresh(binding)
+    return _detail(binding)
+
+
+@router.put("/wechat/album-bindings/{binding_id}")
+def update_binding(
+    binding_id: int,
+    payload: BindingUpdatePayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    binding = _binding(db, current_user, binding_id)
+    data = payload.model_dump(exclude_unset=True)
+    if "account_id" in data:
+        _account(db, current_user, int(data["account_id"]))
+    if "album_id" in data and not _ALBUM_ID.match(str(data["album_id"] or "")):
+        raise HTTPException(status_code=400, detail="相册 ID 格式错误")
+    link_mode = data.get("link_mode", binding.link_mode)
+    date_mode = data.get("date_mode", binding.date_mode)
+    try:
+        link_service.validate_modes(link_mode, date_mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    for key, value in data.items():
+        setattr(binding, key, value)
+    db.commit()
+    db.refresh(binding)
+    return _detail(binding)
+
+
+@router.delete("/wechat/album-bindings/{binding_id}")
+def disable_binding(binding_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    binding = _binding(db, current_user, binding_id)
+    binding.enabled = False
+    db.commit()
+    return {"id": binding.id, "status": "disabled"}
+
+
+@router.post("/wechat/album-bindings/{binding_id}/test")
+def test_binding(
+    binding_id: int,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    binding = _binding(db, current_user, binding_id)
+    account = _account(db, current_user, binding.account_id)
+    base = link_service.public_base(request)
+    viewer = link_service.hmac_hex(f"test:{current_user.id}", "viewer")
+    link, token, code = link_service.issue_link(db, binding, viewer_hash=viewer, base=base)
+    return {
+        "link": _link_detail(link),
+        "short_url": link_service.short_url(base, token),
+        "code": code,
+        "account_type": account.account_type,
+    }
+
+
+@router.get("/wechat/album-bindings/stats")
+def binding_stats(
+    account_id: Optional[int] = None,
+    binding_id: Optional[int] = None,
+    date_from: str = "",
+    date_to: str = "",
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if binding_id:
+        _binding(db, current_user, binding_id)
+        bindings = [binding_id]
+    else:
+        statement = _scope(db, current_user)
+        if account_id:
+            _account(db, current_user, account_id)
+            statement = statement.where(WechatAlbumBinding.account_id == account_id)
+        bindings = [row.id for row in db.scalars(statement).all()]
+    start = _parse_day(date_from)
+    end = _parse_day(date_to)
+    if end:
+        end = end + timedelta(days=1)
+    return link_service.binding_stats(db, bindings, start, end)
+
+
+def _parse_day(value: str) -> Optional[datetime]:
+    if not value:
+        return None
+    try:
+        parsed = datetime.strptime(value, "%Y-%m-%d")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="日期格式应为 YYYY-MM-DD") from exc
+    return parsed
+
+
+@router.get("/wechat/album-bindings/{binding_id}/links")
+def list_links(
+    binding_id: int,
+    date: str = "",
+    status: str = "",
+    openid: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    binding = _binding(db, current_user, binding_id)
+    statement = select(WechatAlbumLink).where(WechatAlbumLink.binding_id == binding.id)
+    if date:
+        start = _parse_day(date)
+        statement = statement.where(WechatAlbumLink.created_at >= start, WechatAlbumLink.created_at < start + timedelta(days=1))
+    if status:
+        statement = statement.where(WechatAlbumLink.status == status)
+    if openid.strip():
+        statement = statement.where(WechatAlbumLink.openid_masked.ilike(f"%{openid.strip()}%"))
+    total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
+    rows = db.scalars(
+        statement.order_by(WechatAlbumLink.id.desc()).offset((page - 1) * page_size).limit(page_size)
+    ).all()
+    return {"total": total, "page": page, "page_size": page_size, "items": [_link_detail(row) for row in rows]}
+
+
+@router.get("/wechat/album-links/{link_id}")
+def link_detail(link_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    link = db.get(WechatAlbumLink, link_id)
+    if link is None:
+        raise HTTPException(status_code=404, detail="发行记录不存在")
+    _binding(db, current_user, link.binding_id)
+    events = db.scalars(
+        select(WechatAlbumLinkEvent)
+        .where(WechatAlbumLinkEvent.link_id == link.id)
+        .order_by(WechatAlbumLinkEvent.id.desc())
+        .limit(200)
+    ).all()
+    return {
+        "link": _link_detail(link),
+        "events": [
+            {
+                "id": event.id,
+                "event_type": event.event_type,
+                "viewer_hash": event.viewer_hash,
+                "ip": event.ip,
+                "user_agent": event.user_agent,
+                "detail": event.detail_json,
+                "created_at": event.created_at.isoformat() if event.created_at else None,
+            }
+            for event in events
+        ],
+    }
+
+
+@router.post("/wechat/album-links/{link_id}/revoke")
+def revoke_link(link_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    link = db.get(WechatAlbumLink, link_id)
+    if link is None:
+        raise HTTPException(status_code=404, detail="发行记录不存在")
+    _binding(db, current_user, link.binding_id)
+    if link.status != "revoked":
+        link.status = "revoked"
+        link.revoked_at = shanghai_now()
+        link_service.record_event(db, link.id, "revoke", viewer_hash=link.openid_hash)
+        db.commit()
+    return {"id": link.id, "status": "revoked"}
+
+
+@router.get("/wechat/album-entry/{token}", response_class=HTMLResponse)
+def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
+    resolved = entry_service.resolve_link(db, token)
+    if resolved is None:
+        return _html(entry_service.error_page("链接不可用", "链接不存在或已失效，请回公众号重新获取。", status=404))
+    link, binding, account = resolved
+    state_error = link_service.link_state_error(link, binding, account)
+    if state_error:
+        message = "链接已被撤销。" if state_error == "revoked" else ("链接已过期，请回公众号重新获取。" if state_error == "expired" else "该相册暂时不可访问。")
+        return _html(entry_service.error_page("链接不可用", message, status=410))
+
+    ua = request.headers.get("user-agent", "")
+    in_wechat = entry_service.is_wechat_ua(ua)
+    cookie_value = request.cookies.get(entry_service.VIEWER_COOKIE, "")
+    base = link_service.public_base(request)
+    target_url = link_service.short_url(base, token)
+    if request.query_params.get("bt"):
+        target_url = f"{target_url}?{urlencode({'bt': request.query_params['bt'], 'guide': '1'})}"
+
+    if request.query_params.get("guide") == "1":
+        return _html(entry_service.guide_page(target_url, in_wechat=in_wechat))
+
+    if binding.link_mode == "daily_public":
+        new_cookie = ""
+        if not cookie_value:
+            cookie_value = entry_service.new_viewer_cookie()
+            new_cookie = cookie_value
+        viewer = entry_service.viewer_for(db, link, cookie_value, _ip(request), ua)
+        link_service.refresh_open(db, link)
+        entry = link_service.create_entry(db, binding, link, viewer)
+        response = RedirectResponse(link_service.album_url(binding, entry), status_code=302)
+        if new_cookie:
+            _set_viewer_cookie(response, new_cookie)
+        return response
+
+    ticket_value = request.query_params.get("bt", "")
+    if ticket_value and not in_wechat:
+        ticket = link_service.consume_browser_ticket(db, ticket_value)
+        if ticket is None or ticket.link_id != link.id:
+            link_service.record_event(db, link.id, "browser_ticket_fail", detail={"reason": "invalid"})
+            db.commit()
+            return _html(entry_service.error_page("链接已失效", "浏览器凭证已过期或已使用，请回公众号重新获取。", status=410))
+        link_service.record_event(db, link.id, "browser_ticket_use", viewer_hash=ticket.openid_hash or ticket.viewer_cookie_hash)
+        link_service.refresh_open(db, link)
+        viewer = ticket.openid_hash or ticket.viewer_cookie_hash
+        entry = link_service.create_entry(db, binding, link, viewer)
+        return RedirectResponse(link_service.album_url(binding, entry), status_code=302)
+
+    if in_wechat and not binding.in_wechat_browsing:
+        if ticket_value:
+            return _html(entry_service.guide_page(target_url, in_wechat=True))
+        if account.account_type == "service":
+            redirect_uri = f"{base}/api/wechat/album-oauth/callback"
+            state = link_service.sign_state(
+                {"t": token, "mode": "guide", "exp": _state_exp()}
+            )
+            link_service.record_event(db, link.id, "wechat_guide")
+            db.commit()
+            return RedirectResponse(link_service.oauth_authorize_url(account, redirect_uri, state), status_code=302)
+        link_service.record_event(db, link.id, "wechat_guide")
+        db.commit()
+        return _html(entry_service.guide_page(target_url, in_wechat=True))
+
+    if account.account_type == "service":
+        if in_wechat:
+            redirect_uri = f"{base}/api/wechat/album-oauth/callback"
+            state = link_service.sign_state({"t": token, "mode": "enter", "exp": _state_exp()})
+            return RedirectResponse(link_service.oauth_authorize_url(account, redirect_uri, state), status_code=302)
+        return _html(entry_service.code_page(token), headers=_viewer_cookie_headers(request, link))
+
+    return _html(entry_service.code_page(token), headers=_viewer_cookie_headers(request, link))
+
+
+@router.post("/wechat/album-entry/{token}/code")
+def submit_code(token: str, request: Request, payload: dict[str, Any] = Body(default_factory=dict), db: Session = Depends(get_db)):
+    resolved = entry_service.resolve_link(db, token)
+    if resolved is None:
+        raise HTTPException(status_code=404, detail="链接不可用")
+    link, binding, account = resolved
+    state_error = link_service.link_state_error(link, binding, account)
+    if state_error:
+        raise HTTPException(status_code=410, detail="链接已失效，请回公众号重新获取")
+    if link.status == "consumed" or not link.code_hash:
+        raise HTTPException(status_code=410, detail="验证码已使用，请回公众号重新获取")
+    code = str(payload.get("code") or "").strip()
+    ok, message, remaining = link_service.verify_code(db, link, binding, code)
+    if not ok:
+        status_code = 429 if remaining <= 0 else 400
+        return JSONResponse({"ok": False, "message": message, "remaining": remaining}, status_code=status_code)
+    viewer = entry_service.viewer_for(db, link, request.cookies.get(entry_service.VIEWER_COOKIE, ""), _ip(request), request.headers.get("user-agent", ""))
+    link_service.refresh_open(db, link)
+    entry = link_service.create_entry(db, binding, link, viewer)
+    return {"ok": True, "redirect": link_service.album_url(binding, entry)}
+
+
+@router.get("/wechat/album-oauth/callback", response_class=HTMLResponse)
+def oauth_callback(
+    request: Request,
+    code: str = "",
+    state: str = "",
+    db: Session = Depends(get_db),
+):
+    payload = link_service.parse_state(state)
+    if not payload:
+        return _html(entry_service.error_page("授权失败", "授权状态已过期，请重新打开链接。", status=400))
+    resolved = entry_service.resolve_link(db, str(payload.get("t") or ""))
+    if resolved is None:
+        return _html(entry_service.error_page("链接不可用", "链接不存在或已失效。", status=404))
+    link, binding, account = resolved
+    state_error = link_service.link_state_error(link, binding, account)
+    if state_error:
+        return _html(entry_service.error_page("链接不可用", "链接已失效，请回公众号重新获取。", status=410))
+    if not code:
+        link_service.record_event(db, link.id, "oauth_denied", detail={"reason": "no_code"})
+        db.commit()
+        return _html(entry_service.error_page("授权失败", "你取消了微信授权，请重新打开链接。", status=403))
+    try:
+        openid = link_service.exchange_oauth_code(account, code)
+    except WechatError as exc:
+        link_service.record_event(db, link.id, "oauth_denied", detail={"reason": exc.message})
+        db.commit()
+        return _html(entry_service.error_page("授权失败", exc.message, status=403))
+    openid_hash = link_service.hmac_hex(openid, "openid")
+    if link.openid_hash and not _safe_equal(link.openid_hash, openid_hash):
+        link_service.record_event(db, link.id, "oauth_denied", detail={"reason": "openid_mismatch"})
+        db.commit()
+        return _html(entry_service.error_page("无访问权限", "该链接不属于当前微信用户。", status=403))
+    link_service.record_event(db, link.id, "oauth_ok", viewer_hash=openid_hash)
+    db.commit()
+    base = link_service.public_base(request)
+    mode = payload.get("mode")
+    if mode == "guide":
+        ticket = link_service.create_browser_ticket(db, link, openid_hash, openid_hash)
+        target = link_service.short_url(base, str(payload.get("t") or "")) + "?" + urlencode({"bt": ticket, "guide": "1"})
+        return RedirectResponse(target, status_code=302)
+    link_service.refresh_open(db, link)
+    entry = link_service.create_entry(db, binding, link, openid_hash)
+    return RedirectResponse(link_service.album_url(binding, entry), status_code=302)
+
+
+@router.post("/wechat/internal/album-events")
+def internal_events(
+    request: Request,
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+):
+    expected = (os.getenv("SQ_INTERNAL_TOKEN") or "").strip()
+    provided = (request.headers.get("x-internal-token") or "").strip()
+    if not expected:
+        raise HTTPException(status_code=503, detail="内部令牌未配置")
+    if not _safe_equal(expected, provided):
+        raise HTTPException(status_code=403, detail="内部令牌校验失败")
+    link_id = payload.get("link_id")
+    event_type = str(payload.get("event_type") or "")
+    if not isinstance(link_id, int) or event_type not in link_service.EVENT_TYPES:
+        raise HTTPException(status_code=400, detail="事件参数错误")
+    link = db.get(WechatAlbumLink, link_id)
+    if link is None:
+        raise HTTPException(status_code=404, detail="发行记录不存在")
+    link_service.record_event(
+        db,
+        link.id,
+        event_type,
+        viewer_hash=str(payload.get("viewer_hash") or ""),
+        ip=str(payload.get("ip") or ""),
+        user_agent=str(payload.get("user_agent") or ""),
+        detail=payload.get("detail") if isinstance(payload.get("detail"), dict) else {},
+    )
+    if event_type == "session_exchange":
+        now = shanghai_now()
+        if link.first_open_at is None:
+            link.first_open_at = now
+        link.last_open_at = now
+    db.commit()
+    return {"ok": True}
+
+
+def _html(result: tuple[str, int], *, headers: Optional[dict[str, str]] = None) -> HTMLResponse:
+    body, status_code = result
+    merged = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    if headers:
+        merged.update(headers)
+    return HTMLResponse(body, status_code=status_code, headers=merged)
+
+
+def _ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else ""
+
+
+def _safe_equal(left: str, right: str) -> bool:
+    import hmac
+
+    return hmac.compare_digest(str(left), str(right))
+
+
+def _state_exp() -> int:
+    return int((shanghai_now().replace(tzinfo=SHANGHAI_TZ) + timedelta(minutes=10)).timestamp())
+
+
+def _set_viewer_cookie(response, value: str) -> None:
+    response.set_cookie(
+        entry_service.VIEWER_COOKIE,
+        value,
+        max_age=30 * 24 * 3600,
+        httponly=True,
+        samesite="lax",
+        path="/api/wechat/album-entry",
+    )
+
+
+def _viewer_cookie_headers(request: Request, link: WechatAlbumLink) -> dict[str, str]:
+    return {}

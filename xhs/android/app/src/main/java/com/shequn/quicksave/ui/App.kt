@@ -57,6 +57,7 @@ import com.shequn.quicksave.ui.queue.JobDetailRoute
 import com.shequn.quicksave.ui.queue.QueueRoute
 import com.shequn.quicksave.ui.settings.ConfigRoute
 import com.shequn.quicksave.ui.settings.ProfileRoute
+import com.shequn.quicksave.ui.wechat.WechatDraftRoute
 import com.shequn.quicksave.ui.theme.AccentMint
 import com.shequn.quicksave.ui.theme.Ink
 import com.shequn.quicksave.ui.theme.PrimaryBlue
@@ -273,7 +274,15 @@ private fun MainShell(container: AppContainer, session: SessionState.LoggedIn) {
                 )
             }
             composable("profile") {
-                ProfileRoute(container, session.user, onOpenConfig = { navController.navigate("config") })
+                ProfileRoute(
+                    container = container,
+                    user = session.user,
+                    onOpenConfig = { navController.navigate("config") },
+                    onOpenWechatDraft = { navController.navigate("wechat-drafts") },
+                )
+            }
+            composable("wechat-drafts") {
+                WechatDraftRoute(container, onBack = { navController.popBackStack() })
             }
             composable("config") {
                 ConfigRoute(container, onBack = { navController.popBackStack() })

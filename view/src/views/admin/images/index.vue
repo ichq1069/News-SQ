@@ -159,6 +159,7 @@ import {
   resolveImageUrl
 } from '@/stores/formatDate';
 import qs from 'qs';
+import { displayImageUrl, thumbWidth } from '@/stores/url';
 import { buildImageChain, storageBadges } from '@/stores/imageFallback';
 
 interface ImageRow {
@@ -272,7 +273,7 @@ const toggleRowChecked = (id: string) => {
   }
 };
 
-const gridImageSrc = (row: ImageRow) => resolveImageUrl(userStore.config?.site?.url, row.thumb || row.url) || '';
+const gridImageSrc = (row: ImageRow) => displayImageUrl(userStore.config?.site?.url, row.thumb || row.url, thumbWidth('list')) || '';
 const batchPushing = ref(false);
 const batchResult = ref<any>(null);
 const batchResultOpen = ref(false);
@@ -584,7 +585,7 @@ const columns = computed<DataTableColumns<ImageRow>>(() => {
               playsinline: true
             })
           : h(AImage, {
-              src: resolveImageUrl(userStore.config?.site?.url, row.thumb) || previewChain(row)[0],
+              src: displayImageUrl(userStore.config?.site?.url, row.thumb || row.url, thumbWidth('small')) || previewChain(row)[0],
               fallback: previewChain(row)[0],
               preview: { src: previewChain(row)[0] },
               width: 72,

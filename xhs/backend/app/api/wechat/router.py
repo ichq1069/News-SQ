@@ -1,0 +1,896 @@
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import PlainTextResponse, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from backend.app.core.database import get_db
+from backend.app.core.deps import get_current_user
+from backend.app.core.time import shanghai_now
+from backend.app.models import (
+    NoteAsset,
+    User,
+    WechatAccount,
+    WechatCallbackConfig,
+    WechatDraft,
+    WechatKeyword,
+    WechatMaterial,
+    WechatMessage,
+    WechatPublishRecord,
+    WechatQrcode,
+)
+from backend.app.services.wechat import drafts as draft_service
+from backend.app.services.wechat import materials as material_service
+from backend.app.services.wechat import messages as message_service
+from backend.app.services.wechat import qrcodes as qrcode_service
+from backend.app.services.wechat import sources as source_service
+from backend.app.services.wechat.client import WechatClient
+from backend.app.services.wechat.errors import WechatError
+from backend.app.services.wechat.token import get_access_token
+from backend.app.core.security import encrypt_text
+
+router = APIRouter(prefix="/wechat", tags=["wechat"])
+
+
+def _fail(exc: WechatError) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.as_dict())
+
+
+def _account(db: Session, user: User, account_id: int) -> WechatAccount:
+    account = db.get(WechatAccount, account_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail="公众号账号不存在")
+    if account.user_id != user.id and user.role != "admin":
+        raise HTTPException(status_code=403, detail="无权操作该公众号")
+    return account
+
+
+class AccountPayload(BaseModel):
+    name: str = Field(default="", max_length=128)
+    app_id: str = Field(min_length=4, max_length=64)
+    app_secret: str = Field(default="", max_length=128)
+    account_type: str = "service"
+    original_id: str = ""
+
+
+class AccountUpdatePayload(BaseModel):
+    name: Optional[str] = None
+    app_secret: Optional[str] = None
+    account_type: Optional[str] = None
+    original_id: Optional[str] = None
+    enabled: Optional[bool] = None
+
+
+class ArticlePayload(BaseModel):
+    title: str = ""
+    author: str = ""
+    digest: str = ""
+    content_html: str = ""
+    content: str = ""
+    thumb_media_id: str = ""
+    content_source_url: str = ""
+    need_open_comment: bool = False
+    only_fans_can_comment: bool = False
+    content_images: dict[str, Any] = Field(default_factory=dict)
+    image_media_ids: list[str] = Field(default_factory=list)
+
+
+class DraftPayload(BaseModel):
+    account_id: int
+    article_type: str = "news"
+    articles: list[ArticlePayload] = Field(default_factory=list)
+    source_note_ids: list[int] = Field(default_factory=list)
+    submit: bool = True
+
+
+class PreviewPayload(BaseModel):
+    openid: str
+
+
+class FromNotesPayload(BaseModel):
+    account_id: int
+    note_ids: list[int]
+    article_type: str = "news"
+    limit: int = Field(default=8, ge=1, le=20)
+
+
+class MaterialFromUrlPayload(BaseModel):
+    account_id: int
+    url: str
+    usage: str = "cover"
+    filename: str = ""
+
+
+class MaterialFromAssetPayload(BaseModel):
+    account_id: int
+    asset_id: int
+    usage: str = "cover"
+
+
+class CallbackConfigPayload(BaseModel):
+    token: str = Field(default="", max_length=128)
+    enabled: bool = False
+
+
+class KeywordPayload(BaseModel):
+    account_id: int
+    keyword: str = Field(min_length=1, max_length=128)
+    match_type: str = "exact"
+    reply_content: str = Field(min_length=1)
+    priority: int = Field(default=0, ge=0, le=100)
+    enabled: bool = True
+
+
+class QrcodePayload(BaseModel):
+    account_id: int
+    name: str = Field(default="", max_length=64)
+    channel: str = Field(default="", max_length=64)
+    subscribe_reply: str = ""
+    scan_reply: str = ""
+
+
+class QrcodeUpdatePayload(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=64)
+    subscribe_reply: Optional[str] = None
+    scan_reply: Optional[str] = None
+    enabled: Optional[bool] = None
+
+
+class KeywordUpdatePayload(BaseModel):
+    keyword: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    match_type: Optional[str] = None
+    reply_content: Optional[str] = None
+    priority: Optional[int] = Field(default=None, ge=0, le=100)
+    enabled: Optional[bool] = None
+
+
+class MessageReplyPayload(BaseModel):
+    content: str = Field(min_length=1, max_length=2000)
+
+
+@router.get("/accounts")
+def list_accounts(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    statement = select(WechatAccount)
+    if current_user.role != "admin":
+        statement = statement.where(WechatAccount.user_id == current_user.id)
+    rows = db.scalars(statement.order_by(WechatAccount.id.desc())).all()
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "name": row.name,
+                "app_id": row.app_id,
+                "account_type": row.account_type,
+                "original_id": row.original_id,
+                "enabled": row.enabled,
+                "last_error": row.last_error,
+                "last_checked_at": row.last_checked_at.isoformat() if row.last_checked_at else None,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+            }
+            for row in rows
+        ]
+    }
+
+
+@router.post("/accounts")
+def create_account(payload: AccountPayload, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not payload.app_secret:
+        raise HTTPException(status_code=400, detail="AppSecret 不能为空")
+    if db.scalar(select(WechatAccount).where(WechatAccount.app_id == payload.app_id)):
+        raise HTTPException(status_code=400, detail="该 AppID 已绑定")
+    account = WechatAccount(
+        user_id=current_user.id,
+        name=payload.name,
+        app_id=payload.app_id,
+        app_secret_enc=encrypt_text(payload.app_secret),
+        account_type=payload.account_type,
+        original_id=payload.original_id,
+    )
+    db.add(account)
+    db.commit()
+    db.refresh(account)
+    return {"id": account.id}
+
+
+@router.put("/accounts/{account_id}")
+def update_account(account_id: int, payload: AccountUpdatePayload, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    account = _account(db, current_user, account_id)
+    if payload.name is not None:
+        account.name = payload.name
+    if payload.app_secret:
+        account.app_secret_enc = encrypt_text(payload.app_secret)
+        account.access_token_enc = ""
+        account.token_expires_at = None
+    if payload.account_type is not None:
+        account.account_type = payload.account_type
+    if payload.original_id is not None:
+        account.original_id = payload.original_id
+    if payload.enabled is not None:
+        account.enabled = payload.enabled
+    db.commit()
+    return {"id": account.id}
+
+
+@router.delete("/accounts/{account_id}")
+def delete_account(account_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    account = _account(db, current_user, account_id)
+    account.enabled = False
+    db.commit()
+    return {"id": account.id, "status": "disabled"}
+
+
+@router.post("/accounts/{account_id}/test")
+def test_account(account_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    account = _account(db, current_user, account_id)
+    try:
+        get_access_token(db, account, force=True)
+    except WechatError as exc:
+        account.last_error = exc.message
+        account.last_checked_at = shanghai_now()
+        db.commit()
+        raise _fail(exc) from exc
+    account.last_error = ""
+    account.last_checked_at = shanghai_now()
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/materials")
+def list_materials(
+    account_id: Optional[int] = None,
+    media_type: Optional[str] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(40, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return material_service.list_materials(
+        db, current_user, account_id=account_id, media_type=media_type, page=page, page_size=page_size
+    )
+
+
+@router.post("/materials/upload")
+async def upload_material(
+    account_id: int = Form(...),
+    usage: str = Form("cover"),
+    media_type: str = Form("image"),
+    title: str = Form(""),
+    introduction: str = Form(""),
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, account_id)
+    content = await file.read()
+    try:
+        material = material_service.upload_material(
+            db,
+            account,
+            current_user,
+            filename=file.filename or "upload",
+            content=content,
+            usage=usage,
+            media_type=media_type,
+            title=title,
+            introduction=introduction,
+        )
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    return {
+        "id": material.id,
+        "media_id": material.media_id,
+        "wx_url": material.wx_url,
+        "usage": material.usage,
+        "media_type": material.media_type,
+    }
+
+
+@router.delete("/materials/{material_id}")
+def delete_material(material_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    material = db.get(WechatMaterial, material_id)
+    if material is None or material.status != "active":
+        raise HTTPException(status_code=404, detail="素材不存在")
+    account = _account(db, current_user, material.account_id)
+    if material.user_id != current_user.id and current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="无权删除该素材")
+    referenced = material_service.material_reference_count(db, material)
+    if referenced:
+        raise HTTPException(status_code=400, detail=f"该素材仍被 {referenced} 个草稿引用")
+    try:
+        material_service.delete_material(db, account, material)
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    return {"id": material_id, "status": "deleted"}
+
+
+@router.get("/drafts")
+def list_drafts(
+    keyword: str = "",
+    article_type: str = "",
+    status: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return draft_service.list_drafts(
+        db, current_user, keyword=keyword, article_type=article_type, status=status, page=page, page_size=page_size
+    )
+
+
+@router.post("/drafts")
+def create_draft(payload: DraftPayload, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    account = _account(db, current_user, payload.account_id)
+    try:
+        draft = draft_service.create_draft(
+            db,
+            account,
+            current_user,
+            article_type=payload.article_type,
+            articles=[item.model_dump() for item in payload.articles],
+            source_note_ids=payload.source_note_ids,
+            submit=payload.submit,
+        )
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    return draft_service.draft_detail(db, draft)
+
+
+@router.post("/drafts/from-notes")
+def create_from_notes(payload: FromNotesPayload, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    account = _account(db, current_user, payload.account_id)
+    try:
+        draft = draft_service.create_from_notes(
+            db,
+            account,
+            current_user,
+            note_ids=payload.note_ids,
+            article_type=payload.article_type,
+            limit=payload.limit,
+        )
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    return draft_service.draft_detail(db, draft)
+
+
+@router.get("/drafts/{draft_id}")
+def get_draft(draft_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    draft = db.get(WechatDraft, draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="草稿不存在")
+    _account(db, current_user, draft.account_id)
+    return draft_service.draft_detail(db, draft)
+
+
+@router.put("/drafts/{draft_id}")
+def update_draft(draft_id: int, payload: DraftPayload, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    draft = db.get(WechatDraft, draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="草稿不存在")
+    account = _account(db, current_user, draft.account_id)
+    try:
+        wechat_articles = draft_service.build_wechat_articles(payload.article_type, [item.model_dump() for item in payload.articles])
+        draft.payload_json = {"articles": wechat_articles}
+        draft.article_type = payload.article_type
+        draft_service._save_articles(db, draft, [item.model_dump() for item in payload.articles])
+        if payload.submit:
+            draft_service.submit_draft(db, account, draft)
+        db.commit()
+    except WechatError as exc:
+        db.rollback()
+        raise _fail(exc) from exc
+    db.refresh(draft)
+    return draft_service.draft_detail(db, draft)
+
+
+@router.post("/drafts/{draft_id}/submit")
+def submit_draft(draft_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    draft = db.get(WechatDraft, draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="草稿不存在")
+    account = _account(db, current_user, draft.account_id)
+    try:
+        draft_service.submit_draft(db, account, draft)
+        db.commit()
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    db.refresh(draft)
+    return draft_service.draft_detail(db, draft)
+
+
+@router.delete("/drafts/{draft_id}")
+def delete_draft(draft_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    draft = db.get(WechatDraft, draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="草稿不存在")
+    account = _account(db, current_user, draft.account_id)
+    try:
+        draft_service.delete_draft(db, account, draft)
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    return {"id": draft_id, "status": "deleted"}
+
+
+@router.post("/drafts/{draft_id}/preview")
+def preview_draft(draft_id: int, payload: PreviewPayload, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    draft = db.get(WechatDraft, draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="草稿不存在")
+    account = _account(db, current_user, draft.account_id)
+    try:
+        draft_service.preview_draft(db, account, draft, payload.openid)
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    return {"ok": True}
+
+
+@router.post("/drafts/{draft_id}/publish")
+def publish_draft(draft_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    draft = db.get(WechatDraft, draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="草稿不存在")
+    account = _account(db, current_user, draft.account_id)
+    try:
+        record = draft_service.publish_draft(db, account, draft)
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    return {"id": record.id, "publish_id": record.publish_id, "status": record.status}
+
+
+@router.get("/publish-records")
+def list_publish_records(
+    draft_id: Optional[int] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    statement = select(WechatPublishRecord).join(WechatDraft, WechatDraft.id == WechatPublishRecord.draft_id)
+    if current_user.role != "admin":
+        statement = statement.where(WechatDraft.user_id == current_user.id)
+    if draft_id:
+        statement = statement.where(WechatPublishRecord.draft_id == draft_id)
+    total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
+    rows = db.scalars(
+        statement.order_by(WechatPublishRecord.id.desc()).offset((page - 1) * page_size).limit(page_size)
+    ).all()
+    return {
+        "total": total,
+        "items": [
+            {
+                "id": row.id,
+                "draft_id": row.draft_id,
+                "publish_id": row.publish_id,
+                "status": row.status,
+                "article_url": row.article_url,
+                "wx_error_code": row.wx_error_code,
+                "wx_error_message": row.wx_error_message,
+                "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+            }
+            for row in rows
+        ],
+    }
+
+
+@router.post("/publish-records/{record_id}/refresh")
+def refresh_publish_record(record_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    record = db.get(WechatPublishRecord, record_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="发布记录不存在")
+    account = _account(db, current_user, record.account_id)
+    try:
+        record = draft_service.refresh_publish_record(db, account, record)
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    return {
+        "id": record.id,
+        "status": record.status,
+        "article_url": record.article_url,
+        "wx_error_code": record.wx_error_code,
+        "wx_error_message": record.wx_error_message,
+    }
+
+
+@router.get("/image-sources/platforms")
+def list_image_platforms(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return {"items": source_service.list_platforms(db, current_user)}
+
+
+@router.get("/image-sources/platform-images")
+def list_platform_images(
+    platform: str = "",
+    keyword: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(40, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return source_service.list_platform_images(
+        db,
+        current_user,
+        platform=platform,
+        keyword=keyword,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/image-sources/stb-albums")
+def list_stb_albums(current_user: User = Depends(get_current_user)):
+    return {"items": source_service.list_stb_albums()}
+
+
+@router.get("/image-sources/stb-images")
+def list_stb_images(
+    album_id: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(40, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+):
+    return source_service.list_stb_images(album_id=album_id, page=page, page_size=page_size)
+
+
+@router.post("/materials/from-url")
+def material_from_url(
+    payload: MaterialFromUrlPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, payload.account_id)
+    try:
+        material = material_service.upload_material_from_url(
+            db,
+            account,
+            current_user,
+            url=payload.url,
+            usage=payload.usage,
+            filename=payload.filename,
+        )
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    return {
+        "id": material.id,
+        "media_id": material.media_id,
+        "wx_url": material.wx_url,
+        "usage": material.usage,
+        "media_type": material.media_type,
+    }
+
+
+@router.post("/materials/from-asset")
+def material_from_asset(
+    payload: MaterialFromAssetPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, payload.account_id)
+    asset = db.get(NoteAsset, payload.asset_id)
+    if asset is None or asset.deleted_at is not None or asset.private_at is not None:
+        raise HTTPException(status_code=404, detail="平台图片不存在")
+    if current_user.role != "admin":
+        owner_id = db.scalar(select(Note.user_id).where(Note.id == asset.note_id, Note.deleted_at.is_(None)))
+        if owner_id != current_user.id:
+            raise HTTPException(status_code=404, detail="平台图片不存在")
+    try:
+        material = draft_service._asset_material(db, account, current_user, asset, payload.usage)
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    return {
+        "id": material.id,
+        "media_id": material.media_id,
+        "wx_url": material.wx_url,
+        "usage": material.usage,
+        "media_type": material.media_type,
+    }
+
+
+@router.get("/accounts/{account_id}/callback")
+def get_callback_config(account_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    account = _account(db, current_user, account_id)
+    config = db.scalar(select(WechatCallbackConfig).where(WechatCallbackConfig.account_id == account.id))
+    return {
+        "account_id": account.id,
+        "callback_path": f"/api/wechat/callback/{account.id}",
+        "token": config.token if config else "",
+        "enabled": bool(config.enabled) if config else False,
+    }
+
+
+@router.put("/accounts/{account_id}/callback")
+def save_callback_config(
+    account_id: int,
+    payload: CallbackConfigPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, account_id)
+    config = db.scalar(select(WechatCallbackConfig).where(WechatCallbackConfig.account_id == account.id))
+    if config is None:
+        config = WechatCallbackConfig(account_id=account.id)
+        db.add(config)
+    config.token = payload.token.strip()
+    config.enabled = bool(payload.enabled and config.token)
+    db.commit()
+    return {
+        "account_id": account.id,
+        "callback_path": f"/api/wechat/callback/{account.id}",
+        "token": config.token,
+        "enabled": config.enabled,
+    }
+
+
+@router.get("/callback/{account_id}")
+def verify_callback(
+    account_id: int,
+    signature: str = "",
+    timestamp: str = "",
+    nonce: str = "",
+    echostr: str = "",
+    db: Session = Depends(get_db),
+):
+    account = db.get(WechatAccount, account_id)
+    if account is None or not account.enabled:
+        raise HTTPException(status_code=404, detail="公众号账号不存在")
+    config = db.scalar(select(WechatCallbackConfig).where(WechatCallbackConfig.account_id == account.id))
+    if config is None or not config.enabled or not config.token:
+        raise HTTPException(status_code=404, detail="消息回调未启用")
+    if not message_service.verify_signature(config.token, signature, timestamp, nonce):
+        raise HTTPException(status_code=403, detail="签名校验失败")
+    return PlainTextResponse(echostr)
+
+
+@router.post("/callback/{account_id}")
+async def receive_callback(
+    account_id: int,
+    request: Request,
+    signature: str = "",
+    timestamp: str = "",
+    nonce: str = "",
+    db: Session = Depends(get_db),
+):
+    account = db.get(WechatAccount, account_id)
+    if account is None or not account.enabled:
+        raise HTTPException(status_code=404, detail="公众号账号不存在")
+    config = db.scalar(select(WechatCallbackConfig).where(WechatCallbackConfig.account_id == account.id))
+    if config is None or not config.enabled or not config.token:
+        raise HTTPException(status_code=404, detail="消息回调未启用")
+    if not message_service.verify_signature(config.token, signature, timestamp, nonce):
+        raise HTTPException(status_code=403, detail="签名校验失败")
+    body = await request.body()
+    try:
+        data = message_service.parse_message_xml(body)
+        from backend.app.services.wechat.album_links import public_base
+
+        _, _, xml = message_service.handle_inbound(db, account, data, base=public_base(request))
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    if xml:
+        return Response(content=xml, media_type="application/xml")
+    return PlainTextResponse("success")
+
+
+def _keyword_scope(db: Session, user: User):
+    statement = select(WechatKeyword).join(WechatAccount, WechatAccount.id == WechatKeyword.account_id)
+    if user.role != "admin":
+        statement = statement.where(WechatKeyword.user_id == user.id)
+    return statement
+
+
+@router.get("/qrcodes")
+def list_qrcodes(
+    account_id: Optional[int] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if account_id:
+        _account(db, current_user, account_id)
+    return {"items": qrcode_service.list_qrcodes(db, current_user, account_id=account_id)}
+
+
+@router.post("/qrcodes")
+def create_qrcode(
+    payload: QrcodePayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, payload.account_id)
+    try:
+        row = qrcode_service.create_qrcode(
+            db,
+            account,
+            current_user,
+            name=payload.name,
+            channel=payload.channel,
+            subscribe_reply=payload.subscribe_reply,
+            scan_reply=payload.scan_reply,
+        )
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    return qrcode_service._detail(row)
+
+
+@router.put("/qrcodes/{qrcode_id}")
+def update_qrcode(
+    qrcode_id: int,
+    payload: QrcodeUpdatePayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    row = db.get(WechatQrcode, qrcode_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="渠道二维码不存在")
+    _account(db, current_user, row.account_id)
+    row = qrcode_service.update_qrcode(
+        db,
+        row,
+        name=payload.name,
+        subscribe_reply=payload.subscribe_reply,
+        scan_reply=payload.scan_reply,
+        enabled=payload.enabled,
+    )
+    return qrcode_service._detail(row)
+
+
+@router.delete("/qrcodes/{qrcode_id}")
+def delete_qrcode(
+    qrcode_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    row = db.get(WechatQrcode, qrcode_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="渠道二维码不存在")
+    _account(db, current_user, row.account_id)
+    qrcode_service.remove_qrcode(db, row)
+    return {"id": qrcode_id, "status": "disabled"}
+
+
+@router.get("/keywords")
+def list_keywords(
+    account_id: Optional[int] = None,
+    keyword: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    statement = _keyword_scope(db, current_user)
+    if account_id:
+        statement = statement.where(WechatKeyword.account_id == account_id)
+    if keyword.strip():
+        statement = statement.where(WechatKeyword.keyword.ilike(f"%{keyword.strip()}%"))
+    total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
+    rows = db.scalars(
+        statement.order_by(WechatKeyword.priority.desc(), WechatKeyword.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return {
+        "total": total,
+        "items": [
+            {
+                "id": row.id,
+                "account_id": row.account_id,
+                "keyword": row.keyword,
+                "match_type": row.match_type,
+                "reply_content": row.reply_content,
+                "priority": row.priority,
+                "enabled": row.enabled,
+                "hit_count": row.hit_count,
+                "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+            }
+            for row in rows
+        ],
+    }
+
+
+@router.post("/keywords")
+def create_keyword(payload: KeywordPayload, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    account = _account(db, current_user, payload.account_id)
+    if payload.match_type not in ("exact", "contains"):
+        raise HTTPException(status_code=400, detail="匹配方式仅支持 exact 或 contains")
+    row = WechatKeyword(
+        account_id=account.id,
+        user_id=current_user.id,
+        keyword=payload.keyword.strip(),
+        match_type=payload.match_type,
+        reply_content=payload.reply_content.strip(),
+        priority=payload.priority,
+        enabled=payload.enabled,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {"id": row.id}
+
+
+@router.put("/keywords/{keyword_id}")
+def update_keyword(
+    keyword_id: int,
+    payload: KeywordUpdatePayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    row = db.get(WechatKeyword, keyword_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="关键词规则不存在")
+    _account(db, current_user, row.account_id)
+    if payload.match_type is not None and payload.match_type not in ("exact", "contains"):
+        raise HTTPException(status_code=400, detail="匹配方式仅支持 exact 或 contains")
+    if payload.keyword is not None:
+        row.keyword = payload.keyword.strip()
+    if payload.match_type is not None:
+        row.match_type = payload.match_type
+    if payload.reply_content is not None:
+        row.reply_content = payload.reply_content.strip()
+    if payload.priority is not None:
+        row.priority = payload.priority
+    if payload.enabled is not None:
+        row.enabled = payload.enabled
+    db.commit()
+    return {"id": row.id}
+
+
+@router.delete("/keywords/{keyword_id}")
+def delete_keyword(keyword_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    row = db.get(WechatKeyword, keyword_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="关键词规则不存在")
+    _account(db, current_user, row.account_id)
+    db.delete(row)
+    db.commit()
+    return {"id": keyword_id, "status": "deleted"}
+
+
+@router.get("/messages")
+def list_messages(
+    account_id: Optional[int] = None,
+    keyword: str = "",
+    direction: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(30, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account_ids = None
+    if current_user.role != "admin":
+        account_ids = list(db.scalars(select(WechatAccount.id).where(WechatAccount.user_id == current_user.id)).all())
+        if account_id and account_id not in account_ids:
+            raise HTTPException(status_code=403, detail="无权查看该公众号消息")
+    return message_service.list_messages(
+        db,
+        account_id=account_id,
+        account_ids=account_ids,
+        keyword=keyword,
+        direction=direction,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post("/messages/{message_id}/reply")
+def reply_message(
+    message_id: int,
+    payload: MessageReplyPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    message = db.get(WechatMessage, message_id)
+    if message is None:
+        raise HTTPException(status_code=404, detail="消息不存在")
+    account = _account(db, current_user, message.account_id)
+    try:
+        outbound = message_service.send_text_reply(
+            db,
+            account,
+            openid=message.openid,
+            content=payload.content,
+            source_message_id=message.id,
+        )
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    return {"id": outbound.id, "status": outbound.status}

@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
         val container = (application as QuickSaveApplication).container
         lifecycleScope.launch {
             container.session.bootstrapIfNeeded()
+            container.loadThumbSettings()
         }
         if (FloatingIconService.isEnabled(this)) {
             FloatingIconService.startIfPermitted(this)

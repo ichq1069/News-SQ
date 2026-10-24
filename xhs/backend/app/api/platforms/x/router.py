@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -52,10 +52,17 @@ def update_settings(
 @router.post("/preview")
 def preview(
     payload: PreviewRequest,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return x_crawl_service.preview_profile(db, current_user, payload.account_id, payload.username)
+    result = x_crawl_service.preview_profile(db, current_user, payload.account_id, payload.username)
+    covers = [str(item.get("cover_url") or "") for item in (result.get("items") or [])]
+    if covers:
+        from backend.app.api.notes import warm_thumbs
+
+        background_tasks.add_task(warm_thumbs, covers, None, "x")
+    return result
 
 
 @router.post("/crawl")
@@ -116,13 +123,14 @@ class BrowserLoginStartPayload(BaseModel):
 
 
 class BrowserInputPayload(BaseModel):
-    type: str = Field(pattern="^(mouse_move|mouse_down|mouse_up|wheel|text|key)$")
+    type: str = Field(pattern="^(mouse_move|mouse_down|mouse_up|wheel|text|key|navigate)$")
     x: float = 0
     y: float = 0
     button: str = "left"
     delta_y: float = 0
     key: str = ""
     text: str = ""
+    url: str = ""
 
 
 @router.post("/browser-login/start")
