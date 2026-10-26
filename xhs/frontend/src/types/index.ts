@@ -1202,6 +1202,9 @@ export type InsCrawlJob = {
   filtered?: number;
   batch_count?: number;
   batch_jobs?: CrawlBatchJob[];
+  note_db_id?: number | null;
+  cover_url?: string;
+  image_count?: number;
 };
 
 export type InsPreviewResult = {
@@ -1243,6 +1246,9 @@ export type XCrawlJob = {
   filtered?: number;
   batch_count?: number;
   batch_jobs?: CrawlBatchJob[];
+  note_db_id?: number | null;
+  cover_url?: string;
+  image_count?: number;
 };
 
 export type XPreviewItem = {
@@ -1385,10 +1391,33 @@ export type WechatAccount = {
   app_id: string;
   account_type: string;
   original_id: string;
+  mini_private_key_path?: string;
   enabled: boolean;
   last_error: string;
   last_checked_at?: string | null;
   created_at?: string | null;
+};
+
+export type WechatMiniProgramPreview = {
+  version: string;
+  name: string;
+  created_at: string;
+  data_url: string;
+};
+
+export type WechatMiniProgramStatus = {
+  configured: boolean;
+  key_path: string;
+  node_available: boolean;
+  project_root: string;
+  version: string;
+  latest_preview?: WechatMiniProgramPreview | null;
+};
+
+export type WechatMiniProgramUploadResult = {
+  version: string;
+  output: string;
+  uploaded_at: string;
 };
 
 export type WechatMaterial = {
@@ -1479,6 +1508,156 @@ export type WechatQrcode = {
   subscribe_count: number;
   created_at?: string | null;
   updated_at?: string | null;
+};
+
+export type WechatSubscribeFieldDef = {
+  key: string;
+  label: string;
+  type: string;
+  max_length?: number | null;
+  numeric: boolean;
+};
+
+export type WechatSubscribeTemplate = {
+  id: number;
+  channel: "official" | "mini";
+  account_id: number;
+  template_id: string;
+  title: string;
+  content: string;
+  example: string;
+  kind: string;
+  fields: string[];
+  field_defs?: WechatSubscribeFieldDef[];
+  enabled: boolean;
+  is_primary: boolean;
+  synced_at?: string | null;
+};
+
+export type WechatSubscriber = {
+  id: number;
+  channel: "official" | "mini";
+  account_id: number;
+  openid_masked: string;
+  nickname: string;
+  avatar: string;
+  tags: Array<number | string>;
+  subscribed: boolean;
+  source: string;
+  first_seen_at?: string | null;
+  last_seen_at?: string | null;
+};
+
+export type WechatNotificationDelivery = {
+  id: number;
+  subscriber_id: number;
+  openid_masked: string;
+  status: "sent" | "failed";
+  errcode: number;
+  errmsg: string;
+  msgid: string;
+  created_at?: string | null;
+};
+
+export type WechatNotification = {
+  id: number;
+  channel: "official" | "mini";
+  account_id: number;
+  template_id: string;
+  title: string;
+  audience_type: string;
+  audience: Record<string, unknown>;
+  data: Record<string, unknown>;
+  page: string;
+  status: "sending" | "done" | "failed" | "partial";
+  total: number;
+  sent: number;
+  failed: number;
+  error: string;
+  created_at?: string | null;
+  sent_at?: string | null;
+  deliveries?: WechatNotificationDelivery[];
+};
+
+export type WechatMiniOverview = {
+  users: number;
+  subscribers: number;
+  unlocks_total: number;
+  unlocks_today: number;
+  templates: number;
+  enabled: boolean;
+};
+
+export type WechatMiniUser = {
+  id: number;
+  subject: string;
+  unionid_bound: boolean;
+  account_name: string;
+  login_count: number;
+  unlock_count: number;
+  last_login_at?: string | null;
+  created_at?: string | null;
+};
+
+export type WechatUserConsent = {
+  template_id: string;
+  status: string;
+  updated_at?: string | null;
+};
+
+export type WechatUserSource = {
+  subscriber_id?: number | null;
+  channel: "mini" | "official";
+  channel_label: string;
+  account_id: number;
+  account_name: string;
+  openid_masked: string;
+  nickname: string;
+  avatar: string;
+  source: string;
+  subscribed: boolean;
+  consent_count: number;
+  consents: WechatUserConsent[];
+  login_count: number;
+  unlock_count: number;
+  first_seen_at?: string | null;
+  last_seen_at?: string | null;
+};
+
+export type WechatManagedUser = {
+  key: string;
+  unionid_masked: string;
+  shared: boolean;
+  channels: string[];
+  channel_labels: string[];
+  display_name: string;
+  account_names: string[];
+  sources: WechatUserSource[];
+  login_count: number;
+  unlock_count: number;
+  consent_count: number;
+  first_seen_at?: string | null;
+  last_seen_at?: string | null;
+};
+
+export type WechatUsersResponse = {
+  summary: { total: number; mini: number; official: number; shared: number };
+  total: number;
+  page: number;
+  page_size: number;
+  items: WechatManagedUser[];
+};
+
+export type WechatMiniUnlock = {
+  id: number;
+  subject: string;
+  unionid_bound: boolean;
+  binding_id: number;
+  album_name: string;
+  account_name: string;
+  day_key: string;
+  ad_unit_id: string;
+  created_at?: string | null;
 };
 
 export type WechatMessage = {

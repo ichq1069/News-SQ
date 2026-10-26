@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Optional
+
+from sqlalchemy import DateTime, Index, Integer, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from backend.app.core.database import Base
+from backend.app.core.time import shanghai_now
+
+
+class WechatMiniUser(Base):
+    __tablename__ = "wechat_mini_users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    mini_openid_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    unionid_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
+    account_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    login_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_ip_hash: Mapped[str] = mapped_column(String(64), default="")
+    last_ua_hash: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+    last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class WechatUnionidBinding(Base):
+    __tablename__ = "wechat_unionid_bindings"
+    __table_args__ = (
+        UniqueConstraint("unionid_hash", "account_id", name="uq_wechat_unionid_account"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    unionid_hash: Mapped[str] = mapped_column(String(64), index=True)
+    account_id: Mapped[int] = mapped_column(Integer, index=True)
+    openid_hash: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+
+class WechatMiniNonce(Base):
+    __tablename__ = "wechat_mini_nonces"
+    __table_args__ = (
+        Index("ix_wechat_mini_nonce_subject", "subject_hash", "binding_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    subject_hash: Mapped[str] = mapped_column(String(64), index=True)
+    binding_id: Mapped[int] = mapped_column(Integer, index=True)
+    nonce_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    day_key: Mapped[str] = mapped_column(String(10), default="")
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+
+class WechatMiniUnlock(Base):
+    __tablename__ = "wechat_mini_unlocks"
+    __table_args__ = (
+        UniqueConstraint("subject_hash", "binding_id", "day_key", name="uq_wechat_mini_unlock_day"),
+        Index("ix_wechat_mini_unlock_subject_day", "subject_hash", "day_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    subject_hash: Mapped[str] = mapped_column(String(64), index=True)
+    unionid_hash: Mapped[str] = mapped_column(String(64), default="")
+    mini_openid_hash: Mapped[str] = mapped_column(String(64), default="")
+    binding_id: Mapped[int] = mapped_column(Integer, index=True)
+    link_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    day_key: Mapped[str] = mapped_column(String(10), default="")
+    ad_unit_id: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)

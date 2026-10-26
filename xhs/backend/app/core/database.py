@@ -98,12 +98,33 @@ def _ensure_wechat_tables(bind) -> None:
 def _ensure_optional_columns(bind) -> None:
     """为存量库补列，避免只加模型字段后旧库启动即报错。"""
     inspector = inspect(bind)
-    if "note_assets" not in set(inspector.get_table_names()):
-        return
-    columns = {column["name"] for column in inspector.get_columns("note_assets")}
-    if "private_at" not in columns:
+    tables = set(inspector.get_table_names())
+
+    if "note_assets" in tables:
+        columns = {column["name"] for column in inspector.get_columns("note_assets")}
+        if "private_at" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE note_assets ADD COLUMN private_at DATETIME NULL"))
+
+    if "wechat_accounts" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_accounts")}
+        if "mini_private_key_path" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_accounts ADD COLUMN mini_private_key_path VARCHAR(255) NOT NULL DEFAULT ''"))
+
+    if "wechat_subscribe_templates" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_subscribe_templates")}
+        if "is_primary" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_subscribe_templates ADD COLUMN is_primary TINYINT(1) NOT NULL DEFAULT 0"))
+
+    if "wechat_album_links" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_album_links")}
         with bind.begin() as conn:
-            conn.execute(text("ALTER TABLE note_assets ADD COLUMN private_at DATETIME NULL"))
+            if "code_prev_hash" not in columns:
+                conn.execute(text("ALTER TABLE wechat_album_links ADD COLUMN code_prev_hash VARCHAR(64) NOT NULL DEFAULT ''"))
+            if "code_prev_expires_at" not in columns:
+                conn.execute(text("ALTER TABLE wechat_album_links ADD COLUMN code_prev_expires_at DATETIME NULL"))
 
 
 def _bootstrap_admin(bind) -> None:

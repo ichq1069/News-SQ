@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Table, Text, Column
+from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Table, Text, Column, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.database import Base
@@ -55,6 +55,22 @@ class NoteAsset(Base):
     file_size: Mapped[int] = mapped_column(Integer, default=0)
     private_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
+
+
+class NoteExclusion(Base):
+    """用户主动删除的笔记排除记录，阻止后台抓取把同一笔记重新拉回。"""
+
+    __tablename__ = "note_exclusions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "platform", "note_id", name="uq_note_exclusion"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    platform: Mapped[str] = mapped_column(String(32), default="", index=True)
+    note_id: Mapped[str] = mapped_column(String(128), index=True)
+    reason: Mapped[str] = mapped_column(String(32), default="deleted")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
 
 
 class NoteComment(Base):

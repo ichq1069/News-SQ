@@ -50,6 +50,10 @@ from backend.app.models import (
     note_tags,
 )
 from backend.app.schemas.common import paginated
+from backend.app.services.note_exclusions import (
+    clear_note_exclusion,
+    record_note_exclusion,
+)
 
 _WRITE_LOCK = threading.RLock()
 
@@ -1299,6 +1303,7 @@ def get_asset_wall(
             Note.deleted_at.is_(None),
             NoteAsset.deleted_at.is_(None),
             NoteAsset.asset_type == "image",
+            NoteAsset.private_at.is_(None),
         )
     )
     if platform:
@@ -1384,6 +1389,13 @@ def _trash_notes_without_images(db: Session, note_ids: set[int]) -> int:
             update(NoteAsset)
             .where(NoteAsset.note_id == note_id, NoteAsset.deleted_at.is_(None))
             .values(deleted_at=now)
+        )
+        record_note_exclusion(
+            db,
+            user_id=note.user_id,
+            platform=note.platform,
+            note_id=note.note_id,
+            reason="assets_deleted",
         )
         db.query(AiDraft).filter(AiDraft.source_note_id == note_id).update({"source_note_id": None})
         trashed += 1
@@ -1510,6 +1522,13 @@ def delete_note(
         update(NoteAsset)
         .where(NoteAsset.note_id == note.id, NoteAsset.deleted_at.is_(None))
         .values(deleted_at=now)
+    )
+    record_note_exclusion(
+        db,
+        user_id=note.user_id,
+        platform=note.platform,
+        note_id=note.note_id,
+        reason="deleted",
     )
     db.query(AiDraft).filter(AiDraft.source_note_id == note.id).update({"source_note_id": None})
     db.commit()
@@ -2004,8 +2023,14 @@ def _batch_save_notes_locked(
         existing.title = note_payload.title
         existing.content = note_payload.content
         existing.author_name = note_payload.author_name
-        # 重新入库命中回收站笔记时复活
+        # 手动重新保存时解除删除排除并复活
         existing.deleted_at = None
+        clear_note_exclusion(
+            db,
+            user_id=current_user.id,
+            note_id=note_payload.note_id,
+            platform=account.platform,
+        )
         merged_raw = dict(note_payload.raw) if note_payload.raw else {}
         if note_payload.note_url:
             merged_raw["note_url"] = note_payload.note_url

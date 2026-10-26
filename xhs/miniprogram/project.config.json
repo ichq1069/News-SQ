@@ -1,0 +1,13 @@
+{
+  "appid": "wx65df39b8ac301dd3",
+  "projectname": "xhs-album-miniprogram",
+  "compileType": "miniprogram",
+  "miniprogramRoot": "./",
+  "libVersion": "3.5.7",
+  "setting": {
+    "es6": true,
+    "minify": true,
+    "urlCheck": true,
+    "autoPrefixWxss": true
+  }
+}

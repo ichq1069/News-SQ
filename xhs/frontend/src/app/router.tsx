@@ -67,6 +67,9 @@ import { WechatGalleryPage } from "../pages/wechat/gallery-page";
 import { WechatKeywordsPage } from "../pages/wechat/keywords-page";
 import { WechatMessagesPage } from "../pages/wechat/messages-page";
 import { WechatQrcodesPage } from "../pages/wechat/qrcodes-page";
+import { WechatMiniPage } from "../pages/wechat/mini-page";
+import { WechatNotificationsPage } from "../pages/wechat/notifications-page";
+import { WechatUsersPage } from "../pages/wechat/users-page";
 import { WechatBindingsPage } from "../pages/wechat/bindings-page";
 import { WechatBindingStatsPage } from "../pages/wechat/binding-stats-page";
 
@@ -165,6 +168,7 @@ export function AppRouter() {
           }
         >
           <Route path="/wechat/accounts" element={<WechatAccountsPage />} />
+          <Route path="/wechat/miniprogram" element={<WechatMiniPage />} />
           <Route path="/wechat/qrcodes" element={<WechatQrcodesPage />} />
           <Route path="/wechat/bindings" element={<WechatBindingsPage />} />
           <Route path="/wechat/bindings/:bindingId/stats" element={<WechatBindingStatsPage />} />
@@ -173,6 +177,8 @@ export function AppRouter() {
           <Route path="/wechat/gallery" element={<WechatGalleryPage />} />
           <Route path="/wechat/keywords" element={<WechatKeywordsPage />} />
           <Route path="/wechat/messages" element={<WechatMessagesPage />} />
+          <Route path="/wechat/notifications" element={<WechatNotificationsPage />} />
+          <Route path="/wechat/users" element={<WechatUsersPage />} />
         </Route>
         <Route
           element={

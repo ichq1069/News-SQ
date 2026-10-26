@@ -20,6 +20,7 @@ class WechatAccount(Base):
     app_secret_enc: Mapped[str] = mapped_column(Text, default="")
     account_type: Mapped[str] = mapped_column(String(16), default="service")
     original_id: Mapped[str] = mapped_column(String(64), default="")
+    mini_private_key_path: Mapped[str] = mapped_column(String(255), default="")
     access_token_enc: Mapped[str] = mapped_column(Text, default="")
     token_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)

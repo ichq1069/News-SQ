@@ -90,3 +90,114 @@ def test_unknown_short_token_returns_404(client):
     response = http.get("/api/wechat/album-entry/not-a-real-token")
     assert response.status_code == 404
     assert "链接不可用" in response.text
+
+
+def test_code_session_skips_second_prompt(client):
+    http, session = client
+    account = _account(session, "subscription")
+    binding = WechatAlbumBinding(
+        account_id=account.id, album_id="670f0b6f0f0f0f0f0f0f0f02", album_name="会话",
+        keyword="会话", link_mode="per_user_daily", date_mode="before_today_keep",
+    )
+    session.add(binding)
+    session.commit()
+    session.refresh(binding)
+    _link, token, code = links.issue_link(session, binding, openid="openid-session")
+    first = http.post(f"/api/wechat/album-entry/{token}/code", json={"code": code})
+    assert first.status_code == 200
+    assert "wx_album_access" in first.headers.get("set-cookie", "")
+    second = http.get(f"/api/wechat/album-entry/{token}")
+    assert second.status_code == 302
+    assert "album.example.com/a/" in second.headers["location"]
+
+
+def test_browser_ticket_enters_even_with_guide_flag(client):
+    http, session = client
+    account = _account(session, "service")
+    binding = WechatAlbumBinding(
+        account_id=account.id, album_id="670f0b6f0f0f0f0f0f0f0f03", album_name="引导",
+        keyword="引导", link_mode="per_user_daily", date_mode="before_today_keep",
+        in_wechat_browsing=False,
+    )
+    session.add(binding)
+    session.commit()
+    session.refresh(binding)
+    link, token, _code = links.issue_link(session, binding, openid="openid-guide")
+    ticket = links.create_browser_ticket(session, link, "openid-guide", "openid-guide")
+    response = http.get(
+        f"/api/wechat/album-entry/{token}",
+        params={"bt": ticket, "guide": "1"},
+        headers={"user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+    )
+    assert response.status_code == 302
+    assert "album.example.com/a/" in response.headers["location"]
+    assert "wx_album_access" in response.headers.get("set-cookie", "")
+    again = http.get(
+        f"/api/wechat/album-entry/{token}",
+        params={"bt": ticket, "guide": "1"},
+        headers={"user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+    )
+    assert again.status_code == 302
+
+
+def test_guide_flag_without_ticket_shows_guide(client):
+    http, session = client
+    account = _account(session, "service")
+    binding = WechatAlbumBinding(
+        account_id=account.id, album_id="670f0b6f0f0f0f0f0f0f0f04", album_name="引导2",
+        keyword="引导2", link_mode="per_user_daily", date_mode="before_today_keep",
+        in_wechat_browsing=False,
+    )
+    session.add(binding)
+    session.commit()
+    session.refresh(binding)
+    _link, token, _code = links.issue_link(session, binding, openid="openid-guide2")
+    response = http.get(
+        f"/api/wechat/album-entry/{token}",
+        params={"guide": "1"},
+        headers={"user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+    )
+    assert response.status_code == 200
+    assert "请在浏览器中打开" in response.text
+
+
+def test_daily_public_blocked_in_wechat_when_disabled(client):
+    http, session = client
+    account = _account(session, "service")
+    binding = WechatAlbumBinding(
+        account_id=account.id, album_id="670f0b6f0f0f0f0f0f0f0f05", album_name="公开禁微",
+        keyword="公开禁微", link_mode="daily_public", date_mode="before_today_keep",
+        in_wechat_browsing=False,
+    )
+    session.add(binding)
+    session.commit()
+    session.refresh(binding)
+    _link, token, _code = links.issue_link(session, binding)
+    response = http.get(
+        f"/api/wechat/album-entry/{token}",
+        headers={"user-agent": "Mozilla/5.0 (iPhone) MicroMessenger/8.0"},
+    )
+    assert response.status_code == 302
+    assert "open.weixin.qq.com" in response.headers["location"]
+    assert "album.example.com" not in response.headers["location"]
+
+
+def test_daily_public_blocked_in_wechat_for_subscription(client):
+    http, session = client
+    account = _account(session, "subscription")
+    binding = WechatAlbumBinding(
+        account_id=account.id, album_id="670f0b6f0f0f0f0f0f0f0f06", album_name="订阅公开禁微",
+        keyword="订阅公开禁微", link_mode="daily_public", date_mode="before_today_keep",
+        in_wechat_browsing=False,
+    )
+    session.add(binding)
+    session.commit()
+    session.refresh(binding)
+    _link, token, _code = links.issue_link(session, binding)
+    response = http.get(
+        f"/api/wechat/album-entry/{token}",
+        headers={"user-agent": "Mozilla/5.0 (iPhone) MicroMessenger/8.0"},
+    )
+    assert response.status_code == 200
+    assert "请在浏览器中打开" in response.text
+    assert "set-cookie" not in response.headers

@@ -24,6 +24,7 @@ from backend.app.core.database import get_db
 from backend.app.core.signed_url import sign_media_url
 from backend.app.core.deps import get_current_user
 from backend.app.models import CloudAssetBatch, IgnoredNote, Note, NoteAsset, PlatformAccount, Task, TrackedUser, User, PushRecord, TelegramSyncItem
+from backend.app.services.note_exclusions import excluded_note_ids
 router = APIRouter(prefix="/xhs/crawl", tags=["xhs-crawl"])
 
 
@@ -168,11 +169,24 @@ def _save_normalized_notes(
     account: PlatformAccount,
     normalized_items: list[dict[str, Any]],
     source: str = "",
+    respect_exclusions: bool = True,
 ) -> list[Note]:
     saved: list[Note] = []
+    excluded = (
+        excluded_note_ids(
+            db,
+            user_id=account.user_id,
+            note_ids=[str(item.get("note_id") or "") for item in normalized_items],
+            platform=account.platform,
+        )
+        if respect_exclusions
+        else set()
+    )
     for normalized in normalized_items:
         note_id = str(normalized.get("note_id") or "").strip()
         if not note_id:
+            continue
+        if note_id in excluded:
             continue
         note = db.scalars(
             select(Note).where(Note.user_id == account.user_id, Note.note_id == note_id)

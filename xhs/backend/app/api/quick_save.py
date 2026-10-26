@@ -18,6 +18,7 @@ from backend.app.core.deps import get_current_user
 from backend.app.core.security import decrypt_text
 from backend.app.core.time import shanghai_now
 from backend.app.models import AccountCookieVersion, Note, PlatformAccount, Task, User
+from backend.app.services.note_exclusions import clear_note_exclusion
 
 router = APIRouter(prefix="/quick-save", tags=["quick-save"])
 
@@ -430,7 +431,14 @@ def _xhs_save(
                 note_db_id=existing.id,
                 message="内容库已有该笔记",
             )
-        saved = _save_normalized_notes(db, account, [normalized], source="quick_save")
+        clear_note_exclusion(db, user_id=user.id, note_id=note_id, platform="xhs")
+        saved = _save_normalized_notes(
+            db,
+            account,
+            [normalized],
+            source="quick_save",
+            respect_exclusions=False,
+        )
         if not saved:
             return _result(platform="xhs", original_url=url, resolved_url=url, status="error", error="入库失败", account=account)
         note = saved[0]
@@ -510,7 +518,10 @@ def _douyin_save(
                 note_db_id=existing.id,
                 message="内容库已有该作品",
             )
-        counts = upsert_works(db, user.id, account, [row], source="quick_save")
+        clear_note_exclusion(db, user_id=user.id, note_id=note_id, platform="douyin")
+        counts = upsert_works(
+            db, user.id, account, [row], source="quick_save", respect_exclusions=False
+        )
         return _result(
             platform="douyin",
             original_url=url,
@@ -585,7 +596,10 @@ def _weibo_save(
                 note_db_id=existing.id,
                 message="内容库已有该微博",
             )
-        counts = upsert_works(db, user.id, account, [row], source="quick_save")
+        clear_note_exclusion(db, user_id=user.id, note_id=note_id, platform="weibo")
+        counts = upsert_works(
+            db, user.id, account, [row], source="quick_save", respect_exclusions=False
+        )
         return _result(
             platform="weibo",
             original_url=url,
@@ -748,11 +762,15 @@ def list_quick_jobs(
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
+    from backend.app.services.note_media import attach_note_media
+
+    items = [_serialize_quick_job(task) for task in rows]
+    attach_note_media(db, items)
     return {
         "total": total,
         "page": page,
         "page_size": page_size,
-        "items": [_serialize_quick_job(task) for task in rows],
+        "items": items,
     }
 
 

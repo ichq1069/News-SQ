@@ -4,7 +4,7 @@ import os
 import re
 from datetime import datetime, timedelta
 from typing import Any, Optional
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -25,6 +25,8 @@ from backend.app.models import (
 )
 from backend.app.services.wechat import album_entry as entry_service
 from backend.app.services.wechat import album_links as link_service
+from backend.app.services.wechat import jsapi as jsapi_service
+from backend.app.services.wechat import mini as mini_service
 from backend.app.services.wechat.errors import WechatError
 
 router = APIRouter(tags=["wechat-album"])
@@ -367,8 +369,37 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
     if request.query_params.get("bt"):
         target_url = f"{target_url}?{urlencode({'bt': request.query_params['bt'], 'guide': '1'})}"
 
+    ticket_value = request.query_params.get("bt", "")
+    access_value = request.cookies.get(entry_service.ACCESS_COOKIE, "")
+    access_ok = bool(access_value) and link_service.verify_access_token(link, access_value)
+
     if request.query_params.get("guide") == "1":
-        return _html(entry_service.guide_page(target_url, in_wechat=in_wechat))
+        if in_wechat:
+            return _html(entry_service.guide_page(target_url, in_wechat=True))
+        if not ticket_value and not access_ok:
+            return _html(entry_service.guide_page(target_url, in_wechat=False))
+
+    if access_ok:
+        link_service.record_event(db, link.id, "session_exchange", viewer_hash=link.openid_hash or link.viewer_cookie_hash)
+        viewer = entry_service.viewer_for(db, link, cookie_value, _ip(request), ua)
+        link_service.refresh_open(db, link)
+        entry = link_service.create_entry(db, binding, link, viewer)
+        return RedirectResponse(link_service.album_url(binding, entry), status_code=302)
+
+    if in_wechat and not binding.in_wechat_browsing:
+        if ticket_value:
+            return _html(entry_service.guide_page(target_url, in_wechat=True))
+        if account.account_type == "service" and link_service.oauth_enabled(account):
+            redirect_uri = f"{link_service.oauth_base(request).rstrip('/')}/api/wechat/album-oauth/callback"
+            state = link_service.sign_state(
+                {"t": token, "mode": "guide", "exp": _state_exp()}
+            )
+            link_service.record_event(db, link.id, "wechat_guide")
+            db.commit()
+            return RedirectResponse(link_service.oauth_authorize_url(account, redirect_uri, state), status_code=302)
+        link_service.record_event(db, link.id, "wechat_guide")
+        db.commit()
+        return _html(entry_service.guide_page(target_url, in_wechat=True))
 
     if binding.link_mode == "daily_public":
         new_cookie = ""
@@ -383,7 +414,6 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
             _set_viewer_cookie(response, new_cookie)
         return response
 
-    ticket_value = request.query_params.get("bt", "")
     if ticket_value and not in_wechat:
         ticket = link_service.consume_browser_ticket(db, ticket_value)
         if ticket is None or ticket.link_id != link.id:
@@ -394,26 +424,13 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
         link_service.refresh_open(db, link)
         viewer = ticket.openid_hash or ticket.viewer_cookie_hash
         entry = link_service.create_entry(db, binding, link, viewer)
-        return RedirectResponse(link_service.album_url(binding, entry), status_code=302)
+        response = RedirectResponse(link_service.album_url(binding, entry), status_code=302)
+        _set_access_cookie(response, link, binding)
+        return response
 
-    if in_wechat and not binding.in_wechat_browsing:
-        if ticket_value:
-            return _html(entry_service.guide_page(target_url, in_wechat=True))
-        if account.account_type == "service":
-            redirect_uri = f"{base}/api/wechat/album-oauth/callback"
-            state = link_service.sign_state(
-                {"t": token, "mode": "guide", "exp": _state_exp()}
-            )
-            link_service.record_event(db, link.id, "wechat_guide")
-            db.commit()
-            return RedirectResponse(link_service.oauth_authorize_url(account, redirect_uri, state), status_code=302)
-        link_service.record_event(db, link.id, "wechat_guide")
-        db.commit()
-        return _html(entry_service.guide_page(target_url, in_wechat=True))
-
-    if account.account_type == "service":
+    if account.account_type == "service" and link_service.oauth_enabled(account):
         if in_wechat:
-            redirect_uri = f"{base}/api/wechat/album-oauth/callback"
+            redirect_uri = f"{link_service.oauth_base(request).rstrip('/')}/api/wechat/album-oauth/callback"
             state = link_service.sign_state({"t": token, "mode": "enter", "exp": _state_exp()})
             return RedirectResponse(link_service.oauth_authorize_url(account, redirect_uri, state), status_code=302)
         return _html(entry_service.code_page(token), headers=_viewer_cookie_headers(request, link))
@@ -430,8 +447,8 @@ def submit_code(token: str, request: Request, payload: dict[str, Any] = Body(def
     state_error = link_service.link_state_error(link, binding, account)
     if state_error:
         raise HTTPException(status_code=410, detail="链接已失效，请回公众号重新获取")
-    if link.status == "consumed" or not link.code_hash:
-        raise HTTPException(status_code=410, detail="验证码已使用，请回公众号重新获取")
+    if not link.code_hash and not link.code_prev_hash:
+        raise HTTPException(status_code=410, detail="验证码已失效，请回公众号重新获取")
     code = str(payload.get("code") or "").strip()
     ok, message, remaining = link_service.verify_code(db, link, binding, code)
     if not ok:
@@ -440,7 +457,80 @@ def submit_code(token: str, request: Request, payload: dict[str, Any] = Body(def
     viewer = entry_service.viewer_for(db, link, request.cookies.get(entry_service.VIEWER_COOKIE, ""), _ip(request), request.headers.get("user-agent", ""))
     link_service.refresh_open(db, link)
     entry = link_service.create_entry(db, binding, link, viewer)
-    return {"ok": True, "redirect": link_service.album_url(binding, entry)}
+    response = JSONResponse({"ok": True, "redirect": link_service.album_url(binding, entry)})
+    _set_access_cookie(response, link, binding)
+    return response
+
+
+class SubscribeConsentPayload(BaseModel):
+    state: str = Field(min_length=1)
+    status: str = "accept"
+
+
+def _trusted_subscribe_url(request: Request, url: str) -> bool:
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False
+    allowed = {request.url.netloc}
+    base = link_service.public_base(request)
+    if base:
+        allowed.add(urlparse(base).netloc)
+    return parsed.netloc in allowed
+
+
+@router.get("/wechat/album-oauth/subscribe-config")
+def subscribe_config(
+    request: Request,
+    state: str = "",
+    url: str = "",
+    db: Session = Depends(get_db),
+):
+    payload = link_service.parse_state(state)
+    if not payload or payload.get("k") != "subscribe":
+        raise HTTPException(status_code=400, detail="授权状态已过期，请重新打开链接")
+    if not _trusted_subscribe_url(request, url):
+        raise HTTPException(status_code=400, detail="页面地址不合法")
+    account = db.get(WechatAccount, int(payload.get("a") or 0))
+    if account is None or not account.enabled:
+        raise HTTPException(status_code=404, detail="公众号不可用")
+    try:
+        config = jsapi_service.config(db, account, url)
+    except WechatError as exc:
+        raise HTTPException(status_code=400, detail=exc.as_dict()) from exc
+    return {
+        **config,
+        "templates": [{"template_id": item, "title": ""} for item in (payload.get("tpl") or [])],
+    }
+
+
+@router.post("/wechat/album-oauth/subscribe")
+def subscribe_consent(payload: SubscribeConsentPayload, db: Session = Depends(get_db)):
+    state = link_service.parse_state(payload.state)
+    if not state or state.get("k") != "subscribe":
+        raise HTTPException(status_code=400, detail="授权状态已过期，请重新打开链接")
+    status = payload.status if payload.status in ("accept", "reject") else "accept"
+    from backend.app.models import WechatSubscriber
+    from backend.app.services.wechat import notifications as notify_service
+
+    subscriber = db.scalar(
+        select(WechatSubscriber).where(
+            WechatSubscriber.channel == "official",
+            WechatSubscriber.account_id == int(state.get("a") or 0),
+            WechatSubscriber.openid_hash == str(state.get("h") or ""),
+        )
+    )
+    if subscriber is None:
+        raise HTTPException(status_code=404, detail="订阅用户不存在，请重新打开链接")
+    template_ids = [str(item) for item in (state.get("tpl") or []) if item]
+    notify_service.record_official_consent(
+        db,
+        subscriber=subscriber,
+        account_id=subscriber.account_id,
+        template_ids=template_ids,
+        status=status,
+        page="album-oauth",
+    )
+    return {"ok": True, "redirect": str(state.get("u") or "/")}
 
 
 @router.get("/wechat/album-oauth/callback", response_class=HTMLResponse)
@@ -475,6 +565,21 @@ def oauth_callback(
         link_service.record_event(db, link.id, "oauth_denied", detail={"reason": "openid_mismatch"})
         db.commit()
         return _html(entry_service.error_page("无访问权限", "该链接不属于当前微信用户。", status=403))
+    mini_service.capture_unionid(db, account, openid)
+    subscriber = None
+    notify_service = None
+    try:
+        from backend.app.services.wechat import notifications as notify_service
+
+        subscriber = notify_service.ensure_subscriber(
+            db,
+            channel="official",
+            account_id=account.id,
+            openid=openid,
+            source="oauth",
+        )
+    except Exception:
+        db.rollback()
     link_service.record_event(db, link.id, "oauth_ok", viewer_hash=openid_hash)
     db.commit()
     base = link_service.public_base(request)
@@ -482,10 +587,35 @@ def oauth_callback(
     if mode == "guide":
         ticket = link_service.create_browser_ticket(db, link, openid_hash, openid_hash)
         target = link_service.short_url(base, str(payload.get("t") or "")) + "?" + urlencode({"bt": ticket, "guide": "1"})
-        return RedirectResponse(target, status_code=302)
-    link_service.refresh_open(db, link)
-    entry = link_service.create_entry(db, binding, link, openid_hash)
-    return RedirectResponse(link_service.album_url(binding, entry), status_code=302)
+    else:
+        link_service.refresh_open(db, link)
+        entry = link_service.create_entry(db, binding, link, openid_hash)
+        target = link_service.album_url(binding, entry)
+    if subscriber is not None and notify_service is not None:
+        templates = [
+            item
+            for item in notify_service.list_templates(db, channel="official", account_id=account.id)
+            if item.get("is_primary")
+        ]
+        template_ids = [str(item["template_id"]) for item in templates if item.get("template_id")]
+        consents = notify_service.official_consent_map(db, subscriber.id, template_ids)
+        if template_ids and any(consents.get(template_id) not in ("accept", "reject") for template_id in template_ids):
+            token = link_service.sign_state(
+                {
+                    "k": "subscribe",
+                    "a": account.id,
+                    "h": openid_hash,
+                    "u": target,
+                    "tpl": template_ids,
+                    "exp": _state_exp(),
+                }
+            )
+            response = _html(entry_service.subscribe_page(state=token, target=target, templates=templates))
+            _set_access_cookie(response, link, binding)
+            return response
+    response = RedirectResponse(target, status_code=302)
+    _set_access_cookie(response, link, binding)
+    return response
 
 
 @router.post("/wechat/internal/album-events")
@@ -555,6 +685,18 @@ def _set_viewer_cookie(response, value: str) -> None:
         entry_service.VIEWER_COOKIE,
         value,
         max_age=30 * 24 * 3600,
+        httponly=True,
+        samesite="lax",
+        path="/api/wechat/album-entry",
+    )
+
+
+def _set_access_cookie(response, link: WechatAlbumLink, binding: WechatAlbumBinding) -> None:
+    ttl = link_service.access_ttl(binding, link)
+    response.set_cookie(
+        entry_service.ACCESS_COOKIE,
+        link_service.access_token(link, ttl),
+        max_age=ttl,
         httponly=True,
         samesite="lax",
         path="/api/wechat/album-entry",

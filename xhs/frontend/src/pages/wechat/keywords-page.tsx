@@ -88,7 +88,18 @@ export function WechatKeywordsPage() {
       });
       message.success("规则已更新");
     } else {
-      await createWechatKeyword(values);
+      if (!accountId) {
+        message.warning("请先绑定公众号");
+        return;
+      }
+      await createWechatKeyword({
+        account_id: accountId,
+        keyword: values.keyword,
+        match_type: values.match_type,
+        reply_content: values.reply_content,
+        priority: values.priority,
+        enabled: values.enabled,
+      });
       message.success("规则已创建");
     }
     setOpen(false);
@@ -164,7 +175,7 @@ export function WechatKeywordsPage() {
             <Input.TextArea rows={5} maxLength={600} showCount />
           </Form.Item>
           <Space size="large">
-            <Form.Item name="priority" label="优先级"><InputNumber min={0} max={999} /></Form.Item>
+            <Form.Item name="priority" label="优先级" extra="0-100，数值越大越优先"><InputNumber min={0} max={100} /></Form.Item>
             <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
           </Space>
         </Form>

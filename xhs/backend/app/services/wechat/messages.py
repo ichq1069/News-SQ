@@ -72,6 +72,10 @@ def record_inbound(db: Session, account: WechatAccount, data: dict[str, Any]) ->
             )
         )
         if existing is not None:
+            if openid:
+                from backend.app.services.wechat import notifications as notify_service
+
+                notify_service.record_inbound_subscriber(db, account, openid)
             return existing
     message = WechatMessage(
         account_id=account.id,
@@ -87,6 +91,10 @@ def record_inbound(db: Session, account: WechatAccount, data: dict[str, Any]) ->
     db.add(message)
     db.commit()
     db.refresh(message)
+    if openid:
+        from backend.app.services.wechat import notifications as notify_service
+
+        notify_service.record_inbound_subscriber(db, account, openid)
     return message
 
 

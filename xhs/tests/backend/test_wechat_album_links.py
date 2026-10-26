@@ -104,3 +104,35 @@ def test_permanent_recomputes_cutoff_on_open(db, binding):
     payload = links.entry_payload(binding, again, again.openid_hash)
     assert payload["cutoff"]
     assert payload["dayStart"] is None and payload["dayEnd"] is None
+
+
+def test_previous_code_stays_valid_after_reissue(db, binding):
+    link, _token, first = links.issue_link(db, binding, openid="openid-1")
+    link, _token, second = links.issue_link(db, binding, openid="openid-1")
+    assert first != second
+    ok, _message, _remaining = links.verify_code(db, link, binding, first)
+    assert ok
+    db.refresh(link)
+    assert link.code_hash == "" and link.code_prev_hash == ""
+    ok, message, _remaining = links.verify_code(db, link, binding, second)
+    assert not ok
+    assert "过期" not in message
+
+
+def test_reissue_after_entry_resets_consumed_state(db, binding):
+    link, token, _code = links.issue_link(db, binding, openid="openid-1")
+    links.create_entry(db, binding, link, link.openid_hash)
+    db.refresh(link)
+    assert link.status == "consumed"
+    link, _token, fresh = links.issue_link(db, binding, openid="openid-1")
+    ok, _message, _remaining = links.verify_code(db, link, binding, fresh)
+    assert ok
+    assert token
+
+
+def test_access_token_roundtrip(db, binding):
+    link, _token, _code = links.issue_link(db, binding, openid="openid-1")
+    value = links.access_token(link, 3600)
+    assert links.verify_access_token(link, value)
+    assert not links.verify_access_token(link, "1:1.bad")
+    assert not links.verify_access_token(link, "")

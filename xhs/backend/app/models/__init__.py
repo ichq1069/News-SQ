@@ -10,7 +10,7 @@ from backend.app.models.job import DownloadJob, IgnoredNote, KeywordCollectRun, 
 from backend.app.models.keyword_group import KeywordGroup
 from backend.app.models.login_session import LoginSession
 from backend.app.models.monitoring import MonitoringSnapshot, MonitoringTarget
-from backend.app.models.note import Note, NoteAsset, NoteComment, Tag, note_tags
+from backend.app.models.note import Note, NoteAsset, NoteComment, NoteExclusion, Tag, note_tags
 from backend.app.models.notification import Notification
 from backend.app.models.platform_account import AccountCookieVersion, PlatformAccount
 from backend.app.models.publish import PublishAsset, PublishJob
@@ -33,6 +33,19 @@ from backend.app.models.wechat import (
     WechatMessage,
     WechatPublishRecord,
     WechatQrcode,
+)
+from backend.app.models.wechat_mini import (
+    WechatMiniNonce,
+    WechatMiniUnlock,
+    WechatMiniUser,
+    WechatUnionidBinding,
+)
+from backend.app.models.wechat_notify import (
+    WechatNotification,
+    WechatNotificationDelivery,
+    WechatSubscribeConsent,
+    WechatSubscribeTemplate,
+    WechatSubscriber,
 )
 
 __all__ = [
@@ -66,6 +79,7 @@ __all__ = [
     "Note",
     "NoteAsset",
     "NoteComment",
+    "NoteExclusion",
     "Notification",
     "PlatformAccount",
     "PushRecord",
@@ -89,5 +103,14 @@ __all__ = [
     "WechatMessage",
     "WechatPublishRecord",
     "WechatQrcode",
+    "WechatMiniNonce",
+    "WechatMiniUnlock",
+    "WechatMiniUser",
+    "WechatUnionidBinding",
+    "WechatSubscriber",
+    "WechatSubscribeTemplate",
+    "WechatSubscribeConsent",
+    "WechatNotification",
+    "WechatNotificationDelivery",
     "note_tags",
 ]

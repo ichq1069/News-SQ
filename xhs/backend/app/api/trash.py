@@ -12,6 +12,10 @@ from backend.app.core.deps import get_current_user
 from backend.app.core.time import shanghai_now
 from backend.app.models import Note, NoteAsset, User
 from backend.app.services.asset_reaper import reaper_reap_asset, reaper_reap_note
+from backend.app.services.note_exclusions import (
+    clear_note_exclusion,
+    record_note_exclusion,
+)
 
 router = APIRouter(prefix="/trash", tags=["trash"])
 
@@ -118,6 +122,13 @@ def restore_note(
         )
         .values(deleted_at=None)
     )
+    # 恢复后允许后台抓取再次采集该笔记
+    clear_note_exclusion(
+        db,
+        user_id=note.user_id,
+        note_id=note.note_id,
+        platform=note.platform,
+    )
     db.commit()
     return {"id": note_id, "status": "restored"}
 
@@ -154,6 +165,13 @@ def purge_note(
     note = db.get(Note, note_id)
     if note is None or note.user_id != current_user.id or note.deleted_at is None:
         raise HTTPException(status_code=404, detail="回收站中未找到该笔记")
+    record_note_exclusion(
+        db,
+        user_id=note.user_id,
+        platform=note.platform,
+        note_id=note.note_id,
+        reason="purged",
+    )
     result = reaper_reap_note(db, note, remove_row=True)
     db.commit()
     return {"id": note_id, "status": "purged", "result": asdict(result)}
@@ -196,6 +214,13 @@ def clear_trash(
         )
     ).all()
     for note in notes:
+        record_note_exclusion(
+            db,
+            user_id=note.user_id,
+            platform=note.platform,
+            note_id=note.note_id,
+            reason="purged",
+        )
         result = reaper_reap_note(db, note, remove_row=True)
         if result.ok:
             succeeded += 1

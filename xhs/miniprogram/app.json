@@ -1,0 +1,15 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/unlock/unlock",
+    "pages/webview/webview"
+  ],
+  "window": {
+    "navigationBarTitleText": "相册",
+    "navigationBarBackgroundColor": "#111111",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#111111"
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

@@ -14,6 +14,7 @@ from backend.app.services.wechat import album_links as links
 
 WECHAT_UA_MARKERS = ("micromessenger", "wxwork")
 VIEWER_COOKIE = "wx_album_viewer"
+ACCESS_COOKIE = "wx_album_access"
 
 
 def is_wechat_ua(user_agent: str) -> bool:
@@ -163,3 +164,88 @@ def viewer_for(db: Session, link: WechatAlbumLink, cookie_value: str, ip: str, u
 
 def now_iso() -> str:
     return shanghai_now().isoformat()
+
+
+def subscribe_page(
+    *,
+    state: str,
+    target: str,
+    templates: list[dict],
+) -> tuple[str, int]:
+    template_ids = ",".join(str(item.get("template_id") or "") for item in templates if item.get("template_id"))
+    titles = "".join(f"<li>{html.escape(str(item.get('title') or '更新提醒'))}</li>" for item in templates)
+    safe_target = html.escape(target, quote=True)
+    script = """
+<script src="https://res.wx.qq.com/open/js/jweixin-1.6.0.js"></script>
+<script>
+(function () {
+  var state = %s;
+  var target = %s;
+  var tip = document.getElementById('tip');
+  var box = document.getElementById('subscribe-box');
+  var inWechat = /MicroMessenger/i.test(navigator.userAgent || '');
+  if (!inWechat) {
+    box.style.display = 'none';
+    tip.textContent = '请在微信内打开本页面后开启提醒';
+    return;
+  }
+  function finish(status) {
+    fetch('/api/wechat/album-oauth/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ state: state, status: status })
+    }).then(function (resp) { return resp.json(); }).then(function (data) {
+      window.location.replace((data && data.redirect) || target);
+    }).catch(function () { window.location.replace(target); });
+  }
+  var btn = document.getElementById('subscribe-btn');
+  if (btn) {
+    btn.addEventListener('success', function () {
+      tip.textContent = '已开启，正在进入相册...';
+      finish('accept');
+    });
+    btn.addEventListener('error', function () {
+      tip.textContent = '开启未完成，可点击下方继续查看';
+    });
+  }
+  var skip = document.getElementById('skip');
+  if (skip) {
+    skip.addEventListener('click', function (event) {
+      event.preventDefault();
+      finish('reject');
+    });
+  }
+  fetch('/api/wechat/album-oauth/subscribe-config?state=' + encodeURIComponent(state) + '&url=' + encodeURIComponent(window.location.href.split('#')[0]))
+    .then(function (resp) { return resp.json(); })
+    .then(function (cfg) {
+      if (!cfg || !cfg.app_id || !cfg.signature) throw new Error('missing config');
+      wx.config({
+        debug: false,
+        appId: cfg.app_id,
+        timestamp: cfg.timestamp,
+        nonceStr: cfg.nonce_str,
+        signature: cfg.signature,
+        jsApiList: [],
+        openTagList: ['wx-open-subscribe']
+      });
+      wx.ready(function () { tip.textContent = '点击下方按钮，接收相册更新提醒'; });
+      wx.error(function () { tip.textContent = '微信授权初始化失败，可点击下方继续查看'; });
+    })
+    .catch(function () { tip.textContent = '微信授权初始化失败，可点击下方继续查看'; });
+})();
+</script>""" % (json.dumps(state), json.dumps(target))
+    body = (
+        "<h1>开启相册更新提醒</h1>"
+        "<p>开启后可第一时间收到相册更新通知。仅用于本公众号的更新提醒。</p>"
+        f'<ul class="steps">{titles}</ul>'
+        '<div class="tip" id="tip">正在准备微信授权...</div>'
+        f'<div id="subscribe-box"><wx-open-subscribe template="{html.escape(template_ids, quote=True)}" id="subscribe-btn">'
+        '<script type="text/wxtag-template">'
+        '<style>.sub-btn{display:block;width:100%;padding:13px 16px;border-radius:12px;'
+        'background:#07c160;color:#fff;font-size:15px;font-weight:600;text-align:center;}</style>'
+        '<div class="sub-btn">开启更新提醒</div>'
+        '</script></wx-open-subscribe></div>'
+        f'<p style="margin-top:14px"><a href="{safe_target}" id="skip" class="muted">暂不开启，继续查看</a></p>'
+    )
+    return _shell("开启更新提醒", body, extra_head=script)

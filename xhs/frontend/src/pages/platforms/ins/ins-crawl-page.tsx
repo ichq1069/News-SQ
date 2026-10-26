@@ -21,6 +21,7 @@ import axios from "axios";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { PageHeader } from "../../../components/layout/app-shell";
+import { proxiedMediaUrl, thumbMediaUrl, thumbWidth } from "../../../lib/media";
 import {
   cancelInsJob,
   createInsCrawl,
@@ -253,6 +254,37 @@ export function InsCrawlPage() {
       render: (_: unknown, record: InsCrawlJob) => (
         <Text>{record.username || "-"}</Text>
       ),
+    },
+    {
+      title: "作品",
+      key: "media",
+      width: 150,
+      render: (_: unknown, record: InsCrawlJob) =>
+        record.cover_url || record.image_count ? (
+          <Space size={8}>
+            {record.cover_url ? (
+              <img
+                src={thumbMediaUrl(record.cover_url, "ins", thumbWidth("cover"))}
+                onError={(event) => {
+                  const el = event.currentTarget;
+                  if (el.dataset.originTried !== "1") {
+                    el.dataset.originTried = "1";
+                    el.src = proxiedMediaUrl(record.cover_url, "ins");
+                  }
+                }}
+                alt=""
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                style={{ width: 44, height: 44, objectFit: "cover", borderRadius: 6, display: "block" }}
+              />
+            ) : null}
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {record.image_count ? `图文 · ${record.image_count} 张图片` : "视频"}
+            </Text>
+          </Space>
+        ) : (
+          <Text type="secondary">-</Text>
+        ),
     },
     {
       title: "状态",

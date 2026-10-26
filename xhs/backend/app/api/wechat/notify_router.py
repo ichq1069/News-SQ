@@ -1,0 +1,284 @@
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from backend.app.core.database import get_db
+from backend.app.core.deps import get_current_user
+from backend.app.models import User, WechatAccount
+from backend.app.services.wechat import notifications as notify_service
+from backend.app.services.wechat import users as users_service
+from backend.app.services.wechat.errors import WechatError
+
+router = APIRouter(prefix="/wechat", tags=["wechat-notify"])
+
+
+def _fail(exc: WechatError) -> HTTPException:
+    return HTTPException(status_code=400, detail=exc.as_dict())
+
+
+def _account(db: Session, user: User, account_id: int) -> WechatAccount:
+    account = db.get(WechatAccount, account_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail="公众号账号不存在")
+    if account.user_id != user.id and user.role != "admin":
+        raise HTTPException(status_code=403, detail="无权操作该公众号")
+    return account
+
+
+class TemplateSyncPayload(BaseModel):
+    channel: str = "official"
+    account_id: int = 0
+
+
+class TemplatePrimaryPayload(BaseModel):
+    is_primary: bool = True
+
+
+class NotificationPayload(BaseModel):
+    channel: str = "official"
+    account_id: int = 0
+    template_id: str = Field(min_length=1, max_length=128)
+    title: str = Field(default="", max_length=128)
+    audience_type: str = "all"
+    audience: dict[str, Any] = Field(default_factory=dict)
+    data: dict[str, Any] = Field(default_factory=dict)
+    page: str = Field(default="", max_length=255)
+
+
+@router.get("/users")
+def users(
+    keyword: str = "",
+    channel: str = Query("", pattern="^(|mini|official)$"),
+    binding: str = Query("", pattern="^(|shared|single)$"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return users_service.list_users(
+        db,
+        keyword=keyword,
+        channel=channel,
+        binding=binding,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/mini-admin/overview")
+def mini_overview(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return notify_service.mini_overview(db)
+
+
+@router.get("/mini-admin/users")
+def mini_users(
+    keyword: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return notify_service.mini_users(db, keyword=keyword, page=page, page_size=page_size)
+
+
+@router.get("/mini-admin/unlocks")
+def mini_unlocks(
+    day: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return notify_service.mini_unlocks(db, day=day, page=page, page_size=page_size)
+
+
+@router.get("/mini-admin/templates")
+def mini_templates(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return {"items": notify_service.list_templates(db, channel="mini", account_id=0)}
+
+
+@router.post("/mini-admin/templates/sync")
+def mini_templates_sync(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    try:
+        items = notify_service.sync_templates(db, "mini")
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    return {"items": items}
+
+
+@router.get("/notifications/templates")
+def list_templates(
+    channel: str = "official",
+    account_id: int = 0,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if channel == "official" and account_id:
+        _account(db, current_user, account_id)
+    return {"items": notify_service.list_templates(db, channel=channel, account_id=account_id)}
+
+
+@router.post("/notifications/templates/sync")
+def sync_templates(
+    payload: TemplateSyncPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, payload.account_id) if payload.channel == "official" and payload.account_id else None
+    if payload.channel == "official" and account is None:
+        raise HTTPException(status_code=400, detail="请选择公众号")
+    try:
+        items = notify_service.sync_templates(db, payload.channel, account)
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    return {"items": items}
+
+
+@router.post("/notifications/templates/{template_pk}/primary")
+def set_template_primary(
+    template_pk: int,
+    payload: TemplatePrimaryPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return notify_service.set_template_primary(db, template_pk, payload.is_primary)
+    except WechatError as exc:
+        raise _fail(exc) from exc
+
+
+@router.get("/notifications/subscribers")
+def list_subscribers(
+    channel: str = "official",
+    account_id: int = 0,
+    keyword: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if channel == "official" and account_id:
+        _account(db, current_user, account_id)
+    return notify_service.list_subscribers(
+        db,
+        channel=channel,
+        account_id=account_id,
+        keyword=keyword,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/notifications/tags")
+def subscriber_tags(
+    channel: str = "official",
+    account_id: int = 0,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if channel == "official" and account_id:
+        _account(db, current_user, account_id)
+    return {"items": notify_service.subscriber_tags(db, channel=channel, account_id=account_id)}
+
+
+@router.post("/notifications/preview")
+def preview_notification(
+    payload: NotificationPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, payload.account_id) if payload.channel == "official" and payload.account_id else None
+    if payload.channel == "official" and account is None:
+        raise HTTPException(status_code=400, detail="请选择公众号")
+    try:
+        rows = notify_service.resolve_audience(
+            db,
+            channel=payload.channel,
+            account_id=account.id if account else 0,
+            audience_type=payload.audience_type,
+            audience=payload.audience,
+            template_id=payload.template_id,
+        )
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    return {
+        "count": len(rows),
+        "sample": [
+            {
+                "id": row.id,
+                "nickname": row.nickname,
+                "openid_masked": f"{row.openid[:6]}****{row.openid[-4:]}" if row.openid else "",
+                "tags": row.tags or [],
+            }
+            for row in rows[:5]
+        ],
+    }
+
+
+@router.post("/notifications")
+def create_notification(
+    payload: NotificationPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, payload.account_id) if payload.channel == "official" and payload.account_id else None
+    if payload.channel == "official" and account is None:
+        raise HTTPException(status_code=400, detail="请选择公众号")
+    try:
+        return notify_service.send_notification(
+            db,
+            current_user,
+            channel=payload.channel,
+            account=account,
+            template_id=payload.template_id,
+            title=payload.title,
+            audience_type=payload.audience_type,
+            audience=payload.audience,
+            data=payload.data,
+            page=payload.page,
+        )
+    except WechatError as exc:
+        raise _fail(exc) from exc
+
+
+@router.get("/notifications")
+def list_notifications(
+    channel: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return notify_service.list_notifications(db, channel=channel, page=page, page_size=page_size)
+
+
+@router.get("/notifications/{notification_id}")
+def get_notification(
+    notification_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from backend.app.models import WechatNotification
+
+    row = db.get(WechatNotification, notification_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="发送记录不存在")
+    return notify_service.notification_detail(db, row)
+
+
+@router.post("/accounts/{account_id}/subscribers/sync")
+def sync_account_subscribers(
+    account_id: int,
+    limit: int = Query(2000, ge=1, le=10000),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, account_id)
+    try:
+        return notify_service.sync_official_subscribers(db, account, limit=limit)
+    except WechatError as exc:
+        raise _fail(exc) from exc

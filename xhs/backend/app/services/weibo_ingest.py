@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.models import Note, NoteAsset, PlatformAccount
+from backend.app.services.note_exclusions import excluded_note_ids
 
 _WEIBO_REFERER = {"Referer": "https://weibo.com/"}
 
@@ -25,15 +26,29 @@ def upsert_works(
     *,
     download_media: bool = True,
     source: str = "user_crawl",
+    respect_exclusions: bool = True,
 ) -> dict[str, Any]:
     created = 0
     skipped = 0
     assets_failed = 0
     saved_ids: list[int] = []
+    excluded = (
+        excluded_note_ids(
+            db,
+            user_id=user_id,
+            note_ids=[str(row.get("note_id") or "") for row in rows],
+            platform="weibo",
+        )
+        if respect_exclusions
+        else set()
+    )
 
     for row in rows:
         note_id = str(row.get("note_id") or "").strip()
         if not note_id:
+            continue
+        if note_id in excluded:
+            skipped += 1
             continue
         existing = db.scalars(
             select(Note).where(

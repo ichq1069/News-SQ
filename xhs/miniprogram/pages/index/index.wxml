@@ -1,0 +1,33 @@
+<view wx:if="{{loading}}" class="muted" style="padding: 48rpx;">加载中...</view>
+
+<view wx:elif="{{error}}" class="card">
+  <view class="error">{{error}}</view>
+  <button class="button-primary" bindtap="load">重试</button>
+</view>
+
+<view wx:elif="{{albums.length === 0}}" class="card">
+  <view class="muted">暂无可访问的相册</view>
+</view>
+
+<view wx:else>
+  <view wx:if="{{subscribeTemplates.length && !notifyEnabled}}" class="card">
+    <view style="font-size: 30rpx;">开启通知提醒</view>
+    <view class="muted" style="margin-top: 8rpx;">相册更新与访问提醒可第一时间收到；每接收一条通知后需重新开启</view>
+    <button class="button-primary" style="margin-top: 20rpx;" loading="{{notifyBusy}}" bindtap="enableNotify">开启</button>
+  </view>
+  <view
+    wx:for="{{albums}}"
+    wx:key="id"
+    class="card"
+    data-item="{{item}}"
+    bindtap="handleTap"
+  >
+    <view style="font-size: 32rpx;">{{item.album_name || '未命名相册'}}</view>
+    <view class="muted" style="margin-top: 8rpx;">
+      {{item.account_name}} · {{item.unlocked ? '今日已解锁' : '观看广告解锁'}}
+    </view>
+    <view class="muted" style="margin-top: 16rpx;">
+      {{item.unlocked ? '点击打开相册' : '点击进入解锁页'}}
+    </view>
+  </view>
+</view>

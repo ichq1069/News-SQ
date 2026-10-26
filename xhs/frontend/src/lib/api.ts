@@ -100,6 +100,10 @@ import type {
   StbAlbumOption,
   QuickSaveResponse,
   WechatAccount,
+  WechatMiniProgramPreview,
+  WechatMiniProgramStatus,
+  WechatMiniProgramUploadResult,
+  WechatUsersResponse,
   WechatAlbumBinding,
   WechatAlbumLink,
   WechatAlbumLinkEvent,
@@ -112,6 +116,12 @@ import type {
   WechatQrcode,
   WechatPlatformImage,
   WechatPublishRecord,
+  WechatSubscribeTemplate,
+  WechatSubscriber,
+  WechatNotification,
+  WechatMiniOverview,
+  WechatMiniUser,
+  WechatMiniUnlock,
   WechatStbImage,
 } from "../types";
 
@@ -1944,8 +1954,8 @@ export async function fetchStbSiteConfig(): Promise<{ site?: { url?: string; alb
   return response.data;
 }
 
-export async function fetchWechatAccounts(): Promise<{ items: WechatAccount[] }> {
-  const response = await http.get<{ items: WechatAccount[] }>("/wechat/accounts");
+export async function fetchWechatAccounts(params: { include_mini?: boolean } = {}): Promise<{ items: WechatAccount[] }> {
+  const response = await http.get<{ items: WechatAccount[] }>("/wechat/accounts", { params });
   return response.data;
 }
 
@@ -1955,13 +1965,55 @@ export async function createWechatAccount(payload: {
   app_secret: string;
   account_type: string;
   original_id?: string;
+  mini_private_key_path?: string;
 }): Promise<{ id: number }> {
   const response = await http.post<{ id: number }>("/wechat/accounts", payload);
   return response.data;
 }
 
+export async function updateWechatAccount(
+  accountId: number,
+  payload: {
+    name?: string;
+    app_secret?: string;
+    account_type?: string;
+    original_id?: string;
+    mini_private_key_path?: string;
+    enabled?: boolean;
+  }
+): Promise<{ id: number }> {
+  const response = await http.put<{ id: number }>(`/wechat/accounts/${accountId}`, payload);
+  return response.data;
+}
+
 export async function testWechatAccount(accountId: number): Promise<{ ok: boolean }> {
   const response = await http.post<{ ok: boolean }>(`/wechat/accounts/${accountId}/test`);
+  return response.data;
+}
+
+export async function fetchWechatMiniProgramStatus(accountId: number): Promise<WechatMiniProgramStatus> {
+  const response = await http.get<WechatMiniProgramStatus>(`/wechat/accounts/${accountId}/miniprogram/status`);
+  return response.data;
+}
+
+export async function previewWechatMiniProgram(accountId: number, version = ""): Promise<WechatMiniProgramPreview> {
+  const response = await http.post<WechatMiniProgramPreview>(
+    `/wechat/accounts/${accountId}/miniprogram/preview`,
+    { version },
+    { timeout: 300000 }
+  );
+  return response.data;
+}
+
+export async function uploadWechatMiniProgram(
+  accountId: number,
+  payload: { version?: string; desc?: string; robot?: number }
+): Promise<WechatMiniProgramUploadResult> {
+  const response = await http.post<WechatMiniProgramUploadResult>(
+    `/wechat/accounts/${accountId}/miniprogram/upload`,
+    payload,
+    { timeout: 300000 }
+  );
   return response.data;
 }
 
@@ -2158,6 +2210,94 @@ export async function updateWechatQrcode(qrcodeId: number, payload: Partial<{
 
 export async function deleteWechatQrcode(qrcodeId: number): Promise<void> {
   await http.delete(`/wechat/qrcodes/${qrcodeId}`);
+}
+
+export async function rebuildWechatQrcode(qrcodeId: number): Promise<WechatQrcode> {
+  const response = await http.post<WechatQrcode>(`/wechat/qrcodes/${qrcodeId}/rebuild`);
+  return response.data;
+}
+
+export async function fetchWechatUsers(
+  params: { keyword?: string; channel?: string; binding?: string; page?: number; page_size?: number } = {}
+): Promise<WechatUsersResponse> {
+  const response = await http.get<WechatUsersResponse>("/wechat/users", { params });
+  return response.data;
+}
+
+export async function fetchWechatMiniOverview(): Promise<WechatMiniOverview> {
+  const response = await http.get<WechatMiniOverview>("/wechat/mini-admin/overview");
+  return response.data;
+}
+
+export async function fetchWechatMiniUsers(params: { keyword?: string; page?: number; page_size?: number } = {}): Promise<{ total: number; page: number; page_size: number; items: WechatMiniUser[] }> {
+  const response = await http.get<{ total: number; page: number; page_size: number; items: WechatMiniUser[] }>("/wechat/mini-admin/users", { params });
+  return response.data;
+}
+
+export async function fetchWechatMiniUnlocks(params: { day?: string; page?: number; page_size?: number } = {}): Promise<{ total: number; page: number; page_size: number; items: WechatMiniUnlock[] }> {
+  const response = await http.get<{ total: number; page: number; page_size: number; items: WechatMiniUnlock[] }>("/wechat/mini-admin/unlocks", { params });
+  return response.data;
+}
+
+export async function fetchWechatSubscribeTemplates(params: { channel: "official" | "mini"; account_id?: number }): Promise<{ items: WechatSubscribeTemplate[] }> {
+  const response = await http.get<{ items: WechatSubscribeTemplate[] }>("/wechat/notifications/templates", { params });
+  return response.data;
+}
+
+export async function syncWechatSubscribeTemplates(payload: { channel: "official" | "mini"; account_id?: number }): Promise<{ items: WechatSubscribeTemplate[] }> {
+  const response = await http.post<{ items: WechatSubscribeTemplate[] }>("/wechat/notifications/templates/sync", payload);
+  return response.data;
+}
+
+export async function setWechatSubscribeTemplatePrimary(templatePk: number, isPrimary: boolean): Promise<WechatSubscribeTemplate> {
+  const response = await http.post<WechatSubscribeTemplate>(`/wechat/notifications/templates/${templatePk}/primary`, { is_primary: isPrimary });
+  return response.data;
+}
+
+export async function fetchWechatSubscribers(params: { channel: "official" | "mini"; account_id?: number; keyword?: string; page?: number; page_size?: number }): Promise<{ total: number; page: number; page_size: number; items: WechatSubscriber[] }> {
+  const response = await http.get<{ total: number; page: number; page_size: number; items: WechatSubscriber[] }>("/wechat/notifications/subscribers", { params });
+  return response.data;
+}
+
+export async function fetchWechatSubscriberTags(params: { channel: "official" | "mini"; account_id?: number }): Promise<{ items: string[] }> {
+  const response = await http.get<{ items: string[] }>("/wechat/notifications/tags", { params });
+  return response.data;
+}
+
+export type WechatNotificationPayload = {
+  channel: "official" | "mini";
+  account_id?: number;
+  template_id: string;
+  title?: string;
+  audience_type: string;
+  audience?: Record<string, unknown>;
+  data?: Record<string, unknown>;
+  page?: string;
+};
+
+export async function previewWechatNotification(payload: WechatNotificationPayload): Promise<{ count: number; sample: Array<{ id: number; nickname: string; openid_masked: string; tags: Array<number | string> }> }> {
+  const response = await http.post<{ count: number; sample: Array<{ id: number; nickname: string; openid_masked: string; tags: Array<number | string> }> }>("/wechat/notifications/preview", payload);
+  return response.data;
+}
+
+export async function sendWechatNotification(payload: WechatNotificationPayload): Promise<WechatNotification> {
+  const response = await http.post<WechatNotification>("/wechat/notifications", payload);
+  return response.data;
+}
+
+export async function fetchWechatNotifications(params: { channel?: string; page?: number; page_size?: number } = {}): Promise<{ total: number; page: number; page_size: number; items: WechatNotification[] }> {
+  const response = await http.get<{ total: number; page: number; page_size: number; items: WechatNotification[] }>("/wechat/notifications", { params });
+  return response.data;
+}
+
+export async function fetchWechatNotification(notificationId: number): Promise<WechatNotification> {
+  const response = await http.get<WechatNotification>(`/wechat/notifications/${notificationId}`);
+  return response.data;
+}
+
+export async function syncWechatAccountSubscribers(accountId: number): Promise<{ total: number; synced: number }> {
+  const response = await http.post<{ total: number; synced: number }>(`/wechat/accounts/${accountId}/subscribers/sync`);
+  return response.data;
 }
 
 export async function fetchWechatKeywords(params: {

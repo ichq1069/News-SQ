@@ -132,6 +132,14 @@ def _subject(binding: WechatAlbumBinding, identity: str, now: datetime) -> str:
     return hmac_hex(identity, "subject")
 
 
+def subject_hash(binding: WechatAlbumBinding, identity: str, now: Optional[datetime] = None) -> str:
+    return _subject(binding, identity, now or shanghai_now())
+
+
+def period_key(binding: WechatAlbumBinding, now: Optional[datetime] = None) -> str:
+    return _period_key(binding, now or shanghai_now())
+
+
 def _short_expiry(binding: WechatAlbumBinding, now: datetime) -> Optional[datetime]:
     if binding.link_mode == "per_user_permanent":
         return None
@@ -149,6 +157,25 @@ def public_base(request=None) -> str:
     if request is not None:
         return str(request.base_url).rstrip("/")
     return ""
+
+
+def oauth_enabled(account: Optional[WechatAccount] = None) -> bool:
+    """是否使用微信网页授权。域名未配置时可设为 0；也可用 APPIDS 白名单只对已认证账号启用。"""
+    flag = (os.getenv("WECHAT_OAUTH_ENABLED") or "1").strip().lower()
+    if flag in ("0", "false", "no", "off"):
+        return False
+    allow = (os.getenv("WECHAT_OAUTH_APPIDS") or "").strip()
+    if allow and account is not None:
+        allowed = {item.strip() for item in allow.split(",") if item.strip()}
+        if allowed:
+            return account.app_id in allowed
+    return True
+
+
+def oauth_base(request=None) -> str:
+    """网页授权回调域名。微信要求该域名已在「网页授权域名」中配置，可与分享链接域名不同。"""
+    configured = (os.getenv("WECHAT_OAUTH_BASE") or "").strip().rstrip("/")
+    return configured or public_base(request)
 
 
 def album_base(binding: WechatAlbumBinding) -> str:
@@ -274,10 +301,13 @@ def issue_link(
     link.cutoff_at = cutoff
     link.short_expires_at = _short_expiry(binding, now)
     if code:
+        if link.code_hash and link.code_expires_at and link.code_expires_at > now:
+            link.code_prev_hash = link.code_hash
+            link.code_prev_expires_at = link.code_expires_at
         link.code_hash = code_hash
         link.code_expires_at = now + timedelta(seconds=max(60, int(binding.code_ttl_seconds or 600)))
         link.code_attempts = 0
-        if link.status in ("locked", "expired"):
+        if link.status in ("locked", "expired", "consumed"):
             link.status = "issued"
     if openid_hash:
         link.openid_hash = openid_hash
@@ -293,11 +323,15 @@ def issue_link(
 def issue_reply_text(binding: WechatAlbumBinding, account: WechatAccount, link: WechatAlbumLink, token: str, code: str, base: str) -> str:
     url = short_url(base, token)
     lines = [f"【{binding.album_name or '相册'}】专属访问链接：", url]
-    if code and account.account_type != "service":
+    if code:
         minutes = max(1, int(binding.code_ttl_seconds or 600) // 60)
-        lines.append(f"打开后请输入验证码：{code}（{minutes} 分钟内有效，仅可使用一次）")
-    elif code:
-        lines.append("请在微信中打开链接完成授权。")
+        if link.authorized_at is not None:
+            lines.append(f"你已验证过，本机可直接打开；换设备请输入验证码：{code}（{minutes} 分钟内有效）")
+        else:
+            lines.append(f"验证码：{code}（{minutes} 分钟内有效，仅可使用一次，输入后本机免验证）")
+        if account.account_type == "service" and binding.in_wechat_browsing and oauth_enabled(account):
+            lines.append("在微信内直接打开会自动授权，无需输入验证码。")
+        lines.append("若提示验证码失效，请重新发送关键词获取新验证码。")
     if binding.date_mode == "same_day_only":
         lines.append("可见范围：仅限今天上传的内容。")
     elif binding.date_mode in ("before_today_keep", "before_today_expire"):
@@ -470,11 +504,16 @@ def verify_code(db: Session, link: WechatAlbumLink, binding: WechatAlbumBinding,
         return False, "链接已失效，请回公众号重新获取", 0
     if link.status == "locked":
         return False, "验证码尝试次数过多，请回公众号重新获取", 0
-    if not link.code_hash:
-        return False, "验证码已使用，请回公众号重新获取", 0
-    if not link.code_expires_at or link.code_expires_at <= now:
-        return False, "验证码已过期，请回公众号重新获取", 0
-    if not code or not hmac.compare_digest(link.code_hash, hmac_hex(code.strip(), "code")):
+    valid_hashes: list[str] = []
+    if link.code_hash and link.code_expires_at and link.code_expires_at > now:
+        valid_hashes.append(link.code_hash)
+    if link.code_prev_hash and link.code_prev_expires_at and link.code_prev_expires_at > now:
+        valid_hashes.append(link.code_prev_hash)
+    if not valid_hashes:
+        has_history = bool(link.code_hash or link.code_prev_hash)
+        return False, ("验证码已过期，请回公众号重新获取" if has_history else "验证码已使用，请回公众号重新获取"), 0
+    provided = hmac_hex(code.strip(), "code") if code else ""
+    if not provided or not any(hmac.compare_digest(item, provided) for item in valid_hashes):
         link.code_attempts = int(link.code_attempts or 0) + 1
         remaining = max(0, int(binding.code_max_attempts or 5) - link.code_attempts)
         if remaining <= 0:
@@ -483,12 +522,44 @@ def verify_code(db: Session, link: WechatAlbumLink, binding: WechatAlbumBinding,
         db.commit()
         return False, ("验证码错误次数过多，请回公众号重新获取" if remaining <= 0 else f"验证码错误，还可尝试 {remaining} 次"), remaining
     link.code_hash = ""
+    link.code_expires_at = None
+    link.code_prev_hash = ""
+    link.code_prev_expires_at = None
     link.code_attempts = 0
     link.status = "authorized"
     link.authorized_at = now
     record_event(db, link.id, "code_ok", viewer_hash=link.openid_hash)
     db.commit()
     return True, "验证通过", 0
+
+
+def access_ttl(binding: WechatAlbumBinding, link: WechatAlbumLink) -> int:
+    ttl = max(60, int(binding.session_ttl_seconds or 7200))
+    if link.short_expires_at:
+        remaining = int((link.short_expires_at - shanghai_now()).total_seconds())
+        ttl = min(ttl, max(60, remaining))
+    return ttl
+
+
+def access_token(link: WechatAlbumLink, ttl_seconds: int) -> str:
+    expires = int((shanghai_now() + timedelta(seconds=max(60, ttl_seconds))).replace(tzinfo=SHANGHAI_TZ).timestamp())
+    body = f"{link.id}:{expires}"
+    return f"{body}.{hmac_hex(body, 'access')}"
+
+
+def verify_access_token(link: WechatAlbumLink, value: str) -> bool:
+    if not value:
+        return False
+    try:
+        body, signature = value.split(".", 1)
+        link_id, expires = body.split(":", 1)
+        if int(link_id) != link.id:
+            return False
+        if int(expires) <= int(shanghai_now().replace(tzinfo=SHANGHAI_TZ).timestamp()):
+            return False
+        return hmac.compare_digest(hmac_hex(body, "access"), signature)
+    except Exception:
+        return False
 
 
 def binding_stats(db: Session, bindings: list[int], start: Optional[datetime], end: Optional[datetime]) -> dict[str, Any]:

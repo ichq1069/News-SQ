@@ -61,6 +61,8 @@ class WechatAlbumLink(Base):
     cutoff_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     code_hash: Mapped[str] = mapped_column(String(64), default="")
     code_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    code_prev_hash: Mapped[str] = mapped_column(String(64), default="")
+    code_prev_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     code_attempts: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(16), default="issued", index=True)
     short_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)

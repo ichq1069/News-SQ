@@ -26,6 +26,7 @@ from backend.app.models import (
 from backend.app.services.wechat import drafts as draft_service
 from backend.app.services.wechat import materials as material_service
 from backend.app.services.wechat import messages as message_service
+from backend.app.services.wechat import miniprogram_ci
 from backend.app.services.wechat import qrcodes as qrcode_service
 from backend.app.services.wechat import sources as source_service
 from backend.app.services.wechat.client import WechatClient
@@ -55,6 +56,7 @@ class AccountPayload(BaseModel):
     app_secret: str = Field(default="", max_length=128)
     account_type: str = "service"
     original_id: str = ""
+    mini_private_key_path: str = Field(default="", max_length=255)
 
 
 class AccountUpdatePayload(BaseModel):
@@ -62,7 +64,18 @@ class AccountUpdatePayload(BaseModel):
     app_secret: Optional[str] = None
     account_type: Optional[str] = None
     original_id: Optional[str] = None
+    mini_private_key_path: Optional[str] = None
     enabled: Optional[bool] = None
+
+
+class MiniProgramPreviewPayload(BaseModel):
+    version: str = Field(default="", max_length=32)
+
+
+class MiniProgramUploadPayload(BaseModel):
+    version: str = Field(default="", max_length=32)
+    desc: str = Field(default="", max_length=100)
+    robot: int = Field(default=1, ge=1, le=30)
 
 
 class ArticlePayload(BaseModel):
@@ -152,9 +165,18 @@ class MessageReplyPayload(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
 
 
+ACCOUNT_TYPES = ("service", "subscription", "mini")
+
+
 @router.get("/accounts")
-def list_accounts(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_accounts(
+    include_mini: bool = False,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     statement = select(WechatAccount)
+    if not include_mini:
+        statement = statement.where(WechatAccount.account_type != "mini")
     if current_user.role != "admin":
         statement = statement.where(WechatAccount.user_id == current_user.id)
     rows = db.scalars(statement.order_by(WechatAccount.id.desc())).all()
@@ -166,6 +188,7 @@ def list_accounts(current_user: User = Depends(get_current_user), db: Session = 
                 "app_id": row.app_id,
                 "account_type": row.account_type,
                 "original_id": row.original_id,
+                "mini_private_key_path": row.mini_private_key_path,
                 "enabled": row.enabled,
                 "last_error": row.last_error,
                 "last_checked_at": row.last_checked_at.isoformat() if row.last_checked_at else None,
@@ -178,6 +201,8 @@ def list_accounts(current_user: User = Depends(get_current_user), db: Session = 
 
 @router.post("/accounts")
 def create_account(payload: AccountPayload, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if payload.account_type not in ACCOUNT_TYPES:
+        raise HTTPException(status_code=400, detail="不支持的账号类型")
     if not payload.app_secret:
         raise HTTPException(status_code=400, detail="AppSecret 不能为空")
     if db.scalar(select(WechatAccount).where(WechatAccount.app_id == payload.app_id)):
@@ -189,6 +214,7 @@ def create_account(payload: AccountPayload, current_user: User = Depends(get_cur
         app_secret_enc=encrypt_text(payload.app_secret),
         account_type=payload.account_type,
         original_id=payload.original_id,
+        mini_private_key_path=payload.mini_private_key_path,
     )
     db.add(account)
     db.commit()
@@ -206,9 +232,13 @@ def update_account(account_id: int, payload: AccountUpdatePayload, current_user:
         account.access_token_enc = ""
         account.token_expires_at = None
     if payload.account_type is not None:
+        if payload.account_type not in ACCOUNT_TYPES:
+            raise HTTPException(status_code=400, detail="不支持的账号类型")
         account.account_type = payload.account_type
     if payload.original_id is not None:
         account.original_id = payload.original_id
+    if payload.mini_private_key_path is not None:
+        account.mini_private_key_path = payload.mini_private_key_path
     if payload.enabled is not None:
         account.enabled = payload.enabled
     db.commit()
@@ -237,6 +267,55 @@ def test_account(account_id: int, current_user: User = Depends(get_current_user)
     account.last_checked_at = shanghai_now()
     db.commit()
     return {"ok": True}
+
+
+@router.get("/accounts/{account_id}/miniprogram/status")
+def miniprogram_status(
+    account_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, account_id)
+    if account.account_type != "mini":
+        raise HTTPException(status_code=400, detail="该账号不是小程序账号")
+    return miniprogram_ci.status(account)
+
+
+@router.post("/accounts/{account_id}/miniprogram/preview")
+def miniprogram_preview(
+    account_id: int,
+    payload: MiniProgramPreviewPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, account_id)
+    if account.account_type != "mini":
+        raise HTTPException(status_code=400, detail="该账号不是小程序账号")
+    try:
+        return miniprogram_ci.preview(account, payload.version)
+    except WechatError as exc:
+        raise _fail(exc) from exc
+
+
+@router.post("/accounts/{account_id}/miniprogram/upload")
+def miniprogram_upload(
+    account_id: int,
+    payload: MiniProgramUploadPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, account_id)
+    if account.account_type != "mini":
+        raise HTTPException(status_code=400, detail="该账号不是小程序账号")
+    try:
+        return miniprogram_ci.upload(
+            account,
+            version=payload.version,
+            desc=payload.desc,
+            robot=payload.robot,
+        )
+    except WechatError as exc:
+        raise _fail(exc) from exc
 
 
 @router.get("/materials")
@@ -732,6 +811,23 @@ def update_qrcode(
         scan_reply=payload.scan_reply,
         enabled=payload.enabled,
     )
+    return qrcode_service._detail(row)
+
+
+@router.post("/qrcodes/{qrcode_id}/rebuild")
+def rebuild_qrcode(
+    qrcode_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    row = db.get(WechatQrcode, qrcode_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="渠道二维码不存在")
+    account = _account(db, current_user, row.account_id)
+    try:
+        row = qrcode_service.rebuild_qrcode(db, account, row)
+    except WechatError as exc:
+        raise _fail(exc) from exc
     return qrcode_service._detail(row)
 
 

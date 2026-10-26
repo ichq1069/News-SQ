@@ -1,4 +1,4 @@
-import { Button, Card, Form, Input, InputNumber, Modal, Select, Space, Table, Tag, Typography, message } from "antd";
+import { Button, Card, Empty, Form, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag, Typography, message } from "antd";
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -6,18 +6,26 @@ import { useNavigate } from "react-router-dom";
 import {
   createWechatDraftFromNotes,
   deleteWechatDraft,
+  fetchSavedNotes,
   fetchWechatAccounts,
   fetchWechatDrafts,
 } from "../../lib/api";
-import type { WechatAccount, WechatDraft } from "../../types";
+import type { SavedNote, WechatAccount, WechatDraft } from "../../types";
 
-const { Title } = Typography;
+const { Text, Title } = Typography;
 
 type FromNotesForm = {
   account_id: number;
-  note_ids: string;
   article_type: "news" | "newspic";
   limit: number;
+};
+
+const platformLabels: Record<string, string> = {
+  xhs: "小红书",
+  douyin: "抖音",
+  weibo: "微博",
+  ins: "Instagram",
+  x: "X",
 };
 
 const statusColor: Record<string, string> = {
@@ -35,6 +43,11 @@ export function WechatDraftsPage() {
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm<FromNotesForm>();
+  const [notes, setNotes] = useState<SavedNote[]>([]);
+  const [notesLoading, setNotesLoading] = useState(false);
+  const [noteQuery, setNoteQuery] = useState("");
+  const [notePlatform, setNotePlatform] = useState("");
+  const [selectedNoteIds, setSelectedNoteIds] = useState<number[]>([]);
 
   const load = async () => {
     setLoading(true);
@@ -51,19 +64,44 @@ export function WechatDraftsPage() {
     void fetchWechatAccounts().then((data) => setAccounts(data.items));
   }, []);
 
+  const loadLibraryNotes = async (query = noteQuery, platform = notePlatform) => {
+    setNotesLoading(true);
+    try {
+      const data = await fetchSavedNotes({ platform, q: query, page_size: 60 });
+      setNotes(data.items);
+    } finally {
+      setNotesLoading(false);
+    }
+  };
+
+  const openFromNotes = () => {
+    setSelectedNoteIds([]);
+    setNoteQuery("");
+    setNotePlatform("");
+    form.setFieldsValue({
+      account_id: accounts.find((item) => item.enabled)?.id,
+      article_type: "news",
+      limit: 8,
+    });
+    setOpen(true);
+    void loadLibraryNotes("", "");
+  };
+
+  const toggleNote = (noteId: number) => {
+    setSelectedNoteIds((current) =>
+      current.includes(noteId) ? current.filter((id) => id !== noteId) : [...current, noteId]
+    );
+  };
+
   const handleFromNotes = async () => {
     const values = await form.validateFields();
-    const noteIds = values.note_ids
-      .split(/[\s,，]+/)
-      .map((value) => Number(value.trim()))
-      .filter((value) => Number.isFinite(value) && value > 0);
-    if (!noteIds.length) {
-      message.error("请填写有效的笔记 ID");
+    if (!selectedNoteIds.length) {
+      message.error("请选择至少一篇内容");
       return;
     }
     const draft = await createWechatDraftFromNotes({
       account_id: values.account_id,
-      note_ids: noteIds,
+      note_ids: selectedNoteIds,
       article_type: values.article_type,
       limit: values.limit,
     });
@@ -79,7 +117,7 @@ export function WechatDraftsPage() {
         <Space>
           <Input.Search placeholder="搜索标题" allowClear value={keyword} onChange={(event) => setKeyword(event.target.value)} onSearch={() => void load()} />
           <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>从内容库生成</Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={openFromNotes}>从内容库生成</Button>
         </Space>
       }
     >
@@ -153,8 +191,78 @@ export function WechatDraftsPage() {
             />
           </Form.Item>
           <Form.Item name="limit" label="数量上限"><InputNumber min={1} max={20} style={{ width: "100%" }} /></Form.Item>
-          <Form.Item name="note_ids" label="笔记 ID" rules={[{ required: true, message: "请填写笔记 ID" }]} extra="多个 ID 用空格或逗号分隔。图片会自动上传到微信素材库。">
-            <Input.TextArea rows={4} placeholder="例如：1024 2048 4096" />
+          <Form.Item label={`选择内容（已选 ${selectedNoteIds.length} 篇）`} required>
+            <Space direction="vertical" style={{ width: "100%" }} size={8}>
+              <Space wrap>
+                <Select
+                  style={{ width: 150 }}
+                  value={notePlatform}
+                  onChange={(value) => { setNotePlatform(value); void loadLibraryNotes(noteQuery, value); }}
+                  options={[{ value: "", label: "全部平台" }, ...Object.entries(platformLabels).map(([value, label]) => ({ value, label }))]}
+                />
+                <Input.Search
+                  style={{ width: 260 }}
+                  placeholder="搜索标题、作者或笔记 ID"
+                  allowClear
+                  value={noteQuery}
+                  onChange={(event) => setNoteQuery(event.target.value)}
+                  onSearch={(value) => void loadLibraryNotes(value, notePlatform)}
+                />
+              </Space>
+              <Spin spinning={notesLoading}>
+                {notes.length ? (
+                  <div
+                    style={{
+                      maxHeight: 360,
+                      overflowY: "auto",
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fill, minmax(132px, 1fr))",
+                      gap: 10,
+                    }}
+                  >
+                    {notes.map((note) => {
+                      const selected = selectedNoteIds.includes(note.id);
+                      const cover = note.cover_url || note.asset_urls?.[0] || "";
+                      return (
+                        <Card
+                          key={note.id}
+                          size="small"
+                          hoverable
+                          onClick={() => toggleNote(note.id)}
+                          style={{
+                            borderColor: selected ? "#1677ff" : undefined,
+                            background: selected ? "rgba(22,119,255,0.08)" : undefined,
+                          }}
+                          styles={{ body: { padding: 8 } }}
+                          cover={
+                            cover ? (
+                              <img
+                                src={cover}
+                                alt={note.title || note.note_id}
+                                loading="lazy"
+                                style={{ width: "100%", height: 100, objectFit: "cover", display: "block" }}
+                                onError={(event) => { event.currentTarget.style.display = "none"; }}
+                              />
+                            ) : (
+                              <div style={{ height: 100, display: "flex", alignItems: "center", justifyContent: "center", color: "#888", fontSize: 12 }}>
+                                无预览图
+                              </div>
+                            )
+                          }
+                        >
+                          <Text ellipsis style={{ fontSize: 12, display: "block" }} title={note.title}>
+                            {note.title || note.content.slice(0, 24) || note.note_id}
+                          </Text>
+                          <Tag style={{ marginTop: 4 }}>{platformLabels[note.platform] || note.platform}</Tag>
+                        </Card>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <Empty description="没有匹配的内容" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                )}
+              </Spin>
+            </Space>
           </Form.Item>
         </Form>
       </Modal>

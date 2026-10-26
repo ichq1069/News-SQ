@@ -54,6 +54,20 @@ def list_qrcodes(db: Session, user: User, *, account_id: Optional[int] = None) -
     return [_detail(row) for row in rows]
 
 
+def _request_ticket(db: Session, account: WechatAccount, scene: str) -> str:
+    payload = WechatClient(db, account).post(
+        "/cgi-bin/qrcode/create",
+        {
+            "action_name": "QR_LIMIT_STR_SCENE",
+            "action_info": {"scene": {"scene_str": scene}},
+        },
+    )
+    ticket = str(payload.get("ticket") or "")
+    if not ticket:
+        raise WechatError(-1, "微信未返回二维码 ticket")
+    return ticket
+
+
 def create_qrcode(
     db: Session,
     account: WechatAccount,
@@ -73,16 +87,7 @@ def create_qrcode(
     )
     if existing is not None:
         raise WechatError(-1, "该渠道标识已存在，请换一个")
-    payload = WechatClient(db, account).post(
-        "/cgi-bin/qrcode/create",
-        {
-            "action_name": "QR_STR_SCENE",
-            "action_info": {"scene": {"scene_str": scene}},
-        },
-    )
-    ticket = str(payload.get("ticket") or "")
-    if not ticket:
-        raise WechatError(-1, "微信未返回二维码 ticket")
+    ticket = _request_ticket(db, account, scene)
     row = WechatQrcode(
         account_id=account.id,
         user_id=user.id,
@@ -96,6 +101,15 @@ def create_qrcode(
         enabled=True,
     )
     db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def rebuild_qrcode(db: Session, account: WechatAccount, row: WechatQrcode) -> WechatQrcode:
+    ticket = _request_ticket(db, account, row.scene_str)
+    row.ticket = ticket
+    row.qr_url = f"{_SHOW_URL}{quote(ticket, safe='')}"
     db.commit()
     db.refresh(row)
     return row

@@ -7,6 +7,7 @@ import {
   deleteWechatQrcode,
   fetchWechatAccounts,
   fetchWechatQrcodes,
+  rebuildWechatQrcode,
   updateWechatQrcode,
 } from "../../lib/api";
 import type { WechatAccount, WechatQrcode } from "../../types";
@@ -84,7 +85,11 @@ export function WechatQrcodesPage() {
       });
       message.success("渠道已更新");
     } else {
-      await createWechatQrcode(values);
+      if (!accountId) {
+        message.warning("请先绑定公众号");
+        return;
+      }
+      await createWechatQrcode({ ...values, account_id: accountId });
       message.success("二维码已生成");
     }
     setOpen(false);
@@ -123,7 +128,7 @@ export function WechatQrcodesPage() {
         extra={<Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>生成二维码</Button>}
       >
         <Paragraph type="secondary" style={{ marginTop: -8 }}>
-          每个渠道使用独立场景值。粉丝扫码关注时自动记录来源，并可按渠道配置欢迎语。二维码为永久二维码。
+          每个渠道使用独立场景值。粉丝扫码关注时自动记录来源，并可按渠道配置欢迎语。二维码为永久二维码；历史临时码过期后点“重建”换新码。
         </Paragraph>
         <Table<WechatQrcode>
           rowKey="id"
@@ -147,9 +152,20 @@ export function WechatQrcodesPage() {
             {
               title: "操作",
               key: "actions",
-              width: 210,
+              width: 280,
               render: (_, row) => (
                 <Space>
+                  <Button size="small" onClick={() => {
+                    Modal.confirm({
+                      title: "重建二维码",
+                      content: `将按渠道标识「${row.channel}」重新生成永久二维码，旧图片随即失效，需重新分发。`,
+                      onOk: async () => {
+                        const next = await rebuildWechatQrcode(row.id);
+                        message.success("已重建，请使用新二维码");
+                        setItems((current) => current.map((item) => item.id === row.id ? next : item));
+                      },
+                    });
+                  }}>重建</Button>
                   <Button size="small" icon={<CopyOutlined />} disabled={!row.qr_url} onClick={() => { void navigator.clipboard.writeText(row.qr_url); message.success("二维码链接已复制"); }}>复制</Button>
                   <Button size="small" onClick={() => openEdit(row)}>编辑</Button>
                   <Button size="small" danger disabled={!row.enabled} onClick={() => disable(row)}>停用</Button>

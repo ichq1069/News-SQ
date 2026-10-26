@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from backend.app.core.database import SessionLocal
 from backend.app.core.time import shanghai_now
 from backend.app.models import KeywordCollectRun, KeywordCollectTask, Note, PlatformAccount
+from backend.app.services.note_exclusions import is_note_excluded
 from backend.app.services.url_clean import clean_media_url
 
 
@@ -311,6 +312,15 @@ def run_keyword_task_once(task_id: int) -> dict:
                         if existing is not None:
                             skipped += 1
                             mark_skip(nid, str(note.get("title") or "")[:120], "already_exists")
+                            continue
+                        if is_note_excluded(
+                            db,
+                            user_id=task.user_id,
+                            note_id=nid,
+                            platform=current_account.platform,
+                        ):
+                            skipped += 1
+                            mark_skip(nid, str(note.get("title") or "")[:120], "excluded")
                             continue
                         try:
                             n = Note(

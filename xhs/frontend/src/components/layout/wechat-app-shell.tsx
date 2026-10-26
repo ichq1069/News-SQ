@@ -2,13 +2,16 @@ import { Layout, Menu, Space, Tag, Typography, Button } from "antd";
 import type { MenuProps } from "antd";
 import {
   ArrowLeftOutlined,
+  BellOutlined,
   FileTextOutlined,
   MessageOutlined,
+  MobileOutlined,
   PictureOutlined,
   QrcodeOutlined,
   LinkOutlined,
   SafetyCertificateOutlined,
   TagsOutlined,
+  TeamOutlined,
   WechatOutlined,
 } from "@ant-design/icons";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -20,22 +23,28 @@ const { Text, Title } = Typography;
 
 const menuItems: MenuProps["items"] = [
   { key: "/wechat/accounts", icon: <SafetyCertificateOutlined />, label: "账号绑定" },
+  { key: "/wechat/miniprogram", icon: <MobileOutlined />, label: "小程序" },
   { key: "/wechat/qrcodes", icon: <QrcodeOutlined />, label: "渠道二维码" },
   { key: "/wechat/bindings", icon: <LinkOutlined />, label: "相册专属链接" },
   { key: "/wechat/drafts", icon: <FileTextOutlined />, label: "公众号草稿" },
   { key: "/wechat/gallery", icon: <PictureOutlined />, label: "公众号图库" },
   { key: "/wechat/keywords", icon: <TagsOutlined />, label: "关键词回复" },
   { key: "/wechat/messages", icon: <MessageOutlined />, label: "消息中心" },
+  { key: "/wechat/notifications", icon: <BellOutlined />, label: "通知中心" },
+  { key: "/wechat/users", icon: <TeamOutlined />, label: "用户管理" },
 ];
 
 const pageMeta: Record<string, { title: string; desc: string }> = {
   "/wechat/accounts": { title: "账号绑定", desc: "绑定服务号并配置消息回调" },
+  "/wechat/miniprogram": { title: "小程序", desc: "小程序用户、相册解锁与订阅消息" },
   "/wechat/qrcodes": { title: "渠道二维码", desc: "按渠道生成带参二维码并统计关注来源" },
   "/wechat/bindings": { title: "相册专属链接", desc: "把公众号与 STB 相册绑定并按天发放访问链接" },
   "/wechat/drafts": { title: "公众号草稿", desc: "从平台图库与 STB 相册组织图文内容" },
   "/wechat/gallery": { title: "公众号图库", desc: "管理已上传到微信的图片素材" },
   "/wechat/keywords": { title: "关键词回复", desc: "配置粉丝消息的自动回复规则" },
   "/wechat/messages": { title: "消息中心", desc: "查看粉丝消息并发送客服回复" },
+  "/wechat/notifications": { title: "通知中心", desc: "向粉丝或小程序用户发送订阅通知" },
+  "/wechat/users": { title: "用户管理", desc: "统一查看小程序与公众号用户，识别双端共用账号" },
 };
 
 export function WechatAppShell() {

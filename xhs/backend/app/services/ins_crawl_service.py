@@ -164,11 +164,15 @@ def list_jobs(db: Session, current_user: User, page: int = 1, page_size: int = 2
             select(InsCrawlItem).where(InsCrawlItem.job_id.in_([row.id for row in rows])).order_by(InsCrawlItem.id.asc())
         ).all():
             by_job.setdefault(item.job_id, []).append(item)
+    from backend.app.services.note_media import attach_note_media
+
+    items = [_serialize_job(row, items=by_job.get(row.id, [])) for row in rows]
+    attach_note_media(db, items)
     return {
         "total": total,
         "page": page,
         "page_size": page_size,
-        "items": [_serialize_job(row, items=by_job.get(row.id, [])) for row in rows],
+        "items": items,
     }
 
 

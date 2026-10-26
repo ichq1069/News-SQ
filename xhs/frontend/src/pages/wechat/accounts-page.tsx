@@ -1,5 +1,5 @@
-import { Button, Card, Form, Input, Modal, Select, Space, Switch, Table, Tag, Typography, message } from "antd";
-import { CopyOutlined, PlusOutlined, ReloadOutlined, SettingOutlined } from "@ant-design/icons";
+import { Alert, Button, Card, Descriptions, Form, Image, Input, InputNumber, Modal, Select, Space, Spin, Switch, Table, Tag, Typography, message } from "antd";
+import { CloudUploadOutlined, CodeOutlined, CopyOutlined, EditOutlined, PlusOutlined, QrcodeOutlined, ReloadOutlined, SettingOutlined } from "@ant-design/icons";
 import { useEffect, useState } from "react";
 
 import {
@@ -7,35 +7,55 @@ import {
   deleteWechatAccount,
   fetchWechatAccounts,
   fetchWechatCallbackConfig,
+  fetchWechatMiniProgramStatus,
+  previewWechatMiniProgram,
   testWechatAccount,
   saveWechatCallbackConfig,
+  updateWechatAccount,
+  uploadWechatMiniProgram,
 } from "../../lib/api";
-import type { WechatAccount, WechatCallbackConfig } from "../../types";
+import type {
+  WechatAccount,
+  WechatCallbackConfig,
+  WechatMiniProgramStatus,
+  WechatMiniProgramUploadResult,
+} from "../../types";
 
 const { Title, Text } = Typography;
 
 type AccountForm = {
   name: string;
   app_id: string;
-  app_secret: string;
+  app_secret?: string;
   account_type: string;
   original_id?: string;
+  mini_private_key_path?: string;
+  enabled?: boolean;
 };
 
 export function WechatAccountsPage() {
   const [accounts, setAccounts] = useState<WechatAccount[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<WechatAccount | null>(null);
+  const [saving, setSaving] = useState(false);
   const [form] = Form.useForm<AccountForm>();
   const [callbackAccount, setCallbackAccount] = useState<WechatAccount | null>(null);
   const [callbackConfig, setCallbackConfig] = useState<WechatCallbackConfig | null>(null);
   const [callbackLoading, setCallbackLoading] = useState(false);
   const [callbackForm] = Form.useForm<{ token: string; enabled: boolean }>();
+  const [codeAccount, setCodeAccount] = useState<WechatAccount | null>(null);
+  const [codeStatus, setCodeStatus] = useState<WechatMiniProgramStatus | null>(null);
+  const [codeLoading, setCodeLoading] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [uploadLoading, setUploadLoading] = useState(false);
+  const [uploadResult, setUploadResult] = useState<WechatMiniProgramUploadResult | null>(null);
+  const [codeForm] = Form.useForm<{ version: string; desc: string; robot: number }>();
 
   const load = async () => {
     setLoading(true);
     try {
-      const data = await fetchWechatAccounts();
+      const data = await fetchWechatAccounts({ include_mini: true });
       setAccounts(data.items);
     } finally {
       setLoading(false);
@@ -46,13 +66,60 @@ export function WechatAccountsPage() {
     void load();
   }, []);
 
-  const handleCreate = async () => {
-    const values = await form.validateFields();
-    await createWechatAccount({ ...values, account_type: values.account_type || "service" });
-    message.success("公众号已添加");
-    setOpen(false);
+  const openCreate = () => {
+    setEditing(null);
     form.resetFields();
-    await load();
+    form.setFieldsValue({ account_type: "service" });
+    setOpen(true);
+  };
+
+  const openEdit = (record: WechatAccount) => {
+    setEditing(record);
+    form.resetFields();
+    form.setFieldsValue({
+      name: record.name,
+      app_id: record.app_id,
+      app_secret: "",
+      account_type: record.account_type,
+      original_id: record.original_id,
+      mini_private_key_path: record.mini_private_key_path,
+      enabled: record.enabled,
+    });
+    setOpen(true);
+  };
+
+  const handleSave = async () => {
+    const values = await form.validateFields();
+    setSaving(true);
+    try {
+      if (editing) {
+        await updateWechatAccount(editing.id, {
+          name: values.name,
+          app_secret: values.app_secret || undefined,
+          account_type: values.account_type,
+          original_id: values.original_id,
+          mini_private_key_path: values.mini_private_key_path,
+          enabled: values.enabled,
+        });
+        message.success("账号已更新");
+      } else {
+        await createWechatAccount({
+          name: values.name,
+          app_id: values.app_id,
+          app_secret: values.app_secret || "",
+          account_type: values.account_type || "service",
+          original_id: values.original_id,
+          mini_private_key_path: values.mini_private_key_path,
+        });
+        message.success("账号已添加");
+      }
+      setOpen(false);
+      setEditing(null);
+      form.resetFields();
+      await load();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleTest = async (id: number) => {
@@ -97,10 +164,57 @@ export function WechatAccountsPage() {
 
   const callbackUrl = callbackConfig ? `${window.location.origin}${callbackConfig.callback_path}` : "";
 
+  const openCode = async (record: WechatAccount) => {
+    setCodeAccount(record);
+    setCodeStatus(null);
+    setUploadResult(null);
+    setCodeLoading(true);
+    try {
+      const status = await fetchWechatMiniProgramStatus(record.id);
+      setCodeStatus(status);
+      codeForm.setFieldsValue({ version: status.version || "0.1.0", desc: "", robot: 1 });
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "加载小程序信息失败");
+    } finally {
+      setCodeLoading(false);
+    }
+  };
+
+  const handlePreview = async () => {
+    if (!codeAccount) return;
+    const values = await codeForm.validateFields(["version"]);
+    setPreviewLoading(true);
+    try {
+      const preview = await previewWechatMiniProgram(codeAccount.id, values.version);
+      setCodeStatus((current) => (current ? { ...current, latest_preview: preview } : current));
+      message.success("预览二维码已生成");
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "生成预览二维码失败");
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handleUpload = async () => {
+    if (!codeAccount) return;
+    const values = await codeForm.validateFields();
+    setUploadLoading(true);
+    setUploadResult(null);
+    try {
+      const result = await uploadWechatMiniProgram(codeAccount.id, values);
+      setUploadResult(result);
+      message.success(`代码 ${result.version} 上传成功`);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "上传代码失败");
+    } finally {
+      setUploadLoading(false);
+    }
+  };
+
   const handleDelete = (record: WechatAccount) => {
     Modal.confirm({
-      title: "禁用公众号",
-      content: `确认禁用 ${record.name || record.app_id}？禁用后不能再新建或发布草稿。`,
+      title: "禁用账号",
+      content: `确认禁用 ${record.name || record.app_id}？禁用后不能再使用该账号。`,
       onOk: async () => {
         await deleteWechatAccount(record.id);
         message.success("已禁用");
@@ -111,11 +225,11 @@ export function WechatAccountsPage() {
 
   return (
     <Card
-      title={<Title level={4} style={{ margin: 0 }}>公众号账号</Title>}
+      title={<Title level={4} style={{ margin: 0 }}>账号管理</Title>}
       extra={
         <Space>
           <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>添加公众号</Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>添加账号</Button>
         </Space>
       }
     >
@@ -127,7 +241,12 @@ export function WechatAccountsPage() {
         columns={[
           { title: "名称", dataIndex: "name", render: (value: string, row) => value || row.app_id },
           { title: "AppID", dataIndex: "app_id" },
-          { title: "类型", dataIndex: "account_type", render: (value: string) => (value === "subscription" ? "订阅号" : "服务号") },
+          {
+            title: "类型",
+            dataIndex: "account_type",
+            render: (value: string) =>
+              value === "mini" ? <Tag color="blue">小程序</Tag> : value === "subscription" ? "订阅号" : "服务号",
+          },
           {
             title: "状态",
             dataIndex: "enabled",
@@ -149,8 +268,13 @@ export function WechatAccountsPage() {
             key: "actions",
             render: (_, row) => (
               <Space>
+                <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(row)}>编辑</Button>
                 <Button size="small" onClick={() => void handleTest(row.id)}>测试</Button>
-                <Button size="small" icon={<SettingOutlined />} onClick={() => void openCallback(row)}>回调</Button>
+                {row.account_type === "mini" ? (
+                  <Button size="small" icon={<CodeOutlined />} onClick={() => void openCode(row)}>代码</Button>
+                ) : (
+                  <Button size="small" icon={<SettingOutlined />} onClick={() => void openCallback(row)}>回调</Button>
+                )}
                 <Button size="small" danger onClick={() => handleDelete(row)}>禁用</Button>
               </Space>
             ),
@@ -183,18 +307,138 @@ export function WechatAccountsPage() {
           </Typography.Paragraph>
         </Form>
       </Modal>
-      <Modal title="添加公众号" open={open} onOk={() => void handleCreate()} onCancel={() => setOpen(false)} destroyOnClose>
-        <Form form={form} layout="vertical" initialValues={{ account_type: "service" }}>
+      <Modal
+        title={editing ? "编辑账号" : "添加账号"}
+        open={open}
+        onOk={() => void handleSave()}
+        confirmLoading={saving}
+        onCancel={() => { setOpen(false); setEditing(null); }}
+        destroyOnClose
+      >
+        <Form form={form} layout="vertical">
           <Form.Item name="name" label="名称"><Input placeholder="例如：主服务号" /></Form.Item>
-          <Form.Item name="app_id" label="AppID" rules={[{ required: true, message: "请填写 AppID" }]}><Input /></Form.Item>
-          <Form.Item name="app_secret" label="AppSecret" rules={[{ required: true, message: "请填写 AppSecret" }]}>
-            <Input.Password />
+          <Form.Item name="app_id" label="AppID" rules={editing ? [] : [{ required: true, message: "请填写 AppID" }]} extra={editing ? "AppID 绑定后不可修改" : undefined}>
+            <Input disabled={Boolean(editing)} />
           </Form.Item>
-          <Form.Item name="account_type" label="账号类型">
-            <Select options={[{ value: "service", label: "服务号" }, { value: "subscription", label: "订阅号" }]} />
+          <Form.Item
+            name="app_secret"
+            label="AppSecret"
+            rules={editing ? [] : [{ required: true, message: "请填写 AppSecret" }]}
+            extra={editing ? "留空表示不修改；填写后将清除缓存并重新获取 access_token" : undefined}
+          >
+            <Input.Password placeholder={editing ? "留空保持不变" : undefined} />
           </Form.Item>
-          <Form.Item name="original_id" label="原始 ID"><Input placeholder="可选" /></Form.Item>
+          <Form.Item name="account_type" label="账号类型" extra="小程序账号用于小程序登录、订阅消息与广告解锁">
+            <Select options={[{ value: "service", label: "服务号" }, { value: "subscription", label: "订阅号" }, { value: "mini", label: "小程序" }]} />
+          </Form.Item>
+          <Form.Item noStyle shouldUpdate={(prev, cur) => prev.account_type !== cur.account_type}>
+            {({ getFieldValue }) =>
+              getFieldValue("account_type") === "mini" ? (
+                <Form.Item
+                  name="mini_private_key_path"
+                  label="代码上传密钥路径"
+                  extra="留空使用服务器默认 /opt/xhs/secrets/miniprogram/private.key"
+                >
+                  <Input placeholder="/opt/xhs/secrets/miniprogram/private.key" />
+                </Form.Item>
+              ) : (
+                <Form.Item name="original_id" label="原始 ID"><Input placeholder="可选" /></Form.Item>
+              )
+            }
+          </Form.Item>
+          {editing ? (
+            <Form.Item name="enabled" label="启用" valuePropName="checked" extra="禁用后该账号不再可用；重新启用无需重新填写密钥">
+              <Switch />
+            </Form.Item>
+          ) : null}
         </Form>
+      </Modal>
+      <Modal
+        title={`小程序代码管理 · ${codeAccount?.name || codeAccount?.app_id || ""}`}
+        open={Boolean(codeAccount)}
+        onCancel={() => { setCodeAccount(null); setCodeStatus(null); setUploadResult(null); }}
+        footer={null}
+        width={760}
+        destroyOnClose
+      >
+        {codeLoading ? (
+          <div style={{ textAlign: "center", padding: 32 }}><Spin /></div>
+        ) : codeStatus ? (
+          <Space direction="vertical" size={14} style={{ width: "100%" }}>
+            <Descriptions size="small" column={2}>
+              <Descriptions.Item label="项目目录" span={2}>{codeStatus.project_root}</Descriptions.Item>
+              <Descriptions.Item label="上传密钥">
+                {codeStatus.configured ? <Tag color="green">已配置</Tag> : <Tag color="red">未配置</Tag>}
+              </Descriptions.Item>
+              <Descriptions.Item label="Node.js">
+                {codeStatus.node_available ? <Tag color="green">可用</Tag> : <Tag color="red">未安装</Tag>}
+              </Descriptions.Item>
+              <Descriptions.Item label="密钥路径" span={2}>{codeStatus.key_path}</Descriptions.Item>
+            </Descriptions>
+            {!codeStatus.configured || !codeStatus.node_available ? (
+              <Alert
+                type="warning"
+                showIcon
+                message="暂时无法上传或生成预览"
+                description="请先在小程序账号里填写正确的上传密钥路径，并确认服务器已安装 Node.js。"
+              />
+            ) : null}
+            <Form form={codeForm} layout="vertical">
+              <Space align="start" wrap>
+                <Form.Item name="version" label="代码版本" rules={[{ required: true, message: "请填写版本号" }]}>
+                  <Input style={{ width: 160 }} placeholder="例如 0.1.4" />
+                </Form.Item>
+                <Form.Item name="robot" label="发布机器人">
+                  <InputNumber min={1} max={30} style={{ width: 120 }} />
+                </Form.Item>
+                <Form.Item name="desc" label="版本说明" style={{ minWidth: 280 }}>
+                  <Input placeholder="选填，例如：新增用户中心" />
+                </Form.Item>
+              </Space>
+              <Space>
+                <Button
+                  icon={<QrcodeOutlined />}
+                  loading={previewLoading}
+                  disabled={!codeStatus.configured || !codeStatus.node_available}
+                  onClick={() => void handlePreview()}
+                >
+                  生成预览二维码
+                </Button>
+                <Button
+                  type="primary"
+                  icon={<CloudUploadOutlined />}
+                  loading={uploadLoading}
+                  disabled={!codeStatus.configured || !codeStatus.node_available}
+                  onClick={() => void handleUpload()}
+                >
+                  上传代码
+                </Button>
+              </Space>
+            </Form>
+            {codeStatus.latest_preview ? (
+              <Card size="small" title="最新预览二维码">
+                <Space align="start" size={16}>
+                  <Image src={codeStatus.latest_preview.data_url} width={220} alt="小程序预览二维码" />
+                  <Space direction="vertical" size={4}>
+                    <Text>版本：{codeStatus.latest_preview.version || "未知"}</Text>
+                    <Text type="secondary">生成时间：{new Date(codeStatus.latest_preview.created_at).toLocaleString()}</Text>
+                    <Text type="secondary">用微信扫码体验对应版本</Text>
+                  </Space>
+                </Space>
+              </Card>
+            ) : null}
+            {uploadResult ? (
+              <Alert
+                type="success"
+                showIcon
+                message={`代码 ${uploadResult.version} 上传成功`}
+                description={<pre style={{ margin: 0, whiteSpace: "pre-wrap" }}>{uploadResult.output}</pre>}
+              />
+            ) : null}
+          </Space>
+        ) : (
+          <Alert type="error" showIcon message="加载小程序信息失败" />
+        )}
       </Modal>
     </Card>
   );

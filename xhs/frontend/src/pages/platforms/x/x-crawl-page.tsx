@@ -319,6 +319,37 @@ export function XCrawlPage() {
       ),
     },
     {
+      title: "作品",
+      key: "media",
+      width: 150,
+      render: (_: unknown, record: XCrawlJob) =>
+        record.cover_url || record.image_count ? (
+          <Space size={8}>
+            {record.cover_url ? (
+              <img
+                src={thumbMediaUrl(record.cover_url, "x", thumbWidth("cover"))}
+                onError={(event) => {
+                  const el = event.currentTarget;
+                  if (el.dataset.originTried !== "1") {
+                    el.dataset.originTried = "1";
+                    el.src = proxiedMediaUrl(record.cover_url, "x");
+                  }
+                }}
+                alt=""
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                style={{ width: 44, height: 44, objectFit: "cover", borderRadius: 6, display: "block" }}
+              />
+            ) : null}
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {record.image_count ? `图文 · ${record.image_count} 张图片` : "视频"}
+            </Text>
+          </Space>
+        ) : (
+          <Text type="secondary">-</Text>
+        ),
+    },
+    {
       title: "状态",
       dataIndex: "status",
       key: "status",

@@ -9,6 +9,8 @@ import httpx
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from loguru import logger
+
 from backend.app.core.time import shanghai_now
 from backend.app.core.config import get_settings
 from backend.app.models import Note, NoteAsset, User, WechatAccount, WechatDraft, WechatDraftArticle, WechatMaterial, WechatPublishRecord
@@ -349,16 +351,99 @@ def refresh_publish_record(db: Session, account: WechatAccount, record: WechatPu
     return record
 
 
-def _asset_bytes(asset: NoteAsset) -> bytes:
-    if asset.local_path:
-        target = Path(get_settings().storage_dir) / "media" / Path(asset.local_path).name
-        if target.is_file():
-            return target.read_bytes()
-    if asset.url:
-        response = httpx.get(asset.url, timeout=30, follow_redirects=True)
-        if response.status_code == 200:
+MAX_ASSET_BYTES = 10 * 1024 * 1024
+
+
+def _local_asset_bytes(asset: NoteAsset) -> Optional[bytes]:
+    if not asset.local_path:
+        return None
+    storage = Path(get_settings().storage_dir) / "media"
+    for target in (storage / asset.local_path, storage / Path(asset.local_path).name):
+        try:
+            if target.is_file() and 100 <= target.stat().st_size <= MAX_ASSET_BYTES:
+                return target.read_bytes()
+        except OSError:
+            continue
+    return None
+
+
+def _r2_asset_bytes(asset: NoteAsset) -> Optional[bytes]:
+    try:
+        from backend.app.services.r2down import query_hash, query_r2_url, r2_enabled
+
+        if not r2_enabled():
+            return None
+        candidates: list[str] = []
+        if asset.url:
+            url = query_r2_url(asset.url)
+            if url:
+                candidates.append(url)
+        if not candidates and (asset.md5 or asset.sha1 or asset.sha256):
+            info = query_hash(md5=asset.md5 or "", sha1=asset.sha1 or "", sha256=asset.sha256 or "")
+            url = str(info.get("r2_url") or "").strip()
+            if url:
+                candidates.append(url)
+        for url in candidates:
+            response = httpx.get(url, timeout=30, follow_redirects=True)
+            if response.status_code == 200 and 0 < len(response.content) <= MAX_ASSET_BYTES:
+                return response.content
+    except Exception as exc:
+        logger.warning(f"wechat draft resolve r2 failed: {exc}")
+    return None
+
+
+def _remote_asset_bytes(asset: NoteAsset) -> Optional[bytes]:
+    if not asset.url:
+        return None
+    from urllib.parse import urlsplit
+
+    host = (urlsplit(asset.url).hostname or "").lower()
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36",
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    }
+    if "xhscdn" in host or "xiaohongshu" in host:
+        headers["Referer"] = "https://www.xiaohongshu.com/"
+    try:
+        response = httpx.get(asset.url, timeout=30, follow_redirects=True, headers=headers)
+        if response.status_code == 200 and 0 < len(response.content) <= MAX_ASSET_BYTES:
             return response.content
-    raise WechatError(-1, "素材文件不可用，请先下载或重新抓取")
+    except Exception as exc:
+        logger.warning(f"wechat draft download asset failed: {exc}")
+    return None
+
+
+def _normalize_image(content: bytes) -> bytes:
+    import imghdr
+    from io import BytesIO
+
+    kind = imghdr.what(None, h=content[:32])
+    if kind in ("jpeg", "png", "gif", "bmp"):
+        return content
+    try:
+        from PIL import Image
+
+        with Image.open(BytesIO(content)) as image:
+            if image.mode in ("RGBA", "LA", "P"):
+                rgba = image.convert("RGBA")
+                background = Image.new("RGB", rgba.size, (255, 255, 255))
+                background.paste(rgba, mask=rgba.split()[-1])
+                converted = background
+            else:
+                converted = image.convert("RGB")
+            buffer = BytesIO()
+            converted.save(buffer, format="JPEG", quality=90)
+            return buffer.getvalue()
+    except Exception as exc:
+        logger.warning(f"wechat draft convert image failed: {exc}")
+        return content
+
+
+def _asset_bytes(asset: NoteAsset) -> Optional[bytes]:
+    content = _local_asset_bytes(asset) or _r2_asset_bytes(asset) or _remote_asset_bytes(asset)
+    if content is None:
+        return None
+    return _normalize_image(content)
 
 
 def _asset_material(
@@ -367,7 +452,7 @@ def _asset_material(
     user: User,
     asset: NoteAsset,
     usage: str,
-) -> WechatMaterial:
+) -> Optional[WechatMaterial]:
     existing = db.scalar(
         select(WechatMaterial).where(
             WechatMaterial.account_id == account.id,
@@ -379,7 +464,13 @@ def _asset_material(
     if existing is not None:
         return existing
     content = _asset_bytes(asset)
-    filename = Path(asset.local_path).name if asset.local_path else f"note-{asset.note_id}-{asset.id}.jpg"
+    if content is None:
+        return None
+    import imghdr
+
+    ext = {"jpeg": "jpg", "png": "png", "gif": "gif", "bmp": "bmp"}.get(imghdr.what(None, content[:32]) or "", "jpg")
+    stem = Path(asset.local_path).stem if asset.local_path else f"note-{asset.note_id}-{asset.id}"
+    filename = f"{stem}.{ext}"
     material = upload_material(
         db,
         account,
@@ -421,14 +512,14 @@ def create_from_notes(
             ).all()
             for asset in assets:
                 material = _asset_material(db, account, user, asset, "newspic")
-                if material.media_id:
+                if material and material.media_id:
                     media_ids.append(material.media_id)
                 if len(media_ids) >= min(limit, MAX_NEWSPIC_IMAGES):
                     break
             if len(media_ids) >= min(limit, MAX_NEWSPIC_IMAGES):
                 break
         if not media_ids:
-            raise WechatError(-1, "所选笔记没有可用图片")
+            raise WechatError(-1, "所选笔记的图片均不可用，请先在内容库下载图片或同步到 STB 后重试")
         articles.append(
             {
                 "title": notes[0].title or "小多图",
@@ -448,11 +539,17 @@ def create_from_notes(
             ).all()
             if not assets:
                 continue
-            cover = _asset_material(db, account, user, assets[0], "cover")
+            available: list[tuple[NoteAsset, WechatMaterial]] = []
+            for asset in assets[:21]:
+                material = _asset_material(db, account, user, asset, "cover" if not available else "content")
+                if material is not None:
+                    available.append((asset, material))
+            if not available:
+                continue
+            cover = available[0][1]
             content_images: dict[str, str] = {}
             extra_html: list[str] = []
-            for index, asset in enumerate(assets[1:21]):
-                material = _asset_material(db, account, user, asset, "content")
+            for index, (asset, material) in enumerate(available[1:]):
                 if material.wx_url:
                     content_images[str(index)] = material.wx_url
                     extra_html.append(f'<p><img src="{{{{image:{index}}}}}" /></p>')
@@ -469,4 +566,6 @@ def create_from_notes(
                     "need_open_comment": True,
                 }
             )
+    if not articles:
+        raise WechatError(-1, "所选笔记的图片均不可用，请先在内容库下载图片或同步到 STB 后重试")
     return create_draft(db, account, user, article_type=article_type, articles=articles, source_note_ids=note_ids, submit=False)
