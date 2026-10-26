@@ -100,7 +100,7 @@ def guide_page(target_url: str, *, in_wechat: bool) -> tuple[str, int]:
         '<button id="copy">复制访问链接</button>'
         '<p class="muted" style="margin-top:16px">链接仅限本人使用，请勿转发。</p>'
     )
-    return _shell("请在浏览器中打开", body, extra_head=script)
+    return _shell("请在浏览器中打开", body + script)
 
 
 def code_page(token: str) -> tuple[str, int]:
@@ -189,7 +189,11 @@ def subscribe_page(
     tip.textContent = '请在微信内打开本页面后开启提醒';
     return;
   }
+  var guard = setTimeout(function () {
+    tip.textContent = '微信授权初始化较慢，可点击下方继续查看';
+  }, 6000);
   function finish(status) {
+    clearTimeout(guard);
     fetch('/api/wechat/album-oauth/subscribe', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -206,6 +210,7 @@ def subscribe_page(
       finish('accept');
     });
     btn.addEventListener('error', function () {
+      clearTimeout(guard);
       tip.textContent = '开启未完成，可点击下方继续查看';
     });
   }
@@ -226,13 +231,22 @@ def subscribe_page(
         timestamp: cfg.timestamp,
         nonceStr: cfg.nonce_str,
         signature: cfg.signature,
-        jsApiList: [],
+        jsApiList: ['checkJsApi'],
         openTagList: ['wx-open-subscribe']
       });
-      wx.ready(function () { tip.textContent = '点击下方按钮，接收相册更新提醒'; });
-      wx.error(function () { tip.textContent = '微信授权初始化失败，可点击下方继续查看'; });
+      wx.ready(function () {
+        clearTimeout(guard);
+        tip.textContent = '点击下方按钮，接收相册更新提醒';
+      });
+      wx.error(function () {
+        clearTimeout(guard);
+        tip.textContent = '微信授权初始化失败，可点击下方继续查看';
+      });
     })
-    .catch(function () { tip.textContent = '微信授权初始化失败，可点击下方继续查看'; });
+    .catch(function () {
+      clearTimeout(guard);
+      tip.textContent = '微信授权初始化失败，可点击下方继续查看';
+    });
 })();
 </script>""" % (json.dumps(state), json.dumps(target))
     body = (
@@ -248,4 +262,4 @@ def subscribe_page(
         '</script></wx-open-subscribe></div>'
         f'<p style="margin-top:14px"><a href="{safe_target}" id="skip" class="muted">暂不开启，继续查看</a></p>'
     )
-    return _shell("开启更新提醒", body, extra_head=script)
+    return _shell("开启更新提醒", body + script)

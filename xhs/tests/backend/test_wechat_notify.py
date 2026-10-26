@@ -99,6 +99,14 @@ def test_subscribe_page_contains_open_tag():
     assert "wx-open-subscribe" in body
     assert "tmpl-1" in body
     assert "https://example.com/album" in body
+    assert body.index('id="tip"') < body.index("var tip = document.getElementById('tip')")
+    assert "微信授权初始化失败" in body
+
+
+def test_guide_page_script_runs_after_button():
+    body, status = album_entry.guide_page("https://example.com/album", in_wechat=True)
+    assert status == 200
+    assert body.index('id="copy"') < body.index("var btn = document.getElementById('copy')")
 
 
 def test_normalize_data_wraps_and_truncates():
