@@ -37,6 +37,23 @@ class WechatUnionidBinding(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
 
 
+class WechatBindCode(Base):
+    __tablename__ = "wechat_bind_codes"
+    __table_args__ = (
+        Index("ix_wechat_bind_code_lookup", "code_hash", "used_at", "expires_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(Integer, index=True)
+    openid_hash: Mapped[str] = mapped_column(String(64), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    service_account_id: Mapped[int] = mapped_column(Integer, default=0)
+    unionid_hash: Mapped[str] = mapped_column(String(64), default="")
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+
 class WechatMiniNonce(Base):
     __tablename__ = "wechat_mini_nonces"
     __table_args__ = (

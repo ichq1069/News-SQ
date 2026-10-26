@@ -124,7 +124,11 @@ def _build_event_reply(account: WechatAccount, message: WechatMessage, data: dic
 def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *, base: str = "") -> tuple[WechatMessage, Optional[WechatKeyword], str]:
     message = record_inbound(db, account, data)
     from backend.app.services.wechat.album_menu import handle_album_message
+    from backend.app.services.wechat.bridge import handle_bridge_message
 
+    bridge_reply = handle_bridge_message(db, account, message, base=base)
+    if bridge_reply:
+        return message, None, _build_event_reply(account, message, data, bridge_reply)
     album_reply = handle_album_message(db, account, data, base=base)
     if album_reply:
         return message, None, _build_event_reply(account, message, data, album_reply)

@@ -35,6 +35,7 @@ from backend.app.models.wechat import (
     WechatQrcode,
 )
 from backend.app.models.wechat_mini import (
+    WechatBindCode,
     WechatMiniNonce,
     WechatMiniUnlock,
     WechatMiniUser,
@@ -103,6 +104,7 @@ __all__ = [
     "WechatMessage",
     "WechatPublishRecord",
     "WechatQrcode",
+    "WechatBindCode",
     "WechatMiniNonce",
     "WechatMiniUnlock",
     "WechatMiniUser",

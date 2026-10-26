@@ -206,7 +206,7 @@ def record_unionid(db: Session, account_id: int, unionid: str, openid: str) -> N
     db.commit()
 
 
-def capture_unionid(db: Session, account: WechatAccount, openid: str) -> None:
+def capture_unionid(db: Session, account: WechatAccount, openid: str, timeout: float = 10.0) -> None:
     """公众号侧拿到 openid 后尽力补 unionid，失败不影响主流程。"""
     if not openid:
         return
@@ -217,7 +217,7 @@ def capture_unionid(db: Session, account: WechatAccount, openid: str) -> None:
         response = httpx.get(
             "https://api.weixin.qq.com/cgi-bin/user/info",
             params={"access_token": token, "openid": openid, "lang": "zh_CN"},
-            timeout=10,
+            timeout=timeout,
         )
         payload = response.json()
         unionid = str(payload.get("unionid") or "")

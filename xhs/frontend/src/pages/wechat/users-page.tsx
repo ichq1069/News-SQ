@@ -1,4 +1,4 @@
-import { Card, Col, Input, Row, Segmented, Space, Statistic, Table, Tag, Typography, Button, message } from "antd";
+import { Alert, Card, Col, Input, Row, Segmented, Space, Statistic, Table, Tag, Typography, Button, message } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import { useEffect, useState } from "react";
 
@@ -60,6 +60,12 @@ export function WechatUsersPage() {
         <Col xs={12} md={6}><Card><Statistic title="公众号用户" value={summary.official} /></Card></Col>
         <Col xs={12} md={6}><Card><Statistic title="双端共用" value={summary.shared} valueStyle={{ color: "#1677ff" }} /></Card></Col>
       </Row>
+      <Alert
+        type="info"
+        showIcon
+        message="订阅号未认证时无法直接获取 UnionID"
+        description="让粉丝在订阅号发送「绑定」，再在服务号发送收到的 6 位绑定码，即可把订阅号身份与小程序、服务号统一到同一个 UnionID。"
+      />
       <Card
         title={<Title level={4} style={{ margin: 0 }}>用户管理</Title>}
         extra={<Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>}
