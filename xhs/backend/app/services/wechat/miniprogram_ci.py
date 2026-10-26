@@ -6,7 +6,9 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
@@ -17,6 +19,59 @@ from backend.app.services.wechat.errors import WechatError
 
 _VERSION_RE = re.compile(r"^[0-9A-Za-z._-]{1,32}$")
 DEFAULT_KEY_PATH = "/opt/xhs/secrets/miniprogram/private.key"
+
+_JOBS: dict[str, dict[str, Any]] = {}
+_JOBS_LOCK = threading.Lock()
+
+
+def _new_job() -> dict[str, Any]:
+    job_id = uuid.uuid4().hex
+    job = {
+        "job_id": job_id,
+        "status": "running",
+        "version": "",
+        "output": "",
+        "uploaded_at": "",
+        "error": "",
+    }
+    with _JOBS_LOCK:
+        _JOBS[job_id] = job
+    return job
+
+
+def get_job(job_id: str) -> Optional[dict[str, Any]]:
+    with _JOBS_LOCK:
+        job = _JOBS.get(job_id)
+        return dict(job) if job else None
+
+
+def upload_async(
+    account: WechatAccount,
+    *,
+    version: str = "",
+    desc: str = "",
+    robot: int = 1,
+) -> dict[str, Any]:
+    job = _new_job()
+
+    def worker() -> None:
+        try:
+            result = upload(account, version=version, desc=desc, robot=robot)
+            job.update(
+                {
+                    "status": "success",
+                    "version": result.get("version", ""),
+                    "output": result.get("output", ""),
+                    "uploaded_at": result.get("uploaded_at", ""),
+                }
+            )
+        except WechatError as exc:
+            job.update({"status": "failed", "error": str(exc)})
+        except Exception as exc:  # noqa: BLE001
+            job.update({"status": "failed", "error": f"小程序操作失败：{exc}"})
+
+    threading.Thread(target=worker, daemon=True).start()
+    return job
 
 
 def project_root() -> Path:

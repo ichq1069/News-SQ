@@ -8,6 +8,7 @@ import {
   fetchWechatAccounts,
   fetchWechatCallbackConfig,
   fetchWechatMiniProgramStatus,
+  fetchWechatMiniProgramJob,
   previewWechatMiniProgram,
   testWechatAccount,
   saveWechatCallbackConfig,
@@ -49,6 +50,7 @@ export function WechatAccountsPage() {
   const [codeLoading, setCodeLoading] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [uploadLoading, setUploadLoading] = useState(false);
+  const [uploadJob, setUploadJob] = useState<{ job_id: string; status: string } | null>(null);
   const [uploadResult, setUploadResult] = useState<WechatMiniProgramUploadResult | null>(null);
   const [codeForm] = Form.useForm<{ version: string; desc: string; robot: number }>();
 
@@ -210,14 +212,38 @@ export function WechatAccountsPage() {
     }
     setUploadLoading(true);
     setUploadResult(null);
+    setUploadJob(null);
     try {
-      const result = await uploadWechatMiniProgram(codeAccount.id, values);
-      setUploadResult(result);
-      message.success(`代码 ${result.version} 上传成功`);
+      const job = await uploadWechatMiniProgram(codeAccount.id, values);
+      setUploadJob({ job_id: job.job_id, status: "running" });
+      const deadline = Date.now() + 600000;
+      let result: WechatMiniProgramUploadResult & { job_id: string; status: string; error?: string } = {
+        job_id: job.job_id,
+        status: "running",
+        version: "",
+        output: "",
+        uploaded_at: "",
+      };
+      while (Date.now() < deadline) {
+        result = await fetchWechatMiniProgramJob(codeAccount.id, job.job_id);
+        if (result.status !== "running") break;
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+      if (result.status === "success") {
+        setUploadResult({
+          version: result.version,
+          output: result.output,
+          uploaded_at: result.uploaded_at,
+        });
+        message.success(`代码 ${result.version} 上传成功`);
+      } else {
+        message.error(result.error || "上传失败");
+      }
     } catch (error) {
       message.error(error instanceof Error ? error.message : "上传代码失败");
     } finally {
       setUploadLoading(false);
+      setUploadJob(null);
     }
   };
 
@@ -423,6 +449,7 @@ export function WechatAccountsPage() {
                 >
                   上传代码
                 </Button>
+                {uploadJob ? <Text type="secondary">上传任务 {uploadJob.job_id.slice(0, 8)}…</Text> : null}
               </Space>
             </Form>
             {codeStatus.latest_preview ? (

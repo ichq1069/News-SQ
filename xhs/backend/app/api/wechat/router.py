@@ -144,12 +144,14 @@ class QrcodePayload(BaseModel):
     channel: str = Field(default="", max_length=64)
     subscribe_reply: str = ""
     scan_reply: str = ""
+    binding_id: Optional[int] = None
 
 
 class QrcodeUpdatePayload(BaseModel):
     name: Optional[str] = Field(default=None, max_length=64)
     subscribe_reply: Optional[str] = None
     scan_reply: Optional[str] = None
+    binding_id: Optional[int] = None
     enabled: Optional[bool] = None
 
 
@@ -308,7 +310,7 @@ def miniprogram_upload(
     if account.account_type != "mini":
         raise HTTPException(status_code=400, detail="该账号不是小程序账号")
     try:
-        return miniprogram_ci.upload(
+        return miniprogram_ci.upload_async(
             account,
             version=payload.version,
             desc=payload.desc,
@@ -316,6 +318,20 @@ def miniprogram_upload(
         )
     except WechatError as exc:
         raise _fail(exc) from exc
+
+
+@router.get("/accounts/{account_id}/miniprogram/jobs/{job_id}")
+def miniprogram_job_status(
+    account_id: int,
+    job_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _account(db, current_user, account_id)
+    job = miniprogram_ci.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="上传任务不存在")
+    return job
 
 
 @router.get("/materials")
@@ -786,6 +802,7 @@ def create_qrcode(
             channel=payload.channel,
             subscribe_reply=payload.subscribe_reply,
             scan_reply=payload.scan_reply,
+            binding_id=payload.binding_id,
         )
     except WechatError as exc:
         raise _fail(exc) from exc
@@ -809,6 +826,7 @@ def update_qrcode(
         name=payload.name,
         subscribe_reply=payload.subscribe_reply,
         scan_reply=payload.scan_reply,
+        binding_id=payload.binding_id,
         enabled=payload.enabled,
     )
     return qrcode_service._detail(row)

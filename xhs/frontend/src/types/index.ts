@@ -1506,6 +1506,7 @@ export type WechatQrcode = {
   enabled: boolean;
   scan_count: number;
   subscribe_count: number;
+  binding_id?: number | null;
   created_at?: string | null;
   updated_at?: string | null;
 };

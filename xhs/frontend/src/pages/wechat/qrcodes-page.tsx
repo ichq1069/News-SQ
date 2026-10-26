@@ -5,12 +5,13 @@ import { useEffect, useState } from "react";
 import {
   createWechatQrcode,
   deleteWechatQrcode,
+  fetchWechatAlbumBindings,
   fetchWechatAccounts,
   fetchWechatQrcodes,
   rebuildWechatQrcode,
   updateWechatQrcode,
 } from "../../lib/api";
-import type { WechatAccount, WechatQrcode } from "../../types";
+import type { WechatAccount, WechatAlbumBinding, WechatQrcode } from "../../types";
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -20,12 +21,14 @@ type QrcodeForm = {
   channel: string;
   subscribe_reply: string;
   scan_reply: string;
+  binding_id?: number | null;
 };
 
 export function WechatQrcodesPage() {
   const [accounts, setAccounts] = useState<WechatAccount[]>([]);
   const [accountId, setAccountId] = useState<number>();
   const [items, setItems] = useState<WechatQrcode[]>([]);
+  const [bindings, setBindings] = useState<WechatAlbumBinding[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<WechatQrcode | null>(null);
@@ -41,6 +44,16 @@ export function WechatQrcodesPage() {
     }
   };
 
+  const loadBindings = async (nextAccountId = accountId) => {
+    if (!nextAccountId) { setBindings([]); return; }
+    try {
+      const data = await fetchWechatAlbumBindings({ account_id: nextAccountId });
+      setBindings(data.items);
+    } catch {
+      setBindings([]);
+    }
+  };
+
   useEffect(() => {
     void fetchWechatAccounts().then(({ items }) => {
       const data = { items: items.filter((item) => item.enabled) };
@@ -49,9 +62,12 @@ export function WechatQrcodesPage() {
       if (first) {
         setAccountId(first);
         void load(first);
+        void loadBindings(first);
       }
     });
   }, []);
+
+  useEffect(() => { void loadBindings(accountId); }, [accountId]);
 
   const openCreate = () => {
     if (!accountId) {
@@ -59,7 +75,7 @@ export function WechatQrcodesPage() {
       return;
     }
     setEditing(null);
-    form.setFieldsValue({ account_id: accountId, name: "", channel: "", subscribe_reply: "", scan_reply: "" });
+    form.setFieldsValue({ account_id: accountId, name: "", channel: "", subscribe_reply: "", scan_reply: "", binding_id: null });
     setOpen(true);
   };
 
@@ -71,6 +87,7 @@ export function WechatQrcodesPage() {
       channel: record.channel,
       subscribe_reply: record.subscribe_reply,
       scan_reply: record.scan_reply,
+      binding_id: record.binding_id ?? null,
     });
     setOpen(true);
   };
@@ -82,6 +99,7 @@ export function WechatQrcodesPage() {
         name: values.name,
         subscribe_reply: values.subscribe_reply,
         scan_reply: values.scan_reply,
+        binding_id: values.binding_id ?? undefined,
       });
       message.success("渠道已更新");
     } else {
@@ -89,7 +107,7 @@ export function WechatQrcodesPage() {
         message.warning("请先绑定公众号");
         return;
       }
-      await createWechatQrcode({ ...values, account_id: accountId });
+      await createWechatQrcode({ ...values, account_id: accountId, binding_id: values.binding_id ?? undefined });
       message.success("二维码已生成");
     }
     setOpen(false);
@@ -116,7 +134,7 @@ export function WechatQrcodesPage() {
             style={{ width: 240 }}
             placeholder="选择公众号"
             value={accountId}
-            onChange={(value) => { setAccountId(value); void load(value); }}
+            onChange={(value) => { setAccountId(value); void load(value); void loadBindings(value); }}
             options={accounts.map((item) => ({ value: item.id, label: item.name || item.app_id }))}
           />
           <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
@@ -147,6 +165,10 @@ export function WechatQrcodesPage() {
             { title: "渠道名称", dataIndex: "name", render: (value: string, row) => <Space direction="vertical" size={0}><Text strong>{value || row.channel}</Text><Text type="secondary" style={{ fontSize: 12 }}>{row.channel}</Text></Space> },
             { title: "新增关注", dataIndex: "subscribe_count", width: 100, render: (value: number) => <Text strong>{value}</Text> },
             { title: "扫码次数", dataIndex: "scan_count", width: 100 },
+            { title: "绑定相册", dataIndex: "binding_id", width: 110, render: (value: number | null | undefined, row) => {
+              const binding = bindings.find((item) => item.id === value);
+              return binding ? <Text>{binding.album_name || binding.album_id}</Text> : <Text type="secondary">未绑定</Text>;
+            } },
             { title: "关注回复", dataIndex: "subscribe_reply", ellipsis: true, render: (value: string) => value || <Text type="secondary">未配置</Text> },
             { title: "状态", dataIndex: "enabled", width: 90, render: (value: boolean) => value ? <Tag color="green">启用</Tag> : <Tag>已停用</Tag> },
             {
@@ -194,6 +216,13 @@ export function WechatQrcodesPage() {
           </Form.Item>
           <Form.Item name="scan_reply" label="已关注扫码回复" extra="已关注粉丝扫码后自动回复，留空则不回复">
             <Input.TextArea rows={3} maxLength={600} showCount />
+          </Form.Item>
+          <Form.Item name="binding_id" label="绑定相册" extra="粉丝扫码后自动回复该相册的直达链接">
+            <Select
+              allowClear
+              placeholder="选择相册（可选）"
+              options={bindings.map((item) => ({ value: item.id, label: item.album_name || item.album_id }))}
+            />
           </Form.Item>
           {editing ? (
             <Form.Item label="启用">

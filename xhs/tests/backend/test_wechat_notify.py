@@ -10,6 +10,7 @@ from backend.app.core.database import Base
 from backend.app.models import (
     User,
     WechatAccount,
+    WechatAlbumBinding,
     WechatMiniUnlock,
     WechatNotification,
     WechatQrcode,
@@ -17,7 +18,7 @@ from backend.app.models import (
     WechatSubscribeTemplate,
     WechatSubscriber,
 )
-from backend.app.services.wechat import album_entry, jsapi, mini, notifications, qrcodes
+from backend.app.services.wechat import album_entry, jsapi, mini, miniprogram_ci, notifications, qrcodes
 from backend.app.services.wechat.errors import WechatError
 
 
@@ -334,6 +335,82 @@ class _FakeClient:
     def post(self, path, body=None, params=None):
         _FakeClient.bodies.append(body)
         return {"ticket": f"ticket-{len(_FakeClient.bodies)}"}
+
+
+def test_qrcode_binding_scan_reply_contains_album_link(db, user, account, monkeypatch):
+    _FakeClient.bodies = []
+    monkeypatch.setattr(qrcodes, "WechatClient", _FakeClient)
+    binding = WechatAlbumBinding(
+        account_id=account.id,
+        album_id="6ac3319b47a09b12a08a0ed4",
+        album_name="测试相册",
+        link_mode="per_user_daily",
+        date_mode="same_day_only",
+        enabled=True,
+    )
+    db.add(binding)
+    db.commit()
+    db.refresh(binding)
+    row = qrcodes.create_qrcode(
+        db,
+        account,
+        user,
+        name="相册渠道",
+        channel="album-qr",
+        binding_id=binding.id,
+    )
+    assert row.binding_id == binding.id
+    _, content = qrcodes.handle_scan_event(
+        db,
+        account,
+        event="scan",
+        event_key=row.scene_str,
+        openid="openid-test",
+    )
+    assert "/api/wechat/album-entry/" in content
+    other = WechatAccount(
+        user_id=user.id,
+        name="其他账号",
+        app_id="wx-other",
+        app_secret_enc="x",
+        account_type="service",
+    )
+    db.add(other)
+    db.commit()
+    db.refresh(other)
+    with pytest.raises(WechatError):
+        qrcodes.create_qrcode(
+            db,
+            other,
+            user,
+            name="错误绑定",
+            channel="bad-bind",
+            binding_id=binding.id,
+        )
+
+
+def test_miniprogram_upload_async_reports_success(monkeypatch, account):
+    mini_account = WechatAccount(
+        user_id=account.user_id,
+        name="小程序",
+        app_id="wx-mini",
+        app_secret_enc="x",
+        account_type="mini",
+    )
+    def fake_upload(account, *, version="", desc="", robot=1):
+        return {"version": "0.1.4", "output": "上传完成", "uploaded_at": "2026-10-26T12:00:00"}
+
+    monkeypatch.setattr(miniprogram_ci, "upload", fake_upload)
+    job = miniprogram_ci.upload_async(mini_account, version="0.1.4")
+    for _ in range(50):
+        current = miniprogram_ci.get_job(job["job_id"])
+        if current and current["status"] != "running":
+            break
+        import time
+
+        time.sleep(0.05)
+    assert current["status"] == "success"
+    assert current["version"] == "0.1.4"
 
 
 def test_qrcode_uses_permanent_action_and_rebuild(db, user, account, monkeypatch):

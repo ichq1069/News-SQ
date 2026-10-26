@@ -4,32 +4,54 @@ import {
   Card,
   Col,
   DatePicker,
+  Descriptions,
+  Form,
+  Image,
   Input,
+  InputNumber,
+  Modal,
   Pagination,
   Row,
+  Select,
   Space,
+  Spin,
   Statistic,
+  Switch,
   Table,
   Tabs,
   Tag,
   Typography,
   message,
 } from "antd";
-import { ReloadOutlined, SendOutlined, SyncOutlined } from "@ant-design/icons";
+import {
+  CloudUploadOutlined,
+  CodeOutlined,
+  QrcodeOutlined,
+  ReloadOutlined,
+  SendOutlined,
+  SyncOutlined,
+} from "@ant-design/icons";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
+  fetchWechatAccounts,
   fetchWechatMiniOverview,
   fetchWechatMiniUnlocks,
   fetchWechatMiniUsers,
+  fetchWechatMiniProgramStatus,
   fetchWechatSubscribeTemplates,
+  fetchWechatMiniProgramJob,
+  previewWechatMiniProgram,
   syncWechatSubscribeTemplates,
+  uploadWechatMiniProgram,
 } from "../../lib/api";
 import type {
+  WechatAccount,
   WechatMiniOverview,
   WechatMiniUnlock,
   WechatMiniUser,
+  WechatMiniProgramStatus,
   WechatSubscribeTemplate,
 } from "../../types";
 
@@ -48,6 +70,100 @@ export function WechatMiniPage() {
   const [unlockDay, setUnlockDay] = useState<string>();
   const [templates, setTemplates] = useState<WechatSubscribeTemplate[]>([]);
   const [loading, setLoading] = useState(false);
+
+  const [accounts, setAccounts] = useState<WechatAccount[]>([]);
+  const [codeAccount, setCodeAccount] = useState<WechatAccount | null>(null);
+  const [codeStatus, setCodeStatus] = useState<WechatMiniProgramStatus | null>(null);
+  const [codeLoading, setCodeLoading] = useState(false);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [uploadLoading, setUploadLoading] = useState(false);
+  const [uploadJob, setUploadJob] = useState<{ job_id: string; status: string } | null>(null);
+  const [uploadResult, setUploadResult] = useState<{ version: string; output: string; uploaded_at: string } | null>(null);
+  const [codeForm] = Form.useForm<{ version: string; desc: string; robot: number }>();
+
+  const openCode = async (record: WechatAccount) => {
+    setCodeAccount(record);
+    setCodeStatus(null);
+    setUploadResult(null);
+    setUploadJob(null);
+    setCodeLoading(true);
+    try {
+      const status = await fetchWechatMiniProgramStatus(record.id);
+      setCodeStatus(status);
+      codeForm.setFieldsValue({ version: status.version || "0.1.0", desc: "", robot: 1 });
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "加载小程序信息失败");
+    } finally {
+      setCodeLoading(false);
+    }
+  };
+
+  const handlePreview = async () => {
+    if (!codeAccount) return;
+    let values: { version: string };
+    try {
+      values = await codeForm.validateFields(["version"]);
+    } catch {
+      return;
+    }
+    setPreviewLoading(true);
+    try {
+      const preview = await previewWechatMiniProgram(codeAccount.id, values.version);
+      setCodeStatus((current) => (current ? { ...current, latest_preview: preview } : current));
+      message.success("预览二维码已生成");
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "生成预览二维码失败");
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handleUpload = async () => {
+    if (!codeAccount) return;
+    let values: { version: string; desc: string; robot: number };
+    try {
+      values = await codeForm.validateFields();
+    } catch {
+      return;
+    }
+    setUploadLoading(true);
+    setUploadResult(null);
+    setUploadJob(null);
+    try {
+      const job = await uploadWechatMiniProgram(codeAccount.id, values);
+      setUploadJob({ job_id: job.job_id, status: "running" });
+      const deadline = Date.now() + 600000;
+      let result: { job_id: string; status: string; version: string; output: string; uploaded_at: string; error?: string } = {
+        job_id: job.job_id,
+        status: "running",
+        version: "",
+        output: "",
+        uploaded_at: "",
+      };
+      while (Date.now() < deadline) {
+        result = await fetchWechatMiniProgramJob(codeAccount.id, job.job_id);
+        if (result.status !== "running") break;
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+      if (result.status === "success") {
+        setUploadResult({ version: result.version, output: result.output, uploaded_at: result.uploaded_at });
+        message.success(`代码 ${result.version} 上传成功`);
+      } else {
+        message.error(result.error || "上传失败");
+      }
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "上传代码失败");
+    } finally {
+      setUploadLoading(false);
+      setUploadJob(null);
+    }
+  };
+
+  useEffect(() => {
+    void fetchWechatAccounts({ include_mini: true }).then(({ items }) => {
+      setAccounts(items.filter((item) => item.account_type === "mini" && item.enabled));
+    });
+  }, []);
 
   const loadOverview = async () => {
     try {
@@ -182,6 +298,25 @@ export function WechatMiniPage() {
     </Card>
   );
 
+  const codeTab = (
+    <Card>
+      <Paragraph type="secondary">
+        选择一个已启用的小程序账号，查看上传环境、生成预览二维码或上传代码。上传任务在后台执行，页面会自动轮询进度。
+      </Paragraph>
+      <Table<WechatAccount>
+        rowKey="id"
+        dataSource={accounts}
+        pagination={false}
+        columns={[
+          { title: "小程序", dataIndex: "name", render: (value: string, row) => <Space direction="vertical" size={0}><Text strong>{value || row.app_id}</Text><Text type="secondary" style={{ fontSize: 12 }}>{row.app_id}</Text></Space> },
+          { title: "状态", dataIndex: "enabled", width: 100, render: (value: boolean) => value ? <Tag color="green">启用</Tag> : <Tag>停用</Tag> },
+          { title: "密钥路径", dataIndex: "mini_private_key_path", render: (value: string) => value || <Text type="secondary">服务器默认</Text> },
+          { title: "操作", key: "actions", width: 140, render: (_, row) => <Button type="primary" icon={<CodeOutlined />} onClick={() => void openCode(row)}>代码管理</Button> },
+        ]}
+      />
+    </Card>
+  );
+
   const templatesTab = (
     <Card extra={<Space><Button icon={<SyncOutlined />} onClick={() => void syncTemplates()}>同步模板</Button><Button type="primary" icon={<SendOutlined />} onClick={() => navigate("/wechat/notifications?channel=mini")}>发通知</Button></Space>}>
       <Paragraph type="secondary">
@@ -214,8 +349,64 @@ export function WechatMiniPage() {
           { key: "users", label: "用户", children: usersTab },
           { key: "unlocks", label: "解锁记录", children: unlocksTab },
           { key: "templates", label: "订阅消息", children: templatesTab },
+          { key: "code", label: "代码管理", children: codeTab },
         ]}
       />
+
+      <Modal
+        title={`小程序代码管理 · ${codeAccount?.name || codeAccount?.app_id || ""}`}
+        open={Boolean(codeAccount)}
+        onCancel={() => { setCodeAccount(null); setCodeStatus(null); setUploadResult(null); setUploadJob(null); }}
+        footer={null}
+        width={760}
+        destroyOnClose
+      >
+        {codeLoading ? (
+          <div style={{ textAlign: "center", padding: 32 }}><Spin /></div>
+        ) : codeStatus ? (
+          <Space direction="vertical" size={14} style={{ width: "100%" }}>
+            <Descriptions size="small" column={2}>
+              <Descriptions.Item label="项目目录" span={2}>{codeStatus.project_root}</Descriptions.Item>
+              <Descriptions.Item label="上传密钥">{codeStatus.configured ? <Tag color="green">已配置</Tag> : <Tag color="red">未配置</Tag>}</Descriptions.Item>
+              <Descriptions.Item label="Node.js">{codeStatus.node_available ? <Tag color="green">可用</Tag> : <Tag color="red">未安装</Tag>}</Descriptions.Item>
+              <Descriptions.Item label="密钥路径" span={2}>{codeStatus.key_path}</Descriptions.Item>
+            </Descriptions>
+            {!codeStatus.configured || !codeStatus.node_available ? (
+              <Alert type="warning" showIcon message="暂时无法上传或生成预览" description="请先在小程序账号里填写正确的上传密钥路径，并确认服务器已安装 Node.js。" />
+            ) : null}
+            <Form form={codeForm} layout="vertical">
+              <Space align="start" wrap>
+                <Form.Item name="version" label="代码版本" rules={[{ required: true, message: "请填写版本号" }]}>
+                  <Input style={{ width: 160 }} placeholder="例如 0.1.4" />
+                </Form.Item>
+                <Form.Item name="robot" label="发布机器人"><InputNumber min={1} max={30} style={{ width: 120 }} /></Form.Item>
+                <Form.Item name="desc" label="版本说明" style={{ minWidth: 280 }}><Input placeholder="选填" /></Form.Item>
+              </Space>
+              <Space>
+                <Button icon={<QrcodeOutlined />} loading={previewLoading} disabled={!codeStatus.configured || !codeStatus.node_available} onClick={() => void handlePreview()}>生成预览二维码</Button>
+                <Button type="primary" icon={<CloudUploadOutlined />} loading={uploadLoading} disabled={!codeStatus.configured || !codeStatus.node_available} onClick={() => void handleUpload()}>上传代码</Button>
+                {uploadJob ? <Text type="secondary">上传任务 {uploadJob.job_id.slice(0, 8)}…</Text> : null}
+              </Space>
+            </Form>
+            {codeStatus.latest_preview ? (
+              <Card size="small" title="最新预览二维码">
+                <Space align="start" size={16}>
+                  <Image src={codeStatus.latest_preview.data_url} width={220} alt="小程序预览二维码" />
+                  <Space direction="vertical" size={4}>
+                    <Text>版本：{codeStatus.latest_preview.version || "未知"}</Text>
+                    <Text type="secondary">生成时间：{new Date(codeStatus.latest_preview.created_at).toLocaleString()}</Text>
+                  </Space>
+                </Space>
+              </Card>
+            ) : null}
+            {uploadResult ? (
+              <Alert type="success" showIcon message={`代码 ${uploadResult.version} 上传成功`} description={<pre style={{ margin: 0, whiteSpace: "pre-wrap" }}>{uploadResult.output}</pre>} />
+            ) : null}
+          </Space>
+        ) : (
+          <Alert type="error" showIcon message="加载小程序信息失败" />
+        )}
+      </Modal>
     </Space>
   );
 }

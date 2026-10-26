@@ -5,9 +5,10 @@
   "miniprogramRoot": "./",
   "libVersion": "3.5.7",
   "setting": {
-    "es6": true,
+    "es6": false,
     "minify": true,
     "urlCheck": true,
-    "autoPrefixWxss": true
+    "autoPrefixWxss": true,
+    "minified": true
   }
 }

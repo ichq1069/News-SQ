@@ -8,7 +8,7 @@ from urllib.parse import quote
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.app.models import User, WechatAccount, WechatQrcode
+from backend.app.models import User, WechatAccount, WechatAlbumBinding, WechatQrcode
 from backend.app.services.wechat.client import WechatClient
 from backend.app.services.wechat.errors import WechatError
 
@@ -36,6 +36,7 @@ def _detail(row: WechatQrcode) -> dict[str, Any]:
         "qr_url": row.qr_url,
         "subscribe_reply": row.subscribe_reply,
         "scan_reply": row.scan_reply,
+        "binding_id": row.binding_id,
         "enabled": row.enabled,
         "scan_count": row.scan_count,
         "subscribe_count": row.subscribe_count,
@@ -77,6 +78,7 @@ def create_qrcode(
     channel: str,
     subscribe_reply: str = "",
     scan_reply: str = "",
+    binding_id: Optional[int] = None,
 ) -> WechatQrcode:
     scene = _normalize_channel(channel)
     existing = db.scalar(
@@ -87,9 +89,15 @@ def create_qrcode(
     )
     if existing is not None:
         raise WechatError(-1, "该渠道标识已存在，请换一个")
+    binding = None
+    if binding_id is not None:
+        binding = db.get(WechatAlbumBinding, binding_id)
+        if binding is None or binding.account_id != account.id:
+            raise WechatError(-1, "绑定的相册不存在或不属于该公众号")
     ticket = _request_ticket(db, account, scene)
     row = WechatQrcode(
         account_id=account.id,
+        binding_id=binding.id if binding else None,
         user_id=user.id,
         name=(name or scene).strip()[:64],
         channel=scene,
@@ -122,6 +130,7 @@ def update_qrcode(
     name: Optional[str] = None,
     subscribe_reply: Optional[str] = None,
     scan_reply: Optional[str] = None,
+    binding_id: Optional[int] = None,
     enabled: Optional[bool] = None,
 ) -> WechatQrcode:
     if name is not None:
@@ -130,6 +139,14 @@ def update_qrcode(
         row.subscribe_reply = subscribe_reply.strip()
     if scan_reply is not None:
         row.scan_reply = scan_reply.strip()
+    if binding_id is not None:
+        if binding_id:
+            binding = db.get(WechatAlbumBinding, binding_id)
+            if binding is None or binding.account_id != row.account_id:
+                raise WechatError(-1, "绑定的相册不存在或不属于该公众号")
+            row.binding_id = binding.id
+        else:
+            row.binding_id = None
     if enabled is not None:
         row.enabled = bool(enabled)
     db.commit()
@@ -142,7 +159,16 @@ def remove_qrcode(db: Session, row: WechatQrcode) -> None:
     db.commit()
 
 
-def handle_scan_event(db: Session, account: WechatAccount, *, event: str, event_key: str) -> tuple[Optional[WechatQrcode], str]:
+def handle_scan_event(
+    db: Session,
+    account: WechatAccount,
+    *,
+    event: str,
+    event_key: str,
+    openid: str = "",
+) -> tuple[Optional[WechatQrcode], str]:
+    from backend.app.services.wechat import album_links
+
     scene = (event_key or "").strip()
     if scene.startswith("qrscene_"):
         scene = scene[len("qrscene_"):]
@@ -162,5 +188,15 @@ def handle_scan_event(db: Session, account: WechatAccount, *, event: str, event_
     if normalized == "subscribe":
         row.subscribe_count = int(row.subscribe_count or 0) + 1
     reply = row.subscribe_reply if normalized == "subscribe" else row.scan_reply
+    if row.binding_id and openid:
+        binding = db.get(WechatAlbumBinding, row.binding_id)
+        if binding is not None and binding.account_id == account.id:
+            try:
+                _, token, _ = album_links.issue_link(db, binding, openid=openid)
+                base = album_links.public_base() or album_links.album_base(binding)
+                link = album_links.short_url(base, token)
+                reply = f"{reply} 相册直达链接：{link}".strip()
+            except Exception:
+                pass
     db.commit()
     return row, (reply or "").strip()

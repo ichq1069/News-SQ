@@ -133,7 +133,7 @@ def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *,
         if event in ("subscribe", "scan"):
             from backend.app.services.wechat.qrcodes import handle_scan_event
 
-            _, content = handle_scan_event(db, account, event=event, event_key=message.content)
+            _, content = handle_scan_event(db, account, event=event, event_key=message.content, openid=message.openid)
             return message, None, _build_event_reply(account, message, data, content)
         return message, None, ""
     if message.msg_type != "text":

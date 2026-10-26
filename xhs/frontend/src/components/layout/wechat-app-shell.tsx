@@ -2,6 +2,7 @@ import { Layout, Menu, Space, Tag, Typography, Button } from "antd";
 import type { MenuProps } from "antd";
 import {
   ArrowLeftOutlined,
+  DashboardOutlined,
   BellOutlined,
   FileTextOutlined,
   MessageOutlined,
@@ -22,6 +23,7 @@ const { Sider, Header, Content } = Layout;
 const { Text, Title } = Typography;
 
 const menuItems: MenuProps["items"] = [
+  { key: "/wechat", icon: <DashboardOutlined />, label: "工作台" },
   { key: "/wechat/accounts", icon: <SafetyCertificateOutlined />, label: "账号绑定" },
   { key: "/wechat/miniprogram", icon: <MobileOutlined />, label: "小程序" },
   { key: "/wechat/qrcodes", icon: <QrcodeOutlined />, label: "渠道二维码" },
@@ -35,6 +37,7 @@ const menuItems: MenuProps["items"] = [
 ];
 
 const pageMeta: Record<string, { title: string; desc: string }> = {
+  "/wechat": { title: "工作台", desc: "微信公众号与小程序能力总览" },
   "/wechat/accounts": { title: "账号绑定", desc: "绑定服务号并配置消息回调" },
   "/wechat/miniprogram": { title: "小程序", desc: "小程序用户、相册解锁与订阅消息" },
   "/wechat/qrcodes": { title: "渠道二维码", desc: "按渠道生成带参二维码并统计关注来源" },
@@ -52,12 +55,14 @@ export function WechatAppShell() {
   const location = useLocation();
   const { mode, toggle } = useThemeMode();
   const isDark = mode === "dark";
-  const active = location.pathname.startsWith("/wechat/drafts")
-    ? "/wechat/drafts"
-    : location.pathname.startsWith("/wechat/bindings")
-      ? "/wechat/bindings"
-      : menuItems?.map((item) => (item && "key" in item ? String(item.key) : "")).find((key) => key === location.pathname) || "/wechat/drafts";
-  const meta = pageMeta[active] || pageMeta["/wechat/drafts"];
+  const active = location.pathname === "/wechat"
+    ? "/wechat"
+    : location.pathname.startsWith("/wechat/drafts")
+      ? "/wechat/drafts"
+      : location.pathname.startsWith("/wechat/bindings")
+        ? "/wechat/bindings"
+        : menuItems?.map((item) => (item && "key" in item ? String(item.key) : "")).find((key) => key === location.pathname) || "/wechat";
+  const meta = pageMeta[active] || pageMeta["/wechat"];
 
   return (
     <Layout style={{ minHeight: "100vh", background: isDark ? "#0a0a0a" : "#f5f7fb" }}>

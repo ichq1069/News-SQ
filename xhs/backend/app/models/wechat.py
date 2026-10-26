@@ -164,5 +164,8 @@ class WechatQrcode(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     scan_count: Mapped[int] = mapped_column(Integer, default=0)
     subscribe_count: Mapped[int] = mapped_column(Integer, default=0)
+    binding_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("wechat_album_bindings.id"), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)

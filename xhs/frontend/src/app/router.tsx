@@ -60,6 +60,7 @@ import { WeiboLinkPage } from "../pages/platforms/weibo/weibo-link-page";
 import { WeiboWorksPage } from "../pages/platforms/weibo/weibo-works-page";
 import { WeiboPublishPage } from "../pages/platforms/weibo/weibo-publish-page";
 import { PlatformAuthorHallPage } from "../pages/platforms/shared/platform-author-hall-page";
+import { WechatHomePage } from "../pages/wechat/home-page";
 import { WechatAccountsPage } from "../pages/wechat/accounts-page";
 import { WechatDraftsPage } from "../pages/wechat/drafts-page";
 import { WechatDraftEditorPage } from "../pages/wechat/draft-editor-page";
@@ -167,6 +168,7 @@ export function AppRouter() {
             </ProtectedRoute>
           }
         >
+          <Route path="/wechat" element={<WechatHomePage />} />
           <Route path="/wechat/accounts" element={<WechatAccountsPage />} />
           <Route path="/wechat/miniprogram" element={<WechatMiniPage />} />
           <Route path="/wechat/qrcodes" element={<WechatQrcodesPage />} />

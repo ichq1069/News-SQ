@@ -2008,11 +2008,21 @@ export async function previewWechatMiniProgram(accountId: number, version = ""):
 export async function uploadWechatMiniProgram(
   accountId: number,
   payload: { version?: string; desc?: string; robot?: number }
-): Promise<WechatMiniProgramUploadResult> {
-  const response = await http.post<WechatMiniProgramUploadResult>(
+): Promise<WechatMiniProgramUploadResult & { job_id: string }> {
+  const response = await http.post<WechatMiniProgramUploadResult & { job_id: string }>(
     `/wechat/accounts/${accountId}/miniprogram/upload`,
     payload,
     { timeout: 300000 }
+  );
+  return response.data;
+}
+
+export async function fetchWechatMiniProgramJob(
+  accountId: number,
+  jobId: string
+): Promise<WechatMiniProgramUploadResult & { job_id: string; status: string; error?: string }> {
+  const response = await http.get<WechatMiniProgramUploadResult & { job_id: string; status: string; error?: string }>(
+    `/wechat/accounts/${accountId}/miniprogram/jobs/${jobId}`
   );
   return response.data;
 }
@@ -2193,6 +2203,7 @@ export async function createWechatQrcode(payload: {
   channel?: string;
   subscribe_reply?: string;
   scan_reply?: string;
+  binding_id?: number;
 }): Promise<WechatQrcode> {
   const response = await http.post<WechatQrcode>("/wechat/qrcodes", payload);
   return response.data;
@@ -2202,6 +2213,7 @@ export async function updateWechatQrcode(qrcodeId: number, payload: Partial<{
   name: string;
   subscribe_reply: string;
   scan_reply: string;
+  binding_id: number;
   enabled: boolean;
 }>): Promise<WechatQrcode> {
   const response = await http.put<WechatQrcode>(`/wechat/qrcodes/${qrcodeId}`, payload);

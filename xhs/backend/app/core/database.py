@@ -118,6 +118,12 @@ def _ensure_optional_columns(bind) -> None:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_subscribe_templates ADD COLUMN is_primary TINYINT(1) NOT NULL DEFAULT 0"))
 
+    if "wechat_qrcodes" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_qrcodes")}
+        if "binding_id" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_qrcodes ADD COLUMN binding_id INTEGER"))
+
     if "wechat_album_links" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_album_links")}
         with bind.begin() as conn:
