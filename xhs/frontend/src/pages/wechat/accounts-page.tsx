@@ -182,7 +182,12 @@ export function WechatAccountsPage() {
 
   const handlePreview = async () => {
     if (!codeAccount) return;
-    const values = await codeForm.validateFields(["version"]);
+    let values: { version: string };
+    try {
+      values = await codeForm.validateFields(["version"]);
+    } catch {
+      return;
+    }
     setPreviewLoading(true);
     try {
       const preview = await previewWechatMiniProgram(codeAccount.id, values.version);
@@ -197,7 +202,12 @@ export function WechatAccountsPage() {
 
   const handleUpload = async () => {
     if (!codeAccount) return;
-    const values = await codeForm.validateFields();
+    let values: { version: string; desc: string; robot: number };
+    try {
+      values = await codeForm.validateFields();
+    } catch {
+      return;
+    }
     setUploadLoading(true);
     setUploadResult(null);
     try {
