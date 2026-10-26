@@ -93,14 +93,14 @@ export function PlatformSelectPage() {
               size="small"
               hoverable
               style={{ cursor: "pointer", height: "100%" }}
-              onClick={() => navigate("/wechat/accounts")}
+              onClick={() => navigate("/wechat")}
             >
               <Space align="start">
                 <WechatOutlined style={{ color: "#22c55e", fontSize: 20, marginTop: 2 }} />
                 <div>
                   <Text strong>微信公众号</Text>
                   <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
-                    配置服务号 AppID、AppSecret 与 IP 白名单
+                    账号、粉丝、通知、二维码与相册链接总览
                   </Text>
                 </div>
               </Space>
