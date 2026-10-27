@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -327,3 +329,27 @@ def test_browser_ticket_rejects_other_link(client):
 
     assert response.status_code == 410
     assert "浏览器凭证已过期或已使用" in response.text
+
+
+def test_public_guide_meta_uses_miniprogram_version(client):
+    http, _session = client
+    response = http.get("/api/wechat/public/guide")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert re.match(r"^\d+\.\d+\.\d+$", data["mini_version"])
+    assert data["updated_at"].endswith("+08:00")
+    assert data["mini_link"] == ""
+    lowered = response.text.lower()
+    assert "openid" not in lowered
+    assert "appsecret" not in lowered
+
+
+def test_public_guide_hides_or_exposes_mini_button(client, monkeypatch):
+    http, _session = client
+    monkeypatch.setattr(album_router.mini_service, "home_url", lambda db: "https://wxaurl.cn/demo")
+
+    response = http.get("/api/wechat/public/guide")
+
+    assert response.status_code == 200
+    assert response.json()["mini_link"] == "https://wxaurl.cn/demo"

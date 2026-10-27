@@ -48,6 +48,13 @@
 - 浏览器票据 `bt` 只在非微信 UA 消费，`consume_browser_ticket` 一次性使用且校验 `link_id`；过期、复用、跨链接统一 410。
 - 配置默认值保持 `in_wechat_browsing=true`、`unlock_open_mode=miniapp`，修改不得改变已签发链接的既有语义。
 
+## 公开手册与小程序版本
+
+- 手册页 `/wechat/guide` 由前端公开路由渲染，后端只提供 `GET /api/wechat/public/guide` 元信息，不要求登录。
+- 小程序版本号唯一来源是 `xhs/miniprogram/config.js`；后端按 `Path(__file__).resolve().parents[4] / "miniprogram/config.js"` 读取，并以 mtime 缓存。
+- 小程序首页链接通过 `mini.home_url(db)` 生成 `/wxa/generate_urllink`，缓存 1 小时、失败回退 1 小时；未配置小程序时返回空串，前端隐藏入口。
+- 公开接口只返回版本、更新时间和 URL Link，不得返回 OpenID、token、AppSecret 或相册私有直链。
+
 ## 数据库变更
 
 本项目微信模块不走完整 alembic 迁移链，采用两步：

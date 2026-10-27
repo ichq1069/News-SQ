@@ -216,3 +216,30 @@ def test_access_returns_configured_open_mode(db, binding, wx, mode):
 
     assert result["open_mode"] == mode
     assert "t=" in result["url"]
+
+
+def test_home_url_cached_and_failure_backoff(db, monkeypatch):
+    mini._HOME_URL_CACHE.clear()
+    mini._HOME_URL_FAIL_UNTIL.clear()
+    calls: list[dict] = []
+
+    def fake_request(method, path, json_body=None, account=None):
+        calls.append(json_body or {})
+        return {"url_link": "https://wxaurl.cn/home"}
+
+    monkeypatch.setattr(mini.mini_client, "request", fake_request)
+    assert mini.home_url(db) == "https://wxaurl.cn/home"
+    assert mini.home_url(db) == "https://wxaurl.cn/home"
+    assert len(calls) == 1
+    assert calls[0]["path"] == "pages/index/index"
+
+    mini._HOME_URL_CACHE.clear()
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("wechat down")
+
+    monkeypatch.setattr(mini.mini_client, "request", boom)
+    assert mini.home_url(db) == ""
+    assert mini.home_url(db) == ""
+    mini._HOME_URL_CACHE.clear()
+    mini._HOME_URL_FAIL_UNTIL.clear()

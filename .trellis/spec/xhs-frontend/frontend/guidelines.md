@@ -62,3 +62,9 @@ ssh -i /tmp/opencode/vm_key -4 -p 22590 root@161.97.156.14 \
 - 不提交 `dist/`、`node_modules/` 或本地环境文件。
 - 不在组件里写死生产密钥、AppSecret 或私有 token。
 - 不绕过类型检查用 `any` 掩盖接口字段缺失；先补类型。
+
+## 公开页面
+
+- 无需登录的页面放在 `ProtectedRoute` 之外，典型例子是 `/wechat/guide`；页面内使用原生 `fetch` 调公开接口，避免带登录态。
+- 移动端优先页面用 `max-width` 居中与 `word-break: break-word` 防止横向滚动，并用 `prefers-color-scheme` 适配深色模式。
+

@@ -1,5 +1,5 @@
 import { Button, Card, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag, Typography, message } from "antd";
-import { BarChartOutlined, CopyOutlined, ExperimentOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import { BarChartOutlined, CopyOutlined, ExperimentOutlined, PlusOutlined, ReadOutlined, ReloadOutlined } from "@ant-design/icons";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -197,7 +197,20 @@ export function WechatBindingsPage() {
 
       <Card
         title={<Title level={4} style={{ margin: 0 }}>相册专属链接</Title>}
-        extra={<Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>绑定相册</Button>}
+        extra={
+          <Space>
+            <Button
+              icon={<ReadOutlined />}
+              onClick={() => {
+                void navigator.clipboard.writeText(`${window.location.origin}/wechat/guide`);
+                message.success("手册链接已复制");
+              }}
+            >
+              复制手册链接
+            </Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>绑定相册</Button>
+          </Space>
+        }
       >
         <Paragraph type="secondary" style={{ marginTop: -8 }}>
           粉丝发送关键词或点击菜单后获取专属链接，按地址模式与日期模式限制可见内容。认证服务号使用网页授权绑定微信身份，订阅号使用一次性验证码。

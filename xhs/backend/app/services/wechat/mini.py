@@ -690,6 +690,47 @@ def generate_unlock_url(db: Session, binding_id: int, *, force: bool = False) ->
     return url
 
 
+_HOME_URL_CACHE: dict[str, tuple[str, float]] = {}
+_HOME_URL_FAIL_UNTIL: dict[str, float] = {}
+
+
+def home_url(db: Session) -> str:
+    """生成打开小程序首页的 URL Link，缓存 1 小时；未配置小程序时返回空串。"""
+    if not enabled(db):
+        return ""
+    app_id = appid(db)
+    now = time.time()
+    cached = _HOME_URL_CACHE.get(app_id)
+    if cached and cached[1] > now:
+        return cached[0]
+    if _HOME_URL_FAIL_UNTIL.get(app_id, 0) > now:
+        return ""
+    account = _candidate_account(db)
+    try:
+        payload = mini_client.request(
+            "POST",
+            "/wxa/generate_urllink",
+            json_body={
+                "path": "pages/index/index",
+                "query": "",
+                "expire_type": 0,
+                "env_version": "release",
+            },
+            account=account,
+        )
+    except Exception:
+        _HOME_URL_FAIL_UNTIL[app_id] = now + 3600
+        logger.warning(f"小程序首页链接生成失败 app_id={app_id}")
+        return ""
+    url = str(payload.get("url_link") or "")
+    if not url:
+        _HOME_URL_FAIL_UNTIL[app_id] = now + 3600
+        return ""
+    _HOME_URL_FAIL_UNTIL.pop(app_id, None)
+    _HOME_URL_CACHE[app_id] = (url, now + 3600)
+    return url
+
+
 def status(db: Session, session: dict[str, Any]) -> dict[str, Any]:
     return {
         "unionid_bound": bool(str(session.get("uh") or "")),

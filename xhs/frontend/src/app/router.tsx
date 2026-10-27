@@ -76,6 +76,7 @@ import { WechatUsersPage } from "../pages/wechat/users-page";
 import { WechatStatsPage } from "../pages/wechat/stats-page";
 import { WechatArchivePage } from "../pages/wechat/archive-page";
 import { WechatBindingsPage } from "../pages/wechat/bindings-page";
+import { WechatGuidePage } from "../pages/wechat-guide-page";
 import { WechatBindingStatsPage } from "../pages/wechat/binding-stats-page";
 
 export function AppRouter() {
@@ -165,6 +166,7 @@ export function AppRouter() {
           <Route path="/platforms/xhs/telegram-sync" element={<TelegramSyncPage />} />
           <Route path="/trash" element={<TrashPage />} />
         </Route>
+        <Route path="/wechat/guide" element={<WechatGuidePage />} />
         <Route
           element={
             <ProtectedRoute>

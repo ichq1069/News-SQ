@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Any, Optional
 from urllib.parse import urlencode, urlparse
@@ -372,6 +373,39 @@ def _mini_unlock_url(db: Session, binding: WechatAlbumBinding) -> str:
         return mini_service.generate_unlock_url(db, binding.id)
     except Exception:
         return ""
+
+
+_GUIDE_META_CACHE: dict[str, Any] = {}
+
+
+def _mini_guide_meta() -> tuple[str, str]:
+    path = Path(__file__).resolve().parents[4] / "miniprogram" / "config.js"
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return "", ""
+    cached = _GUIDE_META_CACHE.get("version")
+    if cached and cached[0] == mtime:
+        return cached[1], cached[2]
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return "", ""
+    matched = re.search(r"version\s*:\s*['\"]([^'\"]+)['\"]", text)
+    version = matched.group(1) if matched else ""
+    updated = datetime.fromtimestamp(mtime, SHANGHAI_TZ).isoformat()
+    _GUIDE_META_CACHE["version"] = (mtime, version, updated)
+    return version, updated
+
+
+@router.get("/wechat/public/guide")
+def public_guide(db: Session = Depends(get_db)):
+    version, updated = _mini_guide_meta()
+    try:
+        mini_link = mini_service.home_url(db)
+    except Exception:
+        mini_link = ""
+    return {"mini_version": version, "updated_at": updated, "mini_link": mini_link}
 
 
 @router.get("/wechat/album-entry/{token}", response_class=HTMLResponse)
