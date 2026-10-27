@@ -22,6 +22,14 @@
 - 图文/视频按资产判定：笔记存在 `asset_type='video'` 且 `deleted_at IS NULL` 的 `NoteAsset` 即为视频笔记，其余为图文笔记；视频资产删除后该笔记回落为图文。
 - 图片墙 `/api/notes/assets/wall` 用 `media=image|video` 表达该判定（EXISTS / NOT EXISTS 子查询），不新增笔记类型字段。
 
+## 抓取笔记的媒体落库
+
+- `api/platforms/xhs/crawl.py::_save_normalized_notes` 先写 `image` 资产再写 `video` 资产；视频笔记同时保留封面图片资产。
+- 图片地址来自 `image_urls`，为空时回退 `cover_url`；写入前用 `dict.fromkeys` 去重，避免重复资产与重复下载。
+- `_raw_with_metrics` 在 `raw_json` 顶层补齐 `cover_url`、`image_urls`、`video_url`、`type`；raw 已有同名键时保留 raw 值。
+- 覆盖旧资产继续走 `asset_reaper.reaper_reap_asset(..., remove_row=True)`；不新增数据库列，不需要迁移。
+- 回归断言：保存含封面的视频笔记后，`NoteAsset` 同时存在 image 与 video，`_serialize_note.cover_url` 非空。
+
 ## 数据库变更
 
 本项目微信模块不走完整 alembic 迁移链，采用两步：

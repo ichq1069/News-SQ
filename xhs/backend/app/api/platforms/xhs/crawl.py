@@ -141,7 +141,7 @@ def _data_items(raw_payload: Any) -> list[dict[str, Any]]:
 
 def _raw_with_metrics(normalized: dict[str, Any]) -> dict[str, Any]:
     raw = normalized.get("raw") if isinstance(normalized.get("raw"), dict) else {}
-    return {
+    merged = {
         **raw,
         "note_url": normalized.get("note_url", ""),
         "tags": normalized.get("tags", []),
@@ -150,14 +150,22 @@ def _raw_with_metrics(normalized: dict[str, Any]) -> dict[str, Any]:
         "comments": normalized.get("comments", 0),
         "shares": normalized.get("shares", 0),
     }
+    for key in ("cover_url", "image_urls", "video_url", "type"):
+        value = normalized.get(key)
+        if value and not merged.get(key):
+            merged[key] = value
+    return merged
 
 
 def _image_urls(normalized: dict[str, Any]) -> list[str]:
     urls = normalized.get("image_urls")
     if isinstance(urls, list) and urls:
-        return [str(url) for url in urls if url]
-    cover_url = normalized.get("cover_url")
-    return [str(cover_url)] if cover_url else []
+        candidates = [str(url) for url in urls if url]
+    else:
+        cover_url = normalized.get("cover_url")
+        candidates = [str(cover_url)] if cover_url else []
+    # 与批量保存路径一致：同一图片的多种尺寸地址只保留首个，避免重复资产与重复下载
+    return list(dict.fromkeys(candidates))
 
 
 def _video_url(normalized: dict[str, Any]) -> str:
@@ -218,13 +226,12 @@ def _save_normalized_notes(
             reaper_reap_asset(db, stale, remove_row=True)
         db.flush()
         video_url = _video_url(normalized)
+        for url in _image_urls(normalized):
+            local_name = _download_asset(url, account.user_id, "image")
+            db.add(NoteAsset(note_id=note.id, asset_type="image", url=url, local_path=local_name or ""))
         if video_url:
             local_name = _download_asset(video_url, account.user_id, "video")
             db.add(NoteAsset(note_id=note.id, asset_type="video", url=video_url, local_path=local_name or ""))
-        else:
-            for url in _image_urls(normalized):
-                local_name = _download_asset(url, account.user_id, "image")
-                db.add(NoteAsset(note_id=note.id, asset_type="image", url=url, local_path=local_name or ""))
         saved.append(note)
 
     db.commit()

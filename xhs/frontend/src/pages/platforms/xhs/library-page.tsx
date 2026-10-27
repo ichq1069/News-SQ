@@ -1,4 +1,4 @@
-import { proxiedMediaUrl, thumbMediaUrl, thumbWidth } from "../../../lib/media";
+import { proxiedMediaUrl, thumbMediaUrl, thumbWidth, videoThumbMediaUrl } from "../../../lib/media";
 import {
   BookOutlined,
   CheckSquareOutlined,
@@ -50,6 +50,7 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useEffect, useRef, useState } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { PrivateVault } from "./private-vault";
@@ -77,7 +78,11 @@ import type { NoteAsset, NoteComment, NotesExportResponse, SavedNote, Tag as Tag
 const { Title, Text, Paragraph } = Typography;
 
 function formatSavedTime(v: string): string { return formatDateTime(v); }
-function getRawNoteType(note: SavedNote): string { const t = note.raw_json?.work_type ?? note.raw_json?.model_type ?? note.raw_json?.type; return typeof t === "string" ? t : "note"; }
+function getRawNoteType(note: SavedNote): string {
+  const t = note.raw_json?.work_type ?? note.raw_json?.model_type ?? note.raw_json?.type;
+  if (typeof t === "string" && t) return t;
+  return note.assets?.some((a) => a.asset_type === "video") ? "video" : "note";
+}
 function getNotePublishTime(note: SavedNote): string {
   const raw = note.raw_json ?? {};
   const data = (raw.data && typeof raw.data === "object") ? raw.data as Record<string, unknown> : {};
@@ -174,6 +179,11 @@ function getNoteEngagement(note: SavedNote): { likes: number; collects: number; 
 }
 function rawString(note: SavedNote, keys: string[]): string { for (const k of keys) { const v = note.raw_json?.[k]; if (typeof v === "string" && v) return v; } return ""; }
 function getSavedNoteCoverUrl(note: SavedNote): string { return note.cover_url || note.asset_urls?.[0] || rawString(note, ["cover_url", "image_url"]); }
+/** 只有视频资产时 asset_urls[0] 可能是视频地址，避免拿它去请求图片缩略图。 */
+function looksLikeVideoUrl(url: string): boolean {
+  const path = url.split("?")[0].split("#")[0].toLowerCase();
+  return /\.(mp4|m3u8|mov|webm|flv|mkv)$/.test(path);
+}
 
 
 type TransferMsg = string;
@@ -589,6 +599,7 @@ function VideoGalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAss
   const [isWorking, setIsWorking] = useState(false);
   const [tgBusy, setTgBusy] = useState<"server" | "direct" | null>(null);
   const [workMsg, setWorkMsg] = useState<string | null>(null);
+  const [coverFailures, setCoverFailures] = useState<Record<string, number>>({});
   const anchorKeyRef = useRef<string | null>(null);
   const ds = useDragSelect((keys, additive) => {
     setSelectedKeys((s) => {
@@ -597,7 +608,7 @@ function VideoGalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAss
       return n;
     });
   });
-  const videos: { key: string; url: string; noteId: number; title: string; assetId?: number; cloud: boolean }[] = [];
+  const videos: { key: string; url: string; noteId: number; title: string; assetId?: number; cloud: boolean; cover: string; platform: string }[] = [];
   for (const note of notes) {
     const assets = note.assets?.filter((a) => a.asset_type === "video") || [];
     for (const a of assets) {
@@ -609,6 +620,8 @@ function VideoGalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAss
           title: note.title || "未命名",
           assetId: a.id,
           cloud: !!a.cloud_marked,
+          cover: getSavedNoteCoverUrl(note),
+          platform: note.platform,
         });
       }
     }
@@ -620,6 +633,18 @@ function VideoGalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAss
       else n.add(key);
       return n;
     });
+  const handleVideoClick = (key: string, event: ReactMouseEvent) => {
+    if (ds.consumeDragged()) return;
+    if (event.shiftKey) {
+      const all = videos.map((x) => x.key);
+      const range = rangeKeys(all, anchorKeyRef.current, key);
+      setSelectedKeys((s) => { const n = new Set(s); for (const k of range) n.add(k); return n; });
+      anchorKeyRef.current = key;
+      return;
+    }
+    anchorKeyRef.current = key;
+    toggleVideo(key);
+  };
   const selectAll = () => setSelectedKeys(new Set(videos.map((v) => v.key)));
   const clearSel = () => setSelectedKeys(new Set());
   const targets = () => videos.filter((v) => selectedKeys.has(v.key) && v.assetId);
@@ -735,50 +760,66 @@ function VideoGalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAss
         style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 12, position: "relative" }}
       >
         <DragSelectOverlay box={ds.box} />
-        {videos.map((v) => (
-          <div key={v.key} data-ds-key={v.key} style={{ position: "relative", borderRadius: 6, overflow: "hidden", background: "#1a1a1a" }}>
-            <Checkbox
-              checked={selectedKeys.has(v.key)}
-              onChange={() => { anchorKeyRef.current = v.key; toggleVideo(v.key); }}
-              style={{ position: "absolute", top: 8, left: 8, zIndex: 2 }}
-            />
-            <video
-              src={v.url}
-              preload="metadata"
-              muted
-              controls={false}
-              style={{ width: "100%", aspectRatio: "16/9", objectFit: "cover", display: "block" }}
-              title="点击选中；Shift+点击区间选；按住拖动可框选"
-              onClick={(e) => {
-                if (ds.consumeDragged()) return;
-                if (e.shiftKey) {
-                  const all = videos.map((x) => x.key);
-                  const range = rangeKeys(all, anchorKeyRef.current, v.key);
-                  setSelectedKeys((s) => { const n = new Set(s); for (const k of range) n.add(k); return n; });
-                  anchorKeyRef.current = v.key;
-                  return;
-                }
-                anchorKeyRef.current = v.key;
-                toggleVideo(v.key);
-              }}
-            />
-            <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, padding: "4px 8px", background: "linear-gradient(transparent, rgba(0,0,0,.8))", display: "flex", alignItems: "center", gap: 6 }}>
-              <Text ellipsis style={{ color: "#fff", fontSize: 12, flex: 1 }}>{v.title}</Text>
-              {v.cloud && <Tag style={{ margin: 0, fontSize: 10, lineHeight: "14px", padding: "0 4px" }} color="green">云存</Tag>}
-              {v.assetId ? (
-                <Popconfirm
-                  title="移入回收站？"
-                  description="视频资产将进入回收站，可在回收站恢复或彻底删除。"
-                  okText="移入"
-                  cancelText="取消"
-                  onConfirm={() => void deleteVideos([v])}
+        {videos.map((v) => {
+          const coverWidth = thumbWidth("cover");
+          const imageCover = v.cover && !looksLikeVideoUrl(v.cover)
+            ? thumbMediaUrl(v.cover, v.platform, coverWidth)
+            : "";
+          // 回退顺序：笔记封面 → 服务端抽帧 → 占位；failures 即当前候选下标。
+          const coverCandidates = [imageCover, videoThumbMediaUrl(v.url, coverWidth)].filter(Boolean);
+          const coverSrc = coverCandidates[coverFailures[v.key] ?? 0] ?? "";
+          return (
+            <div key={v.key} data-ds-key={v.key} style={{ position: "relative", borderRadius: 6, overflow: "hidden", background: "#1a1a1a" }}>
+              <Checkbox
+                checked={selectedKeys.has(v.key)}
+                onChange={() => { anchorKeyRef.current = v.key; toggleVideo(v.key); }}
+                style={{ position: "absolute", top: 8, left: 8, zIndex: 2 }}
+              />
+              {coverSrc ? (
+                <>
+                  <img
+                    src={coverSrc}
+                    alt={v.title}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    draggable={false}
+                    style={{ width: "100%", aspectRatio: "16/9", objectFit: "cover", display: "block", userSelect: "none" }}
+                    title="点击选中；Shift+点击区间选；按住拖动可框选"
+                    onClick={(e) => handleVideoClick(v.key, e)}
+                    onError={() => setCoverFailures((s) => ({ ...s, [v.key]: (s[v.key] ?? 0) + 1 }))}
+                  />
+                  <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", color: "rgba(255,255,255,.9)", fontSize: 32, pointerEvents: "none" }}>
+                    <PlayCircleOutlined />
+                  </div>
+                </>
+              ) : (
+                <div
+                  title="点击选中；Shift+点击区间选；按住拖动可框选"
+                  onClick={(e) => handleVideoClick(v.key, e)}
+                  style={{ width: "100%", aspectRatio: "16/9", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4, color: "rgba(255,255,255,.45)", fontSize: 28, cursor: "pointer" }}
                 >
-                  <DeleteOutlined title="删除" style={{ color: "#fff", fontSize: 12, cursor: "pointer", opacity: 0.85 }} />
-                </Popconfirm>
-              ) : null}
+                  <PlayCircleOutlined />
+                  <span style={{ fontSize: 12 }}>暂无封面</span>
+                </div>
+              )}
+              <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, padding: "4px 8px", background: "linear-gradient(transparent, rgba(0,0,0,.8))", display: "flex", alignItems: "center", gap: 6 }}>
+                <Text ellipsis style={{ color: "#fff", fontSize: 12, flex: 1 }}>{v.title}</Text>
+                {v.cloud && <Tag style={{ margin: 0, fontSize: 10, lineHeight: "14px", padding: "0 4px" }} color="green">云存</Tag>}
+                {v.assetId ? (
+                  <Popconfirm
+                    title="移入回收站？"
+                    description="视频资产将进入回收站，可在回收站恢复或彻底删除。"
+                    okText="移入"
+                    cancelText="取消"
+                    onConfirm={() => void deleteVideos([v])}
+                  >
+                    <DeleteOutlined title="删除" style={{ color: "#fff", fontSize: 12, cursor: "pointer", opacity: 0.85 }} />
+                  </Popconfirm>
+                ) : null}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

@@ -1873,6 +1873,90 @@ def test_notes_batch_save_persists_detail_assets_and_lists_owned_assets(tmp_path
         app.dependency_overrides.pop(db_dependency, None)
 
 
+def test_crawl_raw_with_metrics_prefers_platform_raw_fields():
+    from backend.app.api.platforms.xhs import crawl
+
+    merged = crawl._raw_with_metrics(
+        {
+            "note_url": "https://www.xiaohongshu.com/explore/abc",
+            "cover_url": "https://example.test/normalized-cover.webp",
+            "image_urls": ["https://example.test/normalized-1.webp"],
+            "video_url": "https://example.test/normalized.mp4",
+            "type": "video",
+            "raw": {
+                "cover_url": "https://example.test/raw-cover.webp",
+                "image_urls": ["https://example.test/raw-1.webp"],
+                "type": "normal",
+            },
+        }
+    )
+
+    # raw 原值优先，不被归一化结果覆盖
+    assert merged["cover_url"] == "https://example.test/raw-cover.webp"
+    assert merged["image_urls"] == ["https://example.test/raw-1.webp"]
+    assert merged["type"] == "normal"
+    # raw 缺失的字段由归一化结果补齐
+    assert merged["video_url"] == "https://example.test/normalized.mp4"
+    assert merged["note_url"] == "https://www.xiaohongshu.com/explore/abc"
+
+
+def test_crawl_save_normalized_video_note_keeps_cover_image_asset(tmp_path, monkeypatch):
+    from backend.app.api.notes import _serialize_note
+    from backend.app.api.platforms.xhs import crawl
+    from backend.app.core.database import get_db
+    from backend.app.models import Note, NoteAsset, PlatformAccount
+
+    db_dependency, _access_token, account_id = _create_pc_account_with_cookie(tmp_path, "video-cover-owner")
+    monkeypatch.setattr(crawl, "_download_asset", lambda url, user_id, asset_type: None)
+    try:
+        db = next(app.dependency_overrides[get_db]())
+        try:
+            account = db.get(PlatformAccount, account_id)
+            saved = crawl._save_normalized_notes(
+                db,
+                account,
+                [
+                    {
+                        "note_id": "note-video-cover-001",
+                        "title": "视频笔记",
+                        "content": "",
+                        "cover_url": "https://example.test/video-cover.webp",
+                        "image_urls": [
+                            "https://example.test/video-cover.webp",
+                            "https://example.test/video-cover.webp",
+                        ],
+                        "video_url": "https://example.test/video.mp4",
+                        "raw": {"source": "detail"},
+                    }
+                ],
+                source="data_crawl",
+            )
+            assert len(saved) == 1
+            note = db.scalars(select(Note).where(Note.note_id == "note-video-cover-001")).one()
+            assets = db.scalars(
+                select(NoteAsset).where(NoteAsset.note_id == note.id).order_by(NoteAsset.id.asc())
+            ).all()
+            # 重复图片地址只落一条资产，且图片在前、视频在后
+            assert [(asset.asset_type, asset.url) for asset in assets] == [
+                ("image", "https://example.test/video-cover.webp"),
+                ("video", "https://example.test/video.mp4"),
+            ]
+            assert note.raw_json["cover_url"] == "https://example.test/video-cover.webp"
+            # raw_json 保留源数据原样，去重只作用于资产
+            assert note.raw_json["image_urls"] == [
+                "https://example.test/video-cover.webp",
+                "https://example.test/video-cover.webp",
+            ]
+            assert note.raw_json["video_url"] == "https://example.test/video.mp4"
+            serialized = _serialize_note(db, note, assets=list(assets))
+            assert serialized["cover_url"] == "https://example.test/video-cover.webp"
+            assert serialized["video_url"] == "https://example.test/video.mp4"
+        finally:
+            db.close()
+    finally:
+        app.dependency_overrides.pop(db_dependency, None)
+
+
 def test_notes_assets_reject_cross_user_note(tmp_path):
     db_dependency, owner_token, owner_account_id = _create_pc_account_with_cookie(tmp_path, "assets-owner")
     intruder_token = _register_and_get_access_token("assets-intruder")

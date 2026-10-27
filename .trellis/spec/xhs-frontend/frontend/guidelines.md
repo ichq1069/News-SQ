@@ -22,6 +22,14 @@
 - 跳转链接支持 `album:` 与 `note:` 前缀，解析/构建逻辑在 `mini-page-link-field.tsx`，小程序端对应 `xhs/miniprogram/utils/diy-page.js`。
 - 编辑器保存的配置必须能被小程序端 `normalizeComponent` 安全降级，缺少必填项时返回 null。
 
+## 内容库媒体封面
+
+- 视频库卡片用 `<img>` 展示封面，卡片内不放 `<video>`；封面顺序为笔记 `cover_url` → 首个图片资产 → `raw_json.cover_url` → `/api/notes/assets/video-thumb` 抽帧 → 「暂无封面」占位。
+- 图片与抽帧地址统一走 `src/lib/media.ts` 的 `thumbMediaUrl` / `videoThumbMediaUrl`，宽度取 `thumbWidth("cover")`，并带 `loading="lazy"`、`referrerPolicy="no-referrer"`。
+- `asset_urls[0]` 可能是视频地址；命中 `.mp4/.m3u8/.mov/.webm/.flv/.mkv` 时跳过图片缩略图直接抽帧，避免服务端拉取整个视频。
+- 回退用候选数组加失败计数，每个地址最多尝试一次；抽帧也失败后渲染占位，不再重试同一地址。
+- 卡片根节点保留 `data-ds-key` 与点击/Shift 区间选/框选逻辑；封面 `<img>` 设 `draggable={false}`，防止原生拖拽吞掉 `mousemove`。
+
 ## 时间展示
 
 - 所有用户可见时间统一走 `src/lib/datetime.ts`，默认展示北京时间（`Asia/Shanghai`）。
