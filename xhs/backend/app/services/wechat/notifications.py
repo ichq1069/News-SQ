@@ -760,9 +760,12 @@ def send_notification(
 
 
 def _notification_detail(row: WechatNotification) -> dict[str, Any]:
+    source = row.source or ("auto" if row.created_by is None else "manual")
     return {
         "id": row.id,
         "channel": row.channel,
+        "source": source,
+        "source_label": "自动通知" if source == "auto" else "手动通知",
         "account_id": row.account_id,
         "template_id": row.template_id,
         "title": row.title,
@@ -808,12 +811,15 @@ def list_notifications(
     db: Session,
     *,
     channel: str = "",
+    source: str = "",
     page: int = 1,
     page_size: int = 20,
 ) -> dict[str, Any]:
     statement = select(WechatNotification)
     if channel:
         statement = statement.where(WechatNotification.channel == channel)
+    if source in ("manual", "auto"):
+        statement = statement.where(WechatNotification.source == source)
     total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
     rows = db.scalars(
         statement.order_by(WechatNotification.id.desc()).offset((page - 1) * page_size).limit(page_size)

@@ -54,6 +54,18 @@ interface ApiService {
         @Query("stb_pushed") stbPushed: Boolean? = null,
     ): Page<WallAsset>
 
+    @GET("api/notes/private-assets")
+    suspend fun privateAssets(
+        @Query("page") page: Int = 1,
+        @Query("page_size") pageSize: Int = 60,
+    ): Page<PrivateAsset>
+
+    @POST("api/notes/assets/{assetId}/private")
+    suspend fun setAssetPrivate(
+        @Path("assetId") assetId: Long,
+        @Body body: AssetPrivateRequest,
+    ): AssetPrivateResponse
+
     @POST("api/notes/assets/batch-delete")
     suspend fun batchDeleteAssets(@Body body: BatchDeleteAssetsRequest): BatchDeleteAssetsResponse
 

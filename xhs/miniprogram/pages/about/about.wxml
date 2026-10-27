@@ -1,0 +1,27 @@
+<view class="about-page">
+  <view class="card">
+    <view class="title">相册小程序</view>
+    <view class="muted" style="margin-top: 8rpx;">版本 {{version}}</view>
+    <view class="paragraph">
+      本小程序用于展示已绑定的相册内容。进入相册需要完成当日解锁，解锁后可在原生页面浏览、预览与保存图片。
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="section">使用说明</view>
+    <view class="paragraph">1. 首页展示可访问的相册与自定义页面。</view>
+    <view class="paragraph">2. 未解锁的相册会进入广告解锁页，完整观看后即可打开。</view>
+    <view class="paragraph">3. 「我的」页面可查看收藏、最近访问、订阅提醒与隐私协议。</view>
+    <view class="paragraph">4. 部分页面由管理员设置访问权限，无权限时会显示提示。</view>
+  </view>
+
+  <view class="card">
+    <view class="section">隐私与反馈</view>
+    <view class="paragraph muted">
+      我们仅使用微信登录标识用于解锁校验与访问统计，不采集通讯录、位置等无关信息。
+    </view>
+    <button class="row-button" bindtap="openPrivacy">隐私保护指引</button>
+    <button class="row-button" open-type="contact">意见反馈</button>
+    <button class="row-button" bindtap="copyHomePath">复制首页路径</button>
+  </view>
+</view>

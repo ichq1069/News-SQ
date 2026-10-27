@@ -1,3 +1,5 @@
+import type { DraftBlock } from "../components/wechat/draft-blocks";
+
 export type PlatformId = "xhs" | "douyin" | "kuaishou" | "weibo" | "xianyu" | "taobao" | "ins" | "x";
 
 export type PlatformMeta = {
@@ -1420,6 +1422,41 @@ export type WechatMiniProgramUploadResult = {
   uploaded_at: string;
 };
 
+export type MiniPageComponent = {
+  id: string;
+  type: string;
+  props: Record<string, unknown>;
+};
+
+export type WechatMiniPageConfig = {
+  title?: string;
+  theme?: Record<string, string>;
+  components: MiniPageComponent[];
+};
+
+export type WechatMiniPageDoc = {
+  id: number;
+  account_id: number;
+  page_key: string;
+  title: string;
+  access_mode: "public" | "login" | "grant";
+  draft_config: WechatMiniPageConfig;
+  published_config: WechatMiniPageConfig;
+  published_version: number;
+  draft_updated_at?: string | null;
+  published_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type WechatMiniPageVersion = {
+  id: number;
+  version: number;
+  note: string;
+  created_by: number;
+  created_at?: string | null;
+};
+
 export type WechatMaterial = {
   id: number;
   account_id: number;
@@ -1443,13 +1480,15 @@ export type WechatDraftArticle = {
   need_open_comment: boolean;
   only_fans_can_comment: boolean;
   image_media_ids: string[];
+  image_urls?: string[];
+  blocks?: DraftBlock[];
 };
 
 export type WechatDraft = {
   id: number;
   account_id: number;
   media_id: string;
-  article_type: "news" | "newspic";
+  article_type: "news" | "newspic" | "single_multi";
   title: string;
   digest: string;
   article_count: number;
@@ -1496,6 +1535,8 @@ export type WechatKeyword = {
 export type WechatQrcode = {
   id: number;
   account_id: number;
+  account_name?: string;
+  account_type?: string;
   name: string;
   channel: string;
   scene_str: string;
@@ -1509,6 +1550,30 @@ export type WechatQrcode = {
   binding_id?: number | null;
   created_at?: string | null;
   updated_at?: string | null;
+};
+
+export type WechatQrcodeEvent = {
+  id: number;
+  event_type: "scan" | "subscribe" | string;
+  openid_masked: string;
+  created_at?: string | null;
+};
+
+export type WechatQrcodeStats = {
+  qrcode: WechatQrcode;
+  range: { date_from: string; date_to: string };
+  summary: {
+    scan_count: number;
+    subscribe_count: number;
+    unique_scanners: number;
+    conversion_rate: number;
+    range_scan: number;
+    range_subscribe: number;
+    range_unique: number;
+    range_conversion_rate: number;
+  };
+  trend: { date: string; scan: number; subscribe: number }[];
+  events: { total: number; page: number; page_size: number; items: WechatQrcodeEvent[] };
 };
 
 export type WechatSubscribeFieldDef = {
@@ -1563,6 +1628,8 @@ export type WechatNotificationDelivery = {
 export type WechatNotification = {
   id: number;
   channel: "official" | "mini";
+  source: "manual" | "auto";
+  source_label: string;
   account_id: number;
   template_id: string;
   title: string;
@@ -1661,6 +1728,19 @@ export type WechatMiniUnlock = {
   created_at?: string | null;
 };
 
+export type WechatMiniAd = {
+  id: number;
+  name: string;
+  kind: "rewarded" | "banner" | "grid" | "video";
+  kind_label: string;
+  ad_unit_id: string;
+  weight: number;
+  enabled: boolean;
+  remark: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
 export type WechatMessage = {
   id: number;
   account_id: number;
@@ -1682,6 +1762,7 @@ export type WechatPlatformImage = {
   note_title: string;
   author_name: string;
   url: string;
+  media_type?: "image" | "video";
   filename: string;
 };
 
@@ -1690,9 +1771,29 @@ export type WechatStbImage = {
   url: string;
   thumb: string;
   raw_url?: string;
+  media_type?: "image" | "video";
   filename: string;
   album_id: string;
   created_at?: string | number | null;
+};
+
+export type WechatMiniPageAccessUser = {
+  id: number;
+  subject: string;
+  unionid_bound: boolean;
+  login_count: number;
+  last_login_at?: string | null;
+  granted: boolean;
+};
+
+export type WechatMiniPageAccess = {
+  page_key: string;
+  mode: "public" | "login" | "grant";
+  total: number;
+  page: number;
+  page_size: number;
+  granted_user_ids: number[];
+  items: WechatMiniPageAccessUser[];
 };
 
 export type WechatAlbumBinding = {
@@ -1711,6 +1812,7 @@ export type WechatAlbumBinding = {
   code_ttl_seconds: number;
   session_ttl_seconds: number;
   in_wechat_browsing: boolean;
+  unlock_open_mode: "miniapp" | "browser";
   code_max_attempts: number;
   enabled: boolean;
   created_at?: string | null;

@@ -2,12 +2,18 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
+from backend.app.core.deps import get_current_user
+from backend.app.models import User, WechatMiniAd
 from backend.app.services.wechat import mini as mini_service
+from backend.app.services.wechat import mini_ads
+from backend.app.services.wechat import mini_assets
+from backend.app.services.wechat import mini_pages as mini_page_service
 from backend.app.services.wechat import notifications as notify_service
 from backend.app.services.wechat.errors import WechatError
 
@@ -29,6 +35,11 @@ class UnlockPayload(BaseModel):
     ad_unit_id: str = Field(default="", max_length=64)
 
 
+class ClickPayload(BaseModel):
+    binding_id: int = Field(ge=1)
+    nonce: str = Field(min_length=8, max_length=128)
+
+
 class SubscribeItem(BaseModel):
     template_id: str = Field(min_length=1, max_length=128)
     status: str = Field(pattern="^(accept|reject|ban)$")
@@ -37,6 +48,24 @@ class SubscribeItem(BaseModel):
 class SubscribePayload(BaseModel):
     items: list[SubscribeItem] = Field(default_factory=list)
     page: str = Field(default="", max_length=255)
+
+
+class AdPayload(BaseModel):
+    name: str = Field(default="", max_length=64)
+    ad_unit_id: str = Field(min_length=4, max_length=64)
+    kind: str = Field(default="rewarded", max_length=16)
+    weight: int = Field(default=10, ge=0, le=100000)
+    enabled: bool = True
+    remark: str = Field(default="", max_length=255)
+
+
+class AdUpdatePayload(BaseModel):
+    name: str | None = Field(default=None, max_length=64)
+    ad_unit_id: str | None = Field(default=None, min_length=4, max_length=64)
+    kind: str | None = Field(default=None, max_length=16)
+    weight: int | None = Field(default=None, ge=0, le=100000)
+    enabled: bool | None = None
+    remark: str | None = Field(default=None, max_length=255)
 
 
 def _fail(exc: WechatError) -> HTTPException:
@@ -83,12 +112,64 @@ def config(app_id: str = "", db: Session = Depends(get_db)) -> dict[str, Any]:
         for item in notify_service.list_templates(db, channel="mini", account_id=0)
         if item.get("enabled") and item["template_id"] in primary_ids
     ]
+    units = mini_service.ad_units(db, "rewarded")
     return {
         "enabled": mini_service.enabled(db, app_id),
         "app_id": mini_service.appid(db, app_id),
-        "ad_unit_id": mini_service.ad_unit_id(),
+        "ad_unit_id": (units[0]["ad_unit_id"] if units else mini_service.ad_unit_id()),
+        "ad_units": units,
         "subscribe_templates": templates,
     }
+
+
+@router.get("/page")
+def page_config(
+    page_key: str = "home",
+    app_id: str = "",
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = mini_service.read_session(token) if token else None
+    try:
+        return mini_page_service.public_config(db, app_id=app_id, page_key=page_key, session=session)
+    except mini_page_service.PageAccessDenied as exc:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "page_forbidden", "mode": exc.mode, "message": exc.message},
+        ) from exc
+
+
+@router.get("/page/access")
+def page_access(
+    page_key: str = "home",
+    app_id: str = "",
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = mini_service.read_session(token) if token else None
+    try:
+        key = mini_page_service._page_key(page_key)
+    except ValueError:
+        key = "home"
+    account = mini_service.resolve_account(db, app_id)
+    if account is None:
+        return {"page_key": key, "allowed": True, "mode": "public", "reason": ""}
+    return {"page_key": key, **mini_page_service.access_state(db, account.id, key, session)}
+
+
+@router.get("/assets/{account_id}/{file_name}")
+def public_asset(account_id: int, file_name: str):
+    try:
+        path = mini_assets.asset_path(account_id, file_name)
+    except mini_assets.AssetError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    suffix = path.suffix.lower()
+    media_type = "image/jpeg" if suffix in (".jpg", ".jpeg") else f"image/{suffix.lstrip('.')}"
+    return FileResponse(
+        path,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 @router.post("/login")
@@ -109,6 +190,27 @@ def login(payload: LoginPayload, request: Request, db: Session = Depends(get_db)
 def albums(token: str = Depends(_mini_token), db: Session = Depends(get_db)):
     session = _session(token, db)
     return {"albums": mini_service.list_albums(db, session)}
+
+
+@router.get("/albums/{binding_id}/images")
+def album_images(
+    binding_id: int,
+    page: int = 1,
+    page_size: int = 40,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.list_album_images(
+            db,
+            session,
+            binding_id,
+            page=max(1, page),
+            page_size=min(100, max(1, page_size)),
+        )
+    except WechatError as exc:
+        raise _fail(exc)
 
 
 @router.get("/status")
@@ -148,6 +250,27 @@ def create_nonce(
         raise _fail(exc)
 
 
+@router.post("/unlock/click")
+def mark_click(
+    payload: ClickPayload,
+    request: Request,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    session = _session(token, db)
+    try:
+        return mini_service.mark_ad_click(
+            db,
+            session,
+            payload.binding_id,
+            payload.nonce,
+            ip=_ip(request),
+            user_agent=request.headers.get("user-agent", ""),
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
 @router.post("/unlock")
 def unlock(
     payload: UnlockPayload,
@@ -178,3 +301,75 @@ def access(
         return mini_service.access(db, session, binding_id)
     except WechatError as exc:
         raise _fail(exc)
+
+
+@router.get("/notes/{note_id}")
+def note_detail(
+    note_id: int,
+    app_id: str = "",
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.note_detail(db, session, note_id, app_id=app_id)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+def _admin(user: User) -> None:
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="仅管理员可管理广告位")
+
+
+@router.get("/ads")
+def list_ads(
+    kind: str = "",
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _admin(current_user)
+    return {"items": mini_ads.list_ads(db, kind=kind)}
+
+
+@router.post("/ads")
+def create_ad(
+    payload: AdPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _admin(current_user)
+    try:
+        return mini_ads.create_ad(db, **payload.model_dump())
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.put("/ads/{ad_id}")
+def update_ad(
+    ad_id: int,
+    payload: AdUpdatePayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _admin(current_user)
+    row = db.get(WechatMiniAd, ad_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="广告位不存在")
+    try:
+        return mini_ads.update_ad(db, row, **payload.model_dump(exclude_unset=True))
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.delete("/ads/{ad_id}")
+def delete_ad(
+    ad_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    _admin(current_user)
+    row = db.get(WechatMiniAd, ad_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="广告位不存在")
+    return mini_ads.disable_ad(db, row)

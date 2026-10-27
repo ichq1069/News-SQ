@@ -87,6 +87,8 @@ class WechatDraftArticle(Base):
     need_open_comment: Mapped[bool] = mapped_column(Boolean, default=False)
     only_fans_can_comment: Mapped[bool] = mapped_column(Boolean, default=False)
     image_media_ids: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    image_urls: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    blocks_json: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
 
 
 class WechatPublishRecord(Base):
@@ -169,3 +171,17 @@ class WechatQrcode(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
+
+
+class WechatQrcodeEvent(Base):
+    __tablename__ = "wechat_qrcode_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("wechat_accounts.id"), index=True)
+    qrcode_id: Mapped[int] = mapped_column(ForeignKey("wechat_qrcodes.id"), index=True)
+    openid_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
+    openid_masked: Mapped[str] = mapped_column(String(32), default="")
+    event_type: Mapped[str] = mapped_column(String(16), default="scan", index=True)
+    source_message_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, unique=True, index=True)
+    raw_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, index=True)

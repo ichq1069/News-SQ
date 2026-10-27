@@ -58,6 +58,15 @@ class QuickSaveRepository(
 
     suspend fun stbAlbums(): List<StbAlbum> = api.stbAlbums().albums
 
+    suspend fun privateAssets(page: Int = 1, pageSize: Int = 60): Page<PrivateAsset> =
+        api.privateAssets(page = page, pageSize = pageSize)
+
+    suspend fun setAssetPrivate(assetId: Long, private: Boolean): AssetPrivateResponse {
+        val response = api.setAssetPrivate(assetId, AssetPrivateRequest(private))
+        notesRevision.update { it + 1 }
+        return response
+    }
+
     suspend fun pushAssetsToStb(
         items: List<WallAsset>,
         albumName: String = "",

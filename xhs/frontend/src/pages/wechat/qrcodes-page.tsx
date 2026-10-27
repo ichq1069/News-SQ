@@ -1,6 +1,7 @@
 import { Button, Card, Form, Input, Modal, Select, Space, Switch, Table, Tag, Typography, message } from "antd";
-import { CopyOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import { useEffect, useState } from "react";
+import { CopyOutlined, LineChartOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import {
   createWechatQrcode,
@@ -25,6 +26,7 @@ type QrcodeForm = {
 };
 
 export function WechatQrcodesPage() {
+  const navigate = useNavigate();
   const [accounts, setAccounts] = useState<WechatAccount[]>([]);
   const [accountId, setAccountId] = useState<number>();
   const [items, setItems] = useState<WechatQrcode[]>([]);
@@ -33,6 +35,7 @@ export function WechatQrcodesPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<WechatQrcode | null>(null);
   const [form] = Form.useForm<QrcodeForm>();
+  const accountMap = useMemo(() => new Map(accounts.map((item) => [item.id, item])), [accounts]);
 
   const load = async (nextAccountId = accountId) => {
     setLoading(true);
@@ -58,12 +61,7 @@ export function WechatQrcodesPage() {
     void fetchWechatAccounts().then(({ items }) => {
       const data = { items: items.filter((item) => item.enabled) };
       setAccounts(data.items);
-      const first = data.items.find((item) => item.enabled)?.id || data.items[0]?.id;
-      if (first) {
-        setAccountId(first);
-        void load(first);
-        void loadBindings(first);
-      }
+      void load(undefined);
     });
   }, []);
 
@@ -81,6 +79,7 @@ export function WechatQrcodesPage() {
 
   const openEdit = (record: WechatQrcode) => {
     setEditing(record);
+    void loadBindings(record.account_id);
     form.setFieldsValue({
       account_id: record.account_id,
       name: record.name,
@@ -132,7 +131,8 @@ export function WechatQrcodesPage() {
         <Space wrap>
           <Select
             style={{ width: 240 }}
-            placeholder="选择公众号"
+            allowClear
+            placeholder="全部公众号"
             value={accountId}
             onChange={(value) => { setAccountId(value); void load(value); void loadBindings(value); }}
             options={accounts.map((item) => ({ value: item.id, label: item.name || item.app_id }))}
@@ -163,6 +163,17 @@ export function WechatQrcodesPage() {
                 : <Text type="secondary">-</Text>,
             },
             { title: "渠道名称", dataIndex: "name", render: (value: string, row) => <Space direction="vertical" size={0}><Text strong>{value || row.channel}</Text><Text type="secondary" style={{ fontSize: 12 }}>{row.channel}</Text></Space> },
+            {
+              title: "来源公众号",
+              dataIndex: "account_name",
+              width: 150,
+              render: (value: string, row) => (
+                <Space direction="vertical" size={0}>
+                  <Text>{value || accountMap.get(row.account_id)?.name || "-"}</Text>
+                  <Text type="secondary" style={{ fontSize: 12 }}>{accountMap.get(row.account_id)?.account_type || row.account_type || ""}</Text>
+                </Space>
+              ),
+            },
             { title: "新增关注", dataIndex: "subscribe_count", width: 100, render: (value: number) => <Text strong>{value}</Text> },
             { title: "扫码次数", dataIndex: "scan_count", width: 100 },
             { title: "绑定相册", dataIndex: "binding_id", width: 110, render: (value: number | null | undefined, row) => {
@@ -174,9 +185,10 @@ export function WechatQrcodesPage() {
             {
               title: "操作",
               key: "actions",
-              width: 280,
+              width: 330,
               render: (_, row) => (
                 <Space>
+                  <Button size="small" icon={<LineChartOutlined />} onClick={() => navigate(`/wechat/qrcodes/${row.id}/stats`)}>统计</Button>
                   <Button size="small" onClick={() => {
                     Modal.confirm({
                       title: "重建二维码",

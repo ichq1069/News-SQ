@@ -188,11 +188,12 @@ Entries discovered by the Agent during task execution should follow this format:
 
 
 [Project Knowledge Entry]
-- Date: 2026-10-21
+- Date: 2026-10-24
 - Context: Discovered by Agent while 构建速存 Android APK
 - Category: Build Methods
 - Instructions:
-  - 安卓构建：`cd /workspace/xhs/android && ./gradlew :app:assembleDebug --no-daemon`；Gradle 在构建结束时自动递增 `version.properties`，APK 内使用的是递增前的 versionName/versionCode（例：文件 1.0.13/14 时产出 APK 为 1.0.12/13），导出命名以 aapt2 读到的为准
+  - 安卓构建：`cd /workspace/xhs/android && ./gradlew :app:assembleDebug --no-daemon`；Gradle 在配置阶段读取 `version.properties`，`preBuild` 的 `bumpVersion` 在读取之后执行，所以 APK 内是递增前的版本（例：文件 1.0.13/14 时产出 APK 为 1.0.12/13）
+  - 需要 APK 版本与 `version.properties` 一致时：先手动把文件改成目标版本，再执行 `./gradlew :app:assembleDebug -x bumpVersion --no-daemon`，最后用 `/opt/android-sdk/build-tools/35.0.0/aapt dump badging app/build/outputs/apk/debug/app-debug.apk | head -2` 校验 versionCode/versionName，导出命名以 aapt 读到的为准
 
 [Project Knowledge Entry]
 - Date: 2026-10-21
@@ -200,7 +201,7 @@ Entries discovered by the Agent during task execution should follow this format:
 - Category: Build Methods / Operations & Deployment
 - Instructions:
   - STB 前端 `cd /workspace/view && pnpm run typecheck`（vue-tsc）与 `pnpm run build` 均可用；构建产物直接写入 `../server/public`
-  - STB 容器只 bind 了 `.env` 与 uploads 卷，改 `server/src` 或 `server/public` 后必须 `docker cp /opt/stb/server/src/. stb-app-1:/app/server/src/`（public 同理）再 `docker restart stb-app-1`，仅 rsync 到宿主机不会生效
+  - STB 容器 bind 了 `/opt/stb/server/src`、`/opt/stb/server/public`、`.env` 与 uploads 卷；改源码后 rsync 到宿主机即生效，Node 无热重载需 `docker restart stb-app-1`（2026-10-24 用 `docker inspect` 复核）
   - 容器内跑一次性 mongoose 脚本需 `docker exec -w /app/server -e NODE_PATH=/app/server/node_modules`，否则从 /tmp 加载不到 mongoose
 
 [Project Knowledge Entry]
@@ -210,5 +211,90 @@ Entries discovered by the Agent during task execution should follow this format:
 - Instructions:
   - SQ 调 STB 管理接口走 `backend/app/api/stb_admin.py`（`/api/stb-admin/*`，`get_current_admin` 保护），STB 侧 `middleware/auth.js` 接受 `X-STB-Service-Token`，仅对 `/api/admin/*` 与 `/api/auth/albums/*/tourist-uploads/*` 生效
   - STB 服务令牌写在 `/opt/stb/server/.env` 的 `STB_SERVICE_TOKEN`，由容器内 dotenv 加载；SQ 侧因 `/etc/systemd/system/xhs-all-in-one.service.d` 目录为 immutable 无法新增 drop-in，改用 `/opt/xhs/.stb_service_token`（600）并由 `STB_SERVICE_TOKEN_FILE` 读取
-  - 修改 STB `.env` 后必须 `docker restart stb-app-1` 才加载新令牌；改 `auth.js` 仍走 rsync → `docker cp` → restart
+  - 修改 STB `.env` 后必须 `docker restart stb-app-1` 才加载新令牌；改 `auth.js` 只需 rsync + restart
+
+[Project Knowledge Entry]
+- Date: 2026-10-24
+- Context: Discovered by Agent while 部署公众号相册专属链接（SQ + STB 双端）
+- Category: Operations & Deployment / Environment Configuration
+- Instructions:
+  - SQ systemd drop-in 目录与已有 conf 均为 immutable；新增/修改配置需 `chattr -i` 目录与文件，编辑后 `chattr +i` 还原，否则 `sed -i` 报临时文件 `Operation not permitted`
+  - 相册链接双端共享变量：`ALBUM_LINK_SECRET`（必须一致）、`SQ_INTERNAL_TOKEN`；SQ 侧另有 `SQ_PUBLIC_BASE=https://xhs-down.wo58.cn`，STB 侧 `SQ_INTERNAL_BASE=http://172.19.0.1:18000`（stb_app-network 网关，SQ 监听 0.0.0.0:18000）
+  - 改 STB `.env` 后 `cd /opt/stb && docker compose up -d app` 会重建容器并加载新变量；仅 restart 不会重读 env_file
+  - 部署后冒烟：`POST /api/public/albums/:albumId/session` 返回 200/410/403 即路由生效；重复交换应 410；事件会回写 `wechat_album_link_events`，按日 PV 写 Mongo `albumlinkviews`
+  - 线上公开域名：SQ `https://xhs-down.wo58.cn`（含 `sqzh.wo58.cn`），STB `https://stb.wo58.cn`；health `{"status":"ok","service":"sq-hub"}`
   - SQ 后台菜单新增 `?tab=albums`（`pages/admin/stb-albums-page.tsx`），内含相册列表、审核队列、重复上传三块，数据经 `/api/stb-admin/*` 原生调用
+
+[Project Knowledge Entry]
+- Date: 2026-10-22
+- Context: Discovered by Agent while 排查 stb/xhs-down 间歇性登录超时
+- Category: Troubleshooting & Debugging / Operations & Deployment
+- Instructions:
+  - `stb.wo58.cn` 与 `xhs-down.wo58.cn` 走 Cloudflare，DNS 同时返回 `104.21.21.124` 与 `172.67.198.157`；当前网络路径下 `172.67.0.0/16` 的 443 不可达，命中该 IP 的请求会 10-20 秒超时，导致页面/接口间歇失败
+  - 排查命令：`curl --resolve <域名>:443:<CF IP> https://<域名>/cdn-cgi/trace`，逐 IP 验证；可达的 `104.21.21.124` 正常 1-2 秒
+  - 源站直连健康正常（`curl --resolve <域名>:443:161.97.156.14`），问题在 Cloudflare 边缘 IP 可达性；Cloudflare Origin 证书安装不能解决该问题
+  - 源站 nginx 仅监听 IPv4（`ss -ltn | grep :443` 只有 `0.0.0.0:443`），Cloudflare 回源若走 IPv6 会先超时再回退
+
+[Project Knowledge Entry]
+- Date: 2026-10-22
+- Context: Discovered by Agent while 修复 mpic.dhso.top 相册域名无法访问
+- Category: Troubleshooting & Debugging / Operations & Deployment
+- Instructions:
+  - 相册域名访问 `https://mpic.dhso.top/<domainSlug>` 时，前端会请求 `/api/public/albums/by-domain?domain=mpic.dhso.top&slug=<slug>`；返回“该域名未绑定相册”说明容器内 `routes/public.js` 仍是旧的 `customDomain` 逻辑
+  - `/opt/stb/server/src` 与容器 `/app/server/src` 可能长期不一致；用 `find . -name '*.js'` 逐文件 md5 对比宿主机与 `docker exec stb-app-1 md5sum`，再对差异文件 `docker cp` 并重启
+  - 相册域名功能涉及文件：`models/Album.js`（`domainSlug`）、`routes/public.js`（按 albumDomain+slug 查询）、`routes/admin.js`、`routes/images.js`、`middleware/auth.js`、`models/Notification.js`、`models/DuplicateUpload.js`、`utils/reviewNotify.js`
+
+[Project Knowledge Entry]
+- Date: 2026-10-23
+- Context: Discovered by Agent while 修复 mpic.dhso.top/pic 一直加载、SQ 相册报“需要登录”
+- Category: Troubleshooting & Debugging / Operations & Deployment
+- Instructions:
+  - `docker compose up -d app` 会用镜像内旧 `public/` 和 `src/` 覆盖容器，导致此前 `docker cp` 的补丁全部回滚；前端 hash 与 CDN 缓存的 index.html 不匹配时表现为整站停在启动页
+  - 现 `/opt/stb/docker-compose.yml` 已给 app 加 `env_file: ./server/.env`、bind mount `./server/src` 与 `./server/public`；以后改代码/产物只需同步宿主机目录并 `docker restart stb-app-1`，不要再依赖 `docker cp`
+  - compose 的 `environment` 显式列表不会自动带 `.env` 全部变量；此前 `STB_SERVICE_TOKEN` 缺失，SQ 调 STB 管理接口返回 401“请先登录”，即用户看到的“需要登录”
+  - Express 对缺失的 `/assets/*` 不再回退 index.html（改为 404），且任意旧 `index-<hash>.js` 会回退到当前入口 JS，避免 CDN 缓存旧 HTML 后白屏
+  - `mpic.dhso.top` 走腾讯 EdgeOne（返回头 `eo-cache-status`），会把缺失资源的 HTML 回退长期负缓存；源站修复后仍需在 EdgeOne 控制台刷新 `/pic` 与 `/assets/*`，或临时用 `?v=<版本>` 绕过
+
+[Project Knowledge Entry]
+- Date: 2026-10-23
+- Context: Discovered by Agent while 优化 xhs-down 握手与连接复用
+- Category: Operations & Deployment / Environment Configuration
+- Instructions:
+  - 业务链路优先 TLS1.3（nginx 已启用 TLSv1.2/1.3，移除 1.0/1.1；会话缓存 50m、超时 1d、keepalive 300s）
+  - 客户端到 xhs-down 冷启动握手耗时来自跨境 RTT，需靠 CDN/EdgeOne 就近接入；服务端已保证 TLS1.3 与连接复用
+  - Android 端 API/鉴权/图片共用 `ApiFactory.connectionPool`（8 连接/10 分钟，ping 60s）；后端远程缩略图用线程级 `requests.Session` 复用连接
+
+[Project Knowledge Entry]
+- Date: 2026-10-23
+- Context: Discovered by Agent while 分析 EdgeOne 国内/国际双站与域名解析
+- Category: Operations & Deployment / Troubleshooting & Debugging
+- Instructions:
+  - 当前 `stb.wo58.cn`、`xhs-down.wo58.cn` 已 CNAME 到 `*.eo.dnse5.com`，解析为 EdgeOne 国际站 `43.174.246.39/43.174.247.39`；`mpic.dhso.top` 走 EdgeOne 中国站 `*.eo.dnse2.com`（150.x/27.x/1.194.x/144.7.x）；`wo58.cn` 根域仍在 Cloudflare
+  - 中国站套餐绑定 `dhso.top`，国际站免费套餐绑定 `wo58.cn`；同一主机名只能绑定一个站点，国内加速需给 `dhso.top` 增加子域（如 `xhs-down.dhso.top`）并回源同源站
+  - EdgeOne 已对缩略图响应 `eo-cache-status: HIT`、`Cache-Control: immutable`；边缘函数无法替代源站图片缩放（V8、200ms CPU、无 sharp）
+
+[Project Knowledge Entry]
+- Date: 2026-10-23
+- Context: Discovered by Agent while 配置 EdgeOne 中国站与国际站双线
+- Category: Operations & Deployment / Environment Configuration
+- Instructions:
+  - EdgeOne 中国账号：`dhso.top` 站点 `zone-3p0azsbc858q`（DNSPod 接入），已绑定 `mpic/fk/mt/my/xhs-down/stb.dhso.top`；新域名回源 `161.97.156.14:80`、HostHeader 为自身域名、免费证书自动签发
+  - EdgeOne 国际账号：`wo58.cn` 站点 `zone-3lwi4c685590`（partial/CNAME），已绑定 `stb/xhs-down/pic/sqzh.wo58.cn`，CNAME 到 `*.eo.dnse5.com`
+  - Cloudflare `wo58.cn`：EdgeOne 记录保持 DNS only（灰云），不能开橙云代理，否则回源链路变成 Cloudflare→EdgeOne
+  - DNSPod `dhso.top`：国内子域 CNAME 到 `<name>.dhso.top.eo.dnse2.com`，TTL 600
+  - 实测同一环境 TLS 握手：中国站约 0.1s，国际站 0.6-0.9s；缩略图中国站二次请求 `eo-cache-status: HIT` 约 80ms
+  - `tccli teo` 参数用大写 `--Limit`；中国站 endpoint `teo.tencentcloudapi.com`，国际站 `teo.intl.tencentcloudapi.com`；云凭据仅存 `/root/.config/edgeone/credentials.env`（0600），禁止写入仓库
+  - `xhs` 目录已经是主仓库源码级集成（同仓库 524 个文件），构建与部署仍按 STB、SQ 两套流程独立执行
+  - 统一入口 `deploy/one-click.sh`：默认增量发布（构建 STB/SQ 前端 → rsync → 重启 `stb-app-1` 与 `xhs-all-in-one` → 健康检查）；`--mode fresh` 生成 `/opt/stb-sq` 下的 compose、Caddyfile、随机密钥并创建两端管理员，`DRY_RUN=1` 只生成文件；SQ 后端同步必须 `--exclude storage`，避免删掉媒体卷内容
+
+[Project Knowledge Entry]
+- Date: 2026-10-23
+- Context: Discovered by Agent while 上线公众号独立管理模块
+- Category: Operations & Deployment / Troubleshooting & Debugging
+- Instructions:
+  - 公众号独立模块前端路由 `/wechat/*` 走 `WechatAppShell`，与主 `AppShell` 解耦；入口只保留 `/platform-select` 卡片
+  - 微信新表（callback/keywords/messages 等）依赖启动时 `_ensure_wechat_tables` 的 `create_all(checkfirst=True)`，不走 alembic
+  - STB 图片在微信选图器中经 `/api/files/remote-image` 签名代理展示；代理白名单需包含 `STB_BASE_URL`、`R2_PUBLIC_URL`、`R2_DOWN_BASE` 的 host，且前端导入时用 `raw_url`（代理 URL 仅用于预览）
+  - 公众号真实回调和群发需要已认证服务号凭据；本地/线上无凭据时只能验证空列表、选图器与回调配置表单
+  - 渠道二维码用永久 `QR_STR_SCENE`，`subscribe` 的 `EventKey=qrscene_<scene>`、`SCAN` 的 `EventKey=<scene>`；回调处理时统一剥前缀并按渠道累加关注/扫码数
+  - 远程图片导入必须做 SSRF 防护（解析全部 A/AAAA，拒绝私网/环回/链路本地）并限制 10MB，已支持 `STB_BASE_URL`、`R2_PUBLIC_URL`、`R2_DOWN_BASE` 的签名代理展示

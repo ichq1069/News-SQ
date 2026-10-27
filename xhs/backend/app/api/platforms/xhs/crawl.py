@@ -217,13 +217,14 @@ def _save_normalized_notes(
         for stale in stale_assets:
             reaper_reap_asset(db, stale, remove_row=True)
         db.flush()
-        for url in _image_urls(normalized):
-            local_name = _download_asset(url, account.user_id, "image")
-            db.add(NoteAsset(note_id=note.id, asset_type="image", url=url, local_path=local_name or ""))
         video_url = _video_url(normalized)
         if video_url:
             local_name = _download_asset(video_url, account.user_id, "video")
             db.add(NoteAsset(note_id=note.id, asset_type="video", url=video_url, local_path=local_name or ""))
+        else:
+            for url in _image_urls(normalized):
+                local_name = _download_asset(url, account.user_id, "image")
+                db.add(NoteAsset(note_id=note.id, asset_type="image", url=url, local_path=local_name or ""))
         saved.append(note)
 
     db.commit()

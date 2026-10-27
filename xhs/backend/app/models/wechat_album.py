@@ -33,6 +33,7 @@ class WechatAlbumBinding(Base):
     code_ttl_seconds: Mapped[int] = mapped_column(Integer, default=600)
     session_ttl_seconds: Mapped[int] = mapped_column(Integer, default=7200)
     in_wechat_browsing: Mapped[bool] = mapped_column(Boolean, default=True)
+    unlock_open_mode: Mapped[str] = mapped_column(String(16), default="miniapp")
     code_max_attempts: Mapped[int] = mapped_column(Integer, default=5)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)

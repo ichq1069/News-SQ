@@ -1,0 +1,50 @@
+<view class="album-page">
+  <view wx:if="{{loading}}" class="muted" style="padding: 48rpx;">加载中...</view>
+
+  <view wx:elif="{{error}}" class="card">
+    <view class="error">{{error}}</view>
+    <button class="button-primary" bindtap="goUnlock">去解锁</button>
+  </view>
+
+  <block wx:else>
+    <view class="head">
+      <view>
+        <view class="name">{{albumName || '相册'}}</view>
+        <view class="muted" style="margin-top: 8rpx;">{{total}} 张 · 点击查看大图 · 长按保存</view>
+      </view>
+      <button class="fav" bindtap="toggleFavorite">{{favorite ? '已收藏' : '收藏'}}</button>
+    </view>
+
+    <view wx:if="{{images.length === 0}}" class="card">
+      <view class="muted">相册暂无可展示的图片</view>
+    </view>
+
+    <view wx:else class="masonry">
+      <view class="column">
+        <image
+          wx:for="{{left}}"
+          wx:key="id"
+          class="photo"
+          src="{{item.thumb || item.url}}"
+          mode="widthFix"
+          data-url="{{item.url}}"
+          bindtap="preview"
+        />
+      </view>
+      <view class="column">
+        <image
+          wx:for="{{right}}"
+          wx:key="id"
+          class="photo"
+          src="{{item.thumb || item.url}}"
+          mode="widthFix"
+          data-url="{{item.url}}"
+          bindtap="preview"
+        />
+      </view>
+    </view>
+
+    <view wx:if="{{loadingMore}}" class="muted footer">加载更多...</view>
+    <view wx:elif="{{!hasMore && images.length}}" class="muted footer">已经到底了</view>
+  </block>
+</view>

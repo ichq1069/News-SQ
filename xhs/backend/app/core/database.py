@@ -117,6 +117,9 @@ def _ensure_optional_columns(bind) -> None:
         if "is_primary" not in columns:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_subscribe_templates ADD COLUMN is_primary TINYINT(1) NOT NULL DEFAULT 0"))
+        if "source" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_subscribe_templates ADD COLUMN source VARCHAR(16) NOT NULL DEFAULT 'manual'"))
 
     if "wechat_qrcodes" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_qrcodes")}
@@ -131,6 +134,42 @@ def _ensure_optional_columns(bind) -> None:
                 conn.execute(text("ALTER TABLE wechat_album_links ADD COLUMN code_prev_hash VARCHAR(64) NOT NULL DEFAULT ''"))
             if "code_prev_expires_at" not in columns:
                 conn.execute(text("ALTER TABLE wechat_album_links ADD COLUMN code_prev_expires_at DATETIME NULL"))
+
+    if "wechat_draft_articles" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_draft_articles")}
+        with bind.begin() as conn:
+            if "image_urls" not in columns:
+                conn.execute(text("ALTER TABLE wechat_draft_articles ADD COLUMN image_urls JSON NULL"))
+            if "blocks_json" not in columns:
+                conn.execute(text("ALTER TABLE wechat_draft_articles ADD COLUMN blocks_json JSON NULL"))
+
+    if "wechat_album_bindings" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_album_bindings")}
+        if "unlock_open_mode" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN unlock_open_mode VARCHAR(16) NOT NULL DEFAULT 'miniapp'"))
+
+    if "wechat_mini_pages" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_mini_pages")}
+        if "access_mode" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_mini_pages ADD COLUMN access_mode VARCHAR(16) NOT NULL DEFAULT 'public'"))
+
+    if "wechat_notifications" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_notifications")}
+        if "source" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_notifications ADD COLUMN source VARCHAR(16) NOT NULL DEFAULT 'manual'"))
+
+    if "wechat_mini_nonces" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_mini_nonces")}
+        with bind.begin() as conn:
+            if "clicked_at" not in columns:
+                conn.execute(text("ALTER TABLE wechat_mini_nonces ADD COLUMN clicked_at DATETIME NULL"))
+            if "click_ip_hash" not in columns:
+                conn.execute(text("ALTER TABLE wechat_mini_nonces ADD COLUMN click_ip_hash VARCHAR(64) NOT NULL DEFAULT ''"))
+            if "click_ua_hash" not in columns:
+                conn.execute(text("ALTER TABLE wechat_mini_nonces ADD COLUMN click_ua_hash VARCHAR(64) NOT NULL DEFAULT ''"))
 
 
 def _bootstrap_admin(bind) -> None:

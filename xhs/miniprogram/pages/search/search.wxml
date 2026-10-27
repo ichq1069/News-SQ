@@ -1,0 +1,35 @@
+<view class="search-page">
+  <view class="search-bar">
+    <input
+      class="search-input"
+      value="{{keyword}}"
+      placeholder="搜索相册名称或公众号"
+      confirm-type="search"
+      bindinput="onInput"
+    />
+  </view>
+
+  <view wx:if="{{loading}}" class="muted" style="padding: 48rpx;">加载中...</view>
+
+  <view wx:elif="{{error}}" class="card">
+    <view class="error">{{error}}</view>
+    <button class="button-primary" bindtap="load">重试</button>
+  </view>
+
+  <view wx:elif="{{results.length === 0}}" class="card">
+    <view class="muted">没有匹配的相册</view>
+  </view>
+
+  <view
+    wx:for="{{results}}"
+    wx:key="id"
+    class="card"
+    data-item="{{item}}"
+    bindtap="openAlbum"
+  >
+    <view class="name">{{item.album_name || '未命名相册'}}</view>
+    <view class="muted" style="margin-top: 8rpx;">
+      {{item.account_name}} · {{item.unlocked ? '今日已解锁' : '观看广告解锁'}}
+    </view>
+  </view>
+</view>

@@ -137,7 +137,14 @@ def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *,
         if event in ("subscribe", "scan"):
             from backend.app.services.wechat.qrcodes import handle_scan_event
 
-            _, content = handle_scan_event(db, account, event=event, event_key=message.content, openid=message.openid)
+            _, content = handle_scan_event(
+                db,
+                account,
+                event=event,
+                event_key=message.content,
+                openid=message.openid,
+                message_id=message.id,
+            )
             return message, None, _build_event_reply(account, message, data, content)
         return message, None, ""
     if message.msg_type != "text":
@@ -199,6 +206,8 @@ def list_messages(
     account_ids: Optional[list[int]] = None,
     keyword: str = "",
     direction: str = "",
+    msg_type: str = "",
+    event: str = "",
     page: int = 1,
     page_size: int = 30,
 ) -> dict[str, Any]:
@@ -211,6 +220,10 @@ def list_messages(
         statement = statement.where(WechatMessage.account_id == account_id)
     if direction:
         statement = statement.where(WechatMessage.direction == direction)
+    if msg_type:
+        statement = statement.where(WechatMessage.msg_type.ilike(msg_type))
+    if event:
+        statement = statement.where(WechatMessage.event.ilike(event))
     if keyword.strip():
         pattern = f"%{keyword.strip()}%"
         statement = statement.where(
@@ -218,6 +231,7 @@ def list_messages(
                 WechatMessage.content.ilike(pattern),
                 WechatMessage.openid.ilike(pattern),
                 WechatMessage.event.ilike(pattern),
+                WechatMessage.msg_type.ilike(pattern),
             )
         )
     total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0

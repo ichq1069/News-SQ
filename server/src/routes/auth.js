@@ -867,6 +867,12 @@ const reviewTouristUpload = async (req, res, action) => {
     }
     const uploaderEmail = image.uploaderEmail
     image.status = action === 'approve' ? 'approved' : 'rejected'
+    if (action === 'approve' && (image.reviewSource || image.uploaderEmail)) {
+      // 游客/非相册主投递按推送相册时间参与默认排序，EXIF 旧日期不参与
+      const pushTime = image.createdAt || new Date()
+      image.capturedAt = pushTime
+      image.date = pushTime
+    }
     await image.save()
     // 审核留痕
     await TouristUploadAudit.create({

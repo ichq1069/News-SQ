@@ -1,0 +1,103 @@
+<view class="mine-page">
+  <view wx:if="{{loading}}" class="muted" style="padding: 48rpx;">加载中...</view>
+
+  <view wx:elif="{{error}}" class="card">
+    <view class="error">{{error}}</view>
+    <button class="button-primary" bindtap="load">重试</button>
+  </view>
+
+  <block wx:else>
+    <view class="card profile">
+      <view class="avatar">微</view>
+      <view>
+        <view class="title">微信用户</view>
+        <view class="muted" style="margin-top: 8rpx;">
+          {{unionidBound ? '已关联公众号' : '仅小程序登录'}}
+        </view>
+      </view>
+    </view>
+
+    <view class="stats">
+      <view class="stat">
+        <view class="num">{{albums.length}}</view>
+        <view class="muted">可访问相册</view>
+      </view>
+      <view class="stat">
+        <view class="num">{{unlockedCount}}</view>
+        <view class="muted">今日已解锁</view>
+      </view>
+      <view class="stat">
+        <view class="num">{{favorites.length}}</view>
+        <view class="muted">收藏</view>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="row">
+        <view>
+          <view>更新与访问提醒</view>
+          <view class="muted" style="margin-top: 6rpx;">每接收一条通知后需重新开启</view>
+        </view>
+        <button class="mini-button" loading="{{notifyBusy}}" bindtap="enableNotify">
+          {{notifyEnabled ? '再次开启' : '开启'}}
+        </button>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="section-title">我的收藏</view>
+      <view wx:if="{{favorites.length === 0}}" class="muted">还没有收藏的相册</view>
+      <view
+        wx:for="{{favorites}}"
+        wx:key="bindingId"
+        class="entry"
+        data-item="{{item}}"
+        bindtap="openEntry"
+      >
+        <view>{{item.albumName}}</view>
+        <view class="muted">点击打开</view>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="section-title">
+        <text>最近访问</text>
+        <text wx:if="{{history.length}}" class="link" bindtap="clearHistory">清空</text>
+      </view>
+      <view wx:if="{{history.length === 0}}" class="muted">暂无访问记录</view>
+      <view
+        wx:for="{{history}}"
+        wx:key="bindingId"
+        class="entry"
+        data-item="{{item}}"
+        bindtap="openEntry"
+      >
+        <view>{{item.albumName}}</view>
+        <view class="muted">再次访问</view>
+      </view>
+    </view>
+
+    <view class="card">
+      <view class="entry" bindtap="goSearch">
+        <view>搜索相册</view>
+        <view class="muted">按名称或关键字查找</view>
+      </view>
+      <button class="entry button-reset" open-type="contact">
+        <view>意见反馈</view>
+        <view class="muted">联系在线客服</view>
+      </button>
+      <view class="entry" bindtap="openPrivacy">
+        <view>隐私保护指引</view>
+        <view class="muted">查看小程序隐私协议</view>
+      </view>
+      <view class="entry" bindtap="goAbout">
+        <view>关于</view>
+        <view class="muted">版本与使用说明</view>
+      </view>
+      <view class="entry" bindtap="copyHomePath">
+        <view>复制首页路径</view>
+        <view class="muted">便于配置分享与跳转</view>
+      </view>
+    </view>
+  </block>
+</view>

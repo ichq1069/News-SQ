@@ -1,0 +1,50 @@
+# XHS 前端开发细则
+
+## 技术栈
+
+- React + TypeScript + Vite。
+- UI 以 Ant Design 为主，页面内复用现有布局与表单模式。
+- 请求集中在 `src/lib/api.ts`，基于统一 http 客户端；不要在新页面里另建 axios 实例。
+- 路由集中在 `src/app/router.tsx`。
+- 类型集中在 `src/types/index.ts`，接口返回值必须有明确类型。
+
+## 目录约定
+
+- `src/pages/wechat/`：公众号、小程序、通知、草稿、二维码等管理页。
+- `src/pages/platforms/xhs/`：小红书内容库、采集、对标等页面。
+- `src/components/wechat/`：小程序页面编辑器块、媒体选择器、链接选择器。
+- `src/lib/media.ts`：图片/视频缩略图 URL 生成，宽度统一在这里控制。
+
+## 微信小程序编辑器
+
+- 块类型与默认 props 在 `src/components/wechat/mini-page-blocks.ts`，新增块必须同时更新类型、默认值、编辑器面板和渲染模板。
+- 广告块只选非 rewarded 广告位；激励视频广告位由解锁流程使用。
+- 跳转链接支持 `album:` 与 `note:` 前缀，解析/构建逻辑在 `mini-page-link-field.tsx`，小程序端对应 `xhs/miniprogram/utils/diy-page.js`。
+- 编辑器保存的配置必须能被小程序端 `normalizeComponent` 安全降级，缺少必填项时返回 null。
+
+## 请求与错误
+
+- 新接口先加 `types/index.ts` 类型，再在 `lib/api.ts` 增加函数。
+- 列表页要处理空数据、加载态和接口失败；失败提示用现有消息组件。
+- 不在前端硬编码后端域名；开发环境由 Vite 代理 `/api`。
+
+## 验证与构建
+
+```bash
+# 本地类型检查，必须在 frontend 目录内执行
+cd /workspace/xhs/frontend && npx tsc --noEmit
+```
+
+```bash
+# 服务器构建
+ssh -i /tmp/opencode/vm_key -4 -p 22590 root@161.97.156.14 \
+  "cd /opt/xhs/frontend && npm run build"
+```
+
+构建后重启 `xhs-all-in-one`，确认首页与 `/health` 均正常。
+
+## 禁止事项
+
+- 不提交 `dist/`、`node_modules/` 或本地环境文件。
+- 不在组件里写死生产密钥、AppSecret 或私有 token。
+- 不绕过类型检查用 `any` 掩盖接口字段缺失；先补类型。

@@ -1329,7 +1329,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
                           <div style={{ width: 80, height: 80, background: "#262626", borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center" }}>
                             <Button type="link" icon={<PlayCircleOutlined />} href={a.url} target="_blank" rel="noreferrer">视频</Button>
                           </div>
-                        ) : <Image src={a.url} width={80} height={80} style={{ objectFit: "cover", borderRadius: 6 }} referrerPolicy="no-referrer" />}
+                        ) : <Image src={thumbMediaUrl(a.url, selectedNote.platform, 160)} preview={{ src: a.url }} width={80} height={80} style={{ objectFit: "cover", borderRadius: 6 }} referrerPolicy="no-referrer" />}
                         <Popconfirm
                           title="将该素材移入回收站？"
                           description="仅删除这一张（或该视频），笔记其余素材保留。"

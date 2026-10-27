@@ -8,17 +8,21 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.app.core.database import Base
 from backend.app.models import (
+    Note,
+    NoteAsset,
     User,
     WechatAccount,
     WechatAlbumBinding,
     WechatMiniUnlock,
+    WechatMessage,
     WechatNotification,
     WechatQrcode,
+    WechatQrcodeEvent,
     WechatSubscribeConsent,
     WechatSubscribeTemplate,
     WechatSubscriber,
 )
-from backend.app.services.wechat import album_entry, jsapi, mini, miniprogram_ci, notifications, qrcodes
+from backend.app.services.wechat import album_entry, drafts, jsapi, mini, mini_pages, miniprogram_ci, notifications, qrcodes
 from backend.app.services.wechat.errors import WechatError
 
 
@@ -107,6 +111,24 @@ def test_guide_page_script_runs_after_button():
     body, status = album_entry.guide_page("https://example.com/album", in_wechat=True)
     assert status == 200
     assert body.index('id="copy"') < body.index("var btn = document.getElementById('copy')")
+
+
+def test_guide_page_shows_mini_unlock_button():
+    body, status = album_entry.guide_page(
+        "https://example.com/album",
+        in_wechat=False,
+        mini_url="https://wxaurl.cn/abc",
+    )
+    assert status == 200
+    assert "打开小程序解锁（推荐）" in body
+    assert "https://wxaurl.cn/abc" in body
+
+
+def test_code_page_shows_mini_unlock_button():
+    body, status = album_entry.code_page("token-value", mini_url="https://wxaurl.cn/abc")
+    assert status == 200
+    assert "打开小程序解锁（推荐）" in body
+    assert "https://wxaurl.cn/abc" in body
 
 
 def test_normalize_data_wraps_and_truncates():
@@ -431,3 +453,206 @@ def test_qrcode_uses_permanent_action_and_rebuild(db, user, account, monkeypatch
     assert _FakeClient.bodies[1]["action_name"] == "QR_LIMIT_STR_SCENE"
     assert rebuilt.ticket == "ticket-2"
     assert db.scalar(select(func.count()).select_from(WechatQrcode)) == 1
+
+
+def test_qrcode_stats_records_events_and_backfills_messages(db, user, account, monkeypatch):
+    _FakeClient.bodies = []
+    monkeypatch.setattr(qrcodes, "WechatClient", _FakeClient)
+    row = qrcodes.create_qrcode(db, account, user, name="统计渠道", channel="stats-qr")
+
+    qrcodes.handle_scan_event(db, account, event="subscribe", event_key=f"qrscene_{row.scene_str}", openid="openid-a")
+    qrcodes.handle_scan_event(db, account, event="scan", event_key=row.scene_str, openid="openid-a")
+    qrcodes.handle_scan_event(db, account, event="scan", event_key=row.scene_str, openid="openid-b")
+
+    today = qrcodes.shanghai_now().date().isoformat()
+    data = qrcodes.qrcode_stats(db, user, row, date_from=today, date_to=today)
+    assert data["summary"]["scan_count"] == 3
+    assert data["summary"]["subscribe_count"] == 1
+    assert data["summary"]["unique_scanners"] == 2
+    assert data["summary"]["range_scan"] == 3
+    assert data["events"]["total"] == 3
+    assert "***" in data["events"]["items"][0]["openid_masked"]
+
+    historical = qrcodes.create_qrcode(db, account, user, name="历史渠道", channel="history-qr")
+    db.add(
+        WechatMessage(
+            account_id=account.id,
+            openid="openid-c",
+            msg_id="msg-history-1",
+            direction="in",
+            msg_type="event",
+            content=historical.scene_str,
+            event="SCAN",
+            status="received",
+        )
+    )
+    db.commit()
+    history = qrcodes.qrcode_stats(db, user, historical, date_from=today, date_to=today)
+    assert history["events"]["total"] == 1
+    assert db.scalar(select(func.count()).select_from(WechatQrcodeEvent).where(WechatQrcodeEvent.qrcode_id == historical.id)) == 1
+
+
+def test_single_multi_mode_builds_news_with_hidden_images():
+    built = drafts.build_wechat_articles(
+        "single_multi",
+        [
+            {
+                "title": "单条多图",
+                "content_html": "说明文字",
+                "image_media_ids": ["media-1", "media-2", "media-3"],
+                "image_urls": ["https://example.com/1.jpg", "https://example.com/2.jpg", "https://example.com/3.jpg"],
+            }
+        ],
+    )
+    assert len(built) == 1
+    article = built[0]
+    assert article["article_type"] == "news"
+    assert article["thumb_media_id"] == "media-1"
+    assert "说明文字" in article["content"]
+    assert "https://example.com/1.jpg" in article["content"]
+    assert article["content"].count("display:none!important") >= 2
+    assert "https://example.com/2.jpg" in article["content"]
+
+    local = drafts.build_wechat_articles(
+        "single_multi",
+        [{"title": "空草稿", "content_html": "", "image_media_ids": [], "image_urls": []}],
+        strict=False,
+    )
+    assert local[0]["title"] == "空草稿"
+
+
+def test_create_from_notes_single_multi_collects_images(db, user, account, monkeypatch):
+    from types import SimpleNamespace
+
+    note = Note(
+        user_id=user.id,
+        platform_account_id=1,
+        platform="xhs",
+        note_id="note-single-multi",
+        title="单多图来源",
+        content="笔记说明",
+        author_name="作者",
+    )
+    db.add(note)
+    db.commit()
+    db.refresh(note)
+    for index in range(3):
+        db.add(
+            NoteAsset(
+                note_id=note.id,
+                asset_type="image",
+                url=f"https://example.com/{index}.jpg",
+                local_path=f"/tmp/{index}.jpg",
+                sort_order=index,
+            )
+        )
+    db.commit()
+
+    monkeypatch.setattr(
+        drafts,
+        "_asset_material",
+        lambda db, account, user, asset, usage: SimpleNamespace(
+            media_id=f"media-{asset.id}", wx_url=f"https://cdn.example.com/{asset.id}.jpg"
+        ),
+    )
+    draft = drafts.create_from_notes(
+        db,
+        account,
+        user,
+        note_ids=[note.id],
+        article_type="single_multi",
+        limit=2,
+    )
+    assert draft.article_type == "single_multi"
+    article = drafts.draft_detail(db, draft)["articles"][0]
+    assert article["title"] == "单多图来源"
+    assert len(article["image_media_ids"]) == 2
+    built = drafts.build_wechat_articles("single_multi", [article])
+    assert built[0]["thumb_media_id"] == article["image_media_ids"][0]
+    assert "display:none!important" in built[0]["content"]
+
+
+def _mini_page_account(db, user, app_id="wx-mini-page", name="装修小程序"):
+    row = WechatAccount(
+        user_id=user.id,
+        name=name,
+        app_id=app_id,
+        app_secret_enc="x",
+        account_type="mini",
+        enabled=True,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def test_mini_page_publish_and_restore(db, user):
+    account = _mini_page_account(db, user)
+    pages = mini_pages.list_pages(db, account.id)
+    assert len(pages) == 1
+    assert pages[0]["page_key"] == "home"
+    assert pages[0]["published_version"] == 0
+
+    draft = {
+        "title": "我的相册首页",
+        "theme": {"background": "#000000"},
+        "components": [
+            {"id": "banner-1", "type": "banner", "props": {"height": 320, "images": [{"url": "https://example.com/a.jpg"}]}},
+            {"id": "text-1", "type": "text", "props": {"content": "欢迎", "size": 36}},
+            {"id": "albums-1", "type": "albums", "props": {"title": "相册"}},
+        ],
+    }
+    saved = mini_pages.save_draft(db, account.id, "home", draft, user.id)
+    assert saved["draft_config"]["title"] == "我的相册首页"
+
+    public = mini_pages.public_config(db, account.app_id, "home")
+    assert public["version"] == 0
+    assert public["config"]["components"][0]["type"] == "albums"
+
+    published = mini_pages.publish(db, account.id, "home", user.id, note="首次发布")
+    assert published["published_version"] == 1
+    public = mini_pages.public_config(db, account.app_id, "home")
+    assert public["version"] == 1
+    assert public["config"]["components"][0]["id"] == "banner-1"
+
+    versions = mini_pages.list_versions(db, account.id, "home")
+    assert [item["version"] for item in versions] == [1]
+
+    draft["components"] = [{"id": "text-2", "type": "text", "props": {"content": "第二版"}}]
+    mini_pages.save_draft(db, account.id, "home", draft, user.id)
+    published = mini_pages.publish(db, account.id, "home", user.id)
+    assert published["published_version"] == 2
+
+    restored = mini_pages.restore_version(db, account.id, "home", versions[0]["id"], user.id)
+    assert restored["draft_config"]["components"][0]["id"] == "banner-1"
+    assert mini_pages.public_config(db, account.app_id, "home")["version"] == 2
+
+
+def test_mini_page_rejects_unknown_component(db, user):
+    account = _mini_page_account(db, user, app_id="wx-mini-invalid")
+    with pytest.raises(ValueError):
+        mini_pages.save_draft(
+            db,
+            account.id,
+            "home",
+            {"title": "首页", "components": [{"type": "unknown", "props": {}}]},
+            user.id,
+        )
+    with pytest.raises(ValueError):
+        mini_pages.save_draft(db, account.id, "home", {"components": "bad"}, user.id)
+
+
+def test_mini_page_isolated_by_account(db, user):
+    first = _mini_page_account(db, user, app_id="wx-mini-first", name="一号")
+    second = _mini_page_account(db, user, app_id="wx-mini-second", name="二号")
+    mini_pages.save_draft(
+        db,
+        first.id,
+        "home",
+        {"title": "一号首页", "components": [{"type": "notice", "props": {"text": "只属于一号"}}]},
+        user.id,
+    )
+    mini_pages.publish(db, first.id, "home", user.id)
+    assert mini_pages.public_config(db, first.app_id, "home")["config"]["title"] == "一号首页"
+    assert mini_pages.public_config(db, second.app_id, "home")["version"] == 0

@@ -107,6 +107,7 @@ export function WechatNotificationsPage() {
   const [records, setRecords] = useState<WechatNotification[]>([]);
   const [recordTotal, setRecordTotal] = useState(0);
   const [recordPage, setRecordPage] = useState(1);
+  const [recordSource, setRecordSource] = useState("");
   const [detail, setDetail] = useState<WechatNotification | null>(null);
   const [sending, setSending] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -154,8 +155,8 @@ export function WechatNotificationsPage() {
     setSubscriberPage(data.page);
   };
 
-  const loadRecords = async (nextPage = recordPage) => {
-    const data = await fetchWechatNotifications({ page: nextPage, page_size: 10 });
+  const loadRecords = async (nextPage = recordPage, source = recordSource) => {
+    const data = await fetchWechatNotifications({ source: source || undefined, page: nextPage, page_size: 10 });
     setRecords(data.items);
     setRecordTotal(data.total);
     setRecordPage(data.page);
@@ -513,13 +514,28 @@ export function WechatNotificationsPage() {
   );
 
   const recordsTab = (
-    <Card>
+    <Card
+      extra={
+        <Select
+          allowClear
+          style={{ width: 150 }}
+          placeholder="全部来源"
+          value={recordSource || undefined}
+          onChange={(value) => { const next = value || ""; setRecordSource(next); void loadRecords(1, next); }}
+          options={[
+            { value: "manual", label: "手动通知" },
+            { value: "auto", label: "自动通知" },
+          ]}
+        />
+      }
+    >
       <Table<WechatNotification>
         rowKey="id"
         dataSource={records}
         pagination={{ current: recordPage, total: recordTotal, pageSize: 10, onChange: (next) => void loadRecords(next) }}
         columns={[
           { title: "标题", dataIndex: "title", render: (value: string, row) => value || row.template_id },
+          { title: "来源", dataIndex: "source", width: 110, render: (value: string) => <Tag color={value === "auto" ? "purple" : "geekblue"}>{value === "auto" ? "自动通知" : "手动通知"}</Tag> },
           { title: "渠道", dataIndex: "channel", width: 100, render: (value: Channel) => <Tag color={value === "mini" ? "green" : "blue"}>{channelLabel[value]}</Tag> },
           { title: "范围", dataIndex: "audience_type", width: 140 },
           { title: "成功/失败", key: "result", width: 120, render: (_, row) => `${row.sent} / ${row.failed}` },
@@ -558,7 +574,8 @@ export function WechatNotificationsPage() {
       <Modal open={Boolean(detail)} title="发送详情" footer={null} width={900} onCancel={() => setDetail(null)}>
         {detail ? (
           <Space direction="vertical" size="middle" style={{ width: "100%" }}>
-            <Descriptions size="small" column={3}>
+            <Descriptions size="small" column={4}>
+              <Descriptions.Item label="来源">{detail.source_label || (detail.source === "auto" ? "自动通知" : "手动通知")}</Descriptions.Item>
               <Descriptions.Item label="渠道">{channelLabel[detail.channel]}</Descriptions.Item>
               <Descriptions.Item label="状态">{detail.status}</Descriptions.Item>
               <Descriptions.Item label="成功/失败">{detail.sent} / {detail.failed}</Descriptions.Item>

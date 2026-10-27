@@ -1,0 +1,50 @@
+.album-page {
+  padding: 24rpx 16rpx 48rpx;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8rpx 8rpx 24rpx;
+}
+
+.name {
+  font-size: 36rpx;
+  font-weight: 600;
+}
+
+.fav {
+  margin: 0;
+  padding: 0 28rpx;
+  height: 60rpx;
+  line-height: 60rpx;
+  font-size: 24rpx;
+  color: #ff2d55;
+  background: rgba(255, 45, 85, 0.12);
+  border-radius: 999rpx;
+}
+
+.masonry {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+}
+
+.column {
+  flex: 1;
+  min-width: 0;
+}
+
+.photo {
+  width: 100%;
+  display: block;
+  margin-bottom: 16rpx;
+  border-radius: 16rpx;
+  background: #1c1c1e;
+}
+
+.footer {
+  text-align: center;
+  padding: 24rpx 0;
+}

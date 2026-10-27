@@ -17,9 +17,17 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -64,7 +72,6 @@ import com.shequn.quicksave.ui.components.CenterLoading
 import com.shequn.quicksave.ui.components.EmptyState
 import com.shequn.quicksave.ui.components.NetworkImage
 import com.shequn.quicksave.data.ThumbKind
-import com.shequn.quicksave.ui.components.StbAlbumPickerDialog
 import com.shequn.quicksave.ui.containerFactory
 import com.shequn.quicksave.ui.theme.AccentMint
 import com.shequn.quicksave.ui.theme.Danger
@@ -101,8 +108,9 @@ fun ImageWallRoute(container: AppContainer, onBack: () -> Unit, onOpenNote: (Lon
         onCloudChange = viewModel::setCloudMarked,
         onTelegramChange = viewModel::setTelegramSynced,
         onStbChange = viewModel::setStbPushed,
-        onToggleSelected = viewModel::toggleSelected,
+        onToggleNote = viewModel::toggleNoteSelection,
         onClearSelection = viewModel::clearSelection,
+        onAddToVault = viewModel::addToVault,
         onDeleteSelected = viewModel::deleteAssets,
         onPushSelected = viewModel::pushAssets,
         onLoadAlbums = viewModel::loadAlbums,
@@ -125,8 +133,9 @@ private fun ImageWallScreen(
     onCloudChange: (Boolean?) -> Unit,
     onTelegramChange: (Boolean?) -> Unit,
     onStbChange: (Boolean?) -> Unit,
-    onToggleSelected: (Long) -> Unit,
+    onToggleNote: (Long, Set<Long>) -> Unit,
     onClearSelection: () -> Unit,
+    onAddToVault: (Long) -> Unit,
     onDeleteSelected: (Set<Long>) -> Unit,
     onPushSelected: (Set<Long>, String, String) -> Unit,
     onLoadAlbums: () -> Unit,
@@ -139,30 +148,38 @@ private fun ImageWallScreen(
 ) {
     val context = LocalContext.current
     val gridState = rememberLazyStaggeredGridState()
+    val fixedGridState = rememberLazyGridState()
+    var gridMode by remember { mutableStateOf(false) }
     var actionAsset by remember { mutableStateOf<WallAsset?>(null) }
     var deleteIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var pushIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var albumName by remember { mutableStateOf(state.pushAlbum?.name.orEmpty()) }
-    var showAlbumPicker by remember { mutableStateOf(false) }
+    var albumQuery by remember { mutableStateOf("") }
 
-    val shouldLoadMore by remember {
+    val shouldLoadMore by remember(gridMode) {
         derivedStateOf {
-            val info = gridState.layoutInfo
-            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-            info.totalItemsCount > 0 && last >= info.totalItemsCount - 4
+            val (last, count) = if (gridMode) {
+                val info = fixedGridState.layoutInfo
+                (info.visibleItemsInfo.lastOrNull()?.index ?: -1) to info.totalItemsCount
+            } else {
+                val info = gridState.layoutInfo
+                (info.visibleItemsInfo.lastOrNull()?.index ?: -1) to info.totalItemsCount
+            }
+            count > 0 && last >= count - 4
         }
     }
     LaunchedEffect(shouldLoadMore, state.items.size) {
         if (shouldLoadMore && state.items.isNotEmpty()) onLoadMore()
     }
     LaunchedEffect(pushIds) {
-        if (pushIds.isNotEmpty()) onRefreshDefaultAlbum()
+        if (pushIds.isNotEmpty()) {
+            onRefreshDefaultAlbum()
+            albumQuery = ""
+            onLoadAlbums()
+        }
     }
     LaunchedEffect(pushIds, state.pushAlbum) {
         if (pushIds.isNotEmpty()) albumName = state.pushAlbum?.name.orEmpty()
-    }
-    LaunchedEffect(showAlbumPicker) {
-        if (showAlbumPicker) onLoadAlbums()
     }
     LaunchedEffect(state.message) {
         state.message?.let {
@@ -211,6 +228,8 @@ private fun ImageWallScreen(
                         onClick = { onPlatformChange(filter.value) },
                     )
                 }
+                WallChip(label = "网格", selected = gridMode, onClick = { gridMode = true })
+                WallChip(label = "瀑布流", selected = !gridMode, onClick = { gridMode = false })
             }
 
             Row(
@@ -272,6 +291,42 @@ private fun ImageWallScreen(
                         title = "还没有图片",
                         description = "保存内容后，笔记里的所有图片会在这里展示。",
                     )
+                    gridMode -> LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        state = fixedGridState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        gridItems(state.items, key = { it.id }) { asset ->
+                            WallTile(
+                                asset = asset,
+                                selected = asset.id in state.selected,
+                                selectionMode = state.selectionMode,
+                                square = true,
+                                onClick = {
+                                    if (state.selectionMode) {
+                                        val noteIds = state.items
+                                            .filter { it.noteDbId == asset.noteDbId }
+                                            .map { it.id }
+                                            .toSet()
+                                        onToggleNote(asset.id, noteIds)
+                                    } else {
+                                        onOpenNote(asset.noteDbId)
+                                    }
+                                },
+                                onLongClick = { actionAsset = asset },
+                            )
+                        }
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            WallFooter(
+                                loadingMore = state.loadingMore,
+                                reachedEnd = state.items.size >= state.total,
+                                onLoadMore = onLoadMore,
+                            )
+                        }
+                    }
                     else -> LazyVerticalStaggeredGrid(
                         columns = StaggeredGridCells.Fixed(2),
                         state = gridState,
@@ -286,26 +341,25 @@ private fun ImageWallScreen(
                                 selected = asset.id in state.selected,
                                 selectionMode = state.selectionMode,
                                 onClick = {
-                                    if (state.selectionMode) onToggleSelected(asset.id) else onOpenNote(asset.noteDbId)
+                                    if (state.selectionMode) {
+                                        val noteIds = state.items
+                                            .filter { it.noteDbId == asset.noteDbId }
+                                            .map { it.id }
+                                            .toSet()
+                                        onToggleNote(asset.id, noteIds)
+                                    } else {
+                                        onOpenNote(asset.noteDbId)
+                                    }
                                 },
                                 onLongClick = { actionAsset = asset },
                             )
                         }
                         item(span = StaggeredGridItemSpan.FullLine) {
-                            when {
-                                state.loadingMore -> CenterLoading()
-                                state.items.size >= state.total -> Text(
-                                    text = "已经到底了",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextMuted,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 16.dp),
-                                )
-                                else -> TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
-                                    Text("加载更多", color = PrimaryBlue)
-                                }
-                            }
+                            WallFooter(
+                                loadingMore = state.loadingMore,
+                                reachedEnd = state.items.size >= state.total,
+                                onLoadMore = onLoadMore,
+                            )
                         }
                     }
                 }
@@ -331,11 +385,22 @@ private fun ImageWallScreen(
                     )
                     TextButton(
                         onClick = {
-                            onToggleSelected(asset.id)
+                            val noteIds = state.items
+                                .filter { it.noteDbId == asset.noteDbId }
+                                .map { it.id }
+                                .toSet()
+                            onToggleNote(asset.id, noteIds)
                             actionAsset = null
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("多选管理", color = TextPrimary) }
+                    ) { Text("多选这篇笔记", color = TextPrimary) }
+                    TextButton(
+                        onClick = {
+                            onAddToVault(asset.id)
+                            actionAsset = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("加入私密库", color = PrimaryBlue) }
                     TextButton(
                         onClick = {
                             onRefreshDefaultAlbum()
@@ -375,14 +440,54 @@ private fun ImageWallScreen(
                         singleLine = true,
                         label = { Text("相册名称（可选）") },
                     )
-                    TextButton(
-                        onClick = { showAlbumPicker = true },
+                    OutlinedTextField(
+                        value = albumQuery,
+                        onValueChange = { albumQuery = it },
                         enabled = !state.busy,
-                    ) {
-                        Text(
-                            text = state.pushAlbum?.let { "已选：${it.name}" } ?: "搜索或选择相册",
-                            color = PrimaryBlue,
-                        )
+                        singleLine = true,
+                        label = { Text("搜索相册，或从下方下拉选择") },
+                    )
+                    Text(
+                        text = state.pushAlbum?.let { "已选：${it.name}" } ?: "使用作者名作为默认相册",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                    )
+                    when {
+                        state.albumsLoading -> Text("相册加载中…", color = TextMuted)
+                        !state.albumsError.isNullOrBlank() -> TextButton(
+                            onClick = onLoadAlbums,
+                            enabled = !state.busy,
+                        ) { Text("相册加载失败，点击重试", color = Danger) }
+                        else -> {
+                            val filtered = state.albums.filter {
+                                albumQuery.isBlank() ||
+                                    it.name.contains(albumQuery.trim(), ignoreCase = true)
+                            }
+                            if (filtered.isEmpty()) {
+                                Text("没有匹配的相册", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                            } else {
+                                LazyColumn(modifier = Modifier.heightIn(max = 180.dp)) {
+                                    lazyItems(filtered, key = { it.id.ifBlank { it.name } }) { album ->
+                                        val selected = album.id == state.pushAlbum?.id
+                                        Text(
+                                            text = album.name.ifBlank { album.id },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (selected) AccentMint else TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    onSelectPushAlbum(album)
+                                                    albumName = album.name
+                                                    albumQuery = ""
+                                                }
+                                                .padding(vertical = 9.dp, horizontal = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             },
@@ -404,24 +509,6 @@ private fun ImageWallScreen(
                 TextButton(onClick = { pushIds = emptySet() }, enabled = !state.busy) {
                     Text("取消", color = TextMuted)
                 }
-            },
-        )
-    }
-
-    if (showAlbumPicker) {
-        StbAlbumPickerDialog(
-            title = "选择推送相册",
-            albums = state.albums,
-            loading = state.albumsLoading,
-            error = state.albumsError,
-            selectedId = state.pushAlbum?.id,
-            allowClear = true,
-            onDismiss = { showAlbumPicker = false },
-            onRetry = onLoadAlbums,
-            onSelect = {
-                onSelectPushAlbum(it)
-                albumName = it?.name.orEmpty()
-                showAlbumPicker = false
             },
         )
     }
@@ -474,12 +561,35 @@ private fun WallChip(label: String, selected: Boolean, onClick: () -> Unit) {
     )
 }
 
+@Composable
+private fun WallFooter(
+    loadingMore: Boolean,
+    reachedEnd: Boolean,
+    onLoadMore: () -> Unit,
+) {
+    when {
+        loadingMore -> CenterLoading()
+        reachedEnd -> Text(
+            text = "已经到底了",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 16.dp),
+        )
+        else -> TextButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
+            Text("加载更多", color = PrimaryBlue)
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WallTile(
     asset: WallAsset,
     selected: Boolean,
     selectionMode: Boolean,
+    square: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -487,7 +597,7 @@ private fun WallTile(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(imageRatio.coerceIn(0.5f, 2f))
+            .aspectRatio(if (square) 1f else imageRatio.coerceIn(0.5f, 2f))
             .clip(RoundedCornerShape(14.dp))
             .background(PanelRaised)
             .border(

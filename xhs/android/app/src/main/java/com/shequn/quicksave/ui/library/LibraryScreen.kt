@@ -88,7 +88,12 @@ private val platformFilters = listOf(
 )
 
 @Composable
-fun LibraryRoute(container: AppContainer, onOpenNote: (Long) -> Unit, onOpenWall: () -> Unit) {
+fun LibraryRoute(
+    container: AppContainer,
+    onOpenNote: (Long) -> Unit,
+    onOpenWall: () -> Unit,
+    onOpenVault: () -> Unit,
+) {
     val viewModel: LibraryViewModel = viewModel(
         factory = containerFactory<LibraryViewModel>(container) { LibraryViewModel(it.repository) },
     )
@@ -102,6 +107,7 @@ fun LibraryRoute(container: AppContainer, onOpenNote: (Long) -> Unit, onOpenWall
         onRetry = viewModel::retry,
         onOpenNote = onOpenNote,
         onOpenWall = onOpenWall,
+        onOpenVault = onOpenVault,
     )
 }
 
@@ -115,6 +121,7 @@ private fun LibraryScreen(
     onRetry: () -> Unit,
     onOpenNote: (Long) -> Unit,
     onOpenWall: () -> Unit,
+    onOpenVault: () -> Unit,
 ) {
     val listState = rememberLazyListState()
     val gridState = rememberLazyStaggeredGridState()
@@ -265,6 +272,21 @@ private fun LibraryScreen(
                         onClick = onOpenWall,
                         label = {
                             Text("图片墙", style = MaterialTheme.typography.labelSmall)
+                        },
+                        shape = CircleShape,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color(0xFF101A2A),
+                            labelColor = TextMuted,
+                            selectedContainerColor = PrimaryBlue.copy(alpha = 0.18f),
+                            selectedLabelColor = TextPrimary,
+                        ),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    FilterChip(
+                        selected = false,
+                        onClick = onOpenVault,
+                        label = {
+                            Text("私密库", style = MaterialTheme.typography.labelSmall)
                         },
                         shape = CircleShape,
                         colors = FilterChipDefaults.filterChipColors(

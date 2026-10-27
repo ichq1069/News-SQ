@@ -1,7 +1,7 @@
 <view class="card">
   <view style="font-size: 34rpx;">{{albumName || '相册'}}</view>
   <view class="muted" style="margin-top: 16rpx;">
-    观看完整激励视频后可解锁今日访问，一天一次。
+    点击下方按钮并观看完整激励视频后可解锁今日访问，一天一次。
   </view>
 
   <view wx:if="{{loading}}" class="muted" style="margin-top: 32rpx;">准备中...</view>

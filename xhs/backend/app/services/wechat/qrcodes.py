@@ -1,14 +1,24 @@
 from __future__ import annotations
 
+import hashlib
 import re
 import uuid
+from datetime import date, datetime, time, timedelta
 from typing import Any, Optional
 from urllib.parse import quote
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from backend.app.models import User, WechatAccount, WechatAlbumBinding, WechatQrcode
+from backend.app.core.time import shanghai_now
+from backend.app.models import (
+    User,
+    WechatAccount,
+    WechatAlbumBinding,
+    WechatMessage,
+    WechatQrcode,
+    WechatQrcodeEvent,
+)
 from backend.app.services.wechat.client import WechatClient
 from backend.app.services.wechat.errors import WechatError
 
@@ -25,10 +35,12 @@ def _normalize_channel(channel: str) -> str:
     return value
 
 
-def _detail(row: WechatQrcode) -> dict[str, Any]:
+def _detail(row: WechatQrcode, account: Optional[WechatAccount] = None) -> dict[str, Any]:
     return {
         "id": row.id,
         "account_id": row.account_id,
+        "account_name": account.name if account else "",
+        "account_type": account.account_type if account else "",
         "name": row.name,
         "channel": row.channel,
         "scene_str": row.scene_str,
@@ -52,7 +64,12 @@ def list_qrcodes(db: Session, user: User, *, account_id: Optional[int] = None) -
     if account_id:
         statement = statement.where(WechatQrcode.account_id == account_id)
     rows = db.scalars(statement.order_by(WechatQrcode.id.desc())).all()
-    return [_detail(row) for row in rows]
+    account_ids = {row.account_id for row in rows}
+    accounts = {
+        account.id: account
+        for account in db.scalars(select(WechatAccount).where(WechatAccount.id.in_(account_ids))).all()
+    } if account_ids else {}
+    return [_detail(row, accounts.get(row.account_id)) for row in rows]
 
 
 def _request_ticket(db: Session, account: WechatAccount, scene: str) -> str:
@@ -159,6 +176,51 @@ def remove_qrcode(db: Session, row: WechatQrcode) -> None:
     db.commit()
 
 
+def _openid_hash(account: WechatAccount, openid: str) -> str:
+    if not openid:
+        return ""
+    return hashlib.sha256(f"{account.app_id}:{openid}".encode("utf-8")).hexdigest()
+
+
+def _mask_openid(openid: str) -> str:
+    if not openid:
+        return ""
+    if len(openid) <= 10:
+        return f"{openid[:3]}***"
+    return f"{openid[:6]}****{openid[-4:]}"
+
+
+def _record_event(
+    db: Session,
+    account: WechatAccount,
+    row: WechatQrcode,
+    *,
+    event_type: str,
+    openid: str,
+    source_message_id: Optional[int] = None,
+    created_at: Optional[datetime] = None,
+) -> bool:
+    if source_message_id is not None:
+        existing = db.scalar(
+            select(WechatQrcodeEvent.id).where(
+                WechatQrcodeEvent.source_message_id == source_message_id
+            )
+        )
+        if existing:
+            return False
+    event = WechatQrcodeEvent(
+        account_id=account.id,
+        qrcode_id=row.id,
+        openid_hash=_openid_hash(account, openid),
+        openid_masked=_mask_openid(openid),
+        event_type="subscribe" if event_type == "subscribe" else "scan",
+        source_message_id=source_message_id,
+        created_at=created_at or shanghai_now(),
+    )
+    db.add(event)
+    return True
+
+
 def handle_scan_event(
     db: Session,
     account: WechatAccount,
@@ -166,6 +228,7 @@ def handle_scan_event(
     event: str,
     event_key: str,
     openid: str = "",
+    message_id: Optional[int] = None,
 ) -> tuple[Optional[WechatQrcode], str]:
     from backend.app.services.wechat import album_links
 
@@ -187,6 +250,14 @@ def handle_scan_event(
     normalized = (event or "").lower()
     if normalized == "subscribe":
         row.subscribe_count = int(row.subscribe_count or 0) + 1
+    _record_event(
+        db,
+        account,
+        row,
+        event_type=normalized,
+        openid=openid,
+        source_message_id=message_id,
+    )
     reply = row.subscribe_reply if normalized == "subscribe" else row.scan_reply
     if row.binding_id and openid:
         binding = db.get(WechatAlbumBinding, row.binding_id)
@@ -200,3 +271,164 @@ def handle_scan_event(
                 pass
     db.commit()
     return row, (reply or "").strip()
+
+
+def backfill_qrcode_events(db: Session, account: WechatAccount, row: WechatQrcode) -> int:
+    existing = db.scalar(
+        select(func.count()).select_from(WechatQrcodeEvent).where(
+            WechatQrcodeEvent.qrcode_id == row.id
+        )
+    ) or 0
+    if existing:
+        return 0
+    messages = db.scalars(
+        select(WechatMessage)
+        .where(
+            WechatMessage.account_id == account.id,
+            WechatMessage.direction == "in",
+            func.lower(WechatMessage.event).in_(("scan", "subscribe")),
+        )
+        .order_by(WechatMessage.id)
+        .limit(10000)
+    ).all()
+    created = 0
+    for message in messages:
+        scene = (message.content or "").strip()
+        if scene.startswith("qrscene_"):
+            scene = scene[len("qrscene_"):]
+        if scene != row.scene_str:
+            continue
+        event_type = "subscribe" if (message.event or "").lower() == "subscribe" else "scan"
+        if _record_event(
+            db,
+            account,
+            row,
+            event_type=event_type,
+            openid=message.openid or "",
+            source_message_id=message.id,
+            created_at=message.created_at,
+        ):
+            created += 1
+    if created:
+        db.commit()
+    return created
+
+
+def _parse_date(value: str) -> Optional[date]:
+    if not value:
+        return None
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def qrcode_stats(
+    db: Session,
+    user: User,
+    row: WechatQrcode,
+    *,
+    date_from: str = "",
+    date_to: str = "",
+    page: int = 1,
+    page_size: int = 20,
+) -> dict[str, Any]:
+    account = db.get(WechatAccount, row.account_id)
+    if account is None:
+        raise WechatError(-1, "二维码所属公众号不存在")
+    backfill_qrcode_events(db, account, row)
+
+    today = shanghai_now().date()
+    start_date = _parse_date(date_from) or (today - timedelta(days=29))
+    end_date = _parse_date(date_to) or today
+    if start_date > end_date:
+        start_date, end_date = end_date, start_date
+    if (end_date - start_date).days > 366:
+        start_date = end_date - timedelta(days=366)
+    start_at = datetime.combine(start_date, time.min)
+    end_at = datetime.combine(end_date + timedelta(days=1), time.min)
+
+    base_filters = [
+        WechatQrcodeEvent.qrcode_id == row.id,
+        WechatQrcodeEvent.created_at >= start_at,
+        WechatQrcodeEvent.created_at < end_at,
+    ]
+    total_range = db.scalar(
+        select(func.count()).select_from(WechatQrcodeEvent).where(*base_filters)
+    ) or 0
+    subscribe_range = db.scalar(
+        select(func.count()).select_from(WechatQrcodeEvent).where(
+            *base_filters, WechatQrcodeEvent.event_type == "subscribe"
+        )
+    ) or 0
+    unique_range = db.scalar(
+        select(func.count(func.distinct(WechatQrcodeEvent.openid_hash))).where(*base_filters)
+    ) or 0
+    unique_all = db.scalar(
+        select(func.count(func.distinct(WechatQrcodeEvent.openid_hash))).where(
+            WechatQrcodeEvent.qrcode_id == row.id,
+            WechatQrcodeEvent.openid_hash != "",
+        )
+    ) or 0
+
+    rows = db.scalars(
+        select(WechatQrcodeEvent).where(*base_filters).order_by(WechatQrcodeEvent.created_at)
+    ).all()
+    buckets: dict[str, dict[str, int]] = {}
+    for event in rows:
+        key = event.created_at.date().isoformat() if event.created_at else start_date.isoformat()
+        bucket = buckets.setdefault(key, {"date": key, "scan": 0, "subscribe": 0})
+        bucket["scan"] += 1
+        if event.event_type == "subscribe":
+            bucket["subscribe"] += 1
+    trend = []
+    cursor = start_date
+    while cursor <= end_date:
+        key = cursor.isoformat()
+        trend.append(buckets.get(key, {"date": key, "scan": 0, "subscribe": 0}))
+        cursor += timedelta(days=1)
+
+    total_events = db.scalar(
+        select(func.count()).select_from(WechatQrcodeEvent).where(
+            WechatQrcodeEvent.qrcode_id == row.id
+        )
+    ) or 0
+    event_rows = db.scalars(
+        select(WechatQrcodeEvent)
+        .where(*base_filters)
+        .order_by(WechatQrcodeEvent.created_at.desc(), WechatQrcodeEvent.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+
+    scan_count = int(row.scan_count or 0) or total_events
+    subscribe_count = int(row.subscribe_count or 0)
+    return {
+        "qrcode": _detail(row, account),
+        "range": {"date_from": start_date.isoformat(), "date_to": end_date.isoformat()},
+        "summary": {
+            "scan_count": scan_count,
+            "subscribe_count": subscribe_count,
+            "unique_scanners": unique_all,
+            "conversion_rate": round(subscribe_count / scan_count * 100, 2) if scan_count else 0,
+            "range_scan": total_range,
+            "range_subscribe": subscribe_range,
+            "range_unique": unique_range,
+            "range_conversion_rate": round(subscribe_range / total_range * 100, 2) if total_range else 0,
+        },
+        "trend": trend,
+        "events": {
+            "total": total_range,
+            "page": page,
+            "page_size": page_size,
+            "items": [
+                {
+                    "id": event.id,
+                    "event_type": event.event_type,
+                    "openid_masked": event.openid_masked,
+                    "created_at": event.created_at.isoformat() if event.created_at else None,
+                }
+                for event in event_rows
+            ],
+        },
+    }

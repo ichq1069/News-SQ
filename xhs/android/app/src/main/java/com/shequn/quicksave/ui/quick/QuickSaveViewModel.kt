@@ -6,6 +6,7 @@ import com.shequn.quicksave.data.AccountPreferences
 import com.shequn.quicksave.data.QuickSaveRepository
 import com.shequn.quicksave.data.QuickSaveResponse
 import com.shequn.quicksave.data.QuickSaveResult
+import com.shequn.quicksave.data.isSupportedShareLink
 import com.shequn.quicksave.data.userMessage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -74,7 +75,7 @@ class QuickSaveViewModel(
 
     fun onClipboardPrompt(value: String) {
         val text = value.trim()
-        if (!containsLink(text)) return
+        if (!isSupportedShareLink(text)) return
         val formatted = formatLinks(text)
         lastClipboard = text
         _state.value = _state.value.copy(

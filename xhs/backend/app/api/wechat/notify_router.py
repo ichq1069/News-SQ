@@ -248,12 +248,13 @@ def create_notification(
 @router.get("/notifications")
 def list_notifications(
     channel: str = "",
+    source: str = "",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return notify_service.list_notifications(db, channel=channel, page=page, page_size=page_size)
+    return notify_service.list_notifications(db, channel=channel, source=source, page=page, page_size=page_size)
 
 
 @router.get("/notifications/{notification_id}")

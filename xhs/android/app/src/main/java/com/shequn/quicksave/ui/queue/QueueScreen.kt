@@ -469,13 +469,38 @@ private fun JobCard(entry: PlatformJob, onClick: () -> Unit) {
                 }
             }
         }
-        Text(
-            text = job.username.ifBlank { "链接任务" },
-            style = MaterialTheme.typography.titleMedium,
-            color = TextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (job.coverUrl.isNotBlank()) {
+                NetworkImage(
+                    url = job.coverUrl,
+                    contentDescription = job.title.ifBlank { job.username },
+                    kind = ThumbKind.Small,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(10.dp)),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = job.username.ifBlank { "链接任务" },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (job.imageCount > 0) {
+                    Text(
+                        text = "图文 · ${job.imageCount} 张图片",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                    )
+                }
+            }
+        }
         LinearProgressIndicator(
             progress = { job.progress },
             modifier = Modifier

@@ -22,6 +22,11 @@ const LINK_MODE_LABELS: Record<string, string> = {
   per_user_permanent: "每人一条长期链接",
 };
 
+const UNLOCK_OPEN_LABELS: Record<string, string> = {
+  miniapp: "小程序内网页",
+  browser: "复制链接到浏览器",
+};
+
 const DATE_MODE_LABELS: Record<string, string> = {
   before_today_keep: "今天之前可看（24 小时有效）",
   before_today_expire: "今天之前可看（次日 0 点失效）",
@@ -49,6 +54,7 @@ type BindingForm = {
   link_mode: string;
   date_mode: string;
   in_wechat_browsing: boolean;
+  unlock_open_mode: "miniapp" | "browser";
   enabled: boolean;
 };
 
@@ -113,6 +119,7 @@ export function WechatBindingsPage() {
       link_mode: "per_user_daily",
       date_mode: "before_today_keep",
       in_wechat_browsing: true,
+      unlock_open_mode: "miniapp",
       enabled: true,
     });
     setOpen(true);
@@ -131,6 +138,7 @@ export function WechatBindingsPage() {
       link_mode: record.link_mode,
       date_mode: record.date_mode,
       in_wechat_browsing: record.in_wechat_browsing,
+      unlock_open_mode: record.unlock_open_mode || "miniapp",
       enabled: record.enabled,
     });
     setOpen(true);
@@ -237,6 +245,12 @@ export function WechatBindingsPage() {
               render: (value: boolean) => value ? <Tag color="green">直接进入</Tag> : <Tag color="orange">引导浏览器</Tag>,
             },
             {
+              title: "解锁后打开",
+              dataIndex: "unlock_open_mode",
+              width: 130,
+              render: (value: string) => UNLOCK_OPEN_LABELS[value] || UNLOCK_OPEN_LABELS.miniapp,
+            },
+            {
               title: "状态",
               dataIndex: "enabled",
               width: 90,
@@ -304,6 +318,9 @@ export function WechatBindingsPage() {
           <Space style={{ width: "100%" }} size="large">
             <Form.Item name="in_wechat_browsing" label="微信内直接打开" valuePropName="checked">
               <Switch checkedChildren="开启" unCheckedChildren="引导到浏览器" />
+            </Form.Item>
+            <Form.Item name="unlock_open_mode" label="解锁后打开方式" style={{ width: 240 }}>
+              <Select options={Object.entries(UNLOCK_OPEN_LABELS).map(([value, label]) => ({ value, label }))} />
             </Form.Item>
             <Form.Item name="enabled" label="启用绑定" valuePropName="checked">
               <Switch />

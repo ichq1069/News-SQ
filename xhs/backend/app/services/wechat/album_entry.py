@@ -66,8 +66,15 @@ def error_page(title: str, message: str, *, status: int = 410) -> tuple[str, int
     return _shell(title, body, status=status)
 
 
-def guide_page(target_url: str, *, in_wechat: bool) -> tuple[str, int]:
+def guide_page(target_url: str, *, in_wechat: bool, mini_url: str = "") -> tuple[str, int]:
     safe_url = html.escape(target_url, quote=True)
+    mini_html = ""
+    if mini_url:
+        mini_html = (
+            f'<a class="button" href="{html.escape(mini_url, quote=True)}" '
+            'style="margin-bottom:16px;background:#07c160">打开小程序解锁（推荐）</a>'
+            '<p class="muted" style="margin-top:-4px">小程序内观看激励视频后即可查看相册。</p>'
+        )
     script = """
 <script>
 (function () {
@@ -93,7 +100,8 @@ def guide_page(target_url: str, *, in_wechat: bool) -> tuple[str, int]:
 </script>""" % json.dumps(target_url)
     note = "请点击右上角「···」，选择「在浏览器打开」。" if in_wechat else "请复制链接到浏览器打开。"
     body = (
-        "<h1>请在浏览器中打开</h1>"
+        "<h1>选择查看方式</h1>"
+        f"{mini_html}"
         f"<p>{html.escape(note)}</p>"
         '<p class="tip"><span class="muted">访问链接</span><br /><span id="url" style="word-break:break-all">'
         f"{safe_url}</span></p>"
@@ -103,8 +111,17 @@ def guide_page(target_url: str, *, in_wechat: bool) -> tuple[str, int]:
     return _shell("请在浏览器中打开", body + script)
 
 
-def code_page(token: str) -> tuple[str, int]:
+def code_page(token: str, *, mini_url: str = "") -> tuple[str, int]:
+    mini_html = ""
+    if mini_url:
+        mini_html = (
+            f'<a class="button" href="{html.escape(mini_url, quote=True)}" '
+            'style="margin-bottom:14px;background:#07c160">打开小程序解锁（推荐）</a>'
+            '<p class="muted" style="margin-top:-4px">小程序内观看激励视频后即可查看相册。</p>'
+            '<div style="height:1px;background:rgba(127,127,127,.18);margin:18px 0"></div>'
+        )
     body = """
+__MINI_HTML__
 <h1>输入验证码</h1>
 <p>请填写公众号回复的 6 位验证码，验证后即可查看相册。</p>
 <input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000" />
@@ -140,6 +157,7 @@ def code_page(token: str) -> tuple[str, int]:
   input.focus();
 })();
 </script>"""
+    body = body.replace("__MINI_HTML__", mini_html)
     return _shell("输入验证码", body)
 
 

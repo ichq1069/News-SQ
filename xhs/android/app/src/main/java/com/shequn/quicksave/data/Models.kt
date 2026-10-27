@@ -144,6 +144,32 @@ val PLATFORM_LABELS = mapOf(
 fun platformLabel(platform: String): String =
     PLATFORM_LABELS[platform.lowercase()] ?: platform.ifBlank { "未知平台" }
 
+private val SUPPORTED_SHARE_HOSTS = listOf(
+    "xhslink.com",
+    "xiaohongshu.com",
+    "v.douyin.com",
+    "douyin.com",
+    "iesdouyin.com",
+    "t.cn",
+    "weibo.com",
+    "weibo.cn",
+    "t.co",
+    "x.com",
+    "twitter.com",
+    "instagram.com",
+    "instagr.am",
+)
+
+private val SHARE_URL_PATTERN = Regex("""https?://([^/\s?#]+)""", RegexOption.IGNORE_CASE)
+
+fun isSupportedShareLink(text: String): Boolean {
+    if (text.isBlank()) return false
+    return SHARE_URL_PATTERN.findAll(text).any { match ->
+        val host = match.groupValues[1].substringBefore(':').lowercase()
+        host.isNotBlank() && SUPPORTED_SHARE_HOSTS.any { host == it || host.endsWith(".$it") }
+    }
+}
+
 fun sourceUrl(platform: String, noteId: String): String = when (platform.lowercase()) {
     "xhs" -> "https://www.xiaohongshu.com/explore/$noteId"
     "douyin" -> "https://www.douyin.com/video/$noteId"
@@ -172,6 +198,7 @@ data class CrawlJob(
     @SerializedName("finished_at") val finishedAt: String? = null,
     val title: String = "",
     @SerializedName("cover_url") val coverUrl: String = "",
+    @SerializedName("image_count") val imageCount: Int = 0,
     @SerializedName("author_name") val authorName: String = "",
     @SerializedName("result_status") val resultStatus: String = "",
     @SerializedName("account_nickname") val accountNickname: String = "",
@@ -237,6 +264,25 @@ data class StbAlbum(
 
 data class StbAlbumsResponse(
     val albums: List<StbAlbum> = emptyList(),
+)
+
+data class PrivateAsset(
+    val id: Long = 0,
+    @SerializedName("note_id") val noteId: Long = 0,
+    @SerializedName("asset_type") val assetType: String = "",
+    val url: String = "",
+    @SerializedName("note_title") val noteTitle: String = "",
+    @SerializedName("private_at") val privateAt: String = "",
+    @SerializedName("telegram_synced") val telegramSynced: Boolean = false,
+)
+
+data class AssetPrivateRequest(
+    val private: Boolean = true,
+)
+
+data class AssetPrivateResponse(
+    val id: Long = 0,
+    val private: Boolean = false,
 )
 
 data class PushStbImage(

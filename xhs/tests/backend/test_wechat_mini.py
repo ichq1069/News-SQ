@@ -72,6 +72,12 @@ def _login(db):
     return mini.login(db, "code-1", ip="1.2.3.4", user_agent="MicroMessenger")
 
 
+def _unlock(db, session, binding_id):
+    nonce = mini.create_nonce(db, session, binding_id)["nonce"]
+    mini.mark_ad_click(db, session, binding_id, nonce, ip="1.2.3.4", user_agent="MicroMessenger")
+    return mini.unlock(db, session, binding_id, nonce)
+
+
 def test_login_creates_one_user_and_lists_albums(db, binding, wx):
     first = _login(db)
     assert first["token"]
@@ -92,9 +98,21 @@ def test_access_requires_unlock(db, binding, wx):
         mini.access(db, session, binding.id)
 
 
+def test_unlock_requires_ad_click(db, binding, wx):
+    session = mini.read_session(_login(db)["token"])
+    nonce = mini.create_nonce(db, session, binding.id)["nonce"]
+    with pytest.raises(WechatError):
+        mini.unlock(db, session, binding.id, nonce)
+    clicked = mini.mark_ad_click(db, session, binding.id, nonce, ip="1.2.3.4", user_agent="MicroMessenger")
+    assert clicked["ok"] is True
+    result = mini.unlock(db, session, binding.id, nonce)
+    assert result["already"] is False
+
+
 def test_unlock_flow_and_nonce_single_use(db, binding, wx):
     session = mini.read_session(_login(db)["token"])
     nonce = mini.create_nonce(db, session, binding.id)["nonce"]
+    mini.mark_ad_click(db, session, binding.id, nonce, ip="1.2.3.4", user_agent="MicroMessenger")
     result = mini.unlock(db, session, binding.id, nonce)
     assert result["already"] is False
     assert "/a/" in result["url"]
@@ -104,7 +122,7 @@ def test_unlock_flow_and_nonce_single_use(db, binding, wx):
     with pytest.raises(WechatError):
         mini.unlock(db, session, binding.id, nonce)
 
-    again = mini.unlock(db, session, binding.id, mini.create_nonce(db, session, binding.id)["nonce"])
+    again = _unlock(db, session, binding.id)
     assert again["already"] is True
     assert db.scalar(select(func.count()).select_from(WechatMiniUnlock)) == 1
 
@@ -124,9 +142,9 @@ def test_unlock_daily_limit(db, account, binding, wx, monkeypatch):
     db.refresh(other)
 
     session = mini.read_session(_login(db)["token"])
-    mini.unlock(db, session, binding.id, mini.create_nonce(db, session, binding.id)["nonce"])
+    _unlock(db, session, binding.id)
     with pytest.raises(WechatError) as exc:
-        mini.unlock(db, session, other.id, mini.create_nonce(db, session, other.id)["nonce"])
+        _unlock(db, session, other.id)
     assert exc.value.code == 45009
 
 
@@ -163,3 +181,25 @@ def test_unionid_binding_filters_albums(db, account, binding, wx):
 def test_read_session_rejects_tampered_token(wx):
     assert mini.read_session("abc.def") is None
     assert mini.read_session("") is None
+
+
+def test_album_images_require_unlock(db, binding, wx, monkeypatch):
+    from backend.app.services.wechat import sources
+
+    monkeypatch.setattr(
+        sources,
+        "list_stb_images",
+        lambda **kwargs: {
+            "total": 1,
+            "page": 1,
+            "page_size": 40,
+            "items": [{"id": "img-1", "url": "https://example.com/a.jpg", "thumb": ""}],
+        },
+    )
+    session = mini.read_session(_login(db)["token"])
+    with pytest.raises(WechatError):
+        mini.list_album_images(db, session, binding.id)
+    _unlock(db, session, binding.id)
+    data = mini.list_album_images(db, session, binding.id)
+    assert data["album_name"] == "测试相册"
+    assert data["items"][0]["id"] == "img-1"

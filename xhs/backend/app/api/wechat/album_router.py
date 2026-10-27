@@ -75,6 +75,7 @@ def _detail(binding: WechatAlbumBinding) -> dict[str, Any]:
         "code_ttl_seconds": binding.code_ttl_seconds,
         "session_ttl_seconds": binding.session_ttl_seconds,
         "in_wechat_browsing": bool(binding.in_wechat_browsing),
+        "unlock_open_mode": binding.unlock_open_mode or "miniapp",
         "code_max_attempts": binding.code_max_attempts,
         "enabled": bool(binding.enabled),
         "created_at": binding.created_at.isoformat() if binding.created_at else None,
@@ -123,6 +124,7 @@ class BindingPayload(BaseModel):
     code_ttl_seconds: int = Field(default=600, ge=60, le=3600)
     session_ttl_seconds: int = Field(default=7200, ge=300, le=86400)
     in_wechat_browsing: bool = True
+    unlock_open_mode: str = Field(default="miniapp", pattern="^(miniapp|browser)$")
     code_max_attempts: int = Field(default=5, ge=1, le=20)
     enabled: bool = True
 
@@ -142,6 +144,7 @@ class BindingUpdatePayload(BaseModel):
     code_ttl_seconds: Optional[int] = Field(default=None, ge=60, le=3600)
     session_ttl_seconds: Optional[int] = Field(default=None, ge=300, le=86400)
     in_wechat_browsing: Optional[bool] = None
+    unlock_open_mode: Optional[str] = Field(default=None, pattern="^(miniapp|browser)$")
     code_max_attempts: Optional[int] = Field(default=None, ge=1, le=20)
     enabled: Optional[bool] = None
 
@@ -350,6 +353,13 @@ def revoke_link(link_id: int, current_user: User = Depends(get_current_user), db
     return {"id": link.id, "status": "revoked"}
 
 
+def _mini_unlock_url(db: Session, binding: WechatAlbumBinding) -> str:
+    try:
+        return mini_service.generate_unlock_url(db, binding.id)
+    except Exception:
+        return ""
+
+
 @router.get("/wechat/album-entry/{token}", response_class=HTMLResponse)
 def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
     resolved = entry_service.resolve_link(db, token)
@@ -377,7 +387,13 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
         if in_wechat:
             return _html(entry_service.guide_page(target_url, in_wechat=True))
         if not ticket_value and not access_ok:
-            return _html(entry_service.guide_page(target_url, in_wechat=False))
+            return _html(
+                entry_service.guide_page(
+                    target_url,
+                    in_wechat=False,
+                    mini_url=_mini_unlock_url(db, binding),
+                )
+            )
 
     if access_ok:
         link_service.record_event(db, link.id, "session_exchange", viewer_hash=link.openid_hash or link.viewer_cookie_hash)
@@ -433,9 +449,15 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
             redirect_uri = f"{link_service.oauth_base(request).rstrip('/')}/api/wechat/album-oauth/callback"
             state = link_service.sign_state({"t": token, "mode": "enter", "exp": _state_exp()})
             return RedirectResponse(link_service.oauth_authorize_url(account, redirect_uri, state), status_code=302)
-        return _html(entry_service.code_page(token), headers=_viewer_cookie_headers(request, link))
+        return _html(
+            entry_service.code_page(token, mini_url=_mini_unlock_url(db, binding)),
+            headers=_viewer_cookie_headers(request, link),
+        )
 
-    return _html(entry_service.code_page(token), headers=_viewer_cookie_headers(request, link))
+    return _html(
+        entry_service.code_page(token, mini_url="" if in_wechat else _mini_unlock_url(db, binding)),
+        headers=_viewer_cookie_headers(request, link),
+    )
 
 
 @router.post("/wechat/album-entry/{token}/code")

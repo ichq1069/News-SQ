@@ -544,8 +544,10 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
       format = imageMeta.format
       width = imageMeta.width
       height = imageMeta.height
-      // 提取 EXIF 拍摄时间，缺失回退上传时间
-      capturedAt = (await getCaptureTime(file.path)) || new Date()
+      // 游客/非相册主投递按推送相册时间入库，避免 EXIF 旧日期把新图排进历史分组
+      const pushTime = new Date()
+      const albumPushedByVisitor = Boolean(albumId) && !(isuser && !touristAlbum)
+      capturedAt = albumPushedByVisitor ? pushTime : ((await getCaptureTime(file.path)) || pushTime)
       // 检查图片格式
       if (!upload.allowedFormats.includes(format)) {
         throw new Error('不支持的图片格式')

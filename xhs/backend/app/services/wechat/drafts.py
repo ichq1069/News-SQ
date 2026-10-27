@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from html import escape
 from pathlib import Path
 from typing import Any, Optional
 
@@ -20,6 +21,7 @@ from backend.app.services.wechat.materials import upload_material
 
 MAX_NEWS_ARTICLES = 8
 MAX_NEWSPIC_IMAGES = 20
+MAX_SINGLE_MULTI_IMAGES = 20
 MAX_TITLE = 64
 MAX_DIGEST = 120
 MAX_CONTENT = 20000
@@ -42,23 +44,24 @@ def _replace_images(content: str, mapping: dict[str, Any]) -> str:
     return re.sub(r"\{\{image:([^}]+)\}\}", repl, content)
 
 
-def _validate_news(article: dict[str, Any]) -> dict[str, Any]:
+def _validate_news(article: dict[str, Any], strict: bool = True) -> dict[str, Any]:
     title = str(article.get("title") or "").strip()
     content = sanitize_html(str(article.get("content_html") or article.get("content") or ""))
     thumb = str(article.get("thumb_media_id") or "").strip()
     digest = str(article.get("digest") or "").strip()
-    if not title:
-        raise WechatError(45003, "标题不能为空")
-    if len(title) > MAX_TITLE:
-        raise WechatError(45003, f"标题不能超过 {MAX_TITLE} 字")
-    if len(digest) > MAX_DIGEST:
-        raise WechatError(45004, f"摘要不能超过 {MAX_DIGEST} 字")
-    if not thumb:
-        raise WechatError(40007, "请先上传图文封面")
-    if not content:
-        raise WechatError(45002, "正文不能为空")
-    if len(content) > MAX_CONTENT:
-        raise WechatError(45002, f"正文不能超过 {MAX_CONTENT} 字")
+    if strict:
+        if not title:
+            raise WechatError(45003, "标题不能为空")
+        if len(title) > MAX_TITLE:
+            raise WechatError(45003, f"标题不能超过 {MAX_TITLE} 字")
+        if len(digest) > MAX_DIGEST:
+            raise WechatError(45004, f"摘要不能超过 {MAX_DIGEST} 字")
+        if not thumb:
+            raise WechatError(40007, "请先上传图文封面")
+        if not content:
+            raise WechatError(45002, "正文不能为空")
+        if len(content) > MAX_CONTENT:
+            raise WechatError(45002, f"正文不能超过 {MAX_CONTENT} 字")
     content = _replace_images(content, article.get("content_images") or {})
     return {
         "article_type": "news",
@@ -73,18 +76,19 @@ def _validate_news(article: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _validate_newspic(article: dict[str, Any]) -> dict[str, Any]:
+def _validate_newspic(article: dict[str, Any], strict: bool = True) -> dict[str, Any]:
     title = str(article.get("title") or "").strip()
     content = sanitize_html(str(article.get("content_html") or article.get("content") or ""))
     images = [str(item) for item in (article.get("image_media_ids") or []) if str(item).strip()]
-    if not title:
-        raise WechatError(45003, "标题不能为空")
-    if len(title) > MAX_TITLE:
-        raise WechatError(45003, f"标题不能超过 {MAX_TITLE} 字")
-    if not 1 <= len(images) <= MAX_NEWSPIC_IMAGES:
-        raise WechatError(45002, f"小多图需要 1 至 {MAX_NEWSPIC_IMAGES} 张图片")
-    if len(content) > MAX_CONTENT:
-        raise WechatError(45002, f"说明文字不能超过 {MAX_CONTENT} 字")
+    if strict:
+        if not title:
+            raise WechatError(45003, "标题不能为空")
+        if len(title) > MAX_TITLE:
+            raise WechatError(45003, f"标题不能超过 {MAX_TITLE} 字")
+        if not 1 <= len(images) <= MAX_NEWSPIC_IMAGES:
+            raise WechatError(45002, f"图集模式需要 1 至 {MAX_NEWSPIC_IMAGES} 张图片")
+        if len(content) > MAX_CONTENT:
+            raise WechatError(45002, f"说明文字不能超过 {MAX_CONTENT} 字")
     return {
         "article_type": "newspic",
         "title": title,
@@ -95,16 +99,84 @@ def _validate_newspic(article: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def build_wechat_articles(article_type: str, articles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _single_multi_html(article: dict[str, Any]) -> str:
+    urls = [str(item) for item in (article.get("image_urls") or []) if str(item).strip()]
+    parts = []
+    description = sanitize_html(str(article.get("content_html") or article.get("content") or "")).strip()
+    if description:
+        if "<" in description:
+            parts.append(description)
+        else:
+            parts.append(f'<p style="margin:0 0 16px;line-height:1.8;">{escape(description).replace(chr(10), "<br/>")}</p>')
+    if not urls:
+        return "".join(parts)
+    first = escape(urls[0], quote=True)
+    parts.append(f'<p style="text-align:center;margin:0;"><img src="{first}" style="max-width:100%;" /></p>')
+    rest = urls[1:]
+    if rest:
+        hidden = "".join(
+            f'<img src="{escape(url, quote=True)}" width="1" height="1" '
+            f'style="display:none!important;" alt="图片" _width="1px" '
+            f'data-report-img-idx="{index}" data-fail="0" />'
+            for index, url in enumerate(rest, start=1)
+        )
+        parts.append(
+            '<div style="display:none!important;width:0;height:0;overflow:hidden;visibility:hidden;">'
+            f"{hidden}</div>"
+        )
+    return "".join(parts)
+
+
+def _validate_single_multi(article: dict[str, Any], strict: bool = True) -> dict[str, Any]:
+    title = str(article.get("title") or "").strip()
+    media_ids = [str(item) for item in (article.get("image_media_ids") or []) if str(item).strip()]
+    urls = [str(item) for item in (article.get("image_urls") or []) if str(item).strip()]
+    if strict:
+        if not title:
+            raise WechatError(45003, "标题不能为空")
+        if len(title) > MAX_TITLE:
+            raise WechatError(45003, f"标题不能超过 {MAX_TITLE} 字")
+        if not 1 <= len(media_ids) <= MAX_SINGLE_MULTI_IMAGES:
+            raise WechatError(45002, f"单（多图）模式需要 1 至 {MAX_SINGLE_MULTI_IMAGES} 张图片")
+        if len(urls) != len(media_ids):
+            raise WechatError(45002, "图片素材与图片地址数量不一致，请重新选择图片")
+        content = _single_multi_html(article)
+        if len(content) > MAX_CONTENT:
+            raise WechatError(45002, f"正文不能超过 {MAX_CONTENT} 字")
+    else:
+        content = _single_multi_html(article)
+    return {
+        "article_type": "news",
+        "title": title,
+        "author": str(article.get("author") or "")[:16],
+        "digest": str(article.get("digest") or "")[:MAX_DIGEST],
+        "content": content,
+        "content_source_url": str(article.get("content_source_url") or ""),
+        "thumb_media_id": media_ids[0] if media_ids else "",
+        "need_open_comment": 1 if article.get("need_open_comment") else 0,
+        "only_fans_can_comment": 1 if article.get("only_fans_can_comment") else 0,
+    }
+
+
+def build_wechat_articles(
+    article_type: str,
+    articles: list[dict[str, Any]],
+    *,
+    strict: bool = True,
+) -> list[dict[str, Any]]:
     if article_type == "newspic":
         if len(articles) != 1:
-            raise WechatError(-1, "小多图草稿只能包含一条内容")
-        return [_validate_newspic(articles[0])]
+            raise WechatError(-1, "图集草稿只能包含一条内容")
+        return [_validate_newspic(articles[0], strict=strict)]
+    if article_type == "single_multi":
+        if len(articles) != 1:
+            raise WechatError(-1, "单（多图）草稿只能包含一条内容")
+        return [_validate_single_multi(articles[0], strict=strict)]
     if article_type != "news":
         raise WechatError(-1, "不支持的草稿类型")
     if not 1 <= len(articles) <= MAX_NEWS_ARTICLES:
-        raise WechatError(-1, f"图文草稿需要 1 至 {MAX_NEWS_ARTICLES} 篇文章")
-    return [_validate_news(article) for article in articles]
+        raise WechatError(-1, f"文章草稿需要 1 至 {MAX_NEWS_ARTICLES} 篇文章")
+    return [_validate_news(article, strict=strict) for article in articles]
 
 
 def _save_articles(db: Session, draft: WechatDraft, articles: list[dict[str, Any]]) -> None:
@@ -123,6 +195,8 @@ def _save_articles(db: Session, draft: WechatDraft, articles: list[dict[str, Any
                 need_open_comment=bool(article.get("need_open_comment")),
                 only_fans_can_comment=bool(article.get("only_fans_can_comment")),
                 image_media_ids=article.get("image_media_ids") or [],
+                image_urls=article.get("image_urls") or [],
+                blocks_json=article.get("blocks") or [],
             )
         )
     draft.article_count = len(articles)
@@ -140,7 +214,7 @@ def create_draft(
     source_note_ids: Optional[list[int]] = None,
     submit: bool = True,
 ) -> WechatDraft:
-    wechat_articles = build_wechat_articles(article_type, articles)
+    wechat_articles = build_wechat_articles(article_type, articles, strict=False)
     draft = WechatDraft(
         account_id=account.id,
         user_id=user.id,
@@ -160,9 +234,31 @@ def create_draft(
 
 
 def submit_draft(db: Session, account: WechatAccount, draft: WechatDraft) -> WechatDraft:
-    articles = (draft.payload_json or {}).get("articles")
-    if not isinstance(articles, list) or not articles:
+    rows = db.scalars(
+        select(WechatDraftArticle)
+        .where(WechatDraftArticle.draft_id == draft.id)
+        .order_by(WechatDraftArticle.sort_order.asc())
+    ).all()
+    if not rows:
         raise WechatError(-1, "草稿内容为空，无法提交")
+    local_articles = [
+        {
+            "title": row.title,
+            "author": row.author,
+            "digest": row.digest,
+            "content_html": row.content_html,
+            "thumb_media_id": row.thumb_media_id,
+            "content_source_url": row.content_source_url,
+            "need_open_comment": row.need_open_comment,
+            "only_fans_can_comment": row.only_fans_can_comment,
+            "image_media_ids": row.image_media_ids or [],
+            "image_urls": row.image_urls or [],
+            "blocks": row.blocks_json or [],
+        }
+        for row in rows
+    ]
+    articles = build_wechat_articles(draft.article_type, local_articles, strict=True)
+    draft.payload_json = {"articles": articles}
     client = WechatClient(db, account)
     try:
         if draft.media_id:
@@ -273,6 +369,8 @@ def draft_detail(db: Session, draft: WechatDraft) -> dict[str, Any]:
                 "need_open_comment": row.need_open_comment,
                 "only_fans_can_comment": row.only_fans_can_comment,
                 "image_media_ids": row.image_media_ids or [],
+                "image_urls": row.image_urls or [],
+                "blocks": row.blocks_json or [],
             }
             for row in articles
         ],
@@ -499,8 +597,44 @@ def create_from_notes(
     ).all()
     if not notes:
         raise WechatError(-1, "未找到可用笔记")
+    if article_type not in {"news", "newspic", "single_multi"}:
+        raise WechatError(-1, "不支持的草稿类型")
     articles: list[dict[str, Any]] = []
-    if article_type == "newspic":
+    if article_type == "single_multi":
+        media_ids: list[str] = []
+        image_urls: list[str] = []
+        cap = min(limit, MAX_SINGLE_MULTI_IMAGES)
+        for note in notes:
+            assets = db.scalars(
+                select(NoteAsset).where(
+                    NoteAsset.note_id == note.id,
+                    NoteAsset.asset_type == "image",
+                    NoteAsset.deleted_at.is_(None),
+                )
+            ).all()
+            for asset in assets:
+                material = _asset_material(db, account, user, asset, "content")
+                if material and material.media_id and material.wx_url:
+                    media_ids.append(material.media_id)
+                    image_urls.append(material.wx_url)
+                if len(media_ids) >= cap:
+                    break
+            if len(media_ids) >= cap:
+                break
+        if not media_ids:
+            raise WechatError(-1, "所选笔记的图片均不可用，请先在内容库下载图片或同步到 STB 后重试")
+        articles.append(
+            {
+                "title": (notes[0].title or "图集")[:MAX_TITLE],
+                "author": notes[0].author_name or "",
+                "digest": (notes[0].content or "")[:MAX_DIGEST],
+                "content_html": (notes[0].content or "")[:MAX_CONTENT],
+                "image_media_ids": media_ids,
+                "image_urls": image_urls,
+                "need_open_comment": True,
+            }
+        )
+    elif article_type == "newspic":
         media_ids: list[str] = []
         for note in notes:
             assets = db.scalars(
@@ -522,7 +656,7 @@ def create_from_notes(
             raise WechatError(-1, "所选笔记的图片均不可用，请先在内容库下载图片或同步到 STB 后重试")
         articles.append(
             {
-                "title": notes[0].title or "小多图",
+                "title": notes[0].title or "图集",
                 "content_html": (notes[0].content or "")[:MAX_CONTENT],
                 "image_media_ids": media_ids,
                 "need_open_comment": True,

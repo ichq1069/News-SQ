@@ -23,9 +23,12 @@ from backend.app.models import (
     WechatPublishRecord,
     WechatQrcode,
 )
+from backend.app.services.wechat import album_links as link_service
 from backend.app.services.wechat import drafts as draft_service
 from backend.app.services.wechat import materials as material_service
 from backend.app.services.wechat import messages as message_service
+from backend.app.services.wechat import mini_assets
+from backend.app.services.wechat import mini_pages as mini_page_service
 from backend.app.services.wechat import miniprogram_ci
 from backend.app.services.wechat import qrcodes as qrcode_service
 from backend.app.services.wechat import sources as source_service
@@ -78,6 +81,19 @@ class MiniProgramUploadPayload(BaseModel):
     robot: int = Field(default=1, ge=1, le=30)
 
 
+class MiniPageSavePayload(BaseModel):
+    config: dict[str, Any]
+
+
+class MiniPagePublishPayload(BaseModel):
+    note: str = Field(default="", max_length=255)
+
+
+class MiniPageAccessPayload(BaseModel):
+    mode: str = Field(default="public", max_length=16)
+    user_ids: list[int] = Field(default_factory=list)
+
+
 class ArticlePayload(BaseModel):
     title: str = ""
     author: str = ""
@@ -90,6 +106,8 @@ class ArticlePayload(BaseModel):
     only_fans_can_comment: bool = False
     content_images: dict[str, Any] = Field(default_factory=dict)
     image_media_ids: list[str] = Field(default_factory=list)
+    image_urls: list[str] = Field(default_factory=list)
+    blocks: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class DraftPayload(BaseModel):
@@ -271,6 +289,163 @@ def test_account(account_id: int, current_user: User = Depends(get_current_user)
     return {"ok": True}
 
 
+def _mini_account(db: Session, user: User, account_id: int) -> WechatAccount:
+    account = _account(db, user, account_id)
+    if account.account_type != "mini":
+        raise HTTPException(status_code=400, detail="该账号不是小程序账号")
+    return account
+
+
+def _mini_page_fail(exc: ValueError) -> HTTPException:
+    return HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/accounts/{account_id}/miniprogram/pages")
+def list_mini_pages(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return {"items": mini_page_service.list_pages(db, account_id)}
+
+
+@router.get("/accounts/{account_id}/miniprogram/pages/{page_key}")
+def get_mini_page(
+    account_id: int,
+    page_key: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_page_service.get_page(db, account_id, page_key)
+    except ValueError as exc:
+        raise _mini_page_fail(exc)
+
+
+@router.put("/accounts/{account_id}/miniprogram/pages/{page_key}")
+def save_mini_page(
+    account_id: int,
+    page_key: str,
+    payload: MiniPageSavePayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_page_service.save_draft(db, account_id, page_key, payload.config, user.id)
+    except ValueError as exc:
+        db.rollback()
+        raise _mini_page_fail(exc)
+
+
+@router.post("/accounts/{account_id}/miniprogram/pages/{page_key}/publish")
+def publish_mini_page(
+    account_id: int,
+    page_key: str,
+    payload: MiniPagePublishPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_page_service.publish(db, account_id, page_key, user.id, payload.note)
+    except ValueError as exc:
+        db.rollback()
+        raise _mini_page_fail(exc)
+
+
+@router.get("/accounts/{account_id}/miniprogram/pages/{page_key}/access")
+def get_mini_page_access(
+    account_id: int,
+    page_key: str,
+    keyword: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_page_service.list_access(
+            db, account_id, page_key, keyword=keyword, page=page, page_size=page_size
+        )
+    except ValueError as exc:
+        raise _mini_page_fail(exc)
+
+
+@router.put("/accounts/{account_id}/miniprogram/pages/{page_key}/access")
+def save_mini_page_access(
+    account_id: int,
+    page_key: str,
+    payload: MiniPageAccessPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_page_service.set_access(
+            db, account_id, page_key, payload.mode, payload.user_ids
+        )
+    except ValueError as exc:
+        db.rollback()
+        raise _mini_page_fail(exc)
+
+
+@router.get("/accounts/{account_id}/miniprogram/pages/{page_key}/versions")
+def list_mini_page_versions(
+    account_id: int,
+    page_key: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return {"items": mini_page_service.list_versions(db, account_id, page_key)}
+    except ValueError as exc:
+        raise _mini_page_fail(exc)
+
+
+@router.post("/accounts/{account_id}/miniprogram/pages/{page_key}/versions/{version_id}/restore")
+def restore_mini_page_version(
+    account_id: int,
+    page_key: str,
+    version_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_page_service.restore_version(db, account_id, page_key, version_id, user.id)
+    except ValueError as exc:
+        db.rollback()
+        raise _mini_page_fail(exc)
+
+
+@router.post("/accounts/{account_id}/miniprogram/assets")
+async def upload_mini_asset(
+    account_id: int,
+    request: Request,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    content = await file.read(mini_assets.MAX_ASSET_BYTES + 1)
+    try:
+        result = mini_assets.save_image(account_id, content)
+    except mini_assets.AssetError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    base = link_service.public_base(request)
+    path = f"/api/wechat/mini/assets/{account_id}/{result['file_name']}"
+    return {
+        **result,
+        "path": path,
+        "url": f"{base}{path}" if base else path,
+    }
+
+
 @router.get("/accounts/{account_id}/miniprogram/status")
 def miniprogram_status(
     account_id: int,
@@ -431,6 +606,7 @@ def create_draft(payload: DraftPayload, current_user: User = Depends(get_current
             submit=payload.submit,
         )
     except WechatError as exc:
+        db.rollback()
         raise _fail(exc) from exc
     return draft_service.draft_detail(db, draft)
 
@@ -468,7 +644,7 @@ def update_draft(draft_id: int, payload: DraftPayload, current_user: User = Depe
         raise HTTPException(status_code=404, detail="草稿不存在")
     account = _account(db, current_user, draft.account_id)
     try:
-        wechat_articles = draft_service.build_wechat_articles(payload.article_type, [item.model_dump() for item in payload.articles])
+        wechat_articles = draft_service.build_wechat_articles(payload.article_type, [item.model_dump() for item in payload.articles], strict=False)
         draft.payload_json = {"articles": wechat_articles}
         draft.article_type = payload.article_type
         draft_service._save_articles(db, draft, [item.model_dump() for item in payload.articles])
@@ -591,8 +767,33 @@ def refresh_publish_record(record_id: int, current_user: User = Depends(get_curr
 
 
 @router.get("/image-sources/platforms")
-def list_image_platforms(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return {"items": source_service.list_platforms(db, current_user)}
+def list_image_platforms(
+    media_type: str = "image",
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return {"items": source_service.list_platforms(db, current_user, media_type=media_type)}
+
+
+@router.get("/image-sources/platform-assets")
+def list_platform_assets(
+    media_type: str = "image",
+    platform: str = "",
+    keyword: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(40, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return source_service.list_platform_media(
+        db,
+        current_user,
+        media_type=media_type,
+        platform=platform,
+        keyword=keyword,
+        page=page,
+        page_size=page_size,
+    )
 
 
 @router.get("/image-sources/platform-images")
@@ -627,6 +828,19 @@ def list_stb_images(
     current_user: User = Depends(get_current_user),
 ):
     return source_service.list_stb_images(album_id=album_id, page=page, page_size=page_size)
+
+
+@router.get("/image-sources/stb-assets")
+def list_stb_assets(
+    album_id: str = "",
+    media_type: str = "image",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(40, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+):
+    return source_service.list_stb_media(
+        album_id=album_id, media_type=media_type, page=page, page_size=page_size
+    )
 
 
 @router.post("/materials/from-url")
@@ -806,7 +1020,35 @@ def create_qrcode(
         )
     except WechatError as exc:
         raise _fail(exc) from exc
-    return qrcode_service._detail(row)
+    return qrcode_service._detail(row, account)
+
+
+@router.get("/qrcodes/{qrcode_id}/stats")
+def qrcode_stats(
+    qrcode_id: int,
+    date_from: str = "",
+    date_to: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    row = db.get(WechatQrcode, qrcode_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="渠道二维码不存在")
+    _account(db, current_user, row.account_id)
+    try:
+        return qrcode_service.qrcode_stats(
+            db,
+            current_user,
+            row,
+            date_from=date_from,
+            date_to=date_to,
+            page=page,
+            page_size=page_size,
+        )
+    except WechatError as exc:
+        raise _fail(exc) from exc
 
 
 @router.put("/qrcodes/{qrcode_id}")
@@ -829,7 +1071,7 @@ def update_qrcode(
         binding_id=payload.binding_id,
         enabled=payload.enabled,
     )
-    return qrcode_service._detail(row)
+    return qrcode_service._detail(row, db.get(WechatAccount, row.account_id))
 
 
 @router.post("/qrcodes/{qrcode_id}/rebuild")
@@ -846,7 +1088,7 @@ def rebuild_qrcode(
         row = qrcode_service.rebuild_qrcode(db, account, row)
     except WechatError as exc:
         raise _fail(exc) from exc
-    return qrcode_service._detail(row)
+    return qrcode_service._detail(row, account)
 
 
 @router.delete("/qrcodes/{qrcode_id}")
@@ -965,6 +1207,8 @@ def list_messages(
     account_id: Optional[int] = None,
     keyword: str = "",
     direction: str = "",
+    msg_type: str = "",
+    event: str = "",
     page: int = Query(1, ge=1),
     page_size: int = Query(30, ge=1, le=100),
     current_user: User = Depends(get_current_user),
@@ -981,6 +1225,8 @@ def list_messages(
         account_ids=account_ids,
         keyword=keyword,
         direction=direction,
+        msg_type=msg_type,
+        event=event,
         page=page,
         page_size=page_size,
     )

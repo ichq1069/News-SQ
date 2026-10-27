@@ -3,7 +3,7 @@ const { apiBase, appId } = require('../config')
 const TOKEN_KEY = 'mini_token'
 
 function request(path, options = {}) {
-  const { method = 'GET', data = {}, auth = true } = options
+  const { method = 'GET', data = {}, auth = true, timeout = 15000 } = options
   return new Promise((resolve, reject) => {
     const header = { 'content-type': 'application/json' }
     const token = wx.getStorageSync(TOKEN_KEY)
@@ -13,6 +13,7 @@ function request(path, options = {}) {
       method,
       data,
       header,
+      timeout,
       success(res) {
         if (res.statusCode >= 200 && res.statusCode < 300) return resolve(res.data)
         if (res.statusCode === 401) wx.removeStorageSync(TOKEN_KEY)
@@ -30,15 +31,14 @@ function request(path, options = {}) {
 function login() {
   return new Promise((resolve, reject) => {
     wx.login({
-      success: async ({ code }) => {
+      success: ({ code }) => {
         if (!code) return reject(new Error('获取登录凭证失败'))
-        try {
-          const data = await request('/login', { method: 'POST', data: { code, app_id: appId }, auth: false })
-          wx.setStorageSync(TOKEN_KEY, data.token)
-          resolve(data)
-        } catch (error) {
-          reject(error)
-        }
+        request('/login', { method: 'POST', data: { code, app_id: appId }, auth: false })
+          .then((data) => {
+            wx.setStorageSync(TOKEN_KEY, data.token)
+            resolve(data)
+          })
+          .catch(reject)
       },
       fail: reject
     })

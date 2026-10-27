@@ -85,3 +85,12 @@ export function thumbMediaUrl(
   if (key === "x" || key === "ins") params.set("platform", key);
   return `/api/notes/assets/thumb?${params.toString()}`;
 }
+
+
+export function videoThumbMediaUrl(url?: string | null, width = 480): string {
+  const value = (url || "").trim();
+  if (!value || !/^https?:\/\//i.test(value)) return "";
+  if (!thumbEnabled()) return "";
+  const w = Math.min(1200, Math.max(160, Math.round(width)));
+  return `/api/notes/assets/video-thumb?url=${encodeURIComponent(value)}&w=${w}`;
+}

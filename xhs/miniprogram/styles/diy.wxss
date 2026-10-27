@@ -1,0 +1,12 @@
+.diy-page {
+  min-height: 100vh;
+  padding-bottom: 32rpx;
+}
+
+.card {
+  box-shadow: 0 8rpx 24rpx rgba(0, 0, 0, 0.35);
+}
+
+button {
+  line-height: 2.4;
+}

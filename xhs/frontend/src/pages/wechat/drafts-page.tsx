@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
+  createWechatDraft,
   createWechatDraftFromNotes,
   deleteWechatDraft,
   fetchSavedNotes,
@@ -16,8 +17,20 @@ const { Text, Title } = Typography;
 
 type FromNotesForm = {
   account_id: number;
-  article_type: "news" | "newspic";
+  article_type: "news" | "newspic" | "single_multi";
   limit: number;
+};
+
+type CreateForm = {
+  account_id: number;
+  article_type: "news" | "newspic" | "single_multi";
+  title: string;
+};
+
+const TYPE_LABELS: Record<string, string> = {
+  news: "文章模式",
+  newspic: "图集模式",
+  single_multi: "单（多图）模式",
 };
 
 const platformLabels: Record<string, string> = {
@@ -43,6 +56,8 @@ export function WechatDraftsPage() {
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm<FromNotesForm>();
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createForm] = Form.useForm<CreateForm>();
   const [notes, setNotes] = useState<SavedNote[]>([]);
   const [notesLoading, setNotesLoading] = useState(false);
   const [noteQuery, setNoteQuery] = useState("");
@@ -72,6 +87,32 @@ export function WechatDraftsPage() {
     } finally {
       setNotesLoading(false);
     }
+  };
+
+  const openCreate = () => {
+    createForm.setFieldsValue({
+      account_id: accounts.find((item) => item.enabled)?.id,
+      article_type: "news",
+      title: "",
+    });
+    setCreateOpen(true);
+  };
+
+  const handleCreate = async () => {
+    const values = await createForm.validateFields();
+    const title = values.title?.trim() || "未命名草稿";
+    const article = values.article_type === "news"
+      ? { title, content_html: "", thumb_media_id: "", blocks: [] }
+      : { title, content_html: "", image_media_ids: [], image_urls: [] };
+    const draft = await createWechatDraft({
+      account_id: values.account_id,
+      article_type: values.article_type,
+      articles: [article],
+      submit: false,
+    });
+    message.success("草稿已创建");
+    setCreateOpen(false);
+    navigate(`/wechat/drafts/${draft.id}`);
   };
 
   const openFromNotes = () => {
@@ -117,7 +158,8 @@ export function WechatDraftsPage() {
         <Space>
           <Input.Search placeholder="搜索标题" allowClear value={keyword} onChange={(event) => setKeyword(event.target.value)} onSearch={() => void load()} />
           <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={openFromNotes}>从内容库生成</Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建草稿</Button>
+          <Button icon={<PlusOutlined />} onClick={openFromNotes}>从内容库生成</Button>
         </Space>
       }
     >
@@ -129,7 +171,7 @@ export function WechatDraftsPage() {
         columns={[
           { title: "ID", dataIndex: "id", width: 70 },
           { title: "标题", dataIndex: "title", render: (value: string) => value || "未命名" },
-          { title: "类型", dataIndex: "article_type", render: (value: string) => (value === "newspic" ? "小多图" : "图文") },
+          { title: "类型", dataIndex: "article_type", render: (value: string) => TYPE_LABELS[value] || value },
           { title: "篇数", dataIndex: "article_count", width: 80 },
           {
             title: "状态",
@@ -177,6 +219,26 @@ export function WechatDraftsPage() {
           },
         ]}
       />
+      <Modal title="新建草稿" open={createOpen} onOk={() => void handleCreate()} onCancel={() => setCreateOpen(false)} destroyOnClose>
+        <Form form={createForm} layout="vertical" initialValues={{ article_type: "news", title: "" }}>
+          <Form.Item name="account_id" label="公众号" rules={[{ required: true, message: "请选择公众号" }]}>
+            <Select options={accounts.filter((item) => item.enabled).map((item) => ({ value: item.id, label: item.name || item.app_id }))} />
+          </Form.Item>
+          <Form.Item name="article_type" label="草稿类型">
+            <Select
+              options={[
+                { value: "news", label: "文章模式（最多 8 篇文章）" },
+                { value: "newspic", label: "图集模式（最多 20 张图片）" },
+                { value: "single_multi", label: "单（多图）模式（首图可见，其余隐藏）" },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="title" label="标题">
+            <Input maxLength={64} placeholder="可稍后填写" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
       <Modal title="从内容库生成草稿" open={open} onOk={() => void handleFromNotes()} onCancel={() => setOpen(false)} destroyOnClose>
         <Form form={form} layout="vertical" initialValues={{ article_type: "news", limit: 8 }}>
           <Form.Item name="account_id" label="公众号" rules={[{ required: true, message: "请选择公众号" }]}>
@@ -185,8 +247,9 @@ export function WechatDraftsPage() {
           <Form.Item name="article_type" label="草稿类型">
             <Select
               options={[
-                { value: "news", label: "图文（每篇笔记一篇文章，最多 8 篇）" },
-                { value: "newspic", label: "小多图（合并为一条，最多 20 张）" },
+                { value: "news", label: "文章模式（每篇笔记一篇文章，最多 8 篇）" },
+                { value: "newspic", label: "图集模式（合并为一条，最多 20 张）" },
+                { value: "single_multi", label: "单（多图）模式（合并为一条，首图可见其余隐藏）" },
               ]}
             />
           </Form.Item>

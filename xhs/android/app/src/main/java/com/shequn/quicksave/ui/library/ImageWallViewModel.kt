@@ -102,8 +102,43 @@ class ImageWallViewModel(
         _state.value = current.copy(selected = next)
     }
 
+    fun toggleNoteSelection(assetId: Long, noteAssetIds: Set<Long>) {
+        if (noteAssetIds.isEmpty()) {
+            toggleSelected(assetId)
+            return
+        }
+        val current = _state.value
+        val noteFullySelected = noteAssetIds.all { it in current.selected }
+        val next = if (noteFullySelected) {
+            current.selected - assetId
+        } else {
+            current.selected + noteAssetIds
+        }
+        _state.value = current.copy(selected = next)
+    }
+
     fun clearSelection() {
         _state.value = _state.value.copy(selected = emptySet())
+    }
+
+    fun addToVault(assetId: Long) {
+        val current = _state.value
+        if (current.busy) return
+        _state.value = current.copy(busy = true, error = null)
+        viewModelScope.launch {
+            try {
+                repository.setAssetPrivate(assetId, true)
+                _state.value = _state.value.copy(
+                    busy = false,
+                    items = _state.value.items.filterNot { it.id == assetId },
+                    total = (_state.value.total - 1).coerceAtLeast(0),
+                    selected = _state.value.selected - assetId,
+                    message = "已加入私密库",
+                )
+            } catch (error: Throwable) {
+                _state.value = _state.value.copy(busy = false, error = error.userMessage())
+            }
+        }
     }
 
     fun loadAlbums() {

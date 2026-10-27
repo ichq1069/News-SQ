@@ -1,8 +1,14 @@
 {
   "pages": [
     "pages/index/index",
+    "pages/mine/mine",
+    "pages/album/album",
+    "pages/search/search",
+    "pages/about/about",
     "pages/unlock/unlock",
-    "pages/webview/webview"
+    "pages/webview/webview",
+    "pages/diy/diy",
+    "pages/note/note"
   ],
   "window": {
     "navigationBarTitleText": "相册",
@@ -11,5 +17,22 @@
     "backgroundColor": "#111111"
   },
   "style": "v2",
-  "sitemapLocation": "sitemap.json"
+  "sitemapLocation": "sitemap.json",
+  "tabBar": {
+    "color": "#8e8e93",
+    "selectedColor": "#ff2d55",
+    "backgroundColor": "#111111",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/index/index",
+        "text": "首页"
+      },
+      {
+        "pagePath": "pages/mine/mine",
+        "text": "我的"
+      }
+    ]
+  },
+  "__usePrivacyCheck__": true
 }

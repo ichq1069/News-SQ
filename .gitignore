@@ -67,6 +67,7 @@ view-next/
 dist/releases/
 update/*.zip
 update/*.har
+update/*.key
 quicksave-*.apk
 quicksave-*.zip
 .monkeycode-tmp-files/

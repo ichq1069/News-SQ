@@ -21,12 +21,15 @@ def _display_url(asset: NoteAsset) -> str:
     return asset.url or ""
 
 
-def list_platforms(db: Session, user: User) -> list[dict[str, Any]]:
+def list_platforms(
+    db: Session, user: User, *, media_type: str = "image"
+) -> list[dict[str, Any]]:
+    asset_type = "video" if media_type == "video" else "image"
     statement = (
         select(Note.platform, func.count(NoteAsset.id))
         .join(NoteAsset, NoteAsset.note_id == Note.id)
         .where(
-            NoteAsset.asset_type == "image",
+            NoteAsset.asset_type == asset_type,
             NoteAsset.deleted_at.is_(None),
             NoteAsset.private_at.is_(None),
             Note.deleted_at.is_(None),
@@ -37,7 +40,11 @@ def list_platforms(db: Session, user: User) -> list[dict[str, Any]]:
     if user.role != "admin":
         statement = statement.where(Note.user_id == user.id)
     return [
-        {"platform": platform or "unknown", "image_count": int(count or 0)}
+        {
+            "platform": platform or "unknown",
+            "image_count": int(count or 0) if asset_type == "image" else 0,
+            "video_count": int(count or 0) if asset_type == "video" else 0,
+        }
         for platform, count in db.execute(statement).all()
     ]
 
@@ -51,11 +58,33 @@ def list_platform_images(
     page: int = 1,
     page_size: int = 40,
 ) -> dict[str, Any]:
+    return list_platform_media(
+        db,
+        user,
+        media_type="image",
+        platform=platform,
+        keyword=keyword,
+        page=page,
+        page_size=page_size,
+    )
+
+
+def list_platform_media(
+    db: Session,
+    user: User,
+    *,
+    media_type: str = "image",
+    platform: str = "",
+    keyword: str = "",
+    page: int = 1,
+    page_size: int = 40,
+) -> dict[str, Any]:
+    asset_type = "video" if media_type == "video" else "image"
     statement = (
         select(NoteAsset, Note)
         .join(Note, Note.id == NoteAsset.note_id)
         .where(
-            NoteAsset.asset_type == "image",
+            NoteAsset.asset_type == asset_type,
             NoteAsset.deleted_at.is_(None),
             NoteAsset.private_at.is_(None),
             Note.deleted_at.is_(None),
@@ -84,6 +113,7 @@ def list_platform_images(
                 "note_title": note.title,
                 "author_name": note.author_name,
                 "url": _display_url(asset),
+                "media_type": asset_type,
                 "filename": asset.local_path.rsplit("/", 1)[-1] if asset.local_path else "",
                 "created_at": asset.id,
             }
@@ -105,12 +135,26 @@ def list_stb_albums() -> list[dict[str, Any]]:
 
 
 def list_stb_images(*, album_id: str = "", page: int = 1, page_size: int = 40) -> dict[str, Any]:
+    return list_stb_media(album_id=album_id, media_type="image", page=page, page_size=page_size)
+
+
+def list_stb_media(
+    *,
+    album_id: str = "",
+    media_type: str = "image",
+    page: int = 1,
+    page_size: int = 40,
+) -> dict[str, Any]:
     from backend.app.api.stb_admin import _base_url, _call
 
-    body: dict[str, Any] = {"page": page, "limit": page_size, "mediaType": "image"}
+    kind = "video" if media_type == "video" else "image"
+    body: dict[str, Any] = {"page": page, "limit": page_size, "mediaType": kind}
     if album_id:
         body["albumId"] = album_id
-    data = _call("POST", "/api/admin/images", json=body)
+    try:
+        data = _call("POST", "/api/admin/images", json=body)
+    except Exception:
+        return {"total": 0, "page": page, "page_size": page_size, "items": []}
     images = data.get("images") if isinstance(data, dict) else []
     base = _base_url()
 
@@ -134,6 +178,7 @@ def list_stb_images(*, album_id: str = "", page: int = 1, page_size: int = 40) -
                 "url": sign_remote_image_url(url),
                 "thumb": sign_remote_image_url(thumb or url),
                 "raw_url": url,
+                "media_type": kind,
                 "filename": str(image.get("name") or image.get("filename") or ""),
                 "album_id": album_id,
                 "created_at": image.get("date"),

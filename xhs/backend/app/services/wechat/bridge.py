@@ -4,6 +4,7 @@ import re
 import secrets
 from datetime import timedelta
 from typing import Optional
+from urllib.parse import quote
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -19,10 +20,13 @@ from backend.app.models import (
 )
 from backend.app.services.wechat import album_links as link_service
 from backend.app.services.wechat import mini as mini_service
+from backend.app.services.wechat.client import WechatClient
 
 BIND_KEYWORDS = {"绑定", "绑定账号", "账号绑定", "关联账号"}
 CODE_RE = re.compile(r"^\d{6}$")
 CODE_TTL_SECONDS = 600
+BIND_SCENE_PREFIX = "bindcode_"
+_SHOW_URL = "https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket="
 
 
 def create_bind_code(db: Session, account: WechatAccount, openid: str) -> Optional[str]:
@@ -115,13 +119,70 @@ def redeem_bind_code(
     return "绑定成功，已把订阅号与当前微信账号关联。"
 
 
-def _service_hint(db: Session) -> str:
-    row = db.scalar(
+def service_account(db: Session) -> Optional[WechatAccount]:
+    return db.scalar(
         select(WechatAccount)
         .where(WechatAccount.account_type == "service", WechatAccount.enabled.is_(True))
         .order_by(WechatAccount.id)
     )
+
+
+def _service_hint(db: Session) -> str:
+    row = service_account(db)
     return f"「{row.name}」" if row and row.name else "服务号"
+
+
+def bind_qr_url(db: Session, account: WechatAccount, code: str) -> str:
+    """为绑定码生成服务号带参二维码，扫码即可自动回传绑定码。"""
+    try:
+        payload = WechatClient(db, account).post(
+            "/cgi-bin/qrcode/create",
+            {
+                "action_name": "QR_LIMIT_STR_SCENE",
+                "action_info": {"scene": {"scene_str": f"{BIND_SCENE_PREFIX}{code}"}},
+            },
+        )
+    except Exception:
+        return ""
+    ticket = str(payload.get("ticket") or "")
+    if not ticket:
+        return ""
+    return f"{_SHOW_URL}{quote(ticket, safe='')}"
+
+
+def _consume_bind_scene(
+    db: Session,
+    account: WechatAccount,
+    message: WechatMessage,
+) -> str:
+    if (message.msg_type or "").lower() != "event":
+        return ""
+    if (message.event or "").lower() not in ("subscribe", "scan"):
+        return ""
+    scene = (message.content or "").strip()
+    if scene.startswith("qrscene_"):
+        scene = scene[len("qrscene_"):]
+    if not scene.startswith(BIND_SCENE_PREFIX):
+        return ""
+    code = scene[len(BIND_SCENE_PREFIX):].strip()
+    if not CODE_RE.match(code):
+        return ""
+    mini_service.capture_unionid(db, account, message.openid, timeout=5.0)
+    openid_hash = link_service.hmac_hex(message.openid, "openid")
+    binding = db.scalar(
+        select(WechatUnionidBinding).where(
+            WechatUnionidBinding.account_id == account.id,
+            WechatUnionidBinding.openid_hash == openid_hash,
+        )
+    )
+    if binding is None:
+        return "未获取到 UnionID，请确认当前服务号已认证后再试。"
+    return redeem_bind_code(
+        db,
+        code=code,
+        service_account=account,
+        unionid_hash=binding.unionid_hash,
+    ) or ""
 
 
 def handle_bridge_message(
@@ -131,6 +192,10 @@ def handle_bridge_message(
     *,
     base: str = "",
 ) -> str:
+    if account.account_type == "service":
+        scene_reply = _consume_bind_scene(db, account, message)
+        if scene_reply:
+            return scene_reply
     if (message.msg_type or "").lower() != "text":
         return ""
     content = (message.content or "").strip()
@@ -138,6 +203,13 @@ def handle_bridge_message(
         code = create_bind_code(db, account, message.openid)
         if not code:
             return ""
+        service = service_account(db)
+        qr_url = bind_qr_url(db, service, code) if service else ""
+        if qr_url:
+            return (
+                f"绑定码 {code}，10 分钟内有效。\n"
+                f"长按识别下方服务号二维码{_service_hint(db)}，扫码后会自动完成绑定，无需手动输入。\n{qr_url}"
+            )
         return (
             f"绑定码 {code}，10 分钟内有效。\n"
             f"请关注服务号{_service_hint(db)}，在对话框发送这 6 位数字，即可把订阅号与微信账号打通。"

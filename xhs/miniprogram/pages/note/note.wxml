@@ -1,0 +1,44 @@
+<view class="note-page">
+  <view wx:if="{{loading}}" class="muted" style="padding: 48rpx;">加载中...</view>
+
+  <view wx:elif="{{error}}" class="card">
+    <view class="error">{{error}}</view>
+    <button class="button-primary" style="margin-top: 20rpx;" bindtap="load">重试</button>
+  </view>
+
+  <block wx:elif="{{note}}">
+    <view class="note-head">
+      <view class="note-title">{{note.title || '未命名笔记'}}</view>
+      <view class="note-meta">{{note.author_name || note.platform}}</view>
+    </view>
+
+    <video
+      wx:if="{{note.video}}"
+      class="note-video"
+      src="{{note.video}}"
+      poster="{{note.video_poster}}"
+      object-fit="contain"
+      controls
+    ></video>
+
+    <view wx:elif="{{note.images.length}}" class="note-gallery">
+      <image
+        wx:for="{{note.images}}"
+        wx:key="url"
+        class="note-image"
+        src="{{item.thumb || item.url}}"
+        mode="widthFix"
+        data-url="{{item.url}}"
+        bindtap="preview"
+      />
+    </view>
+
+    <view wx:if="{{note.content}}" class="note-content">{{note.content}}</view>
+
+    <view wx:if="{{note.tags.length}}" class="note-tags">
+      <text wx:for="{{note.tags}}" wx:key="*this" class="note-tag">#{{item}}</text>
+    </view>
+
+    <button wx:if="{{note.note_url}}" class="button-primary note-source" bindtap="openSource">复制原文链接</button>
+  </block>
+</view>

@@ -33,14 +33,17 @@ from backend.app.models.wechat import (
     WechatMessage,
     WechatPublishRecord,
     WechatQrcode,
+    WechatQrcodeEvent,
 )
 from backend.app.models.wechat_mini import (
     WechatBindCode,
+    WechatMiniAd,
     WechatMiniNonce,
     WechatMiniUnlock,
     WechatMiniUser,
     WechatUnionidBinding,
 )
+from backend.app.models.wechat_mini_page import WechatMiniPage, WechatMiniPageGrant, WechatMiniPageVersion
 from backend.app.models.wechat_notify import (
     WechatNotification,
     WechatNotificationDelivery,
@@ -104,10 +107,15 @@ __all__ = [
     "WechatMessage",
     "WechatPublishRecord",
     "WechatQrcode",
+    "WechatQrcodeEvent",
     "WechatBindCode",
+    "WechatMiniAd",
     "WechatMiniNonce",
     "WechatMiniUnlock",
     "WechatMiniUser",
+    "WechatMiniPage",
+    "WechatMiniPageGrant",
+    "WechatMiniPageVersion",
     "WechatUnionidBinding",
     "WechatSubscriber",
     "WechatSubscribeTemplate",

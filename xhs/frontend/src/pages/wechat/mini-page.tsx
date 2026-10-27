@@ -25,6 +25,8 @@ import {
 } from "antd";
 import {
   CloudUploadOutlined,
+  LayoutOutlined,
+  PlusOutlined,
   CodeOutlined,
   QrcodeOutlined,
   ReloadOutlined,
@@ -40,6 +42,10 @@ import {
   fetchWechatMiniUnlocks,
   fetchWechatMiniUsers,
   fetchWechatMiniProgramStatus,
+  fetchWechatMiniAds,
+  createWechatMiniAd,
+  updateWechatMiniAd,
+  deleteWechatMiniAd,
   fetchWechatSubscribeTemplates,
   fetchWechatMiniProgramJob,
   previewWechatMiniProgram,
@@ -52,10 +58,13 @@ import type {
   WechatMiniUnlock,
   WechatMiniUser,
   WechatMiniProgramStatus,
+  WechatMiniAd,
   WechatSubscribeTemplate,
 } from "../../types";
 
 const { Title, Text, Paragraph } = Typography;
+
+const versionKey = (accountId: number) => `wechat_mini_version_${accountId}`;
 
 export function WechatMiniPage() {
   const navigate = useNavigate();
@@ -69,6 +78,11 @@ export function WechatMiniPage() {
   const [unlockPage, setUnlockPage] = useState(1);
   const [unlockDay, setUnlockDay] = useState<string>();
   const [templates, setTemplates] = useState<WechatSubscribeTemplate[]>([]);
+  const [ads, setAds] = useState<WechatMiniAd[]>([]);
+  const [adOpen, setAdOpen] = useState(false);
+  const [adEditing, setAdEditing] = useState<WechatMiniAd | null>(null);
+  const [adSaving, setAdSaving] = useState(false);
+  const [adForm] = Form.useForm<{ name: string; ad_unit_id: string; kind: string; weight: number; enabled: boolean; remark?: string }>();
   const [loading, setLoading] = useState(false);
 
   const [accounts, setAccounts] = useState<WechatAccount[]>([]);
@@ -90,7 +104,8 @@ export function WechatMiniPage() {
     try {
       const status = await fetchWechatMiniProgramStatus(record.id);
       setCodeStatus(status);
-      codeForm.setFieldsValue({ version: status.version || "0.1.0", desc: "", robot: 1 });
+      const savedVersion = localStorage.getItem(versionKey(record.id));
+      codeForm.setFieldsValue({ version: savedVersion || status.version || "0.1.0", desc: "", robot: 1 });
     } catch (error) {
       message.error(error instanceof Error ? error.message : "加载小程序信息失败");
     } finally {
@@ -109,6 +124,7 @@ export function WechatMiniPage() {
     setPreviewLoading(true);
     try {
       const preview = await previewWechatMiniProgram(codeAccount.id, values.version);
+      localStorage.setItem(versionKey(codeAccount.id), values.version);
       setCodeStatus((current) => (current ? { ...current, latest_preview: preview } : current));
       message.success("预览二维码已生成");
     } catch (error) {
@@ -146,6 +162,7 @@ export function WechatMiniPage() {
         await new Promise((resolve) => setTimeout(resolve, 2000));
       }
       if (result.status === "success") {
+        localStorage.setItem(versionKey(codeAccount.id), result.version);
         setUploadResult({ version: result.version, output: result.output, uploaded_at: result.uploaded_at });
         message.success(`代码 ${result.version} 上传成功`);
       } else {
@@ -202,11 +219,72 @@ export function WechatMiniPage() {
     setTemplates(data.items);
   };
 
+  const loadAds = async () => {
+    const data = await fetchWechatMiniAds();
+    setAds(data.items);
+  };
+
+  const openAd = (row?: WechatMiniAd) => {
+    setAdEditing(row || null);
+    adForm.setFieldsValue(row ? {
+      name: row.name,
+      ad_unit_id: row.ad_unit_id,
+      kind: row.kind,
+      weight: row.weight,
+      enabled: row.enabled,
+      remark: row.remark,
+    } : {
+      name: "",
+      ad_unit_id: "",
+      kind: "rewarded",
+      weight: 10,
+      enabled: true,
+      remark: "",
+    });
+    setAdOpen(true);
+  };
+
+  const saveAd = async () => {
+    let values: { name: string; ad_unit_id: string; kind: string; weight: number; enabled: boolean; remark?: string };
+    try {
+      values = await adForm.validateFields();
+    } catch {
+      return;
+    }
+    setAdSaving(true);
+    try {
+      if (adEditing) {
+        await updateWechatMiniAd(adEditing.id, values);
+        message.success("广告位已更新");
+      } else {
+        await createWechatMiniAd(values);
+        message.success("广告位已添加");
+      }
+      setAdOpen(false);
+      await loadAds();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "保存广告位失败");
+    } finally {
+      setAdSaving(false);
+    }
+  };
+
+  const disableAd = async (row: WechatMiniAd) => {
+    try {
+      await deleteWechatMiniAd(row.id);
+      message.success("广告位已停用");
+      await loadAds();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "停用失败");
+    }
+  };
+
   useEffect(() => {
     void loadOverview();
     void loadUsers(1);
     void loadUnlocks(1);
     void loadTemplates();
+    void loadAds();
   }, []);
 
   const syncTemplates = async () => {
@@ -298,6 +376,38 @@ export function WechatMiniPage() {
     </Card>
   );
 
+  const adsTab = (
+    <Card
+      extra={
+        <Space>
+          <Button icon={<ReloadOutlined />} onClick={() => void loadAds()}>刷新</Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => openAd()}>新增广告位</Button>
+        </Space>
+      }
+    >
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 12 }}
+        message="激励视频广告位会按权重轮询"
+        description="小程序解锁时会优先使用列表中权重最高的可用广告位；某个广告位加载失败时会自动切换到下一个，避免出现无广告可看的情况。"
+      />
+      <Table<WechatMiniAd>
+        rowKey="id"
+        dataSource={ads}
+        pagination={false}
+        columns={[
+          { title: "名称", dataIndex: "name", render: (value: string, row) => <Space direction="vertical" size={0}><Text strong>{value || row.ad_unit_id}</Text><Text type="secondary" style={{ fontSize: 12 }}>{row.ad_unit_id}</Text></Space> },
+          { title: "类型", dataIndex: "kind_label", width: 120, render: (value: string) => <Tag color={value === "激励视频" ? "green" : "blue"}>{value}</Tag> },
+          { title: "权重", dataIndex: "weight", width: 90 },
+          { title: "状态", dataIndex: "enabled", width: 100, render: (value: boolean) => value ? <Tag color="green">启用</Tag> : <Tag>停用</Tag> },
+          { title: "备注", dataIndex: "remark", render: (value: string) => value || <Text type="secondary">-</Text> },
+          { title: "操作", key: "actions", width: 170, render: (_, row) => <Space><Button size="small" onClick={() => openAd(row)}>编辑</Button><Button size="small" danger disabled={!row.enabled} onClick={() => void disableAd(row)}>停用</Button></Space> },
+        ]}
+      />
+    </Card>
+  );
+
   const codeTab = (
     <Card>
       <Paragraph type="secondary">
@@ -338,20 +448,55 @@ export function WechatMiniPage() {
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <Card>
-        <Title level={4} style={{ marginTop: 0 }}>小程序</Title>
-        <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-          登录、相册解锁、订阅消息与用户数据都汇总在这里。小程序代码通过 miniprogram-ci 上传，提审与发布仍在微信后台完成。
-        </Paragraph>
+        <Space wrap style={{ justifyContent: "space-between", width: "100%" }}>
+          <div>
+            <Title level={4} style={{ marginTop: 0 }}>小程序</Title>
+            <Paragraph type="secondary" style={{ marginBottom: 0 }}>
+              登录、相册解锁、订阅消息与用户数据都汇总在这里。小程序代码通过 miniprogram-ci 上传，提审与发布仍在微信后台完成。
+            </Paragraph>
+          </div>
+          <Button type="primary" icon={<LayoutOutlined />} onClick={() => navigate("/wechat/mini-pages")}>页面装修</Button>
+        </Space>
       </Card>
       <Tabs
         items={[
           { key: "overview", label: "概览", children: overviewTab },
           { key: "users", label: "用户", children: usersTab },
           { key: "unlocks", label: "解锁记录", children: unlocksTab },
+          { key: "ads", label: "广告管理", children: adsTab },
           { key: "templates", label: "订阅消息", children: templatesTab },
           { key: "code", label: "代码管理", children: codeTab },
         ]}
       />
+
+      <Modal
+        title={adEditing ? "编辑广告位" : "新增广告位"}
+        open={adOpen}
+        onCancel={() => setAdOpen(false)}
+        onOk={() => void saveAd()}
+        confirmLoading={adSaving}
+        destroyOnClose
+      >
+        <Form form={adForm} layout="vertical">
+          <Form.Item name="name" label="名称"><Input placeholder="例如 解锁广告位 A" maxLength={64} /></Form.Item>
+          <Form.Item name="ad_unit_id" label="广告位 ID" rules={[{ required: true, message: "请填写广告位 ID" }]}>
+            <Input placeholder="adunit-..." maxLength={64} />
+          </Form.Item>
+          <Space wrap>
+            <Form.Item name="kind" label="类型">
+              <Select style={{ width: 160 }} options={[
+                { value: "rewarded", label: "激励视频" },
+                { value: "banner", label: "Banner" },
+                { value: "grid", label: "格子广告" },
+                { value: "video", label: "视频贴片" },
+              ]} />
+            </Form.Item>
+            <Form.Item name="weight" label="权重"><InputNumber min={0} max={100000} style={{ width: 120 }} /></Form.Item>
+            <Form.Item name="enabled" label="启用" valuePropName="checked"><Switch /></Form.Item>
+          </Space>
+          <Form.Item name="remark" label="备注"><Input placeholder="选填" maxLength={255} /></Form.Item>
+        </Form>
+      </Modal>
 
       <Modal
         title={`小程序代码管理 · ${codeAccount?.name || codeAccount?.app_id || ""}`}
@@ -370,14 +515,20 @@ export function WechatMiniPage() {
               <Descriptions.Item label="上传密钥">{codeStatus.configured ? <Tag color="green">已配置</Tag> : <Tag color="red">未配置</Tag>}</Descriptions.Item>
               <Descriptions.Item label="Node.js">{codeStatus.node_available ? <Tag color="green">可用</Tag> : <Tag color="red">未安装</Tag>}</Descriptions.Item>
               <Descriptions.Item label="密钥路径" span={2}>{codeStatus.key_path}</Descriptions.Item>
+              <Descriptions.Item label="项目构建版本" span={2}>{codeStatus.version || "未设置"}</Descriptions.Item>
             </Descriptions>
             {!codeStatus.configured || !codeStatus.node_available ? (
               <Alert type="warning" showIcon message="暂时无法上传或生成预览" description="请先在小程序账号里填写正确的上传密钥路径，并确认服务器已安装 Node.js。" />
             ) : null}
             <Form form={codeForm} layout="vertical">
               <Space align="start" wrap>
-                <Form.Item name="version" label="代码版本" rules={[{ required: true, message: "请填写版本号" }]}>
-                  <Input style={{ width: 160 }} placeholder="例如 0.1.4" />
+                <Form.Item
+                  name="version"
+                  label="代码版本"
+                  rules={[{ required: true, message: "请填写版本号" }]}
+                  extra="上传和预览都会使用这里的版本号"
+                >
+                  <Input style={{ width: 160 }} placeholder="例如 2.0.0" />
                 </Form.Item>
                 <Form.Item name="robot" label="发布机器人"><InputNumber min={1} max={30} style={{ width: 120 }} /></Form.Item>
                 <Form.Item name="desc" label="版本说明" style={{ minWidth: 280 }}><Input placeholder="选填" /></Form.Item>
@@ -399,8 +550,19 @@ export function WechatMiniPage() {
                 </Space>
               </Card>
             ) : null}
+            <Alert
+              type="info"
+              showIcon
+              message="上传与预览的区别"
+              description="上传只会生成微信后台的开发版本，线上和体验版仍保持原版本；要去手机查看新代码，请在微信公众平台把该开发版本设为体验版，或直接扫描上方预览二维码。预览二维码使用服务器当前代码，并加载已发布的装修配置。"
+            />
             {uploadResult ? (
-              <Alert type="success" showIcon message={`代码 ${uploadResult.version} 上传成功`} description={<pre style={{ margin: 0, whiteSpace: "pre-wrap" }}>{uploadResult.output}</pre>} />
+              <Alert
+                type="success"
+                showIcon
+                message={`代码 ${uploadResult.version} 上传成功`}
+                description={<><pre style={{ margin: "8px 0 0", whiteSpace: "pre-wrap" }}>{uploadResult.output}</pre><Text type="secondary">接下来请到微信公众平台「版本管理」把 {uploadResult.version} 设为体验版。</Text></>}
+              />
             ) : null}
           </Space>
         ) : (

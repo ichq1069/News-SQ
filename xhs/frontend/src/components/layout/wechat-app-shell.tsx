@@ -9,6 +9,7 @@ import {
   MobileOutlined,
   PictureOutlined,
   QrcodeOutlined,
+  LayoutOutlined,
   LinkOutlined,
   SafetyCertificateOutlined,
   TagsOutlined,
@@ -26,6 +27,7 @@ const menuItems: MenuProps["items"] = [
   { key: "/wechat", icon: <DashboardOutlined />, label: "工作台" },
   { key: "/wechat/accounts", icon: <SafetyCertificateOutlined />, label: "账号绑定" },
   { key: "/wechat/miniprogram", icon: <MobileOutlined />, label: "小程序" },
+  { key: "/wechat/mini-pages", icon: <LayoutOutlined />, label: "小程序装修" },
   { key: "/wechat/qrcodes", icon: <QrcodeOutlined />, label: "渠道二维码" },
   { key: "/wechat/bindings", icon: <LinkOutlined />, label: "相册专属链接" },
   { key: "/wechat/drafts", icon: <FileTextOutlined />, label: "公众号草稿" },
@@ -40,6 +42,7 @@ const pageMeta: Record<string, { title: string; desc: string }> = {
   "/wechat": { title: "工作台", desc: "微信公众号与小程序能力总览" },
   "/wechat/accounts": { title: "账号绑定", desc: "绑定服务号并配置消息回调" },
   "/wechat/miniprogram": { title: "小程序", desc: "小程序用户、相册解锁与订阅消息" },
+  "/wechat/mini-pages": { title: "小程序装修", desc: "拖拽配置小程序首页，发布后实时生效" },
   "/wechat/qrcodes": { title: "渠道二维码", desc: "按渠道生成带参二维码并统计关注来源" },
   "/wechat/bindings": { title: "相册专属链接", desc: "把公众号与 STB 相册绑定并按天发放访问链接" },
   "/wechat/drafts": { title: "公众号草稿", desc: "从平台图库与 STB 相册组织图文内容" },
@@ -57,9 +60,11 @@ export function WechatAppShell() {
   const isDark = mode === "dark";
   const active = location.pathname === "/wechat"
     ? "/wechat"
-    : location.pathname.startsWith("/wechat/drafts")
-      ? "/wechat/drafts"
-      : location.pathname.startsWith("/wechat/bindings")
+    : location.pathname.startsWith("/wechat/qrcodes")
+      ? "/wechat/qrcodes"
+      : location.pathname.startsWith("/wechat/drafts")
+        ? "/wechat/drafts"
+        : location.pathname.startsWith("/wechat/bindings")
         ? "/wechat/bindings"
         : menuItems?.map((item) => (item && "key" in item ? String(item.key) : "")).find((key) => key === location.pathname) || "/wechat";
   const meta = pageMeta[active] || pageMeta["/wechat"];

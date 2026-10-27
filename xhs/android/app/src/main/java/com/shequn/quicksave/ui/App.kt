@@ -46,12 +46,14 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shequn.quicksave.AppContainer
 import com.shequn.quicksave.data.SessionState
+import com.shequn.quicksave.data.isSupportedShareLink
 import com.shequn.quicksave.ui.QuickLaunchBus
 import com.shequn.quicksave.ui.components.AppBackground
 import com.shequn.quicksave.ui.components.LogoMark
 import com.shequn.quicksave.ui.library.ImageWallRoute
 import com.shequn.quicksave.ui.library.LibraryRoute
 import com.shequn.quicksave.ui.library.NoteDetailRoute
+import com.shequn.quicksave.ui.library.PrivateVaultRoute
 import com.shequn.quicksave.ui.quick.QuickSaveRoute
 import com.shequn.quicksave.ui.queue.JobDetailRoute
 import com.shequn.quicksave.ui.queue.QueueRoute
@@ -147,7 +149,8 @@ private fun MainShell(container: AppContainer, session: SessionState.LoggedIn) {
         if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
         val clip = runCatching { clipboard.getText()?.text }.getOrNull().orEmpty().trim()
         if (clip.isBlank()) return@LaunchedEffect
-        if (!clip.contains("http://", true) && !clip.contains("https://", true)) return@LaunchedEffect
+        // 仅识别受支持平台的分享链接，避免任意 http 链接触发速存弹窗
+        if (!isSupportedShareLink(clip)) return@LaunchedEffect
         if (clip == lastClipboard) return@LaunchedEffect
         lastClipboard = clip
         QuickLaunchBus.notifyClipboard(clip)
@@ -264,10 +267,18 @@ private fun MainShell(container: AppContainer, session: SessionState.LoggedIn) {
                     container = container,
                     onOpenNote = { noteId -> navController.navigate("note/$noteId") },
                     onOpenWall = { navController.navigate("wall") },
+                    onOpenVault = { navController.navigate("vault") },
                 )
             }
             composable("wall") {
                 ImageWallRoute(
+                    container = container,
+                    onBack = { navController.popBackStack() },
+                    onOpenNote = { noteId -> navController.navigate("note/$noteId") },
+                )
+            }
+            composable("vault") {
+                PrivateVaultRoute(
                     container = container,
                     onBack = { navController.popBackStack() },
                     onOpenNote = { noteId -> navController.navigate("note/$noteId") },

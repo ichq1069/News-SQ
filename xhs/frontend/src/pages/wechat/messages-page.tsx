@@ -12,22 +12,85 @@ const directionLabels: Record<string, { label: string; color: string }> = {
   out: { label: "客服回复", color: "green" },
 };
 
+const msgTypeLabels: Record<string, string> = {
+  text: "文本",
+  image: "图片",
+  voice: "语音",
+  video: "视频",
+  shortvideo: "小视频",
+  location: "位置",
+  link: "链接",
+  event: "事件",
+  music: "音乐",
+  news: "图文",
+  file: "文件",
+  miniprogrampage: "小程序卡片",
+  transfer: "转账",
+  redpacket: "红包",
+  card: "卡券",
+  unknown: "未知",
+};
+
+const eventLabels: Record<string, string> = {
+  subscribe: "关注",
+  unsubscribe: "取消关注",
+  scan: "扫码",
+  location: "上报位置",
+  click: "点击菜单",
+  view: "访问菜单链接",
+  subscribe_msg_popup_event: "订阅通知弹窗",
+  subscribe_msg_change_event: "订阅通知变更",
+  templatesendjobfinish: "模板消息发送完成",
+  masssendjobfinish: "群发发送完成",
+  user_get_card: "领取卡券",
+  card_pass_check: "卡券审核通过",
+  card_not_pass_check: "卡券审核未通过",
+  wxa_media_check: "小程序内容安全",
+  weapp_audit_success: "小程序审核通过",
+  weapp_audit_fail: "小程序审核未通过",
+  weapp_audit_delay: "小程序审核延时",
+  open_product_order: "商品订单",
+  publish_product: "发布商品",
+  channels_ec_order_confirm: "视频号订单确认",
+};
+
+function labelOf(labels: Record<string, string>, value?: string | null, fallback = "-") {
+  if (!value) return fallback;
+  return labels[value.toLowerCase()] || labels[value] || value;
+}
+
+const msgTypeOptions = Object.entries(msgTypeLabels)
+  .filter(([value]) => value !== "unknown")
+  .map(([value, label]) => ({ value, label }));
+
+const eventOptions = Object.entries(eventLabels).map(([value, label]) => ({ value, label }));
+
 export function WechatMessagesPage() {
   const [accounts, setAccounts] = useState<WechatAccount[]>([]);
   const [accountId, setAccountId] = useState<number>();
   const [direction, setDirection] = useState<string>("");
+  const [msgType, setMsgType] = useState<string>("");
+  const [eventValue, setEventValue] = useState<string>("");
   const [keyword, setKeyword] = useState("");
   const [items, setItems] = useState<WechatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [replying, setReplying] = useState<WechatMessage | null>(null);
   const [replyContent, setReplyContent] = useState("");
 
-  const load = async (nextAccountId = accountId, nextDirection = direction, nextKeyword = keyword) => {
+  const load = async (
+    nextAccountId = accountId,
+    nextDirection = direction,
+    nextMsgType = msgType,
+    nextEvent = eventValue,
+    nextKeyword = keyword,
+  ) => {
     setLoading(true);
     try {
       const data = await fetchWechatMessages({
         account_id: nextAccountId,
         direction: nextDirection || undefined,
+        msg_type: nextMsgType || undefined,
+        event: nextEvent || undefined,
         keyword: nextKeyword || undefined,
         page_size: 100,
       });
@@ -44,7 +107,7 @@ export function WechatMessagesPage() {
       const first = data.items[0]?.id;
       if (first) {
         setAccountId(first);
-        void load(first);
+        void load(first, "", "", "", "");
       }
     });
   }, []);
@@ -74,7 +137,7 @@ export function WechatMessagesPage() {
             style={{ width: 240 }}
             placeholder="选择公众号"
             value={accountId}
-            onChange={(value) => { setAccountId(value); void load(value); }}
+            onChange={(value) => { setAccountId(value); void load(value, direction, msgType, eventValue, keyword); }}
             options={accounts.map((item) => ({ value: item.id, label: item.name || item.app_id }))}
           />
           <Select
@@ -82,16 +145,32 @@ export function WechatMessagesPage() {
             placeholder="全部方向"
             allowClear
             value={direction || undefined}
-            onChange={(value) => { const next = value || ""; setDirection(next); void load(accountId, next); }}
+            onChange={(value) => { const next = value || ""; setDirection(next); void load(accountId, next, msgType, eventValue, keyword); }}
             options={[{ value: "in", label: "粉丝消息" }, { value: "out", label: "客服回复" }]}
           />
+          <Select
+            style={{ width: 140 }}
+            placeholder="全部类型"
+            allowClear
+            value={msgType || undefined}
+            onChange={(value) => { const next = value || ""; setMsgType(next); void load(accountId, direction, next, eventValue, keyword); }}
+            options={msgTypeOptions}
+          />
+          <Select
+            style={{ width: 180 }}
+            placeholder="全部事件"
+            allowClear
+            value={eventValue || undefined}
+            onChange={(value) => { const next = value || ""; setEventValue(next); void load(accountId, direction, msgType, next, keyword); }}
+            options={eventOptions}
+          />
           <Input.Search
-            style={{ width: 260 }}
-            placeholder="搜索 openid 或内容"
+            style={{ width: 240 }}
+            placeholder="搜索 openid、内容或类型"
             allowClear
             value={keyword}
             onChange={(event) => setKeyword(event.target.value)}
-            onSearch={(value) => void load(accountId, direction, value)}
+            onSearch={(value) => void load(accountId, direction, msgType, eventValue, value)}
           />
           <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
         </Space>
@@ -114,9 +193,19 @@ export function WechatMessagesPage() {
               },
             },
             { title: "OpenID", dataIndex: "openid", width: 220, ellipsis: true },
-            { title: "类型", dataIndex: "msg_type", width: 90 },
-            { title: "内容", dataIndex: "content", ellipsis: true, render: (value: string) => <Text ellipsis style={{ maxWidth: 380 }}>{value}</Text> },
-            { title: "事件", dataIndex: "event", width: 110, render: (value: string) => value || "-" },
+            {
+              title: "类型",
+              dataIndex: "msg_type",
+              width: 110,
+              render: (value: string) => <Tag>{labelOf(msgTypeLabels, value)}</Tag>,
+            },
+            { title: "内容", dataIndex: "content", ellipsis: true, render: (value: string) => <Text ellipsis style={{ maxWidth: 340 }}>{value}</Text> },
+            {
+              title: "事件",
+              dataIndex: "event",
+              width: 150,
+              render: (value: string) => value ? <Tag color="purple">{labelOf(eventLabels, value)}</Tag> : "-",
+            },
             { title: "状态", dataIndex: "status", width: 90, render: (value: string) => value === "failed" ? <Tag color="red">失败</Tag> : value === "replied" ? <Tag color="green">已回复</Tag> : <Tag>{value || "记录"}</Tag> },
             { title: "时间", dataIndex: "created_at", width: 180, render: (value?: string | null) => (value ? new Date(value).toLocaleString() : "-") },
             {
@@ -133,6 +222,8 @@ export function WechatMessagesPage() {
               <Descriptions size="small" column={2}>
                 <Descriptions.Item label="消息 ID" span={2}>{record.msg_id || "-"}</Descriptions.Item>
                 <Descriptions.Item label="命中规则" span={2}>{record.reply_keyword_id || "-"}</Descriptions.Item>
+                <Descriptions.Item label="原始类型" span={2}>{record.msg_type || "-"}</Descriptions.Item>
+                <Descriptions.Item label="原始事件" span={2}>{record.event || "-"}</Descriptions.Item>
                 <Descriptions.Item label="完整内容" span={2}><Paragraph style={{ margin: 0, whiteSpace: "pre-wrap" }}>{record.content || "-"}</Paragraph></Descriptions.Item>
               </Descriptions>
             ),
