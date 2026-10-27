@@ -298,3 +298,11 @@ Entries discovered by the Agent during task execution should follow this format:
   - 公众号真实回调和群发需要已认证服务号凭据；本地/线上无凭据时只能验证空列表、选图器与回调配置表单
   - 渠道二维码用永久 `QR_STR_SCENE`，`subscribe` 的 `EventKey=qrscene_<scene>`、`SCAN` 的 `EventKey=<scene>`；回调处理时统一剥前缀并按渠道累加关注/扫码数
   - 远程图片导入必须做 SSRF 防护（解析全部 A/AAAA，拒绝私网/环回/链路本地）并限制 10MB，已支持 `STB_BASE_URL`、`R2_PUBLIC_URL`、`R2_DOWN_BASE` 的签名代理展示
+
+[Project Knowledge Entry]
+- Date: 2026-10-27
+- Context: Discovered by Agent while 分发速存 APK
+- Category: Operations & Deployment
+- Instructions:
+  - APK 分享直链用 `https://xhs-down.wo58.cn/dl/quicksave-<version>.apk`；文件放服务器 `/www/wwwroot/xhs-down.wo58.cn/dl/`，路由在 `/www/server/panel/vhost/nginx/extension/xhs-down.wo58.cn/00-download.conf`（`location ^~ /dl/` alias），`nginx -t && systemctl reload nginx` 生效
+  - Gitee raw 对超过 1MB 的文件要求登录（匿名返回 403 `large file require login`），仓库根目录 APK 只作留档，对外分享以上面的域名直链为准
