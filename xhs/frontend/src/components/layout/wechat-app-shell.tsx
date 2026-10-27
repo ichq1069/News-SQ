@@ -11,6 +11,7 @@ import {
   QrcodeOutlined,
   LayoutOutlined,
   LinkOutlined,
+  LineChartOutlined,
   SafetyCertificateOutlined,
   TagsOutlined,
   TeamOutlined,
@@ -35,7 +36,8 @@ const menuItems: MenuProps["items"] = [
   { key: "/wechat/keywords", icon: <TagsOutlined />, label: "关键词回复" },
   { key: "/wechat/messages", icon: <MessageOutlined />, label: "消息中心" },
   { key: "/wechat/notifications", icon: <BellOutlined />, label: "通知中心" },
-  { key: "/wechat/users", icon: <TeamOutlined />, label: "用户管理" },
+  { key: "/wechat/stats", icon: <LineChartOutlined />, label: "统一统计" },
+  { key: "/wechat/users", icon: <TeamOutlined />, label: "观众档案" },
 ];
 
 const pageMeta: Record<string, { title: string; desc: string }> = {
@@ -50,7 +52,8 @@ const pageMeta: Record<string, { title: string; desc: string }> = {
   "/wechat/keywords": { title: "关键词回复", desc: "配置粉丝消息的自动回复规则" },
   "/wechat/messages": { title: "消息中心", desc: "查看粉丝消息并发送客服回复" },
   "/wechat/notifications": { title: "通知中心", desc: "向粉丝或小程序用户发送订阅通知" },
-  "/wechat/users": { title: "用户管理", desc: "统一查看小程序与公众号用户，识别双端共用账号" },
+  "/wechat/stats": { title: "统一统计", desc: "微信观众、SQ 内容与 STB 素材的统一指标与趋势" },
+  "/wechat/users": { title: "观众档案", desc: "按统一 UID 检索微信观众并进入跨端档案" },
 };
 
 export function WechatAppShell() {
@@ -66,6 +69,8 @@ export function WechatAppShell() {
         ? "/wechat/drafts"
         : location.pathname.startsWith("/wechat/bindings")
         ? "/wechat/bindings"
+        : location.pathname.startsWith("/wechat/archive")
+          ? "/wechat/users"
         : menuItems?.map((item) => (item && "key" in item ? String(item.key) : "")).find((key) => key === location.pathname) || "/wechat";
   const meta = pageMeta[active] || pageMeta["/wechat"];
 

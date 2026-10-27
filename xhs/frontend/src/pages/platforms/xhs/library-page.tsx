@@ -70,13 +70,13 @@ import {
   fetchSavedNotes,
   fetchTags,
 } from "../../../lib/api";
-import { formatShanghaiTime } from "../../../lib/time";
+import { formatDate, formatDateTime } from "../../../lib/datetime";
 import { useDragSelect, rangeKeys, DragSelectOverlay } from "../../../hooks/use-drag-select";
 import type { NoteAsset, NoteComment, NotesExportResponse, SavedNote, Tag as TagType } from "../../../types";
 
 const { Title, Text, Paragraph } = Typography;
 
-function formatSavedTime(v: string): string { return formatShanghaiTime(v); }
+function formatSavedTime(v: string): string { return formatDateTime(v); }
 function getRawNoteType(note: SavedNote): string { const t = note.raw_json?.work_type ?? note.raw_json?.model_type ?? note.raw_json?.type; return typeof t === "string" ? t : "note"; }
 function getNotePublishTime(note: SavedNote): string {
   const raw = note.raw_json ?? {};
@@ -87,7 +87,7 @@ function getNotePublishTime(note: SavedNote): string {
   const ts = card.time ?? card.create_time ?? card.last_update_time ?? raw.create_time ?? raw.time;
   if (ts) {
     const n = typeof ts === "number" ? ts : Number(ts);
-    if (Number.isFinite(n) && n > 0) return new Date(n > 1e12 ? n : n * 1000).toLocaleDateString("zh-CN");
+    if (Number.isFinite(n) && n > 0) return formatDate(n);
   }
   return "";
 }

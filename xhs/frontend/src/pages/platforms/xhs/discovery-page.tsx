@@ -19,6 +19,7 @@ import { Link } from "react-router-dom";
 import { XhsKeywordCollectPage } from "./keyword-collect-page";
 
 import { fetchAccounts, fetchSavedNoteIds, fetchXhsNoteComments, fetchXhsNoteDetail, saveXhsNotesToLibrary, searchXhsNotes } from "../../../lib/api";
+import { formatDate } from "../../../lib/datetime";
 import type { NoteComment, PlatformAccount, XhsSearchNote, XhsSearchOptions } from "../../../types";
 import { thumbMediaUrl, thumbWidth } from "../../../lib/media";
 
@@ -39,7 +40,7 @@ function formatNoteTime(note: XhsSearchNote): string {
   if (ts) {
     const num = typeof ts === "number" ? ts : Number(ts);
     if (Number.isFinite(num) && num > 0) {
-      return new Date(num > 1e12 ? num : num * 1000).toLocaleDateString("zh-CN");
+      return formatDate(num, "");
     }
     if (typeof ts === "string") return ts;
   }
@@ -52,7 +53,7 @@ function formatNoteTime(note: XhsSearchNote): string {
   if (deep) {
     const n = typeof deep === "number" ? deep : Number(deep);
     if (Number.isFinite(n) && n > 0) {
-      return new Date(n > 1e12 ? n : n * 1000).toLocaleDateString("zh-CN");
+      return formatDate(n, "");
     }
   }
   return "";

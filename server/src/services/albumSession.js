@@ -61,11 +61,12 @@ export const createAlbumSession = async ({ albumId, token, req }) => {
   const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || ''
   const ua = String(req.headers['user-agent'] || '')
   const dayKey = shanghaiDay()
+  const now = new Date()
   await AlbumLinkView.updateOne(
     { linkId: session.linkId, viewerHash: session.viewerHash, dateKey: dayKey },
     {
-      $set: { lastAt: new Date(), ipHash: hmac(ip), uaHash: hmac(ua) },
-      $setOnInsert: { firstAt: new Date() },
+      $set: { lastAt: now, ipHash: hmac(ip), uaHash: hmac(ua) },
+      $setOnInsert: { firstAt: now },
       $inc: { count: 1 }
     },
     { upsert: true }

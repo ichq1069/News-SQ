@@ -821,7 +821,7 @@ const onSearchChange = () => {
 };
 
 // ===== 页签：相册列表 / 相册用户 / 审核 =====
-const activeTab = ref<'list' | 'users' | 'images' | 'review'>('list');
+const activeTab = ref<'list' | 'users' | 'images' | 'review' | 'duplicates'>('list');
 
 // ---- 相册用户（私域白名单） ----
 interface WhitelistRow {

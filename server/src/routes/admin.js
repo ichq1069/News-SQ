@@ -42,6 +42,11 @@ import bcrypt from 'bcryptjs'
 import axios from 'axios'
 import { ZipArchive } from 'archiver'
 import { createWriteStream } from 'fs'
+import {
+  startOfShanghaiDay,
+  startOfShanghaiWeek,
+  startOfShanghaiMonth
+} from '../utils/shanghaiTime.js'
 
 const router = express.Router()
 
@@ -880,11 +885,11 @@ router.post('/stats', auth, checkRole(['admin']), async (req, res) => {
     }
     // 获取 MongoDB 版本和状态
     const mongoInfo = await mongoose.connection.db.admin().serverInfo()
-    // 获取时间范围
+    // 获取时间范围（统一按北京时间划日/周/月边界）
     const now = new Date()
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-    const weekStart = new Date(now.setDate(now.getDate() - now.getDay()))
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
+    const today = startOfShanghaiDay(now)
+    const weekStart = startOfShanghaiWeek(now)
+    const monthStart = startOfShanghaiMonth(now)
     // 获取各时间段的图片数量
     const [userCount, imageCount, activeUsers, todayImages, weekImages, monthImages] = await Promise.all([
       User.countDocuments(),

@@ -22,6 +22,12 @@
 - 跳转链接支持 `album:` 与 `note:` 前缀，解析/构建逻辑在 `mini-page-link-field.tsx`，小程序端对应 `xhs/miniprogram/utils/diy-page.js`。
 - 编辑器保存的配置必须能被小程序端 `normalizeComponent` 安全降级，缺少必填项时返回 null。
 
+## 时间展示
+
+- 所有用户可见时间统一走 `src/lib/datetime.ts`，默认展示北京时间（`Asia/Shanghai`）。
+- 后端常见的无时区标记 `datetime` 按北京时间解释；带 `Z` 或偏移的时间先转北京时间再格式化。
+- 日维度分组、今日判断、日期筛选统一用工具函数，不在页面里手写 `toLocaleString`、`toISOString().slice` 或本地时区推算。
+
 ## 请求与错误
 
 - 新接口先加 `types/index.ts` 类型，再在 `lib/api.ts` 增加函数。

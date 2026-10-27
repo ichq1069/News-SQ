@@ -33,6 +33,7 @@ import {
   searchStbUsers,
   updateStbAlbum,
 } from "../../lib/api";
+import { formatDateTime } from "../../lib/datetime";
 import type {
   StbAlbum,
   StbDuplicateRow,
@@ -50,7 +51,7 @@ const PERMISSION_OPTIONS = [
 const permissionLabel = (value: string) =>
   PERMISSION_OPTIONS.find((item) => item.value === value)?.label ?? value;
 
-const formatTime = (value?: string) => (value ? new Date(value).toLocaleString() : "-");
+const formatTime = (value?: string) => (value ? formatDateTime(value) : "-");
 
 function errorText(caught: unknown): string {
   if (axios.isAxiosError(caught)) {

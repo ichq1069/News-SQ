@@ -11,6 +11,7 @@ import {
   fetchWechatAccounts,
   fetchWechatDrafts,
 } from "../../lib/api";
+import { formatDateTime } from "../../lib/datetime";
 import type { SavedNote, WechatAccount, WechatDraft } from "../../types";
 
 const { Text, Title } = Typography;
@@ -186,7 +187,7 @@ export function WechatDraftsPage() {
           {
             title: "更新时间",
             dataIndex: "updated_at",
-            render: (value?: string | null) => (value ? new Date(value).toLocaleString() : "-"),
+            render: (value?: string | null) => (value ? formatDateTime(value) : "-"),
           },
           {
             title: "操作",

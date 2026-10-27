@@ -473,6 +473,16 @@ import { useUserStore } from '@/stores/user'
 import axios from '@/stores/axios'
 import { getFingerprint } from '@/stores/fingerprint'
 import { resolveImageUrl, formatFileSize } from '@/stores/formatDate'
+import {
+  formatDate,
+  formatDateTimeMinute,
+  formatDayKey,
+  formatDayLabel,
+  formatMonthDayTime,
+  formatTime,
+  isSameShanghaiDay,
+  relativeFromNow
+} from '@/utils/datetime'
 import { buildImageChain } from '@/stores/imageFallback'
 import { decodeAlbumId, displayImageUrl, thumbWidth } from '@/stores/url'
 import GalleryLightbox from '@/components/GalleryLightbox.vue'
@@ -480,16 +490,6 @@ import FilmFeed from '@/components/FilmFeed.vue'
 import MediaCell from '@/components/MediaCell.vue'
 import qs from 'qs'
 
-const formatShanghaiDay = (value) => {
-  if (!value) return ''
-  return new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value))
-}
-const formatShanghaiDate = (value) => {
-  if (!value) return ''
-  const parts = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(value))
-  const get = (type) => parts.find(part => part.type === type)?.value || ''
-  return `${get('year')}-${get('month')}-${get('day')} ${get('hour')}:${get('minute')}`
-}
 const reloadPage = () => window.location.reload()
 const route = useRoute()
 const router = useRouter()
@@ -986,12 +986,11 @@ const groupByDay = (list) => {
   let current = null
   list.forEach((item, index) => {
     const raw = sortField.value === 'createdAt' ? item.createdAt : (item.capturedAt || item.createdAt)
-    const d = new Date(raw)
-    const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+    const key = formatDayKey(raw)
     if (!current || current.key !== key) {
       current = {
         key,
-        label: `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`,
+        label: formatDayLabel(raw),
         items: []
       }
       groups.push(current)
@@ -1005,7 +1004,6 @@ const mediaGroups = computed(() => groupByDay(mediaItems.value))
 
 // 共享事件：倒序列表中与事件首图（最新）createdAt 差 ≤60s 的图片归入同一事件
 const EVENT_GAP_MS = 60000
-const pad2 = (n) => String(n).padStart(2, '0')
 const noteEvents = computed(() => {
   const buckets = []
   let cur = null
@@ -1017,13 +1015,11 @@ const noteEvents = computed(() => {
     }
     cur.items.push({ item, index })
   })
-  const now = new Date()
   return buckets.map((b, i) => {
     const head = b.items[0].item
-    const d = new Date(head.createdAt)
-    const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
-    const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
-    const timeText = sameDay ? hm : `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`
+    const timeText = isSameShanghaiDay(head.createdAt, Date.now())
+      ? formatTime(head.createdAt)
+      : formatMonthDayTime(head.createdAt)
     const noteParts = b.items.map(x => (x.item.remarks || '').trim()).filter(Boolean)
     const videoCount = b.items.filter(x => x.item.mediaType === 'video').length
     return {
@@ -1146,22 +1142,10 @@ const albumName = computed(() => album.value?.name || accessInfo.value?.albumNam
 const absoluteTime = computed(() => {
   const t = album.value?.updatedAt
   if (!t) return ''
-  const d = new Date(t)
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return formatDate(t)
 })
 
-const relativeTime = computed(() => {
-  const t = album.value?.updatedAt
-  if (!t) return '—'
-  const d = new Date(t)
-  const diff = Date.now() - d.getTime()
-  if (diff < 60 * 1000) return '刚刚'
-  if (diff < 60 * 60 * 1000) return `${Math.floor(diff / 60000)} 分钟前`
-  if (diff < 24 * 60 * 60 * 1000) return `${Math.floor(diff / 3600000)} 小时前`
-  if (diff < 30 * 24 * 60 * 60 * 1000) return `${Math.floor(diff / 86400000)} 天前`
-  const bj = new Date(d.getTime() + 8 * 3600 * 1000)
-  return `${bj.getUTCFullYear()}-${String(bj.getUTCMonth() + 1).padStart(2, '0')}-${String(bj.getUTCDate()).padStart(2, '0')}`
-})
+const relativeTime = computed(() => relativeFromNow(album.value?.updatedAt))
 
 const ownerName = computed(() => {
   if (user.value?.username) return user.value.username
@@ -1369,8 +1353,8 @@ onMounted(async () => {
       const { data } = await axios.post(`/api/public/albums/${albumId.value}/session`, qs.stringify({ token: entryToken }))
       sessionStorage.setItem(tokenKey(), data.token)
       cutoffLabel.value = data.cutoffLabel || (data.dateMode === 'same_day_only'
-        ? `仅显示 ${formatShanghaiDay(data.dayStart)} 当天内容`
-        : (data.cutoff ? `当前可见：截至 ${formatShanghaiDate(data.cutoff)}` : ''))
+        ? `仅显示 ${formatDate(data.dayStart)} 当天内容`
+        : (data.cutoff ? `当前可见：截至 ${formatDateTimeMinute(data.cutoff)}` : ''))
       const query = { ...route.query }
       delete query.t
       router.replace({ query })

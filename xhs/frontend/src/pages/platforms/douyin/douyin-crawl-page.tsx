@@ -18,6 +18,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { PageHeader } from "../../../components/layout/app-shell";
 import { fetchDouyinAccounts, fetchDouyinUserWorks } from "../../../lib/api";
+import { formatDate } from "../../../lib/datetime";
 import type { DouyinAccount, DouyinUserWorksResult, DouyinWorkRow } from "../../../types";
 import { DouyinWorkCard } from "./douyin-work-card";
 
@@ -182,7 +183,7 @@ export function DouyinCrawlPage() {
               work={work}
               extra={
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  {work.create_time ? new Date(work.create_time * 1000).toLocaleDateString() : ""}
+                  {work.create_time ? formatDate(work.create_time) : ""}
                 </Text>
               }
             />

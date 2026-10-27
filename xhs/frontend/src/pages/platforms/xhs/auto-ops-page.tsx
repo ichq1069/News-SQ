@@ -41,7 +41,7 @@ import {
   runAutoTask,
   updateAutoTask,
 } from "../../../lib/api";
-import { formatShanghaiTime } from "../../../lib/time";
+import { formatDateTime } from "../../../lib/datetime";
 import type { AutoTask, AutoTaskRunResult, PlatformAccount } from "../../../types";
 
 const { Text, Paragraph } = Typography;
@@ -356,14 +356,14 @@ export function AutoOpsPage() {
                 <Space direction="vertical" size={2} style={{ width: "100%", marginBottom: 12 }}>
                   <Text type="secondary" style={{ fontSize: 12 }}>
                     <ClockCircleOutlined style={{ marginRight: 4 }} />
-                    上次运行：{formatShanghaiTime(task.last_run_at)}
+                    上次运行：{formatDateTime(task.last_run_at)}
                   </Text>
                   <Text type="secondary" style={{ fontSize: 12 }}>
                     <ClockCircleOutlined style={{ marginRight: 4 }} />
-                    下次运行：{formatShanghaiTime(task.next_run_at)}
+                    下次运行：{formatDateTime(task.next_run_at)}
                   </Text>
                   <Text type="secondary" style={{ fontSize: 12 }}>
-                    创建时间：{formatShanghaiTime(task.created_at)}
+                    创建时间：{formatDateTime(task.created_at)}
                   </Text>
                 </Space>
 
@@ -389,7 +389,7 @@ export function AutoOpsPage() {
                 </Text>
                 {task.next_run_at && (
                   <Text type="secondary" style={{ fontSize: 11, display: "block" }}>
-                    下次执行：{formatShanghaiTime(task.next_run_at)}
+                    下次执行：{formatDateTime(task.next_run_at)}
                   </Text>
                 )}
 

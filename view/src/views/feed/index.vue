@@ -48,7 +48,7 @@
                 <MediaCell :item="item" :width="thumbWidth('cover')" @click="showPreview(index)" />
               </template>
               <span class="feed-album-name" v-if="item.album" @click="goImageAlbum(item.album)">{{ item.album.name }}</span>
-              <div class="feed-time">{{ formatTime(item.createdAt) }}</div>
+              <div class="feed-time">{{ relativeFromNow(item.createdAt) }}</div>
             </NCard>
           </div>
         </div>
@@ -78,6 +78,7 @@ import MediaCell from '@/components/MediaCell.vue';
 import { thumbWidth } from '@/stores/url';
 import GalleryLightbox from '@/components/GalleryLightbox.vue';
 import { buildImageChain } from '@/stores/imageFallback';
+import { relativeFromNow } from '@/utils/datetime';
 
 const router = useRouter();
 const userStore = useUserStore();
@@ -192,17 +193,6 @@ const handleLightboxEnd = async () => {
   const before = feedImages.value.length;
   await fetchFeed();
   if (feedImages.value.length > before && lightboxIndex.value === endedAt) lightboxIndex.value += 1;
-};
-
-const formatTime = (time?: string) => {
-  if (!time) return '';
-  const diff = Date.now() - new Date(time).getTime();
-  if (diff < 60 * 1000) return '刚刚';
-  if (diff < 3600 * 1000) return `${Math.floor(diff / 60000)} 分钟前`;
-  if (diff < 86400 * 1000) return `${Math.floor(diff / 3600000)} 小时前`;
-  if (diff < 30 * 86400 * 1000) return `${Math.floor(diff / 86400000)} 天前`;
-  const d = new Date(new Date(time).getTime() + 8 * 3600 * 1000);
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
 };
 
 onMounted(() => {

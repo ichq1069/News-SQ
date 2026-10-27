@@ -1,5 +1,5 @@
-import { Button, Card, DatePicker, Space, Statistic, Table, Tag, Typography } from "antd";
-import { ArrowLeftOutlined, ReloadOutlined } from "@ant-design/icons";
+import { Button, Card, DatePicker, Space, Statistic, Table, Tag, Tooltip as AntTooltip, Typography } from "antd";
+import { ArrowLeftOutlined, FileSearchOutlined, ReloadOutlined } from "@ant-design/icons";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -7,6 +7,7 @@ import dayjs from "dayjs";
 import type { Dayjs } from "dayjs";
 
 import { fetchWechatQrcodeStats } from "../../lib/api";
+import { formatDateTime } from "../../lib/datetime";
 import type { WechatQrcodeEvent, WechatQrcodeStats } from "../../types";
 
 const { Title, Text, Paragraph } = Typography;
@@ -142,7 +143,26 @@ export function WechatQrcodeStatsPage() {
             {
               title: "时间",
               dataIndex: "created_at",
-              render: (value: string) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "-",
+              render: (value: string) => value ? formatDateTime(value) : "-",
+            },
+            {
+              title: "操作",
+              key: "actions",
+              width: 110,
+              render: (_, row) => (
+                <AntTooltip title={row.uid ? "查看统一观众档案" : "未建档"}>
+                  <span>
+                    <Button
+                      size="small"
+                      icon={<FileSearchOutlined />}
+                      disabled={!row.uid}
+                      onClick={() => row.uid && navigate(`/wechat/archive/${row.uid}`)}
+                    >
+                      档案
+                    </Button>
+                  </span>
+                </AntTooltip>
+              ),
             },
           ]}
         />

@@ -4,6 +4,7 @@ import re
 from datetime import timedelta
 from typing import Any, Iterable, Optional
 
+from loguru import logger
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -207,6 +208,15 @@ def ensure_subscriber(
             row.source = source[:32]
     db.commit()
     db.refresh(row)
+    subscriber_id = row.id
+    try:
+        from backend.app.services.unified import links as unified_links
+
+        unified_links.ensure_subscriber_identity(db, row)
+    except Exception as exc:
+        # 统一观众建档失败不能影响订阅者入库与主流程；订阅者已在上面提交。
+        logger.warning(f"unified identity hook failed for subscriber {subscriber_id}: {exc}")
+        db.rollback()
     return row
 
 

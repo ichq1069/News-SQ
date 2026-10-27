@@ -1,8 +1,8 @@
-import { Button, Card, DatePicker, Drawer, Descriptions, Space, Statistic, Table, Tag, Typography, message } from "antd";
-import { ArrowLeftOutlined, ReloadOutlined } from "@ant-design/icons";
+import { Button, Card, DatePicker, Drawer, Descriptions, Space, Statistic, Table, Tag, Tooltip, Typography, message } from "antd";
+import { ArrowLeftOutlined, FileSearchOutlined, ReloadOutlined } from "@ant-design/icons";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
 import type { Dayjs } from "dayjs";
 
 import {
@@ -12,6 +12,7 @@ import {
   fetchWechatAlbumStats,
   revokeWechatAlbumLink,
 } from "../../lib/api";
+import { formatDateTime } from "../../lib/datetime";
 import type { WechatAlbumBinding, WechatAlbumLink, WechatAlbumLinkEvent, WechatAlbumStats } from "../../types";
 
 const { Title, Text, Paragraph } = Typography;
@@ -154,7 +155,7 @@ export function WechatBindingStatsPage() {
               <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
               <XAxis dataKey="date" />
               <YAxis allowDecimals={false} />
-              <Tooltip />
+              <ChartTooltip />
               <Legend />
               <Line type="monotone" dataKey="issued" name="发行" stroke="#1677ff" strokeWidth={2} />
               <Line type="monotone" dataKey="opens" name="打开" stroke="#52c41a" strokeWidth={2} />
@@ -182,15 +183,27 @@ export function WechatBindingStatsPage() {
             { title: "访客", dataIndex: "openid_masked", width: 160, render: (value: string) => value || <Text type="secondary">公共访客</Text> },
             { title: "状态", dataIndex: "status", width: 100, render: (value: string) => <Tag color={STATUS_COLORS[value] || "default"}>{STATUS_LABELS[value] || value}</Tag> },
             { title: "打开次数", dataIndex: "open_count", width: 100 },
-            { title: "最近打开", dataIndex: "last_open_at", width: 180, render: (value: string) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "-" },
-            { title: "创建时间", dataIndex: "created_at", width: 180, render: (value: string) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "-" },
+            { title: "最近打开", dataIndex: "last_open_at", width: 180, render: (value: string) => value ? formatDateTime(value) : "-" },
+            { title: "创建时间", dataIndex: "created_at", width: 180, render: (value: string) => value ? formatDateTime(value) : "-" },
             {
               title: "操作",
               key: "actions",
-              width: 150,
+              width: 230,
               render: (_, row) => (
                 <Space>
                   <Button size="small" onClick={() => void openDetail(row)}>事件</Button>
+                  <Tooltip title={row.uid ? "查看统一观众档案" : "未建档"}>
+                    <span>
+                      <Button
+                        size="small"
+                        icon={<FileSearchOutlined />}
+                        disabled={!row.uid}
+                        onClick={() => row.uid && navigate(`/wechat/archive/${row.uid}`)}
+                      >
+                        档案
+                      </Button>
+                    </span>
+                  </Tooltip>
                   <Button size="small" danger disabled={row.status === "revoked"} onClick={() => revoke(row)}>撤销</Button>
                 </Space>
               ),
@@ -207,7 +220,7 @@ export function WechatBindingStatsPage() {
               <Descriptions.Item label="状态">{STATUS_LABELS[detail.link.status] || detail.link.status}</Descriptions.Item>
               <Descriptions.Item label="访客">{detail.link.openid_masked || "公共访客"}</Descriptions.Item>
               <Descriptions.Item label="打开次数">{detail.link.open_count}</Descriptions.Item>
-              <Descriptions.Item label="截止时间" span={2}>{detail.link.cutoff_at ? new Date(detail.link.cutoff_at).toLocaleString("zh-CN", { hour12: false }) : "永久链接每次打开重新计算"}</Descriptions.Item>
+              <Descriptions.Item label="截止时间" span={2}>{detail.link.cutoff_at ? formatDateTime(detail.link.cutoff_at) : "永久链接每次打开重新计算"}</Descriptions.Item>
             </Descriptions>
             <Table<WechatAlbumLinkEvent>
               rowKey="id"
@@ -217,7 +230,7 @@ export function WechatBindingStatsPage() {
               columns={[
                 { title: "事件", dataIndex: "event_type", render: (value: string) => EVENT_LABELS[value] || value },
                 { title: "IP", dataIndex: "ip", render: (value: string) => value || "-" },
-                { title: "时间", dataIndex: "created_at", render: (value: string) => value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "-" },
+                { title: "时间", dataIndex: "created_at", render: (value: string) => value ? formatDateTime(value) : "-" },
               ]}
               expandable={{
                 expandedRowRender: (row) => <pre style={{ margin: 0, fontSize: 12, whiteSpace: "pre-wrap" }}>{JSON.stringify(row.detail || {}, null, 2)}</pre>,

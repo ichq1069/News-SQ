@@ -73,7 +73,7 @@ import {
   updateDraftAsset,
   uploadAssetFile,
 } from "../../../lib/api";
-import { formatShanghaiTime } from "../../../lib/time";
+import { formatDateTime } from "../../../lib/datetime";
 import type { DraftAsset } from "../../../lib/api";
 import type { Draft, GeneratedImageAsset, SavedNote, UserImageFile } from "../../../types";
 
@@ -107,7 +107,7 @@ function getNoteUrl(note: SavedNote): string {
 }
 
 function formatDraftTime(value: string): string {
-  return formatShanghaiTime(value);
+  return formatDateTime(value);
 }
 
 const segmentedOptions = [

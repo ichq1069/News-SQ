@@ -22,7 +22,7 @@ from backend.app.api.platforms.weibo import publisher as weibo_publisher
 from backend.app.api.platforms.ins import router as ins_router
 from backend.app.api.platforms.x import router as x_router
 from backend.app.api import admin, blogger, api_logs, hub, media_proxy, stb_admin, telegram_sync, trash, wechat
-from backend.app.api.wechat import album_router, mini_router, notify_router
+from backend.app.api.wechat import album_router, audience_router, mini_router, notify_router
 from backend.app.core.config import get_settings
 from backend.app.core.database import init_db
 from backend.app.core.net import prefer_ipv4
@@ -34,6 +34,7 @@ from backend.app.services.author_autotrack_service import (
     start_author_autotrack_scheduler,
 )
 from backend.app.services.download_scheduler import shutdown_download_scheduler, start_download_scheduler
+from backend.app.services.unified.sync import shutdown_unified_sync_scheduler, start_unified_sync_scheduler
 from backend.app.api.quick_save import shutdown_quick_save_worker, start_quick_save_worker
 from backend.app.services.x_crawl_service import shutdown_x_job_watchdog, start_x_job_watchdog
 from backend.app.services.ins_crawl_service import shutdown_ins_job_watchdog, start_ins_job_watchdog
@@ -51,6 +52,7 @@ async def lifespan(app: FastAPI):
     keyword_poller = start_keyword_collect_poller()
     autotrack_poller = start_author_autotrack_scheduler()
     download_stop = start_download_scheduler()
+    unified_sync_poller = start_unified_sync_scheduler()
     x_watchdog_stop = start_x_job_watchdog()
     ins_watchdog_stop = start_ins_job_watchdog()
     start_quick_save_worker()
@@ -60,6 +62,7 @@ async def lifespan(app: FastAPI):
     app.state.keyword_poller = keyword_poller
     app.state.autotrack_poller = autotrack_poller
     app.state.download_stop = download_stop
+    app.state.unified_sync_poller = unified_sync_poller
     app.state.x_watchdog_stop = x_watchdog_stop
     app.state.ins_watchdog_stop = ins_watchdog_stop
     app.state.api_log_stop = api_log_stop
@@ -70,6 +73,7 @@ async def lifespan(app: FastAPI):
         shutdown_cloud_poller(cloud_poller)
         shutdown_author_autotrack_scheduler(autotrack_poller)
         shutdown_download_scheduler(download_stop)
+        shutdown_unified_sync_scheduler(unified_sync_poller)
         shutdown_x_job_watchdog(x_watchdog_stop)
         shutdown_ins_job_watchdog(ins_watchdog_stop)
         shutdown_quick_save_worker()
@@ -121,6 +125,7 @@ def create_app() -> FastAPI:
     app.include_router(album_router.router, prefix="/api")
     app.include_router(mini_router.router, prefix="/api")
     app.include_router(notify_router.router, prefix="/api")
+    app.include_router(audience_router.router, prefix="/api")
     app.include_router(pc.router, prefix="/api")
     app.include_router(creator.router, prefix="/api")
     app.include_router(crawl.router, prefix="/api")

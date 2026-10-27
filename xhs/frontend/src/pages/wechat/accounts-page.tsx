@@ -15,6 +15,7 @@ import {
   updateWechatAccount,
   uploadWechatMiniProgram,
 } from "../../lib/api";
+import { formatDateTime } from "../../lib/datetime";
 import type {
   WechatAccount,
   WechatCallbackConfig,
@@ -292,7 +293,7 @@ export function WechatAccountsPage() {
           {
             title: "最近检查",
             dataIndex: "last_checked_at",
-            render: (value?: string | null) => (value ? new Date(value).toLocaleString() : "-"),
+            render: (value?: string | null) => (value ? formatDateTime(value) : "-"),
           },
           {
             title: "错误",
@@ -458,7 +459,7 @@ export function WechatAccountsPage() {
                   <Image src={codeStatus.latest_preview.data_url} width={220} alt="小程序预览二维码" />
                   <Space direction="vertical" size={4}>
                     <Text>版本：{codeStatus.latest_preview.version || "未知"}</Text>
-                    <Text type="secondary">生成时间：{new Date(codeStatus.latest_preview.created_at).toLocaleString()}</Text>
+                    <Text type="secondary">生成时间：{formatDateTime(codeStatus.latest_preview.created_at)}</Text>
                     <Text type="secondary">用微信扫码体验对应版本</Text>
                   </Space>
                 </Space>

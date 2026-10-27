@@ -28,7 +28,7 @@
             <div class="ng-tags" v-if="img.tags">{{ img.tags }}</div>
             <div class="ng-meta">
               <span v-if="img.uploader">{{ img.uploader }}</span>
-              <span v-if="img.uploadedAt">{{ formatDateInput(img.uploadedAt) }}</span>
+              <span v-if="img.uploadedAt">{{ formatDate(img.uploadedAt) }}</span>
             </div>
           </div>
         </div>
@@ -101,7 +101,7 @@ import { ref, onMounted, nextTick, computed } from 'vue'
 import { message } from 'ant-design-vue'
 import axios from '@/stores/axios'
 import { useUserStore } from '@/stores/user'
-import { formatDate } from '@/stores/formatDate'
+import { formatDate } from '@/utils/datetime'
 import MarkdownIt from 'markdown-it'
 
 const userStore = useUserStore()
@@ -110,13 +110,6 @@ const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 const renderMarkdown = (text) => {
   if (!text) return ''
   return md.render(text)
-}
-
-const formatDateInput = (val) => {
-  if (!val) return ''
-  const d = new Date(val)
-  if (isNaN(d.getTime())) return String(val).slice(0, 10)
-  return d.toISOString().slice(0, 10)
 }
 
 const loading = ref(false)

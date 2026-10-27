@@ -40,6 +40,7 @@ import {
   startDouyinQrLogin,
   testDouyinAccount,
 } from "../../../lib/api";
+import { formatDateTime } from "../../../lib/datetime";
 import type { DouyinAccount, DouyinQrStatus } from "../../../types";
 
 const { Text, Paragraph } = Typography;
@@ -303,7 +304,7 @@ export function DouyinAccountsPage() {
                 </Paragraph>
               ) : (
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  创建于 {account.created_at ? new Date(account.created_at).toLocaleString() : "—"}
+                  创建于 {account.created_at ? formatDateTime(account.created_at) : "—"}
                 </Text>
               )}
             </Card>

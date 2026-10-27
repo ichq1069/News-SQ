@@ -1,35 +1,13 @@
 import { createDiscreteApi } from 'naive-ui';
 import { resolveImageUrl } from '@/stores/url';
+import { formatDateTime } from '@/utils/datetime';
 
 export { resolveImageUrl };
 
 const { message } = createDiscreteApi(['message']);
 
-// 时间入参归一：兼容毫秒数字、秒数字、ISO 字符串与 Date 对象
-const parseTime = (value: unknown) => {
-  if (value instanceof Date) return value.getTime();
-  if (typeof value === 'number') return value < 1e12 ? value * 1000 : value;
-  const trimmed = String(value ?? '').trim();
-  if (trimmed !== '' && !Number.isNaN(Number(trimmed))) {
-    const n = Number(trimmed);
-    return n < 1e12 ? n * 1000 : n;
-  }
-  return Date.parse(trimmed);
-};
-
-// 时间格式转换（统一北京时间 UTC+8，与浏览器时区无关）
-export const formatDate = (timestamp: unknown) => {
-  const ms = parseTime(timestamp);
-  if (Number.isNaN(ms)) return '—';
-  const date = new Date(ms + 8 * 3600 * 1000);
-  const year = date.getUTCFullYear();
-  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(date.getUTCDate()).padStart(2, '0');
-  const hours = String(date.getUTCHours()).padStart(2, '0');
-  const minutes = String(date.getUTCMinutes()).padStart(2, '0');
-  const seconds = String(date.getUTCSeconds()).padStart(2, '0');
-  return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
-};
+// 时间格式转换：统一委托北京时间工具，保留原有导出名与返回格式
+export const formatDate = (timestamp: unknown) => formatDateTime(timestamp);
 
 // 图片大小转换
 export const formatFileSize = (bytes: number) => {

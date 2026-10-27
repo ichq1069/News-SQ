@@ -32,7 +32,7 @@ import {
   fetchMonitoringTargets,
   refreshMonitoringTarget,
 } from "../../../lib/api";
-import { formatShanghaiTime } from "../../../lib/time";
+import { formatDateTime } from "../../../lib/datetime";
 import type {
   MonitoringNote,
   MonitoringSnapshot,
@@ -57,7 +57,7 @@ const targetTypeOptions = [
 ];
 
 function formatTime(value?: string | null): string {
-  return formatShanghaiTime(value);
+  return formatDateTime(value);
 }
 
 function snapshotMetric(

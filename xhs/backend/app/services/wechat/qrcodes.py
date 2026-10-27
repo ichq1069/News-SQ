@@ -7,6 +7,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Optional
 from urllib.parse import quote
 
+from loguru import logger
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -19,6 +20,7 @@ from backend.app.models import (
     WechatQrcode,
     WechatQrcodeEvent,
 )
+from backend.app.services.unified import audience as audience_service
 from backend.app.services.wechat.client import WechatClient
 from backend.app.services.wechat.errors import WechatError
 
@@ -269,7 +271,22 @@ def handle_scan_event(
                 reply = f"{reply} 相册直达链接：{link}".strip()
             except Exception:
                 pass
+    account_id = account.id
     db.commit()
+    if openid:
+        try:
+            from backend.app.services.unified import links as unified_links
+
+            unified_links.ensure_official_openid(
+                db,
+                account_id=account_id,
+                openid=openid,
+                last_seen_at=shanghai_now(),
+            )
+        except Exception as exc:
+            # 统一观众建档失败不能影响扫码计数与回复；计数已在上面提交。
+            logger.warning(f"unified identity hook failed for scan event, account {account_id}: {exc}")
+            db.rollback()
     return row, (reply or "").strip()
 
 
@@ -401,6 +418,18 @@ def qrcode_stats(
         .limit(page_size)
     ).all()
 
+    uid_map: dict[str, str] = {}
+    if event_rows:
+        try:
+            uid_map = audience_service.uids_for_scan_hashes(
+                db,
+                account_id=account.id,
+                app_id=account.app_id or "",
+                hashes=[event.openid_hash for event in event_rows if event.openid_hash],
+            )
+        except Exception:  # 档案解析失败不影响扫码统计
+            logger.warning("扫码统计解析统一 uid 失败", exc_info=True)
+
     scan_count = int(row.scan_count or 0) or total_events
     subscribe_count = int(row.subscribe_count or 0)
     return {
@@ -426,6 +455,7 @@ def qrcode_stats(
                     "id": event.id,
                     "event_type": event.event_type,
                     "openid_masked": event.openid_masked,
+                    "uid": uid_map.get(event.openid_hash),
                     "created_at": event.created_at.isoformat() if event.created_at else None,
                 }
                 for event in event_rows

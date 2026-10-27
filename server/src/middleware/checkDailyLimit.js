@@ -1,5 +1,6 @@
 import { UploadLog } from '../models/UploadLog.js'
 import { Config } from '../models/Config.js'
+import { startOfShanghaiDay } from '../utils/shanghaiTime.js'
 
 export const checkDailyLimit = async (req, res, next) => {
   try {
@@ -8,8 +9,7 @@ export const checkDailyLimit = async (req, res, next) => {
       return res.status(403).json({ error: '未开启匿名上传' })
     }
     if (!upload.dailyLimit) return next()
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
+    const today = startOfShanghaiDay()
     const count = await UploadLog.countDocuments({
       user: site.anonymousUpload ? null : req.user._id,
       createdAt: { $gte: today }

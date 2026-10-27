@@ -129,6 +129,11 @@ import type {
   WechatMiniUser,
   WechatMiniUnlock,
   WechatStbImage,
+  WechatAudienceDetail,
+  WechatAudienceListResponse,
+  WechatAudienceRecordType,
+  WechatAudienceRecordsResponse,
+  WechatStatsOverview,
 } from "../types";
 
 const http = axios.create({
@@ -2350,6 +2355,72 @@ export async function fetchWechatUsers(
   params: { keyword?: string; channel?: string; binding?: string; page?: number; page_size?: number } = {}
 ): Promise<WechatUsersResponse> {
   const response = await http.get<WechatUsersResponse>("/wechat/users", { params });
+  return response.data;
+}
+
+export async function fetchWechatStatsOverview(
+  params: { days?: number; refresh?: boolean } = {},
+): Promise<WechatStatsOverview> {
+  const response = await http.get<WechatStatsOverview>("/wechat/stats/overview", {
+    params: { days: params.days ?? 7, refresh: params.refresh ? 1 : 0 },
+  });
+  return response.data;
+}
+
+export async function fetchWechatAudienceList(
+  params: { q?: string; page?: number; page_size?: number } = {},
+): Promise<WechatAudienceListResponse> {
+  const response = await http.get<WechatAudienceListResponse>("/wechat/audience", { params });
+  return response.data;
+}
+
+export async function fetchWechatAudience(uid: string): Promise<WechatAudienceDetail> {
+  const response = await http.get<WechatAudienceDetail>(`/wechat/audience/${encodeURIComponent(uid)}`);
+  return response.data;
+}
+
+export async function fetchWechatAudienceRecords(
+  uid: string,
+  params: { type: WechatAudienceRecordType; page?: number; page_size?: number },
+): Promise<WechatAudienceRecordsResponse> {
+  const response = await http.get<WechatAudienceRecordsResponse>(
+    `/wechat/audience/${encodeURIComponent(uid)}/records`,
+    { params },
+  );
+  return response.data;
+}
+
+export async function renameWechatAudience(
+  uid: string,
+  displayName: string,
+): Promise<{ uid: string; display_name: string }> {
+  const response = await http.patch<{ uid: string; display_name: string }>(
+    `/wechat/audience/${encodeURIComponent(uid)}`,
+    { display_name: displayName },
+  );
+  return response.data;
+}
+
+export async function mergeWechatAudience(payload: {
+  source_uid: string;
+  target_uid: string;
+}): Promise<{ uid: string; merged_from: string }> {
+  const response = await http.post<{ uid: string; merged_from: string }>("/wechat/audience/merge", payload);
+  return response.data;
+}
+
+export async function detachWechatAudienceLink(
+  uid: string,
+  linkId: number,
+): Promise<{ uid: string; link_id: number; remaining_links: number }> {
+  const response = await http.delete<{ uid: string; link_id: number; remaining_links: number }>(
+    `/wechat/audience/${encodeURIComponent(uid)}/links/${linkId}`,
+  );
+  return response.data;
+}
+
+export async function syncWechatAudience(): Promise<Record<string, unknown>> {
+  const response = await http.post<Record<string, unknown>>("/wechat/audience/sync");
   return response.data;
 }
 

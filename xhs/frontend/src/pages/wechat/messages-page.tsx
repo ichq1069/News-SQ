@@ -1,8 +1,10 @@
-import { Button, Card, Descriptions, Input, Modal, Select, Space, Table, Tag, Typography, message } from "antd";
-import { ReloadOutlined, SendOutlined } from "@ant-design/icons";
+import { Button, Card, Descriptions, Input, Modal, Select, Space, Table, Tag, Tooltip, Typography, message } from "antd";
+import { FileSearchOutlined, ReloadOutlined, SendOutlined } from "@ant-design/icons";
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import { fetchWechatAccounts, fetchWechatMessages, replyWechatMessage } from "../../lib/api";
+import { formatDateTime } from "../../lib/datetime";
 import type { WechatAccount, WechatMessage } from "../../types";
 
 const { Title, Text, Paragraph } = Typography;
@@ -66,6 +68,7 @@ const msgTypeOptions = Object.entries(msgTypeLabels)
 const eventOptions = Object.entries(eventLabels).map(([value, label]) => ({ value, label }));
 
 export function WechatMessagesPage() {
+  const navigate = useNavigate();
   const [accounts, setAccounts] = useState<WechatAccount[]>([]);
   const [accountId, setAccountId] = useState<number>();
   const [direction, setDirection] = useState<string>("");
@@ -207,13 +210,27 @@ export function WechatMessagesPage() {
               render: (value: string) => value ? <Tag color="purple">{labelOf(eventLabels, value)}</Tag> : "-",
             },
             { title: "状态", dataIndex: "status", width: 90, render: (value: string) => value === "failed" ? <Tag color="red">失败</Tag> : value === "replied" ? <Tag color="green">已回复</Tag> : <Tag>{value || "记录"}</Tag> },
-            { title: "时间", dataIndex: "created_at", width: 180, render: (value?: string | null) => (value ? new Date(value).toLocaleString() : "-") },
+            { title: "时间", dataIndex: "created_at", width: 180, render: (value?: string | null) => (value ? formatDateTime(value) : "-") },
             {
               title: "操作",
               key: "actions",
-              width: 100,
+              width: 190,
               render: (_, row) => (
-                <Button size="small" icon={<SendOutlined />} disabled={row.direction !== "in"} onClick={() => openReply(row)}>回复</Button>
+                <Space size={4}>
+                  <Button size="small" icon={<SendOutlined />} disabled={row.direction !== "in"} onClick={() => openReply(row)}>回复</Button>
+                  <Tooltip title={row.uid ? "查看统一观众档案" : "未建档"}>
+                    <span>
+                      <Button
+                        size="small"
+                        icon={<FileSearchOutlined />}
+                        disabled={!row.uid}
+                        onClick={() => row.uid && navigate(`/wechat/archive/${row.uid}`)}
+                      >
+                        档案
+                      </Button>
+                    </span>
+                  </Tooltip>
+                </Space>
               ),
             },
           ]}

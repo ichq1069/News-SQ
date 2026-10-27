@@ -73,6 +73,8 @@ import { WechatMiniPage } from "../pages/wechat/mini-page";
 import { WechatMiniPageEditorPage } from "../pages/wechat/mini-page-editor-page";
 import { WechatNotificationsPage } from "../pages/wechat/notifications-page";
 import { WechatUsersPage } from "../pages/wechat/users-page";
+import { WechatStatsPage } from "../pages/wechat/stats-page";
+import { WechatArchivePage } from "../pages/wechat/archive-page";
 import { WechatBindingsPage } from "../pages/wechat/bindings-page";
 import { WechatBindingStatsPage } from "../pages/wechat/binding-stats-page";
 
@@ -184,7 +186,9 @@ export function AppRouter() {
           <Route path="/wechat/keywords" element={<WechatKeywordsPage />} />
           <Route path="/wechat/messages" element={<WechatMessagesPage />} />
           <Route path="/wechat/notifications" element={<WechatNotificationsPage />} />
+          <Route path="/wechat/stats" element={<WechatStatsPage />} />
           <Route path="/wechat/users" element={<WechatUsersPage />} />
+          <Route path="/wechat/archive/:uid" element={<WechatArchivePage />} />
         </Route>
         <Route
           element={

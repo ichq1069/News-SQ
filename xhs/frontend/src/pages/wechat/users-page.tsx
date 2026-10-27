@@ -1,19 +1,22 @@
-import { Alert, Card, Col, Input, Row, Segmented, Space, Statistic, Table, Tag, Typography, Button, message } from "antd";
-import { ReloadOutlined } from "@ant-design/icons";
-import { useEffect, useState } from "react";
+import { Alert, Card, Col, Empty, Input, List, Row, Segmented, Space, Statistic, Table, Tag, Tooltip, Typography, Button, message } from "antd";
+import { FileSearchOutlined, ReloadOutlined } from "@ant-design/icons";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
-import { fetchWechatUsers } from "../../lib/api";
-import type { WechatManagedUser, WechatUserSource, WechatUsersResponse } from "../../types";
+import { fetchWechatAudienceList, fetchWechatUsers } from "../../lib/api";
+import { formatDateTime } from "../../lib/datetime";
+import type { WechatAudienceListItem, WechatManagedUser, WechatUserSource, WechatUsersResponse } from "../../types";
 
 const { Title, Text } = Typography;
 
 const channelColor: Record<string, string> = { mini: "blue", official: "green" };
 
 function formatTime(value?: string | null) {
-  return value ? new Date(value).toLocaleString() : "-";
+  return value ? formatDateTime(value) : "-";
 }
 
 export function WechatUsersPage() {
+  const navigate = useNavigate();
   const [summary, setSummary] = useState<WechatUsersResponse["summary"]>({ total: 0, mini: 0, official: 0, shared: 0 });
   const [items, setItems] = useState<WechatManagedUser[]>([]);
   const [total, setTotal] = useState(0);
@@ -24,8 +27,13 @@ export function WechatUsersPage() {
   const [channel, setChannel] = useState("");
   const [binding, setBinding] = useState("");
   const [loading, setLoading] = useState(false);
+  const [archiveLoading, setArchiveLoading] = useState(false);
+  const [archiveResults, setArchiveResults] = useState<WechatAudienceListItem[] | null>(null);
+  const archiveSeq = useRef(0);
+  const listSeq = useRef(0);
 
   const load = async (nextPage = page, nextPageSize = pageSize) => {
+    const seq = ++listSeq.current;
     setLoading(true);
     try {
       const data = await fetchWechatUsers({
@@ -35,15 +43,17 @@ export function WechatUsersPage() {
         page: nextPage,
         page_size: nextPageSize,
       });
+      if (seq !== listSeq.current) return;
       setSummary(data.summary);
       setItems(data.items);
       setTotal(data.total);
       setPage(data.page);
       setPageSize(data.page_size);
     } catch (error) {
+      if (seq !== listSeq.current) return;
       message.error(error instanceof Error ? error.message : "加载用户失败");
     } finally {
-      setLoading(false);
+      if (seq === listSeq.current) setLoading(false);
     }
   };
 
@@ -52,10 +62,32 @@ export function WechatUsersPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel, binding, searchKey]);
 
+  const searchArchives = async (value: string) => {
+    const seq = ++archiveSeq.current;
+    const query = value.trim();
+    if (!query) {
+      setArchiveResults(null);
+      setArchiveLoading(false);
+      return;
+    }
+    setArchiveLoading(true);
+    try {
+      const data = await fetchWechatAudienceList({ q: query, page_size: 10 });
+      if (seq !== archiveSeq.current) return;
+      setArchiveResults(data.items);
+    } catch {
+      if (seq !== archiveSeq.current) return;
+      // 错误提示由请求层统一展示，这里保持可重试状态。
+      setArchiveResults([]);
+    } finally {
+      if (seq === archiveSeq.current) setArchiveLoading(false);
+    }
+  };
+
   return (
     <Space direction="vertical" size={16} style={{ width: "100%" }}>
       <Row gutter={16}>
-        <Col xs={12} md={6}><Card><Statistic title="用户总数" value={summary.total} /></Card></Col>
+        <Col xs={12} md={6}><Card><Statistic title="观众总数" value={summary.total} /></Card></Col>
         <Col xs={12} md={6}><Card><Statistic title="小程序用户" value={summary.mini} /></Card></Col>
         <Col xs={12} md={6}><Card><Statistic title="公众号用户" value={summary.official} /></Card></Col>
         <Col xs={12} md={6}><Card><Statistic title="双端共用" value={summary.shared} valueStyle={{ color: "#1677ff" }} /></Card></Col>
@@ -66,8 +98,46 @@ export function WechatUsersPage() {
         message="订阅号未认证时无法直接获取 UnionID"
         description="让粉丝在订阅号发送「绑定」，再在服务号发送收到的 6 位绑定码，即可把订阅号身份与小程序、服务号统一到同一个 UnionID。"
       />
+      <Card size="small" title="档案搜索" extra={<Text type="secondary" style={{ fontSize: 12 }}>支持 UID / 备注名 / 昵称 / 脱敏 OpenID</Text>}>
+        <Input.Search
+          allowClear
+          loading={archiveLoading}
+          placeholder="输入 UID、备注名、昵称或脱敏 OpenID 搜索统一档案"
+          onSearch={(value) => void searchArchives(value)}
+        />
+        {archiveResults ? (
+          <List<WechatAudienceListItem>
+            style={{ marginTop: 12 }}
+            dataSource={archiveResults}
+            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有匹配的档案" /> }}
+            renderItem={(item) => (
+              <List.Item
+                style={{ cursor: "pointer" }}
+                onClick={() => navigate(`/wechat/archive/${item.uid}`)}
+              >
+                <List.Item.Meta
+                  title={
+                    <Space wrap size={8}>
+                      <Text strong>{item.display_name || item.nickname || item.uid}</Text>
+                      <Text code>{item.uid}</Text>
+                      {item.channel_labels.map((label) => <Tag key={label} color="green">{label}</Tag>)}
+                      {item.subscribed ? <Tag color="blue">已订阅</Tag> : null}
+                    </Space>
+                  }
+                  description={
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {item.last_seen_at ? `最近活跃 ${formatDateTime(item.last_seen_at)}` : "暂无活跃记录"} · 解锁 {item.unlock_count} 次
+                    </Text>
+                  }
+                />
+              </List.Item>
+            )}
+          />
+        ) : null}
+      </Card>
+
       <Card
-        title={<Title level={4} style={{ margin: 0 }}>用户管理</Title>}
+        title={<Title level={4} style={{ margin: 0 }}>观众档案</Title>}
         extra={<Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>}
       >
         <Space wrap style={{ marginBottom: 16 }}>
@@ -200,6 +270,25 @@ export function WechatUsersPage() {
               dataIndex: "last_seen_at",
               width: 180,
               render: (value?: string | null) => formatTime(value),
+            },
+            {
+              title: "操作",
+              key: "actions",
+              width: 110,
+              render: (_, record) => (
+                <Tooltip title={record.uid ? "查看统一观众档案" : "未建档"}>
+                  <span>
+                    <Button
+                      size="small"
+                      icon={<FileSearchOutlined />}
+                      disabled={!record.uid}
+                      onClick={() => record.uid && navigate(`/wechat/archive/${record.uid}`)}
+                    >
+                      档案
+                    </Button>
+                  </span>
+                </Tooltip>
+              ),
             },
           ]}
         />

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { PageHeader } from "../../../components/layout/app-shell";
 import { fetchUserHall } from "../../../lib/api";
+import { formatDate } from "../../../lib/datetime";
 import type { Paginated, UserHallAuthor } from "../../../types";
 
 const { Text } = Typography;
@@ -124,7 +125,7 @@ export function DouyinAuthorHallPage() {
                             />
                           )}
                           <Text type="secondary" style={{ fontSize: 11 }}>
-                            最近作品：{a.last_note_at ? new Date(a.last_note_at).toLocaleDateString("zh-CN") : "—"}
+                            最近作品：{a.last_note_at ? formatDate(a.last_note_at) : "—"}
                           </Text>
                         </Space>
                       }

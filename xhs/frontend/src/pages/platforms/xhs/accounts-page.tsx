@@ -25,13 +25,13 @@ import { useEffect, useState } from "react";
 
 import { AddAccountDrawer } from "../../../components/account/add-account-drawer";
 import { checkAccount, deleteAccount, fetchAccounts } from "../../../lib/api";
-import { formatShanghaiTime } from "../../../lib/time";
+import { formatDateTime } from "../../../lib/datetime";
 import type { PlatformAccount } from "../../../types";
 
 const { Title, Text } = Typography;
 
 function formatDate(value?: string): string {
-  return formatShanghaiTime(value);
+  return formatDateTime(value);
 }
 
 function profileValue(account: PlatformAccount, key: string): string | null {

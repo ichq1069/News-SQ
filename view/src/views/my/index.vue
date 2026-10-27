@@ -285,8 +285,8 @@ interface MyAlbum {
   _id: string;
   name: string;
   permission: string;
-  coverImage?: { _id?: string; thumb?: string } | null;
-  coverFallback?: { thumb?: string } | null;
+  coverImage?: { _id?: string; thumb?: string; url?: string } | null;
+  coverFallback?: { thumb?: string; url?: string } | null;
   imageCount?: number;
   updatedAt?: string;
   tags?: string[];

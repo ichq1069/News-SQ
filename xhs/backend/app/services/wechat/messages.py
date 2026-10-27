@@ -5,10 +5,13 @@ import time
 import xml.etree.ElementTree as ET
 from typing import Any, Optional
 
+from loguru import logger
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from backend.app.models import WechatAccount, WechatKeyword, WechatMessage
+from backend.app.services.unified import audience as audience_service
+from backend.app.services.unified import links as identity
 from backend.app.services.wechat.client import WechatClient
 from backend.app.services.wechat.errors import WechatError
 
@@ -238,6 +241,23 @@ def list_messages(
     rows = db.scalars(
         statement.order_by(WechatMessage.id.desc()).offset((page - 1) * page_size).limit(page_size)
     ).all()
+    hashed_openids: dict[int, str] = {}
+    for row in rows:
+        if not row.openid:
+            continue
+        try:
+            hashed_openids[row.id] = identity.openid_hash_for(identity.SOURCE_OFFICIAL, row.openid)
+        except ValueError:
+            continue
+    uid_map: dict[tuple[int, str], str] = {}
+    if hashed_openids:
+        try:
+            uid_map = audience_service.uids_for_official_openids(
+                db,
+                [(row.account_id, hashed_openids[row.id]) for row in rows if row.id in hashed_openids],
+            )
+        except Exception:  # 档案解析失败不影响消息列表
+            logger.warning("消息列表解析统一 uid 失败", exc_info=True)
     return {
         "total": total,
         "page": page,
@@ -247,6 +267,7 @@ def list_messages(
                 "id": row.id,
                 "account_id": row.account_id,
                 "openid": row.openid,
+                "uid": uid_map.get((int(row.account_id or 0), hashed_openids.get(row.id, ""))),
                 "msg_id": row.msg_id,
                 "direction": row.direction,
                 "msg_type": row.msg_type,

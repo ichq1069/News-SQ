@@ -44,7 +44,7 @@ import {
   publishJobToCreator,
   updatePublishJob,
 } from "../../../lib/api";
-import { formatShanghaiTime } from "../../../lib/time";
+import { formatDateTime } from "../../../lib/datetime";
 import type { PlatformAccount, PublishAsset, PublishJob } from "../../../types";
 
 const { Title, Text, Paragraph } = Typography;
@@ -356,7 +356,7 @@ export function XhsPublishPage() {
                             {getStatusTag(job.status)}
                             <Tag>{job.publish_mode === "scheduled" ? "定时" : "即时"}</Tag>
                           </Space>
-                          <Text type="secondary" style={{ fontSize: 11 }}>{formatShanghaiTime(job.created_at)}</Text>
+                          <Text type="secondary" style={{ fontSize: 11 }}>{formatDateTime(job.created_at)}</Text>
                         </Space>
                       }
                     />

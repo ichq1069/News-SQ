@@ -1556,6 +1556,7 @@ export type WechatQrcodeEvent = {
   id: number;
   event_type: "scan" | "subscribe" | string;
   openid_masked: string;
+  uid?: string | null;
   created_at?: string | null;
 };
 
@@ -1688,12 +1689,14 @@ export type WechatUserSource = {
   consents: WechatUserConsent[];
   login_count: number;
   unlock_count: number;
+  uid?: string | null;
   first_seen_at?: string | null;
   last_seen_at?: string | null;
 };
 
 export type WechatManagedUser = {
   key: string;
+  uid?: string | null;
   unionid_masked: string;
   shared: boolean;
   channels: string[];
@@ -1745,6 +1748,7 @@ export type WechatMessage = {
   id: number;
   account_id: number;
   openid: string;
+  uid?: string | null;
   msg_id: string;
   direction: "in" | "out";
   msg_type: string;
@@ -1823,6 +1827,7 @@ export type WechatAlbumLink = {
   id: number;
   binding_id: number;
   account_id: number;
+  uid?: string | null;
   album_id: string;
   link_mode: string;
   date_mode: string;
@@ -1861,3 +1866,198 @@ export type WechatAlbumLinkEvent = {
   detail?: Record<string, unknown>;
   created_at?: string | null;
 };
+
+export type WechatStatsRange = {
+  start: string;
+  end: string;
+  days: number;
+  timezone: string;
+};
+
+export type WechatStatsAudience = {
+  unified: number;
+  new: number;
+  official_fans: number;
+  mini_users: number;
+  dual_channel: number;
+  messages: number;
+  scans: number;
+  follows: number;
+  unlocks: number;
+  consents: number;
+  album_opens: number;
+  drafts: number;
+  publishes: number;
+};
+
+export type WechatStatsSq = {
+  notes: number;
+  image_assets: number;
+  video_assets: number;
+  collect_tasks: number;
+  downloads_done: number;
+  downloads_failed: number;
+};
+
+export type WechatStatsStbAvailable = {
+  available: true;
+  albums: number;
+  images: number;
+  storage_bytes: number;
+  uploads: number;
+  daily: { day: string; images: number }[];
+  timezone: string;
+};
+
+export type WechatStatsStbUnavailable = {
+  available: false;
+  error: string;
+};
+
+export type WechatStatsStb = WechatStatsStbAvailable | WechatStatsStbUnavailable;
+
+export type WechatStatsDailyPoint = {
+  day: string;
+  messages: number;
+  scans: number;
+  unlocks: number;
+  album_opens: number;
+  sq_notes: number;
+  stb_uploads: number;
+};
+
+export type WechatStatsOverview = {
+  range: WechatStatsRange;
+  audience: WechatStatsAudience;
+  sq: WechatStatsSq;
+  stb: WechatStatsStb;
+  daily: WechatStatsDailyPoint[];
+};
+
+export type WechatAudienceIdentity = {
+  id: number;
+  source: "wechat_official" | "wechat_mini";
+  source_label: string;
+  account_id: number;
+  account_name: string;
+  openid_masked: string;
+  unionid_merged: boolean;
+  nickname: string;
+  subscribed: boolean;
+  first_seen_at?: string | null;
+  last_seen_at?: string | null;
+  login_count: number;
+};
+
+export type WechatAudienceLink = {
+  id: number;
+  source: "wechat_official" | "wechat_mini";
+  source_label: string;
+  username: string;
+  openid_masked: string;
+};
+
+export type WechatAudienceBinding = {
+  merged: boolean;
+  channels: string[];
+  bind_code_used: boolean;
+};
+
+export type WechatAudienceListItem = {
+  uid: string;
+  display_name: string;
+  nickname: string;
+  channels: string[];
+  channel_labels: string[];
+  subscribed: boolean;
+  last_seen_at?: string | null;
+  unlock_count: number;
+  identities: WechatAudienceIdentity[];
+};
+
+export type WechatAudienceListResponse = {
+  items: WechatAudienceListItem[];
+  total: number;
+  page: number;
+  page_size: number;
+};
+
+export type WechatAudienceDetail = {
+  uid: string;
+  merged_from?: string | null;
+  status: string;
+  display_name: string;
+  nickname: string;
+  channels: string[];
+  channel_labels: string[];
+  unionid_merged: boolean;
+  subscribed: boolean;
+  first_seen_at?: string | null;
+  last_seen_at?: string | null;
+  login_count: number;
+  unlock_count: number;
+  binding: WechatAudienceBinding;
+  identities: WechatAudienceIdentity[];
+  links: WechatAudienceLink[];
+};
+
+export type WechatAudienceRecord = {
+  id?: number;
+  time?: string | null;
+  account_id?: number;
+  direction?: string;
+  msg_type?: string;
+  event?: string;
+  status?: string;
+  content?: string;
+  event_type?: string;
+  channel?: string;
+  qrcode_name?: string;
+  openid_masked?: string;
+  template_id?: string;
+  page?: string;
+  day_key?: string;
+  binding_id?: number;
+  link_id?: number;
+  album_name?: string;
+  ad_unit_id?: string;
+  service_account_id?: number;
+  unionid_bound?: boolean;
+  expires_at?: string | null;
+  used_at?: string | null;
+  album_id?: string;
+  authorized_at?: string | null;
+  first_open_at?: string | null;
+  last_open_at?: string | null;
+  open_count?: number;
+  reads?: number | null;
+  views?: number | null;
+  album_view_count?: number | null;
+  album_follower_count?: number | null;
+  album_image_count?: number | null;
+  link_ids?: number[];
+  stb_first_at?: string | null;
+  stb_last_at?: string | null;
+};
+
+export type WechatAudienceStbStatus =
+  | { available: true }
+  | { available: false; error: string };
+
+export type WechatAudienceRecordsResponse = {
+  uid: string;
+  type: string;
+  total: number;
+  page: number;
+  page_size: number;
+  items: WechatAudienceRecord[];
+  stb?: WechatAudienceStbStatus;
+};
+
+export type WechatAudienceRecordType =
+  | "messages"
+  | "scans"
+  | "consents"
+  | "unlocks"
+  | "bindcodes"
+  | "albums";

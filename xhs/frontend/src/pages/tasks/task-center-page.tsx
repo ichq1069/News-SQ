@@ -32,7 +32,7 @@ import {
   retryTask,
   runDueTasks,
 } from "../../lib/api";
-import { formatShanghaiTime } from "../../lib/time";
+import { formatDateTime } from "../../lib/datetime";
 import type { SchedulerStatus, TaskRecord } from "../../types";
 
 const { Text } = Typography;
@@ -47,7 +47,7 @@ const taskTypeLabels: Record<string, string> = {
 };
 
 function formatTaskTime(value: string): string {
-  return formatShanghaiTime(value);
+  return formatDateTime(value);
 }
 
 function statusColor(status: string): string {

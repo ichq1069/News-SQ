@@ -2,17 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Card, message, Popconfirm, Select, Space, Table, Tabs, Tag, Typography } from "antd";
 import { DeleteOutlined, ReloadOutlined, UndoOutlined } from "@ant-design/icons";
 import { clearTrash, fetchTrash, purgeTrashAsset, purgeTrashNote, restoreTrashAsset, restoreTrashNote } from "../../../lib/api";
+import { formatDateTime } from "../../../lib/datetime";
 import type { Paginated, TrashAssetItem, TrashNoteItem } from "../../../types";
 
 const { Text, Title } = Typography;
 
-const fmtTime = (v: string) => {
-  if (!v) return "-";
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return "-";
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-};
+const fmtTime = (v: string) => formatDateTime(v);
 
 const platformOptions = [
   { value: "", label: "全部平台" },

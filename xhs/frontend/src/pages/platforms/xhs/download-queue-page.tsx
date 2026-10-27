@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Card, Col, message, Row, Select, Space, Table, Tag, Typography } from "antd";
 import { RedoOutlined, ReloadOutlined } from "@ant-design/icons";
 import { fetchDownloadJobs, retryDownloadJob } from "../../../lib/api";
+import { formatDateTime } from "../../../lib/datetime";
 import type { DownloadJobRecord } from "../../../types";
 
 const { Title, Text } = Typography;
@@ -33,13 +34,7 @@ const statusOptions = ["pending", "running", "done", "partial", "failed", "inter
   label: statusLabel(s),
 }));
 
-const fmtTime = (v: string | null) => {
-  if (!v) return "-";
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return "-";
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-};
+const fmtTime = (v: string | null) => formatDateTime(v);
 
 export function XhsDownloadQueuePage({ platform }: { platform?: string }) {
   const [retryingId, setRetryingId] = useState<number | null>(null);

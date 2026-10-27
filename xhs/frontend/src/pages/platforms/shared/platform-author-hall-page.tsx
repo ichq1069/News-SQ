@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { PageHeader } from "../../../components/layout/app-shell";
 import { fetchUserHall } from "../../../lib/api";
+import { formatDate } from "../../../lib/datetime";
 import type { Paginated, UserHallAuthor } from "../../../types";
 
 const { Text } = Typography;
@@ -120,7 +121,7 @@ export function PlatformAuthorHallPage({ platform, eyebrow, title, description, 
                           )}
                           <Text type="secondary" style={{ fontSize: 11 }}>
                             最近作品：
-                            {author.last_note_at ? new Date(author.last_note_at).toLocaleDateString("zh-CN") : "—"}
+                            {author.last_note_at ? formatDate(author.last_note_at) : "—"}
                           </Text>
                         </Space>
                       }

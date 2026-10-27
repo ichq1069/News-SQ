@@ -51,6 +51,7 @@ from backend.app.models.wechat_notify import (
     WechatSubscribeTemplate,
     WechatSubscriber,
 )
+from backend.app.models.unified import UnifiedUser, UnifiedUserAction, UnifiedUserLink
 
 __all__ = [
     "AccountCookieVersion",
@@ -122,5 +123,8 @@ __all__ = [
     "WechatSubscribeConsent",
     "WechatNotification",
     "WechatNotificationDelivery",
+    "UnifiedUser",
+    "UnifiedUserAction",
+    "UnifiedUserLink",
     "note_tags",
 ]

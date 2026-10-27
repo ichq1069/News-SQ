@@ -65,6 +65,7 @@ import {
   saveWechatMiniPageAccess,
   uploadWechatMiniAsset,
 } from "../../lib/api";
+import { formatDateTime } from "../../lib/datetime";
 import type {
   WechatAccount,
   WechatAlbumBinding,
@@ -1278,7 +1279,7 @@ export function WechatMiniPageEditorPage() {
             >
               <List.Item.Meta
                 title={<Space><Tag color="green">v{item.version}</Tag><Text>{item.note || "发布"}</Text></Space>}
-                description={item.created_at ? new Date(item.created_at).toLocaleString() : ""}
+                description={item.created_at ? formatDateTime(item.created_at) : ""}
               />
             </List.Item>
           )}
@@ -1320,7 +1321,7 @@ export function WechatMiniPageEditorPage() {
                 >
                   <List.Item.Meta
                     title={<Space><Text strong>{item.subject}</Text>{item.unionid_bound ? <Tag color="green">unionid</Tag> : null}</Space>}
-                    description={`登录 ${item.login_count} 次 · ${item.last_login_at ? new Date(item.last_login_at).toLocaleString() : "未记录"}`}
+                    description={`登录 ${item.login_count} 次 · ${item.last_login_at ? formatDateTime(item.last_login_at) : "未记录"}`}
                   />
                 </List.Item>
               )}

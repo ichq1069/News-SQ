@@ -8,6 +8,7 @@ from typing import Any, Optional
 from urllib.parse import quote, urlparse
 
 import httpx
+from loguru import logger
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -335,6 +336,24 @@ def login(
             source="mini_login",
         )
     except Exception:
+        db.rollback()
+
+    try:
+        from backend.app.services.unified import links as unified_links
+
+        # ensure_subscriber 已覆盖常见路径；这里兜底订阅者写入失败时仍能给登录用户建档。
+        unified_links.ensure_identity(
+            db,
+            source=unified_links.SOURCE_MINI,
+            account_id=0,
+            openid_hash=mini_openid_hash,
+            unionid_hash=unionid_hash,
+            last_seen_at=now,
+            meta={"account_id": 0, "openid_masked": unified_links.mask_identity(mini_openid_hash)},
+        )
+    except Exception as exc:
+        # 统一观众建档失败不能影响小程序登录；用户记录此前已提交。
+        logger.warning(f"unified identity hook failed for mini login: {exc}")
         db.rollback()
 
     session = {

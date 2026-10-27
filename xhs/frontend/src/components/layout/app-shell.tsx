@@ -50,6 +50,7 @@ import { useAuth } from "../../hooks/use-auth";
 import { filterNavItems } from "../../lib/menu-prefs";
 import { useThemeMode } from "../../app/providers";
 import { fetchNotifications, markAllNotificationsRead, markNotificationRead } from "../../lib/api";
+import { formatDateTime } from "../../lib/datetime";
 import type { AppNotification } from "../../types";
 
 const { Sider, Header, Content } = Layout;
@@ -135,7 +136,7 @@ export function AppShell() {
                 <List.Item.Meta
                   avatar={<span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: levelColor(n.level), marginTop: 6 }} />}
                   title={<Text style={{ fontSize: 13 }}>{n.title}</Text>}
-                  description={<div>{n.body && <Text type="secondary" style={{ fontSize: 12, display: "block" }}>{n.body}</Text>}<Text type="secondary" style={{ fontSize: 11 }}>{new Date(n.created_at).toLocaleString("zh-CN")}</Text></div>}
+                  description={<div>{n.body && <Text type="secondary" style={{ fontSize: 12, display: "block" }}>{n.body}</Text>}<Text type="secondary" style={{ fontSize: 11 }}>{formatDateTime(n.created_at)}</Text></div>}
                 />
               </List.Item>
             )}

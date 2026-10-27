@@ -106,7 +106,7 @@
                 <span class="album-count">{{ album.imageCount || 0 }} 张</span>
               </div>
               <div class="album-meta-sub">
-                <span>{{ formatTime(album.updatedAt) }}更新</span>
+                <span>{{ relativeFromNow(album.updatedAt) }}更新</span>
                 <span class="album-count">{{ album.followerCount || 0 }} 关注</span>
               </div>
               <div class="album-actions" @click.stop>
@@ -144,6 +144,7 @@ import erro404 from '@/assets/404.svg';
 import ImageInfoModal from '@/components/ImageInfoModal.vue';
 import MediaCell from '@/components/MediaCell.vue';
 import { thumbWidth } from '@/stores/url';
+import { relativeFromNow } from '@/utils/datetime';
 
 const userStore = useUserStore();
 const router = useRouter();
@@ -253,19 +254,6 @@ const toggleFollow = async (album: PublicAlbum) => {
   } catch (error: any) {
     window.$message?.error(error.response?.data?.error || '操作失败');
   }
-};
-
-const formatTime = (time?: string) => {
-  if (!time) return '—';
-  const d = new Date(time);
-  const diff = Date.now() - d.getTime();
-  if (diff < 60 * 1000) return '刚刚';
-  if (diff < 60 * 60 * 1000) return `${Math.floor(diff / 60000)} 分钟前`;
-  if (diff < 24 * 60 * 60 * 1000) return `${Math.floor(diff / 3600000)} 小时前`;
-  if (diff < 30 * 24 * 60 * 60 * 1000) return `${Math.floor(diff / 86400000)} 天前`;
-  // 超过 30 天回落绝对日期，固定北京时间（UTC+8）
-  const bj = new Date(d.getTime() + 8 * 3600 * 1000);
-  return `${bj.getUTCFullYear()}-${String(bj.getUTCMonth() + 1).padStart(2, '0')}-${String(bj.getUTCDate()).padStart(2, '0')}`;
 };
 
 const breakpoints = {

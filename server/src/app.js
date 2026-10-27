@@ -9,6 +9,7 @@ import imageRoutes from './routes/images.js'
 import adminRoutes from './routes/admin.js'
 import configRoutes from './routes/config.js'
 import logsRoutes from './routes/logs.js'
+import unifiedRoutes from './routes/unified.js'
 import { errorHandler } from './middleware/errorHandler.js'
 import { Config } from './models/Config.js'
 import path from 'path'
@@ -52,6 +53,7 @@ app.use('/api/auth', authRoutes)
 app.use('/api/images', displayRoutes)
 app.use('/api', imageRoutes)
 app.use('/oauth', oauthRoutes)
+app.use('/api/admin/unified', unifiedRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/admin', configRoutes)
 app.use('/api/admin', logsRoutes)

@@ -23,6 +23,7 @@ from backend.app.models import (
     WechatAlbumLink,
     WechatAlbumLinkEvent,
 )
+from backend.app.services.unified import audience as audience_service
 from backend.app.services.wechat import album_entry as entry_service
 from backend.app.services.wechat import album_links as link_service
 from backend.app.services.wechat import jsapi as jsapi_service
@@ -307,7 +308,15 @@ def list_links(
     rows = db.scalars(
         statement.order_by(WechatAlbumLink.id.desc()).offset((page - 1) * page_size).limit(page_size)
     ).all()
-    return {"total": total, "page": page, "page_size": page_size, "items": [_link_detail(row) for row in rows]}
+    uid_map = audience_service.uids_for_official_openids(
+        db, [(row.account_id, row.openid_hash) for row in rows if row.openid_hash]
+    )
+    items = []
+    for row in rows:
+        detail = _link_detail(row)
+        detail["uid"] = uid_map.get((int(row.account_id or 0), row.openid_hash), "")
+        items.append(detail)
+    return {"total": total, "page": page, "page_size": page_size, "items": items}
 
 
 @router.get("/wechat/album-links/{link_id}")
@@ -322,8 +331,13 @@ def link_detail(link_id: int, current_user: User = Depends(get_current_user), db
         .order_by(WechatAlbumLinkEvent.id.desc())
         .limit(200)
     ).all()
+    uid_map = audience_service.uids_for_official_openids(
+        db, [(link.account_id, link.openid_hash)] if link.openid_hash else []
+    )
+    detail = _link_detail(link)
+    detail["uid"] = uid_map.get((int(link.account_id or 0), link.openid_hash), "")
     return {
-        "link": _link_detail(link),
+        "link": detail,
         "events": [
             {
                 "id": event.id,

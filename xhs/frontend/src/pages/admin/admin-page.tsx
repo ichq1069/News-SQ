@@ -43,6 +43,7 @@ import {
   fetchAdminUsers,
   updateAdminUserRole,
 } from "../../lib/api";
+import { formatDateTime } from "../../lib/datetime";
 import { thumbMediaUrl, thumbWidth } from "../../lib/media";
 import type {
   AdminAsset,
@@ -73,7 +74,7 @@ const platformOptions = [
   { value: "x", label: "X" },
 ];
 
-const formatTime = (value: string | null) => (value ? new Date(value).toLocaleString() : "-");
+const formatTime = (value: string | null) => (value ? formatDateTime(value) : "-");
 
 export function AdminPage() {
   const auth = useAuth();

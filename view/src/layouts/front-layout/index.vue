@@ -6,6 +6,7 @@ import type { MenuOption } from 'naive-ui';
 import { NButton } from 'naive-ui';
 import { useUserStore } from '@/stores/user';
 import { resolveImageUrl } from '@/stores/formatDate';
+import { formatYear } from '@/utils/datetime';
 import { useThemeStore } from '@/store/modules/theme';
 import { useAuthStore } from '@/store/modules/auth';
 import { useSvgIcon } from '@/hooks/common/icon';
@@ -22,7 +23,7 @@ const themeStore = useThemeStore();
 const authStore = useAuthStore();
 const { SvgIconVNode } = useSvgIcon();
 
-const year = new Date(Date.now() + 8 * 3600 * 1000).getUTCFullYear();
+const year = formatYear(Date.now());
 
 interface FrontMenuItem {
   name: string;

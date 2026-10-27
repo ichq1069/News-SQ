@@ -31,6 +31,23 @@
 
 新增字段后必须核对模型与线上库结构，避免只有模型没有列导致接口 500。
 
+## 统一观众档案
+
+- 统一观众只覆盖微信侧身份（公众号粉丝 + 小程序用户），SQ 平台账号与 STB 账号不纳入 `unified_users`。
+- `uid` 由 `services/unified/uid.py` 生成：前缀 `U` + 8 位 Crockford Base32（字符集排除 `I/L/O/U`）。
+- 身份键优先级：有 UnionID 用 `unionid:<sha256>`，否则用 `<channel>:<account_id>:<sha256(openid)>`；小程序固定为 `wechat_mini:0:<mini_openid_hash>`。
+- UnionID 链接会归并渠道链接，`meta.channels` 记录身份出现过的渠道；渠道身份卡仍由原始订阅者/小程序用户表聚合，不能只依赖链接表展示。
+- 合并在目标用户名下保留，源用户标记 `merged` 并写入 `merged_into_id`；末条解绑标记 `archived`，禁止物理删除。
+- 新增或调整身份来源时同步更新 `services/unified/sync.py`，并执行 `python -m backend.app.services.unified.sync --once` 回填；回填结果需核对 `subscribers`、`mini_users`、`users`、`links`、`errors`。
+- STB 侧只提供只读聚合：`POST /album-views` 与 `POST /albums` 需校验 `STB_SERVICE_TOKEN`，SQ 通过 `services/unified/stb.py` 代理，不向 STB 写入统一身份。
+- 相册阅读量按观众 + 相册统计 `dateKeys` 并集去重；浏览量取 `count` 之和，不能把每条链接的阅读天数直接相加。
+
+## 北京时间约定
+
+- 后端统一使用 `backend/app/core/time.py`：日边界与统计区间用 `SHANGHAI_TZ`、`shanghai_now`、`shanghai_day_start`、`shanghai_range`，输出时间用 `to_shanghai_iso`。
+- 数据库沿用既有 naive datetime 存储，不迁移历史数据；新增查询按北京时间解释，禁止依赖服务器本地时区。
+- 前端展示统一走时间工具：SQ 用 `frontend/src/lib/datetime.ts`，STB 用 `view/src/utils/datetime.ts`（dayjs + utc/timezone）；页面里不要再手写 `toLocaleString` 或直接切片时间字符串。
+
 ## 测试
 
 - 测试目录：`xhs/tests/backend/`，使用 pytest。

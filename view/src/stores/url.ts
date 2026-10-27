@@ -12,14 +12,14 @@ const THUMB_DEFAULTS: Record<ThumbKind, number> = {
   large: 1600
 };
 
-const THUMB_KEYS: Record<ThumbKind, string> = {
+const THUMB_KEYS = {
   small: 'smallWidth',
   select: 'selectWidth',
   list: 'listWidth',
   cover: 'coverWidth',
   detail: 'detailWidth',
   large: 'largeWidth'
-};
+} as const satisfies Record<ThumbKind, string>;
 
 // 读取当前站点的展示宽度；配置缺失时回落到默认值
 export const thumbWidth = (kind: ThumbKind) => {

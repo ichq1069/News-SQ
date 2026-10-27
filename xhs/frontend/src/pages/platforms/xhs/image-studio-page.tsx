@@ -43,7 +43,7 @@ import {
   generateImageWithAi,
   uploadAssetFile,
 } from "../../../lib/api";
-import { formatShanghaiTime } from "../../../lib/time";
+import { formatDateTime } from "../../../lib/datetime";
 import type { GeneratedImageAsset, SavedNote, UserImageFile } from "../../../types";
 
 const { Text, Paragraph } = Typography;
@@ -575,7 +575,7 @@ export function XhsImageStudioPage() {
                               type="secondary"
                               style={{ fontSize: 10, marginLeft: 4 }}
                             >
-                              {formatShanghaiTime(asset.created_at)}
+                              {formatDateTime(asset.created_at)}
                             </Text>
                           </div>
                           <Button

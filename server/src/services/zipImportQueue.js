@@ -9,6 +9,7 @@ import { VIDEO_EXTENSIONS } from '../utils/videoMeta.js'
 import { Album } from '../models/Album.js'
 import { sendAlbumNotify, imageReviewMail } from '../utils/mailer.js'
 import { uploadToR2 } from '../utils/oss.js'
+import { startOfShanghaiDay } from '../utils/shanghaiTime.js'
 
 // 每处理 BATCH_SIZE 条持久化一次进度
 const BATCH_SIZE = 10
@@ -237,8 +238,7 @@ const runJob = async (token) => {
         return
       } else if (dailyLimit) {
         // 每日上传限额逐条应用：耗尽即中止任务
-        const startOfDay = new Date()
-        startOfDay.setHours(0, 0, 0, 0)
+        const startOfDay = startOfShanghaiDay()
         const used = await UploadLog.countDocuments({
           user: site.anonymousUpload ? null : (job.user || null),
           createdAt: { $gte: startOfDay }

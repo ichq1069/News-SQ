@@ -32,7 +32,7 @@ import {
   refreshMonitoringTarget,
   fetchMonitoringSnapshots,
 } from "../../../lib/api";
-import { formatShanghaiTime } from "../../../lib/time";
+import { formatDateTime } from "../../../lib/datetime";
 import type { MonitoringTarget, MonitoringSnapshot } from "../../../types";
 
 const { Text } = Typography;
@@ -220,7 +220,7 @@ export function XhsBenchmarksPage() {
       dataIndex: "created_at",
       key: "created_at",
       width: 180,
-      render: (v: string) => formatShanghaiTime(v),
+      render: (v: string) => formatDateTime(v),
     },
     {
       title: "赞",
@@ -385,7 +385,7 @@ export function XhsBenchmarksPage() {
                       每 {interval} 分钟
                     </Text>
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                      最近刷新：{formatShanghaiTime(target.last_refreshed_at)}
+                      最近刷新：{formatDateTime(target.last_refreshed_at)}
                     </Text>
                   </Space>
 

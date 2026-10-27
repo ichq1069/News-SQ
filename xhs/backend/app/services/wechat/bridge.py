@@ -6,6 +6,7 @@ from datetime import timedelta
 from typing import Optional
 from urllib.parse import quote
 
+from loguru import logger
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -115,7 +116,30 @@ def redeem_bind_code(
     row.used_at = now
     row.unionid_hash = unionid_hash
     row.service_account_id = service_account.id
+    bound_account_id = row.account_id
+    bound_openid_hash = row.openid_hash
     db.commit()
+    try:
+        from backend.app.services.unified import links as unified_links
+        from backend.app.services.unified import sync as unified_sync
+
+        unified_links.ensure_identity(
+            db,
+            source=unified_links.SOURCE_OFFICIAL,
+            account_id=bound_account_id,
+            openid_hash=bound_openid_hash,
+            unionid_hash=unionid_hash,
+            last_seen_at=now,
+            meta={
+                "account_id": bound_account_id,
+                "openid_masked": unified_links.mask_identity(bound_openid_hash),
+            },
+        )
+        unified_sync.sync_unionid(db, unionid_hash=unionid_hash)
+    except Exception as exc:
+        # 统一观众合并失败不能影响绑定码结果；绑定结果已在上面提交，后续定时同步兜底。
+        logger.warning(f"unified identity hook failed after bind code, account {bound_account_id}: {exc}")
+        db.rollback()
     return "绑定成功，已把订阅号与当前微信账号关联。"
 
 

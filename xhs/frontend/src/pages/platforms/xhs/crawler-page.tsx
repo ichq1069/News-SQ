@@ -16,6 +16,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { crawlXhsDataStream, fetchAccounts, saveXhsCrawlResult } from "../../../lib/api";
+import { formatDateTime } from "../../../lib/datetime";
 import type { PlatformAccount, XhsDataCrawlItem, XhsDataCrawlMode, XhsSearchNote } from "../../../types";
 
 const { Title, Text } = Typography;
@@ -83,8 +84,7 @@ function listValue(value: unknown): string {
 function dateText(value: unknown): string {
   const numberValue = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(numberValue) || numberValue <= 0) return textValue(value);
-  const date = new Date(numberValue > 10_000_000_000 ? numberValue : numberValue * 1000);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
+  return formatDateTime(numberValue, { fallback: "" });
 }
 function rawNoteItem(note: XhsDataCrawlItem["note"]): Record<string, unknown> {
   const raw = asRecord(note?.raw);

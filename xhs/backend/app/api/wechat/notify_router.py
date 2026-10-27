@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_user
 from backend.app.models import User, WechatAccount
+from backend.app.services.unified import audience as audience_service
 from backend.app.services.wechat import notifications as notify_service
 from backend.app.services.wechat import users as users_service
 from backend.app.services.wechat.errors import WechatError
@@ -59,7 +60,7 @@ def users(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return users_service.list_users(
+    payload = users_service.list_users(
         db,
         keyword=keyword,
         channel=channel,
@@ -67,6 +68,7 @@ def users(
         page=page,
         page_size=page_size,
     )
+    return audience_service.attach_uids_to_users(db, payload)
 
 
 @router.get("/mini-admin/overview")

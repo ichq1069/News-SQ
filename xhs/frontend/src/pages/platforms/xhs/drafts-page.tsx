@@ -63,7 +63,7 @@ import {
   uploadAssetFile,
 } from "../../../lib/api";
 import type { DraftAsset } from "../../../lib/api";
-import { formatShanghaiTime } from "../../../lib/time";
+import { formatDateTime } from "../../../lib/datetime";
 import type { Draft, GeneratedImageAsset, SavedNote, UserImageFile } from "../../../types";
 
 const { Text, Paragraph } = Typography;
@@ -752,7 +752,7 @@ export function XhsDraftsPage() {
                             type="secondary"
                             style={{ fontSize: 11, display: "block" }}
                           >
-                            {formatShanghaiTime(draft.created_at)}
+                            {formatDateTime(draft.created_at)}
                           </Text>
                           {draft.source_note_id && (
                             <Tag
