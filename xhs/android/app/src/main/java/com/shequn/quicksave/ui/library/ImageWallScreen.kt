@@ -108,6 +108,7 @@ fun ImageWallRoute(container: AppContainer, onBack: () -> Unit, onOpenNote: (Lon
         onCloudChange = viewModel::setCloudMarked,
         onTelegramChange = viewModel::setTelegramSynced,
         onStbChange = viewModel::setStbPushed,
+        onMediaChange = viewModel::setMedia,
         onToggleNote = viewModel::toggleNoteSelection,
         onClearSelection = viewModel::clearSelection,
         onAddToVault = viewModel::addToVault,
@@ -133,6 +134,7 @@ private fun ImageWallScreen(
     onCloudChange: (Boolean?) -> Unit,
     onTelegramChange: (Boolean?) -> Unit,
     onStbChange: (Boolean?) -> Unit,
+    onMediaChange: (String?) -> Unit,
     onToggleNote: (Long, Set<Long>) -> Unit,
     onClearSelection: () -> Unit,
     onAddToVault: (Long) -> Unit,
@@ -230,6 +232,18 @@ private fun ImageWallScreen(
                 }
                 WallChip(label = "网格", selected = gridMode, onClick = { gridMode = true })
                 WallChip(label = "瀑布流", selected = !gridMode, onClick = { gridMode = false })
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                WallChip("全部", state.media == null) { onMediaChange(null) }
+                WallChip("图文", state.media == "image") { onMediaChange("image") }
+                WallChip("视频", state.media == "video") { onMediaChange("video") }
             }
 
             Row(

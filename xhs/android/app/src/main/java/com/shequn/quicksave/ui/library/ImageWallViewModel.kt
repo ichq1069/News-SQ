@@ -23,6 +23,7 @@ data class ImageWallUiState(
     val cloudMarked: Boolean? = null,
     val telegramSynced: Boolean? = null,
     val stbPushed: Boolean? = null,
+    val media: String? = null,
     val defaultAlbum: StbAlbum? = null,
     val pushAlbum: StbAlbum? = null,
     val albums: List<StbAlbum> = emptyList(),
@@ -93,6 +94,12 @@ class ImageWallViewModel(
     fun setStbPushed(value: Boolean?) {
         if (_state.value.stbPushed == value) return
         _state.value = _state.value.copy(stbPushed = value)
+        load(reset = true)
+    }
+
+    fun setMedia(value: String?) {
+        if (_state.value.media == value) return
+        _state.value = _state.value.copy(media = value, selected = emptySet())
         load(reset = true)
     }
 
@@ -191,6 +198,7 @@ class ImageWallViewModel(
                     cloudMarked = current.cloudMarked,
                     telegramSynced = current.telegramSynced,
                     stbPushed = current.stbPushed,
+                    media = current.media,
                 )
                 val merged = if (reset) response.items else current.items + response.items
                 _state.value = _state.value.copy(

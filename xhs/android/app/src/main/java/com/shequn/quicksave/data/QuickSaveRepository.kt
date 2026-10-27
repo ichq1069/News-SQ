@@ -40,6 +40,7 @@ class QuickSaveRepository(
         cloudMarked: Boolean? = null,
         telegramSynced: Boolean? = null,
         stbPushed: Boolean? = null,
+        media: String? = null,
     ): Page<WallAsset> = api.wallAssets(
         page = page,
         pageSize = pageSize,
@@ -48,6 +49,7 @@ class QuickSaveRepository(
         cloudMarked = cloudMarked,
         telegramSynced = telegramSynced,
         stbPushed = stbPushed,
+        media = media,
     )
 
     suspend fun deleteAssets(assetIds: List<Long>): BatchDeleteAssetsResponse {

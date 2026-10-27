@@ -1289,6 +1289,7 @@ def get_asset_wall(
     cloud_marked: Optional[bool] = None,
     telegram_synced: Optional[bool] = None,
     stb_pushed: Optional[bool] = None,
+    media: Optional[str] = Query(None, pattern="^(image|video)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(60, ge=1, le=200),
     current_user: User = Depends(get_current_user),
@@ -1305,6 +1306,16 @@ def get_asset_wall(
             NoteAsset.asset_type == "image",
             NoteAsset.private_at.is_(None),
         )
+    )
+    video_exists = (
+        select(NoteAsset.id)
+        .where(
+            NoteAsset.note_id == Note.id,
+            NoteAsset.asset_type == "video",
+            NoteAsset.deleted_at.is_(None),
+        )
+        .correlate(Note)
+        .exists()
     )
     if platform:
         statement = statement.where(Note.platform == platform)
@@ -1334,6 +1345,10 @@ def get_asset_wall(
         statement = statement.where(
             Note.stb_pushed_at.is_not(None) if stb_pushed else Note.stb_pushed_at.is_(None)
         )
+    if media == "video":
+        statement = statement.where(video_exists)
+    elif media == "image":
+        statement = statement.where(~video_exists)
     total = int(db.scalar(select(func.count()).select_from(statement.subquery())) or 0)
     rows = db.execute(
         statement.order_by(

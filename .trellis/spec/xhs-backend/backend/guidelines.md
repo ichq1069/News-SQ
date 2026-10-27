@@ -17,6 +17,11 @@
 - 微信错误统一转成 `WechatError`，再由路由转成 HTTP 响应；不要吞掉可诊断的错误。
 - 激励广告解锁必须校验 nonce、广告位白名单和每日限额，见 `mini.py` 的 `unlock`。
 
+## 笔记媒体类型判定
+
+- 图文/视频按资产判定：笔记存在 `asset_type='video'` 且 `deleted_at IS NULL` 的 `NoteAsset` 即为视频笔记，其余为图文笔记；视频资产删除后该笔记回落为图文。
+- 图片墙 `/api/notes/assets/wall` 用 `media=image|video` 表达该判定（EXISTS / NOT EXISTS 子查询），不新增笔记类型字段。
+
 ## 数据库变更
 
 本项目微信模块不走完整 alembic 迁移链，采用两步：

@@ -52,6 +52,7 @@ interface ApiService {
         @Query("cloud_marked") cloudMarked: Boolean? = null,
         @Query("telegram_synced") telegramSynced: Boolean? = null,
         @Query("stb_pushed") stbPushed: Boolean? = null,
+        @Query("media") media: String? = null,
     ): Page<WallAsset>
 
     @GET("api/notes/private-assets")
