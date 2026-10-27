@@ -17,6 +17,15 @@
 - 微信错误统一转成 `WechatError`，再由路由转成 HTTP 响应；不要吞掉可诊断的错误。
 - 激励广告解锁必须校验 nonce、广告位白名单和每日限额，见 `mini.py` 的 `unlock`。
 
+## 订阅号二维码图片回复
+
+- 订阅号「绑定」关键词使用图片被动回复：`bridge.BridgeReply(text, qr_url)` 携带二维码地址，`messages._build_reply` 优先返回 `<MsgType>image</MsgType>` XML。
+- 临时素材走 `services/wechat/image_reply.py`：`/cgi-bin/media/upload?type=image`，缓存键 `(account.id, sha256(qr_url))`，TTL 7200 秒、容量 256。
+- 下载只接受 `image/jpeg`、`image/jpg`、`image/png`，流式累计超过 2MB 立即中止；用文件头魔数复核类型，不使用已弃用的 `imghdr`。
+- 素材处理失败、超时或未返回 `media_id` 时返回空串并记录 `account.id` 与异常类型；调用方回退文本 XML，并把原二维码链接补进文本。
+- 图片成功后业务文案通过客服消息补发，超时 1 秒；补发失败只记录 warning，图片回复照常返回。
+- 被动回复预算 4 秒：二维码创建 1.5 秒、素材下载与上传共享 2.5 秒、客服消息 1 秒；新增链路必须复用 `WechatClient` 的 `timeout` 参数，禁止回到固定 60 秒。
+
 ## 笔记媒体类型判定
 
 - 图文/视频按资产判定：笔记存在 `asset_type='video'` 且 `deleted_at IS NULL` 的 `NoteAsset` 即为视频笔记，其余为图文笔记；视频资产删除后该笔记回落为图文。

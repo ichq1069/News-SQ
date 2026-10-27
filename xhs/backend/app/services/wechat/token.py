@@ -40,7 +40,7 @@ def _valid(account: WechatAccount) -> bool:
     return account.token_expires_at > shanghai_now() + timedelta(seconds=300)
 
 
-def _fetch_token(account: WechatAccount, force: bool) -> tuple[str, int]:
+def _fetch_token(account: WechatAccount, force: bool, timeout: float = 20) -> tuple[str, int]:
     try:
         secret = decrypt_text(account.app_secret_enc)
     except Exception as exc:
@@ -55,7 +55,7 @@ def _fetch_token(account: WechatAccount, force: bool) -> tuple[str, int]:
     if force:
         body["force_refresh"] = True
     try:
-        response = httpx.post(STABLE_TOKEN_URL, json=body, timeout=20)
+        response = httpx.post(STABLE_TOKEN_URL, json=body, timeout=timeout)
         payload = response.json()
     except Exception as exc:
         raise WechatError(-1, f"获取 access_token 失败: {exc}", retryable=True) from exc
@@ -66,7 +66,13 @@ def _fetch_token(account: WechatAccount, force: bool) -> tuple[str, int]:
     return token, int(payload.get("expires_in") or 7200)
 
 
-def get_access_token(db: Session, account: WechatAccount, *, force: bool = False) -> str:
+def get_access_token(
+    db: Session,
+    account: WechatAccount,
+    *,
+    force: bool = False,
+    timeout: float = 20,
+) -> str:
     if not account.enabled:
         raise WechatError(-1, "公众号账号已停用")
     if not force and _valid(account):
@@ -79,7 +85,7 @@ def get_access_token(db: Session, account: WechatAccount, *, force: bool = False
             token = _cached_token(account)
             if token:
                 return token
-        token, expires_in = _fetch_token(account, force)
+        token, expires_in = _fetch_token(account, force, timeout=timeout)
         account.access_token_enc = encrypt_text(token)
         account.token_expires_at = shanghai_now() + timedelta(seconds=max(60, expires_in))
         account.last_error = ""

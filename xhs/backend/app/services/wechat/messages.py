@@ -114,6 +114,19 @@ def build_text_reply(to_user: str, from_user: str, content: str) -> str:
     )
 
 
+def build_image_reply(to_user: str, from_user: str, media_id: str) -> str:
+    safe = (media_id or "").replace("]]>", "]]]]><![CDATA[>")
+    return (
+        "<xml>"
+        f"<ToUserName><![CDATA[{to_user}]]></ToUserName>"
+        f"<FromUserName><![CDATA[{from_user}]]></FromUserName>"
+        f"<CreateTime>{int(time.time())}</CreateTime>"
+        "<MsgType><![CDATA[image]]></MsgType>"
+        f"<Image><MediaId><![CDATA[{safe}]]></MediaId></Image>"
+        "</xml>"
+    )
+
+
 def _build_event_reply(account: WechatAccount, message: WechatMessage, data: dict[str, Any], content: str) -> str:
     if not content:
         return ""
@@ -124,6 +137,44 @@ def _build_event_reply(account: WechatAccount, message: WechatMessage, data: dic
     )
 
 
+def _build_reply(
+    db: Session,
+    account: WechatAccount,
+    message: WechatMessage,
+    data: dict[str, Any],
+    text: str,
+    qr_url: str = "",
+) -> str:
+    from backend.app.services.wechat.image_reply import qrcode_media_id
+
+    to_user = message.openid
+    from_user = _first(data, "ToUserName") or account.original_id
+    if qr_url:
+        media_id = qrcode_media_id(db, account, qr_url)
+        if media_id:
+            if text:
+                try:
+                    send_text_reply(
+                        db,
+                        account,
+                        openid=message.openid,
+                        content=text,
+                        source_message_id=message.id,
+                        timeout=1.0,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        f"二维码图片回复文案补发失败 account={account.id} message={message.id} "
+                        f"error={type(exc).__name__}"
+                    )
+            return build_image_reply(to_user=to_user, from_user=from_user, media_id=media_id)
+        if qr_url not in text:
+            text = f"{text}\n{qr_url}" if text else qr_url
+    if not text:
+        return ""
+    return build_text_reply(to_user=to_user, from_user=from_user, content=text)
+
+
 def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *, base: str = "") -> tuple[WechatMessage, Optional[WechatKeyword], str]:
     message = record_inbound(db, account, data)
     from backend.app.services.wechat.album_menu import handle_album_message
@@ -131,7 +182,14 @@ def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *,
 
     bridge_reply = handle_bridge_message(db, account, message, base=base)
     if bridge_reply:
-        return message, None, _build_event_reply(account, message, data, bridge_reply)
+        return message, None, _build_reply(
+            db,
+            account,
+            message,
+            data,
+            bridge_reply.text,
+            bridge_reply.qr_url,
+        )
     album_reply = handle_album_message(db, account, data, base=base)
     if album_reply:
         return message, None, _build_event_reply(account, message, data, album_reply)
@@ -169,6 +227,7 @@ def send_text_reply(
     openid: str,
     content: str,
     source_message_id: Optional[int] = None,
+    timeout: float = 60,
 ) -> WechatMessage:
     if not openid.strip():
         raise WechatError(-1, "OpenID 不能为空")
@@ -190,6 +249,7 @@ def send_text_reply(
         WechatClient(db, account).post(
             "/cgi-bin/message/custom/send",
             {"touser": openid.strip(), "msgtype": "text", "text": {"content": content.strip()}},
+            timeout=timeout,
         )
     except WechatError as exc:
         outbound.status = "failed"

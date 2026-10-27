@@ -101,6 +101,7 @@ def test_bind_code_links_subscription_openid_to_unionid(db, accounts):
 
 def test_handle_message_creates_and_redeems_code(db, accounts, monkeypatch):
     subscription, service = accounts
+    monkeypatch.setattr(bridge, "bind_qr_url", lambda db, account, code: "")
     inbound = WechatMessage(
         account_id=subscription.id,
         openid="sub-openid",
@@ -114,8 +115,9 @@ def test_handle_message_creates_and_redeems_code(db, accounts, monkeypatch):
     db.refresh(inbound)
 
     reply = bridge.handle_bridge_message(db, subscription, inbound)
-    assert "绑定码" in reply
-    code = next(token for token in reply.replace("，", " ").split() if token.isdigit() and len(token) == 6)
+    assert reply is not None
+    assert "绑定码" in reply.text
+    code = next(token for token in reply.text.replace("，", " ").split() if token.isdigit() and len(token) == 6)
     assert db.scalar(select(WechatBindCode).where(WechatBindCode.account_id == subscription.id)) is not None
 
     unionid_hash = _hash("unionid-2", "unionid")
@@ -144,7 +146,8 @@ def test_handle_message_creates_and_redeems_code(db, accounts, monkeypatch):
     db.refresh(service_inbound)
 
     service_reply = bridge.handle_bridge_message(db, service, service_inbound)
-    assert "绑定成功" in service_reply
+    assert service_reply is not None
+    assert "绑定成功" in service_reply.text
     binding = db.scalar(
         select(WechatUnionidBinding).where(
             WechatUnionidBinding.account_id == subscription.id,
