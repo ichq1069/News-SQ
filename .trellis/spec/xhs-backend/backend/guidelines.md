@@ -40,6 +40,14 @@
 - 覆盖旧资产继续走 `asset_reaper.reaper_reap_asset(..., remove_row=True)`；不新增数据库列，不需要迁移。
 - 回归断言：保存含封面的视频笔记后，`NoteAsset` 同时存在 image 与 video，`_serialize_note.cover_url` 非空。
 
+## 相册打开端分流
+
+- `WechatAlbumBinding.in_wechat_browsing` 控制微信内短链：`true` 直接授权或验证码，`false` 展示「在浏览器打开」引导页。
+- 微信内引导页必须同时提供右上角浏览器打开提示、复制链接按钮与 `_mini_unlock_url` 小程序入口；三个返回点（`guide=1`、带 `bt`、无 OAuth）行为保持一致。
+- `unlock_open_mode` 只允许 `miniapp|browser`，默认 `miniapp`；小程序 `mini.access()` 原样返回该值，前端据此跳相册或复制链接。
+- 浏览器票据 `bt` 只在非微信 UA 消费，`consume_browser_ticket` 一次性使用且校验 `link_id`；过期、复用、跨链接统一 410。
+- 配置默认值保持 `in_wechat_browsing=true`、`unlock_open_mode=miniapp`，修改不得改变已签发链接的既有语义。
+
 ## 数据库变更
 
 本项目微信模块不走完整 alembic 迁移链，采用两步：

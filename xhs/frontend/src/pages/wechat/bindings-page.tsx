@@ -316,10 +316,20 @@ export function WechatBindingsPage() {
             </Form.Item>
           </Space>
           <Space style={{ width: "100%" }} size="large">
-            <Form.Item name="in_wechat_browsing" label="微信内直接打开" valuePropName="checked">
+            <Form.Item
+              name="in_wechat_browsing"
+              label="微信内直接打开"
+              valuePropName="checked"
+              extra="开启后公众号链接直接进入相册；关闭后先展示浏览器打开引导。"
+            >
               <Switch checkedChildren="开启" unCheckedChildren="引导到浏览器" />
             </Form.Item>
-            <Form.Item name="unlock_open_mode" label="解锁后打开方式" style={{ width: 240 }}>
+            <Form.Item
+              name="unlock_open_mode"
+              label="解锁后打开方式"
+              style={{ width: 240 }}
+              extra="小程序看完视频后进入小程序相册，或复制链接到浏览器打开。"
+            >
               <Select options={Object.entries(UNLOCK_OPEN_LABELS).map(([value, label]) => ({ value, label }))} />
             </Form.Item>
             <Form.Item name="enabled" label="启用绑定" valuePropName="checked">

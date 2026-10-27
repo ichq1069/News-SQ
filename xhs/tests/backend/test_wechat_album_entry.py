@@ -8,7 +8,8 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.app.api.wechat import album_router
 from backend.app.core.database import Base, get_db
-from backend.app.models import WechatAccount, WechatAlbumBinding
+from backend.app.core.deps import get_current_user
+from backend.app.models import User, WechatAccount, WechatAlbumBinding
 from backend.app.services.wechat import album_links as links
 
 
@@ -28,6 +29,28 @@ def client(tmp_path, monkeypatch):
         yield session
 
     app.dependency_overrides[get_db] = override_db
+    yield TestClient(app, follow_redirects=False), session
+    session.close()
+
+
+@pytest.fixture()
+def admin_client(tmp_path, monkeypatch):
+    monkeypatch.setenv("ALBUM_LINK_SECRET", "test-secret-0123456789abcdef")
+    monkeypatch.setenv("SQ_PUBLIC_BASE", "https://sq.example.com")
+    monkeypatch.setenv("STB_PUBLIC_URL", "https://album.example.com")
+    engine = create_engine(f"sqlite:///{tmp_path / 'binding-api.db'}")
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    session = Session()
+    user = User(id=1, username="admin", password_hash="x", role="admin")
+    app = FastAPI()
+    app.include_router(album_router.router, prefix="/api")
+
+    def override_db():
+        yield session
+
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_current_user] = lambda: user
     yield TestClient(app, follow_redirects=False), session
     session.close()
 
@@ -201,3 +224,106 @@ def test_daily_public_blocked_in_wechat_for_subscription(client):
     assert response.status_code == 200
     assert "请在浏览器中打开" in response.text
     assert "set-cookie" not in response.headers
+
+
+def test_wechat_guide_includes_mini_unlock_button(client, monkeypatch):
+    http, session = client
+    account = _account(session, "subscription")
+    binding = WechatAlbumBinding(
+        account_id=account.id, album_id="670f0b6f0f0f0f0f0f0f0f07", album_name="微信引导",
+        keyword="微信引导", link_mode="per_user_daily", date_mode="before_today_keep",
+        in_wechat_browsing=False,
+    )
+    session.add(binding)
+    session.commit()
+    session.refresh(binding)
+    _link, token, _code = links.issue_link(session, binding, openid="openid-guide3")
+    monkeypatch.setattr(album_router, "_mini_unlock_url", lambda db, row: "https://mini.example.com/unlock")
+
+    response = http.get(
+        f"/api/wechat/album-entry/{token}",
+        headers={"user-agent": "Mozilla/5.0 (iPhone) MicroMessenger/8.0"},
+    )
+
+    assert response.status_code == 200
+    assert "打开小程序解锁" in response.text
+    assert "https://mini.example.com/unlock" in response.text
+    assert "在浏览器打开" in response.text
+    assert "输入验证码" not in response.text
+
+
+def test_binding_api_defaults_and_open_modes(admin_client):
+    http, session = admin_client
+    account = _account(session, "service")
+    payload = {"account_id": account.id, "album_id": "670f0b6f0f0f0f0f0f0f0f08"}
+
+    created = http.post("/api/wechat/album-bindings", json=payload)
+    assert created.status_code == 200
+    body = created.json()
+    assert body["in_wechat_browsing"] is True
+    assert body["unlock_open_mode"] == "miniapp"
+
+    updated = http.put(
+        f"/api/wechat/album-bindings/{body['id']}",
+        json={"in_wechat_browsing": False, "unlock_open_mode": "browser"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["in_wechat_browsing"] is False
+    assert updated.json()["unlock_open_mode"] == "browser"
+
+    invalid = http.put(
+        f"/api/wechat/album-bindings/{body['id']}",
+        json={"unlock_open_mode": "popup"},
+    )
+    assert invalid.status_code == 422
+
+
+def test_browser_ticket_is_single_use(client):
+    http, session = client
+    account = _account(session, "service")
+    binding = WechatAlbumBinding(
+        account_id=account.id, album_id="670f0b6f0f0f0f0f0f0f0f09", album_name="票据",
+        keyword="票据", link_mode="per_user_daily", date_mode="before_today_keep",
+    )
+    session.add(binding)
+    session.commit()
+    session.refresh(binding)
+    link, token, _code = links.issue_link(session, binding, openid="openid-ticket")
+    ticket = links.create_browser_ticket(session, link, "openid-ticket", "openid-ticket")
+    headers = {"user-agent": "Mozilla/5.0 (Linux; Android 13)"}
+
+    first = http.get(f"/api/wechat/album-entry/{token}", params={"bt": ticket}, headers=headers)
+    assert first.status_code == 302
+    http.cookies.clear()
+    reused = http.get(f"/api/wechat/album-entry/{token}", params={"bt": ticket}, headers=headers)
+    assert reused.status_code == 410
+    assert "浏览器凭证已过期或已使用" in reused.text
+
+
+def test_browser_ticket_rejects_other_link(client):
+    http, session = client
+    account = _account(session, "service")
+    first_binding = WechatAlbumBinding(
+        account_id=account.id, album_id="670f0b6f0f0f0f0f0f0f0f0a", album_name="票据A",
+        keyword="票据A", link_mode="per_user_daily", date_mode="before_today_keep",
+    )
+    second_binding = WechatAlbumBinding(
+        account_id=account.id, album_id="670f0b6f0f0f0f0f0f0f0f0b", album_name="票据B",
+        keyword="票据B", link_mode="per_user_daily", date_mode="before_today_keep",
+    )
+    session.add_all([first_binding, second_binding])
+    session.commit()
+    session.refresh(first_binding)
+    session.refresh(second_binding)
+    link, _token, _code = links.issue_link(session, first_binding, openid="openid-ticket-2")
+    _other_link, other_token, _other_code = links.issue_link(session, second_binding, openid="openid-ticket-2")
+    ticket = links.create_browser_ticket(session, link, "openid-ticket-2", "openid-ticket-2")
+
+    response = http.get(
+        f"/api/wechat/album-entry/{other_token}",
+        params={"bt": ticket},
+        headers={"user-agent": "Mozilla/5.0 (Linux; Android 13)"},
+    )
+
+    assert response.status_code == 410
+    assert "浏览器凭证已过期或已使用" in response.text

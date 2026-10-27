@@ -399,7 +399,13 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
 
     if request.query_params.get("guide") == "1":
         if in_wechat:
-            return _html(entry_service.guide_page(target_url, in_wechat=True))
+            return _html(
+                entry_service.guide_page(
+                    target_url,
+                    in_wechat=True,
+                    mini_url=_mini_unlock_url(db, binding),
+                )
+            )
         if not ticket_value and not access_ok:
             return _html(
                 entry_service.guide_page(
@@ -418,7 +424,13 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
 
     if in_wechat and not binding.in_wechat_browsing:
         if ticket_value:
-            return _html(entry_service.guide_page(target_url, in_wechat=True))
+            return _html(
+                entry_service.guide_page(
+                    target_url,
+                    in_wechat=True,
+                    mini_url=_mini_unlock_url(db, binding),
+                )
+            )
         if account.account_type == "service" and link_service.oauth_enabled(account):
             redirect_uri = f"{link_service.oauth_base(request).rstrip('/')}/api/wechat/album-oauth/callback"
             state = link_service.sign_state(
@@ -429,7 +441,13 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
             return RedirectResponse(link_service.oauth_authorize_url(account, redirect_uri, state), status_code=302)
         link_service.record_event(db, link.id, "wechat_guide")
         db.commit()
-        return _html(entry_service.guide_page(target_url, in_wechat=True))
+        return _html(
+            entry_service.guide_page(
+                target_url,
+                in_wechat=True,
+                mini_url=_mini_unlock_url(db, binding),
+            )
+        )
 
     if binding.link_mode == "daily_public":
         new_cookie = ""

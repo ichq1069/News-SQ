@@ -203,3 +203,16 @@ def test_album_images_require_unlock(db, binding, wx, monkeypatch):
     data = mini.list_album_images(db, session, binding.id)
     assert data["album_name"] == "测试相册"
     assert data["items"][0]["id"] == "img-1"
+
+
+@pytest.mark.parametrize("mode", ["miniapp", "browser"])
+def test_access_returns_configured_open_mode(db, binding, wx, mode):
+    binding.unlock_open_mode = mode
+    db.commit()
+    session = mini.read_session(_login(db)["token"])
+    _unlock(db, session, binding.id)
+
+    result = mini.access(db, session, binding.id)
+
+    assert result["open_mode"] == mode
+    assert "t=" in result["url"]
