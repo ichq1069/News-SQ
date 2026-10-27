@@ -1,14 +1,14 @@
-# 订阅号二维码图片回复设计
+# 订阅号绑定二维码图片回复设计
 
 ## 结论
 
-订阅号收到「绑定」关键词时，被动回复改为二维码图片；绑定码与操作提示通过客服消息补发。素材上传失败、超时或格式不符时，整条回复回退为现有文本链接。
+订阅号收到「绑定」关键词时，被动回复立即返回绑定码文本；后台线程生成服务号带参二维码、上传临时素材，再通过客服消息补发图片。素材任何一步失败都只记录日志，用户仍可按文本里的绑定码手动绑定。
 
-线上核对：订阅号 `特控`（id=2）收到「绑定」后，`bridge.bind_qr_url` 生成 `showqrcode?ticket=...` 并以文本发出；相册关键词回复携带访问链接与验证码，保持文本形态。
+线上核对：订阅号 `特控`（id=2）收到「绑定」后，`bridge.bind_qr_url` 生成 `showqrcode?ticket=...` 并以文本发出；线上实测二维码创建约 1.7s、图片下载 1.2-1.9s、素材上传 1.3-2.9s，合计超过被动回复 4-5 秒时限，因此图片必须异步发送。
 
 ## 模块与契约
 
-### `services/wechat/image_reply.py`（新增）
+### `services/wechat/image_reply.py`
 
 ```python
 QR_CACHE_TTL_SECONDS = 7200
@@ -16,18 +16,16 @@ QR_MAX_BYTES = 2 * 1024 * 1024
 QR_CACHE_MAX_ITEMS = 256
 
 def download_qrcode(qr_url: str, *, timeout: float = 1.2) -> tuple[bytes, str]
-def qrcode_media_id(db: Session, account: WechatAccount, qr_url: str, *, deadline: float = 2.5) -> str
+def qrcode_media_id(db, account, qr_url, *, deadline: float = 15.0) -> str
+def deliver_qrcode_image(db, subscription, openid, code) -> bool
+def send_qrcode_message(subscription_id, openid, code, *, runner=None) -> None
 def clear_qr_cache() -> None
 ```
 
-- `download_qrcode`：`httpx.stream` + `follow_redirects`，只接受 `image/jpeg`、`image/png`；流式累计超过 2MB 立即中止；读取前 32 字节用 `imghdr` 复核真实类型，返回 `(content, content_type)`。
-- `qrcode_media_id`：缓存键 `(account.id, sha256(qr_url))`，命中直接返回 `media_id`；未命中先下载再调 `WechatClient.upload("/cgi-bin/media/upload", params={"type": "image"})`。
-- 总预算由 `deadline` 控制：下载最多 `deadline * 0.45`，上传最多剩余时间（上限 2s）；超预算抛错后统一捕获，返回 `""`，由调用方降级。
-- 失败只记录 `account.id` 与异常类型，日志不写完整 `qr_url`（ticket 不外泄）。
-
-### `services/wechat/client.py`
-
-`_request` / `get` / `post` / `upload` 增加可选 `timeout: float = 60`，仅影响调用方显式传入的请求；`40001/42001` 重试沿用同一 `timeout`。
+- `download_qrcode`：`httpx.stream` + `follow_redirects`，只接受 `image/jpeg`、`image/jpg`、`image/png`；流式累计超过 2MB 立即中止；用文件头魔数复核真实类型。
+- `qrcode_media_id`：缓存键 `(account.id, sha256(qr_url))`；未命中先下载再调 `WechatClient.upload("/cgi-bin/media/upload", params={"type": "image"})`；下载上限 5s、上传上限 10s，总预算 15s。
+- `deliver_qrcode_image`：解析服务号 -> `bind_qr_url` -> `qrcode_media_id` -> `WechatClient.post("/cgi-bin/message/custom/send", msgtype=image)`；写入出站 `WechatMessage(msg_type="image")`，成功 `status=sent`，失败 `status=failed` 并返回 `False`。
+- `send_qrcode_message`：默认起 daemon 线程，线程内自建 `SessionLocal`；`runner` 参数用于测试同步执行。线程异常只记 warning。
 
 ### `services/wechat/bridge.py`
 
@@ -35,39 +33,34 @@ def clear_qr_cache() -> None
 @dataclass
 class BridgeReply:
     text: str = ""
-    qr_url: str = ""
+    bind_code: str = ""
 
-def handle_bridge_message(...) -> Optional[BridgeReply]
+def bind_qr_url(db, account, code) -> str
 ```
 
-- `handle_bridge_message` 由返回 `str` 改为返回 `BridgeReply`；无回复返回 `None`。
-- 订阅号「绑定」分支返回 `BridgeReply(text=绑定码文案, qr_url=bind_qr_url(...))`；`bind_qr_url` 为空时只返回 text。
-- 扫码/绑定成功等无二维码分支返回 `BridgeReply(text=...)`。
+- 订阅号「绑定」只创建绑定码并返回 `BridgeReply(text=绑定码文案, bind_code=code)`，不调用微信接口。
+- 文案说明二维码稍后发送，同时给出关注服务号后发送 6 位数字的手动路径。
+- `QR_CREATE_TIMEOUT_SECONDS` 调整为 5 秒，仅供后台 `bind_qr_url` 使用。
 
 ### `services/wechat/messages.py`
 
-```python
-def build_image_reply(to_user: str, from_user: str, media_id: str) -> str
-```
-
-- XML 结构：`<MsgType><![CDATA[image]]></MsgType><Image><MediaId><![CDATA[...]]></MediaId></Image>`。
-- `handle_inbound` 统一走 `_build_reply(db, account, message, data, text, qr_url="")`：
-  1. 有 `qr_url` 时先取 `qrcode_media_id`。
-  2. 拿到 `media_id`：先 `send_text_reply(..., timeout=1.0)` 补发业务文案，失败只记 warning；被动回复返回图片 XML。
-  3. `media_id` 为空：被动回复返回原文本（包含二维码链接），行为与现状一致。
-- `send_text_reply` 增加 `timeout: float = 60` 参数，图片场景传 `1.0`。
+- `_build_reply(..., bind_code="")`：有 `bind_code` 时调用 `send_qrcode_message(account.id, message.openid, bind_code)`，调度失败只记 warning；始终返回文本 XML。
+- `build_image_reply` 保留供图片 XML 单元测试与潜在复用，绑定流程不再走被动图片。
+- `send_text_reply` 的 `timeout` 参数保持可选。
 
 ## 时序
 
 ```text
-微信回调 -> record_inbound -> bridge 生成绑定码与 qr_url
-        -> image_reply 缓存命中? 是: media_id
-                             否: 下载(<=1.1s) + 上传(<=1.4s)
-        -> 客服消息补发绑定码文案(<=1s, 失败忽略)
-        -> 返回 <MsgType>image</MsgType>
+微信回调 -> record_inbound -> bridge 生成绑定码
+        -> 被动回复文本(含绑定码)
+        -> send_qrcode_message 起后台线程
+               -> bind_qr_url(<=5s)
+               -> 下载(<=5s) + 上传(<=10s)
+               -> 客服消息发送图片(<=10s)
+               -> 写出站 WechatMessage
 ```
 
-最坏路径预算 1.1 + 1.4 + 1.0 = 3.5s，低于 4s；任一步超时不阻塞，直接走文本回退。
+被动回复耗时与微信素材接口无关；后台任务总预算 15 秒，超时或失败不影响已送达的文本。
 
 ## 缓存
 
@@ -77,7 +70,7 @@ def build_image_reply(to_user: str, from_user: str, media_id: str) -> str
 
 ## 兼容与回滚
 
-- `handle_bridge_message` 的返回类型变化只影响 `messages.handle_inbound` 与 `test_wechat_bridge.py`，同步修改。
+- `handle_bridge_message` 返回类型变化只影响 `messages.handle_inbound` 与测试。
 - 二维码创建、绑定码校验、扫码统计、统一观众逻辑不改。
 - 回滚 `image_reply.py`、`bridge.py`、`messages.py`、`client.py` 即恢复纯文本回复；无数据库变更。
 
@@ -86,4 +79,5 @@ def build_image_reply(to_user: str, from_user: str, media_id: str) -> str
 - `build_image_reply`：标签、CDATA、CreateTime 存在。
 - 缓存命中：连续两次返回同一 `media_id`，`upload` 只调用一次。
 - 降级：下载抛错、超 2MB、类型不符、上传未返回 `media_id`，均返回 `""`。
-- `handle_inbound`：绑定关键词返回图片 XML 且调用客服文本；`qrcode_media_id` 为空时返回文本 XML。
+- `deliver_qrcode_image`：客服消息 payload 为 `msgtype=image`，出站记录 `sent`；发送异常记录 `failed`。
+- `handle_inbound`：绑定关键词返回文本 XML 并调度后台任务；调度抛错仍返回文本。

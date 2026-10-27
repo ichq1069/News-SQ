@@ -9,7 +9,7 @@ import httpx
 from loguru import logger
 from sqlalchemy.orm import Session
 
-from backend.app.models import WechatAccount
+from backend.app.models import WechatAccount, WechatMessage
 from backend.app.services.wechat.client import WechatClient
 
 QR_CACHE_TTL_SECONDS = 7200
@@ -106,7 +106,7 @@ def qrcode_media_id(
     account: WechatAccount,
     qr_url: str,
     *,
-    deadline: float = 2.5,
+    deadline: float = 15.0,
 ) -> str:
     if not qr_url.strip():
         return ""
@@ -116,13 +116,14 @@ def qrcode_media_id(
         return cached
     budget = max(float(deadline), 0.1)
     deadline_at = time.monotonic() + budget
-    download_timeout = max(min(budget * 0.45, deadline_at - time.monotonic()), 0.1)
+    # 后台发送不受被动回复 5 秒限制，给微信素材下载与上传留足时间。
+    download_timeout = max(min(5.0, deadline_at - time.monotonic()), 0.1)
     try:
         content, content_type = download_qrcode(qr_url, timeout=download_timeout)
         remaining = deadline_at - time.monotonic()
         if remaining <= 0:
             raise TimeoutError("二维码素材上传预算不足")
-        upload_timeout = max(min(remaining, 2.0), 0.1)
+        upload_timeout = max(min(remaining, 10.0), 0.1)
         suffix = "png" if content_type == "image/png" else "jpg"
         upload_content_type = "image/jpeg" if content_type == "image/jpg" else content_type
         payload = WechatClient(db, account).upload(
@@ -141,3 +142,88 @@ def qrcode_media_id(
         return ""
     _cache_set(key, media_id)
     return media_id
+
+
+def deliver_qrcode_image(
+    db: Session,
+    subscription: WechatAccount,
+    openid: str,
+    code: str,
+) -> bool:
+    """后台生成带参二维码并作为客服图片消息发送，失败只记录日志。"""
+    from backend.app.services.wechat.bridge import bind_qr_url, service_account
+
+    service = service_account(db)
+    if service is None:
+        logger.warning(f"绑定二维码发送跳过：未配置服务号 subscription={subscription.id}")
+        return False
+    qr_url = bind_qr_url(db, service, code)
+    if not qr_url:
+        logger.warning(f"绑定二维码生成失败 subscription={subscription.id}")
+        return False
+    media_id = qrcode_media_id(db, subscription, qr_url)
+    if not media_id:
+        logger.warning(f"绑定二维码素材不可用 subscription={subscription.id}")
+        return False
+
+    outbound = WechatMessage(
+        account_id=subscription.id,
+        openid=openid.strip(),
+        direction="out",
+        msg_type="image",
+        content="绑定二维码",
+        status="sending",
+        raw_json={"bind_code": code},
+    )
+    db.add(outbound)
+    db.commit()
+    db.refresh(outbound)
+    try:
+        WechatClient(db, subscription).post(
+            "/cgi-bin/message/custom/send",
+            {"touser": openid.strip(), "msgtype": "image", "image": {"media_id": media_id}},
+            timeout=10,
+        )
+    except Exception as exc:
+        outbound.status = "failed"
+        outbound.raw_json = {**(outbound.raw_json or {}), "error": type(exc).__name__}
+        db.commit()
+        logger.warning(
+            f"绑定二维码客服消息发送失败 account={subscription.id} message={outbound.id} "
+            f"error={type(exc).__name__}"
+        )
+        return False
+    outbound.status = "sent"
+    db.commit()
+    return True
+
+
+def send_qrcode_message(
+    subscription_id: int,
+    openid: str,
+    code: str,
+    *,
+    runner=None,
+) -> None:
+    """异步发送绑定二维码，避免阻塞微信被动回复。"""
+
+    def job() -> None:
+        from backend.app.core.database import SessionLocal
+
+        db = SessionLocal()
+        try:
+            subscription = db.get(WechatAccount, subscription_id)
+            if subscription is None:
+                return
+            deliver_qrcode_image(db, subscription, openid, code)
+        except Exception as exc:
+            logger.warning(
+                f"绑定二维码后台任务失败 subscription={subscription_id} error={type(exc).__name__}"
+            )
+        finally:
+            db.close()
+
+    if runner is not None:
+        runner(job)
+        return
+    threading.Thread(target=job, daemon=True, name=f"wechat-qr-{subscription_id}").start()

@@ -143,33 +143,20 @@ def _build_reply(
     message: WechatMessage,
     data: dict[str, Any],
     text: str,
-    qr_url: str = "",
+    bind_code: str = "",
 ) -> str:
-    from backend.app.services.wechat.image_reply import qrcode_media_id
+    from backend.app.services.wechat.image_reply import send_qrcode_message
 
     to_user = message.openid
     from_user = _first(data, "ToUserName") or account.original_id
-    if qr_url:
-        media_id = qrcode_media_id(db, account, qr_url)
-        if media_id:
-            if text:
-                try:
-                    send_text_reply(
-                        db,
-                        account,
-                        openid=message.openid,
-                        content=text,
-                        source_message_id=message.id,
-                        timeout=1.0,
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        f"二维码图片回复文案补发失败 account={account.id} message={message.id} "
-                        f"error={type(exc).__name__}"
-                    )
-            return build_image_reply(to_user=to_user, from_user=from_user, media_id=media_id)
-        if qr_url not in text:
-            text = f"{text}\n{qr_url}" if text else qr_url
+    if bind_code:
+        try:
+            send_qrcode_message(account.id, message.openid, bind_code)
+        except Exception as exc:
+            logger.warning(
+                f"绑定二维码后台发送失败 account={account.id} message={message.id} "
+                f"error={type(exc).__name__}"
+            )
     if not text:
         return ""
     return build_text_reply(to_user=to_user, from_user=from_user, content=text)
@@ -188,7 +175,7 @@ def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *,
             message,
             data,
             bridge_reply.text,
-            bridge_reply.qr_url,
+            bridge_reply.bind_code,
         )
     album_reply = handle_album_message(db, account, data, base=base)
     if album_reply:

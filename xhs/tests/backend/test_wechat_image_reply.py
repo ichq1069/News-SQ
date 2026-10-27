@@ -5,7 +5,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from backend.app.core.database import Base
-from backend.app.models import User, WechatAccount
+from backend.app.models import User, WechatAccount, WechatMessage
 from backend.app.services.wechat import bridge, image_reply, messages
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
@@ -252,81 +252,87 @@ def test_expired_cache_reuploads(db, accounts, monkeypatch):
     assert calls == ["upload", "upload"]
 
 
-def test_handle_inbound_returns_image_and_sends_text(db, accounts, monkeypatch):
-    subscription, _service = accounts
-    monkeypatch.setattr(bridge, "bind_qr_url", lambda db, account, code: "https://example.com/qrcode?ticket=8")
-    monkeypatch.setattr(image_reply, "qrcode_media_id", lambda db, account, url, deadline=2.5: "MEDIA-XML")
-
-    sent: list[dict] = []
-
-    def fake_send(db, account, **kwargs):
-        sent.append(kwargs)
-        return None
-
-    monkeypatch.setattr(messages, "send_text_reply", fake_send)
-
-    data = {
+def _bind_data(msg_id: str) -> dict:
+    return {
         "MsgType": "text",
         "FromUserName": "sub-openid",
         "ToUserName": "gh_subscription",
         "Content": "绑定",
-        "MsgId": "msg-image-1",
+        "MsgId": msg_id,
     }
-    _message, _keyword, xml = messages.handle_inbound(db, subscription, data)
-
-    assert "<MsgType><![CDATA[image]]></MsgType>" in xml
-    assert "MEDIA-XML" in xml
-    assert len(sent) == 1
-    assert "绑定码" in sent[0]["content"]
-    assert "10 分钟" in sent[0]["content"]
-    assert "扫码后会自动完成绑定" in sent[0]["content"]
-    assert sent[0]["timeout"] == 1.0
 
 
-def test_handle_inbound_keeps_image_when_text_push_fails(db, accounts, monkeypatch):
+def test_handle_inbound_returns_text_and_schedules_qr(db, accounts, monkeypatch):
     subscription, _service = accounts
-    monkeypatch.setattr(bridge, "bind_qr_url", lambda db, account, code: "https://example.com/qrcode?ticket=8b")
-    monkeypatch.setattr(image_reply, "qrcode_media_id", lambda db, account, url, deadline=2.5: "MEDIA-XML")
+    scheduled: list[tuple] = []
+    monkeypatch.setattr(
+        image_reply,
+        "send_qrcode_message",
+        lambda account_id, openid, code: scheduled.append((account_id, openid, code)),
+    )
 
-    def boom(*args, **kwargs):
-        raise RuntimeError("custom send down")
-
-    monkeypatch.setattr(messages, "send_text_reply", boom)
-
-    data = {
-        "MsgType": "text",
-        "FromUserName": "sub-openid",
-        "ToUserName": "gh_subscription",
-        "Content": "绑定",
-        "MsgId": "msg-image-1b",
-    }
-    _message, _keyword, xml = messages.handle_inbound(db, subscription, data)
-
-    assert "<MsgType><![CDATA[image]]></MsgType>" in xml
-    assert "MEDIA-XML" in xml
-
-
-def test_handle_inbound_falls_back_to_text_with_link(db, accounts, monkeypatch):
-    subscription, _service = accounts
-    qr_url = "https://example.com/qrcode?ticket=9"
-    monkeypatch.setattr(bridge, "bind_qr_url", lambda db, account, code: qr_url)
-    monkeypatch.setattr(image_reply, "qrcode_media_id", lambda db, account, url, deadline=2.5: "")
-
-    sent: list[dict] = []
-    monkeypatch.setattr(messages, "send_text_reply", lambda db, account, **kwargs: sent.append(kwargs))
-
-    data = {
-        "MsgType": "text",
-        "FromUserName": "sub-openid",
-        "ToUserName": "gh_subscription",
-        "Content": "绑定",
-        "MsgId": "msg-image-2",
-    }
-    _message, _keyword, xml = messages.handle_inbound(db, subscription, data)
+    _message, _keyword, xml = messages.handle_inbound(db, subscription, _bind_data("msg-image-1"))
 
     assert "<MsgType><![CDATA[text]]></MsgType>" in xml
     assert "绑定码" in xml
     assert "10 分钟" in xml
-    assert "扫码后会自动完成绑定" in xml
-    assert qr_url in xml
-    assert sent == []
+    assert "二维码稍后发送" in xml
+    assert len(scheduled) == 1
+    assert scheduled[0][:2] == (subscription.id, "sub-openid")
+    code = next(token for token in xml.replace("，", " ").split() if token.isdigit() and len(token) == 6)
+    assert scheduled[0][2] == code
+
+
+def test_handle_inbound_keeps_text_when_schedule_fails(db, accounts, monkeypatch):
+    subscription, _service = accounts
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("background start failed")
+
+    monkeypatch.setattr(image_reply, "send_qrcode_message", boom)
+
+    _message, _keyword, xml = messages.handle_inbound(db, subscription, _bind_data("msg-image-1b"))
+
+    assert "<MsgType><![CDATA[text]]></MsgType>" in xml
+    assert "绑定码" in xml
+    assert "二维码稍后发送" in xml
+
+
+def test_deliver_qrcode_image_sends_custom_message(db, accounts, monkeypatch):
+    subscription, _service = accounts
+    monkeypatch.setattr(bridge, "bind_qr_url", lambda db, account, code: "https://example.com/qrcode?ticket=8")
+    monkeypatch.setattr(image_reply, "qrcode_media_id", lambda db, account, url, deadline=15.0: "MEDIA-1")
+    posted: list[tuple] = []
+
+    def fake_post(self, path, payload, timeout=60):
+        posted.append((path, payload, timeout))
+        return {}
+
+    monkeypatch.setattr(image_reply.WechatClient, "post", fake_post)
+
+    assert image_reply.deliver_qrcode_image(db, subscription, "sub-openid", "123456") is True
+    assert posted == [
+        (
+            "/cgi-bin/message/custom/send",
+            {"touser": "sub-openid", "msgtype": "image", "image": {"media_id": "MEDIA-1"}},
+            10,
+        )
+    ]
+    row = db.query(WechatMessage).filter_by(direction="out", msg_type="image").one()
+    assert row.status == "sent"
+    assert row.raw_json["bind_code"] == "123456"
+
+
+def test_deliver_qrcode_image_marks_failure(db, accounts, monkeypatch):
+    subscription, _service = accounts
+    monkeypatch.setattr(bridge, "bind_qr_url", lambda db, account, code: "https://example.com/qrcode?ticket=9")
+    monkeypatch.setattr(image_reply, "qrcode_media_id", lambda db, account, url, deadline=15.0: "MEDIA-2")
+
+    def boom(self, path, payload, timeout=60):
+        raise RuntimeError("custom send down")
+
+    monkeypatch.setattr(image_reply.WechatClient, "post", boom)
+
+    assert image_reply.deliver_qrcode_image(db, subscription, "sub-openid", "654321") is False
+    row = db.query(WechatMessage).filter_by(direction="out", msg_type="image").one()
+    assert row.status == "failed"

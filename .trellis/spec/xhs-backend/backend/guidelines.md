@@ -17,14 +17,15 @@
 - 微信错误统一转成 `WechatError`，再由路由转成 HTTP 响应；不要吞掉可诊断的错误。
 - 激励广告解锁必须校验 nonce、广告位白名单和每日限额，见 `mini.py` 的 `unlock`。
 
-## 订阅号二维码图片回复
+## 订阅号绑定二维码图片回复
 
-- 订阅号「绑定」关键词使用图片被动回复：`bridge.BridgeReply(text, qr_url)` 携带二维码地址，`messages._build_reply` 优先返回 `<MsgType>image</MsgType>` XML。
-- 临时素材走 `services/wechat/image_reply.py`：`/cgi-bin/media/upload?type=image`，缓存键 `(account.id, sha256(qr_url))`，TTL 7200 秒、容量 256。
+- 订阅号「绑定」的被动回复只返回绑定码文本：`bridge.BridgeReply(text, bind_code)`；不得在回调内创建二维码或上传素材。
+- `messages._build_reply` 收到 `bind_code` 后调用 `image_reply.send_qrcode_message` 起后台线程；调度失败只记 warning，文本照常返回。
+- 后台任务 `deliver_qrcode_image` 依次执行 `bind_qr_url`、`qrcode_media_id`、客服消息 `msgtype=image`，并写出站 `WechatMessage`；成功 `status=sent`，失败 `status=failed`。
+- 临时素材走 `/cgi-bin/media/upload?type=image`，缓存键 `(account.id, sha256(qr_url))`，TTL 7200 秒、容量 256。
 - 下载只接受 `image/jpeg`、`image/jpg`、`image/png`，流式累计超过 2MB 立即中止；用文件头魔数复核类型，不使用已弃用的 `imghdr`。
-- 素材处理失败、超时或未返回 `media_id` 时返回空串并记录 `account.id` 与异常类型；调用方回退文本 XML，并把原二维码链接补进文本。
-- 图片成功后业务文案通过客服消息补发，超时 1 秒；补发失败只记录 warning，图片回复照常返回。
-- 被动回复预算 4 秒：二维码创建 1.5 秒、素材下载与上传共享 2.5 秒、客服消息 1 秒；新增链路必须复用 `WechatClient` 的 `timeout` 参数，禁止回到固定 60 秒。
+- 后台预算 15 秒：二维码创建 5 秒、下载 5 秒、上传 10 秒；新增微信链路必须复用 `WechatClient` 的 `timeout` 参数，禁止回到固定 60 秒。
+- 图片失败不回溯修改已发送文本；文本必须始终包含绑定码和手动关注服务号发送绑定码的指引。
 
 ## 笔记媒体类型判定
 

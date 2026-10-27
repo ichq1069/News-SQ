@@ -29,14 +29,14 @@ CODE_RE = re.compile(r"^\d{6}$")
 CODE_TTL_SECONDS = 600
 BIND_SCENE_PREFIX = "bindcode_"
 _SHOW_URL = "https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket="
-# 被动回复预算 4 秒：二维码创建只占一小段，超时直接回退纯文本绑定指引。
-QR_CREATE_TIMEOUT_SECONDS = 1.5
+# 二维码在后台生成并发送，给微信接口留足超时；失败时用户仍可用文本里的绑定码手动绑定。
+QR_CREATE_TIMEOUT_SECONDS = 5.0
 
 
 @dataclass
 class BridgeReply:
     text: str = ""
-    qr_url: str = ""
+    bind_code: str = ""
 
 
 def create_bind_code(db: Session, account: WechatAccount, openid: str) -> Optional[str]:
@@ -237,19 +237,11 @@ def handle_bridge_message(
         code = create_bind_code(db, account, message.openid)
         if not code:
             return None
-        service = service_account(db)
-        qr_url = bind_qr_url(db, service, code) if service else ""
-        if qr_url:
-            text = (
-                f"绑定码 {code}，10 分钟内有效。\n"
-                f"长按识别下方服务号二维码{_service_hint(db)}，扫码后会自动完成绑定，无需手动输入。"
-            )
-        else:
-            text = (
-                f"绑定码 {code}，10 分钟内有效。\n"
-                f"请关注服务号{_service_hint(db)}，在对话框发送这 6 位数字，即可把订阅号与微信账号打通。"
-            )
-        return BridgeReply(text=text, qr_url=qr_url)
+        text = (
+            f"绑定码 {code}，10 分钟内有效。\n"
+            f"服务号二维码稍后发送，扫码后会自动完成绑定；也可以关注{_service_hint(db)}后发送这 6 位数字。"
+        )
+        return BridgeReply(text=text, bind_code=code)
     if account.account_type == "service" and CODE_RE.match(content):
         mini_service.capture_unionid(db, account, message.openid, timeout=3.0)
         openid_hash = link_service.hmac_hex(message.openid, "openid")
