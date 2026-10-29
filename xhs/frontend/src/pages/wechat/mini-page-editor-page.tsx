@@ -991,6 +991,19 @@ function SortableBlockCard({
               <NumberField label="间距" value={props.gap} onChange={(value) => patch({ gap: value })} suffix="rpx" max={32} />
               <NumberField label="圆角" value={props.radius} onChange={(value) => patch({ radius: value })} suffix="rpx" max={80} />
             </Space>
+            <Space direction="vertical" size={2}>
+              <Text type="secondary" style={{ fontSize: 12 }}>图片显示方式</Text>
+              <Select
+                value={props.mode || "aspectFill"}
+                style={{ width: 170 }}
+                onChange={(value) => patch({ mode: value })}
+                options={[
+                  { value: "aspectFill", label: "裁切填充" },
+                  { value: "aspectFit", label: "完整显示(最长边)" },
+                  { value: "scaleToFill", label: "拉伸填充" },
+                ]}
+              />
+            </Space>
           </Space>
         ) : null}
 
@@ -1665,6 +1678,8 @@ function PreviewBlock({
 
   if (block.type === "grid") {
     const columns = Math.min(4, Math.max(2, props.columns || 3));
+    const gridMode = props.mode || "aspectFill";
+    const objectFit = gridMode === "aspectFit" ? "contain" : gridMode === "scaleToFill" ? "fill" : "cover";
     return (
       <div style={{ display: "flex", flexWrap: "wrap", padding: rpx(props.padding ?? 32) }}>
         {(props.images || []).map((image, index) => (
@@ -1674,7 +1689,7 @@ function PreviewBlock({
                 src={image.url}
                 alt={`宫格 ${index + 1}`}
                 onClick={zoom(image.url)}
-                style={{ width: "100%", height: rpx(props.height ?? 220), objectFit: "cover", borderRadius: previewRadius(props.radius), display: "block", cursor: "zoom-in" }}
+                style={{ width: "100%", height: rpx(props.height ?? 220), objectFit, borderRadius: previewRadius(props.radius), display: "block", cursor: "zoom-in" }}
               />
             ) : (
               <div style={{ height: rpx(props.height ?? 220), background: theme.card, borderRadius: previewRadius(props.radius), display: "grid", placeItems: "center", color: theme.muted, fontSize: 10 }}>图 {index + 1}</div>

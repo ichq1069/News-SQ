@@ -97,7 +97,7 @@
           >
             <image
               src="{{image.url}}"
-              mode="aspectFill"
+              mode="{{item.mode || 'aspectFill'}}"
               style="{{item.imageStyle}}"
               data-link="{{image.link}}"
               data-url="{{image.url}}"

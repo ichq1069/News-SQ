@@ -309,8 +309,10 @@ function normalizeComponent(item, index, theme, depth) {
     const columns = Math.min(4, Math.max(2, numberValue(props.columns, 3)))
     const gap = numberValue(props.gap, 8)
     const height = numberValue(props.height, 220)
+    const mode = String(props.mode || 'aspectFill')
     return Object.assign(base, {
       images,
+      mode,
       wrapStyle: `padding:${numberValue(props.padding, 32)}rpx;`,
       cellStyle: `width:${(100 / columns).toFixed(4)}%;padding:${gap / 2}rpx;box-sizing:border-box;`,
       imageStyle: `width:100%;height:${height}rpx;border-radius:${Math.min(numberValue(props.radius, 20), 32)}rpx;`
