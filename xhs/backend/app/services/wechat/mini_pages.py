@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.time import shanghai_now
 from backend.app.models import (
+    WechatAccount,
     WechatMiniPage,
     WechatMiniPageGrant,
     WechatMiniPageVersion,
@@ -78,6 +79,32 @@ def default_config(page_key: str = "home") -> dict[str, Any]:
     if page_key == "mine":
         config["title"] = "我的"
         config["components"] = []
+    elif page_key == "review":
+        config["title"] = "欢迎使用"
+        config["components"] = [
+            {
+                "type": "text",
+                "props": {
+                    "content": "欢迎使用本小程序",
+                    "size": 36,
+                    "align": "center",
+                    "weight": "500",
+                    "color": "#141414",
+                    "padding": 40,
+                },
+            },
+            {
+                "type": "text",
+                "props": {
+                    "content": "本小程序提供精美的壁纸资源，支持在线浏览和下载。\n\n功能特点：\n- 海量高清壁纸资源\n- 分类浏览，快速找到喜欢的内容\n- 一键下载，轻松保存到手机\n\n感谢您的使用！",
+                    "size": 28,
+                    "align": "left",
+                    "weight": "400",
+                    "color": "#666666",
+                    "padding": 32,
+                },
+            },
+        ]
     elif page_key != "home":
         config["title"] = "页面"
         config["components"] = []
@@ -276,6 +303,7 @@ def serialize_page(page: WechatMiniPage) -> dict[str, Any]:
 
 def list_pages(db: Session, account_id: int) -> list[dict[str, Any]]:
     ensure_page(db, account_id, "home")
+    ensure_page(db, account_id, "review")
     rows = db.scalars(
         select(WechatMiniPage)
         .where(WechatMiniPage.account_id == account_id)
@@ -614,8 +642,17 @@ def published_version(
     return {"page_key": requested_key, "version": version}
 
 
+def _is_review_mode(db: Session, account_id: int) -> bool:
+    """Check if account is in review mode."""
+    account = db.get(WechatAccount, account_id)
+    return bool(account and account.review_mode)
+
+
 def _resolve_home_page_key(db: Session, account_id: int) -> str:
-    """Resolve which page should be shown as home, based on is_home flag."""
+    """Resolve which page should be shown as home, based on review mode and is_home flag."""
+    # Review mode: always show review page
+    if _is_review_mode(db, account_id):
+        return "review"
     rows = db.scalars(
         select(WechatMiniPage)
         .where(WechatMiniPage.account_id == account_id)

@@ -2087,6 +2087,16 @@ export async function restoreWechatMiniPageVersion(
   return response.data;
 }
 
+export async function fetchWechatMiniReviewMode(accountId: number): Promise<{ review_mode: boolean }> {
+  const response = await http.get<{ review_mode: boolean }>(`/wechat/accounts/${accountId}/miniprogram/review-mode`);
+  return response.data;
+}
+
+export async function saveWechatMiniReviewMode(accountId: number, reviewMode: boolean): Promise<{ review_mode: boolean }> {
+  const response = await http.put<{ review_mode: boolean }>(`/wechat/accounts/${accountId}/miniprogram/review-mode`, { review_mode: reviewMode });
+  return response.data;
+}
+
 export async function fetchWechatMiniProgramStatus(accountId: number): Promise<WechatMiniProgramStatus> {
   const response = await http.get<WechatMiniProgramStatus>(`/wechat/accounts/${accountId}/miniprogram/status`);
   return response.data;

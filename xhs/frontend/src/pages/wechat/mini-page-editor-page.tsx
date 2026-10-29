@@ -12,12 +12,16 @@ import {
   InputNumber,
   List,
   Modal,
+  Popconfirm,
   Row,
   Select,
   Space,
   Spin,
   Switch,
+  Table,
+  Tabs,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from "antd";
@@ -67,11 +71,13 @@ import {
   fetchWechatMiniPageVersions,
   fetchWechatMiniGroups,
   fetchWechatMiniAds,
+  fetchWechatMiniReviewMode,
   fetchWechatSubscribeTemplates,
   publishWechatMiniPage,
   restoreWechatMiniPageVersion,
   saveWechatMiniPage,
   saveWechatMiniPageAccess,
+  saveWechatMiniReviewMode,
   uploadWechatMiniAsset,
 } from "../../lib/api";
 import { formatDateTime } from "../../lib/datetime";
@@ -1969,6 +1975,8 @@ export function WechatMiniPageEditorPage() {
   const [accessSelected, setAccessSelected] = useState<number[]>([]);
   const [previewFocus, setPreviewFocus] = useState<string | null>(null);
   const focusTimer = useRef<number | undefined>(undefined);
+  const [reviewMode, setReviewMode] = useState(false);
+  const [reviewModeLoading, setReviewModeLoading] = useState(false);
 
   const dirty = useMemo(() => {
     if (!doc) return false;
@@ -1982,6 +1990,9 @@ export function WechatMiniPageEditorPage() {
     void fetchWechatMiniGroups(accountId)
       .then((data) => setGroupOptions(data.items.map((group) => ({ value: group.id, label: group.name }))))
       .catch(() => setGroupOptions([]));
+    void fetchWechatMiniReviewMode(accountId)
+      .then((data) => setReviewMode(data.review_mode))
+      .catch(() => setReviewMode(false));
   }, [accountId]);
 
   useEffect(() => {
@@ -2128,6 +2139,20 @@ export function WechatMiniPageEditorPage() {
       return null;
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleReviewModeToggle = async (checked: boolean) => {
+    if (!accountId) return;
+    setReviewModeLoading(true);
+    try {
+      await saveWechatMiniReviewMode(accountId, checked);
+      setReviewMode(checked);
+      message.success(checked ? "已开启审核模式" : "已关闭审核模式");
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "设置失败");
+    } finally {
+      setReviewModeLoading(false);
     }
   };
 
@@ -2292,14 +2317,26 @@ export function WechatMiniPageEditorPage() {
                 onChange={(value) => setPageKey(value)}
                 options={pageOptions.map((item) => ({
                   value: item.page_key,
-                  label: item.page_key === "mine" ? "我的（固定页面）" : `${item.title || item.page_key} (${item.page_key})`,
+                  label: item.page_key === "mine" ? "我的（固定页面）" : item.page_key === "review" ? "审核页" : `${item.title || item.page_key} (${item.page_key})`,
                 }))}
                 placeholder="选择页面"
               />
               {isMinePage ? <Tag color="blue">固定页面</Tag> : null}
+              {pageKey === "review" ? <Tag color="orange">审核专用页</Tag> : null}
               <Button icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>新建页面</Button>
               {doc ? <Tag color={doc.published_version ? "green" : "default"}>线上 v{doc.published_version}</Tag> : null}
               {dirty ? <Tag color="orange">有未保存修改</Tag> : <Tag>已同步</Tag>}
+              <Tooltip title="开启后，所有用户打开小程序将只显示「审核页」；审核通过后关闭即可恢复正常">
+                <Space>
+                  <Text type="secondary" style={{ fontSize: 12 }}>审核模式</Text>
+                  <Switch
+                    checked={reviewMode}
+                    loading={reviewModeLoading}
+                    onChange={handleReviewModeToggle}
+                  />
+                </Space>
+              </Tooltip>
+              {reviewMode ? <Tag color="red">审核中</Tag> : null}
             </Space>
           </Col>
           <Col>
