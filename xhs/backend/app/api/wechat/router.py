@@ -345,19 +345,19 @@ def list_mini_pages(
     return {"items": mini_page_service.list_pages(db, account_id)}
 
 
-@router.get("/accounts/{account_id}/miniprogram/review-mode")
-def get_mini_review_mode(
+@router.get("/accounts/{account_id}/miniprogram/review-version")
+def get_mini_review_version(
     account_id: int,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     _mini_account(db, user, account_id)
     account = db.get(WechatAccount, account_id)
-    return {"review_mode": bool(account and account.review_mode)}
+    return {"review_version": account.review_version if account else ""}
 
 
-@router.put("/accounts/{account_id}/miniprogram/review-mode")
-def set_mini_review_mode(
+@router.put("/accounts/{account_id}/miniprogram/review-version")
+def set_mini_review_version(
     account_id: int,
     payload: dict[str, Any],
     db: Session = Depends(get_db),
@@ -367,9 +367,9 @@ def set_mini_review_mode(
     account = db.get(WechatAccount, account_id)
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
-    account.review_mode = bool(payload.get("review_mode", False))
+    account.review_version = str(payload.get("review_version", "")).strip()
     db.commit()
-    return {"review_mode": account.review_mode}
+    return {"review_version": account.review_version}
 
 
 @router.get("/accounts/{account_id}/miniprogram/pages/{page_key}")

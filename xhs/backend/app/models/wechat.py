@@ -24,7 +24,7 @@ class WechatAccount(Base):
     access_token_enc: Mapped[str] = mapped_column(Text, default="")
     token_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    review_mode: Mapped[bool] = mapped_column(Boolean, default=False)
+    review_version: Mapped[str] = mapped_column(String(32), default="")
     last_error: Mapped[str] = mapped_column(Text, default="")
     last_checked_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)

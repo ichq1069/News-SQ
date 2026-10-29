@@ -71,13 +71,13 @@ import {
   fetchWechatMiniPageVersions,
   fetchWechatMiniGroups,
   fetchWechatMiniAds,
-  fetchWechatMiniReviewMode,
+  fetchWechatMiniReviewVersion,
   fetchWechatSubscribeTemplates,
   publishWechatMiniPage,
   restoreWechatMiniPageVersion,
   saveWechatMiniPage,
   saveWechatMiniPageAccess,
-  saveWechatMiniReviewMode,
+  saveWechatMiniReviewVersion,
   uploadWechatMiniAsset,
 } from "../../lib/api";
 import { formatDateTime } from "../../lib/datetime";
@@ -1975,8 +1975,9 @@ export function WechatMiniPageEditorPage() {
   const [accessSelected, setAccessSelected] = useState<number[]>([]);
   const [previewFocus, setPreviewFocus] = useState<string | null>(null);
   const focusTimer = useRef<number | undefined>(undefined);
-  const [reviewMode, setReviewMode] = useState(false);
-  const [reviewModeLoading, setReviewModeLoading] = useState(false);
+  const [reviewVersion, setReviewVersion] = useState("");
+  const [reviewVersionInput, setReviewVersionInput] = useState("");
+  const [reviewVersionLoading, setReviewVersionLoading] = useState(false);
 
   const dirty = useMemo(() => {
     if (!doc) return false;
@@ -1990,9 +1991,12 @@ export function WechatMiniPageEditorPage() {
     void fetchWechatMiniGroups(accountId)
       .then((data) => setGroupOptions(data.items.map((group) => ({ value: group.id, label: group.name }))))
       .catch(() => setGroupOptions([]));
-    void fetchWechatMiniReviewMode(accountId)
-      .then((data) => setReviewMode(data.review_mode))
-      .catch(() => setReviewMode(false));
+    void fetchWechatMiniReviewVersion(accountId)
+      .then((data) => {
+        setReviewVersion(data.review_version);
+        setReviewVersionInput(data.review_version);
+      })
+      .catch(() => setReviewVersion(""));
   }, [accountId]);
 
   useEffect(() => {
@@ -2142,17 +2146,18 @@ export function WechatMiniPageEditorPage() {
     }
   };
 
-  const handleReviewModeToggle = async (checked: boolean) => {
+  const handleReviewVersionSave = async () => {
     if (!accountId) return;
-    setReviewModeLoading(true);
+    setReviewVersionLoading(true);
     try {
-      await saveWechatMiniReviewMode(accountId, checked);
-      setReviewMode(checked);
-      message.success(checked ? "已开启审核模式" : "已关闭审核模式");
+      const data = await saveWechatMiniReviewVersion(accountId, reviewVersionInput.trim());
+      setReviewVersion(data.review_version);
+      setReviewVersionInput(data.review_version);
+      message.success(data.review_version ? `已设置审核版本 ${data.review_version}` : "已清除审核版本");
     } catch (error) {
       message.error(error instanceof Error ? error.message : "设置失败");
     } finally {
-      setReviewModeLoading(false);
+      setReviewVersionLoading(false);
     }
   };
 
@@ -2326,17 +2331,21 @@ export function WechatMiniPageEditorPage() {
               <Button icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>新建页面</Button>
               {doc ? <Tag color={doc.published_version ? "green" : "default"}>线上 v{doc.published_version}</Tag> : null}
               {dirty ? <Tag color="orange">有未保存修改</Tag> : <Tag>已同步</Tag>}
-              <Tooltip title="开启后，所有用户打开小程序将只显示「审核页」；审核通过后关闭即可恢复正常">
+              <Tooltip title="设置审核版本号后，该版本的用户将看到审核页；清空后恢复正常。版本号需与小程序代码中的 version 一致">
                 <Space>
-                  <Text type="secondary" style={{ fontSize: 12 }}>审核模式</Text>
-                  <Switch
-                    checked={reviewMode}
-                    loading={reviewModeLoading}
-                    onChange={handleReviewModeToggle}
+                  <Text type="secondary" style={{ fontSize: 12 }}>审核版本</Text>
+                  <Input
+                    style={{ width: 100 }}
+                    size="small"
+                    placeholder="如 2.7.11"
+                    value={reviewVersionInput}
+                    onChange={(e) => setReviewVersionInput(e.target.value)}
+                    onPressEnter={handleReviewVersionSave}
                   />
+                  <Button size="small" type="link" loading={reviewVersionLoading} onClick={handleReviewVersionSave}>保存</Button>
                 </Space>
               </Tooltip>
-              {reviewMode ? <Tag color="red">审核中</Tag> : null}
+              {reviewVersion ? <Tag color="red">审核中 v{reviewVersion}</Tag> : null}
             </Space>
           </Col>
           <Col>

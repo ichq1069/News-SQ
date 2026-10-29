@@ -1,6 +1,6 @@
 const { request, subscribe } = require('./api')
 const prefetch = require('./prefetch')
-const { appId, apiBase } = require('../config')
+const { appId, apiBase, version } = require('../config')
 
 const DEFAULT_THEME = {
   background: '#f8f8f8',
@@ -61,7 +61,7 @@ function fetchPageVersion(pageKey) {
     .whenReady()
     .then((loginResult) => {
       if (!loginResult) throw new Error('登录失败')
-      return request('/page/version', { data: { page_key: pageKey, app_id: appId } })
+      return request('/page/version', { data: { page_key: pageKey, app_id: appId, client_version: version } })
     })
 }
 
@@ -692,7 +692,7 @@ function createDiyPage(pageKey) {
           }
           this.setData({ accessMode: state.mode || 'public' })
           return Promise.all([
-            request('/page', { data: { page_key: this.data.pageKey, app_id: appId } }),
+            request('/page', { data: { page_key: this.data.pageKey, app_id: appId, client_version: version } }),
             prefetch.fetchAlbums(!!opts.force)
           ])
         })

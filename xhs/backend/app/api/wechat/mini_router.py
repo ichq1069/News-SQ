@@ -172,21 +172,23 @@ def config(app_id: str = "", db: Session = Depends(get_db)) -> dict[str, Any]:
 def page_version(
     page_key: str = "home",
     app_id: str = "",
+    client_version: str = "",
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    return mini_page_service.published_version(db, app_id=app_id, page_key=page_key)
+    return mini_page_service.published_version(db, app_id=app_id, page_key=page_key, client_version=client_version)
 
 
 @router.get("/page")
 def page_config(
     page_key: str = "home",
     app_id: str = "",
+    client_version: str = "",
     token: str = Depends(_mini_token),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     session = mini_service.read_session(token) if token else None
     try:
-        return mini_page_service.public_config(db, app_id=app_id, page_key=page_key, session=session)
+        return mini_page_service.public_config(db, app_id=app_id, page_key=page_key, session=session, client_version=client_version)
     except mini_page_service.PageAccessDenied as exc:
         raise HTTPException(
             status_code=403,

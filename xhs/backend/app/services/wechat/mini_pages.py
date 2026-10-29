@@ -623,6 +623,7 @@ def published_version(
     db: Session,
     app_id: str = "",
     page_key: str = "home",
+    client_version: str = "",
 ) -> dict[str, Any]:
     try:
         key = _page_key(page_key)
@@ -631,10 +632,10 @@ def published_version(
     account = mini_service.resolve_account(db, app_id)
     if account is None:
         return {"page_key": key, "version": 0}
-    # When requesting home page, resolve if a custom page has is_home flag
+    # When requesting home page, resolve if a custom page has is_home flag or review version
     requested_key = key
     if key == "home":
-        resolved_key = _resolve_home_page_key(db, account.id)
+        resolved_key = _resolve_home_page_key(db, account.id, client_version)
         if resolved_key != "home":
             key = resolved_key
     page = _get(db, account.id, key)
@@ -642,16 +643,18 @@ def published_version(
     return {"page_key": requested_key, "version": version}
 
 
-def _is_review_mode(db: Session, account_id: int) -> bool:
-    """Check if account is in review mode."""
+def _is_review_version(db: Session, account_id: int, client_version: str = "") -> bool:
+    """Check if client version matches review version."""
+    if not client_version:
+        return False
     account = db.get(WechatAccount, account_id)
-    return bool(account and account.review_mode)
+    return bool(account and account.review_version and account.review_version == client_version)
 
 
-def _resolve_home_page_key(db: Session, account_id: int) -> str:
-    """Resolve which page should be shown as home, based on review mode and is_home flag."""
-    # Review mode: always show review page
-    if _is_review_mode(db, account_id):
+def _resolve_home_page_key(db: Session, account_id: int, client_version: str = "") -> str:
+    """Resolve which page should be shown as home, based on review version and is_home flag."""
+    # Review version: show review page
+    if _is_review_version(db, account_id, client_version):
         return "review"
     rows = db.scalars(
         select(WechatMiniPage)
@@ -670,6 +673,7 @@ def public_config(
     app_id: str = "",
     page_key: str = "home",
     session: Optional[dict[str, Any]] = None,
+    client_version: str = "",
 ) -> dict[str, Any]:
     try:
         key = _page_key(page_key)
@@ -679,10 +683,10 @@ def public_config(
     if account is None:
         config = default_config(key)
         return {"page_key": key, "title": config["title"], "version": 0, "config": config}
-    # When requesting home page, resolve if a custom page has is_home flag
+    # When requesting home page, resolve if a custom page has is_home flag or review version
     requested_key = key
     if key == "home":
-        resolved_key = _resolve_home_page_key(db, account.id)
+        resolved_key = _resolve_home_page_key(db, account.id, client_version)
         if resolved_key != "home":
             key = resolved_key
     state = access_state(db, account.id, key, session)
