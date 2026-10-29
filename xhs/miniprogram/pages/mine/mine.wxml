@@ -165,4 +165,6 @@
       </view>
     </view>
   </block>
+
+  <view class="footer-version">v{{appVersion}}</view>
 </view>

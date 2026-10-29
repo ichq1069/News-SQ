@@ -1,5 +1,5 @@
 const { request, subscribe, resetSubscribe, updateProfile, uploadProfileAvatar } = require('../../utils/api')
-const { appId } = require('../../config')
+const { appId, version } = require('../../config')
 const theme = require('../../utils/theme')
 const prefetch = require('../../utils/prefetch')
 const {
@@ -91,7 +91,8 @@ Page({
     searchKeyword: '',
     diyComponents: [],
     diyPageVersion: 0,
-    sections: {}
+    sections: {},
+    appVersion: version || ''
   },
 
   onLoad() {

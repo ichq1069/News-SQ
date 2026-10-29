@@ -739,3 +739,12 @@
   font-size: 22rpx;
   color: var(--muted, #9c9c9c);
 }
+
+.footer-version {
+  margin-top: 40rpx;
+  padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
+  text-align: center;
+  font-size: 22rpx;
+  color: var(--muted, #9c9c9c);
+  opacity: 0.6;
+}
