@@ -55,6 +55,7 @@ Entries discovered by the Agent during task execution should follow this format:
   - 小程序 wxml/wxss 改动完成后，必须同步整个 miniprogram/ 目录到服务器并跑 miniprogram-ci preview 验证
   - 部署完成后告知用户浏览器需硬刷新（Ctrl+Shift+R）加载新构建产物
   - 2026-10-28 追加：每次改动后「直接部署更新所有端」，即管理端前端（构建 + 重启 xhs-all-in-one）+ 后端 + 小程序（rsync + preview）全部同步，不再只做本地或单端
+  - 2026-10-29 追加：修改后立即部署对应端（后端改了→scp+restart，前端改了→npm build+restart，小程序改了→upload），同时 git commit + push 到 Gitee
 
 [User Instruction Summary]
 - Date: 2026-10-12
