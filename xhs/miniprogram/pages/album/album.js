@@ -10,14 +10,16 @@ const LIST_KEY = { photos: 'images', videos: 'videos', notes: 'notes' }
 
 const pad2 = (value) => (value < 10 ? `0${value}` : String(value))
 
-// 手记按自然日分组，日期以设备本地时区为准，与 H5 分享页口径一致
+// 手记按自然日分组，日期以后台上传时间戳为基准，按北京时间（UTC+8）展示，保证跨设备口径一致
+const BASE_OFFSET = 8 * 3600 * 1000
 const dayKey = (stamp) => {
   if (!stamp) return '未知日期'
   const date = new Date(typeof stamp === 'number' ? stamp : String(stamp))
   if (Number.isNaN(date.getTime())) {
     return String(stamp).slice(0, 10) || '未知日期'
   }
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+  const beijing = new Date(date.getTime() + BASE_OFFSET)
+  return `${beijing.getFullYear()}-${pad2(beijing.getMonth() + 1)}-${pad2(beijing.getDate())}`
 }
 
 const durationLabel = (value) => {

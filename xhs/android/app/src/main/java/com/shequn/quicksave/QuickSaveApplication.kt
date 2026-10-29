@@ -6,6 +6,7 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.shequn.quicksave.data.AccountPreferences
+import com.shequn.quicksave.data.AppLogService
 import com.shequn.quicksave.data.ApiFactory
 import com.shequn.quicksave.data.ApiHost
 import com.shequn.quicksave.data.ApiService
@@ -31,6 +32,10 @@ class AppContainer(application: Application) {
     val stbPreferences = StbPreferences(application)
     val tidyPreferences = TidyPreferences(application)
 
+    init {
+        AppLogService.init(application, session)
+    }
+
     suspend fun loadThumbSettings() {
         runCatching { api.thumbSettings() }
             .onSuccess(ThumbSettings::update)
@@ -44,6 +49,11 @@ class QuickSaveApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            AppLogService.captureCrash(throwable)
+            defaultHandler?.uncaughtException(thread, throwable)
+        }
     }
 
     override fun newImageLoader(): ImageLoader {

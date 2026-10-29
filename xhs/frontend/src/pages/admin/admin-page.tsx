@@ -35,14 +35,18 @@ import { StbAlbumsPage } from "./stb-albums-page";
 import { ThumbSettingsPanel } from "./thumb-settings-panel";
 import {
   deleteAdminAsset,
+  exportAdminAppLogs,
   fetchAdminAssets,
+  fetchAdminAppLogs,
   fetchAdminNoteDetail,
   fetchAdminNotes,
   fetchAdminOverview,
   fetchAdminUserDetail,
   fetchAdminUsers,
+  uploadAdminAppLogs,
   updateAdminUserRole,
 } from "../../lib/api";
+import type { AppLogRecord } from "../../lib/api";
 import { formatDateTime } from "../../lib/datetime";
 import { thumbMediaUrl, thumbWidth } from "../../lib/media";
 import type {
@@ -81,7 +85,20 @@ export function AdminPage() {
   const isAdmin = (auth.user?.role ?? "user") === "admin";
   const [searchParams] = useSearchParams();
   const rawTab = searchParams.get("tab") || "overview";
-  const tab = ["overview", "users", "notes", "assets", "albums", "settings"].includes(rawTab) ? rawTab : "overview";
+  const tab = ["overview", "users", "notes", "assets", "albums", "logs", "settings"].includes(rawTab) ? rawTab : "overview";
+  const windowOptions = [
+    { value: "recent_1m", label: "最近 1 分钟" },
+    { value: "recent_5m", label: "最近 5 分钟" },
+    { value: "recent_1h", label: "最近 1 小时" },
+    { value: "recent_1d", label: "最近 1 天" },
+    { value: "recent_3d", label: "最近 3 天" },
+  ];
+  const categoryOptions = [
+    { value: "", label: "全部类别" },
+    { value: "operation", label: "操作日志" },
+    { value: "runtime", label: "运行日志" },
+    { value: "crash", label: "崩溃日志" },
+  ];
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -107,6 +124,36 @@ export function AdminPage() {
   const [assetPlatform, setAssetPlatform] = useState("");
   const [assetType, setAssetType] = useState<"" | "image" | "video">("");
 
+  const [logWindow, setLogWindow] = useState("recent_1m");
+  const [logCategory, setLogCategory] = useState("");
+  const [logs, setLogs] = useState<AppLogRecord[]>([]);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [logsWindow, setLogsWindow] = useState<{ start: string; until: string } | null>(null);
+  const [logTotal, setLogTotal] = useState(0);
+  const [logPage, setLogPage] = useState(1);
+  const logColumns: ColumnsType<AppLogRecord> = [
+    { title: "ID", dataIndex: "id", width: 70 },
+    {
+      title: "APP",
+      dataIndex: "app_id",
+      width: 180,
+      render: (value: string) => <Text ellipsis>{value || "-"}</Text>,
+    },
+    { title: "类别", dataIndex: "category", width: 100, render: (value: string) => <Tag>{value || "操作"}</Tag> },
+    {
+      title: "内容",
+      dataIndex: "content",
+      render: (value: string) => (
+        <div>
+          <Text ellipsis style={{ display: "block", maxWidth: 420 }} title={value}>
+            {value || "-"}
+          </Text>
+        </div>
+      ),
+    },
+    { title: "时间", dataIndex: "created_at", width: 190, render: (value: string) => (value ? formatTime(value) : "-") },
+  ];
+
   const loadOverview = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -118,6 +165,23 @@ export function AdminPage() {
       setLoading(false);
     }
   }, []);
+
+  const loadLogs = useCallback(async () => {
+    setLogsLoading(true);
+    setLogTotal(0);
+    setLogs([]);
+    setLogPage(1);
+    try {
+      const data = await fetchAdminAppLogs({ page: 1, page_size: 50, window: logWindow, category: logCategory });
+      setLogs(data.items);
+      setLogTotal(data.total);
+      setLogsWindow(data.window ? { start: data.window.start, until: data.window.until } : null);
+    } catch {
+      setError("APP 日志加载失败。");
+    } finally {
+      setLogsLoading(false);
+    }
+  }, [logWindow, logCategory]);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -182,7 +246,8 @@ export function AdminPage() {
     if (tab === "users") void loadUsers();
     if (tab === "notes") void loadNotes();
     if (tab === "assets") void loadAssets();
-  }, [isAdmin, tab, loadOverview, loadUsers, loadNotes, loadAssets]);
+    if (tab === "logs") void loadLogs();
+  }, [isAdmin, tab, loadOverview, loadUsers, loadNotes, loadAssets, loadLogs]);
 
   const handleRoleChange = async (user: AdminUserSummary, role: "user" | "admin") => {
     try {
@@ -549,6 +614,71 @@ export function AdminPage() {
     </Space>
   );
 
+  const logsTab = (
+    <Space direction="vertical" size={16} style={{ width: "100%" }}>
+      <Row gutter={16}>
+        <Col xs={24} md={12}>
+          <Card size="small" title="筛选">
+            <Space wrap>
+              <Select
+                style={{ width: 220 }}
+                value={logWindow}
+                options={windowOptions}
+                onChange={(value) => {
+                  setLogWindow(value);
+                  void loadLogs();
+                }}
+              />
+              <Select
+                style={{ width: 160 }}
+                value={logCategory}
+                options={categoryOptions}
+                onChange={(value) => {
+                  setLogCategory(value);
+                  void loadLogs();
+                }}
+              />
+              <Button type="primary" size="small" onClick={() => void loadLogs()}>
+                刷新
+              </Button>
+              <Button size="small" onClick={() => void exportAdminAppLogs({ window: logWindow, category: logCategory })}>
+                导出
+              </Button>
+            </Space>
+          </Card>
+        </Col>
+        <Col xs={24} md={12}>
+          <Card size="small" title="APP 运行日志（含闪退）">
+            <Spin spinning={logsLoading}>
+              <Table
+                rowKey="id"
+                size="small"
+                loading={logsLoading}
+                dataSource={logs}
+                columns={logColumns}
+                pagination={{
+                  current: logPage,
+                  pageSize: 20,
+                  total: logTotal,
+                  showTotal: (total) => `共 ${total} 条`,
+                  onChange: (current, pageSize) => {
+                    setLogPage(current);
+                    void fetchAdminAppLogs({ page: current, page_size: pageSize, window: logWindow, category: logCategory });
+                  },
+                }}
+              />
+            </Spin>
+          </Card>
+        </Col>
+      </Row>
+      {logsWindow && (
+        <Text type="secondary" style={{ fontSize: 12 }}>
+          采集窗口：{logWindow}；范围 {logsWindow.start} ~ {logsWindow.until}
+        </Text>
+      )}
+    </Space>
+  );
+
   return (
     <Space direction="vertical" size={16} style={{ width: "100%" }}>
       {error && <Alert type="error" showIcon message={error} closable onClose={() => setError(null)} />}
@@ -557,6 +687,7 @@ export function AdminPage() {
       {tab === "notes" && notesTab}
       {tab === "assets" && assetsTab}
       {tab === "albums" && <StbAlbumsPage />}
+      {tab === "logs" && logsTab}
       {tab === "settings" && <ThumbSettingsPanel />}
 
       <Drawer width={560} open={Boolean(userDetail)} onClose={() => setUserDetail(null)} title="用户详情">

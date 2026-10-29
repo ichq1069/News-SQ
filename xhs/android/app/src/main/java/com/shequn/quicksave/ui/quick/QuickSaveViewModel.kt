@@ -3,6 +3,7 @@ package com.shequn.quicksave.ui.quick
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.shequn.quicksave.data.AccountPreferences
+import com.shequn.quicksave.data.AppLogService
 import com.shequn.quicksave.data.QuickSaveRepository
 import com.shequn.quicksave.data.QuickSaveResponse
 import com.shequn.quicksave.data.QuickSaveResult
@@ -179,6 +180,7 @@ class QuickSaveViewModel(
             return
         }
         viewModelScope.launch {
+            AppLogService.collectOperation("operation", "速存链接入库：${text.take(20)}")
             _state.value = current.copy(loading = true, error = null)
             pollJob?.cancel()
             try {

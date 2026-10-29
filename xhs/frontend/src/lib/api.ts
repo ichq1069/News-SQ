@@ -1843,6 +1843,45 @@ export async function deleteAdminAsset(assetId: number): Promise<void> {
   await http.delete(`/admin/assets/${assetId}`);
 }
 
+export type AppLogRecord = {
+  id?: number;
+  app_id?: string;
+  app_name?: string;
+  category?: string;
+  content?: string;
+  created_at?: string;
+  time_window?: string;
+};
+
+export async function uploadAdminAppLogs(payload: {
+  app_id?: string;
+  app_name?: string;
+  records: AppLogRecord[];
+}): Promise<{ uploaded: number; app_id: string }> {
+  const response = await http.post("/admin/app-logs/upload", payload);
+  return response.data;
+}
+
+export async function fetchAdminAppLogs(params: {
+  window?: string;
+  category?: string;
+  app_id?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<{ total: number; page: number; page_size: number; items: AppLogRecord[]; window: { window: string; start: string; until: string } }> {
+  const response = await http.get("/admin/app-logs", { params });
+  return response.data;
+}
+
+export async function exportAdminAppLogs(params: {
+  window?: string;
+  category?: string;
+  app_id?: string;
+}): Promise<string> {
+  const response = await http.get("/admin/app-logs/export", { params, responseType: "text" });
+  return typeof response.data === "string" ? response.data : JSON.stringify(response.data);
+}
+
 export type StbAlbum = {
   _id: string;
   name: string;

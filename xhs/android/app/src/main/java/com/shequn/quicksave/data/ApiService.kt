@@ -20,6 +20,9 @@ interface ApiService {
     @GET("api/notes/thumb-settings")
     suspend fun thumbSettings(): ThumbSettingsPayload
 
+    @POST("api/admin/app-logs/upload")
+    suspend fun uploadAppLogs(@Body body: UploadAppLogsRequest): UploadAppLogsResponse
+
     @POST("api/quick-save")
     suspend fun quickSave(@Body body: QuickSaveRequest): QuickSaveResponse
 
