@@ -378,6 +378,8 @@ export function ensureMiniPageDraft(config: {
   title?: string;
   theme?: Record<string, string>;
   components?: Array<{ id: string; type: string; props?: Record<string, unknown> }>;
+  sections?: MiniPageDraftConfig["sections"];
+  is_home?: boolean;
 }): MiniPageDraftConfig {
   return {
     title: config.title || "相册",
@@ -389,5 +391,7 @@ export function ensureMiniPageDraft(config: {
           props: (component.props || {}) as MiniPageBlockProps,
         }))
       : [],
+    ...(config.sections ? { sections: config.sections } : {}),
+    ...(config.is_home !== undefined ? { is_home: config.is_home } : {}),
   };
 }
