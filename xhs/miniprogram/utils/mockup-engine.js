@@ -124,8 +124,8 @@ function mergeConfig(stored) {
   };
   merged.colors = { ...base.colors, ...(stored.colors || {}) };
   merged.lock = { ...base.lock, ...(stored.lock || {}) };
-  merged.lock.time = { ...base.lock.time, ...(stored.lock?.time || {}) };
-  merged.lock.notify = { ...base.lock.notify, ...(stored.lock?.notify || {}) };
+  merged.lock.time = { ...base.lock.time, ...((stored.lock && stored.lock.time) || {}) };
+  merged.lock.notify = { ...base.lock.notify, ...((stored.lock && stored.lock.notify) || {}) };
   merged.export = { ...base.export, ...(stored.export || {}) };
   if (!Array.isArray(merged.lock.widgets)) merged.lock.widgets = base.lock.widgets;
   return merged;
