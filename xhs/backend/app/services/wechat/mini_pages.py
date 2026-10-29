@@ -603,9 +603,29 @@ def published_version(
     account = mini_service.resolve_account(db, app_id)
     if account is None:
         return {"page_key": key, "version": 0}
+    # When requesting home page, resolve if a custom page has is_home flag
+    requested_key = key
+    if key == "home":
+        resolved_key = _resolve_home_page_key(db, account.id)
+        if resolved_key != "home":
+            key = resolved_key
     page = _get(db, account.id, key)
     version = int(page.published_version or 0) if page and page.published_config else 0
-    return {"page_key": key, "version": version}
+    return {"page_key": requested_key, "version": version}
+
+
+def _resolve_home_page_key(db: Session, account_id: int) -> str:
+    """Resolve which page should be shown as home, based on is_home flag."""
+    rows = db.scalars(
+        select(WechatMiniPage)
+        .where(WechatMiniPage.account_id == account_id)
+        .order_by(WechatMiniPage.id)
+    ).all()
+    for row in rows:
+        config = row.published_config or row.draft_config or {}
+        if isinstance(config, dict) and config.get("is_home") is True:
+            return row.page_key
+    return "home"
 
 
 def public_config(
@@ -622,20 +642,26 @@ def public_config(
     if account is None:
         config = default_config(key)
         return {"page_key": key, "title": config["title"], "version": 0, "config": config}
+    # When requesting home page, resolve if a custom page has is_home flag
+    requested_key = key
+    if key == "home":
+        resolved_key = _resolve_home_page_key(db, account.id)
+        if resolved_key != "home":
+            key = resolved_key
     state = access_state(db, account.id, key, session)
     if not state["allowed"]:
         raise PageAccessDenied(str(state["mode"]), str(state["reason"]))
     page = _get(db, account.id, key)
     if page is None or not page.published_config:
-        config = default_config(key)
-        return {"page_key": key, "title": config["title"], "version": 0, "config": config}
+        config = default_config(requested_key)
+        return {"page_key": requested_key, "title": config["title"], "version": 0, "config": config}
     try:
         config = validate_config(page.published_config)
     except ValueError:
-        config = default_config(key)
-        return {"page_key": key, "title": config["title"], "version": 0, "config": config}
+        config = default_config(requested_key)
+        return {"page_key": requested_key, "title": config["title"], "version": 0, "config": config}
     return {
-        "page_key": key,
+        "page_key": requested_key,
         "title": page.title or config["title"],
         "version": page.published_version,
         "access_mode": page.access_mode or "public",
