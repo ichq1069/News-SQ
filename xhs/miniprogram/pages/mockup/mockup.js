@@ -38,6 +38,7 @@ Page({
     fits: FITS,
     exportScales: EXPORT_SCALES,
     config: engine.createDefaultConfig(),
+    widgetText: '',
     wallpaperLabel: '',
     wallpaperUrl: '',
     sampledColor: '',
@@ -50,6 +51,8 @@ Page({
     })
     const stored = wx.getStorageSync(CONFIG_KEY)
     if (stored) this.setData({ config: engine.mergeConfig(stored) })
+    const firstWidget = (this.data.config.lock.widgets || [])[0]
+    this.setData({ widgetText: (firstWidget && firstWidget.text) || '' })
     this.initCanvas().then(() => this.drawPreview())
   },
 
@@ -147,6 +150,7 @@ Page({
 
   onWidgetText(e) {
     const text = String(e.detail.value || '')
+    this.setData({ widgetText: text })
     const config = engine.mergeConfig(JSON.parse(JSON.stringify(this.data.config)))
     if (!Array.isArray(config.lock.widgets) || !config.lock.widgets.length) {
       config.lock.widgets = [{ text }]
@@ -276,8 +280,10 @@ Page({
     wx.removeStorageSync(CONFIG_KEY)
     this.wallpaper = null
     this.foreground = null
+    const fresh = engine.createDefaultConfig()
     this.setData({
-      config: engine.createDefaultConfig(),
+      config: fresh,
+      widgetText: (fresh.lock.widgets[0] || {}).text || '',
       wallpaperLabel: '',
       wallpaperUrl: '',
       sampledColor: ''

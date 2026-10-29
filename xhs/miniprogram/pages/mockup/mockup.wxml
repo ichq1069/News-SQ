@@ -177,7 +177,7 @@
     </view>
     <view class="row">
       <view class="row-label">小组件</view>
-      <input class="text-input" value="{{config.lock.widgets.0.text}}" bindblur="onWidgetText" placeholder="锁屏胶囊文字" />
+      <input class="text-input" value="{{widgetText}}" bindblur="onWidgetText" placeholder="锁屏胶囊文字" />
     </view>
     <view class="row">
       <view class="row-label">通知栏</view>
