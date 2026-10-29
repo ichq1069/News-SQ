@@ -1,0 +1,1 @@
+<bee-prew-list wx:if="{{c}}" class="prew-list" style="height:100%;width:100%;position:absolute;top:0;z-index:66" bindbeforerender="{{a}}" bindloop="{{b}}" u-i="cf7b43ba-0" bind:__l="__l" u-p="{{c}}"/>

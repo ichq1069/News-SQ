@@ -1,0 +1,16 @@
+<view class="redeem-page">
+  <view class="redeem-card">
+    <view class="redeem-title">输入兑换码</view>
+    <view class="redeem-desc">兑换成功后会加入对应的用户组，可继续在相册页面使用组权限。</view>
+    <input
+      class="redeem-input"
+      value="{{code}}"
+      maxlength="32"
+      placeholder="例如：AB12CD34"
+      bindinput="onInput"
+    />
+    <button class="btn-primary" loading="{{busy}}" bindtap="submit">立即兑换</button>
+    <button class="redeem-scan" bindtap="scan">扫码兑换</button>
+    <view wx:if="{{result}}" class="redeem-result">{{result}}</view>
+  </view>
+</view>

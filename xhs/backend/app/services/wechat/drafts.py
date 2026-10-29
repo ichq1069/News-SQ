@@ -703,3 +703,90 @@ def create_from_notes(
     if not articles:
         raise WechatError(-1, "所选笔记的图片均不可用，请先在内容库下载图片或同步到 STB 后重试")
     return create_draft(db, account, user, article_type=article_type, articles=articles, source_note_ids=note_ids, submit=False)
+
+
+def create_from_assets(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    *,
+    asset_ids: list[int],
+    article_type: str,
+    limit: int,
+) -> WechatDraft:
+    """按用户勾选的具体图片生成草稿，用于图集/单多图模式。"""
+    if article_type not in {"news", "newspic", "single_multi"}:
+        raise WechatError(-1, "不支持的草稿类型")
+    rows = db.scalars(
+        select(NoteAsset).where(
+            NoteAsset.id.in_(asset_ids),
+            NoteAsset.asset_type == "image",
+            NoteAsset.deleted_at.is_(None),
+        )
+    ).all()
+    by_id = {asset.id: asset for asset in rows}
+    entries: list[tuple[NoteAsset, Note]] = []
+    for asset_id in asset_ids:
+        asset = by_id.get(asset_id)
+        if asset is None or asset.private_at is not None:
+            continue
+        note = db.get(Note, asset.note_id)
+        if note is None or note.user_id != user.id or note.deleted_at is not None:
+            continue
+        entries.append((asset, note))
+    if not entries:
+        raise WechatError(-1, "未找到可用图片，请先在内容库下载图片后重试")
+
+    source_ids: list[int] = []
+    for _, note in entries:
+        if note.id not in source_ids:
+            source_ids.append(note.id)
+
+    if article_type == "news":
+        articles: list[dict[str, Any]] = []
+        for asset, note in entries[:limit]:
+            material = _asset_material(db, account, user, asset, "cover")
+            if material is None or not material.media_id:
+                continue
+            articles.append(
+                {
+                    "title": note.title or "未命名",
+                    "author": note.author_name or "",
+                    "digest": (note.content or "")[:MAX_DIGEST],
+                    "content_html": (note.content or "")[:MAX_CONTENT],
+                    "thumb_media_id": material.media_id,
+                    "content_source_url": "",
+                    "need_open_comment": True,
+                }
+            )
+    else:
+        usage = "newspic" if article_type == "newspic" else "content"
+        cap = min(limit, MAX_NEWSPIC_IMAGES if article_type == "newspic" else MAX_SINGLE_MULTI_IMAGES)
+        media_ids: list[str] = []
+        image_urls: list[str] = []
+        for asset, _ in entries:
+            material = _asset_material(db, account, user, asset, usage)
+            if material is None or not material.media_id:
+                continue
+            media_ids.append(material.media_id)
+            image_urls.append(material.wx_url or "")
+            if len(media_ids) >= cap:
+                break
+        if not media_ids:
+            raise WechatError(-1, "所选图片均不可用，请先在内容库下载图片或同步到 STB 后重试")
+        first_note = entries[0][1]
+        articles = [
+            {
+                "title": (first_note.title or "图集")[:MAX_TITLE],
+                "author": first_note.author_name or "",
+                "digest": (first_note.content or "")[:MAX_DIGEST],
+                "content_html": (first_note.content or "")[:MAX_CONTENT],
+                "image_media_ids": media_ids,
+                "image_urls": image_urls,
+                "need_open_comment": True,
+            }
+        ]
+
+    if not articles:
+        raise WechatError(-1, "所选图片均不可用，请先在内容库下载图片或同步到 STB 后重试")
+    return create_draft(db, account, user, article_type=article_type, articles=articles, source_note_ids=source_ids, submit=False)

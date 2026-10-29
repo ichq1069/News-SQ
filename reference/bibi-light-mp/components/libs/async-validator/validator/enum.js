@@ -1,0 +1,1 @@
+"use strict";const e=require("../rule/index.js"),r=require("../util.js");exports.enumerable=(u,i,s,t,d)=>{const l=[];if(u.required||!u.required&&t.hasOwnProperty(u.field)){if(r.isEmptyValue(i)&&!u.required)return s();e.rules.required(u,i,t,l,d),void 0!==i&&e.rules.enum(u,i,t,l,d)}s(l)};

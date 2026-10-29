@@ -1,4 +1,5 @@
 const { request } = require('../../utils/api')
+const prefetch = require('../../utils/prefetch')
 
 Page({
   data: {
@@ -6,10 +7,13 @@ Page({
     loading: true,
     error: '',
     albums: [],
+    allAlbums: [],
     results: []
   },
 
-  onLoad() {
+  onLoad(query) {
+    const keyword = (query && query.keyword) || ''
+    if (keyword) this.setData({ keyword })
     this.load()
   },
 
@@ -24,9 +28,10 @@ Page({
         return request('/status')
       })
       .then((data) => {
-        const albums = data.albums || []
-        this.setData({ albums, loading: false })
-        this.applyFilter(this.data.keyword, albums)
+        const all = (data.albums || []).filter((item) => item.searchable !== false)
+        const albums = all.filter((item) => item.search_visible !== false)
+        this.setData({ albums, allAlbums: all, loading: false })
+        this.applyFilter(this.data.keyword, all, albums)
       })
       .catch((error) => {
         this.setData({ loading: false, error: error.message || '加载失败' })
@@ -36,18 +41,25 @@ Page({
   onInput(event) {
     const keyword = event.detail.value || ''
     this.setData({ keyword })
-    this.applyFilter(keyword, this.data.albums)
+    this.applyFilter(keyword, this.data.allAlbums, this.data.albums)
   },
 
-  applyFilter(keyword, albums) {
+  applyFilter(keyword, searchableAlbums, visibleAlbums) {
     const query = String(keyword || '').trim().toLowerCase()
+    const pool = query ? searchableAlbums || [] : visibleAlbums || []
     const results = query
-      ? albums.filter((item) => {
+      ? pool.filter((item) => {
           const text = `${item.album_name || ''} ${item.account_name || ''} ${item.keyword || ''}`.toLowerCase()
           return text.indexOf(query) >= 0
         })
-      : albums
-    this.setData({ results })
+      : pool
+    this.setData({
+      results: results.map((item, index) =>
+        Object.assign({}, item, {
+          no: index + 1 < 10 ? `0${index + 1}` : String(index + 1)
+        })
+      )
+    })
   },
 
   openAlbum(event) {
@@ -55,6 +67,9 @@ Page({
     if (!item) return
     const name = encodeURIComponent(item.album_name || '')
     if (item.unlocked) {
+      const scene = (getApp().globalData && getApp().globalData.entryScene) || ''
+      prefetch.prefetchAccess(item.id).catch(() => null)
+      prefetch.prefetchAlbumFirstPage(item.id, scene).catch(() => null)
       wx.navigateTo({ url: `/pages/album/album?bindingId=${item.id}&name=${name}` })
       return
     }

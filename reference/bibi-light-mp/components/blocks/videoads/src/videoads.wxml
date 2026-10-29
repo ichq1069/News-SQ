@@ -1,0 +1,1 @@
+<view class="beebee-videoads-area"><view data-ccid="{{a}}" bindtap="{{b}}"><slot/></view></view>

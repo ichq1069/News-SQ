@@ -1,0 +1,9 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-custom-page-novisit": "../../page-novisit/src/page-novisit",
+    "bee-custom-loading": "../../loading/src/loading",
+    "bee-custom-page-popup": "../../page-popup/src/page-popup"
+  }
+}

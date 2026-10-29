@@ -1,0 +1,26 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-icon": "../../../module/icon/src/icon",
+    "bee-block-menuclick": "../../menuclick/src/menuclick",
+    "bee-block-swiper": "../../swiper/src/swiper",
+    "bee-block-mark": "../../mark/src/mark",
+    "bee-block-imggroup": "../../imggroup/src/imggroup",
+    "bee-block-search": "../../search/src/search",
+    "bee-block-buttons": "../../buttons/src/buttons",
+    "bee-block-ads": "../../ads/src/ads",
+    "bee-block-editor": "../../editor/src/editor",
+    "bee-block-pan": "../../pan/src/pan",
+    "bee-block-notice": "../../notice/src/notice",
+    "bee-block-toptop": "../../toptop/src/toptop",
+    "bee-block-countdown": "../../countdown/src/countdown",
+    "bee-block-beecode": "../../beecode/src/beecode",
+    "bee-block-video": "../../video/src/video",
+    "bee-block-radio": "../../radio/src/radio",
+    "bee-block-list": "../../list/src/list",
+    "bee-block-goods": "../../goods/src/goods",
+    "bee-block-form": "../../form/src/form",
+    "bee-block-total": "../../total/src/total"
+  }
+}

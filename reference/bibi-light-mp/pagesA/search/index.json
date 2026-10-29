@@ -1,0 +1,17 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "搜索页",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-navbar": "../../components/module/navbar/src/navbar",
+    "bee-icon": "../../components/module/icon/src/icon",
+    "bee-button": "../../components/module/button/src/button",
+    "bee-input": "../../components/module/input/src/input",
+    "bee-custom-content-page": "../../components/pages/content-page/src/content-page",
+    "bee-list-item": "../../components/module/list/src/list-item",
+    "bee-tag": "../../components/module/tag/src/tag",
+    "bee-block-base": "../../components/blocks/base/src/base",
+    "bee-custom-content-one": "../../components/pages/content-one/src/content-one",
+    "bee-custom-page": "../../components/pages/page/src/page"
+  }
+}

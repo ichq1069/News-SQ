@@ -1,0 +1,8 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-list-item": "../../../module/list/src/list-item",
+    "bee-block-menuclick": "../../menuclick/src/menuclick"
+  }
+}

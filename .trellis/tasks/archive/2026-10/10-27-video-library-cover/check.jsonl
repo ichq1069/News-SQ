@@ -1,3 +1,0 @@
-{"file": ".trellis/spec/xhs-frontend/frontend/index.md", "reason": "前端验收与类型检查入口"}
-{"file": ".trellis/spec/xhs-backend/backend/index.md", "reason": "后端回归测试入口"}
-{"file": ".trellis/spec/guides/index.md", "reason": "通用回归与边界检查"}

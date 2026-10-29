@@ -1,0 +1,10 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "积分任务",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-navbar": "../../components/module/navbar/src/navbar",
+    "bee-custom-page-sign": "../../components/pages/page-sign/src/page-sign",
+    "bee-custom-page": "../../components/pages/page/src/page"
+  }
+}

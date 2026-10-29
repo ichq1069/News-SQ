@@ -1,3 +1,0 @@
-{"file": ".trellis/spec/xhs-backend/backend/index.md", "reason": "后端分层、微信模块与质量检查入口"}
-{"file": ".trellis/spec/xhs-backend/backend/guidelines.md", "reason": "FastAPI/SQLAlchemy、微信模块与测试约定"}
-{"file": ".trellis/spec/guides/index.md", "reason": "跨层数据流与边界检查"}

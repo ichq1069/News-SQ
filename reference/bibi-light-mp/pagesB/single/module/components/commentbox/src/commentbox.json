@@ -1,0 +1,8 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-icon": "../../../../../../components/module/icon/src/icon",
+    "bee-popup": "../../../../../../components/module/popup/src/popup"
+  }
+}

@@ -1,6 +1,7 @@
 import express from 'express'
 import jwt from 'jsonwebtoken'
 import bcrypt from 'bcryptjs'
+import crypto from 'crypto'
 import mongoose from 'mongoose'
 import { User } from '../models/User.js'
 import { Album, AlbumVisit } from '../models/Album.js'
@@ -41,9 +42,20 @@ const recordUnlockFail = (key) => {
   }
 }
 
+// 服务账号调用：后台服务（如小程序代理）以共享密钥直连公开接口读取相册统计与手记
+const isServiceRequest = (req) => {
+  const expected = String(process.env.STB_SERVICE_TOKEN || '')
+  const provided = String(req.header('X-STB-Service-Token') || '')
+  if (!expected || !provided) return false
+  const a = Buffer.from(provided)
+  const b = Buffer.from(expected)
+  return a.length === b.length && crypto.timingSafeEqual(a, b)
+}
+
 // 相册访问授权：public 直通；restricted 走相册主/白名单/访问凭证；private 仅相册主
 // 管理员在后台需要预览任意相册，因此授予全量访问权限
 const authorizeAlbumAccess = async (album, req) => {
+  if (isServiceRequest(req)) return { ok: true }
   const accessToken = req.header('x-album-access-token')
   if (accessToken) {
     try {

@@ -1,0 +1,9 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-navbar": "../../../../../../components/module/navbar/src/navbar",
+    "bee-single-list": "../../list/src/list",
+    "bee-icon": "../../../../../../components/module/icon/src/icon"
+  }
+}

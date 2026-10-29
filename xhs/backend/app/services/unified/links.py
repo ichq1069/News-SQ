@@ -107,9 +107,9 @@ def _active_user(db: Session, user: Optional[UnifiedUser]) -> Optional[UnifiedUs
     return resolve_user(db, user.uid)[0]
 
 
-def _create_user(db: Session, *, last_seen_at: Optional[datetime]) -> UnifiedUser:
+def _create_user(db: Session, *, last_seen_at: Optional[datetime], source: str = "") -> UnifiedUser:
     for _ in range(_UID_RETRY):
-        uid = generate_uid()
+        uid = generate_uid(source)
         if db.scalar(select(UnifiedUser.id).where(UnifiedUser.uid == uid)) is None:
             break
     else:
@@ -265,7 +265,7 @@ def ensure_identity(
     elif channel_user is not None:
         user = channel_user
     else:
-        user = _create_user(db, last_seen_at=last_seen_at)
+        user = _create_user(db, last_seen_at=last_seen_at, source=source)
 
     if channel_user is not None and channel_user.id != user.id:
         merge_users(

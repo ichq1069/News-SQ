@@ -37,6 +37,125 @@ def _normalize_channel(channel: str) -> str:
     return value
 
 
+ACTION_TYPES = ("album", "group", "page", "points")
+
+
+def _normalize_action(action_type: str, config: dict[str, Any], binding_id: Any = None) -> tuple[str, dict[str, Any]]:
+    kind = (action_type or "album").strip()
+    if kind not in ACTION_TYPES:
+        raise WechatError(-1, "不支持的二维码动作")
+    data: dict[str, Any] = {}
+    if binding_id:
+        data["binding_id"] = int(binding_id)
+    if kind == "album":
+        pass
+    elif kind == "group":
+        try:
+            data["group_id"] = int(config.get("group_id") or 0)
+        except (TypeError, ValueError):
+            data["group_id"] = 0
+        if data["group_id"] <= 0:
+            raise WechatError(-1, "请选择要加入的用户组")
+    elif kind == "page":
+        page_key = str(config.get("page_key") or "").strip()
+        if not page_key:
+            raise WechatError(-1, "请填写要打开的小程序页面标识")
+        data["page_key"] = page_key[:32]
+    elif kind == "points":
+        try:
+            points = int(config.get("points") or 0)
+        except (TypeError, ValueError):
+            points = 0
+        if points <= 0 or points > 1000:
+            raise WechatError(-1, "积分需设置为 1-1000")
+        data["points"] = points
+        data["once"] = bool(config.get("once", True))
+    return kind, data
+
+
+def _mini_user_for_openid(db: Session, account: WechatAccount, openid: str) -> Optional[Any]:
+    from backend.app.models import WechatMiniUser, WechatUnionidBinding
+    from backend.app.services.wechat import album_links as link_service
+
+    openid_hash = link_service.hmac_hex(openid, "openid")
+    binding = db.scalar(
+        select(WechatUnionidBinding).where(
+            WechatUnionidBinding.account_id == account.id,
+            WechatUnionidBinding.openid_hash == openid_hash,
+        )
+    )
+    if binding is None or not binding.unionid_hash:
+        return None
+    return db.scalar(
+        select(WechatMiniUser).where(WechatMiniUser.unionid_hash == binding.unionid_hash)
+    )
+
+
+def _page_url_link(db: Session, page_key: str) -> str:
+    from backend.app.services.wechat import mini as mini_service
+    from backend.app.services.wechat import mini_client
+
+    path = "pages/index/index" if page_key == "home" else f"pages/diy/diy?pageKey={page_key}"
+    try:
+        payload = mini_client.post(
+            "/wxa/generate_urllink",
+            {"path": path, "query": "", "expire_type": 1, "expire_interval": 30},
+            account=mini_service.runtime_account(db),
+        )
+        return str(payload.get("url_link") or "")
+    except Exception:
+        return ""
+
+
+def _schedule_page_card(
+    account_id: int,
+    qrcode_id: int,
+    openid: str,
+    *,
+    runner=None,
+) -> None:
+    """后台发送小程序页面卡片，避免阻塞微信被动回复；失败时回落文本链接。"""
+
+    def job() -> None:
+        from backend.app.core.database import SessionLocal
+        from backend.app.services.wechat import album_reply, messages
+
+        db = SessionLocal()
+        try:
+            account = db.get(WechatAccount, account_id)
+            row = db.get(WechatQrcode, qrcode_id)
+            if account is None or row is None or not openid:
+                return
+            config = dict(row.action_config or {})
+            page_key = str(config.get("page_key") or "home")
+            ok, media_id = album_reply.send_page_card(
+                db,
+                account,
+                openid,
+                page_key,
+                media_id=str(config.get("thumb_media_id") or ""),
+            )
+            if ok:
+                if media_id and config.get("thumb_media_id") != media_id:
+                    row.action_config = {**config, "thumb_media_id": media_id}
+                    db.commit()
+                return
+            url = _page_url_link(db, page_key)
+            content = f"点击打开小程序页面：{url}" if url else "请进入小程序查看指定页面"
+            messages.send_text_reply(db, account, openid=openid, content=content)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"小程序页面卡片后台任务失败 qrcode={qrcode_id}: {exc}")
+        finally:
+            db.close()
+
+    if runner is not None:
+        runner(job)
+        return
+    import threading
+
+    threading.Thread(target=job, daemon=True, name=f"wechat-page-card-{qrcode_id}").start()
+
+
 def _detail(row: WechatQrcode, account: Optional[WechatAccount] = None) -> dict[str, Any]:
     return {
         "id": row.id,
@@ -51,6 +170,8 @@ def _detail(row: WechatQrcode, account: Optional[WechatAccount] = None) -> dict[
         "subscribe_reply": row.subscribe_reply,
         "scan_reply": row.scan_reply,
         "binding_id": row.binding_id,
+        "action_type": row.action_type or "album",
+        "action_config": row.action_config or {},
         "enabled": row.enabled,
         "scan_count": row.scan_count,
         "subscribe_count": row.subscribe_count,
@@ -98,8 +219,11 @@ def create_qrcode(
     subscribe_reply: str = "",
     scan_reply: str = "",
     binding_id: Optional[int] = None,
+    action_type: str = "album",
+    action_config: Optional[dict[str, Any]] = None,
 ) -> WechatQrcode:
     scene = _normalize_channel(channel)
+    action_type, config = _normalize_action(action_type, action_config or {}, binding_id)
     existing = db.scalar(
         select(WechatQrcode).where(
             WechatQrcode.account_id == account.id,
@@ -109,14 +233,16 @@ def create_qrcode(
     if existing is not None:
         raise WechatError(-1, "该渠道标识已存在，请换一个")
     binding = None
-    if binding_id is not None:
-        binding = db.get(WechatAlbumBinding, binding_id)
+    if config.get("binding_id"):
+        binding = db.get(WechatAlbumBinding, int(config["binding_id"]))
         if binding is None or binding.account_id != account.id:
             raise WechatError(-1, "绑定的相册不存在或不属于该公众号")
     ticket = _request_ticket(db, account, scene)
     row = WechatQrcode(
         account_id=account.id,
         binding_id=binding.id if binding else None,
+        action_type=action_type,
+        action_config=config,
         user_id=user.id,
         name=(name or scene).strip()[:64],
         channel=scene,
@@ -150,6 +276,8 @@ def update_qrcode(
     subscribe_reply: Optional[str] = None,
     scan_reply: Optional[str] = None,
     binding_id: Optional[int] = None,
+    action_type: Optional[str] = None,
+    action_config: Optional[dict[str, Any]] = None,
     enabled: Optional[bool] = None,
 ) -> WechatQrcode:
     if name is not None:
@@ -158,6 +286,16 @@ def update_qrcode(
         row.subscribe_reply = subscribe_reply.strip()
     if scan_reply is not None:
         row.scan_reply = scan_reply.strip()
+    if action_type is not None or action_config is not None:
+        target_type = action_type if action_type is not None else (row.action_type or "album")
+        merged = dict(row.action_config or {})
+        merged.update(action_config or {})
+        if binding_id is not None:
+            merged["binding_id"] = binding_id
+        target_type, config = _normalize_action(target_type, merged, merged.get("binding_id"))
+        row.action_type = target_type
+        row.action_config = config
+        binding_id = config.get("binding_id")
     if binding_id is not None:
         if binding_id:
             binding = db.get(WechatAlbumBinding, binding_id)
@@ -261,7 +399,10 @@ def handle_scan_event(
         source_message_id=message_id,
     )
     reply = row.subscribe_reply if normalized == "subscribe" else row.scan_reply
-    if row.binding_id and openid:
+    action = row.action_type or "album"
+    config = row.action_config or {}
+    schedule_page_card = False
+    if action == "album" and row.binding_id and openid:
         binding = db.get(WechatAlbumBinding, row.binding_id)
         if binding is not None and binding.account_id == account.id:
             try:
@@ -271,8 +412,52 @@ def handle_scan_event(
                 reply = f"{reply} 相册直达链接：{link}".strip()
             except Exception:
                 pass
+    elif action in ("group", "points") and openid:
+        from backend.app.models import WechatMiniUserGroup, WechatMiniUserGroupMember
+        from backend.app.services.wechat import mini_growth
+
+        user = _mini_user_for_openid(db, account, openid)
+        if user is None:
+            reply = f"{reply} 请先进入小程序登录并绑定微信后再扫码领取".strip()
+        elif action == "group":
+            group = db.get(WechatMiniUserGroup, int(config.get("group_id") or 0))
+            if group is not None:
+                exists = db.scalar(
+                    select(WechatMiniUserGroupMember.id).where(
+                        WechatMiniUserGroupMember.group_id == group.id,
+                        WechatMiniUserGroupMember.user_id == user.id,
+                    )
+                )
+                if exists is None:
+                    db.add(WechatMiniUserGroupMember(group_id=group.id, user_id=user.id))
+                reply = f"{reply} 已加入用户组「{group.name}」".strip()
+        elif action == "points":
+            points = int(config.get("points") or 0)
+            reason = f"扫码奖励 #{row.id}"
+            if bool(config.get("once", True)):
+                from backend.app.models import WechatMiniPointLog
+
+                already = db.scalar(
+                    select(WechatMiniPointLog.id).where(
+                        WechatMiniPointLog.user_id == user.id,
+                        WechatMiniPointLog.reason == reason,
+                    )
+                )
+                if already is not None:
+                    reply = f"{reply} 该渠道积分已领取".strip()
+                else:
+                    mini_growth.add_points(db, user.id, points, reason)
+                    reply = f"{reply} 已获得 {points} 积分".strip()
+            else:
+                mini_growth.add_points(db, user.id, points, reason)
+                reply = f"{reply} 已获得 {points} 积分".strip()
+    elif action == "page":
+        schedule_page_card = True
+        reply = f"{reply} 已发送小程序卡片".strip()
     account_id = account.id
     db.commit()
+    if schedule_page_card and openid:
+        _schedule_page_card(account_id, row.id, openid)
     if openid:
         try:
             from backend.app.services.unified import links as unified_links

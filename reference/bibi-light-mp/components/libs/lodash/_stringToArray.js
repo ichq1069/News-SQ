@@ -1,0 +1,1 @@
+"use strict";const r=require("./_asciiToArray.js"),i=require("./_hasUnicode.js"),e=require("./_unicodeToArray.js");exports.stringToArray=function(o){return i.hasUnicode(o)?e.unicodeToArray(o):r.asciiToArray(o)};

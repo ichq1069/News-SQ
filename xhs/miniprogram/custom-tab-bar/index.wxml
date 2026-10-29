@@ -1,0 +1,19 @@
+<view class="tab-bar theme-{{theme}}">
+  <view class="tab-pill">
+    <view
+      wx:for="{{list}}"
+      wx:key="pagePath"
+      class="tab-item {{selected === index ? 'tab-item-active' : ''}}"
+      data-index="{{index}}"
+      bindtap="onTap"
+      hover-class="tab-item-hover"
+      hover-stay-time="60"
+    >
+      <view class="tab-icon">
+        <view class="tab-icon-home" wx:if="{{index === 0}}"></view>
+        <view class="tab-icon-mine" wx:else></view>
+      </view>
+      <view class="tab-text">{{item.text}}</view>
+    </view>
+  </view>
+</view>

@@ -148,6 +148,24 @@ def _ensure_optional_columns(bind) -> None:
         if "unlock_open_mode" not in columns:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN unlock_open_mode VARCHAR(16) NOT NULL DEFAULT 'miniapp'"))
+        if "searchable" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN searchable TINYINT(1) NOT NULL DEFAULT 1"))
+        if "search_visible" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN search_visible TINYINT(1) NOT NULL DEFAULT 1"))
+        if "account_scope" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN account_scope VARCHAR(16) NOT NULL DEFAULT 'single'"))
+        if "entry_scenes" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN entry_scenes VARCHAR(255) NOT NULL DEFAULT ''"))
+        if "miniapp_reply" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN miniapp_reply TINYINT(1) NOT NULL DEFAULT 0"))
+        if "reply_thumb_media_id" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN reply_thumb_media_id VARCHAR(128) NOT NULL DEFAULT ''"))
 
     if "wechat_mini_pages" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_mini_pages")}
@@ -155,11 +173,27 @@ def _ensure_optional_columns(bind) -> None:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_mini_pages ADD COLUMN access_mode VARCHAR(16) NOT NULL DEFAULT 'public'"))
 
+    if "wechat_mini_uploads" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_mini_uploads")}
+        if "thumb" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_mini_uploads ADD COLUMN thumb VARCHAR(512) NOT NULL DEFAULT ''"))
+
     if "wechat_notifications" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_notifications")}
         if "source" not in columns:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_notifications ADD COLUMN source VARCHAR(16) NOT NULL DEFAULT 'manual'"))
+
+    if "wechat_mini_users" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_mini_users")}
+        with bind.begin() as conn:
+            if "nickname" not in columns:
+                conn.execute(text("ALTER TABLE wechat_mini_users ADD COLUMN nickname VARCHAR(64) NOT NULL DEFAULT ''"))
+            if "avatar_url" not in columns:
+                conn.execute(text("ALTER TABLE wechat_mini_users ADD COLUMN avatar_url VARCHAR(512) NOT NULL DEFAULT ''"))
+            if "is_reviewer" not in columns:
+                conn.execute(text("ALTER TABLE wechat_mini_users ADD COLUMN is_reviewer TINYINT(1) NOT NULL DEFAULT 0"))
 
     if "wechat_mini_nonces" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_mini_nonces")}

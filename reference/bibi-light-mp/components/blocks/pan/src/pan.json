@@ -1,0 +1,9 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-icon": "../../../module/icon/src/icon",
+    "bee-block-videoads": "../../videoads/src/videoads",
+    "mp-html": "../../../mp-html/mp-html"
+  }
+}

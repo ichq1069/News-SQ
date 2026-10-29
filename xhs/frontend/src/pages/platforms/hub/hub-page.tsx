@@ -262,14 +262,14 @@ function AssetCollection({
     setBatching(true);
     setBatchMsg(null);
     try {
-      const byNote = new Map<number, string[]>();
+      const byNote = new Map<number, number[]>();
       for (const a of targets) {
         const list = byNote.get(a.note_id) || [];
-        list.push(a.url || a.local_path);
+        list.push(a.id);
         byNote.set(a.note_id, list);
       }
       const r = await pushNotesToStb({
-        images: [...byNote].map(([noteId, urls]) => ({ note_id: noteId, urls })),
+        images: [...byNote].map(([noteId, assetIds]) => ({ note_id: noteId, urls: [], asset_ids: assetIds })),
         album_id: selectedAlbumId || "",
         album_name: albumLabel,
       });
@@ -521,7 +521,7 @@ export function HubPage() {
     setPushMsg(null);
     try {
       const r = await pushNotesToStb({
-        images: [{ note_id: activeAsset.note_id, urls: [link] }],
+        images: [{ note_id: activeAsset.note_id, urls: [], asset_ids: [activeAsset.id] }],
         album_id: selectedAlbumId || "",
         album_name: albumLabel,
       });

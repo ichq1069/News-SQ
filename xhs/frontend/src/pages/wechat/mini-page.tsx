@@ -1,5 +1,6 @@
 import {
   Alert,
+  Avatar,
   Button,
   Card,
   Col,
@@ -26,6 +27,7 @@ import {
 import {
   CloudUploadOutlined,
   LayoutOutlined,
+  TeamOutlined,
   PlusOutlined,
   CodeOutlined,
   QrcodeOutlined,
@@ -340,7 +342,27 @@ export function WechatMiniPage() {
         dataSource={users}
         pagination={false}
         columns={[
+          {
+            title: "头像",
+            dataIndex: "avatar",
+            width: 70,
+            render: (value: string, row) =>
+              value ? (
+                <Avatar src={value} size={32} />
+              ) : (
+                <Avatar size={32}>{(row.nickname || "微").slice(0, 1)}</Avatar>
+              ),
+          },
+          { title: "昵称", dataIndex: "nickname", width: 120, render: (value?: string) => value || <Text type="secondary">-</Text> },
+          { title: "备注", dataIndex: "remark", width: 120, render: (value?: string) => value || <Text type="secondary">-</Text> },
           { title: "用户", dataIndex: "subject", render: (value: string, row) => <Space direction="vertical" size={0}><Text strong>{value}</Text><Text type="secondary" style={{ fontSize: 12 }}>{row.unionid_bound ? "unionid 已绑定" : "仅小程序 openid"}</Text></Space> },
+          {
+            title: "OpenID",
+            dataIndex: "openid_masked",
+            width: 160,
+            render: (value?: string) =>
+              value ? <Text copyable={{ text: value }}>{value}</Text> : <Text type="secondary">-</Text>,
+          },
           { title: "公众号", dataIndex: "account_name", render: (value: string) => value || <Text type="secondary">-</Text> },
           { title: "登录次数", dataIndex: "login_count", width: 100 },
           { title: "解锁次数", dataIndex: "unlock_count", width: 100 },
@@ -457,6 +479,7 @@ export function WechatMiniPage() {
             </Paragraph>
           </div>
           <Button type="primary" icon={<LayoutOutlined />} onClick={() => navigate("/wechat/mini-pages")}>页面装修</Button>
+          <Button icon={<TeamOutlined />} onClick={() => navigate("/wechat/mini-growth")} style={{ marginLeft: 8 }}>用户组与积分</Button>
         </Space>
       </Card>
       <Tabs

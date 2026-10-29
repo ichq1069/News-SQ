@@ -1,0 +1,10 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "看广告任务",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-navbar": "../../components/module/navbar/src/navbar",
+    "bee-block-videoads": "../../components/blocks/videoads/src/videoads",
+    "bee-custom-page": "../../components/pages/page/src/page"
+  }
+}

@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/xhs-frontend/frontend/index.md", "reason": "前端页面、组件、API 与缩略图工具约定，修改视频库卡片前必读"}
-{"file": ".trellis/spec/xhs-frontend/frontend/guidelines.md", "reason": "前端编码、类型检查与视觉规范"}
-{"file": ".trellis/spec/xhs-backend/backend/index.md", "reason": "后端分层与质量检查入口"}
-{"file": ".trellis/spec/xhs-backend/backend/guidelines.md", "reason": "FastAPI/SQLAlchemy 约定与测试要求"}
-{"file": ".trellis/spec/guides/index.md", "reason": "通用兼容性与回归检查"}

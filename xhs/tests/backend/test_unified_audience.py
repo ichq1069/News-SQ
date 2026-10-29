@@ -474,3 +474,50 @@ def test_message_and_scan_events_carry_uid(db):
     events = {item["openid_masked"]: item for item in stats["events"]["items"]}
     assert events["known****"]["uid"] == user.uid
     assert events["unknown****"]["uid"] is None
+
+
+def test_attach_uids_uses_remark_name_first(db):
+    profile, _ = links.ensure_identity(
+        db, source=links.SOURCE_OFFICIAL, account_id=9, openid_hash="c" * 64, username="昵称"
+    )
+    links.set_display_name(db, uid=profile.uid, display_name="备注名", actor_user_id=None)
+    payload = {
+        "items": [
+            {
+                "display_name": "昵称",
+                "sources": [
+                    {"channel": "official", "account_id": 9, "openid_hash": "c" * 64}
+                ],
+            }
+        ]
+    }
+
+    result = audience_service.attach_uids_to_users(db, payload)
+
+    item = result["items"][0]
+    assert item["uid"] == profile.uid
+    assert item["remark"] == "备注名"
+    assert item["display_name"] == "备注名"
+
+
+def test_attach_uids_keeps_display_name_without_remark(db):
+    profile, _ = links.ensure_identity(
+        db, source=links.SOURCE_OFFICIAL, account_id=9, openid_hash="d" * 64, username="昵称"
+    )
+    payload = {
+        "items": [
+            {
+                "display_name": "昵称",
+                "sources": [
+                    {"channel": "official", "account_id": 9, "openid_hash": "d" * 64}
+                ],
+            }
+        ]
+    }
+
+    result = audience_service.attach_uids_to_users(db, payload)
+
+    item = result["items"][0]
+    assert item["uid"] == profile.uid
+    assert item["remark"] == ""
+    assert item["display_name"] == "昵称"

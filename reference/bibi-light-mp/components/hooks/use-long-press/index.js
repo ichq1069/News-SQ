@@ -1,0 +1,1 @@
+"use strict";exports.useLongPress=(e,r,s=250)=>{let l=null;const n=()=>{l&&(clearInterval(l),l=null)};return{handleLongPressEvent:(...t)=>{r.value?(e(...t),n(),l=setInterval((()=>{e(...t)}),s)):e(...t)},clearLongPressTimer:n}};

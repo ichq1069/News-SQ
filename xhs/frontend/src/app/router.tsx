@@ -71,6 +71,7 @@ import { WechatQrcodesPage } from "../pages/wechat/qrcodes-page";
 import { WechatQrcodeStatsPage } from "../pages/wechat/qrcode-stats-page";
 import { WechatMiniPage } from "../pages/wechat/mini-page";
 import { WechatMiniPageEditorPage } from "../pages/wechat/mini-page-editor-page";
+import { WechatMiniGrowthPage } from "../pages/wechat/mini-growth-page";
 import { WechatNotificationsPage } from "../pages/wechat/notifications-page";
 import { WechatUsersPage } from "../pages/wechat/users-page";
 import { WechatStatsPage } from "../pages/wechat/stats-page";
@@ -178,6 +179,7 @@ export function AppRouter() {
           <Route path="/wechat/accounts" element={<WechatAccountsPage />} />
           <Route path="/wechat/miniprogram" element={<WechatMiniPage />} />
           <Route path="/wechat/mini-pages" element={<WechatMiniPageEditorPage />} />
+          <Route path="/wechat/mini-growth" element={<WechatMiniGrowthPage />} />
           <Route path="/wechat/qrcodes" element={<WechatQrcodesPage />} />
           <Route path="/wechat/qrcodes/:qrcodeId/stats" element={<WechatQrcodeStatsPage />} />
           <Route path="/wechat/bindings" element={<WechatBindingsPage />} />

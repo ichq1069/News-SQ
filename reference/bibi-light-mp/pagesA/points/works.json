@@ -1,0 +1,10 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "积分兑换的",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-navbar": "../../components/module/navbar/src/navbar",
+    "bee-custom-page-work": "../../components/pages/page-work/src/page-work",
+    "bee-custom-page": "../../components/pages/page/src/page"
+  }
+}

@@ -1,0 +1,1 @@
+"use strict";const e=require("./_baseFindIndex.js"),s=require("./_baseIsNan.js"),n=require("./_strictIndexOf.js");exports.baseIndexOf=function(r,t,i){return t==t?n.strictIndexOf(r,t,i):e.baseFindIndex(r,s.baseIsNaN,i)};

@@ -1,0 +1,1 @@
+"use strict";const e=require("./is-object-like.js"),o=require("./_objectToString.js");exports.isBoolean=function(t){return!0===t||!1===t||e.isObjectLike(t)&&"[object Boolean]"==o.objectToString.call(t)};

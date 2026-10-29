@@ -164,7 +164,12 @@ def create_app() -> FastAPI:
                     and not path.startswith("/api")
                     and "." not in path.split("/")[-1]
                 ):
-                    return FileResponse(str(frontend_dist / "index.html"))
+                    response = FileResponse(str(frontend_dist / "index.html"))
+                # 带内容哈希的静态资源长缓存，HTML 保持协商缓存，降低回源与重新下载。
+                if path.startswith("/assets/"):
+                    response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                elif response.headers.get("content-type", "").startswith("text/html"):
+                    response.headers["Cache-Control"] = "no-cache"
                 return response
 
             app.mount("/", StaticFiles(directory=str(frontend_dist), html=True), name="frontend")

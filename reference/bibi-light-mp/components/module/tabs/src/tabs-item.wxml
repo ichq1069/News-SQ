@@ -1,0 +1,1 @@
+<view id="{{f}}" class="{{['data-v-215840ea', g]}}" style="{{h}}" catchtap="{{i}}"><block wx:if="{{$slots.d}}"><slot></slot></block><block wx:else><view class="{{['data-v-215840ea', e]}}"><view class="{{['data-v-215840ea', d]}}"><tn-badge wx:if="{{a}}" class="data-v-215840ea" u-i="215840ea-0" bind:__l="__l" u-p="{{b}}"/> {{c}}</view></view></block></view>

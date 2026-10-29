@@ -1,0 +1,1 @@
+"use strict";const e=require("../../../common/vendor.js");exports.useOrderedChildren=()=>{const r={},d=e.shallowRef([]);return{children:d,addChild:e=>{r[e.uid]=e,d.value.push(e)},removeChild:e=>{delete r[e],d.value=d.value.filter((r=>r.uid!==e))}}};

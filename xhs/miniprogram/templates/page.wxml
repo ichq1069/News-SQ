@@ -1,132 +1,52 @@
-<view class="diy-page" style="background: {{theme.background}};">
-  <view wx:if="{{loading}}" class="muted" style="padding: 48rpx;">加载中...</view>
+<import src="/templates/diy-blocks.wxml" />
+<view
+  class="diy-page"
+  style="background: {{theme.background}}; --bg: {{theme.background}}; --surface: {{theme.card}}; --surface-2: {{theme.card}}; --ink: {{theme.ink}}; --ink-2: {{theme.text}}; --muted: {{theme.muted}}; --line: {{theme.line}}; --accent: {{theme.primary}}; --primary: {{theme.primary}};"
+>
+  <view class="diy-nav" style="padding-top: {{statusBarHeight}}px;">
+    <view class="diy-nav-bar">
+      <view wx:if="{{showBack}}" class="diy-nav-back" bindtap="goBack">‹</view>
+      <view class="diy-nav-title">{{pageTitle}}</view>
+    </view>
+  </view>
+  <view style="height: {{navTotalHeight}}px;"></view>
 
-  <view wx:elif="{{forbidden}}" class="card">
-    <view class="error">{{forbiddenMessage}}</view>
-    <view class="muted" style="margin-top: 12rpx;">如需访问，请联系管理员为你的微信账号开通权限。</view>
-    <button class="button-primary" style="margin-top: 20rpx;" bindtap="load">重新检查</button>
+  <view wx:if="{{loading}}" class="loading-block">
+    <view class="loading-spinner"></view>
+    <view>加载中</view>
   </view>
 
-  <view wx:elif="{{error}}" class="card">
-    <view class="error">{{error}}</view>
-    <button class="button-primary" bindtap="load">重试</button>
+  <view wx:elif="{{forbidden}}" class="state-block">
+    <view class="state-icon">🔒</view>
+    <view class="state-title">需要授权</view>
+    <view class="state-desc">{{forbiddenMessage}}</view>
+    <block wx:if="{{accessMode == 'key'}}">
+      <input
+        class="access-code-input"
+        type="text"
+        password
+        value="{{accessCodeInput}}"
+        placeholder="请输入访问密钥"
+        bindinput="onAccessCodeInput"
+      />
+      <button class="btn-primary" loading="{{unlockBusy}}" bindtap="submitAccessCode">验证并进入</button>
+    </block>
+    <block wx:else>
+      <view class="state-desc">如需访问，请联系管理员为你的微信账号开通权限。</view>
+      <button class="btn-primary" bindtap="load">重新检查</button>
+    </block>
+  </view>
+
+  <view wx:elif="{{error}}" class="state-block">
+    <view class="state-icon">⚠️</view>
+    <view class="state-title">页面加载失败</view>
+    <view class="state-desc">{{error}}</view>
+    <button class="btn-primary" bindtap="load">重试</button>
   </view>
 
   <block wx:else>
-    <view wx:if="{{subscribeTemplates.length && !notifyEnabled && !hasSubscribeBlock}}" class="card">
-      <view style="font-size: 30rpx;">开启通知提醒</view>
-      <view class="muted" style="margin-top: 8rpx;">相册更新与访问提醒可第一时间收到；每接收一条通知后需重新开启</view>
-      <button class="button-primary" style="margin-top: 20rpx;" loading="{{notifyBusy}}" bindtap="enableNotify">开启</button>
-    </view>
-
     <block wx:for="{{components}}" wx:key="id">
-      <view wx:if="{{item.type == 'banner'}}" style="{{item.wrapStyle}}">
-        <swiper
-          style="{{item.swiperStyle}}"
-          autoplay="{{item.autoplay}}"
-          interval="{{item.interval}}"
-          circular="{{item.circular}}"
-          indicator-dots="{{item.indicatorDots}}"
-        >
-          <swiper-item wx:for="{{item.images}}" wx:for-item="image" wx:key="url">
-            <image
-              src="{{image.url}}"
-              mode="aspectFill"
-              style="{{item.imageStyle}}"
-              data-link="{{image.link}}"
-              bindtap="handleLink"
-            />
-          </swiper-item>
-        </swiper>
-      </view>
-
-      <view wx:elif="{{item.type == 'image'}}" style="{{item.wrapStyle}}">
-        <image
-          src="{{item.src}}"
-          mode="{{item.mode}}"
-          style="{{item.imageStyle}}"
-          data-link="{{item.link}}"
-          bindtap="handleLink"
-        />
-      </view>
-
-      <view wx:elif="{{item.type == 'text'}}" style="{{item.wrapStyle}}">
-        <view style="{{item.textStyle}}">{{item.content}}</view>
-      </view>
-
-      <view wx:elif="{{item.type == 'notice'}}" style="{{item.wrapStyle}}">
-        <view style="{{item.textStyle}}">{{item.text}}</view>
-      </view>
-
-      <view wx:elif="{{item.type == 'button'}}" style="{{item.wrapStyle}}">
-        <button style="{{item.buttonStyle}}" data-link="{{item.link}}" bindtap="handleLink">{{item.text}}</button>
-      </view>
-
-      <block wx:elif="{{item.type == 'albums'}}">
-        <view wx:if="{{item.title}}" style="{{item.titleStyle}}">{{item.title}}</view>
-        <view wx:if="{{albums.length === 0}}" class="card">
-          <view class="muted">暂无可访问的相册</view>
-        </view>
-        <view
-          wx:for="{{albums}}"
-          wx:for-item="album"
-          wx:key="id"
-          class="card"
-          data-item="{{album}}"
-          bindtap="handleTap"
-        >
-          <view style="font-size: 32rpx;">{{album.album_name || '未命名相册'}}</view>
-          <view class="muted" style="margin-top: 8rpx;">
-            {{album.account_name}} · {{album.unlocked ? '今日已解锁' : '观看广告解锁'}}
-          </view>
-          <view class="muted" style="margin-top: 16rpx;">
-            {{album.unlocked ? '点击打开相册' : '点击进入解锁页'}}
-          </view>
-        </view>
-      </block>
-
-      <view wx:elif="{{item.type == 'grid'}}" style="{{item.wrapStyle}}">
-        <view style="display: flex; flex-wrap: wrap;">
-          <view wx:for="{{item.images}}" wx:for-item="image" wx:key="url" style="{{item.cellStyle}}">
-            <image
-              src="{{image.url}}"
-              mode="aspectFill"
-              style="{{item.imageStyle}}"
-              data-link="{{image.link}}"
-              bindtap="handleLink"
-            />
-          </view>
-        </view>
-      </view>
-
-      <view wx:elif="{{item.type == 'divider'}}" style="{{item.wrapStyle}}">
-        <view style="{{item.lineStyle}}"></view>
-      </view>
-
-      <view wx:elif="{{item.type == 'spacer'}}" style="{{item.spacerStyle}}"></view>
-
-      <view wx:elif="{{item.type == 'video'}}" style="{{item.wrapStyle}}">
-        <video src="{{item.src}}" poster="{{item.poster}}" style="{{item.videoStyle}}" object-fit="cover" controls></video>
-      </view>
-
-      <view wx:elif="{{item.type == 'ad'}}" style="{{item.wrapStyle}}">
-        <ad
-          unit-id="{{item.unitId}}"
-          ad-type="{{item.adType}}"
-          ad-theme="{{item.adTheme}}"
-          ad-intervals="{{item.adIntervals}}"
-        ></ad>
-      </view>
-
-      <view wx:elif="{{item.type == 'rich_text'}}" style="{{item.wrapStyle}}">
-        <rich-text nodes="{{item.html}}"></rich-text>
-      </view>
-
-      <view wx:elif="{{item.type == 'subscribe'}}" style="{{item.wrapStyle}}">
-        <view style="{{item.titleStyle}}">{{item.title}}</view>
-        <view style="{{item.descStyle}}">{{item.description}}</view>
-        <button style="{{item.buttonStyle}}" data-templates="{{item.templatesCsv}}" bindtap="enableNotifyBlock">{{item.buttonText}}</button>
-      </view>
+      <template is="diyBlock" data="{{item: item}}" />
     </block>
   </block>
 </view>

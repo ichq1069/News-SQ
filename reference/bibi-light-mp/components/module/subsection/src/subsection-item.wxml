@@ -1,0 +1,1 @@
+<view id="{{b}}" class="{{['data-v-dd957d63', c]}}" style="{{d}}" catchtap="{{e}}"><block wx:if="{{$slots.d}}"><slot></slot></block><block wx:else>{{a}}</block></view>

@@ -1,0 +1,76 @@
+<view class="review-page {{themeClass}}">
+  <view class="page-head">
+    <view class="page-title">审核</view>
+    <view class="head-meta">{{pending}} 张待审核</view>
+  </view>
+
+  <view class="panel">
+    <view class="section-head">
+      <view class="section-title">我的上传</view>
+      <button class="link-action" bindtap="loadMine">刷新</button>
+    </view>
+
+    <view wx:if="{{loading}}" class="panel-note">加载中</view>
+    <view wx:elif="{{error}}" class="panel-note">{{error}}</view>
+    <view wx:elif="{{!items.length}}" class="panel-note">暂无上传记录，去上传页选择图片。</view>
+    <view wx:else class="upload-list">
+      <view wx:for="{{items}}" wx:key="key" class="upload-item">
+        <image
+          wx:if="{{item.thumb}}"
+          class="upload-thumb"
+          src="{{item.thumb}}"
+          mode="aspectFill"
+          data-url="{{item.thumb}}"
+          bindtap="previewMine"
+        />
+        <view class="upload-main">
+          <view class="upload-name">{{item.filename}}</view>
+          <view class="upload-meta">{{item.album_name}} · {{item.created_text}}</view>
+          <view wx:if="{{item.reason}}" class="upload-reason">原因 · {{item.reason}}</view>
+          <view wx:if="{{item.thumb}}" class="upload-preview" data-url="{{item.thumb}}" bindtap="previewMine">查看大图</view>
+        </view>
+        <view class="status-tag status-{{item.status}}">{{item.statusText}}</view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{admin}}" class="panel">
+    <view class="section-head">
+      <view class="section-title">审核队列</view>
+      <view class="section-actions">
+        <text class="head-count">{{adminTotal}} 条</text>
+        <button class="link-action" bindtap="loadAdmin">刷新</button>
+      </view>
+    </view>
+    <view class="panel-note">管理员可在此审核用户提交的图片</view>
+    <view wx:if="{{adminError}}" class="panel-note error">{{adminError}}</view>
+
+    <view class="tabs">
+      <view class="tab {{adminStatus == 'pending' ? 'active' : ''}}" data-status="pending" bindtap="switchAdminStatus">待审核</view>
+      <view class="tab {{adminStatus == 'approved' ? 'active' : ''}}" data-status="approved" bindtap="switchAdminStatus">已通过</view>
+      <view class="tab {{adminStatus == 'rejected' ? 'active' : ''}}" data-status="rejected" bindtap="switchAdminStatus">已拒绝</view>
+    </view>
+
+    <view wx:if="{{adminLoading && !adminItems.length}}" class="panel-note">加载中</view>
+    <view wx:elif="{{!adminItems.length}}" class="panel-note">当前没有{{adminStatus === 'pending' ? '待审核' : '符合条件'}}的记录。</view>
+    <view wx:else class="admin-list">
+      <view wx:for="{{adminItems}}" wx:key="key" class="admin-item">
+        <image
+          class="admin-thumb"
+          src="{{item.thumb || item.url}}"
+          mode="aspectFill"
+          data-url="{{item.url || item.thumb}}"
+          bindtap="previewAdmin"
+        />
+        <view class="admin-main">
+          <view class="upload-name">{{item.name || item.image_id}}</view>
+          <view class="upload-meta">{{item.album_name || item.album_id}}</view>
+          <view wx:if="{{adminStatus == 'pending'}}" class="admin-actions">
+            <button class="link-action accent" disabled="{{busyKey === item.key}}" data-item="{{item}}" bindtap="approve">{{busyKey === item.key ? '处理中' : '通过'}}</button>
+            <button class="link-action danger" disabled="{{busyKey === item.key}}" data-item="{{item}}" bindtap="reject">拒绝</button>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
+</view>

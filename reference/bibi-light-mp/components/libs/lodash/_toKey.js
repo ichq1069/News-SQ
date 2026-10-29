@@ -1,0 +1,1 @@
+"use strict";const o=require("../../../common/vendor.js"),r=require("./_common.js");exports.toKey=function(e){if("string"==typeof e||o.isSymbol(e))return e;const t=`${e}`;return"0"==t&&1/e==-r.INFINITY?"-0":t};

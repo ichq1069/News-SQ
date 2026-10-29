@@ -1,0 +1,1 @@
+<view id="{{a}}" style="{{b}}"><slot></slot></view>

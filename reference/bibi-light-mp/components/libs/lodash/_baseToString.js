@@ -1,0 +1,1 @@
+"use strict";const o=require("../../../common/vendor.js"),r=require("./_common.js"),t=Symbol?Symbol.prototype:void 0,e=t?t.toString:void 0;exports.baseToString=function(t){if("string"==typeof t)return t;if(o.isSymbol(t))return e?e.call(t):"";const n=`${t}`;return"0"==n&&1/t==-r.INFINITY?"-0":n};

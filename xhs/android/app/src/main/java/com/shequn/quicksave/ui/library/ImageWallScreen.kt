@@ -95,7 +95,13 @@ private val wallPlatforms = listOf(
 )
 
 @Composable
-fun ImageWallRoute(container: AppContainer, onBack: () -> Unit, onOpenNote: (Long) -> Unit) {
+fun ImageWallRoute(
+    container: AppContainer,
+    onBack: () -> Unit,
+    onOpenNote: (Long) -> Unit,
+    onOpenProcess: (Long) -> Unit,
+    onOpenTidy: () -> Unit,
+) {
     val viewModel: ImageWallViewModel = viewModel(
         factory = containerFactory<ImageWallViewModel>(container) { ImageWallViewModel(it.repository, it.stbPreferences) },
     )
@@ -104,14 +110,18 @@ fun ImageWallRoute(container: AppContainer, onBack: () -> Unit, onOpenNote: (Lon
         state = state,
         onBack = onBack,
         onOpenNote = onOpenNote,
+        onOpenProcess = onOpenProcess,
+        onOpenTidy = onOpenTidy,
         onPlatformChange = viewModel::togglePlatform,
         onCloudChange = viewModel::setCloudMarked,
         onTelegramChange = viewModel::setTelegramSynced,
         onStbChange = viewModel::setStbPushed,
         onMediaChange = viewModel::setMedia,
-        onToggleNote = viewModel::toggleNoteSelection,
+        onToggleSelected = viewModel::toggleSelected,
+        onSelectNote = viewModel::selectNote,
         onClearSelection = viewModel::clearSelection,
         onAddToVault = viewModel::addToVault,
+        onAddSelectedToVault = viewModel::addSelectedToVault,
         onDeleteSelected = viewModel::deleteAssets,
         onPushSelected = viewModel::pushAssets,
         onLoadAlbums = viewModel::loadAlbums,
@@ -130,14 +140,18 @@ private fun ImageWallScreen(
     state: ImageWallUiState,
     onBack: () -> Unit,
     onOpenNote: (Long) -> Unit,
+    onOpenProcess: (Long) -> Unit,
+    onOpenTidy: () -> Unit,
     onPlatformChange: (String?) -> Unit,
     onCloudChange: (Boolean?) -> Unit,
     onTelegramChange: (Boolean?) -> Unit,
     onStbChange: (Boolean?) -> Unit,
     onMediaChange: (String?) -> Unit,
-    onToggleNote: (Long, Set<Long>) -> Unit,
+    onToggleSelected: (Long) -> Unit,
+    onSelectNote: (Long, Set<Long>) -> Unit,
     onClearSelection: () -> Unit,
     onAddToVault: (Long) -> Unit,
+    onAddSelectedToVault: () -> Unit,
     onDeleteSelected: (Set<Long>) -> Unit,
     onPushSelected: (Set<Long>, String, String) -> Unit,
     onLoadAlbums: () -> Unit,
@@ -206,6 +220,9 @@ private fun ImageWallScreen(
                     }
                 },
                 actions = {
+                    TextButton(onClick = onOpenTidy) {
+                        Text("整理", style = MaterialTheme.typography.labelLarge, color = AccentMint)
+                    }
                     Text(
                         text = "共 ${state.total} 张",
                         style = MaterialTheme.typography.labelSmall,
@@ -277,6 +294,10 @@ private fun ImageWallScreen(
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(
+                        onClick = onAddSelectedToVault,
+                        enabled = !state.busy,
+                    ) { Text("私密库", color = PrimaryBlue) }
+                    TextButton(
                         onClick = {
                             onRefreshDefaultAlbum()
                             pushIds = state.selected
@@ -319,17 +340,7 @@ private fun ImageWallScreen(
                                 selected = asset.id in state.selected,
                                 selectionMode = state.selectionMode,
                                 square = true,
-                                onClick = {
-                                    if (state.selectionMode) {
-                                        val noteIds = state.items
-                                            .filter { it.noteDbId == asset.noteDbId }
-                                            .map { it.id }
-                                            .toSet()
-                                        onToggleNote(asset.id, noteIds)
-                                    } else {
-                                        onOpenNote(asset.noteDbId)
-                                    }
-                                },
+                                onClick = { onToggleSelected(asset.id) },
                                 onLongClick = { actionAsset = asset },
                             )
                         }
@@ -354,17 +365,7 @@ private fun ImageWallScreen(
                                 asset = asset,
                                 selected = asset.id in state.selected,
                                 selectionMode = state.selectionMode,
-                                onClick = {
-                                    if (state.selectionMode) {
-                                        val noteIds = state.items
-                                            .filter { it.noteDbId == asset.noteDbId }
-                                            .map { it.id }
-                                            .toSet()
-                                        onToggleNote(asset.id, noteIds)
-                                    } else {
-                                        onOpenNote(asset.noteDbId)
-                                    }
-                                },
+                                onClick = { onToggleSelected(asset.id) },
                                 onLongClick = { actionAsset = asset },
                             )
                         }
@@ -399,15 +400,30 @@ private fun ImageWallScreen(
                     )
                     TextButton(
                         onClick = {
+                            onOpenNote(asset.noteDbId)
+                            actionAsset = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("打开笔记", color = TextPrimary) }
+                    TextButton(
+                        onClick = {
                             val noteIds = state.items
                                 .filter { it.noteDbId == asset.noteDbId }
                                 .map { it.id }
                                 .toSet()
-                            onToggleNote(asset.id, noteIds)
+                            onSelectNote(asset.id, noteIds)
                             actionAsset = null
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("多选这篇笔记", color = TextPrimary) }
+                    TextButton(
+                        onClick = {
+                            val noteDbId = asset.noteDbId
+                            actionAsset = null
+                            onOpenProcess(noteDbId)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("快速处理这篇笔记", color = TextPrimary) }
                     TextButton(
                         onClick = {
                             onAddToVault(asset.id)

@@ -1,2 +1,8 @@
 <web-view wx:if="{{url}}" src="{{url}}"></web-view>
-<view wx:else class="card muted">链接无效</view>
+<view wx:else class="diy-page">
+  <view class="state-block">
+    <view class="state-icon">⚠️</view>
+    <view class="state-title">链接无效</view>
+    <view class="state-desc">请返回上一页重新打开。</view>
+  </view>
+</view>

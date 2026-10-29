@@ -353,3 +353,32 @@ def test_public_guide_hides_or_exposes_mini_button(client, monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["mini_link"] == "https://wxaurl.cn/demo"
+
+
+def test_binding_stats_by_album_route(admin_client, monkeypatch):
+    http, session = admin_client
+    account = _account(session)
+    binding = WechatAlbumBinding(
+        account_id=account.id,
+        album_id="670f0b6f0f0f0f0f0f0f0f0b",
+        album_name="统计相册",
+        keyword="统计",
+        link_mode="per_user_daily",
+        date_mode="before_today_keep",
+    )
+    session.add(binding)
+    session.commit()
+    session.refresh(binding)
+    links.issue_link(session, binding, openid="viewer-a")
+    links.issue_link(session, binding, openid="viewer-b")
+    monkeypatch.setattr(album_router.stb_client, "albums", lambda ids: {})
+
+    response = http.get("/api/wechat/album-bindings/stats/by-album")
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert len(items) == 1
+    assert items[0]["binding_id"] == binding.id
+    assert items[0]["album_name"] == "统计相册"
+    assert items[0]["issued"] == 2
+    assert items[0]["album_view_count"] is None

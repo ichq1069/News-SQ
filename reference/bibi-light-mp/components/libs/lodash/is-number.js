@@ -1,0 +1,1 @@
+"use strict";const e=require("./is-object-like.js"),t=require("./_objectToString.js");exports.isNumber=function(r){return"number"==typeof r||e.isObjectLike(r)&&"[object Number]"==t.objectToString.call(r)};

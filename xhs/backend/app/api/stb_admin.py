@@ -33,14 +33,26 @@ def _service_token() -> str:
     return token
 
 
-def _call(method: str, path: str, *, params: dict[str, Any] | None = None, json: Any = None) -> Any:
+def _call(
+    method: str,
+    path: str,
+    *,
+    params: dict[str, Any] | None = None,
+    json: Any = None,
+    headers: dict[str, str] | None = None,
+    service_token: bool = True,
+) -> Any:
+    merged: dict[str, str] = {}
+    if service_token:
+        merged["X-STB-Service-Token"] = _service_token()
+    merged.update(headers or {})
     try:
         response = requests.request(
             method,
             f"{_base_url()}{path}",
             params=params,
             json=json,
-            headers={"X-STB-Service-Token": _service_token()},
+            headers=merged,
             timeout=_TIMEOUT,
         )
     except requests.RequestException as exc:
@@ -52,6 +64,36 @@ def _call(method: str, path: str, *, params: dict[str, Any] | None = None, json:
     if response.status_code >= 400:
         detail = data.get("error") if isinstance(data, dict) else None
         raise HTTPException(status_code=response.status_code, detail=detail or "STB 请求失败")
+    return data
+
+
+def upload_album_image(
+    album_id: str,
+    *,
+    filename: str,
+    content: bytes,
+    content_type: str,
+    email: str,
+    client_ip: str = "",
+) -> Any:
+    headers = {"X-STB-Service-Token": _service_token()}
+    try:
+        response = requests.post(
+            f"{_base_url()}/api/images/albums/{album_id}/upload",
+            data={"albumId": album_id, "email": email, "ip": client_ip},
+            files={"image": (filename, content, content_type or "application/octet-stream")},
+            headers=headers,
+            timeout=120,
+        )
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail="STB 服务暂不可用") from exc
+    try:
+        data = response.json()
+    except ValueError:
+        data = {"error": response.text[:500]}
+    if response.status_code >= 400:
+        detail = data.get("error") if isinstance(data, dict) else None
+        raise HTTPException(status_code=response.status_code, detail=detail or "STB 上传失败")
     return data
 
 

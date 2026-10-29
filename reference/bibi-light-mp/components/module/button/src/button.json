@@ -1,0 +1,8 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "tn-icon": "../../icon/src/icon",
+    "tn-loading": "../../loading/src/loading"
+  }
+}

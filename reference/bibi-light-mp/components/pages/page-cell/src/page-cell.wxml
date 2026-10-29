@@ -1,0 +1,1 @@
+<view class="page-posts data-v-5cbb43d4"><bee-custom-content-page wx:if="{{d}}" u-r="contentPageRef" class="{{['page-item', 'r', 'data-v-5cbb43d4', b]}}" bindloadType="{{c}}" u-i="5cbb43d4-0" bind:__l="__l" u-p="{{d}}"/></view>

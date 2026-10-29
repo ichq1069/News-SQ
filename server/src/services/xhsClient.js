@@ -73,6 +73,33 @@ const xhsFetch = async (pathAndQuery, { method = 'POST', body, timeout = 15000, 
   return data
 }
 
+// 审核结果回传 XHS 小程序：STB 审核通过/拒绝后调用，失败由调用方记录日志
+export const notifyMiniReview = async ({ album_id, image_id, image_name, status, reason, uploader_email }) => {
+  if (!apiBase()) throw new Error('服务端未配置 XHS 服务地址（XHS_API_BASE）')
+  const token = (process.env.STB_SERVICE_TOKEN || '').trim()
+  if (!token) throw new Error('服务端未配置 STB_SERVICE_TOKEN')
+  let resp
+  try {
+    resp = await fetch(`${apiBase()}/api/wechat/mini/review-callback`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-STB-Service-Token': token
+      },
+      body: JSON.stringify({ album_id, image_id, image_name, status, reason, uploader_email }),
+      signal: AbortSignal.timeout(8000)
+    })
+  } catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+      throw new Error('XHS 审核回调超时')
+    }
+    throw new Error('无法连接 XHS 服务')
+  }
+  const data = await resp.json().catch(() => ({}))
+  if (!resp.ok) throw new Error(data.detail || `XHS 审核回调 HTTP ${resp.status}`)
+  return data
+}
+
 // 短链 expand：若为 xhslink.cn/xhslink.com 短链，先解析出真实 URL 再返回
 // 非短链原样返回。返回 { url, kind } 或抛错
 export const expandIfNeeded = async (url) => {

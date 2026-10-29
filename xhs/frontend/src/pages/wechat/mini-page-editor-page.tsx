@@ -1,10 +1,13 @@
 import {
   Alert,
+  Avatar,
   Button,
   Card,
+  Checkbox,
   Col,
   Drawer,
   Empty,
+  Image,
   Input,
   InputNumber,
   List,
@@ -21,9 +24,13 @@ import {
 import {
   ArrowLeftOutlined,
   CopyOutlined,
+  DownOutlined,
+  RightOutlined,
   DeleteOutlined,
   HolderOutlined,
+  HomeOutlined,
   PlusOutlined,
+  ZoomInOutlined,
   ReloadOutlined,
   SendOutlined,
   SaveOutlined,
@@ -31,6 +38,7 @@ import {
   MobileOutlined,
   PictureOutlined,
   UploadOutlined,
+  UserOutlined,
 } from "@ant-design/icons";
 import {
   DndContext,
@@ -47,7 +55,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -57,6 +65,7 @@ import {
   fetchWechatMiniPageAccess,
   fetchWechatMiniPages,
   fetchWechatMiniPageVersions,
+  fetchWechatMiniGroups,
   fetchWechatMiniAds,
   fetchWechatSubscribeTemplates,
   publishWechatMiniPage,
@@ -76,17 +85,24 @@ import type {
   WechatSubscribeTemplate,
 } from "../../types";
 import { MiniPageLinkField } from "../../components/wechat/mini-page-link-field";
+import { RichTextEditor } from "../../components/wechat/rich-text-editor";
+import { sanitizeRichHtml } from "../../lib/rich-text";
 import { MiniMediaPicker, type MiniMediaType } from "../../components/wechat/mini-media-picker";
 import {
   DEFAULT_MINI_THEME,
   MINI_BLOCK_LABELS,
+  MINI_SERVICE_ITEMS,
+  MINI_SERVICE_KEYS,
+  resolveMiniTheme,
   createMiniPageBlock,
+  newBlockId,
   ensureMiniPageDraft,
   type MiniPageBlock,
   type MiniPageBlockProps,
   type MiniPageBlockType,
   type MiniPageDraftConfig,
   type MiniPageImage,
+  type MiniNavItem,
 } from "../../components/wechat/mini-page-blocks";
 
 const { Title, Text, Paragraph } = Typography;
@@ -103,9 +119,89 @@ const PALETTE: { type: MiniPageBlockType; hint: string }[] = [
   { type: "spacer", hint: "留白间距" },
   { type: "video", hint: "视频播放" },
   { type: "ad", hint: "Banner / 格子" },
-  { type: "rich_text", hint: "HTML 内容" },
+  { type: "rich_text", hint: "可视化排版" },
   { type: "subscribe", hint: "一次订阅授权" },
+  { type: "services", hint: "我的页面同款" },
+  { type: "card", hint: "图片加说明" },
+  { type: "nav", hint: "入口聚合" },
+  { type: "search", hint: "相册搜索" },
+  { type: "profile", hint: "头像昵称" },
+  { type: "tabs", hint: "多标签切换" },
+  { type: "columns", hint: "左右分栏" },
 ];
+
+const CONTAINER_CHILD_TYPES: MiniPageBlockType[] = [
+  "banner",
+  "image",
+  "text",
+  "notice",
+  "button",
+  "albums",
+  "grid",
+  "divider",
+  "spacer",
+  "video",
+  "ad",
+  "rich_text",
+  "subscribe",
+  "services",
+  "card",
+  "nav",
+  "search",
+  "profile",
+];
+
+// Old drafts may still hold unsanitized rich_text.html; clean once before saving.
+function sanitizeDraftConfig(config: MiniPageDraftConfig): MiniPageDraftConfig {
+  return {
+    ...config,
+    components: config.components.map(sanitizeBlock),
+  };
+}
+
+function sanitizeBlock(block: MiniPageBlock): MiniPageBlock {
+  if (block.type === "rich_text") {
+    const html = sanitizeRichHtml(block.props.html || "");
+    if (html === (block.props.html || "")) return block;
+    return { ...block, props: { ...block.props, html } };
+  }
+  if (block.type === "tabs" && block.props.tabs) {
+    return {
+      ...block,
+      props: {
+        ...block.props,
+        tabs: block.props.tabs.map((tab) => ({ ...tab, components: tab.components.map(sanitizeBlock) })),
+      },
+    };
+  }
+  if (block.type === "columns" && block.props.panes) {
+    return {
+      ...block,
+      props: {
+        ...block.props,
+        panes: block.props.panes.map((pane) => ({ ...pane, components: pane.components.map(sanitizeBlock) })),
+      },
+    };
+  }
+  return block;
+}
+
+function cloneBlockWithNewIds(block: MiniPageBlock): MiniPageBlock {
+  const props: MiniPageBlockProps = { ...block.props };
+  if (block.type === "tabs" && block.props.tabs) {
+    props.tabs = block.props.tabs.map((tab) => ({
+      ...tab,
+      components: tab.components.map(cloneBlockWithNewIds),
+    }));
+  }
+  if (block.type === "columns" && block.props.panes) {
+    props.panes = block.props.panes.map((pane) => ({
+      ...pane,
+      components: pane.components.map(cloneBlockWithNewIds),
+    }));
+  }
+  return { ...block, id: newBlockId(), props };
+}
 
 function ColorField({
   label,
@@ -298,6 +394,23 @@ function MiniAdField({ value, onChange }: { value: string; onChange: (value: str
   );
 }
 
+function bindingAlbumOptions(bindings: WechatAlbumBinding[]): { value: string; label: string }[] {
+  const enabled = bindings.filter((binding) => binding.enabled && binding.album_id);
+  const nameCount = new Map<string, number>();
+  enabled.forEach((binding) => {
+    const name = binding.album_name || binding.album_id;
+    nameCount.set(name, (nameCount.get(name) || 0) + 1);
+  });
+  return enabled.map((binding) => {
+    const name = binding.album_name || binding.album_id;
+    const duplicate = (nameCount.get(name) || 0) > 1;
+    return {
+      value: String(binding.id),
+      label: duplicate ? `${name}（账号 ${binding.account_id}）` : name,
+    };
+  });
+}
+
 function ImageListEditor({
   images,
   onChange,
@@ -322,7 +435,14 @@ function ImageListEditor({
         <Row gutter={8} key={`${image.url}-${index}`} align="middle">
           <Col flex="72px">
             {image.url ? (
-              <img src={image.url} alt={`图片 ${index + 1}`} style={{ width: 64, height: 48, objectFit: "cover", borderRadius: 6, background: "#f5f5f5" }} />
+              <Image
+                src={image.url}
+                alt={`图片 ${index + 1}`}
+                width={64}
+                height={48}
+                style={{ objectFit: "cover", borderRadius: 6, background: "#f5f5f5" }}
+                preview={{ mask: <ZoomInOutlined /> }}
+              />
             ) : (
               <div style={{ width: 64, height: 48, borderRadius: 6, background: "#f5f5f5", display: "grid", placeItems: "center", color: "#bbb", fontSize: 11 }}>无预览</div>
             )}
@@ -359,6 +479,51 @@ function ImageListEditor({
   );
 }
 
+function NavItemsEditor({
+  items,
+  onChange,
+  bindings,
+  pages,
+}: {
+  items: MiniNavItem[];
+  onChange: (items: MiniNavItem[]) => void;
+  bindings: WechatAlbumBinding[];
+  pages: WechatMiniPageDoc[];
+}) {
+  const update = (index: number, patch: Partial<MiniNavItem>) => {
+    onChange(items.map((item, position) => (position === index ? { ...item, ...patch } : item)));
+  };
+  return (
+    <Space direction="vertical" size={8} style={{ width: "100%" }}>
+      {items.map((item, index) => (
+        <Row gutter={8} key={`${item.label}-${index}`} align="middle">
+          <Col flex="70px">
+            <Input value={item.icon} maxLength={4} placeholder="图标" onChange={(event) => update(index, { icon: event.target.value })} />
+          </Col>
+          <Col flex="130px">
+            <Input value={item.label} maxLength={8} placeholder="名称" onChange={(event) => update(index, { label: event.target.value })} />
+          </Col>
+          <Col flex="auto">
+            <MiniPageLinkField
+              compact
+              value={item.link}
+              bindings={bindings}
+              pages={pages}
+              onChange={(link) => update(index, { link })}
+            />
+          </Col>
+          <Col>
+            <Button danger size="small" icon={<DeleteOutlined />} onClick={() => onChange(items.filter((_, position) => position !== index))} />
+          </Col>
+        </Row>
+      ))}
+      <Button icon={<PlusOutlined />} disabled={items.length >= 8} onClick={() => onChange([...items, { icon: "•", label: "入口", link: "" }])}>
+        添加入口
+      </Button>
+    </Space>
+  );
+}
+
 function StackSubscribeEditor({
   props,
   templates,
@@ -372,7 +537,7 @@ function StackSubscribeEditor({
     .filter((item) => item.enabled && item.channel === "mini")
     .map((item) => ({
       value: item.template_id,
-      label: `${item.title || "订阅模板"} (${item.template_id.slice(0, 10)})`,
+      label: `${item.title || "订阅模板"} · ${item.template_id.slice(-6)}`,
     }));
   return (
     <Space direction="vertical" size={10} style={{ width: "100%" }}>
@@ -392,6 +557,218 @@ function StackSubscribeEditor({
   );
 }
 
+function NestedBlocksEditor({
+  blocks,
+  onChange,
+  bindings,
+  pages,
+  templates,
+  accountId,
+}: {
+  blocks: MiniPageBlock[];
+  onChange: (blocks: MiniPageBlock[]) => void;
+  bindings: WechatAlbumBinding[];
+  pages: WechatMiniPageDoc[];
+  templates: WechatSubscribeTemplate[];
+  accountId?: number;
+}) {
+  const dndId = useId();
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const update = (id: string, props: MiniPageBlockProps) => {
+    onChange(blocks.map((item) => (item.id === id ? { ...item, props } : item)));
+  };
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const oldIndex = blocks.findIndex((item) => item.id === active.id);
+    const newIndex = blocks.findIndex((item) => item.id === over.id);
+    if (oldIndex < 0 || newIndex < 0) return;
+    onChange(arrayMove(blocks, oldIndex, newIndex));
+  };
+  return (
+    <Space direction="vertical" size={8} style={{ width: "100%" }}>
+      {blocks.length ? (
+        <DndContext id={dndId} sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+          <SortableContext items={blocks.map((child) => child.id)} strategy={verticalListSortingStrategy}>
+            {blocks.map((child) => (
+              <SortableBlockCard
+                key={child.id}
+                block={child}
+                bindings={bindings}
+                pages={pages}
+                templates={templates}
+                accountId={accountId}
+                onChange={(props) => update(child.id, props)}
+                onRemove={() => onChange(blocks.filter((item) => item.id !== child.id))}
+                onDuplicate={() =>
+                  onChange([
+                    ...blocks,
+                    cloneBlockWithNewIds(child),
+                  ])
+                }
+              />
+            ))}
+          </SortableContext>
+        </DndContext>
+      ) : (
+        <Text type="secondary" style={{ fontSize: 12 }}>容器内还没有组件，从下方添加。</Text>
+      )}
+      <Select
+        style={{ width: 240 }}
+        value={null}
+        placeholder="添加组件到容器"
+        onChange={(value) => {
+          if (!value) return;
+          onChange([...blocks, createMiniPageBlock(value)]);
+        }}
+        options={CONTAINER_CHILD_TYPES.map((type) => ({ value: type, label: MINI_BLOCK_LABELS[type] }))}
+      />
+    </Space>
+  );
+}
+
+function TabsContainerEditor({
+  tabs,
+  onChange,
+  bindings,
+  pages,
+  templates,
+  accountId,
+}: {
+  tabs: NonNullable<MiniPageBlockProps["tabs"]>;
+  onChange: (tabs: NonNullable<MiniPageBlockProps["tabs"]>) => void;
+  bindings: WechatAlbumBinding[];
+  pages: WechatMiniPageDoc[];
+  templates: WechatSubscribeTemplate[];
+  accountId?: number;
+}) {
+  const patchTab = (index: number, patch: Partial<(typeof tabs)[number]>) => {
+    onChange(tabs.map((tab, tabIndex) => (tabIndex === index ? { ...tab, ...patch } : tab)));
+  };
+  return (
+    <Space direction="vertical" size={12} style={{ width: "100%" }}>
+      <Alert type="info" showIcon message="标签页最多 6 个标签，容器内可放常见内容组件，小程序端点击标签切换。" />
+      {tabs.map((tab, index) => (
+        <Card
+          key={index}
+          size="small"
+          title={`标签 ${index + 1}`}
+          extra={
+            <Button
+              size="small"
+              danger
+              icon={<DeleteOutlined />}
+              disabled={tabs.length <= 1}
+              onClick={() => onChange(tabs.filter((_, tabIndex) => tabIndex !== index))}
+            />
+          }
+        >
+          <Space direction="vertical" size={10} style={{ width: "100%" }}>
+            <Input
+              value={tab.label}
+              maxLength={16}
+              placeholder="标签名称"
+              onChange={(event) => patchTab(index, { label: event.target.value })}
+            />
+            <NestedBlocksEditor
+              blocks={tab.components}
+              onChange={(components) => patchTab(index, { components })}
+              bindings={bindings}
+              pages={pages}
+              templates={templates}
+              accountId={accountId}
+            />
+          </Space>
+        </Card>
+      ))}
+      <Button
+        icon={<PlusOutlined />}
+        disabled={tabs.length >= 6}
+        onClick={() => onChange([...tabs, { label: `标签${tabs.length + 1}`, components: [] }])}
+      >
+        新增标签
+      </Button>
+    </Space>
+  );
+}
+
+function ColumnsContainerEditor({
+  panes,
+  gap,
+  padding,
+  onChange,
+  onLayout,
+  bindings,
+  pages,
+  templates,
+  accountId,
+}: {
+  panes: NonNullable<MiniPageBlockProps["panes"]>;
+  gap?: number;
+  padding?: number;
+  onChange: (panes: NonNullable<MiniPageBlockProps["panes"]>) => void;
+  onLayout: (patch: MiniPageBlockProps) => void;
+  bindings: WechatAlbumBinding[];
+  pages: WechatMiniPageDoc[];
+  templates: WechatSubscribeTemplate[];
+  accountId?: number;
+}) {
+  const patchPane = (index: number, patch: Partial<(typeof panes)[number]>) => {
+    onChange(panes.map((pane, paneIndex) => (paneIndex === index ? { ...pane, ...patch } : pane)));
+  };
+  return (
+    <Space direction="vertical" size={12} style={{ width: "100%" }}>
+      <Alert type="info" showIcon message="分栏 2-4 栏，按宽度比例并排显示；窄屏建议左右各放一张图或一段文字。" />
+      <Space wrap>
+        <NumberField label="栏间距" value={gap ?? 16} onChange={(value) => onLayout({ gap: value })} suffix="rpx" max={64} />
+        <NumberField label="上下留白" value={padding ?? 16} onChange={(value) => onLayout({ padding: value })} suffix="rpx" max={120} />
+        <Button
+          icon={<PlusOutlined />}
+          disabled={panes.length >= 4}
+          onClick={() => onChange([...panes, { width: 100 / (panes.length + 1), components: [] }])}
+        >
+          新增分栏
+        </Button>
+      </Space>
+      {panes.map((pane, index) => (
+        <Card
+          key={index}
+          size="small"
+          title={`第 ${index + 1} 栏`}
+          extra={
+            <Space>
+              <InputNumber
+                size="small"
+                min={15}
+                max={85}
+                value={pane.width}
+                onChange={(value) => patchPane(index, { width: Number(value) || 15 })}
+                addonAfter="%"
+              />
+              <Button
+                size="small"
+                danger
+                icon={<DeleteOutlined />}
+                disabled={panes.length <= 2}
+                onClick={() => onChange(panes.filter((_, paneIndex) => paneIndex !== index))}
+              />
+            </Space>
+          }
+        >
+          <NestedBlocksEditor
+            blocks={pane.components}
+            onChange={(components) => patchPane(index, { components })}
+            bindings={bindings}
+            pages={pages}
+            templates={templates}
+            accountId={accountId}
+          />
+        </Card>
+      ))}
+    </Space>
+  );
+}
+
 function SortableBlockCard({
   block,
   onChange,
@@ -401,6 +778,8 @@ function SortableBlockCard({
   pages,
   templates,
   accountId,
+  focused,
+  hideHandle,
 }: {
   block: MiniPageBlock;
   onChange: (props: MiniPageBlockProps) => void;
@@ -410,34 +789,54 @@ function SortableBlockCard({
   pages: WechatMiniPageDoc[];
   templates: WechatSubscribeTemplate[];
   accountId?: number;
+  focused?: boolean;
+  hideHandle?: boolean;
 }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: block.id });
-  const style = {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: block.id,
+    disabled: !!hideHandle,
+  });
+  const style: CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
     opacity: isDragging ? 0.6 : 1,
+    borderRadius: 10,
+    outline: focused ? "2px solid #1878F3" : "2px solid transparent",
+    outlineOffset: 2,
   };
   const props = block.props;
   const images = props.images || [];
   const patch = (next: MiniPageBlockProps) => onChange({ ...props, ...next });
+  const [collapsed, setCollapsed] = useState(!hideHandle && block.type !== "tabs" && block.type !== "columns");
+  const summary = describeBlock(block);
 
   return (
-    <div ref={setNodeRef} style={style}>
+    <div ref={setNodeRef} style={style} id={`block-${block.id}`}>
       <Card
         size="small"
         title={
           <Space>
-            <Button type="text" size="small" icon={<HolderOutlined />} {...attributes} {...listeners} style={{ cursor: "grab" }} />
+            {hideHandle ? null : (
+              <Button type="text" size="small" icon={<HolderOutlined />} {...attributes} {...listeners} style={{ cursor: "grab" }} />
+            )}
             <Tag color="green">{MINI_BLOCK_LABELS[block.type]}</Tag>
+            {collapsed ? <Text type="secondary" style={{ fontSize: 12, maxWidth: 320 }} ellipsis>{summary}</Text> : null}
           </Space>
         }
         extra={
           <Space size={4}>
+            <Button
+              size="small"
+              type="text"
+              icon={collapsed ? <RightOutlined /> : <DownOutlined />}
+              onClick={() => setCollapsed((prev) => !prev)}
+            />
             <Button size="small" icon={<CopyOutlined />} onClick={onDuplicate} />
             <Button size="small" danger icon={<DeleteOutlined />} onClick={onRemove} />
           </Space>
         }
         style={{ marginBottom: 12 }}
+        styles={{ body: { display: collapsed ? "none" : undefined } }}
       >
         {block.type === "banner" ? (
           <Space direction="vertical" size={12} style={{ width: "100%" }}>
@@ -556,6 +955,20 @@ function SortableBlockCard({
             </Space>
             <NumberField label="标题字号" value={props.titleSize ?? 34} onChange={(value) => patch({ titleSize: value })} suffix="rpx" min={20} max={60} />
             <ColorField label="标题颜色" value={props.titleColor || DEFAULT_MINI_THEME.text} onChange={(value) => patch({ titleColor: value })} />
+            <Space direction="vertical" size={2} style={{ minWidth: 280 }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>展示相册（留空则展示全部可见相册）</Text>
+              <Select
+                mode="multiple"
+                allowClear
+                value={props.albumIds || []}
+                placeholder="全部可见相册"
+                optionFilterProp="label"
+                maxTagCount="responsive"
+                style={{ width: 320 }}
+                onChange={(value) => patch({ albumIds: value })}
+                options={bindingAlbumOptions(bindings)}
+              />
+            </Space>
           </Space>
         ) : null}
 
@@ -585,6 +998,69 @@ function SortableBlockCard({
 
         {block.type === "subscribe" ? (
           <StackSubscribeEditor props={props} templates={templates} patch={patch} />
+        ) : null}
+
+        {block.type === "services" ? (
+          <Space direction="vertical" size={10} style={{ width: "100%" }}>
+            <Space direction="vertical" size={2}>
+              <Text type="secondary" style={{ fontSize: 12 }}>标题</Text>
+              <Input value={props.title ?? "服务"} maxLength={16} onChange={(event) => patch({ title: event.target.value })} style={{ width: 240 }} />
+            </Space>
+            <Space direction="vertical" size={2}>
+              <Text type="secondary" style={{ fontSize: 12 }}>显示菜单（与小程序「我的」页面一致）</Text>
+              <Checkbox.Group
+                value={props.items || MINI_SERVICE_KEYS}
+                onChange={(value) => patch({ items: value as string[] })}
+                options={MINI_SERVICE_ITEMS.map((item) => ({ value: item.key, label: item.label }))}
+              />
+            </Space>
+          </Space>
+        ) : null}
+
+        {block.type === "card" ? (
+          <Space direction="vertical" size={10} style={{ width: "100%" }}>
+            <MiniAssetField value={props.url || ""} accountId={accountId} onChange={(url) => patch({ url })} />
+            <Input value={props.title || ""} placeholder="卡片标题" onChange={(event) => patch({ title: event.target.value })} />
+            <Input.TextArea rows={2} value={props.description || ""} placeholder="卡片说明" onChange={(event) => patch({ description: event.target.value })} />
+            <MiniPageLinkField value={props.link || ""} bindings={bindings} pages={pages} onChange={(link) => patch({ link })} />
+            <Space wrap>
+              <Input value={props.buttonText || ""} placeholder="按钮文字（留空不显示）" onChange={(event) => patch({ buttonText: event.target.value })} style={{ width: 240 }} />
+              <NumberField label="圆角" value={props.radius} onChange={(value) => patch({ radius: value })} suffix="rpx" max={80} />
+              <NumberField label="外边距" value={props.padding} onChange={(value) => patch({ padding: value })} suffix="rpx" max={120} />
+            </Space>
+          </Space>
+        ) : null}
+
+        {block.type === "nav" ? (
+          <Space direction="vertical" size={10} style={{ width: "100%" }}>
+            <Space wrap>
+              <Input value={props.title || ""} placeholder="标题，留空不显示" onChange={(event) => patch({ title: event.target.value })} style={{ width: 260 }} />
+              <NumberField label="每行列数" value={props.columns ?? 4} onChange={(value) => patch({ columns: value })} min={2} max={4} />
+            </Space>
+            <NavItemsEditor
+              items={props.navItems || []}
+              onChange={(navItems) => patch({ navItems })}
+              bindings={bindings}
+              pages={pages}
+            />
+          </Space>
+        ) : null}
+
+        {block.type === "search" ? (
+          <Space wrap>
+            <Input value={props.placeholder || ""} placeholder="输入框提示文字" onChange={(event) => patch({ placeholder: event.target.value })} style={{ width: 280 }} />
+            <Input value={props.buttonText || ""} placeholder="按钮文字" onChange={(event) => patch({ buttonText: event.target.value })} style={{ width: 160 }} />
+          </Space>
+        ) : null}
+
+        {block.type === "profile" ? (
+          <Space wrap>
+            <Input value={props.title || ""} placeholder="卡片标题，留空不显示" onChange={(event) => patch({ title: event.target.value })} style={{ width: 260 }} />
+            <Space direction="vertical" size={2}>
+              <Text type="secondary" style={{ fontSize: 12 }}>显示 UID</Text>
+              <Switch checked={props.showUid !== false} onChange={(checked) => patch({ showUid: checked })} />
+            </Space>
+          </Space>
         ) : null}
 
         {block.type === "video" ? (
@@ -636,7 +1112,7 @@ function SortableBlockCard({
 
         {block.type === "rich_text" ? (
           <Space direction="vertical" size={10} style={{ width: "100%" }}>
-            <Input.TextArea rows={8} value={props.html || ""} placeholder="输入 HTML，小程序 rich-text 支持基础标签" onChange={(event) => patch({ html: event.target.value })} />
+            <RichTextEditor value={props.html || ""} onChange={(html) => patch({ html })} />
             <Space wrap>
               <NumberField label="字号" value={props.size} onChange={(value) => patch({ size: value })} suffix="rpx" min={20} max={48} />
               <NumberField label="内边距" value={props.padding} onChange={(value) => patch({ padding: value })} suffix="rpx" max={120} />
@@ -644,54 +1120,369 @@ function SortableBlockCard({
             </Space>
           </Space>
         ) : null}
+
+        {block.type === "tabs" ? (
+          <TabsContainerEditor
+            tabs={props.tabs || []}
+            onChange={(tabs) => patch({ tabs })}
+            bindings={bindings}
+            pages={pages}
+            templates={templates}
+            accountId={accountId}
+          />
+        ) : null}
+
+        {block.type === "columns" ? (
+          <ColumnsContainerEditor
+            panes={props.panes || []}
+            gap={props.gap}
+            padding={props.padding}
+            onChange={(panes) => patch({ panes })}
+            onLayout={(next) => patch(next)}
+            bindings={bindings}
+            pages={pages}
+            templates={templates}
+            accountId={accountId}
+          />
+        ) : null}
       </Card>
     </div>
   );
+}
+
+function describeBlock(block: MiniPageBlock): string {
+  const props = block.props;
+  switch (block.type) {
+    case "banner":
+      return `${(props.images || []).length} 张轮播 · 高 ${props.height ?? 320}rpx`;
+    case "image":
+      return props.src ? `图片 · 高 ${props.height ?? 420}rpx` : "未选择图片";
+    case "rich_text":
+      return stripHtml(props.html || "").slice(0, 40) || "暂无内容";
+    case "albums":
+      return props.title ? `相册列表 · ${props.title}` : "相册列表";
+    case "grid":
+      return `宫格 ${(props.images || []).length} 张 · ${props.columns ?? 3} 列`;
+    case "button":
+      return props.text || "按钮";
+    case "video":
+      return props.src ? "视频" : "未选择视频";
+    case "divider":
+      return "分隔线";
+    case "spacer":
+      return `留白 ${props.height ?? 40}rpx`;
+    case "subscribe":
+      return props.title || "订阅消息";
+    case "services":
+      return `服务菜单 · ${(props.items || MINI_SERVICE_KEYS).length} 项`;
+    case "ad":
+      return `广告 · ${props.adType || "banner"}`;
+    case "card":
+      return props.title || "图文卡片";
+    case "nav":
+      return `图标导航 · ${(props.navItems || []).length} 项`;
+    case "search":
+      return `搜索框 · ${props.placeholder || "搜索相册"}`;
+    case "profile":
+      return props.title || "资料卡";
+    case "tabs":
+      return `标签页 · ${(props.tabs || []).length} 个标签`;
+    case "columns":
+      return `分栏 · ${(props.panes || []).length} 栏`;
+    default:
+      return "";
+  }
+}
+
+function stripHtml(html: string): string {
+  return html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 }
 
 function rpx(value: number): number {
   return Math.max(0, Math.round(value / 2));
 }
 
-function MiniPreview({ config }: { config: MiniPageDraftConfig }) {
-  const theme = { ...DEFAULT_MINI_THEME, ...(config.theme || {}) };
-  const hasSubscribeBlock = config.components.some((block) => block.type === "subscribe");
+const SANS = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif';
+
+function previewRadius(value?: number): number {
+  return Math.min(rpx(value ?? 0), 4);
+}
+
+type PreviewTab = "home" | "mine";
+
+function MiniPreview({
+  config,
+  bindings,
+  pageKey,
+  onSelectBlock,
+  selectedBlockId,
+}: {
+  config: MiniPageDraftConfig;
+  bindings: WechatAlbumBinding[];
+  pageKey?: string;
+  onSelectBlock?: (blockId: string) => void;
+  selectedBlockId?: string | null;
+}) {
+  const theme = resolveMiniTheme(config.theme);
+  const minePage = pageKey === "mine";
+  const [tab, setTab] = useState<PreviewTab>(minePage ? "mine" : "home");
+  const [previewUrl, setPreviewUrl] = useState("");
+
+  useEffect(() => {
+    setTab(minePage ? "mine" : "home");
+  }, [minePage]);
+
   return (
-    <div style={{ width: 375, margin: "0 auto", border: "10px solid #1f1f1f", borderRadius: 36, background: theme.background, color: theme.text, overflow: "hidden", boxShadow: "0 18px 48px rgba(0,0,0,0.28)" }}>
-      <div style={{ height: 24, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 18px", fontSize: 10, color: theme.text }}>
+    <div
+      style={{
+        width: 375,
+        margin: "0 auto",
+        border: "8px solid #141414",
+        borderRadius: 18,
+        background: theme.background,
+        color: theme.text,
+        overflow: "hidden",
+        boxShadow: "0 18px 48px rgba(20,20,20,0.18)",
+        display: "flex",
+        flexDirection: "column",
+      }}
+    >
+      <div style={{ height: 24, display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 18px", fontSize: 10, letterSpacing: 0.5, color: theme.muted }}>
         <span>9:41</span>
-        <span>●●●</span>
+        <span>···</span>
       </div>
-      <div style={{ height: 42, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, fontWeight: 600 }}>
-        {config.title || "相册"}
+      <div style={{ height: 44, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: SANS, fontSize: 15, fontWeight: 600, letterSpacing: 1, borderBottom: `1px solid ${theme.line}` }}>
+        {tab === "home" ? config.title || "相册" : "我的"}
       </div>
-      <div style={{ height: 600, overflowY: "auto", background: theme.background }}>
-        {hasSubscribeBlock ? null : (
-          <div style={{ margin: 12, padding: "10px 12px", borderRadius: 8, background: theme.card }}>
-            <div style={{ fontSize: 13 }}>开启通知提醒</div>
-            <div style={{ fontSize: 10, color: theme.muted, marginTop: 4 }}>相册更新与访问提醒可第一时间收到</div>
-            <div style={{ marginTop: 8, height: 28, borderRadius: 999, background: theme.primary, color: "#fff", display: "grid", placeItems: "center", fontSize: 12 }}>开启</div>
-          </div>
-        )}
-        {config.components.length ? (
-          config.components.map((block) => <PreviewBlock key={block.id} block={block} theme={theme} />)
+      <div style={{ height: 620, overflowY: "auto", background: theme.background }}>
+        {tab === "mine" ? (
+          <MinePreview
+            blocks={minePage ? config.components : []}
+            bindings={bindings}
+            theme={theme}
+          />
+        ) : config.components.length ? (
+          config.components.map((block) => (
+            <div
+              key={block.id}
+              onClick={() => onSelectBlock?.(block.id)}
+              style={{
+                cursor: "pointer",
+                outline: selectedBlockId === block.id ? `2px solid ${theme.primary}` : "2px solid transparent",
+                outlineOffset: -2,
+                transition: "outline-color 120ms ease",
+              }}
+            >
+              <PreviewBlock block={block} theme={theme} bindings={bindings} onPreview={setPreviewUrl} />
+            </div>
+          ))
         ) : (
-          <div style={{ margin: 12, padding: 24, borderRadius: 8, background: theme.card, color: theme.muted, fontSize: 12, textAlign: "center" }}>页面还没有组件</div>
+          <div style={{ padding: "40px 16px", color: theme.muted, fontSize: 12, letterSpacing: 1, textAlign: "center" }}>页面还没有组件</div>
         )}
+      </div>
+      {minePage ? null : <MiniPreviewTabBar active={tab} onChange={setTab} />}
+      <Modal
+        open={!!previewUrl}
+        footer={null}
+        onCancel={() => setPreviewUrl("")}
+        width="auto"
+        centered
+        styles={{ body: { padding: 0 } }}
+      >
+        {previewUrl ? (
+          <img src={previewUrl} alt="大图预览" style={{ display: "block", maxWidth: "74vw", maxHeight: "74vh", objectFit: "contain" }} />
+        ) : null}
+      </Modal>
+    </div>
+  );
+}
+
+function MiniPreviewTabBar({ active, onChange }: { active: PreviewTab; onChange: (tab: PreviewTab) => void }) {
+  const items: { key: PreviewTab; label: string; icon: ReactNode }[] = [
+    { key: "home", label: "首页", icon: <HomeOutlined /> },
+    { key: "mine", label: "我的", icon: <UserOutlined /> },
+  ];
+  return (
+    <div
+      style={{
+        display: "flex",
+        height: 52,
+        borderTop: "1px solid rgba(0,0,0,0.06)",
+        background: "rgba(255,255,255,0.94)",
+        backdropFilter: "blur(10px)",
+      }}
+    >
+      {items.map((item) => {
+        const on = active === item.key;
+        return (
+          <div
+            key={item.key}
+            onClick={() => onChange(item.key)}
+            style={{
+              flex: 1,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 3,
+              cursor: "pointer",
+              color: on ? "#1878F3" : "#9C9C9C",
+              fontSize: 10,
+              userSelect: "none",
+            }}
+          >
+            <span style={{ fontSize: 19, lineHeight: 1, transform: on ? "scale(1.08)" : "none", transition: "transform 120ms ease" }}>{item.icon}</span>
+            <span>{item.label}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function MinePreview({
+  blocks,
+  bindings,
+  theme,
+}: {
+  blocks?: MiniPageBlock[];
+  bindings: WechatAlbumBinding[];
+  theme?: Record<string, string>;
+}) {
+  const gradient = "linear-gradient(160deg, #2C3E50 0%, #34495E 100%)";
+  const card: CSSProperties = {
+    background: "#FFFFFF",
+    borderRadius: 12,
+    boxShadow: "0 6px 18px rgba(20,20,20,0.06)",
+  };
+  return (
+    <div style={{ background: "#F6F7F9", paddingBottom: 16, fontFamily: SANS }}>
+      <div style={{ background: gradient, padding: "18px 18px 32px", borderRadius: "0 0 24px 24px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <div style={{ width: 48, height: 48, borderRadius: "50%", background: "#FFFFFF", border: "2px solid rgba(255,255,255,0.55)", display: "grid", placeItems: "center", fontSize: 16, fontWeight: 600, color: "#2C3E50", flex: "0 0 auto" }}>壶</div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: "#FFFFFF", letterSpacing: 0.5 }}>一壶漂泊</div>
+            <div style={{ marginTop: 3, fontSize: 10, color: "rgba(255,255,255,0.65)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>已关联公众号 · 点头像可更换</div>
+          </div>
+        </div>
+      </div>
+
+      <div
+        style={{
+          ...card,
+          margin: "-18px 14px 0",
+          padding: "14px 6px",
+          display: "flex",
+          alignItems: "center",
+          position: "relative",
+          zIndex: 2,
+        }}
+      >
+        {[
+          { num: "3", label: "相册" },
+          { num: "3", label: "今日已解锁" },
+          { num: "0", label: "收藏" },
+        ].map((item, index) => (
+          <Fragment key={item.label}>
+            {index > 0 ? <div style={{ width: 1, height: 22, background: "rgba(0,0,0,0.06)" }} /> : null}
+            <div style={{ flex: 1, textAlign: "center" }}>
+              <div style={{ fontSize: 17, fontWeight: 700, color: "#141414", lineHeight: 1.2 }}>{item.num}</div>
+              <div style={{ marginTop: 3, fontSize: 10, color: "#9C9C9C" }}>{item.label}</div>
+            </div>
+          </Fragment>
+        ))}
+      </div>
+
+      <div style={{ ...card, margin: "10px 14px 0", padding: "12px 14px", display: "flex", alignItems: "center", gap: 10 }}>
+        <div style={{ width: 8, height: 8, borderRadius: "50%", background: "#1878F3", flex: "0 0 auto" }} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: "#141414" }}>审核结果通知</div>
+          <div style={{ marginTop: 2, fontSize: 10, color: "#9C9C9C" }}>每接收一条通知后需重新开启</div>
+        </div>
+        <div style={{ height: 24, padding: "0 12px", borderRadius: 999, background: "#1878F3", color: "#FFFFFF", fontSize: 10, display: "grid", placeItems: "center" }}>开启</div>
+      </div>
+
+      {blocks && blocks.length ? (
+        <div style={{ margin: "14px 0 0", background: theme?.background || "#F6F7F9" }}>
+          {blocks.map((block) => (
+            <PreviewBlock
+              key={block.id}
+              block={block}
+              theme={theme || resolveMiniTheme({})}
+              bindings={bindings}
+            />
+          ))}
+        </div>
+      ) : null}
+
+      <div style={{ margin: "16px 14px 0" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: "#141414" }}>最近访问</div>
+          <div style={{ fontSize: 10, color: "#9C9C9C" }}>清空</div>
+        </div>
+        <div style={{ ...card, padding: "12px 14px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div>
+            <div style={{ fontSize: 12, color: "#141414" }}>公共分享</div>
+            <div style={{ marginTop: 2, fontSize: 10, color: "#9C9C9C" }}>2026-10-28 09:20</div>
+          </div>
+          <div style={{ fontSize: 10, color: "#1878F3", border: "1px solid rgba(24,120,243,0.3)", borderRadius: 999, padding: "2px 8px" }}>再次访问</div>
+        </div>
+      </div>
+
+      <div style={{ margin: "16px 14px 0" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: "#141414" }}>我的收藏</div>
+          <div style={{ fontSize: 10, color: "#9C9C9C" }}>0</div>
+        </div>
+        <div style={{ ...card, padding: "22px 14px", textAlign: "center" }}>
+          <div style={{ fontSize: 11, color: "#9C9C9C" }}>还没有收藏的相册</div>
+        </div>
+      </div>
+
+      <div style={{ display: "flex", gap: 10, margin: "16px 14px 0" }}>
+        {[
+          { title: "全部相册", desc: "查看可访问相册" },
+          { title: "分享给好友", desc: "邀请一起查看" },
+        ].map((item) => (
+          <div key={item.title} style={{ ...card, flex: 1, padding: "14px 12px" }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: "#141414" }}>{item.title}</div>
+            <div style={{ marginTop: 3, fontSize: 10, color: "#9C9C9C" }}>{item.desc}</div>
+          </div>
+        ))}
       </div>
     </div>
   );
 }
 
-function PreviewBlock({ block, theme }: { block: MiniPageBlock; theme: Record<string, string> }) {
+function PreviewBlock({
+  block,
+  theme,
+  bindings,
+  onPreview,
+}: {
+  block: MiniPageBlock;
+  theme: Record<string, string>;
+  bindings: WechatAlbumBinding[];
+  onPreview?: (url: string) => void;
+}) {
   const props = block.props;
+  const zoom = (url?: string) => (event: ReactMouseEvent) => {
+    if (!url) return;
+    event.stopPropagation();
+    onPreview?.(url);
+  };
 
   if (block.type === "banner") {
     const image = (props.images || [])[0];
     return (
       <div>
         {image?.url ? (
-          <img src={image.url} alt="轮播图" style={{ width: "100%", height: rpx(props.height || 320), objectFit: "cover", display: "block" }} />
+          <img
+            src={image.url}
+            alt="轮播图"
+            onClick={zoom(image.url)}
+            style={{ width: "100%", height: rpx(props.height || 320), objectFit: "cover", display: "block", cursor: "zoom-in" }}
+          />
         ) : (
           <div style={{ height: rpx(props.height || 320), background: theme.card, display: "grid", placeItems: "center", color: theme.muted, fontSize: 12 }}>轮播图</div>
         )}
@@ -701,11 +1492,16 @@ function PreviewBlock({ block, theme }: { block: MiniPageBlock; theme: Record<st
 
   if (block.type === "image") {
     return (
-      <div style={{ padding: rpx(props.padding ?? 24) }}>
+      <div style={{ padding: rpx(props.padding ?? 32) }}>
         {props.url ? (
-          <img src={props.url} alt="单图" style={{ width: "100%", height: props.height ? rpx(props.height) : "auto", objectFit: "cover", borderRadius: rpx(props.radius ?? 16), display: "block" }} />
+          <img
+            src={props.url}
+            alt="单图"
+            onClick={zoom(props.url)}
+            style={{ width: "100%", height: props.height ? rpx(props.height) : "auto", objectFit: "cover", borderRadius: previewRadius(props.radius), display: "block", cursor: "zoom-in" }}
+          />
         ) : (
-          <div style={{ height: 120, background: theme.card, borderRadius: rpx(props.radius ?? 16), display: "grid", placeItems: "center", color: theme.muted, fontSize: 12 }}>单图</div>
+          <div style={{ height: 120, background: theme.card, borderRadius: previewRadius(props.radius), display: "grid", placeItems: "center", color: theme.muted, fontSize: 12 }}>单图</div>
         )}
       </div>
     );
@@ -713,7 +1509,7 @@ function PreviewBlock({ block, theme }: { block: MiniPageBlock; theme: Record<st
 
   if (block.type === "text") {
     return (
-      <div style={{ padding: `${rpx(props.padding ?? 20)}px 12px`, fontSize: rpx(props.size ?? 30), color: props.color || theme.text, textAlign: props.align || "left", fontWeight: Number(props.weight || 400), lineHeight: 1.65, whiteSpace: "pre-wrap" }}>
+      <div style={{ padding: `${rpx(props.padding ?? 24)}px 16px`, fontSize: rpx(props.size ?? 30), color: props.color || theme.text, textAlign: props.align || "left", fontWeight: Number(props.weight || 400), lineHeight: 1.7, letterSpacing: 0.5, whiteSpace: "pre-wrap" }}>
         {props.content || ""}
       </div>
     );
@@ -721,7 +1517,7 @@ function PreviewBlock({ block, theme }: { block: MiniPageBlock; theme: Record<st
 
   if (block.type === "notice") {
     return (
-      <div style={{ margin: "0 12px 12px", padding: "11px 14px", borderRadius: 8, background: props.background || "rgba(255,45,85,0.12)", color: props.color || "#ff8fa3", fontSize: rpx(props.size ?? 26), lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
+      <div style={{ margin: "0 16px 8px", padding: "9px 0 9px 12px", borderLeft: `2px solid ${props.color || theme.primary}`, background: "transparent", color: props.color || theme.primary, fontSize: rpx(props.size ?? 26), lineHeight: 1.7, letterSpacing: 0.5, whiteSpace: "pre-wrap" }}>
         {props.text || ""}
       </div>
     );
@@ -729,26 +1525,84 @@ function PreviewBlock({ block, theme }: { block: MiniPageBlock; theme: Record<st
 
   if (block.type === "button") {
     return (
-      <div style={{ padding: `${rpx(props.padding ?? 16)}px 12px` }}>
-        <div style={{ height: 42, borderRadius: rpx(props.radius ?? 999), background: props.background || theme.primary, color: props.color || "#fff", display: "grid", placeItems: "center", fontSize: rpx(props.size ?? 30) }}>{props.text || "按钮"}</div>
+      <div style={{ padding: `${rpx(props.padding ?? 24)}px 16px` }}>
+        <div style={{ height: 46, borderRadius: previewRadius(props.radius), background: props.background || theme.ink, color: props.color || theme.background, display: "grid", placeItems: "center", fontSize: rpx(props.size ?? 28), letterSpacing: 2 }}>{props.text || "按钮"}</div>
       </div>
     );
   }
 
   if (block.type === "albums") {
+    const selectedIds = (props.albumIds || []).map(String);
+    const picked = bindings.filter(
+      (binding) => binding.enabled && (
+        !selectedIds.length
+        || selectedIds.includes(String(binding.id))
+        || selectedIds.includes(binding.album_id)
+      ),
+    );
+    const albums = picked.length
+      ? picked.slice(0, 4).map((binding) => ({
+          name: binding.album_name || "未命名相册",
+          account: "已授权相册",
+          unlocked: true,
+        }))
+      : [{ name: "旅行记录", account: "爱特控", unlocked: false }];
     return (
-      <div>
-        {props.title ? <div style={{ padding: "12px 12px 0", fontSize: rpx(props.titleSize ?? 34), fontWeight: 600, color: props.titleColor || theme.text }}>{props.title}</div> : null}
-        {[
-          { name: "旅行记录", account: "爱特控", unlocked: false },
-          { name: "产品展示", account: "爱特控", unlocked: true },
-        ].map((album) => (
-          <div key={album.name} style={{ margin: 12, padding: 16, borderRadius: 8, background: theme.card }}>
-            <div style={{ fontSize: 16 }}>{album.name}</div>
-            <div style={{ marginTop: 4, fontSize: 13, color: theme.muted }}>{album.account} · {album.unlocked ? "今日已解锁" : "观看广告解锁"}</div>
-            <div style={{ marginTop: 8, fontSize: 13, color: theme.muted }}>{album.unlocked ? "点击打开相册" : "点击进入解锁页"}</div>
-          </div>
-        ))}
+      <div style={{ padding: "16px" }}>
+        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
+          <div style={{ fontFamily: SANS, fontSize: rpx(props.titleSize ?? 34), fontWeight: 600, color: props.titleColor || theme.text }}>{props.title || "我的相册"}</div>
+          <div style={{ fontFamily: SANS, fontSize: 11, color: theme.muted }}>{albums.length} 册</div>
+        </div>
+        <div style={{ marginTop: 10, background: theme.card, borderRadius: 14, boxShadow: "0 6px 18px rgba(20,20,20,0.06)", padding: "0 12px" }}>
+          {albums.map((album, index) => (
+            <div
+              key={album.name}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                padding: "12px 0",
+                borderBottom: index === albums.length - 1 ? "none" : `1px solid ${theme.line}`,
+              }}
+            >
+              <div
+                style={{
+                  width: 34,
+                  height: 34,
+                  flex: "0 0 auto",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRadius: 9,
+                  background: "#eef3fb",
+                  fontFamily: SANS,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: theme.primary,
+                }}
+              >
+                {String(index + 1).padStart(2, "0")}
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontFamily: SANS, fontSize: 15, fontWeight: 600, lineHeight: 1.35, color: theme.text }}>{album.name}</div>
+                <div style={{ marginTop: 3, fontSize: 10, color: theme.muted }}>{album.account} · {album.unlocked ? "今日已解锁" : "观看广告解锁"}</div>
+              </div>
+              <div
+                style={{
+                  flex: "0 0 auto",
+                  padding: "5px 11px",
+                  borderRadius: 999,
+                  background: "rgba(24,120,243,0.1)",
+                  color: theme.primary,
+                  fontSize: 10,
+                  fontWeight: 500,
+                }}
+              >
+                {album.unlocked ? "打开" : "解锁"}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
@@ -756,13 +1610,18 @@ function PreviewBlock({ block, theme }: { block: MiniPageBlock; theme: Record<st
   if (block.type === "grid") {
     const columns = Math.min(4, Math.max(2, props.columns || 3));
     return (
-      <div style={{ display: "flex", flexWrap: "wrap", padding: rpx(props.padding ?? 16) }}>
+      <div style={{ display: "flex", flexWrap: "wrap", padding: rpx(props.padding ?? 32) }}>
         {(props.images || []).map((image, index) => (
           <div key={`${image.url}-${index}`} style={{ width: `${100 / columns}%`, padding: rpx(props.gap ?? 8) / 2, boxSizing: "border-box" }}>
             {image.url ? (
-              <img src={image.url} alt={`宫格 ${index + 1}`} style={{ width: "100%", height: rpx(props.height ?? 220), objectFit: "cover", borderRadius: rpx(props.radius ?? 12), display: "block" }} />
+              <img
+                src={image.url}
+                alt={`宫格 ${index + 1}`}
+                onClick={zoom(image.url)}
+                style={{ width: "100%", height: rpx(props.height ?? 220), objectFit: "cover", borderRadius: previewRadius(props.radius), display: "block", cursor: "zoom-in" }}
+              />
             ) : (
-              <div style={{ height: rpx(props.height ?? 220), background: theme.card, borderRadius: rpx(props.radius ?? 12), display: "grid", placeItems: "center", color: theme.muted, fontSize: 10 }}>图 {index + 1}</div>
+              <div style={{ height: rpx(props.height ?? 220), background: theme.card, borderRadius: previewRadius(props.radius), display: "grid", placeItems: "center", color: theme.muted, fontSize: 10 }}>图 {index + 1}</div>
             )}
           </div>
         ))}
@@ -772,8 +1631,8 @@ function PreviewBlock({ block, theme }: { block: MiniPageBlock; theme: Record<st
 
   if (block.type === "divider") {
     return (
-      <div style={{ padding: `${rpx(props.margin ?? 20)}px 12px` }}>
-        <div style={{ height: Math.max(1, rpx(props.height ?? 1)), background: props.color || "rgba(255,255,255,0.12)" }} />
+      <div style={{ padding: `${rpx(props.margin ?? 24)}px 16px` }}>
+        <div style={{ height: Math.max(1, rpx(props.height ?? 1)), background: props.color || theme.line }} />
       </div>
     );
   }
@@ -783,10 +1642,35 @@ function PreviewBlock({ block, theme }: { block: MiniPageBlock; theme: Record<st
   }
 
   if (block.type === "video") {
+    const poster = props.poster || (props.src ? `/api/notes/assets/video-thumb?url=${encodeURIComponent(props.src)}&w=640` : "");
     return (
-      <div style={{ padding: rpx(props.padding ?? 24) }}>
-        <div style={{ height: rpx(props.height ?? 420), borderRadius: rpx(props.radius ?? 16), background: "#000", color: theme.muted, display: "grid", placeItems: "center", fontSize: 12 }}>
-          {props.poster ? <img src={props.poster} alt="视频封面" style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: rpx(props.radius ?? 16) }} /> : "视频"}
+      <div style={{ padding: rpx(props.padding ?? 32) }}>
+        <div style={{ height: rpx(props.height ?? 420), borderRadius: previewRadius(props.radius), background: "#000", color: theme.muted, display: "grid", placeItems: "center", fontSize: 12, overflow: "hidden" }}>
+          {poster ? (
+            <img
+              src={poster}
+              alt="视频封面"
+              onClick={zoom(poster)}
+              style={{ width: "100%", height: "100%", objectFit: "cover", cursor: "zoom-in" }}
+            />
+          ) : "视频"}
+        </div>
+      </div>
+    );
+  }
+
+  if (block.type === "ad") {
+    const typeLabel = props.adType === "grid" ? "格子广告" : props.adType === "video" ? "视频贴片" : "Banner";
+    return (
+      <div style={{ padding: rpx(props.padding ?? 32) }}>
+        <div style={{ border: `1px dashed ${theme.line}`, borderRadius: 0, padding: 18, background: "transparent", color: theme.text }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <div style={{ fontFamily: SANS, fontSize: 14, fontWeight: 600, letterSpacing: 0.5 }}>广告位</div>
+            <span style={{ fontSize: 10, letterSpacing: 1, color: theme.primary, border: `1px solid ${theme.primary}`, borderRadius: 0, padding: "2px 6px" }}>{typeLabel}</span>
+          </div>
+          <div style={{ marginTop: 6, fontSize: 11, color: theme.muted, wordBreak: "break-all" }}>
+            {props.adUnitId || "未填写广告位 ID"}
+          </div>
         </div>
       </div>
     );
@@ -794,25 +1678,213 @@ function PreviewBlock({ block, theme }: { block: MiniPageBlock; theme: Record<st
 
   if (block.type === "rich_text") {
     return (
-      <div style={{ padding: rpx(props.padding ?? 24), color: props.color || theme.text, fontSize: rpx(props.size ?? 28), lineHeight: 1.75, whiteSpace: "pre-wrap" }}>
-        {props.html || ""}
+      <div
+        style={{ padding: rpx(props.padding ?? 32), color: props.color || theme.text, fontSize: rpx(props.size ?? 28), lineHeight: 1.8, letterSpacing: 0.5, whiteSpace: "pre-wrap" }}
+        dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(props.html || "") }}
+      />
+    );
+  }
+
+  if (block.type === "services") {
+    const enabled = props.items || MINI_SERVICE_KEYS;
+    const rows = MINI_SERVICE_ITEMS.filter((item) => enabled.includes(item.key));
+    return (
+      <div style={{ padding: "8px 16px 16px" }}>
+        <div style={{ fontFamily: SANS, fontSize: rpx(props.titleSize ?? 30), fontWeight: 600, color: props.titleColor || theme.text, marginBottom: 10 }}>
+          {props.title ?? "服务"}
+        </div>
+        <div style={{ background: theme.card, borderRadius: 14, boxShadow: "0 6px 18px rgba(20,20,20,0.06)", padding: "0 12px" }}>
+          {rows.map((item, index) => (
+            <div
+              key={item.key}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                padding: "12px 0",
+                borderBottom: index === rows.length - 1 ? "none" : `1px solid ${theme.line}`,
+              }}
+            >
+              <div style={{ width: 30, height: 30, flex: "0 0 auto", display: "grid", placeItems: "center", borderRadius: 9, background: "#eef3fb", fontSize: 14 }}>
+                {item.icon}
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontFamily: SANS, fontSize: 14, fontWeight: 600, color: theme.text }}>{item.label}</div>
+                <div style={{ marginTop: 2, fontSize: 10, color: theme.muted }}>{item.desc}</div>
+              </div>
+              <div style={{ flex: "0 0 auto", fontSize: 12, color: theme.muted }}>›</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (block.type === "card") {
+    return (
+      <div style={{ padding: rpx(props.padding ?? 32) }}>
+        <div style={{ background: theme.card, borderRadius: previewRadius(props.radius), overflow: "hidden", boxShadow: "0 8px 24px rgba(20,20,20,0.06)" }}>
+          {props.url ? (
+            <img
+              src={props.url}
+              alt="卡片配图"
+              onClick={zoom(props.url)}
+              style={{ width: "100%", height: 140, objectFit: "cover", display: "block", cursor: "zoom-in" }}
+            />
+          ) : (
+            <div style={{ height: 140, background: "#f2f4f7", display: "grid", placeItems: "center", color: theme.muted, fontSize: 12 }}>卡片配图</div>
+          )}
+          <div style={{ padding: "12px 14px 14px" }}>
+            <div style={{ fontFamily: SANS, fontSize: 15, fontWeight: 600, color: theme.text }}>{props.title || "图文卡片"}</div>
+            {props.description ? (
+              <div style={{ marginTop: 4, fontSize: 11, lineHeight: 1.6, color: theme.muted }}>{props.description}</div>
+            ) : null}
+            {props.buttonText ? (
+              <div style={{ marginTop: 10, display: "inline-block", padding: "6px 14px", borderRadius: 999, background: "rgba(24,120,243,0.1)", color: theme.primary, fontSize: 11, fontWeight: 500 }}>
+                {props.buttonText}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (block.type === "nav") {
+    const columns = Math.min(4, Math.max(2, props.columns ?? 4));
+    const items = props.navItems || [];
+    return (
+      <div style={{ padding: "8px 16px 16px" }}>
+        {props.title ? (
+          <div style={{ fontFamily: SANS, fontSize: 14, fontWeight: 600, color: theme.text, marginBottom: 10 }}>{props.title}</div>
+        ) : null}
+        <div style={{ display: "flex", flexWrap: "wrap" }}>
+          {items.map((item, index) => (
+            <div key={`${item.label}-${index}`} style={{ width: `${100 / columns}%`, padding: "6px 2px", boxSizing: "border-box", textAlign: "center" }}>
+              <div style={{ width: 42, height: 42, margin: "0 auto", borderRadius: 12, background: "#eef3fb", display: "grid", placeItems: "center", fontSize: 18 }}>{item.icon || "•"}</div>
+              <div style={{ marginTop: 5, fontFamily: SANS, fontSize: 11, color: theme.text }}>{item.label || "入口"}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (block.type === "search") {
+    return (
+      <div style={{ padding: "10px 16px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, background: theme.card, borderRadius: 999, padding: "6px 6px 6px 14px", boxShadow: "0 6px 18px rgba(20,20,20,0.05)" }}>
+          <div style={{ flex: 1, fontSize: 12, color: theme.muted }}>{props.placeholder || "搜索相册名称或关键字"}</div>
+          <div style={{ padding: "7px 14px", borderRadius: 999, background: theme.primary, color: "#fff", fontSize: 11 }}>{props.buttonText || "搜索"}</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (block.type === "profile") {
+    return (
+      <div style={{ padding: "10px 16px" }}>
+        <div style={{ background: theme.card, borderRadius: 14, padding: "14px", boxShadow: "0 6px 18px rgba(20,20,20,0.05)" }}>
+          {props.title ? (
+            <div style={{ fontFamily: SANS, fontSize: 14, fontWeight: 600, color: theme.text, marginBottom: 10 }}>{props.title}</div>
+          ) : null}
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <Avatar size={46} icon={<UserOutlined />} style={{ background: "#eef3fb", color: theme.primary }} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontFamily: SANS, fontSize: 15, fontWeight: 600, color: theme.text }}>微信用户</div>
+              <div style={{ marginTop: 3, fontSize: 10, color: theme.muted }}>{props.showUid !== false ? "UID · 待登录" : "点击进入个人中心"}</div>
+            </div>
+            <div style={{ fontSize: 12, color: theme.muted }}>›</div>
+          </div>
+        </div>
       </div>
     );
   }
 
   if (block.type === "subscribe") {
     return (
-      <div style={{ margin: 12, padding: 16, borderRadius: 8, background: theme.card }}>
-        <div style={{ fontSize: 15 }}>{props.title || "开启更新提醒"}</div>
-        <div style={{ marginTop: 4, fontSize: 11, color: theme.muted }}>{props.description || "相册更新与访问提醒可第一时间收到"}</div>
-        <div style={{ marginTop: 10, height: 34, borderRadius: 999, background: theme.primary, color: "#fff", display: "grid", placeItems: "center", fontSize: 13 }}>
+      <div style={{ margin: "16px 16px 8px", padding: "18px 0", borderTop: `1px solid ${theme.line}`, borderBottom: `1px solid ${theme.line}` }}>
+        <div style={{ fontFamily: SANS, fontSize: 16, fontWeight: 600, letterSpacing: 0.5, color: theme.text }}>{props.title || "开启更新提醒"}</div>
+        <div style={{ marginTop: 4, fontSize: 11, lineHeight: 1.6, color: theme.muted }}>{props.description || "相册更新与访问提醒可第一时间收到"}</div>
+        <div style={{ marginTop: 14, height: 40, borderRadius: 0, background: theme.ink, color: theme.background, display: "grid", placeItems: "center", fontSize: 12, letterSpacing: 2 }}>
           {props.buttonText || "开启通知"}
         </div>
       </div>
     );
   }
 
+  if (block.type === "tabs") {
+    return <PreviewTabs block={block} theme={theme} bindings={bindings} />;
+  }
+
+  if (block.type === "columns") {
+    const panes = props.panes || [];
+    return (
+      <div
+        style={{
+          display: "flex",
+          alignItems: "flex-start",
+          gap: rpx(props.gap ?? 16),
+          padding: `${rpx(props.padding ?? 16)}px 16px`,
+          boxSizing: "border-box",
+        }}
+      >
+        {panes.map((pane, paneIndex) => (
+          <div key={paneIndex} style={{ width: `${pane.width}%`, minWidth: 0 }}>
+            {pane.components.map((child) => (
+              <PreviewBlock key={child.id} block={child} theme={theme} bindings={bindings} />
+            ))}
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   return null;
+}
+
+function PreviewTabs({
+  block,
+  theme,
+  bindings,
+}: {
+  block: MiniPageBlock;
+  theme: Record<string, string>;
+  bindings: WechatAlbumBinding[];
+}) {
+  const tabs = block.props.tabs || [];
+  const [active, setActive] = useState(0);
+  const current = tabs[Math.min(active, Math.max(tabs.length - 1, 0))];
+  return (
+    <div style={{ padding: "6px 16px 10px" }}>
+      <div style={{ display: "flex", gap: 6, overflowX: "auto", marginBottom: 8 }}>
+        {tabs.map((tab, index) => (
+          <div
+            key={index}
+            onClick={() => setActive(index)}
+            style={{
+              padding: "5px 12px",
+              borderRadius: 999,
+              fontSize: 11,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              background: index === active ? theme.primary : "rgba(0,0,0,0.05)",
+              color: index === active ? "#ffffff" : theme.text,
+            }}
+          >
+            {tab.label || `标签${index + 1}`}
+          </div>
+        ))}
+      </div>
+      {current && current.components.length ? (
+        current.components.map((child) => (
+          <PreviewBlock key={child.id} block={child} theme={theme} bindings={bindings} />
+        ))
+      ) : (
+        <div style={{ padding: "16px 0", textAlign: "center", fontSize: 11, color: theme.muted }}>该标签还没有内容</div>
+      )}
+    </div>
+  );
 }
 
 export function WechatMiniPageEditorPage() {
@@ -834,7 +1906,10 @@ export function WechatMiniPageEditorPage() {
   const [newPageKey, setNewPageKey] = useState("");
   const [newPageTitle, setNewPageTitle] = useState("");
   const [creating, setCreating] = useState(false);
-  const [accessMode, setAccessMode] = useState<"public" | "login" | "grant">("public");
+  const [accessMode, setAccessMode] = useState<"public" | "login" | "grant" | "key" | "group" | "group_key">("public");
+  const [accessGroups, setAccessGroups] = useState<number[]>([]);
+  const [groupOptions, setGroupOptions] = useState<{ value: number; label: string }[]>([]);
+  const [accessCode, setAccessCode] = useState("");
   const [accessOpen, setAccessOpen] = useState(false);
   const [accessLoading, setAccessLoading] = useState(false);
   const [accessSaving, setAccessSaving] = useState(false);
@@ -842,6 +1917,8 @@ export function WechatMiniPageEditorPage() {
   const [accessKeyword, setAccessKeyword] = useState("");
   const [accessPage, setAccessPage] = useState(1);
   const [accessSelected, setAccessSelected] = useState<number[]>([]);
+  const [previewFocus, setPreviewFocus] = useState<string | null>(null);
+  const focusTimer = useRef<number | undefined>(undefined);
 
   const dirty = useMemo(() => {
     if (!doc) return false;
@@ -849,6 +1926,13 @@ export function WechatMiniPageEditorPage() {
   }, [config, doc]);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+
+  useEffect(() => {
+    if (!accountId) return;
+    void fetchWechatMiniGroups(accountId)
+      .then((data) => setGroupOptions(data.items.map((group) => ({ value: group.id, label: group.name }))))
+      .catch(() => setGroupOptions([]));
+  }, [accountId]);
 
   useEffect(() => {
     void fetchWechatAccounts({ include_mini: true }).then(({ items }) => {
@@ -874,14 +1958,18 @@ export function WechatMiniPageEditorPage() {
     try {
       const pageList = await fetchWechatMiniPages(nextAccountId);
       setPages(pageList.items);
-      const target = pageList.items.some((item) => item.page_key === nextPageKey) ? nextPageKey : "home";
+      const target =
+        nextPageKey === "mine" || pageList.items.some((item) => item.page_key === nextPageKey)
+          ? nextPageKey
+          : "home";
       if (target !== nextPageKey) {
         setPageKey(target);
         return;
       }
       const data = await fetchWechatMiniPage(nextAccountId, target);
       setDoc(data);
-      setAccessMode(data.access_mode || "public");
+      setAccessMode((data.access_mode || "public") as typeof accessMode);
+      setAccessGroups(data.access_groups || []);
       setAccessData(null);
       setAccessSelected([]);
       setConfig(ensureMiniPageDraft(data.draft_config));
@@ -930,6 +2018,15 @@ export function WechatMiniPageEditorPage() {
     setConfig((current) => ({ ...current, ...patch }));
   };
 
+  const focusPreviewBlock = (blockId: string) => {
+    setPreviewFocus(blockId);
+    requestAnimationFrame(() => {
+      document.getElementById(`block-${blockId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    if (focusTimer.current) window.clearTimeout(focusTimer.current);
+    focusTimer.current = window.setTimeout(() => setPreviewFocus(null), 1800);
+  };
+
   const patchBlock = (blockId: string, props: MiniPageBlockProps) => {
     setConfig((current) => ({
       ...current,
@@ -945,12 +2042,7 @@ export function WechatMiniPageEditorPage() {
     setConfig((current) => {
       const index = current.components.findIndex((block) => block.id === blockId);
       if (index < 0) return current;
-      const source = current.components[index];
-      const copy: MiniPageBlock = {
-        ...source,
-        id: createMiniPageBlock(source.type).id,
-        props: JSON.parse(JSON.stringify(source.props)),
-      };
+      const copy = cloneBlockWithNewIds(current.components[index]);
       const next = [...current.components];
       next.splice(index + 1, 0, copy);
       return { ...current, components: next };
@@ -976,7 +2068,7 @@ export function WechatMiniPageEditorPage() {
     if (!accountId) return null;
     setSaving(true);
     try {
-      const data = await saveWechatMiniPage(accountId, pageKey, config);
+      const data = await saveWechatMiniPage(accountId, pageKey, sanitizeDraftConfig(config));
       setDoc(data);
       setConfig(ensureMiniPageDraft(data.draft_config));
       message.success("草稿已保存");
@@ -991,13 +2083,13 @@ export function WechatMiniPageEditorPage() {
 
   const publish = async () => {
     if (!accountId) return;
-    if (!config.components.length) {
+    if (!config.components.length && pageKey !== "mine") {
       message.warning("至少添加一个组件后再发布");
       return;
     }
     setPublishing(true);
     try {
-      const saved = await saveWechatMiniPage(accountId, pageKey, config);
+      const saved = await saveWechatMiniPage(accountId, pageKey, sanitizeDraftConfig(config));
       setDoc(saved);
       const data = await publishWechatMiniPage(accountId, pageKey, `发布 v${saved.published_version + 1}`);
       setDoc(data);
@@ -1032,6 +2124,13 @@ export function WechatMiniPageEditorPage() {
     }
   };
 
+  useEffect(() => {
+    if (accessMode === "grant" && accountId && !accessData && !accessLoading) {
+      void loadAccess(1, "");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessMode, accountId, accessData]);
+
   const openAccess = async () => {
     setAccessOpen(true);
     setAccessKeyword("");
@@ -1052,7 +2151,9 @@ export function WechatMiniPageEditorPage() {
     try {
       const data = await saveWechatMiniPageAccess(accountId, pageKey, {
         mode: accessMode,
-        user_ids: accessSelected,
+        user_ids: accessMode === "grant" ? accessSelected : undefined,
+        group_ids: accessMode === "group" || accessMode === "group_key" ? accessGroups : undefined,
+        access_code: accessMode === "key" || accessMode === "group_key" ? accessCode.trim() : "",
       });
       setDoc(data);
       setPages((current) =>
@@ -1064,6 +2165,7 @@ export function WechatMiniPageEditorPage() {
         setAccessSelected(page.granted_user_ids);
       }
       message.success("页面授权已保存");
+      setAccessCode("");
       setAccessOpen(false);
     } catch (error) {
       message.error(error instanceof Error ? error.message : "保存授权失败");
@@ -1095,6 +2197,16 @@ export function WechatMiniPageEditorPage() {
       message.error(error instanceof Error ? error.message : "恢复失败");
     }
   };
+
+  const pageOptions = useMemo(() => {
+    const items = pages.map((item) => ({ page_key: item.page_key, title: item.title }));
+    if (!items.some((item) => item.page_key === "mine")) {
+      items.push({ page_key: "mine", title: "我的" });
+    }
+    return items;
+  }, [pages]);
+  const isMinePage = pageKey === "mine";
+  const palette = isMinePage ? PALETTE.filter((item) => item.type !== "profile") : PALETTE;
 
   if (!accounts.length) {
     return (
@@ -1128,9 +2240,13 @@ export function WechatMiniPageEditorPage() {
                 style={{ width: 190 }}
                 value={pageKey}
                 onChange={(value) => setPageKey(value)}
-                options={pages.map((item) => ({ value: item.page_key, label: `${item.title || item.page_key} (${item.page_key})` }))}
+                options={pageOptions.map((item) => ({
+                  value: item.page_key,
+                  label: item.page_key === "mine" ? "我的（固定页面）" : `${item.title || item.page_key} (${item.page_key})`,
+                }))}
                 placeholder="选择页面"
               />
+              {isMinePage ? <Tag color="blue">固定页面</Tag> : null}
               <Button icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>新建页面</Button>
               {doc ? <Tag color={doc.published_version ? "green" : "default"}>线上 v{doc.published_version}</Tag> : null}
               {dirty ? <Tag color="orange">有未保存修改</Tag> : <Tag>已同步</Tag>}
@@ -1150,9 +2266,18 @@ export function WechatMiniPageEditorPage() {
       <Spin spinning={loading}>
         <Row gutter={[16, 16]} align="top">
           <Col xs={24} xl={4}>
-            <Card size="small" title="组件库" style={{ position: "sticky", top: 84 }}>
+            <Card size="small" title={isMinePage ? "我的页组件库" : "组件库"} style={{ position: "sticky", top: 84 }}>
               <Space direction="vertical" size={6} style={{ width: "100%" }}>
-                {PALETTE.map((item) => (
+                {isMinePage ? (
+                  <Alert
+                    type="info"
+                    showIcon
+                    style={{ marginBottom: 6 }}
+                    message="仅装修原生个人中心下方区域"
+                    description="原生头像、昵称、积分和功能入口固定保留；资料卡组件已从组件库移除。"
+                  />
+                ) : null}
+                {palette.map((item) => (
                   <Button key={item.type} block onClick={() => addBlock(item.type)} style={{ textAlign: "left", height: 40 }}>
                     <Space>
                       <PlusOutlined />
@@ -1166,57 +2291,134 @@ export function WechatMiniPageEditorPage() {
           </Col>
 
           <Col xs={24} xl={12}>
-            <Card size="small" title="页面设置" style={{ marginBottom: 16 }}>
+            <Card size="small" title={isMinePage ? "我的页面设置" : "页面设置"} style={{ marginBottom: 16 }}>
               <Space direction="vertical" size={12} style={{ width: "100%" }}>
-                <Alert
-                  type="info"
-                  showIcon
-                  message={
-                    pageKey === "home"
-                      ? "首页路径为 /pages/index/index。"
-                      : `当前页面标识：${pageKey}，页面路径为 /pages/diy/diy?pageKey=${pageKey}。`
-                  }
-                />
-                <Alert
-                  type="info"
-                  showIcon
-                  message="跳转支持打开相册、小程序页面、外部网页和自定义路径；相册需先在账号绑定中添加。图片可直接上传，上传后会生成小程序可访问的 https 地址。"
-                />
-                <Alert
-                  type="warning"
-                  showIcon
-                  message="保存草稿不会改变线上页面，点击「发布」后小程序才会加载新的装修。"
-                />
-                <div>
-                  <Text type="secondary" style={{ fontSize: 12 }}>页面标题</Text>
-                  <Input value={config.title} maxLength={64} onChange={(event) => patchConfig({ title: event.target.value })} />
-                </div>
-                <div>
-                  <Text type="secondary" style={{ fontSize: 12 }}>访问权限</Text>
-                  <Space wrap>
-                    <Select
-                      style={{ width: 220 }}
-                      value={accessMode}
-                      onChange={(value) => setAccessMode(value)}
-                      options={[
-                        { value: "public", label: "公开访问" },
-                        { value: "login", label: "登录后访问" },
-                        { value: "grant", label: "指定用户授权" },
-                      ]}
+                {isMinePage ? (
+                  <>
+                    <Alert
+                      type="info"
+                      showIcon
+                      message="控制我的页面各区域的显示与隐藏，装修组件区域也可单独控制"
                     />
-                    {accessMode === "grant" ? (
-                      <Button onClick={() => void openAccess()}>管理授权用户</Button>
-                    ) : null}
-                    {accessMode !== (doc?.access_mode || "public") ? (
-                      <Button type="primary" loading={accessSaving} onClick={() => void saveAccess()}>
-                        保存权限
-                      </Button>
-                    ) : null}
-                  </Space>
-                  <Paragraph type="secondary" style={{ margin: "6px 0 0", fontSize: 12 }}>
-                    公开访问无需登录；登录后访问要求小程序已登录；指定用户授权仅对勾选的微信用户开放。
-                  </Paragraph>
-                </div>
+                    <div>
+                      <Text type="secondary" style={{ fontSize: 12, display: "block", marginBottom: 8 }}>区域显隐</Text>
+                      <Space direction="vertical" size={8} style={{ width: "100%" }}>
+                        {[
+                          { key: "hero", label: "头像昵称区域" },
+                          { key: "stats", label: "统计卡片（相册/解锁/收藏）" },
+                          { key: "points", label: "积分与签到" },
+                          { key: "diy", label: "装修组件区域" },
+                          { key: "functions", label: "功能入口" },
+                          { key: "notify", label: "通知与邀请" },
+                          { key: "settings", label: "设置与帮助" },
+                        ].map((section) => (
+                          <div key={section.key} style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                            <Text style={{ fontSize: 13 }}>{section.label}</Text>
+                            <Switch
+                              size="small"
+                              checked={config.sections?.[section.key] !== false}
+                              onChange={(checked) =>
+                                patchConfig({
+                                  sections: { ...config.sections, [section.key]: checked }
+                                })
+                              }
+                            />
+                          </div>
+                        ))}
+                      </Space>
+                    </div>
+                    <Alert type="info" showIcon message="下方主题色只影响装修区域，原生个人中心保持小程序默认样式。" />
+                  </>
+                ) : (
+                  <>
+                    <Alert
+                      type="info"
+                      showIcon
+                      message={
+                        pageKey === "home"
+                          ? "首页路径为 /pages/index/index。"
+                          : `当前页面标识：${pageKey}，页面路径为 /pages/diy/diy?pageKey=${pageKey}。`
+                      }
+                    />
+                    <div>
+                      <Text type="secondary" style={{ fontSize: 12 }}>设为小程序首页</Text>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <Switch
+                          size="small"
+                          checked={Boolean(config.is_home)}
+                          onChange={(checked) => patchConfig({ is_home: checked })}
+                        />
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          开启后用户打开小程序将直接进入此页面
+                        </Text>
+                      </div>
+                    </div>
+                    <Alert
+                      type="info"
+                      showIcon
+                      message="跳转支持打开相册、小程序页面、外部网页和自定义路径；相册需先在账号绑定中添加。图片可直接上传，上传后会生成小程序可访问的 https 地址。"
+                    />
+                    <Alert
+                      type="warning"
+                      showIcon
+                      message="保存草稿不会改变线上页面，点击「发布」后小程序才会加载新的装修。"
+                    />
+                    <div>
+                      <Text type="secondary" style={{ fontSize: 12 }}>页面标题</Text>
+                      <Input value={config.title} maxLength={64} onChange={(event) => patchConfig({ title: event.target.value })} />
+                    </div>
+                    <div>
+                      <Text type="secondary" style={{ fontSize: 12 }}>访问权限</Text>
+                      <Space wrap>
+                        <Select
+                          style={{ width: 220 }}
+                          value={accessMode}
+                          onChange={(value) => setAccessMode(value)}
+                          options={[
+                            { value: "public", label: "公开访问" },
+                            { value: "login", label: "登录后访问" },
+                            { value: "grant", label: "指定用户授权" },
+                            { value: "key", label: "密钥访问" },
+                            { value: "group", label: "指定用户组" },
+                            { value: "group_key", label: "用户组或密钥" },
+                          ]}
+                        />
+                        {accessMode === "group" || accessMode === "group_key" ? (
+                          <Select
+                            mode="multiple"
+                            style={{ minWidth: 220 }}
+                            placeholder="选择可访问的用户组"
+                            value={accessGroups}
+                            onChange={(value) => setAccessGroups(value)}
+                            optionFilterProp="label"
+                            options={groupOptions}
+                          />
+                        ) : null}
+                        {accessMode === "grant" ? (
+                          <Button onClick={() => void openAccess()}>管理授权用户</Button>
+                        ) : null}
+                        {accessMode === "key" || accessMode === "group_key" ? (
+                          <Input.Password
+                            style={{ width: 220 }}
+                            value={accessCode}
+                            placeholder={doc?.has_access_code ? "已设置密钥，留空则不修改" : "设置访问密钥"}
+                            onChange={(event) => setAccessCode(event.target.value)}
+                          />
+                        ) : null}
+                        {accessMode !== (doc?.access_mode || "public") ||
+                        ((accessMode === "key" || accessMode === "group_key") && accessCode.trim()) ||
+                        accessGroups.join(",") !== (doc?.access_groups || []).join(",") ? (
+                          <Button type="primary" loading={accessSaving} onClick={() => void saveAccess()}>
+                            保存权限
+                          </Button>
+                        ) : null}
+                      </Space>
+                      <Paragraph type="secondary" style={{ margin: "6px 0 0", fontSize: 12 }}>
+                        公开访问无需登录；指定用户授权仅对勾选的微信用户开放；用户组模式仅限所选用户组成员；「用户组或密钥」允许成员直接进入，其他人输入密钥后也可访问。
+                      </Paragraph>
+                    </div>
+                  </>
+                )}
                 <Space wrap>
                   <ColorField label="页面背景" value={config.theme.background || DEFAULT_MINI_THEME.background} onChange={(value) => patchConfig({ theme: { ...config.theme, background: value } })} />
                   <ColorField label="正文颜色" value={config.theme.text || DEFAULT_MINI_THEME.text} onChange={(value) => patchConfig({ theme: { ...config.theme, text: value } })} />
@@ -1229,7 +2431,7 @@ export function WechatMiniPageEditorPage() {
 
             <Card
               size="small"
-              title={`页面组件 (${config.components.length})`}
+              title={`${isMinePage ? "我的页组件" : "页面组件"} (${config.components.length})`}
               extra={<Text type="secondary" style={{ fontSize: 12 }}>拖动左侧手柄排序</Text>}
             >
               {config.components.length ? (
@@ -1246,12 +2448,13 @@ export function WechatMiniPageEditorPage() {
                         pages={pages}
                         templates={templates}
                         accountId={accountId}
+                        focused={previewFocus === block.id}
                       />
                     ))}
                   </SortableContext>
                 </DndContext>
               ) : (
-                <Empty description="从左侧组件库添加第一个组件" />
+                <Empty description={isMinePage ? "未添加装修组件，发布后仅显示原生个人中心" : "从左侧组件库添加第一个组件"} />
               )}
             </Card>
           </Col>
@@ -1261,7 +2464,13 @@ export function WechatMiniPageEditorPage() {
               <Paragraph type="secondary" style={{ marginTop: -4, fontSize: 12 }}>
                 预览按 375px 手机宽度渲染，实际效果以微信小程序为准。
               </Paragraph>
-              <MiniPreview config={config} />
+              <MiniPreview
+                config={config}
+                bindings={bindings}
+                pageKey={pageKey}
+                onSelectBlock={focusPreviewBlock}
+                selectedBlockId={previewFocus}
+              />
             </Card>
           </Col>
         </Row>
@@ -1320,7 +2529,8 @@ export function WechatMiniPageEditorPage() {
                   ]}
                 >
                   <List.Item.Meta
-                    title={<Space><Text strong>{item.subject}</Text>{item.unionid_bound ? <Tag color="green">unionid</Tag> : null}</Space>}
+                    avatar={item.avatar_url ? <Avatar src={item.avatar_url} /> : undefined}
+                    title={<Space><Text strong>{item.nickname || item.subject}</Text>{item.nickname ? <Text type="secondary" style={{ fontSize: 11 }}>{item.subject}</Text> : null}{item.unionid_bound ? <Tag color="green">unionid</Tag> : null}</Space>}
                     description={`登录 ${item.login_count} 次 · ${item.last_login_at ? formatDateTime(item.last_login_at) : "未记录"}`}
                   />
                 </List.Item>

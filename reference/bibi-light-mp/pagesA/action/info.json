@@ -1,0 +1,15 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "资料页",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-navbar": "../../components/module/navbar/src/navbar",
+    "bee-icon": "../../components/module/icon/src/icon",
+    "bee-list-item": "../../components/module/list/src/list-item",
+    "bee-input": "../../components/module/input/src/input",
+    "bee-form-item": "../../components/module/form/src/form-item",
+    "bee-button": "../../components/module/button/src/button",
+    "bee-form": "../../components/module/form/src/form",
+    "bee-custom-page": "../../components/pages/page/src/page"
+  }
+}

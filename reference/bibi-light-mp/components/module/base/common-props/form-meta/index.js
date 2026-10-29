@@ -1,0 +1,1 @@
+"use strict";const e=require("../../../../utils/vue/props/runtime.js");require("../../../../libs/lodash/_baseToString.js"),require("../../../../../common/vendor.js");const s=require("../../../../constants/size.js"),r=e.buildProps({size:{type:String,values:s.formComponentSizes},disabled:Boolean});exports.formMetaProps=r;

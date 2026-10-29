@@ -14,9 +14,13 @@ class WechatMiniUser(Base):
     __tablename__ = "wechat_mini_users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uid: Mapped[str] = mapped_column(String(16), default="", index=True)
     mini_openid_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     unionid_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
     account_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    nickname: Mapped[str] = mapped_column(String(64), default="")
+    avatar_url: Mapped[str] = mapped_column(String(512), default="")
+    is_reviewer: Mapped[bool] = mapped_column(Boolean, default=False)
     login_count: Mapped[int] = mapped_column(Integer, default=0)
     last_ip_hash: Mapped[str] = mapped_column(String(64), default="")
     last_ua_hash: Mapped[str] = mapped_column(String(64), default="")
@@ -89,6 +93,28 @@ class WechatMiniUnlock(Base):
     day_key: Mapped[str] = mapped_column(String(10), default="")
     ad_unit_id: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+
+class WechatMiniUpload(Base):
+    __tablename__ = "wechat_mini_uploads"
+    __table_args__ = (
+        Index("ix_wechat_mini_upload_subject", "subject_hash", "created_at"),
+        Index("ix_wechat_mini_upload_image", "album_id", "image_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    subject_hash: Mapped[str] = mapped_column(String(64), index=True)
+    mini_user_id: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    binding_id: Mapped[int] = mapped_column(Integer, index=True)
+    album_id: Mapped[str] = mapped_column(String(24), default="", index=True)
+    album_name: Mapped[str] = mapped_column(String(128), default="")
+    image_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    filename: Mapped[str] = mapped_column(String(255), default="")
+    thumb: Mapped[str] = mapped_column(String(512), default="")
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    reason: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
 class WechatMiniAd(Base):

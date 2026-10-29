@@ -128,6 +128,7 @@
         云端下载中：已完成 {{ cloudStat.completed }} / 共 {{ cloudStat.total }}，待处理
         {{ cloudStat.pending }}，失败 {{ cloudStat.failed }}
       </div>
+      <div v-if="batchIdDisplay" class="cw-hint">批次 ID：{{ batchIdDisplay }}（超时可用此 ID 按批次入库）</div>
       <div class="cw-phase-actions">
         <a-button size="small" @click="handleClose">关闭（后台继续入库）</a-button>
       </div>
@@ -194,7 +195,7 @@ const BASE_KEY = 'stb_cloud_import_base'
 const PENDING_KEY = 'stb_cloud_import_pending'
 const DEFAULT_BASE = 'https://r2-down.wo58.cn'
 const MAX_STATUS_POLLS = 150
-const MAX_NETWORK_ERRORS = 3
+const MAX_NETWORK_ERRORS = 5
 
 class CloudApiError extends Error {
   constructor(kind, msg) {
@@ -223,6 +224,7 @@ const resumeInfo = ref(null)
 const failedResume = ref(null)
 const retrying = ref(false)
 const batchIdInput = ref('')
+const batchIdDisplay = ref('')
 const batchImporting = ref(false)
 
 let batchId = ''
@@ -734,17 +736,18 @@ const importByBatchId = async () => {
   }
   batchImporting.value = true
   try {
-    const st = await cloudFetch(`/api/status?batch_id=${encodeURIComponent(bid)}`, { timeout: 15000 })
-    const tasks = Array.isArray(st.tasks) ? st.tasks : []
+    const st = await cloudFetch(`/api/status?batch_id=${encodeURIComponent(bid)}`, { timeout: 20000 })
+    const tasks = Array.isArray(st.tasks) ? st.tasks : (Array.isArray(st.items) ? st.items : [])
     const usable = tasks.filter(
-      (t) => t && (t.status === 'completed' || t.status === 'pending') && typeof t.r2_url === 'string' && t.r2_url
+      (t) => t && (t.status === 'completed' || t.status === 'duplicate' || t.status === 'pending') && typeof t.r2_url === 'string' && t.r2_url
     )
     if (!usable.length) {
-      message.warning('批次无可用任务（不存在或已全部失败）')
+      message.warning(tasks.length ? '批次存在，但没有已下载且带 R2 地址的任务' : '批次不存在或云端尚未创建任务')
       return
     }
     if (!sourceUrl.value) sourceUrl.value = `${cloudBase()}/batch/${bid}`
     batchId = bid
+    batchIdDisplay.value = bid
     pairs = usable.map((t) => ({ origin: String(t.original_url || ''), r2: t.r2_url }))
     const pendingCloud = usable.filter((t) => t.status === 'pending').length
     cloudStat.value = {
@@ -779,16 +782,16 @@ const startCloudPoll = () => {
     cloudPollCount += 1
     if (cloudPollCount > MAX_STATUS_POLLS) {
       stopCloudPoll()
-      message.warning('云端处理超时，稍后可在云端批次列表查看')
+      message.warning(`云端处理超时，批次 ID ${batchIdDisplay.value || batchId}；可稍后用「按批次入库」恢复`)
       phase.value = 'idle'
       return
     }
     try {
       const data = await cloudFetch(`/api/status?batch_id=${encodeURIComponent(batchId)}`, {
-        timeout: 10000
+        timeout: 20000
       })
       cloudNetFails = 0
-      const statusEmpty = !Number(data.total) && !(Array.isArray(data.tasks) && data.tasks.length)
+      const statusEmpty = !Number(data.total) && !(Array.isArray(data.tasks) && data.tasks.length) && !(Array.isArray(data.items) && data.items.length)
       if (statusEmpty) {
         // 兜底：submit 返回待处理但批次无任务（云端去重/入队异常），连续 5 次为空则跳过轮询直接入库
         cloudEmptyStatus += 1
@@ -856,8 +859,9 @@ const submitCloud = async () => {
   if (!sourceUrl.value) sourceUrl.value = singleLineUrl.value || urls[0]
   submitting.value = true
   try {
-    const data = await cloudFetch('/api/submit', { method: 'POST', body: { urls }, timeout: 120000 })
+    const data = await cloudFetch('/api/submit', { method: 'POST', body: { urls }, timeout: 300000 })
     const nextBatchId = String(data.batch_id || '')
+    batchIdDisplay.value = nextBatchId
     // 新版 items（含 r2_url 预生成）；旧版 results
     const results = Array.isArray(data.items) && data.items.length
       ? data.items
@@ -915,6 +919,7 @@ const resetInput = () => {
   stopCloudPoll()
   stopImportPoll()
   batchId = ''
+  batchIdDisplay.value = ''
   importTaskId = ''
   pairs = []
   result.value = null

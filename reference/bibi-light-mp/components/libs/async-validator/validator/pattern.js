@@ -1,0 +1,1 @@
+"use strict";const e=require("../rule/index.js"),r=require("../util.js");exports.pattern=(i,t,s,u,n)=>{const l=[];if(i.required||!i.required&&u.hasOwnProperty(i.field)){if(r.isEmptyValue(t,"string")&&!i.required)return s();e.rules.required(i,t,u,l,n),r.isEmptyValue(t,"string")||e.rules.pattern(i,t,u,l,n)}s(l)};

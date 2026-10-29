@@ -1,0 +1,1 @@
+"use strict";const e=require("../../../common/vendor.js");require("../../libs/lodash/_baseToString.js");exports.formatDomSizeValue=(r,s="px",o=!0)=>r?e.isString(r)&&/(^calc)|(%|px|rpx|auto)$/.test(r)?r:`${r}${s}`:o?"":`0${s}`;

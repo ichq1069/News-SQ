@@ -1,0 +1,9 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-icon": "../../../module/icon/src/icon",
+    "bee-scroll-list": "../../../module/scroll-list/src/scroll-list",
+    "bee-list-item": "../../../module/list/src/list-item"
+  }
+}

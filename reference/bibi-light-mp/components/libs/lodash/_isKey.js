@@ -1,0 +1,1 @@
+"use strict";const e=require("../../../common/vendor.js"),r=require("./_common.js");exports.isKey=function(o,n){if(Array.isArray(o))return!1;const s=typeof o;return!("number"!=s&&"symbol"!=s&&"boolean"!=s&&null!=o&&!e.isSymbol(o))||(r.reIsPlainProp.test(o)||!r.reIsDeepProp.test(o)||null!=n&&o in Object(n))};

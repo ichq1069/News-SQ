@@ -1,0 +1,8 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-block-menuclick": "../../menuclick/src/menuclick",
+    "bee-swiper": "../../../module/swiper/src/swiper"
+  }
+}

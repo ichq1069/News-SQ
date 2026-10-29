@@ -1,0 +1,1 @@
+<view class="block-editor"><view class="block-content"><mp-html wx:if="{{a}}" u-i="5f503a93-0" bind:__l="__l" u-p="{{a}}"/></view></view>

@@ -174,6 +174,7 @@ def _remote_image_host_allowed(host: str) -> bool:
 
     configured = [
         os.getenv("STB_BASE_URL") or "",
+        os.getenv("STB_PUBLIC_BASE") or "https://stb.wo58.cn",
         os.getenv("R2_PUBLIC_URL") or "",
         os.getenv("R2_DOWN_BASE") or "",
     ]

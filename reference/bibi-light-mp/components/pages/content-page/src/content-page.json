@@ -1,0 +1,9 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-custom-content": "../../content/src/content",
+    "bee-custom-content-pageitem": "../../content-pageitem/src/content-pageitem",
+    "bee-loadmore": "../../../module/loadmore/src/loadmore"
+  }
+}

@@ -21,6 +21,8 @@ class WechatMiniPage(Base):
     page_key: Mapped[str] = mapped_column(String(32), default="home", index=True)
     title: Mapped[str] = mapped_column(String(64), default="首页")
     access_mode: Mapped[str] = mapped_column(String(16), default="public")
+    access_code_hash: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    access_groups: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     draft_config: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     published_config: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     published_version: Mapped[int] = mapped_column(Integer, default=0)

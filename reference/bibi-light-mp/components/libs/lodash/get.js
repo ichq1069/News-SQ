@@ -1,0 +1,1 @@
+"use strict";const t=require("./_isKey.js"),e=require("./_castPath.js"),r=require("./_toKey.js");exports.get=function(s,n,o){const i=null==s?void 0:function(s,n){let o=0;const i=(n=t.isKey(n,s)?[n]:e.castPath(n)).length;for(;null!=s&&o<i;)s=s[r.toKey(n[o++])];return o&&o==i?s:void 0}(s,n);return void 0===i?o:i};

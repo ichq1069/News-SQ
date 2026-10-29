@@ -1,0 +1,1 @@
+<view class="btn data-v-fc0d1cda"><view class="data-v-fc0d1cda" bindtap="{{a}}"><slot></slot></view><bee-block-videoads wx:if="{{b}}" class="r data-v-fc0d1cda" u-r="videoadsRef" bindwatchVideo="{{d}}" u-i="fc0d1cda-0" bind:__l="__l" u-p="{{e}}"/></view>

@@ -1,0 +1,9 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-block-videoone": "../../blocks/videoone/src/videoone",
+    "bee-block-radioone": "../../blocks/radioone/src/radioone",
+    "node": "./node"
+  }
+}

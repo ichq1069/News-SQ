@@ -1,0 +1,172 @@
+<view class="upload-page">
+  <view wx:if="{{loading}}" class="loading-block"><view class="loading-spinner"></view><view>加载中</view></view>
+
+  <view wx:elif="{{error}}" class="state-block">
+    <view class="eyebrow">Upload</view>
+    <view class="state-title">无法上传</view>
+    <view class="state-desc">{{error}}</view>
+    <button class="btn-primary" bindtap="goUnlock">
+      {{lockedBindingId ? '去解锁' : '返回首页'}}
+    </button>
+  </view>
+
+  <block wx:else>
+    <view class="upload-head">
+      <view class="section-head">
+        <view>
+          <view class="section-title">上传照片</view>
+          <view class="head-meta">{{selectedCount}} 张 · {{totalSizeText}}</view>
+        </view>
+        <button class="text-action accent" disabled="{{uploading}}" bindtap="chooseImages">选择图片</button>
+      </view>
+    </view>
+
+    <view class="target">
+      <view class="field">
+        <view class="field-label">目标相册</view>
+        <picker
+          wx:if="{{albums.length > 1}}"
+          mode="selector"
+          range="{{albumNames}}"
+          value="{{albumIndex}}"
+          bindchange="onAlbumChange"
+        >
+          <view class="field-value">
+            <text>{{albumName || albumNames[albumIndex]}}</text>
+            <text class="field-arrow">→</text>
+          </view>
+        </picker>
+        <view wx:else class="field-value">{{albumName || albumNames[0]}}</view>
+      </view>
+      <view class="field">
+        <view class="field-label">QQ 号（用于接收审核通知）</view>
+        <input
+          class="field-input"
+          type="number"
+          value="{{qq}}"
+          placeholder="请输入QQ号，如12345678"
+          maxlength="20"
+          bindinput="onQqInput"
+        />
+      </view>
+      <view class="field-note">单张不超过 20MB，一次最多 9 张</view>
+      <view class="inline-link" bindtap="goReview">
+        <text>查看审核进度</text>
+        <text class="arrow">→</text>
+      </view>
+    </view>
+
+    <view class="section">
+      <view class="section-head">
+        <view>
+          <view class="section-title">待上传</view>
+          <view class="section-more">{{selectedCount}} 张 · {{totalSizeText}}</view>
+        </view>
+      </view>
+
+      <view wx:if="{{items.length === 0}}" class="empty">
+        <view class="empty-icon"></view>
+        <view class="empty-title">还没有选择图片</view>
+        <view class="empty-hint">从相册选择或拍照，上传到当前相册</view>
+        <button class="btn-primary" bindtap="chooseImages">选择图片</button>
+      </view>
+
+      <view wx:else class="grid">
+        <view wx:for="{{items}}" wx:key="id" class="tile">
+          <image
+            class="thumb"
+            src="{{item.path}}"
+            mode="aspectFill"
+            data-url="{{item.path}}"
+            bindtap="preview"
+          />
+          <view wx:if="{{item.status !== 'pending'}}" class="tile-mask">
+            <view class="tile-status status-{{item.status}}">{{item.statusText}}</view>
+          </view>
+          <view
+            wx:if="{{!uploading}}"
+            class="remove"
+            data-id="{{item.id}}"
+            catchtap="removeItem"
+          >×</view>
+          <view
+            wx:if="{{item.status === 'error' && !uploading}}"
+            class="retry"
+            data-id="{{item.id}}"
+            catchtap="retryItem"
+          >重试</view>
+        </view>
+        <view
+          wx:if="{{9 > items.length}}"
+          class="tile add"
+          bindtap="chooseImages"
+        >+</view>
+      </view>
+
+      <view wx:if="{{items.length}}" class="progress">
+        <view class="progress-bar" style="width: {{progress}}%;"></view>
+      </view>
+    </view>
+
+    <view wx:if="{{items.length}}" class="section summary">
+      <view class="summary-row">
+        <view class="summary-item">
+          <view class="summary-num">{{doneCount}}</view>
+          <view class="summary-label">已入库</view>
+        </view>
+        <view class="summary-item">
+          <view class="summary-num">{{reviewCount}}</view>
+          <view class="summary-label">待审核</view>
+        </view>
+        <view class="summary-item">
+          <view class="summary-num">{{errorCount}}</view>
+          <view class="summary-label">失败</view>
+        </view>
+      </view>
+      <view wx:if="{{errorCount}}" class="muted summary-hint">
+        失败项会保留在列表中，可单张重试或全部重试。
+      </view>
+      <view wx:if="{{errorCount}}" class="fail-list">
+        <block wx:for="{{items}}" wx:key="id">
+          <view wx:if="{{item.status === 'error'}}" class="fail-item">
+            {{item.message || '上传失败'}}
+          </view>
+        </block>
+      </view>
+    </view>
+
+    <button
+      class="btn-primary"
+      loading="{{uploading}}"
+      disabled="{{!selectedCount || uploading}}"
+      bindtap="startUpload"
+    >
+      {{uploading ? '上传中...' : '开始上传'}}
+    </button>
+    <button
+      wx:if="{{errorCount && !uploading}}"
+      class="btn-secondary"
+      bindtap="retryFailed"
+    >
+      全部重试
+    </button>
+
+    <view wx:if="{{allDone && (doneCount || reviewCount)}}" class="notify-alert">
+      <view class="notify-dot {{notifyEnabled ? 'on' : ''}}"></view>
+      <view class="notify-copy">
+        <view class="notify-title">{{reviewCount ? '部分图片等待审核' : '上传完成'}}</view>
+        <view class="notify-hint">
+          {{templates.length ? (notifyEnabled ? '审核结果会通过服务通知发送；每接收一条需重新开启。' : '开启后可接收审核结果。') : '后台未配置审核结果模板。'}}
+        </view>
+      </view>
+      <button
+        wx:if="{{templates.length}}"
+        class="text-action"
+        loading="{{notifyBusy}}"
+        bindtap="enableNotify"
+      >
+        {{notifyEnabled ? '再次开启' : '开启'}}
+      </button>
+    </view>
+  </block>
+</view>

@@ -14,7 +14,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
-from backend.app.core.deps import get_current_user
+from backend.app.core.deps import get_current_admin, get_current_user
 from backend.app.core.time import SHANGHAI_TZ, shanghai_now
 from backend.app.models import (
     User,
@@ -23,9 +23,12 @@ from backend.app.models import (
     WechatAlbumBrowserTicket,
     WechatAlbumLink,
     WechatAlbumLinkEvent,
+    WechatMiniUser,
 )
 from backend.app.services.unified import audience as audience_service
+from backend.app.services.unified import stb as stb_client
 from backend.app.services.wechat import album_entry as entry_service
+from backend.app.services.wechat import album_scenes
 from backend.app.services.wechat import album_links as link_service
 from backend.app.services.wechat import jsapi as jsapi_service
 from backend.app.services.wechat import mini as mini_service
@@ -78,6 +81,12 @@ def _detail(binding: WechatAlbumBinding) -> dict[str, Any]:
         "session_ttl_seconds": binding.session_ttl_seconds,
         "in_wechat_browsing": bool(binding.in_wechat_browsing),
         "unlock_open_mode": binding.unlock_open_mode or "miniapp",
+        "searchable": bool(binding.searchable),
+        "search_visible": bool(binding.search_visible),
+        "account_scope": binding.account_scope or "single",
+        "entry_scenes": binding.entry_scenes or "",
+        "miniapp_reply": bool(binding.miniapp_reply),
+        "group_ids": list(binding.group_ids or []),
         "code_max_attempts": binding.code_max_attempts,
         "enabled": bool(binding.enabled),
         "created_at": binding.created_at.isoformat() if binding.created_at else None,
@@ -127,6 +136,12 @@ class BindingPayload(BaseModel):
     session_ttl_seconds: int = Field(default=7200, ge=300, le=86400)
     in_wechat_browsing: bool = True
     unlock_open_mode: str = Field(default="miniapp", pattern="^(miniapp|browser)$")
+    searchable: bool = True
+    search_visible: bool = True
+    account_scope: str = Field(default="single", pattern="^(single|all)$")
+    entry_scenes: str = Field(default="", max_length=255)
+    miniapp_reply: bool = False
+    group_ids: list[int] = Field(default_factory=list)
     code_max_attempts: int = Field(default=5, ge=1, le=20)
     enabled: bool = True
 
@@ -147,6 +162,12 @@ class BindingUpdatePayload(BaseModel):
     session_ttl_seconds: Optional[int] = Field(default=None, ge=300, le=86400)
     in_wechat_browsing: Optional[bool] = None
     unlock_open_mode: Optional[str] = Field(default=None, pattern="^(miniapp|browser)$")
+    searchable: Optional[bool] = None
+    search_visible: Optional[bool] = None
+    account_scope: Optional[str] = Field(default=None, pattern="^(single|all)$")
+    entry_scenes: Optional[str] = Field(default=None, max_length=255)
+    miniapp_reply: Optional[bool] = None
+    group_ids: Optional[list[int]] = None
     code_max_attempts: Optional[int] = Field(default=None, ge=1, le=20)
     enabled: Optional[bool] = None
 
@@ -179,6 +200,10 @@ def create_binding(payload: BindingPayload, current_user: User = Depends(get_cur
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if payload.match_type not in ("exact", "contains"):
         raise HTTPException(status_code=400, detail="无效的匹配方式")
+    try:
+        scenes = album_scenes.normalize_scenes(payload.entry_scenes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     exists = db.scalar(
         select(WechatAlbumBinding).where(
             WechatAlbumBinding.account_id == payload.account_id,
@@ -187,7 +212,9 @@ def create_binding(payload: BindingPayload, current_user: User = Depends(get_cur
     )
     if exists:
         raise HTTPException(status_code=400, detail="该相册已绑定此公众号")
-    binding = WechatAlbumBinding(**payload.model_dump())
+    data = payload.model_dump()
+    data["group_ids"] = sorted({int(value) for value in data.get("group_ids") or [] if int(value) > 0})
+    binding = WechatAlbumBinding(**{**data, "entry_scenes": scenes})
     if not binding.album_base_url:
         binding.album_base_url = (os.getenv("STB_PUBLIC_URL") or "https://mpic.dhso.top").rstrip("/")
     db.add(binding)
@@ -205,10 +232,17 @@ def update_binding(
 ):
     binding = _binding(db, current_user, binding_id)
     data = payload.model_dump(exclude_unset=True)
+    if "group_ids" in data:
+        data["group_ids"] = sorted({int(value) for value in data.get("group_ids") or [] if int(value) > 0})
     if "account_id" in data:
         _account(db, current_user, int(data["account_id"]))
     if "album_id" in data and not _ALBUM_ID.match(str(data["album_id"] or "")):
         raise HTTPException(status_code=400, detail="相册 ID 格式错误")
+    if "entry_scenes" in data:
+        try:
+            data["entry_scenes"] = album_scenes.normalize_scenes(data["entry_scenes"])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     link_mode = data.get("link_mode", binding.link_mode)
     date_mode = data.get("date_mode", binding.date_mode)
     try:
@@ -250,6 +284,11 @@ def test_binding(
     }
 
 
+@router.get("/wechat/album-binding-scenes")
+def binding_scene_options(current_user: User = Depends(get_current_user)):
+    return {"items": album_scenes.SCENE_OPTIONS}
+
+
 @router.get("/wechat/album-bindings/stats")
 def binding_stats(
     account_id: Optional[int] = None,
@@ -273,6 +312,53 @@ def binding_stats(
     if end:
         end = end + timedelta(days=1)
     return link_service.binding_stats(db, bindings, start, end)
+
+
+@router.get("/wechat/album-bindings/stats/by-album")
+def binding_stats_by_album(
+    account_id: Optional[int] = None,
+    date_from: str = "",
+    date_to: str = "",
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    statement = _scope(db, current_user)
+    if account_id:
+        _account(db, current_user, account_id)
+        statement = statement.where(WechatAlbumBinding.account_id == account_id)
+    rows = db.scalars(
+        statement.order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id.desc())
+    ).all()
+    start = _parse_day(date_from)
+    end = _parse_day(date_to)
+    if end:
+        end = end + timedelta(days=1)
+    stats = link_service.binding_stats_by_album(db, [row.id for row in rows], start, end)
+    try:
+        album_totals = stb_client.albums([row.album_id for row in rows])
+    except Exception:
+        album_totals = {}
+    items = []
+    for row in rows:
+        item = {
+            "binding_id": row.id,
+            "account_id": row.account_id,
+            "album_id": row.album_id,
+            "album_name": row.album_name,
+            "enabled": bool(row.enabled),
+        }
+        item.update(
+            stats.get(
+                row.id,
+                {"issued": 0, "opened": 0, "unique_viewers": 0, "total_opens": 0, "failed": 0},
+            )
+        )
+        total = album_totals.get(row.album_id) or {}
+        item["album_view_count"] = total.get("view_count")
+        item["album_follower_count"] = total.get("follower_count")
+        item["album_image_count"] = total.get("image_count")
+        items.append(item)
+    return {"items": items}
 
 
 def _parse_day(value: str) -> Optional[datetime]:
@@ -793,3 +879,45 @@ def _set_access_cookie(response, link: WechatAlbumLink, binding: WechatAlbumBind
 
 def _viewer_cookie_headers(request: Request, link: WechatAlbumLink) -> dict[str, str]:
     return {}
+
+
+class MiniReviewerPayload(BaseModel):
+    is_reviewer: bool
+
+
+@router.get("/wechat/mini-reviewers")
+def list_mini_reviewers(
+    current_user: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    rows = db.scalars(select(WechatMiniUser).order_by(WechatMiniUser.id.desc()).limit(200)).all()
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "uid": row.uid or f"XM{int(row.id):05d}",
+                "channel": "GZ" if row.unionid_hash else "XM",
+                "nickname": row.nickname or f"微信用户 {row.uid or row.id}",
+                "avatar_url": row.avatar_url or "",
+                "is_reviewer": bool(row.is_reviewer),
+                "login_count": int(row.login_count or 0),
+                "last_login_at": row.last_login_at.isoformat() if row.last_login_at else None,
+            }
+            for row in rows
+        ]
+    }
+
+
+@router.put("/wechat/mini-reviewers/{user_id}")
+def update_mini_reviewer(
+    user_id: int,
+    payload: MiniReviewerPayload,
+    current_user: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(WechatMiniUser, user_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="小程序用户不存在")
+    row.is_reviewer = bool(payload.is_reviewer)
+    db.commit()
+    return {"id": row.id, "is_reviewer": bool(row.is_reviewer)}

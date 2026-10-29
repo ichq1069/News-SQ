@@ -1,6 +1,0 @@
-{"file": ".trellis/spec/xhs-backend/backend/index.md", "reason": "核对 SQ 后端改动是否遵守分层与质量检查要求"}
-{"file": ".trellis/spec/xhs-backend/backend/guidelines.md", "reason": "核对接口兼容、权限、测试与部署冒烟判据"}
-{"file": ".trellis/spec/xhs-frontend/frontend/index.md", "reason": "核对前端路由/类型/构建与现有页面风格一致性"}
-{"file": ".trellis/spec/image-server/backend/index.md", "reason": "核对 STB 接口鉴权、聚合查询与字段新增的兼容性"}
-{"file": ".trellis/spec/image-server/frontend/index.md", "reason": "核对 STB 前端时间展示与用户列表改动"}
-{"file": ".trellis/spec/guides/index.md", "reason": "通用审查清单：时区边界、降级、安全与回归面"}

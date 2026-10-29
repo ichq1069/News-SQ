@@ -6960,3 +6960,41 @@ def test_author_autotrack_service_picks_up_and_records_errors(tmp_path, monkeypa
         assert missing.auto_track == 1
     finally:
         db.close()
+
+
+def test_xhs_video_url_reads_ef_streams_and_media_v2():
+    import json
+
+    from backend.app.api.platforms.xhs.pc import _video_url
+
+    card = {
+        "type": "video",
+        "video": {
+            "media": {
+                "stream": {
+                    "EF4": [{"stream_type": 520, "master_url": "https://sns-video-hw.xhscdn.com/ef4-520.mp4"}],
+                    "EF5": [{"stream_type": 258, "master_url": "https://sns-video-hw.xhscdn.com/ef5-258.mp4"}],
+                }
+            }
+        },
+    }
+    assert _video_url(card) == "https://sns-video-hw.xhscdn.com/ef5-258.mp4"
+
+    card_v2 = {
+        "type": "video",
+        "video": {
+            "media_v2": json.dumps(
+                {
+                    "stream": {
+                        "EF6": [
+                            {
+                                "stream_type": 520,
+                                "master_url": "https://sns-video-hw.xhscdn.com/ef6-520.mp4",
+                            }
+                        ]
+                    }
+                }
+            )
+        },
+    }
+    assert _video_url(card_v2) == "https://sns-video-hw.xhscdn.com/ef6-520.mp4"

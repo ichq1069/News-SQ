@@ -1,4 +1,4 @@
-import { Button, Card, Form, Input, Modal, Select, Space, Switch, Table, Tag, Typography, message } from "antd";
+import { Button, Card, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag, Typography, message } from "antd";
 import { CopyOutlined, LineChartOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -8,6 +8,8 @@ import {
   deleteWechatQrcode,
   fetchWechatAlbumBindings,
   fetchWechatAccounts,
+  fetchWechatMiniGroups,
+  fetchWechatMiniPages,
   fetchWechatQrcodes,
   rebuildWechatQrcode,
   updateWechatQrcode,
@@ -23,6 +25,11 @@ type QrcodeForm = {
   subscribe_reply: string;
   scan_reply: string;
   binding_id?: number | null;
+  action_type: string;
+  group_id?: number;
+  page_key?: string;
+  points?: number;
+  once?: boolean;
 };
 
 export function WechatQrcodesPage() {
@@ -31,11 +38,34 @@ export function WechatQrcodesPage() {
   const [accountId, setAccountId] = useState<number>();
   const [items, setItems] = useState<WechatQrcode[]>([]);
   const [bindings, setBindings] = useState<WechatAlbumBinding[]>([]);
+  const [miniId, setMiniId] = useState<number>();
+  const [groupOptions, setGroupOptions] = useState<{ value: number; label: string }[]>([]);
+  const [pageOptions, setPageOptions] = useState<{ value: string; label: string }[]>([]);
+  const [actionType, setActionType] = useState("album");
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<WechatQrcode | null>(null);
   const [form] = Form.useForm<QrcodeForm>();
   const accountMap = useMemo(() => new Map(accounts.map((item) => [item.id, item])), [accounts]);
+  const bindingMap = useMemo(() => new Map(bindings.map((item) => [item.id, item])), [bindings]);
+  const groupMap = useMemo(() => new Map(groupOptions.map((item) => [item.value, item.label])), [groupOptions]);
+  const pageMap = useMemo(() => new Map(pageOptions.map((item) => [item.value, item.label])), [pageOptions]);
+
+  const actionMeta = (row: WechatQrcode) => {
+    const config = row.action_config || {};
+    if (row.action_type === "points") {
+      return { label: "发放积分", color: "gold", detail: `+${Number(config.points || 0)} 积分 · ${config.once === false ? "每次扫码" : "每人一次"}` };
+    }
+    if (row.action_type === "group") {
+      return { label: "加入用户组", color: "purple", detail: groupMap.get(Number(config.group_id || 0)) || "未选择用户组" };
+    }
+    if (row.action_type === "page") {
+      const key = String(config.page_key || "");
+      return { label: "打开小程序页面", color: "blue", detail: pageMap.get(key) || key || "未选择页面" };
+    }
+    const binding = row.binding_id ? bindingMap.get(row.binding_id) : undefined;
+    return { label: "打开相册", color: "cyan", detail: binding ? (binding.album_name || binding.album_id) : "未绑定相册" };
+  };
 
   const load = async (nextAccountId = accountId) => {
     setLoading(true);
@@ -58,9 +88,15 @@ export function WechatQrcodesPage() {
   };
 
   useEffect(() => {
-    void fetchWechatAccounts().then(({ items }) => {
+    void fetchWechatAccounts({ include_mini: true }).then(({ items }) => {
       const data = { items: items.filter((item) => item.enabled) };
       setAccounts(data.items);
+      const mini = data.items.find((item) => item.account_type === "mini");
+      if (mini) {
+        setMiniId(mini.id);
+        void fetchWechatMiniGroups(mini.id).then((result) => setGroupOptions(result.items.map((group) => ({ value: group.id, label: group.name })))).catch(() => setGroupOptions([]));
+        void fetchWechatMiniPages(mini.id).then((result) => setPageOptions(result.items.map((page) => ({ value: page.page_key, label: `${page.title}（${page.page_key}）` })))).catch(() => setPageOptions([]));
+      }
       void load(undefined);
     });
   }, []);
@@ -73,7 +109,8 @@ export function WechatQrcodesPage() {
       return;
     }
     setEditing(null);
-    form.setFieldsValue({ account_id: accountId, name: "", channel: "", subscribe_reply: "", scan_reply: "", binding_id: null });
+    setActionType("album");
+    form.setFieldsValue({ account_id: accountId, name: "", channel: "", subscribe_reply: "", scan_reply: "", binding_id: null, action_type: "album", once: true });
     setOpen(true);
   };
 
@@ -87,18 +124,33 @@ export function WechatQrcodesPage() {
       subscribe_reply: record.subscribe_reply,
       scan_reply: record.scan_reply,
       binding_id: record.binding_id ?? null,
+      action_type: record.action_type || "album",
+      group_id: Number((record.action_config || {}).group_id || 0) || undefined,
+      page_key: String((record.action_config || {}).page_key || "") || undefined,
+      points: Number((record.action_config || {}).points || 0) || undefined,
+      once: (record.action_config || {}).once !== false,
     });
+    setActionType(record.action_type || "album");
     setOpen(true);
   };
 
   const submit = async () => {
     const values = await form.validateFields();
+    const actionConfig: Record<string, unknown> = {};
+    if (values.action_type === "group") actionConfig.group_id = values.group_id;
+    if (values.action_type === "page") actionConfig.page_key = values.page_key;
+    if (values.action_type === "points") {
+      actionConfig.points = values.points;
+      actionConfig.once = values.once !== false;
+    }
     if (editing) {
       await updateWechatQrcode(editing.id, {
         name: values.name,
         subscribe_reply: values.subscribe_reply,
         scan_reply: values.scan_reply,
-        binding_id: values.binding_id ?? undefined,
+        binding_id: values.action_type === "album" ? values.binding_id ?? undefined : undefined,
+        action_type: values.action_type,
+        action_config: actionConfig,
       });
       message.success("渠道已更新");
     } else {
@@ -106,7 +158,13 @@ export function WechatQrcodesPage() {
         message.warning("请先绑定公众号");
         return;
       }
-      await createWechatQrcode({ ...values, account_id: accountId, binding_id: values.binding_id ?? undefined });
+      await createWechatQrcode({
+        ...values,
+        account_id: accountId,
+        binding_id: values.action_type === "album" ? values.binding_id ?? undefined : undefined,
+        action_type: values.action_type,
+        action_config: actionConfig,
+      });
       message.success("二维码已生成");
     }
     setOpen(false);
@@ -176,10 +234,20 @@ export function WechatQrcodesPage() {
             },
             { title: "新增关注", dataIndex: "subscribe_count", width: 100, render: (value: number) => <Text strong>{value}</Text> },
             { title: "扫码次数", dataIndex: "scan_count", width: 100 },
-            { title: "绑定相册", dataIndex: "binding_id", width: 110, render: (value: number | null | undefined, row) => {
-              const binding = bindings.find((item) => item.id === value);
-              return binding ? <Text>{binding.album_name || binding.album_id}</Text> : <Text type="secondary">未绑定</Text>;
-            } },
+            {
+              title: "扫码动作",
+              dataIndex: "action_type",
+              width: 190,
+              render: (_, row) => {
+                const meta = actionMeta(row);
+                return (
+                  <Space direction="vertical" size={0}>
+                    <Tag color={meta.color} style={{ marginInlineEnd: 0 }}>{meta.label}</Tag>
+                    <Text type="secondary" style={{ fontSize: 12 }}>{meta.detail}</Text>
+                  </Space>
+                );
+              },
+            },
             { title: "关注回复", dataIndex: "subscribe_reply", ellipsis: true, render: (value: string) => value || <Text type="secondary">未配置</Text> },
             { title: "状态", dataIndex: "enabled", width: 90, render: (value: boolean) => value ? <Tag color="green">启用</Tag> : <Tag>已停用</Tag> },
             {
@@ -229,13 +297,47 @@ export function WechatQrcodesPage() {
           <Form.Item name="scan_reply" label="已关注扫码回复" extra="已关注粉丝扫码后自动回复，留空则不回复">
             <Input.TextArea rows={3} maxLength={600} showCount />
           </Form.Item>
-          <Form.Item name="binding_id" label="绑定相册" extra="粉丝扫码后自动回复该相册的直达链接">
+          <Form.Item name="action_type" label="扫码动作" extra="相册直达、加入用户组、打开小程序页面或发放积分">
             <Select
-              allowClear
-              placeholder="选择相册（可选）"
-              options={bindings.map((item) => ({ value: item.id, label: item.album_name || item.album_id }))}
+              value={actionType}
+              onChange={(value) => setActionType(value)}
+              options={[
+                { value: "album", label: "打开相册" },
+                { value: "group", label: "加入用户组" },
+                { value: "page", label: "打开小程序页面" },
+                { value: "points", label: "发放积分" },
+              ]}
             />
           </Form.Item>
+          {actionType === "album" ? (
+            <Form.Item name="binding_id" label="选择相册" extra="粉丝扫码后自动回复该相册的直达链接">
+              <Select
+                allowClear
+                placeholder="选择相册（可选）"
+                options={bindings.map((item) => ({ value: item.id, label: item.album_name || item.album_id }))}
+              />
+            </Form.Item>
+          ) : null}
+          {actionType === "group" ? (
+            <Form.Item name="group_id" label="加入用户组" rules={[{ required: true, message: "请选择用户组" }]}>
+              <Select placeholder="选择用户组" options={groupOptions} />
+            </Form.Item>
+          ) : null}
+          {actionType === "page" ? (
+            <Form.Item name="page_key" label="小程序页面" rules={[{ required: true, message: "请选择页面" }]}>
+              <Select placeholder="选择页面" optionFilterProp="label" options={pageOptions} />
+            </Form.Item>
+          ) : null}
+          {actionType === "points" ? (
+            <>
+              <Form.Item name="points" label="发放积分" rules={[{ required: true, message: "请填写积分" }]}>
+                <InputNumber min={1} max={1000} style={{ width: "100%" }} />
+              </Form.Item>
+              <Form.Item name="once" label="同一用户仅奖励一次" valuePropName="checked" extra="关闭后每次扫码都会发放积分，请谨慎使用">
+                <Switch />
+              </Form.Item>
+            </>
+          ) : null}
           {editing ? (
             <Form.Item label="启用">
               <Switch checked={editing.enabled} onChange={(checked) => { setEditing({ ...editing, enabled: checked }); void updateWechatQrcode(editing.id, { enabled: checked }).then(() => load()); }} />

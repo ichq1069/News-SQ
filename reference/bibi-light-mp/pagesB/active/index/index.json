@@ -1,0 +1,12 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "列表页",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-navbar": "../../../components/module/navbar/src/navbar",
+    "bee-icon": "../../../components/module/icon/src/icon",
+    "bee-custom-content-page": "../../../components/pages/content-page/src/content-page",
+    "bee-custom-page-cats": "../../../components/pages/page-cats/src/page-cats",
+    "bee-custom-page": "../../../components/pages/page/src/page"
+  }
+}

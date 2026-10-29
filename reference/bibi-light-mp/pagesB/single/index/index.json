@@ -1,0 +1,13 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "详情页",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-single-words": "../module/components/words/src/words",
+    "bee-popup": "../../../components/module/popup/src/popup",
+    "bee-single-download": "../module/components/download/src/download",
+    "bee-single-home": "../module/components/home/src/home",
+    "bee-custom-share-image": "../../../components/pages/share-image/src/share-image",
+    "bee-custom-page": "../../../components/pages/page/src/page"
+  }
+}

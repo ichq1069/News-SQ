@@ -1,5 +1,6 @@
 package com.shequn.quicksave.ui.components
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.imageLoader
 import coil.request.ImageRequest
 import java.net.URI
 import java.net.URLDecoder
@@ -122,6 +124,24 @@ fun NetworkImage(
             }
         },
     )
+}
+
+fun preloadThumbnail(
+    context: Context,
+    url: String,
+    kind: ThumbKind = ThumbKind.Cover,
+) {
+    if (url.isBlank()) return
+    val requestUrl = thumbnailUrl(url, kind)
+    val resolved = resolveMediaUrl(requestUrl)
+    if (resolved.isBlank()) return
+    val cacheKey = mediaCacheKey(resolved)
+    val request = ImageRequest.Builder(context)
+        .data(resolved)
+        .memoryCacheKey(cacheKey)
+        .diskCacheKey(cacheKey)
+        .build()
+    context.imageLoader.enqueue(request)
 }
 
 private val thumbHosts = listOf(

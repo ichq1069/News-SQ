@@ -48,6 +48,15 @@ Entries discovered by the Agent during task execution should follow this format:
 ## Entries
 
 [User Instruction Summary]
+- Date: 2026-10-28
+- Context: 用户指出「你都没更新服务器 小程序 你以后直接更新部署」
+- Instructions:
+  - XHS/SQ 项目每次前端源码改动完成后，必须直接同步到服务器并重新构建、重启服务，不能只改本地就停下
+  - 小程序 wxml/wxss 改动完成后，必须同步整个 miniprogram/ 目录到服务器并跑 miniprogram-ci preview 验证
+  - 部署完成后告知用户浏览器需硬刷新（Ctrl+Shift+R）加载新构建产物
+  - 2026-10-28 追加：每次改动后「直接部署更新所有端」，即管理端前端（构建 + 重启 xhs-all-in-one）+ 后端 + 小程序（rsync + preview）全部同步，不再只做本地或单端
+
+[User Instruction Summary]
 - Date: 2026-10-12
 - Context: 用户在会话中要求「中文回复」
 - Instructions:
@@ -74,7 +83,8 @@ Entries discovered by the Agent during task execution should follow this format:
 - Category: Troubleshooting & Debugging
 - Instructions:
   - SSH 频繁连接会触发 `kex_exchange_identification: Connection closed by remote host` 限速断开，失败的重试会延长限速窗口；限速发生在 KEX 层，密码与密钥一视同仁。根因（2026-10-18 确认）：服务器 fail2ban 防暴力破解误伤——服务器长期被 45.148.10.141 等扫描器爆破 root，Agent 高频重连被连带封禁；早期"云商防护、服务器无可改配置"的判断有误；彻底解法=登服务器执行 fail2ban `unbanip` + `/etc/fail2ban/jail.local` 写 `ignoreip = 127.0.0.1/8 103.156.242.196`（Agent 出口 IP）+ `iptables -I INPUT -s <IP> -p tcp --dport 22 -j ACCEPT` + hosts.allow，2026-10-18 已根治，此后 SSH 不再限流；部署仍建议合并单次连接，成功判据用整条 ssh 命令的退出码（remote-deploy.sh 不打印 DEPLOY_OK，grep 该字符串会导致部署成功后空转重试）
-  - 用户提供的密钥存 `/tmp/opencode/vm_key`（chmod 600，不进仓库不回显），**SSH 端口 2026-10-18 已改为 22590**（防爆破根治，原 22 已关闭），连接参数：`ssh -i /tmp/opencode/vm_key -4 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -p 22590 root@161.97.156.14`
+  - 用户提供的密钥存 `/tmp/opencode/vm_key`（chmod 600，不进仓库不回显），**SSH 端口 22590**（原 22 已关闭），连接参数：`ssh -i /tmp/opencode/vm_key -p 22590 root@161.97.156.14`
+  - 2026-10-29 教训：用 22 端口会报 `kex_exchange_identification: Connection closed by remote host`，实际是端口不对，改 22590 立即连接成功
   - 部署务必合并为单次 SSH 连接：tar 流走 stdin 解压到 /opt/stb，远端命令 `tar xzf - -C /opt/stb && bash /opt/stb/remote-deploy.sh`；remote-deploy.sh 内含 SSH 诊断、compose up、批量端点冒烟、域名与新特性（bundle 特征串、parse/proxy 端点）验证
   - background_terminal 中 SSHPASS 环境变量不继承，`sshpass -e` 会立即报 "SSHPASS environment variable not set" 失败；部署直接用 vm_key 免密直连（无需 sshpass 包装），2026-10-06 实测 DEPLOY_EXIT=0
 
@@ -306,3 +316,41 @@ Entries discovered by the Agent during task execution should follow this format:
 - Instructions:
   - APK 分享直链用 `https://xhs-down.wo58.cn/dl/quicksave-<version>.apk`；文件放服务器 `/www/wwwroot/xhs-down.wo58.cn/dl/`，路由在 `/www/server/panel/vhost/nginx/extension/xhs-down.wo58.cn/00-download.conf`（`location ^~ /dl/` alias），`nginx -t && systemctl reload nginx` 生效
   - Gitee raw 对超过 1MB 的文件要求登录（匿名返回 403 `large file require login`），仓库根目录 APK 只作留档，对外分享以上面的域名直链为准
+
+[User Instruction Summary]
+- Date: 2026-10-28
+- Context: 用户要求每次任务结束后说明缓存命中情况
+- Instructions:
+  - 每次完成实现或检查后，追加一段缓存统计
+  - 至少包含：请求数、未缓存输入、缓存读、缓存写、输出、命中率、平均每轮上下文
+  - 命中率按 `cache_read / (input + cache_read)` 计算，同时给出总上下文量，避免只看命中率忽略总量
+  - 数据从 `/root/.local/share/opencode/opencode.db` 的 `session` 表读取；成本字段为 0 时只报告 token
+
+[User Instruction Summary]
+- Date: 2026-10-28
+- Context: 用户要求所有时间统一按北京时间（Asia/Shanghai, UTC+8）表述
+- Instructions:
+  - 报告中出现的编译时间、构建耗时、日志时间、任务时间点一律换算为北京时间，并标注 `CST`（UTC+8）
+  - 容器默认时区为 UTC，读取 `date`、`stat`、日志时间戳后需加 8 小时换算，必要时直接用 `TZ=Asia/Shanghai date`
+  - 需要同时给出原始 UTC 时间时，以括号补充，便于比对日志
+
+[User Instruction Summary]
+- Date: 2026-10-28
+- Context: 用户要求后续 APP 构建完成后直接更新 dl/ 并提供下载链接，同时递增版本号
+- Instructions:
+  - 构建与发布统一执行 `cd /workspace/xhs/android && ./scripts/publish-apk.sh`；脚本完成 `assembleDebug`、版本自增、上传、校验并打印下载链接
+  - 版本号由 `app/build.gradle.kts` 的 `bumpVersion` 在 `preBuild` 阶段递增（`version.properties` 的 `versionName` 末位 +1、`versionCode` +1），构建使用的版本等于构建前的文件值
+  - 发布目标目录 `/www/wwwroot/xhs-down.wo58.cn/dl/`，文件名为 `quicksave-<versionName>.apk`，公开链接 `https://xhs-down.wo58.cn/dl/quicksave-<versionName>.apk`
+  - 脚本在校验 MD5 与 HTTP 200 后输出北京时间；远端同名文件默认不覆盖，需覆盖时执行 `FORCE=1 ./scripts/publish-apk.sh`
+  - 分发用 debug APK（release 未配置签名），构建后需核对 APK 内 `versionName` 与文件名一致
+
+[Project Knowledge Entry]
+- Date: 2026-10-28
+- Context: Discovered by Agent while 用平台导出的 hourly 用量账单核对本地 token 统计
+- Category: Build Methods
+- Instructions:
+  - 计费以平台导出的 `cost-*.csv` / `amount-*.csv` 为准，本地 `opencode.db` 只用于自查；两者已实测对齐（DB 推算今日 ¥13.76 = 平台账单 ¥13.7623）
+  - 计价按北京时间分档：高峰（周一至周五 09:00–12:00、14:00–18:00）缓存未命中 2 元/百万、命中 0.04、输出 8；空闲为 1 / 0.02 / 4
+  - 账单里的 `output_tokens` 包含推理 token，本地需用 `tokens.output + tokens.reasoning` 才能对齐；只取 `tokens.output` 会少算约 47%
+  - `request_count` 是 API 请求数，约等于 `step-finish` 步数（今日 1154 vs 1155）；平台账单按 API Key 汇总全部会话，包含子 Agent 会话
+  - 核对公式：`费用 = miss×miss价 + hit×hit价 + (output+reasoning)×output价`，按每小时落档分别累加

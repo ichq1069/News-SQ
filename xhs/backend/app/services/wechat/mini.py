@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import time
 from datetime import timedelta
@@ -9,7 +10,7 @@ from urllib.parse import quote, urlparse
 
 import httpx
 from loguru import logger
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -17,16 +18,24 @@ from backend.app.core.security import decrypt_text
 from backend.app.core.time import SHANGHAI_TZ, shanghai_now
 from backend.app.models import (
     Note,
+    UnifiedUser,
+    UnifiedUserAction,
+    UnifiedUserLink,
     NoteAsset,
     WechatAccount,
     WechatAlbumBinding,
     WechatMiniNonce,
     WechatMiniUnlock,
+    WechatMiniUpload,
     WechatMiniUser,
+    WechatSubscribeConsent,
+    WechatSubscriber,
     WechatUnionidBinding,
 )
 from backend.app.core.signed_url import sign_media_url, sign_remote_image_url
+from backend.app.services.unified import links as identity
 from backend.app.services.wechat import album_links as link_service
+from backend.app.services.wechat import album_scenes
 from backend.app.services.wechat import mini_client
 from backend.app.services.wechat.errors import WechatError
 
@@ -292,7 +301,10 @@ def login(
         select(WechatMiniUser).where(WechatMiniUser.mini_openid_hash == mini_openid_hash)
     )
     if user is None:
+        from backend.app.services.wechat.mini_uid import generate_mini_uid
+
         user = WechatMiniUser(
+            uid=generate_mini_uid(db, has_unionid=bool(unionid_hash)),
             mini_openid_hash=mini_openid_hash,
             unionid_hash=unionid_hash,
             account_id=account_ids[0] if account_ids else None,
@@ -362,6 +374,7 @@ def login(
         "uh": unionid_hash,
         "sh": subject,
     }
+    notification_templates = notify_service.mini_notification_templates(db)
     return {
         "token": _issue_session(session),
         "expires_in": _session_ttl(),
@@ -370,8 +383,35 @@ def login(
         "ad_unit_id": primary_ad_unit(db),
         "ad_units": ad_units(db, "rewarded"),
         "subscribe_template_ids": notify_service.mini_template_ids(db),
+        "notification_templates": notification_templates,
+        "review_template_id": notification_templates.get("review") or "",
+        "subscribe_consents": notify_service.mini_consents_for_session(db, session),
+        "profile": _profile_payload(db, user),
         "albums": list_albums(db, session),
     }
+
+
+def _group_allowed(db: Session, binding: WechatAlbumBinding, session: dict[str, Any]) -> bool:
+    required = set(binding.group_ids or [])
+    if not required:
+        return True
+    user_id = int(session.get("uid") or 0)
+    if not user_id:
+        return False
+    return (
+        db.scalar(
+            select(WechatMiniUserGroupMember.id).where(
+                WechatMiniUserGroupMember.user_id == user_id,
+                WechatMiniUserGroupMember.group_id.in_(required),
+            )
+        )
+        is not None
+    )
+
+
+def _require_group(db: Session, binding: WechatAlbumBinding, session: dict[str, Any]) -> None:
+    if not _group_allowed(db, binding, session):
+        raise WechatError(-1, "该相册仅限指定用户组访问")
 
 
 def _visible_bindings(db: Session, session: dict[str, Any]) -> list[WechatAlbumBinding]:
@@ -387,11 +427,12 @@ def _visible_bindings(db: Session, session: dict[str, Any]) -> list[WechatAlbumB
         whitelist = _account_whitelist()
         if whitelist:
             statement = statement.where(WechatAlbumBinding.account_id.in_(whitelist))
-    return list(
+    rows = list(
         db.scalars(
             statement.order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id)
         ).all()
     )
+    return [row for row in rows if _group_allowed(db, row, session)]
 
 
 def list_albums(db: Session, session: dict[str, Any]) -> list[dict[str, Any]]:
@@ -416,6 +457,7 @@ def list_albums(db: Session, session: dict[str, Any]) -> list[dict[str, Any]]:
             )
         ).all()
     }
+    has_channel = bool(primary_ad_unit(db))
     return [
         {
             "id": binding.id,
@@ -426,7 +468,16 @@ def list_albums(db: Session, session: dict[str, Any]) -> list[dict[str, Any]]:
             "keyword": binding.keyword,
             "date_mode": binding.date_mode,
             "unlock_open_mode": binding.unlock_open_mode or "miniapp",
+            "searchable": bool(binding.searchable),
+            "search_visible": bool(binding.search_visible),
+            "account_scope": binding.account_scope or "single",
+            "entry_scenes": binding.entry_scenes or "",
             "unlocked": binding.id in unlocks,
+            "unlock_label": (
+                "今日已解锁"
+                if binding.id in unlocks
+                else ("观看广告解锁" if has_channel else "暂未配置解锁渠道")
+            ),
         }
         for binding in bindings
     ]
@@ -442,8 +493,33 @@ def _binding(db: Session, binding_id: int) -> WechatAlbumBinding:
     return binding
 
 
-def create_nonce(db: Session, session: dict[str, Any], binding_id: int) -> dict[str, Any]:
+def _check_entry_scene(binding: WechatAlbumBinding, scene: str) -> None:
+    if not album_scenes.scene_allowed(binding.entry_scenes or "", scene):
+        raise WechatError(-1, "该相册仅支持指定入口进入，请回到公众号或对应二维码重新打开")
+
+
+def _unlock_rules(binding: WechatAlbumBinding, *, has_channel: bool) -> list[str]:
+    if binding.date_mode == "same_day_only":
+        cutoff_rule = "仅可查看当天上传的内容"
+    elif binding.date_mode == "before_issue_keep":
+        cutoff_rule = "仅可查看解锁之前上传的内容"
+    else:
+        cutoff_rule = "仅可查看今天之前上传的内容"
+    rules = [cutoff_rule, "每日仅可解锁1次，解锁后当日可反复访问"]
+    if has_channel:
+        rules.append("观看完整激励视频即可解锁全部相册内容")
+    else:
+        rules.append("当前暂无可用解锁渠道，请联系相册管理员")
+    rules.append("次日访问需要重新解锁")
+    return rules
+
+
+def create_nonce(
+    db: Session, session: dict[str, Any], binding_id: int, *, scene: str = ""
+) -> dict[str, Any]:
     binding = _binding(db, binding_id)
+    _check_entry_scene(binding, scene)
+    _require_group(db, binding, session)
     subject = _session_subject(session)
     now = shanghai_now()
     recent = db.scalar(
@@ -467,7 +543,12 @@ def create_nonce(db: Session, session: dict[str, Any], binding_id: int) -> dict[
         )
     )
     db.commit()
-    return {"nonce": nonce, "expires_in": NONCE_TTL_SECONDS, "binding_id": binding.id}
+    return {
+        "nonce": nonce,
+        "expires_in": NONCE_TTL_SECONDS,
+        "binding_id": binding.id,
+        "rules": _unlock_rules(binding, has_channel=bool(primary_ad_unit(db))),
+    }
 
 
 def mark_ad_click(
@@ -480,6 +561,7 @@ def mark_ad_click(
     user_agent: str = "",
 ) -> dict[str, Any]:
     binding = _binding(db, binding_id)
+    _require_group(db, binding, session)
     subject = _session_subject(session)
     now = shanghai_now()
     nonce_row = db.scalar(
@@ -516,15 +598,73 @@ def _today_unlock(db: Session, subject: str, binding_id: int) -> Optional[Wechat
     )
 
 
+_ALBUM_SESSION_CACHE: dict[tuple[int, str, str, str], tuple[str, float]] = {}
+
+
+def _iso_sh(moment: Any) -> Optional[str]:
+    if moment is None:
+        return None
+    if getattr(moment, "tzinfo", None) is None:
+        moment = moment.replace(tzinfo=SHANGHAI_TZ)
+    return moment.isoformat()
+
+
+def _album_access_token(
+    db: Session,
+    binding: WechatAlbumBinding,
+    unlock: WechatMiniUnlock,
+    subject: str,
+) -> str:
+    """按解锁时刻与相册日期模式生成 STB 相册会话，确保与网页相册的截止逻辑一致。"""
+    from backend.app.services.wechat import sources as stb_sources
+
+    anchor = unlock.created_at or shanghai_now()
+    cutoff, day_start, day_end = link_service.compute_cutoff(binding.date_mode, now=anchor)
+    day = unlock.day_key or link_service.day_key(anchor)
+    cache_key = (binding.id, subject, day, binding.date_mode)
+    now_mono = time.time()
+    cached = _ALBUM_SESSION_CACHE.get(cache_key)
+    if cached and cached[1] > now_mono:
+        return cached[0]
+    payload = {
+        "sub": "album-entry",
+        "aud": "stb-album",
+        "albumId": binding.album_id,
+        "bindingId": binding.id,
+        "linkId": int(unlock.link_id or 0),
+        "viewerHash": subject,
+        "dateMode": binding.date_mode,
+        "sessionTtl": int(binding.session_ttl_seconds or 7200),
+        "cutoff": _iso_sh(cutoff),
+        "dayStart": _iso_sh(day_start),
+        "dayEnd": _iso_sh(day_end),
+        "jti": secrets.token_urlsafe(24),
+        "iat": int(shanghai_now().replace(tzinfo=SHANGHAI_TZ).timestamp()),
+        "exp": int((shanghai_now().replace(tzinfo=SHANGHAI_TZ) + timedelta(minutes=5)).timestamp()),
+    }
+    entry_token = link_service.sign_entry_token(payload)
+    session = stb_sources.stb_album_session(binding.album_id, entry_token)
+    token = str(session.get("token") or "")
+    if not token:
+        return ""
+    ttl = max(300, int(binding.session_ttl_seconds or 7200))
+    if len(_ALBUM_SESSION_CACHE) > 2048:
+        _ALBUM_SESSION_CACHE.clear()
+    _ALBUM_SESSION_CACHE[cache_key] = (token, now_mono + min(1800, ttl - 60))
+    return token
+
+
 def _link_for(db: Session, binding: WechatAlbumBinding, subject: str) -> tuple[Any, str]:
     identity = f"mini:{subject}"
     link, _, _ = link_service.issue_link(db, binding, openid=identity, viewer_hash=subject)
-    token = link_service.sign_entry_token(link_service.entry_payload(binding, link, subject))
+    link_service.refresh_open(db, link)
+    token = link_service.create_entry(db, binding, link, subject)
     return link, token
 
 
 def access(db: Session, session: dict[str, Any], binding_id: int) -> dict[str, Any]:
     binding = _binding(db, binding_id)
+    _require_group(db, binding, session)
     subject = _session_subject(session)
     unlock = _today_unlock(db, subject, binding.id)
     if unlock is None:
@@ -543,6 +683,163 @@ def access(db: Session, session: dict[str, Any], binding_id: int) -> dict[str, A
     }
 
 
+UPLOAD_MAX_BYTES = 20 * 1024 * 1024
+_UPLOAD_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp"}
+_UPLOAD_TYPE_ALIASES = {
+    "image/jpg": "image/jpeg",
+    "image/pjpeg": "image/jpeg",
+    "image/x-png": "image/png",
+}
+_UPLOAD_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
+_UPLOAD_EXT_BY_TYPE = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+    "image/bmp": ".bmp",
+}
+_UPLOAD_REJECT_MESSAGE = "仅支持 JPG、PNG、WebP、GIF、BMP 图片"
+
+
+def _sniff_image_type(content: bytes) -> str:
+    """按文件头识别图片类型，兼容小程序上传时的 application/octet-stream。"""
+    if content.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if content.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return "image/webp"
+    if content.startswith(b"BM"):
+        return "image/bmp"
+    return ""
+
+
+def _absolute_asset(value: str) -> str:
+    """把 STB 返回的相对地址补成小程序可访问的绝对地址，并重新签发过期签名。"""
+    raw = str(value or "").strip()
+    if not raw:
+        return raw
+    if raw.startswith("/api/files/remote-image"):
+        from urllib.parse import parse_qs, urlparse
+
+        from backend.app.services.wechat import sources as stb_sources
+
+        inner = parse_qs(urlparse(raw).query).get("url", [""])[0]
+        target = stb_sources.sign_remote_image_url(inner) if inner else raw
+        base = link_service.public_base()
+        return f"{base}{target}" if base and target.startswith("/") else target
+    if not raw.startswith("/"):
+        return raw
+    base = link_service.public_base()
+    return f"{base}{raw}" if base else raw
+
+
+def upload_album_image(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    *,
+    filename: str,
+    content: bytes,
+    content_type: str,
+    client_ip: str = "",
+    qq: str = "",
+) -> dict[str, Any]:
+    from fastapi import HTTPException
+
+    from backend.app.api.stb_admin import upload_album_image as stb_upload
+
+    binding = _binding(db, binding_id)
+    _require_group(db, binding, session)
+    subject = _session_subject(session)
+    visible_ids = {item.id for item in _visible_bindings(db, session)}
+    if binding.id not in visible_ids:
+        raise WechatError(-1, "无权访问该相册")
+    if _today_unlock(db, subject, binding.id) is None:
+        raise WechatError(-1, "今日尚未解锁该相册")
+    if not content:
+        raise WechatError(-1, "图片文件为空")
+    if len(content) > UPLOAD_MAX_BYTES:
+        raise WechatError(-1, "单张图片不能超过 20MB")
+    kind = (content_type or "").split(";", 1)[0].strip().lower()
+    kind = _UPLOAD_TYPE_ALIASES.get(kind, kind)
+    # wx.uploadFile 可能不携带图片 MIME，优先用文件头判定真实类型
+    detected = _sniff_image_type(content)
+    if detected:
+        kind = detected
+    if kind not in _UPLOAD_TYPES:
+        raise WechatError(-1, _UPLOAD_REJECT_MESSAGE)
+    ext = os.path.splitext(filename or "")[1].lower()
+    if ext and ext not in _UPLOAD_EXTS:
+        raise WechatError(-1, "图片格式不受支持")
+    raw_name = os.path.basename(filename or "").strip()
+    default_name = f"mini-{binding.id}"
+    if not ext:
+        # 小程序临时文件名可能没有扩展名，补一个 STB 可识别的扩展名
+        ext = _UPLOAD_EXT_BY_TYPE.get(kind, ".jpg")
+        raw_name = f"{raw_name or default_name}{ext}"
+    qq_clean = (qq or "").strip()
+    if qq_clean and "@" in qq_clean:
+        email = qq_clean
+    elif qq_clean:
+        email = f"{qq_clean}@qq.com"
+    else:
+        email = f"mini-{binding.id}-{int(session.get('uid') or 0)}@wechat.local"
+    try:
+        data = stb_upload(
+            binding.album_id,
+            filename=raw_name or f"{default_name}{ext}",
+            content=content,
+            content_type=kind,
+            email=email,
+            client_ip=client_ip,
+        )
+    except HTTPException as exc:
+        # 连接类错误只回通用提示，避免把 STB 内部地址暴露给小程序
+        if exc.status_code in (502, 503, 504):
+            raise WechatError(-1, "相册服务暂不可用，请稍后重试")
+        detail = exc.detail
+        if isinstance(detail, dict):
+            detail = detail.get("error") or detail.get("message") or detail.get("detail")
+        raise WechatError(-1, str(detail or "上传失败"))
+    payload = data if isinstance(data, dict) else {}
+    status = str(payload.get("status") or "pending")
+    image_id = str(payload.get("id") or "")
+    from backend.app.services.wechat import sources as stb_sources
+
+    stored_thumb = _absolute_asset(
+        stb_sources._stb_display_url(
+            payload.get("thumb") or payload.get("url") or payload.get("r2Url"),
+            stb_sources.stb_public_base(),
+        )[0]
+    )
+    record = WechatMiniUpload(
+        subject_hash=subject,
+        mini_user_id=int(session.get("uid") or 0),
+        binding_id=binding.id,
+        album_id=str(binding.album_id),
+        album_name=binding.album_name or "",
+        image_id=image_id,
+        filename=raw_name or f"{default_name}{ext}",
+        thumb=stored_thumb,
+        status="approved" if status == "approved" else "pending",
+    )
+    db.add(record)
+    db.commit()
+    return {
+        "ok": True,
+        "binding_id": binding.id,
+        "image_id": image_id,
+        "status": status,
+        "review": status != "approved",
+        "url": str(payload.get("url") or ""),
+        "thumb": str(payload.get("thumb") or ""),
+        "r2_url": str(payload.get("r2Url") or payload.get("r2_url") or ""),
+    }
+
+
 def list_album_images(
     db: Session,
     session: dict[str, Any],
@@ -550,14 +847,75 @@ def list_album_images(
     *,
     page: int = 1,
     page_size: int = 40,
+    media_type: str = "image",
+    scene: str = "",
 ) -> dict[str, Any]:
-    from backend.app.services.wechat.sources import list_stb_images
+    from backend.app.services.wechat.sources import list_stb_images, stb_album_stats
 
     binding = _binding(db, binding_id)
+    _require_group(db, binding, session)
+    _check_entry_scene(binding, scene)
     subject = _session_subject(session)
-    if _today_unlock(db, subject, binding.id) is None:
+    unlock = _today_unlock(db, subject, binding.id)
+    if unlock is None:
         raise WechatError(-1, "今日尚未解锁该相册")
-    data = list_stb_images(album_id=binding.album_id, page=page, page_size=page_size)
+    kind = media_type if media_type in ("image", "video", "all") else "image"
+    access_token = _album_access_token(db, binding, unlock, subject)
+    data = list_stb_images(
+        album_id=binding.album_id,
+        page=page,
+        page_size=page_size,
+        media_type="video" if kind == "video" else "image",
+        access_token=access_token,
+    )
+    base = link_service.public_base()
+    items = []
+    for item in data.get("items", []):
+        record = dict(item)
+        for key in ("url", "thumb"):
+            value = str(record.get(key) or "")
+            if value.startswith("/") and base:
+                record[key] = f"{base}{value}"
+        items.append(record)
+    stats = stb_album_stats(album_id=binding.album_id, access_token=access_token) if page == 1 else None
+    return {
+        "binding_id": binding.id,
+        "album_id": binding.album_id,
+        "album_name": binding.album_name,
+        "page": page,
+        "page_size": page_size,
+        "total": data.get("total", 0),
+        "items": items,
+        "media_type": kind,
+        "stats": stats,
+    }
+
+
+def list_album_notes(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    *,
+    page: int = 1,
+    page_size: int = 20,
+    scene: str = "",
+) -> dict[str, Any]:
+    from backend.app.services.wechat.sources import list_stb_notes
+
+    binding = _binding(db, binding_id)
+    _require_group(db, binding, session)
+    _check_entry_scene(binding, scene)
+    subject = _session_subject(session)
+    unlock = _today_unlock(db, subject, binding.id)
+    if unlock is None:
+        raise WechatError(-1, "今日尚未解锁该相册")
+    access_token = _album_access_token(db, binding, unlock, subject)
+    data = list_stb_notes(
+        album_id=binding.album_id,
+        page=page,
+        page_size=page_size,
+        access_token=access_token,
+    )
     base = link_service.public_base()
     items = []
     for item in data.get("items", []):
@@ -575,6 +933,7 @@ def list_album_images(
         "page_size": page_size,
         "total": data.get("total", 0),
         "items": items,
+        "stats": data.get("stats"),
     }
 
 
@@ -585,8 +944,11 @@ def unlock(
     nonce: str,
     *,
     ad_unit_id_value: str = "",
+    scene: str = "",
 ) -> dict[str, Any]:
     binding = _binding(db, binding_id)
+    _require_group(db, binding, session)
+    _check_entry_scene(binding, scene)
     subject = _session_subject(session)
     now = shanghai_now()
     day = link_service.day_key(now)
@@ -664,7 +1026,7 @@ def generate_unlock_url(db: Session, binding_id: int, *, force: bool = False) ->
     account = resolve_account(db)
     if account is None:
         raise WechatError(-1, "小程序未启用或未配置")
-    query = f"bindingId={binding.id}&name={quote(binding.album_name or '', safe='')}"
+    query = f"bindingId={binding.id}&name={quote(binding.album_name or '', safe='')}&scene=link"
     try:
         payload = mini_client.request(
             "POST",
@@ -732,11 +1094,220 @@ def home_url(db: Session) -> str:
 
 
 def status(db: Session, session: dict[str, Any]) -> dict[str, Any]:
+    from backend.app.services.wechat import notifications as notify_service
+
+    user = db.get(WechatMiniUser, int(session.get("uid") or 0))
+    notification_templates = notify_service.mini_notification_templates(db)
     return {
         "unionid_bound": bool(str(session.get("uh") or "")),
         "account_ids": unionid_account_ids(db, str(session.get("uh") or "")),
+        "notification_templates": notification_templates,
+        "review_template_id": notification_templates.get("review") or "",
+        "subscribe_consents": notify_service.mini_consents_for_session(db, session),
+        "profile": _profile_payload(db, user),
         "albums": list_albums(db, session),
     }
+
+
+PROFILE_NICKNAME_MAX = 32
+
+
+def _profile_payload(db: Session, user: Optional[WechatMiniUser]) -> dict[str, str]:
+    if user is None:
+        return {"nickname": "", "avatar_url": "", "uid": ""}
+    return {
+        "nickname": user.nickname or _default_nickname(db, user),
+        "avatar_url": user.avatar_url or "",
+        "uid": user.uid or "",
+    }
+
+
+def _default_nickname(db: Session, user: WechatMiniUser) -> str:
+    """用户未自定义昵称时，回落到后台备注或公众号/小程序侧昵称。"""
+    externals: list[str] = []
+    if user.unionid_hash:
+        externals.append(identity.unionid_external(user.unionid_hash))
+    if user.mini_openid_hash:
+        externals.append(
+            identity.channel_external(identity.SOURCE_MINI, 0, user.mini_openid_hash)
+        )
+    if externals:
+        remark = db.execute(
+            select(UnifiedUser.display_name)
+            .join(UnifiedUserLink, UnifiedUserLink.unified_id == UnifiedUser.id)
+            .join(UnifiedUserAction, UnifiedUserAction.source_uid == UnifiedUser.uid)
+            .where(
+                UnifiedUserLink.external_id.in_(externals),
+                UnifiedUserAction.action == "rename",
+                UnifiedUser.display_name.is_not(None),
+                UnifiedUser.display_name != "",
+            )
+            .limit(1)
+        ).scalar()
+        if remark:
+            return str(remark)
+
+    conditions = []
+    if user.mini_openid_hash:
+        conditions.append(WechatSubscriber.openid_hash == user.mini_openid_hash)
+    if user.unionid_hash:
+        conditions.append(WechatSubscriber.unionid_hash == user.unionid_hash)
+    if not conditions:
+        return ""
+    rows = list(
+        db.scalars(
+            select(WechatSubscriber).where(
+                or_(*conditions),
+                WechatSubscriber.nickname.is_not(None),
+                WechatSubscriber.nickname != "",
+            )
+        ).all()
+    )
+    if not rows:
+        return ""
+    ordered = sorted(
+        rows,
+        key=lambda row: (
+            row.channel != "official",
+            -(row.last_seen_at.timestamp() if row.last_seen_at else 0.0),
+        ),
+    )
+    return (ordered[0].nickname or "").strip()
+
+
+def _require_mini_user(db: Session, session: dict[str, Any]) -> WechatMiniUser:
+    user = db.get(WechatMiniUser, int(session.get("uid") or 0))
+    if user is None:
+        raise WechatError(-1, "请重新登录")
+    return user
+
+
+def _sync_subscriber_profile(db: Session, user: WechatMiniUser) -> None:
+    if not user.mini_openid_hash:
+        return
+    row = db.scalar(
+        select(WechatSubscriber).where(
+            WechatSubscriber.channel == "mini",
+            WechatSubscriber.account_id == 0,
+            WechatSubscriber.openid_hash == user.mini_openid_hash,
+        )
+    )
+    if row is None:
+        return
+    # 昵称以小程序资料为准，允许清空；头像只在有新地址时覆盖。
+    row.nickname = (user.nickname or "")[:128]
+    if user.avatar_url:
+        row.avatar = user.avatar_url
+
+
+def profile(db: Session, session: dict[str, Any]) -> dict[str, str]:
+    return _profile_payload(db, _require_mini_user(db, session))
+
+
+def update_profile(db: Session, session: dict[str, Any], nickname: str) -> dict[str, str]:
+    user = _require_mini_user(db, session)
+    value = (nickname or "").strip()[:PROFILE_NICKNAME_MAX]
+    user.nickname = value
+    _sync_subscriber_profile(db, user)
+    db.commit()
+    db.refresh(user)
+    return _profile_payload(db, user)
+
+
+def update_avatar(db: Session, session: dict[str, Any], content: bytes) -> dict[str, str]:
+    from backend.app.services.wechat import mini_assets
+
+    user = _require_mini_user(db, session)
+    try:
+        saved = mini_assets.save_image(0, content)
+    except mini_assets.AssetError as exc:
+        raise WechatError(-1, str(exc)) from exc
+    base = link_service.public_base()
+    path = f"/api/wechat/mini/assets/0/{saved['file_name']}"
+    url = f"{base}{path}" if base else path
+    user.avatar_url = url
+    _sync_subscriber_profile(db, user)
+    db.commit()
+    db.refresh(user)
+    return {"avatar_url": user.avatar_url}
+
+
+_REVIEW_EMAIL_RE = re.compile(r"^mini-(\d+)(?:-(\d+))?@wechat\.local$")
+
+
+def review_callback(
+    db: Session,
+    *,
+    album_id: str = "",
+    image_id: str = "",
+    image_name: str = "",
+    status: str = "",
+    reason: str = "",
+    uploader_email: str = "",
+) -> dict[str, Any]:
+    """STB 审核完成后回传：按上传邮箱定位小程序用户，已授权时发送审核结果。"""
+    from backend.app.services.wechat import notifications as notify_service
+
+    match = _REVIEW_EMAIL_RE.match((uploader_email or "").strip())
+    if match is None:
+        return {"ok": True, "sent": False, "reason": "legacy_upload"}
+    binding_id = int(match.group(1))
+    user_id = int(match.group(2) or 0)
+    if not user_id:
+        return {"ok": True, "sent": False, "reason": "legacy_upload"}
+    binding = db.get(WechatAlbumBinding, binding_id)
+    if binding is None:
+        return {"ok": True, "sent": False, "reason": "binding_missing"}
+    if album_id and str(binding.album_id) != str(album_id):
+        return {"ok": True, "sent": False, "reason": "binding_mismatch"}
+    record = None
+    if image_id:
+        record = db.scalar(
+            select(WechatMiniUpload).where(
+                WechatMiniUpload.album_id == str(binding.album_id),
+                WechatMiniUpload.image_id == str(image_id),
+            )
+        )
+    if record is not None:
+        record.status = "approved" if status == "approved" else "rejected"
+        record.reason = (reason or "")[:255]
+        record.reviewed_at = shanghai_now()
+        db.commit()
+    user = db.get(WechatMiniUser, user_id)
+    if user is None:
+        return {"ok": True, "sent": False, "reason": "user_missing"}
+    subscriber = db.scalar(
+        select(WechatSubscriber).where(
+            WechatSubscriber.channel == "mini",
+            WechatSubscriber.account_id == 0,
+            WechatSubscriber.openid_hash == user.mini_openid_hash,
+        )
+    )
+    if subscriber is None:
+        return {"ok": True, "sent": False, "reason": "subscriber_missing"}
+    template_id = notify_service.mini_review_template_id(db)
+    if not template_id:
+        return {"ok": True, "sent": False, "reason": "template_missing"}
+    consent = db.scalar(
+        select(WechatSubscribeConsent).where(
+            WechatSubscribeConsent.subscriber_id == subscriber.id,
+            WechatSubscribeConsent.template_id == template_id,
+            WechatSubscribeConsent.status == "accept",
+            WechatSubscribeConsent.quota > 0,
+        )
+    )
+    if consent is None:
+        return {"ok": True, "sent": False, "reason": "not_consented"}
+    result = notify_service.send_mini_review_result(
+        db,
+        subscriber=subscriber,
+        binding=binding,
+        template_id=template_id,
+        status=status,
+        image_name=image_name,
+        reason=reason,
+    )
+    return {"ok": True, **result}
 
 
 _HOTLINK_SUFFIXES = (".sinaimg.cn", ".sinaimg.com", ".weibo.com", ".weibocdn.com", ".mwfb.cn")
@@ -843,3 +1414,133 @@ def note_detail(
         "cover": images[0]["url"] if images else (_thumb_url(base, _absolute(cover, base), note.platform, 1080) if cover else ""),
         "tags": [str(tag) for tag in tags if tag],
     }
+
+
+def my_uploads(db: Session, session: dict[str, Any], limit: int = 50) -> dict[str, Any]:
+    """返回当前用户通过小程序提交的上传记录与审核状态。"""
+    subject = _session_subject(session)
+    rows = db.scalars(
+        select(WechatMiniUpload)
+        .where(WechatMiniUpload.subject_hash == subject)
+        .order_by(WechatMiniUpload.id.desc())
+        .limit(max(1, min(100, limit)))
+    ).all()
+    items = [
+        {
+            "id": row.id,
+            "album_id": row.album_id,
+            "album_name": row.album_name,
+            "image_id": row.image_id,
+            "filename": row.filename,
+            "thumb": _absolute_asset(row.thumb),
+            "status": row.status,
+            "reason": row.reason,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "reviewed_at": row.reviewed_at.isoformat() if row.reviewed_at else None,
+        }
+        for row in rows
+    ]
+    pending = sum(1 for item in items if item["status"] == "pending")
+    return {"items": items, "pending": pending, "total": len(items)}
+
+
+def admin_guard(db: Session, session: dict[str, Any]) -> WechatMiniUser:
+    """小程序审核员由后台显式授权，绑定账号本身不授予审核权限。"""
+    user = db.get(WechatMiniUser, int(session.get("uid") or 0))
+    if user is None or not user.is_reviewer:
+        raise WechatError(-1, "当前账号无审核权限")
+    return user
+
+
+def admin_review_queue(
+    db: Session,
+    session: dict[str, Any],
+    *,
+    status: str = "pending",
+    page: int = 1,
+    limit: int = 20,
+) -> dict[str, Any]:
+    from backend.app.api.stb_admin import tourist_uploads
+
+    from backend.app.services.wechat import sources as stb_sources
+
+    admin_guard(db, session)
+    subject = _session_subject(session)
+    data = tourist_uploads(status=status, page=max(1, page), limit=max(1, min(50, limit)))
+    images = data.get("images") if isinstance(data, dict) else []
+    base = stb_sources.stb_public_base()
+    own_image_ids = set(
+        db.scalars(
+            select(WechatMiniUpload.image_id).where(
+                WechatMiniUpload.subject_hash == subject,
+                WechatMiniUpload.image_id != "",
+            )
+        ).all()
+    )
+    items = []
+    for image in images or []:
+        uploader = str(image.get("uploaderEmail") or "")
+        if not uploader.startswith("mini-"):
+            continue
+        image_id = str(image.get("_id") or "")
+        if status == "pending" and image_id in own_image_ids:
+            continue
+        album = image.get("album") or {}
+        thumb = _absolute_asset(stb_sources._stb_display_url(image.get("thumb"), base)[0])
+        url = _absolute_asset(stb_sources._stb_display_url(image.get("url"), base)[0])
+        items.append(
+            {
+                "album_id": str(album.get("_id") or ""),
+                "album_name": str(album.get("name") or ""),
+                "image_id": image_id,
+                "name": str(image.get("name") or ""),
+                "thumb": thumb,
+                "url": url,
+                "status": str(image.get("status") or ""),
+                "created_at": image.get("createdAt"),
+            }
+        )
+    return {"items": items, "total": int(data.get("total") or 0) if isinstance(data, dict) else len(items)}
+
+
+def admin_review_upload(
+    db: Session,
+    session: dict[str, Any],
+    *,
+    album_id: str,
+    image_id: str,
+    action: str,
+    reason: str = "",
+) -> dict[str, Any]:
+    from backend.app.api.stb_admin import review_tourist_upload
+
+    admin_guard(db, session)
+    if action not in ("approve", "reject"):
+        raise WechatError(-1, "无效的审核动作")
+    if not album_id or not image_id:
+        raise WechatError(-1, "缺少相册或图片")
+    record = db.scalar(
+        select(WechatMiniUpload).where(
+            WechatMiniUpload.album_id == str(album_id),
+            WechatMiniUpload.image_id == str(image_id),
+        )
+    )
+    if record is not None and record.subject_hash == _session_subject(session):
+        raise WechatError(-1, "不能审核自己上传的图片")
+    payload = {"reason": reason} if action == "reject" and reason else {}
+    result = review_tourist_upload(album_id=album_id, image_id=image_id, action=action, payload=payload)
+    if record is not None:
+        previous = record.status
+        record.status = "approved" if action == "approve" else "rejected"
+        record.reason = (reason or "")[:255]
+        record.reviewed_at = shanghai_now()
+        if action == "approve" and previous != "approved" and record.mini_user_id:
+            from backend.app.services.wechat import mini_growth
+
+            user = db.get(WechatMiniUser, record.mini_user_id)
+            config = mini_growth.get_config(db, user.account_id if user else 0)
+            awarded = int(config.get("upload_points") or 0)
+            if awarded > 0:
+                mini_growth.add_points(db, record.mini_user_id, awarded, "上传通过奖励")
+        db.commit()
+    return {"ok": True, "action": action, "result": result if isinstance(result, dict) else {}}

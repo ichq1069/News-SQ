@@ -1,0 +1,15 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "积分页",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-navbar": "../../components/module/navbar/src/navbar",
+    "bee-subsection-item": "../../components/module/subsection/src/subsection-item",
+    "bee-subsection": "../../components/module/subsection/src/subsection",
+    "bee-list-item": "../../components/module/list/src/list-item",
+    "bee-line-progress": "../../components/module/line-progress/src/line-progress",
+    "bee-icon": "../../components/module/icon/src/icon",
+    "bee-swiper": "../../components/module/swiper/src/swiper",
+    "bee-custom-page": "../../components/pages/page/src/page"
+  }
+}

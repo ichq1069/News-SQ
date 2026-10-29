@@ -149,6 +149,8 @@ def deliver_qrcode_image(
     subscription: WechatAccount,
     openid: str,
     code: str,
+    *,
+    qr_url: str = "",
 ) -> bool:
     """后台生成带参二维码并作为客服图片消息发送，失败只记录日志。"""
     from backend.app.services.wechat.bridge import bind_qr_url, service_account
@@ -157,7 +159,8 @@ def deliver_qrcode_image(
     if service is None:
         logger.warning(f"绑定二维码发送跳过：未配置服务号 subscription={subscription.id}")
         return False
-    qr_url = bind_qr_url(db, service, code)
+    if not qr_url:
+        qr_url = bind_qr_url(db, service, code)
     if not qr_url:
         logger.warning(f"绑定二维码生成失败 subscription={subscription.id}")
         return False
@@ -203,6 +206,7 @@ def send_qrcode_message(
     openid: str,
     code: str,
     *,
+    qr_url: str = "",
     runner=None,
 ) -> None:
     """异步发送绑定二维码，避免阻塞微信被动回复。"""
@@ -215,7 +219,7 @@ def send_qrcode_message(
             subscription = db.get(WechatAccount, subscription_id)
             if subscription is None:
                 return
-            deliver_qrcode_image(db, subscription, openid, code)
+            deliver_qrcode_image(db, subscription, openid, code, qr_url=qr_url)
         except Exception as exc:
             logger.warning(
                 f"绑定二维码后台任务失败 subscription={subscription_id} error={type(exc).__name__}"

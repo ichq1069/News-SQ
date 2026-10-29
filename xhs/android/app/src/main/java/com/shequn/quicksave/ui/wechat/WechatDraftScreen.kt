@@ -57,6 +57,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shequn.quicksave.AppContainer
 import com.shequn.quicksave.data.SavedNote
 import com.shequn.quicksave.data.WechatDraft
+import com.shequn.quicksave.data.WechatDraftBlock
 import com.shequn.quicksave.ui.components.AppBackground
 import com.shequn.quicksave.ui.components.NetworkImage
 import com.shequn.quicksave.ui.containerFactory
@@ -95,6 +96,35 @@ fun WechatDraftRoute(container: AppContainer, onBack: () -> Unit) {
         },
         onConsumeNotice = viewModel::consumeNotice,
         onConsumeError = viewModel::consumeError,
+        onOpenNewDraft = viewModel::openNewDraft,
+        onOpenDraft = viewModel::openDraft,
+        onCloseEditor = viewModel::closeEditor,
+        onEditorSelectArticle = viewModel::editorSelectArticle,
+        onEditorSetArticleType = viewModel::editorSetArticleType,
+        onEditorAddArticle = viewModel::editorAddArticle,
+        onEditorRemoveArticle = viewModel::editorRemoveArticle,
+        onEditorUpdateArticle = viewModel::editorUpdateArticle,
+        onEditorAddBlock = viewModel::editorAddBlock,
+        onEditorUpdateBlock = viewModel::editorUpdateBlock,
+        onEditorRemoveBlock = viewModel::editorRemoveBlock,
+        onEditorMoveBlock = viewModel::editorMoveBlock,
+        onEditorRemoveNewspicImage = viewModel::editorRemoveNewspicImage,
+        onEditorMoveNewspicImage = viewModel::editorMoveNewspicImage,
+        onSaveEditor = { viewModel.saveEditor() },
+        onSubmitEditor = { viewModel.saveEditor(submit = true) },
+        onPublishEditor = viewModel::publishEditor,
+        onOpenPreview = viewModel::openEditorPreview,
+        onClosePreview = viewModel::closeEditorPreview,
+        onPreviewOpenidChange = viewModel::setPreviewOpenid,
+        onSendPreview = viewModel::sendEditorPreview,
+        onOpenImagePicker = viewModel::openImagePicker,
+        onClosePicker = viewModel::closeImagePicker,
+        onPickerSource = viewModel::selectPickerSource,
+        onPickerAlbum = viewModel::selectPickerAlbum,
+        onPickerKeyword = viewModel::setPickerKeyword,
+        onPickerSearch = viewModel::searchPicker,
+        onPickerToggle = viewModel::togglePickerItem,
+        onPickerConfirm = viewModel::confirmPicks,
     )
 }
 
@@ -113,6 +143,35 @@ private fun WechatDraftScreen(
     onRetry: () -> Unit,
     onConsumeNotice: () -> Unit,
     onConsumeError: () -> Unit,
+    onOpenNewDraft: () -> Unit,
+    onOpenDraft: (WechatDraft) -> Unit,
+    onCloseEditor: () -> Unit,
+    onEditorSelectArticle: (Int) -> Unit,
+    onEditorSetArticleType: (String) -> Unit,
+    onEditorAddArticle: () -> Unit,
+    onEditorRemoveArticle: (Int) -> Unit,
+    onEditorUpdateArticle: ((WechatDraftArticleEdit) -> WechatDraftArticleEdit) -> Unit,
+    onEditorAddBlock: (String) -> Unit,
+    onEditorUpdateBlock: (Int, (WechatDraftBlock) -> WechatDraftBlock) -> Unit,
+    onEditorRemoveBlock: (Int) -> Unit,
+    onEditorMoveBlock: (Int, Int) -> Unit,
+    onEditorRemoveNewspicImage: (Int) -> Unit,
+    onEditorMoveNewspicImage: (Int, Int) -> Unit,
+    onSaveEditor: () -> Unit,
+    onSubmitEditor: () -> Unit,
+    onPublishEditor: () -> Unit,
+    onOpenPreview: () -> Unit,
+    onClosePreview: () -> Unit,
+    onPreviewOpenidChange: (String) -> Unit,
+    onSendPreview: () -> Unit,
+    onOpenImagePicker: (DraftPickTarget, Int) -> Unit,
+    onClosePicker: () -> Unit,
+    onPickerSource: (String) -> Unit,
+    onPickerAlbum: (String) -> Unit,
+    onPickerKeyword: (String) -> Unit,
+    onPickerSearch: () -> Unit,
+    onPickerToggle: (String) -> Unit,
+    onPickerConfirm: () -> Unit,
 ) {
     val context = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -130,6 +189,55 @@ private fun WechatDraftScreen(
             Toast.makeText(context, it, Toast.LENGTH_LONG).show()
             onConsumeError()
         }
+    }
+
+    val editor = state.editor
+    if (editor != null) {
+        AppBackground {
+            WechatDraftEditorScreen(
+                editor = editor,
+                onClose = onCloseEditor,
+                onSelectArticle = onEditorSelectArticle,
+                onSetArticleType = onEditorSetArticleType,
+                onAddArticle = onEditorAddArticle,
+                onRemoveArticle = onEditorRemoveArticle,
+                onUpdateArticle = onEditorUpdateArticle,
+                onAddBlock = onEditorAddBlock,
+                onUpdateBlock = onEditorUpdateBlock,
+                onRemoveBlock = onEditorRemoveBlock,
+                onMoveBlock = onEditorMoveBlock,
+                onRemoveNewspicImage = onEditorRemoveNewspicImage,
+                onMoveNewspicImage = onEditorMoveNewspicImage,
+                onSave = onSaveEditor,
+                onSubmit = onSubmitEditor,
+                onPublish = onPublishEditor,
+                onPreview = onOpenPreview,
+                onPickCover = { onOpenImagePicker(DraftPickTarget.COVER, -1) },
+                onAddImages = { onOpenImagePicker(DraftPickTarget.NEWSPIC, -1) },
+                onAddBlockImage = { index -> onOpenImagePicker(DraftPickTarget.BLOCK, index) },
+            )
+        }
+        if (editor.previewOpen) {
+            WechatDraftPreviewDialog(
+                editor = editor,
+                onDismiss = onClosePreview,
+                onOpenidChange = onPreviewOpenidChange,
+                onSend = onSendPreview,
+            )
+        }
+        state.picker?.let { picker ->
+            WechatImagePickerDialog(
+                picker = picker,
+                onDismiss = onClosePicker,
+                onSource = onPickerSource,
+                onAlbum = onPickerAlbum,
+                onKeyword = onPickerKeyword,
+                onSearch = onPickerSearch,
+                onToggle = onPickerToggle,
+                onConfirm = onPickerConfirm,
+            )
+        }
+        return
     }
 
     AppBackground {
@@ -178,6 +286,8 @@ private fun WechatDraftScreen(
             } else {
                 DraftListTab(
                     state = state,
+                    onCreateBlank = onOpenNewDraft,
+                    onOpen = onOpenDraft,
                     onSubmit = { submitTarget = it },
                     onDelete = { deleteTarget = it },
                 )
@@ -472,6 +582,8 @@ private fun NoteSelectRow(note: SavedNote, selected: Boolean, order: Int, onClic
 @Composable
 private fun DraftListTab(
     state: WechatDraftUiState,
+    onCreateBlank: () -> Unit,
+    onOpen: (WechatDraft) -> Unit,
     onSubmit: (WechatDraft) -> Unit,
     onDelete: (WechatDraft) -> Unit,
 ) {
@@ -480,6 +592,15 @@ private fun DraftListTab(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item {
+            OutlinedButton(
+                onClick = onCreateBlank,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("新建空白草稿", color = PrimaryBlue)
+            }
+        }
         if (state.loadingDrafts && state.drafts.isEmpty()) {
             item {
                 Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
@@ -496,6 +617,7 @@ private fun DraftListTab(
                     draft = draft,
                     submitting = state.submittingId == draft.id,
                     deleting = state.deletingId == draft.id,
+                    onOpen = { onOpen(draft) },
                     onSubmit = { onSubmit(draft) },
                     onDelete = { onDelete(draft) },
                 )
@@ -509,6 +631,7 @@ private fun DraftCard(
     draft: WechatDraft,
     submitting: Boolean,
     deleting: Boolean,
+    onOpen: () -> Unit,
     onSubmit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -519,6 +642,7 @@ private fun DraftCard(
             .clip(RoundedCornerShape(18.dp))
             .background(Panel)
             .border(1.dp, Line.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
+            .clickable(enabled = !submitting && !deleting, onClick = onOpen)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {

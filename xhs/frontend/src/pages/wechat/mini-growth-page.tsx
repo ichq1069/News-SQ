@@ -1,0 +1,915 @@
+import {
+  Avatar,
+  Button,
+  Card,
+  Descriptions,
+  Drawer,
+  Input,
+  InputNumber,
+  List,
+  Modal,
+  Pagination,
+  Select,
+  Space,
+  Table,
+  Tabs,
+  Tag,
+  Typography,
+  message,
+} from "antd";
+import { CopyOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import { useEffect, useState } from "react";
+
+import {
+  addWechatMiniGroupMembers,
+  adjustWechatMiniPoints,
+  createWechatMiniGroup,
+  createWechatMiniGroupCode,
+  deleteWechatMiniGroup,
+  fetchWechatAccounts,
+  fetchWechatMiniAccountUsers,
+  fetchWechatMiniCheckins,
+  fetchWechatMiniGroupCodes,
+  fetchWechatMiniGroupMembers,
+  fetchWechatMiniGrowthConfig,
+  fetchWechatMiniGroups,
+  fetchWechatMiniPointLogs,
+  fetchWechatMiniPoints,
+  fetchWechatMiniUserDetail,
+  fetchWechatMiniUsers,
+  removeWechatMiniGroupMember,
+  saveWechatMiniGrowthConfig,
+} from "../../lib/api";
+import { formatDateTime } from "../../lib/datetime";
+import type {
+  WechatAccount,
+  WechatMiniGroup,
+  WechatMiniGroupCode,
+  WechatMiniCheckinRow,
+  WechatMiniGrowthConfig,
+  WechatMiniGroupMember,
+  WechatMiniPointLogRow,
+  WechatMiniPointUser,
+  WechatMiniUser,
+  WechatMiniUserDetail,
+  WechatMiniUserRow,
+} from "../../types";
+
+const { Text, Paragraph } = Typography;
+
+export function WechatMiniGrowthPage() {
+  const [accounts, setAccounts] = useState<WechatAccount[]>([]);
+  const [accountId, setAccountId] = useState<number | undefined>(undefined);
+  const [tab, setTab] = useState("users");
+
+  const [groups, setGroups] = useState<WechatMiniGroup[]>([]);
+  const [groupsLoading, setGroupsLoading] = useState(false);
+  const [groupModal, setGroupModal] = useState(false);
+  const [groupName, setGroupName] = useState("");
+  const [groupRemark, setGroupRemark] = useState("");
+
+  const [memberGroup, setMemberGroup] = useState<WechatMiniGroup | null>(null);
+  const [members, setMembers] = useState<WechatMiniGroupMember[]>([]);
+  const [memberPick, setMemberPick] = useState(false);
+  const [userOptions, setUserOptions] = useState<WechatMiniUser[]>([]);
+  const [pickedUsers, setPickedUsers] = useState<number[]>([]);
+
+  const [codes, setCodes] = useState<WechatMiniGroupCode[]>([]);
+  const [codeGroup, setCodeGroup] = useState<number | undefined>(undefined);
+  const [codeModal, setCodeModal] = useState(false);
+  const [codeMaxUses, setCodeMaxUses] = useState(1);
+  const [codeDays, setCodeDays] = useState(0);
+
+  const [points, setPoints] = useState<WechatMiniPointUser[]>([]);
+  const [pointTotal, setPointTotal] = useState(0);
+  const [pointPage, setPointPage] = useState(1);
+  const [pointKeyword, setPointKeyword] = useState("");
+  const [adjustUser, setAdjustUser] = useState<WechatMiniPointUser | null>(null);
+  const [adjustDelta, setAdjustDelta] = useState(1);
+  const [adjustReason, setAdjustReason] = useState("");
+
+  const [users, setUsers] = useState<WechatMiniUserRow[]>([]);
+  const [userTotal, setUserTotal] = useState(0);
+  const [userPage, setUserPage] = useState(1);
+  const [userKeyword, setUserKeyword] = useState("");
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [userDetail, setUserDetail] = useState<WechatMiniUserDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  const [checkins, setCheckins] = useState<WechatMiniCheckinRow[]>([]);
+  const [checkinTotal, setCheckinTotal] = useState(0);
+  const [checkinPage, setCheckinPage] = useState(1);
+  const [checkinKeyword, setCheckinKeyword] = useState("");
+
+  const [pointLogs, setPointLogs] = useState<WechatMiniPointLogRow[]>([]);
+  const [logTotal, setLogTotal] = useState(0);
+  const [logPage, setLogPage] = useState(1);
+  const [logKeyword, setLogKeyword] = useState("");
+
+  const [growthRules, setGrowthRules] = useState<WechatMiniGrowthConfig | null>(null);
+  const [rulesSaving, setRulesSaving] = useState(false);
+
+  useEffect(() => {
+    void fetchWechatAccounts({ include_mini: true }).then(({ items }) => {
+      const mini = items.filter((item) => item.account_type === "mini" && item.enabled);
+      setAccounts(mini);
+      if (mini[0]) setAccountId(mini[0].id);
+    });
+  }, []);
+
+  const loadGrowthRules = async () => {
+    if (!accountId) return;
+    try {
+      setGrowthRules(await fetchWechatMiniGrowthConfig(accountId));
+    } catch {
+      setGrowthRules(null);
+    }
+  };
+
+  const saveGrowthRules = async () => {
+    if (!accountId || !growthRules) return;
+    setRulesSaving(true);
+    try {
+      setGrowthRules(await saveWechatMiniGrowthConfig(accountId, growthRules));
+      message.success("积分规则已保存");
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "保存失败");
+    } finally {
+      setRulesSaving(false);
+    }
+  };
+
+  const loadGroups = async () => {
+    if (!accountId) return;
+    setGroupsLoading(true);
+    try {
+      setGroups((await fetchWechatMiniGroups(accountId)).items);
+    } finally {
+      setGroupsLoading(false);
+    }
+  };
+
+  const loadCodes = async (groupId = codeGroup) => {
+    if (!accountId) return;
+    setCodes((await fetchWechatMiniGroupCodes(accountId, groupId || 0)).items);
+  };
+
+  const loadPoints = async (page = pointPage, keyword = pointKeyword) => {
+    if (!accountId) return;
+    const data = await fetchWechatMiniPoints(accountId, { page, page_size: 10, keyword });
+    setPoints(data.items);
+    setPointTotal(data.total);
+    setPointPage(page);
+  };
+
+  const loadUsers = async (page = userPage, keyword = userKeyword) => {
+    if (!accountId) return;
+    setUsersLoading(true);
+    try {
+      const data = await fetchWechatMiniAccountUsers(accountId, { page, page_size: 10, keyword });
+      setUsers(data.items);
+      setUserTotal(data.total);
+      setUserPage(page);
+    } finally {
+      setUsersLoading(false);
+    }
+  };
+
+  const loadCheckins = async (page = checkinPage, keyword = checkinKeyword) => {
+    if (!accountId) return;
+    const data = await fetchWechatMiniCheckins(accountId, { page, page_size: 10, keyword });
+    setCheckins(data.items);
+    setCheckinTotal(data.total);
+    setCheckinPage(page);
+  };
+
+  const loadPointLogs = async (page = logPage, keyword = logKeyword) => {
+    if (!accountId) return;
+    const data = await fetchWechatMiniPointLogs(accountId, { page, page_size: 10, keyword });
+    setPointLogs(data.items);
+    setLogTotal(data.total);
+    setLogPage(page);
+  };
+
+  const openUserDetail = async (userId: number) => {
+    if (!accountId) return;
+    setDetailLoading(true);
+    try {
+      setUserDetail(await fetchWechatMiniUserDetail(accountId, userId));
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!accountId) return;
+    void loadGroups();
+    void loadCodes();
+    void loadPoints(1);
+    void loadUsers(1);
+    void loadCheckins(1);
+    void loadPointLogs(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountId]);
+
+  const submitGroup = async () => {
+    if (!accountId) return;
+    try {
+      await createWechatMiniGroup(accountId, { name: groupName, remark: groupRemark });
+      message.success("用户组已创建");
+      setGroupModal(false);
+      setGroupName("");
+      setGroupRemark("");
+      await loadGroups();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "创建失败");
+    }
+  };
+
+  const openMembers = async (group: WechatMiniGroup) => {
+    if (!accountId) return;
+    setMemberGroup(group);
+    setMembers((await fetchWechatMiniGroupMembers(accountId, group.id)).items);
+  };
+
+  const openMemberPicker = async () => {
+    if (!accountId) return;
+    setPickedUsers([]);
+    const data = await fetchWechatMiniUsers({ page: 1, page_size: 50 });
+    setUserOptions(data.items);
+    setMemberPick(true);
+  };
+
+  const submitMembers = async () => {
+    if (!accountId || !memberGroup) return;
+    try {
+      const result = await addWechatMiniGroupMembers(accountId, memberGroup.id, pickedUsers);
+      message.success(`已添加 ${result.added} 位用户`);
+      setMemberPick(false);
+      await openMembers(memberGroup);
+      await loadGroups();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "添加失败");
+    }
+  };
+
+  const submitCode = async () => {
+    if (!accountId || !codeGroup) {
+      message.warning("请先选择用户组");
+      return;
+    }
+    try {
+      const code = await createWechatMiniGroupCode(accountId, codeGroup, {
+        max_uses: codeMaxUses,
+        expires_days: codeDays,
+      });
+      message.success(`兑换码 ${code.code} 已生成`);
+      setCodeModal(false);
+      await loadCodes();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "生成失败");
+    }
+  };
+
+  const submitAdjust = async () => {
+    if (!accountId || !adjustUser) return;
+    try {
+      await adjustWechatMiniPoints(accountId, adjustUser.user_id, {
+        delta: adjustDelta,
+        reason: adjustReason,
+      });
+      message.success("积分已调整");
+      setAdjustUser(null);
+      setAdjustReason("");
+      await loadPoints();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "调整失败");
+    }
+  };
+
+  const copy = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      message.success("已复制");
+    } catch {
+      message.warning("复制失败，请手动选择");
+    }
+  };
+
+  return (
+    <Space direction="vertical" size={16} style={{ width: "100%" }}>
+      <Card size="small">
+        <Space wrap align="center">
+          <Text type="secondary">小程序账号</Text>
+          <Select
+            style={{ width: 220 }}
+            value={accountId}
+            placeholder="选择小程序账号"
+            onChange={(value) => setAccountId(value)}
+            options={accounts.map((item) => ({ value: item.id, label: item.name }))}
+          />
+          <Button icon={<ReloadOutlined />} onClick={() => { void loadGroups(); void loadCodes(); void loadPoints(1); void loadUsers(1); void loadCheckins(1); void loadPointLogs(1); void loadGrowthRules(); }}>
+            刷新
+          </Button>
+          <Paragraph type="secondary" style={{ margin: 0, fontSize: 12 }}>
+            用户组用于批量管理可访问页面的人群；兑换码支持一次性与多次使用。
+          </Paragraph>
+        </Space>
+      </Card>
+
+      <Tabs
+        activeKey={tab}
+        onChange={setTab}
+        items={[
+          {
+            key: "users",
+            label: "用户档案",
+            children: (
+              <Card size="small" title="小程序用户档案">
+                <Space style={{ marginBottom: 12 }}>
+                  <Input.Search
+                    placeholder="按 UID / 昵称搜索"
+                    allowClear
+                    onSearch={(value) => { setUserKeyword(value); void loadUsers(1, value); }}
+                    style={{ width: 260 }}
+                  />
+                  <Text type="secondary">UID 规则：两位渠道前缀 + 五位数字，XM 为小程序渠道，GZ 为公众号渠道</Text>
+                </Space>
+                <Table<WechatMiniUserRow>
+                  rowKey="id"
+                  size="small"
+                  loading={usersLoading}
+                  dataSource={users}
+                  pagination={false}
+                  columns={[
+                    {
+                      title: "UID",
+                      dataIndex: "uid",
+                      width: 110,
+                      render: (value: string, row) => (
+                        <Space size={4}>
+                          <Text code>{value}</Text>
+                          <Tag color={row.channel === "GZ" ? "green" : "blue"}>{row.channel}</Tag>
+                        </Space>
+                      ),
+                    },
+                    {
+                      title: "用户",
+                      render: (_, row) => (
+                        <Space>
+                          <Avatar src={row.avatar_url || undefined}>{row.nickname?.slice(0, 1) || "微"}</Avatar>
+                          <Text>{row.nickname || "未设置昵称"}</Text>
+                        </Space>
+                      ),
+                    },
+                    { title: "积分", dataIndex: "balance", width: 80 },
+                    { title: "连续签到", dataIndex: "streak", width: 90, render: (value: number) => `${value} 天` },
+                    { title: "累计签到", dataIndex: "checkin_count", width: 90, render: (value: number) => `${value} 次` },
+                    {
+                      title: "用户组",
+                      dataIndex: "groups",
+                      render: (value: string[]) => (value.length ? value.map((name) => <Tag key={name}>{name}</Tag>) : <Text type="secondary">-</Text>),
+                    },
+                    { title: "登录次数", dataIndex: "login_count", width: 90 },
+                    {
+                      title: "最近登录",
+                      dataIndex: "last_login_at",
+                      width: 165,
+                      render: (value: string | null) => (value ? formatDateTime(value) : "-"),
+                    },
+                    {
+                      title: "操作",
+                      width: 90,
+                      render: (_, row) => (
+                        <Button size="small" onClick={() => void openUserDetail(row.id)}>档案</Button>
+                      ),
+                    },
+                  ]}
+                />
+                <div style={{ marginTop: 12, textAlign: "right" }}>
+                  <Pagination
+                    size="small"
+                    current={userPage}
+                    pageSize={10}
+                    total={userTotal}
+                    onChange={(page) => void loadUsers(page)}
+                  />
+                </div>
+              </Card>
+            ),
+          },
+          {
+            key: "checkins",
+            label: "签到记录",
+            children: (
+              <Card size="small" title="签到记录">
+                <Space style={{ marginBottom: 12 }}>
+                  <Input.Search
+                    placeholder="按 UID / 昵称搜索"
+                    allowClear
+                    onSearch={(value) => { setCheckinKeyword(value); void loadCheckins(1, value); }}
+                    style={{ width: 260 }}
+                  />
+                </Space>
+                <Table<WechatMiniCheckinRow>
+                  rowKey="id"
+                  size="small"
+                  dataSource={checkins}
+                  pagination={false}
+                  columns={[
+                    { title: "UID", dataIndex: "uid", width: 110, render: (value: string) => <Text code>{value}</Text> },
+                    { title: "用户", dataIndex: "nickname", render: (value: string) => value || "未设置昵称" },
+                    { title: "签到日期", dataIndex: "date", width: 120 },
+                    { title: "积分", dataIndex: "points", width: 80 },
+                    { title: "签到时间", dataIndex: "created_at", width: 170, render: (value: string | null) => (value ? formatDateTime(value) : "-") },
+                  ]}
+                />
+                <div style={{ marginTop: 12, textAlign: "right" }}>
+                  <Pagination
+                    size="small"
+                    current={checkinPage}
+                    pageSize={10}
+                    total={checkinTotal}
+                    onChange={(page) => void loadCheckins(page)}
+                  />
+                </div>
+              </Card>
+            ),
+          },
+          {
+            key: "point-logs",
+            label: "积分流水",
+            children: (
+              <Card size="small" title="积分流水">
+                <Space style={{ marginBottom: 12 }}>
+                  <Input.Search
+                    placeholder="按 UID / 昵称搜索"
+                    allowClear
+                    onSearch={(value) => { setLogKeyword(value); void loadPointLogs(1, value); }}
+                    style={{ width: 260 }}
+                  />
+                </Space>
+                <Table<WechatMiniPointLogRow>
+                  rowKey="id"
+                  size="small"
+                  dataSource={pointLogs}
+                  pagination={false}
+                  columns={[
+                    { title: "UID", dataIndex: "uid", width: 110, render: (value: string) => <Text code>{value}</Text> },
+                    { title: "用户", dataIndex: "nickname", render: (value: string) => value || "未设置昵称" },
+                    {
+                      title: "变动",
+                      dataIndex: "delta",
+                      width: 90,
+                      render: (value: number) => <Text type={value >= 0 ? "success" : "danger"}>{value > 0 ? `+${value}` : value}</Text>,
+                    },
+                    { title: "变动后余额", dataIndex: "balance_after", width: 110 },
+                    { title: "原因", dataIndex: "reason", render: (value: string) => value || "-" },
+                    { title: "时间", dataIndex: "created_at", width: 170, render: (value: string | null) => (value ? formatDateTime(value) : "-") },
+                  ]}
+                />
+                <div style={{ marginTop: 12, textAlign: "right" }}>
+                  <Pagination
+                    size="small"
+                    current={logPage}
+                    pageSize={10}
+                    total={logTotal}
+                    onChange={(page) => void loadPointLogs(page)}
+                  />
+                </div>
+              </Card>
+            ),
+          },
+          {
+            key: "groups",
+            label: `用户组 (${groups.length})`,
+            children: (
+              <Card size="small">
+                <Space style={{ marginBottom: 12 }}>
+                  <Button type="primary" icon={<PlusOutlined />} onClick={() => setGroupModal(true)}>
+                    新建用户组
+                  </Button>
+                </Space>
+                <Table<WechatMiniGroup>
+                  rowKey="id"
+                  size="small"
+                  loading={groupsLoading}
+                  dataSource={groups}
+                  pagination={false}
+                  columns={[
+                    { title: "名称", dataIndex: "name" },
+                    { title: "备注", dataIndex: "remark" },
+                    { title: "成员", dataIndex: "member_count", width: 90 },
+                    { title: "创建时间", dataIndex: "created_at", render: (value: string | null) => (value ? formatDateTime(value) : "-") },
+                    {
+                      title: "操作",
+                      width: 260,
+                      render: (_, row) => (
+                        <Space>
+                          <Button size="small" onClick={() => void openMembers(row)}>成员</Button>
+                          <Button size="small" onClick={() => { setCodeGroup(row.id); setTab("codes"); void loadCodes(row.id); }}>兑换码</Button>
+                          <Button
+                            size="small"
+                            danger
+                            onClick={() => {
+                              Modal.confirm({
+                                title: `删除用户组「${row.name}」？`,
+                                content: "成员与兑换码会一并删除。",
+                                onOk: async () => {
+                                  if (!accountId) return;
+                                  await deleteWechatMiniGroup(accountId, row.id);
+                                  await loadGroups();
+                                },
+                              });
+                            }}
+                          >
+                            删除
+                          </Button>
+                        </Space>
+                      ),
+                    },
+                  ]}
+                />
+              </Card>
+            ),
+          },
+          {
+            key: "codes",
+            label: "兑换码",
+            children: (
+              <Card size="small">
+                <Space wrap style={{ marginBottom: 12 }}>
+                  <Select
+                    style={{ width: 220 }}
+                    placeholder="全部用户组"
+                    allowClear
+                    value={codeGroup}
+                    onChange={(value) => { setCodeGroup(value); void loadCodes(value); }}
+                    options={groups.map((item) => ({ value: item.id, label: item.name }))}
+                  />
+                  <Button type="primary" icon={<PlusOutlined />} disabled={!codeGroup} onClick={() => setCodeModal(true)}>
+                    生成兑换码
+                  </Button>
+                </Space>
+                <Table<WechatMiniGroupCode>
+                  rowKey="id"
+                  size="small"
+                  dataSource={codes}
+                  pagination={false}
+                  columns={[
+                    {
+                      title: "兑换码",
+                      dataIndex: "code",
+                      render: (value: string) => (
+                        <Space>
+                          <Text code>{value}</Text>
+                          <Button size="small" type="text" icon={<CopyOutlined />} onClick={() => void copy(value)} />
+                        </Space>
+                      ),
+                    },
+                    { title: "用户组", dataIndex: "group_name" },
+                    { title: "已用/上限", render: (_, row) => `${row.used_count} / ${row.max_uses}`, width: 110 },
+                    {
+                      title: "过期时间",
+                      dataIndex: "expires_at",
+                      render: (value: string | null) => (value ? formatDateTime(value) : "永久"),
+                    },
+                    {
+                      title: "状态",
+                      width: 100,
+                      render: (_, row) => (
+                        <Tag color={row.used_count >= row.max_uses ? "default" : "green"}>
+                          {row.used_count >= row.max_uses ? "已用完" : "可用"}
+                        </Tag>
+                      ),
+                    },
+                  ]}
+                />
+              </Card>
+            ),
+          },
+          {
+            key: "points",
+            label: "积分",
+            children: (
+              <Card size="small">
+                <Space style={{ marginBottom: 12 }}>
+                  <Input.Search
+                    placeholder="按昵称搜索"
+                    allowClear
+                    onSearch={(value) => { setPointKeyword(value); void loadPoints(1, value); }}
+                    style={{ width: 240 }}
+                  />
+                </Space>
+                <Table<WechatMiniPointUser>
+                  rowKey="user_id"
+                  size="small"
+                  dataSource={points}
+                  pagination={false}
+                  columns={[
+                    {
+                      title: "用户",
+                      render: (_, row) => (
+                        <Space>
+                          <Avatar src={row.avatar_url || undefined}>{row.nickname?.slice(0, 1) || "微"}</Avatar>
+                          <Space direction="vertical" size={0}>
+                            <Text>{row.nickname || row.subject}</Text>
+                            <Text type="secondary" style={{ fontSize: 11 }}>{row.subject}</Text>
+                          </Space>
+                        </Space>
+                      ),
+                    },
+                    { title: "积分", dataIndex: "balance", width: 100 },
+                    { title: "累计获得", dataIndex: "total_earned", width: 110 },
+                    {
+                      title: "操作",
+                      width: 120,
+                      render: (_, row) => (
+                        <Button size="small" onClick={() => { setAdjustUser(row); setAdjustDelta(1); }}>调整</Button>
+                      ),
+                    },
+                  ]}
+                />
+                <div style={{ marginTop: 12, textAlign: "right" }}>
+                  <Pagination
+                    size="small"
+                    current={pointPage}
+                    pageSize={10}
+                    total={pointTotal}
+                    onChange={(page) => void loadPoints(page)}
+                  />
+                </div>
+              </Card>
+            ),
+          },
+          {
+            key: "rules",
+            label: "积分规则",
+            children: (
+              <Card size="small" title="签到与奖励规则">
+                <Space direction="vertical" size={12} style={{ maxWidth: 560 }}>
+                  <Space>
+                    <Text style={{ width: 140 }}>每日签到积分</Text>
+                    <InputNumber
+                      min={0}
+                      max={1000}
+                      value={growthRules?.checkin_points}
+                      onChange={(value) => setGrowthRules((prev) => (prev ? { ...prev, checkin_points: Number(value || 0) } : prev))}
+                    />
+                  </Space>
+                  <Space>
+                    <Text style={{ width: 140 }}>连续签到额外积分</Text>
+                    <InputNumber
+                      min={0}
+                      max={1000}
+                      value={growthRules?.streak_bonus}
+                      onChange={(value) => setGrowthRules((prev) => (prev ? { ...prev, streak_bonus: Number(value || 0) } : prev))}
+                    />
+                    <Text type="secondary">每多连续一天增加的积分</Text>
+                  </Space>
+                  <Space>
+                    <Text style={{ width: 140 }}>连签加成上限天数</Text>
+                    <InputNumber
+                      min={1}
+                      max={365}
+                      value={growthRules?.streak_bonus_max_days}
+                      onChange={(value) => setGrowthRules((prev) => (prev ? { ...prev, streak_bonus_max_days: Number(value || 1) } : prev))}
+                    />
+                  </Space>
+                  <Space>
+                    <Text style={{ width: 140 }}>上传审核通过积分</Text>
+                    <InputNumber
+                      min={0}
+                      max={1000}
+                      value={growthRules?.upload_points}
+                      onChange={(value) => setGrowthRules((prev) => (prev ? { ...prev, upload_points: Number(value || 0) } : prev))}
+                    />
+                  </Space>
+                  <Space>
+                    <Text style={{ width: 140 }}>邀请好友积分</Text>
+                    <InputNumber
+                      min={0}
+                      max={1000}
+                      value={growthRules?.invite_points}
+                      onChange={(value) => setGrowthRules((prev) => (prev ? { ...prev, invite_points: Number(value || 0) } : prev))}
+                    />
+                    <Text type="secondary">每位好友仅奖励一次</Text>
+                  </Space>
+                  <Button type="primary" loading={rulesSaving} onClick={() => void saveGrowthRules()}>
+                    保存规则
+                  </Button>
+                </Space>
+              </Card>
+            ),
+          },
+        ]}
+      />
+
+      <Modal
+        title="新建用户组"
+        open={groupModal}
+        onCancel={() => setGroupModal(false)}
+        onOk={() => void submitGroup()}
+        okText="创建"
+      >
+        <Space direction="vertical" size={12} style={{ width: "100%" }}>
+          <Input placeholder="用户组名称" value={groupName} maxLength={64} onChange={(event) => setGroupName(event.target.value)} />
+          <Input placeholder="备注（可选）" value={groupRemark} maxLength={255} onChange={(event) => setGroupRemark(event.target.value)} />
+        </Space>
+      </Modal>
+
+      <Modal
+        title="生成兑换码"
+        open={codeModal}
+        onCancel={() => setCodeModal(false)}
+        onOk={() => void submitCode()}
+        okText="生成"
+      >
+        <Space direction="vertical" size={12} style={{ width: "100%" }}>
+          <Space>
+            <Text>可用次数</Text>
+            <InputNumber min={1} max={100000} value={codeMaxUses} onChange={(value) => setCodeMaxUses(value || 1)} />
+            <Text type="secondary">1 为一次性码，大于 1 为多人可用</Text>
+          </Space>
+          <Space>
+            <Text>有效天数</Text>
+            <InputNumber min={0} max={3650} value={codeDays} onChange={(value) => setCodeDays(value || 0)} />
+            <Text type="secondary">0 表示永久有效</Text>
+          </Space>
+        </Space>
+      </Modal>
+
+      <Modal
+        title={`调整积分 · ${adjustUser?.nickname || adjustUser?.subject || ""}`}
+        open={Boolean(adjustUser)}
+        onCancel={() => setAdjustUser(null)}
+        onOk={() => void submitAdjust()}
+        okText="保存"
+      >
+        <Space direction="vertical" size={12} style={{ width: "100%" }}>
+          <Space>
+            <Text>变更值</Text>
+            <InputNumber value={adjustDelta} onChange={(value) => setAdjustDelta(Number(value || 0))} />
+            <Text type="secondary">正数增加，负数扣减</Text>
+          </Space>
+          <Input placeholder="原因（可选）" value={adjustReason} maxLength={64} onChange={(event) => setAdjustReason(event.target.value)} />
+        </Space>
+      </Modal>
+
+      <Drawer
+        width={440}
+        title={`成员 · ${memberGroup?.name || ""}`}
+        open={Boolean(memberGroup)}
+        onClose={() => setMemberGroup(null)}
+        extra={<Button type="primary" onClick={() => void openMemberPicker()}>添加成员</Button>}
+      >
+        <Descriptions size="small" column={1} items={[{ key: "count", label: "成员数", children: members.length }]} />
+        <List
+          style={{ marginTop: 12 }}
+          dataSource={members}
+          locale={{ emptyText: "暂无成员" }}
+          renderItem={(item) => (
+            <List.Item
+              actions={[
+                <Button
+                  key="remove"
+                  size="small"
+                  danger
+                  onClick={async () => {
+                    if (!accountId || !memberGroup) return;
+                    await removeWechatMiniGroupMember(accountId, memberGroup.id, item.id);
+                    await openMembers(memberGroup);
+                    await loadGroups();
+                  }}
+                >
+                  移除
+                </Button>,
+              ]}
+            >
+              <List.Item.Meta
+                avatar={<Avatar src={item.avatar_url || undefined}>{item.nickname?.slice(0, 1) || "微"}</Avatar>}
+                title={item.nickname || item.subject}
+                description={`加入于 ${item.joined_at ? formatDateTime(item.joined_at) : "-"}`}
+              />
+            </List.Item>
+          )}
+        />
+      </Drawer>
+
+      <Drawer
+        width={520}
+        title={userDetail ? `用户档案 · ${userDetail.uid}` : "用户档案"}
+        open={Boolean(userDetail) || detailLoading}
+        onClose={() => setUserDetail(null)}
+      >
+        {userDetail ? (
+          <Space direction="vertical" size={16} style={{ width: "100%" }}>
+            <Space size={12}>
+              <Avatar size={48} src={userDetail.avatar_url || undefined}>
+                {userDetail.nickname?.slice(0, 1) || "微"}
+              </Avatar>
+              <Space direction="vertical" size={2}>
+                <Space>
+                  <Text strong>{userDetail.nickname || "未设置昵称"}</Text>
+                  <Tag color={userDetail.channel === "GZ" ? "green" : "blue"}>{userDetail.channel === "GZ" ? "公众号渠道" : "小程序渠道"}</Tag>
+                  {userDetail.is_reviewer ? <Tag color="orange">审核员</Tag> : null}
+                </Space>
+                <Text type="secondary">注册 {formatDateTime(userDetail.created_at || "")} · 最近登录 {formatDateTime(userDetail.last_login_at || "")}</Text>
+              </Space>
+            </Space>
+            <Descriptions
+              size="small"
+              column={2}
+              bordered
+              items={[
+                { key: "uid", label: "UID", children: <Text code>{userDetail.uid}</Text> },
+                { key: "login", label: "登录次数", children: userDetail.login_count },
+                { key: "balance", label: "当前积分", children: userDetail.points.balance },
+                { key: "earned", label: "累计获得", children: userDetail.points.total_earned },
+                { key: "streak", label: "连续签到", children: `${userDetail.points.streak} 天` },
+                { key: "today", label: "今日签到", children: userDetail.points.today_checked ? <Tag color="green">已签到</Tag> : <Tag>未签到</Tag> },
+                {
+                  key: "groups",
+                  label: "用户组",
+                  span: 2,
+                  children: userDetail.groups.length
+                    ? userDetail.groups.map((group) => <Tag key={group.id}>{group.name}</Tag>)
+                    : <Text type="secondary">未加入用户组</Text>,
+                },
+              ]}
+            />
+            <Card size="small" title={`签到记录 (${userDetail.checkins.length})`}>
+              <Table
+                rowKey="id"
+                size="small"
+                pagination={false}
+                dataSource={userDetail.checkins}
+                columns={[
+                  { title: "日期", dataIndex: "date", width: 110 },
+                  { title: "积分", dataIndex: "points", width: 70 },
+                  { title: "时间", dataIndex: "created_at", render: (value: string | null) => (value ? formatDateTime(value) : "-") },
+                ]}
+              />
+            </Card>
+            <Card size="small" title={`积分流水 (${userDetail.logs.length})`}>
+              <Table
+                rowKey="id"
+                size="small"
+                pagination={false}
+                dataSource={userDetail.logs}
+                columns={[
+                  {
+                    title: "变动",
+                    dataIndex: "delta",
+                    width: 80,
+                    render: (value: number) => <Text type={value >= 0 ? "success" : "danger"}>{value > 0 ? `+${value}` : value}</Text>,
+                  },
+                  { title: "余额", dataIndex: "balance_after", width: 70 },
+                  { title: "原因", dataIndex: "reason" },
+                  { title: "时间", dataIndex: "created_at", width: 150, render: (value: string | null) => (value ? formatDateTime(value) : "-") },
+                ]}
+              />
+            </Card>
+            <Card size="small" title={`相册访问 (${userDetail.unlocks.length})`}>
+              <List
+                size="small"
+                dataSource={userDetail.unlocks}
+                locale={{ emptyText: "暂无访问记录" }}
+                renderItem={(item) => (
+                  <List.Item>
+                    <Space>
+                      <Text>{item.album_name || "未知相册"}</Text>
+                      <Text type="secondary">{item.day_key}</Text>
+                      <Text type="secondary">{item.created_at ? formatDateTime(item.created_at) : ""}</Text>
+                    </Space>
+                  </List.Item>
+                )}
+              />
+            </Card>
+          </Space>
+        ) : null}
+      </Drawer>
+
+      <Modal
+        title="添加成员"
+        open={memberPick}
+        onCancel={() => setMemberPick(false)}
+        onOk={() => void submitMembers()}
+        okText="添加"
+      >
+        <Select
+          mode="multiple"
+          style={{ width: "100%" }}
+          placeholder="选择用户"
+          value={pickedUsers}
+          onChange={setPickedUsers}
+          optionFilterProp="label"
+          options={userOptions.map((user) => ({
+            value: user.id,
+            label: `${user.nickname || "微信用户"} · ${user.id}`,
+          }))}
+        />
+      </Modal>
+    </Space>
+  );
+}

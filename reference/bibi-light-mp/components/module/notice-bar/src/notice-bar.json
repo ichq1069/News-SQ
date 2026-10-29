@@ -1,0 +1,9 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-icon": "../../icon/src/icon",
+    "tn-column-notice-bar": "./column-notice-bar",
+    "tn-row-notice-bar": "./row-notice-bar"
+  }
+}

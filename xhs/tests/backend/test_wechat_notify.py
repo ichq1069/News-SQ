@@ -3,9 +3,11 @@ from __future__ import annotations
 import hashlib
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
+from backend.app.api.wechat.router import MaterialFromAssetPayload, material_from_asset
 from backend.app.core.database import Base
 from backend.app.models import (
     Note,
@@ -83,6 +85,85 @@ def test_sync_templates_parses_fields(db, monkeypatch):
     assert items[0]["template_id"] == "tmpl-mini-1"
     assert items[0]["fields"] == ["thing1", "time2"]
     assert notifications.mini_template_ids(db) == ["tmpl-mini-1"]
+
+
+def _add_notify_template(db, template_id, title, *, channel="mini", account_id=0, enabled=True):
+    db.add(
+        WechatSubscribeTemplate(
+            channel=channel,
+            account_id=account_id,
+            template_id=template_id,
+            title=title,
+            content="内容：{{thing1.DATA}}",
+            fields=["thing1"],
+            enabled=enabled,
+        )
+    )
+    db.commit()
+
+
+def test_mini_notification_templates_slots(db):
+    _add_notify_template(db, "tmpl-review-old", "审核结果通知")
+    _add_notify_template(db, "tmpl-review-new", "相册审核结果")
+    _add_notify_template(db, "tmpl-album", "相册更新提醒")
+    _add_notify_template(db, "tmpl-access", "访问提醒")
+    _add_notify_template(db, "tmpl-disabled", "审核结果通知", enabled=False)
+    _add_notify_template(db, "tmpl-other-account", "审核结果通知", account_id=9)
+    _add_notify_template(db, "tmpl-official", "审核结果通知", channel="official")
+
+    slots = notifications.mini_notification_templates(db)
+    assert slots == {
+        "review": "tmpl-review-new",
+        "album": "tmpl-album",
+        "access": "tmpl-access",
+    }
+    assert notifications.mini_review_template_id(db) == "tmpl-review-new"
+
+
+def test_mini_notification_templates_review_optional(db):
+    _add_notify_template(db, "tmpl-album-only", "相册更新提醒")
+    slots = notifications.mini_notification_templates(db)
+    assert slots["review"] == ""
+    assert slots["album"] == "tmpl-album-only"
+    assert notifications.mini_review_template_id(db) == ""
+
+
+def test_mini_login_returns_notification_templates(db, monkeypatch):
+    _add_notify_template(db, "tmpl-review", "审核结果通知")
+    _add_notify_template(db, "tmpl-album", "相册更新提醒")
+    _add_notify_template(db, "tmpl-access", "访问提醒")
+    monkeypatch.setattr(
+        mini,
+        "code2session",
+        lambda *args, **kwargs: {"openid": "mini-login-1", "unionid": "", "session_key": ""},
+    )
+
+    logged = mini.login(db, "code-login")
+    assert logged["notification_templates"] == {
+        "review": "tmpl-review",
+        "album": "tmpl-album",
+        "access": "tmpl-access",
+    }
+    assert logged["review_template_id"] == "tmpl-review"
+    assert "subscribe_template_ids" in logged
+
+    session = mini.read_session(logged["token"])
+    state = mini.status(db, session)
+    assert state["notification_templates"] == logged["notification_templates"]
+    assert state["review_template_id"] == "tmpl-review"
+
+
+def test_mini_login_review_template_empty_when_missing(db, monkeypatch):
+    _add_notify_template(db, "tmpl-album-only", "相册更新提醒")
+    monkeypatch.setattr(
+        mini,
+        "code2session",
+        lambda *args, **kwargs: {"openid": "mini-login-2", "unionid": "", "session_key": ""},
+    )
+
+    logged = mini.login(db, "code-no-review")
+    assert logged["notification_templates"]["review"] == ""
+    assert logged["review_template_id"] == ""
 
 
 def test_jsapi_signature_is_stable():
@@ -241,6 +322,39 @@ def test_mini_send_requires_consent(db, user, monkeypatch):
             audience_type="all",
             data={"thing1": "测试", "time2": "2026-10-25"},
         )
+
+
+def test_mini_consent_full_reject_resets_all(db, monkeypatch):
+    monkeypatch.setattr(notifications.mini_client, "get", lambda path, params=None, **kwargs: _template_payload())
+    notifications.sync_templates(db, "mini")
+    monkeypatch.setattr(
+        mini,
+        "code2session",
+        lambda *args, **kwargs: {"openid": "mini-reset", "unionid": "", "session_key": ""},
+    )
+    session = mini.read_session(mini.login(db, "reset")["token"])
+    notifications.record_mini_consent(
+        db, session, [{"template_id": "tmpl-mini-1", "status": "accept"}]
+    )
+    notifications.record_mini_consent(
+        db, session, [{"template_id": "tmpl-mini-1", "status": "accept"}]
+    )
+    notifications.record_mini_consent(
+        db, session, [{"template_id": "tmpl-mini-extra", "status": "accept"}]
+    )
+
+    rejected = notifications.record_mini_consent(
+        db, session, [{"template_id": "tmpl-mini-1", "status": "reject"}]
+    )
+    assert all(item["quota"] == 0 for item in rejected["items"])
+    assert all(item["status"] == "reject" for item in rejected["items"])
+
+    restored = notifications.record_mini_consent(
+        db, session, [{"template_id": "tmpl-mini-1", "status": "accept"}]
+    )
+    by_id = {item["template_id"]: item for item in restored["items"]}
+    assert by_id["tmpl-mini-1"]["quota"] == 1
+    assert by_id["tmpl-mini-extra"]["quota"] == 0
 
 
 def test_official_audience_selected_and_tag(db, user, account):
@@ -521,6 +635,35 @@ def test_single_multi_mode_builds_news_with_hidden_images():
     assert local[0]["title"] == "空草稿"
 
 
+def test_material_from_asset_reports_unreadable_image(db, user, account, monkeypatch):
+    note = Note(
+        user_id=user.id,
+        platform_account_id=1,
+        platform="xhs",
+        note_id="note-unreadable",
+        title="图片不可读",
+        content="",
+        author_name="作者",
+    )
+    db.add(note)
+    db.commit()
+    db.refresh(note)
+    asset = NoteAsset(note_id=note.id, asset_type="image", url="https://example.com/missing.jpg")
+    db.add(asset)
+    db.commit()
+    db.refresh(asset)
+    monkeypatch.setattr(drafts, "_asset_material", lambda *args, **kwargs: None)
+
+    with pytest.raises(HTTPException) as exc:
+        material_from_asset(
+            MaterialFromAssetPayload(account_id=account.id, asset_id=asset.id, usage="content"),
+            current_user=user,
+            db=db,
+        )
+    assert exc.value.status_code == 422
+    assert "无法读取该笔记图片" in str(exc.value.detail)
+
+
 def test_create_from_notes_single_multi_collects_images(db, user, account, monkeypatch):
     from types import SimpleNamespace
 
@@ -656,3 +799,48 @@ def test_mini_page_isolated_by_account(db, user):
     mini_pages.publish(db, first.id, "home", user.id)
     assert mini_pages.public_config(db, first.app_id, "home")["config"]["title"] == "一号首页"
     assert mini_pages.public_config(db, second.app_id, "home")["version"] == 0
+
+
+def _review_template(content: str) -> WechatSubscribeTemplate:
+    return WechatSubscribeTemplate(
+        channel="mini",
+        account_id=0,
+        template_id="tmpl-review",
+        title="审核结果通知",
+        content=content,
+        fields=[],
+        enabled=True,
+    )
+
+
+def test_review_payload_maps_field_labels():
+    template = _review_template(
+        "相册：{{thing1.DATA}}\n结果：{{phrase2.DATA}}\n说明：{{thing3.DATA}}"
+    )
+
+    payload = notifications._review_payload(
+        template,
+        album_name="测试相册",
+        image_name="photo.jpg",
+        status="rejected",
+        reason="图片模糊",
+    )
+
+    assert payload["thing1"] == "测试相册·photo.jpg"
+    assert payload["phrase2"] == "已拒绝"
+    assert payload["thing3"] == "图片模糊"
+
+
+def test_review_payload_falls_back_when_no_fields():
+    payload = notifications._review_payload(
+        _review_template(""),
+        album_name="测试相册",
+        image_name="photo.jpg",
+        status="approved",
+    )
+
+    assert payload == {
+        "thing2": "测试相册·photo.jpg",
+        "phrase1": "已通过",
+        "thing5": "审核通过，可在相册查看",
+    }

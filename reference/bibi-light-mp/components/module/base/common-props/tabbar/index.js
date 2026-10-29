@@ -1,0 +1,1 @@
+"use strict";const r=require("../../../../utils/vue/props/runtime.js");require("../../../../libs/lodash/_baseToString.js"),require("../../../../../common/vendor.js");const i=r.buildProps({inactiveColor:String,activeColor:String,iconSize:String,fontSize:String});exports.tabbarBaseProps=i;

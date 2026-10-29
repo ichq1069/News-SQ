@@ -1,0 +1,11 @@
+{
+  "rules":[{
+    "action": "allow",
+    "page": "/pagesB/single/blog/index",
+    "params": ["id"],
+    "matching": "inclusive"
+  }, {
+    "action": "allow",
+    "page": "*"
+  }]
+}

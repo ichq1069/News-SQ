@@ -10,6 +10,9 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.time import shanghai_now
 from backend.app.models import (
+    UnifiedUser,
+    UnifiedUserAction,
+    UnifiedUserLink,
     User,
     WechatAccount,
     WechatAlbumBinding,
@@ -23,7 +26,9 @@ from backend.app.models import (
 )
 from backend.app.services.wechat import mini_client
 from backend.app.services.wechat import mini as mini_service
+from backend.app.services.unified import links as identity
 from backend.app.services.wechat import album_links as link_service
+from backend.app.services.wechat.album_links import mask_openid
 from backend.app.services.wechat.client import WechatClient
 from backend.app.services.wechat.errors import WechatError
 
@@ -344,6 +349,38 @@ def list_templates(db: Session, *, channel: str, account_id: Optional[int] = Non
     return [_template_detail(row) for row in rows]
 
 
+_MINI_TEMPLATE_SLOTS: dict[str, tuple[str, ...]] = {
+    "review": ("审核",),
+    "album": ("相册", "更新"),
+    "access": ("访问", "解锁"),
+}
+
+
+def mini_notification_templates(db: Session) -> dict[str, str]:
+    """按页面语义识别启用的审核/相册更新/访问提醒模板，每槽取 id 最大的一条。"""
+    rows = db.scalars(
+        select(WechatSubscribeTemplate)
+        .where(
+            WechatSubscribeTemplate.channel == "mini",
+            WechatSubscribeTemplate.account_id == 0,
+            WechatSubscribeTemplate.enabled.is_(True),
+        )
+        .order_by(WechatSubscribeTemplate.id.desc())
+    ).all()
+    result = {"review": "", "album": "", "access": ""}
+    for slot, keywords in _MINI_TEMPLATE_SLOTS.items():
+        for row in rows:
+            title = row.title or ""
+            if any(keyword in title for keyword in keywords):
+                result[slot] = row.template_id
+                break
+    return result
+
+
+def mini_review_template_id(db: Session) -> str:
+    return mini_notification_templates(db)["review"]
+
+
 def mini_template_ids(db: Session) -> list[str]:
     statement = select(WechatSubscribeTemplate).where(
         WechatSubscribeTemplate.channel == "mini",
@@ -430,12 +467,26 @@ def record_mini_consent(
     if subscriber is None:
         raise WechatError(-1, "请重新登录后再开启通知")
     now = shanghai_now()
-    saved = 0
+    normalized: list[tuple[str, str]] = []
     for item in items:
         template_id = str(item.get("template_id") or "").strip()
         status = str(item.get("status") or "").strip().lower()
-        if not template_id or status not in ("accept", "reject", "ban"):
-            continue
+        if template_id and status in ("accept", "reject", "ban"):
+            normalized.append((template_id, status))
+    if normalized and not any(status == "accept" for _, status in normalized):
+        rows = db.scalars(
+            select(WechatSubscribeConsent).where(
+                WechatSubscribeConsent.subscriber_id == subscriber.id,
+                WechatSubscribeConsent.channel == "mini",
+            )
+        ).all()
+        for row in rows:
+            row.quota = 0
+            if row.status == "accept":
+                row.status = "reject"
+            row.updated_at = now
+    saved = 0
+    for template_id, status in normalized:
         row = db.scalar(
             select(WechatSubscribeConsent).where(
                 WechatSubscribeConsent.subscriber_id == subscriber.id,
@@ -450,6 +501,7 @@ def record_mini_consent(
                     subscriber_id=subscriber.id,
                     template_id=template_id,
                     status=status,
+                    quota=1 if status == "accept" else 0,
                     page=(page or "")[:255],
                     created_at=now,
                     updated_at=now,
@@ -457,11 +509,67 @@ def record_mini_consent(
             )
         else:
             row.status = status
+            row.quota = (int(row.quota or 0) + 1) if status == "accept" else 0
             row.page = (page or row.page)[:255]
             row.updated_at = now
         saved += 1
     db.commit()
-    return {"saved": saved}
+    return {"saved": saved, "items": mini_consent_items(db, subscriber.id)}
+
+
+def mini_consents_for_session(db: Session, session: dict[str, Any]) -> list[dict[str, Any]]:
+    subscriber = db.scalar(
+        select(WechatSubscriber).where(
+            WechatSubscriber.channel == "mini",
+            WechatSubscriber.account_id == 0,
+            WechatSubscriber.openid_hash == str(session.get("moh") or ""),
+        )
+    )
+    if subscriber is None:
+        return []
+    return mini_consent_items(db, subscriber.id)
+
+
+def mini_consent_items(db: Session, subscriber_id: int) -> list[dict[str, Any]]:
+    rows = db.scalars(
+        select(WechatSubscribeConsent).where(
+            WechatSubscribeConsent.subscriber_id == subscriber_id,
+            WechatSubscribeConsent.channel == "mini",
+        )
+    ).all()
+    return [
+        {
+            "template_id": row.template_id,
+            "status": row.status,
+            "quota": int(row.quota or 0),
+            "page": row.page,
+        }
+        for row in rows
+    ]
+
+
+def reset_mini_consent(db: Session, session: dict[str, Any]) -> dict[str, Any]:
+    openid_hash = str(session.get("moh") or "")
+    subscriber = db.scalar(
+        select(WechatSubscriber).where(
+            WechatSubscriber.channel == "mini",
+            WechatSubscriber.account_id == 0,
+            WechatSubscriber.openid_hash == openid_hash,
+        )
+    )
+    if subscriber is None:
+        raise WechatError(-1, "请重新登录后再操作")
+    rows = db.scalars(
+        select(WechatSubscribeConsent).where(
+            WechatSubscribeConsent.subscriber_id == subscriber.id,
+            WechatSubscribeConsent.channel == "mini",
+        )
+    ).all()
+    for row in rows:
+        row.quota = 0
+        row.status = "reject" if row.status == "accept" else row.status
+    db.commit()
+    return {"items": mini_consent_items(db, subscriber.id)}
 
 
 def sync_official_subscribers(db: Session, account: WechatAccount, *, limit: int = 2000) -> dict[str, Any]:
@@ -611,7 +719,17 @@ def _consume_consent(db: Session, subscriber_id: int, template_id: str) -> None:
         )
     )
     if row is not None:
-        row.status = "consumed"
+        if row.channel != "mini":
+            row.status = "consumed"
+            return
+        if int(row.quota or 0) <= 0:
+            row.status = "consumed"
+            return
+        if int(row.quota or 0) > 1:
+            row.quota = int(row.quota or 0) - 1
+        else:
+            row.quota = 0
+            row.status = "consumed"
 
 
 def _send_one(
@@ -767,6 +885,155 @@ def send_notification(
     db.commit()
     db.refresh(row)
     return notification_detail(db, row)
+
+
+def _review_field_value(label: str, *, content: str, result: str, remark: str) -> str:
+    if "内容" in label:
+        return content
+    if "结果" in label:
+        return result
+    if "备注" in label:
+        return remark
+    return ""
+
+
+def _review_payload(
+    template: WechatSubscribeTemplate,
+    *,
+    album_name: str,
+    image_name: str,
+    status: str,
+    reason: str = "",
+) -> dict[str, str]:
+    approved = (status or "").strip().lower() == "approved"
+    content = "·".join(part for part in ((album_name or "").strip(), (image_name or "").strip()) if part)
+    result = "已通过" if approved else "已拒绝"
+    remark = (reason or "").strip() if not approved else "审核通过，可在相册查看"
+    if not remark:
+        remark = "审核未通过" if not approved else "审核通过，可在相册查看"
+    defs = _field_defs(template.content)
+    values: dict[str, str] = {}
+    fallback_values = (content, result, remark)
+    if defs:
+        for index, item in enumerate(defs):
+            label = str(item.get("label") or "")
+            value = _review_field_value(label, content=content, result=result, remark=remark)
+            if not value:
+                value = fallback_values[min(index, len(fallback_values) - 1)]
+            values[item["key"]] = value[:20]
+    else:
+        fallbacks = ("thing2", "phrase1", "thing5")
+        for key, value in zip(fallbacks, fallback_values):
+            values[key] = value[:20]
+    return values
+
+
+def send_mini_review_result(
+    db: Session,
+    *,
+    subscriber: WechatSubscriber,
+    binding: WechatAlbumBinding,
+    template_id: str,
+    status: str,
+    image_name: str,
+    reason: str = "",
+) -> dict[str, Any]:
+    """发送小程序审核结果订阅消息；任何异常都只返回 sent:false，不向回调外层抛出。"""
+    from urllib.parse import quote
+
+    template = db.scalar(
+        select(WechatSubscribeTemplate).where(
+            WechatSubscribeTemplate.channel == "mini",
+            WechatSubscribeTemplate.account_id == 0,
+            WechatSubscribeTemplate.template_id == template_id,
+        )
+    )
+    if template is None:
+        return {"sent": False, "reason": "template_missing"}
+    labels = field_label_map(template.content)
+    data = _review_payload(
+        template,
+        album_name=binding.album_name or "",
+        image_name=image_name,
+        status=status,
+        reason=reason,
+    )
+    try:
+        normalized = _normalize_data(data, labels)
+    except WechatError as exc:
+        return {"sent": False, "reason": exc.message}
+
+    page = f"pages/album/album?bindingId={binding.id}&name={quote(binding.album_name or '', safe='')}"
+    row = WechatNotification(
+        channel="mini",
+        account_id=0,
+        template_id=template_id,
+        title=(template.title or "审核结果通知")[:128],
+        audience_type="selected",
+        audience_json={"subscriber_id": subscriber.id, "binding_id": binding.id},
+        data_json=normalized,
+        page=page[:255],
+        status="sending",
+        source="auto",
+        total=1,
+        created_by=None,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+
+    msgid = ""
+    errcode = 0
+    errmsg = ""
+    try:
+        msgid = _send_one(
+            db,
+            channel="mini",
+            account=None,
+            template_id=template_id,
+            openid=subscriber.openid,
+            data=normalized,
+            page=row.page,
+        )
+        _consume_consent(db, subscriber.id, template_id)
+        row.sent = 1
+        row.failed = 0
+        row.status = "done"
+        delivery_status = "sent"
+    except WechatError as exc:
+        row.sent = 0
+        row.failed = 1
+        row.status = "failed"
+        row.error = exc.message[:500]
+        errcode = exc.code
+        errmsg = exc.message
+        delivery_status = "failed"
+        logger.warning(f"mini review notification failed subscriber={subscriber.id}: {exc.message}")
+    except Exception as exc:  # noqa: BLE001 - 微信链路异常不应影响审核回调
+        row.sent = 0
+        row.failed = 1
+        row.status = "failed"
+        row.error = str(exc)[:500]
+        errcode = -1
+        errmsg = str(exc)
+        delivery_status = "failed"
+        logger.warning(f"mini review notification error subscriber={subscriber.id}: {exc}")
+    row.sent_at = shanghai_now()
+    db.add(
+        WechatNotificationDelivery(
+            notification_id=row.id,
+            subscriber_id=subscriber.id,
+            openid_masked=f"{subscriber.openid[:6]}****{subscriber.openid[-4:]}" if subscriber.openid else "",
+            status=delivery_status,
+            errcode=errcode,
+            errmsg=errmsg[:500],
+            msgid=msgid if delivery_status == "sent" else "",
+        )
+    )
+    db.commit()
+    if delivery_status == "sent":
+        return {"sent": True, "notification_id": row.id}
+    return {"sent": False, "reason": errmsg or "send_failed", "notification_id": row.id}
 
 
 def _notification_detail(row: WechatNotification) -> dict[str, Any]:
@@ -976,12 +1243,49 @@ def mini_users(
             .group_by(WechatMiniUnlock.subject_hash)
         ).all()
     )
+    remark_map: dict[str, str] = {}
+    uid_map: dict[str, str] = {}
+    if rows:
+        external_map = {
+            identity.channel_external(identity.SOURCE_MINI, 0, row.mini_openid_hash): row.mini_openid_hash
+            for row in rows
+            if row.mini_openid_hash
+        }
+        link_rows = db.execute(
+            select(UnifiedUserLink.external_id, UnifiedUser.uid, UnifiedUser.display_name)
+            .join(UnifiedUser, UnifiedUser.id == UnifiedUserLink.unified_id)
+            .where(UnifiedUserLink.external_id.in_(list(external_map.keys()) or [""]))
+        ).all()
+        uid_by_hash = {
+            external_map[external_id]: uid
+            for external_id, uid, _name in link_rows
+            if external_id in external_map
+        }
+        uid_map = uid_by_hash
+        renamed = set(
+            db.scalars(
+                select(UnifiedUserAction.source_uid).where(
+                    UnifiedUserAction.action == "rename",
+                    UnifiedUserAction.source_uid.in_(list(uid_by_hash.values()) or [""]),
+                )
+            ).all()
+        )
+        remark_map = {
+            external_map[external_id]: display_name
+            for external_id, uid, display_name in link_rows
+            if external_id in external_map and display_name and uid in renamed
+        }
     items = [
         {
             "id": row.id,
             "subject": (row.unionid_hash or row.mini_openid_hash)[:10],
             "unionid_bound": bool(row.unionid_hash),
             "account_name": accounts[row.account_id].name if row.account_id in accounts else "",
+            "nickname": row.nickname or "",
+            "avatar": row.avatar_url or "",
+            "openid_masked": mask_openid(row.mini_openid_hash),
+            "remark": remark_map.get(row.mini_openid_hash, ""),
+            "uid": uid_map.get(row.mini_openid_hash, ""),
             "login_count": row.login_count,
             "unlock_count": int(unlock_counts.get(row.unionid_hash or row.mini_openid_hash, 0)),
             "last_login_at": row.last_login_at.isoformat() if row.last_login_at else None,

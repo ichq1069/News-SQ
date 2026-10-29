@@ -1,0 +1,8 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-swiper": "../../../module/swiper/src/swiper",
+    "bee-block-base": "../../../blocks/base/src/base"
+  }
+}

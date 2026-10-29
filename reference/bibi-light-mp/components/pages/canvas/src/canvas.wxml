@@ -1,0 +1,1 @@
+<view class="data-v-f46b1f54"><block wx:if="{{r0}}"><canvas id="{{a}}" type="2d" class="canvas data-v-f46b1f54" style="{{b}}"></canvas></block></view>

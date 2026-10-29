@@ -1,0 +1,1 @@
+<view class="{{['data-v-e992a6ac', f]}}" style="{{g}}"><view class="{{['data-v-e992a6ac', d]}}" style="{{e}}"><view wx:if="{{a}}" class="{{['tn-text-ellipsis-1', 'data-v-e992a6ac', c]}}"><block wx:if="{{$slots.d}}"><slot></slot></block><block wx:else>{{b}}% </block></view></view></view>

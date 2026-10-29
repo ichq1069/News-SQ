@@ -33,6 +33,7 @@ import {
   publishWechatDraft,
   updateWechatDraft,
 } from "../../lib/api";
+import { wechatImageUrl } from "../../lib/image-url";
 import type { WechatDraft, WechatDraftArticle } from "../../types";
 
 const { Title, Text, Paragraph } = Typography;
@@ -64,7 +65,12 @@ type PickingTarget = {
 
 function toEditor(article: WechatDraftArticle): EditorArticle {
   const mediaIds = article.image_media_ids || [];
-  const urls = article.image_urls || [];
+  const urls = (article.image_urls || []).map(wechatImageUrl);
+  const blocks = (article.blocks?.length ? article.blocks : htmlToBlocks(article.content_html)).map((block) =>
+    block.images?.length
+      ? { ...block, images: block.images.map((image) => ({ ...image, url: wechatImageUrl(image.url) })) }
+      : block,
+  );
   return {
     title: article.title,
     author: article.author,
@@ -74,7 +80,7 @@ function toEditor(article: WechatDraftArticle): EditorArticle {
     content_source_url: article.content_source_url,
     image_media_ids: mediaIds,
     image_urls: mediaIds.map((_, index) => urls[index] || ""),
-    blocks: article.blocks?.length ? article.blocks : htmlToBlocks(article.content_html),
+    blocks,
   };
 }
 

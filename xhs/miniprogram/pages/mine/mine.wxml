@@ -1,102 +1,167 @@
-<view class="mine-page">
-  <view wx:if="{{loading}}" class="muted" style="padding: 48rpx;">加载中...</view>
+<import src="../../templates/diy-blocks.wxml" />
+<view class="mine-page {{themeClass}}">
+  <view wx:if="{{loading}}" class="loading-block">
+    <view class="loading-spinner"></view>
+    <view>加载中</view>
+  </view>
 
-  <view wx:elif="{{error}}" class="card">
-    <view class="error">{{error}}</view>
-    <button class="button-primary" bindtap="load">重试</button>
+  <view wx:elif="{{error}}" class="state-block">
+    <view class="state-icon">!</view>
+    <view class="state-title">资料加载失败</view>
+    <view class="state-desc">{{error}}</view>
+    <button class="btn-primary" bindtap="load">重试</button>
   </view>
 
   <block wx:else>
-    <view class="card profile">
-      <view class="avatar">微</view>
-      <view>
-        <view class="title">微信用户</view>
-        <view class="muted" style="margin-top: 8rpx;">
-          {{unionidBound ? '已关联公众号' : '仅小程序登录'}}
+    <view wx:if="{{sections.hero !== false}}" class="hero">
+      <view class="hero-inner">
+        <view class="avatar-wrap">
+          <button
+            class="avatar-btn"
+            open-type="chooseAvatar"
+            bindchooseavatar="onChooseAvatar"
+            disabled="{{profileSaving}}"
+          >
+            <image wx:if="{{avatarUrl}}" class="avatar-img" src="{{avatarUrl}}" mode="aspectFill" />
+            <view wx:else class="avatar">{{avatarText}}</view>
+          </button>
+        </view>
+        <view class="hero-body">
+          <input
+            class="nickname-input"
+            type="nickname"
+            value="{{nickname}}"
+            placeholder="填写昵称"
+            placeholder-class="nickname-placeholder"
+            maxlength="32"
+            bindinput="onNicknameInput"
+            bindblur="saveNickname"
+            bindconfirm="saveNickname"
+          />
+          <view class="hero-sub">
+            <text class="hero-uid" wx:if="{{profileUid}}">UID {{profileUid}}</text>
+            <text class="hero-dot" wx:if="{{profileUid}}">·</text>
+            <text>{{unionidBound ? '已关联公众号' : '仅小程序登录'}}</text>
+          </view>
+        </view>
+        <view class="theme-btn" hover-class="theme-btn-hover" hover-stay-time="60" bindtap="cycleTheme">
+          <view class="theme-icon {{themeMode === 'dark' ? 'is-dark' : (themeMode === 'light' ? 'is-light' : 'is-auto')}}"></view>
+          <view class="theme-text">{{themeLabel}}</view>
         </view>
       </view>
     </view>
 
-    <view class="stats">
-      <view class="stat">
-        <view class="num">{{albums.length}}</view>
-        <view class="muted">可访问相册</view>
+    <view wx:if="{{sections.stats !== false}}" class="stats-card">
+      <view class="stat" hover-class="stat-hover" hover-stay-time="60" bindtap="goAlbums">
+        <view class="stat-num">{{albums.length}}</view>
+        <view class="stat-label">相册</view>
       </view>
-      <view class="stat">
-        <view class="num">{{unlockedCount}}</view>
-        <view class="muted">今日已解锁</view>
+      <view class="stat-line"></view>
+      <view class="stat" hover-class="stat-hover" hover-stay-time="60" bindtap="goAlbums">
+        <view class="stat-num">{{unlockedCount}}</view>
+        <view class="stat-label">今日已解锁</view>
       </view>
-      <view class="stat">
-        <view class="num">{{favorites.length}}</view>
-        <view class="muted">收藏</view>
+      <view class="stat-line"></view>
+      <view class="stat" hover-class="stat-hover" hover-stay-time="60" bindtap="goFavorites">
+        <view class="stat-num">{{favorites.length}}</view>
+        <view class="stat-label">收藏</view>
       </view>
     </view>
 
-    <view class="card">
-      <view class="row">
-        <view>
-          <view>更新与访问提醒</view>
-          <view class="muted" style="margin-top: 6rpx;">每接收一条通知后需重新开启</view>
+    <view wx:if="{{sections.points !== false}}" class="points-card">
+      <view class="points-main">
+        <view class="points-value">{{points}}</view>
+        <view class="points-label">我的积分 <text wx:if="{{pointStreak}}">· 连续签到 {{pointStreak}} 天</text></view>
+      </view>
+      <view class="points-actions">
+        <button class="points-btn {{todayChecked ? 'is-done' : ''}}" loading="{{checkinBusy}}" bindtap="doCheckin">
+          {{todayChecked ? '今日已签到' : '签到'}}
+        </button>
+        <view class="points-link" hover-class="card-hover" hover-stay-time="60" bindtap="goPointLogs">
+          积分记录 ›
         </view>
-        <button class="mini-button" loading="{{notifyBusy}}" bindtap="enableNotify">
-          {{notifyEnabled ? '再次开启' : '开启'}}
+      </view>
+    </view>
+
+    <view wx:if="{{sections.diy !== false && diyComponents.length}}" class="diy-embed">
+      <block wx:for="{{diyComponents}}" wx:key="id">
+        <template is="diyBlock" data="{{item: item}}" />
+      </block>
+    </view>
+
+    <view wx:if="{{sections.functions !== false}}" class="block">
+      <view class="block-head">
+        <view class="block-title">功能</view>
+      </view>
+      <view class="quick-grid">
+        <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goAlbums">
+          <view class="quick-icon-wrap">A</view>
+          <view class="quick-title">全部相册</view>
+        </view>
+        <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goUpload">
+          <view class="quick-icon-wrap">U</view>
+          <view class="quick-title">上传照片</view>
+        </view>
+        <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goReview">
+          <view class="quick-icon-wrap">R</view>
+          <view class="quick-title">审核进度</view>
+        </view>
+        <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goSearch">
+          <view class="quick-icon-wrap">S</view>
+          <view class="quick-title">搜索相册</view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{sections.notify !== false}}" class="block">
+      <view class="block-head">
+        <view class="block-title">通知与邀请</view>
+      </view>
+      <view class="panel">
+        <view class="notify-row">
+          <view class="notify-dot {{consentQuota > 0 ? 'on' : ''}}"></view>
+          <view class="notify-copy">
+            <view class="notify-name">{{notifyLabel}}</view>
+            <view class="notify-tip">可用 {{consentQuota}} 次 · 授权一次可接收一次</view>
+          </view>
+          <button
+            class="notify-btn"
+            loading="{{notifyBusy}}"
+            disabled="{{!templates.length}}"
+            bindtap="enableNotify"
+          >
+            增加一次
+          </button>
+        </view>
+        <view class="notify-actions">
+          <view class="notify-reset {{consentQuota ? '' : 'is-disabled'}}" bindtap="resetNotify">
+            {{resetBusy ? '重置中' : '取消授权并清零'}}
+          </view>
+        </view>
+        <button class="row row-btn" hover-class="row-hover" hover-stay-time="60" open-type="share">
+          <view class="row-icon tone-blue"><image class="row-icon-img" src="/assets/icons/invite.png" mode="aspectFit"></image></view>
+          <view class="row-main">
+            <view class="row-name">邀请好友</view>
+            <view class="row-meta">好友通过你的分享进入即可获得积分</view>
+          </view>
+          <view class="row-chevron">›</view>
         </button>
       </view>
     </view>
 
-    <view class="card">
-      <view class="section-title">我的收藏</view>
-      <view wx:if="{{favorites.length === 0}}" class="muted">还没有收藏的相册</view>
-      <view
-        wx:for="{{favorites}}"
-        wx:key="bindingId"
-        class="entry"
-        data-item="{{item}}"
-        bindtap="openEntry"
-      >
-        <view>{{item.albumName}}</view>
-        <view class="muted">点击打开</view>
+    <view wx:if="{{sections.settings !== false}}" class="block">
+      <view class="block-head">
+        <view class="block-title">设置与帮助</view>
       </view>
-    </view>
-
-    <view class="card">
-      <view class="section-title">
-        <text>最近访问</text>
-        <text wx:if="{{history.length}}" class="link" bindtap="clearHistory">清空</text>
-      </view>
-      <view wx:if="{{history.length === 0}}" class="muted">暂无访问记录</view>
-      <view
-        wx:for="{{history}}"
-        wx:key="bindingId"
-        class="entry"
-        data-item="{{item}}"
-        bindtap="openEntry"
-      >
-        <view>{{item.albumName}}</view>
-        <view class="muted">再次访问</view>
-      </view>
-    </view>
-
-    <view class="card">
-      <view class="entry" bindtap="goSearch">
-        <view>搜索相册</view>
-        <view class="muted">按名称或关键字查找</view>
-      </view>
-      <button class="entry button-reset" open-type="contact">
-        <view>意见反馈</view>
-        <view class="muted">联系在线客服</view>
-      </button>
-      <view class="entry" bindtap="openPrivacy">
-        <view>隐私保护指引</view>
-        <view class="muted">查看小程序隐私协议</view>
-      </view>
-      <view class="entry" bindtap="goAbout">
-        <view>关于</view>
-        <view class="muted">版本与使用说明</view>
-      </view>
-      <view class="entry" bindtap="copyHomePath">
-        <view>复制首页路径</view>
-        <view class="muted">便于配置分享与跳转</view>
+      <view class="panel">
+        <view class="row row-tap" hover-class="row-hover" hover-stay-time="60" bindtap="goSettings">
+          <view class="row-icon tone-slate"><image class="row-icon-img" src="/assets/icons/info.png" mode="aspectFit"></image></view>
+          <view class="row-main">
+            <view class="row-name">设置与帮助</view>
+            <view class="row-meta">兑换码 · 反馈 · 隐私 · 关于</view>
+          </view>
+          <view class="row-chevron">›</view>
+        </view>
       </view>
     </view>
   </block>

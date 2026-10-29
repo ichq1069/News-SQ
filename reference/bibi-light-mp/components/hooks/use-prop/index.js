@@ -1,0 +1,1 @@
+"use strict";const r=require("../../../common/vendor.js");require("../../libs/lodash/_baseToString.js");const e=require("../../utils/is-empty.js");exports.useProp=s=>{const t=r.getCurrentInstance();return r.computed((()=>{var r;return e.isEmptyVariableInDefault(null==(r=null==t?void 0:t.proxy)?void 0:r.$props)[s]}))};

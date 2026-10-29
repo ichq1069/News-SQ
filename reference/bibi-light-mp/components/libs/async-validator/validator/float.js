@@ -1,0 +1,1 @@
+"use strict";const e=require("../rule/index.js"),r=require("../util.js");exports.floatFn=(i,u,s,t,l)=>{const d=[];if(i.required||!i.required&&t.hasOwnProperty(i.field)){if(r.isEmptyValue(u)&&!i.required)return s();e.rules.required(i,u,t,d,l),void 0!==u&&(e.rules.type(i,u,t,d,l),e.rules.range(i,u,t,d,l))}s(d)};

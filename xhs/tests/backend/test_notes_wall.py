@@ -228,3 +228,38 @@ def test_asset_wall_media_rejects_unknown_value(tmp_path):
         assert response.status_code == 422
     finally:
         app.dependency_overrides.pop(db_dependency, None)
+
+
+def test_batch_private_moves_assets_out_of_wall(tmp_path):
+    db_dependency, token, _ = _seed_wall_notes(tmp_path)
+    try:
+        wall = client.get(
+            "/api/notes/assets/wall?media=image",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert wall.status_code == 200
+        asset_ids = [item["id"] for item in wall.json()["items"][:2]]
+
+        response = client.post(
+            "/api/notes/assets/batch-private",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"asset_ids": asset_ids, "private": True},
+        )
+        assert response.status_code == 200
+        assert response.json()["updated"] == 2
+
+        remaining = client.get(
+            "/api/notes/assets/wall?media=image",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert remaining.status_code == 200
+        assert remaining.json()["total"] == 1
+
+        private = client.get(
+            "/api/notes/private-assets",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert private.status_code == 200
+        assert private.json()["total"] == 2
+    finally:
+        app.dependency_overrides.pop(db_dependency, None)

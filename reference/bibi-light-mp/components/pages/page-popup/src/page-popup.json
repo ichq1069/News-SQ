@@ -1,0 +1,13 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-popup": "../../../module/popup/src/popup",
+    "bee-icon": "../../../module/icon/src/icon",
+    "bee-list-item": "../../../module/list/src/list-item",
+    "bee-custom-share-bill": "../../share-bill/src/share-bill",
+    "bee-custom-share-image": "../../share-image/src/share-image",
+    "bee-custom-common-auth": "../../common-auth/src/common-auth",
+    "bee-action-sheet": "../../../module/action-sheet/src/action-sheet"
+  }
+}

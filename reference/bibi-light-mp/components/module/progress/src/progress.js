@@ -1,0 +1,1 @@
+"use strict";const e=require("../../../utils/vue/props/runtime.js");require("../../../libs/lodash/_baseToString.js"),require("../../../../common/vendor.js");const r=e.buildProps({percent:{type:Number,default:0},activeColor:String,inactiveColor:String,showPercent:Boolean,duration:{type:Number,default:1500}});exports.progressProps=r;

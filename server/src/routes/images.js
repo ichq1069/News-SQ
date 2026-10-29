@@ -44,6 +44,8 @@ const resolveClientIp = (req) => {
   const reqIp = req.ip || ''
   const rawBodyIp = req.body && typeof req.body.ip === 'string' ? req.body.ip : ''
   const isLocal = (value) => !value || value.includes('127.0.0.1') || value.includes('::1')
+  // 服务令牌调用只会转发可信的客户端 IP
+  if (req.isService && !isLocal(rawBodyIp)) return rawBodyIp
   if (!isLocal(reqIp)) return reqIp
   if (!isLocal(rawBodyIp)) return rawBodyIp
   return reqIp || rawBodyIp
@@ -525,8 +527,10 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
         albumId = req.body.albumId
       }
     }
-    // 非本人相册的上传一律进入审核（游客或登录用户）
-    const needsReview = Boolean(albumId) && (!isuser || touristAlbum)
+    // 非本人相册的上传一律进入审核（游客或登录用户）；服务端可显式覆盖审核结果
+    const needsReview = opts.review !== undefined
+      ? Boolean(opts.review)
+      : Boolean(albumId) && (!isuser || touristAlbum)
     // 上传时打标：清洗后随图片入库
     const tags = assertTagsLimit(req.body?.tags)
     const fileExt = path.extname(file.originalname).toLowerCase().slice(1)
@@ -546,7 +550,7 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
       height = imageMeta.height
       // 游客/非相册主投递按推送相册时间入库，避免 EXIF 旧日期把新图排进历史分组
       const pushTime = new Date()
-      const albumPushedByVisitor = Boolean(albumId) && !(isuser && !touristAlbum)
+      const albumPushedByVisitor = Boolean(albumId) && (!isuser || touristAlbum || opts.review !== undefined)
       capturedAt = albumPushedByVisitor ? pushTime : ((await getCaptureTime(file.path)) || pushTime)
       // 检查图片格式
       if (!upload.allowedFormats.includes(format)) {
@@ -1059,10 +1063,14 @@ router.post('/tourist/upload', upload.single('image'), checkIpWhitelist, checkDa
         await fs.unlink(req.file.path).catch(() => {})
         return res.status(403).json({ error: '该相册不允许游客上传' })
       }
-      if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(email))) {
+      const emailStr = String(email || '').trim()
+      const isEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(emailStr)
+      const isQq = /^\d{5,12}$/.test(emailStr)
+      if (!emailStr || (!isEmail && !isQq)) {
         await fs.unlink(req.file.path).catch(() => {})
-        return res.status(400).json({ error: '请填写正确的上传邮箱' })
+        return res.status(400).json({ error: '请填写正确的QQ号或邮箱' })
       }
+      req.body.email = isQq ? `${emailStr}@qq.com` : emailStr
     }
     const image = await uploadImageToStorage(req.file, req, false)
     res.status(201).json(image)
@@ -1077,6 +1085,44 @@ router.post('/tourist/upload', upload.single('image'), checkIpWhitelist, checkDa
       }
     }
     return res.status(400).json({ error: message })
+  }
+})
+
+// XHS 小程序相册上传：服务令牌调用，落到指定相册，按游客审核语义入库
+router.post('/images/albums/:albumId/upload', auth, upload.single('image'), checkIpWhitelist, checkDailyLimit, async (req, res) => {
+  const file = req.file
+  const fail = (status, error) => {
+    if (file?.path) fs.unlink(file.path).catch(() => {})
+    return res.status(status).json({ error })
+  }
+  if (!req.isService) return fail(403, '仅服务令牌可调用')
+  if (!file) return fail(400, '请选择图片文件')
+  try {
+    const album = await Album.findById(req.params.albumId)
+    if (!album) return fail(404, '目标相册不存在')
+    const owner = await User.findById(album.user)
+    if (!owner) return fail(404, '相册所有者不存在')
+    const emailStr = String(req.body?.email || '').trim()
+    const isEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(emailStr)
+    const isQq = /^\d{5,12}$/.test(emailStr)
+    if (!isEmail && !isQq) return fail(400, '上传邮箱无效')
+    const email = isQq ? `${emailStr}@qq.com` : emailStr
+    req.user = owner
+    req.body = { ...req.body, albumId: String(album._id), email }
+    const image = await uploadImageToStorage(file, req, true, {
+      review: Boolean(album.allowTouristUpload)
+    })
+    return res.status(201).json({
+      id: String(image._id),
+      status: image.pendingDuplicate ? 'pending' : image.status || 'pending',
+      dedup: image.dedup || '',
+      pendingDuplicate: Boolean(image.pendingDuplicate),
+      url: image.url || '',
+      thumb: image.thumb || '',
+      r2Url: image.r2Url || ''
+    })
+  } catch ({ message }) {
+    return fail(400, message || '上传失败')
   }
 })
 

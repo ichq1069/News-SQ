@@ -1,0 +1,74 @@
+{
+  "pages": [
+    "pages/index/index"
+  ],
+  "subPackages": [
+    {
+      "root": "pagesB",
+      "pages": [
+        "active/index/index",
+        "active/blog/index",
+        "active/tags/index",
+        "prew/index/index",
+        "quick/index/index",
+        "single/index/index",
+        "single/blog/index",
+        "single/block/index",
+        "single/page/index",
+        "single/topic/index",
+        "single/post/index"
+      ]
+    },
+    {
+      "root": "pagesA",
+      "pages": [
+        "action/info",
+        "action/login",
+        "action/clogin",
+        "action/transfer",
+        "action/vipuse",
+        "action/pointsuse",
+        "connect/index",
+        "mine/index",
+        "mycell/index",
+        "page/connect",
+        "page/jump",
+        "page/skin",
+        "search/index",
+        "points/index",
+        "points/logs",
+        "points/calendar",
+        "points/works",
+        "view/index",
+        "task/sign",
+        "task/watchads",
+        "task/invite",
+        "task/invitelogs",
+        "task/lottery"
+      ]
+    }
+  ],
+  "window": {
+    "navigationStyle": "custom",
+    "navigationBarTextStyle": "black",
+    "navigationBarBackgroundColor": "#F8F8F8",
+    "backgroundColor": "#F8F8F8"
+  },
+  "preloadRule": {
+    "pages/index/index": {
+      "network": "all",
+      "packages": [
+        "pagesA",
+        "pagesB"
+      ]
+    }
+  },
+  "requiredBackgroundModes": [
+    "audio"
+  ],
+  "resizable": false,
+  "lazyCodeLoading": "requiredComponents",
+  "__usePrivacyCheck__": true,
+  "darkmode": true,
+  "usingComponents": {}
+}

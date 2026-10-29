@@ -64,6 +64,8 @@ export function WechatDraftsPage() {
   const [noteQuery, setNoteQuery] = useState("");
   const [notePlatform, setNotePlatform] = useState("");
   const [selectedNoteIds, setSelectedNoteIds] = useState<number[]>([]);
+  const [selectedAssetIds, setSelectedAssetIds] = useState<number[]>([]);
+  const articleType = Form.useWatch("article_type", form) ?? "news";
 
   const load = async () => {
     setLoading(true);
@@ -135,21 +137,39 @@ export function WechatDraftsPage() {
     );
   };
 
+  const toggleAsset = (assetId: number) => {
+    setSelectedAssetIds((current) =>
+      current.includes(assetId) ? current.filter((id) => id !== assetId) : [...current, assetId]
+    );
+  };
+
   const handleFromNotes = async () => {
     const values = await form.validateFields();
-    if (!selectedNoteIds.length) {
+    const imageMode = values.article_type !== "news";
+    if (imageMode && !selectedAssetIds.length) {
+      message.error("请选择至少一张图片");
+      return;
+    }
+    if (!imageMode && !selectedNoteIds.length) {
       message.error("请选择至少一篇内容");
       return;
     }
-    const draft = await createWechatDraftFromNotes({
-      account_id: values.account_id,
-      note_ids: selectedNoteIds,
-      article_type: values.article_type,
-      limit: values.limit,
-    });
-    message.success("草稿已生成");
-    setOpen(false);
-    navigate(`/wechat/drafts/${draft.id}`);
+    try {
+      const draft = await createWechatDraftFromNotes({
+        account_id: values.account_id,
+        note_ids: imageMode ? undefined : selectedNoteIds,
+        asset_ids: imageMode ? selectedAssetIds : undefined,
+        article_type: values.article_type,
+        limit: values.limit,
+      });
+      message.success("草稿已生成");
+      setOpen(false);
+      setSelectedNoteIds([]);
+      setSelectedAssetIds([]);
+      navigate(`/wechat/drafts/${draft.id}`);
+    } catch {
+      message.error("生成草稿失败，请检查所选图片是否已下载");
+    }
   };
 
   return (
@@ -255,7 +275,10 @@ export function WechatDraftsPage() {
             />
           </Form.Item>
           <Form.Item name="limit" label="数量上限"><InputNumber min={1} max={20} style={{ width: "100%" }} /></Form.Item>
-          <Form.Item label={`选择内容（已选 ${selectedNoteIds.length} 篇）`} required>
+          <Form.Item
+            label={articleType === "news" ? `选择内容（已选 ${selectedNoteIds.length} 篇）` : `选择图片（已选 ${selectedAssetIds.length} 张）`}
+            required
+          >
             <Space direction="vertical" style={{ width: "100%" }} size={8}>
               <Space wrap>
                 <Select
@@ -275,6 +298,7 @@ export function WechatDraftsPage() {
               </Space>
               <Spin spinning={notesLoading}>
                 {notes.length ? (
+                  articleType === "news" ? (
                   <div
                     style={{
                       maxHeight: 360,
@@ -322,6 +346,57 @@ export function WechatDraftsPage() {
                       );
                     })}
                   </div>
+                  ) : (
+                  <div
+                    style={{
+                      maxHeight: 360,
+                      overflowY: "auto",
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fill, minmax(132px, 1fr))",
+                      gap: 10,
+                    }}
+                  >
+                    {notes.flatMap((note) =>
+                      (note.assets ?? [])
+                        .filter((asset) => asset.asset_type === "image" && asset.url)
+                        .map((asset) => {
+                          const selected = selectedAssetIds.includes(asset.id);
+                          return (
+                            <Card
+                              key={`${note.id}-${asset.id}`}
+                              size="small"
+                              hoverable
+                              onClick={() => toggleAsset(asset.id)}
+                              style={{
+                                borderColor: selected ? "#1677ff" : undefined,
+                                background: selected ? "rgba(22,119,255,0.08)" : undefined,
+                              }}
+                              styles={{ body: { padding: 8 } }}
+                              cover={
+                                <img
+                                  src={asset.url}
+                                  alt={note.title || note.note_id}
+                                  loading="lazy"
+                                  style={{ width: "100%", height: 100, objectFit: "cover", display: "block" }}
+                                  onError={(event) => { event.currentTarget.style.display = "none"; }}
+                                />
+                              }
+                            >
+                              <Text ellipsis style={{ fontSize: 12, display: "block" }} title={note.title}>
+                                {note.title || note.content.slice(0, 24) || note.note_id}
+                              </Text>
+                              <Tag color={selected ? "blue" : undefined} style={{ marginTop: 4 }}>
+                                {selected ? "已选图片" : "点击选择"}
+                              </Tag>
+                            </Card>
+                          );
+                        })
+                    )}
+                    {notes.every((note) => !(note.assets ?? []).some((asset) => asset.asset_type === "image" && asset.url)) ? (
+                      <Empty description="所选内容没有可用图片" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                    ) : null}
+                  </div>
+                  )
                 ) : (
                   <Empty description="没有匹配的内容" image={Empty.PRESENTED_IMAGE_SIMPLE} />
                 )}

@@ -1,20 +1,46 @@
-<view class="card">
-  <view style="font-size: 34rpx;">{{albumName || '相册'}}</view>
-  <view class="muted" style="margin-top: 16rpx;">
-    点击下方按钮并观看完整激励视频后可解锁今日访问，一天一次。
+<view class="unlock-page {{noticeText ? 'has-notice' : ''}}">
+  <view class="hero">
+    <view class="folder-art">
+      <view class="folder-tab"></view>
+      <view class="folder-back"></view>
+      <view class="folder-front">
+        <view class="folder-window">
+          <view class="folder-sun"></view>
+          <view class="folder-hill folder-hill-a"></view>
+          <view class="folder-hill folder-hill-b"></view>
+        </view>
+        <view class="folder-name">{{albumName || '相册'}}</view>
+      </view>
+    </view>
+    <view class="hero-title">{{albumName || '相册'}}</view>
+    <view class="hero-status">{{statusTitle}}</view>
+    <view wx:if="{{statusHint}}" class="hero-hint">{{statusHint}}</view>
+    <view wx:if="{{validUntil && !noChannel}}" class="hero-valid">解锁有效至今日 {{validUntil}}</view>
   </view>
 
-  <view wx:if="{{loading}}" class="muted" style="margin-top: 32rpx;">准备中...</view>
+  <view class="rules-card">
+    <view class="rules-title">解锁规则</view>
+    <view wx:for="{{rules}}" wx:key="*this" class="rule-row">
+      <view class="rule-dot"></view>
+      <view class="rule-text">{{item}}</view>
+    </view>
+    <view wx:if="{{loading}}" class="rules-loading">
+      <view class="loading-spinner"></view>
+      <view>正在准备解锁渠道</view>
+    </view>
+    <button
+      wx:elif="{{!noChannel && !noticeText}}"
+      class="btn-primary unlock-btn"
+      loading="{{unlocking}}"
+      disabled="{{unlocking}}"
+      bindtap="watchAd"
+    >
+      {{unlocking ? '解锁中' : '观看广告解锁'}}
+    </button>
+  </view>
 
-  <button
-    wx:else
-    class="button-primary"
-    loading="{{unlocking}}"
-    disabled="{{unlocking}}"
-    bindtap="watchAd"
-  >
-    {{unlocking ? '解锁中' : '观看广告解锁'}}
-  </button>
-
-  <view wx:if="{{error}}" class="error">{{error}}</view>
+  <view wx:if="{{noticeText}}" class="notice-bar {{noticeType === 'group' ? 'is-group' : ''}}">
+    <view class="notice-mark">!</view>
+    <view class="notice-text">{{noticeText}}</view>
+  </view>
 </view>

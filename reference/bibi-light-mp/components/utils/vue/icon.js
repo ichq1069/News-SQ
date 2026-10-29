@@ -1,0 +1,1 @@
+"use strict";const e=require("./props/runtime.js").definePropType([String]);exports.FormValidateIconsMap={validating:"loading",success:"checkbox-circle-fill",error:"close-circle-fill"},exports.iconPropType=e;

@@ -1,0 +1,9 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-icon": "../../../module/icon/src/icon",
+    "mp-html": "../../../mp-html/mp-html",
+    "bee-block-base": "../../../blocks/base/src/base"
+  }
+}

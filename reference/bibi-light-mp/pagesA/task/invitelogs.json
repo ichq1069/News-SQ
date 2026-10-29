@@ -1,0 +1,10 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "邀请记录",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-navbar": "../../components/module/navbar/src/navbar",
+    "bee-loadmore": "../../components/module/loadmore/src/loadmore",
+    "bee-custom-page": "../../components/pages/page/src/page"
+  }
+}

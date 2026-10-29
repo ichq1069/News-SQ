@@ -285,6 +285,17 @@ data class AssetPrivateResponse(
     val private: Boolean = false,
 )
 
+data class BatchPrivateAssetsRequest(
+    @SerializedName("asset_ids") val assetIds: List<Long>,
+    val private: Boolean = true,
+)
+
+data class BatchPrivateAssetsResponse(
+    val updated: Int = 0,
+    val matched: Int = 0,
+    val private: Boolean = false,
+)
+
 data class PushStbImage(
     @SerializedName("note_id") val noteId: Long,
     val urls: List<String> = emptyList(),
@@ -370,6 +381,21 @@ data class WechatAccountsResponse(
     val items: List<WechatAccount> = emptyList(),
 )
 
+data class WechatDraftImage(
+    @SerializedName("mediaId") val mediaId: String = "",
+    val url: String = "",
+    val caption: String = "",
+)
+
+data class WechatDraftBlock(
+    val id: String = "",
+    val type: String = "text",
+    val text: String = "",
+    val images: List<WechatDraftImage> = emptyList(),
+    val columns: Int = 3,
+    val html: String = "",
+)
+
 data class WechatDraftArticle(
     @SerializedName("sort_order") val sortOrder: Int = 0,
     val title: String = "",
@@ -381,6 +407,8 @@ data class WechatDraftArticle(
     @SerializedName("need_open_comment") val needOpenComment: Boolean = false,
     @SerializedName("only_fans_can_comment") val onlyFansCanComment: Boolean = false,
     @SerializedName("image_media_ids") val imageMediaIds: List<String> = emptyList(),
+    @SerializedName("image_urls") val imageUrls: List<String> = emptyList(),
+    val blocks: List<WechatDraftBlock> = emptyList(),
 )
 
 data class WechatDraft(
@@ -397,6 +425,7 @@ data class WechatDraft(
     @SerializedName("published_url") val publishedUrl: String = "",
     @SerializedName("created_at") val createdAt: String? = null,
     @SerializedName("updated_at") val updatedAt: String? = null,
+    @SerializedName("source_note_ids") val sourceNoteIds: List<Long> = emptyList(),
     val articles: List<WechatDraftArticle> = emptyList(),
 )
 
@@ -412,4 +441,192 @@ data class CreateWechatDraftRequest(
     @SerializedName("note_ids") val noteIds: List<Long>,
     @SerializedName("article_type") val articleType: String = "news",
     val limit: Int = 8,
+)
+
+data class WechatDraftArticlePayload(
+    val title: String = "",
+    val author: String = "",
+    val digest: String = "",
+    @SerializedName("content_html") val contentHtml: String = "",
+    @SerializedName("thumb_media_id") val thumbMediaId: String = "",
+    @SerializedName("content_source_url") val contentSourceUrl: String = "",
+    @SerializedName("need_open_comment") val needOpenComment: Boolean = false,
+    @SerializedName("only_fans_can_comment") val onlyFansCanComment: Boolean = false,
+    @SerializedName("image_media_ids") val imageMediaIds: List<String> = emptyList(),
+    @SerializedName("image_urls") val imageUrls: List<String> = emptyList(),
+    val blocks: List<WechatDraftBlock> = emptyList(),
+)
+
+data class WechatDraftPayload(
+    @SerializedName("account_id") val accountId: Long,
+    @SerializedName("article_type") val articleType: String = "news",
+    val articles: List<WechatDraftArticlePayload> = emptyList(),
+    @SerializedName("source_note_ids") val sourceNoteIds: List<Long> = emptyList(),
+    val submit: Boolean = false,
+)
+
+data class PreviewWechatDraftRequest(val openid: String)
+
+data class WechatMaterial(
+    val id: Long = 0,
+    @SerializedName("account_id") val accountId: Long = 0,
+    @SerializedName("media_id") val mediaId: String = "",
+    @SerializedName("media_type") val mediaType: String = "",
+    val usage: String = "",
+    @SerializedName("wx_url") val wxUrl: String = "",
+    val filename: String = "",
+    @SerializedName("file_size") val fileSize: Long = 0,
+    @SerializedName("created_at") val createdAt: String? = null,
+)
+
+data class WechatMaterialPage(
+    val items: List<WechatMaterial> = emptyList(),
+    val total: Int = 0,
+    val page: Int = 1,
+    @SerializedName("page_size") val pageSize: Int = 40,
+)
+
+data class WechatPlatformImage(
+    val id: Long = 0,
+    @SerializedName("note_id") val noteId: Long = 0,
+    val platform: String = "",
+    @SerializedName("note_title") val noteTitle: String = "",
+    @SerializedName("author_name") val authorName: String = "",
+    val url: String = "",
+    @SerializedName("media_type") val mediaType: String = "",
+    val filename: String = "",
+)
+
+data class WechatPlatformImagePage(
+    val items: List<WechatPlatformImage> = emptyList(),
+    val total: Int = 0,
+    val page: Int = 1,
+    @SerializedName("page_size") val pageSize: Int = 40,
+)
+
+data class WechatStbImage(
+    val id: String = "",
+    val url: String = "",
+    val thumb: String = "",
+    @SerializedName("raw_url") val rawUrl: String = "",
+    @SerializedName("media_type") val mediaType: String = "",
+    val filename: String = "",
+    @SerializedName("album_id") val albumId: String = "",
+)
+
+data class WechatStbImagePage(
+    val items: List<WechatStbImage> = emptyList(),
+    val total: Int = 0,
+    val page: Int = 1,
+    @SerializedName("page_size") val pageSize: Int = 40,
+)
+
+data class WechatImageSourceAlbums(
+    val items: List<StbAlbum> = emptyList(),
+)
+
+data class WechatMaterialFromUrlRequest(
+    @SerializedName("account_id") val accountId: Long,
+    val url: String,
+    val usage: String = "cover",
+    val filename: String = "",
+)
+
+data class WechatMaterialFromAssetRequest(
+    @SerializedName("account_id") val accountId: Long,
+    @SerializedName("asset_id") val assetId: Long,
+    val usage: String = "cover",
+)
+
+data class WechatMaterialResponse(
+    val id: Long = 0,
+    @SerializedName("media_id") val mediaId: String = "",
+    @SerializedName("wx_url") val wxUrl: String = "",
+    val usage: String = "",
+    @SerializedName("media_type") val mediaType: String = "",
+)
+
+data class WechatPublishResponse(
+    val id: Long = 0,
+    @SerializedName("publish_id") val publishId: String = "",
+    val status: String = "",
+)
+
+data class StatsRange(
+    val start: String = "",
+    val end: String = "",
+    val days: Int = 0,
+    val timezone: String = "",
+)
+
+data class WechatAudienceStats(
+    val unified: Int = 0,
+    val new: Int = 0,
+    @SerializedName("official_fans") val officialFans: Int = 0,
+    @SerializedName("mini_users") val miniUsers: Int = 0,
+    @SerializedName("dual_channel") val dualChannel: Int = 0,
+    val messages: Int = 0,
+    val scans: Int = 0,
+    val follows: Int = 0,
+    val unlocks: Int = 0,
+    val consents: Int = 0,
+    @SerializedName("album_opens") val albumOpens: Int = 0,
+    val drafts: Int = 0,
+    val publishes: Int = 0,
+)
+
+data class SqContentStats(
+    val notes: Int = 0,
+    @SerializedName("image_assets") val imageAssets: Int = 0,
+    @SerializedName("video_assets") val videoAssets: Int = 0,
+    @SerializedName("collect_tasks") val collectTasks: Int = 0,
+    @SerializedName("downloads_done") val downloadsDone: Int = 0,
+    @SerializedName("downloads_failed") val downloadsFailed: Int = 0,
+)
+
+data class StbContentStats(
+    val available: Boolean = false,
+    val error: String = "",
+    val albums: Int = 0,
+    val images: Int = 0,
+    @SerializedName("storage_bytes") val storageBytes: Long = 0,
+    val uploads: Int = 0,
+)
+
+data class StatsDailyPoint(
+    val day: String = "",
+    val messages: Int = 0,
+    val scans: Int = 0,
+    val unlocks: Int = 0,
+    @SerializedName("album_opens") val albumOpens: Int = 0,
+    @SerializedName("sq_notes") val sqNotes: Int = 0,
+    @SerializedName("stb_uploads") val stbUploads: Int = 0,
+)
+
+data class WechatStatsOverview(
+    val range: StatsRange = StatsRange(),
+    val audience: WechatAudienceStats = WechatAudienceStats(),
+    val sq: SqContentStats = SqContentStats(),
+    val stb: StbContentStats = StbContentStats(),
+    val daily: List<StatsDailyPoint> = emptyList(),
+)
+
+data class AlbumStatItem(
+    @SerializedName("binding_id") val bindingId: Long = 0,
+    @SerializedName("account_id") val accountId: Long = 0,
+    @SerializedName("album_id") val albumId: String = "",
+    @SerializedName("album_name") val albumName: String = "",
+    val enabled: Boolean = true,
+    val issued: Int = 0,
+    val opened: Int = 0,
+    @SerializedName("unique_viewers") val uniqueViewers: Int = 0,
+    @SerializedName("total_opens") val totalOpens: Int = 0,
+    val failed: Int = 0,
+    @SerializedName("album_view_count") val albumViewCount: Int? = null,
+    @SerializedName("album_follower_count") val albumFollowerCount: Int? = null,
+    @SerializedName("album_image_count") val albumImageCount: Int? = null,
+)
+
+data class AlbumStatsResponse(
+    val items: List<AlbumStatItem> = emptyList(),
 )

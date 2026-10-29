@@ -1,19 +1,57 @@
 .search-page {
-  padding-bottom: 48rpx;
+  padding-top: 8rpx;
+  padding-bottom: calc(60rpx + env(safe-area-inset-bottom));
+}
+
+.search-head {
+  padding: 24rpx 0 28rpx;
+}
+
+.page-title {
+  font-size: 44rpx;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink);
 }
 
 .search-bar {
-  padding: 24rpx;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin: 0 -32rpx;
+  padding: 20rpx 32rpx;
+  background: var(--bg);
 }
 
 .search-input {
-  background: #1c1c1e;
-  border-radius: 999rpx;
-  padding: 20rpx 32rpx;
+  height: 88rpx;
+  padding: 0 28rpx;
+  background: var(--surface);
+  border: 2rpx solid var(--line);
+  border-radius: var(--radius-md);
   font-size: 28rpx;
-  color: #f5f5f5;
+  color: var(--ink);
+  box-shadow: var(--shadow);
 }
 
-.name {
-  font-size: 32rpx;
+.search-placeholder {
+  color: var(--muted);
+}
+
+.result-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-top: 36rpx;
+  padding: 0 8rpx 16rpx;
+}
+
+.result-count {
+  font-size: 24rpx;
+  color: var(--muted);
+}
+
+.list {
+  margin-top: 8rpx;
 }

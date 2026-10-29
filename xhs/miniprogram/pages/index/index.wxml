@@ -1,1 +1,2 @@
+<import src="/templates/diy-blocks.wxml" />
 <include src="/templates/page.wxml" />

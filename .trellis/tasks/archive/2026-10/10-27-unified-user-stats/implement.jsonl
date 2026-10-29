@@ -1,6 +1,0 @@
-{"file": ".trellis/spec/xhs-backend/backend/index.md", "reason": "SQ 后端分层与验证入口，确定新模型/服务/路由的落位"}
-{"file": ".trellis/spec/xhs-backend/backend/guidelines.md", "reason": "FastAPI + SQLAlchemy 约定、微信模块建表方式、测试与部署冒烟要求"}
-{"file": ".trellis/spec/xhs-frontend/frontend/index.md", "reason": "SQ 前端路由、页面与构建约定，新增统计页/档案页前必读"}
-{"file": ".trellis/spec/image-server/backend/index.md", "reason": "STB(Express/Mongo) 后端结构与鉴权约定，新增 /api/admin/unified 接口前必读"}
-{"file": ".trellis/spec/image-server/frontend/index.md", "reason": "STB 前端(Vue)目录与构建约定，时间格式化与用户列表改造前必读"}
-{"file": ".trellis/spec/guides/index.md", "reason": "通用检查项：兼容性、边界条件、安全与回滚"}

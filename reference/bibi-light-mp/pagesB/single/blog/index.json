@@ -1,0 +1,11 @@
+{
+  "renderer": "webview",
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "博客详情页",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-single-blog": "../module/components/blog/src/blog",
+    "bee-custom-share-image": "../../../components/pages/share-image/src/share-image",
+    "bee-custom-page": "../../../components/pages/page/src/page"
+  }
+}

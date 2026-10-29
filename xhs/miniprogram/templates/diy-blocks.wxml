@@ -1,0 +1,278 @@
+<template name="diyBlockFields">
+
+      <view wx:if="{{item.type == 'banner'}}" style="{{item.wrapStyle}}">
+        <swiper
+          style="{{item.swiperStyle}}"
+          autoplay="{{item.autoplay}}"
+          interval="{{item.interval}}"
+          circular="{{item.circular}}"
+          indicator-dots="{{item.indicatorDots}}"
+        >
+          <swiper-item wx:for="{{item.images}}" wx:for-item="image" wx:key="url">
+            <image
+              src="{{image.url}}"
+              mode="aspectFill"
+              style="{{item.imageStyle}}"
+              data-link="{{image.link}}"
+              data-url="{{image.url}}"
+              bindtap="handleImageTap"
+            />
+          </swiper-item>
+        </swiper>
+      </view>
+
+      <view wx:elif="{{item.type == 'image'}}" style="{{item.wrapStyle}}">
+        <view class="photo-wrap" hover-class="photo-hover" hover-stay-time="70">
+          <image
+            src="{{item.src}}"
+            mode="{{item.mode}}"
+            style="{{item.imageStyle}}"
+            data-link="{{item.link}}"
+            data-url="{{item.src}}"
+            bindtap="handleImageTap"
+          />
+        </view>
+      </view>
+
+      <view wx:elif="{{item.type == 'text'}}" style="{{item.wrapStyle}}">
+        <view style="{{item.textStyle}}">{{item.content}}</view>
+      </view>
+
+      <view wx:elif="{{item.type == 'notice'}}" style="{{item.wrapStyle}}">
+        <view style="{{item.textStyle}}">{{item.text}}</view>
+      </view>
+
+      <view wx:elif="{{item.type == 'button'}}" style="{{item.wrapStyle}}">
+        <button style="{{item.buttonStyle}}" data-link="{{item.link}}" bindtap="handleLink">{{item.text}}</button>
+      </view>
+
+      <block wx:elif="{{item.type == 'albums'}}">
+        <view class="collection">
+          <view class="section-head">
+            <view class="section-title" style="{{item.titleStyle}}">{{item.title || '我的相册'}}</view>
+            <view class="section-more">{{item.albums.length}} 册 ›</view>
+          </view>
+
+          <view wx:if="{{item.albums.length === 0}}" class="empty">
+            <view class="empty-icon"></view>
+            <view class="empty-title">暂无可访问的相册</view>
+            <view class="empty-hint">解锁后即可查看相册内容</view>
+          </view>
+
+          <view wx:else class="list">
+            <view
+              wx:for="{{item.albums}}"
+              wx:for-item="album"
+              wx:key="id"
+              class="list-item"
+              hover-class="card-hover"
+              hover-stay-time="70"
+              data-item="{{album}}"
+              bindtap="handleTap"
+            >
+              <view class="list-no">{{album.no}}</view>
+              <view class="list-main">
+                <view class="list-name">{{album.album_name || '未命名相册'}}</view>
+                <view class="list-meta">{{album.account_name}} · {{album.unlock_label || (album.unlocked ? '今日已解锁' : '观看广告解锁')}}</view>
+              </view>
+              <view class="list-action pill">
+                {{album.unlocked ? '打开' : '解锁'}}
+                <text class="arrow">›</text>
+              </view>
+            </view>
+          </view>
+        </view>
+      </block>
+
+      <view wx:elif="{{item.type == 'grid'}}" style="{{item.wrapStyle}}">
+        <view style="display: flex; flex-wrap: wrap;">
+          <view
+            wx:for="{{item.images}}"
+            wx:for-item="image"
+            wx:key="url"
+            class="photo-cell"
+            style="{{item.cellStyle}}"
+            hover-class="photo-hover"
+            hover-stay-time="70"
+          >
+            <image
+              src="{{image.url}}"
+              mode="aspectFill"
+              style="{{item.imageStyle}}"
+              data-link="{{image.link}}"
+              data-url="{{image.url}}"
+              bindtap="handleImageTap"
+            />
+          </view>
+        </view>
+      </view>
+
+      <view wx:elif="{{item.type == 'divider'}}" style="{{item.wrapStyle}}">
+        <view style="{{item.lineStyle}}"></view>
+      </view>
+
+      <view wx:elif="{{item.type == 'spacer'}}" style="{{item.spacerStyle}}"></view>
+
+      <view wx:elif="{{item.type == 'video'}}" style="{{item.wrapStyle}}">
+        <video src="{{item.src}}" poster="{{item.poster || item.autoPoster}}" style="{{item.videoStyle}}" object-fit="cover" autoplay muted controls></video>
+      </view>
+
+      <view wx:elif="{{item.type == 'ad'}}" style="{{item.wrapStyle}}">
+        <ad
+          unit-id="{{item.unitId}}"
+          ad-type="{{item.adType}}"
+          ad-theme="{{item.adTheme}}"
+          ad-intervals="{{item.adIntervals}}"
+        ></ad>
+      </view>
+
+      <view wx:elif="{{item.type == 'rich_text'}}" style="{{item.wrapStyle}}">
+        <rich-text nodes="{{item.html}}"></rich-text>
+      </view>
+
+      <view wx:elif="{{item.type == 'services'}}" style="{{item.wrapStyle}}">
+        <view wx:if="{{item.title}}" style="{{item.titleStyle}}">{{item.title}}</view>
+        <view class="svc-panel">
+          <block wx:for="{{item.services}}" wx:for-item="svc" wx:key="key">
+            <button wx:if="{{svc.key == 'contact'}}" class="svc-row" hover-class="card-hover" hover-stay-time="60" open-type="contact">
+              <view class="svc-icon">{{svc.icon}}</view>
+              <view class="svc-main">
+                <view class="svc-name">{{svc.label}}</view>
+                <view class="svc-desc">{{svc.desc}}</view>
+              </view>
+              <view class="svc-arrow">›</view>
+            </button>
+            <view wx:else class="svc-row" hover-class="card-hover" hover-stay-time="60" data-key="{{svc.key}}" bindtap="handleService">
+              <view class="svc-icon">{{svc.icon}}</view>
+              <view class="svc-main">
+                <view class="svc-name">{{svc.label}}</view>
+                <view class="svc-desc">{{svc.desc}}</view>
+              </view>
+              <view class="svc-arrow">›</view>
+            </view>
+          </block>
+        </view>
+      </view>
+
+      <view wx:elif="{{item.type == 'card'}}" style="{{item.wrapStyle}}">
+        <view class="diy-card" style="{{item.cardStyle}}" data-link="{{item.link}}" bindtap="handleLink">
+          <image wx:if="{{item.src}}" class="diy-card-image" src="{{item.src}}" mode="aspectFill"></image>
+          <view class="diy-card-body">
+            <view wx:if="{{item.title}}" class="diy-card-title">{{item.title}}</view>
+            <view wx:if="{{item.description}}" class="diy-card-desc">{{item.description}}</view>
+            <view wx:if="{{item.buttonText}}" class="diy-card-button">{{item.buttonText}}</view>
+          </view>
+        </view>
+      </view>
+
+      <view wx:elif="{{item.type == 'nav'}}" style="{{item.wrapStyle}}">
+        <view wx:if="{{item.title}}" class="diy-nav-title">{{item.title}}</view>
+        <view class="diy-nav-grid">
+          <view
+            wx:for="{{item.items}}"
+            wx:for-item="nav"
+            wx:key="label"
+            class="diy-nav-cell"
+            style="{{item.cellStyle}}"
+            hover-class="card-hover"
+            hover-stay-time="60"
+            data-link="{{nav.link}}"
+            bindtap="handleLink"
+          >
+            <view class="diy-nav-icon">{{nav.icon}}</view>
+            <view class="diy-nav-label">{{nav.label}}</view>
+          </view>
+        </view>
+      </view>
+
+      <view wx:elif="{{item.type == 'search'}}" style="{{item.wrapStyle}}">
+        <view class="diy-search">
+          <input
+            class="diy-search-input"
+            placeholder="{{item.placeholder}}"
+            confirm-type="search"
+            bindinput="onSearchInput"
+            bindconfirm="submitSearch"
+          />
+          <view class="diy-search-button" bindtap="submitSearch">{{item.buttonText}}</view>
+        </view>
+      </view>
+
+      <view wx:elif="{{item.type == 'profile'}}" style="{{item.wrapStyle}}">
+        <view class="diy-profile" hover-class="card-hover" hover-stay-time="60" bindtap="openProfile">
+          <view wx:if="{{item.title}}" class="diy-profile-title">{{item.title}}</view>
+          <view class="diy-profile-row">
+            <image wx:if="{{item.avatar}}" class="diy-profile-avatar" src="{{item.avatar}}" mode="aspectFill"></image>
+            <view wx:else class="diy-profile-avatar diy-profile-avatar-text">{{item.avatarText}}</view>
+            <view class="diy-profile-main">
+              <view class="diy-profile-name">{{item.nickname}}</view>
+              <view wx:if="{{item.showUid && item.uid}}" class="diy-profile-uid">UID · {{item.uid}}</view>
+            </view>
+            <view class="diy-profile-arrow">›</view>
+          </view>
+        </view>
+      </view>
+
+      <view wx:elif="{{item.type == 'subscribe'}}" style="{{item.wrapStyle}}">
+        <view style="{{item.titleStyle}}">{{item.title}}</view>
+        <view style="{{item.descStyle}}">{{item.description}}</view>
+        <button style="{{item.buttonStyle}}" data-templates="{{item.templatesCsv}}" bindtap="enableNotifyBlock">{{item.buttonText}}</button>
+      </view>
+    </template>
+
+<template name="diyBlock">
+      <view wx:if="{{item.type == 'tabs'}}" style="{{item.wrapStyle}}">
+        <view class="diy-tabs-bar">
+          <view
+            wx:for="{{item.tabs}}"
+            wx:for-item="tab"
+            wx:for-index="tabIndex"
+            wx:key="id"
+            class="diy-tabs-tab {{(item.activeTab || 0) == tabIndex ? 'is-active' : ''}}"
+            style="{{(item.activeTab || 0) == tabIndex ? item.activeStyle : ''}}"
+            data-id="{{item.id}}"
+            data-index="{{tabIndex}}"
+            bindtap="switchDiyTab"
+          >{{tab.label}}</view>
+        </view>
+        <view
+          wx:for="{{item.tabs}}"
+          wx:for-item="tab"
+          wx:for-index="tabIndex"
+          wx:key="id"
+        >
+          <block wx:if="{{(item.activeTab || 0) == tabIndex}}">
+            <template
+              is="diyBlockFields"
+              wx:for="{{tab.components}}"
+              wx:for-item="block"
+              wx:key="id"
+              data="{{item: block}}"
+            />
+          </block>
+        </view>
+      </view>
+
+      <view wx:elif="{{item.type == 'columns'}}" style="{{item.wrapStyle}}">
+        <view class="diy-columns" style="{{item.columnsStyle}}">
+          <view
+            wx:for="{{item.panes}}"
+            wx:for-item="pane"
+            wx:key="id"
+            class="diy-column"
+            style="width:{{pane.width}}%;"
+          >
+            <template
+              is="diyBlockFields"
+              wx:for="{{pane.components}}"
+              wx:for-item="block"
+              wx:key="id"
+              data="{{item: block}}"
+            />
+          </view>
+        </view>
+      </view>
+      <block wx:else>
+        <template is="diyBlockFields" data="{{item}}" />
+      </block>
+    </template>

@@ -28,6 +28,7 @@ from backend.app.services.wechat import drafts as draft_service
 from backend.app.services.wechat import materials as material_service
 from backend.app.services.wechat import messages as message_service
 from backend.app.services.wechat import mini_assets
+from backend.app.services.wechat import mini_growth
 from backend.app.services.wechat import mini_pages as mini_page_service
 from backend.app.services.wechat import miniprogram_ci
 from backend.app.services.wechat import qrcodes as qrcode_service
@@ -89,9 +90,38 @@ class MiniPagePublishPayload(BaseModel):
     note: str = Field(default="", max_length=255)
 
 
+class MiniGroupPayload(BaseModel):
+    name: str = Field(default="", max_length=64)
+    remark: str = Field(default="", max_length=255)
+
+
+class MiniGroupMembersPayload(BaseModel):
+    user_ids: list[int] = Field(default_factory=list)
+
+
+class MiniGroupCodePayload(BaseModel):
+    max_uses: int = Field(default=1, ge=1, le=100000)
+    expires_days: int = Field(default=0, ge=0, le=3650)
+
+
+class MiniPointAdjustPayload(BaseModel):
+    delta: int = Field(default=0)
+    reason: str = Field(default="", max_length=64)
+
+
+class MiniGrowthConfigPayload(BaseModel):
+    checkin_points: int | None = None
+    streak_bonus: int | None = None
+    streak_bonus_max_days: int | None = None
+    upload_points: int | None = None
+    invite_points: int | None = None
+
+
 class MiniPageAccessPayload(BaseModel):
     mode: str = Field(default="public", max_length=16)
-    user_ids: list[int] = Field(default_factory=list)
+    user_ids: list[int] | None = None
+    group_ids: list[int] | None = None
+    access_code: str = Field(default="", max_length=64)
 
 
 class ArticlePayload(BaseModel):
@@ -124,7 +154,8 @@ class PreviewPayload(BaseModel):
 
 class FromNotesPayload(BaseModel):
     account_id: int
-    note_ids: list[int]
+    note_ids: list[int] = Field(default_factory=list)
+    asset_ids: list[int] = Field(default_factory=list)
     article_type: str = "news"
     limit: int = Field(default=8, ge=1, le=20)
 
@@ -163,6 +194,8 @@ class QrcodePayload(BaseModel):
     subscribe_reply: str = ""
     scan_reply: str = ""
     binding_id: Optional[int] = None
+    action_type: str = "album"
+    action_config: dict[str, Any] = Field(default_factory=dict)
 
 
 class QrcodeUpdatePayload(BaseModel):
@@ -170,6 +203,8 @@ class QrcodeUpdatePayload(BaseModel):
     subscribe_reply: Optional[str] = None
     scan_reply: Optional[str] = None
     binding_id: Optional[int] = None
+    action_type: Optional[str] = None
+    action_config: Optional[dict[str, Any]] = None
     enabled: Optional[bool] = None
 
 
@@ -386,7 +421,13 @@ def save_mini_page_access(
     _mini_account(db, user, account_id)
     try:
         return mini_page_service.set_access(
-            db, account_id, page_key, payload.mode, payload.user_ids
+            db,
+            account_id,
+            page_key,
+            payload.mode,
+            payload.user_ids,
+            payload.access_code,
+            payload.group_ids,
         )
     except ValueError as exc:
         db.rollback()
@@ -615,14 +656,24 @@ def create_draft(payload: DraftPayload, current_user: User = Depends(get_current
 def create_from_notes(payload: FromNotesPayload, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     account = _account(db, current_user, payload.account_id)
     try:
-        draft = draft_service.create_from_notes(
-            db,
-            account,
-            current_user,
-            note_ids=payload.note_ids,
-            article_type=payload.article_type,
-            limit=payload.limit,
-        )
+        if payload.asset_ids:
+            draft = draft_service.create_from_assets(
+                db,
+                account,
+                current_user,
+                asset_ids=payload.asset_ids,
+                article_type=payload.article_type,
+                limit=payload.limit,
+            )
+        else:
+            draft = draft_service.create_from_notes(
+                db,
+                account,
+                current_user,
+                note_ids=payload.note_ids,
+                article_type=payload.article_type,
+                limit=payload.limit,
+            )
     except WechatError as exc:
         raise _fail(exc) from exc
     return draft_service.draft_detail(db, draft)
@@ -888,6 +939,8 @@ def material_from_asset(
         material = draft_service._asset_material(db, account, current_user, asset, payload.usage)
     except WechatError as exc:
         raise _fail(exc) from exc
+    if material is None:
+        raise HTTPException(status_code=422, detail="无法读取该笔记图片，请确认图片可访问后重试")
     return {
         "id": material.id,
         "media_id": material.media_id,
@@ -1017,6 +1070,8 @@ def create_qrcode(
             subscribe_reply=payload.subscribe_reply,
             scan_reply=payload.scan_reply,
             binding_id=payload.binding_id,
+            action_type=payload.action_type,
+            action_config=payload.action_config,
         )
     except WechatError as exc:
         raise _fail(exc) from exc
@@ -1069,6 +1124,8 @@ def update_qrcode(
         subscribe_reply=payload.subscribe_reply,
         scan_reply=payload.scan_reply,
         binding_id=payload.binding_id,
+        action_type=payload.action_type,
+        action_config=payload.action_config,
         enabled=payload.enabled,
     )
     return qrcode_service._detail(row, db.get(WechatAccount, row.account_id))
@@ -1254,3 +1311,227 @@ def reply_message(
     except WechatError as exc:
         raise _fail(exc) from exc
     return {"id": outbound.id, "status": outbound.status}
+
+@router.get("/accounts/{account_id}/miniprogram/groups")
+def list_mini_groups(
+    account_id: int,
+    keyword: str = "",
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return mini_growth.list_groups(db, account_id, keyword)
+
+
+@router.post("/accounts/{account_id}/miniprogram/groups")
+def create_mini_group(
+    account_id: int,
+    payload: MiniGroupPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_growth.create_group(db, account_id, payload.name, payload.remark)
+    except ValueError as exc:
+        db.rollback()
+        raise _mini_page_fail(exc)
+
+
+@router.delete("/accounts/{account_id}/miniprogram/groups/{group_id}")
+def delete_mini_group(
+    account_id: int,
+    group_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        mini_growth.delete_group(db, account_id, group_id)
+    except ValueError as exc:
+        db.rollback()
+        raise _mini_page_fail(exc)
+    return {"deleted": True}
+
+
+@router.get("/accounts/{account_id}/miniprogram/groups/{group_id}/members")
+def list_mini_group_members(
+    account_id: int,
+    group_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_growth.list_members(db, account_id, group_id)
+    except ValueError as exc:
+        raise _mini_page_fail(exc)
+
+
+@router.post("/accounts/{account_id}/miniprogram/groups/{group_id}/members")
+def add_mini_group_members(
+    account_id: int,
+    group_id: int,
+    payload: MiniGroupMembersPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_growth.add_members(db, account_id, group_id, payload.user_ids)
+    except ValueError as exc:
+        db.rollback()
+        raise _mini_page_fail(exc)
+
+
+@router.delete("/accounts/{account_id}/miniprogram/groups/{group_id}/members/{member_id}")
+def remove_mini_group_member(
+    account_id: int,
+    group_id: int,
+    member_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        mini_growth.remove_member(db, account_id, group_id, member_id)
+    except ValueError as exc:
+        db.rollback()
+        raise _mini_page_fail(exc)
+    return {"removed": True}
+
+
+@router.get("/accounts/{account_id}/miniprogram/group-codes")
+def list_mini_group_codes(
+    account_id: int,
+    group_id: int = 0,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return mini_growth.list_codes(db, account_id, group_id or None)
+
+
+@router.post("/accounts/{account_id}/miniprogram/groups/{group_id}/codes")
+def create_mini_group_code(
+    account_id: int,
+    group_id: int,
+    payload: MiniGroupCodePayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_growth.create_code(
+            db,
+            account_id,
+            group_id,
+            max_uses=payload.max_uses,
+            expires_days=payload.expires_days,
+        )
+    except ValueError as exc:
+        db.rollback()
+        raise _mini_page_fail(exc)
+
+
+@router.get("/accounts/{account_id}/miniprogram/points")
+def list_mini_points(
+    account_id: int,
+    keyword: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return mini_growth.list_point_accounts(db, account_id, keyword, page, page_size)
+
+
+@router.post("/accounts/{account_id}/miniprogram/points/{point_user_id}/adjust")
+def adjust_mini_points(
+    account_id: int,
+    point_user_id: int,
+    payload: MiniPointAdjustPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_growth.adjust_points(db, point_user_id, payload.delta, payload.reason)
+    except ValueError as exc:
+        db.rollback()
+        raise _mini_page_fail(exc)
+
+
+@router.get("/accounts/{account_id}/miniprogram/users")
+def list_mini_users(
+    account_id: int,
+    keyword: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return mini_growth.list_users(db, account_id, keyword, page, page_size)
+
+
+@router.get("/accounts/{account_id}/miniprogram/users/{user_id}")
+def get_mini_user(
+    account_id: int,
+    user_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_growth.get_user_detail(db, account_id, user_id)
+    except ValueError as exc:
+        raise _mini_page_fail(exc)
+
+
+@router.get("/accounts/{account_id}/miniprogram/checkins")
+def list_mini_checkins(
+    account_id: int,
+    keyword: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return mini_growth.list_checkins(db, account_id, keyword, page, page_size)
+
+
+@router.get("/accounts/{account_id}/miniprogram/point-logs")
+def list_mini_point_logs(
+    account_id: int,
+    keyword: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return mini_growth.list_point_logs(db, account_id, keyword, page, page_size)
+
+
+@router.get("/accounts/{account_id}/miniprogram/growth-config")
+def get_mini_growth_config(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return mini_growth.get_config(db, account_id)
+
+
+@router.put("/accounts/{account_id}/miniprogram/growth-config")
+def update_mini_growth_config(
+    account_id: int,
+    payload: MiniGrowthConfigPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return mini_growth.update_config(db, account_id, payload.model_dump(exclude_none=True))

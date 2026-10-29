@@ -1,35 +1,62 @@
 <view class="search-page">
+  <view class="search-head">
+    <view class="page-title">搜索</view>
+  </view>
+
   <view class="search-bar">
     <input
       class="search-input"
       value="{{keyword}}"
       placeholder="搜索相册名称或公众号"
+      placeholder-class="search-placeholder"
       confirm-type="search"
       bindinput="onInput"
     />
   </view>
 
-  <view wx:if="{{loading}}" class="muted" style="padding: 48rpx;">加载中...</view>
-
-  <view wx:elif="{{error}}" class="card">
-    <view class="error">{{error}}</view>
-    <button class="button-primary" bindtap="load">重试</button>
+  <view wx:if="{{loading}}" class="loading-block">
+    <view class="loading-spinner"></view>
+    <view>加载中</view>
   </view>
 
-  <view wx:elif="{{results.length === 0}}" class="card">
-    <view class="muted">没有匹配的相册</view>
+  <view wx:elif="{{error}}" class="state-block">
+    <view class="state-icon">⚠️</view>
+    <view class="state-title">加载失败</view>
+    <view class="state-desc">{{error}}</view>
+    <button class="btn-primary" bindtap="load">重试</button>
   </view>
 
-  <view
-    wx:for="{{results}}"
-    wx:key="id"
-    class="card"
-    data-item="{{item}}"
-    bindtap="openAlbum"
-  >
-    <view class="name">{{item.album_name || '未命名相册'}}</view>
-    <view class="muted" style="margin-top: 8rpx;">
-      {{item.account_name}} · {{item.unlocked ? '今日已解锁' : '观看广告解锁'}}
+  <block wx:else>
+    <view class="result-head">
+      <view class="section-title">{{keyword ? '搜索结果' : '全部相册'}}</view>
+      <view class="result-count">{{results.length}} 部</view>
     </view>
-  </view>
+
+    <view wx:if="{{results.length === 0}}" class="empty">
+      <view class="empty-icon"></view>
+      <view class="empty-title">没有匹配的相册</view>
+      <view class="empty-hint">换个关键词试试</view>
+    </view>
+
+    <view wx:else class="list">
+      <view
+        wx:for="{{results}}"
+        wx:key="id"
+        class="list-item"
+        hover-class="card-hover"
+        hover-stay-time="70"
+        data-item="{{item}}"
+        bindtap="openAlbum"
+      >
+        <view class="list-no">{{item.no}}</view>
+        <view class="list-main">
+          <view class="list-name">{{item.album_name || '未命名相册'}}</view>
+          <view class="list-meta">
+            {{item.account_name}} · {{item.unlocked ? '今日已解锁' : '观看广告解锁'}}
+          </view>
+        </view>
+        <view class="list-action">›</view>
+      </view>
+    </view>
+  </block>
 </view>

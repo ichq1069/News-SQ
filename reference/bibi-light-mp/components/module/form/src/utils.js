@@ -1,0 +1,1 @@
+"use strict";require("../../../libs/lodash/_baseToString.js");const r=require("../../../libs/lodash/cast-array.js");exports.filterFields=(s,e)=>{const t=r.castArray(e);return t.length>0?s.filter((r=>r.prop&&t.includes(r.prop))):s};

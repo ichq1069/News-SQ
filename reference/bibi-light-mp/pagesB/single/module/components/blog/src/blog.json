@@ -1,0 +1,19 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-navbar": "../../../../../../components/module/navbar/src/navbar",
+    "bee-blog-card": "../../../../../../components/module/blog-card/src/blog-card",
+    "bee-block-base": "../../../../../../components/blocks/base/src/base",
+    "bee-single-blog-item": "./blog-item",
+    "bee-loadmore": "../../../../../../components/module/loadmore/src/loadmore",
+    "bee-single-page-bgwatch": "../../page-bgwatch/src/page-bgwatch",
+    "mp-html": "../../../../../../components/mp-html/mp-html",
+    "bee-single-rate": "../../rate/src/rate",
+    "bee-icon": "../../../../../../components/module/icon/src/icon",
+    "bee-single-comments": "../../comments/src/comments",
+    "bee-single-bottom": "../../bottom/src/bottom",
+    "bee-single-commentbox": "../../commentbox/src/commentbox",
+    "bee-block-videoads": "../../../../../../components/blocks/videoads/src/videoads"
+  }
+}

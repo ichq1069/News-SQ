@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
-from backend.app.core.database import Base
+from backend.app.api.wechat import mini_router
+from backend.app.core.database import Base, get_db
 from backend.app.models import (
     WechatAccount,
     WechatAlbumBinding,
@@ -26,6 +29,19 @@ def db(tmp_path, monkeypatch):
     session = sessionmaker(bind=engine)()
     yield session
     session.close()
+
+
+@pytest.fixture()
+def client(db):
+    app = FastAPI()
+    app.include_router(mini_router.router, prefix="/api")
+
+    def override_db():
+        yield db
+
+    app.dependency_overrides[get_db] = override_db
+    with TestClient(app) as test_client:
+        yield test_client
 
 
 @pytest.fixture()
@@ -243,3 +259,638 @@ def test_home_url_cached_and_failure_backoff(db, monkeypatch):
     assert mini.home_url(db) == ""
     mini._HOME_URL_CACHE.clear()
     mini._HOME_URL_FAIL_UNTIL.clear()
+
+
+def test_upload_album_image_requires_unlock(db, binding, wx):
+    session = mini.read_session(_login(db)["token"])
+
+    with pytest.raises(WechatError) as exc:
+        mini.upload_album_image(
+            db,
+            session,
+            binding.id,
+            filename="a.jpg",
+            content=b"image",
+            content_type="image/jpeg",
+        )
+
+    assert exc.value.code == -1
+    assert "解锁" in exc.value.message
+
+
+def test_upload_album_image_forwards_to_stb_as_review(db, binding, wx, monkeypatch):
+    session = mini.read_session(_login(db)["token"])
+    _unlock(db, session, binding.id)
+    calls: list[dict] = []
+
+    def fake_upload(album_id, **kwargs):
+        calls.append({"album_id": album_id, **kwargs})
+        return {"id": "stb-image-1", "status": "pending"}
+
+    monkeypatch.setattr("backend.app.api.stb_admin.upload_album_image", fake_upload)
+
+    result = mini.upload_album_image(
+        db,
+        session,
+        binding.id,
+        filename="photo.jpg",
+        content=b"image-bytes",
+        content_type="image/jpeg",
+        client_ip="1.2.3.4",
+    )
+
+    assert result == {
+        "ok": True,
+        "binding_id": binding.id,
+        "image_id": "stb-image-1",
+        "status": "pending",
+        "review": True,
+        "url": "",
+        "thumb": "",
+        "r2_url": "",
+    }
+    assert calls[0]["album_id"] == binding.album_id
+    assert calls[0]["filename"] == "photo.jpg"
+    assert calls[0]["content"] == b"image-bytes"
+    assert calls[0]["content_type"] == "image/jpeg"
+    assert calls[0]["email"] == (
+        f"mini-{binding.id}-{int(session.get('uid') or 0)}@wechat.local"
+    )
+    assert calls[0]["client_ip"] == "1.2.3.4"
+
+
+def test_upload_album_image_returns_public_urls(db, binding, wx, monkeypatch):
+    session = mini.read_session(_login(db)["token"])
+    _unlock(db, session, binding.id)
+
+    def fake_upload(album_id, **kwargs):
+        return {
+            "id": "stb-image-2",
+            "status": "pending",
+            "url": "/i/xxx",
+            "thumb": "/t/xxx",
+            "r2Url": "https://stbfile.wo58.cn/xxx.jpg",
+        }
+
+    monkeypatch.setattr("backend.app.api.stb_admin.upload_album_image", fake_upload)
+
+    result = mini.upload_album_image(
+        db,
+        session,
+        binding.id,
+        filename="photo.jpg",
+        content=b"image-bytes",
+        content_type="image/jpeg",
+    )
+
+    assert result["url"] == "/i/xxx"
+    assert result["thumb"] == "/t/xxx"
+    assert result["r2_url"] == "https://stbfile.wo58.cn/xxx.jpg"
+
+
+def test_upload_album_image_rejects_bad_type_and_oversize(db, binding, wx, monkeypatch):
+    session = mini.read_session(_login(db)["token"])
+    _unlock(db, session, binding.id)
+
+    with pytest.raises(WechatError) as bad_type:
+        mini.upload_album_image(
+            db,
+            session,
+            binding.id,
+            filename="photo.pdf",
+            content=b"pdf",
+            content_type="application/pdf",
+        )
+    assert "图片" in bad_type.value.message
+
+    monkeypatch.setattr(mini, "UPLOAD_MAX_BYTES", 4)
+    with pytest.raises(WechatError) as too_big:
+        mini.upload_album_image(
+            db,
+            session,
+            binding.id,
+            filename="photo.jpg",
+            content=b"12345",
+            content_type="image/jpeg",
+        )
+    assert "20MB" in too_big.value.message
+
+
+def test_upload_album_image_rejects_invisible_binding(db, binding, wx, monkeypatch):
+    session = mini.read_session(_login(db)["token"])
+    _unlock(db, session, binding.id)
+    monkeypatch.setattr(mini, "_visible_bindings", lambda db, session: [])
+
+    with pytest.raises(WechatError) as exc:
+        mini.upload_album_image(
+            db,
+            session,
+            binding.id,
+            filename="a.jpg",
+            content=b"image",
+            content_type="image/jpeg",
+        )
+
+    assert "无权" in exc.value.message
+
+
+def test_upload_album_image_sniffs_octet_stream_image(db, binding, wx, monkeypatch):
+    session = mini.read_session(_login(db)["token"])
+    _unlock(db, session, binding.id)
+    calls: list[dict] = []
+
+    def fake_upload(album_id, **kwargs):
+        calls.append({"album_id": album_id, **kwargs})
+        return {"id": "stb-image-2", "status": "approved"}
+
+    monkeypatch.setattr("backend.app.api.stb_admin.upload_album_image", fake_upload)
+    png = b"\x89PNG\r\n\x1a\n" + b"payload"
+
+    result = mini.upload_album_image(
+        db,
+        session,
+        binding.id,
+        filename="photo.png",
+        content=png,
+        content_type="application/octet-stream",
+    )
+
+    assert calls[0]["content_type"] == "image/png"
+    assert result["status"] == "approved"
+    assert result["review"] is False
+
+
+def test_upload_album_image_rejects_unknown_binary(db, binding, wx, monkeypatch):
+    session = mini.read_session(_login(db)["token"])
+    _unlock(db, session, binding.id)
+
+    with pytest.raises(WechatError) as exc:
+        mini.upload_album_image(
+            db,
+            session,
+            binding.id,
+            filename="photo.jpg",
+            content=b"not-an-image",
+            content_type="application/octet-stream",
+        )
+
+    assert "图片" in exc.value.message
+
+
+def test_upload_album_image_hides_stb_upstream_error(db, binding, wx, monkeypatch):
+    from fastapi import HTTPException
+
+    session = mini.read_session(_login(db)["token"])
+    _unlock(db, session, binding.id)
+
+    def fake_upload(album_id, **kwargs):
+        raise HTTPException(status_code=502, detail="STB 服务不可达: http://10.0.0.1:25519")
+
+    monkeypatch.setattr("backend.app.api.stb_admin.upload_album_image", fake_upload)
+
+    with pytest.raises(WechatError) as exc:
+        mini.upload_album_image(
+            db,
+            session,
+            binding.id,
+            filename="photo.jpg",
+            content=b"image",
+            content_type="image/jpeg",
+        )
+
+    assert "相册服务暂不可用" in exc.value.message
+    assert "10.0.0.1" not in exc.value.message
+
+
+def test_upload_album_image_adds_missing_extension(db, binding, wx, monkeypatch):
+    session = mini.read_session(_login(db)["token"])
+    _unlock(db, session, binding.id)
+    calls: list[dict] = []
+
+    def fake_upload(album_id, **kwargs):
+        calls.append({"album_id": album_id, **kwargs})
+        return {"id": "stb-image-3", "status": "approved"}
+
+    monkeypatch.setattr("backend.app.api.stb_admin.upload_album_image", fake_upload)
+
+    mini.upload_album_image(
+        db,
+        session,
+        binding.id,
+        filename="tmp_image",
+        content=b"\x89PNG\r\n\x1a\n" + b"payload",
+        content_type="",
+    )
+
+    assert calls[0]["filename"] == "tmp_image.png"
+    assert calls[0]["content_type"] == "image/png"
+
+
+def test_upload_endpoint_requires_mini_token(client, binding):
+    response = client.post(
+        f"/api/wechat/mini/albums/{binding.id}/upload",
+        files={"file": ("photo.jpg", b"\xff\xd8\xffpayload", "image/jpeg")},
+    )
+
+    assert response.status_code == 401
+
+
+def test_upload_endpoint_rejects_invalid_mini_token(client, binding):
+    response = client.post(
+        f"/api/wechat/mini/albums/{binding.id}/upload",
+        headers={"X-Mini-Token": "invalid"},
+        files={"file": ("photo.jpg", b"\xff\xd8\xffpayload", "image/jpeg")},
+    )
+
+    assert response.status_code == 401
+
+
+def test_upload_album_image_rejects_empty_file(db, binding, wx):
+    session = mini.read_session(_login(db)["token"])
+    _unlock(db, session, binding.id)
+
+    with pytest.raises(WechatError) as exc:
+        mini.upload_album_image(
+            db,
+            session,
+            binding.id,
+            filename="photo.jpg",
+            content=b"",
+            content_type="image/jpeg",
+        )
+
+    assert "为空" in exc.value.message
+
+
+def test_upload_album_image_rejects_disabled_binding(db, binding, wx):
+    binding.enabled = False
+    db.commit()
+    session = mini.read_session(_login(db)["token"])
+
+    with pytest.raises(WechatError) as exc:
+        mini.upload_album_image(
+            db,
+            session,
+            binding.id,
+            filename="photo.jpg",
+            content=b"\xff\xd8\xffpayload",
+            content_type="image/jpeg",
+        )
+
+    assert "停用" in exc.value.message
+
+
+def _review_template(db):
+    from backend.app.models import WechatSubscribeTemplate
+
+    db.add(
+        WechatSubscribeTemplate(
+            channel="mini",
+            account_id=0,
+            template_id="tmpl-review",
+            title="审核结果通知",
+            content="相册：{{thing1.DATA}}\n结果：{{phrase2.DATA}}\n说明：{{thing3.DATA}}",
+            fields=["thing1", "phrase2", "thing3"],
+            enabled=True,
+        )
+    )
+    db.commit()
+
+
+def _review_subscriber(db, user, *, consented=True):
+    from backend.app.models import WechatSubscribeConsent, WechatSubscriber
+
+    row = db.scalar(
+        select(WechatSubscriber).where(
+            WechatSubscriber.channel == "mini",
+            WechatSubscriber.account_id == 0,
+            WechatSubscriber.openid_hash == user.mini_openid_hash,
+        )
+    )
+    if row is None:
+        row = WechatSubscriber(
+            channel="mini",
+            account_id=0,
+            openid="mini-openid-1",
+            openid_hash=user.mini_openid_hash,
+        )
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+    if consented:
+        db.add(
+            WechatSubscribeConsent(
+                channel="mini",
+                account_id=0,
+                subscriber_id=row.id,
+                template_id="tmpl-review",
+                status="accept",
+                quota=1,
+            )
+        )
+        db.commit()
+    return row
+
+
+def test_review_callback_sends_result_notification(db, binding, wx, monkeypatch):
+    from backend.app.models import WechatMiniUser, WechatNotification, WechatSubscribeConsent
+    from backend.app.services.wechat import notifications
+
+    _login(db)
+    user = db.scalar(select(WechatMiniUser))
+    _review_template(db)
+    _review_subscriber(db, user)
+
+    sent: list[dict] = []
+
+    def fake_send(db_, *, channel, account, template_id, openid, data, page):
+        sent.append({"openid": openid, "data": data, "page": page})
+        return "msg-1"
+
+    monkeypatch.setattr(notifications, "_send_one", fake_send)
+
+    result = mini.review_callback(
+        db,
+        album_id=binding.album_id,
+        image_id="stb-image-1",
+        image_name="photo.jpg",
+        status="approved",
+        uploader_email=f"mini-{binding.id}-{user.id}@wechat.local",
+    )
+
+    assert result["ok"] is True
+    assert result["sent"] is True
+    assert sent and sent[0]["openid"] == "mini-openid-1"
+    assert "photo.jpg" in sent[0]["data"]["thing1"]["value"]
+    assert sent[0]["data"]["phrase2"]["value"] == "已通过"
+    assert sent[0]["data"]["thing3"]["value"] == "审核通过，可在相册查看"
+    assert sent[0]["page"].startswith(f"pages/album/album?bindingId={binding.id}")
+    assert db.scalar(select(func.count()).select_from(WechatNotification)) == 1
+    assert db.scalar(select(WechatSubscribeConsent.status)) == "consumed"
+
+
+def test_review_callback_skips_legacy_and_missing_consent(db, binding, wx, monkeypatch):
+    from backend.app.models import WechatMiniUser
+    from backend.app.services.wechat import notifications
+
+    _login(db)
+    user = db.scalar(select(WechatMiniUser))
+    _review_template(db)
+
+    legacy = mini.review_callback(
+        db,
+        album_id=binding.album_id,
+        status="approved",
+        uploader_email=f"mini-{binding.id}@wechat.local",
+    )
+    assert legacy == {"ok": True, "sent": False, "reason": "legacy_upload"}
+
+    _review_subscriber(db, user, consented=False)
+    blocked = mini.review_callback(
+        db,
+        album_id=binding.album_id,
+        status="rejected",
+        reason="图片模糊",
+        uploader_email=f"mini-{binding.id}-{user.id}@wechat.local",
+    )
+    assert blocked == {"ok": True, "sent": False, "reason": "not_consented"}
+
+
+def test_review_callback_endpoint_requires_service_token(client, binding, wx, monkeypatch):
+    monkeypatch.setenv("STB_SERVICE_TOKEN", "service-token")
+
+    unauthorized = client.post("/api/wechat/mini/review-callback", json={"status": "approved"})
+    assert unauthorized.status_code == 403
+
+    ok = client.post(
+        "/api/wechat/mini/review-callback",
+        json={"status": "approved", "uploader_email": "legacy@wechat.local"},
+        headers={"X-STB-Service-Token": "service-token"},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["reason"] == "legacy_upload"
+
+
+def test_profile_update_syncs_subscriber(db, binding, wx):
+    from backend.app.models import WechatSubscriber
+
+    session = mini.read_session(_login(db)["token"])
+
+    profile = mini.profile(db, session)
+    assert profile["nickname"] == ""
+    assert profile["avatar_url"] == ""
+    assert profile["uid"]
+
+    result = mini.update_profile(db, session, "  海风  ")
+    assert result["nickname"] == "海风"
+    assert result["avatar_url"] == ""
+    assert result["uid"] == profile["uid"]
+    assert mini.profile(db, session)["nickname"] == "海风"
+    subscriber = db.scalar(
+        select(WechatSubscriber).where(WechatSubscriber.channel == "mini")
+    )
+    assert subscriber.nickname == "海风"
+
+    # 清空昵称后订阅者记录也要同步为空，避免后台继续展示旧昵称。
+    cleared = mini.update_profile(db, session, "")
+    assert cleared["nickname"] == ""
+    assert mini.profile(db, session)["nickname"] == ""
+    db.refresh(subscriber)
+    assert subscriber.nickname == ""
+
+
+def test_profile_falls_back_to_backend_nickname(db, binding, wx):
+    from backend.app.models import (
+        UnifiedUser,
+        UnifiedUserAction,
+        UnifiedUserLink,
+        WechatSubscriber,
+    )
+    from backend.app.services.unified import links as identity
+
+    session = mini.read_session(_login(db)["token"])
+    user = db.scalar(select(WechatMiniUser))
+    subscriber = db.scalar(
+        select(WechatSubscriber).where(
+            WechatSubscriber.channel == "mini",
+            WechatSubscriber.openid_hash == user.mini_openid_hash,
+        )
+    )
+    if subscriber is None:
+        subscriber = WechatSubscriber(
+            channel="mini",
+            account_id=0,
+            openid_hash=user.mini_openid_hash,
+            nickname="公众号昵称",
+        )
+        db.add(subscriber)
+    else:
+        subscriber.nickname = "公众号昵称"
+    db.commit()
+    assert mini.profile(db, session)["nickname"] == "公众号昵称"
+
+    unified = UnifiedUser(uid="u-remark", display_name="后台备注")
+    db.add(unified)
+    db.commit()
+    db.add(UnifiedUserAction(actor_user_id=None, action="rename", source_uid="u-remark"))
+    db.add(
+        UnifiedUserLink(
+            unified_id=unified.id,
+            source=identity.SOURCE_MINI,
+            external_id=identity.channel_external(
+                identity.SOURCE_MINI, 0, user.mini_openid_hash
+            ),
+        )
+    )
+    db.commit()
+    assert mini.profile(db, session)["nickname"] == "后台备注"
+
+    mini.update_profile(db, session, "自定义昵称")
+    assert mini.profile(db, session)["nickname"] == "自定义昵称"
+
+
+def test_profile_avatar_uses_public_base_and_syncs_subscriber(db, binding, wx, monkeypatch):
+    from backend.app.models import WechatSubscriber
+
+    monkeypatch.setenv("SQ_PUBLIC_BASE", "https://xhs.example")
+    monkeypatch.setattr(
+        "backend.app.services.wechat.mini_assets.save_image",
+        lambda album_id, content: {"file_name": "avatar.jpg"},
+    )
+    session = mini.read_session(_login(db)["token"])
+
+    result = mini.update_avatar(db, session, b"image-bytes")
+
+    expected = "https://xhs.example/api/wechat/mini/assets/0/avatar.jpg"
+    assert result == {"avatar_url": expected}
+    assert mini.profile(db, session)["avatar_url"] == expected
+    subscriber = db.scalar(
+        select(WechatSubscriber).where(WechatSubscriber.channel == "mini")
+    )
+    assert subscriber.avatar == expected
+
+
+def test_profile_nickname_truncated_to_limit(db, binding, wx):
+    session = mini.read_session(_login(db)["token"])
+
+    result = mini.update_profile(db, session, "长" * 40)
+
+    assert result["nickname"] == "长" * mini.PROFILE_NICKNAME_MAX
+
+
+def test_upload_records_progress_and_callback_updates(db, binding, wx, monkeypatch):
+    from backend.app.models import WechatMiniUpload
+
+    session = mini.read_session(_login(db)["token"])
+    _unlock(db, session, binding.id)
+    monkeypatch.setattr(
+        "backend.app.api.stb_admin.upload_album_image",
+        lambda album_id, **kwargs: {"id": "stb-image-9", "status": "pending"},
+    )
+    mini.upload_album_image(
+        db,
+        session,
+        binding.id,
+        filename="photo.jpg",
+        content=b"image-bytes",
+        content_type="image/jpeg",
+    )
+
+    progress = mini.my_uploads(db, session)
+    assert progress["pending"] == 1
+    assert progress["items"][0]["status"] == "pending"
+    assert progress["items"][0]["album_id"] == binding.album_id
+
+    uid = int(session.get("uid") or 0)
+    mini.review_callback(
+        db,
+        album_id=binding.album_id,
+        image_id="stb-image-9",
+        status="approved",
+        uploader_email=f"mini-{binding.id}-{uid}@wechat.local",
+    )
+    record = db.scalar(select(WechatMiniUpload))
+    assert record.status == "approved"
+    assert record.reviewed_at is not None
+    assert mini.my_uploads(db, session)["pending"] == 0
+
+
+def test_admin_guard_requires_explicit_reviewer(db, binding, wx):
+    session = mini.read_session(_login(db)["token"])
+
+    with pytest.raises(WechatError) as exc:
+        mini.admin_guard(db, session)
+    assert "审核权限" in exc.value.message
+
+    user = db.get(WechatMiniUser, int(session.get("uid") or 0))
+    user.is_reviewer = True
+    db.commit()
+    mini.admin_guard(db, session)
+
+
+def test_admin_review_queue_filters_mini_uploads(db, binding, wx, monkeypatch):
+    session = mini.read_session(_login(db)["token"])
+    reviewer = db.get(WechatMiniUser, int(session.get("uid") or 0))
+    reviewer.is_reviewer = True
+    db.commit()
+    monkeypatch.setattr(
+        "backend.app.api.stb_admin.tourist_uploads",
+        lambda status, page, limit: {
+            "total": 2,
+            "images": [
+                {
+                    "_id": "img-a",
+                    "name": "mini.jpg",
+                    "thumb": "https://example.com/t.jpg",
+                    "url": "https://example.com/a.jpg",
+                    "status": "pending",
+                    "uploaderEmail": "mini-1-1@wechat.local",
+                    "album": {"_id": binding.album_id, "name": binding.album_name},
+                },
+                {
+                    "_id": "img-b",
+                    "name": "legacy.jpg",
+                    "status": "pending",
+                    "uploaderEmail": "someone@example.com",
+                    "album": {"_id": binding.album_id, "name": binding.album_name},
+                },
+            ],
+        },
+    )
+
+    queue = mini.admin_review_queue(db, session)
+    assert [item["image_id"] for item in queue["items"]] == ["img-a"]
+    assert queue["total"] == 2
+
+
+def test_admin_cannot_review_own_upload(db, binding, wx, monkeypatch):
+    session = mini.read_session(_login(db)["token"])
+    reviewer = db.get(WechatMiniUser, int(session.get("uid") or 0))
+    reviewer.is_reviewer = True
+    _unlock(db, session, binding.id)
+    monkeypatch.setattr(
+        "backend.app.api.stb_admin.upload_album_image",
+        lambda album_id, **kwargs: {"id": "own-image", "status": "pending"},
+    )
+    mini.upload_album_image(
+        db,
+        session,
+        binding.id,
+        filename="own.jpg",
+        content=b"image-bytes",
+        content_type="image/jpeg",
+    )
+    monkeypatch.setattr(
+        "backend.app.api.stb_admin.review_tourist_upload",
+        lambda **kwargs: {"ok": True},
+    )
+
+    with pytest.raises(WechatError) as exc:
+        mini.admin_review_upload(
+            db,
+            session,
+            album_id=binding.album_id,
+            image_id="own-image",
+            action="approve",
+        )
+    assert "自己上传" in exc.value.message

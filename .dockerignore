@@ -4,4 +4,11 @@ node_modules
 .gitignore
 .env
 *.log
-server/uploads 
+server/uploads
+view
+backups
+docs
+update
+stb-*.tgz
+monkeycode
+.opencode

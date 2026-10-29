@@ -109,19 +109,9 @@ class ImageWallViewModel(
         _state.value = current.copy(selected = next)
     }
 
-    fun toggleNoteSelection(assetId: Long, noteAssetIds: Set<Long>) {
-        if (noteAssetIds.isEmpty()) {
-            toggleSelected(assetId)
-            return
-        }
+    fun selectNote(assetId: Long, noteAssetIds: Set<Long>) {
         val current = _state.value
-        val noteFullySelected = noteAssetIds.all { it in current.selected }
-        val next = if (noteFullySelected) {
-            current.selected - assetId
-        } else {
-            current.selected + noteAssetIds
-        }
-        _state.value = current.copy(selected = next)
+        _state.value = current.copy(selected = current.selected + noteAssetIds + assetId)
     }
 
     fun clearSelection() {
@@ -143,6 +133,30 @@ class ImageWallViewModel(
                     message = "已加入私密库",
                 )
             } catch (error: Throwable) {
+                _state.value = _state.value.copy(busy = false, error = error.userMessage())
+            }
+        }
+    }
+
+    fun addSelectedToVault() {
+        val current = _state.value
+        val ids = current.selected
+        if (current.busy || ids.isEmpty()) return
+        ignoreRevision += 1
+        _state.value = current.copy(busy = true, error = null)
+        viewModelScope.launch {
+            try {
+                val response = repository.setAssetsPrivate(ids.toList(), true)
+                val remaining = current.items.filterNot { it.id in ids }
+                _state.value = _state.value.copy(
+                    busy = false,
+                    selected = emptySet(),
+                    items = remaining,
+                    total = (current.total - (current.items.size - remaining.size)).coerceAtLeast(0),
+                    message = "已加入私密库 ${response.updated} 张",
+                )
+            } catch (error: Throwable) {
+                ignoreRevision = (ignoreRevision - 1).coerceAtLeast(0)
                 _state.value = _state.value.copy(busy = false, error = error.userMessage())
             }
         }

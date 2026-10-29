@@ -18,6 +18,7 @@ import { describeActiveStorage } from '../utils/storage.js'
 import { sanitizeTags, TAGS_MAX_COUNT } from '../utils/tags.js'
 import { sendAlbumNotify, albumRequestMail, imageReviewMail } from '../utils/mailer.js'
 import { attachCoverFallback, attachCoverFallbackOne } from '../utils/cover.js'
+import { notifyMiniReview } from '../services/xhsClient.js'
 
 const router = express.Router()
 
@@ -896,6 +897,19 @@ const reviewTouristUpload = async (req, res, action) => {
       } catch (notifyError) {
         console.error('审核通知触发失败:', notifyError.message)
       }
+    }
+    // 小程序上传的图片审核完成后回传 XHS，用户已授权时发送订阅消息
+    if (uploaderEmail && uploaderEmail.startsWith('mini-')) {
+      notifyMiniReview({
+        album_id: String(album._id),
+        image_id: String(image._id),
+        image_name: image.name || '',
+        status: action === 'approve' ? 'approved' : 'rejected',
+        reason: action === 'reject' ? (reason || '') : '',
+        uploader_email: uploaderEmail
+      }).catch((error) => {
+        console.error('审核结果回传 XHS 失败:', error.message)
+      })
     }
     res.json({ message: action === 'approve' ? '已通过' : '已拒绝', image })
   } catch ({ message }) {

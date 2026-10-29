@@ -1,0 +1,1 @@
+<view id="{{d}}" class="{{['data-v-5c2ed7b6', e]}}" style="{{f}}"><view class="{{['data-v-5c2ed7b6', a]}}" style="{{b}}"/><view class="{{['data-v-5c2ed7b6', c]}}"><slot/></view></view>

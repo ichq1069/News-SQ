@@ -169,6 +169,8 @@ class WechatQrcode(Base):
     binding_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("wechat_album_bindings.id"), nullable=True, index=True
     )
+    action_type: Mapped[str] = mapped_column(String(24), default="album")
+    action_config: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
 

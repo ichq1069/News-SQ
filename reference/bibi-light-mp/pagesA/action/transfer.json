@@ -1,0 +1,10 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "设置页",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-navbar": "../../components/module/navbar/src/navbar",
+    "bee-list-item": "../../components/module/list/src/list-item",
+    "bee-custom-page": "../../components/pages/page/src/page"
+  }
+}

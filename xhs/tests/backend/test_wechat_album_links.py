@@ -136,3 +136,41 @@ def test_access_token_roundtrip(db, binding):
     assert links.verify_access_token(link, value)
     assert not links.verify_access_token(link, "1:1.bad")
     assert not links.verify_access_token(link, "")
+
+
+def test_binding_stats_by_album_groups_links_and_failures(db, binding):
+    from backend.app.models import WechatAlbumLink, WechatAlbumLinkEvent
+
+    links_rows = [
+        WechatAlbumLink(
+            binding_id=binding.id,
+            account_id=binding.account_id,
+            album_id=binding.album_id,
+            period_key=f"p{index}",
+            subject_hash=f"s{index}",
+            openid_hash=f"o{index}" if index < 2 else "",
+            open_count=index + 1,
+        )
+        for index in range(3)
+    ]
+    db.add_all(links_rows)
+    db.commit()
+    for row in links_rows:
+        db.refresh(row)
+    db.add(
+        WechatAlbumLinkEvent(
+            link_id=links_rows[0].id,
+            event_type="code_fail",
+        )
+    )
+    db.commit()
+
+    stats = links.binding_stats_by_album(db, [binding.id], None, None)
+
+    item = stats[binding.id]
+    assert item["issued"] == 3
+    assert item["opened"] == 3
+    assert item["unique_viewers"] == 2
+    assert item["total_opens"] == 6
+    assert item["failed"] == 1
+    assert links.binding_stats_by_album(db, [], None, None) == {}

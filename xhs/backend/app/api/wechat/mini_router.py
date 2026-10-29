@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import base64
+import binascii
+import hmac
+import os
+from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -13,6 +18,7 @@ from backend.app.models import User, WechatMiniAd
 from backend.app.services.wechat import mini as mini_service
 from backend.app.services.wechat import mini_ads
 from backend.app.services.wechat import mini_assets
+from backend.app.services.wechat import mini_growth
 from backend.app.services.wechat import mini_pages as mini_page_service
 from backend.app.services.wechat import notifications as notify_service
 from backend.app.services.wechat.errors import WechatError
@@ -27,12 +33,14 @@ class LoginPayload(BaseModel):
 
 class NoncePayload(BaseModel):
     binding_id: int = Field(ge=1)
+    scene: str = Field(default="", max_length=32)
 
 
 class UnlockPayload(BaseModel):
     binding_id: int = Field(ge=1)
     nonce: str = Field(min_length=8, max_length=128)
     ad_unit_id: str = Field(default="", max_length=64)
+    scene: str = Field(default="", max_length=32)
 
 
 class ClickPayload(BaseModel):
@@ -48,6 +56,33 @@ class SubscribeItem(BaseModel):
 class SubscribePayload(BaseModel):
     items: list[SubscribeItem] = Field(default_factory=list)
     page: str = Field(default="", max_length=255)
+
+
+class InviteClaimPayload(BaseModel):
+    inviter_uid: str = ""
+
+
+class ReviewActionPayload(BaseModel):
+    action: str = Field(pattern="^(approve|reject)$")
+    reason: str = Field(default="", max_length=200)
+
+
+class ProfilePayload(BaseModel):
+    nickname: str = Field(default="", max_length=32)
+
+
+class AvatarPayload(BaseModel):
+    data: str = Field(min_length=16, max_length=12_000_000)
+    filename: str = Field(default="", max_length=128)
+
+
+class ReviewCallbackPayload(BaseModel):
+    album_id: str = Field(default="", max_length=64)
+    image_id: str = Field(default="", max_length=64)
+    image_name: str = Field(default="", max_length=255)
+    status: str = Field(default="", max_length=16)
+    reason: str = Field(default="", max_length=255)
+    uploader_email: str = Field(default="", max_length=255)
 
 
 class AdPayload(BaseModel):
@@ -100,6 +135,17 @@ def _session(token: str, db: Session) -> dict[str, Any]:
     return payload
 
 
+def _review_callback_token() -> str:
+    token = (os.getenv("STB_SERVICE_TOKEN") or "").strip()
+    if token:
+        return token
+    path = (os.getenv("STB_SERVICE_TOKEN_FILE") or "/opt/xhs/.stb_service_token").strip()
+    try:
+        return Path(path).read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
 @router.get("/config")
 def config(app_id: str = "", db: Session = Depends(get_db)) -> dict[str, Any]:
     primary_ids = set(notify_service.mini_template_ids(db))
@@ -120,6 +166,15 @@ def config(app_id: str = "", db: Session = Depends(get_db)) -> dict[str, Any]:
         "ad_units": units,
         "subscribe_templates": templates,
     }
+
+
+@router.get("/page/version")
+def page_version(
+    page_key: str = "home",
+    app_id: str = "",
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return mini_page_service.published_version(db, app_id=app_id, page_key=page_key)
 
 
 @router.get("/page")
@@ -155,6 +210,86 @@ def page_access(
     if account is None:
         return {"page_key": key, "allowed": True, "mode": "public", "reason": ""}
     return {"page_key": key, **mini_page_service.access_state(db, account.id, key, session)}
+
+
+@router.get("/points")
+def point_state(
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        raise HTTPException(status_code=401, detail="请先登录")
+    return mini_growth.point_state(db, uid)
+
+
+@router.post("/invite/claim")
+def invite_claim(
+    payload: InviteClaimPayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        raise HTTPException(status_code=401, detail="请先登录")
+    return mini_growth.claim_invite(db, uid, payload.inviter_uid)
+
+
+@router.post("/points/checkin")
+def point_checkin(
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        raise HTTPException(status_code=401, detail="请先登录")
+    try:
+        return mini_growth.checkin(db, uid)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/groups/redeem")
+def group_redeem(
+    payload: dict[str, Any] = Body(default={}),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = mini_service.read_session(token) if token else None
+    account = mini_service.resolve_account(db, str(payload.get("app_id") or ""))
+    if account is None:
+        raise HTTPException(status_code=404, detail="账号不存在")
+    try:
+        return mini_growth.redeem(db, account.id, session, str(payload.get("code") or ""))
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/page/unlock")
+def page_unlock(
+    payload: dict[str, Any] = Body(default={}),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = mini_service.read_session(token) if token else None
+    account = mini_service.resolve_account(db, str(payload.get("app_id") or ""))
+    if account is None:
+        raise HTTPException(status_code=404, detail="账号不存在")
+    try:
+        return mini_page_service.unlock_with_code(
+            db,
+            account.id,
+            str(payload.get("page_key") or "home"),
+            str(payload.get("code") or ""),
+            session,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/assets/{account_id}/{file_name}")
@@ -197,6 +332,8 @@ def album_images(
     binding_id: int,
     page: int = 1,
     page_size: int = 40,
+    type: str = Query("image", pattern="^(image|video|all)$"),
+    scene: str = Query(default="", max_length=32),
     token: str = Depends(_mini_token),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -208,6 +345,106 @@ def album_images(
             binding_id,
             page=max(1, page),
             page_size=min(100, max(1, page_size)),
+            media_type=type,
+            scene=scene,
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/albums/{binding_id}/notes")
+def album_notes(
+    binding_id: int,
+    page: int = 1,
+    page_size: int = 20,
+    scene: str = Query(default="", max_length=32),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.list_album_notes(
+            db,
+            session,
+            binding_id,
+            page=max(1, page),
+            page_size=min(50, max(1, page_size)),
+            scene=scene,
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/albums/{binding_id}/upload")
+def upload_album_image(
+    binding_id: int,
+    request: Request,
+    file: UploadFile = File(...),
+    qq: str = Form(default=""),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    # 同步处理：STB 转发是阻塞请求，交给线程池执行，避免阻塞事件循环
+    # 多读 1 字节用于判断超限，避免把超大文件整体读入内存
+    content = file.file.read(mini_service.UPLOAD_MAX_BYTES + 1)
+    try:
+        return mini_service.upload_album_image(
+            db,
+            session,
+            binding_id,
+            filename=file.filename or "",
+            content=content,
+            content_type=file.content_type or "",
+            client_ip=_ip(request),
+            qq=qq,
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/uploads")
+def my_uploads(
+    limit: int = Query(default=50, ge=1, le=100),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    return mini_service.my_uploads(db, session, limit=limit)
+
+
+@router.get("/admin/reviews")
+def admin_reviews(
+    status: str = Query(default="pending"),
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=50),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_review_queue(db, session, status=status, page=page, limit=limit)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/admin/reviews/{album_id}/{image_id}")
+def admin_review(
+    album_id: str,
+    image_id: str,
+    payload: ReviewActionPayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_review_upload(
+            db,
+            session,
+            album_id=album_id,
+            image_id=image_id,
+            action=payload.action,
+            reason=payload.reason,
         )
     except WechatError as exc:
         raise _fail(exc)
@@ -217,6 +454,74 @@ def album_images(
 def status(token: str = Depends(_mini_token), db: Session = Depends(get_db)):
     session = _session(token, db)
     return mini_service.status(db, session)
+
+
+@router.get("/profile")
+def get_profile(token: str = Depends(_mini_token), db: Session = Depends(get_db)):
+    session = _session(token, db)
+    return mini_service.profile(db, session)
+
+
+@router.patch("/profile")
+def update_profile(
+    payload: ProfilePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    session = _session(token, db)
+    try:
+        return mini_service.update_profile(db, session, payload.nickname)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/profile/avatar")
+def update_profile_avatar(
+    file: UploadFile = File(...),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    session = _session(token, db)
+    content = file.file.read(mini_assets.MAX_ASSET_BYTES + 1)
+    try:
+        return mini_service.update_avatar(db, session, content)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/profile/avatar/base64")
+def update_profile_avatar_base64(
+    payload: AvatarPayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    session = _session(token, db)
+    raw = (payload.data or "").strip()
+    if raw.startswith("data:"):
+        _, _, raw = raw.partition(",")
+    raw = "".join(raw.split())
+    try:
+        content = base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError):
+        raise _fail(WechatError(-1, "头像数据格式错误"))
+    if not content:
+        raise _fail(WechatError(-1, "头像文件为空"))
+    try:
+        return mini_service.update_avatar(db, session, content)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/review-callback")
+def review_callback(
+    payload: ReviewCallbackPayload,
+    x_stb_service_token: str = Header(default="", alias="X-STB-Service-Token"),
+    db: Session = Depends(get_db),
+):
+    expected = _review_callback_token()
+    if not expected or not hmac.compare_digest(x_stb_service_token or "", expected):
+        raise HTTPException(status_code=403, detail="无效的服务令牌")
+    return mini_service.review_callback(db, **payload.model_dump())
 
 
 @router.post("/subscribe")
@@ -237,6 +542,18 @@ def subscribe(
         raise _fail(exc)
 
 
+@router.post("/subscribe/reset")
+def reset_subscribe(
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    session = _session(token, db)
+    try:
+        return notify_service.reset_mini_consent(db, session)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
 @router.post("/unlock/nonce")
 def create_nonce(
     payload: NoncePayload,
@@ -245,7 +562,7 @@ def create_nonce(
 ):
     session = _session(token, db)
     try:
-        return mini_service.create_nonce(db, session, payload.binding_id)
+        return mini_service.create_nonce(db, session, payload.binding_id, scene=payload.scene)
     except WechatError as exc:
         raise _fail(exc)
 
@@ -285,6 +602,7 @@ def unlock(
             payload.binding_id,
             payload.nonce,
             ad_unit_id_value=payload.ad_unit_id,
+            scene=payload.scene,
         )
     except WechatError as exc:
         raise _fail(exc)

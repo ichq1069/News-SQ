@@ -416,7 +416,13 @@ export function WechatArchivePage() {
       render: (value: string, row) => <Tag color={CHANNEL_COLORS[value] || "default"}>{row.source_label || value}</Tag>,
     },
     { title: "账号", dataIndex: "account_name", width: 160, render: (value?: string) => value || "-" },
-    { title: "OpenID", dataIndex: "openid_masked", width: 140, render: (value?: string) => value || "-" },
+    {
+      title: "OpenID",
+      dataIndex: "openid_masked",
+      width: 160,
+      render: (value?: string) =>
+        value ? <Text copyable={{ text: value }}>{value}</Text> : "-",
+    },
     { title: "昵称", dataIndex: "nickname", width: 140, render: (value?: string) => value || "-" },
     {
       title: "关注",
@@ -453,7 +459,13 @@ export function WechatArchivePage() {
       render: (value: string, row) => <Tag color={CHANNEL_COLORS[value] || "default"}>{row.source_label || value}</Tag>,
     },
     { title: "身份", dataIndex: "username", render: (value?: string) => value || "-" },
-    { title: "OpenID", dataIndex: "openid_masked", width: 160, render: (value?: string) => value || "-" },
+    {
+      title: "OpenID",
+      dataIndex: "openid_masked",
+      width: 180,
+      render: (value?: string) =>
+        value ? <Text copyable={{ text: value }}>{value}</Text> : "-",
+    },
   ];
   if (isAdmin) {
     linkColumns.push({

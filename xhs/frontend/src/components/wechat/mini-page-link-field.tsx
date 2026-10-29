@@ -1,4 +1,5 @@
-import { Input, InputNumber, Select, Space, Typography } from "antd";
+import { Button, Input, InputNumber, Select, Space, Typography, message } from "antd";
+import { CopyOutlined } from "@ant-design/icons";
 import { useEffect, useState } from "react";
 
 import { fetchSavedNotes } from "../../lib/api";
@@ -169,6 +170,27 @@ export function MiniPageLinkField({
     value: item.id,
     label: `${item.album_name || item.album_id} (#${item.id})`,
   }));
+  const finalLink = buildMiniLink(parsed, bindings);
+  const pageOptions = pages.map((item) => ({
+    value: item.page_key,
+    label: `${item.title || item.page_key} (${item.page_key})`,
+  }));
+  const currentPageKey = parsed.pageKey || "home";
+  if (parsed.page === "diy" && !pageOptions.some((item) => item.value === currentPageKey)) {
+    pageOptions.unshift({ value: currentPageKey, label: `当前页面 (${currentPageKey})` });
+  }
+  const copyLink = async () => {
+    if (!finalLink) {
+      message.info("当前未设置跳转");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(finalLink);
+      message.success("最终路径已复制");
+    } catch {
+      message.warning("复制失败，请手动选择路径");
+    }
+  };
 
   return (
     <Space direction="vertical" size={compact ? 4 : 6} style={{ width: "100%" }}>
@@ -326,7 +348,7 @@ export function MiniPageLinkField({
           onChange={(pageKey) => onChange(`${DIY_PREFIX}?pageKey=${encodeURIComponent(pageKey)}`)}
           style={{ minWidth: compact ? 180 : 240, flex: 1 }}
           placeholder="选择万能页面"
-          options={pages.map((item) => ({ value: item.page_key, label: `${item.title || item.page_key} (${item.page_key})` }))}
+          options={pageOptions}
           notFoundContent="请先创建万能页面"
         />
       ) : null}
@@ -334,6 +356,16 @@ export function MiniPageLinkField({
       {parsed.mode === "custom" && !compact ? (
         <Text type="secondary" style={{ fontSize: 11 }}>路径需以 /pages/ 开头，参数会拼到问号后。</Text>
       ) : null}
+
+      <Space size={4} wrap align="center">
+        <Text type="secondary" style={{ fontSize: 11 }}>最终路径：</Text>
+        <Text code style={{ fontSize: 11 }}>{finalLink || "未设置跳转"}</Text>
+        {!compact && finalLink ? (
+          <Button size="small" type="link" icon={<CopyOutlined />} onClick={() => void copyLink()}>
+            复制
+          </Button>
+        ) : null}
+      </Space>
     </Space>
   );
 }

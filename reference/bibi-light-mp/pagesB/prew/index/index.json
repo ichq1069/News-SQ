@@ -1,0 +1,9 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "预览页",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-prew-home": "../module/components/home/src/home",
+    "bee-custom-page": "../../../components/pages/page/src/page"
+  }
+}

@@ -1,0 +1,1 @@
+"use strict";const r=require("../rule/index.js");exports.array=(e,u,i,s,l)=>{const n=[];if(e.required||!e.required&&s.hasOwnProperty(e.field)){if(null==u&&!e.required)return i();r.rules.required(e,u,s,n,l,"array"),null!=u&&(r.rules.type(e,u,s,n,l),r.rules.range(e,u,s,n,l))}i(n)};

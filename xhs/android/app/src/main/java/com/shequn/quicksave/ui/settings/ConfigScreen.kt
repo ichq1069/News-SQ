@@ -50,6 +50,7 @@ import com.shequn.quicksave.AppContainer
 import com.shequn.quicksave.BuildConfig
 import com.shequn.quicksave.FloatingIconService
 import com.shequn.quicksave.data.ApiHost
+import com.shequn.quicksave.data.AppUpdater
 import com.shequn.quicksave.data.StbAlbum
 import com.shequn.quicksave.ui.components.AppBackground
 import com.shequn.quicksave.ui.components.StbAlbumPickerDialog
@@ -152,6 +153,22 @@ private fun ConfigScreen(
                     ) {
                         ConfigInfoRow("当前线路", activeHost)
                         ConfigInfoRow("App 版本", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("版本更新", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                            TextButton(
+                                onClick = { AppUpdater.check(context, manual = true) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) {
+                                Text("检查更新", style = MaterialTheme.typography.labelSmall, color = PrimaryBlue)
+                            }
+                        }
+                        androidx.compose.material3.HorizontalDivider(color = Line.copy(alpha = 0.45f))
                         ConfigInfoRow("内容同步", "与网页工作台共用内容库")
                         ConfigInfoRow("支持平台", "小红书 / 抖音 / 微博 / X / Instagram", last = true)
                     }

@@ -1,0 +1,1 @@
+"use strict";const e=require("../util.js");exports.enumerable=(u,n,r,s,m)=>{u.enum=Array.isArray(u.enum)?u.enum:[],-1===u.enum.indexOf(n)&&s.push(e.format(m.messages.enum,u.fullField,u.enum.join(", ")))};

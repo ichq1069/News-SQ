@@ -98,5 +98,10 @@ def get(path: str, params: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     return request("GET", path, params=params)
 
 
-def post(path: str, body: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-    return request("POST", path, json_body=body)
+def post(
+    path: str,
+    body: Optional[dict[str, Any]] = None,
+    *,
+    account: Optional[WechatAccount] = None,
+) -> dict[str, Any]:
+    return request("POST", path, json_body=body, account=account)

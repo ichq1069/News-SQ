@@ -1,0 +1,9 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "H5登录请求",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-icon": "../../components/module/icon/src/icon",
+    "bee-custom-page": "../../components/pages/page/src/page"
+  }
+}

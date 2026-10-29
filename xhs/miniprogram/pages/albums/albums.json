@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "全部相册",
+  "navigationBarBackgroundColor": "#2C3E50",
+  "navigationBarTextStyle": "white",
+  "enablePullDownRefresh": true
+}

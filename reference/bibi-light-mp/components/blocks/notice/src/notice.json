@@ -1,0 +1,7 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-notice-bar": "../../../module/notice-bar/src/notice-bar"
+  }
+}

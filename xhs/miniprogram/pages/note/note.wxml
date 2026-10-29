@@ -1,15 +1,24 @@
 <view class="note-page">
-  <view wx:if="{{loading}}" class="muted" style="padding: 48rpx;">加载中...</view>
+  <view wx:if="{{loading}}" class="loading-block">
+    <view class="loading-spinner"></view>
+    <view>加载中</view>
+  </view>
 
-  <view wx:elif="{{error}}" class="card">
-    <view class="error">{{error}}</view>
-    <button class="button-primary" style="margin-top: 20rpx;" bindtap="load">重试</button>
+  <view wx:elif="{{error}}" class="state-block">
+    <view class="state-icon">⚠️</view>
+    <view class="state-title">笔记加载失败</view>
+    <view class="state-desc">{{error}}</view>
+    <button class="btn-primary" bindtap="load">重试</button>
   </view>
 
   <block wx:elif="{{note}}">
     <view class="note-head">
       <view class="note-title">{{note.title || '未命名笔记'}}</view>
-      <view class="note-meta">{{note.author_name || note.platform}}</view>
+      <view class="note-meta">
+        <text>{{note.author_name || note.platform}}</text>
+        <text class="sep">/</text>
+        <text>{{note.platform}}</text>
+      </view>
     </view>
 
     <video
@@ -18,27 +27,38 @@
       src="{{note.video}}"
       poster="{{note.video_poster}}"
       object-fit="contain"
+      autoplay
+      muted
       controls
     ></video>
 
     <view wx:elif="{{note.images.length}}" class="note-gallery">
-      <image
+      <view
         wx:for="{{note.images}}"
         wx:key="url"
-        class="note-image"
-        src="{{item.thumb || item.url}}"
-        mode="widthFix"
-        data-url="{{item.url}}"
-        bindtap="preview"
-      />
+        class="note-image-wrap"
+        hover-class="photo-hover"
+        hover-stay-time="70"
+      >
+        <image
+          class="note-image"
+          src="{{item.thumb || item.url}}"
+          mode="widthFix"
+          data-url="{{item.url}}"
+          bindtap="preview"
+        />
+      </view>
     </view>
 
-    <view wx:if="{{note.content}}" class="note-content">{{note.content}}</view>
-
-    <view wx:if="{{note.tags.length}}" class="note-tags">
-      <text wx:for="{{note.tags}}" wx:key="*this" class="note-tag">#{{item}}</text>
+    <view wx:if="{{note.content}}" class="note-card">
+      <view class="note-content">{{note.content}}</view>
+      <view wx:if="{{note.tags.length}}" class="note-tags">
+        <text wx:for="{{note.tags}}" wx:key="*this" class="note-tag">#{{item}}</text>
+      </view>
+      <view wx:if="{{note.note_url}}" class="note-source" bindtap="openSource">
+        <text>复制原文链接</text>
+        <text class="note-source-arrow">↗</text>
+      </view>
     </view>
-
-    <button wx:if="{{note.note_url}}" class="button-primary note-source" bindtap="openSource">复制原文链接</button>
   </block>
 </view>

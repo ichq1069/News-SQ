@@ -1439,7 +1439,9 @@ export type WechatMiniPageDoc = {
   account_id: number;
   page_key: string;
   title: string;
-  access_mode: "public" | "login" | "grant";
+  access_mode: "public" | "login" | "grant" | "key" | "group" | "group_key";
+  has_access_code?: boolean;
+  access_groups?: number[];
   draft_config: WechatMiniPageConfig;
   published_config: WechatMiniPageConfig;
   published_version: number;
@@ -1548,6 +1550,8 @@ export type WechatQrcode = {
   scan_count: number;
   subscribe_count: number;
   binding_id?: number | null;
+  action_type?: string;
+  action_config?: Record<string, unknown>;
   created_at?: string | null;
   updated_at?: string | null;
 };
@@ -1662,6 +1666,11 @@ export type WechatMiniUser = {
   subject: string;
   unionid_bound: boolean;
   account_name: string;
+  nickname?: string;
+  avatar?: string;
+  openid_masked?: string;
+  remark?: string;
+  uid?: string | null;
   login_count: number;
   unlock_count: number;
   last_login_at?: string | null;
@@ -1702,6 +1711,7 @@ export type WechatManagedUser = {
   channels: string[];
   channel_labels: string[];
   display_name: string;
+  remark?: string;
   account_names: string[];
   sources: WechatUserSource[];
   login_count: number;
@@ -1784,6 +1794,8 @@ export type WechatStbImage = {
 export type WechatMiniPageAccessUser = {
   id: number;
   subject: string;
+  nickname?: string;
+  avatar_url?: string;
   unionid_bound: boolean;
   login_count: number;
   last_login_at?: string | null;
@@ -1792,7 +1804,7 @@ export type WechatMiniPageAccessUser = {
 
 export type WechatMiniPageAccess = {
   page_key: string;
-  mode: "public" | "login" | "grant";
+  mode: "public" | "login" | "grant" | "key" | "group" | "group_key";
   total: number;
   page: number;
   page_size: number;
@@ -1817,6 +1829,12 @@ export type WechatAlbumBinding = {
   session_ttl_seconds: number;
   in_wechat_browsing: boolean;
   unlock_open_mode: "miniapp" | "browser";
+  searchable?: boolean;
+  search_visible?: boolean;
+  account_scope?: "single" | "all";
+  entry_scenes?: string;
+  miniapp_reply?: boolean;
+  group_ids?: number[];
   code_max_attempts: number;
   enabled: boolean;
   created_at?: string | null;
@@ -2061,3 +2079,124 @@ export type WechatAudienceRecordType =
   | "unlocks"
   | "bindcodes"
   | "albums";
+
+
+export type WechatMiniGroup = {
+  id: number;
+  name: string;
+  remark: string;
+  member_count: number;
+  created_at?: string | null;
+};
+
+export type WechatMiniGroupMember = {
+  id: number;
+  nickname: string;
+  avatar_url: string;
+  subject: string;
+  joined_at?: string | null;
+};
+
+export type WechatMiniGroupCode = {
+  id: number;
+  group_id: number;
+  group_name: string;
+  code: string;
+  max_uses: number;
+  used_count: number;
+  expires_at?: string | null;
+  created_at?: string | null;
+};
+
+export type WechatMiniPointUser = {
+  user_id: number;
+  nickname: string;
+  avatar_url: string;
+  subject: string;
+  balance: number;
+  total_earned: number;
+};
+
+export type WechatMiniUserRow = {
+  id: number;
+  uid: string;
+  channel: "XM" | "GZ" | string;
+  nickname: string;
+  avatar_url: string;
+  login_count: number;
+  is_reviewer: boolean;
+  last_login_at?: string | null;
+  created_at?: string | null;
+  balance: number;
+  total_earned: number;
+  streak: number;
+  checkin_count: number;
+  groups: string[];
+};
+
+export type WechatMiniUserDetail = {
+  id: number;
+  uid: string;
+  channel: "XM" | "GZ" | string;
+  nickname: string;
+  avatar_url: string;
+  login_count: number;
+  is_reviewer: boolean;
+  last_login_at?: string | null;
+  created_at?: string | null;
+  points: {
+    balance: number;
+    total_earned: number;
+    streak: number;
+    today_checked: boolean;
+  };
+  groups: { id: number; name: string }[];
+  checkins: { id: number; date: string; points: number; created_at?: string | null }[];
+  logs: { id: number; delta: number; balance_after: number; reason: string; created_at?: string | null }[];
+  unlocks: { day_key: string; created_at?: string | null; album_name: string }[];
+};
+
+export type WechatMiniCheckinRow = {
+  id: number;
+  user_id: number;
+  uid: string;
+  nickname: string;
+  date: string;
+  points: number;
+  created_at?: string | null;
+};
+
+export type WechatMiniPointLogRow = {
+  id: number;
+  user_id: number;
+  uid: string;
+  nickname: string;
+  delta: number;
+  balance_after: number;
+  reason: string;
+  created_at?: string | null;
+};
+
+export type WechatMiniPointState = {
+  balance: number;
+  total_earned: number;
+  today_checked: boolean;
+  streak: number;
+  checkin_points: number;
+  logs: {
+    id: number;
+    delta: number;
+    balance_after: number;
+    reason: string;
+    created_at?: string | null;
+  }[];
+};
+
+
+export type WechatMiniGrowthConfig = {
+  checkin_points: number;
+  streak_bonus: number;
+  streak_bonus_max_days: number;
+  upload_points: number;
+  invite_points: number;
+};

@@ -40,8 +40,19 @@ from backend.app.models.wechat_mini import (
     WechatMiniAd,
     WechatMiniNonce,
     WechatMiniUnlock,
+    WechatMiniUpload,
     WechatMiniUser,
     WechatUnionidBinding,
+)
+from backend.app.models.wechat_mini_growth import (
+    WechatMiniCheckin,
+    WechatMiniGroupCode,
+    WechatMiniGrowthConfig,
+    WechatMiniInvite,
+    WechatMiniPointAccount,
+    WechatMiniPointLog,
+    WechatMiniUserGroup,
+    WechatMiniUserGroupMember,
 )
 from backend.app.models.wechat_mini_page import WechatMiniPage, WechatMiniPageGrant, WechatMiniPageVersion
 from backend.app.models.wechat_notify import (
@@ -117,6 +128,14 @@ __all__ = [
     "WechatMiniPage",
     "WechatMiniPageGrant",
     "WechatMiniPageVersion",
+    "WechatMiniUserGroup",
+    "WechatMiniUserGroupMember",
+    "WechatMiniGroupCode",
+    "WechatMiniGrowthConfig",
+    "WechatMiniInvite",
+    "WechatMiniPointAccount",
+    "WechatMiniPointLog",
+    "WechatMiniCheckin",
     "WechatUnionidBinding",
     "WechatSubscriber",
     "WechatSubscribeTemplate",

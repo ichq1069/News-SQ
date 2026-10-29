@@ -1,0 +1,1 @@
+"use strict";const e=require("./_toString.js"),r=require("./_common.js");exports.stringToPath=function(t){t=e.toString(t);const s=[];return r.reLeadingDot.test(t)&&s.push(""),t.replace(r.rePropName,((e,t,o,n)=>(s.push(o?n.replace(r.reEscapeChar,"$1"):t||e),""))),s};

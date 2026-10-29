@@ -40,25 +40,31 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shequn.quicksave.AppContainer
+import com.shequn.quicksave.data.AppUpdater
 import com.shequn.quicksave.data.SessionState
 import com.shequn.quicksave.data.isSupportedShareLink
 import com.shequn.quicksave.ui.QuickLaunchBus
 import com.shequn.quicksave.ui.components.AppBackground
 import com.shequn.quicksave.ui.components.LogoMark
+import com.shequn.quicksave.ui.components.UpdateDialog
 import com.shequn.quicksave.ui.library.ImageWallRoute
 import com.shequn.quicksave.ui.library.LibraryRoute
 import com.shequn.quicksave.ui.library.NoteDetailRoute
 import com.shequn.quicksave.ui.library.PrivateVaultRoute
+import com.shequn.quicksave.ui.library.QuickProcessRoute
+import com.shequn.quicksave.ui.library.TidyRoute
 import com.shequn.quicksave.ui.quick.QuickSaveRoute
 import com.shequn.quicksave.ui.queue.JobDetailRoute
 import com.shequn.quicksave.ui.queue.QueueRoute
 import com.shequn.quicksave.ui.settings.ConfigRoute
 import com.shequn.quicksave.ui.settings.ProfileRoute
+import com.shequn.quicksave.ui.stats.StatsRoute
 import com.shequn.quicksave.ui.wechat.WechatDraftRoute
 import com.shequn.quicksave.ui.theme.AccentMint
 import com.shequn.quicksave.ui.theme.Ink
@@ -73,12 +79,17 @@ private data class TabItem(
     val label: String,
 )
 
-private val tabs = listOf(
+private val baseTabs = listOf(
     TabItem("quick", "存", "链接速存"),
     TabItem("queue", "任", "任务"),
     TabItem("library", "库", "内容库"),
     TabItem("profile", "我", "我的"),
 )
+
+private val statsTab = TabItem("stats", "数", "数据")
+
+private fun tabsFor(isAdmin: Boolean): List<TabItem> =
+    if (isAdmin) baseTabs.dropLast(1) + statsTab + baseTabs.last() else baseTabs
 
 @Composable
 fun QuickSaveApp(container: AppContainer) {
@@ -129,9 +140,12 @@ private fun MainShell(container: AppContainer, session: SessionState.LoggedIn) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val route = backStackEntry?.destination?.route
+    val isAdmin = session.user.role == "admin"
+    val tabs = remember(isAdmin) { tabsFor(isAdmin) }
     val showBottomBar = tabs.any { it.route == route }
     val floatingLaunch by QuickLaunchBus.floating.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var clipboardTick by remember { mutableIntStateOf(0) }
     var lastClipboard by rememberSaveable { mutableStateOf("") }
@@ -157,6 +171,10 @@ private fun MainShell(container: AppContainer, session: SessionState.LoggedIn) {
         if (route != "quick") {
             navController.navigate("quick") { launchSingleTop = true }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        AppUpdater.check(context)
     }
 
     LaunchedEffect(floatingLaunch) {
@@ -275,6 +293,8 @@ private fun MainShell(container: AppContainer, session: SessionState.LoggedIn) {
                     container = container,
                     onBack = { navController.popBackStack() },
                     onOpenNote = { noteId -> navController.navigate("note/$noteId") },
+                    onOpenProcess = { noteId -> navController.navigate("process/$noteId") },
+                    onOpenTidy = { navController.navigate("tidy") },
                 )
             }
             composable("vault") {
@@ -283,6 +303,11 @@ private fun MainShell(container: AppContainer, session: SessionState.LoggedIn) {
                     onBack = { navController.popBackStack() },
                     onOpenNote = { noteId -> navController.navigate("note/$noteId") },
                 )
+            }
+            if (isAdmin) {
+                composable("stats") {
+                    StatsRoute(container = container)
+                }
             }
             composable("profile") {
                 ProfileRoute(
@@ -298,6 +323,23 @@ private fun MainShell(container: AppContainer, session: SessionState.LoggedIn) {
             composable("config") {
                 ConfigRoute(container, onBack = { navController.popBackStack() })
             }
+            composable("tidy") {
+                TidyRoute(
+                    container = container,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(
+                route = "process/{noteId}",
+                arguments = listOf(navArgument("noteId") { type = NavType.LongType }),
+            ) { entry ->
+                val noteId = entry.arguments?.getLong("noteId") ?: 0L
+                QuickProcessRoute(
+                    container = container,
+                    noteId = noteId,
+                    onBack = { navController.popBackStack() },
+                )
+            }
             composable(
                 route = "note/{noteId}",
                 arguments = listOf(navArgument("noteId") { type = NavType.LongType }),
@@ -306,12 +348,14 @@ private fun MainShell(container: AppContainer, session: SessionState.LoggedIn) {
                 NoteDetailRoute(
                     container = container,
                     noteId = noteId,
-                    isAdmin = session.user.role == "admin",
+                    isAdmin = isAdmin,
                     onBack = { navController.popBackStack() },
+                    onOpenProcess = { navController.navigate("process/$noteId") },
                 )
             }
         }
     }
+    UpdateDialog()
 }
 
 @Composable

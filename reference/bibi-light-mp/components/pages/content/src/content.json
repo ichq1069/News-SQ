@@ -1,0 +1,8 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-custom-content-cell": "../../content-cell/src/content-cell",
+    "bee-block-base": "../../../blocks/base/src/base"
+  }
+}

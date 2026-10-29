@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import os
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse, urlsplit
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -134,8 +135,168 @@ def list_stb_albums() -> list[dict[str, Any]]:
     ]
 
 
-def list_stb_images(*, album_id: str = "", page: int = 1, page_size: int = 40) -> dict[str, Any]:
-    return list_stb_media(album_id=album_id, media_type="image", page=page, page_size=page_size)
+def list_stb_images(
+    *,
+    album_id: str = "",
+    page: int = 1,
+    page_size: int = 40,
+    media_type: str = "image",
+    access_token: str = "",
+) -> dict[str, Any]:
+    return list_stb_media(
+        album_id=album_id,
+        media_type=media_type,
+        page=page,
+        page_size=page_size,
+        access_token=access_token,
+    )
+
+
+def stb_public_album(
+    album_id: str,
+    *,
+    path: str = "images",
+    page: int = 1,
+    page_size: int = 20,
+    access_token: str = "",
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """读取 STB 公开相册接口（含 stats）。传入 access_token 时按相册会话限制日期范围。"""
+    from backend.app.api.stb_admin import _call
+
+    if not album_id:
+        return {}
+    body: dict[str, Any] = {"page": page, "limit": page_size}
+    body.update(extra or {})
+    headers = {"X-Album-Access-Token": access_token} if access_token else None
+    try:
+        data = _call(
+            "POST",
+            f"/api/public/albums/{album_id}/{path}",
+            json=body,
+            headers=headers,
+            service_token=not bool(access_token),
+        )
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def stb_album_session(album_id: str, entry_token: str) -> dict[str, Any]:
+    """用入口令牌换取 STB 相册短期会话，返回 token 与 cutoff 信息。"""
+    from backend.app.api.stb_admin import _call
+
+    if not album_id or not entry_token:
+        return {}
+    try:
+        data = _call(
+            "POST",
+            f"/api/public/albums/{album_id}/session",
+            json={"token": entry_token},
+            service_token=False,
+        )
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _stb_item(
+    record: dict[str, Any],
+    *,
+    album_id: str,
+    kind: str,
+    base: str,
+    api_base: str,
+) -> dict[str, Any]:
+    url, raw_url = _stb_display_url(record.get("r2Url") or record.get("url"), base)
+    thumb, _ = _stb_display_url(record.get("thumb"), base)
+    if not thumb:
+        thumb = url
+    if kind == "video" and api_base and _looks_like_video_url(thumb):
+        thumb = f"{api_base}/api/notes/assets/video-thumb?url={quote(thumb, safe='')}&w=640"
+    return {
+        "id": str(record.get("_id") or ""),
+        "url": url,
+        "thumb": thumb,
+        "raw_url": raw_url,
+        "remarks": str(record.get("remarks") or record.get("desc") or record.get("content") or ""),
+        "title": str(record.get("title") or record.get("name") or ""),
+        "platform": str(record.get("platform") or record.get("source") or ""),
+        "author_name": str(record.get("author") or record.get("authorName") or record.get("author_name") or ""),
+        "media_type": "video" if record.get("mediaType") == "video" else kind,
+        "filename": str(record.get("name") or record.get("filename") or ""),
+        "album_id": album_id,
+        "width": int(record.get("width") or 0),
+        "height": int(record.get("height") or 0),
+        "duration": float(record.get("duration") or 0) or None,
+        "created_at": record.get("date") or record.get("createdAt") or record.get("uploadedAt"),
+        "captured_at": record.get("capturedAt"),
+    }
+
+
+def list_stb_notes(
+    *,
+    album_id: str = "",
+    page: int = 1,
+    page_size: int = 20,
+    access_token: str = "",
+) -> dict[str, Any]:
+    data = stb_public_album(
+        album_id,
+        path="notes",
+        page=page,
+        page_size=page_size,
+        access_token=access_token,
+    )
+    base = stb_public_base()
+    api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
+    items = [
+        _stb_item(note, album_id=album_id, kind="image", base=base, api_base=api_base)
+        for note in (data.get("notes") or [])
+        if isinstance(note, dict)
+    ]
+    stats = data.get("stats") if isinstance(data.get("stats"), dict) else None
+    total = int(data.get("total") or len(items))
+    return {"total": total, "page": page, "page_size": page_size, "items": items, "stats": stats}
+
+
+def stb_album_stats(*, album_id: str = "", access_token: str = "") -> dict[str, Any]:
+    data = stb_public_album(
+        album_id,
+        path="images",
+        page=1,
+        page_size=1,
+        access_token=access_token,
+    )
+    stats = data.get("stats") if isinstance(data.get("stats"), dict) else {}
+    return {
+        "photos": int(stats.get("photos") or 0),
+        "videos": int(stats.get("videos") or 0),
+        "view_count": int(stats.get("viewCount") or 0),
+    }
+
+
+def stb_public_base() -> str:
+    return (os.getenv("STB_PUBLIC_BASE") or "https://stb.wo58.cn").strip().rstrip("/")
+
+
+def _stb_display_url(value: Any, base: str) -> tuple[str, str]:
+    """返回 (展示地址, 解析后的地址)；绝对地址直接使用，相对地址按公网基地址解析。"""
+    raw = str(value or "").strip()
+    if not raw:
+        return "", ""
+    if raw.startswith("http://") or raw.startswith("https://"):
+        return raw, raw
+    resolved = f"{base}/{raw.lstrip('/')}"
+    return sign_remote_image_url(resolved), resolved
+
+
+_VIDEO_SUFFIXES = (".mp4", ".m3u8", ".mov", ".m4v", ".webm", ".avi", ".mkv")
+
+
+def _looks_like_video_url(value: str) -> bool:
+    path = urlsplit(str(value or "")).path.lower()
+    return path.endswith(_VIDEO_SUFFIXES)
 
 
 def list_stb_media(
@@ -144,44 +305,48 @@ def list_stb_media(
     media_type: str = "image",
     page: int = 1,
     page_size: int = 40,
+    access_token: str = "",
 ) -> dict[str, Any]:
-    from backend.app.api.stb_admin import _base_url, _call
+    from backend.app.api.stb_admin import _call
 
     kind = "video" if media_type == "video" else "image"
-    body: dict[str, Any] = {"page": page, "limit": page_size, "mediaType": kind}
-    if album_id:
-        body["albumId"] = album_id
-    try:
-        data = _call("POST", "/api/admin/images", json=body)
-    except Exception:
-        return {"total": 0, "page": page, "page_size": page_size, "items": []}
-    images = data.get("images") if isinstance(data, dict) else []
-    base = _base_url()
-
-    def absolute(value: Any) -> str:
-        raw = str(value or "")
-        if not raw:
-            return ""
-        if raw.startswith("http://") or raw.startswith("https://"):
-            return raw
-        return f"{base}/{raw.lstrip('/')}"
+    base = stb_public_base()
+    api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
+    if access_token:
+        data = stb_public_album(
+            album_id,
+            path="images",
+            page=page,
+            page_size=page_size,
+            access_token=access_token,
+            extra={"mediaType": kind},
+        )
+        images = data.get("images") or []
+    else:
+        body: dict[str, Any] = {"page": page, "limit": page_size, "mediaType": kind}
+        if album_id:
+            body["albumId"] = album_id
+        try:
+            data = _call("POST", "/api/admin/images", json=body)
+        except Exception:
+            return {"total": 0, "page": page, "page_size": page_size, "items": [], "stats": None}
+        images = data.get("images") if isinstance(data, dict) else []
 
     items: list[dict[str, Any]] = []
     for image in images or []:
-        url = absolute(image.get("url"))
-        thumb = absolute(image.get("thumb"))
-        if not url:
+        if not isinstance(image, dict):
             continue
-        items.append(
-            {
-                "id": str(image.get("_id") or ""),
-                "url": sign_remote_image_url(url),
-                "thumb": sign_remote_image_url(thumb or url),
-                "raw_url": url,
-                "media_type": kind,
-                "filename": str(image.get("name") or image.get("filename") or ""),
-                "album_id": album_id,
-                "created_at": image.get("date"),
-            }
-        )
-    return {"total": int(data.get("total") or len(items)), "page": page, "page_size": page_size, "items": items}
+        if str(image.get("status") or "").lower() in ("pending", "rejected"):
+            continue
+        item = _stb_item(image, album_id=album_id, kind=kind, base=base, api_base=api_base)
+        if not item["url"]:
+            continue
+        items.append(item)
+    stats = data.get("stats") if isinstance(data.get("stats"), dict) else None
+    return {
+        "total": int(data.get("total") or len(items)),
+        "page": page,
+        "page_size": page_size,
+        "items": items,
+        "stats": stats,
+    }

@@ -10,6 +10,7 @@ import {
   importWechatMaterialFromAsset,
   importWechatMaterialFromUrl,
 } from "../../lib/api";
+import { wechatImageUrl } from "../../lib/image-url";
 import type { WechatMaterial, WechatPlatformImage, WechatStbImage } from "../../types";
 
 const { Text } = Typography;
@@ -137,26 +138,28 @@ export function WechatImagePicker({ open, accountId, usage, multiple, title, onC
   };
 
   const pickMaterial = (material: WechatMaterial) => {
-    if (!material.media_id && !material.wx_url) {
+    const wxUrl = wechatImageUrl(material.wx_url);
+    if (!material.media_id && !wxUrl) {
       message.error("该素材缺少 media_id / URL");
       return;
     }
     finish([{
       mediaId: material.media_id,
-      wxUrl: material.wx_url,
-      previewUrl: material.wx_url,
+      wxUrl,
+      previewUrl: wxUrl,
       filename: material.filename,
       source: "wechat",
     }]);
   };
 
   const pickPlatformImage = async (image: WechatPlatformImage) => {
+    if (submitting) return;
     setSubmitting(true);
     try {
       const material = await importWechatMaterialFromAsset({ account_id: accountId, asset_id: image.id, usage });
       finish([{
         mediaId: material.media_id,
-        wxUrl: material.wx_url,
+        wxUrl: wechatImageUrl(material.wx_url),
         previewUrl: image.url,
         filename: image.filename || `asset-${image.id}`,
         source: "platform",
@@ -178,27 +181,50 @@ export function WechatImagePicker({ open, accountId, usage, multiple, title, onC
     });
   };
 
-  const confirmStb = async () => {
-    const items = Object.values(selectedStb);
-    if (!items.length) return;
+  const importStbImages = async (images: WechatStbImage[]): Promise<PickedWechatImage[]> => {
+    const picked: PickedWechatImage[] = [];
+    for (const image of images) {
+      const material = await importWechatMaterialFromUrl({
+        account_id: accountId,
+        url: image.raw_url || image.url,
+        usage,
+        filename: image.filename,
+      });
+      picked.push({
+        mediaId: material.media_id,
+        wxUrl: wechatImageUrl(material.wx_url),
+        previewUrl: image.thumb || image.url,
+        filename: image.filename,
+        source: "stb",
+      });
+    }
+    return picked;
+  };
+
+  const pickStbImage = async (image: WechatStbImage) => {
+    if (multiple) {
+      addStbSelection(image);
+      return;
+    }
+    if (submitting) return;
     setSubmitting(true);
     try {
-      const picked: PickedWechatImage[] = [];
-      for (const image of items.slice(0, multiple ? 20 : 1)) {
-        const material = await importWechatMaterialFromUrl({
-          account_id: accountId,
-          url: image.raw_url || image.url,
-          usage,
-          filename: image.filename,
-        });
-        picked.push({
-          mediaId: material.media_id,
-          wxUrl: material.wx_url,
-          previewUrl: image.thumb || image.url,
-          filename: image.filename,
-          source: "stb",
-        });
-      }
+      const picked = await importStbImages([image]);
+      finish(picked);
+      message.success("已导入微信素材");
+    } catch {
+      /* interceptor shows the error */
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const confirmStb = async () => {
+    const items = Object.values(selectedStb);
+    if (!items.length || submitting) return;
+    setSubmitting(true);
+    try {
+      const picked = await importStbImages(items.slice(0, multiple ? 20 : 1));
       finish(picked);
       setSelectedStb({});
       message.success(`已导入 ${picked.length} 张微信素材`);
@@ -264,7 +290,7 @@ export function WechatImagePicker({ open, accountId, usage, multiple, title, onC
                     grid={{ gutter: 12, column: 5 }}
                     dataSource={materials}
                     renderItem={(item) =>
-                      <List.Item>{thumbCard(String(item.id), item.wx_url, item.filename, () => pickMaterial(item))}</List.Item>
+                      <List.Item>{thumbCard(String(item.id), wechatImageUrl(item.wx_url), item.filename, () => pickMaterial(item))}</List.Item>
                     }
                   />
                 ) : <Empty description="微信图库暂无图片" />}
@@ -339,7 +365,7 @@ export function WechatImagePicker({ open, accountId, usage, multiple, title, onC
                             item.id,
                             item.thumb || item.url,
                             item.filename,
-                            () => addStbSelection(item),
+                            () => void pickStbImage(item),
                             Boolean(selectedStb[item.id]),
                             selectedStb[item.id] ? <Tag color="green" style={{ marginTop: 4 }}>已选</Tag> : null,
                           )}

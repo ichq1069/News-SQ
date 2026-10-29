@@ -1,0 +1,25 @@
+<view class="favorites-page {{themeClass}}">
+  <view wx:if="{{favorites.length === 0}}" class="state-block">
+    <view class="state-title">暂无收藏</view>
+    <view class="state-desc">在相册页点击星标即可收藏</view>
+  </view>
+
+  <view wx:else class="album-list">
+    <view
+      wx:for="{{favorites}}"
+      wx:key="bindingId"
+      class="album-row"
+      hover-class="card-hover"
+      hover-stay-time="60"
+      data-item="{{item}}"
+      bindtap="openFavorite"
+    >
+      <view class="album-no">{{item.no}}</view>
+      <view class="album-main">
+        <view class="album-name">{{item.albumName}}</view>
+        <view class="album-meta">{{item.unlocked ? '今日已解锁' : '需解锁'}}</view>
+      </view>
+      <view class="album-action">{{item.unlocked ? '打开' : '解锁'}} ›</view>
+    </view>
+  </view>
+</view>

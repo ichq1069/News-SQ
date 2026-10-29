@@ -1,0 +1,13 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "文章壁纸页",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-navbar": "../../../components/module/navbar/src/navbar",
+    "bee-block-base": "../../../components/blocks/base/src/base",
+    "bee-custom-content": "../../../components/pages/content/src/content",
+    "bee-single-rightspost": "../module/components/rightspost/src/rightspost",
+    "bee-custom-share-image": "../../../components/pages/share-image/src/share-image",
+    "bee-custom-page": "../../../components/pages/page/src/page"
+  }
+}

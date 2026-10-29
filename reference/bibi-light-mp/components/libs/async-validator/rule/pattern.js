@@ -1,0 +1,1 @@
+"use strict";const t=require("../util.js");exports.pattern=(e,s,a,r,n)=>{if(e.pattern)if(e.pattern instanceof RegExp)e.pattern.lastIndex=0,e.pattern.test(s)||r.push(t.format(n.messages.pattern.mismatch,e.fullField,s,e.pattern));else if("string"==typeof e.pattern){new RegExp(e.pattern).test(s)||r.push(t.format(n.messages.pattern.mismatch,e.fullField,s,e.pattern))}};

@@ -1,0 +1,11 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-icon": "../../../module/icon/src/icon",
+    "bee-checkbox": "../../../module/checkbox/src/checkbox",
+    "bee-checkbox-group": "../../../module/checkbox/src/checkbox-group",
+    "bee-radio": "../../../module/radio/src/radio",
+    "bee-radio-group": "../../../module/radio/src/radio-group"
+  }
+}

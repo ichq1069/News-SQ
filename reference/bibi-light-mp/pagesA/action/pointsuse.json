@@ -1,0 +1,14 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "积分卡充值页",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-navbar": "../../components/module/navbar/src/navbar",
+    "bee-input": "../../components/module/input/src/input",
+    "bee-form-item": "../../components/module/form/src/form-item",
+    "bee-button": "../../components/module/button/src/button",
+    "bee-form": "../../components/module/form/src/form",
+    "bee-block-menuclick": "../../components/blocks/menuclick/src/menuclick",
+    "bee-custom-page": "../../components/pages/page/src/page"
+  }
+}

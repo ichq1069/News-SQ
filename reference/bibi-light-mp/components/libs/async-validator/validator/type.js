@@ -1,0 +1,1 @@
+"use strict";const e=require("../rule/index.js"),r=require("../util.js");exports.type=(i,u,t,s,l)=>{const p=i.type,d=[];if(i.required||!i.required&&s.hasOwnProperty(i.field)){if(r.isEmptyValue(u,p)&&!i.required)return t();e.rules.required(i,u,s,d,l,p),r.isEmptyValue(u,p)||e.rules.type(i,u,s,d,l)}t(d)};

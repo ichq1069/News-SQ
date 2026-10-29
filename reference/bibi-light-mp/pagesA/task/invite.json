@@ -1,0 +1,10 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "邀请任务",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-navbar": "../../components/module/navbar/src/navbar",
+    "bee-count-scroll": "../../components/module/count-scroll/src/count-scroll",
+    "bee-custom-page": "../../components/pages/page/src/page"
+  }
+}

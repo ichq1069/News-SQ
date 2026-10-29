@@ -1,44 +1,160 @@
 const { request } = require('../../utils/api')
+const prefetch = require('../../utils/prefetch')
+const theme = require('../../utils/theme')
 const { recordHistory, isFavorite, toggleFavorite } = require('../../utils/library')
 
 const PAGE_SIZE = 30
+const NOTE_PAGE_SIZE = 20
+
+const LIST_KEY = { photos: 'images', videos: 'videos', notes: 'notes' }
+
+const pad2 = (value) => (value < 10 ? `0${value}` : String(value))
+
+// 手记按自然日分组，日期以设备本地时区为准，与 H5 分享页口径一致
+const dayKey = (stamp) => {
+  if (!stamp) return '未知日期'
+  const date = new Date(typeof stamp === 'number' ? stamp : String(stamp))
+  if (Number.isNaN(date.getTime())) {
+    return String(stamp).slice(0, 10) || '未知日期'
+  }
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+}
+
+const durationLabel = (value) => {
+  const total = Math.round(Number(value) || 0)
+  if (!total) return ''
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const seconds = total % 60
+  const ss = pad2(seconds)
+  return hours > 0 ? `${hours}:${pad2(minutes)}:${ss}` : `${minutes}:${ss}`
+}
+
+const ratioOf = (item) => {
+  const width = Number(item.width) || 0
+  const height = Number(item.height) || 0
+  if (width > 0 && height > 0) return `${width} / ${height}`
+  return '4 / 3'
+}
+
+// 瀑布流单列宽度（rpx）：750 - 左右内边距 24*2 - 列间距 8*2，再除以 3 列
+const WATERFALL_COLUMN_WIDTH = 220
+
+const waterfallHeight = (item) => {
+  const width = Number(item.width) || 0
+  const height = Number(item.height) || 0
+  if (!width || !height) return 260
+  return Math.min(440, Math.max(150, Math.round((WATERFALL_COLUMN_WIDTH * height) / width)))
+}
+
+const decorate = (item) => {
+  const record = Object.assign({}, item)
+  record.duration_text = durationLabel(item.duration)
+  record.ratio = ratioOf(item)
+  record.wf_height = waterfallHeight(item)
+  return record
+}
+
+// 依次放入当前最矮的一列，保持三列视觉平衡
+const buildColumns = (list) => {
+  const columns = [[], [], []]
+  const heights = [0, 0, 0]
+  list.forEach((item, filmIndex) => {
+    let index = 0
+    if (heights[1] < heights[index]) index = 1
+    if (heights[2] < heights[index]) index = 2
+    columns[index].push(Object.assign({}, item, { film_index: filmIndex }))
+    heights[index] += (item.wf_height || 260) + 10
+  })
+  return columns
+}
 
 Page({
   data: {
     bindingId: 0,
     albumName: '',
+    tab: 'photos',
+    mode: 'grid',
+    cover: '',
     images: [],
-    left: [],
-    right: [],
-    page: 1,
-    total: 0,
+    videos: [],
+    columns: [[], [], []],
+    notes: [],
+    noteGroups: [],
+    stats: { photos: 0, videos: 0, view_count: 0 },
+    totals: { photos: 0, videos: 0, notes: 0 },
     loading: true,
     loadingMore: false,
     hasMore: false,
     error: '',
-    favorite: false
+    favorite: false,
+    statusBarHeight: 20,
+    filmOpen: false,
+    themeClass: 'theme-light',
+    filmIndex: 0,
+    filmTotal: 0,
+    validUntil: ''
   },
 
   onLoad(query) {
     const bindingId = Number(query.bindingId || 0)
     const albumName = decodeURIComponent(query.name || '')
-    this.setData({ bindingId, albumName })
-    if (albumName) {
-      wx.setNavigationBarTitle({ title: albumName })
-    }
+    const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
+    this._page = { photos: 0, videos: 0, notes: 0 }
+    this._more = { photos: true, videos: true, notes: true }
+    this._scene = String(query.scene || getApp().globalData.entryScene || '')
+    this.setData({
+      bindingId,
+      albumName,
+      statusBarHeight: info.statusBarHeight || 20,
+      validUntil: decodeURIComponent(query.validUntil || '')
+    })
     recordHistory({ bindingId, albumName })
     this.setData({ favorite: isFavorite(bindingId) })
-    this.load(true)
+    const browserUrl = decodeURIComponent(query.browserUrl || '')
+    const ready = this.load('photos', true)
+    if (browserUrl) {
+      this._browserUrl = browserUrl
+      ready.then(
+        () => this.promptBrowser(),
+        () => this.promptBrowser()
+      )
+    }
+  },
+
+  promptBrowser() {
+    const url = this._browserUrl
+    if (!url) return
+    this._browserUrl = ''
+    wx.setClipboardData({
+      data: url,
+      success: () => {
+        wx.showModal({
+          title: '已解锁',
+          content: '相册链接已复制，请粘贴到手机浏览器打开。',
+          showCancel: false,
+          confirmText: '知道了'
+        })
+      },
+      fail: () => {
+        wx.showModal({
+          title: '已解锁',
+          content: '请点击右上角在浏览器中打开。',
+          showCancel: false
+        })
+      }
+    })
   },
 
   onShow() {
+    this.setData({ themeClass: theme.apply(theme.readMode()) === 'dark' ? 'theme-dark' : 'theme-light' })
     if (this.data.bindingId) {
       this.setData({ favorite: isFavorite(this.data.bindingId) })
     }
   },
 
   onPullDownRefresh() {
-    this.load(true).then(
+    this.load(this.data.tab, true).then(
       () => wx.stopPullDownRefresh(),
       () => wx.stopPullDownRefresh()
     )
@@ -46,54 +162,72 @@ Page({
 
   onReachBottom() {
     if (this.data.hasMore && !this.data.loadingMore) {
-      this.load(false)
+      this.load(this.data.tab, false)
     }
   },
 
-  splitColumns(images) {
-    const left = []
-    const right = []
-    images.forEach((item, index) => {
-      if (index % 2 === 0) left.push(item)
-      else right.push(item)
-    })
-    return { left, right }
+  setMode(event) {
+    const mode = String(event.currentTarget.dataset.mode || '')
+    if (!mode || mode === this.data.mode) return
+    const list = this.data[this.data.tab === 'videos' ? 'videos' : 'images'] || []
+    this.setData({ mode, columns: buildColumns(list) })
   },
 
-  load(reset) {
-    const page = reset ? 1 : this.data.page + 1
+  switchTab(event) {
+    const tab = String(event.currentTarget.dataset.tab || '')
+    if (!LIST_KEY[tab] || tab === this.data.tab) return
+    const hasContent = (this.data[LIST_KEY[tab]] || []).length > 0
+    const list = this.data[LIST_KEY[tab]] || []
+    this.setData({
+      tab,
+      error: '',
+      hasMore: !!this._more[tab],
+      filmOpen: false,
+      columns: buildColumns(list)
+    })
+    if (!hasContent) {
+      this.load(tab, true)
+    }
+  },
+
+  groupNotes(notes) {
+    const groups = []
+    let current = null
+    notes.forEach((note) => {
+      const day = dayKey(note.captured_at || note.created_at)
+      if (!current || current.day !== day) {
+        current = { day, items: [] }
+        groups.push(current)
+      }
+      current.items.push(note)
+    })
+    return groups
+  },
+
+  load(tab, reset) {
+    const key = LIST_KEY[tab] || 'images'
+    const page = reset ? 1 : (this._page[key] || 0) + 1
+    const pageSize = tab === 'notes' ? NOTE_PAGE_SIZE : PAGE_SIZE
+    const params = { page, page_size: pageSize }
+    if (this._scene) params.scene = this._scene
+    if (tab === 'videos') params.type = 'video'
+    if (tab === 'photos') params.type = 'image'
     this.setData(reset ? { loading: true, error: '' } : { loadingMore: true, error: '' })
-    return getApp()
+    const path = tab === 'notes' ? `/albums/${this.data.bindingId}/notes` : `/albums/${this.data.bindingId}/images`
+    const prefetched = tab === 'photos' && reset
+      ? prefetch.takeAlbumFirstPage(this.data.bindingId, this._scene)
+      : null
+    const pending = prefetched || getApp()
       .whenReady()
       .then((loginResult) => {
         if (!loginResult) {
           throw new Error(getApp().globalData.loginError || '登录失败')
         }
-        return request(`/albums/${this.data.bindingId}/images`, {
-          data: { page, page_size: PAGE_SIZE }
-        })
+        return request(path, { data: params })
       })
+    return pending
       .then((data) => {
-        const images = reset
-          ? data.items || []
-          : this.data.images.concat(data.items || [])
-        const columns = this.splitColumns(images)
-        const total = Number(data.total || images.length)
-        this.setData({
-          images,
-          left: columns.left,
-          right: columns.right,
-          total,
-          page,
-          hasMore: images.length < total && (data.items || []).length > 0,
-          loading: false,
-          loadingMore: false
-        })
-        if (data.album_name && data.album_name !== this.data.albumName) {
-          this.setData({ albumName: data.album_name })
-          wx.setNavigationBarTitle({ title: data.album_name })
-          recordHistory({ bindingId: this.data.bindingId, albumName: data.album_name })
-        }
+        this.applyList(tab, reset, data)
       })
       .catch((error) => {
         this.setData({
@@ -104,11 +238,110 @@ Page({
       })
   },
 
+  applyList(tab, reset, data) {
+    const key = LIST_KEY[tab] || 'images'
+    const page = reset ? 1 : (this._page[key] || 0) + 1
+    const items = (data.items || []).map(decorate)
+    const list = reset ? items : this.data[key].concat(items)
+    const total = Number(data.total || list.length)
+    this._page[key] = page
+    this._more[key] = list.length < total && items.length > 0
+    const patch = {
+      [key]: list,
+      loading: false,
+      loadingMore: false,
+      hasMore: !!this._more[this.data.tab]
+    }
+    if (tab === 'videos') patch.filmTotal = list.length
+    patch.totals = { ...this.data.totals, [tab]: total }
+    if (tab === 'photos' && data.stats) {
+      patch.stats = {
+        photos: Number(data.stats.photos || 0),
+        videos: Number(data.stats.videos || 0),
+        view_count: Number(data.stats.view_count || 0)
+      }
+    }
+    if (tab === 'photos' && !this.data.cover && list.length) {
+      patch.cover = list[0].thumb || list[0].url || ''
+      patch.albumName = this.data.albumName || '相册'
+    }
+    if (tab === 'notes') {
+      patch.noteGroups = this.groupNotes(list)
+    }
+    if ((tab === 'photos' || tab === 'videos') && this.data.tab === tab) {
+      patch.columns = buildColumns(list)
+    }
+    this.setData(patch)
+    if (data.album_name && data.album_name !== this.data.albumName) {
+      this.setData({ albumName: data.album_name })
+      recordHistory({ bindingId: this.data.bindingId, albumName: data.album_name })
+    }
+  },
+
   preview(event) {
     const url = event.currentTarget.dataset.url
     const urls = this.data.images.map((item) => item.url).filter(Boolean)
-    if (!urls.length) return
+    if (!url || !urls.length) return
     wx.previewImage({ current: url, urls })
+  },
+
+  openFilm(event) {
+    const index = Number(event.currentTarget.dataset.index || 0)
+    if (!this.data.videos.length) return
+    this.setData({ filmOpen: true, filmIndex: index, filmTotal: this.data.videos.length })
+  },
+
+  closeFilm() {
+    this.setData({ filmOpen: false })
+  },
+
+  onFilmChange(event) {
+    const index = Number(event.detail.current || 0)
+    this.setData({ filmIndex: index })
+    if (index >= this.data.videos.length - 2 && this._more.videos) {
+      this.load('videos', false)
+    }
+  },
+
+  previewVideo(event) {
+    const url = event.currentTarget.dataset.url
+    if (!url) return
+    const current = Math.max(
+      0,
+      this.data.videos.findIndex((item) => item.url === url)
+    )
+    this.openFilm({ currentTarget: { dataset: { index: current } } })
+  },
+
+  previewClip(url) {
+    wx.setClipboardData({
+      data: url,
+      success: () => wx.showToast({ title: '视频链接已复制', icon: 'none' })
+    })
+  },
+
+  previewNote(event) {
+    const url = event.currentTarget.dataset.url
+    const kind = event.currentTarget.dataset.kind
+    if (!url) return
+    if (kind === 'video') {
+      const index = this.data.videos.findIndex((item) => item.url === url)
+      if (index >= 0) {
+        this.openFilm({ currentTarget: { dataset: { index } } })
+        return
+      }
+      if (typeof wx.previewMedia === 'function') {
+        wx.previewMedia({ current: 0, sources: [{ url, type: 'video' }] })
+        return
+      }
+      this.previewClip(url)
+      return
+    }
+    const urls = this.data.notes
+      .filter((item) => item.media_type !== 'video')
+      .map((item) => item.url)
+      .filter(Boolean)
+    wx.previewImage({ current: url, urls: urls.length ? urls : [url] })
   },
 
   toggleFavorite() {
@@ -120,9 +353,25 @@ Page({
     wx.showToast({ title: favorite ? '已收藏' : '已取消收藏', icon: 'none' })
   },
 
-  goUnlock() {
+  goBack() {
+    const pages = getCurrentPages()
+    if (pages.length > 1) {
+      wx.navigateBack()
+      return
+    }
+    wx.switchTab({ url: '/pages/index/index' })
+  },
+
+  goUpload() {
     wx.navigateTo({
-      url: `/pages/unlock/unlock?bindingId=${this.data.bindingId}&name=${encodeURIComponent(this.data.albumName || '')}`
+      url: `/pages/upload/upload?bindingId=${this.data.bindingId}&name=${encodeURIComponent(this.data.albumName || '')}`
+    })
+  },
+
+  goUnlock() {
+    const sceneQuery = this._scene ? `&scene=${encodeURIComponent(this._scene)}` : ''
+    wx.navigateTo({
+      url: `/pages/unlock/unlock?bindingId=${this.data.bindingId}&name=${encodeURIComponent(this.data.albumName || '')}${sceneQuery}`
     })
   },
 

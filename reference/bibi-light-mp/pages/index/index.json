@@ -1,0 +1,15 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "首页",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-icon": "../../components/module/icon/src/icon",
+    "bee-tabbar-item": "../../components/module/tabbar/src/tabbar-item",
+    "bee-tabbar": "../../components/module/tabbar/src/tabbar",
+    "bee-custom-pc-footer": "../../components/pages/pc-footer/src/pc-footer",
+    "bee-custom-page-one": "../../components/pages/page-one/src/page-one",
+    "bee-custom-content-one": "../../components/pages/content-one/src/content-one",
+    "bee-custom-share-image": "../../components/pages/share-image/src/share-image",
+    "bee-custom-page": "../../components/pages/page/src/page"
+  }
+}

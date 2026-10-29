@@ -1,0 +1,8 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "登录页",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-custom-common-auth": "../../components/pages/common-auth/src/common-auth"
+  }
+}

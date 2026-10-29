@@ -1,0 +1,1 @@
+<view class="{{['data-v-6e0ebfdf', i, j]}}" style="{{k}}" catchtap="{{l}}"><view wx:if="{{a}}" class="{{['data-v-6e0ebfdf', b]}}"><slot name="left"/></view><view class="{{['data-v-6e0ebfdf', c, d]}}" style="{{e}}" catchtap="{{f}}"></view><view wx:if="{{g}}" class="{{['data-v-6e0ebfdf', h]}}"><slot/></view></view>

@@ -6,6 +6,7 @@ import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -69,6 +70,21 @@ interface ApiService {
 
     @POST("api/notes/assets/batch-delete")
     suspend fun batchDeleteAssets(@Body body: BatchDeleteAssetsRequest): BatchDeleteAssetsResponse
+
+    @POST("api/notes/assets/batch-private")
+    suspend fun batchSetAssetsPrivate(@Body body: BatchPrivateAssetsRequest): BatchPrivateAssetsResponse
+
+    @GET("api/wechat/stats/overview")
+    suspend fun wechatStatsOverview(
+        @Query("days") days: Int = 7,
+        @Query("refresh") refresh: Int = 0,
+    ): WechatStatsOverview
+
+    @GET("api/wechat/album-bindings/stats/by-album")
+    suspend fun wechatAlbumStats(
+        @Query("date_from") dateFrom: String = "",
+        @Query("date_to") dateTo: String = "",
+    ): AlbumStatsResponse
 
     @POST("api/notes/assets/{assetId}/resolve-source")
     suspend fun resolveAssetSource(
@@ -137,6 +153,63 @@ interface ApiService {
 
     @DELETE("api/wechat/drafts/{draftId}")
     suspend fun deleteWechatDraft(@Path("draftId") draftId: Long): StatusResponse
+
+    @GET("api/wechat/drafts/{draftId}")
+    suspend fun wechatDraft(@Path("draftId") draftId: Long): WechatDraft
+
+    @POST("api/wechat/drafts")
+    suspend fun createWechatDraftBlank(@Body body: WechatDraftPayload): WechatDraft
+
+    @PUT("api/wechat/drafts/{draftId}")
+    suspend fun updateWechatDraft(
+        @Path("draftId") draftId: Long,
+        @Body body: WechatDraftPayload,
+    ): WechatDraft
+
+    @POST("api/wechat/drafts/{draftId}/preview")
+    suspend fun previewWechatDraft(
+        @Path("draftId") draftId: Long,
+        @Body body: PreviewWechatDraftRequest,
+    ): StatusResponse
+
+    @POST("api/wechat/drafts/{draftId}/publish")
+    suspend fun publishWechatDraft(@Path("draftId") draftId: Long): WechatPublishResponse
+
+    @GET("api/wechat/materials")
+    suspend fun wechatMaterials(
+        @Query("account_id") accountId: Long? = null,
+        @Query("media_type") mediaType: String = "image",
+        @Query("page") page: Int = 1,
+        @Query("page_size") pageSize: Int = 40,
+    ): WechatMaterialPage
+
+    @GET("api/wechat/image-sources/platform-images")
+    suspend fun wechatPlatformImages(
+        @Query("platform") platform: String = "",
+        @Query("keyword") keyword: String = "",
+        @Query("page") page: Int = 1,
+        @Query("page_size") pageSize: Int = 40,
+    ): WechatPlatformImagePage
+
+    @GET("api/wechat/image-sources/stb-albums")
+    suspend fun wechatStbAlbums(): WechatImageSourceAlbums
+
+    @GET("api/wechat/image-sources/stb-images")
+    suspend fun wechatStbImages(
+        @Query("album_id") albumId: String = "",
+        @Query("page") page: Int = 1,
+        @Query("page_size") pageSize: Int = 40,
+    ): WechatStbImagePage
+
+    @POST("api/wechat/materials/from-url")
+    suspend fun wechatMaterialFromUrl(
+        @Body body: WechatMaterialFromUrlRequest,
+    ): WechatMaterialResponse
+
+    @POST("api/wechat/materials/from-asset")
+    suspend fun wechatMaterialFromAsset(
+        @Body body: WechatMaterialFromAssetRequest,
+    ): WechatMaterialResponse
 
     @GET("api/platforms/{platform}/jobs")
     suspend fun jobs(

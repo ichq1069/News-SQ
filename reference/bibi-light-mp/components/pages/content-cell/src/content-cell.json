@@ -1,0 +1,9 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-icon": "../../../module/icon/src/icon",
+    "bee-custom-content-one": "../../content-one/src/content-one",
+    "bee-blog-card": "../../../module/blog-card/src/blog-card"
+  }
+}

@@ -107,6 +107,7 @@ import type {
   WechatMiniPageConfig,
   WechatMiniPageDoc,
   WechatMiniPageVersion,
+  WechatMiniGrowthConfig,
   WechatMiniAd,
   WechatUsersResponse,
   WechatAlbumBinding,
@@ -1043,7 +1044,7 @@ export async function runAutoTask(taskId: number): Promise<AutoTaskRunResult> {
 
 export async function pushNotesToStb(payload: {
   note_ids?: number[];
-  images?: { note_id: number; urls: string[] }[];
+  images?: { note_id: number; urls: string[]; asset_ids?: number[] }[];
   album_name?: string;
   album_id?: string;
 }): Promise<{ pushed: number; skipped: number; failed: number; album_id: string; notes_count: number }> {
@@ -2037,7 +2038,12 @@ export async function fetchWechatMiniPageAccess(
 export async function saveWechatMiniPageAccess(
   accountId: number,
   pageKey: string,
-  payload: { mode: "public" | "login" | "grant"; user_ids: number[] }
+  payload: {
+    mode: "public" | "login" | "grant" | "key" | "group" | "group_key";
+    user_ids?: number[] | null;
+    group_ids?: number[] | null;
+    access_code?: string;
+  }
 ): Promise<WechatMiniPageDoc> {
   const response = await http.put<WechatMiniPageDoc>(
     `/wechat/accounts/${accountId}/miniprogram/pages/${pageKey}/access`,
@@ -2180,7 +2186,8 @@ export async function createWechatDraft(payload: {
 
 export async function createWechatDraftFromNotes(payload: {
   account_id: number;
-  note_ids: number[];
+  note_ids?: number[];
+  asset_ids?: number[];
   article_type: string;
   limit?: number;
 }): Promise<WechatDraft> {
@@ -2318,6 +2325,8 @@ export async function createWechatQrcode(payload: {
   subscribe_reply?: string;
   scan_reply?: string;
   binding_id?: number;
+  action_type?: string;
+  action_config?: Record<string, unknown>;
 }): Promise<WechatQrcode> {
   const response = await http.post<WechatQrcode>("/wechat/qrcodes", payload);
   return response.data;
@@ -2328,6 +2337,8 @@ export async function updateWechatQrcode(qrcodeId: number, payload: Partial<{
   subscribe_reply: string;
   scan_reply: string;
   binding_id: number;
+  action_type: string;
+  action_config: Record<string, unknown>;
   enabled: boolean;
 }>): Promise<WechatQrcode> {
   const response = await http.put<WechatQrcode>(`/wechat/qrcodes/${qrcodeId}`, payload);
@@ -2555,6 +2566,32 @@ export async function replyWechatMessage(messageId: number, content: string): Pr
   return response.data;
 }
 
+export type WechatMiniReviewer = {
+  id: number;
+  uid?: string;
+  channel?: string;
+  nickname: string;
+  avatar_url: string;
+  is_reviewer: boolean;
+  login_count: number;
+  last_login_at: string | null;
+};
+
+export async function fetchWechatMiniReviewers(): Promise<{ items: WechatMiniReviewer[] }> {
+  const response = await http.get<{ items: WechatMiniReviewer[] }>("/wechat/mini-reviewers");
+  return response.data;
+}
+
+export async function updateWechatMiniReviewer(userId: number, isReviewer: boolean): Promise<{ id: number; is_reviewer: boolean }> {
+  const response = await http.put<{ id: number; is_reviewer: boolean }>(`/wechat/mini-reviewers/${userId}`, { is_reviewer: isReviewer });
+  return response.data;
+}
+
+export async function fetchWechatAlbumScenes(): Promise<{ items: { value: string; label: string }[] }> {
+  const response = await http.get<{ items: { value: string; label: string }[] }>("/wechat/album-binding-scenes");
+  return response.data;
+}
+
 export async function fetchWechatAlbumBindings(params: { account_id?: number; enabled?: boolean } = {}): Promise<{ items: WechatAlbumBinding[] }> {
   const response = await http.get<{ items: WechatAlbumBinding[] }>("/wechat/album-bindings", { params });
   return response.data;
@@ -2630,5 +2667,148 @@ export async function updateWechatMiniAd(adId: number, payload: {
 
 export async function deleteWechatMiniAd(adId: number): Promise<WechatMiniAd> {
   const response = await http.delete<WechatMiniAd>(`/wechat/mini/ads/${adId}`);
+  return response.data;
+}
+
+
+export async function fetchWechatMiniGroups(accountId: number, keyword = "") {
+  const response = await http.get<{ items: import("../types").WechatMiniGroup[] }>(
+    `/wechat/accounts/${accountId}/miniprogram/groups`,
+    { params: { keyword } }
+  );
+  return response.data;
+}
+
+export async function createWechatMiniGroup(accountId: number, payload: { name: string; remark?: string }) {
+  const response = await http.post<import("../types").WechatMiniGroup>(
+    `/wechat/accounts/${accountId}/miniprogram/groups`,
+    payload
+  );
+  return response.data;
+}
+
+export async function deleteWechatMiniGroup(accountId: number, groupId: number) {
+  await http.delete(`/wechat/accounts/${accountId}/miniprogram/groups/${groupId}`);
+}
+
+export async function fetchWechatMiniGroupMembers(accountId: number, groupId: number) {
+  const response = await http.get<{ items: import("../types").WechatMiniGroupMember[] }>(
+    `/wechat/accounts/${accountId}/miniprogram/groups/${groupId}/members`
+  );
+  return response.data;
+}
+
+export async function addWechatMiniGroupMembers(accountId: number, groupId: number, userIds: number[]) {
+  const response = await http.post<{ added: number }>(
+    `/wechat/accounts/${accountId}/miniprogram/groups/${groupId}/members`,
+    { user_ids: userIds }
+  );
+  return response.data;
+}
+
+export async function removeWechatMiniGroupMember(accountId: number, groupId: number, memberId: number) {
+  await http.delete(`/wechat/accounts/${accountId}/miniprogram/groups/${groupId}/members/${memberId}`);
+}
+
+export async function fetchWechatMiniGroupCodes(accountId: number, groupId = 0) {
+  const response = await http.get<{ items: import("../types").WechatMiniGroupCode[] }>(
+    `/wechat/accounts/${accountId}/miniprogram/group-codes`,
+    { params: { group_id: groupId } }
+  );
+  return response.data;
+}
+
+export async function createWechatMiniGroupCode(
+  accountId: number,
+  groupId: number,
+  payload: { max_uses: number; expires_days: number }
+) {
+  const response = await http.post<import("../types").WechatMiniGroupCode>(
+    `/wechat/accounts/${accountId}/miniprogram/groups/${groupId}/codes`,
+    payload
+  );
+  return response.data;
+}
+
+export async function fetchWechatMiniPoints(
+  accountId: number,
+  params: { keyword?: string; page?: number; page_size?: number } = {}
+) {
+  const response = await http.get<{
+    total: number;
+    page: number;
+    page_size: number;
+    items: import("../types").WechatMiniPointUser[];
+  }>(`/wechat/accounts/${accountId}/miniprogram/points`, { params });
+  return response.data;
+}
+
+export async function adjustWechatMiniPoints(accountId: number, userId: number, payload: { delta: number; reason: string }) {
+  const response = await http.post<import("../types").WechatMiniPointState>(
+    `/wechat/accounts/${accountId}/miniprogram/points/${userId}/adjust`,
+    payload
+  );
+  return response.data;
+}
+
+export async function fetchWechatMiniAccountUsers(
+  accountId: number,
+  params: { keyword?: string; page?: number; page_size?: number } = {}
+) {
+  const response = await http.get<{
+    total: number;
+    page: number;
+    page_size: number;
+    items: import("../types").WechatMiniUserRow[];
+  }>(`/wechat/accounts/${accountId}/miniprogram/users`, { params });
+  return response.data;
+}
+
+export async function fetchWechatMiniGrowthConfig(accountId: number): Promise<WechatMiniGrowthConfig> {
+  const response = await http.get<WechatMiniGrowthConfig>(`/wechat/accounts/${accountId}/miniprogram/growth-config`);
+  return response.data;
+}
+
+export async function saveWechatMiniGrowthConfig(
+  accountId: number,
+  payload: Partial<WechatMiniGrowthConfig>
+): Promise<WechatMiniGrowthConfig> {
+  const response = await http.put<WechatMiniGrowthConfig>(
+    `/wechat/accounts/${accountId}/miniprogram/growth-config`,
+    payload
+  );
+  return response.data;
+}
+
+export async function fetchWechatMiniUserDetail(accountId: number, userId: number) {
+  const response = await http.get<import("../types").WechatMiniUserDetail>(
+    `/wechat/accounts/${accountId}/miniprogram/users/${userId}`
+  );
+  return response.data;
+}
+
+export async function fetchWechatMiniCheckins(
+  accountId: number,
+  params: { keyword?: string; page?: number; page_size?: number } = {}
+) {
+  const response = await http.get<{
+    total: number;
+    page: number;
+    page_size: number;
+    items: import("../types").WechatMiniCheckinRow[];
+  }>(`/wechat/accounts/${accountId}/miniprogram/checkins`, { params });
+  return response.data;
+}
+
+export async function fetchWechatMiniPointLogs(
+  accountId: number,
+  params: { keyword?: string; page?: number; page_size?: number } = {}
+) {
+  const response = await http.get<{
+    total: number;
+    page: number;
+    page_size: number;
+    items: import("../types").WechatMiniPointLogRow[];
+  }>(`/wechat/accounts/${accountId}/miniprogram/point-logs`, { params });
   return response.data;
 }

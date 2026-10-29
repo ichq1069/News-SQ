@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import re
 from copy import deepcopy
@@ -14,12 +16,13 @@ from backend.app.models import (
     WechatMiniPageGrant,
     WechatMiniPageVersion,
     WechatMiniUser,
+    WechatMiniUserGroupMember,
 )
 from backend.app.services.wechat import mini as mini_service
 
 PAGE_KEY_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,30}$")
 RESERVED_PAGE_KEYS: set[str] = set()
-ACCESS_MODES = ("public", "login", "grant")
+ACCESS_MODES = ("public", "login", "grant", "key", "group", "group_key")
 MAX_PAGES_PER_ACCOUNT = 20
 COMPONENT_TYPES = {
     "banner",
@@ -32,18 +35,29 @@ COMPONENT_TYPES = {
     "divider",
     "spacer",
     "video",
+    "ad",
     "rich_text",
     "subscribe",
+    "services",
+    "card",
+    "nav",
+    "search",
+    "profile",
+    "tabs",
+    "columns",
 }
+CONTAINER_TYPES = {"tabs", "columns"}
+MAX_TABS = 6
+MAX_PANES = 4
 MAX_COMPONENTS = 80
 MAX_CONFIG_BYTES = 512 * 1024
 
 DEFAULT_THEME = {
-    "background": "#111111",
-    "card": "#1c1c1e",
-    "text": "#f5f5f5",
-    "muted": "#8e8e93",
-    "primary": "#ff2d55",
+    "background": "#f8f8f8",
+    "card": "#ffffff",
+    "text": "#141414",
+    "muted": "#9c9c9c",
+    "primary": "#1878f3",
 }
 
 DEFAULT_CONFIG: dict[str, Any] = {
@@ -61,7 +75,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
 
 def default_config(page_key: str = "home") -> dict[str, Any]:
     config = deepcopy(DEFAULT_CONFIG)
-    if page_key != "home":
+    if page_key == "mine":
+        config["title"] = "我的"
+        config["components"] = []
+    elif page_key != "home":
         config["title"] = "页面"
         config["components"] = []
     return config
@@ -76,6 +93,84 @@ def _page_key(page_key: str) -> str:
     if not PAGE_KEY_PATTERN.match(key) or key in RESERVED_PAGE_KEYS:
         _fail("页面标识只能使用 2-31 位小写字母、数字和下划线，且以字母开头")
     return key
+
+
+def _validate_components(
+    components: list[Any],
+    depth: int,
+    counter: list[int],
+) -> list[dict[str, Any]]:
+    if not isinstance(components, list):
+        _fail("页面组件必须为数组")
+    clean_components: list[dict[str, Any]] = []
+    for index, item in enumerate(components):
+        if not isinstance(item, dict):
+            _fail("组件格式错误")
+        component_type = str(item.get("type") or "").strip()
+        if component_type not in COMPONENT_TYPES:
+            _fail(f"不支持的组件类型: {component_type or '空'}")
+        if component_type in CONTAINER_TYPES and depth > 0:
+            _fail("容器组件不能嵌套使用")
+        counter[0] += 1
+        if counter[0] > MAX_COMPONENTS:
+            _fail(f"页面组件不能超过 {MAX_COMPONENTS} 个")
+        raw_props = item.get("props")
+        if raw_props is None:
+            raw_props = {}
+        if not isinstance(raw_props, dict):
+            _fail("组件属性格式错误")
+        props = dict(raw_props)
+        if component_type == "tabs":
+            tabs = raw_props.get("tabs")
+            if not isinstance(tabs, list) or not 1 <= len(tabs) <= MAX_TABS:
+                _fail(f"标签页需要 1-{MAX_TABS} 个标签")
+            clean_tabs = []
+            for tab_index, tab in enumerate(tabs):
+                if not isinstance(tab, dict):
+                    _fail("标签页配置格式错误")
+                label = str(tab.get("label") or "").strip()[:16] or f"标签{tab_index + 1}"
+                tab_components = tab.get("components")
+                if tab_components is None:
+                    tab_components = []
+                clean_tabs.append(
+                    {
+                        "label": label,
+                        "components": _validate_components(
+                            tab_components, depth=depth + 1, counter=counter
+                        ),
+                    }
+                )
+            props["tabs"] = clean_tabs
+        if component_type == "columns":
+            panes = raw_props.get("panes")
+            if not isinstance(panes, list) or not 2 <= len(panes) <= MAX_PANES:
+                _fail(f"分栏需要 2-{MAX_PANES} 栏")
+            clean_panes = []
+            for pane_index, pane in enumerate(panes):
+                if not isinstance(pane, dict):
+                    _fail("分栏配置格式错误")
+                try:
+                    width = float(pane.get("width", 100 / len(panes)))
+                except (TypeError, ValueError):
+                    width = 100 / len(panes)
+                width = max(15.0, min(85.0, width))
+                pane_components = pane.get("components")
+                if pane_components is None:
+                    pane_components = []
+                clean_panes.append(
+                    {
+                        "width": round(width, 2),
+                        "components": _validate_components(
+                            pane_components, depth=depth + 1, counter=counter
+                        ),
+                    }
+                )
+            props["panes"] = clean_panes
+        component_id = str(item.get("id") or f"block-{index + 1}")[:64]
+        clean_components.append(
+            {"id": component_id, "type": component_type, "props": props}
+        )
+    return clean_components
 
 
 def validate_config(config: Any) -> dict[str, Any]:
@@ -97,23 +192,22 @@ def validate_config(config: Any) -> dict[str, Any]:
         _fail("页面组件必须为数组")
     if len(components) > MAX_COMPONENTS:
         _fail(f"页面组件不能超过 {MAX_COMPONENTS} 个")
-    clean_components = []
-    for index, item in enumerate(components):
-        if not isinstance(item, dict):
-            _fail("组件格式错误")
-        component_type = str(item.get("type") or "").strip()
-        if component_type not in COMPONENT_TYPES:
-            _fail(f"不支持的组件类型: {component_type or '空'}")
-        props = item.get("props")
-        if props is None:
-            props = {}
-        if not isinstance(props, dict):
-            _fail("组件属性格式错误")
-        component_id = str(item.get("id") or f"block-{index + 1}")[:64]
-        clean_components.append(
-            {"id": component_id, "type": component_type, "props": props}
-        )
-    clean = {"title": title, "theme": clean_theme, "components": clean_components}
+    counter = [0]
+    clean_components = _validate_components(components, depth=0, counter=counter)
+    clean: dict[str, Any] = {"title": title, "theme": clean_theme, "components": clean_components}
+    sections = config.get("sections")
+    if sections is not None:
+        if not isinstance(sections, dict):
+            _fail("区块配置格式错误")
+        clean_sections = {}
+        for key, value in sections.items():
+            if not isinstance(key, str) or len(key) > 32:
+                _fail("区块字段名过长")
+            clean_sections[key] = bool(value)
+        clean["sections"] = clean_sections
+    is_home = config.get("is_home")
+    if is_home is not None:
+        clean["is_home"] = bool(is_home)
     try:
         encoded = json.dumps(clean, ensure_ascii=False).encode("utf-8")
     except (TypeError, ValueError) as exc:
@@ -171,6 +265,8 @@ def serialize_page(page: WechatMiniPage) -> dict[str, Any]:
         "published_config": published,
         "published_version": page.published_version,
         "access_mode": page.access_mode or "public",
+        "has_access_code": bool(page.access_code_hash),
+        "access_groups": list(page.access_groups or []),
         "draft_updated_at": page.draft_updated_at,
         "published_at": page.published_at,
         "created_at": page.created_at,
@@ -296,29 +392,53 @@ def access_state(
     session: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     key = _page_key(page_key)
+    if key == "mine":
+        return {"allowed": True, "mode": "public", "reason": ""}
     page = _get(db, account_id, key)
     mode = (page.access_mode if page is not None else "public") or "public"
     if mode not in ACCESS_MODES:
         mode = "public"
     user_id = int(session.get("uid") or 0) if session else 0
-    allowed = mode == "public"
-    if mode == "login":
-        allowed = bool(user_id)
-    elif mode == "grant":
-        allowed = bool(user_id) and (
+    groups = set(page.access_groups or []) if page is not None else set()
+    in_group = False
+    if user_id and groups:
+        in_group = (
             db.scalar(
-                select(WechatMiniPageGrant.id).where(
-                    WechatMiniPageGrant.account_id == account_id,
-                    WechatMiniPageGrant.page_key == key,
-                    WechatMiniPageGrant.user_id == user_id,
+                select(WechatMiniUserGroupMember.id).where(
+                    WechatMiniUserGroupMember.user_id == user_id,
+                    WechatMiniUserGroupMember.group_id.in_(groups),
                 )
             )
             is not None
         )
+    granted = bool(user_id) and (
+        db.scalar(
+            select(WechatMiniPageGrant.id).where(
+                WechatMiniPageGrant.account_id == account_id,
+                WechatMiniPageGrant.page_key == key,
+                WechatMiniPageGrant.user_id == user_id,
+            )
+        )
+        is not None
+    )
+    allowed = mode == "public"
+    if mode == "login":
+        allowed = bool(user_id)
+    elif mode == "grant":
+        allowed = granted
+    elif mode == "key":
+        allowed = granted
+    elif mode == "group":
+        allowed = in_group
+    elif mode == "group_key":
+        allowed = in_group or granted
     reason = {
         "public": "",
         "login": "登录后即可访问该页面",
         "grant": "该页面需要授权访问",
+        "key": "请输入访问密钥",
+        "group": "该页面仅限指定用户组访问",
+        "group_key": "请输入访问密钥或加入指定用户组",
     }.get(mode, "")
     return {"allowed": allowed, "mode": mode, "reason": reason}
 
@@ -366,6 +486,8 @@ def list_access(
             {
                 "id": row.id,
                 "subject": (row.unionid_hash or row.mini_openid_hash)[:10],
+                "nickname": row.nickname or "",
+                "avatar_url": row.avatar_url or "",
                 "unionid_bound": bool(row.unionid_hash),
                 "login_count": row.login_count,
                 "last_login_at": row.last_login_at.isoformat() if row.last_login_at else None,
@@ -382,25 +504,48 @@ def set_access(
     page_key: str,
     mode: str,
     user_ids: Optional[list[int]] = None,
+    access_code: Optional[str] = None,
+    group_ids: Optional[list[int]] = None,
 ) -> dict[str, Any]:
     if mode not in ACCESS_MODES:
         _fail("不支持的访问模式")
     page = ensure_page(db, account_id, page_key)
+    code = (access_code or "").strip()
+    if code:
+        page.access_code_hash = _hash_access_code(code)
+    if mode in ("key", "group_key") and not page.access_code_hash:
+        _fail("请设置访问密钥")
+    if group_ids is not None:
+        page.access_groups = sorted({int(value) for value in group_ids if int(value) > 0})
+    if mode == "group" and not (page.access_groups or []):
+        _fail("请选择可访问的用户组")
     page.access_mode = mode
     page.updated_at = shanghai_now()
-    db.execute(
-        delete(WechatMiniPageGrant).where(
-            WechatMiniPageGrant.account_id == account_id,
-            WechatMiniPageGrant.page_key == page.page_key,
-        )
-    )
-    if mode == "grant" and user_ids:
+    # 仅在显式提交授权名单时同步，切换模式时保留历史授权记录
+    if mode == "grant" and user_ids is not None:
         valid_ids = set(
             db.scalars(
                 select(WechatMiniUser.id).where(WechatMiniUser.id.in_(set(user_ids)))
             ).all()
         )
-        for user_id in sorted(valid_ids):
+        existing = set(
+            db.scalars(
+                select(WechatMiniPageGrant.user_id).where(
+                    WechatMiniPageGrant.account_id == account_id,
+                    WechatMiniPageGrant.page_key == page.page_key,
+                )
+            ).all()
+        )
+        stale = existing - valid_ids
+        if stale:
+            db.execute(
+                delete(WechatMiniPageGrant).where(
+                    WechatMiniPageGrant.account_id == account_id,
+                    WechatMiniPageGrant.page_key == page.page_key,
+                    WechatMiniPageGrant.user_id.in_(stale),
+                )
+            )
+        for user_id in sorted(valid_ids - existing):
             db.add(
                 WechatMiniPageGrant(
                     account_id=account_id,
@@ -411,6 +556,56 @@ def set_access(
     db.commit()
     db.refresh(page)
     return serialize_page(page)
+
+
+def _hash_access_code(code: str) -> str:
+    return hashlib.sha256(("mini-page:" + code).encode("utf-8")).hexdigest()
+
+
+def unlock_with_code(
+    db: Session,
+    account_id: int,
+    page_key: str,
+    code: str,
+    session: Optional[dict[str, Any]],
+) -> dict[str, Any]:
+    key = _page_key(page_key)
+    page = _get(db, account_id, key)
+    if page is None or (page.access_mode or "public") not in ("key", "group_key") or not page.access_code_hash:
+        _fail("该页面未开启密钥访问")
+    user_id = int(session.get("uid") or 0) if session else 0
+    if not user_id:
+        _fail("请先登录后再输入密钥")
+    if not hmac.compare_digest(page.access_code_hash, _hash_access_code((code or "").strip())):
+        _fail("访问密钥不正确")
+    exists = db.scalar(
+        select(WechatMiniPageGrant.id).where(
+            WechatMiniPageGrant.account_id == account_id,
+            WechatMiniPageGrant.page_key == key,
+            WechatMiniPageGrant.user_id == user_id,
+        )
+    )
+    if exists is None:
+        db.add(WechatMiniPageGrant(account_id=account_id, page_key=key, user_id=user_id))
+        db.commit()
+    return {"allowed": True, "mode": "key", "reason": ""}
+
+
+def published_version(
+    db: Session,
+    app_id: str = "",
+    page_key: str = "home",
+) -> dict[str, Any]:
+    try:
+        key = _page_key(page_key)
+    except ValueError:
+        key = "home"
+    account = mini_service.resolve_account(db, app_id)
+    if account is None:
+        return {"page_key": key, "version": 0}
+    page = _get(db, account.id, key)
+    version = int(page.published_version or 0) if page and page.published_config else 0
+    return {"page_key": key, "version": version}
 
 
 def public_config(

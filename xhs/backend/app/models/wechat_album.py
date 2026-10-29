@@ -34,6 +34,16 @@ class WechatAlbumBinding(Base):
     session_ttl_seconds: Mapped[int] = mapped_column(Integer, default=7200)
     in_wechat_browsing: Mapped[bool] = mapped_column(Boolean, default=True)
     unlock_open_mode: Mapped[str] = mapped_column(String(16), default="miniapp")
+    searchable: Mapped[bool] = mapped_column(Boolean, default=True)
+    search_visible: Mapped[bool] = mapped_column(Boolean, default=True)
+    # single：仅本公众号生效；all：所有公众号与服务号通用
+    account_scope: Mapped[str] = mapped_column(String(16), default="single")
+    # 允许进入的微信场景值，逗号分隔；空串表示全部场景；link 表示专属链接
+    entry_scenes: Mapped[str] = mapped_column(String(255), default="")
+    # 公众号关键词回复是否改为发送小程序卡片
+    miniapp_reply: Mapped[bool] = mapped_column(Boolean, default=False)
+    reply_thumb_media_id: Mapped[str] = mapped_column(String(128), default="")
+    group_ids: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     code_max_attempts: Mapped[int] = mapped_column(Integer, default=5)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)

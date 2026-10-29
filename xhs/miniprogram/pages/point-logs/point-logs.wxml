@@ -1,0 +1,49 @@
+<view class="page">
+  <view wx:if="{{loading}}" class="loading-block">
+    <view class="loading-spinner"></view>
+    <view>加载中</view>
+  </view>
+
+  <view wx:elif="{{error}}" class="state-block">
+    <view class="state-icon">!</view>
+    <view class="state-title">积分记录加载失败</view>
+    <view class="state-desc">{{error}}</view>
+    <button class="btn-primary" bindtap="load">重试</button>
+  </view>
+
+  <block wx:else>
+    <view class="summary-card">
+      <view class="summary-main">
+        <view class="summary-value">{{points}}</view>
+        <view class="summary-label">
+          当前积分
+          <text wx:if="{{pointStreak}}"> · 连续签到 {{pointStreak}} 天</text>
+        </view>
+      </view>
+      <view class="summary-side">
+        <view class="summary-total">累计 {{pointTotal}}</view>
+        <view class="summary-status">{{todayChecked ? '今日已签到' : '今日未签到'}}</view>
+      </view>
+    </view>
+
+    <view class="block">
+      <view class="block-head">
+        <view class="block-title">积分记录</view>
+        <view class="panel-action">共 {{pointLogs.length}} 条</view>
+      </view>
+      <view class="panel">
+        <view wx:if="{{pointLogs.length === 0}}" class="empty-line">暂无积分记录</view>
+        <view wx:for="{{pointLogs}}" wx:key="id" class="point-log-row">
+          <view class="point-log-main">
+            <view class="point-log-reason">{{item.reason || '积分变动'}}</view>
+            <view class="point-log-time">{{item.display_time}}</view>
+          </view>
+          <view class="point-log-side">
+            <view class="point-log-delta {{item.delta >= 0 ? 'is-plus' : 'is-minus'}}">{{item.display_delta}}</view>
+            <view class="point-log-balance">余 {{item.balance_after}}</view>
+          </view>
+        </view>
+      </view>
+    </view>
+  </block>
+</view>

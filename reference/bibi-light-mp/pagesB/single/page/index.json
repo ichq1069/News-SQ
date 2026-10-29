@@ -1,0 +1,11 @@
+{
+  "renderer": "webview",
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "单页",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-navbar": "../../../components/module/navbar/src/navbar",
+    "mp-html": "../../../components/mp-html/mp-html",
+    "bee-custom-page": "../../../components/pages/page/src/page"
+  }
+}

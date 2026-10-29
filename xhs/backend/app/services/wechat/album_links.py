@@ -11,7 +11,7 @@ from typing import Any, Optional
 from urllib.parse import quote, urlencode
 
 import httpx
-from sqlalchemy import func, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -615,3 +615,61 @@ def binding_stats(db: Session, bindings: list[int], start: Optional[datetime], e
         "failed": int(failed),
         "trend": [{"date": key, **value} for key, value in sorted(trend.items())],
     }
+
+
+def binding_stats_by_album(
+    db: Session,
+    bindings: list[int],
+    start: Optional[datetime],
+    end: Optional[datetime],
+) -> dict[int, dict[str, int]]:
+    """按相册绑定聚合访问指标，避免逐条绑定重复查询。"""
+    if not bindings:
+        return {}
+    link_stmt = select(WechatAlbumLink).where(WechatAlbumLink.binding_id.in_(bindings))
+    if start:
+        link_stmt = link_stmt.where(WechatAlbumLink.created_at >= start)
+    if end:
+        link_stmt = link_stmt.where(WechatAlbumLink.created_at < end)
+    sub = link_stmt.subquery()
+    count_rows = db.execute(
+        select(
+            sub.c.binding_id,
+            func.count().label("issued"),
+            func.coalesce(func.sum(case((sub.c.open_count > 0, 1), else_=0)), 0).label("opened"),
+            func.count(func.distinct(case((sub.c.openid_hash != "", sub.c.openid_hash)))).label("unique_viewers"),
+            func.coalesce(func.sum(sub.c.open_count), 0).label("total_opens"),
+        ).group_by(sub.c.binding_id)
+    ).all()
+
+    event_stmt = (
+        select(WechatAlbumLink.binding_id, WechatAlbumLinkEvent.event_type, func.count())
+        .join(WechatAlbumLink, WechatAlbumLink.id == WechatAlbumLinkEvent.link_id)
+        .where(WechatAlbumLink.binding_id.in_(bindings))
+    )
+    if start:
+        event_stmt = event_stmt.where(WechatAlbumLinkEvent.created_at >= start)
+    if end:
+        event_stmt = event_stmt.where(WechatAlbumLinkEvent.created_at < end)
+    event_rows = db.execute(
+        event_stmt.group_by(WechatAlbumLink.binding_id, WechatAlbumLinkEvent.event_type)
+    ).all()
+
+    stats: dict[int, dict[str, int]] = {
+        int(row.binding_id): {
+            "issued": int(row.issued or 0),
+            "opened": int(row.opened or 0),
+            "unique_viewers": int(row.unique_viewers or 0),
+            "total_opens": int(row.total_opens or 0),
+            "failed": 0,
+        }
+        for row in count_rows
+    }
+    for binding_id, event_type, count in event_rows:
+        item = stats.setdefault(
+            int(binding_id),
+            {"issued": 0, "opened": 0, "unique_viewers": 0, "total_opens": 0, "failed": 0},
+        )
+        if event_type in ("code_fail", "oauth_denied", "browser_ticket_fail"):
+            item["failed"] += int(count or 0)
+    return stats

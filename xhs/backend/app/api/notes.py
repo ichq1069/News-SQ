@@ -992,6 +992,11 @@ class BatchDeleteAssetsRequest(BaseModel):
     asset_ids: list[int] = Field(min_length=1, max_length=500)
 
 
+class BatchPrivateAssetsRequest(BaseModel):
+    asset_ids: list[int] = Field(min_length=1, max_length=500)
+    private: bool = True
+
+
 _THUMB_HOST_SUFFIXES = (
     "wo58.cn",
     "dhso.top",
@@ -1442,6 +1447,34 @@ def batch_delete_assets(
     notes_trashed = _trash_notes_without_images(db, image_note_ids)
     db.commit()
     return {"deleted": len(rows), "notes_deleted": notes_trashed, "status": "trashed"}
+
+
+@router.post("/assets/batch-private")
+def batch_set_assets_private(
+    payload: BatchPrivateAssetsRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """批量把图片/视频加入或移出私密库。"""
+    rows = db.scalars(
+        select(NoteAsset)
+        .join(Note, Note.id == NoteAsset.note_id)
+        .where(
+            NoteAsset.id.in_(payload.asset_ids),
+            Note.user_id == current_user.id,
+            Note.deleted_at.is_(None),
+            NoteAsset.deleted_at.is_(None),
+        )
+    ).all()
+    private_at = shanghai_now() if payload.private else None
+    changed = 0
+    for asset in rows:
+        if (asset.private_at is not None) == payload.private:
+            continue
+        asset.private_at = private_at
+        changed += 1
+    db.commit()
+    return {"updated": changed, "matched": len(rows), "private": payload.private}
 
 
 def _first_content_line(value: str, limit: int = 80) -> str:

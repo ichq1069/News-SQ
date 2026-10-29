@@ -91,6 +91,7 @@ fun NoteDetailRoute(
     noteId: Long,
     isAdmin: Boolean,
     onBack: () -> Unit,
+    onOpenProcess: () -> Unit,
 ) {
     val viewModel: NoteDetailViewModel = viewModel(
         key = "note-$noteId",
@@ -103,6 +104,7 @@ fun NoteDetailRoute(
         state = state,
         isAdmin = isAdmin,
         onBack = onBack,
+        onOpenProcess = onOpenProcess,
         onRetry = viewModel::load,
         onDeleteNote = { viewModel.deleteNote(onBack) },
         onDeleteAsset = viewModel::deleteAsset,
@@ -120,6 +122,7 @@ private fun NoteDetailScreen(
     state: NoteDetailUiState,
     isAdmin: Boolean,
     onBack: () -> Unit,
+    onOpenProcess: () -> Unit,
     onRetry: () -> Unit,
     onDeleteNote: () -> Unit,
     onDeleteAsset: (Long) -> Unit,
@@ -175,6 +178,17 @@ private fun NoteDetailScreen(
                 navigationIcon = {
                     TextButton(onClick = onBack) {
                         Text("‹ 返回", style = MaterialTheme.typography.labelLarge, color = PrimaryBlue)
+                    }
+                },
+                actions = {
+                    if (!state.loading && state.note != null) {
+                        TextButton(onClick = onOpenProcess) {
+                            Text(
+                                "快速处理",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = PrimaryBlue,
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(

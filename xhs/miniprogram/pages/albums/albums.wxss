@@ -1,0 +1,61 @@
+.albums-page {
+  min-height: 100vh;
+  padding: 24rpx 24rpx 160rpx;
+  box-sizing: border-box;
+  background: #f6f7f9;
+}
+
+.album-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+.album-row {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 28rpx 24rpx;
+  border-radius: 24rpx;
+  background: #ffffff;
+  box-shadow: 0 8rpx 24rpx -18rpx rgba(20, 20, 20, 0.24);
+}
+
+.album-no {
+  width: 56rpx;
+  height: 56rpx;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16rpx;
+  background: #eef3fb;
+  color: #1878f3;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.album-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.album-name {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #141414;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.album-meta {
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: #9c9c9c;
+}
+
+.album-action {
+  font-size: 24rpx;
+  color: #1878f3;
+}

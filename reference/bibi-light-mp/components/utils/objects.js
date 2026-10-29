@@ -1,0 +1,1 @@
+"use strict";const e=require("../libs/lodash/get.js"),s=require("../libs/lodash/set.js");require("../libs/lodash/_baseToString.js");exports.getProp=(t,r,i)=>({get value(){return e.get(t,r,i)},set value(e){s.set(t,r,e)}});

@@ -1,0 +1,1 @@
+"use strict";const e=require("../vendor.js");let r;exports.createPlayer=()=>r=e.index.getBackgroundAudioManager?e.index.getBackgroundAudioManager():e.index.createInnerAudioContext(),exports.getPlayer=()=>r;

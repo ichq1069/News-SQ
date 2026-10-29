@@ -1,0 +1,10 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "积分日历",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-navbar": "../../components/module/navbar/src/navbar",
+    "bee-calendar": "../../components/module/calendar/src/calendar",
+    "bee-custom-page": "../../components/pages/page/src/page"
+  }
+}

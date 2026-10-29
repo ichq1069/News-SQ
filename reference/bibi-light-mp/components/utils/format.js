@@ -1,0 +1,1 @@
+"use strict";exports.formatNumber=(e,t=2,r=!0)=>{let n=0;if("string"==typeof e){if(""===e)return e;n=Number(e)}else"number"==typeof e&&(n=e);if(Number.isNaN(n)||0===n)return r?"00":"0";const i=Math.pow(10,t)-1;return n>i?`${i}+`:(n=String(n),r?`00${n}`.slice(Math.max(0,n.length>2?2:n.length)):n)};

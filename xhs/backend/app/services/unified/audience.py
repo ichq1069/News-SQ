@@ -699,6 +699,17 @@ def _bindcode_records(db: Session, context: dict[str, Any], page: int, page_size
     return {"total": total, "page": page, "page_size": page_size, "items": items}
 
 
+_ALBUM_STATUS_RANK = {
+    "issued": 1,
+    "authorized": 2,
+    "consumed": 3,
+}
+
+
+def _status_rank(status: str) -> int:
+    return _ALBUM_STATUS_RANK.get(status or "", 0)
+
+
 def _album_records(db: Session, context: dict[str, Any], page: int, page_size: int) -> dict[str, Any]:
     conditions: list[Any] = []
     if context["album_openids"]:
@@ -767,7 +778,7 @@ def _album_records(db: Session, context: dict[str, Any], page: int, page_size: i
                 bucket[field] = min(current, value)
             else:
                 bucket[field] = max(current, value)
-        if row.status:
+        if row.status and _status_rank(row.status) >= _status_rank(bucket["status"]):
             bucket["status"] = row.status
 
     ordered = sorted(
@@ -1053,10 +1064,25 @@ def attach_uids_to_users(db: Session, payload: dict[str, Any]) -> dict[str, Any]
         if created:
             db.commit()
 
+    all_uids = sorted({value for value in link_map.values() if value})
+    remark_map: dict[str, str] = {}
+    if all_uids:
+        renamed = _renamed_uids(db, all_uids)
+        if renamed:
+            rows = db.execute(
+                select(UnifiedUser.uid, UnifiedUser.display_name).where(UnifiedUser.uid.in_(renamed))
+            ).all()
+            remark_map = {row[0]: row[1] for row in rows if row[1]}
+
     for item in items:
         item_sources = item.get("sources") or []
         uids = [link_map.get(external_ids[id(source)], "") for source in item_sources]
         for source, uid in zip(item_sources, uids):
             source["uid"] = uid
-        item["uid"] = next((uid for uid in uids if uid), "")
+        uid = next((value for value in uids if value), "")
+        item["uid"] = uid
+        remark = remark_map.get(uid, "")
+        item["remark"] = remark
+        if remark:
+            item["display_name"] = remark
     return payload

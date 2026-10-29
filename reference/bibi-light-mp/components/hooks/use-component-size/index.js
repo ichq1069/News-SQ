@@ -1,0 +1,1 @@
+"use strict";const e=require("../../../common/vendor.js"),n=require("../../constants/size.js");exports.useComponentSize=s=>({sizeType:e.computed((()=>s?n.componentSizes.includes(s)?"inner":"custom":"none"))});

@@ -1,5 +1,17 @@
 const { request } = require('../../utils/api')
+const prefetch = require('../../utils/prefetch')
 const config = require('../../config')
+
+// 解锁按上海时区自然日有效，展示到期时间到次日 00:00
+function untilShanghaiMidnightLabel() {
+  const now = new Date()
+  const utc = now.getTime() + now.getTimezoneOffset() * 60000
+  const sh = new Date(utc + 8 * 3600000)
+  const pad = (value) => (value < 10 ? `0${value}` : String(value))
+  const month = pad(sh.getMonth() + 1)
+  const day = pad(sh.getDate())
+  return `${month}-${day} 24:00`
+}
 
 Page({
   data: {
@@ -12,10 +24,22 @@ Page({
     loading: true,
     unlocking: false,
     clicked: false,
-    error: ''
+    error: '',
+    noChannel: false,
+    statusTitle: '相册内容需要解锁查看',
+    statusHint: '',
+    noticeText: '',
+    noticeType: '',
+    validUntil: '',
+    rules: [
+      '每日仅可解锁1次，解锁后当日可反复访问',
+      '观看完整激励视频即可解锁全部相册内容',
+      '次日访问需要重新解锁'
+    ]
   },
 
   onLoad(query) {
+    this._scene = String(query.scene || getApp().globalData.entryScene || '')
     this.setData({
       bindingId: Number(query.bindingId || 0),
       albumName: decodeURIComponent(query.name || '')
@@ -30,8 +54,61 @@ Page({
     }
   },
 
+  setProblem(message) {
+    const text = String(message || '解锁准备失败，请稍后重试')
+    if (text.indexOf('指定入口') >= 0) {
+      this.setData({
+        loading: false,
+        unlocking: false,
+        error: '',
+        noticeText: text,
+        noticeType: 'scene',
+        statusTitle: '当前无法解锁',
+        statusHint: '',
+        rules: ['该相册仅支持从公众号或对应二维码进入', '请回到原入口后重新打开']
+      })
+      return
+    }
+    if (text.indexOf('用户组') >= 0) {
+      this.setData({
+        loading: false,
+        unlocking: false,
+        error: '',
+        noticeText: `${text}，请联系相册管理员加入用户组`,
+        noticeType: 'group',
+        statusTitle: '当前无法解锁',
+        statusHint: '',
+        rules: ['仅限加入指定用户组的成员访问', '请联系相册管理员加入用户组']
+      })
+      return
+    }
+    this.setData({
+      loading: false,
+      unlocking: false,
+      error: '',
+      noticeText: '',
+      noticeType: '',
+      statusTitle: '暂时无法解锁',
+      statusHint: text
+    })
+  },
+
   prepare() {
-    this.setData({ loading: true, error: '', clicked: false })
+    this.setData({
+      loading: true,
+      error: '',
+      clicked: false,
+      noChannel: false,
+      noticeText: '',
+      noticeType: '',
+      statusTitle: '相册内容需要解锁查看',
+      statusHint: '',
+      rules: [
+        '每日仅可解锁1次，解锁后当日可反复访问',
+        '观看完整激励视频即可解锁全部相册内容',
+        '次日访问需要重新解锁'
+      ]
+    })
     getApp()
       .whenReady()
       .then((loginResult) => {
@@ -51,64 +128,90 @@ Page({
           .catch(() => null)
           .then((opened) => {
             if (opened) {
-              this.openAlbum(opened.opened)
+              this.openAlbum(opened.opened, true)
               return null
             }
+            const nonceData = { binding_id: this.data.bindingId }
+            if (this._scene) nonceData.scene = this._scene
             return request('/unlock/nonce', {
               method: 'POST',
-              data: { binding_id: this.data.bindingId }
+              data: nonceData
             }).then((nonce) => ({ adUnitId, units, nonce }))
           })
       })
       .then((result) => {
         if (!result) return
         this.adFailed = {}
+        const noChannel = !result.adUnitId
         this.setData({
           adUnitId: result.adUnitId,
           adUnits: result.units || [],
           adIndex: 0,
-          nonce: result.nonce.nonce,
-          loading: false
+          nonce: result.nonce ? result.nonce.nonce : '',
+          loading: false,
+          noChannel,
+          statusTitle: noChannel ? '当前暂无解锁渠道' : '相册内容需要解锁查看',
+          statusHint: noChannel ? '暂无可用广告，请稍后重试' : '',
+          validUntil: untilShanghaiMidnightLabel(),
+          rules: (result.nonce && result.nonce.rules && result.nonce.rules.length)
+            ? result.nonce.rules
+            : this.data.rules.concat(`解锁有效至今日 ${untilShanghaiMidnightLabel()}`)
         })
         if (result.adUnitId) {
           this.initAd(result.adUnitId, 0)
-        } else {
-          this.setData({ error: '未配置广告位，暂时无法解锁' })
         }
       })
       .catch((error) => {
-        this.setData({ loading: false, error: error.message || '准备解锁失败' })
+        this.setProblem(error && error.message)
       })
   },
 
-  openAlbum(data) {
+  openAlbum(data, already) {
     this.setData({ loading: false, unlocking: false })
-    if (data.open_mode === 'browser') {
-      wx.setClipboardData({
-        data: data.url,
-        success: () => {
-          wx.showModal({
-            title: '已解锁',
-            content: '相册链接已复制，请粘贴到手机浏览器打开。',
-            showCancel: false,
-            confirmText: '知道了',
-            success: () => {
-              wx.navigateBack({ delta: 1 })
-            }
-          })
-        }
+    prefetch
+      .prefetchAlbumFirstPage(this.data.bindingId, this._scene)
+      .catch(() => null)
+    const validUntil = this.data.validUntil || untilShanghaiMidnightLabel()
+    const sceneQuery = this._scene ? `&scene=${encodeURIComponent(this._scene)}` : ''
+    const validQuery = `&validUntil=${encodeURIComponent(validUntil)}`
+    if (data.open_mode === 'browser' && data.url) {
+      const name = encodeURIComponent(this.data.albumName || '')
+      const browserUrl = encodeURIComponent(data.url)
+      wx.redirectTo({
+        url: `/pages/album/album?bindingId=${this.data.bindingId}&name=${name}&browserUrl=${browserUrl}${sceneQuery}${validQuery}`
       })
       return
     }
-    wx.redirectTo({
-      url: `/pages/album/album?bindingId=${this.data.bindingId}&name=${encodeURIComponent(this.data.albumName || '')}`
+    const enterUrl = `/pages/album/album?bindingId=${this.data.bindingId}&name=${encodeURIComponent(this.data.albumName || '')}${sceneQuery}${validQuery}`
+    if (already) {
+      wx.redirectTo({ url: enterUrl })
+      return
+    }
+    wx.showModal({
+      title: '解锁成功',
+      content: `本次解锁有效至今日 ${validUntil}（北京时间），次日 00:00 需重新解锁。`,
+      showCancel: false,
+      confirmText: '进入相册',
+      success: () => {
+        wx.redirectTo({ url: enterUrl })
+      },
+      fail: () => {
+        wx.redirectTo({ url: enterUrl })
+      }
+    })
+  },
+
+  setAdProblem(message) {
+    this.setData({
+      statusTitle: '暂时无法解锁',
+      statusHint: String(message || '广告加载失败，请稍后重试')
     })
   },
 
   rotateAd(fromIndex) {
     const units = this.data.adUnits || []
     if (units.length < 2) {
-      this.setData({ error: '广告加载失败，请稍后重试' })
+      this.setAdProblem('广告加载失败，请稍后重试')
       return
     }
     this.adFailed = this.adFailed || {}
@@ -122,7 +225,7 @@ Page({
       }
     }
     if (next < 0) {
-      this.setData({ error: '广告暂不可用，请稍后重试' })
+      this.setAdProblem('广告暂不可用，请稍后重试')
       return
     }
     this.setData({ adUnitId: units[next], adIndex: next, error: '' })
@@ -131,7 +234,7 @@ Page({
 
   initAd(adUnitId, index) {
     if (!wx.createRewardedVideoAd) {
-      this.setData({ error: '当前微信版本不支持激励视频' })
+      this.setAdProblem('当前微信版本不支持激励视频')
       return
     }
     if (this.ad) this.ad.destroy()
@@ -139,9 +242,7 @@ Page({
     this.ad.onError((error) => {
       this.ad = null
       this.rotateAd(index)
-      if (!this.data.error) {
-        this.setData({ error: error.errMsg || '广告加载失败' })
-      }
+      this.setAdProblem((error && error.errMsg) || '广告加载失败')
     })
     this.ad.onClose((result) => {
       if (result && result.isEnded) {
@@ -175,7 +276,7 @@ Page({
       this.rotateAd(-1)
       return
     }
-    this.setData({ error: '' })
+    this.setData({ error: '', statusTitle: '相册内容需要解锁查看', statusHint: '' })
     this.markClick()
       .then(() => {
         return this.ad.show().catch(() => {
@@ -183,7 +284,7 @@ Page({
         })
       })
       .catch((error) => {
-        this.setData({ error: error.message || '广告加载失败，请稍后重试' })
+        this.setProblem((error && error.message) || '广告加载失败，请稍后重试')
       })
   },
 
@@ -195,15 +296,15 @@ Page({
       data: {
         binding_id: this.data.bindingId,
         nonce: this.data.nonce,
-        ad_unit_id: this.data.adUnitId
+        ad_unit_id: this.data.adUnitId,
+        scene: this._scene || ""
       }
     })
       .then((data) => {
         this.openAlbum(data)
       })
       .catch((error) => {
-        this.setData({ unlocking: false, error: error.message || '解锁失败' })
-        this.prepare()
+        this.setProblem((error && error.message) || '解锁失败')
       })
   }
 })

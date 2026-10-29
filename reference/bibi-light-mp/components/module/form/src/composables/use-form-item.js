@@ -1,0 +1,1 @@
+"use strict";const e=require("../../../../../common/vendor.js"),o=require("../../../../tokens/form.js");exports.useFormItem=()=>({form:e.inject(o.formContextKey,void 0),formItem:e.inject(o.formItemContextKey,void 0)});

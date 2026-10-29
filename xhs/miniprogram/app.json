@@ -1,7 +1,14 @@
 {
   "pages": [
     "pages/index/index",
+    "pages/albums/albums",
+    "pages/redeem/redeem",
     "pages/mine/mine",
+    "pages/point-logs/point-logs",
+    "pages/settings/settings",
+    "pages/favorites/favorites",
+    "pages/upload/upload",
+    "pages/review/review",
     "pages/album/album",
     "pages/search/search",
     "pages/about/about",
@@ -12,16 +19,17 @@
   ],
   "window": {
     "navigationBarTitleText": "相册",
-    "navigationBarBackgroundColor": "#111111",
-    "navigationBarTextStyle": "white",
-    "backgroundColor": "#111111"
+    "navigationBarBackgroundColor": "#F8F8F8",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#F8F8F8"
   },
   "style": "v2",
   "sitemapLocation": "sitemap.json",
   "tabBar": {
-    "color": "#8e8e93",
-    "selectedColor": "#ff2d55",
-    "backgroundColor": "#111111",
+    "custom": true,
+    "color": "#9C9C9C",
+    "selectedColor": "#1878F3",
+    "backgroundColor": "#FFFFFF",
     "borderStyle": "black",
     "list": [
       {

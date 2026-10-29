@@ -1,0 +1,1 @@
+"use strict";const e=require("../../../common/vendor.js"),n=require("./debounce.js");exports.throttle=function(i,t,r){let o=!0,c=!0;if("function"!=typeof i)throw new TypeError("Expected a function");return e.isObject(r)&&(o="leading"in r?!!r.leading:o,c="trailing"in r?!!r.trailing:c),n.debounce(i,t,{leading:o,maxWait:t,trailing:c})};

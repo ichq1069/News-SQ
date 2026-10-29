@@ -69,6 +69,18 @@ class QuickSaveRepository(
         return response
     }
 
+    suspend fun setAssetsPrivate(assetIds: List<Long>, private: Boolean): BatchPrivateAssetsResponse {
+        val response = api.batchSetAssetsPrivate(BatchPrivateAssetsRequest(assetIds, private))
+        notesRevision.update { it + 1 }
+        return response
+    }
+
+    suspend fun wechatStatsOverview(days: Int = 7, refresh: Boolean = false): WechatStatsOverview =
+        api.wechatStatsOverview(days = days, refresh = if (refresh) 1 else 0)
+
+    suspend fun wechatAlbumStats(dateFrom: String = "", dateTo: String = ""): AlbumStatsResponse =
+        api.wechatAlbumStats(dateFrom = dateFrom, dateTo = dateTo)
+
     suspend fun pushAssetsToStb(
         items: List<WallAsset>,
         albumName: String = "",
@@ -169,6 +181,55 @@ class QuickSaveRepository(
     suspend fun deleteWechatDraft(draftId: Long) {
         api.deleteWechatDraft(draftId)
     }
+
+    suspend fun wechatDraft(draftId: Long): WechatDraft = api.wechatDraft(draftId)
+
+    suspend fun saveWechatDraft(draftId: Long, payload: WechatDraftPayload): WechatDraft =
+        if (draftId > 0) api.updateWechatDraft(draftId, payload) else api.createWechatDraftBlank(payload)
+
+    suspend fun previewWechatDraft(draftId: Long, openid: String) {
+        api.previewWechatDraft(draftId, PreviewWechatDraftRequest(openid.trim()))
+    }
+
+    suspend fun publishWechatDraft(draftId: Long): WechatPublishResponse =
+        api.publishWechatDraft(draftId)
+
+    suspend fun wechatMaterials(accountId: Long): List<WechatMaterial> =
+        api.wechatMaterials(accountId = accountId).items
+
+    suspend fun wechatPlatformImages(platform: String, keyword: String): List<WechatPlatformImage> =
+        api.wechatPlatformImages(platform = platform, keyword = keyword).items
+
+    suspend fun wechatStbAlbums(): List<StbAlbum> = api.wechatStbAlbums().items
+
+    suspend fun wechatStbImages(albumId: String): List<WechatStbImage> =
+        api.wechatStbImages(albumId = albumId).items
+
+    suspend fun wechatMaterialFromUrl(
+        accountId: Long,
+        url: String,
+        usage: String,
+        filename: String,
+    ): WechatMaterialResponse = api.wechatMaterialFromUrl(
+        WechatMaterialFromUrlRequest(
+            accountId = accountId,
+            url = url,
+            usage = usage,
+            filename = filename,
+        ),
+    )
+
+    suspend fun wechatMaterialFromAsset(
+        accountId: Long,
+        assetId: Long,
+        usage: String,
+    ): WechatMaterialResponse = api.wechatMaterialFromAsset(
+        WechatMaterialFromAssetRequest(
+            accountId = accountId,
+            assetId = assetId,
+            usage = usage,
+        ),
+    )
 
     suspend fun jobs(platform: String, page: Int = 1, pageSize: Int = 20): Page<CrawlJob> =
         api.jobs(platform, page, pageSize)

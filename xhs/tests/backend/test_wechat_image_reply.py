@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -262,40 +264,121 @@ def _bind_data(msg_id: str) -> dict:
     }
 
 
-def test_handle_inbound_returns_text_and_schedules_qr(db, accounts, monkeypatch):
+def test_build_news_reply_escapes_and_contains_article():
+    xml = messages.build_news_reply(
+        "openid-user",
+        "gh_account",
+        title="绑定码 123456 ]]>",
+        description="长按识别二维码",
+        pic_url="https://example.com/qrcode?ticket=1",
+        url="https://example.com/qrcode?ticket=1",
+    )
+
+    assert "<MsgType><![CDATA[news]]></MsgType>" in xml
+    assert "<ArticleCount>1</ArticleCount>" in xml
+    assert "<PicUrl><![CDATA[https://example.com/qrcode?ticket=1]]></PicUrl>" in xml
+    assert "绑定码 123456 ]]]]><![CDATA[>" in xml
+
+
+def test_handle_inbound_subscription_returns_news_card(db, accounts, monkeypatch):
+    subscription, service = accounts
+    calls: list[tuple] = []
+
+    def fake_bind(db, account, code, *, timeout=None):
+        calls.append((account.id, code, timeout))
+        return "https://example.com/qrcode?ticket=1"
+
+    monkeypatch.setattr(bridge, "bind_qr_url", fake_bind)
+    monkeypatch.setattr(
+        image_reply,
+        "send_qrcode_message",
+        lambda *args, **kwargs: pytest.fail("订阅号不应发送客服图片"),
+    )
+
+    _message, _keyword, xml = messages.handle_inbound(
+        db, subscription, _bind_data("msg-image-1"), base="https://xhs.example.com"
+    )
+
+    assert "<MsgType><![CDATA[news]]></MsgType>" in xml
+    assert "<ArticleCount>1</ArticleCount>" in xml
+    assert "<ToUserName><![CDATA[sub-openid]]></ToUserName>" in xml
+    assert "<FromUserName><![CDATA[gh_subscription]]></FromUserName>" in xml
+    assert "<PicUrl><![CDATA[https://example.com/qrcode?ticket=1]]></PicUrl>" in xml
+    assert "<Url><![CDATA[https://example.com/qrcode?ticket=1]]></Url>" in xml
+    assert "长按识别二维码" in xml
+    code = re.search(r"绑定码 (\d{6})", xml).group(1)
+    assert len(calls) == 1
+    assert calls[0][0] == service.id
+    assert calls[0][1] == code
+    assert calls[0][2] == messages.SUBSCRIBE_QR_TIMEOUT_SECONDS
+    row = db.query(WechatMessage).filter_by(direction="out", msg_type="news").one()
+    assert row.status == "sent"
+    assert code in row.content
+
+
+def test_handle_inbound_subscription_falls_back_to_guide(db, accounts, monkeypatch):
     subscription, _service = accounts
+    monkeypatch.setattr(bridge, "bind_qr_url", lambda *args, **kwargs: "")
+
+    _message, _keyword, xml = messages.handle_inbound(
+        db, subscription, _bind_data("msg-image-1b"), base="https://xhs.example.com"
+    )
+
+    assert "<MsgType><![CDATA[news]]></MsgType>" in xml
+    assert "<PicUrl>" not in xml
+    assert "https://xhs.example.com/wechat/guide" in xml
+    assert "二维码生成失败" in xml
+    code = re.search(r"绑定码 (\d{6})", xml).group(1)
+    assert f"绑定码 {code}" in xml
+
+
+def test_handle_inbound_subscription_falls_back_to_public_base(db, accounts, monkeypatch):
+    subscription, _service = accounts
+    monkeypatch.setattr(bridge, "bind_qr_url", lambda *args, **kwargs: "")
+    monkeypatch.setenv("SQ_PUBLIC_BASE", "https://public.example.com/")
+
+    _message, _keyword, xml = messages.handle_inbound(db, subscription, _bind_data("msg-image-1c"))
+
+    assert "<MsgType><![CDATA[news]]></MsgType>" in xml
+    assert "<PicUrl>" not in xml
+    assert "<Url><![CDATA[https://public.example.com/wechat/guide]]></Url>" in xml
+
+
+def test_bind_qr_url_passes_timeout_and_keeps_default(db, accounts, monkeypatch):
+    _subscription, service = accounts
+    seen: list[float] = []
+
+    def fake_post(self, path, body=None, params=None, *, timeout=60):
+        seen.append(timeout)
+        return {"ticket": "TICKET"}
+
+    monkeypatch.setattr(bridge.WechatClient, "post", fake_post)
+
+    url = bridge.bind_qr_url(db, service, "123456", timeout=2.5)
+    bridge.bind_qr_url(db, service, "123456")
+
+    assert seen == [2.5, bridge.QR_CREATE_TIMEOUT_SECONDS]
+    assert url.startswith("https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket=TICKET")
+
+
+def test_service_account_still_schedules_qr_image(db, accounts, monkeypatch):
+    _subscription, service = accounts
     scheduled: list[tuple] = []
     monkeypatch.setattr(
         image_reply,
         "send_qrcode_message",
-        lambda account_id, openid, code: scheduled.append((account_id, openid, code)),
+        lambda account_id, openid, code, **kwargs: scheduled.append((account_id, openid, code)),
+    )
+    data = _bind_data("msg-service-1")
+    data["ToUserName"] = "gh_service"
+    message = messages.record_inbound(db, service, data)
+
+    xml = messages._build_reply(
+        db, service, message, data, "绑定码 123456，10 分钟内有效。", "123456"
     )
 
-    _message, _keyword, xml = messages.handle_inbound(db, subscription, _bind_data("msg-image-1"))
-
     assert "<MsgType><![CDATA[text]]></MsgType>" in xml
-    assert "绑定码" in xml
-    assert "10 分钟" in xml
-    assert "二维码稍后发送" in xml
-    assert len(scheduled) == 1
-    assert scheduled[0][:2] == (subscription.id, "sub-openid")
-    code = next(token for token in xml.replace("，", " ").split() if token.isdigit() and len(token) == 6)
-    assert scheduled[0][2] == code
-
-
-def test_handle_inbound_keeps_text_when_schedule_fails(db, accounts, monkeypatch):
-    subscription, _service = accounts
-
-    def boom(*args, **kwargs):
-        raise RuntimeError("background start failed")
-
-    monkeypatch.setattr(image_reply, "send_qrcode_message", boom)
-
-    _message, _keyword, xml = messages.handle_inbound(db, subscription, _bind_data("msg-image-1b"))
-
-    assert "<MsgType><![CDATA[text]]></MsgType>" in xml
-    assert "绑定码" in xml
-    assert "二维码稍后发送" in xml
+    assert scheduled == [(service.id, "sub-openid", "123456")]
 
 
 def test_deliver_qrcode_image_sends_custom_message(db, accounts, monkeypatch):

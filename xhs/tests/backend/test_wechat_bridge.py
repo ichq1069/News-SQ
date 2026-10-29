@@ -156,3 +156,123 @@ def test_handle_message_creates_and_redeems_code(db, accounts, monkeypatch):
     )
     assert binding is not None
     assert binding.unionid_hash == unionid_hash
+
+
+def _bind(subscription, service, db, *, openid="sub-openid", unionid="unionid-9"):
+    code = bridge.create_bind_code(db, subscription, openid)
+    assert code
+    db.add(
+        WechatSubscriber(
+            channel="official",
+            account_id=subscription.id,
+            openid=openid,
+            openid_hash=_hash(openid, "openid"),
+        )
+    )
+    db.commit()
+    reply = bridge.redeem_bind_code(
+        db,
+        code=code,
+        service_account=service,
+        unionid_hash=_hash(unionid, "unionid"),
+    )
+    assert "绑定成功" in reply
+    return _hash(unionid, "unionid")
+
+
+def _message(db, account, content, openid):
+    row = WechatMessage(
+        account_id=account.id,
+        openid=openid,
+        direction="in",
+        msg_type="text",
+        content=content,
+        status="received",
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def test_bound_user_cannot_bind_again(db, accounts, monkeypatch):
+    subscription, service = accounts
+    monkeypatch.setattr(bridge, "bind_qr_url", lambda db, account, code: "")
+    _bind(subscription, service, db)
+
+    reply = bridge.handle_bridge_message(
+        db, subscription, _message(db, subscription, "绑定", "sub-openid")
+    )
+    assert reply is not None
+    assert "已绑定" in reply.text and "解绑" in reply.text
+    unused = db.scalars(
+        select(WechatBindCode).where(
+            WechatBindCode.account_id == subscription.id,
+            WechatBindCode.used_at.is_(None),
+        )
+    ).all()
+    assert unused == []
+
+
+def test_redeem_rejected_when_already_bound(db, accounts):
+    subscription, service = accounts
+    unionid_hash = _bind(subscription, service, db)
+    db.add(
+        WechatSubscriber(
+            channel="official",
+            account_id=subscription.id,
+            openid="other-openid",
+            openid_hash=_hash("other-openid", "openid"),
+        )
+    )
+    code = bridge.create_bind_code(db, subscription, "sub-openid")
+    assert code
+    reply = bridge.redeem_bind_code(
+        db,
+        code=code,
+        service_account=service,
+        unionid_hash=unionid_hash,
+    )
+    assert "已绑定" in reply and "解绑" in reply
+
+
+def test_unbind_then_bind_again(db, accounts, monkeypatch):
+    subscription, service = accounts
+    monkeypatch.setattr(bridge, "bind_qr_url", lambda db, account, code: "")
+    unionid_hash = _bind(subscription, service, db)
+
+    reply = bridge.handle_bridge_message(
+        db, subscription, _message(db, subscription, "解绑", "sub-openid")
+    )
+    assert reply is not None
+    assert "已解绑" in reply.text
+    assert (
+        db.scalar(
+            select(WechatUnionidBinding).where(
+                WechatUnionidBinding.unionid_hash == unionid_hash
+            )
+        )
+        is None
+    )
+    subscriber = db.scalar(
+        select(WechatSubscriber).where(
+            WechatSubscriber.account_id == subscription.id,
+            WechatSubscriber.openid_hash == _hash("sub-openid", "openid"),
+        )
+    )
+    assert subscriber is not None and subscriber.unionid_hash == ""
+
+    again = bridge.handle_bridge_message(
+        db, subscription, _message(db, subscription, "绑定", "sub-openid")
+    )
+    assert again is not None
+    assert "绑定码" in again.text
+
+
+def test_unbind_without_binding_is_noop(db, accounts):
+    subscription, _service = accounts
+    reply = bridge.handle_bridge_message(
+        db, subscription, _message(db, subscription, "解绑", "unknown-openid")
+    )
+    assert reply is not None
+    assert "尚未绑定" in reply.text

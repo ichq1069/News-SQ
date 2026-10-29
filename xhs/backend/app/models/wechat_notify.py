@@ -66,6 +66,7 @@ class WechatSubscribeConsent(Base):
     subscriber_id: Mapped[int] = mapped_column(ForeignKey("wechat_subscribers.id"), index=True)
     template_id: Mapped[str] = mapped_column(String(128), default="", index=True)
     status: Mapped[str] = mapped_column(String(16), default="accept")
+    quota: Mapped[int] = mapped_column(Integer, default=0)
     page: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)

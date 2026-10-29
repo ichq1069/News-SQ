@@ -1,0 +1,12 @@
+{
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "我的喜欢收藏页",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-navbar": "../../components/module/navbar/src/navbar",
+    "bee-tabs-item": "../../components/module/tabs/src/tabs-item",
+    "bee-tabs": "../../components/module/tabs/src/tabs",
+    "bee-custom-page-cell": "../../components/pages/page-cell/src/page-cell",
+    "bee-custom-page": "../../components/pages/page/src/page"
+  }
+}

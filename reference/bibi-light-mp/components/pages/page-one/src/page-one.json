@@ -1,0 +1,20 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-navbar": "../../../module/navbar/src/navbar",
+    "bee-custom-page-bg": "../../page-bg/src/page-bg",
+    "bee-block-base": "../../../blocks/base/src/base",
+    "bee-tabs-item": "../../../module/tabs/src/tabs-item",
+    "bee-tabs": "../../../module/tabs/src/tabs",
+    "bee-sticky": "../../../module/sticky/src/sticky",
+    "bee-custom-page-posts": "../../page-posts/src/page-posts",
+    "bee-custom-page-member": "../../page-member/src/page-member",
+    "bee-custom-page-sign": "../../page-sign/src/page-sign",
+    "bee-fixedbar": "../../../module/fixedbar/src/fixedbar",
+    "bee-custom-page-page": "../../page-page/src/page-page",
+    "bee-custom-page-block": "../../page-block/src/page-block",
+    "bee-custom-page-cats": "../../page-cats/src/page-cats",
+    "bee-custom-page-user": "../../page-user/src/page-user"
+  }
+}

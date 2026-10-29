@@ -12,6 +12,7 @@ import com.shequn.quicksave.data.ApiService
 import com.shequn.quicksave.data.QuickSaveRepository
 import com.shequn.quicksave.data.SessionManager
 import com.shequn.quicksave.data.StbPreferences
+import com.shequn.quicksave.data.TidyPreferences
 import com.shequn.quicksave.data.ThumbSettings
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
@@ -28,6 +29,7 @@ class AppContainer(application: Application) {
     val repository = QuickSaveRepository(api)
     val accountPreferences = AccountPreferences(application)
     val stbPreferences = StbPreferences(application)
+    val tidyPreferences = TidyPreferences(application)
 
     suspend fun loadThumbSettings() {
         runCatching { api.thumbSettings() }

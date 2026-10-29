@@ -1,0 +1,10 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-icon": "../../../../../../components/module/icon/src/icon",
+    "bee-count-scroll": "../../../../../../components/module/count-scroll/src/count-scroll",
+    "bee-list-item": "../../../../../../components/module/list/src/list-item",
+    "bee-single-rightspost": "../../rightspost/src/rightspost"
+  }
+}

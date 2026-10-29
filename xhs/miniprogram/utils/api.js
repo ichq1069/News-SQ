@@ -28,6 +28,70 @@ function request(path, options = {}) {
   })
 }
 
+function uploadAlbumImage(bindingId, filePath, qq) {
+  return new Promise((resolve, reject) => {
+    const token = wx.getStorageSync(TOKEN_KEY)
+    const header = {}
+    if (token) header['X-Mini-Token'] = token
+    const formData = {}
+    if (qq) formData.qq = qq
+    wx.uploadFile({
+      url: `${apiBase}/api/wechat/mini/albums/${bindingId}/upload`,
+      filePath,
+      name: 'file',
+      formData,
+      header,
+      timeout: 180000,
+      success(res) {
+        let data = {}
+        try {
+          data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data || {}
+        } catch (error) {
+          data = {}
+        }
+        if (res.statusCode >= 200 && res.statusCode < 300) return resolve(data)
+        if (res.statusCode === 401) wx.removeStorageSync(TOKEN_KEY)
+        const detail = data && data.detail
+        const message = (detail && (detail.message || detail)) || '上传失败'
+        const error = new Error(typeof message === 'string' ? message : '上传失败')
+        error.statusCode = res.statusCode
+        reject(error)
+      },
+      fail(error) {
+        const message = (error && (error.errMsg || error.message)) || '上传失败'
+        reject(new Error(message))
+      }
+    })
+  })
+}
+
+function uploadProfileAvatar(filePath) {
+  // wx.uploadFile 需要单独配置 uploadFile 合法域名，走 request 域名上传 base64 更稳
+  return new Promise((resolve, reject) => {
+    wx.getFileSystemManager().readFile({
+      filePath,
+      encoding: 'base64',
+      success(res) {
+        request('/profile/avatar/base64', {
+          method: 'POST',
+          data: { data: res.data },
+          timeout: 30000
+        })
+          .then(resolve)
+          .catch((error) => reject(new Error((error && error.message) || '头像上传失败')))
+      },
+      fail(error) {
+        const message = (error && (error.errMsg || error.message)) || '读取头像失败'
+        reject(new Error(message))
+      }
+    })
+  })
+}
+
+function updateProfile(nickname) {
+  return request('/profile', { method: 'PATCH', data: { nickname } })
+}
+
 function login() {
   return new Promise((resolve, reject) => {
     wx.login({
@@ -49,4 +113,22 @@ function subscribe(items, page = '') {
   return request('/subscribe', { method: 'POST', data: { items, page } })
 }
 
-module.exports = { request, login, subscribe, TOKEN_KEY }
+function resetSubscribe() {
+  return request('/subscribe/reset', { method: 'POST' })
+}
+
+function claimInvite(inviterUid) {
+  return request('/invite/claim', { method: 'POST', data: { inviter_uid: inviterUid } })
+}
+
+module.exports = {
+  request,
+  login,
+  subscribe,
+  resetSubscribe,
+  claimInvite,
+  uploadAlbumImage,
+  uploadProfileAvatar,
+  updateProfile,
+  TOKEN_KEY
+}

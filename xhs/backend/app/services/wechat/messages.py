@@ -101,15 +101,54 @@ def record_inbound(db: Session, account: WechatAccount, data: dict[str, Any]) ->
     return message
 
 
+GUIDE_PATH = "/wechat/guide"
+SUBSCRIBE_QR_TIMEOUT_SECONDS = 2.5
+
+
+def _cdata(value: str) -> str:
+    return str(value or "").replace("]]>", "]]]]><![CDATA[>")
+
+
 def build_text_reply(to_user: str, from_user: str, content: str) -> str:
-    safe = content.replace("]]>", "]]]]><![CDATA[>")
+    safe = _cdata(content)
     return (
         "<xml>"
-        f"<ToUserName><![CDATA[{to_user}]]></ToUserName>"
-        f"<FromUserName><![CDATA[{from_user}]]></FromUserName>"
+        f"<ToUserName><![CDATA[{_cdata(to_user)}]]></ToUserName>"
+        f"<FromUserName><![CDATA[{_cdata(from_user)}]]></FromUserName>"
         f"<CreateTime>{int(time.time())}</CreateTime>"
         "<MsgType><![CDATA[text]]></MsgType>"
         f"<Content><![CDATA[{safe}]]></Content>"
+        "</xml>"
+    )
+
+
+def build_news_reply(
+    to_user: str,
+    from_user: str,
+    *,
+    title: str,
+    description: str,
+    pic_url: str = "",
+    url: str = "",
+) -> str:
+    article = [
+        f"<Title><![CDATA[{_cdata(title)}]]></Title>",
+        f"<Description><![CDATA[{_cdata(description)}]]></Description>",
+    ]
+    if pic_url:
+        article.append(f"<PicUrl><![CDATA[{_cdata(pic_url)}]]></PicUrl>")
+    if url:
+        article.append(f"<Url><![CDATA[{_cdata(url)}]]></Url>")
+    return (
+        "<xml>"
+        f"<ToUserName><![CDATA[{_cdata(to_user)}]]></ToUserName>"
+        f"<FromUserName><![CDATA[{_cdata(from_user)}]]></FromUserName>"
+        f"<CreateTime>{int(time.time())}</CreateTime>"
+        "<MsgType><![CDATA[news]]></MsgType>"
+        "<ArticleCount>1</ArticleCount>"
+        "<Articles><item>"
+        + "".join(article)
+        + "</item></Articles>"
         "</xml>"
     )
 
@@ -137,6 +176,86 @@ def _build_event_reply(account: WechatAccount, message: WechatMessage, data: dic
     )
 
 
+def _record_news_outbound(
+    db: Session,
+    account: WechatAccount,
+    message: WechatMessage,
+    code: str,
+) -> None:
+    try:
+        outbound = WechatMessage(
+            account_id=account.id,
+            openid=message.openid,
+            direction="out",
+            msg_type="news",
+            content=f"绑定二维码 {code}",
+            status="sent",
+            raw_json={"source_message_id": message.id, "bind_code": code},
+        )
+        db.add(outbound)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        logger.warning(
+            f"绑定图文消息记录失败 account={account.id} message={message.id} "
+            f"error={type(exc).__name__}"
+        )
+
+
+def _build_bind_news(
+    db: Session,
+    account: WechatAccount,
+    message: WechatMessage,
+    code: str,
+    *,
+    base: str,
+) -> str:
+    from backend.app.services.wechat.album_links import public_base
+    from backend.app.services.wechat.bridge import bind_qr_url, service_account
+
+    qr_url = ""
+    service = service_account(db)
+    if service is not None:
+        try:
+            qr_url = bind_qr_url(
+                db,
+                service,
+                code,
+                timeout=SUBSCRIBE_QR_TIMEOUT_SECONDS,
+            )
+        except Exception as exc:
+            logger.warning(
+                f"绑定二维码生成失败 account={account.id} message={message.id} "
+                f"error={type(exc).__name__}"
+            )
+    title = f"绑定码 {code}"
+    if qr_url:
+        description = "长按识别二维码完成绑定，10 分钟内有效；也可在服务号内发送该绑定码"
+        link = qr_url
+    else:
+        description = "二维码生成失败，点击查看绑定说明，或在服务号内发送该绑定码"
+        root = (base or "").rstrip("/")
+        if not root:
+            try:
+                root = public_base().rstrip("/")
+            except Exception:
+                root = ""
+        link = f"{root}{GUIDE_PATH}" if root else ""
+        logger.warning(
+            f"绑定二维码降级为说明页 account={account.id} message={message.id}"
+        )
+    xml = build_news_reply(
+        to_user=message.openid,
+        from_user=_first(message.raw_json or {}, "ToUserName") or account.original_id,
+        title=title,
+        description=description,
+        pic_url=qr_url,
+        url=link,
+    )
+    _record_news_outbound(db, account, message, code)
+    return xml
+
+
 def _build_reply(
     db: Session,
     account: WechatAccount,
@@ -144,19 +263,26 @@ def _build_reply(
     data: dict[str, Any],
     text: str,
     bind_code: str = "",
+    *,
+    base: str = "",
 ) -> str:
-    from backend.app.services.wechat.image_reply import send_qrcode_message
-
     to_user = message.openid
     from_user = _first(data, "ToUserName") or account.original_id
     if bind_code:
-        try:
-            send_qrcode_message(account.id, message.openid, bind_code)
-        except Exception as exc:
-            logger.warning(
-                f"绑定二维码后台发送失败 account={account.id} message={message.id} "
-                f"error={type(exc).__name__}"
-            )
+        if account.account_type == "service":
+            from backend.app.services.wechat.image_reply import send_qrcode_message
+
+            try:
+                send_qrcode_message(account.id, message.openid, bind_code)
+            except Exception as exc:
+                logger.warning(
+                    f"绑定二维码后台发送失败 account={account.id} message={message.id} "
+                    f"error={type(exc).__name__}"
+                )
+            if not text:
+                return ""
+            return build_text_reply(to_user=to_user, from_user=from_user, content=text)
+        return _build_bind_news(db, account, message, bind_code, base=base)
     if not text:
         return ""
     return build_text_reply(to_user=to_user, from_user=from_user, content=text)
@@ -176,6 +302,7 @@ def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *,
             data,
             bridge_reply.text,
             bridge_reply.bind_code,
+            base=base,
         )
     album_reply = handle_album_message(db, account, data, base=base)
     if album_reply:

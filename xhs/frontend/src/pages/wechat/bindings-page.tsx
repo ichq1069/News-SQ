@@ -8,11 +8,16 @@ import {
   disableWechatAlbumBinding,
   fetchWechatAccounts,
   fetchWechatAlbumBindings,
+  fetchWechatAlbumScenes,
+  fetchWechatMiniGroups,
+  fetchWechatMiniReviewers,
   fetchWechatStbAlbums,
   testWechatAlbumBinding,
+  updateWechatMiniReviewer,
   updateWechatAlbumBinding,
 } from "../../lib/api";
 import type { WechatAccount, WechatAlbumBinding } from "../../types";
+import type { WechatMiniReviewer } from "../../lib/api";
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -55,6 +60,12 @@ type BindingForm = {
   date_mode: string;
   in_wechat_browsing: boolean;
   unlock_open_mode: "miniapp" | "browser";
+  searchable: boolean;
+  search_visible: boolean;
+  account_scope: "single" | "all";
+  entry_scenes: string[];
+  miniapp_reply: boolean;
+  group_ids: number[];
   enabled: boolean;
 };
 
@@ -64,12 +75,20 @@ export function WechatBindingsPage() {
   const [accountId, setAccountId] = useState<number>();
   const [albumOptions, setAlbumOptions] = useState<{ id: string; name: string }[]>([]);
   const [items, setItems] = useState<WechatAlbumBinding[]>([]);
+  const [reviewers, setReviewers] = useState<WechatMiniReviewer[]>([]);
+  const [sceneOptions, setSceneOptions] = useState<{ value: string; label: string }[]>([]);
+  const [groupOptions, setGroupOptions] = useState<{ value: number; label: string }[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<WechatAlbumBinding | null>(null);
   const [testResult, setTestResult] = useState<{ short_url: string; code: string; account_type: string } | null>(null);
   const [form] = Form.useForm<BindingForm>();
   const linkMode = Form.useWatch("link_mode", form);
+
+  const sceneLabels = useMemo(
+    () => Object.fromEntries(sceneOptions.map((item) => [item.value, item.label])) as Record<string, string>,
+    [sceneOptions],
+  );
 
   const dateOptions = useMemo(() => {
     const entries = Object.entries(DATE_MODE_LABELS);
@@ -98,9 +117,36 @@ export function WechatBindingsPage() {
         setAccountId(first);
         void load(first);
       }
+      const mini = rows.find((item) => item.enabled && item.account_type === "mini");
+      if (mini) {
+        void fetchWechatMiniGroups(mini.id)
+          .then((data) => setGroupOptions(data.items.map((group) => ({ value: group.id, label: group.name }))))
+          .catch(() => setGroupOptions([]));
+      }
     });
     void fetchWechatStbAlbums().then((rows) => setAlbumOptions(rows)).catch(() => setAlbumOptions([]));
+    void fetchWechatAlbumScenes().then((data) => setSceneOptions(data.items)).catch(() => setSceneOptions([]));
+    void loadReviewers();
   }, []);
+
+  const loadReviewers = async () => {
+    try {
+      const data = await fetchWechatMiniReviewers();
+      setReviewers(data.items);
+    } catch {
+      setReviewers([]);
+    }
+  };
+
+  const toggleReviewer = async (row: WechatMiniReviewer, checked: boolean) => {
+    try {
+      await updateWechatMiniReviewer(row.id, checked);
+      message.success(checked ? "已授权小程序审核" : "已取消小程序审核");
+      void loadReviewers();
+    } catch {
+      message.error("操作失败");
+    }
+  };
 
   const openCreate = () => {
     if (!accountId) {
@@ -120,6 +166,12 @@ export function WechatBindingsPage() {
       date_mode: "before_today_keep",
       in_wechat_browsing: true,
       unlock_open_mode: "miniapp",
+      searchable: true,
+      search_visible: true,
+      account_scope: "single",
+      entry_scenes: [],
+      miniapp_reply: false,
+      group_ids: [],
       enabled: true,
     });
     setOpen(true);
@@ -139,6 +191,12 @@ export function WechatBindingsPage() {
       date_mode: record.date_mode,
       in_wechat_browsing: record.in_wechat_browsing,
       unlock_open_mode: record.unlock_open_mode || "miniapp",
+      searchable: record.searchable !== false,
+      search_visible: record.search_visible !== false,
+      account_scope: record.account_scope === "all" ? "all" : "single",
+      entry_scenes: (record.entry_scenes || "").split(",").filter(Boolean),
+      miniapp_reply: record.miniapp_reply === true,
+      group_ids: record.group_ids || [],
       enabled: record.enabled,
     });
     setOpen(true);
@@ -151,12 +209,16 @@ export function WechatBindingsPage() {
       return;
     }
     const album = albumOptions.find((item) => item.id === values.album_id);
+    const payload = {
+      ...values,
+      entry_scenes: (values.entry_scenes || []).join(","),
+    };
     if (editing) {
-      const { account_id: _accountId, album_id, ...rest } = values;
+      const { account_id: _accountId, album_id, ...rest } = payload;
       await updateWechatAlbumBinding(editing.id, { ...rest, album_id, album_name: album?.name || editing.album_name });
       message.success("绑定已更新");
     } else {
-      await createWechatAlbumBinding({ ...values, album_name: album?.name || "" });
+      await createWechatAlbumBinding({ ...payload, album_name: album?.name || "" });
       message.success("相册已绑定");
     }
     setOpen(false);
@@ -193,6 +255,49 @@ export function WechatBindingsPage() {
           />
           <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
         </Space>
+      </Card>
+
+      <Card
+        title="相册绑定管理员（小程序审核员）"
+        extra={<Button size="small" icon={<ReloadOutlined />} onClick={() => void loadReviewers()}>刷新</Button>}
+      >
+        <Paragraph type="secondary" style={{ marginTop: 0 }}>
+          仅被授权的小程序用户可进入审核队列；绑定公众号不会自动获得审核权限。
+        </Paragraph>
+        <Table<WechatMiniReviewer>
+          rowKey="id"
+          size="small"
+          pagination={false}
+          dataSource={reviewers}
+          columns={[
+            { title: "UID", dataIndex: "uid", width: 110, render: (value: string, row) => value ? (
+              <Space size={4}>
+                <Text code>{value}</Text>
+                <Tag color={row.channel === "GZ" ? "green" : "blue"}>{row.channel}</Tag>
+              </Space>
+            ) : "-" },
+            { title: "昵称", dataIndex: "nickname", render: (value: string) => value || "-" },
+            {
+              title: "最近登录",
+              dataIndex: "last_login_at",
+              width: 190,
+              render: (value: string | null) => value ? value.replace("T", " ").slice(0, 16) : "-",
+            },
+            {
+              title: "审核权限",
+              dataIndex: "is_reviewer",
+              width: 120,
+              render: (value: boolean, row) => (
+                <Switch
+                  checked={value}
+                  checkedChildren="可审核"
+                  unCheckedChildren="无权限"
+                  onChange={(checked) => void toggleReviewer(row, checked)}
+                />
+              ),
+            },
+          ]}
+        />
       </Card>
 
       <Card
@@ -264,6 +369,33 @@ export function WechatBindingsPage() {
               render: (value: string) => UNLOCK_OPEN_LABELS[value] || UNLOCK_OPEN_LABELS.miniapp,
             },
             {
+              title: "搜索",
+              key: "search",
+              width: 130,
+              render: (_, row) => (
+                <Space direction="vertical" size={2}>
+                  {row.searchable === false ? <Tag>不参与搜索</Tag> : <Tag color="blue">可搜索</Tag>}
+                  {row.search_visible === false ? <Text type="secondary" style={{ fontSize: 12 }}>搜索页隐藏</Text> : null}
+                </Space>
+              ),
+            },
+            {
+              title: "入口与范围",
+              key: "scope",
+              width: 150,
+              render: (_, row) => (
+                <Space direction="vertical" size={2}>
+                  <Text style={{ fontSize: 12 }}>{row.account_scope === "all" ? "全部公众号" : "仅当前公众号"}</Text>
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    {row.entry_scenes
+                      ? row.entry_scenes.split(",").map((value) => sceneLabels[value] || value).join("、")
+                      : "全部入口"}
+                  </Text>
+                  {row.miniapp_reply ? <Tag color="green">小程序卡片回复</Tag> : null}
+                </Space>
+              ),
+            },
+            {
               title: "状态",
               dataIndex: "enabled",
               width: 90,
@@ -291,8 +423,9 @@ export function WechatBindingsPage() {
         open={open}
         onCancel={() => setOpen(false)}
         onOk={() => void submit()}
-        width={640}
+        width={760}
         destroyOnHidden
+        styles={{ body: { maxHeight: "72vh", overflowY: "auto", paddingRight: 8 } }}
       >
         <Form form={form} layout="vertical">
           <Form.Item name="account_id" label="公众号" rules={[{ required: true, message: "请选择公众号" }]}>
@@ -306,49 +439,109 @@ export function WechatBindingsPage() {
               options={albumOptions.map((item) => ({ value: item.id, label: item.name || item.id }))}
             />
           </Form.Item>
-          <Space style={{ width: "100%" }} size="middle" align="start">
-            <Form.Item name="keyword" label="关键词" rules={[{ required: true, message: "请输入关键词" }]} style={{ width: 210 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "0 16px" }}>
+            <Form.Item name="keyword" label="关键词" rules={[{ required: true, message: "请输入关键词" }]}>
               <Input maxLength={64} placeholder="如：相册" />
             </Form.Item>
-            <Form.Item name="match_type" label="匹配方式" style={{ width: 150 }}>
+            <Form.Item name="match_type" label="匹配方式">
               <Select options={[{ value: "exact", label: "精确匹配" }, { value: "contains", label: "包含关键词" }]} />
             </Form.Item>
-            <Form.Item name="priority" label="优先级" style={{ width: 110 }}>
+            <Form.Item name="priority" label="优先级">
               <InputNumber min={0} max={100} style={{ width: "100%" }} />
             </Form.Item>
-          </Space>
+          </div>
           <Form.Item name="menu_key" label="菜单事件 key（可选）" extra="公众号自定义菜单设为「点击」时填写的 key">
             <Input maxLength={64} placeholder="如：ALBUM_DAILY" />
           </Form.Item>
-          <Space style={{ width: "100%" }} size="middle" align="start">
-            <Form.Item name="link_mode" label="地址模式" rules={[{ required: true }]} style={{ width: 260 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "0 16px" }}>
+            <Form.Item name="link_mode" label="地址模式" rules={[{ required: true }]}>
               <Select options={Object.entries(LINK_MODE_LABELS).map(([value, label]) => ({ value, label }))} />
             </Form.Item>
-            <Form.Item name="date_mode" label="日期模式" rules={[{ required: true }]} style={{ width: 300 }}>
+            <Form.Item name="date_mode" label="日期模式" rules={[{ required: true }]}>
               <Select options={dateOptions.map(([value, label]) => ({ value, label }))} />
             </Form.Item>
-          </Space>
-          <Space style={{ width: "100%" }} size="large">
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "0 16px" }}>
             <Form.Item
               name="in_wechat_browsing"
               label="微信内直接打开"
               valuePropName="checked"
-              extra="开启后公众号链接直接进入相册；关闭后先展示浏览器打开引导。"
+              extra="开启后链接直接进入相册，关闭后先展示浏览器打开引导。"
             >
-              <Switch checkedChildren="开启" unCheckedChildren="引导到浏览器" />
+              <Switch checkedChildren="开启" unCheckedChildren="引导" />
             </Form.Item>
             <Form.Item
               name="unlock_open_mode"
               label="解锁后打开方式"
-              style={{ width: 240 }}
-              extra="小程序看完视频后进入小程序相册，或复制链接到浏览器打开。"
+              extra="小程序看完视频后进入相册，或复制链接到浏览器。"
             >
               <Select options={Object.entries(UNLOCK_OPEN_LABELS).map(([value, label]) => ({ value, label }))} />
             </Form.Item>
-            <Form.Item name="enabled" label="启用绑定" valuePropName="checked">
+            <Form.Item name="enabled" label="启用绑定" valuePropName="checked" extra="停用后该绑定不再生效。">
               <Switch />
             </Form.Item>
-          </Space>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "0 16px" }}>
+            <Form.Item
+              name="searchable"
+              label="支持搜索"
+              valuePropName="checked"
+              extra="关闭后该相册不参与小程序搜索。"
+            >
+              <Switch />
+            </Form.Item>
+            <Form.Item
+              name="search_visible"
+              label="搜索页显示"
+              valuePropName="checked"
+              extra="关闭后仅在输入关键词命中时出现。"
+            >
+              <Switch />
+            </Form.Item>
+            <Form.Item
+              name="miniapp_reply"
+              label="公众号回复小程序卡片"
+              valuePropName="checked"
+              extra="开启后关键词/菜单改发小程序卡片。"
+            >
+              <Switch />
+            </Form.Item>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "0 16px" }}>
+            <Form.Item
+              name="account_scope"
+              label="生效公众号"
+              extra="选择「全部公众号」后任何公众号都可回复该相册。"
+            >
+              <Select
+                options={[
+                  { value: "single", label: "仅当前公众号" },
+                  { value: "all", label: "全部公众号 / 服务号" },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item
+              name="group_ids"
+              label="限定用户组"
+              extra="留空表示所有用户可访问；选择后仅这些用户组成员可打开相册。"
+            >
+              <Select mode="multiple" allowClear placeholder="不限用户组" optionFilterProp="label" options={groupOptions} />
+            </Form.Item>
+            <Form.Item
+              name="entry_scenes"
+              label="允许进入的微信入口"
+              style={{ gridColumn: "span 2" }}
+              extra="不选表示全部入口均可进入；选中后仅列出的场景值可打开该相册。"
+            >
+              <Select
+                mode="multiple"
+                allowClear
+                placeholder="全部入口"
+                optionFilterProp="label"
+                options={sceneOptions}
+              />
+            </Form.Item>
+          </div>
         </Form>
       </Modal>
 

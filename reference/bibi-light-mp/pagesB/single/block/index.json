@@ -1,0 +1,12 @@
+{
+  "renderer": "webview",
+  "navigationStyle": "custom",
+  "navigationBarTitleText": "积木页",
+  "disableScroll": true,
+  "usingComponents": {
+    "bee-navbar": "../../../components/module/navbar/src/navbar",
+    "mp-html": "../../../components/mp-html/mp-html",
+    "bee-block-base": "../../../components/blocks/base/src/base",
+    "bee-custom-page": "../../../components/pages/page/src/page"
+  }
+}

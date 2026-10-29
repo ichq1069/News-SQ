@@ -1,5 +1,6 @@
 {
   "navigationBarTitleText": "页面",
   "enablePullDownRefresh": true,
-  "backgroundTextStyle": "light"
+  "backgroundTextStyle": "dark",
+  "navigationStyle": "custom"
 }

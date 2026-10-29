@@ -195,7 +195,12 @@ export function WechatUsersPage() {
                     render: (value: string, source) => <Tag color={channelColor[source.channel]}>{value}</Tag>,
                   },
                   { title: "账号", dataIndex: "account_name", render: (value: string) => value || "-" },
-                  { title: "OpenID", dataIndex: "openid_masked" },
+                  {
+                    title: "OpenID",
+                    dataIndex: "openid_masked",
+                    render: (value?: string) =>
+                      value ? <Text copyable={{ text: value }}>{value}</Text> : "-",
+                  },
                   { title: "来源", dataIndex: "source", render: (value: string) => value || "-" },
                   {
                     title: "订阅授权",

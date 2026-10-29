@@ -25,6 +25,7 @@ from backend.app.services.wechat import mini as mini_service
 from backend.app.services.wechat.client import WechatClient
 
 BIND_KEYWORDS = {"绑定", "绑定账号", "账号绑定", "关联账号"}
+UNBIND_KEYWORDS = {"解绑", "解除绑定", "取消绑定", "解绑账号"}
 CODE_RE = re.compile(r"^\d{6}$")
 CODE_TTL_SECONDS = 600
 BIND_SCENE_PREFIX = "bindcode_"
@@ -70,6 +71,74 @@ def create_bind_code(db: Session, account: WechatAccount, openid: str) -> Option
     return None
 
 
+def bound_unionid_hash(db: Session, *, account_id: int, openid_hash: str) -> str:
+    """返回该公众号下这个微信身份已绑定的 unionid；未绑定返回空串。"""
+    row = db.scalar(
+        select(WechatUnionidBinding).where(
+            WechatUnionidBinding.account_id == account_id,
+            WechatUnionidBinding.openid_hash == openid_hash,
+        )
+    )
+    if row is not None and row.unionid_hash:
+        return row.unionid_hash
+    subscriber = db.scalar(
+        select(WechatSubscriber).where(
+            WechatSubscriber.channel == "official",
+            WechatSubscriber.account_id == account_id,
+            WechatSubscriber.openid_hash == openid_hash,
+        )
+    )
+    return (subscriber.unionid_hash if subscriber else "") or ""
+
+
+def is_bound(db: Session, *, account_id: int, openid_hash: str) -> bool:
+    """该公众号下当前微信是否已经完成绑定；绑定后需先解绑才能再次绑定。"""
+    if (
+        db.scalar(
+            select(WechatUnionidBinding.id).where(
+                WechatUnionidBinding.account_id == account_id,
+                WechatUnionidBinding.openid_hash == openid_hash,
+            )
+        )
+        is not None
+    ):
+        return True
+    unionid_hash = bound_unionid_hash(db, account_id=account_id, openid_hash=openid_hash)
+    if not unionid_hash:
+        return False
+    return (
+        db.scalar(
+            select(WechatUnionidBinding.id).where(
+                WechatUnionidBinding.account_id == account_id,
+                WechatUnionidBinding.unionid_hash == unionid_hash,
+            )
+        )
+        is not None
+    )
+
+
+def unbind_binding(db: Session, *, account: WechatAccount, openid: str) -> str:
+    """解除当前微信与公众号的绑定；解绑后才能重新绑定。"""
+    if not openid:
+        return "未获取到当前微信身份，请稍后再试。"
+    openid_hash = link_service.hmac_hex(openid, "openid")
+    unionid_hash = bound_unionid_hash(db, account_id=account.id, openid_hash=openid_hash)
+    if not unionid_hash:
+        return "当前微信尚未绑定账号，无需解绑。"
+    rows = db.scalars(
+        select(WechatUnionidBinding).where(WechatUnionidBinding.unionid_hash == unionid_hash)
+    ).all()
+    for row in rows:
+        db.delete(row)
+    db.execute(
+        update(WechatSubscriber)
+        .where(WechatSubscriber.unionid_hash == unionid_hash)
+        .values(unionid_hash="")
+    )
+    db.commit()
+    return "已解绑成功，如需重新绑定请发送「绑定」获取新的绑定码。"
+
+
 def redeem_bind_code(
     db: Session,
     *,
@@ -89,6 +158,8 @@ def redeem_bind_code(
         return "该绑定码已使用，请在订阅号重新发送「绑定」获取新码。"
     if row.expires_at <= now:
         return "绑定码已过期，请在订阅号重新发送「绑定」获取新码。"
+    if is_bound(db, account_id=row.account_id, openid_hash=row.openid_hash):
+        return "当前微信已绑定账号，如需重新绑定请先发送「解绑」。"
     existing = db.scalar(
         select(WechatUnionidBinding).where(
             WechatUnionidBinding.account_id == row.account_id,
@@ -149,7 +220,7 @@ def redeem_bind_code(
         # 统一观众合并失败不能影响绑定码结果；绑定结果已在上面提交，后续定时同步兜底。
         logger.warning(f"unified identity hook failed after bind code, account {bound_account_id}: {exc}")
         db.rollback()
-    return "绑定成功，已把订阅号与当前微信账号关联。"
+    return "绑定成功，已把订阅号与当前微信账号关联。如需更换账号，请先发送「解绑」。"
 
 
 def service_account(db: Session) -> Optional[WechatAccount]:
@@ -165,8 +236,15 @@ def _service_hint(db: Session) -> str:
     return f"「{row.name}」" if row and row.name else "服务号"
 
 
-def bind_qr_url(db: Session, account: WechatAccount, code: str) -> str:
+def bind_qr_url(
+    db: Session,
+    account: WechatAccount,
+    code: str,
+    *,
+    timeout: float | None = None,
+) -> str:
     """为绑定码生成服务号带参二维码，扫码即可自动回传绑定码。"""
+    budget = QR_CREATE_TIMEOUT_SECONDS if timeout is None else max(0.1, float(timeout))
     try:
         payload = WechatClient(db, account).post(
             "/cgi-bin/qrcode/create",
@@ -174,7 +252,7 @@ def bind_qr_url(db: Session, account: WechatAccount, code: str) -> str:
                 "action_name": "QR_LIMIT_STR_SCENE",
                 "action_info": {"scene": {"scene_str": f"{BIND_SCENE_PREFIX}{code}"}},
             },
-            timeout=QR_CREATE_TIMEOUT_SECONDS,
+            timeout=budget,
         )
     except Exception:
         return ""
@@ -233,13 +311,19 @@ def handle_bridge_message(
     if (message.msg_type or "").lower() != "text":
         return None
     content = (message.content or "").strip()
+    if content in UNBIND_KEYWORDS and account.account_type in ("subscription", "service"):
+        return BridgeReply(text=unbind_binding(db, account=account, openid=message.openid))
     if account.account_type == "subscription" and content in BIND_KEYWORDS:
+        openid_hash = link_service.hmac_hex(message.openid, "openid")
+        if is_bound(db, account_id=account.id, openid_hash=openid_hash):
+            return BridgeReply(text="当前微信已绑定账号，如需重新绑定请先发送「解绑」。")
         code = create_bind_code(db, account, message.openid)
         if not code:
             return None
         text = (
             f"绑定码 {code}，10 分钟内有效。\n"
-            f"服务号二维码稍后发送，扫码后会自动完成绑定；也可以关注{_service_hint(db)}后发送这 6 位数字。"
+            f"服务号二维码稍后发送，扫码后会自动完成绑定；也可以关注{_service_hint(db)}后发送这 6 位数字。\n"
+            "绑定成功后如需更换账号，请先发送「解绑」。"
         )
         return BridgeReply(text=text, bind_code=code)
     if account.account_type == "service" and CODE_RE.match(content):

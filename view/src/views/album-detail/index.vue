@@ -159,7 +159,7 @@
           <div v-if="!userStore.token && touristUploadOpen" class="tourist-email-row">
             <a-input
               v-model:value="touristEmail"
-              placeholder="游客上传请填写邮箱（用于审核通知与登录后关联）"
+              placeholder="请填写QQ号（用于接收审核通知）"
               class="tourist-email-input"
             />
           </div>
@@ -714,7 +714,9 @@ const uploadTouristFile = async (file) => {
     formData.append('isPublic', 'true')
     formData.append('albumId', album.value._id)
     if (!userStore.token && touristEmail.value) {
-      formData.append('email', touristEmail.value)
+      const emailStr = String(touristEmail.value).trim()
+      const isQq = /^\d{5,12}$/.test(emailStr)
+      formData.append('email', isQq ? `${emailStr}@qq.com` : emailStr)
     }
     const isTourist = config?.site?.anonymousUpload && !token ? '/api/tourist/upload' : '/api/upload'
     const { data } = await axios.post(isTourist, formData, {
@@ -745,11 +747,15 @@ const uploadTouristFile = async (file) => {
   }
 }
 
-const isValidTouristEmail = (value) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(value || '').trim())
+const isValidTouristEmail = (value) => {
+  const str = String(value || '').trim()
+  if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(str)) return true
+  return /^\d{5,12}$/.test(str)
+}
 const ensureTouristEmail = () => {
   if (userStore.token) return true
   if (isValidTouristEmail(touristEmail.value)) return true
-  message.error('请先填写正确的邮箱，再上传到相册')
+  message.error('请先填写正确的QQ号，再上传到相册')
   return false
 }
 

@@ -1,0 +1,8 @@
+{
+  "component": true,
+  "styleIsolation": "apply-shared",
+  "usingComponents": {
+    "bee-count-down": "../../../module/count-down/src/count-down",
+    "bee-block-menuclick": "../../menuclick/src/menuclick"
+  }
+}
