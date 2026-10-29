@@ -52,9 +52,23 @@ export interface MockupConfig {
   export: { scale: number; name: string };
 }
 
+export interface MockupPhotoTemplate {
+  key: string;
+  label: string;
+  kind: string;
+  image: string;
+  w: number;
+  h: number;
+  quad: [number, number][];
+  screenW: number;
+  screenH: number;
+  screenRadius: number;
+}
+
 export interface MockupAssets {
   wallpaper?: HTMLImageElement | null;
   foreground?: HTMLImageElement | null;
+  template?: HTMLImageElement | null;
 }
 
 export interface MockupDeps {
@@ -65,7 +79,9 @@ export const MODES: MockupOption[];
 export const TIME_STYLES: MockupOption[];
 export const DATE_STYLES: MockupOption[];
 export const DEVICES: Record<string, MockupDevice>;
-export const DEVICE_LIST: MockupDevice[];
+export const PHOTO_TEMPLATES: Record<string, MockupPhotoTemplate>;
+export const DEVICE_LIST: (MockupDevice | MockupPhotoTemplate)[];
+export const PHOTO_DEVICE_LIST: MockupPhotoTemplate[];
 export const DEFAULT_CONFIG: MockupConfig;
 
 export function createDefaultConfig(): MockupConfig;
@@ -74,6 +90,8 @@ export function designSize(deviceKey: string): { w: number; h: number };
 export function formatDate(style: string, date?: Date, customText?: string): string;
 export function formatTime(cfg: { text?: string; padZero?: boolean }, date?: Date): string;
 export function sampleColor(image: HTMLImageElement | null, deps?: MockupDeps): string | null;
+export function isPhotoDevice(key: string): boolean;
+export function getDevice(key: string): MockupDevice | MockupPhotoTemplate;
 export function render(
   ctx: CanvasRenderingContext2D,
   config: MockupConfig,

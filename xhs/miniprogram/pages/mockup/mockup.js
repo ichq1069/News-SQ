@@ -53,7 +53,7 @@ Page({
     if (stored) this.setData({ config: engine.mergeConfig(stored) })
     const firstWidget = (this.data.config.lock.widgets || [])[0]
     this.setData({ widgetText: (firstWidget && firstWidget.text) || '' })
-    this.initCanvas().then(() => this.drawPreview())
+    this.initCanvas().then(() => this.ensureTemplate()).then(() => this.drawPreview())
   },
 
   onShareAppMessage() {
@@ -86,11 +86,34 @@ Page({
     engine.render(
       this.ctx,
       this.data.config,
-      { wallpaper: this.wallpaper || null, foreground: this.foreground || null },
+      { wallpaper: this.wallpaper || null, foreground: this.foreground || null, template: this.template || null },
       { w: this.canvas.width, h: this.canvas.height },
       undefined,
       this.data.sampledColor || undefined
     )
+  },
+
+  ensureTemplate() {
+    const device = this.data.config.device
+    if (!engine.isPhotoDevice(device)) {
+      this.template = null
+      return Promise.resolve()
+    }
+    const tpl = engine.PHOTO_TEMPLATES[device]
+    if (!tpl) return Promise.resolve()
+    return new Promise((resolve) => {
+      wx.getImageInfo({
+        src: tpl.image,
+        success: (info) => {
+          this.template = info
+          resolve()
+        },
+        fail: () => {
+          this.template = null
+          resolve()
+        }
+      })
+    })
   },
 
   updateLive(path, value) {
@@ -106,7 +129,9 @@ Page({
   },
 
   pickDevice(e) {
-    this.update('device', e.currentTarget.dataset.value)
+    const device = e.currentTarget.dataset.value
+    this.update('device', device)
+    this.ensureTemplate().then(() => this.drawPreview())
   },
 
   pickMode(e) {
@@ -294,6 +319,10 @@ Page({
 
   saveImage() {
     if (this.data.saving) return
+    this.ensureTemplate().then(() => this.doSaveImage())
+  },
+
+  doSaveImage() {
     const scale = Number(this.data.config.export.scale) || 1
     const size = engine.designSize(this.data.config.device)
     const width = Math.round(size.w * scale)
@@ -303,7 +332,7 @@ Page({
     engine.render(
       offCtx,
       this.data.config,
-      { wallpaper: this.wallpaper || null, foreground: this.foreground || null },
+      { wallpaper: this.wallpaper || null, foreground: this.foreground || null, template: this.template || null },
       { w: width, h: height },
       undefined,
       this.data.sampledColor || undefined

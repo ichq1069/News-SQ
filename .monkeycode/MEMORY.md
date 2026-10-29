@@ -355,3 +355,13 @@ Entries discovered by the Agent during task execution should follow this format:
   - 账单里的 `output_tokens` 包含推理 token，本地需用 `tokens.output + tokens.reasoning` 才能对齐；只取 `tokens.output` 会少算约 47%
   - `request_count` 是 API 请求数，约等于 `step-finish` 步数（今日 1154 vs 1155）；平台账单按 API Key 汇总全部会话，包含子 Agent 会话
   - 核对公式：`费用 = miss×miss价 + hit×hit价 + (output+reasoning)×output价`，按每小时落档分别累加
+
+[Project Knowledge Entry]
+- Date: 2026-10-29
+- Context: Discovered by Agent while 上传小程序 2.8.0（样机工坊页）
+- Category: Troubleshooting & Debugging
+- Instructions:
+  - miniprogram-ci 的 es6 转译会拒绝 `?.` 可选链语法，报 code 10032 且 path 指向出错文件；小程序代码（含 utils/ 下从 web 移植的 CommonJS 副本）一律用 `&&`/`||` 代替可选链与 `??`
+  - 小程序代码同步服务器：`rsync -az --delete --exclude node_modules --exclude project.private.config.json -e "ssh -i /tmp/opencode/vm_key -p 22590" /workspace/xhs/miniprogram/ root@161.97.156.14:/opt/xhs/miniprogram/`
+  - 上传命令：`cd /workspace/xhs/miniprogram && MINI_APPID=wx65df39b8ac301dd3 MINI_PRIVATE_KEY_PATH="/workspace/update/private.wx65df39b8ac301dd3 (1).key" MINI_VERSION=<config.js 中 version> MINI_DESC="<描述>" npm run upload`；版本号同时写在 `config.js` 与 `package.json`
+  - STB 前端产物是 bind 挂载（/opt/stb/server/public），部署只需 rsync `server/public/`，无需重建镜像；验证 `curl -s -o /dev/null -w '%{http_code}' https://stb.wo58.cn/<route>`

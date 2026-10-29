@@ -34,6 +34,7 @@ import { AuthorHubPage } from "../pages/platforms/xhs/author-hub-page";
 import { AuthorNotesPage } from "../pages/platforms/xhs/author-notes-page";
 import { XhsMonitoringPage } from "../pages/platforms/xhs/monitoring-page";
 import { XhsImageStudioPage } from "../pages/platforms/xhs/image-studio-page";
+import { XhsMockupPage } from "../pages/platforms/xhs/mockup-page";
 import { XhsPublishPage } from "../pages/platforms/xhs/publish-page";
 import { XhsVideoStudioPage } from "../pages/platforms/xhs/video-studio-page";
 import { XhsSectionPage } from "../pages/platforms/xhs/xhs-section-page";
@@ -156,6 +157,7 @@ export function AppRouter() {
           <Route path="/platforms/xhs/drafts" element={<XhsDraftsPage />} />
           <Route path="/platforms/xhs/benchmarks" element={<XhsBenchmarksPage />} />
           <Route path="/platforms/xhs/image-studio" element={<XhsImageStudioPage />} />
+          <Route path="/platforms/xhs/mockup" element={<XhsMockupPage />} />
           <Route path="/platforms/xhs/video-studio" element={<XhsVideoStudioPage />} />
           <Route path="/platforms/xhs/publish" element={<XhsPublishPage />} />
           <Route path="/platforms/xhs/auto-ops" element={<AutoOpsPage />} />

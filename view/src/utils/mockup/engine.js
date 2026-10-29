@@ -79,7 +79,46 @@ export const DEVICES = {
   }
 };
 
-export const DEVICE_LIST = Object.values(DEVICES);
+/**
+ * Real-photo mockup templates: the device body is a photo, the screen area is a
+ * quad (4 corners in template-image pixel space, order: tl, tr, br, bl).
+ * Caller must load `template.image` into assets.template before render.
+ */
+export const PHOTO_TEMPLATES = {
+  hand: {
+    key: 'hand', label: '手持实拍', kind: 'photo',
+    image: 'mockup/hand.jpg',
+    w: 900, h: 1200,
+    quad: [[247, 62], [659, 62], [659, 934], [247, 934]],
+    screenW: 412, screenH: 872, screenRadius: 36
+  },
+  desk: {
+    key: 'desk', label: '桌面斜置', kind: 'photo',
+    image: 'mockup/desk.jpg',
+    w: 900, h: 1200,
+    quad: [[365, 296], [715, 361], [581, 1113], [230, 1043]],
+    screenW: 357, screenH: 761, screenRadius: 28
+  },
+  float: {
+    key: 'float', label: '悬浮正面', kind: 'photo',
+    image: 'mockup/float.jpg',
+    w: 900, h: 1200,
+    quad: [[227, 117], [672, 117], [672, 1083], [227, 1083]],
+    screenW: 445, screenH: 966, screenRadius: 38
+  }
+};
+
+export const PHOTO_DEVICE_LIST = Object.values(PHOTO_TEMPLATES);
+
+export const DEVICE_LIST = Object.values(DEVICES).concat(PHOTO_DEVICE_LIST);
+
+export function isPhotoDevice(key) {
+  return Boolean(PHOTO_TEMPLATES[key]);
+}
+
+export function getDevice(key) {
+  return DEVICES[key] || PHOTO_TEMPLATES[key] || DEVICES.iphone;
+}
 
 export const DEFAULT_CONFIG = {
   device: 'iphone',
@@ -145,6 +184,10 @@ function resolveDeps(deps) {
 
 /** Design-space size of one device's canvas including margin (used to size the canvas). */
 export function designSize(deviceKey) {
+  if (isPhotoDevice(deviceKey)) {
+    const tpl = PHOTO_TEMPLATES[deviceKey];
+    return { w: tpl.w, h: tpl.h };
+  }
   const dev = DEVICES[deviceKey] || DEVICES.iphone;
   const bw = dev.w + dev.bezel * 2;
   const bh = dev.h + dev.bezel * 2;
@@ -780,6 +823,98 @@ function drawBody(ctx, geo, dev) {
 }
 
 /**
+ * Warp a source canvas/image onto an arbitrary quad using two-triangle affine.
+ * quad = [[x,y] x4] in destination pixel space (tl, tr, br, bl).
+ */
+function drawWarped(ctx, src, quad, srcW, srcH) {
+  const [tl, tr, br, bl] = quad;
+  function tri(d0, d1, d2, s0, s1, s2) {
+    const dx1 = d1[0] - d0[0];
+    const dy1 = d1[1] - d0[1];
+    const dx2 = d2[0] - d0[0];
+    const dy2 = d2[1] - d0[1];
+    const det = dx1 * dy2 - dx2 * dy1;
+    if (!det) return;
+    const sx1 = s1[0] - s0[0];
+    const sy1 = s1[1] - s0[1];
+    const sx2 = s2[0] - s0[0];
+    const sy2 = s2[1] - s0[1];
+    const a = (dy2 * sx1 - dy1 * sx2) / det;
+    const b = (dy2 * sy1 - dy1 * sy2) / det;
+    const c = (dx1 * sx2 - dx2 * sx1) / det;
+    const d = (dx1 * sy2 - dx2 * sy1) / det;
+    const e = d0[0] - a * s0[0] - c * s0[1];
+    const f = d0[1] - b * s0[0] - d * s0[1];
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(d0[0], d0[1]);
+    ctx.lineTo(d1[0], d1[1]);
+    ctx.lineTo(d2[0], d2[1]);
+    ctx.closePath();
+    ctx.clip();
+    ctx.setTransform(a, b, c, d, e, f);
+    ctx.drawImage(src, 0, 0, srcW, srcH);
+    ctx.restore();
+  }
+  // split quad along tl-br diagonal
+  tri(tl, tr, br, [0, 0], [srcW, 0], [srcW, srcH]);
+  tri(tl, br, bl, [0, 0], [srcW, srcH], [0, srcH]);
+}
+
+/** Render photo-template mockup: wallpaper+content warped into the screen quad. */
+function renderPhoto(ctx, config, assets, size, deps, sampledColor, tpl) {
+  const color = resolveColor(config, sampledColor);
+  const now = new Date();
+  ctx.clearRect(0, 0, size.w, size.h);
+
+  // scale template image to canvas (cover-fit by height; quads scale uniformly)
+  const scale = Math.min(size.w / tpl.w, size.h / tpl.h);
+  const ox = (size.w - tpl.w * scale) / 2;
+  const oy = (size.h - tpl.h * scale) / 2;
+
+  // draw the photo body
+  if (assets.template && assets.template.width) {
+    ctx.drawImage(assets.template, ox, oy, tpl.w * scale, tpl.h * scale);
+  } else {
+    ctx.fillStyle = '#1a1a1e';
+    ctx.fillRect(0, 0, size.w, size.h);
+  }
+
+  // build screen content on an offscreen canvas at screen design resolution
+  const sw = tpl.screenW;
+  const sh = tpl.screenH;
+  const off = deps.createOffscreen(sw, sh);
+  const octx = off.getContext('2d');
+  octx.fillStyle = '#000000';
+  octx.fillRect(0, 0, sw, sh);
+  if (config.mode !== 'bare' || assets.wallpaper) {
+    drawFitted(octx, assets.wallpaper, 0, 0, sw, sh, {
+      fit: config.wallpaper.fit,
+      scale: config.wallpaper.scale,
+      offsetX: config.wallpaper.offsetX,
+      offsetY: config.wallpaper.offsetY
+    });
+  }
+  const geo = { sx: 0, sy: 0, sw, sh, screenRadius: tpl.screenRadius };
+  if (config.mode === 'lock') {
+    drawLockContent(octx, geo, config, color, now);
+    if (config.lock.foreground && assets.foreground) {
+      drawFitted(octx, assets.foreground, 0, 0, sw, sh, { fit: 'cover' });
+    }
+  } else if (config.mode === 'home') {
+    drawHomeContent(octx, geo);
+  } else if (config.mode === 'chat') {
+    drawChatContent(octx, geo);
+  } else if (config.mode === 'redpacket') {
+    drawRedpacketContent(octx, geo);
+  }
+
+  // warp screen content onto the quad
+  const quad = tpl.quad.map(p => [ox + p[0] * scale, oy + p[1] * scale]);
+  drawWarped(ctx, off, quad, sw, sh);
+}
+
+/**
  * Render one mockup frame.
  *
  * @param ctx canvas 2d context
@@ -791,6 +926,10 @@ function drawBody(ctx, geo, dev) {
  */
 export function render(ctx, config, assets = {}, size, deps, sampledColor) {
   const d = resolveDeps(deps);
+  if (isPhotoDevice(config.device)) {
+    renderPhoto(ctx, config, assets, size, d, sampledColor, PHOTO_TEMPLATES[config.device]);
+    return;
+  }
   const dev = DEVICES[config.device] || DEVICES.iphone;
   const geo = computeGeometry(dev, size);
   const color = resolveColor(config, sampledColor);

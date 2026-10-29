@@ -11,14 +11,17 @@ import {
   DEVICES,
   DEVICE_LIST,
   MODES,
+  PHOTO_TEMPLATES,
   TIME_STYLES,
   createDefaultConfig,
   designSize,
+  getDevice,
+  isPhotoDevice,
   mergeConfig,
   render,
   sampleColor
 } from '@/utils/mockup/engine';
-import type { MockupConfig, MockupDevice } from '@/utils/mockup/engine';
+import type { MockupConfig } from '@/utils/mockup/engine';
 
 defineOptions({ name: 'MockupPage' });
 
@@ -46,6 +49,7 @@ const canvasRef = ref<HTMLCanvasElement | null>(null);
 const sampledColor = ref('');
 const wallpaperImg = ref<HTMLImageElement | null>(null);
 const foregroundImg = ref<HTMLImageElement | null>(null);
+const templateImg = ref<HTMLImageElement | null>(null);
 const wallpaperSource = ref('');
 const rendering = ref(false);
 const exporting = ref(false);
@@ -58,7 +62,7 @@ const deviceOptions = computed(() =>
   DEVICE_LIST.map(d => ({ label: d.label, value: d.key }))
 );
 
-const currentDevice = computed<MockupDevice>(() => DEVICES[config.device] || DEVICES.iphone);
+const currentDevice = computed(() => getDevice(config.device));
 
 /* ---------- 图片加载 ---------- */
 
@@ -76,10 +80,24 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 async function loadImageWithFallback(url: string): Promise<HTMLImageElement> {
   try {
     return await loadImage(url);
-  } catch (err) {
-    const proxy = displayImageUrl(userStore.config?.site?.url, url, 1920);
+  } catch {
+    const proxy = displayImageUrl(url);
     if (proxy && proxy !== url) return await loadImage(proxy);
-    throw err;
+    throw new Error(url);
+  }
+}
+
+async function ensureTemplateImage() {
+  if (!isPhotoDevice(config.device)) {
+    templateImg.value = null;
+    return;
+  }
+  const tpl = PHOTO_TEMPLATES[config.device];
+  if (!tpl) return;
+  try {
+    templateImg.value = await loadImage(tpl.image);
+  } catch {
+    templateImg.value = null;
   }
 }
 
@@ -226,7 +244,7 @@ function drawPreview(target?: HTMLCanvasElement, scale = 1) {
     render(
       ctx,
       config,
-      { wallpaper: wallpaperImg.value, foreground: foregroundImg.value },
+      { wallpaper: wallpaperImg.value, foreground: foregroundImg.value, template: templateImg.value },
       { w: canvas.width, h: canvas.height },
       undefined,
       sampledColor.value || undefined
@@ -238,7 +256,10 @@ function drawPreview(target?: HTMLCanvasElement, scale = 1) {
 
 watch(
   () => [config.device, config.mode],
-  () => nextTick(scheduleRender)
+  async () => {
+    if (isPhotoDevice(config.device)) await ensureTemplateImage();
+    nextTick(scheduleRender);
+  }
 );
 
 watch(
@@ -328,7 +349,7 @@ async function exportBatch() {
         render(
           ctx,
           config,
-          { wallpaper: wallpaperImg.value, foreground: foregroundImg.value },
+          { wallpaper: wallpaperImg.value, foreground: foregroundImg.value, template: templateImg.value },
           { w: canvas.width, h: canvas.height },
           undefined,
           sampledColor.value || undefined
@@ -441,7 +462,7 @@ function importTemplates(options: { file: UploadFileInfo }) {
           t &&
           typeof t.name === 'string' &&
           t.config &&
-          DEVICES[t.config.device] &&
+          (DEVICES[t.config.device] || PHOTO_TEMPLATES[t.config.device]) &&
           MODES.some(m => m.key === t.config.mode)
       );
       if (!valid.length) throw new Error('empty');
