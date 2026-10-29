@@ -869,14 +869,18 @@ function SortableBlockCard({
               <NumberField label="圆角" value={props.radius} onChange={(value) => patch({ radius: value })} suffix="rpx" max={80} />
               <NumberField label="外边距" value={props.padding} onChange={(value) => patch({ padding: value })} suffix="rpx" max={120} />
               <Space direction="vertical" size={2}>
-                <Text type="secondary" style={{ fontSize: 12 }}>填充方式</Text>
+                <Text type="secondary" style={{ fontSize: 12 }}>显示方式</Text>
                 <Select
                   value={props.mode || "widthFix"}
-                  style={{ width: 150 }}
+                  style={{ width: 170 }}
                   onChange={(value) => patch({ mode: value })}
                   options={[
                     { value: "widthFix", label: "按宽度自适应" },
+                    { value: "heightFix", label: "按高度自适应" },
+                    { value: "aspectFit", label: "完整显示(最长边)" },
                     { value: "aspectFill", label: "裁切填充" },
+                    { value: "scaleToFill", label: "拉伸填充" },
+                    { value: "center", label: "居中显示" },
                   ]}
                 />
               </Space>
@@ -1491,6 +1495,52 @@ function PreviewBlock({
   }
 
   if (block.type === "image") {
+    const mode = props.mode || "widthFix";
+    const height = props.height;
+    const imgStyle: CSSProperties = {
+      borderRadius: previewRadius(props.radius),
+      display: "block",
+      cursor: "zoom-in",
+      maxWidth: "100%",
+    };
+
+    if (mode === "widthFix") {
+      Object.assign(imgStyle, { width: "100%", height: "auto" });
+    } else if (mode === "heightFix" && height) {
+      Object.assign(imgStyle, { height: rpx(height), width: "auto", margin: "0 auto" });
+    } else if (mode === "aspectFit") {
+      Object.assign(imgStyle, {
+        width: "100%",
+        height: height ? rpx(height) : 200,
+        objectFit: "contain",
+      });
+    } else if (mode === "aspectFill") {
+      Object.assign(imgStyle, {
+        width: "100%",
+        height: height ? rpx(height) : 200,
+        objectFit: "cover",
+      });
+    } else if (mode === "scaleToFill") {
+      Object.assign(imgStyle, {
+        width: "100%",
+        height: height ? rpx(height) : 200,
+        objectFit: "fill",
+      });
+    } else if (mode === "center") {
+      Object.assign(imgStyle, {
+        maxWidth: "100%",
+        maxHeight: height ? rpx(height) : 200,
+        objectFit: "none",
+        margin: "0 auto",
+      });
+    } else {
+      Object.assign(imgStyle, {
+        width: "100%",
+        height: height ? rpx(height) : "auto",
+        objectFit: "cover",
+      });
+    }
+
     return (
       <div style={{ padding: rpx(props.padding ?? 32) }}>
         {props.url ? (
@@ -1498,7 +1548,7 @@ function PreviewBlock({
             src={props.url}
             alt="单图"
             onClick={zoom(props.url)}
-            style={{ width: "100%", height: props.height ? rpx(props.height) : "auto", objectFit: "cover", borderRadius: previewRadius(props.radius), display: "block", cursor: "zoom-in" }}
+            style={imgStyle}
           />
         ) : (
           <div style={{ height: 120, background: theme.card, borderRadius: previewRadius(props.radius), display: "grid", placeItems: "center", color: theme.muted, fontSize: 12 }}>单图</div>
