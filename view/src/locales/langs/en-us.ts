@@ -249,6 +249,7 @@ const local: App.I18n.Schema = {
     feed: 'Feed',
     gallery: 'Gallery',
     my: 'My',
+    mockup: 'Mockup Studio',
     register: 'Register',
     'reset-password': 'Reset Password',
     settings: 'Settings',

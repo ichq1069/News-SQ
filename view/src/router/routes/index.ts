@@ -131,6 +131,7 @@ const FRONT_ROUTE_KEYS = new Set([
   'docs',
   'my',
   'settings',
+  'mockup',
   'userpage',
   'album-manage',
   'album-manage-admin'

@@ -276,6 +276,17 @@ export const generatedRoutes: GeneratedRoute[] = [
     }
   },
   {
+    name: 'mockup',
+    path: '/mockup',
+    component: 'layout.base$view.mockup',
+    meta: {
+      title: '样机工坊',
+      icon: 'mdi:cellphone',
+      order: 6,
+      i18nKey: null
+    }
+  },
+  {
     name: 'my',
     path: '/my',
     component: 'layout.base$view.my',

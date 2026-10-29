@@ -36,6 +36,7 @@ const menuItems: FrontMenuItem[] = [
   { name: 'home', title: '图床首页', url: '/home', icon: 'mdi:home' },
   { name: 'my', title: '我的图片', url: '/my', icon: 'mdi:emoticon-happy-outline' },
   { name: 'gallery', title: '图片广场', url: '/gallery', icon: 'mdi:fire' },
+  { name: 'mockup', title: '样机工坊', url: '/mockup', icon: 'mdi:cellphone' },
   { name: 'feed', title: '动态', url: '/feed', icon: 'mdi:view-grid-plus-outline' },
   { name: 'docs', title: '接口文档', url: '/docs', icon: 'mdi:help-circle-outline' }
 ];

@@ -7,6 +7,14 @@
           <div class="glb-top-left">
             <span class="glb-counter">{{ index + 1 }} / {{ images.length }}</span>
             <span v-if="loading" class="glb-loading-more">加载中…</span>
+            <button
+              v-if="!isVideo && currentSrc"
+              class="glb-mockup-btn"
+              type="button"
+              @click="goMockup"
+            >
+              生成样机
+            </button>
           </div>
           <button class="glb-icon-btn" type="button" aria-label="关闭" @click="close">
             <CloseOutlined />
@@ -104,6 +112,7 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { useRouter } from 'vue-router'
 import { CloseOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons-vue'
 
 const props = defineProps({
@@ -114,6 +123,16 @@ const props = defineProps({
   loading: { type: Boolean, default: false }
 })
 const emit = defineEmits(['update:visible', 'update:index', 'close', 'atStart', 'atEnd'])
+
+const router = useRouter()
+
+// 跳到样机工坊，把当前原图带过去当壁纸
+function goMockup() {
+  const url = currentChain.value[0] || currentSrc.value
+  if (!url) return
+  emit('close')
+  router.push({ path: '/mockup', query: { wallpaper: url } })
+}
 
 const fullReady = ref(false)
 // 原图加载失败时保留预览层兜底，避免显示裂图
@@ -297,6 +316,21 @@ onBeforeUnmount(() => {
   background: rgba(255, 255, 255, 0.14);
   color: rgba(255, 255, 255, 0.75);
   font-size: 12px;
+}
+
+.glb-mockup-btn {
+  padding: 3px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.glb-mockup-btn:hover {
+  background: rgba(255, 255, 255, 0.26);
 }
 
 .glb-icon-btn {

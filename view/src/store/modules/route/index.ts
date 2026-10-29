@@ -83,7 +83,7 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
   const searchMenus = computed(() => transformMenuToSearchMenus(menus.value));
 
   /** 前台菜单由 front-layout 顶栏自绘，后台侧栏/搜索面板只保留 admin 系 */
-  const FRONT_MENU_KEYS = new Set(['home', 'gallery', 'feed', 'docs', 'my']);
+  const FRONT_MENU_KEYS = new Set(['home', 'gallery', 'feed', 'docs', 'my', 'mockup']);
 
   /** Get global menus */
   function getGlobalMenus(routes: ElegantConstRoute[]) {

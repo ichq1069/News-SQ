@@ -24,7 +24,7 @@
 
 1. WHEN 用户打开样机页, THE 系统 SHALL 展示可选设备列表（iPhone、iPad、Mac、Duo 折叠屏、头像机）。
 2. WHEN 用户切换设备, THE 系统 SHALL 在画布上重绘对应设备的中框、圆角屏幕与侧边按键。
-3. WHEN 用户选择「仅样机」模式, THE 系统 SHALL 只绘制设备边框与纯色背景, 画面 SHALL 包含壁纸以外的构图元素为零。
+3. WHEN 用户选择「仅样机」模式, THE 系统 SHALL 只绘制壁纸与设备边框, 画面 SHALL 不叠加锁屏、桌面等界面元素。
 4. WHEN 屏幕内区域绘制壁纸, THE 系统 SHALL 裁剪壁纸使其完整覆盖或适配屏幕区域, 裁剪边界 SHALL 位于屏幕圆角路径内。
 
 ### Requirement 2 - 模式与壁纸适配

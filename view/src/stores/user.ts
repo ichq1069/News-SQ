@@ -76,7 +76,8 @@ export const useUserStore = defineStore('user', {
       my: !!state.token,
       gallery: !!state.config?.site?.gallery,
       feed: !!state.token,
-      docs: !!state.config?.site?.api
+      docs: !!state.config?.site?.api,
+      mockup: true
     }),
     isFounder: (state: UserState) => !!state.user?.founder,
     isAdmin: (state: UserState) => state.user?.role === 'admin'

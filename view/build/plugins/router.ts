@@ -21,6 +21,7 @@ const routeMetaMap: Record<string, Partial<RouteMeta>> = {
   feed: { title: '动态', icon: 'mdi:heart-multiple', order: 3, auth: true },
   docs: { title: '文档', icon: 'mdi:book-open-variant', order: 4 },
   my: { title: '我的', icon: 'mdi:account-circle', order: 5, auth: true },
+  mockup: { title: '样机工坊', icon: 'mdi:cellphone', order: 6 },
   settings: { title: '设置', icon: 'mdi:cog', hideInMenu: true },
   register: { title: '注册', hideInMenu: true },
   'reset-password': { title: '找回密码', hideInMenu: true },

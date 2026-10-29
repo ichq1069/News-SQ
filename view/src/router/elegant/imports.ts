@@ -40,6 +40,7 @@ export const views: Record<LastLevelRouteKey, RouteComponent | (() => Promise<Ro
   feed: () => import("@/views/feed/index.vue"),
   gallery: () => import("@/views/gallery/index.vue"),
   home: () => import("@/views/home/index.vue"),
+  mockup: () => import("@/views/mockup/index.vue"),
   my: () => import("@/views/my/index.vue"),
   register: () => import("@/views/register/index.vue"),
   "reset-password": () => import("@/views/reset-password/index.vue"),

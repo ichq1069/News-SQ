@@ -245,6 +245,7 @@ const local: App.I18n.Schema = {
     feed: '动态',
     gallery: '图库',
     my: '我的',
+    mockup: '样机工坊',
     register: '注册',
     'reset-password': '重置密码',
     settings: '设置',

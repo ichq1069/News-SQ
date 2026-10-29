@@ -41,6 +41,7 @@ declare module "@elegant-router/types" {
     "home": "/home";
     "iframe-page": "/iframe-page/:url";
     "login": "/login/:module(pwd-login|code-login|register|reset-pwd|bind-wechat)?";
+    "mockup": "/mockup";
     "my": "/my";
     "register": "/register";
     "reset-password": "/reset-password";
@@ -89,6 +90,7 @@ declare module "@elegant-router/types" {
     | "home"
     | "iframe-page"
     | "login"
+    | "mockup"
     | "my"
     | "register"
     | "reset-password"
@@ -133,6 +135,7 @@ declare module "@elegant-router/types" {
     | "feed"
     | "gallery"
     | "home"
+    | "mockup"
     | "my"
     | "register"
     | "reset-password"
