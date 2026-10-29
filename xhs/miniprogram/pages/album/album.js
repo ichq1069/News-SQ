@@ -40,11 +40,70 @@ const ratioOf = (item) => {
 // 瀑布流单列宽度（rpx）：750 - 左右内边距 24*2 - 列间距 8*2，再除以 3 列
 const WATERFALL_COLUMN_WIDTH = 220
 
+// 按原图宽高比算高度：保证长边完整显示（不裁切），只保留宽松的上下限防止极端图
 const waterfallHeight = (item) => {
   const width = Number(item.width) || 0
   const height = Number(item.height) || 0
-  if (!width || !height) return 260
-  return Math.min(440, Math.max(150, Math.round((WATERFALL_COLUMN_WIDTH * height) / width)))
+  if (!width || !height) return 0
+  return Math.min(900, Math.max(120, Math.round((WATERFALL_COLUMN_WIDTH * height) / width)))
+}
+
+// 图片真实尺寸缓存：STB 记录缺 width/height 时用 wx.getImageInfo 补齐
+const sizeCache = {}
+
+const measureImage = (item) => {
+  const src = item.thumb || item.url
+  if (!src) return Promise.resolve(false)
+  const cached = sizeCache[src]
+  if (cached) {
+    item.width = cached.width
+    item.height = cached.height
+    item.ratio = ratioOf(item)
+    item.wf_height = waterfallHeight(item)
+    return Promise.resolve(true)
+  }
+  return new Promise((resolve) => {
+    wx.getImageInfo({
+      src,
+      success: (info) => {
+        const width = Number(info.width) || 0
+        const height = Number(info.height) || 0
+        if (!width || !height) {
+          resolve(false)
+          return
+        }
+        sizeCache[src] = { width, height }
+        item.width = width
+        item.height = height
+        item.ratio = ratioOf(item)
+        item.wf_height = waterfallHeight(item)
+        resolve(true)
+      },
+      fail: () => resolve(false)
+    })
+  })
+}
+
+// 并发 6 路补齐缺失尺寸，完成后回调一次，避免 resize 抖动
+const measureMissing = (list, onDone) => {
+  const missing = list.filter((item) => !item.wf_height)
+  if (!missing.length) return
+  let cursor = 0
+  let changed = false
+  const worker = () => {
+    if (cursor >= missing.length) return Promise.resolve()
+    const item = missing[cursor]
+    cursor += 1
+    return measureImage(item).then((ok) => {
+      if (ok) changed = true
+      return worker()
+    })
+  }
+  const workers = []
+  for (let i = 0; i < 6; i += 1) workers.push(worker())
+  Promise.all(workers).then(() => {
+    if (changed && onDone) onDone()
+  })
 }
 
 const decorate = (item) => {
@@ -93,7 +152,8 @@ Page({
     themeClass: 'theme-light',
     filmIndex: 0,
     filmTotal: 0,
-    validUntil: ''
+    validUntil: '',
+    cutoffLabel: ''
   },
 
   onLoad(query) {
@@ -265,6 +325,8 @@ Page({
       patch.cover = list[0].thumb || list[0].url || ''
       patch.albumName = this.data.albumName || '相册'
     }
+    if (data.valid_until) patch.validUntil = String(data.valid_until)
+    if (data.cutoff_label) patch.cutoffLabel = String(data.cutoff_label)
     if (tab === 'notes') {
       patch.noteGroups = this.groupNotes(list)
     }
@@ -272,6 +334,14 @@ Page({
       patch.columns = buildColumns(list)
     }
     this.setData(patch)
+    // 缺宽高的图异步量一次真实尺寸，再重建瀑布流，保证按原图比例（长边）排布
+    if (tab === 'photos' || tab === 'videos') {
+      measureMissing(list, () => {
+        if (this.data.tab !== tab) return
+        const key = LIST_KEY[tab] || 'images'
+        this.setData({ columns: buildColumns(this.data[key] || list) })
+      })
+    }
     if (data.album_name && data.album_name !== this.data.albumName) {
       this.setData({ albumName: data.album_name })
       recordHistory({ bindingId: this.data.bindingId, albumName: data.album_name })

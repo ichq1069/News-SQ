@@ -68,6 +68,15 @@ App({
       .catch(() => wx.setStorageSync('pending_inviter', inviter))
   },
 
+  onError(error) {
+    // 兜底记录未捕获异常，避免基础库错误上报桥缺失时抛
+    // "__debuggerMessager__?.sendCustomMessage is not a function"
+    try {
+      console.error('[app:error]', error)
+    } catch (err) {
+      // ignore
+    }
+  },
   onShow(options) {
     const query = (options && options.query) || {}
     const inviter = String(query.inviter || '').trim()

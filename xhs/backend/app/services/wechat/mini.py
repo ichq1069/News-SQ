@@ -878,6 +878,15 @@ def list_album_images(
                 record[key] = f"{base}{value}"
         items.append(record)
     stats = stb_album_stats(album_id=binding.album_id, access_token=access_token) if page == 1 else None
+    # 可见范围截止提示：与网页相册口径一致（按解锁时刻 + 相册日期模式计算）
+    anchor = unlock.created_at or shanghai_now()
+    cutoff, _day_start, _day_end = link_service.compute_cutoff(binding.date_mode, now=anchor)
+    if binding.date_mode == "same_day_only":
+        cutoff_label = "仅可查看当天上传的照片"
+    elif binding.date_mode == "before_issue_keep":
+        cutoff_label = f"当前可见：截至 {cutoff.strftime('%m-%d %H:%M')}" if cutoff else ""
+    else:
+        cutoff_label = "仅可查看今天之前上传的照片"
     return {
         "binding_id": binding.id,
         "album_id": binding.album_id,
@@ -888,6 +897,10 @@ def list_album_images(
         "items": items,
         "media_type": kind,
         "stats": stats,
+        # 解锁按自然日生效，今日解锁今日有效
+        "valid_until": shanghai_now().strftime("%Y-%m-%d"),
+        "cutoff": _iso_sh(cutoff),
+        "cutoff_label": cutoff_label,
     }
 
 

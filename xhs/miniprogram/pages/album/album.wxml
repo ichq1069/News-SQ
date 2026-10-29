@@ -28,6 +28,7 @@
       <view class="hero-body">
         <view class="hero-title">{{albumName || '相册'}}</view>
         <view wx:if="{{validUntil}}" class="hero-valid">解锁有效至今日 {{validUntil}}</view>
+        <view wx:if="{{cutoffLabel}}" class="hero-valid">{{cutoffLabel}}</view>
         <view class="hero-meta">
           <view class="meta-item">
             <view class="meta-num">{{stats.photos}}</view>
@@ -91,13 +92,18 @@
             wx:for="{{column}}"
             wx:key="id"
             class="wf-cell"
-            style="height: {{item.wf_height}}rpx"
+            style="height: {{item.wf_height ? item.wf_height + 'rpx' : 'auto'}}"
             hover-class="cell-hover"
             hover-stay-time="70"
             data-url="{{item.url}}"
             bindtap="preview"
           >
-            <image class="wf-img" src="{{item.thumb || item.url}}" mode="aspectFill" lazy-load />
+            <image
+              class="wf-img {{item.wf_height ? '' : 'wf-img-auto'}}"
+              src="{{item.thumb || item.url}}"
+              mode="{{item.wf_height ? 'aspectFill' : 'widthFix'}}"
+              lazy-load
+            />
           </view>
         </view>
       </view>
@@ -127,7 +133,7 @@
             wx:for="{{column}}"
             wx:key="id"
             class="wf-cell"
-            style="height: {{item.wf_height}}rpx"
+            style="height: {{item.wf_height || 260}}rpx"
             hover-class="cell-hover"
             hover-stay-time="70"
             data-index="{{item.film_index}}"

@@ -240,9 +240,15 @@ Page({
     if (this.ad) this.ad.destroy()
     this.ad = wx.createRewardedVideoAd({ adUnitId })
     this.ad.onError((error) => {
-      this.ad = null
-      this.rotateAd(index)
-      this.setAdProblem((error && error.errMsg) || '广告加载失败')
+      // 广告失败回调里不要再抛出，否则基础库调试桥缺失时会二次报
+      // "__debuggerMessager__?.sendCustomMessage is not a function"
+      try {
+        this.ad = null
+        this.rotateAd(index)
+        this.setAdProblem((error && error.errMsg) || '广告加载失败')
+      } catch (err) {
+        this.setAdProblem('广告加载失败')
+      }
     })
     this.ad.onClose((result) => {
       if (result && result.isEnded) {

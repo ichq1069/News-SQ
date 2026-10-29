@@ -190,12 +190,14 @@
   overflow: hidden;
 }
 
+/* image 组件默认 320×240，仅靠 left/right/top/bottom 不会被拉伸，
+   必须显式给宽高，否则只显示图片左上角一小块（网格视图看起来被放大裁切） */
 .cell-img {
   position: absolute;
   left: 3rpx;
-  right: 3rpx;
   top: 3rpx;
-  bottom: 3rpx;
+  width: calc(100% - 6rpx);
+  height: calc(100% - 6rpx);
   display: block;
   background: #ececec;
 }
@@ -511,6 +513,11 @@
   height: 100%;
 }
 
+/* 缺尺寸兜底：让 image 按自身比例撑高（widthFix），保证长边完整 */
+.wf-img-auto {
+  height: auto;
+}
+
 .wf-video {
   position: absolute;
   left: 0;
@@ -520,11 +527,9 @@
 .cell-video {
   position: absolute;
   left: 3rpx;
-  right: 3rpx;
   top: 3rpx;
-  bottom: 3rpx;
-  width: auto;
-  height: auto;
+  width: calc(100% - 6rpx);
+  height: calc(100% - 6rpx);
 }
 
 .wf-cell .cell-video {
