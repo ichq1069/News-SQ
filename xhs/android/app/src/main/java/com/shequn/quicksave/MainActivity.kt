@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import com.shequn.quicksave.data.isSupportedShareLink
 import com.shequn.quicksave.ui.QuickLaunchBus
 import com.shequn.quicksave.ui.QuickSaveApp
 import com.shequn.quicksave.ui.theme.QuickSaveTheme
@@ -28,7 +29,7 @@ class MainActivity : ComponentActivity() {
         if (FloatingIconService.isEnabled(this)) {
             FloatingIconService.startIfPermitted(this)
         }
-        handleLaunchIntent(intent)
+        handleLaunchIntent(intent, savedInstanceState == null)
         setContent {
             QuickSaveTheme {
                 QuickSaveApp(container)
@@ -39,7 +40,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleLaunchIntent(intent)
+        handleLaunchIntent(intent, true)
     }
 
     override fun onResume() {
@@ -52,10 +53,26 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
-    private fun handleLaunchIntent(intent: Intent?) {
+    private fun handleLaunchIntent(intent: Intent?, allowShare: Boolean) {
         if (intent?.getBooleanExtra(FloatingIconService.EXTRA_FROM_FLOATING, false) == true) {
             intent.removeExtra(FloatingIconService.EXTRA_FROM_FLOATING)
             QuickLaunchBus.notifyFloating()
+        }
+        if (!allowShare || intent?.action != Intent.ACTION_SEND) {
+            return
+        }
+        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim()
+        val body = intent.getStringExtra(Intent.EXTRA_TEXT)
+            ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+            ?: ""
+        val shared = listOf(subject, body.trim())
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        intent.action = null
+        intent.removeExtra(Intent.EXTRA_TEXT)
+        intent.removeExtra(Intent.EXTRA_SUBJECT)
+        if (isSupportedShareLink(shared)) {
+            QuickLaunchBus.notifyShare(shared)
         }
     }
 }

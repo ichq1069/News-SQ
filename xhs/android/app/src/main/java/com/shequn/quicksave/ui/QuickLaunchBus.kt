@@ -13,8 +13,22 @@ object QuickLaunchBus {
     private val _clipboard = MutableStateFlow("")
     val clipboard = _clipboard.asStateFlow()
 
+    private val _share = MutableStateFlow("")
+    val share = _share.asStateFlow()
+
     fun notifyFloating() {
         _floating.value += 1
+    }
+
+    /** 系统分享（ACTION_SEND）带进来的文本，直接解析保存 */
+    fun notifyShare(text: String) {
+        _share.value = text
+    }
+
+    fun consumeShare(text: String) {
+        if (_share.value == text) {
+            _share.value = ""
+        }
     }
 
     fun requestScan() {

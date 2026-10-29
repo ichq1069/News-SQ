@@ -144,6 +144,7 @@ private fun MainShell(container: AppContainer, session: SessionState.LoggedIn) {
     val tabs = remember(isAdmin) { tabsFor(isAdmin) }
     val showBottomBar = tabs.any { it.route == route }
     val floatingLaunch by QuickLaunchBus.floating.collectAsStateWithLifecycle()
+    val shareLaunch by QuickLaunchBus.share.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -179,6 +180,15 @@ private fun MainShell(container: AppContainer, session: SessionState.LoggedIn) {
 
     LaunchedEffect(floatingLaunch) {
         if (floatingLaunch > 0 && route != "quick") {
+            navController.navigate("quick") { launchSingleTop = true }
+        }
+    }
+
+    LaunchedEffect(shareLaunch) {
+        if (shareLaunch.isBlank()) return@LaunchedEffect
+        // 分享进来的文本不再当作剪贴板提示重复弹窗
+        lastClipboard = shareLaunch
+        if (route != "quick") {
             navController.navigate("quick") { launchSingleTop = true }
         }
     }

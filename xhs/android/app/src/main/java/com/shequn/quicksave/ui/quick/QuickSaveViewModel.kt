@@ -73,6 +73,20 @@ class QuickSaveViewModel(
         )
     }
 
+    /** 系统分享进入：直接解析并保存，无需再确认 */
+    fun onShareIntent(value: String) {
+        val text = value.trim()
+        if (!isSupportedShareLink(text)) return
+        lastClipboard = text
+        _state.value = _state.value.copy(
+            text = formatLinks(text),
+            promptOpen = false,
+            promptText = "",
+            error = null,
+        )
+        save()
+    }
+
     fun onClipboardPrompt(value: String) {
         val text = value.trim()
         if (!isSupportedShareLink(text)) return

@@ -108,6 +108,13 @@ fun QuickSaveRoute(
     val floatingLaunch by QuickLaunchBus.floating.collectAsStateWithLifecycle()
     val scanRequest by QuickLaunchBus.scan.collectAsStateWithLifecycle()
     val clipboardPrompt by QuickLaunchBus.clipboard.collectAsStateWithLifecycle()
+    val shareIntent by QuickLaunchBus.share.collectAsStateWithLifecycle()
+    LaunchedEffect(shareIntent) {
+        if (shareIntent.isNotBlank()) {
+            viewModel.onShareIntent(shareIntent)
+            QuickLaunchBus.consumeShare(shareIntent)
+        }
+    }
     LaunchedEffect(clipboardPrompt) {
         if (clipboardPrompt.isNotBlank()) {
             viewModel.onClipboardPrompt(clipboardPrompt)
