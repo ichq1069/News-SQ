@@ -712,6 +712,10 @@ Page({
     wx.navigateTo({ url: '/pages/search/search' })
   },
 
+  goMockup() {
+    wx.navigateTo({ url: '/pages/mockup/mockup' })
+  },
+
   goAbout() {
     wx.navigateTo({ url: '/pages/about/about' })
   },

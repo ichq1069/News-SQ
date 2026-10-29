@@ -1,0 +1,230 @@
+<view class="mockup-page {{themeClass}}">
+  <view class="preview-card">
+    <canvas type="2d" id="mockupCanvas" class="mockup-canvas"></canvas>
+    <view wx:if="{{wallpaperLabel}}" class="preview-source">壁纸：{{wallpaperLabel}}</view>
+  </view>
+
+  <view class="panel">
+    <view class="panel-title">设备</view>
+    <scroll-view scroll-x class="chip-scroll" enhanced show-scrollbar="{{false}}">
+      <view class="chips">
+        <view
+          wx:for="{{devices}}"
+          wx:key="key"
+          class="chip {{config.device === item.key ? 'on' : ''}}"
+          data-value="{{item.key}}"
+          bindtap="pickDevice"
+        >{{item.label}}</view>
+      </view>
+    </scroll-view>
+  </view>
+
+  <view class="panel">
+    <view class="panel-title">模式</view>
+    <view class="chips">
+      <view
+        wx:for="{{modes}}"
+        wx:key="key"
+        class="chip {{config.mode === item.key ? 'on' : ''}}"
+        data-value="{{item.key}}"
+        bindtap="pickMode"
+      >{{item.label}}</view>
+    </view>
+  </view>
+
+  <view class="panel">
+    <view class="panel-title">壁纸</view>
+    <view class="btn-row">
+      <button class="mini-btn" bindtap="chooseWallpaper">从相册选择</button>
+      <button class="mini-btn ghost" bindtap="clearWallpaper">清除</button>
+    </view>
+    <view class="url-row">
+      <input
+        class="url-input"
+        placeholder="或粘贴图片 URL"
+        value="{{wallpaperUrl}}"
+        bindinput="onWallpaperUrl"
+        confirm-type="go"
+        bindconfirm="loadWallpaperUrl"
+      />
+      <button class="mini-btn" size="mini" bindtap="loadWallpaperUrl">加载</button>
+    </view>
+    <view class="row">
+      <view class="row-label">适配</view>
+      <view class="chips inline">
+        <view
+          wx:for="{{fits}}"
+          wx:key="key"
+          class="chip sm {{config.wallpaper.fit === item.key ? 'on' : ''}}"
+          data-value="{{item.key}}"
+          bindtap="pickFit"
+        >{{item.label}}</view>
+      </view>
+    </view>
+    <view class="row">
+      <view class="row-label">缩放</view>
+      <slider class="row-slider" min="0.5" max="2" step="0.05" value="{{config.wallpaper.scale}}" activeColor="#1878f3" block-size="18" data-path="wallpaper.scale" bindchanging="onSliderChanging" bindchange="onSlider" />
+    </view>
+    <view class="row">
+      <view class="row-label">水平</view>
+      <slider class="row-slider" min="-0.5" max="0.5" step="0.02" value="{{config.wallpaper.offsetX}}" activeColor="#1878f3" block-size="18" data-path="wallpaper.offsetX" bindchanging="onSliderChanging" bindchange="onSlider" />
+    </view>
+    <view class="row">
+      <view class="row-label">垂直</view>
+      <slider class="row-slider" min="-0.5" max="0.5" step="0.02" value="{{config.wallpaper.offsetY}}" activeColor="#1878f3" block-size="18" data-path="wallpaper.offsetY" bindchanging="onSliderChanging" bindchange="onSlider" />
+    </view>
+  </view>
+
+  <view class="panel">
+    <view class="panel-title">背景</view>
+    <view class="row">
+      <view class="row-label">模糊</view>
+      <switch checked="{{config.background.blur}}" color="#1878f3" data-path="background.blur" bindchange="onSwitch" />
+    </view>
+    <view class="row">
+      <view class="row-label">底色</view>
+      <input
+        class="color-input"
+        value="{{config.background.color}}"
+        bindblur="onColorBlur"
+        data-path="background.color"
+      />
+    </view>
+    <view class="row">
+      <view class="row-label">蒙层</view>
+      <switch checked="{{config.background.overlay.enabled}}" color="#1878f3" data-path="background.overlay.enabled" bindchange="onSwitch" />
+    </view>
+    <view class="row" wx:if="{{config.background.overlay.enabled}}">
+      <view class="row-label">浓度</view>
+      <slider class="row-slider" min="0" max="1" step="0.05" value="{{config.background.overlay.opacity}}" activeColor="#1878f3" block-size="18" data-path="background.overlay.opacity" bindchanging="onSliderChanging" bindchange="onSlider" />
+    </view>
+  </view>
+
+  <view class="panel">
+    <view class="panel-title">文字颜色</view>
+    <view class="row">
+      <view class="row-label">跟随壁纸</view>
+      <switch checked="{{config.colors.auto}}" color="#1878f3" bindchange="onAutoColor" />
+    </view>
+    <view wx:if="{{!config.colors.auto}}" class="stack">
+      <view class="row">
+        <view class="row-label">系统色</view>
+        <input
+          class="color-input"
+          value="{{config.colors.system}}"
+          bindblur="onColorBlur"
+          data-path="colors.system"
+        />
+      </view>
+      <view class="row">
+        <view class="row-label">自定义</view>
+        <switch checked="{{config.colors.customSet}}" color="#1878f3" data-path="colors.customSet" bindchange="onSwitch" />
+      </view>
+      <view class="row" wx:if="{{config.colors.customSet}}">
+        <view class="row-label">色值</view>
+        <input
+          class="color-input"
+          value="{{config.colors.custom}}"
+          bindblur="onColorBlur"
+          data-path="colors.custom"
+        />
+      </view>
+    </view>
+    <view wx:if="{{config.colors.auto && sampledColor}}" class="sampled">采样色 {{sampledColor}}</view>
+  </view>
+
+  <view class="panel" wx:if="{{config.mode === 'lock'}}">
+    <view class="panel-title">锁屏</view>
+    <view class="row">
+      <view class="row-label">显示日期</view>
+      <switch checked="{{config.lock.showDate}}" color="#1878f3" data-path="lock.showDate" bindchange="onSwitch" />
+    </view>
+    <view class="row">
+      <view class="row-label">日期格式</view>
+      <view class="chips inline">
+        <view
+          wx:for="{{dateStyles}}"
+          wx:key="key"
+          class="chip sm {{config.lock.dateStyle === item.key ? 'on' : ''}}"
+          data-value="{{item.key}}"
+          bindtap="pickDateStyle"
+        >{{item.label}}</view>
+      </view>
+    </view>
+    <view class="row">
+      <view class="row-label">时间字形</view>
+      <view class="chips inline wrap">
+        <view
+          wx:for="{{timeStyles}}"
+          wx:key="key"
+          class="chip sm {{config.lock.time.style === item.key ? 'on' : ''}}"
+          data-value="{{item.key}}"
+          bindtap="pickTimeStyle"
+        >{{item.label}}</view>
+      </view>
+    </view>
+    <view class="row">
+      <view class="row-label">时间字号</view>
+      <slider class="row-slider" min="0.6" max="1.4" step="0.05" value="{{config.lock.time.size}}" activeColor="#1878f3" block-size="18" data-path="lock.time.size" bindchanging="onSliderChanging" bindchange="onSlider" />
+    </view>
+    <view class="row">
+      <view class="row-label">运营商</view>
+      <input class="text-input" value="{{config.lock.carrier}}" bindblur="onTextBlur" data-path="lock.carrier" />
+    </view>
+    <view class="row">
+      <view class="row-label">设备名</view>
+      <input class="text-input" value="{{config.lock.deviceName}}" bindblur="onTextBlur" data-path="lock.deviceName" />
+    </view>
+    <view class="row">
+      <view class="row-label">小组件</view>
+      <input class="text-input" value="{{config.lock.widgets.0.text}}" bindblur="onWidgetText" placeholder="锁屏胶囊文字" />
+    </view>
+    <view class="row">
+      <view class="row-label">通知栏</view>
+      <switch checked="{{config.lock.notify.enabled}}" color="#1878f3" data-path="lock.notify.enabled" bindchange="onSwitch" />
+    </view>
+    <block wx:if="{{config.lock.notify.enabled}}">
+      <view class="row">
+        <view class="row-label">应用名</view>
+        <input class="text-input" value="{{config.lock.notify.app}}" bindblur="onTextBlur" data-path="lock.notify.app" />
+      </view>
+      <view class="row">
+        <view class="row-label">标题</view>
+        <input class="text-input" value="{{config.lock.notify.title}}" bindblur="onTextBlur" data-path="lock.notify.title" />
+      </view>
+      <view class="row">
+        <view class="row-label">内容</view>
+        <input class="text-input" value="{{config.lock.notify.body}}" bindblur="onTextBlur" data-path="lock.notify.body" />
+      </view>
+    </block>
+  </view>
+
+  <view class="panel">
+    <view class="panel-title">前景（景深）</view>
+    <view class="btn-row">
+      <button class="mini-btn" bindtap="chooseForeground">选择前景图</button>
+      <button class="mini-btn ghost" bindtap="clearForeground">清除</button>
+    </view>
+    <view class="hint">需要设备支持景深时叠加在时间上方的抠图素材</view>
+  </view>
+
+  <view class="panel">
+    <view class="panel-title">导出</view>
+    <view class="row">
+      <view class="row-label">倍率</view>
+      <view class="chips inline">
+        <view
+          wx:for="{{exportScales}}"
+          wx:key="key"
+          class="chip sm {{config.export.scale === item.key ? 'on' : ''}}"
+          data-value="{{item.key}}"
+          bindtap="pickExportScale"
+        >{{item.label}}</view>
+      </view>
+    </view>
+    <view class="btn-row">
+      <button class="mini-btn primary" loading="{{saving}}" bindtap="saveImage">保存到相册</button>
+      <button class="mini-btn ghost" bindtap="resetAll">恢复默认</button>
+    </view>
+  </view>
+</view>

@@ -15,7 +15,8 @@
     "pages/unlock/unlock",
     "pages/webview/webview",
     "pages/diy/diy",
-    "pages/note/note"
+    "pages/note/note",
+    "pages/mockup/mockup"
   ],
   "window": {
     "navigationBarTitleText": "相册",

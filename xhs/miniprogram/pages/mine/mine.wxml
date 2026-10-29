@@ -110,6 +110,10 @@
           <view class="quick-icon-wrap">S</view>
           <view class="quick-title">搜索相册</view>
         </view>
+        <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goMockup">
+          <view class="quick-icon-wrap">M</view>
+          <view class="quick-title">样机工坊</view>
+        </view>
       </view>
     </view>
 

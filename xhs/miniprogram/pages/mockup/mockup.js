@@ -1,0 +1,355 @@
+const engine = require('../../utils/mockup-engine')
+const theme = require('../../utils/theme')
+
+const CONFIG_KEY = 'stb.mockup.config'
+
+const FITS = [
+  { key: 'cover', label: '铺满' },
+  { key: 'contain', label: '完整' }
+]
+
+const EXPORT_SCALES = [
+  { key: 1, label: '1x' },
+  { key: 2, label: '2x' },
+  { key: 3, label: '3x' }
+]
+
+function setPath(target, path, value) {
+  const keys = path.split('.')
+  let cur = target
+  for (let i = 0; i < keys.length - 1; i += 1) {
+    if (typeof cur[keys[i]] !== 'object' || cur[keys[i]] === null) cur[keys[i]] = {}
+    cur = cur[keys[i]]
+  }
+  cur[keys[keys.length - 1]] = value
+}
+
+function isHex(value) {
+  return /^#[0-9a-fA-F]{6}$/.test(String(value || '').trim())
+}
+
+Page({
+  data: {
+    themeClass: 'theme-light',
+    devices: engine.DEVICE_LIST.map((item) => ({ key: item.key, label: item.label })),
+    modes: engine.MODES,
+    timeStyles: engine.TIME_STYLES,
+    dateStyles: engine.DATE_STYLES,
+    fits: FITS,
+    exportScales: EXPORT_SCALES,
+    config: engine.createDefaultConfig(),
+    wallpaperLabel: '',
+    wallpaperUrl: '',
+    sampledColor: '',
+    saving: false
+  },
+
+  onReady() {
+    this.setData({
+      themeClass: theme.apply(theme.readMode()) === 'dark' ? 'theme-dark' : 'theme-light'
+    })
+    const stored = wx.getStorageSync(CONFIG_KEY)
+    if (stored) this.setData({ config: engine.mergeConfig(stored) })
+    this.initCanvas().then(() => this.drawPreview())
+  },
+
+  onShareAppMessage() {
+    return { title: '壁纸样机工坊', path: '/pages/mockup/mockup' }
+  },
+
+  initCanvas() {
+    return new Promise((resolve) => {
+      wx.createSelectorQuery()
+        .in(this)
+        .select('#mockupCanvas')
+        .fields({ node: true, size: true })
+        .exec((res) => {
+          const field = res && res[0]
+          if (!field || !field.node) return resolve()
+          const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
+          const dpr = Math.min(info.pixelRatio || 1, 2)
+          const canvas = field.node
+          canvas.width = Math.round(field.width * dpr)
+          canvas.height = Math.round(field.height * dpr)
+          this.canvas = canvas
+          this.ctx = canvas.getContext('2d')
+          resolve()
+        })
+    })
+  },
+
+  drawPreview() {
+    if (!this.canvas || !this.ctx) return
+    engine.render(
+      this.ctx,
+      this.data.config,
+      { wallpaper: this.wallpaper || null, foreground: this.foreground || null },
+      { w: this.canvas.width, h: this.canvas.height },
+      undefined,
+      this.data.sampledColor || undefined
+    )
+  },
+
+  updateLive(path, value) {
+    const config = engine.mergeConfig(JSON.parse(JSON.stringify(this.data.config)))
+    setPath(config, path, value)
+    this.setData({ config })
+    this.drawPreview()
+  },
+
+  update(path, value) {
+    this.updateLive(path, value)
+    wx.setStorageSync(CONFIG_KEY, this.data.config)
+  },
+
+  pickDevice(e) {
+    this.update('device', e.currentTarget.dataset.value)
+  },
+
+  pickMode(e) {
+    this.update('mode', e.currentTarget.dataset.value)
+  },
+
+  pickTimeStyle(e) {
+    this.update('lock.time.style', e.currentTarget.dataset.value)
+  },
+
+  pickDateStyle(e) {
+    this.update('lock.dateStyle', e.currentTarget.dataset.value)
+  },
+
+  pickFit(e) {
+    this.update('wallpaper.fit', e.currentTarget.dataset.value)
+  },
+
+  pickExportScale(e) {
+    this.update('export.scale', Number(e.currentTarget.dataset.value))
+  },
+
+  onSlider(e) {
+    this.update(e.currentTarget.dataset.path, Number(e.detail.value))
+  },
+
+  onSliderChanging(e) {
+    this.updateLive(e.currentTarget.dataset.path, Number(e.detail.value))
+  },
+
+  onSwitch(e) {
+    this.update(e.currentTarget.dataset.path, Boolean(e.detail.value))
+  },
+
+  onTextBlur(e) {
+    const path = e.currentTarget.dataset.path
+    const value = String(e.detail.value || '')
+    if (value === String(this.getDeep(path) || '')) return
+    this.update(path, value)
+  },
+
+  onWidgetText(e) {
+    const text = String(e.detail.value || '')
+    const config = engine.mergeConfig(JSON.parse(JSON.stringify(this.data.config)))
+    if (!Array.isArray(config.lock.widgets) || !config.lock.widgets.length) {
+      config.lock.widgets = [{ text }]
+    } else {
+      config.lock.widgets = Object.assign([], config.lock.widgets, [{ ...config.lock.widgets[0], text }])
+    }
+    this.setData({ config })
+    wx.setStorageSync(CONFIG_KEY, config)
+    this.drawPreview()
+  },
+
+  onColorBlur(e) {
+    const path = e.currentTarget.dataset.path
+    const raw = String(e.detail.value || '').trim()
+    if (!isHex(raw)) {
+      wx.showToast({ title: '颜色格式如 #1878f3', icon: 'none' })
+      return
+    }
+    this.update(path, raw.toLowerCase())
+  },
+
+  getDeep(path) {
+    return path.split('.').reduce((acc, key) => (acc == null ? acc : acc[key]), this.data.config)
+  },
+
+  onWallpaperUrl(e) {
+    this.setData({ wallpaperUrl: String(e.detail.value || '') })
+  },
+
+  loadWallpaperUrl() {
+    const url = this.data.wallpaperUrl.trim()
+    if (!url) {
+      wx.showToast({ title: '请输入图片 URL', icon: 'none' })
+      return
+    }
+    this.loadWallpaper(url, url.length > 42 ? `${url.slice(0, 40)}…` : url)
+  },
+
+  chooseWallpaper() {
+    this.pickImage((info) => this.loadWallpaperInfo(info, '本地图片'))
+  },
+
+  chooseForeground() {
+    this.pickImage((info) => {
+      this.foreground = info
+      this.setData({ foregroundLabel: '已选择' })
+      this.drawPreview()
+    })
+  },
+
+  clearForeground() {
+    this.foreground = null
+    this.setData({ foregroundLabel: '' })
+    this.drawPreview()
+  },
+
+  pickImage(onSuccess) {
+    const finish = (tempFilePath) => {
+      wx.getImageInfo({
+        src: tempFilePath,
+        success: onSuccess,
+        fail: () => wx.showToast({ title: '图片加载失败', icon: 'none' })
+      })
+    }
+    if (wx.chooseMedia) {
+      wx.chooseMedia({
+        count: 1,
+        mediaType: ['image'],
+        sourceType: ['album', 'camera'],
+        sizeType: ['original', 'compressed'],
+        success: (res) => {
+          const file = res.tempFiles && res.tempFiles[0]
+          if (file && file.tempFilePath) finish(file.tempFilePath)
+        },
+        fail: () => {}
+      })
+      return
+    }
+    wx.chooseImage({
+      count: 1,
+      sizeType: ['original', 'compressed'],
+      sourceType: ['album', 'camera'],
+      success: (res) => {
+        const path = res.tempFilePaths && res.tempFilePaths[0]
+        if (path) finish(path)
+      },
+      fail: () => {}
+    })
+  },
+
+  loadWallpaper(url, label) {
+    wx.getImageInfo({
+      src: url,
+      success: (info) => this.loadWallpaperInfo(info, label),
+      fail: () => wx.showToast({ title: '壁纸加载失败，检查域名白名单', icon: 'none' })
+    })
+  },
+
+  loadWallpaperInfo(info, label) {
+    this.wallpaper = info
+    this.refreshSampledColor()
+    this.setData({ wallpaperLabel: label })
+    this.drawPreview()
+  },
+
+  clearWallpaper() {
+    this.wallpaper = null
+    this.setData({ wallpaperLabel: '' })
+    this.drawPreview()
+  },
+
+  refreshSampledColor() {
+    let sampled = ''
+    if (this.data.config.colors.auto && this.wallpaper) {
+      sampled = engine.sampleColor(this.wallpaper) || ''
+    }
+    this.setData({ sampledColor: sampled })
+  },
+
+  onAutoColor(e) {
+    this.update('colors.auto', Boolean(e.detail.value))
+    this.refreshSampledColor()
+    this.drawPreview()
+  },
+
+  resetAll() {
+    wx.removeStorageSync(CONFIG_KEY)
+    this.wallpaper = null
+    this.foreground = null
+    this.setData({
+      config: engine.createDefaultConfig(),
+      wallpaperLabel: '',
+      wallpaperUrl: '',
+      sampledColor: ''
+    })
+    this.drawPreview()
+    wx.showToast({ title: '已恢复默认', icon: 'none' })
+  },
+
+  saveImage() {
+    if (this.data.saving) return
+    const scale = Number(this.data.config.export.scale) || 1
+    const size = engine.designSize(this.data.config.device)
+    const width = Math.round(size.w * scale)
+    const height = Math.round(size.h * scale)
+    const off = wx.createOffscreenCanvas({ type: '2d', width, height })
+    const offCtx = off.getContext('2d')
+    engine.render(
+      offCtx,
+      this.data.config,
+      { wallpaper: this.wallpaper || null, foreground: this.foreground || null },
+      { w: width, h: height },
+      undefined,
+      this.data.sampledColor || undefined
+    )
+    this.setData({ saving: true })
+    wx.canvasToTempFilePath({
+      canvas: off,
+      x: 0,
+      y: 0,
+      width,
+      height,
+      destWidth: width,
+      destHeight: height,
+      fileType: 'png',
+      quality: 1,
+      success: (res) => {
+        this.exportTempFile(res.tempFilePath)
+      },
+      fail: (err) => {
+        this.setData({ saving: false })
+        wx.showToast({ title: (err && err.errMsg) || '导出失败', icon: 'none' })
+      }
+    })
+  },
+
+  exportTempFile(filePath) {
+    const done = (ok, message) => {
+      this.setData({ saving: false })
+      wx.showToast({ title: message, icon: ok ? 'success' : 'none' })
+      if (ok) {
+        wx.previewImage({ urls: [filePath], fail: () => {} })
+      }
+    }
+    wx.saveImageToPhotosAlbum({
+      filePath,
+      success: () => done(true, '已保存到相册'),
+      fail: (err) => {
+        const msg = (err && err.errMsg) || ''
+        if (msg.includes('auth') || msg.includes('deny') || msg.includes('authorize')) {
+          wx.showModal({
+            title: '需要相册权限',
+            content: '请在设置中允许保存图片到相册',
+            confirmText: '去设置',
+            success: (res) => {
+              if (res.confirm) wx.openSetting()
+              else done(false, '未保存')
+            }
+          })
+          return
+        }
+        done(false, msg || '保存失败')
+      }
+    })
+  }
+})

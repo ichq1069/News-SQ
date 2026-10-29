@@ -368,6 +368,10 @@ Page({
     })
   },
 
+  goMockup() {
+    wx.navigateTo({ url: '/pages/mockup/mockup' })
+  },
+
   goUnlock() {
     const sceneQuery = this._scene ? `&scene=${encodeURIComponent(this._scene)}` : ''
     wx.navigateTo({
