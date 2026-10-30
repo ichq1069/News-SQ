@@ -235,6 +235,9 @@ def validate_config(config: Any) -> dict[str, Any]:
     is_home = config.get("is_home")
     if is_home is not None:
         clean["is_home"] = bool(is_home)
+    single_page = config.get("single_page")
+    if single_page is not None:
+        clean["single_page"] = bool(single_page)
     try:
         encoded = json.dumps(clean, ensure_ascii=False).encode("utf-8")
     except (TypeError, ValueError) as exc:
@@ -404,6 +407,33 @@ def restore_version(
     db.commit()
     db.refresh(page)
     return serialize_page(page)
+
+
+PROTECTED_PAGE_KEYS: set[str] = {"home", "mine", "review"}
+
+
+def delete_page(db: Session, account_id: int, page_key: str) -> dict[str, Any]:
+    key = _page_key(page_key)
+    if key in PROTECTED_PAGE_KEYS:
+        _fail("该页面为系统固定页面，无法删除")
+    page = _get(db, account_id, key)
+    if page is None:
+        _fail("页面不存在")
+    db.execute(
+        delete(WechatMiniPageVersion).where(WechatMiniPageVersion.page_id == page.id)
+    )
+    db.execute(
+        delete(WechatMiniPageGrant).where(
+            WechatMiniPageGrant.account_id == account_id,
+            WechatMiniPageGrant.page_key == key,
+        )
+    )
+    db.delete(page)
+    db.commit()
+    from backend.app.services.wechat import mini_tabbar
+
+    mini_tabbar.cleanup_page_key(db, account_id, key)
+    return {"ok": True, "page_key": key}
 
 
 class PageAccessDenied(Exception):

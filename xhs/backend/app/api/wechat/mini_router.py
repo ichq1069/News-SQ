@@ -20,6 +20,7 @@ from backend.app.services.wechat import mini_ads
 from backend.app.services.wechat import mini_assets
 from backend.app.services.wechat import mini_growth
 from backend.app.services.wechat import mini_pages as mini_page_service
+from backend.app.services.wechat import mini_tabbar as mini_tabbar_service
 from backend.app.services.wechat import mini_qr
 from backend.app.services.wechat import notifications as notify_service
 from backend.app.services.wechat.errors import WechatError
@@ -177,6 +178,15 @@ def page_version(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     return mini_page_service.published_version(db, app_id=app_id, page_key=page_key, client_version=client_version)
+
+
+@router.get("/tabbar")
+def tabbar_config(
+    app_id: str = "",
+    client_version: str = "",
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return mini_tabbar_service.public_tab_config(db, app_id=app_id, client_version=client_version)
 
 
 @router.get("/page")

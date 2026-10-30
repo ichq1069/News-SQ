@@ -107,6 +107,8 @@ import type {
   WechatMiniPageConfig,
   WechatMiniPageDoc,
   WechatMiniPageVersion,
+  WechatMiniTabConfig,
+  WechatMiniTabItem,
   WechatMiniGrowthConfig,
   WechatMiniAd,
   WechatUsersResponse,
@@ -2062,6 +2064,21 @@ export async function testWechatAccount(accountId: number): Promise<{ ok: boolea
 
 export async function fetchWechatMiniPages(accountId: number): Promise<{ items: WechatMiniPageDoc[] }> {
   const response = await http.get<{ items: WechatMiniPageDoc[] }>(`/wechat/accounts/${accountId}/miniprogram/pages`);
+  return response.data;
+}
+
+export async function deleteWechatMiniPage(accountId: number, pageKey: string): Promise<{ ok: boolean; page_key: string }> {
+  const response = await http.delete<{ ok: boolean; page_key: string }>(`/wechat/accounts/${accountId}/miniprogram/pages/${pageKey}`);
+  return response.data;
+}
+
+export async function fetchWechatMiniTabBar(accountId: number): Promise<WechatMiniTabConfig> {
+  const response = await http.get<WechatMiniTabConfig>(`/wechat/accounts/${accountId}/miniprogram/tabbar`);
+  return response.data;
+}
+
+export async function saveWechatMiniTabBar(accountId: number, tabs: WechatMiniTabItem[]): Promise<WechatMiniTabConfig> {
+  const response = await http.put<WechatMiniTabConfig>(`/wechat/accounts/${accountId}/miniprogram/tabbar`, { tabs });
   return response.data;
 }
 

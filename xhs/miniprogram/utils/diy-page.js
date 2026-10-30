@@ -564,8 +564,7 @@ function createDiyPage(pageKey) {
         pagePath: key === 'home' ? 'pages/index/index' : `pages/diy/diy?pageKey=${key}`,
         statusBarHeight,
         navBarHeight,
-        navTotalHeight: statusBarHeight + navBarHeight,
-        showBack: key !== 'home'
+        navTotalHeight: statusBarHeight + navBarHeight
       })
     },
 
@@ -764,15 +763,18 @@ function createDiyPage(pageKey) {
       const components = normalizeComponents(source, theme, 0)
       const title = config.title || (pageData && pageData.title) || (this.data.pageKey === 'home' ? '相册' : '页面')
       const hasSubscribeBlock = hasBlockType(components, 'subscribe')
+      const isHome = this.data.pageKey === 'home'
+      const singlePage = config.single_page === true
       this.setData({
         theme,
         pageTitle: title,
         components: components.length
           ? components
-          : this.data.pageKey === 'home'
+          : isHome
             ? FALLBACK_COMPONENTS
             : [],
-        hasSubscribeBlock
+        hasSubscribeBlock,
+        showBack: !isHome && !singlePage
       })
       wx.setNavigationBarTitle({ title })
     },

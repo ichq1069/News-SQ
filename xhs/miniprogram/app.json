@@ -4,9 +4,9 @@
     "pages/albums/albums",
     "pages/redeem/redeem",
     "pages/mine/mine",
-        "pages/point-logs/point-logs",
-        "pages/point-shop/point-shop",
-        "pages/tasks/tasks",
+    "pages/point-logs/point-logs",
+    "pages/point-shop/point-shop",
+    "pages/tasks/tasks",
     "pages/settings/settings",
     "pages/favorites/favorites",
     "pages/upload/upload",
@@ -17,7 +17,10 @@
     "pages/unlock/unlock",
     "pages/webview/webview",
     "pages/diy/diy",
-    "pages/note/note"
+    "pages/note/note",
+    "pages/tab-slot/tab-slot",
+    "pages/tab-slot/tab-slot2",
+    "pages/tab-slot/tab-slot3"
   ],
   "subpackages": [
     {
@@ -44,6 +47,18 @@
       {
         "pagePath": "pages/index/index",
         "text": "首页"
+      },
+      {
+        "pagePath": "pages/tab-slot/tab-slot",
+        "text": "标签1"
+      },
+      {
+        "pagePath": "pages/tab-slot/tab-slot2",
+        "text": "标签2"
+      },
+      {
+        "pagePath": "pages/tab-slot/tab-slot3",
+        "text": "标签3"
       },
       {
         "pagePath": "pages/mine/mine",

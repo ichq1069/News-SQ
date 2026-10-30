@@ -7,146 +7,435 @@
   padding: 0 24rpx calc(16rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
   background: transparent;
+  pointer-events: none;
 }
 
 .tab-pill {
   display: flex;
   align-items: stretch;
-  height: 100rpx;
-  padding: 8rpx;
+  height: 104rpx;
+  padding: 10rpx;
   box-sizing: border-box;
-  border-radius: 999rpx;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 10rpx 36rpx rgba(20, 20, 20, 0.14);
-  backdrop-filter: blur(24rpx);
-  -webkit-backdrop-filter: blur(24rpx);
-  border: 2rpx solid rgba(0, 0, 0, 0.04);
+  border-radius: 36rpx;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 8rpx 40rpx rgba(20, 20, 20, 0.12), 0 2rpx 8rpx rgba(20, 20, 20, 0.06);
+  backdrop-filter: blur(32rpx);
+  -webkit-backdrop-filter: blur(32rpx);
+  border: 1rpx solid rgba(0, 0, 0, 0.04);
+  pointer-events: auto;
 }
 
 .tab-item {
   position: relative;
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10rpx;
-  border-radius: 999rpx;
+  gap: 4rpx;
+  border-radius: 28rpx;
   color: #9c9c9c;
-  transition: color 180ms ease, background 180ms ease;
+  transition: color 200ms ease, background 200ms ease, transform 200ms ease;
 }
 
 .tab-item-hover {
-  opacity: 0.75;
+  opacity: 0.7;
+  transform: scale(0.96);
 }
 
 .tab-icon {
-  width: 40rpx;
-  height: 40rpx;
+  width: 44rpx;
+  height: 44rpx;
   display: flex;
   align-items: center;
   justify-content: center;
-  transform: scale(0.92);
-  transition: transform 180ms ease;
+  transition: transform 200ms ease;
 }
 
 .tab-text {
-  font-size: 24rpx;
+  font-size: 20rpx;
   line-height: 1;
   font-weight: 500;
+  letter-spacing: 0.5rpx;
 }
 
 .tab-item-active {
   color: #ffffff;
-  background: #1878f3;
-  box-shadow: 0 8rpx 20rpx -6rpx rgba(24, 120, 243, 0.7);
+  background: linear-gradient(135deg, #1878f3 0%, #0d6ee6 100%);
+  box-shadow: 0 6rpx 16rpx -4rpx rgba(24, 120, 243, 0.55);
 }
 
 .tab-item-active .tab-icon {
-  transform: scale(0.98);
+  transform: translateY(-1rpx);
 }
 
-/* home icon: roof + body */
-.tab-icon-home {
+.tab-item-active .tab-text {
+  font-weight: 600;
+}
+
+/* Icon base: 44rpx box, shapes drawn with borders/pseudo-elements */
+.tab-icon {
   position: relative;
-  width: 30rpx;
-  height: 30rpx;
 }
 
+/* home */
 .tab-icon-home::before {
   content: '';
   position: absolute;
   left: 50%;
-  top: 0;
+  top: 6rpx;
   width: 0;
   height: 0;
-  margin-left: -15rpx;
-  border-left: 15rpx solid transparent;
-  border-right: 15rpx solid transparent;
-  border-bottom: 13rpx solid #9c9c9c;
+  margin-left: -14rpx;
+  border-left: 14rpx solid transparent;
+  border-right: 14rpx solid transparent;
+  border-bottom: 12rpx solid currentColor;
 }
 
 .tab-icon-home::after {
   content: '';
   position: absolute;
-  left: 5rpx;
-  right: 5rpx;
-  bottom: 0;
-  height: 16rpx;
-  border: 3rpx solid #9c9c9c;
+  left: 8rpx;
+  right: 8rpx;
+  bottom: 6rpx;
+  height: 14rpx;
+  border: 3rpx solid currentColor;
   border-top: none;
-  border-radius: 0 0 6rpx 6rpx;
+  border-radius: 0 0 5rpx 5rpx;
 }
 
-.tab-item-active .tab-icon-home::before {
-  border-bottom-color: #ffffff;
-}
-
-.tab-item-active .tab-icon-home::after {
-  border-color: #ffffff;
-}
-
-/* mine icon: head + shoulders */
-.tab-icon-mine {
-  position: relative;
-  width: 30rpx;
-  height: 30rpx;
-}
-
-.tab-icon-mine::before {
+/* user */
+.tab-icon-user::before {
   content: '';
   position: absolute;
   left: 50%;
-  top: 0;
+  top: 6rpx;
   width: 12rpx;
   height: 12rpx;
   margin-left: -6rpx;
-  border: 3rpx solid #9c9c9c;
+  border: 3rpx solid currentColor;
   border-radius: 50%;
 }
 
-.tab-icon-mine::after {
+.tab-icon-user::after {
   content: '';
   position: absolute;
   left: 50%;
-  bottom: 0;
-  width: 22rpx;
-  height: 11rpx;
-  margin-left: -11rpx;
-  border: 3rpx solid #9c9c9c;
+  bottom: 6rpx;
+  width: 20rpx;
+  height: 10rpx;
+  margin-left: -10rpx;
+  border: 3rpx solid currentColor;
   border-bottom: none;
   border-radius: 12rpx 12rpx 0 0;
 }
 
-.tab-item-active .tab-icon-mine::before,
-.tab-item-active .tab-icon-mine::after {
-  border-color: #ffffff;
+/* grid: 2x2 dots */
+.tab-icon-grid::before {
+  content: '';
+  position: absolute;
+  left: 10rpx;
+  top: 10rpx;
+  width: 8rpx;
+  height: 8rpx;
+  border-radius: 3rpx;
+  background: currentColor;
+  box-shadow: 16rpx 0 0 currentColor, 0 16rpx 0 currentColor, 16rpx 16rpx 0 currentColor;
 }
 
+/* star */
+.tab-icon-star::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  margin: -14rpx 0 0 -12rpx;
+  border-left: 12rpx solid transparent;
+  border-right: 12rpx solid transparent;
+  border-bottom: 10rpx solid currentColor;
+}
 
+.tab-icon-star::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  margin: -2rpx 0 0 -12rpx;
+  border-left: 12rpx solid transparent;
+  border-right: 12rpx solid transparent;
+  border-top: 12rpx solid currentColor;
+}
+
+/* heart */
+.tab-icon-heart::before,
+.tab-icon-heart::after {
+  content: '';
+  position: absolute;
+  top: 12rpx;
+  width: 14rpx;
+  height: 22rpx;
+  border-radius: 14rpx 14rpx 0 0;
+  background: currentColor;
+}
+
+.tab-icon-heart::before {
+  left: 8rpx;
+  transform: rotate(-45deg);
+  transform-origin: 100% 100%;
+}
+
+.tab-icon-heart::after {
+  right: 8rpx;
+  transform: rotate(45deg);
+  transform-origin: 0 100%;
+}
+
+/* bell */
+.tab-icon-bell::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 10rpx;
+  width: 18rpx;
+  height: 18rpx;
+  margin-left: -9rpx;
+  border: 3rpx solid currentColor;
+  border-radius: 9rpx 9rpx 3rpx 3rpx;
+}
+
+.tab-icon-bell::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 8rpx;
+  width: 8rpx;
+  height: 4rpx;
+  margin-left: -4rpx;
+  border-radius: 0 0 6rpx 6rpx;
+  background: currentColor;
+}
+
+/* gift */
+.tab-icon-gift::before {
+  content: '';
+  position: absolute;
+  left: 8rpx;
+  top: 14rpx;
+  width: 28rpx;
+  height: 20rpx;
+  border: 3rpx solid currentColor;
+  border-radius: 4rpx;
+}
+
+.tab-icon-gift::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 8rpx;
+  width: 3rpx;
+  height: 26rpx;
+  margin-left: -1.5rpx;
+  background: currentColor;
+}
+
+/* search */
+.tab-icon-search::before {
+  content: '';
+  position: absolute;
+  left: 8rpx;
+  top: 8rpx;
+  width: 16rpx;
+  height: 16rpx;
+  border: 3rpx solid currentColor;
+  border-radius: 50%;
+}
+
+.tab-icon-search::after {
+  content: '';
+  position: absolute;
+  left: 26rpx;
+  top: 26rpx;
+  width: 10rpx;
+  height: 3rpx;
+  background: currentColor;
+  border-radius: 2rpx;
+  transform: rotate(45deg);
+  transform-origin: 0 50%;
+}
+
+/* fire */
+.tab-icon-fire::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 8rpx;
+  width: 0;
+  height: 0;
+  margin-left: -10rpx;
+  border-left: 10rpx solid transparent;
+  border-right: 10rpx solid transparent;
+  border-bottom: 16rpx solid currentColor;
+  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+}
+
+.tab-icon-fire::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 8rpx;
+  width: 12rpx;
+  height: 10rpx;
+  margin-left: -6rpx;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* diamond */
+.tab-icon-diamond::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 10rpx;
+  width: 18rpx;
+  height: 18rpx;
+  margin-left: -9rpx;
+  border: 3rpx solid currentColor;
+  transform: rotate(45deg);
+  border-radius: 3rpx;
+}
+
+/* bookmark */
+.tab-icon-bookmark::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 8rpx;
+  width: 16rpx;
+  height: 22rpx;
+  margin-left: -8rpx;
+  border: 3rpx solid currentColor;
+  border-bottom: none;
+  border-radius: 3rpx 3rpx 0 0;
+}
+
+.tab-icon-bookmark::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 22rpx;
+  width: 0;
+  height: 0;
+  margin-left: -8rpx;
+  border-left: 8rpx solid transparent;
+  border-right: 8rpx solid transparent;
+  border-top: 10rpx solid currentColor;
+}
+
+/* camera */
+.tab-icon-camera::before {
+  content: '';
+  position: absolute;
+  left: 6rpx;
+  top: 12rpx;
+  width: 32rpx;
+  height: 22rpx;
+  border: 3rpx solid currentColor;
+  border-radius: 5rpx;
+}
+
+.tab-icon-camera::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 14rpx;
+  width: 10rpx;
+  height: 10rpx;
+  margin-left: -5rpx;
+  border: 3rpx solid currentColor;
+  border-radius: 50%;
+}
+
+/* photo */
+.tab-icon-photo::before {
+  content: '';
+  position: absolute;
+  left: 6rpx;
+  top: 10rpx;
+  width: 32rpx;
+  height: 24rpx;
+  border: 3rpx solid currentColor;
+  border-radius: 4rpx;
+}
+
+.tab-icon-photo::after {
+  content: '';
+  position: absolute;
+  left: 12rpx;
+  top: 16rpx;
+  width: 8rpx;
+  height: 8rpx;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 10rpx 8rpx 0 -2rpx currentColor;
+}
+
+/* shop */
+.tab-icon-shop::before {
+  content: '';
+  position: absolute;
+  left: 6rpx;
+  top: 10rpx;
+  width: 32rpx;
+  height: 24rpx;
+  border: 3rpx solid currentColor;
+  border-radius: 4rpx;
+}
+
+.tab-icon-shop::after {
+  content: '';
+  position: absolute;
+  left: 12rpx;
+  top: 6rpx;
+  width: 20rpx;
+  height: 8rpx;
+  border: 3rpx solid currentColor;
+  border-bottom: none;
+  border-radius: 6rpx 6rpx 0 0;
+}
+
+/* chat */
+.tab-icon-chat::before {
+  content: '';
+  position: absolute;
+  left: 6rpx;
+  top: 8rpx;
+  width: 32rpx;
+  height: 22rpx;
+  border: 3rpx solid currentColor;
+  border-radius: 8rpx;
+}
+
+.tab-icon-chat::after {
+  content: '';
+  position: absolute;
+  left: 12rpx;
+  bottom: 6rpx;
+  width: 0;
+  height: 0;
+  border-left: 6rpx solid currentColor;
+  border-right: 6rpx solid transparent;
+  border-top: 8rpx solid transparent;
+}
+
+/* dark theme */
 .theme-dark .tab-pill {
-  background: rgba(28, 28, 30, 0.94);
+  background: rgba(28, 28, 30, 0.92);
   border-color: rgba(255, 255, 255, 0.08);
-  box-shadow: 0 10rpx 36rpx rgba(0, 0, 0, 0.55);
+  box-shadow: 0 8rpx 40rpx rgba(0, 0, 0, 0.5);
 }
 
 .theme-dark .tab-item {
@@ -155,5 +444,5 @@
 
 .theme-dark .tab-item-active {
   color: #ffffff;
-  background: rgba(255, 255, 255, 0.1);
+  background: linear-gradient(135deg, rgba(24, 120, 243, 0.35) 0%, rgba(13, 110, 230, 0.25) 100%);
 }

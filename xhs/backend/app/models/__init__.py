@@ -56,7 +56,12 @@ from backend.app.models.wechat_mini_growth import (
     WechatMiniUserGroup,
     WechatMiniUserGroupMember,
 )
-from backend.app.models.wechat_mini_page import WechatMiniPage, WechatMiniPageGrant, WechatMiniPageVersion
+from backend.app.models.wechat_mini_page import (
+    WechatMiniPage,
+    WechatMiniPageGrant,
+    WechatMiniPageVersion,
+    WechatMiniTabConfig,
+)
 from backend.app.models.wechat_notify import (
     WechatNotification,
     WechatNotificationDelivery,
@@ -130,6 +135,7 @@ __all__ = [
     "WechatMiniPage",
     "WechatMiniPageGrant",
     "WechatMiniPageVersion",
+    "WechatMiniTabConfig",
     "WechatMiniUserGroup",
     "WechatMiniUserGroupMember",
     "WechatMiniGroupCode",

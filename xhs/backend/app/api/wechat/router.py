@@ -30,6 +30,7 @@ from backend.app.services.wechat import messages as message_service
 from backend.app.services.wechat import mini_assets
 from backend.app.services.wechat import mini_growth
 from backend.app.services.wechat import mini_pages as mini_page_service
+from backend.app.services.wechat import mini_tabbar as mini_tabbar_service
 from backend.app.services.wechat import miniprogram_ci
 from backend.app.services.wechat import qrcodes as qrcode_service
 from backend.app.services.wechat import sources as source_service
@@ -88,6 +89,10 @@ class MiniPageSavePayload(BaseModel):
 
 class MiniPagePublishPayload(BaseModel):
     note: str = Field(default="", max_length=255)
+
+
+class MiniTabBarPayload(BaseModel):
+    tabs: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class MiniGroupPayload(BaseModel):
@@ -486,6 +491,46 @@ def restore_mini_page_version(
     _mini_account(db, user, account_id)
     try:
         return mini_page_service.restore_version(db, account_id, page_key, version_id, user.id)
+    except ValueError as exc:
+        db.rollback()
+        raise _mini_page_fail(exc)
+
+
+@router.delete("/accounts/{account_id}/miniprogram/pages/{page_key}")
+def delete_mini_page(
+    account_id: int,
+    page_key: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_page_service.delete_page(db, account_id, page_key)
+    except ValueError as exc:
+        db.rollback()
+        raise _mini_page_fail(exc)
+
+
+@router.get("/accounts/{account_id}/miniprogram/tabbar")
+def get_mini_tabbar(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return mini_tabbar_service.get_tab_config(db, account_id)
+
+
+@router.put("/accounts/{account_id}/miniprogram/tabbar")
+def save_mini_tabbar(
+    account_id: int,
+    payload: MiniTabBarPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_tabbar_service.set_tab_config(db, account_id, {"tabs": payload.tabs})
     except ValueError as exc:
         db.rollback()
         raise _mini_page_fail(exc)

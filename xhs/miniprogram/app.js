@@ -1,13 +1,15 @@
-const { login, claimInvite } = require('./utils/api')
+const { login, claimInvite, request } = require('./utils/api')
 const prefetch = require('./utils/prefetch')
 const theme = require('./utils/theme')
+const { appId, version } = require('./config')
 
 App({
   globalData: {
     loginResult: null,
     loginError: '',
     profile: { nickname: '', avatar_url: '' },
-    entryScene: ''
+    entryScene: '',
+    tabBarTabs: null
   },
   onLaunch(options) {
     this.setupUpdateManager()
@@ -22,12 +24,46 @@ App({
         if (result && result.profile) this.globalData.profile = result.profile
         this.claimPendingInvite()
         prefetch.prefetchAlbums()
+        this.fetchTabBarConfig()
         return result
       })
       .catch((error) => {
         this.globalData.loginError = error.message || '登录失败'
         return null
       })
+  },
+  fetchTabBarConfig() {
+    const cached = wx.getStorageSync('tabbar_config_v1')
+    if (cached && cached.tabs && cached.tabs.length >= 2) {
+      this.globalData.tabBarTabs = cached.tabs
+      if (typeof wx !== 'undefined' && wx.nextTick) {
+        wx.nextTick(() => this.notifyTabBarChanged())
+      }
+    }
+    request('/tabbar', { data: { app_id: appId, client_version: version } })
+      .then((data) => {
+        const tabs = (data && data.tabs) || []
+        if (tabs.length >= 2) {
+          this.globalData.tabBarTabs = tabs
+          try {
+            wx.setStorageSync('tabbar_config_v1', { tabs: tabs, ts: Date.now() })
+          } catch (error) {
+            // 缓存失败不影响
+          }
+          this.notifyTabBarChanged()
+        }
+      })
+      .catch(() => {})
+  },
+  notifyTabBarChanged() {
+    const pages = getCurrentPages()
+    for (let i = 0; i < pages.length; i += 1) {
+      const page = pages[i]
+      if (typeof page.getTabBar === 'function') {
+        const tabBar = page.getTabBar()
+        if (tabBar && typeof tabBar.syncTabs === 'function') tabBar.syncTabs()
+      }
+    }
   },
   setupUpdateManager() {
     if (!wx.getUpdateManager) return

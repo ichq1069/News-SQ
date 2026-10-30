@@ -72,12 +72,15 @@ import {
   fetchWechatMiniGroups,
   fetchWechatMiniAds,
   fetchWechatMiniReviewVersion,
+  fetchWechatMiniTabBar,
   fetchWechatSubscribeTemplates,
   publishWechatMiniPage,
   restoreWechatMiniPageVersion,
   saveWechatMiniPage,
   saveWechatMiniPageAccess,
   saveWechatMiniReviewVersion,
+  saveWechatMiniTabBar,
+  deleteWechatMiniPage,
   uploadWechatMiniAsset,
 } from "../../lib/api";
 import { formatDateTime } from "../../lib/datetime";
@@ -88,6 +91,8 @@ import type {
   WechatMiniPageDoc,
   WechatMiniPageVersion,
   WechatMiniAd,
+  WechatMiniTabConfig,
+  WechatMiniTabItem,
   WechatSubscribeTemplate,
 } from "../../types";
 import { MiniPageLinkField } from "../../components/wechat/mini-page-link-field";
@@ -1993,6 +1998,10 @@ export function WechatMiniPageEditorPage() {
   const [reviewVersion, setReviewVersion] = useState("");
   const [reviewVersionInput, setReviewVersionInput] = useState("");
   const [reviewVersionLoading, setReviewVersionLoading] = useState(false);
+  const [tabBar, setTabBar] = useState<WechatMiniTabConfig["tabs"]>([]);
+  const [tabBarOpen, setTabBarOpen] = useState(false);
+  const [tabBarSaving, setTabBarSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const dirty = useMemo(() => {
     if (!doc) return false;
@@ -2012,6 +2021,9 @@ export function WechatMiniPageEditorPage() {
         setReviewVersionInput(data.review_version);
       })
       .catch(() => setReviewVersion(""));
+    void fetchWechatMiniTabBar(accountId)
+      .then((data) => setTabBar(data.tabs || []))
+      .catch(() => setTabBar([]));
   }, [accountId]);
 
   useEffect(() => {
@@ -2091,6 +2103,41 @@ export function WechatMiniPageEditorPage() {
       message.error(error instanceof Error ? error.message : "创建页面失败");
     } finally {
       setCreating(false);
+    }
+  };
+
+  const removePage = async (targetKey: string) => {
+    if (!accountId) return;
+    setDeleting(true);
+    try {
+      await deleteWechatMiniPage(accountId, targetKey);
+      message.success("页面已删除");
+      const remaining = pages.filter((item) => item.page_key !== targetKey);
+      setPages(remaining);
+      if (pageKey === targetKey) {
+        setPageKey("home");
+      }
+      void fetchWechatMiniTabBar(accountId)
+        .then((data) => setTabBar(data.tabs || []))
+        .catch(() => {});
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "删除页面失败");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const saveTabBar = async (nextTabs: WechatMiniTabItem[]) => {
+    if (!accountId) return;
+    setTabBarSaving(true);
+    try {
+      const data = await saveWechatMiniTabBar(accountId, nextTabs);
+      setTabBar(data.tabs || []);
+      message.success("底部导航已保存并生效");
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "保存底部导航失败");
+    } finally {
+      setTabBarSaving(false);
     }
   };
 
@@ -2344,6 +2391,19 @@ export function WechatMiniPageEditorPage() {
               {isMinePage ? <Tag color="blue">固定页面</Tag> : null}
               {pageKey === "review" ? <Tag color="orange">审核专用页</Tag> : null}
               <Button icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>新建页面</Button>
+              {!isMinePage && pageKey !== "home" && pageKey !== "review" ? (
+                <Popconfirm
+                  title="删除页面"
+                  description={`确定删除页面「${pageKey}」？装修内容与历史版本将一并删除，且无法恢复。`}
+                  okText="删除"
+                  cancelText="取消"
+                  okButtonProps={{ danger: true, loading: deleting }}
+                  onConfirm={() => void removePage(pageKey)}
+                >
+                  <Button danger icon={<DeleteOutlined />} loading={deleting}>删除页面</Button>
+                </Popconfirm>
+              ) : null}
+              <Button icon={<MobileOutlined />} onClick={() => setTabBarOpen(true)}>底部导航</Button>
               {doc ? <Tag color={doc.published_version ? "green" : "default"}>线上 v{doc.published_version}</Tag> : null}
               {dirty ? <Tag color="orange">有未保存修改</Tag> : <Tag>已同步</Tag>}
               <Tooltip title="设置审核版本号后，该版本的用户将看到审核页；清空后恢复正常。版本号需与小程序代码中的 version 一致">
@@ -2461,6 +2521,19 @@ export function WechatMiniPageEditorPage() {
                         />
                         <Text type="secondary" style={{ fontSize: 12 }}>
                           开启后用户打开小程序将直接进入此页面
+                        </Text>
+                      </div>
+                    </div>
+                    <div>
+                      <Text type="secondary" style={{ fontSize: 12 }}>单页显示</Text>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <Switch
+                          size="small"
+                          checked={Boolean(config.single_page)}
+                          onChange={(checked) => patchConfig({ single_page: checked })}
+                        />
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          开启后页面左上角不显示返回/主页按钮，适合作为独立落地页
                         </Text>
                       </div>
                     </div>
@@ -2686,6 +2759,143 @@ export function WechatMiniPageEditorPage() {
           <Text type="secondary" style={{ fontSize: 12 }}>创建后可在组件中使用「万能页面」跳转，保存并发布后生效。</Text>
         </Space>
       </Modal>
+
+      <Drawer
+        title="底部导航配置"
+        width={560}
+        open={tabBarOpen}
+        onClose={() => setTabBarOpen(false)}
+        extra={
+          <Button type="primary" loading={tabBarSaving} onClick={() => void saveTabBar(tabBar)}>
+            保存并生效
+          </Button>
+        }
+      >
+        <Space direction="vertical" size={16} style={{ width: "100%" }}>
+          <Alert
+            type="info"
+            showIcon
+            message="最多 5 个标签，至少保留 2 个可见。自定义页面标签最多 3 个，需先创建并发布对应页面。保存后小程序端下次打开或下拉刷新时生效。"
+          />
+          {tabBar.map((tab, index) => {
+            const pageChoices = pages
+              .filter((item) => !["home", "mine", "review"].includes(item.page_key))
+              .map((item) => ({ value: item.page_key, label: `${item.title || item.page_key} (${item.page_key})` }));
+            return (
+              <Card
+                key={`${tab.type}-${tab.page_key || index}`}
+                size="small"
+                title={
+                  <Space>
+                    <Tag color={tab.type === "home" ? "blue" : tab.type === "mine" ? "green" : "purple"}>
+                      {tab.type === "home" ? "首页" : tab.type === "mine" ? "我的" : "自定义页面"}
+                    </Tag>
+                    <Text type="secondary" style={{ fontSize: 12 }}>{tab.text}</Text>
+                  </Space>
+                }
+                extra={
+                  <Space>
+                    <Switch
+                      size="small"
+                      checked={tab.visible !== false}
+                      onChange={(checked) => {
+                        setTabBar((current) => current.map((item, i) => (i === index ? { ...item, visible: checked } : item)));
+                      }}
+                    />
+                    <Button
+                      size="small"
+                      icon={<DeleteOutlined />}
+                      disabled={tab.type === "home" || tab.type === "mine"}
+                      onClick={() => setTabBar((current) => current.filter((_, i) => i !== index))}
+                    />
+                  </Space>
+                }
+              >
+                <Space direction="vertical" size={8} style={{ width: "100%" }}>
+                  <div>
+                    <Text type="secondary" style={{ fontSize: 12 }}>标签名称（最多 6 字）</Text>
+                    <Input
+                      maxLength={6}
+                      value={tab.text}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setTabBar((current) => current.map((item, i) => (i === index ? { ...item, text: value } : item)));
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <Text type="secondary" style={{ fontSize: 12 }}>图标</Text>
+                    <Select
+                      style={{ width: "100%" }}
+                      value={tab.icon || undefined}
+                      placeholder="选择内置图标"
+                      options={[
+                        { value: "home", label: "首页" },
+                        { value: "user", label: "我的" },
+                        { value: "grid", label: "宫格" },
+                        { value: "star", label: "星标" },
+                        { value: "heart", label: "喜欢" },
+                        { value: "bell", label: "通知" },
+                        { value: "gift", label: "礼品" },
+                        { value: "search", label: "搜索" },
+                        { value: "fire", label: "热门" },
+                        { value: "diamond", label: "精选" },
+                        { value: "bookmark", label: "收藏" },
+                        { value: "camera", label: "相机" },
+                        { value: "photo", label: "相册" },
+                        { value: "shop", label: "商城" },
+                        { value: "chat", label: "消息" },
+                      ]}
+                      onChange={(value) => {
+                        setTabBar((current) => current.map((item, i) => (i === index ? { ...item, icon: value || "" } : item)));
+                      }}
+                    />
+                  </div>
+                  {tab.type === "page" ? (
+                    <div>
+                      <Text type="secondary" style={{ fontSize: 12 }}>绑定页面</Text>
+                      <Select
+                        style={{ width: "100%" }}
+                        value={tab.page_key}
+                        placeholder="选择自定义页面"
+                        options={pageChoices}
+                        onChange={(value) => {
+                          setTabBar((current) => current.map((item, i) => (i === index ? { ...item, page_key: value } : item)));
+                        }}
+                      />
+                    </div>
+                  ) : null}
+                </Space>
+              </Card>
+            );
+          })}
+          {tabBar.length < 5 ? (
+            <Button
+              type="dashed"
+              block
+              icon={<PlusOutlined />}
+              onClick={() => {
+                const usedKeys = new Set(tabBar.map((item) => item.page_key).filter(Boolean));
+                const next = pages.find(
+                  (item) =>
+                    !["home", "mine", "review"].includes(item.page_key) &&
+                    !usedKeys.has(item.page_key)
+                );
+                if (!next) {
+                  message.warning("没有可绑定的自定义页面，请先创建页面");
+                  return;
+                }
+                setTabBar((current) => [
+                  ...current,
+                  { type: "page", text: next.title || "新标签", icon: "grid", visible: true, page_key: next.page_key },
+                ]);
+              }}
+            >
+              添加自定义页面标签
+            </Button>
+          ) : null}
+        </Space>
+      </Drawer>
     </Space>
   );
 }

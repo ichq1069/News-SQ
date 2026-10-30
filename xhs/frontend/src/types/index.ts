@@ -1433,6 +1433,23 @@ export type WechatMiniPageConfig = {
   title?: string;
   theme?: Record<string, string>;
   components: MiniPageComponent[];
+  is_home?: boolean;
+  single_page?: boolean;
+};
+
+export type WechatMiniTabItem = {
+  type: "home" | "mine" | "page";
+  text: string;
+  icon: string;
+  icon_url?: string;
+  icon_active_url?: string;
+  visible: boolean;
+  page_key?: string;
+  slot?: number;
+};
+
+export type WechatMiniTabConfig = {
+  tabs: WechatMiniTabItem[];
 };
 
 export type WechatMiniPageDoc = {

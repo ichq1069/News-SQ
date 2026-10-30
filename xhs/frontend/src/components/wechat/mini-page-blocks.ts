@@ -106,6 +106,7 @@ export type MiniPageDraftConfig = {
     [key: string]: boolean | undefined;
   };
   is_home?: boolean;
+  single_page?: boolean;
 };
 
 export const MINI_BLOCK_LABELS: Record<MiniPageBlockType, string> = {
@@ -380,6 +381,7 @@ export function ensureMiniPageDraft(config: {
   components?: Array<{ id: string; type: string; props?: Record<string, unknown> }>;
   sections?: MiniPageDraftConfig["sections"];
   is_home?: boolean;
+  single_page?: boolean;
 }): MiniPageDraftConfig {
   return {
     title: config.title || "相册",
@@ -393,5 +395,6 @@ export function ensureMiniPageDraft(config: {
       : [],
     ...(config.sections ? { sections: config.sections } : {}),
     ...(config.is_home !== undefined ? { is_home: config.is_home } : {}),
+    ...(config.single_page !== undefined ? { single_page: config.single_page } : {}),
   };
 }

@@ -1,0 +1,5 @@
+<import src="/templates/diy-blocks.wxml" />
+<include src="/templates/page.wxml" />
+.diy-page {
+  padding-bottom: calc(64rpx + env(safe-area-inset-bottom));
+}
