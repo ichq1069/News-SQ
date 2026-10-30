@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 import secrets
+import time as _time
 from datetime import timedelta
 from typing import Any, Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from backend.app.core.time import shanghai_now
+from backend.app.core.config import get_settings
+from backend.app.core.time import shanghai_day_start, shanghai_now
 from backend.app.models import (
     WechatAccount,
     WechatAlbumBinding,
@@ -17,6 +22,7 @@ from backend.app.models import (
     WechatMiniInvite,
     WechatMiniPointAccount,
     WechatMiniPointLog,
+    WechatMiniTaskProgress,
     WechatMiniUnlock,
     WechatMiniUser,
     WechatMiniUserGroup,
@@ -30,7 +36,11 @@ DEFAULT_GROWTH_CONFIG = {
     "streak_bonus_max_days": 7,
     "upload_points": 2,
     "invite_points": 5,
+    "browse_points": 5,
+    "share_points": 3,
+    "ad_double": 1,
 }
+STRING_GROWTH_CONFIG = ("ad_unit_id",)
 SPEND_ITEMS = [
     {"id": "extra_unlock", "name": "额外解锁次数", "cost": 50, "unit": "次",
      "desc": "消耗 50 积分获得今日额外 1 次解锁机会", "category": "unlock"},
@@ -39,6 +49,26 @@ SPEND_ITEMS = [
     {"id": "group_trial_7d", "name": "用户组体验 7 天", "cost": 200, "unit": "天",
      "desc": "消耗 200 积分体验专属用户组 7 天", "category": "group"},
 ]
+# 每日任务定义：kind=checkin 由签到驱动；progress 由客户端上报；passive 由系统发奖
+DAILY_TASKS = [
+    {"id": "checkin", "kind": "checkin", "title": "每日签到",
+     "desc": "每天打开小程序签一次，连签有加成", "limit": 1, "points_key": "checkin_points",
+     "route": "/pages/tasks/tasks", "cta": "去签到", "icon": "📅"},
+    {"id": "browse", "kind": "progress", "title": "逛逛相册",
+     "desc": "浏览 3 个不同的相册", "limit": 3, "points_key": "browse_points",
+     "route": "/pages/albums/albums", "cta": "去浏览", "icon": "🖼"},
+    {"id": "share", "kind": "progress", "title": "分享给好友",
+     "desc": "把小程序分享给 1 位好友", "limit": 1, "points_key": "share_points",
+     "route": "", "cta": "去分享", "icon": "🔗"},
+    {"id": "upload", "kind": "passive", "title": "上传素材",
+     "desc": "素材通过审核后自动到账", "limit": 1, "points_key": "upload_points",
+     "route": "/pages/upload/upload", "cta": "去上传", "icon": "⬆"},
+]
+TASK_REASON_PREFIX = {
+    "browse": "浏览相册奖励",
+    "share": "分享好友奖励",
+    "upload": "上传通过奖励",
+}
 
 
 def _scope_account(db: Session, account_id: int) -> Optional[int]:
@@ -77,6 +107,9 @@ def get_config(db: Session, account_id: int = 0) -> dict[str, Any]:
                 merged[name] = max(0, int(saved[name]))
             except (TypeError, ValueError):
                 continue
+    for name in STRING_GROWTH_CONFIG:
+        value = saved.get(name, "")
+        merged[name] = str(value or "").strip()
     return merged
 
 
@@ -93,6 +126,9 @@ def update_config(db: Session, account_id: int, payload: dict[str, Any]) -> dict
                 current[name] = max(0, int(payload[name]))
             except (TypeError, ValueError):
                 continue
+    for name in STRING_GROWTH_CONFIG:
+        if name in payload:
+            current[name] = str(payload[name] or "").strip()[:64]
     row.config = current
     db.commit()
     return get_config(db, key)
@@ -399,7 +435,7 @@ def point_state(db: Session, user_id: int) -> dict[str, Any]:
     }
 
 
-def checkin(db: Session, user_id: int) -> dict[str, Any]:
+def checkin(db: Session, user_id: int, double: bool = False) -> dict[str, Any]:
     user = db.get(WechatMiniUser, user_id)
     config = get_config(db, user.account_id if user else 0)
     current_streak = _streak(db, user_id)
@@ -415,6 +451,9 @@ def checkin(db: Session, user_id: int) -> dict[str, Any]:
     )
     if exists:
         _fail("今天已经签到过了")
+    doubled = bool(double) and int(config.get("ad_double") or 0) > 0
+    if doubled:
+        points *= 2
     account = _point_account(db, user_id)
     account.balance += points
     account.total_earned += points
@@ -424,11 +463,191 @@ def checkin(db: Session, user_id: int) -> dict[str, Any]:
             user_id=user_id,
             delta=points,
             balance_after=account.balance,
-            reason="每日签到",
+            reason=("每日签到(看视频双倍)" if doubled else "每日签到"),
         )
     )
     db.commit()
-    return point_state(db, user_id)
+    state = point_state(db, user_id)
+    state["checkin_awarded"] = points
+    state["doubled"] = doubled
+    return state
+
+
+def _ad_token(user_id: int, ttl: int = 900) -> str:
+    exp = int(_time.time()) + ttl
+    message = f"{user_id}:checkin-double:{exp}".encode()
+    secret = str(get_settings().secret_key or "").encode()
+    signature = hmac.new(secret, message, hashlib.sha256).hexdigest()[:24]
+    return f"{exp}.{signature}"
+
+
+def verify_ad_token(user_id: int, token: str) -> None:
+    try:
+        exp_text, signature = str(token or "").split(".", 1)
+        exp = int(exp_text)
+    except (TypeError, ValueError):
+        _fail("广告凭证无效，请重新观看")
+    if exp < int(_time.time()):
+        _fail("广告凭证已过期，请重新观看")
+    message = f"{user_id}:checkin-double:{exp}".encode()
+    secret = str(get_settings().secret_key or "").encode()
+    expected = hmac.new(secret, message, hashlib.sha256).hexdigest()[:24]
+    if not hmac.compare_digest(signature, expected):
+        _fail("广告凭证校验失败，请重新观看")
+
+
+def _task_row(db: Session, user_id: int, task_id: str, today: str) -> WechatMiniTaskProgress:
+    row = db.scalar(
+        select(WechatMiniTaskProgress).where(
+            WechatMiniTaskProgress.user_id == user_id,
+            WechatMiniTaskProgress.task_date == today,
+            WechatMiniTaskProgress.task_id == task_id,
+        )
+    )
+    if row is None:
+        row = WechatMiniTaskProgress(user_id=user_id, task_date=today, task_id=task_id)
+        db.add(row)
+        db.flush()
+    return row
+
+
+def _today_earned(db: Session, user_id: int, reason_prefix: str) -> int:
+    start = shanghai_day_start()
+    total = db.scalar(
+        select(func.coalesce(func.sum(WechatMiniPointLog.delta), 0)).where(
+            WechatMiniPointLog.user_id == user_id,
+            WechatMiniPointLog.delta > 0,
+            WechatMiniPointLog.reason.like(f"{reason_prefix}%"),
+            WechatMiniPointLog.created_at >= start,
+            WechatMiniPointLog.created_at < start + timedelta(days=1),
+        )
+    )
+    return int(total or 0)
+
+
+def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
+    user = db.get(WechatMiniUser, user_id)
+    config = get_config(db, user.account_id if user else 0)
+    account = _point_account(db, user_id)
+    streak = _streak(db, user_id)
+    today = shanghai_now().strftime("%Y-%m-%d")
+    checked = db.scalar(
+        select(WechatMiniCheckin.id).where(
+            WechatMiniCheckin.user_id == user_id,
+            WechatMiniCheckin.checkin_date == today,
+        )
+    )
+    rows = db.scalars(
+        select(WechatMiniTaskProgress).where(
+            WechatMiniTaskProgress.user_id == user_id,
+            WechatMiniTaskProgress.task_date == today,
+        )
+    ).all()
+    progress_map = {row.task_id: row for row in rows}
+    ad_unit = str(config.get("ad_unit_id") or "")
+    tasks: list[dict[str, Any]] = []
+    for task in DAILY_TASKS:
+        points = int(config.get(task["points_key"]) or 0)
+        limit = int(task["limit"] or 1)
+        progress = 0
+        claimed = False
+        done = False
+        if task["kind"] == "checkin":
+            done = checked is not None
+            progress = 1 if done else 0
+            streak_points = int(config["checkin_points"]) + int(config["streak_bonus"]) * max(
+                0, min(streak + 1, int(config["streak_bonus_max_days"])) - 1
+            )
+            points = streak_points
+            limit = 1
+        elif task["kind"] == "passive":
+            earned = _today_earned(db, user_id, TASK_REASON_PREFIX.get(task["id"], task["title"]))
+            progress = min(limit, 1 if earned > 0 else 0)
+            done = earned > 0
+            claimed = done
+        else:
+            row = progress_map.get(task["id"])
+            progress = int(row.progress or 0) if row else 0
+            claimed = bool(row.claimed) if row else False
+            done = claimed
+        shown_progress = min(progress, limit)
+        tasks.append({
+            "id": task["id"],
+            "kind": task["kind"],
+            "title": task["title"],
+            "desc": task["desc"],
+            "icon": task["icon"],
+            "cta": task["cta"],
+            "route": task["route"],
+            "points": points,
+            "progress": shown_progress,
+            "limit": limit,
+            "percent": int(round(shown_progress * 100 / limit)) if limit else 0,
+            "claimed": claimed,
+            "done": done,
+        })
+    db.commit()
+    return {
+        "balance": account.balance,
+        "total_earned": account.total_earned,
+        "streak": streak,
+        "today_checked": checked is not None,
+        "ad_double": int(config.get("ad_double") or 0) > 0,
+        "ad_unit_id": ad_unit,
+        "ad_nonce": _ad_token(user_id),
+        "tasks": tasks,
+    }
+
+
+def report_task(db: Session, user_id: int, task_id: str, payload: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    task = next((t for t in DAILY_TASKS if t["id"] == task_id), None)
+    if task is None or task["kind"] != "progress":
+        _fail("该任务不支持上报")
+    data = payload or {}
+    user = db.get(WechatMiniUser, user_id)
+    config = get_config(db, user.account_id if user else 0)
+    limit = int(task["limit"] or 1)
+    today = shanghai_now().strftime("%Y-%m-%d")
+    row = _task_row(db, user_id, task_id, today)
+    if row.claimed:
+        db.commit()
+        return list_tasks(db, user_id)
+
+    if task_id == "browse":
+        binding_id = str(data.get("binding_id") or "").strip()
+        if not binding_id:
+            _fail("缺少相册标识")
+        try:
+            seen = json.loads(row.detail or "[]")
+        except (TypeError, ValueError):
+            seen = []
+        if not isinstance(seen, list):
+            seen = []
+        if binding_id not in seen and len(seen) < limit:
+            seen.append(binding_id)
+            row.detail = json.dumps(seen[-20:])
+            row.progress = len(seen)
+    else:
+        if int(row.progress or 0) < limit:
+            row.progress = int(row.progress or 0) + 1
+
+    if int(row.progress or 0) >= limit and not row.claimed:
+        row.claimed = True
+        points = int(config.get(task["points_key"]) or 0)
+        if points > 0:
+            account = _point_account(db, user_id)
+            account.balance += points
+            account.total_earned += points
+            db.add(
+                WechatMiniPointLog(
+                    user_id=user_id,
+                    delta=points,
+                    balance_after=account.balance,
+                    reason=(TASK_REASON_PREFIX.get(task_id, task["title"]) + f" +{points}")[:64],
+                )
+            )
+    db.commit()
+    return list_tasks(db, user_id)
 
 
 def adjust_points(db: Session, user_id: int, delta: int, reason: str = "") -> dict[str, Any]:

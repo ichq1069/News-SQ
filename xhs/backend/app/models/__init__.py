@@ -52,6 +52,7 @@ from backend.app.models.wechat_mini_growth import (
     WechatMiniInvite,
     WechatMiniPointAccount,
     WechatMiniPointLog,
+    WechatMiniTaskProgress,
     WechatMiniUserGroup,
     WechatMiniUserGroupMember,
 )
@@ -136,6 +137,7 @@ __all__ = [
     "WechatMiniInvite",
     "WechatMiniPointAccount",
     "WechatMiniPointLog",
+    "WechatMiniTaskProgress",
     "WechatMiniCheckin",
     "WechatUnionidBinding",
     "WechatSubscriber",

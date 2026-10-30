@@ -241,6 +241,47 @@ def invite_claim(
 
 @router.post("/points/checkin")
 def point_checkin(
+    payload: dict[str, Any] = Body(default={}),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        raise HTTPException(status_code=401, detail="请先登录")
+    double = bool(payload.get("double"))
+    if double:
+        try:
+            mini_growth.verify_ad_token(uid, str(payload.get("ad_nonce") or ""))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    try:
+        return mini_growth.checkin(db, uid, double=double)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/tasks")
+def daily_tasks(
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        raise HTTPException(status_code=401, detail="请先登录")
+    state = mini_growth.list_tasks(db, uid)
+    units = [u for u in mini_ads.ad_units(db, "rewarded") if u.get("ad_unit_id")]
+    if not state.get("ad_unit_id") and units:
+        state["ad_unit_id"] = units[0]["ad_unit_id"]
+    state["ad_units"] = [u["ad_unit_id"] for u in units]
+    return state
+
+
+@router.post("/tasks/report")
+def report_daily_task(
+    payload: dict[str, Any] = Body(default={}),
     token: str = Depends(_mini_token),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -249,7 +290,11 @@ def point_checkin(
     if not uid:
         raise HTTPException(status_code=401, detail="请先登录")
     try:
-        return mini_growth.checkin(db, uid)
+        return mini_growth.report_task(
+            db, uid,
+            str(payload.get("task_id") or ""),
+            payload.get("payload") if isinstance(payload.get("payload"), dict) else {},
+        )
     except ValueError as exc:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc

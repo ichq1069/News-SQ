@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import JSON, DateTime, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.database import Base
@@ -101,3 +101,19 @@ class WechatMiniInvite(Base):
     invitee_id: Mapped[int] = mapped_column(Integer, index=True)
     points: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+
+class WechatMiniTaskProgress(Base):
+    __tablename__ = "wechat_mini_task_progress"
+    __table_args__ = (
+        UniqueConstraint("user_id", "task_date", "task_id", name="uq_wechat_mini_task_progress"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    task_date: Mapped[str] = mapped_column(String(10), index=True)
+    task_id: Mapped[str] = mapped_column(String(32))
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    claimed: Mapped[bool] = mapped_column(Boolean, default=False)
+    detail: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)

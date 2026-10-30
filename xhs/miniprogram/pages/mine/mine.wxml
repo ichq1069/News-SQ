@@ -77,6 +77,9 @@
         <button class="points-btn {{todayChecked ? 'is-done' : ''}}" loading="{{checkinBusy}}" bindtap="doCheckin">
           {{todayChecked ? '今日已签到' : '签到'}}
         </button>
+        <view class="points-link" hover-class="card-hover" hover-stay-time="60" bindtap="goTasks">
+          任务中心 ›
+        </view>
         <view class="points-link" hover-class="card-hover" hover-stay-time="60" bindtap="goPointShop">
           积分兑换 ›
         </view>

@@ -1,4 +1,4 @@
-const { request } = require('../../utils/api')
+const { request, reportTask } = require('../../utils/api')
 const prefetch = require('../../utils/prefetch')
 const theme = require('../../utils/theme')
 const { recordHistory, isFavorite, toggleFavorite } = require('../../utils/library')
@@ -189,6 +189,7 @@ Page({
     this._page = { photos: 0, videos: 0, notes: 0 }
     this._more = { photos: true, videos: true, notes: true }
     this._scene = String(query.scene || getApp().globalData.entryScene || '')
+    this._browseReported = false
     this.setData({
       bindingId,
       albumName,
@@ -314,6 +315,7 @@ Page({
     return pending
       .then((data) => {
         this.applyList(tab, reset, data)
+        this.maybeReportBrowse()
       })
       .catch((error) => {
         this.setData({
@@ -475,7 +477,16 @@ Page({
     })
   },
 
+  maybeReportBrowse() {
+    if (this._browseReported || !this.data.bindingId) return
+    this._browseReported = true
+    reportTask('browse', { binding_id: String(this.data.bindingId) }).catch(() => {
+      this._browseReported = false
+    })
+  },
+
   onShareAppMessage() {
+    reportTask('share', {}).catch(() => null)
     return {
       title: this.data.albumName || '相册',
       path: `/pages/album/album?bindingId=${this.data.bindingId}&name=${encodeURIComponent(this.data.albumName || '')}`

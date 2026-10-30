@@ -1,0 +1,72 @@
+<view class="tasks-page">
+  <view class="balance-card">
+    <view class="balance-main">
+      <view class="balance-value">{{balance}}</view>
+      <view class="balance-label">当前积分<text wx:if="{{streak}}"> · 连签 {{streak}} 天</text></view>
+    </view>
+    <view class="balance-side">
+      <view class="balance-meta">累计获得 {{totalEarned}}</view>
+      <view class="balance-links">
+        <view class="balance-link" hover-class="card-hover" hover-stay-time="60" bindtap="goPointShop">积分兑换 ›</view>
+        <view class="balance-link" hover-class="card-hover" hover-stay-time="60" bindtap="goPointLogs">积分记录 ›</view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{loading}}" class="state-box">
+    <view class="skeleton skeleton-card"></view>
+    <view class="skeleton skeleton-row"></view>
+    <view class="skeleton skeleton-row"></view>
+    <view class="skeleton skeleton-row"></view>
+  </view>
+
+  <view wx:elif="{{error}}" class="state-box">
+    <view class="state-text">{{error}}</view>
+    <button class="retry-btn" bindtap="onPullDownRefresh">重新加载</button>
+  </view>
+
+  <block wx:else>
+    <view class="block">
+      <view class="block-head">
+        <view class="block-title">今日任务</view>
+        <view class="block-sub">每日 00:00 重置</view>
+      </view>
+      <view class="panel">
+        <view
+          wx:for="{{tasks}}"
+          wx:key="id"
+          class="task-row {{item.done ? 'is-done' : ''}}"
+          hover-class="task-hover"
+          hover-stay-time="60"
+          data-id="{{item.id}}"
+          bindtap="onTapTask"
+        >
+          <view class="task-icon">{{item.icon}}</view>
+          <view class="task-main">
+            <view class="task-title">{{item.title}}</view>
+            <view class="task-desc">{{item.desc}}</view>
+            <view class="task-progress">
+              <view class="task-bar">
+                <view class="task-bar-inner" style="width: {{item.percent}}%;"></view>
+              </view>
+              <text class="task-count">{{item.progress}}/{{item.limit}}</text>
+            </view>
+          </view>
+          <view class="task-side">
+            <view class="task-points">+{{item.points}}</view>
+            <view wx:if="{{item.done}}" class="task-flag">已完成</view>
+            <view wx:elif="{{busyId === item.id}}" class="task-flag">处理中…</view>
+            <view wx:else class="task-cta">{{item.cta}}</view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view class="tips">
+      <view class="tips-title">积分怎么用</view>
+      <view class="tips-item">签到、逛相册、分享、上传素材都能攒积分</view>
+      <view class="tips-item">积分可在"积分兑换"换解锁次数、样机高清导出、用户组体验</view>
+      <view class="tips-item">签到时看完整激励视频，当天签到积分翻倍</view>
+    </view>
+  </block>
+</view>

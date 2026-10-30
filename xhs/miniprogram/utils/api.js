@@ -129,6 +129,14 @@ function spendPoints(itemId, quantity) {
   return request('/points/spend', { method: 'POST', data: { item_id: itemId, quantity } })
 }
 
+function fetchTasks() {
+  return request('/tasks')
+}
+
+function reportTask(taskId, payload) {
+  return request('/tasks/report', { method: 'POST', data: { task_id: taskId, payload: payload || {} } })
+}
+
 module.exports = {
   request,
   login,
@@ -137,6 +145,8 @@ module.exports = {
   claimInvite,
   fetchSpendItems,
   spendPoints,
+  fetchTasks,
+  reportTask,
   uploadAlbumImage,
   uploadProfileAvatar,
   updateProfile,

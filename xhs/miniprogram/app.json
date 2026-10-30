@@ -6,6 +6,7 @@
     "pages/mine/mine",
         "pages/point-logs/point-logs",
         "pages/point-shop/point-shop",
+        "pages/tasks/tasks",
     "pages/settings/settings",
     "pages/favorites/favorites",
     "pages/upload/upload",

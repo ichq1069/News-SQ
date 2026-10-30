@@ -593,6 +593,10 @@ Page({
     wx.navigateTo({ url: '/pages/point-shop/point-shop' })
   },
 
+  goTasks() {
+    wx.navigateTo({ url: '/pages/tasks/tasks' })
+  },
+
   goSettings() {
     wx.navigateTo({ url: '/pages/settings/settings' })
   },

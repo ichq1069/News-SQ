@@ -1,0 +1,266 @@
+.tasks-page {
+  min-height: 100vh;
+  padding: 24rpx 0 calc(48rpx + env(safe-area-inset-bottom));
+  background: var(--bg);
+  box-sizing: border-box;
+}
+
+.balance-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24rpx;
+  margin: 0 32rpx;
+  padding: 32rpx;
+  border-radius: 28rpx;
+  background: linear-gradient(135deg, #5b9df9, #1878f3);
+  color: #ffffff;
+  box-shadow: 0 12rpx 32rpx -16rpx rgba(24, 120, 243, 0.6);
+}
+
+.balance-main {
+  min-width: 0;
+}
+
+.balance-value {
+  font-size: 64rpx;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.balance-label {
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  opacity: 0.86;
+}
+
+.balance-side {
+  flex: 0 0 auto;
+  text-align: right;
+}
+
+.balance-meta {
+  font-size: 22rpx;
+  opacity: 0.86;
+}
+
+.balance-links {
+  margin-top: 12rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8rpx;
+}
+
+.balance-link {
+  font-size: 24rpx;
+  line-height: 1.3;
+}
+
+.block {
+  margin-top: 32rpx;
+}
+
+.block-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0 40rpx 16rpx;
+}
+
+.block-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.block-sub {
+  font-size: 22rpx;
+  color: var(--muted);
+}
+
+.panel {
+  margin: 0 32rpx;
+  background: var(--surface);
+  border-radius: 28rpx;
+  overflow: hidden;
+  box-shadow: 0 8rpx 24rpx rgba(20, 20, 20, 0.05);
+}
+
+.task-row {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 26rpx 28rpx;
+  border-bottom: 2rpx solid var(--line, #f4f5f7);
+}
+
+.task-row:last-child {
+  border-bottom: none;
+}
+
+.task-hover {
+  background: var(--surface-2, #f7f8fa);
+}
+
+.task-row.is-done {
+  opacity: 0.62;
+}
+
+.task-icon {
+  flex: 0 0 auto;
+  width: 72rpx;
+  height: 72rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 20rpx;
+  background: var(--primary-soft, #eef3fb);
+  font-size: 34rpx;
+}
+
+.task-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.task-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.task-desc {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: var(--muted);
+}
+
+.task-progress {
+  margin-top: 12rpx;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.task-bar {
+  flex: 1;
+  height: 8rpx;
+  border-radius: 999rpx;
+  background: var(--line, #eceff3);
+  overflow: hidden;
+}
+
+.task-bar-inner {
+  height: 100%;
+  border-radius: 999rpx;
+  background: var(--primary, #1878f3);
+  transition: width 0.25s ease;
+}
+
+.task-count {
+  flex: 0 0 auto;
+  font-size: 20rpx;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.task-side {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8rpx;
+}
+
+.task-points {
+  font-size: 26rpx;
+  font-weight: 700;
+  color: var(--primary, #1878f3);
+}
+
+.task-flag {
+  font-size: 22rpx;
+  color: var(--muted);
+}
+
+.task-cta {
+  padding: 8rpx 22rpx;
+  border-radius: 999rpx;
+  background: var(--primary, #1878f3);
+  color: #ffffff;
+  font-size: 22rpx;
+  font-weight: 500;
+}
+
+.tips {
+  margin: 32rpx 32rpx 0;
+  padding: 26rpx 30rpx;
+  border-radius: 24rpx;
+  background: var(--surface);
+}
+
+.tips-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.tips-item {
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.state-box {
+  margin: 40rpx 32rpx;
+  padding: 60rpx 32rpx;
+  border-radius: 28rpx;
+  background: var(--surface);
+  text-align: center;
+}
+
+.state-text {
+  font-size: 26rpx;
+  color: var(--muted);
+}
+
+.retry-btn {
+  margin-top: 24rpx;
+  width: auto;
+  padding: 0 40rpx;
+  border-radius: 999rpx;
+  background: var(--primary, #1878f3);
+  color: #ffffff;
+  font-size: 26rpx;
+}
+
+.retry-btn::after {
+  border: none;
+}
+
+.skeleton {
+  border-radius: 16rpx;
+  background: linear-gradient(90deg, var(--surface-2, #f2f3f5) 25%, var(--line, #e9ebef) 37%, var(--surface-2, #f2f3f5) 63%);
+  background-size: 400% 100%;
+  animation: skeleton-shimmer 1.4s ease infinite;
+}
+
+.skeleton-card {
+  height: 140rpx;
+}
+
+.skeleton-row {
+  height: 120rpx;
+  margin-top: 20rpx;
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0 50%;
+  }
+}
