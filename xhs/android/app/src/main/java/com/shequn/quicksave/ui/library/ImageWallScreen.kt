@@ -117,6 +117,7 @@ fun ImageWallRoute(
         onTelegramChange = viewModel::setTelegramSynced,
         onStbChange = viewModel::setStbPushed,
         onMediaChange = viewModel::setMedia,
+        onTidiedFilterChange = viewModel::setTidiedFilter,
         onToggleSelected = viewModel::toggleSelected,
         onSelectNote = viewModel::selectNote,
         onEnterSelectionMode = viewModel::enterSelectionMode,
@@ -149,6 +150,7 @@ private fun ImageWallScreen(
     onTelegramChange: (Boolean?) -> Unit,
     onStbChange: (Boolean?) -> Unit,
     onMediaChange: (String?) -> Unit,
+    onTidiedFilterChange: (Boolean?) -> Unit,
     onToggleSelected: (Long) -> Unit,
     onSelectNote: (Long, Set<Long>) -> Unit,
     onEnterSelectionMode: () -> Unit,
@@ -265,6 +267,18 @@ private fun ImageWallScreen(
                 WallChip("全部", state.media == null) { onMediaChange(null) }
                 WallChip("图文", state.media == "image") { onMediaChange("image") }
                 WallChip("视频", state.media == "video") { onMediaChange("video") }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                WallChip("全部", state.tidiedFilter == null) { onTidiedFilterChange(null) }
+                WallChip("未整理", state.tidiedFilter == false) { onTidiedFilterChange(if (state.tidiedFilter == false) null else false) }
+                WallChip("已整理", state.tidiedFilter == true) { onTidiedFilterChange(if (state.tidiedFilter == true) null else true) }
             }
 
             Row(

@@ -42,6 +42,7 @@ class QuickSaveRepository(
         stbPushed: Boolean? = null,
         media: String? = null,
         excludeTidied: Boolean? = null,
+        tidied: Boolean? = null,
     ): Page<WallAsset> = api.wallAssets(
         page = page,
         pageSize = pageSize,
@@ -52,6 +53,7 @@ class QuickSaveRepository(
         stbPushed = stbPushed,
         media = media,
         excludeTidied = excludeTidied,
+        tidied = tidied,
     )
 
     suspend fun deleteAssets(assetIds: List<Long>): BatchDeleteAssetsResponse {

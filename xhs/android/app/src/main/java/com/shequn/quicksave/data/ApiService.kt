@@ -58,6 +58,7 @@ interface ApiService {
         @Query("stb_pushed") stbPushed: Boolean? = null,
         @Query("media") media: String? = null,
         @Query("exclude_tidied") excludeTidied: Boolean? = null,
+        @Query("tidied") tidied: Boolean? = null,
     ): Page<WallAsset>
 
     @GET("api/notes/private-assets")

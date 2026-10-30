@@ -675,7 +675,7 @@ private fun BatchGridView(
     onTidyBatchSelected: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    val visible = state.items.drop(state.index).take(20)
+    val visible = state.items.drop(state.index).take(42)
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -685,7 +685,7 @@ private fun BatchGridView(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "已选 ${state.batchSelected.size} 张 · 显示 ${visible.size} 张",
+                text = "已选删除 ${state.batchSelected.size} · 共 ${visible.size} 张",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextMuted,
             )
@@ -706,7 +706,7 @@ private fun BatchGridView(
             )
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(5),
+                columns = GridCells.Fixed(6),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
@@ -725,7 +725,7 @@ private fun BatchGridView(
                             .background(PanelRaised)
                             .border(
                                 width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) AccentMint else Line.copy(alpha = 0.7f),
+                                color = if (selected) Danger else Line.copy(alpha = 0.7f),
                                 shape = RoundedCornerShape(8.dp),
                             )
                             .clickable { onToggleBatchSelected(asset.id) },
@@ -740,13 +740,13 @@ private fun BatchGridView(
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .padding(4.dp)
-                                    .size(16.dp)
+                                    .padding(3.dp)
+                                    .size(14.dp)
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(AccentMint),
+                                    .background(Danger),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text("✓", style = MaterialTheme.typography.labelSmall, color = Color(0xFF04101F))
+                                Text("✕", style = MaterialTheme.typography.labelSmall, color = Color.White)
                             }
                         }
                     }
@@ -762,12 +762,12 @@ private fun BatchGridView(
         ) {
             TextButton(
                 onClick = onTidyBatchSelected,
-                enabled = state.batchSelected.isNotEmpty() && !state.busy,
+                enabled = !state.busy,
                 modifier = Modifier.weight(1f),
             ) {
                 Text(
-                    if (state.busy) "处理中…" else "标记已整理 ${state.batchSelected.size}",
-                    color = if (state.batchSelected.isNotEmpty() && !state.busy) AccentMint else TextMuted,
+                    if (state.busy) "处理中…" else "整理完成",
+                    color = if (!state.busy) AccentMint else TextMuted,
                 )
             }
             TextButton(
@@ -779,11 +779,6 @@ private fun BatchGridView(
                     "删除 ${state.batchSelected.size}",
                     color = if (state.batchSelected.isNotEmpty() && !state.busy) Danger else TextMuted,
                 )
-            }
-        }
-        if (state.hasMore) {
-            TextButton(onClick = { /* loadMore handled by parent via maybeLoadMore */ }, modifier = Modifier.fillMaxWidth()) {
-                Text("加载更多", color = PrimaryBlue)
             }
         }
     }

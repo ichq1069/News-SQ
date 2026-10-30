@@ -1300,6 +1300,7 @@ def get_asset_wall(
     stb_pushed: Optional[bool] = None,
     media: Optional[str] = Query(None, pattern="^(image|video)$"),
     exclude_tidied: bool = False,
+    tidied: Optional[bool] = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(60, ge=1, le=200),
     current_user: User = Depends(get_current_user),
@@ -1361,6 +1362,10 @@ def get_asset_wall(
         statement = statement.where(~video_exists)
     if exclude_tidied:
         statement = statement.where(NoteAsset.tidied_at.is_(None))
+    if tidied is not None:
+        statement = statement.where(
+            NoteAsset.tidied_at.is_not(None) if tidied else NoteAsset.tidied_at.is_(None)
+        )
     total = int(db.scalar(select(func.count()).select_from(statement.subquery())) or 0)
     rows = db.execute(
         statement.order_by(

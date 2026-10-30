@@ -24,6 +24,7 @@ data class ImageWallUiState(
     val telegramSynced: Boolean? = null,
     val stbPushed: Boolean? = null,
     val media: String? = null,
+    val tidiedFilter: Boolean? = null,
     val defaultAlbum: StbAlbum? = null,
     val pushAlbum: StbAlbum? = null,
     val albums: List<StbAlbum> = emptyList(),
@@ -101,6 +102,12 @@ class ImageWallViewModel(
     fun setMedia(value: String?) {
         if (_state.value.media == value) return
         _state.value = _state.value.copy(media = value, selected = emptySet())
+        load(reset = true)
+    }
+
+    fun setTidiedFilter(value: Boolean?) {
+        if (_state.value.tidiedFilter == value) return
+        _state.value = _state.value.copy(tidiedFilter = value, selected = emptySet())
         load(reset = true)
     }
 
@@ -219,6 +226,7 @@ class ImageWallViewModel(
                     telegramSynced = current.telegramSynced,
                     stbPushed = current.stbPushed,
                     media = current.media,
+                    tidied = current.tidiedFilter,
                 )
                 val merged = if (reset) response.items else current.items + response.items
                 _state.value = _state.value.copy(

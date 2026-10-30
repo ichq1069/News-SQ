@@ -40,6 +40,9 @@ class TidyViewModel(
     private val repository: QuickSaveRepository,
     private val preferences: TidyPreferences,
 ) : ViewModel() {
+    companion object {
+        private const val BATCH_SIZE = 42
+    }
     private val _state = MutableStateFlow(TidyUiState(skippedCount = preferences.skippedIds().size))
     val state: StateFlow<TidyUiState> = _state.asStateFlow()
 
@@ -187,7 +190,7 @@ class TidyViewModel(
 
     fun selectAllBatch() {
         val current = _state.value
-        val visible = current.items.drop(current.index).take(20)
+        val visible = current.items.drop(current.index).take(BATCH_SIZE)
         _state.value = current.copy(batchSelected = visible.map { it.id }.toSet())
     }
 
@@ -220,19 +223,34 @@ class TidyViewModel(
 
     fun tidyBatchSelected() {
         val current = _state.value
-        val ids = current.batchSelected
-        if (current.busy || ids.isEmpty()) return
+        if (current.busy) return
+        val selectedIds = current.batchSelected
+        val visible = current.items.drop(current.index).take(BATCH_SIZE)
+        val toTidy = visible.filterNot { it.id in selectedIds }.map { it.id }
+        if (selectedIds.isEmpty() && toTidy.isEmpty()) return
         _state.value = current.copy(busy = true, error = null)
         viewModelScope.launch {
             try {
-                val response = repository.tidyAssets(ids.toList())
-                val remaining = current.items.filterNot { it.id in ids }
+                if (selectedIds.isNotEmpty()) {
+                    repository.deleteAssets(selectedIds.toList())
+                }
+                val response = if (toTidy.isNotEmpty()) {
+                    repository.tidyAssets(toTidy)
+                } else {
+                    null
+                }
+                val removed = selectedIds + toTidy.toSet()
+                val remaining = current.items.filterNot { it.id in removed }
+                val deletedMsg = if (selectedIds.isNotEmpty()) "删除 ${selectedIds.size} 张" else ""
+                val tidiedMsg = response?.let { "标记 ${it.updated} 张已整理" } ?: ""
+                val msg = listOf(deletedMsg, tidiedMsg).filter { it.isNotBlank() }.joinToString("，")
                 _state.value = _state.value.copy(
                     busy = false,
                     batchSelected = emptySet(),
                     items = remaining,
-                    tidiedCount = current.tidiedCount + response.updated,
-                    message = "已标记 ${response.updated} 张为已整理",
+                    deletedCount = current.deletedCount + selectedIds.size,
+                    tidiedCount = current.tidiedCount + (response?.updated ?: 0),
+                    message = msg,
                 )
                 maybeLoadMore()
             } catch (error: Throwable) {
