@@ -1,5 +1,6 @@
 const engine = require('./mockup-engine')
 const theme = require('../../utils/theme')
+const { apiBase } = require('../../config')
 
 const CONFIG_KEY = 'stb.mockup.config'
 
@@ -91,6 +92,88 @@ Page({
       undefined,
       this.data.sampledColor || undefined
     )
+    this.drawBrandCode(this.ctx, { w: this.canvas.width, h: this.canvas.height })
+  },
+
+  loadBrandCode() {
+    if (this.brandCode) return Promise.resolve(this.brandCode)
+    if (this.brandCodeTried) return Promise.resolve(null)
+    if (this.brandCodeLoading) return this.brandCodeLoading
+    this.brandCodeLoading = new Promise((resolve) => {
+      const url = `${apiBase}/api/wechat/mini/brandcode?scene=mockup&width=430`
+      wx.request({
+        url,
+        responseType: 'arrayBuffer',
+        success: (res) => {
+          const data = res.data
+          if (!data || !data.byteLength) {
+            this.brandCodeTried = true
+            resolve(null)
+            return
+          }
+          const fs = wx.getFileSystemManager()
+          const path = `${wx.env.USER_DATA_PATH}/mockup-brandcode.png`
+          fs.writeFile({
+            filePath: path,
+            data,
+            success: () => {
+              wx.getImageInfo({
+                src: path,
+                success: (info) => {
+                  this.brandCode = info
+                  this.brandCodeTried = true
+                  resolve(info)
+                },
+                fail: () => {
+                  this.brandCodeTried = true
+                  resolve(null)
+                }
+              })
+            },
+            fail: () => {
+              this.brandCodeTried = true
+              resolve(null)
+            }
+          })
+        },
+        fail: () => {
+          this.brandCodeTried = true
+          resolve(null)
+        }
+      })
+    }).then((info) => {
+      this.brandCodeLoading = null
+      return info
+    })
+    return this.brandCodeLoading
+  },
+
+  drawBrandCode(ctx, size) {
+    if (!ctx || !size || !this.data.config.export.withQr) return
+    if (!this.brandCode) {
+      if (!this.brandCodeTried) this.loadBrandCode().then(() => this.drawPreview())
+      return
+    }
+    const img = this.brandCode
+    const unit = Math.min(size.w, size.h)
+    const box = Math.round(unit * 0.16)
+    const pad = Math.round(box * 0.12)
+    const margin = Math.round(unit * 0.04)
+    const x = size.w - box - pad * 2 - margin
+    const y = size.h - box - pad * 2 - margin
+    const r = Math.round(box * 0.18)
+    ctx.save()
+    ctx.fillStyle = 'rgba(255,255,255,0.94)'
+    ctx.beginPath()
+    ctx.moveTo(x + r, y)
+    ctx.arcTo(x + box + pad * 2, y, x + box + pad * 2, y + box + pad * 2, r)
+    ctx.arcTo(x + box + pad * 2, y + box + pad * 2, x, y + box + pad * 2, r)
+    ctx.arcTo(x, y + box + pad * 2, x, y, r)
+    ctx.arcTo(x, y, x + box + pad * 2, y, r)
+    ctx.closePath()
+    ctx.fill()
+    ctx.drawImage(img, x + pad, y + pad, box, box)
+    ctx.restore()
   },
 
   ensureTemplate() {
@@ -338,23 +421,37 @@ Page({
       this.data.sampledColor || undefined
     )
     this.setData({ saving: true })
-    wx.canvasToTempFilePath({
-      canvas: off,
-      x: 0,
-      y: 0,
-      width,
-      height,
-      destWidth: width,
-      destHeight: height,
-      fileType: 'png',
-      quality: 1,
-      success: (res) => {
-        this.exportTempFile(res.tempFilePath)
-      },
-      fail: (err) => {
-        this.setData({ saving: false })
-        wx.showToast({ title: (err && err.errMsg) || '导出失败', icon: 'none' })
+    const withQr = Boolean(this.data.config.export.withQr)
+    const finishExport = () => {
+      wx.canvasToTempFilePath({
+        canvas: off,
+        x: 0,
+        y: 0,
+        width,
+        height,
+        destWidth: width,
+        destHeight: height,
+        fileType: 'png',
+        quality: 1,
+        success: (res) => {
+          this.exportTempFile(res.tempFilePath)
+        },
+        fail: (err) => {
+          this.setData({ saving: false })
+          wx.showToast({ title: (err && err.errMsg) || '导出失败', icon: 'none' })
+        }
+      })
+    }
+    if (!withQr) {
+      finishExport()
+      return
+    }
+    this.loadBrandCode().then((info) => {
+      if (info) {
+        this.brandCode = info
+        this.drawBrandCode(offCtx, { w: width, h: height })
       }
+      finishExport()
     })
   },
 

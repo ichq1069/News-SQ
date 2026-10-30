@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,7 @@ from backend.app.services.wechat import mini_ads
 from backend.app.services.wechat import mini_assets
 from backend.app.services.wechat import mini_growth
 from backend.app.services.wechat import mini_pages as mini_page_service
+from backend.app.services.wechat import mini_qr
 from backend.app.services.wechat import notifications as notify_service
 from backend.app.services.wechat.errors import WechatError
 
@@ -298,6 +299,29 @@ def report_daily_task(
     except ValueError as exc:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/brandcode")
+def brand_code_image(
+    scene: str = Query(default="home", max_length=32),
+    page: str = Query(default="", max_length=128),
+    width: int = Query(default=430, ge=280, le=1280),
+) -> Response:
+    """样机导出用小程序码 PNG。免鉴权，进程内缓存 12 小时。"""
+    try:
+        data = mini_qr.brand_code(scene=scene, page=page, width=width)
+    except WechatError as exc:
+        raise HTTPException(status_code=502, detail=exc.message or "小程序码生成失败") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="小程序码生成失败") from exc
+    media_type = "image/png"
+    if data[:3] == b"\xff\xd8\xff":
+        media_type = "image/jpeg"
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=43200", "Content-Disposition": "inline"},
+    )
 
 
 @router.get("/points/spend-items")

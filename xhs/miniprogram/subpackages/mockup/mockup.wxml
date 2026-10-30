@@ -222,6 +222,10 @@
         >{{item.label}}</view>
       </view>
     </view>
+    <view class="row">
+      <view class="row-label">带小程序码</view>
+      <switch checked="{{config.export.withQr}}" color="#1878f3" data-path="export.withQr" bindchange="onSwitch" />
+    </view>
     <view class="btn-row">
       <button class="mini-btn primary" loading="{{saving}}" bindtap="saveImage">保存到相册</button>
       <button class="mini-btn ghost" bindtap="resetAll">恢复默认</button>

@@ -142,7 +142,7 @@ const DEFAULT_CONFIG = {
     deviceName: 'iPhone',
     foreground: false
   },
-  export: { scale: 1, name: '' }
+  export: { scale: 1, name: '', withQr: true }
 };
 
 const FONT = '-apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
