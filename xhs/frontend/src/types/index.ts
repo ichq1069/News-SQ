@@ -1358,6 +1358,7 @@ export type AdminAsset = {
   file_size: number;
   cloud_marked: boolean;
   telegram_synced: boolean;
+  tidied?: boolean;
 };
 
 export type QuickSaveResult = {

@@ -30,11 +30,12 @@ data class ImageWallUiState(
     val albumsLoading: Boolean = false,
     val albumsError: String? = null,
     val selected: Set<Long> = emptySet(),
+    val selectionForced: Boolean = false,
     val busy: Boolean = false,
     val error: String? = null,
     val message: String? = null,
 ) {
-    val selectionMode: Boolean get() = selected.isNotEmpty()
+    val selectionMode: Boolean get() = selected.isNotEmpty() || selectionForced
 }
 
 class ImageWallViewModel(
@@ -114,8 +115,13 @@ class ImageWallViewModel(
         _state.value = current.copy(selected = current.selected + noteAssetIds + assetId)
     }
 
+    fun enterSelectionMode() {
+        val current = _state.value
+        _state.value = current.copy(selectionForced = true)
+    }
+
     fun clearSelection() {
-        _state.value = _state.value.copy(selected = emptySet())
+        _state.value = _state.value.copy(selected = emptySet(), selectionForced = false)
     }
 
     fun addToVault(assetId: Long) {
@@ -244,9 +250,34 @@ class ImageWallViewModel(
                 _state.value = _state.value.copy(
                     busy = false,
                     selected = emptySet(),
+                    selectionForced = false,
                     items = remaining,
                     total = (current.total - response.deleted).coerceAtLeast(0),
                     message = "已删除 ${response.deleted} 张图片",
+                )
+            } catch (error: Throwable) {
+                ignoreRevision = (ignoreRevision - 1).coerceAtLeast(0)
+                _state.value = _state.value.copy(busy = false, error = error.userMessage())
+            }
+        }
+    }
+
+    fun tidySelected(ids: Set<Long>) {
+        val current = _state.value
+        if (current.busy || ids.isEmpty()) return
+        ignoreRevision += 1
+        _state.value = current.copy(busy = true, error = null)
+        viewModelScope.launch {
+            try {
+                val response = repository.tidyAssets(ids.toList())
+                val remaining = current.items.filterNot { it.id in ids }
+                _state.value = _state.value.copy(
+                    busy = false,
+                    selected = emptySet(),
+                    selectionForced = false,
+                    items = remaining,
+                    total = (current.total - response.updated).coerceAtLeast(0),
+                    message = "已标记 ${response.updated} 张为已整理",
                 )
             } catch (error: Throwable) {
                 ignoreRevision = (ignoreRevision - 1).coerceAtLeast(0)

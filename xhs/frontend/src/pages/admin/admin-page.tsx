@@ -24,7 +24,10 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import {
+  CheckOutlined,
+  CheckSquareOutlined,
   DeleteOutlined,
+  EyeInvisibleOutlined,
   ReloadOutlined,
   SearchOutlined,
   TeamOutlined,
@@ -35,6 +38,7 @@ import { StbAlbumsPage } from "./stb-albums-page";
 import { ThumbSettingsPanel } from "./thumb-settings-panel";
 import {
   deleteAdminAsset,
+  adminBatchTidyAssets,
   exportAdminAppLogs,
   fetchAdminAssets,
   fetchAdminAppLogs,
@@ -123,6 +127,10 @@ export function AdminPage() {
   const [assetPage, setAssetPage] = useState(1);
   const [assetPlatform, setAssetPlatform] = useState("");
   const [assetType, setAssetType] = useState<"" | "image" | "video">("");
+  const [assetTidyMode, setAssetTidyMode] = useState(false);
+  const [assetExcludeTidied, setAssetExcludeTidied] = useState(false);
+  const [assetSelectedIds, setAssetSelectedIds] = useState<Set<number>>(new Set());
+  const [assetTidyLoading, setAssetTidyLoading] = useState(false);
 
   const [logWindow, setLogWindow] = useState("recent_1m");
   const [logCategory, setLogCategory] = useState("");
@@ -221,6 +229,7 @@ export function AdminPage() {
       const data = await fetchAdminAssets({
         platform: assetPlatform || undefined,
         asset_type: assetType || undefined,
+        exclude_tidied: assetExcludeTidied || undefined,
         page: assetPage,
         page_size: 24,
       });
@@ -231,7 +240,7 @@ export function AdminPage() {
     } finally {
       setLoading(false);
     }
-  }, [assetPlatform, assetType, assetPage]);
+  }, [assetPlatform, assetType, assetExcludeTidied, assetPage]);
 
   useEffect(() => {
     if (!isAdmin || tab !== "notes" || noteOwners.length > 0) return;
@@ -282,6 +291,38 @@ export function AdminPage() {
       void loadAssets();
     } catch {
       message.error("删除失败");
+    }
+  };
+
+  const handleBatchTidy = async () => {
+    if (assetSelectedIds.size === 0) return;
+    setAssetTidyLoading(true);
+    try {
+      const result = await adminBatchTidyAssets(Array.from(assetSelectedIds));
+      message.success(`已标记 ${result.updated} 张为已整理`);
+      setAssetSelectedIds(new Set());
+      void loadAssets();
+    } catch {
+      message.error("批量整理失败");
+    } finally {
+      setAssetTidyLoading(false);
+    }
+  };
+
+  const handleBatchDelete = async () => {
+    if (assetSelectedIds.size === 0) return;
+    setAssetTidyLoading(true);
+    try {
+      for (const id of assetSelectedIds) {
+        await deleteAdminAsset(id);
+      }
+      message.success(`已删除 ${assetSelectedIds.size} 张素材`);
+      setAssetSelectedIds(new Set());
+      void loadAssets();
+    } catch {
+      message.error("批量删除失败");
+    } finally {
+      setAssetTidyLoading(false);
     }
   };
 
@@ -543,55 +584,157 @@ export function AdminPage() {
             setAssetPage(1);
           }}
         />
+        <Button
+          type={assetTidyMode ? "primary" : "default"}
+          icon={<CheckSquareOutlined />}
+          onClick={() => {
+            setAssetTidyMode(!assetTidyMode);
+            setAssetSelectedIds(new Set());
+          }}
+        >
+          {assetTidyMode ? "退出整理" : "批量整理"}
+        </Button>
+        {assetTidyMode && (
+          <Button
+            icon={<EyeInvisibleOutlined />}
+            onClick={() => {
+              setAssetExcludeTidied(!assetExcludeTidied);
+              setAssetPage(1);
+            }}
+          >
+            {assetExcludeTidied ? "显示已整理" : "隐藏已整理"}
+          </Button>
+        )}
+        {assetTidyMode && assetSelectedIds.size > 0 && (
+          <>
+            <Button
+              type="primary"
+              icon={<CheckOutlined />}
+              loading={assetTidyLoading}
+              onClick={() => void handleBatchTidy()}
+            >
+              标记已整理 {assetSelectedIds.size}
+            </Button>
+            <Popconfirm
+              title={`删除选中的 ${assetSelectedIds.size} 张素材？`}
+              description="素材将移入回收站，可通过回收站恢复。"
+              okText="删除"
+              cancelText="取消"
+              onConfirm={() => void handleBatchDelete()}
+            >
+              <Button danger icon={<DeleteOutlined />} loading={assetTidyLoading}>
+                批量删除
+              </Button>
+            </Popconfirm>
+          </>
+        )}
         <Button icon={<ReloadOutlined />} onClick={() => void loadAssets()}>
           刷新
         </Button>
       </Space>
+      {assetTidyMode && (
+        <Text type="secondary" style={{ fontSize: 12 }}>
+          整理模式：勾选图片后点击「标记已整理」，已整理的素材将不再出现在列表中。
+        </Text>
+      )}
       <Spin spinning={loading}>
         {assets.length ? (
-          <Row gutter={[12, 12]}>
+          <Row gutter={[assetTidyMode ? 6 : 12, assetTidyMode ? 6 : 12]}>
             {assets.map((asset) => (
-              <Col key={asset.id} xs={12} sm={8} md={6} lg={4}>
+              <Col key={asset.id} xs={assetTidyMode ? 8 : 12} sm={assetTidyMode ? 6 : 8} md={assetTidyMode ? 4 : 6} lg={assetTidyMode ? 3 : 4}>
                 <Card
                   size="small"
-                  styles={{ body: { padding: 8 } }}
+                  styles={{ body: { padding: assetTidyMode ? 4 : 8 } }}
                   cover={
                     asset.asset_type === "video" ? (
                       <video
                         src={asset.url}
                         controls
-                        style={{ width: "100%", height: 160, objectFit: "cover", background: "#000" }}
+                        style={{ width: "100%", height: assetTidyMode ? 100 : 160, objectFit: "cover", background: "#000" }}
                       />
                     ) : (
-                      <img
-                        src={thumbMediaUrl(asset.url, "", thumbWidth("list"))}
-                        alt={`asset-${asset.id}`}
-                        style={{ width: "100%", height: 160, objectFit: "cover" }}
-                      />
+                      <div
+                        style={{ position: "relative", cursor: assetTidyMode ? "pointer" : "default" }}
+                        onClick={() => {
+                          if (!assetTidyMode) return;
+                          setAssetSelectedIds((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(asset.id)) next.delete(asset.id);
+                            else next.add(asset.id);
+                            return next;
+                          });
+                        }}
+                      >
+                        <img
+                          src={thumbMediaUrl(asset.url, "", assetTidyMode ? thumbWidth("small") : thumbWidth("list"))}
+                          alt={`asset-${asset.id}`}
+                          style={{
+                            width: "100%",
+                            height: assetTidyMode ? 100 : 160,
+                            objectFit: "cover",
+                            border: assetTidyMode && assetSelectedIds.has(asset.id) ? "2px solid #52c41a" : "none",
+                          }}
+                        />
+                        {assetTidyMode && assetSelectedIds.has(asset.id) && (
+                          <div
+                            style={{
+                              position: "absolute",
+                              top: 4,
+                              right: 4,
+                              width: 20,
+                              height: 20,
+                              borderRadius: 4,
+                              background: "#52c41a",
+                              color: "#fff",
+                              display: "grid",
+                              placeItems: "center",
+                              fontSize: 12,
+                            }}
+                          >
+                            ✓
+                          </div>
+                        )}
+                        {asset.tidied && (
+                          <Tag
+                            color="green"
+                            style={{ position: "absolute", top: 4, left: 4, fontSize: 10, lineHeight: "16px", padding: "0 4px" }}
+                          >
+                            已整理
+                          </Tag>
+                        )}
+                      </div>
                     )
                   }
-                  actions={[
-                    <Popconfirm
-                      key="delete"
-                      title="删除该素材？"
-                      description="素材将移入回收站，可通过回收站恢复。"
-                      okText="删除"
-                      cancelText="取消"
-                      onConfirm={() => void handleDeleteAsset(asset.id)}
-                    >
-                      <DeleteOutlined />
-                    </Popconfirm>,
-                  ]}
+                  actions={
+                    assetTidyMode
+                      ? []
+                      : [
+                          <Popconfirm
+                            key="delete"
+                            title="删除该素材？"
+                            description="素材将移入回收站，可通过回收站恢复。"
+                            okText="删除"
+                            cancelText="取消"
+                            onConfirm={() => void handleDeleteAsset(asset.id)}
+                          >
+                            <DeleteOutlined />
+                          </Popconfirm>,
+                        ]
+                  }
                 >
-                  <Text ellipsis style={{ display: "block" }} title={asset.note_title}>
-                    {asset.note_title || `笔记 #${asset.note_id}`}
-                  </Text>
-                  <Space size={4} wrap>
-                    <Tag>{platformLabel(asset.platform)}</Tag>
-                    <Text type="secondary" style={{ fontSize: 12 }}>
-                      {asset.username}
-                    </Text>
-                  </Space>
+                  {!assetTidyMode && (
+                    <>
+                      <Text ellipsis style={{ display: "block" }} title={asset.note_title}>
+                        {asset.note_title || `笔记 #${asset.note_id}`}
+                      </Text>
+                      <Space size={4} wrap>
+                        <Tag>{platformLabel(asset.platform)}</Tag>
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          {asset.username}
+                        </Text>
+                      </Space>
+                    </>
+                  )}
                 </Card>
               </Col>
             ))}

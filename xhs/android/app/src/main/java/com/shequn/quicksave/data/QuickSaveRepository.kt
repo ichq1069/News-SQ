@@ -41,6 +41,7 @@ class QuickSaveRepository(
         telegramSynced: Boolean? = null,
         stbPushed: Boolean? = null,
         media: String? = null,
+        excludeTidied: Boolean? = null,
     ): Page<WallAsset> = api.wallAssets(
         page = page,
         pageSize = pageSize,
@@ -50,10 +51,17 @@ class QuickSaveRepository(
         telegramSynced = telegramSynced,
         stbPushed = stbPushed,
         media = media,
+        excludeTidied = excludeTidied,
     )
 
     suspend fun deleteAssets(assetIds: List<Long>): BatchDeleteAssetsResponse {
         val response = api.batchDeleteAssets(BatchDeleteAssetsRequest(assetIds))
+        notesRevision.update { it + 1 }
+        return response
+    }
+
+    suspend fun tidyAssets(assetIds: List<Long>): BatchTidyAssetsResponse {
+        val response = api.batchTidyAssets(BatchTidyAssetsRequest(assetIds))
         notesRevision.update { it + 1 }
         return response
     }

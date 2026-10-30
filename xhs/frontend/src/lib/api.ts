@@ -1832,6 +1832,7 @@ export async function fetchAdminAssets(params: {
   user_id?: number;
   platform?: string;
   asset_type?: "image" | "video";
+  exclude_tidied?: boolean;
   page?: number;
   page_size?: number;
 }): Promise<Paginated<AdminAsset>> {
@@ -1841,6 +1842,23 @@ export async function fetchAdminAssets(params: {
 
 export async function deleteAdminAsset(assetId: number): Promise<void> {
   await http.delete(`/admin/assets/${assetId}`);
+}
+
+export async function adminBatchTidyAssets(assetIds: number[]): Promise<{ updated: number; matched: number }> {
+  const response = await http.post<{ updated: number; matched: number }>("/admin/assets/batch-tidy", { asset_ids: assetIds });
+  return response.data;
+}
+
+export async function fetchAdminWallAssets(params: {
+  platform?: string;
+  q?: string;
+  media?: string;
+  exclude_tidied?: boolean;
+  page?: number;
+  page_size?: number;
+}): Promise<Paginated<AdminAsset>> {
+  const response = await http.get<Paginated<AdminAsset>>("/admin/assets", { params });
+  return response.data;
 }
 
 export type AppLogRecord = {

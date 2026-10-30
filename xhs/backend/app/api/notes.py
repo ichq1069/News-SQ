@@ -997,6 +997,10 @@ class BatchPrivateAssetsRequest(BaseModel):
     private: bool = True
 
 
+class BatchTidyAssetsRequest(BaseModel):
+    asset_ids: list[int] = Field(min_length=1, max_length=500)
+
+
 _THUMB_HOST_SUFFIXES = (
     "wo58.cn",
     "dhso.top",
@@ -1295,6 +1299,7 @@ def get_asset_wall(
     telegram_synced: Optional[bool] = None,
     stb_pushed: Optional[bool] = None,
     media: Optional[str] = Query(None, pattern="^(image|video)$"),
+    exclude_tidied: bool = False,
     page: int = Query(1, ge=1),
     page_size: int = Query(60, ge=1, le=200),
     current_user: User = Depends(get_current_user),
@@ -1354,6 +1359,8 @@ def get_asset_wall(
         statement = statement.where(video_exists)
     elif media == "image":
         statement = statement.where(~video_exists)
+    if exclude_tidied:
+        statement = statement.where(NoteAsset.tidied_at.is_(None))
     total = int(db.scalar(select(func.count()).select_from(statement.subquery())) or 0)
     rows = db.execute(
         statement.order_by(
@@ -1378,6 +1385,7 @@ def get_asset_wall(
             "cloud_marked": asset.cloud_marked_at is not None,
             "telegram_synced": asset.telegram_synced_at is not None,
             "stb_pushed": note.stb_pushed_at is not None,
+            "tidied": asset.tidied_at is not None,
             "created_at": note.created_at.isoformat(),
         }
         for asset, note in rows
@@ -1475,6 +1483,34 @@ def batch_set_assets_private(
         changed += 1
     db.commit()
     return {"updated": changed, "matched": len(rows), "private": payload.private}
+
+
+@router.post("/assets/batch-tidy")
+def batch_tidy_assets(
+    payload: BatchTidyAssetsRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """批量标记资产为已整理，整理过的不再出现在图片墙整理列表。"""
+    rows = db.scalars(
+        select(NoteAsset)
+        .join(Note, Note.id == NoteAsset.note_id)
+        .where(
+            NoteAsset.id.in_(payload.asset_ids),
+            Note.user_id == current_user.id,
+            Note.deleted_at.is_(None),
+            NoteAsset.deleted_at.is_(None),
+        )
+    ).all()
+    now = shanghai_now()
+    changed = 0
+    for asset in rows:
+        if asset.tidied_at is not None:
+            continue
+        asset.tidied_at = now
+        changed += 1
+    db.commit()
+    return {"updated": changed, "matched": len(rows)}
 
 
 def _first_content_line(value: str, limit: int = 80) -> str:

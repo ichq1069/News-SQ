@@ -15,14 +15,19 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -65,6 +70,7 @@ import com.shequn.quicksave.ui.components.EmptyState
 import com.shequn.quicksave.ui.components.NetworkImage
 import com.shequn.quicksave.ui.components.preloadThumbnail
 import com.shequn.quicksave.ui.containerFactory
+import com.shequn.quicksave.ui.theme.AccentMint
 import com.shequn.quicksave.ui.theme.Danger
 import com.shequn.quicksave.ui.theme.Line
 import com.shequn.quicksave.ui.theme.PanelRaised
@@ -96,6 +102,13 @@ fun TidyRoute(
         onClearPending = viewModel::clearPending,
         onCommitPending = viewModel::commitPending,
         onResetSkipped = viewModel::resetSkipped,
+        onEnterBatchMode = viewModel::enterBatchMode,
+        onExitBatchMode = viewModel::exitBatchMode,
+        onToggleBatchSelected = viewModel::toggleBatchSelected,
+        onSelectAllBatch = viewModel::selectAllBatch,
+        onClearBatchSelection = viewModel::clearBatchSelection,
+        onDeleteBatchSelected = viewModel::deleteBatchSelected,
+        onTidyBatchSelected = viewModel::tidyBatchSelected,
         onRetry = { viewModel.load(reset = true) },
         onConsumeMessage = viewModel::consumeMessage,
         onConsumeError = viewModel::consumeError,
@@ -114,6 +127,13 @@ private fun TidyScreen(
     onClearPending: () -> Unit,
     onCommitPending: () -> Unit,
     onResetSkipped: () -> Unit,
+    onEnterBatchMode: () -> Unit,
+    onExitBatchMode: () -> Unit,
+    onToggleBatchSelected: (Long) -> Unit,
+    onSelectAllBatch: () -> Unit,
+    onClearBatchSelection: () -> Unit,
+    onDeleteBatchSelected: () -> Unit,
+    onTidyBatchSelected: () -> Unit,
     onRetry: () -> Unit,
     onConsumeMessage: () -> Unit,
     onConsumeError: () -> Unit,
@@ -158,6 +178,21 @@ private fun TidyScreen(
                     }
                 },
                 actions = {
+                    if (state.batchMode) {
+                        TextButton(
+                            onClick = onExitBatchMode,
+                            enabled = !state.busy,
+                        ) {
+                            Text("退出批量", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+                        }
+                    } else {
+                        TextButton(
+                            onClick = onEnterBatchMode,
+                            enabled = state.items.isNotEmpty() && !state.busy,
+                        ) {
+                            Text("批量", style = MaterialTheme.typography.labelLarge, color = AccentMint)
+                        }
+                    }
                     TextButton(
                         onClick = onUndo,
                         enabled = state.pending.isNotEmpty() && !state.busy,
@@ -170,12 +205,12 @@ private fun TidyScreen(
                     }
                     TextButton(
                         onClick = onQueueDelete,
-                        enabled = state.current != null && !state.busy,
+                        enabled = state.current != null && !state.busy && !state.batchMode,
                     ) {
                         Text(
                             "删除",
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (state.current != null && !state.busy) Danger else TextMuted,
+                            color = if (state.current != null && !state.busy && !state.batchMode) Danger else TextMuted,
                         )
                     }
                 },
@@ -198,7 +233,7 @@ private fun TidyScreen(
                 ) {
                     EmptyState(
                         title = "没有可整理的图片",
-                        description = "保存内容后，笔记里的图片会出现在这里。跳过过的图片已自动隐藏。",
+                        description = "保存内容后，笔记里的图片会出现在这里。已整理的图片会自动隐藏。",
                     )
                     if (state.skippedCount > 0) {
                         TextButton(onClick = onResetSkipped) {
@@ -206,6 +241,15 @@ private fun TidyScreen(
                         }
                     }
                 }
+                state.batchMode -> BatchGridView(
+                    state = state,
+                    onToggleBatchSelected = onToggleBatchSelected,
+                    onSelectAllBatch = onSelectAllBatch,
+                    onClearBatchSelection = onClearBatchSelection,
+                    onDeleteBatchSelected = onDeleteBatchSelected,
+                    onTidyBatchSelected = onTidyBatchSelected,
+                    onRetry = onRetry,
+                )
                 state.finished -> FinishedView(
                     state = state,
                     onRemovePending = onRemovePending,
@@ -616,6 +660,130 @@ private fun FinishedView(
                     }
                 }
                 TextButton(onClick = onBack) { Text("返回图片库", color = PrimaryBlue) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatchGridView(
+    state: TidyUiState,
+    onToggleBatchSelected: (Long) -> Unit,
+    onSelectAllBatch: () -> Unit,
+    onClearBatchSelection: () -> Unit,
+    onDeleteBatchSelected: () -> Unit,
+    onTidyBatchSelected: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val visible = state.items.drop(state.index).take(20)
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "已选 ${state.batchSelected.size} 张 · 显示 ${visible.size} 张",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onSelectAllBatch, enabled = !state.busy) {
+                    Text("全选", style = MaterialTheme.typography.labelSmall, color = PrimaryBlue)
+                }
+                TextButton(onClick = onClearBatchSelection, enabled = state.batchSelected.isNotEmpty() && !state.busy) {
+                    Text("清空", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                }
+            }
+        }
+        if (visible.isEmpty()) {
+            EmptyState(
+                title = "没有可整理的图片",
+                description = "已整理的图片会自动隐藏，点击右上角退出批量模式。",
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(5),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(
+                    start = 20.dp, end = 20.dp, top = 4.dp, bottom = 4.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                gridItems(visible, key = { it.id }) { asset ->
+                    val selected = asset.id in state.batchSelected
+                    Box(
+                        modifier = Modifier
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(PanelRaised)
+                            .border(
+                                width = if (selected) 2.dp else 1.dp,
+                                color = if (selected) AccentMint else Line.copy(alpha = 0.7f),
+                                shape = RoundedCornerShape(8.dp),
+                            )
+                            .clickable { onToggleBatchSelected(asset.id) },
+                    ) {
+                        NetworkImage(
+                            url = asset.url,
+                            contentDescription = asset.title,
+                            kind = ThumbKind.Small,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (selected) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(16.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(AccentMint),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("✓", style = MaterialTheme.typography.labelSmall, color = Color(0xFF04101F))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(
+                onClick = onTidyBatchSelected,
+                enabled = state.batchSelected.isNotEmpty() && !state.busy,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    if (state.busy) "处理中…" else "标记已整理 ${state.batchSelected.size}",
+                    color = if (state.batchSelected.isNotEmpty() && !state.busy) AccentMint else TextMuted,
+                )
+            }
+            TextButton(
+                onClick = onDeleteBatchSelected,
+                enabled = state.batchSelected.isNotEmpty() && !state.busy,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    "删除 ${state.batchSelected.size}",
+                    color = if (state.batchSelected.isNotEmpty() && !state.busy) Danger else TextMuted,
+                )
+            }
+        }
+        if (state.hasMore) {
+            TextButton(onClick = { /* loadMore handled by parent via maybeLoadMore */ }, modifier = Modifier.fillMaxWidth()) {
+                Text("加载更多", color = PrimaryBlue)
             }
         }
     }

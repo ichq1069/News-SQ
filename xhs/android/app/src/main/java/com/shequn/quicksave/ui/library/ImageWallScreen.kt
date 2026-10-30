@@ -119,10 +119,12 @@ fun ImageWallRoute(
         onMediaChange = viewModel::setMedia,
         onToggleSelected = viewModel::toggleSelected,
         onSelectNote = viewModel::selectNote,
+        onEnterSelectionMode = viewModel::enterSelectionMode,
         onClearSelection = viewModel::clearSelection,
         onAddToVault = viewModel::addToVault,
         onAddSelectedToVault = viewModel::addSelectedToVault,
         onDeleteSelected = viewModel::deleteAssets,
+        onTidySelected = viewModel::tidySelected,
         onPushSelected = viewModel::pushAssets,
         onLoadAlbums = viewModel::loadAlbums,
         onSelectPushAlbum = viewModel::selectPushAlbum,
@@ -149,10 +151,12 @@ private fun ImageWallScreen(
     onMediaChange: (String?) -> Unit,
     onToggleSelected: (Long) -> Unit,
     onSelectNote: (Long, Set<Long>) -> Unit,
+    onEnterSelectionMode: () -> Unit,
     onClearSelection: () -> Unit,
     onAddToVault: (Long) -> Unit,
     onAddSelectedToVault: () -> Unit,
     onDeleteSelected: (Set<Long>) -> Unit,
+    onTidySelected: (Set<Long>) -> Unit,
     onPushSelected: (Set<Long>, String, String) -> Unit,
     onLoadAlbums: () -> Unit,
     onSelectPushAlbum: (com.shequn.quicksave.data.StbAlbum?) -> Unit,
@@ -305,6 +309,10 @@ private fun ImageWallScreen(
                         enabled = !state.busy,
                     ) { Text("推送 STB", color = AccentMint) }
                     TextButton(
+                        onClick = { onTidySelected(state.selected) },
+                        enabled = !state.busy,
+                    ) { Text("整理", color = AccentMint) }
+                    TextButton(
                         onClick = { deleteIds = state.selected },
                         enabled = !state.busy,
                     ) { Text("删除", color = Danger) }
@@ -416,6 +424,13 @@ private fun ImageWallScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("多选这篇笔记", color = TextPrimary) }
+                    TextButton(
+                        onClick = {
+                            onEnterSelectionMode()
+                            actionAsset = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("单独多选", color = TextPrimary) }
                     TextButton(
                         onClick = {
                             val noteDbId = asset.noteDbId

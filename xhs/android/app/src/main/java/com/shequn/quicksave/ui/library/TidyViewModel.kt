@@ -22,7 +22,10 @@ data class TidyUiState(
     val busy: Boolean = false,
     val deletedCount: Int = 0,
     val skippedCount: Int = 0,
+    val tidiedCount: Int = 0,
     val pending: List<WallAsset> = emptyList(),
+    val batchSelected: Set<Long> = emptySet(),
+    val batchMode: Boolean = false,
     val hasMore: Boolean = false,
     val error: String? = null,
     val message: String? = null,
@@ -59,6 +62,7 @@ class TidyViewModel(
                     page = nextPage,
                     pageSize = 60,
                     media = "image",
+                    excludeTidied = true,
                 )
                 val skipped = preferences.skippedIds()
                 val fresh = response.items.filter { it.id !in skipped }
@@ -161,6 +165,80 @@ class TidyViewModel(
             pending = emptyList(),
             message = "已保留待删除图片",
         )
+    }
+
+    fun enterBatchMode() {
+        _state.value = _state.value.copy(batchMode = true, batchSelected = emptySet())
+    }
+
+    fun exitBatchMode() {
+        _state.value = _state.value.copy(batchMode = false, batchSelected = emptySet())
+    }
+
+    fun toggleBatchSelected(assetId: Long) {
+        val current = _state.value
+        val next = if (assetId in current.batchSelected) {
+            current.batchSelected - assetId
+        } else {
+            current.batchSelected + assetId
+        }
+        _state.value = current.copy(batchSelected = next)
+    }
+
+    fun selectAllBatch() {
+        val current = _state.value
+        val visible = current.items.drop(current.index).take(20)
+        _state.value = current.copy(batchSelected = visible.map { it.id }.toSet())
+    }
+
+    fun clearBatchSelection() {
+        _state.value = _state.value.copy(batchSelected = emptySet())
+    }
+
+    fun deleteBatchSelected() {
+        val current = _state.value
+        val ids = current.batchSelected
+        if (current.busy || ids.isEmpty()) return
+        _state.value = current.copy(busy = true, error = null)
+        viewModelScope.launch {
+            try {
+                repository.deleteAssets(ids.toList())
+                val remaining = current.items.filterNot { it.id in ids }
+                _state.value = _state.value.copy(
+                    busy = false,
+                    batchSelected = emptySet(),
+                    items = remaining,
+                    deletedCount = current.deletedCount + ids.size,
+                    message = "已删除 ${ids.size} 张，可在回收站恢复",
+                )
+                maybeLoadMore()
+            } catch (error: Throwable) {
+                _state.value = _state.value.copy(busy = false, error = error.userMessage())
+            }
+        }
+    }
+
+    fun tidyBatchSelected() {
+        val current = _state.value
+        val ids = current.batchSelected
+        if (current.busy || ids.isEmpty()) return
+        _state.value = current.copy(busy = true, error = null)
+        viewModelScope.launch {
+            try {
+                val response = repository.tidyAssets(ids.toList())
+                val remaining = current.items.filterNot { it.id in ids }
+                _state.value = _state.value.copy(
+                    busy = false,
+                    batchSelected = emptySet(),
+                    items = remaining,
+                    tidiedCount = current.tidiedCount + response.updated,
+                    message = "已标记 ${response.updated} 张为已整理",
+                )
+                maybeLoadMore()
+            } catch (error: Throwable) {
+                _state.value = _state.value.copy(busy = false, error = error.userMessage())
+            }
+        }
     }
 
     fun commitPending() {

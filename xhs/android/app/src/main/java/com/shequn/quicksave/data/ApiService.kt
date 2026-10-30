@@ -57,6 +57,7 @@ interface ApiService {
         @Query("telegram_synced") telegramSynced: Boolean? = null,
         @Query("stb_pushed") stbPushed: Boolean? = null,
         @Query("media") media: String? = null,
+        @Query("exclude_tidied") excludeTidied: Boolean? = null,
     ): Page<WallAsset>
 
     @GET("api/notes/private-assets")
@@ -73,6 +74,9 @@ interface ApiService {
 
     @POST("api/notes/assets/batch-delete")
     suspend fun batchDeleteAssets(@Body body: BatchDeleteAssetsRequest): BatchDeleteAssetsResponse
+
+    @POST("api/notes/assets/batch-tidy")
+    suspend fun batchTidyAssets(@Body body: BatchTidyAssetsRequest): BatchTidyAssetsResponse
 
     @POST("api/notes/assets/batch-private")
     suspend fun batchSetAssetsPrivate(@Body body: BatchPrivateAssetsRequest): BatchPrivateAssetsResponse

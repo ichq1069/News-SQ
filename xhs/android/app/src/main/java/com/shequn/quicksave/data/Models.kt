@@ -330,6 +330,7 @@ data class WallAsset(
     @SerializedName("cloud_marked") val cloudMarked: Boolean = false,
     @SerializedName("telegram_synced") val telegramSynced: Boolean = false,
     @SerializedName("stb_pushed") val stbPushed: Boolean = false,
+    @SerializedName("tidied") val tidied: Boolean = false,
     @SerializedName("created_at") val createdAt: String = "",
 )
 
@@ -340,6 +341,15 @@ data class BatchDeleteAssetsRequest(
 data class BatchDeleteAssetsResponse(
     val deleted: Int = 0,
     val status: String = "",
+)
+
+data class BatchTidyAssetsRequest(
+    @SerializedName("asset_ids") val assetIds: List<Long>,
+)
+
+data class BatchTidyAssetsResponse(
+    val updated: Int = 0,
+    val matched: Int = 0,
 )
 
 data class TelegramVideoSyncRequest(

@@ -293,6 +293,7 @@ def list_assets(
     user_id: Optional[int] = None,
     platform: Optional[str] = None,
     asset_type: Optional[str] = Query(default=None, pattern="^(image|video)$"),
+    exclude_tidied: bool = False,
     page: int = Query(1, ge=1),
     page_size: int = Query(24, ge=1, le=100),
     _: User = Depends(get_current_admin),
@@ -310,6 +311,8 @@ def list_assets(
         stmt = stmt.where(Note.platform == platform)
     if asset_type:
         stmt = stmt.where(NoteAsset.asset_type == asset_type)
+    if exclude_tidied:
+        stmt = stmt.where(NoteAsset.tidied_at.is_(None))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.execute(
         stmt.order_by(NoteAsset.id.desc()).offset((page - 1) * page_size).limit(page_size)
@@ -328,6 +331,7 @@ def list_assets(
             "file_size": int(asset.file_size or 0),
             "cloud_marked": asset.cloud_marked_at is not None,
             "telegram_synced": asset.telegram_synced_at is not None,
+            "tidied": asset.tidied_at is not None,
         }
         for asset, note, username in rows
     ]
@@ -348,6 +352,34 @@ def delete_asset(
     asset.deleted_at = shanghai_now()
     db.commit()
     return {"ok": True, "id": asset.id}
+
+
+class AdminBatchTidyRequest(BaseModel):
+    asset_ids: list[int] = Field(min_length=1, max_length=500)
+
+
+@router.post("/assets/batch-tidy")
+def admin_batch_tidy(
+    payload: AdminBatchTidyRequest,
+    _: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """管理端批量标记素材为已整理，整理过的不再出现在素材列表。"""
+    rows = db.scalars(
+        select(NoteAsset)
+        .where(
+            NoteAsset.id.in_(payload.asset_ids),
+            NoteAsset.deleted_at.is_(None),
+            NoteAsset.tidied_at.is_(None),
+        )
+    ).all()
+    from backend.app.core.time import shanghai_now
+
+    now = shanghai_now()
+    for asset in rows:
+        asset.tidied_at = now
+    db.commit()
+    return {"updated": len(rows), "matched": len(rows)}
 
 
 class ThumbSettingsPayload(BaseModel):
