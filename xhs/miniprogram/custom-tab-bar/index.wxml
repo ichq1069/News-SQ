@@ -9,7 +9,11 @@
       hover-class="tab-item-hover"
       hover-stay-time="60"
     >
-      <view class="tab-icon icon-{{item.icon || item.type}}"></view>
+      <image
+        class="tab-icon"
+        src="{{selected === index ? item.iconActiveUri : item.iconUri}}"
+        mode="aspectFit"
+      />
       <view class="tab-text">{{item.text}}</view>
     </view>
   </view>

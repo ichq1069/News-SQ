@@ -2,13 +2,26 @@ const { createDiyPage } = require('../../utils/diy-page')
 
 const page = createDiyPage('')
 const originalOnLoad = page.onLoad
+const originalOnShow = page.onShow
 
 page.onLoad = function onLoad(query) {
   const app = getApp()
   const tabs = (app.globalData && app.globalData.tabBarTabs) || []
-  const pageKey = String(((tabs[1] || {}).page_key) || 'home')
-  this.setData({ pageKey: pageKey })
-  originalOnLoad.call(this, { pageKey: pageKey })
+  const tab = tabs[1]
+  if (!tab || tab.visible === false || !tab.page_key) {
+    wx.reLaunch({ url: '/pages/index/index' })
+    return
+  }
+  this.setData({ pageKey: String(tab.page_key) })
+  originalOnLoad.call(this, { pageKey: String(tab.page_key) })
+}
+
+page.onShow = function onShow() {
+  if (typeof this.getTabBar === 'function') {
+    const tabBar = this.getTabBar()
+    if (tabBar) tabBar.setData({ selected: 1 })
+  }
+  if (originalOnShow) originalOnShow.call(this)
 }
 
 Page(page)
