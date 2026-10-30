@@ -223,6 +223,14 @@ def page_access(
     account = mini_service.resolve_account(db, app_id)
     if account is None:
         return {"page_key": key, "allowed": True, "mode": "public", "reason": ""}
+    is_review = mini_page_service._is_review_version(db, account.id, client_version)
+    # 审核版本：仅放行 review 和 mine 页面，其余拒绝
+    if is_review:
+        if key == "home":
+            return {"page_key": key, "allowed": True, "mode": "public", "reason": "", "is_review": True}
+        if key in ("review", "mine"):
+            return {"page_key": key, "allowed": True, "mode": "public", "reason": "", "is_review": True}
+        return {"page_key": key, "allowed": False, "mode": "review_locked", "reason": "审核模式下仅开放部分页面", "is_review": True}
     # 审核版本对首页直接放行，避免被线上首页的授权模式拦截
     if key == "home":
         resolved = mini_page_service._resolve_home_page_key(db, account.id, client_version)

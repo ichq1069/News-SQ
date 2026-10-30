@@ -698,6 +698,23 @@ def _resolve_home_page_key(db: Session, account_id: int, client_version: str = "
     return "home"
 
 
+def _review_placeholder_config(page_key: str) -> dict[str, Any]:
+    """审核模式下非审核/我的页面的占位配置，隐藏真实内容。"""
+    return {
+        "page_key": page_key,
+        "title": "相册",
+        "blocks": [
+            {
+                "type": "text",
+                "id": "review-placeholder",
+                "title": "内容加载中",
+                "content": "请稍候...",
+                "align": "center",
+            }
+        ],
+    }
+
+
 def public_config(
     db: Session,
     app_id: str = "",
@@ -720,6 +737,10 @@ def public_config(
         resolved_key = _resolve_home_page_key(db, account.id, client_version)
         if resolved_key != "home":
             key = resolved_key
+    # 审核模式：仅允许 review / mine 页面，其余返回占位配置
+    if is_review and key not in ("review", "mine"):
+        config = _review_placeholder_config(key)
+        return {"page_key": requested_key, "title": "相册", "version": 0, "config": config, "is_review": True}
     state = access_state(db, account.id, key, session)
     if not state["allowed"]:
         raise PageAccessDenied(str(state["mode"]), str(state["reason"]))

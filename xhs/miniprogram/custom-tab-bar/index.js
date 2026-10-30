@@ -112,11 +112,14 @@ Component({
       const isDark = this.data.theme === 'dark'
       const normalColor = isDark ? '#8e8e93' : '#9c9c9c'
       const activeColor = '#ffffff'
-      const list = source.map(function (tab, index) {
-        return Object.assign({}, tab, {
-          iconUri: iconDataUri(tab.icon || tab.type, normalColor),
-          iconActiveUri: iconDataUri(tab.icon || tab.type, activeColor)
-        })
+      const list = source.map(function (tab) {
+        const iconUri = tab.icon_url
+          ? tab.icon_url
+          : iconDataUri(tab.icon || tab.type, normalColor)
+        const iconActiveUri = tab.icon_active_url
+          ? tab.icon_active_url
+          : iconDataUri(tab.icon || tab.type, activeColor)
+        return Object.assign({}, tab, { iconUri: iconUri, iconActiveUri: iconActiveUri })
       })
       this.setData({ list: list })
     },

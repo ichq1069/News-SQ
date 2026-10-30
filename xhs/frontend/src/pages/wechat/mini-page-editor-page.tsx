@@ -2824,7 +2824,7 @@ export function WechatMiniPageEditorPage() {
                     />
                   </div>
                   <div>
-                    <Text type="secondary" style={{ fontSize: 12 }}>图标</Text>
+                    <Text type="secondary" style={{ fontSize: 12 }}>内置图标</Text>
                     <Select
                       style={{ width: "100%" }}
                       value={tab.icon || undefined}
@@ -2850,6 +2850,46 @@ export function WechatMiniPageEditorPage() {
                         setTabBar((current) => current.map((item, i) => (i === index ? { ...item, icon: value || "" } : item)));
                       }}
                     />
+                  </div>
+                  <div>
+                    <Text type="secondary" style={{ fontSize: 12 }}>自定义图标 URL（选填，覆盖内置图标）</Text>
+                    <Input
+                      placeholder="https://... 建议 PNG/SVG，透明底，48x48"
+                      value={tab.icon_url || ""}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setTabBar((current) => current.map((item, i) => (i === index ? { ...item, icon_url: value } : item)));
+                      }}
+                    />
+                    {tab.icon_url ? (
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
+                        <img src={tab.icon_url} alt="icon" style={{ width: 24, height: 24, objectFit: "contain" }} onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                        <Text type="secondary" style={{ fontSize: 11 }}>预览</Text>
+                        <Button size="small" type="link" danger onClick={() => {
+                          setTabBar((current) => current.map((item, i) => (i === index ? { ...item, icon_url: "" } : item)));
+                        }}>清除</Button>
+                      </div>
+                    ) : null}
+                  </div>
+                  <div>
+                    <Text type="secondary" style={{ fontSize: 12 }}>选中态图标 URL（选填）</Text>
+                    <Input
+                      placeholder="https://... tab 选中时的图标"
+                      value={tab.icon_active_url || ""}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setTabBar((current) => current.map((item, i) => (i === index ? { ...item, icon_active_url: value } : item)));
+                      }}
+                    />
+                    {tab.icon_active_url ? (
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 4 }}>
+                        <img src={tab.icon_active_url} alt="icon-active" style={{ width: 24, height: 24, objectFit: "contain" }} onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+                        <Text type="secondary" style={{ fontSize: 11 }}>预览</Text>
+                        <Button size="small" type="link" danger onClick={() => {
+                          setTabBar((current) => current.map((item, i) => (i === index ? { ...item, icon_active_url: "" } : item)));
+                        }}>清除</Button>
+                      </div>
+                    ) : null}
                   </div>
                   {tab.type === "page" ? (
                     <div>
