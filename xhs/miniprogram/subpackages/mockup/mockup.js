@@ -1,4 +1,4 @@
-const engine = require('../../utils/mockup-engine')
+const engine = require('./mockup-engine')
 const theme = require('../../utils/theme')
 
 const CONFIG_KEY = 'stb.mockup.config'
@@ -57,7 +57,7 @@ Page({
   },
 
   onShareAppMessage() {
-    return { title: '壁纸样机工坊', path: '/pages/mockup/mockup' }
+    return { title: '壁纸样机工坊', path: '/subpackages/mockup/mockup' }
   },
 
   initCanvas() {

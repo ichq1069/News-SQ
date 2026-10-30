@@ -16,8 +16,14 @@
     "pages/unlock/unlock",
     "pages/webview/webview",
     "pages/diy/diy",
-    "pages/note/note",
-    "pages/mockup/mockup"
+    "pages/note/note"
+  ],
+  "subpackages": [
+    {
+      "root": "subpackages/mockup",
+      "name": "mockup",
+      "pages": ["mockup"]
+    }
   ],
   "window": {
     "navigationBarTitleText": "相册",

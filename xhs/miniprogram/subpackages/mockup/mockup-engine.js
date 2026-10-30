@@ -87,21 +87,21 @@ const DEVICES = {
 const PHOTO_TEMPLATES = {
   hand: {
     key: 'hand', label: '手持实拍', kind: 'photo',
-    image: '/assets/mockup/hand.jpg',
+    image: '/subpackages/mockup/assets/hand.jpg',
     w: 900, h: 1200,
     quad: [[247, 62], [659, 62], [659, 934], [247, 934]],
     screenW: 412, screenH: 872, screenRadius: 36
   },
   desk: {
     key: 'desk', label: '桌面斜置', kind: 'photo',
-    image: '/assets/mockup/desk.jpg',
+    image: '/subpackages/mockup/assets/desk.jpg',
     w: 900, h: 1200,
     quad: [[365, 296], [715, 361], [581, 1113], [230, 1043]],
     screenW: 357, screenH: 761, screenRadius: 28
   },
   float: {
     key: 'float', label: '悬浮正面', kind: 'photo',
-    image: '/assets/mockup/float.jpg',
+    image: '/subpackages/mockup/assets/float.jpg',
     w: 900, h: 1200,
     quad: [[227, 117], [672, 117], [672, 1083], [227, 1083]],
     screenW: 445, screenH: 966, screenRadius: 38

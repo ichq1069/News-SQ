@@ -721,7 +721,7 @@ Page({
   },
 
   goMockup() {
-    wx.navigateTo({ url: '/pages/mockup/mockup' })
+    wx.navigateTo({ url: '/subpackages/mockup/mockup' })
   },
 
   goAbout() {
