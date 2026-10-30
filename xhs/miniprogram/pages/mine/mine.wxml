@@ -77,6 +77,9 @@
         <button class="points-btn {{todayChecked ? 'is-done' : ''}}" loading="{{checkinBusy}}" bindtap="doCheckin">
           {{todayChecked ? '今日已签到' : '签到'}}
         </button>
+        <view class="points-link" hover-class="card-hover" hover-stay-time="60" bindtap="goPointShop">
+          积分兑换 ›
+        </view>
         <view class="points-link" hover-class="card-hover" hover-stay-time="60" bindtap="goPointLogs">
           积分记录 ›
         </view>
@@ -95,23 +98,23 @@
       </view>
       <view class="quick-grid">
         <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goAlbums">
-          <view class="quick-icon-wrap">A</view>
+          <view class="quick-icon-wrap">📁</view>
           <view class="quick-title">全部相册</view>
         </view>
         <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goUpload">
-          <view class="quick-icon-wrap">U</view>
+          <view class="quick-icon-wrap">🖼</view>
           <view class="quick-title">上传照片</view>
         </view>
         <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goReview">
-          <view class="quick-icon-wrap">R</view>
+          <view class="quick-icon-wrap">📋</view>
           <view class="quick-title">审核进度</view>
         </view>
         <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goSearch">
-          <view class="quick-icon-wrap">S</view>
+          <view class="quick-icon-wrap">🎨</view>
           <view class="quick-title">搜索相册</view>
         </view>
         <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goMockup">
-          <view class="quick-icon-wrap">M</view>
+          <view class="quick-icon-wrap">✨</view>
           <view class="quick-title">样机工坊</view>
         </view>
       </view>

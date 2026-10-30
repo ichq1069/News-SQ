@@ -156,9 +156,9 @@ function attachBlockAlbums(components, albums) {
     }
     if (block.type !== 'albums') return block
     const ids = block.albumIds || []
-    const picked = ids.length
+    const picked = ids.length && Array.isArray(albums)
       ? albums.filter((album) => ids.indexOf(String(album.id)) !== -1 || ids.indexOf(String(album.album_id)) !== -1)
-      : albums
+      : (Array.isArray(albums) ? albums : [])
     return Object.assign({}, block, { albums: picked })
   })
 }
@@ -972,6 +972,25 @@ function createDiyPage(pageKey) {
   }
 }
 
+const DIY_STAT_KEY = 'diy_stat_v1'
+
+function trackDiyEvent(pageKey, eventType, componentType) {
+  try {
+    const raw = wx.getStorageSync(DIY_STAT_KEY)
+    const stats = raw ? JSON.parse(raw) : { events: [], pageVersions: {} }
+    stats.events.push({ pageKey, eventType, componentType: componentType || '', ts: Date.now() })
+    if (stats.events.length > 200) stats.events = stats.events.slice(-200)
+    wx.setStorageSync(DIY_STAT_KEY, JSON.stringify(stats))
+  } catch (e) { /* noop */ }
+}
+
+function getDiyStats() {
+  try {
+    const raw = wx.getStorageSync(DIY_STAT_KEY)
+    return raw ? JSON.parse(raw) : { events: [], pageVersions: {} }
+  } catch (e) { return { events: [], pageVersions: {} } }
+}
+
 module.exports = {
   createDiyPage,
   fetchPageVersion,
@@ -982,5 +1001,7 @@ module.exports = {
   decorateAlbums,
   resolveTheme,
   updateActiveTab,
-  hasBlockType
+  hasBlockType,
+  trackDiyEvent,
+  getDiyStats
 }

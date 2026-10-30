@@ -121,12 +121,22 @@ function claimInvite(inviterUid) {
   return request('/invite/claim', { method: 'POST', data: { inviter_uid: inviterUid } })
 }
 
+function fetchSpendItems() {
+  return request('/points/spend-items')
+}
+
+function spendPoints(itemId, quantity) {
+  return request('/points/spend', { method: 'POST', data: { item_id: itemId, quantity } })
+}
+
 module.exports = {
   request,
   login,
   subscribe,
   resetSubscribe,
   claimInvite,
+  fetchSpendItems,
+  spendPoints,
   uploadAlbumImage,
   uploadProfileAvatar,
   updateProfile,

@@ -255,6 +255,39 @@ def point_checkin(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.get("/points/spend-items")
+def point_spend_items(
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        raise HTTPException(status_code=401, detail="请先登录")
+    return mini_growth.list_spend_items(db, uid)
+
+
+@router.post("/points/spend")
+def point_spend(
+    payload: dict[str, Any] = Body(default={}),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        raise HTTPException(status_code=401, detail="请先登录")
+    try:
+        return mini_growth.spend_points(
+            db, uid,
+            str(payload.get("item_id") or ""),
+            int(payload.get("quantity") or 1),
+        )
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.post("/groups/redeem")
 def group_redeem(
     payload: dict[str, Any] = Body(default={}),

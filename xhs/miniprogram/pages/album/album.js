@@ -50,13 +50,37 @@ const waterfallHeight = (item) => {
   return Math.min(900, Math.max(120, Math.round((WATERFALL_COLUMN_WIDTH * height) / width)))
 }
 
-// 图片真实尺寸缓存：STB 记录缺 width/height 时用 wx.getImageInfo 补齐
+// 图片真实尺寸缓存：STB 记录缺 width/height 时用 wx.getImageInfo 补齐（LRU，上限 500）
+const SIZE_CACHE_MAX = 500
 const sizeCache = {}
+const sizeCacheKeys = []
+
+function sizeCacheGet(src) {
+  const entry = sizeCache[src]
+  if (!entry) return null
+  const idx = sizeCacheKeys.indexOf(src)
+  if (idx >= 0) {
+    sizeCacheKeys.splice(idx, 1)
+    sizeCacheKeys.push(src)
+  }
+  return entry
+}
+
+function sizeCachePut(src, entry) {
+  if (!sizeCache[src]) {
+    sizeCacheKeys.push(src)
+    if (sizeCacheKeys.length > SIZE_CACHE_MAX) {
+      const evict = sizeCacheKeys.shift()
+      delete sizeCache[evict]
+    }
+  }
+  sizeCache[src] = entry
+}
 
 const measureImage = (item) => {
   const src = item.thumb || item.url
   if (!src) return Promise.resolve(false)
-  const cached = sizeCache[src]
+  const cached = sizeCacheGet(src)
   if (cached) {
     item.width = cached.width
     item.height = cached.height
@@ -74,7 +98,7 @@ const measureImage = (item) => {
           resolve(false)
           return
         }
-        sizeCache[src] = { width, height }
+        sizeCachePut(src, { width, height })
         item.width = width
         item.height = height
         item.ratio = ratioOf(item)

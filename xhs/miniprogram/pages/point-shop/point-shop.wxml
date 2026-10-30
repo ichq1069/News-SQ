@@ -1,0 +1,46 @@
+<view class="shop">
+  <view class="balance-card">
+    <view class="balance-label">当前积分</view>
+    <view class="balance-value">{{balance}}</view>
+    <view class="balance-sub">签到、邀请、上传均可获得积分</view>
+  </view>
+
+  <view class="section-title">积分兑换</view>
+
+  <view wx:if="{{loading}}" class="loading-spinner">
+    <view class="spinner"></view>
+    <text>加载中</text>
+  </view>
+
+  <view wx:elif="{{error}}" class="state-block" bindtap="retry">
+    <text class="state-title">加载失败</text>
+    <text class="state-desc">{{error}}</text>
+    <text class="state-action">点击重试</text>
+  </view>
+
+  <block wx:else>
+    <view wx:for="{{items}}" wx:key="id" class="shop-item">
+      <view class="shop-info">
+        <text class="shop-name">{{item.name}}</text>
+        <text class="shop-desc">{{item.desc}}</text>
+      </view>
+      <view class="shop-action">
+        <text class="shop-cost">{{item.cost}} 积分</text>
+        <button
+          class="shop-btn {{item.affordable ? '' : 'disabled'}}"
+          size="mini"
+          disabled="{{!item.affordable || busy}}"
+          data-id="{{item.id}}"
+          bindtap="handleSpend"
+        >{{item.affordable ? '兑换' : '积分不足'}}</button>
+      </view>
+    </view>
+
+    <view class="tip-card">
+      <text class="tip-title">如何获得更多积分？</text>
+      <text class="tip-item">每日签到 +1，连续签到额外加成</text>
+      <text class="tip-item">邀请好友注册 +5</text>
+      <text class="tip-item">上传照片通过审核 +2</text>
+    </view>
+  </block>
+</view>

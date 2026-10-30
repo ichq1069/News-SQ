@@ -31,6 +31,14 @@ DEFAULT_GROWTH_CONFIG = {
     "upload_points": 2,
     "invite_points": 5,
 }
+SPEND_ITEMS = [
+    {"id": "extra_unlock", "name": "额外解锁次数", "cost": 50, "unit": "次",
+     "desc": "消耗 50 积分获得今日额外 1 次解锁机会", "category": "unlock"},
+    {"id": "mockup_hd", "name": "样机高清导出", "cost": 20, "unit": "次",
+     "desc": "消耗 20 积分导出无水印高清样机图", "category": "mockup"},
+    {"id": "group_trial_7d", "name": "用户组体验 7 天", "cost": 200, "unit": "天",
+     "desc": "消耗 200 积分体验专属用户组 7 天", "category": "group"},
+]
 
 
 def _scope_account(db: Session, account_id: int) -> Optional[int]:
@@ -442,6 +450,50 @@ def adjust_points(db: Session, user_id: int, delta: int, reason: str = "") -> di
     )
     db.commit()
     return point_state(db, user_id)
+
+
+def list_spend_items(db: Session, user_id: int) -> dict[str, Any]:
+    account = _point_account(db, user_id)
+    db.commit()
+    return {
+        "balance": account.balance,
+        "items": [
+            dict(item, affordable=account.balance >= item["cost"])
+            for item in SPEND_ITEMS
+        ],
+    }
+
+
+def spend_points(db: Session, user_id: int, item_id: str, quantity: int = 1) -> dict[str, Any]:
+    user = db.get(WechatMiniUser, user_id)
+    if user is None:
+        _fail("用户不存在")
+    item = next((s for s in SPEND_ITEMS if s["id"] == item_id), None)
+    if item is None:
+        _fail("兑换项不存在")
+    qty = max(1, min(int(quantity or 1), 10))
+    cost = item["cost"] * qty
+    account = _point_account(db, user_id)
+    if account.balance < cost:
+        _fail(f"积分不足，需要 {cost} 积分，当前 {account.balance}")
+    account.balance -= cost
+    reason_map = {
+        "extra_unlock": "兑换额外解锁次数",
+        "mockup_hd": "兑换样机高清导出",
+        "group_trial_7d": "兑换用户组体验",
+    }
+    db.add(
+        WechatMiniPointLog(
+            user_id=user_id,
+            delta=-cost,
+            balance_after=account.balance,
+            reason=(reason_map.get(item_id, "积分兑换") + f" x{qty}")[:64],
+        )
+    )
+    db.commit()
+    result = point_state(db, user_id)
+    result["redeemed"] = {"item_id": item_id, "quantity": qty, "cost": cost}
+    return result
 
 
 def list_point_accounts(db: Session, account_id: int, keyword: str = "", page: int = 1, page_size: int = 20) -> dict[str, Any]:

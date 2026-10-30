@@ -8,7 +8,8 @@ const {
   normalizeComponents,
   resolveTheme,
   updateActiveTab,
-  fetchPageVersion
+  fetchPageVersion,
+  trackDiyEvent
 } = require('../../utils/diy-page')
 const {
   readHistory,
@@ -101,10 +102,6 @@ Page({
   },
 
   onShow() {
-    this.startDiyVersionPolling()
-    this.applyTheme()
-    this.syncTabBar()
-    this.refreshLocal()
     this.applyMineCache()
     this.applyDiyCache()
     const hasContent =
@@ -115,6 +112,12 @@ Page({
     if (hasContent && this._lastLoadAt && Date.now() - this._lastLoadAt < 15000) return
     this.load({ silent: !!hasContent })
   },
+
+  onUnload() {},
+
+  startDiyVersionPolling() {},
+
+  stopDiyVersionPolling() {},
 
   onHide() {
     this.stopDiyVersionPolling()
@@ -145,6 +148,7 @@ Page({
         const remoteVersion = Number((result && result.version) || 0)
         const renderedVersion = Number(this.data.diyPageVersion || 0)
         if (remoteVersion === renderedVersion) return
+        trackDiyEvent('mine', 'version_check', '')
         return this.loadDiy()
       })
       .catch(() => {})
@@ -583,6 +587,10 @@ Page({
 
   goPointLogs() {
     wx.navigateTo({ url: '/pages/point-logs/point-logs' })
+  },
+
+  goPointShop() {
+    wx.navigateTo({ url: '/pages/point-shop/point-shop' })
   },
 
   goSettings() {

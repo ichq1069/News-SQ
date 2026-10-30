@@ -41,7 +41,10 @@ Page({
   onInput(event) {
     const keyword = event.detail.value || ''
     this.setData({ keyword })
-    this.applyFilter(keyword, this.data.allAlbums, this.data.albums)
+    if (this._searchTimer) clearTimeout(this._searchTimer)
+    this._searchTimer = setTimeout(() => {
+      this.applyFilter(keyword, this.data.allAlbums, this.data.albums)
+    }, 200)
   },
 
   applyFilter(keyword, searchableAlbums, visibleAlbums) {
