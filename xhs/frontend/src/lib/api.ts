@@ -2279,6 +2279,15 @@ export async function createWechatDraftFromNotes(payload: {
   return response.data;
 }
 
+export async function createWechatDraftAutoFromAlbums(payload: {
+  account_id: number;
+  min_images?: number;
+  max_images?: number;
+}): Promise<WechatDraft> {
+  const response = await http.post<WechatDraft>("/wechat/drafts/auto-from-albums", payload);
+  return response.data;
+}
+
 export async function updateWechatDraft(
   draftId: number,
   payload: { account_id: number; article_type: string; articles: Record<string, unknown>[]; submit?: boolean }

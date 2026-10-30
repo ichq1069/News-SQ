@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 import re
 from html import escape
 from pathlib import Path
@@ -14,10 +15,10 @@ from loguru import logger
 
 from backend.app.core.time import shanghai_now
 from backend.app.core.config import get_settings
-from backend.app.models import Note, NoteAsset, User, WechatAccount, WechatDraft, WechatDraftArticle, WechatMaterial, WechatPublishRecord
+from backend.app.models import Note, NoteAsset, User, WechatAccount, WechatAlbumBinding, WechatDraft, WechatDraftArticle, WechatMaterial, WechatPublishRecord
 from backend.app.services.wechat.client import WechatClient
 from backend.app.services.wechat.errors import WechatError
-from backend.app.services.wechat.materials import upload_material
+from backend.app.services.wechat.materials import upload_material, upload_material_from_url
 
 MAX_NEWS_ARTICLES = 8
 MAX_NEWSPIC_IMAGES = 20
@@ -790,3 +791,78 @@ def create_from_assets(
     if not articles:
         raise WechatError(-1, "所选图片均不可用，请先在内容库下载图片或同步到 STB 后重试")
     return create_draft(db, account, user, article_type=article_type, articles=articles, source_note_ids=source_ids, submit=False)
+
+
+def create_auto_from_albums(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    *,
+    min_images: int = 8,
+    max_images: int = 9,
+) -> WechatDraft:
+    """从公共分享相册随机取图自动生成草稿（单多图模式，图片不重复）。"""
+    from backend.app.services.wechat.sources import list_stb_images
+
+    bindings = db.scalars(
+        select(WechatAlbumBinding).where(
+            WechatAlbumBinding.account_id == account.id,
+            WechatAlbumBinding.enabled.is_(True),
+        ).order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id)
+    ).all()
+    if not bindings:
+        raise WechatError(-1, "该公众号未绑定任何相册，无法自动生成草稿")
+
+    target = random.randint(min_images, max_images)
+    seen_urls: set[str] = set()
+    candidates: list[dict[str, Any]] = []
+    for binding in bindings:
+        try:
+            data = list_stb_images(album_id=binding.album_id, page=1, page_size=100, media_type="image")
+        except Exception:
+            continue
+        for item in data.get("items") or []:
+            url = str(item.get("url") or "").strip()
+            if not url or url in seen_urls:
+                continue
+            seen_urls.add(url)
+            candidates.append(item)
+        if len(candidates) >= target * 3:
+            break
+
+    if not candidates:
+        raise WechatError(-1, "公共分享相册中没有可用图片")
+
+    picked = random.sample(candidates, min(target, len(candidates)))
+
+    media_ids: list[str] = []
+    image_urls: list[str] = []
+    source_album_ids: list[str] = []
+    for item in picked:
+        url = str(item.get("url") or "")
+        try:
+            material = upload_material_from_url(db, account, user, url=url, usage="content")
+        except WechatError:
+            continue
+        if material.media_id:
+            media_ids.append(material.media_id)
+            image_urls.append(material.wx_url or url)
+            album_id = str(item.get("album_id") or "")
+            if album_id and album_id not in source_album_ids:
+                source_album_ids.append(album_id)
+
+    if not media_ids:
+        raise WechatError(-1, "图片上传失败，请稍后重试")
+
+    articles = [
+        {
+            "title": "精选图集",
+            "author": "",
+            "digest": "",
+            "content_html": "",
+            "image_media_ids": media_ids,
+            "image_urls": image_urls,
+            "need_open_comment": True,
+        }
+    ]
+    return create_draft(db, account, user, article_type="single_multi", articles=articles, source_note_ids=[], submit=False)

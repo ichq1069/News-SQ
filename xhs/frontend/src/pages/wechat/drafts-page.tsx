@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 
 import {
   createWechatDraft,
+  createWechatDraftAutoFromAlbums,
   createWechatDraftFromNotes,
   deleteWechatDraft,
   fetchSavedNotes,
@@ -66,6 +67,7 @@ export function WechatDraftsPage() {
   const [notePlatform, setNotePlatform] = useState("");
   const [selectedNoteIds, setSelectedNoteIds] = useState<number[]>([]);
   const [selectedAssetIds, setSelectedAssetIds] = useState<number[]>([]);
+  const [autoGenerating, setAutoGenerating] = useState(false);
   const articleType = Form.useWatch("article_type", form) ?? "news";
 
   const load = async () => {
@@ -189,6 +191,41 @@ export function WechatDraftsPage() {
     }
   };
 
+  const handleAutoGenerate = async () => {
+    const account = accounts.find((item) => item.enabled);
+    if (!account) {
+      message.error("请先启用一个公众号");
+      return;
+    }
+    setAutoGenerating(true);
+    try {
+      const result = await createWechatDraftAutoFromAlbums({
+        account_id: account.id,
+        min_images: 8,
+        max_images: 9,
+      });
+      if ((result as any).status === "generating") {
+        message.loading("正在从公共相册随机取图生成草稿，请稍候...", 0);
+        const draftId = (result as any).id;
+        pollForDraft(draftId, () => {
+          message.destroy();
+          message.success("草稿已生成");
+          navigate(`/wechat/drafts/${draftId}`);
+        }, () => {
+          message.destroy();
+          message.error("草稿生成失败，请检查相册是否有可用图片");
+        });
+        return;
+      }
+      message.success("草稿已生成");
+      navigate(`/wechat/drafts/${result.id}`);
+    } catch {
+      message.error("自动生成草稿失败");
+    } finally {
+      setAutoGenerating(false);
+    }
+  };
+
   const pollForDraft = (draftId: number, onSuccess: () => void, onError: () => void) => {
     let attempts = 0;
     const maxAttempts = 120;
@@ -226,6 +263,7 @@ export function WechatDraftsPage() {
           <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建草稿</Button>
           <Button icon={<PlusOutlined />} onClick={openFromNotes}>从内容库生成</Button>
+          <Button loading={autoGenerating} onClick={() => void handleAutoGenerate()}>自动生成（相册随机取图）</Button>
         </Space>
       }
     >

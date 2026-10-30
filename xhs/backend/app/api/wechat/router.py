@@ -810,6 +810,90 @@ def create_from_notes(
     }
 
 
+class AutoDraftPayload(BaseModel):
+    account_id: int
+    min_images: int = Field(default=8, ge=1, le=20)
+    max_images: int = Field(default=9, ge=1, le=20)
+
+
+def _run_auto_draft(
+    draft_id: int,
+    account_id: int,
+    user_id: int,
+    min_images: int,
+    max_images: int,
+) -> None:
+    from backend.app.core.database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        account = db.get(WechatAccount, account_id)
+        user = db.get(User, user_id)
+        placeholder = db.get(WechatDraft, draft_id)
+        if account is None or user is None or placeholder is None:
+            return
+        try:
+            draft = draft_service.create_auto_from_albums(
+                db, account, user,
+                min_images=min_images, max_images=max_images,
+            )
+            placeholder.media_id = draft.media_id
+            placeholder.article_type = draft.article_type
+            placeholder.title = draft.title
+            placeholder.digest = draft.digest
+            placeholder.article_count = draft.article_count
+            placeholder.status = draft.status
+            placeholder.payload_json = draft.payload_json
+            placeholder.source_note_ids = draft.source_note_ids
+            placeholder.wx_error_code = draft.wx_error_code
+            placeholder.wx_error_message = draft.wx_error_message
+            db.delete(draft)
+            db.commit()
+        except WechatError as exc:
+            db.rollback()
+            placeholder.status = "error"
+            placeholder.wx_error_code = exc.code
+            placeholder.wx_error_message = str(exc)
+            db.commit()
+    finally:
+        db.close()
+
+
+@router.post("/drafts/auto-from-albums")
+def create_auto_draft(
+    payload: AutoDraftPayload,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, payload.account_id)
+    min_images = payload.min_images
+    max_images = max(payload.max_images, min_images)
+    placeholder = WechatDraft(
+        account_id=account.id,
+        user_id=current_user.id,
+        article_type="single_multi",
+        title="生成中...",
+        status="generating",
+    )
+    db.add(placeholder)
+    db.commit()
+    db.refresh(placeholder)
+    background_tasks.add_task(
+        _run_auto_draft,
+        placeholder.id,
+        account.id,
+        current_user.id,
+        min_images,
+        max_images,
+    )
+    return {
+        "id": placeholder.id,
+        "status": "generating",
+        "poll_url": f"/wechat/drafts/{placeholder.id}",
+    }
+
+
 @router.get("/drafts/{draft_id}")
 def get_draft(draft_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     draft = db.get(WechatDraft, draft_id)
