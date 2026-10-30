@@ -18,6 +18,7 @@ App({
     const inviter = String(query.inviter || '').trim()
     if (inviter) wx.setStorageSync('pending_inviter', inviter)
     theme.apply(theme.readMode())
+    this.setupDataPrefetch()
     this.ready = login()
       .then((result) => {
         this.globalData.loginResult = result
@@ -25,12 +26,37 @@ App({
         this.claimPendingInvite()
         prefetch.prefetchAlbums()
         this.fetchTabBarConfig()
+        this.setBackgroundFetchToken()
         return result
       })
       .catch((error) => {
         this.globalData.loginError = error.message || '登录失败'
         return null
       })
+  },
+
+  setupDataPrefetch() {
+    if (!wx.getBackgroundFetchData) return
+    wx.getBackgroundFetchData({
+      fetchType: 'pre',
+      success: (res) => {
+        if (!res || !res.fetchedData) return
+        try {
+          const data = JSON.parse(res.fetchedData)
+          if (data && Array.isArray(data.albums)) {
+            prefetch.cacheAlbums(data)
+          }
+        } catch (e) { /* noop */ }
+      },
+      fail: () => {}
+    })
+  },
+
+  setBackgroundFetchToken() {
+    if (!wx.setBackgroundFetchToken) return
+    const token = wx.getStorageSync('mini_token')
+    if (!token) return
+    wx.setBackgroundFetchToken({ token })
   },
   fetchTabBarConfig() {
     const cached = wx.getStorageSync('tabbar_config_v1')

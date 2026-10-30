@@ -43,6 +43,11 @@ function prefetchAlbums() {
     .catch(() => null)
 }
 
+function cacheAlbums(data) {
+  if (!data || !Array.isArray(data.albums)) return
+  albumsCache = { ts: Date.now(), data: data, promise: Promise.resolve(data) }
+}
+
 function prefetchAccess(bindingId) {
   const id = Number(bindingId || 0)
   if (!id) return null
@@ -117,6 +122,7 @@ module.exports = {
   fetchAlbums,
   peekAlbums,
   prefetchAlbums,
+  cacheAlbums,
   prefetchAccess,
   prefetchAccesses,
   fetchAccess,

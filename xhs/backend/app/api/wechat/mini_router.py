@@ -447,6 +447,36 @@ def albums(token: str = Depends(_mini_token), db: Session = Depends(get_db)):
     return {"albums": mini_service.list_albums(db, session)}
 
 
+@router.get("/prefetch/albums")
+def prefetch_albums(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """微信数据预拉取专用端点。
+
+    微信后台配置的预拉取 URL 会携带 X-Wechat-Token 请求头，
+    该头的值由小程序端 setBackgroundFetchToken(token) 设置。
+    此端点不做登录态校验，直接用该 token 解析会话并返回精简相册列表。
+    """
+    token = request.headers.get("x-wechat-token", "").strip()
+    if not token:
+        raise HTTPException(status_code=400, detail="缺少 X-Wechat-Token")
+    session = mini_service.read_session(token)
+    if session is None:
+        raise HTTPException(status_code=401, detail="登录已过期")
+    albums = mini_service.list_albums(db, session)
+    slim = [
+        {
+            "id": a["id"],
+            "album_name": a["album_name"],
+            "account_name": a.get("account_name", ""),
+            "unlocked": a.get("unlocked", False),
+        }
+        for a in albums
+    ]
+    return {"albums": slim, "ts": int(__import__("time").time())}
+
+
 @router.get("/albums/{binding_id}/images")
 def album_images(
     binding_id: int,
