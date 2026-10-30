@@ -2661,8 +2661,8 @@ export type WechatMiniReviewer = {
   last_login_at: string | null;
 };
 
-export async function fetchWechatMiniReviewers(): Promise<{ items: WechatMiniReviewer[] }> {
-  const response = await http.get<{ items: WechatMiniReviewer[] }>("/wechat/mini-reviewers");
+export async function fetchWechatMiniReviewers(params?: { keyword?: string; only_reviewers?: boolean }): Promise<{ items: WechatMiniReviewer[] }> {
+  const response = await http.get<{ items: WechatMiniReviewer[] }>("/wechat/mini-reviewers", { params });
   return response.data;
 }
 

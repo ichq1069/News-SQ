@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -724,31 +724,90 @@ def create_draft(payload: DraftPayload, current_user: User = Depends(get_current
     return draft_service.draft_detail(db, draft)
 
 
-@router.post("/drafts/from-notes")
-def create_from_notes(payload: FromNotesPayload, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    account = _account(db, current_user, payload.account_id)
+def _run_from_notes_draft(
+    draft_id: int,
+    account_id: int,
+    user_id: int,
+    note_ids: list[int],
+    asset_ids: list[int],
+    article_type: str,
+    limit: int,
+) -> None:
+    from backend.app.core.database import SessionLocal
+
+    db = SessionLocal()
     try:
-        if payload.asset_ids:
-            draft = draft_service.create_from_assets(
-                db,
-                account,
-                current_user,
-                asset_ids=payload.asset_ids,
-                article_type=payload.article_type,
-                limit=payload.limit,
-            )
-        else:
-            draft = draft_service.create_from_notes(
-                db,
-                account,
-                current_user,
-                note_ids=payload.note_ids,
-                article_type=payload.article_type,
-                limit=payload.limit,
-            )
-    except WechatError as exc:
-        raise _fail(exc) from exc
-    return draft_service.draft_detail(db, draft)
+        account = db.get(WechatAccount, account_id)
+        user = db.get(User, user_id)
+        placeholder = db.get(WechatDraft, draft_id)
+        if account is None or user is None or placeholder is None:
+            return
+        try:
+            if asset_ids:
+                draft = draft_service.create_from_assets(
+                    db, account, user,
+                    asset_ids=asset_ids, article_type=article_type, limit=limit,
+                )
+            else:
+                draft = draft_service.create_from_notes(
+                    db, account, user,
+                    note_ids=note_ids, article_type=article_type, limit=limit,
+                )
+            placeholder.media_id = draft.media_id
+            placeholder.article_type = draft.article_type
+            placeholder.title = draft.title
+            placeholder.digest = draft.digest
+            placeholder.article_count = draft.article_count
+            placeholder.status = draft.status
+            placeholder.payload_json = draft.payload_json
+            placeholder.source_note_ids = draft.source_note_ids
+            placeholder.wx_error_code = draft.wx_error_code
+            placeholder.wx_error_message = draft.wx_error_message
+            db.delete(draft)
+            db.commit()
+        except WechatError as exc:
+            db.rollback()
+            placeholder.status = "error"
+            placeholder.wx_error_code = exc.code
+            placeholder.wx_error_message = str(exc)
+            db.commit()
+    finally:
+        db.close()
+
+
+@router.post("/drafts/from-notes")
+def create_from_notes(
+    payload: FromNotesPayload,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, payload.account_id)
+    placeholder = WechatDraft(
+        account_id=account.id,
+        user_id=current_user.id,
+        article_type=payload.article_type,
+        title="生成中...",
+        status="generating",
+    )
+    db.add(placeholder)
+    db.commit()
+    db.refresh(placeholder)
+    background_tasks.add_task(
+        _run_from_notes_draft,
+        placeholder.id,
+        account.id,
+        current_user.id,
+        payload.note_ids or [],
+        payload.asset_ids or [],
+        payload.article_type,
+        payload.limit,
+    )
+    return {
+        "id": placeholder.id,
+        "status": "generating",
+        "poll_url": f"/wechat/drafts/{placeholder.id}",
+    }
 
 
 @router.get("/drafts/{draft_id}")

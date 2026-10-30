@@ -1,6 +1,6 @@
 import { Button, Card, Empty, Form, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag, Typography, message } from "antd";
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -9,6 +9,7 @@ import {
   deleteWechatDraft,
   fetchSavedNotes,
   fetchWechatAccounts,
+  fetchWechatDraft,
   fetchWechatDrafts,
 } from "../../lib/api";
 import { formatDateTime } from "../../lib/datetime";
@@ -155,21 +156,65 @@ export function WechatDraftsPage() {
       return;
     }
     try {
-      const draft = await createWechatDraftFromNotes({
+      const result = await createWechatDraftFromNotes({
         account_id: values.account_id,
         note_ids: imageMode ? undefined : selectedNoteIds,
         asset_ids: imageMode ? selectedAssetIds : undefined,
         article_type: values.article_type,
         limit: values.limit,
       });
+      if ((result as any).status === "generating") {
+        message.loading("正在后台生成草稿，请稍候...", 0);
+        const draftId = (result as any).id;
+        pollForDraft(draftId, () => {
+          message.destroy();
+          message.success("草稿已生成");
+          setOpen(false);
+          setSelectedNoteIds([]);
+          setSelectedAssetIds([]);
+          navigate(`/wechat/drafts/${draftId}`);
+        }, () => {
+          message.destroy();
+          message.error("草稿生成失败，请检查所选图片是否已下载");
+        });
+        return;
+      }
       message.success("草稿已生成");
       setOpen(false);
       setSelectedNoteIds([]);
       setSelectedAssetIds([]);
-      navigate(`/wechat/drafts/${draft.id}`);
+      navigate(`/wechat/drafts/${result.id}`);
     } catch {
       message.error("生成草稿失败，请检查所选图片是否已下载");
     }
+  };
+
+  const pollForDraft = (draftId: number, onSuccess: () => void, onError: () => void) => {
+    let attempts = 0;
+    const maxAttempts = 120;
+    const interval = setInterval(async () => {
+      attempts++;
+      if (attempts > maxAttempts) {
+        clearInterval(interval);
+        onError();
+        return;
+      }
+      try {
+        const draft = await fetchWechatDraft(draftId);
+        if (draft.status === "local" || draft.status === "submitted" || draft.status === "published") {
+          clearInterval(interval);
+          onSuccess();
+        } else if (draft.status === "error") {
+          clearInterval(interval);
+          onError();
+        }
+      } catch {
+        if (attempts > maxAttempts) {
+          clearInterval(interval);
+          onError();
+        }
+      }
+    }, 2000);
   };
 
   return (

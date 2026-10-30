@@ -1,5 +1,5 @@
 import { Button, Card, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag, Typography, message } from "antd";
-import { BarChartOutlined, CopyOutlined, ExperimentOutlined, PlusOutlined, ReadOutlined, ReloadOutlined } from "@ant-design/icons";
+import { BarChartOutlined, CopyOutlined, ExperimentOutlined, PlusOutlined, ReadOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -76,6 +76,7 @@ export function WechatBindingsPage() {
   const [albumOptions, setAlbumOptions] = useState<{ id: string; name: string }[]>([]);
   const [items, setItems] = useState<WechatAlbumBinding[]>([]);
   const [reviewers, setReviewers] = useState<WechatMiniReviewer[]>([]);
+  const [searchResults, setSearchResults] = useState<WechatMiniReviewer[]>([]);
   const [sceneOptions, setSceneOptions] = useState<{ value: string; label: string }[]>([]);
   const [groupOptions, setGroupOptions] = useState<{ value: number; label: string }[]>([]);
   const [loading, setLoading] = useState(false);
@@ -131,10 +132,20 @@ export function WechatBindingsPage() {
 
   const loadReviewers = async () => {
     try {
-      const data = await fetchWechatMiniReviewers();
+      const data = await fetchWechatMiniReviewers({ only_reviewers: true });
       setReviewers(data.items);
     } catch {
       setReviewers([]);
+    }
+  };
+
+  const searchMiniUsers = async (keyword: string): Promise<WechatMiniReviewer[]> => {
+    if (!keyword.trim()) return [];
+    try {
+      const data = await fetchWechatMiniReviewers({ keyword: keyword.trim() });
+      return data.items;
+    } catch {
+      return [];
     }
   };
 
@@ -262,8 +273,32 @@ export function WechatBindingsPage() {
         extra={<Button size="small" icon={<ReloadOutlined />} onClick={() => void loadReviewers()}>刷新</Button>}
       >
         <Paragraph type="secondary" style={{ marginTop: 0 }}>
-          仅被授权的小程序用户可进入审核队列；绑定公众号不会自动获得审核权限。
+          搜索昵称或 UID 添加审核员；仅已授权的小程序用户可进入审核队列。
         </Paragraph>
+        <Select
+          showSearch
+          allowClear
+          placeholder="搜索昵称或 UID 添加审核员"
+          style={{ width: 320, marginBottom: 12 }}
+          filterOption={false}
+          onSearch={(value) => void searchMiniUsers(value).then(setSearchResults)}
+          onChange={(value, option) => {
+            const opt = Array.isArray(option) ? option[0] : option;
+            const userId = opt?.value as number;
+            if (userId) {
+              void updateWechatMiniReviewer(userId, true).then(() => {
+                message.success("已授权小程序审核");
+                setSearchResults([]);
+                void loadReviewers();
+              });
+            }
+          }}
+          options={searchResults.filter((row) => !row.is_reviewer).map((row) => ({
+            value: row.id,
+            label: `${row.nickname}（${row.uid}）`,
+          }))}
+          notFoundContent="输入关键词搜索"
+        />
         <Table<WechatMiniReviewer>
           rowKey="id"
           size="small"
@@ -284,16 +319,17 @@ export function WechatBindingsPage() {
               render: (value: string | null) => value ? value.replace("T", " ").slice(0, 16) : "-",
             },
             {
-              title: "审核权限",
+              title: "操作",
               dataIndex: "is_reviewer",
-              width: 120,
-              render: (value: boolean, row) => (
-                <Switch
-                  checked={value}
-                  checkedChildren="可审核"
-                  unCheckedChildren="无权限"
-                  onChange={(checked) => void toggleReviewer(row, checked)}
-                />
+              width: 100,
+              render: (_value: boolean, row) => (
+                <Button
+                  danger
+                  size="small"
+                  onClick={() => void toggleReviewer(row, false)}
+                >
+                  移除
+                </Button>
               ),
             },
           ]}

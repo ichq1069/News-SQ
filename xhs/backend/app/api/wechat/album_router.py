@@ -887,10 +887,22 @@ class MiniReviewerPayload(BaseModel):
 
 @router.get("/wechat/mini-reviewers")
 def list_mini_reviewers(
+    keyword: str = "",
+    only_reviewers: bool = False,
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
-    rows = db.scalars(select(WechatMiniUser).order_by(WechatMiniUser.id.desc()).limit(200)).all()
+    query = select(WechatMiniUser)
+    if only_reviewers:
+        query = query.where(WechatMiniUser.is_reviewer.is_(True))
+    if keyword.strip():
+        kw = keyword.strip()
+        query = query.where(
+            (WechatMiniUser.nickname.ilike(f"%{kw}%")) |
+            (WechatMiniUser.uid.ilike(f"%{kw}%"))
+        )
+    query = query.order_by(WechatMiniUser.id.desc()).limit(200)
+    rows = db.scalars(query).all()
     return {
         "items": [
             {
