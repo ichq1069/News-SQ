@@ -102,6 +102,7 @@ Page({
   },
 
   onShow() {
+    this.syncTabBar()
     this.applyMineCache()
     this.applyDiyCache()
     const hasContent =
@@ -240,7 +241,17 @@ Page({
   syncTabBar() {
     if (typeof this.getTabBar !== 'function') return
     const tabBar = this.getTabBar()
-    if (tabBar) tabBar.setData({ selected: 1 })
+    if (!tabBar) return
+    const list = tabBar.data.list || []
+    let index = -1
+    for (let i = 0; i < list.length; i += 1) {
+      if (list[i].type === 'mine' || String(list[i].page_path || '').indexOf('pages/mine') === 0) {
+        index = i
+        break
+      }
+    }
+    if (index < 0) index = 1
+    tabBar.setData({ selected: index })
   },
 
   onPullDownRefresh() {
