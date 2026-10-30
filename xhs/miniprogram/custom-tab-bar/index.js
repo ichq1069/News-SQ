@@ -92,12 +92,18 @@ Component({
     if (typeof wx !== 'undefined' && wx.nextTick) {
       wx.nextTick(() => this.syncSelected())
     }
+    setTimeout(() => this.syncSelected(), 120)
   },
   pageLifetimes: {
     show() {
       this.setData({ theme: theme.resolve(theme.readMode()) })
       this.syncTabs()
       this.syncSelected()
+      if (typeof wx !== 'undefined' && wx.nextTick) {
+        wx.nextTick(() => this.syncSelected())
+      } else {
+        setTimeout(() => this.syncSelected(), 80)
+      }
     }
   },
   methods: {
