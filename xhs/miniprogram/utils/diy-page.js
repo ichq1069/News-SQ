@@ -680,7 +680,7 @@ function createDiyPage(pageKey) {
           const templates = selectNotifyTemplates(loginResult)
           this.setData({ subscribeTemplates: templates })
           return request('/page/access', {
-            data: { page_key: this.data.pageKey, app_id: appId }
+            data: { page_key: this.data.pageKey, app_id: appId, client_version: version }
           })
         })
         .then((state) => {

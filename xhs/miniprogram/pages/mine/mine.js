@@ -315,7 +315,11 @@ Page({
       const diyTheme = resolveTheme(cached.config.theme)
       const components = normalizeComponents(cached.config.components || [], diyTheme, 0)
       const albums = decorateAlbums(this.data.albums || [])
-      const sections = cached.config.sections || {}
+      const sections = Object.assign({}, cached.config.sections || {})
+      if (cached.isReview) {
+        sections.points = false
+        sections.functions = false
+      }
       const patch = { sections, diyPageVersion: Number(cached.version || 0) }
       if (components.length && !(this.data.diyComponents && this.data.diyComponents.length)) {
         patch.diyComponents = attachBlockAlbums(components, albums)
@@ -335,7 +339,7 @@ Page({
       .whenReady()
       .then(() =>
         request('/page', {
-          data: { page_key: 'mine', app_id: appId }
+          data: { page_key: 'mine', app_id: appId, client_version: version }
         })
       )
       .then((page) => {
@@ -343,7 +347,11 @@ Page({
         const remoteVersion = Number((page && page.version) || 0)
         const renderedVersion = Number(this.data.diyPageVersion || 0)
         const albums = decorateAlbums(this.data.albums || [])
-        const sections = config.sections || {}
+        const sections = Object.assign({}, config.sections || {})
+        if (page && page.is_review) {
+          sections.points = false
+          sections.functions = false
+        }
         const hasContent = !!(this.data.diyComponents && this.data.diyComponents.length)
         const versionChanged = hasContent && remoteVersion !== renderedVersion
         if (!hasContent || versionChanged) {
@@ -366,6 +374,7 @@ Page({
           wx.setStorageSync('diy_page_v1_mine', {
             config,
             version: remoteVersion,
+            isReview: !!(page && page.is_review),
             ts: Date.now()
           })
         } catch (error) {

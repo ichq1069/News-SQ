@@ -7,6 +7,7 @@ import time
 from datetime import timedelta
 from typing import Any, Optional
 from urllib.parse import quote, urlparse
+from uuid import uuid4
 
 import httpx
 from loguru import logger
@@ -747,9 +748,7 @@ def upload_album_image(
     client_ip: str = "",
     qq: str = "",
 ) -> dict[str, Any]:
-    from fastapi import HTTPException
-
-    from backend.app.api.stb_admin import upload_album_image as stb_upload
+    from backend.app.services.r2_direct import put_bytes, r2_direct_enabled
 
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
@@ -777,54 +776,31 @@ def upload_album_image(
     raw_name = os.path.basename(filename or "").strip()
     default_name = f"mini-{binding.id}"
     if not ext:
-        # 小程序临时文件名可能没有扩展名，补一个 STB 可识别的扩展名
+        # 小程序临时文件名可能没有扩展名，补一个可识别的扩展名
         ext = _UPLOAD_EXT_BY_TYPE.get(kind, ".jpg")
         raw_name = f"{raw_name or default_name}{ext}"
-    qq_clean = (qq or "").strip()
-    if qq_clean and "@" in qq_clean:
-        email = qq_clean
-    elif qq_clean:
-        email = f"{qq_clean}@qq.com"
-    else:
-        email = f"mini-{binding.id}-{int(session.get('uid') or 0)}@wechat.local"
-    try:
-        data = stb_upload(
-            binding.album_id,
-            filename=raw_name or f"{default_name}{ext}",
-            content=content,
-            content_type=kind,
-            email=email,
-            client_ip=client_ip,
-        )
-    except HTTPException as exc:
-        # 连接类错误只回通用提示，避免把 STB 内部地址暴露给小程序
-        if exc.status_code in (502, 503, 504):
-            raise WechatError(-1, "相册服务暂不可用，请稍后重试")
-        detail = exc.detail
-        if isinstance(detail, dict):
-            detail = detail.get("error") or detail.get("message") or detail.get("detail")
-        raise WechatError(-1, str(detail or "上传失败"))
-    payload = data if isinstance(data, dict) else {}
-    status = str(payload.get("status") or "pending")
-    image_id = str(payload.get("id") or "")
-    from backend.app.services.wechat import sources as stb_sources
 
-    stored_thumb = _absolute_asset(
-        stb_sources._stb_display_url(
-            payload.get("thumb") or payload.get("url") or payload.get("r2Url"),
-            stb_sources.stb_public_base(),
-        )[0]
-    )
+    if not r2_direct_enabled():
+        raise WechatError(-1, "上传服务暂不可用，请稍后重试")
+
+    uid = int(session.get("uid") or 0)
+    image_id = f"r2-{uuid4().hex}"
+    object_key = f"mini/upload/{binding.album_id or binding.id}/{image_id}{ext}"
+    try:
+        r2_url = put_bytes(object_key, content, kind)
+    except Exception:
+        raise WechatError(-1, "上传失败，请稍后重试")
+
     record = WechatMiniUpload(
         subject_hash=subject,
-        mini_user_id=int(session.get("uid") or 0),
+        mini_user_id=uid,
         binding_id=binding.id,
         album_id=str(binding.album_id),
         album_name=binding.album_name or "",
         image_id=image_id,
         filename=raw_name or f"{default_name}{ext}",
-        thumb=stored_thumb,
-        status="approved" if status == "approved" else "pending",
+        thumb=r2_url,
+        status="pending",
     )
     db.add(record)
     db.commit()
@@ -832,12 +808,46 @@ def upload_album_image(
         "ok": True,
         "binding_id": binding.id,
         "image_id": image_id,
-        "status": status,
-        "review": status != "approved",
-        "url": str(payload.get("url") or ""),
-        "thumb": str(payload.get("thumb") or ""),
-        "r2_url": str(payload.get("r2Url") or payload.get("r2_url") or ""),
+        "status": "pending",
+        "review": True,
+        "url": r2_url,
+        "thumb": r2_url,
+        "r2_url": r2_url,
     }
+
+
+def _local_r2_uploads(db: Session, binding: Any, subject: str) -> list[dict[str, Any]]:
+    """读取直传 R2 的小程序上传记录，合并进相册列表。仅返回已通过审核的图片。"""
+    rows = db.scalars(
+        select(WechatMiniUpload)
+        .where(
+            WechatMiniUpload.binding_id == binding.id,
+            WechatMiniUpload.subject_hash == subject,
+            WechatMiniUpload.status == "approved",
+            WechatMiniUpload.image_id.like("r2-%"),
+        )
+        .order_by(WechatMiniUpload.id.desc())
+        .limit(200)
+    ).all()
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        url = _absolute_asset(row.thumb)
+        if not url:
+            continue
+        items.append(
+            {
+                "id": row.image_id,
+                "image_id": row.image_id,
+                "name": row.filename,
+                "filename": row.filename,
+                "url": url,
+                "thumb": url,
+                "status": "approved",
+                "media_type": "image",
+                "source": "mini_r2",
+            }
+        )
+    return items
 
 
 def list_album_images(
@@ -877,6 +887,7 @@ def list_album_images(
             if value.startswith("/") and base:
                 record[key] = f"{base}{value}"
         items.append(record)
+    items.extend(_local_r2_uploads(db, binding, subject))
     stats = stb_album_stats(album_id=binding.album_id, access_token=access_token) if page == 1 else None
     # 可见范围截止提示：与网页相册口径一致（按解锁时刻 + 相册日期模式计算）
     anchor = unlock.created_at or shanghai_now()
@@ -1228,16 +1239,23 @@ def update_profile(db: Session, session: dict[str, Any], nickname: str) -> dict[
 
 
 def update_avatar(db: Session, session: dict[str, Any], content: bytes) -> dict[str, str]:
+    from backend.app.services.r2_direct import put_bytes, r2_direct_enabled
     from backend.app.services.wechat import mini_assets
 
     user = _require_mini_user(db, session)
     try:
-        saved = mini_assets.save_image(0, content)
+        # 先用既有校验逻辑检查图片合法性与规范格式（不落本地盘）
+        saved = mini_assets.validate_image(content)
     except mini_assets.AssetError as exc:
         raise WechatError(-1, str(exc)) from exc
-    base = link_service.public_base()
-    path = f"/api/wechat/mini/assets/0/{saved['file_name']}"
-    url = f"{base}{path}" if base else path
+    if not r2_direct_enabled():
+        raise WechatError(-1, "上传服务暂不可用，请稍后重试")
+    file_name = saved["file_name"]
+    object_key = f"mini/avatar/{user.id}/{file_name}"
+    try:
+        url = put_bytes(object_key, saved["content"], saved["content_type"])
+    except Exception:
+        raise WechatError(-1, "头像上传失败，请稍后重试")
     user.avatar_url = url
     _sync_subscriber_profile(db, user)
     db.commit()
@@ -1465,6 +1483,33 @@ def admin_guard(db: Session, session: dict[str, Any]) -> WechatMiniUser:
     return user
 
 
+def _local_r2_review_items(db: Session, status: str, limit: int) -> list[dict[str, Any]]:
+    """直传 R2 的上传记录不进 STB 审核队列，从本地表读取。"""
+    rows = db.scalars(
+        select(WechatMiniUpload)
+        .where(
+            WechatMiniUpload.status == status,
+            WechatMiniUpload.image_id.like("r2-%"),
+        )
+        .order_by(WechatMiniUpload.id.desc())
+        .limit(limit)
+    ).all()
+    return [
+        {
+            "album_id": row.album_id,
+            "album_name": row.album_name,
+            "image_id": row.image_id,
+            "name": row.filename,
+            "thumb": _absolute_asset(row.thumb),
+            "url": _absolute_asset(row.thumb),
+            "status": row.status,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "source": "mini_r2",
+        }
+        for row in rows
+    ]
+
+
 def admin_review_queue(
     db: Session,
     session: dict[str, Any],
@@ -1490,7 +1535,7 @@ def admin_review_queue(
             )
         ).all()
     )
-    items = []
+    items = _local_r2_review_items(db, status, max(1, min(50, limit)))
     for image in images or []:
         uploader = str(image.get("uploaderEmail") or "")
         if not uploader.startswith("mini-"):
@@ -1513,7 +1558,10 @@ def admin_review_queue(
                 "created_at": image.get("createdAt"),
             }
         )
-    return {"items": items, "total": int(data.get("total") or 0) if isinstance(data, dict) else len(items)}
+    total = int(data.get("total") or 0) if isinstance(data, dict) else len(items)
+    if status == "pending":
+        total += len(_local_r2_review_items(db, status, 50))
+    return {"items": items, "total": total}
 
 
 def admin_review_upload(
@@ -1540,8 +1588,14 @@ def admin_review_upload(
     )
     if record is not None and record.subject_hash == _session_subject(session):
         raise WechatError(-1, "不能审核自己上传的图片")
-    payload = {"reason": reason} if action == "reject" and reason else {}
-    result = review_tourist_upload(album_id=album_id, image_id=image_id, action=action, payload=payload)
+    is_r2_local = str(image_id).startswith("r2-")
+    if is_r2_local:
+        if record is None:
+            raise WechatError(-1, "未找到该上传记录")
+        result: dict[str, Any] = {}
+    else:
+        payload = {"reason": reason} if action == "reject" and reason else {}
+        result = review_tourist_upload(album_id=album_id, image_id=image_id, action=action, payload=payload)
     if record is not None:
         previous = record.status
         record.status = "approved" if action == "approve" else "rejected"

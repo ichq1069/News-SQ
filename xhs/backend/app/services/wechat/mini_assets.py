@@ -29,6 +29,16 @@ def account_dir(account_id: int) -> Path:
 
 
 def save_image(account_id: int, content: bytes) -> dict[str, object]:
+    validated = validate_image(content)
+    file_name = validated["file_name"]
+    target = account_dir(account_id)
+    target.mkdir(parents=True, exist_ok=True)
+    (target / file_name).write_bytes(validated["content"])
+    return validated
+
+
+def validate_image(content: bytes) -> dict[str, object]:
+    """校验并规范图片，不落盘。返回 file_name/size/width/height/content_type/content。"""
     if not content:
         raise AssetError("图片内容为空")
     if len(content) > MAX_ASSET_BYTES:
@@ -62,15 +72,13 @@ def save_image(account_id: int, content: bytes) -> dict[str, object]:
             raise AssetError("图片处理失败，请更换图片") from exc
 
     file_name = f"{uuid4().hex}.{ext}"
-    target = account_dir(account_id)
-    target.mkdir(parents=True, exist_ok=True)
-    (target / file_name).write_bytes(content)
     return {
         "file_name": file_name,
         "size": len(content),
         "width": width,
         "height": height,
         "content_type": f"image/{'jpeg' if ext == 'jpg' else ext}",
+        "content": content,
     }
 
 

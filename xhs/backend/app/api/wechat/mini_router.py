@@ -201,6 +201,7 @@ def page_config(
 def page_access(
     page_key: str = "home",
     app_id: str = "",
+    client_version: str = "",
     token: str = Depends(_mini_token),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -212,6 +213,11 @@ def page_access(
     account = mini_service.resolve_account(db, app_id)
     if account is None:
         return {"page_key": key, "allowed": True, "mode": "public", "reason": ""}
+    # 审核版本对首页直接放行，避免被线上首页的授权模式拦截
+    if key == "home":
+        resolved = mini_page_service._resolve_home_page_key(db, account.id, client_version)
+        if resolved != "home":
+            return {"page_key": key, "allowed": True, "mode": "public", "reason": "", "is_review": True}
     return {"page_key": key, **mini_page_service.access_state(db, account.id, key, session)}
 
 

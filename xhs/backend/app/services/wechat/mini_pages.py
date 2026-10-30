@@ -80,12 +80,12 @@ def default_config(page_key: str = "home") -> dict[str, Any]:
         config["title"] = "我的"
         config["components"] = []
     elif page_key == "review":
-        config["title"] = "欢迎使用"
+        config["title"] = "爱特控+"
         config["components"] = [
             {
                 "type": "text",
                 "props": {
-                    "content": "欢迎使用本小程序",
+                    "content": "欢迎使用爱特控+",
                     "size": 36,
                     "align": "center",
                     "weight": "500",
@@ -96,7 +96,7 @@ def default_config(page_key: str = "home") -> dict[str, Any]:
             {
                 "type": "text",
                 "props": {
-                    "content": "本小程序提供精美的壁纸资源，支持在线浏览和下载。\n\n功能特点：\n- 海量高清壁纸资源\n- 分类浏览，快速找到喜欢的内容\n- 一键下载，轻松保存到手机\n\n感谢您的使用！",
+                    "content": "爱特控+是一款相册管理小程序，支持在线浏览相册内容、上传照片与审核进度查询。\n\n功能特点：\n- 授权访问专属相册\n- 在线浏览高清照片\n- 上传照片并跟踪审核\n\n感谢您的使用！",
                     "size": 28,
                     "align": "left",
                     "weight": "400",
@@ -685,6 +685,7 @@ def public_config(
         return {"page_key": key, "title": config["title"], "version": 0, "config": config}
     # When requesting home page, resolve if a custom page has is_home flag or review version
     requested_key = key
+    is_review = _is_review_version(db, account.id, client_version)
     if key == "home":
         resolved_key = _resolve_home_page_key(db, account.id, client_version)
         if resolved_key != "home":
@@ -694,17 +695,18 @@ def public_config(
         raise PageAccessDenied(str(state["mode"]), str(state["reason"]))
     page = _get(db, account.id, key)
     if page is None or not page.published_config:
-        config = default_config(requested_key)
-        return {"page_key": requested_key, "title": config["title"], "version": 0, "config": config}
+        config = default_config(key if is_review else requested_key)
+        return {"page_key": requested_key, "title": config["title"], "version": 0, "config": config, "is_review": is_review}
     try:
         config = validate_config(page.published_config)
     except ValueError:
-        config = default_config(requested_key)
-        return {"page_key": requested_key, "title": config["title"], "version": 0, "config": config}
+        config = default_config(key if is_review else requested_key)
+        return {"page_key": requested_key, "title": config["title"], "version": 0, "config": config, "is_review": is_review}
     return {
         "page_key": requested_key,
         "title": page.title or config["title"],
         "version": page.published_version,
         "access_mode": page.access_mode or "public",
         "config": config,
+        "is_review": is_review,
     }
