@@ -20,6 +20,7 @@ from backend.app.core.time import SHANGHAI_TZ, shanghai_now
 from backend.app.models import (
     Note,
     UnifiedUser,
+    User,
     UnifiedUserAction,
     UnifiedUserLink,
     NoteAsset,
@@ -42,6 +43,7 @@ from backend.app.services.unified import links as identity
 from backend.app.services.wechat import album_links as link_service
 from backend.app.services.wechat import album_scenes
 from backend.app.services.wechat import mini_client
+from backend.app.services.wechat import qrcodes as qrcode_service
 from backend.app.services.wechat.errors import WechatError
 
 MINI_SUB = "mini"
@@ -2527,3 +2529,225 @@ def admin_sq_adjust_points(
     except ValueError as exc:
         db.rollback()
         raise WechatError(-1, str(exc)) from exc
+
+
+def _sq_user_brief(db: Session, user: WechatMiniUser) -> dict[str, Any]:
+    points = db.scalar(
+        select(WechatMiniPointAccount).where(WechatMiniPointAccount.user_id == user.id)
+    )
+    return {
+        "id": user.id,
+        "uid": user.uid,
+        "nickname": user.nickname,
+        "avatarUrl": user.avatar_url,
+        "accountId": user.account_id,
+        "isReviewer": bool(user.is_reviewer),
+        "loginCount": user.login_count,
+        "balance": points.balance if points else 0,
+        "totalEarned": points.total_earned if points else 0,
+        "createdAt": _iso_sh(user.created_at),
+        "lastLoginAt": _iso_sh(user.last_login_at),
+    }
+
+
+def admin_sq_user_detail(db: Session, session: dict[str, Any], *, user_id: int) -> dict[str, Any]:
+    _sq_account_ids(db, session)
+    user = db.get(WechatMiniUser, int(user_id))
+    if user is None:
+        raise WechatError(-1, "用户不存在")
+    unlock_count = 0
+    if user.mini_openid_hash:
+        unlock_count = (
+            db.scalar(
+                select(func.count())
+                .select_from(WechatMiniUnlock)
+                .where(WechatMiniUnlock.mini_openid_hash == user.mini_openid_hash)
+            )
+            or 0
+        )
+    upload_count = (
+        db.scalar(
+            select(func.count())
+            .select_from(WechatMiniUpload)
+            .where(WechatMiniUpload.mini_user_id == user.id)
+        )
+        or 0
+    )
+    logs = db.scalars(
+        select(WechatMiniPointLog)
+        .where(WechatMiniPointLog.user_id == user.id)
+        .order_by(WechatMiniPointLog.id.desc())
+        .limit(20)
+    ).all()
+    detail = _sq_user_brief(db, user)
+    detail.update(
+        {
+            "uploadCount": int(upload_count),
+            "unlockCount": int(unlock_count),
+        }
+    )
+    return {
+        "user": detail,
+        "logs": [
+            {
+                "id": row.id,
+                "delta": row.delta,
+                "balanceAfter": row.balance_after,
+                "reason": row.reason or "",
+                "createdAt": _iso_sh(row.created_at),
+            }
+            for row in logs
+        ],
+    }
+
+
+def admin_sq_update_user(
+    db: Session,
+    session: dict[str, Any],
+    *,
+    user_id: int,
+    nickname: Optional[str] = None,
+    is_reviewer: Optional[bool] = None,
+) -> dict[str, Any]:
+    _sq_account_ids(db, session)
+    user = db.get(WechatMiniUser, int(user_id))
+    if user is None:
+        raise WechatError(-1, "用户不存在")
+    if nickname is not None:
+        user.nickname = (nickname or "").strip()[:64]
+    if is_reviewer is not None:
+        user.is_reviewer = bool(is_reviewer)
+    db.commit()
+    db.refresh(user)
+    return {"user": _sq_user_brief(db, user)}
+
+
+def _sq_admin_user(db: Session) -> Optional[User]:
+    return db.scalar(select(User).where(User.role == "admin").order_by(User.id.asc()))
+
+
+def _sq_pick_account(db: Session, account_ids: list[int], account_id: Optional[int]) -> WechatAccount:
+    account = None
+    if account_id:
+        account = db.scalar(
+            select(WechatAccount).where(
+                WechatAccount.id == int(account_id),
+                WechatAccount.id.in_(account_ids),
+            )
+        )
+    if account is None:
+        account = db.scalar(
+            select(WechatAccount)
+            .where(WechatAccount.id.in_(account_ids))
+            .order_by(WechatAccount.id.asc())
+        )
+    if account is None:
+        raise WechatError(-1, "没有可用的公众号账号")
+    return account
+
+
+def admin_sq_create_qrcode(
+    db: Session,
+    session: dict[str, Any],
+    *,
+    name: str = "",
+    channel: str = "",
+    account_id: Optional[int] = None,
+    qr_url: str = "",
+) -> dict[str, Any]:
+    account_ids = _sq_account_ids(db, session)
+    if not account_ids:
+        raise WechatError(-1, "没有可用的公众号账号")
+    account = _sq_pick_account(db, account_ids, account_id)
+    admin_user = _sq_admin_user(db)
+    if admin_user is None:
+        raise WechatError(-1, "缺少可用的管理员账号")
+    channel = (channel or "").strip()
+    if not channel:
+        raise WechatError(-1, "请填写渠道标识")
+    manual_url = (qr_url or "").strip()
+    if manual_url:
+        scene = qrcode_service._normalize_channel(channel)
+        existing = db.scalar(
+            select(WechatQrcode).where(
+                WechatQrcode.account_id == account.id,
+                WechatQrcode.channel == scene,
+            )
+        )
+        if existing is not None:
+            raise WechatError(-1, "该渠道标识已存在，请换一个")
+        row = WechatQrcode(
+            account_id=account.id,
+            user_id=admin_user.id,
+            name=(name or scene).strip()[:64],
+            channel=scene,
+            scene_str=scene,
+            ticket="",
+            qr_url=manual_url,
+            action_type="album",
+            action_config={},
+            enabled=True,
+        )
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        return {
+            "id": row.id,
+            "name": row.name,
+            "channel": row.channel,
+            "accountId": row.account_id,
+            "qrUrl": row.qr_url,
+            "manual": True,
+        }
+    try:
+        row = qrcode_service.create_qrcode(
+            db,
+            account,
+            admin_user,
+            name=(name or channel).strip(),
+            channel=channel,
+        )
+    except WechatError:
+        db.rollback()
+        raise
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        raise WechatError(-1, f"创建渠道码失败：{exc}") from exc
+    return {
+        "id": row.id,
+        "name": row.name,
+        "channel": row.channel,
+        "accountId": row.account_id,
+        "qrUrl": row.qr_url,
+    }
+
+
+def admin_sq_update_qrcode(
+    db: Session,
+    session: dict[str, Any],
+    *,
+    qrcode_id: int,
+    name: Optional[str] = None,
+    enabled: Optional[bool] = None,
+    qr_url: Optional[str] = None,
+) -> dict[str, Any]:
+    account_ids = _sq_account_ids(db, session)
+    row = db.get(WechatQrcode, int(qrcode_id))
+    if row is None or row.account_id not in account_ids:
+        raise WechatError(-1, "渠道码不存在")
+    try:
+        qrcode_service.update_qrcode(db, row, name=name, enabled=enabled)
+    except WechatError:
+        db.rollback()
+        raise
+    if qr_url is not None:
+        row.qr_url = (qr_url or "").strip()
+        db.commit()
+    db.refresh(row)
+    return {
+        "id": row.id,
+        "name": row.name,
+        "channel": row.channel,
+        "enabled": bool(row.enabled),
+        "qrUrl": row.qr_url,
+    }

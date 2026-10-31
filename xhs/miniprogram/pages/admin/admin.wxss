@@ -57,13 +57,13 @@
 }
 
 .stat-grid {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16rpx;
 }
 
 .stat-card {
-  width: calc(50% - 8rpx);
+  width: auto;
   padding: 24rpx;
   box-sizing: border-box;
   border-radius: 18rpx;
@@ -527,4 +527,125 @@
   background: linear-gradient(135deg, #6d5cf6 0%, #3b82f6 52%, #22d3ee 100%);
   color: #ffffff;
   box-shadow: 0 8rpx 20rpx -10rpx rgba(83, 93, 240, 0.7);
+}
+
+
+.channel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin: 4rpx 0 14rpx;
+}
+
+.add-btn {
+  flex: 0 0 auto;
+  padding: 12rpx 26rpx;
+  border-radius: 999rpx;
+  font-size: 24rpx;
+  color: #ffffff;
+}
+
+.row-link {
+  color: var(--accent, #407bff);
+}
+
+.modal-field.align-top {
+  align-items: flex-start;
+}
+
+.modal-field.align-top .modal-label {
+  padding-top: 8rpx;
+}
+
+.modal-textarea {
+  flex: 1;
+  min-height: 56rpx;
+  width: auto;
+  font-size: 28rpx;
+  line-height: 1.5;
+  color: var(--ink, #0f1c33);
+}
+
+.profile-head {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  margin-top: 18rpx;
+}
+
+.profile-avatar {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 24rpx;
+  background: rgba(64, 123, 255, 0.12);
+}
+
+.profile-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.profile-uid {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: var(--ink, #0f1c33);
+}
+
+.profile-sub {
+  margin-top: 4rpx;
+  font-size: 23rpx;
+  color: var(--muted, #7c89a3);
+}
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12rpx;
+  margin-top: 20rpx;
+}
+
+.profile-cell {
+  padding: 18rpx 12rpx;
+  border-radius: 18rpx;
+  text-align: center;
+  background: rgba(64, 123, 255, 0.06);
+}
+
+.profile-value {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: var(--ink, #0f1c33);
+  word-break: break-all;
+}
+
+.profile-name {
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: var(--muted, #7c89a3);
+}
+
+.modal-card .modal-field switch {
+  transform: scale(0.85);
+  transform-origin: right center;
+}
+
+
+.channel-card {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+}
+
+.channel-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.channel-qr {
+  flex: 0 0 auto;
+  width: 108rpx;
+  height: 108rpx;
+  border-radius: 16rpx;
+  background: #ffffff;
 }

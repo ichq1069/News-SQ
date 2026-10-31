@@ -872,6 +872,24 @@ class AdminPointAdjustPayload(BaseModel):
     reason: str = Field(default="", max_length=64)
 
 
+class AdminUserUpdatePayload(BaseModel):
+    nickname: Optional[str] = Field(default=None, max_length=64)
+    is_reviewer: Optional[bool] = None
+
+
+class AdminQrcodeCreatePayload(BaseModel):
+    name: str = Field(default="", max_length=64)
+    channel: str = Field(min_length=1, max_length=64)
+    account_id: Optional[int] = None
+    qr_url: str = Field(default="", max_length=2048)
+
+
+class AdminQrcodeUpdatePayload(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=64)
+    enabled: Optional[bool] = None
+    qr_url: Optional[str] = Field(default=None, max_length=2048)
+
+
 @router.get("/admin/sq/overview")
 def admin_sq_overview(
     token: str = Depends(_mini_token), db: Session = Depends(get_db)
@@ -895,6 +913,80 @@ def admin_sq_users(
     try:
         return mini_service.admin_sq_users(
             db, session, page=page, limit=limit, keyword=keyword
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/admin/sq/users/{user_id}")
+def admin_sq_user_detail(
+    user_id: int,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_sq_user_detail(db, session, user_id=user_id)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.put("/admin/sq/users/{user_id}")
+def admin_sq_update_user(
+    user_id: int,
+    payload: AdminUserUpdatePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_sq_update_user(
+            db,
+            session,
+            user_id=user_id,
+            nickname=payload.nickname,
+            is_reviewer=payload.is_reviewer,
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/admin/sq/qrcodes")
+def admin_sq_create_qrcode(
+    payload: AdminQrcodeCreatePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_sq_create_qrcode(
+            db,
+            session,
+            name=payload.name,
+            channel=payload.channel,
+            account_id=payload.account_id,
+            qr_url=payload.qr_url,
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.put("/admin/sq/qrcodes/{qrcode_id}")
+def admin_sq_update_qrcode(
+    qrcode_id: int,
+    payload: AdminQrcodeUpdatePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_sq_update_qrcode(
+            db,
+            session,
+            qrcode_id=qrcode_id,
+            name=payload.name,
+            enabled=payload.enabled,
+            qr_url=payload.qr_url,
         )
     except WechatError as exc:
         raise _fail(exc)

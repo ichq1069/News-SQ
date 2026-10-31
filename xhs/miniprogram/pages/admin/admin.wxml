@@ -45,7 +45,7 @@
       <view wx:elif="{{usersError}}" class="hint error">{{usersError}}</view>
       <view wx:elif="{{!users.length}}" class="hint">暂无用户</view>
       <view wx:else class="row-list">
-        <view wx:for="{{users}}" wx:key="id" class="row-card">
+        <view wx:for="{{users}}" wx:key="id" class="row-card" hover-class="card-hover" data-id="{{item.id}}" bindtap="openUserDetail">
           <view class="row-top">
             <text class="row-title">{{item.uid}}</text>
             <text wx:if="{{item.reviewer}}" class="badge on">审核员</text>
@@ -54,27 +54,34 @@
           <view class="row-sub">积分 {{item.balance}} · 累计 {{item.total_earned}} · 登录 {{item.login_count}} 次</view>
           <view class="row-foot">
             <text>注册 {{item.created_text}}</text>
-            <text wx:if="{{item.login_text}}">最近 {{item.login_text}}</text>
+            <view class="row-action" data-id="{{item.id}}" catchtap="openUserDetail">查看档案</view>
           </view>
         </view>
       </view>
     </view>
 
     <view wx:if="{{tab === 'channels'}}">
-      <view class="list-meta" wx:if="{{channelsTotal}}">共 {{channelsTotal}} 个渠道码</view>
+      <view class="channel-head">
+        <view class="list-meta" wx:if="{{channelsTotal}}">共 {{channelsTotal}} 个渠道码</view>
+        <view class="add-btn gradient-primary" bindtap="openChannelCreate">+ 新增渠道</view>
+      </view>
       <view wx:if="{{channelsLoading && !channels.length}}" class="hint">加载中…</view>
       <view wx:elif="{{channelsError}}" class="hint error">{{channelsError}}</view>
       <view wx:elif="{{!channels.length}}" class="hint">暂无渠道码</view>
       <view wx:else class="row-list">
-        <view wx:for="{{channels}}" wx:key="id" class="row-card">
-          <view class="row-top">
-            <text class="row-code">{{item.channel}}</text>
-            <text class="badge {{item.enabled ? 'on' : ''}}">{{item.enabled ? '启用' : '停用'}}</text>
-          </view>
-          <view class="row-sub">{{item.name}} · {{item.account_name}}</view>
-          <view class="row-sub">扫码 {{item.scan_count}} · 关注 {{item.subscribe_count}} · 今日 {{item.today_scan}}</view>
-          <view class="row-foot">
-            <text>创建 {{item.created_text}}</text>
+        <view wx:for="{{channels}}" wx:key="id" class="row-card channel-card" hover-class="card-hover" data-id="{{item.id}}" bindtap="openChannelEdit">
+          <image wx:if="{{item.qr_url}}" class="channel-qr" src="{{item.qr_url}}" mode="aspectFit"></image>
+          <view class="channel-main">
+            <view class="row-top">
+              <text class="row-code">{{item.channel}}</text>
+              <text class="badge {{item.enabled ? 'on' : ''}}">{{item.enabled ? '启用' : '停用'}}</text>
+            </view>
+            <view class="row-sub">{{item.name}} · {{item.account_name}}</view>
+            <view class="row-sub">扫码 {{item.scan_count}} · 关注 {{item.subscribe_count}} · 今日 {{item.today_scan}}</view>
+            <view class="row-foot">
+              <text>创建 {{item.created_text}}</text>
+              <text class="row-link">编辑</text>
+            </view>
           </view>
         </view>
       </view>
@@ -156,13 +163,94 @@
         <text class="modal-label">变动值</text>
         <input class="modal-input" type="number" value="{{editDelta}}" placeholder="例如 10 或 -5" bindinput="onDeltaInput" />
       </view>
-      <view class="modal-field">
+      <view class="modal-field align-top">
         <text class="modal-label">原因</text>
-        <input class="modal-input" value="{{editReason}}" placeholder="可选" maxlength="32" bindinput="onReasonInput" />
+        <textarea class="modal-textarea" value="{{editReason}}" placeholder="可选，最多 32 字" maxlength="32" auto-height bindinput="onReasonInput" />
       </view>
       <view class="modal-actions">
         <view class="modal-btn" bindtap="closeAdjust">取消</view>
         <view class="modal-btn primary gradient-primary" bindtap="submitAdjust">{{saving ? '提交中…' : '确认调整'}}</view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{userOpen}}" class="modal-mask" bindtap="closeUserDetail">
+    <view class="modal-card glass-card" catchtap="noop">
+      <view class="modal-title">用户档案</view>
+      <view wx:if="{{userLoading}}" class="modal-sub">加载中…</view>
+      <block wx:else>
+        <view class="profile-head">
+          <image wx:if="{{userDetail.avatarUrl}}" class="profile-avatar" src="{{userDetail.avatarUrl}}" mode="aspectFill"></image>
+          <view class="profile-main">
+            <view class="profile-uid">{{userDetail.uid}}</view>
+            <view class="profile-sub">注册 {{userDetail.created_text}}</view>
+          </view>
+        </view>
+        <view class="profile-grid">
+          <view class="profile-cell">
+            <view class="profile-value">{{userDetail.balance}}</view>
+            <view class="profile-name">积分</view>
+          </view>
+          <view class="profile-cell">
+            <view class="profile-value">{{userDetail.total_earned}}</view>
+            <view class="profile-name">累计获得</view>
+          </view>
+          <view class="profile-cell">
+            <view class="profile-value">{{userDetail.login_count}}</view>
+            <view class="profile-name">登录次数</view>
+          </view>
+          <view class="profile-cell">
+            <view class="profile-value">{{userDetail.upload_count}}</view>
+            <view class="profile-name">上传图片</view>
+          </view>
+          <view class="profile-cell">
+            <view class="profile-value">{{userDetail.unlock_count}}</view>
+            <view class="profile-name">解锁次数</view>
+          </view>
+          <view class="profile-cell">
+            <view class="profile-value">{{userDetail.last_login_text || '-'}}</view>
+            <view class="profile-name">最近登录</view>
+          </view>
+        </view>
+        <view class="modal-field">
+          <text class="modal-label">昵称</text>
+          <input class="modal-input" value="{{userNickname}}" placeholder="未设置" maxlength="32" bindinput="onUserNickname" />
+        </view>
+        <view class="modal-field">
+          <text class="modal-label">审核员权限</text>
+          <switch checked="{{userReviewer}}" color="#407bff" bindchange="onUserReviewer" />
+        </view>
+        <view class="modal-actions">
+          <view class="modal-btn" bindtap="closeUserDetail">关闭</view>
+          <view class="modal-btn primary gradient-primary" bindtap="submitUser">{{userSaving ? '保存中…' : '保存'}}</view>
+        </view>
+      </block>
+    </view>
+  </view>
+
+  <view wx:if="{{channelOpen}}" class="modal-mask" bindtap="closeChannel">
+    <view class="modal-card glass-card" catchtap="noop">
+      <view class="modal-title">{{channelId ? '编辑渠道码' : '新增渠道码'}}</view>
+      <view class="modal-sub">{{channelId ? channelCode : '渠道标识创建后不可修改'}}</view>
+      <view class="modal-field">
+        <text class="modal-label">名称</text>
+        <input class="modal-input" value="{{channelName}}" placeholder="例如：抖音主页" maxlength="32" bindinput="onChannelName" />
+      </view>
+      <view wx:if="{{!channelId}}" class="modal-field">
+        <text class="modal-label">渠道标识</text>
+        <input class="modal-input" value="{{channelCode}}" placeholder="字母/数字/下划线/短横线" maxlength="64" bindinput="onChannelCode" />
+      </view>
+      <view class="modal-field">
+        <text class="modal-label">二维码图</text>
+        <input class="modal-input" value="{{channelQrUrl}}" placeholder="图片链接，留空自动生成" maxlength="1024" bindinput="onChannelQrUrl" />
+      </view>
+      <view wx:if="{{channelId}}" class="modal-field">
+        <text class="modal-label">启用状态</text>
+        <switch checked="{{channelEnabled}}" color="#407bff" bindchange="onChannelEnabled" />
+      </view>
+      <view class="modal-actions">
+        <view class="modal-btn" bindtap="closeChannel">取消</view>
+        <view class="modal-btn primary gradient-primary" bindtap="submitChannel">{{channelSaving ? '提交中…' : '保存'}}</view>
       </view>
     </view>
   </view>

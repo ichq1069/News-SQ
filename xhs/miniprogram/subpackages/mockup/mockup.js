@@ -46,6 +46,11 @@ Page({
     saving: false
   },
 
+  onLoad(options) {
+    const url = options && options.url ? decodeURIComponent(options.url) : ''
+    if (url) this.pendingWallpaper = url
+  },
+
   onReady() {
     this.setData({
       themeClass: theme.apply(theme.readMode()) === 'dark' ? 'theme-dark' : 'theme-light'
@@ -54,7 +59,36 @@ Page({
     if (stored) this.setData({ config: engine.mergeConfig(stored) })
     const firstWidget = (this.data.config.lock.widgets || [])[0]
     this.setData({ widgetText: (firstWidget && firstWidget.text) || '' })
-    this.initCanvas().then(() => this.ensureTemplate()).then(() => this.drawPreview())
+    this.initCanvas()
+      .then(() => this.ensureTemplate())
+      .then(() => {
+        this.drawPreview()
+        if (this.pendingWallpaper) {
+          const url = this.pendingWallpaper
+          this.pendingWallpaper = ''
+          this.applyWallpaper(url, '相册图片')
+        }
+      })
+  },
+
+  loadImageObject(src) {
+    return new Promise((resolve, reject) => {
+      const canvas = this.canvas
+      if (!canvas || typeof canvas.createImage !== 'function') {
+        reject(new Error('画布尚未就绪'))
+        return
+      }
+      const img = canvas.createImage()
+      img.onload = () => resolve(img)
+      img.onerror = () => reject(new Error('图片解码失败'))
+      img.src = src
+    })
+  },
+
+  applyWallpaper(src, label) {
+    return this.loadImageObject(src)
+      .then((img) => this.loadWallpaperInfo(img, label))
+      .catch(() => wx.showToast({ title: '图片加载失败', icon: 'none' }))
   },
 
   onShareAppMessage() {
@@ -84,15 +118,19 @@ Page({
 
   drawPreview() {
     if (!this.canvas || !this.ctx) return
-    engine.render(
-      this.ctx,
-      this.data.config,
-      { wallpaper: this.wallpaper || null, foreground: this.foreground || null, template: this.template || null },
-      { w: this.canvas.width, h: this.canvas.height },
-      undefined,
-      this.data.sampledColor || undefined
-    )
-    this.drawBrandCode(this.ctx, { w: this.canvas.width, h: this.canvas.height })
+    try {
+      engine.render(
+        this.ctx,
+        this.data.config,
+        { wallpaper: this.wallpaper || null, foreground: this.foreground || null, template: this.template || null },
+        { w: this.canvas.width, h: this.canvas.height },
+        undefined,
+        this.data.sampledColor || undefined
+      )
+      this.drawBrandCode(this.ctx, { w: this.canvas.width, h: this.canvas.height })
+    } catch (err) {
+      console.error('[mockup] render failed', err)
+    }
   },
 
   loadBrandCode() {
@@ -184,19 +222,13 @@ Page({
     }
     const tpl = engine.PHOTO_TEMPLATES[device]
     if (!tpl) return Promise.resolve()
-    return new Promise((resolve) => {
-      wx.getImageInfo({
-        src: tpl.image,
-        success: (info) => {
-          this.template = info
-          resolve()
-        },
-        fail: () => {
-          this.template = null
-          resolve()
-        }
+    return this.loadImageObject(tpl.image)
+      .then((img) => {
+        this.template = img
       })
-    })
+      .catch(() => {
+        this.template = null
+      })
   },
 
   updateLive(path, value) {
@@ -298,14 +330,18 @@ Page({
   },
 
   chooseWallpaper() {
-    this.pickImage((info) => this.loadWallpaperInfo(info, '本地图片'))
+    this.pickImage((src) => this.applyWallpaper(src, '本地图片'))
   },
 
   chooseForeground() {
-    this.pickImage((info) => {
-      this.foreground = info
-      this.setData({ foregroundLabel: '已选择' })
-      this.drawPreview()
+    this.pickImage((src) => {
+      this.loadImageObject(src)
+        .then((img) => {
+          this.foreground = img
+          this.setData({ foregroundLabel: '已选择' })
+          this.drawPreview()
+        })
+        .catch(() => wx.showToast({ title: '图片加载失败', icon: 'none' }))
     })
   },
 
@@ -317,11 +353,7 @@ Page({
 
   pickImage(onSuccess) {
     const finish = (tempFilePath) => {
-      wx.getImageInfo({
-        src: tempFilePath,
-        success: onSuccess,
-        fail: () => wx.showToast({ title: '图片加载失败', icon: 'none' })
-      })
+      if (tempFilePath) onSuccess(tempFilePath)
     }
     if (wx.chooseMedia) {
       wx.chooseMedia({
@@ -350,11 +382,7 @@ Page({
   },
 
   loadWallpaper(url, label) {
-    wx.getImageInfo({
-      src: url,
-      success: (info) => this.loadWallpaperInfo(info, label),
-      fail: () => wx.showToast({ title: '壁纸加载失败，检查域名白名单', icon: 'none' })
-    })
+    return this.applyWallpaper(url, label)
   },
 
   loadWallpaperInfo(info, label) {

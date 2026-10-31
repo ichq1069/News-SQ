@@ -45,7 +45,21 @@ Page({
     editing: null,
     editDelta: '',
     editReason: '',
-    saving: false
+    saving: false,
+    userOpen: false,
+    userLoading: false,
+    userSaving: false,
+    userId: 0,
+    userDetail: {},
+    userNickname: '',
+    userReviewer: false,
+    channelOpen: false,
+    channelSaving: false,
+    channelId: 0,
+    channelName: '',
+    channelCode: '',
+    channelQrUrl: '',
+    channelEnabled: true
   },
 
   noop() {},
@@ -187,6 +201,7 @@ Page({
           scan_count: Number(item.scanCount || 0),
           subscribe_count: Number(item.subscribeCount || 0),
           today_scan: Number(item.todayScan || 0),
+          qr_url: item.qrUrl || '',
           created_text: formatTime(item.createdAt)
         }))
         this.setData({
@@ -280,6 +295,187 @@ Page({
         this.setData({ saving: false })
         wx.showToast({ title: error.message || '调整失败', icon: 'none' })
       })
+  },
+
+  mapUserDetail(data) {
+    const user = (data && data.user) || {}
+    return {
+      id: Number(user.id || 0),
+      uid: user.uid || '-',
+      nickname: user.nickname || '',
+      avatarUrl: user.avatarUrl || '',
+      balance: Number(user.balance || 0),
+      total_earned: Number(user.totalEarned || 0),
+      login_count: Number(user.loginCount || 0),
+      upload_count: Number(user.uploadCount || 0),
+      unlock_count: Number(user.unlockCount || 0),
+      reviewer: !!user.isReviewer,
+      created_text: formatTime(user.createdAt),
+      last_login_text: formatTime(user.lastLoginAt)
+    }
+  },
+
+  openUserDetail(event) {
+    const id = Number(event.currentTarget.dataset.id)
+    if (!id) return
+    this.setData({
+      userOpen: true,
+      userLoading: true,
+      userId: id,
+      userDetail: {},
+      userNickname: '',
+      userReviewer: false,
+      userSaving: false
+    })
+    return request('/admin/sq/users/' + id)
+      .then((data) => {
+        const detail = this.mapUserDetail(data)
+        this.setData({
+          userLoading: false,
+          userDetail: detail,
+          userNickname: detail.nickname,
+          userReviewer: detail.reviewer
+        })
+      })
+      .catch((error) => {
+        this.setData({ userLoading: false })
+        wx.showToast({ title: error.message || '加载失败', icon: 'none' })
+      })
+  },
+
+  closeUserDetail() {
+    if (this.data.userSaving) return
+    this.setData({ userOpen: false })
+  },
+
+  onUserNickname(event) {
+    this.setData({ userNickname: this.readValue(event) })
+  },
+
+  onUserReviewer(event) {
+    this.setData({ userReviewer: !!(event.detail && event.detail.value) })
+  },
+
+  submitUser() {
+    const id = this.data.userId
+    if (!id || this.data.userSaving) return
+    this.setData({ userSaving: true })
+    return request('/admin/sq/users/' + id, {
+      method: 'PUT',
+      data: {
+        nickname: this.data.userNickname || '',
+        is_reviewer: this.data.userReviewer
+      }
+    })
+      .then((data) => {
+        const detail = this.mapUserDetail(data)
+        this.setData({
+          userSaving: false,
+          userOpen: false,
+          userDetail: detail,
+          userNickname: detail.nickname,
+          userReviewer: detail.reviewer
+        })
+        wx.showToast({ title: '已保存', icon: 'success' })
+        this.loadUsers(true)
+      })
+      .catch((error) => {
+        this.setData({ userSaving: false })
+        wx.showToast({ title: error.message || '保存失败', icon: 'none' })
+      })
+  },
+
+  openChannelCreate() {
+    this.setData({
+      channelOpen: true,
+      channelId: 0,
+      channelName: '',
+      channelCode: '',
+      channelQrUrl: '',
+      channelEnabled: true,
+      channelSaving: false
+    })
+  },
+
+  openChannelEdit(event) {
+    const id = Number(event.currentTarget.dataset.id)
+    const row = this.data.channels.find((item) => item.id === id)
+    if (!row) return
+    this.setData({
+      channelOpen: true,
+      channelId: row.id,
+      channelName: row.name,
+      channelCode: row.channel,
+      channelQrUrl: row.qr_url,
+      channelEnabled: row.enabled,
+      channelSaving: false
+    })
+  },
+
+  closeChannel() {
+    if (this.data.channelSaving) return
+    this.setData({ channelOpen: false })
+  },
+
+  onChannelName(event) {
+    this.setData({ channelName: this.readValue(event) })
+  },
+
+  onChannelCode(event) {
+    this.setData({ channelCode: this.readValue(event) })
+  },
+
+  onChannelQrUrl(event) {
+    this.setData({ channelQrUrl: this.readValue(event) })
+  },
+
+  onChannelEnabled(event) {
+    this.setData({ channelEnabled: !!(event.detail && event.detail.value) })
+  },
+
+  submitChannel() {
+    if (this.data.channelSaving) return
+    const name = (this.data.channelName || '').trim()
+    const channelId = this.data.channelId
+    if (!name) {
+      wx.showToast({ title: '请填写渠道名称', icon: 'none' })
+      return
+    }
+    this.setData({ channelSaving: true })
+    const done = (message) => {
+      wx.showToast({ title: message, icon: 'success' })
+      this.setData({ channelSaving: false, channelOpen: false })
+      this.loadChannels()
+      this.loadOverview()
+    }
+    const fail = (error) => {
+      this.setData({ channelSaving: false })
+      wx.showToast({ title: error.message || '保存失败', icon: 'none' })
+    }
+    if (channelId) {
+      return request('/admin/sq/qrcodes/' + channelId, {
+        method: 'PUT',
+        data: {
+          name,
+          enabled: this.data.channelEnabled,
+          qr_url: (this.data.channelQrUrl || '').trim()
+        }
+      }).then(() => done('已保存'), fail)
+    }
+    const code = (this.data.channelCode || '').trim()
+    if (!code) {
+      this.setData({ channelSaving: false })
+      wx.showToast({ title: '请填写渠道标识', icon: 'none' })
+      return Promise.resolve()
+    }
+    return request('/admin/sq/qrcodes', {
+      method: 'POST',
+      data: {
+        name,
+        channel: code,
+        qr_url: (this.data.channelQrUrl || '').trim()
+      }
+    }).then(() => done('已创建'), fail)
   },
 
   onLogsKeyword(event) {

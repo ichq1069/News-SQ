@@ -361,4 +361,29 @@
       </view>
     </view>
   </view>
+
+  <view wx:if="{{previewOpen}}" class="pv-mask" bindtap="closePreview">
+    <view class="pv-head" catchtap="noop">
+      <view class="pv-switch">
+        <view class="pv-tab {{previewMockup ? '' : 'on'}}" data-mockup="0" bindtap="setPreviewMode">原图</view>
+        <view class="pv-tab {{previewMockup ? 'on' : ''}}" data-mockup="1" bindtap="setPreviewMode">样机</view>
+      </view>
+      <view class="pv-close" catchtap="closePreview">×</view>
+    </view>
+    <view class="pv-body" catchtap="noop">
+      <view wx:if="{{previewMockup}}" class="pv-phone">
+        <view class="pv-phone-side"></view>
+        <view class="pv-phone-screen">
+          <image class="pv-phone-image" src="{{previewUrl}}" mode="aspectFill"></image>
+          <view class="pv-phone-notch"></view>
+          <view class="pv-phone-time">9:41</view>
+        </view>
+      </view>
+      <image wx:else class="pv-image" src="{{previewUrl}}" mode="aspectFit" show-menu-by-longpress></image>
+    </view>
+    <view class="pv-foot" catchtap="noop">
+      <view class="pv-hint">{{previewMockup ? '样机展示效果，可前往样机工坊导出' : '左右切换原图与样机预览'}}</view>
+      <view class="pv-btn" bindtap="previewToMockup">去样机工坊</view>
+    </view>
+  </view>
 </view>

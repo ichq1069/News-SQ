@@ -233,6 +233,10 @@ Page({
     cutoffLabel: '',
     canManage: false,
     manageMode: false,
+    previewOpen: false,
+    previewUrl: '',
+    previewList: [],
+    previewMockup: false,
     noteEdit: { open: false, title: '', text: '', imageIds: [], saving: false }
   },
 
@@ -537,8 +541,32 @@ Page({
     const url = event.currentTarget.dataset.url
     const urls = this.data.images.map((item) => item.url).filter(Boolean)
     if (!url || !urls.length) return
-    wx.previewImage({ current: url, urls })
+    this.openPreview(url, urls)
   },
+
+  openPreview(url, urls) {
+    if (!url) return
+    const list = urls && urls.length ? urls : [url]
+    this.setData({ previewOpen: true, previewUrl: url, previewList: list, previewMockup: false })
+  },
+
+  closePreview() {
+    this.setData({ previewOpen: false, previewMockup: false })
+  },
+
+  setPreviewMode(event) {
+    const mockup = String(event.currentTarget.dataset.mockup) === '1'
+    this.setData({ previewMockup: mockup })
+  },
+
+  previewToMockup() {
+    const url = this.data.previewUrl
+    if (!url) return
+    this.setData({ previewOpen: false, previewMockup: false })
+    wx.navigateTo({ url: '/subpackages/mockup/mockup?url=' + encodeURIComponent(url) })
+  },
+
+  noop() {},
 
   previewAt(event) {
     const index = Number(event.currentTarget.dataset.index || 0)
@@ -554,7 +582,7 @@ Page({
       return
     }
     const urls = list.filter((it) => it.media_type !== 'video').map((it) => it.url).filter(Boolean)
-    wx.previewImage({ current: item.url, urls: urls.length ? urls : [item.url] })
+    this.openPreview(item.url, urls.length ? urls : [item.url])
   },
 
   previewStreamItem(event) {
@@ -575,7 +603,7 @@ Page({
       return
     }
     const urls = list.filter((it) => it.media_type !== 'video').map((it) => it.url).filter(Boolean)
-    wx.previewImage({ current: item.url, urls: urls.length ? urls : [item.url] })
+    this.openPreview(item.url, urls.length ? urls : [item.url])
   },
 
   openFilm(event) {
@@ -634,7 +662,7 @@ Page({
       .filter((item) => item.media_type !== 'video')
       .map((item) => item.url)
       .filter(Boolean)
-    wx.previewImage({ current: url, urls: urls.length ? urls : [url] })
+    this.openPreview(url, urls.length ? urls : [url])
   },
 
   toggleFavorite() {
