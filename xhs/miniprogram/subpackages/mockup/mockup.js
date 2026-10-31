@@ -195,18 +195,16 @@ Page({
             filePath: path,
             data,
             success: () => {
-              wx.getImageInfo({
-                src: path,
-                success: (info) => {
-                  this.brandCode = info
+              this.loadImageSource(path, 430)
+                .then((img) => {
+                  this.brandCode = img
                   this.brandCodeTried = true
-                  resolve(info)
-                },
-                fail: () => {
+                  resolve(img)
+                })
+                .catch(() => {
                   this.brandCodeTried = true
                   resolve(null)
-                }
-              })
+                })
             },
             fail: () => {
               this.brandCodeTried = true
@@ -233,6 +231,7 @@ Page({
       return
     }
     const img = this.brandCode
+    if (!img || !img.width || !img.height) return
     const unit = Math.min(size.w, size.h)
     const box = Math.round(unit * 0.16)
     const pad = Math.round(box * 0.12)

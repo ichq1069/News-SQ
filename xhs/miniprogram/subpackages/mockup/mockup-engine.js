@@ -827,6 +827,13 @@ function drawBody(ctx, geo, dev) {
  * quad = [[x,y] x4] in destination pixel space (tl, tr, br, bl).
  */
 function drawWarped(ctx, src, quad, srcW, srcH) {
+  warpQuad(ctx, quad, srcW, srcH, (target) => {
+    target.drawImage(src, 0, 0, srcW, srcH);
+  });
+}
+
+/** Run drawContent in screen space (0..srcW, 0..srcH) mapped onto a quad. */
+function warpQuad(ctx, quad, srcW, srcH, drawContent) {
   const [tl, tr, br, bl] = quad;
   function tri(d0, d1, d2, s0, s1, s2) {
     const dx1 = d1[0] - d0[0];
@@ -853,7 +860,7 @@ function drawWarped(ctx, src, quad, srcW, srcH) {
     ctx.closePath();
     ctx.clip();
     ctx.setTransform(a, b, c, d, e, f);
-    ctx.drawImage(src, 0, 0, srcW, srcH);
+    drawContent(ctx);
     ctx.restore();
   }
   // split quad along tl-br diagonal
@@ -880,38 +887,37 @@ function renderPhoto(ctx, config, assets, size, deps, sampledColor, tpl) {
     ctx.fillRect(0, 0, size.w, size.h);
   }
 
-  // build screen content on an offscreen canvas at screen design resolution
   const sw = tpl.screenW;
   const sh = tpl.screenH;
-  const off = deps.createOffscreen(sw, sh);
-  const octx = off.getContext('2d');
-  octx.fillStyle = '#000000';
-  octx.fillRect(0, 0, sw, sh);
-  if (config.mode !== 'bare' || assets.wallpaper) {
-    drawFitted(octx, assets.wallpaper, 0, 0, sw, sh, {
-      fit: config.wallpaper.fit,
-      scale: config.wallpaper.scale,
-      offsetX: config.wallpaper.offsetX,
-      offsetY: config.wallpaper.offsetY
-    });
-  }
   const geo = { sx: 0, sy: 0, sw, sh, screenRadius: tpl.screenRadius };
-  if (config.mode === 'lock') {
-    drawLockContent(octx, geo, config, color, now);
-    if (config.lock.foreground && assets.foreground) {
-      drawFitted(octx, assets.foreground, 0, 0, sw, sh, { fit: 'cover' });
-    }
-  } else if (config.mode === 'home') {
-    drawHomeContent(octx, geo);
-  } else if (config.mode === 'chat') {
-    drawChatContent(octx, geo);
-  } else if (config.mode === 'redpacket') {
-    drawRedpacketContent(octx, geo);
-  }
-
-  // warp screen content onto the quad
   const quad = tpl.quad.map(p => [ox + p[0] * scale, oy + p[1] * scale]);
-  drawWarped(ctx, off, quad, sw, sh);
+
+  // Draw screen content directly under the quad transform so text stays sharp
+  // and is not lost when an offscreen bitmap is used as a drawImage source.
+  warpQuad(ctx, quad, sw, sh, (target) => {
+    target.fillStyle = '#000000';
+    target.fillRect(0, 0, sw, sh);
+    if (config.mode !== 'bare' || assets.wallpaper) {
+      drawFitted(target, assets.wallpaper, 0, 0, sw, sh, {
+        fit: config.wallpaper.fit,
+        scale: config.wallpaper.scale,
+        offsetX: config.wallpaper.offsetX,
+        offsetY: config.wallpaper.offsetY
+      });
+    }
+    if (config.mode === 'lock') {
+      drawLockContent(target, geo, config, color, now);
+      if (config.lock.foreground && assets.foreground) {
+        drawFitted(target, assets.foreground, 0, 0, sw, sh, { fit: 'cover' });
+      }
+    } else if (config.mode === 'home') {
+      drawHomeContent(target, geo);
+    } else if (config.mode === 'chat') {
+      drawChatContent(target, geo);
+    } else if (config.mode === 'redpacket') {
+      drawRedpacketContent(target, geo);
+    }
+  });
 }
 
 /**
