@@ -1,6 +1,14 @@
 {
   "navigationBarTitleText": "管理后台",
-  "navigationBarBackgroundColor": "#2C3E50",
-  "navigationBarTextStyle": "white",
-  "enablePullDownRefresh": true
+  "usingComponents": {
+    "van-grid": "@vant/weapp/grid/index",
+    "van-grid-item": "@vant/weapp/grid-item/index",
+    "van-search": "@vant/weapp/search/index",
+    "van-field": "@vant/weapp/field/index",
+    "van-button": "@vant/weapp/button/index",
+    "van-popup": "@vant/weapp/popup/index",
+    "van-empty": "@vant/weapp/empty/index",
+    "van-loading": "@vant/weapp/loading/index",
+    "van-tag": "@vant/weapp/tag/index"
+  }
 }

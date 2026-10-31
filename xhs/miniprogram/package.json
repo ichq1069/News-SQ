@@ -1,6 +1,6 @@
 {
   "name": "xhs-album-miniprogram",
-  "version": "2.8.19",
+  "version": "2.8.20",
   "private": true,
   "description": "公众号相册小程序端",
   "scripts": {
@@ -8,10 +8,13 @@
     "preview": "node scripts/preview.js"
   },
   "devDependencies": {
-    "miniprogram-ci": "^1.9.0",
-    "less": "3.13.1"
+    "less": "3.13.1",
+    "miniprogram-ci": "^1.9.0"
   },
   "overrides": {
     "less": "3.13.1"
+  },
+  "dependencies": {
+    "@vant/weapp": "^1.11.7"
   }
 }

@@ -329,3 +329,76 @@
   justify-content: flex-end;
   gap: 20rpx;
 }
+
+.state-box {
+  display: flex;
+  justify-content: center;
+  padding: 60rpx 0;
+}
+
+.stat-cell {
+  border-radius: 20rpx !important;
+  background: #ffffff !important;
+  box-shadow: 0 6rpx 18rpx rgba(15, 33, 55, 0.06);
+  margin-bottom: 12rpx;
+}
+
+.theme-dark .stat-cell {
+  background: #16253f !important;
+}
+
+.stat-cell .stat-value {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: #0f2137;
+  line-height: 1.2;
+}
+
+.theme-dark .stat-cell .stat-value {
+  color: #eaf2ff;
+}
+
+.stat-cell .stat-name {
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: #7b8ba3;
+}
+
+.footer {
+  display: flex;
+  justify-content: center;
+  padding: 24rpx 0 40rpx;
+}
+
+.adjust-card {
+  padding: 44rpx 32rpx 32rpx;
+}
+
+.adjust-title {
+  font-size: 34rpx;
+  font-weight: 700;
+  color: #0f2137;
+}
+
+.adjust-sub {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: #7b8ba3;
+}
+
+.adjust-field {
+  margin-top: 20rpx;
+  border-radius: 18rpx;
+  overflow: hidden;
+  background: #f4f6fa;
+}
+
+.theme-dark .adjust-field {
+  background: #1b2c4a;
+}
+
+.adjust-actions {
+  margin-top: 32rpx;
+  display: flex;
+  gap: 20rpx;
+}

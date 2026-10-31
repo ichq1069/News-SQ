@@ -128,8 +128,14 @@ Page({
       })
   },
 
+  readValue(event) {
+    const detail = event && event.detail
+    if (detail && typeof detail === 'object' && detail.value !== undefined) return detail.value
+    return detail === undefined || detail === null ? '' : detail
+  },
+
   onUsersKeyword(event) {
-    this.setData({ usersKeyword: event.detail.value })
+    this.setData({ usersKeyword: this.readValue(event) })
   },
 
   searchUsers() {
@@ -195,7 +201,7 @@ Page({
   },
 
   onPointsKeyword(event) {
-    this.setData({ pointsKeyword: event.detail.value })
+    this.setData({ pointsKeyword: this.readValue(event) })
   },
 
   searchPoints() {
@@ -244,11 +250,11 @@ Page({
   },
 
   onDeltaInput(event) {
-    this.setData({ editDelta: event.detail.value })
+    this.setData({ editDelta: this.readValue(event) })
   },
 
   onReasonInput(event) {
-    this.setData({ editReason: event.detail.value })
+    this.setData({ editReason: this.readValue(event) })
   },
 
   submitAdjust() {
@@ -277,7 +283,7 @@ Page({
   },
 
   onLogsKeyword(event) {
-    this.setData({ logsKeyword: event.detail.value })
+    this.setData({ logsKeyword: this.readValue(event) })
   },
 
   searchLogs() {
