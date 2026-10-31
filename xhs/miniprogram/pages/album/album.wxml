@@ -51,11 +51,14 @@
               hover-class="nav-hover"
             >{{favorite ? '已收藏' : '收藏'}}</view>
             <view class="hero-btn" bindtap="goMockup" hover-class="nav-hover">样机</view>
+          <view wx:if="{{canManage}}" class="hero-btn" bindtap="toggleManage" hover-class="nav-hover">{{manageMode ? '完成' : '管理'}}</view>
           <view class="hero-btn solid" bindtap="goUpload" hover-class="nav-hover">上传</view>
           </view>
         </view>
       </view>
     </view>
+
+    <view wx:if="{{manageMode}}" class="manage-tip">管理模式：点击图片可删除，删除后不可恢复</view>
 
     <view wx:if="{{tab !== 'notes'}}" class="view-bar">
       <view class="view-count">{{activeList.length}} 项</view>
@@ -207,7 +210,7 @@
         <view class="empty-hint">这个相册还没有共享内容</view>
       </view>
       <view wx:else class="timeline">
-        <view wx:for="{{noteEvents}}" wx:for-item="ev" wx:key="key" class="tl-item">
+        <view wx:for="{{noteEvents}}" wx:for-item="ev" wx:for-index="evIndex" wx:key="key" class="tl-item">
           <view class="tl-dot"></view>
           <view class="tl-card">
             <view class="tl-head">
@@ -216,6 +219,7 @@
               <text wx:if="{{ev.imageCount > 0}}" class="tl-time">张图片</text>
               <text wx:if="{{ev.videoCount > 0}}" class="tl-count">{{ev.videoCount}}</text>
               <text wx:if="{{ev.videoCount > 0}}" class="tl-time">部影片</text>
+              <text wx:if="{{canManage}}" class="tl-edit" data-index="{{evIndex}}" bindtap="openNoteEdit">{{ev.hasNote ? '编辑' : '写手记'}}</text>
             </view>
             <text wx:if="{{ev.hasNote}}" class="tl-note">{{ev.noteText}}</text>
             <view class="tl-thumbs">
@@ -246,6 +250,23 @@
 
     <view wx:if="{{loadingMore}}" class="footer">加载中</view>
     <view wx:elif="{{!hasMore}}" class="footer">已加载全部</view>
+
+    <view wx:if="{{noteEdit.open}}" class="note-mask" bindtap="closeNoteEdit">
+      <view class="note-dialog" catchtap="noop">
+        <view class="note-dialog-title">{{noteEdit.title}}</view>
+        <textarea
+          class="note-dialog-input"
+          value="{{noteEdit.text}}"
+          maxlength="2000"
+          placeholder="记录这次共享的故事…"
+          bindinput="onNoteInput"
+        />
+        <view class="note-dialog-actions">
+          <view class="note-dialog-btn" bindtap="closeNoteEdit">取消</view>
+          <view class="note-dialog-btn primary" bindtap="saveNoteEdit">{{noteEdit.saving ? '保存中' : '保存'}}</view>
+        </view>
+      </view>
+    </view>
   </block>
 
   <view class="album-tabs">

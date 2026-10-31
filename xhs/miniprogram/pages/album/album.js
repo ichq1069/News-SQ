@@ -230,7 +230,10 @@ Page({
     filmIndex: 0,
     filmTotal: 0,
     validUntil: '',
-    cutoffLabel: ''
+    cutoffLabel: '',
+    canManage: false,
+    manageMode: false,
+    noteEdit: { open: false, title: '', text: '', imageIds: [], saving: false }
   },
 
   onLoad(query) {
@@ -249,6 +252,12 @@ Page({
     })
     recordHistory({ bindingId, albumName })
     this.setData({ favorite: isFavorite(bindingId) })
+    getApp()
+      .whenReady()
+      .then((result) => {
+        this.setData({ canManage: !!(result && result.is_reviewer) })
+      })
+      .catch(() => {})
     const browserUrl = decodeURIComponent(query.browserUrl || '')
     const ready = this.load('photos', true)
     if (browserUrl) {
@@ -536,6 +545,10 @@ Page({
     const list = this.data.activeList || []
     const item = list[index]
     if (!item) return
+    if (this.data.manageMode) {
+      this.confirmDelete(item)
+      return
+    }
     if (item.media_type === 'video') {
       this.openFilm({ currentTarget: { dataset: { index } } })
       return
@@ -549,6 +562,10 @@ Page({
     const list = this.data.notes || []
     const item = list[index]
     if (!item || !item.url) return
+    if (this.data.manageMode) {
+      this.confirmDelete(item)
+      return
+    }
     if (item.media_type === 'video') {
       if (typeof wx.previewMedia === 'function') {
         wx.previewMedia({ current: 0, sources: [{ url: item.url, type: 'video' }] })
@@ -636,6 +653,98 @@ Page({
       return
     }
     wx.switchTab({ url: '/pages/index/index' })
+  },
+
+  toggleManage() {
+    if (!this.data.canManage) return
+    const next = !this.data.manageMode
+    this.setData({ manageMode: next })
+    if (next) wx.showToast({ title: '点击图片可删除', icon: 'none' })
+  },
+
+  confirmDelete(item) {
+    if (!item) return Promise.resolve()
+    const imageId = String(item.id || item.image_id || '')
+    if (!/^[0-9a-fA-F]{24}$/.test(imageId)) {
+      wx.showToast({ title: '本地直传图片请在审核页处理', icon: 'none' })
+      return Promise.resolve()
+    }
+    return new Promise((resolve) => {
+      wx.showModal({
+        title: '删除图片',
+        content: '删除后不可恢复，确认删除？',
+        success: (res) => {
+          if (!res.confirm) {
+            resolve()
+            return
+          }
+          request(`/admin/bindings/${this.data.bindingId}/images/${imageId}`, { method: 'DELETE' })
+            .then(() => {
+              wx.showToast({ title: '已删除', icon: 'none' })
+              this.load(this.data.tab, true)
+              resolve()
+            })
+            .catch((error) => {
+              wx.showToast({ title: (error && error.message) || '删除失败', icon: 'none' })
+              resolve()
+            })
+        },
+        fail: () => resolve()
+      })
+    })
+  },
+
+  openNoteEdit(event) {
+    const index = Number(event.currentTarget.dataset.index || 0)
+    const events = this.data.noteEvents || []
+    const ev = events[index]
+    if (!ev) return
+    const imageIds = (ev.items || [])
+      .map((it) => String(it.id || it.image_id || ''))
+      .filter((id) => /^[0-9a-fA-F]{24}$/.test(id))
+    this.setData({
+      noteEdit: {
+        open: true,
+        title: ev.hasNote ? '编辑手记' : '写手记',
+        text: ev.noteText || '',
+        imageIds,
+        saving: false
+      }
+    })
+  },
+
+  onNoteInput(event) {
+    this.setData({ 'noteEdit.text': event.detail.value })
+  },
+
+  closeNoteEdit() {
+    if (this.data.noteEdit.saving) return
+    this.setData({ 'noteEdit.open': false })
+  },
+
+  noop() {},
+
+  saveNoteEdit() {
+    const edit = this.data.noteEdit
+    if (!edit.open || edit.saving) return
+    if (!edit.imageIds.length) {
+      wx.showToast({ title: '该事件暂不支持编辑手记', icon: 'none' })
+      return
+    }
+    this.setData({ 'noteEdit.saving': true })
+    request(`/admin/bindings/${this.data.bindingId}/notes/merge`, {
+      method: 'POST',
+      data: { image_ids: edit.imageIds, text: edit.text }
+    })
+      .then(() => {
+        wx.showToast({ title: '已保存', icon: 'success' })
+        this.setData({ 'noteEdit.open': false })
+        this.load('notes', true)
+      })
+      .catch((error) => {
+        wx.showToast({ title: (error && error.message) || '保存失败', icon: 'none' })
+      })
+      .then(() => this.setData({ 'noteEdit.saving': false }))
   },
 
   goUpload() {

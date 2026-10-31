@@ -1134,6 +1134,7 @@ def status(db: Session, session: dict[str, Any]) -> dict[str, Any]:
         "review_template_id": notification_templates.get("review") or "",
         "subscribe_consents": notify_service.mini_consents_for_session(db, session),
         "profile": _profile_payload(db, user),
+        "is_reviewer": bool(user and user.is_reviewer),
         "albums": list_albums(db, session),
     }
 
