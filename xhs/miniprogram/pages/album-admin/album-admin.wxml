@@ -1,0 +1,138 @@
+<view class="admin-page {{themeClass}}">
+  <block wx:if="{{mode === 'list'}}">
+    <view class="page-head">
+      <view class="page-title">相册管理</view>
+      <view class="head-meta">共 {{items.length}} 个绑定</view>
+    </view>
+
+    <view class="search-row">
+      <input
+        class="search-input"
+        value="{{keyword}}"
+        placeholder="搜索相册名称或 ID"
+        confirm-type="search"
+        bindinput="onKeywordInput"
+        bindconfirm="onKeywordConfirm"
+      />
+      <text wx:if="{{keyword}}" class="search-clear" bindtap="clearKeyword">×</text>
+    </view>
+
+    <view wx:if="{{loading}}" class="hint">加载中</view>
+    <view wx:elif="{{error}}" class="hint error">{{error}}</view>
+    <view wx:elif="{{!items.length}}" class="hint">暂无相册绑定</view>
+    <view wx:else class="binding-list">
+      <view
+        wx:for="{{items}}"
+        wx:key="id"
+        class="binding-card"
+        hover-class="card-hover"
+        data-id="{{item.id}}"
+        bindtap="openDetail"
+      >
+        <view class="binding-top">
+          <text class="binding-name">{{item.album_name || item.album_id}}</text>
+          <text class="binding-tag {{item.enabled ? 'on' : 'off'}}">{{item.enabled ? '启用' : '停用'}}</text>
+        </view>
+        <view class="binding-meta">{{item.dateLabel}} · {{item.linkLabel}}</view>
+        <view class="binding-id">{{item.album_id}}</view>
+      </view>
+    </view>
+  </block>
+
+  <block wx:else>
+    <view class="detail-head">
+      <view class="back" bindtap="backToList">返回</view>
+      <view class="detail-title">相册设置</view>
+    </view>
+
+    <view wx:if="{{loading && !detail}}" class="hint">加载中</view>
+    <view wx:elif="{{error}}" class="hint error">{{error}}</view>
+    <block wx:elif="{{detail}}">
+      <view class="album-card">
+        <image wx:if="{{detail.cover_url}}" class="album-cover" src="{{detail.cover_url}}" mode="aspectFill" />
+        <view wx:else class="album-cover album-cover-empty">无封面</view>
+        <view class="album-main">
+          <view class="album-name">{{detail.album_name}}</view>
+          <view class="album-meta">{{detail.image_count}} 张图片</view>
+          <view class="album-id">{{detail.album_id}}</view>
+        </view>
+      </view>
+
+      <view class="section">
+        <view class="section-title">分享设置</view>
+
+        <view class="row">
+          <view class="row-label">启用绑定</view>
+          <switch checked="{{form.enabled}}" data-field="enabled" bindchange="onSwitch" color="#1878f3" />
+        </view>
+        <view class="row">
+          <view class="row-label">日期模式</view>
+          <picker mode="selector" range="{{dateModeLabels}}" value="{{dateModeIndex}}" bindchange="onDateModeChange">
+            <view class="picker-value">{{dateModeLabel}}</view>
+          </picker>
+        </view>
+        <view class="row">
+          <view class="row-label">地址模式</view>
+          <view class="row-value">{{linkModeLabel}}</view>
+        </view>
+        <view class="row">
+          <view class="row-label">解锁后打开</view>
+          <picker mode="selector" range="{{unlockLabels}}" value="{{unlockIndex}}" bindchange="onUnlockChange">
+            <view class="picker-value">{{unlockLabel}}</view>
+          </picker>
+        </view>
+        <view class="row">
+          <view class="row-label">微信内直接打开</view>
+          <switch checked="{{form.inWechatBrowsing}}" data-field="inWechatBrowsing" bindchange="onSwitch" color="#1878f3" />
+        </view>
+        <view class="row">
+          <view class="row-label">支持搜索</view>
+          <switch checked="{{form.searchable}}" data-field="searchable" bindchange="onSwitch" color="#1878f3" />
+        </view>
+        <view class="row">
+          <view class="row-label">搜索页显示</view>
+          <switch checked="{{form.searchVisible}}" data-field="searchVisible" bindchange="onSwitch" color="#1878f3" />
+        </view>
+        <view class="field">
+          <view class="field-label">关键词</view>
+          <input class="field-input" value="{{form.keyword}}" data-field="keyword" bindinput="onFormInput" placeholder="公众号关键词" />
+        </view>
+      </view>
+
+      <view class="section">
+        <view class="section-title">相册内容</view>
+
+        <view class="field">
+          <view class="field-label">相册名称</view>
+          <input class="field-input" value="{{form.albumName}}" data-field="albumName" bindinput="onFormInput" placeholder="相册名称" />
+        </view>
+        <view class="row">
+          <view class="row-label">访问权限</view>
+          <picker mode="selector" range="{{permissionLabels}}" value="{{permissionIndex}}" bindchange="onPermissionChange">
+            <view class="picker-value">{{permissionLabel}}</view>
+          </picker>
+        </view>
+        <view wx:if="{{form.permission === 'restricted'}}" class="field">
+          <view class="field-label">访问密码</view>
+          <input class="field-input" password value="{{form.accessPassword}}" data-field="accessPassword" bindinput="onFormInput" placeholder="留空表示不修改" />
+        </view>
+        <view class="row">
+          <view class="row-label">允许游客上传</view>
+          <switch checked="{{form.allowTouristUpload}}" data-field="allowTouristUpload" bindchange="onSwitch" color="#1878f3" />
+        </view>
+        <view class="field">
+          <view class="field-label">域名后缀</view>
+          <input class="field-input" value="{{form.domainSlug}}" data-field="domainSlug" bindinput="onFormInput" placeholder="如 pic（可留空）" />
+        </view>
+      </view>
+
+      <view class="share-card" bindtap="copyShareUrl">
+        <view class="share-label">相册分享地址</view>
+        <view class="share-url">{{detail.share_url}}</view>
+        <view class="share-copy">点击复制</view>
+      </view>
+
+      <button class="save-btn" disabled="{{saving}}" bindtap="save">{{saving ? '保存中' : '保存设置'}}</button>
+    </block>
+  </block>
+</view>

@@ -11,6 +11,7 @@
     "pages/favorites/favorites",
     "pages/upload/upload",
     "pages/review/review",
+    "pages/album-admin/album-admin",
     "pages/album/album",
     "pages/search/search",
     "pages/about/about",
@@ -26,7 +27,9 @@
     {
       "root": "subpackages/mockup",
       "name": "mockup",
-      "pages": ["mockup"]
+      "pages": [
+        "mockup"
+      ]
     }
   ],
   "window": {

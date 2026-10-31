@@ -93,6 +93,7 @@ Page({
     diyComponents: [],
     diyPageVersion: 0,
     sections: {},
+    isReviewer: false,
     appVersion: version || ''
   },
 
@@ -530,6 +531,7 @@ Page({
           unlockedCount: albums.filter((item) => item.unlocked).length,
           searchableCount: albums.filter((item) => item.searchable !== false).length,
           unionidBound: Boolean(data.unionid_bound),
+          isReviewer: Boolean(data.is_reviewer),
           templates: notifyTemplate ? [notifyTemplate] : [],
           notifyLabel: notifyLabelFor(data),
           loading: false
@@ -738,6 +740,10 @@ Page({
 
   goReview() {
     wx.navigateTo({ url: '/pages/review/review' })
+  },
+
+  goAlbumAdmin() {
+    wx.navigateTo({ url: '/pages/album-admin/album-admin' })
   },
 
   goSearch() {

@@ -5,7 +5,7 @@ import binascii
 import hmac
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
@@ -73,6 +73,37 @@ class BatchReviewPayload(BaseModel):
     items: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
     action: str = Field(pattern="^(approve|reject)$")
     reason: str = Field(default="", max_length=200)
+
+
+class AdminBindingUpdatePayload(BaseModel):
+    album_name: Optional[str] = Field(default=None, max_length=128)
+    keyword: Optional[str] = Field(default=None, max_length=64)
+    match_type: Optional[str] = Field(default=None, pattern="^(exact|contains)$")
+    priority: Optional[int] = None
+    link_mode: Optional[str] = Field(default=None, max_length=32)
+    date_mode: Optional[str] = Field(default=None, max_length=32)
+    enabled: Optional[bool] = None
+    searchable: Optional[bool] = None
+    search_visible: Optional[bool] = None
+    in_wechat_browsing: Optional[bool] = None
+    unlock_open_mode: Optional[str] = Field(default=None, pattern="^(miniapp|browser)$")
+    account_scope: Optional[str] = Field(default=None, pattern="^(single|all)$")
+    group_ids: Optional[list[int]] = None
+    entry_scenes: Optional[str] = Field(default=None, max_length=255)
+
+
+class AdminAlbumUpdatePayload(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=128)
+    permission: Optional[str] = Field(default=None, pattern="^(public|private|restricted)$")
+    access_password: Optional[str] = Field(default=None, max_length=64)
+    cover_image: Optional[str] = Field(default=None, max_length=32)
+    allow_tourist_upload: Optional[bool] = None
+    domain_slug: Optional[str] = Field(default=None, max_length=32)
+
+
+class AdminNoteMergePayload(BaseModel):
+    image_ids: list[str] = Field(default_factory=list, max_length=200)
+    text: str = Field(default="", max_length=2000)
 
 
 class ProfilePayload(BaseModel):
@@ -678,6 +709,95 @@ def admin_review_batch(
         )
     except WechatError as exc:
         raise _fail(exc)
+
+
+@router.get("/admin/bindings")
+def admin_bindings(
+    keyword: str = Query(default="", max_length=64),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_bindings(db, session, keyword=keyword)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/admin/bindings/{binding_id}")
+def admin_binding_detail(
+    binding_id: int,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_binding_detail(db, session, binding_id)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.put("/admin/bindings/{binding_id}")
+def admin_binding_update(
+    binding_id: int,
+    payload: AdminBindingUpdatePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_binding_update(
+            db, session, binding_id, payload.model_dump(exclude_unset=True)
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.put("/admin/bindings/{binding_id}/album")
+def admin_album_update(
+    binding_id: int,
+    payload: AdminAlbumUpdatePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_album_update(
+            db, session, binding_id, payload.model_dump(exclude_unset=True)
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/admin/bindings/{binding_id}/notes/merge")
+def admin_note_merge(
+    binding_id: int,
+    payload: AdminNoteMergePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_album_note_merge(
+            db, session, binding_id, image_ids=payload.image_ids, text=payload.text
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.delete("/admin/bindings/{binding_id}/images/{image_id}")
+def admin_delete_image(
+    binding_id: int,
+    image_id: str,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_album_delete_image(db, session, binding_id, image_id)
+    except WechatError as exc:
+        raise _fail(exc)
+
 
 
 @router.post("/admin/reviews/{album_id}/{image_id}")

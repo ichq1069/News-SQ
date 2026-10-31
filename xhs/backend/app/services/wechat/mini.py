@@ -388,6 +388,7 @@ def login(
         "review_template_id": notification_templates.get("review") or "",
         "subscribe_consents": notify_service.mini_consents_for_session(db, session),
         "profile": _profile_payload(db, user),
+        "is_reviewer": bool(user and user.is_reviewer),
         "albums": list_albums(db, session),
     }
 
@@ -1725,3 +1726,275 @@ def admin_review_upload(
                 mini_growth.add_points(db, record.mini_user_id, awarded, "上传通过奖励")
         db.commit()
     return {"ok": True, "action": action, "result": result if isinstance(result, dict) else {}}
+
+
+# ---------------------------------------------------------------------------
+# 小程序管理后台：相册共享设置与属主管理
+# ---------------------------------------------------------------------------
+
+_ALBUM_OBJECT_ID = re.compile(r"^[0-9a-fA-F]{24}$")
+
+
+def _admin_binding(
+    db: Session, session: dict[str, Any], binding_id: int
+) -> WechatAlbumBinding:
+    admin_guard(db, session)
+    binding = db.get(WechatAlbumBinding, binding_id)
+    if binding is None:
+        raise WechatError(-1, "相册绑定不存在")
+    return binding
+
+
+def _binding_admin_item(binding: WechatAlbumBinding) -> dict[str, Any]:
+    return {
+        "id": binding.id,
+        "account_id": binding.account_id,
+        "album_id": binding.album_id,
+        "album_name": binding.album_name,
+        "keyword": binding.keyword,
+        "match_type": binding.match_type,
+        "priority": binding.priority,
+        "link_mode": binding.link_mode,
+        "date_mode": binding.date_mode,
+        "enabled": bool(binding.enabled),
+        "searchable": bool(binding.searchable),
+        "search_visible": bool(binding.search_visible),
+        "in_wechat_browsing": bool(binding.in_wechat_browsing),
+        "unlock_open_mode": binding.unlock_open_mode or "miniapp",
+        "account_scope": binding.account_scope or "single",
+        "group_ids": list(binding.group_ids or []),
+        "entry_scenes": binding.entry_scenes or "",
+        "share_url": link_service.album_base(binding),
+    }
+
+
+def _stb_album_info(binding: WechatAlbumBinding) -> dict[str, Any]:
+    from backend.app.api.stb_admin import _call
+
+    try:
+        data = _call(
+            "POST",
+            "/api/admin/albums",
+            json={"page": 1, "limit": 100, "name": binding.album_name or ""},
+        )
+    except Exception:  # noqa: BLE001
+        return {}
+    albums = data.get("albums") if isinstance(data, dict) else []
+    match: Optional[dict[str, Any]] = None
+    for album in albums or []:
+        if isinstance(album, dict) and str(album.get("_id") or "") == binding.album_id:
+            match = album
+            break
+    if not isinstance(match, dict):
+        return {}
+    cover = match.get("coverImage") if isinstance(match.get("coverImage"), dict) else {}
+    fallback = match.get("coverFallback") if isinstance(match.get("coverFallback"), dict) else {}
+    cover_src = (cover or {}).get("thumb") or (cover or {}).get("url") or (fallback or {}).get("thumb") or (fallback or {}).get("url") or ""
+    return {
+        "name": str(match.get("name") or ""),
+        "permission": str(match.get("permission") or "public"),
+        "allow_tourist_upload": bool(match.get("allowTouristUpload")),
+        "domain_slug": str(match.get("domainSlug") or ""),
+        "cover_url": _absolute_asset(cover_src),
+        "image_count": int(match.get("imageCount") or 0),
+    }
+
+
+def admin_bindings(
+    db: Session, session: dict[str, Any], *, keyword: str = ""
+) -> dict[str, Any]:
+    admin_guard(db, session)
+    statement = select(WechatAlbumBinding).order_by(
+        WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id.desc()
+    )
+    kw = (keyword or "").strip()
+    if kw:
+        like = f"%{kw}%"
+        statement = statement.where(
+            or_(
+                WechatAlbumBinding.album_name.like(like),
+                WechatAlbumBinding.album_id.like(like),
+                WechatAlbumBinding.keyword.like(like),
+            )
+        )
+    rows = db.scalars(statement.limit(200)).all()
+    return {"items": [_binding_admin_item(row) for row in rows]}
+
+
+def admin_binding_detail(
+    db: Session, session: dict[str, Any], binding_id: int
+) -> dict[str, Any]:
+    binding = _admin_binding(db, session, binding_id)
+    item = _binding_admin_item(binding)
+    item["album"] = _stb_album_info(binding)
+    return item
+
+
+def admin_binding_update(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    binding = _admin_binding(db, session, binding_id)
+    data = dict(payload or {})
+    if data.get("album_name") is not None:
+        binding.album_name = str(data["album_name"]).strip()[:128]
+    if data.get("keyword") is not None:
+        binding.keyword = str(data["keyword"]).strip()[:64]
+    if data.get("match_type") in ("exact", "contains"):
+        binding.match_type = data["match_type"]
+    if data.get("priority") is not None:
+        try:
+            binding.priority = int(data["priority"])
+        except (TypeError, ValueError):
+            pass
+    for field in ("enabled", "searchable", "search_visible", "in_wechat_browsing"):
+        if data.get(field) is not None:
+            setattr(binding, field, bool(data[field]))
+    if data.get("unlock_open_mode") in ("miniapp", "browser"):
+        binding.unlock_open_mode = data["unlock_open_mode"]
+    if data.get("account_scope") in ("single", "all"):
+        binding.account_scope = data["account_scope"]
+    if data.get("group_ids") is not None:
+        values = []
+        for raw in data.get("group_ids") or []:
+            try:
+                value = int(raw)
+            except (TypeError, ValueError):
+                continue
+            if value > 0:
+                values.append(value)
+        binding.group_ids = sorted(set(values))
+    if data.get("entry_scenes") is not None:
+        try:
+            binding.entry_scenes = album_scenes.normalize_scenes(data["entry_scenes"])
+        except ValueError as exc:
+            raise WechatError(-1, str(exc)) from exc
+    link_mode = str(data.get("link_mode") or binding.link_mode)
+    date_mode = str(data.get("date_mode") or binding.date_mode)
+    try:
+        link_service.validate_modes(link_mode, date_mode)
+    except ValueError as exc:
+        raise WechatError(-1, str(exc)) from exc
+    binding.link_mode = link_mode
+    binding.date_mode = date_mode
+    db.commit()
+    db.refresh(binding)
+    return admin_binding_detail(db, session, binding_id)
+
+
+def admin_album_update(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    from backend.app.api.stb_admin import _call
+
+    binding = _admin_binding(db, session, binding_id)
+    data = dict(payload or {})
+    body: dict[str, Any] = {}
+    if data.get("name") is not None:
+        name = str(data["name"]).strip()
+        if not name:
+            raise WechatError(-1, "相册名称不能为空")
+        body["name"] = name[:128]
+    if data.get("permission") in ("public", "private", "restricted"):
+        body["permission"] = data["permission"]
+    if data.get("access_password") is not None:
+        body["accessPassword"] = str(data["access_password"]).strip() or None
+    if data.get("cover_image") is not None:
+        body["coverImage"] = str(data["cover_image"]).strip() or None
+    if data.get("allow_tourist_upload") is not None:
+        body["allowTouristUpload"] = bool(data["allow_tourist_upload"])
+    if data.get("domain_slug") is not None:
+        body["domainSlug"] = str(data["domain_slug"]).strip()
+    if not body:
+        raise WechatError(-1, "没有需要更新的设置")
+    try:
+        _call("PUT", f"/api/admin/albums/{binding.album_id}", json=body)
+    except Exception as exc:  # noqa: BLE001
+        raise WechatError(-1, f"保存相册设置失败: {exc}") from exc
+    if body.get("name"):
+        binding.album_name = body["name"]
+        db.commit()
+    return {"album": _stb_album_info(binding)}
+
+
+def _album_image_ids(binding: WechatAlbumBinding, *, pages: int = 3) -> set[str]:
+    from backend.app.api.stb_admin import _call
+
+    found: set[str] = set()
+    for page in range(1, max(1, pages) + 1):
+        try:
+            data = _call(
+                "POST",
+                "/api/admin/images",
+                json={"page": page, "limit": 100, "albumId": binding.album_id},
+            )
+        except Exception:  # noqa: BLE001
+            break
+        images = data.get("images") if isinstance(data, dict) else []
+        if not images:
+            break
+        for image in images:
+            if isinstance(image, dict) and image.get("_id"):
+                found.add(str(image["_id"]))
+        total = int(data.get("total") or 0) if isinstance(data, dict) else 0
+        if page * 100 >= total:
+            break
+    return found
+
+
+def admin_album_note_merge(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    *,
+    image_ids: list[str],
+    text: str,
+) -> dict[str, Any]:
+    from backend.app.api.stb_admin import _call
+
+    binding = _admin_binding(db, session, binding_id)
+    merged = str(text or "").strip()
+    if len(merged) > 2000:
+        raise WechatError(-1, "手记不能超过 2000 个字符")
+    allowed = _album_image_ids(binding)
+    ids: list[str] = []
+    for raw in image_ids or []:
+        value = str(raw or "").strip()
+        if not _ALBUM_OBJECT_ID.match(value):
+            continue
+        if value in allowed and value not in ids:
+            ids.append(value)
+    if not ids:
+        raise WechatError(-1, "该事件暂不支持编辑手记")
+    replica = ids[0]
+    for image_id in ids:
+        _call(
+            "PATCH",
+            f"/api/admin/images/{image_id}",
+            json={"remarks": merged if image_id == replica else ""},
+        )
+    return {
+        "remarks": merged,
+        "replica_image_id": replica,
+        "updated": len(ids),
+    }
+
+
+def admin_album_delete_image(
+    db: Session, session: dict[str, Any], binding_id: int, image_id: str
+) -> dict[str, Any]:
+    from backend.app.api.stb_admin import _call
+
+    binding = _admin_binding(db, session, binding_id)
+    target = str(image_id or "").strip()
+    if not _ALBUM_OBJECT_ID.match(target):
+        raise WechatError(-1, "本地直传图片请在审核页处理")
+    if target not in _album_image_ids(binding):
+        raise WechatError(-1, "图片不属于该相册")
+    _call("DELETE", f"/api/admin/images/{target}")
+    return {"ok": True, "image_id": target}
