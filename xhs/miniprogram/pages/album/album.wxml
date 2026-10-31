@@ -58,93 +58,134 @@
     </view>
 
     <view wx:if="{{tab !== 'notes'}}" class="view-bar">
-      <view class="view-count">{{tab === 'photos' ? totals.photos : totals.videos}} 项</view>
-      <view class="mode-switch">
-        <view
-          class="mode-btn {{mode === 'grid' ? 'on' : ''}}"
-          data-mode="grid"
-          bindtap="setMode"
-          hover-class="nav-hover"
-        >
-          <view class="mode-icon grid"></view>
-          <text>网格</text>
-        </view>
-        <view
-          class="mode-btn {{mode === 'waterfall' ? 'on' : ''}}"
-          data-mode="waterfall"
-          bindtap="setMode"
-          hover-class="nav-hover"
-        >
-          <view class="mode-icon waterfall"></view>
-          <text>瀑布流</text>
-        </view>
+      <view class="view-count">{{activeList.length}} 项</view>
+      <view class="filter-entry" bindtap="openFilter" hover-class="nav-hover">
+        <view class="filter-icon"></view>
+        <text>筛选</text>
       </view>
     </view>
 
-    <block wx:if="{{tab === 'photos'}}">
-      <view wx:if="{{images.length === 0}}" class="empty">
-        <view class="empty-title">相册暂无照片</view>
-        <view class="empty-hint">换个标签看看，或稍后再来</view>
+    <block wx:if="{{tab !== 'notes'}}">
+      <view wx:if="{{activeList.length === 0}}" class="empty">
+        <view class="empty-title">{{tab === 'videos' ? '相册暂无视频' : '相册暂无照片'}}</view>
+        <view class="empty-hint">{{tab === 'videos' ? '照片标签里还有内容' : '换个标签看看，或稍后再来'}}</view>
       </view>
-      <view wx:elif="{{mode === 'waterfall'}}" class="waterfall">
-        <view wx:for="{{columns}}" wx:for-item="column" wx:for-index="colIndex" wx:key="colIndex" class="wf-col">
-          <view
-            wx:for="{{column}}"
-            wx:key="id"
-            class="wf-cell"
-            style="height: {{item.wf_height ? item.wf_height + 'rpx' : 'auto'}}"
-            hover-class="cell-hover"
-            hover-stay-time="70"
-            data-url="{{item.url}}"
-            bindtap="preview"
-          >
-            <image
-              class="wf-img {{item.wf_height ? '' : 'wf-img-auto'}}"
-              src="{{item.thumb || item.url}}"
-              mode="{{item.wf_height ? 'aspectFill' : 'widthFix'}}"
-              lazy-load
-            />
+
+      <block wx:elif="{{mode === 'date'}}">
+        <view wx:for="{{viewGroups}}" wx:for-item="group" wx:key="key" class="day-group">
+          <view class="day-label">{{group.label}}</view>
+          <view class="grid">
+            <view
+              wx:for="{{group.items}}"
+              wx:for-item="cell"
+              wx:key="id"
+              class="cell"
+              hover-class="cell-hover"
+              hover-stay-time="70"
+              data-index="{{cell.index}}"
+              bindtap="previewAt"
+            >
+              <image wx:if="{{cell.media_type !== 'video'}}" class="cell-img" src="{{cell.thumb || cell.url}}" mode="aspectFill" lazy-load />
+              <video
+                wx:else
+                class="cell-img cell-video"
+                src="{{cell.url}}"
+                poster="{{cell.thumb}}"
+                object-fit="cover"
+                controls="{{false}}"
+                show-center-play-btn="{{false}}"
+                show-fullscreen-btn="{{false}}"
+                show-play-btn="{{false}}"
+                enable-progress-gesture="{{false}}"
+                lazy-load
+              ></video>
+              <view wx:if="{{cell.media_type === 'video'}}" class="cell-play"><view class="cell-play-icon"></view></view>
+              <view wx:if="{{cell.media_type === 'video' && cell.duration_text}}" class="cell-duration">{{cell.duration_text}}</view>
+            </view>
           </view>
         </view>
-      </view>
-      <view wx:else class="grid">
+      </block>
+
+      <block wx:elif="{{mode === 'large'}}">
         <view
-          wx:for="{{images}}"
+          wx:for="{{activeList}}"
           wx:key="id"
-          class="cell"
+          class="large-cell"
           hover-class="cell-hover"
           hover-stay-time="70"
-          data-url="{{item.url}}"
-          bindtap="preview"
+          data-index="{{index}}"
+          bindtap="previewAt"
         >
-          <image class="cell-img" src="{{item.thumb || item.url}}" mode="aspectFill" lazy-load />
+          <image wx:if="{{item.media_type !== 'video'}}" class="large-img" src="{{item.url}}" mode="widthFix" lazy-load />
+          <video
+            wx:else
+            class="large-img large-video"
+            src="{{item.url}}"
+            poster="{{item.thumb}}"
+            object-fit="contain"
+            controls
+            show-center-play-btn
+            show-fullscreen-btn
+          ></video>
+          <view wx:if="{{item.media_type === 'video' && item.duration_text}}" class="cell-duration">{{item.duration_text}}</view>
         </view>
-      </view>
-    </block>
+      </block>
 
-    <block wx:elif="{{tab === 'videos'}}">
-      <view wx:if="{{videos.length === 0}}" class="empty">
-        <view class="empty-title">相册暂无视频</view>
-        <view class="empty-hint">照片标签里还有内容</view>
-      </view>
-      <view wx:elif="{{mode === 'waterfall'}}" class="waterfall">
-        <view wx:for="{{columns}}" wx:for-item="column" wx:for-index="colIndex" wx:key="colIndex" class="wf-col">
+      <block wx:elif="{{mode === 'waterfall'}}">
+        <view class="waterfall">
+          <view wx:for="{{columns}}" wx:for-item="column" wx:for-index="colIndex" wx:key="colIndex" class="wf-col">
+            <view
+              wx:for="{{column}}"
+              wx:key="id"
+              class="wf-cell"
+              style="height: {{item.wf_height ? item.wf_height + 'rpx' : 'auto'}}"
+              hover-class="cell-hover"
+              hover-stay-time="70"
+              data-index="{{item.film_index}}"
+              bindtap="previewAt"
+            >
+              <image wx:if="{{item.media_type !== 'video'}}" class="wf-img {{item.wf_height ? '' : 'wf-img-auto'}}" src="{{item.thumb || item.url}}" mode="{{item.wf_height ? 'aspectFill' : 'widthFix'}}" lazy-load />
+              <video
+                wx:else
+                class="wf-img cell-video wf-video"
+                src="{{item.url}}"
+                poster="{{item.thumb}}"
+                object-fit="cover"
+                autoplay="{{item.film_index < 9}}"
+                muted
+                controls="{{false}}"
+                show-center-play-btn="{{false}}"
+                show-fullscreen-btn="{{false}}"
+                show-play-btn="{{false}}"
+                enable-progress-gesture="{{false}}"
+                lazy-load
+              ></video>
+              <view wx:if="{{item.media_type === 'video'}}" class="cell-play"><view class="cell-play-icon"></view></view>
+              <view wx:if="{{item.media_type === 'video' && item.duration_text}}" class="cell-duration">{{item.duration_text}}</view>
+            </view>
+          </view>
+        </view>
+      </block>
+
+      <block wx:else>
+        <view class="grid">
           <view
-            wx:for="{{column}}"
+            wx:for="{{activeList}}"
             wx:key="id"
-            class="wf-cell"
-            style="height: {{item.wf_height || 260}}rpx"
+            class="cell"
             hover-class="cell-hover"
             hover-stay-time="70"
-            data-index="{{item.film_index}}"
-            bindtap="openFilm"
+            data-index="{{index}}"
+            bindtap="previewAt"
           >
+            <image wx:if="{{item.media_type !== 'video'}}" class="cell-img" src="{{item.thumb || item.url}}" mode="aspectFill" lazy-load />
             <video
-              class="wf-img cell-video wf-video"
+              wx:else
+              class="cell-img cell-video"
               src="{{item.url}}"
               poster="{{item.thumb}}"
               object-fit="cover"
-              autoplay="{{item.film_index < 9}}"
+              autoplay="{{index < 9}}"
               muted
               controls="{{false}}"
               show-center-play-btn="{{false}}"
@@ -153,43 +194,11 @@
               enable-progress-gesture="{{false}}"
               lazy-load
             ></video>
-            <view class="cell-play">
-              <view class="cell-play-icon"></view>
-            </view>
-            <view wx:if="{{item.duration_text}}" class="cell-duration">{{item.duration_text}}</view>
+            <view wx:if="{{item.media_type === 'video'}}" class="cell-play"><view class="cell-play-icon"></view></view>
+            <view wx:if="{{item.media_type === 'video' && item.duration_text}}" class="cell-duration">{{item.duration_text}}</view>
           </view>
         </view>
-      </view>
-      <view wx:else class="grid">
-        <view
-          wx:for="{{videos}}"
-          wx:key="id"
-          class="cell"
-          hover-class="cell-hover"
-          hover-stay-time="70"
-          data-index="{{index}}"
-          bindtap="openFilm"
-        >
-          <video
-            class="cell-img cell-video"
-            src="{{item.url}}"
-            poster="{{item.thumb}}"
-            object-fit="cover"
-            autoplay="{{index < 9}}"
-            muted
-            controls="{{false}}"
-            show-center-play-btn="{{false}}"
-            show-fullscreen-btn="{{false}}"
-            show-play-btn="{{false}}"
-            enable-progress-gesture="{{false}}"
-            lazy-load
-          ></video>
-          <view class="cell-play">
-            <view class="cell-play-icon"></view>
-          </view>
-          <view wx:if="{{item.duration_text}}" class="cell-duration">{{item.duration_text}}</view>
-        </view>
-      </view>
+      </block>
     </block>
 
     <block wx:else>
@@ -283,5 +292,42 @@
     <cover-view class="film-close" bindtap="closeFilm">
       <cover-view class="film-close-text">返回列表</cover-view>
     </cover-view>
+  </view>
+
+  <view wx:if="{{filterOpen}}" class="fd-root">
+    <view class="fd-mask" bindtap="closeFilter"></view>
+    <view class="fd-panel">
+      <view class="fd-handle"></view>
+      <view class="fd-head">
+        <text class="fd-title">筛选</text>
+        <view class="fd-close" bindtap="closeFilter">×</view>
+      </view>
+      <view class="fd-section">
+        <text class="fd-label">模式</text>
+        <view class="fd-opts">
+          <view
+            wx:for="{{modeOptions}}"
+            wx:key="value"
+            class="fd-opt {{mode === item.value ? 'on' : ''}}"
+            data-mode="{{item.value}}"
+            bindtap="chooseMode"
+            hover-class="nav-hover"
+          >{{item.label}}</view>
+        </view>
+      </view>
+      <view class="fd-section">
+        <text class="fd-label">排序</text>
+        <view class="fd-opts fd-opts-col">
+          <view
+            wx:for="{{sortOptions}}"
+            wx:key="key"
+            class="fd-opt fd-opt-row {{sortField === item.field && sortDir === item.dir ? 'on' : ''}}"
+            data-key="{{item.key}}"
+            bindtap="chooseSort"
+            hover-class="nav-hover"
+          >{{item.label}}</view>
+        </view>
+      </view>
+    </view>
   </view>
 </view>

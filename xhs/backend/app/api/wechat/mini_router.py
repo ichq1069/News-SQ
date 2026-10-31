@@ -498,6 +498,8 @@ def album_images(
     page_size: int = 40,
     type: str = Query("image", pattern="^(image|video|all)$"),
     scene: str = Query(default="", max_length=32),
+    sort: str = Query("desc", pattern="^(asc|desc)$"),
+    sort_field: str = Query("capturedAt", pattern="^(capturedAt|createdAt)$"),
     token: str = Depends(_mini_token),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -511,6 +513,8 @@ def album_images(
             page_size=min(100, max(1, page_size)),
             media_type=type,
             scene=scene,
+            sort=sort,
+            sort_field=sort_field,
         )
     except WechatError as exc:
         raise _fail(exc)

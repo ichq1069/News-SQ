@@ -859,6 +859,8 @@ def list_album_images(
     page_size: int = 40,
     media_type: str = "image",
     scene: str = "",
+    sort: str = "desc",
+    sort_field: str = "capturedAt",
 ) -> dict[str, Any]:
     from backend.app.services.wechat.sources import list_stb_images, stb_album_stats
 
@@ -877,6 +879,8 @@ def list_album_images(
         page_size=page_size,
         media_type="video" if kind == "video" else "image",
         access_token=access_token,
+        sort=sort,
+        sort_field=sort_field,
     )
     base = link_service.public_base()
     items = []

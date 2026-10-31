@@ -678,3 +678,162 @@
   font-weight: 600;
   color: #111111;
 }
+
+/* ---------- 筛选入口 ---------- */
+
+.filter-entry {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  height: 52rpx;
+  padding: 0 22rpx;
+  border-radius: 999rpx;
+  background: var(--surface);
+  font-size: 22rpx;
+  color: var(--ink-2);
+  box-shadow: var(--shadow);
+}
+
+.filter-icon {
+  width: 22rpx;
+  height: 3rpx;
+  border-radius: 2rpx;
+  background: currentColor;
+  box-shadow: 0 6rpx 0 currentColor, 0 -6rpx 0 currentColor;
+}
+
+/* ---------- 筛选抽屉 ---------- */
+
+.fd-root {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 40;
+}
+
+.fd-mask {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.42);
+}
+
+.fd-panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 16rpx 32rpx calc(32rpx + env(safe-area-inset-bottom));
+  border-radius: 28rpx 28rpx 0 0;
+  background: var(--surface);
+  max-height: 72vh;
+  overflow-y: auto;
+}
+
+.fd-handle {
+  width: 72rpx;
+  height: 8rpx;
+  margin: 8rpx auto 20rpx;
+  border-radius: 999rpx;
+  background: var(--line);
+}
+
+.fd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12rpx;
+}
+
+.fd-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.fd-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56rpx;
+  height: 56rpx;
+  font-size: 40rpx;
+  color: var(--muted);
+}
+
+.fd-section {
+  padding: 16rpx 0;
+}
+
+.fd-label {
+  display: block;
+  margin-bottom: 16rpx;
+  font-size: 24rpx;
+  color: var(--muted);
+}
+
+.fd-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+}
+
+.fd-opts-col {
+  flex-direction: column;
+}
+
+.fd-opt {
+  padding: 16rpx 28rpx;
+  border-radius: 16rpx;
+  background: var(--surface-2);
+  font-size: 26rpx;
+  color: var(--ink-2);
+}
+
+.fd-opt.on {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.fd-opt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* ---------- 日期分组 ---------- */
+
+.day-group {
+  padding: 0 12rpx;
+}
+
+.day-label {
+  padding: 20rpx 12rpx 8rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* ---------- 大图模式 ---------- */
+
+.large-cell {
+  position: relative;
+  margin: 16rpx 12rpx;
+  border-radius: 20rpx;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.large-img {
+  display: block;
+  width: 100%;
+}
+
+.large-video {
+  height: 440rpx;
+}

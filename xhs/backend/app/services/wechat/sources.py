@@ -142,6 +142,8 @@ def list_stb_images(
     page_size: int = 40,
     media_type: str = "image",
     access_token: str = "",
+    sort: str = "desc",
+    sort_field: str = "capturedAt",
 ) -> dict[str, Any]:
     return list_stb_media(
         album_id=album_id,
@@ -149,6 +151,8 @@ def list_stb_images(
         page=page,
         page_size=page_size,
         access_token=access_token,
+        sort=sort,
+        sort_field=sort_field,
     )
 
 
@@ -306,10 +310,14 @@ def list_stb_media(
     page: int = 1,
     page_size: int = 40,
     access_token: str = "",
+    sort: str = "desc",
+    sort_field: str = "capturedAt",
 ) -> dict[str, Any]:
     from backend.app.api.stb_admin import _call
 
     kind = "video" if media_type == "video" else "image"
+    sort = "asc" if str(sort).lower() == "asc" else "desc"
+    sort_field = "createdAt" if sort_field == "createdAt" else "capturedAt"
     base = stb_public_base()
     api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
     if access_token:
@@ -319,11 +327,17 @@ def list_stb_media(
             page=page,
             page_size=page_size,
             access_token=access_token,
-            extra={"mediaType": kind},
+            extra={"mediaType": kind, "sort": sort, "sortField": sort_field},
         )
         images = data.get("images") or []
     else:
-        body: dict[str, Any] = {"page": page, "limit": page_size, "mediaType": kind}
+        body: dict[str, Any] = {
+            "page": page,
+            "limit": page_size,
+            "mediaType": kind,
+            "sort": sort,
+            "sortField": sort_field,
+        }
         if album_id:
             body["albumId"] = album_id
         try:

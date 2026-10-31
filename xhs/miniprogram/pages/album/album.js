@@ -22,6 +22,35 @@ const dayKey = (stamp) => {
   return `${beijing.getFullYear()}-${pad2(beijing.getMonth() + 1)}-${pad2(beijing.getDate())}`
 }
 
+// 日期分组标题：今天 / 昨天 / M月D日（跨年补年份），口径与网页版一致
+const dayLabel = (stamp) => {
+  const key = dayKey(stamp)
+  if (key === '未知日期') return key
+  const now = new Date(Date.now() + BASE_OFFSET)
+  const today = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`
+  const yesterdayDate = new Date(now.getTime() - 24 * 3600 * 1000)
+  const yesterday = `${yesterdayDate.getFullYear()}-${pad2(yesterdayDate.getMonth() + 1)}-${pad2(yesterdayDate.getDate())}`
+  if (key === today) return '今天'
+  if (key === yesterday) return '昨天'
+  const parts = key.split('-')
+  const sameYear = String(now.getFullYear()) === parts[0]
+  return sameYear ? `${Number(parts[1])}月${Number(parts[2])}日` : `${parts[0]}年${Number(parts[1])}月${Number(parts[2])}日`
+}
+
+const MODE_OPTIONS = [
+  { value: 'waterfall', label: '瀑布流' },
+  { value: 'grid', label: '宫格' },
+  { value: 'large', label: '大图' },
+  { value: 'date', label: '日期' }
+]
+
+const SORT_OPTIONS = [
+  { key: 'captured-desc', field: 'capturedAt', dir: 'desc', label: '按拍摄时间倒序' },
+  { key: 'captured-asc', field: 'capturedAt', dir: 'asc', label: '按拍摄时间正序' },
+  { key: 'created-desc', field: 'createdAt', dir: 'desc', label: '按上传时间倒序' },
+  { key: 'created-asc', field: 'createdAt', dir: 'asc', label: '按上传时间正序' }
+]
+
 const durationLabel = (value) => {
   const total = Math.round(Number(value) || 0)
   if (!total) return ''
@@ -160,9 +189,16 @@ Page({
     albumName: '',
     tab: 'photos',
     mode: 'grid',
+    sortField: 'capturedAt',
+    sortDir: 'desc',
+    filterOpen: false,
+    modeOptions: MODE_OPTIONS,
+    sortOptions: SORT_OPTIONS,
     cover: '',
     images: [],
     videos: [],
+    activeList: [],
+    viewGroups: [],
     columns: [[], [], []],
     notes: [],
     noteGroups: [],
@@ -186,8 +222,8 @@ Page({
     const bindingId = Number(query.bindingId || 0)
     const albumName = decodeURIComponent(query.name || '')
     const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
-    this._page = { photos: 0, videos: 0, notes: 0 }
-    this._more = { photos: true, videos: true, notes: true }
+    this._page = { images: 0, videos: 0, notes: 0 }
+    this._more = { images: true, videos: true, notes: true }
     this._scene = String(query.scene || getApp().globalData.entryScene || '')
     this._browseReported = false
     this.setData({
@@ -253,23 +289,81 @@ Page({
     }
   },
 
+  buildGroups(list) {
+    const field = this.data.sortField
+    const groups = []
+    let current = null
+    list.forEach((item, index) => {
+      const raw = field === 'createdAt' ? item.created_at : (item.captured_at || item.created_at)
+      const key = dayKey(raw)
+      if (!current || current.key !== key) {
+        current = { key, label: dayLabel(raw), items: [] }
+        groups.push(current)
+      }
+      current.items.push(Object.assign({}, item, { index }))
+    })
+    return groups
+  },
+
+  refreshLayout() {
+    const tab = this.data.tab
+    const base = tab === 'notes' ? [] : (this.data[LIST_KEY[tab] || 'images'] || [])
+    this.setData({
+      activeList: base,
+      viewGroups: this.buildGroups(base),
+      columns: buildColumns(base)
+    })
+  },
+
   setMode(event) {
     const mode = String(event.currentTarget.dataset.mode || '')
     if (!mode || mode === this.data.mode) return
-    const list = this.data[this.data.tab === 'videos' ? 'videos' : 'images'] || []
-    this.setData({ mode, columns: buildColumns(list) })
+    this.setData({ mode }, () => this.refreshLayout())
+  },
+
+  chooseMode(event) {
+    const mode = String(event.currentTarget.dataset.mode || '')
+    if (!mode) return
+    this.setData({ mode, filterOpen: false }, () => this.refreshLayout())
+  },
+
+  openFilter() {
+    this.setData({ filterOpen: true })
+  },
+
+  closeFilter() {
+    this.setData({ filterOpen: false })
+  },
+
+  chooseSort(event) {
+    const key = String(event.currentTarget.dataset.key || '')
+    const opt = SORT_OPTIONS.find((item) => item.key === key)
+    if (!opt) return
+    if (opt.field === this.data.sortField && opt.dir === this.data.sortDir) {
+      this.setData({ filterOpen: false })
+      return
+    }
+    this.setData({ sortField: opt.field, sortDir: opt.dir, filterOpen: false })
+    const tab = this.data.tab
+    if (tab === 'photos' || tab === 'videos') {
+      this._more[LIST_KEY[tab]] = true
+      this.load(tab, true)
+    }
   },
 
   switchTab(event) {
     const tab = String(event.currentTarget.dataset.tab || '')
     if (!LIST_KEY[tab] || tab === this.data.tab) return
-    const hasContent = (this.data[LIST_KEY[tab]] || []).length > 0
-    const list = this.data[LIST_KEY[tab]] || []
+    const key = LIST_KEY[tab] || 'images'
+    const hasContent = (this.data[key] || []).length > 0
+    const list = tab === 'notes' ? [] : (this.data[key] || [])
     this.setData({
       tab,
       error: '',
-      hasMore: !!this._more[tab],
+      hasMore: !!this._more[key],
       filmOpen: false,
+      activeList: list,
+      viewGroups: this.buildGroups(list),
       columns: buildColumns(list)
     })
     if (!hasContent) {
@@ -299,9 +393,14 @@ Page({
     if (this._scene) params.scene = this._scene
     if (tab === 'videos') params.type = 'video'
     if (tab === 'photos') params.type = 'image'
+    if (tab === 'photos' || tab === 'videos') {
+      params.sort = this.data.sortDir
+      params.sort_field = this.data.sortField
+    }
     this.setData(reset ? { loading: true, error: '' } : { loadingMore: true, error: '' })
     const path = tab === 'notes' ? `/albums/${this.data.bindingId}/notes` : `/albums/${this.data.bindingId}/images`
-    const prefetched = tab === 'photos' && reset
+    const defaultSort = this.data.sortField === 'capturedAt' && this.data.sortDir === 'desc'
+    const prefetched = tab === 'photos' && reset && defaultSort
       ? prefetch.takeAlbumFirstPage(this.data.bindingId, this._scene)
       : null
     const pending = prefetched || getApp()
@@ -338,7 +437,7 @@ Page({
       [key]: list,
       loading: false,
       loadingMore: false,
-      hasMore: !!this._more[this.data.tab]
+      hasMore: !!this._more[key]
     }
     if (tab === 'videos') patch.filmTotal = list.length
     patch.totals = { ...this.data.totals, [tab]: total }
@@ -358,8 +457,12 @@ Page({
     if (tab === 'notes') {
       patch.noteGroups = this.groupNotes(list)
     }
-    if ((tab === 'photos' || tab === 'videos') && this.data.tab === tab) {
-      patch.columns = buildColumns(list)
+    if (tab === 'photos' || tab === 'videos') {
+      patch.viewGroups = this.buildGroups(list)
+      if (this.data.tab === tab) {
+        patch.activeList = list
+        patch.columns = buildColumns(list)
+      }
     }
     this.setData(patch)
     // 缺宽高的图异步量一次真实尺寸，再重建瀑布流，保证按原图比例（长边）排布
@@ -381,6 +484,19 @@ Page({
     const urls = this.data.images.map((item) => item.url).filter(Boolean)
     if (!url || !urls.length) return
     wx.previewImage({ current: url, urls })
+  },
+
+  previewAt(event) {
+    const index = Number(event.currentTarget.dataset.index || 0)
+    const list = this.data.activeList || []
+    const item = list[index]
+    if (!item) return
+    if (item.media_type === 'video') {
+      this.openFilm({ currentTarget: { dataset: { index } } })
+      return
+    }
+    const urls = list.filter((it) => it.media_type !== 'video').map((it) => it.url).filter(Boolean)
+    wx.previewImage({ current: item.url, urls: urls.length ? urls : [item.url] })
   },
 
   openFilm(event) {
