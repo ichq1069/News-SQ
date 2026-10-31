@@ -78,6 +78,12 @@ class AvatarPayload(BaseModel):
     filename: str = Field(default="", max_length=128)
 
 
+class AlbumImageBase64Payload(BaseModel):
+    data: str = Field(min_length=16, max_length=28_000_000)
+    filename: str = Field(default="", max_length=128)
+    qq: str = Field(default="", max_length=64)
+
+
 class ReviewCallbackPayload(BaseModel):
     album_id: str = Field(default="", max_length=64)
     image_id: str = Field(default="", max_length=64)
@@ -556,6 +562,40 @@ def upload_album_image(
             content_type=file.content_type or "",
             client_ip=_ip(request),
             qq=qq,
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/albums/{binding_id}/upload-base64")
+def upload_album_image_base64(
+    binding_id: int,
+    payload: AlbumImageBase64Payload,
+    request: Request,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    raw = (payload.data or "").strip()
+    if raw.startswith("data:"):
+        _, _, raw = raw.partition(",")
+    raw = "".join(raw.split())
+    try:
+        content = base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError):
+        raise _fail(WechatError(-1, "图片数据格式错误"))
+    if not content:
+        raise _fail(WechatError(-1, "图片文件为空"))
+    try:
+        return mini_service.upload_album_image(
+            db,
+            session,
+            binding_id,
+            filename=payload.filename or "",
+            content=content,
+            content_type="",
+            client_ip=_ip(request),
+            qq=payload.qq or "",
         )
     except WechatError as exc:
         raise _fail(exc)

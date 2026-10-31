@@ -28,7 +28,75 @@ function request(path, options = {}) {
   })
 }
 
+let uploadFileDisabled = false
+
+const BASE64_MAX_LEN = 6 * 1024 * 1024
+
+function isUploadDomainError(error) {
+  const message = (error && (error.message || error.errMsg)) || ''
+  return message.indexOf('domain list') >= 0 || message.indexOf('not in domain') >= 0
+}
+
+function readFileBase64(filePath) {
+  return new Promise((resolve, reject) => {
+    wx.getFileSystemManager().readFile({
+      filePath,
+      encoding: 'base64',
+      success: (res) => resolve((res && res.data) || ''),
+      fail: () => reject(new Error('读取图片失败'))
+    })
+  })
+}
+
+function compressToBase64(filePath, quality) {
+  return new Promise((resolve, reject) => {
+    if (!wx.compressImage) return reject(new Error('无法压缩图片'))
+    wx.compressImage({
+      src: filePath,
+      quality,
+      success: (res) => {
+        readFileBase64(res.tempFilePath).then(resolve).catch(reject)
+      },
+      fail: () => reject(new Error('无法压缩图片'))
+    })
+  })
+}
+
+function encodeAlbumImage(filePath) {
+  return readFileBase64(filePath).then((raw) => {
+    if (!raw || raw.length <= BASE64_MAX_LEN) return raw
+    const qualities = [80, 60, 40]
+    let index = 0
+    const next = () => {
+      if (index >= qualities.length) return Promise.resolve(raw)
+      const quality = qualities[index]
+      index += 1
+      return compressToBase64(filePath, quality)
+        .then((compressed) => {
+          if (compressed && compressed.length <= BASE64_MAX_LEN) return compressed
+          return next()
+        })
+        .catch(() => next())
+    }
+    return next()
+  })
+}
+
+function uploadAlbumImageBase64(bindingId, filePath, qq) {
+  return encodeAlbumImage(filePath).then((data) => {
+    if (!data) throw new Error('读取图片失败')
+    return request(`/albums/${bindingId}/upload-base64`, {
+      method: 'POST',
+      data: { data, filename: '', qq: qq || '' },
+      timeout: 180000
+    })
+  })
+}
+
 function uploadAlbumImage(bindingId, filePath, qq) {
+  if (uploadFileDisabled) {
+    return uploadAlbumImageBase64(bindingId, filePath, qq)
+  }
   return new Promise((resolve, reject) => {
     const token = wx.getStorageSync(TOKEN_KEY)
     const header = {}
@@ -62,6 +130,11 @@ function uploadAlbumImage(bindingId, filePath, qq) {
         reject(new Error(message))
       }
     })
+  }).catch((error) => {
+    if (!isUploadDomainError(error)) throw error
+    // 未配置 uploadFile 合法域名时，回退到走 request 域名的 base64 上传
+    uploadFileDisabled = true
+    return uploadAlbumImageBase64(bindingId, filePath, qq)
   })
 }
 
