@@ -37,6 +37,20 @@ const dayLabel = (stamp) => {
   return sameYear ? `${Number(parts[1])}月${Number(parts[2])}日` : `${parts[0]}年${Number(parts[1])}月${Number(parts[2])}日`
 }
 
+// 共享事件时间：当天只显示 HH:mm，跨天显示 M月D日 HH:mm（北京时间）
+const eventTime = (stamp) => {
+  const date = new Date(stamp)
+  if (Number.isNaN(date.getTime())) return ''
+  const beijing = new Date(date.getTime() + BASE_OFFSET)
+  const now = new Date(Date.now() + BASE_OFFSET)
+  const sameDay =
+    beijing.getFullYear() === now.getFullYear() &&
+    beijing.getMonth() === now.getMonth() &&
+    beijing.getDate() === now.getDate()
+  const hhmm = `${pad2(beijing.getHours())}:${pad2(beijing.getMinutes())}`
+  return sameDay ? hhmm : `${beijing.getMonth() + 1}月${beijing.getDate()}日 ${hhmm}`
+}
+
 const MODE_OPTIONS = [
   { value: 'waterfall', label: '瀑布流' },
   { value: 'grid', label: '宫格' },
@@ -202,6 +216,7 @@ Page({
     columns: [[], [], []],
     notes: [],
     noteGroups: [],
+    noteEvents: [],
     stats: { photos: 0, videos: 0, view_count: 0 },
     totals: { photos: 0, videos: 0, notes: 0 },
     loading: true,
@@ -371,18 +386,44 @@ Page({
     }
   },
 
-  groupNotes(notes) {
-    const groups = []
+  buildNoteEvents(list) {
+    const EVENT_GAP = 60 * 1000
+    const buckets = []
     let current = null
-    notes.forEach((note) => {
-      const day = dayKey(note.captured_at || note.created_at)
-      if (!current || current.day !== day) {
-        current = { day, items: [] }
-        groups.push(current)
+    list.forEach((item, index) => {
+      const raw = item.created_at || item.captured_at
+      const time = new Date(raw).getTime()
+      const stamp = Number.isNaN(time) ? 0 : time
+      if (!current || (current.lastTime && stamp && current.lastTime - stamp > EVENT_GAP)) {
+        current = { headTime: stamp, lastTime: stamp, items: [] }
+        buckets.push(current)
+      } else if (stamp) {
+        if (!current.headTime) current.headTime = stamp
+        current.lastTime = stamp
       }
-      current.items.push(note)
+      current.items.push(Object.assign({}, item, { index }))
     })
-    return groups
+    return buckets.map((bucket, i) => {
+      const head = bucket.items[0]
+      const videoCount = bucket.items.filter((x) => x.media_type === 'video').length
+      const imageCount = bucket.items.length - videoCount
+      const noteParts = bucket.items.map((x) => String(x.remarks || '').trim()).filter(Boolean)
+      const moreIndex = bucket.items[6]
+        ? bucket.items[6].index
+        : bucket.items[bucket.items.length - 1].index
+      return {
+        key: `${i}-${head.id || head.url}`,
+        timeText: eventTime(head.created_at || head.captured_at),
+        imageCount,
+        videoCount,
+        items: bucket.items,
+        thumbs: bucket.items.slice(0, 6),
+        overflow: Math.max(0, bucket.items.length - 6),
+        moreIndex,
+        hasNote: noteParts.length > 0,
+        noteText: noteParts.join('\n')
+      }
+    })
   },
 
   load(tab, reset) {
@@ -393,12 +434,16 @@ Page({
     if (this._scene) params.scene = this._scene
     if (tab === 'videos') params.type = 'video'
     if (tab === 'photos') params.type = 'image'
-    if (tab === 'photos' || tab === 'videos') {
+    if (tab === 'notes') {
+      params.type = 'all'
+      params.sort = 'desc'
+      params.sort_field = 'createdAt'
+    } else {
       params.sort = this.data.sortDir
       params.sort_field = this.data.sortField
     }
     this.setData(reset ? { loading: true, error: '' } : { loadingMore: true, error: '' })
-    const path = tab === 'notes' ? `/albums/${this.data.bindingId}/notes` : `/albums/${this.data.bindingId}/images`
+    const path = `/albums/${this.data.bindingId}/images`
     const defaultSort = this.data.sortField === 'capturedAt' && this.data.sortDir === 'desc'
     const prefetched = tab === 'photos' && reset && defaultSort
       ? prefetch.takeAlbumFirstPage(this.data.bindingId, this._scene)
@@ -455,7 +500,7 @@ Page({
     if (data.valid_until) patch.validUntil = String(data.valid_until)
     if (data.cutoff_label) patch.cutoffLabel = String(data.cutoff_label)
     if (tab === 'notes') {
-      patch.noteGroups = this.groupNotes(list)
+      patch.noteEvents = this.buildNoteEvents(list)
     }
     if (tab === 'photos' || tab === 'videos') {
       patch.viewGroups = this.buildGroups(list)
@@ -493,6 +538,23 @@ Page({
     if (!item) return
     if (item.media_type === 'video') {
       this.openFilm({ currentTarget: { dataset: { index } } })
+      return
+    }
+    const urls = list.filter((it) => it.media_type !== 'video').map((it) => it.url).filter(Boolean)
+    wx.previewImage({ current: item.url, urls: urls.length ? urls : [item.url] })
+  },
+
+  previewStreamItem(event) {
+    const index = Number(event.currentTarget.dataset.index || 0)
+    const list = this.data.notes || []
+    const item = list[index]
+    if (!item || !item.url) return
+    if (item.media_type === 'video') {
+      if (typeof wx.previewMedia === 'function') {
+        wx.previewMedia({ current: 0, sources: [{ url: item.url, type: 'video' }] })
+        return
+      }
+      this.previewClip(item.url)
       return
     }
     const urls = list.filter((it) => it.media_type !== 'video').map((it) => it.url).filter(Boolean)

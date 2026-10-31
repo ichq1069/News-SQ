@@ -837,3 +837,102 @@
 .large-video {
   height: 440rpx;
 }
+
+/* ---------- 共享事件时间轴 ---------- */
+
+.timeline {
+  margin: 12rpx 24rpx 0;
+  padding-left: 30rpx;
+  border-left: 2rpx solid var(--line);
+}
+
+.tl-item {
+  position: relative;
+  margin-bottom: 24rpx;
+}
+
+.tl-dot {
+  position: absolute;
+  left: -40rpx;
+  top: 26rpx;
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 4rpx var(--primary-soft);
+}
+
+.tl-card {
+  padding: 20rpx 22rpx;
+  border-radius: 20rpx;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.tl-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6rpx;
+}
+
+.tl-time {
+  font-size: 24rpx;
+  color: var(--ink-2);
+}
+
+.tl-count {
+  font-size: 28rpx;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.tl-note {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  line-height: 1.5;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+
+.tl-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 16rpx;
+}
+
+.tl-thumb {
+  position: relative;
+  width: 132rpx;
+  height: 132rpx;
+  border-radius: 14rpx;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.tl-thumb-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tl-thumb-play {
+  position: absolute;
+  right: 10rpx;
+  bottom: 10rpx;
+  width: 0;
+  height: 0;
+  border-left: 14rpx solid #ffffff;
+  border-top: 9rpx solid transparent;
+  border-bottom: 9rpx solid transparent;
+}
+
+.tl-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30rpx;
+  color: var(--ink-2);
+}

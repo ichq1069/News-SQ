@@ -216,7 +216,9 @@ def _stb_item(
     thumb, _ = _stb_display_url(record.get("thumb"), base)
     if not thumb:
         thumb = url
-    if kind == "video" and api_base and _looks_like_video_url(thumb):
+    is_video = record.get("mediaType") == "video"
+    resolved_kind = "video" if is_video else ("image" if kind == "all" else kind)
+    if resolved_kind == "video" and api_base and _looks_like_video_url(thumb):
         thumb = f"{api_base}/api/notes/assets/video-thumb?url={quote(thumb, safe='')}&w=640"
     return {
         "id": str(record.get("_id") or ""),
@@ -227,7 +229,7 @@ def _stb_item(
         "title": str(record.get("title") or record.get("name") or ""),
         "platform": str(record.get("platform") or record.get("source") or ""),
         "author_name": str(record.get("author") or record.get("authorName") or record.get("author_name") or ""),
-        "media_type": "video" if record.get("mediaType") == "video" else kind,
+        "media_type": resolved_kind,
         "filename": str(record.get("name") or record.get("filename") or ""),
         "album_id": album_id,
         "width": int(record.get("width") or 0),
@@ -315,7 +317,7 @@ def list_stb_media(
 ) -> dict[str, Any]:
     from backend.app.api.stb_admin import _call
 
-    kind = "video" if media_type == "video" else "image"
+    kind = "video" if media_type == "video" else ("all" if media_type == "all" else "image")
     sort = "asc" if str(sort).lower() == "asc" else "desc"
     sort_field = "createdAt" if sort_field == "createdAt" else "capturedAt"
     base = stb_public_base()

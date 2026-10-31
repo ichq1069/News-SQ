@@ -877,7 +877,7 @@ def list_album_images(
         album_id=binding.album_id,
         page=page,
         page_size=page_size,
-        media_type="video" if kind == "video" else "image",
+        media_type=kind,
         access_token=access_token,
         sort=sort,
         sort_field=sort_field,
