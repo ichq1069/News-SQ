@@ -101,31 +101,31 @@
       </view>
       <view class="quick-grid">
         <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goAlbums">
-          <view class="quick-icon-wrap">📁</view>
+          <view class="quick-icon-wrap"><text class="cuIcon-album quick-glyph"></text></view>
           <view class="quick-title">全部相册</view>
         </view>
         <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goUpload">
-          <view class="quick-icon-wrap">🖼</view>
+          <view class="quick-icon-wrap"><text class="cuIcon-upload quick-glyph"></text></view>
           <view class="quick-title">上传照片</view>
         </view>
         <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goReview">
-          <view class="quick-icon-wrap">📋</view>
+          <view class="quick-icon-wrap"><text class="cuIcon-form quick-glyph"></text></view>
           <view class="quick-title">审核进度</view>
         </view>
         <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goSearch">
-          <view class="quick-icon-wrap">🎨</view>
+          <view class="quick-icon-wrap"><text class="cuIcon-search quick-glyph"></text></view>
           <view class="quick-title">搜索相册</view>
         </view>
         <view wx:if="{{isReviewer}}" class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goAlbumAdmin">
-          <view class="quick-icon-wrap">相</view>
+          <view class="quick-icon-wrap"><text class="cuIcon-pic quick-glyph"></text></view>
           <view class="quick-title">相册管理</view>
         </view>
         <view wx:if="{{isReviewer}}" class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goAdmin">
-          <view class="quick-icon-wrap">管</view>
+          <view class="quick-icon-wrap"><text class="cuIcon-settings quick-glyph"></text></view>
           <view class="quick-title">管理后台</view>
         </view>
         <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goMockup">
-          <view class="quick-icon-wrap">✨</view>
+          <view class="quick-icon-wrap"><text class="cuIcon-magic quick-glyph"></text></view>
           <view class="quick-title">样机工坊</view>
         </view>
       </view>
@@ -157,7 +157,7 @@
           </view>
         </view>
         <button class="row row-btn" hover-class="row-hover" hover-stay-time="60" open-type="share">
-          <view class="row-icon tone-blue"><image class="row-icon-img" src="/assets/icons/invite.png" mode="aspectFit"></image></view>
+          <view class="row-icon tone-blue"><text class="cuIcon-friend row-glyph"></text></view>
           <view class="row-main">
             <view class="row-name">邀请好友</view>
             <view class="row-meta">好友通过你的分享进入即可获得积分</view>
@@ -173,7 +173,7 @@
       </view>
       <view class="panel">
         <view class="row row-tap" hover-class="row-hover" hover-stay-time="60" bindtap="goSettings">
-          <view class="row-icon tone-slate"><image class="row-icon-img" src="/assets/icons/info.png" mode="aspectFit"></image></view>
+          <view class="row-icon tone-slate"><text class="cuIcon-info row-glyph"></text></view>
           <view class="row-main">
             <view class="row-name">设置与帮助</view>
             <view class="row-meta">兑换码 · 反馈 · 隐私 · 关于</view>
