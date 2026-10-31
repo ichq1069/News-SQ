@@ -1,7 +1,7 @@
 <view class="admin-page {{themeClass}}">
   <view class="page-head">
     <view class="page-title">管理后台</view>
-    <view class="head-meta">统计、用户、邀请码与上传日志</view>
+    <view class="head-meta">SQ 公众号模块：用户、渠道码与积分</view>
   </view>
 
   <view wx:if="{{denied}}" class="hint">仅管理员可用</view>
@@ -10,8 +10,9 @@
     <view class="tab-bar">
       <view class="tab-item {{tab === 'overview' ? 'on' : ''}}" data-tab="overview" bindtap="switchTab">概览</view>
       <view class="tab-item {{tab === 'users' ? 'on' : ''}}" data-tab="users" bindtap="switchTab">用户</view>
-      <view class="tab-item {{tab === 'codes' ? 'on' : ''}}" data-tab="codes" bindtap="switchTab">邀请码</view>
-      <view class="tab-item {{tab === 'logs' ? 'on' : ''}}" data-tab="logs" bindtap="switchTab">日志</view>
+      <view class="tab-item {{tab === 'channels' ? 'on' : ''}}" data-tab="channels" bindtap="switchTab">渠道码</view>
+      <view class="tab-item {{tab === 'points' ? 'on' : ''}}" data-tab="points" bindtap="switchTab">积分</view>
+      <view class="tab-item {{tab === 'logs' ? 'on' : ''}}" data-tab="logs" bindtap="switchTab">流水</view>
     </view>
 
     <view wx:if="{{tab === 'overview'}}">
@@ -31,46 +32,80 @@
         <input
           class="search-input"
           value="{{usersKeyword}}"
-          placeholder="按用户名搜索"
+          placeholder="按 UID 或昵称搜索"
           confirm-type="search"
           bindinput="onUsersKeyword"
           bindconfirm="searchUsers"
         />
         <view class="search-btn" bindtap="searchUsers">搜索</view>
       </view>
-      <view class="list-meta" wx:if="{{usersTotal}}">共 {{usersTotal}} 位用户</view>
+      <view class="list-meta" wx:if="{{usersTotal}}">共 {{usersTotal}} 位小程序用户</view>
       <view wx:if="{{usersLoading && !users.length}}" class="hint">加载中</view>
       <view wx:elif="{{usersError}}" class="hint error">{{usersError}}</view>
       <view wx:elif="{{!users.length}}" class="hint">暂无用户</view>
       <view wx:else class="row-list">
         <view wx:for="{{users}}" wx:key="id" class="row-card">
           <view class="row-top">
-            <text class="row-title">{{item.username}}</text>
-            <text class="badge {{item.role === 'admin' ? 'on' : ''}}">{{item.role === 'admin' ? '管理员' : item.role}}</text>
+            <text class="row-title">{{item.uid}}</text>
+            <text wx:if="{{item.reviewer}}" class="badge on">审核员</text>
           </view>
-          <view class="row-sub">{{item.email}}</view>
+          <view class="row-sub" wx:if="{{item.nickname}}">{{item.nickname}}</view>
+          <view class="row-sub">积分 {{item.balance}} · 累计 {{item.total_earned}} · 登录 {{item.login_count}} 次</view>
           <view class="row-foot">
-            <text>{{item.created_text}}</text>
-            <text>{{item.status}}</text>
+            <text>注册 {{item.created_text}}</text>
+            <text wx:if="{{item.login_text}}">最近 {{item.login_text}}</text>
           </view>
         </view>
       </view>
     </view>
 
-    <view wx:if="{{tab === 'codes'}}">
-      <view class="list-meta" wx:if="{{codesTotal}}">共 {{codesTotal}} 个邀请码</view>
-      <view wx:if="{{codesLoading && !codes.length}}" class="hint">加载中</view>
-      <view wx:elif="{{codesError}}" class="hint error">{{codesError}}</view>
-      <view wx:elif="{{!codes.length}}" class="hint">暂无邀请码</view>
+    <view wx:if="{{tab === 'channels'}}">
+      <view class="list-meta" wx:if="{{channelsTotal}}">共 {{channelsTotal}} 个渠道码</view>
+      <view wx:if="{{channelsLoading && !channels.length}}" class="hint">加载中</view>
+      <view wx:elif="{{channelsError}}" class="hint error">{{channelsError}}</view>
+      <view wx:elif="{{!channels.length}}" class="hint">暂无渠道码</view>
       <view wx:else class="row-list">
-        <view wx:for="{{codes}}" wx:key="id" class="row-card">
+        <view wx:for="{{channels}}" wx:key="id" class="row-card">
           <view class="row-top">
-            <text class="row-code">{{item.code}}</text>
-            <text class="badge {{item.used ? '' : 'on'}}">{{item.used ? '已使用' : '未使用'}}</text>
+            <text class="row-code">{{item.channel}}</text>
+            <text class="badge {{item.enabled ? 'on' : ''}}">{{item.enabled ? '启用' : '停用'}}</text>
           </view>
-          <view class="row-sub" wx:if="{{item.used_by}}">使用者：{{item.used_by}}</view>
+          <view class="row-sub">{{item.name}} · {{item.account_name}}</view>
+          <view class="row-sub">扫码 {{item.scan_count}} · 关注 {{item.subscribe_count}} · 今日 {{item.today_scan}}</view>
           <view class="row-foot">
-            <text>{{item.created_text}}</text>
+            <text>创建 {{item.created_text}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{tab === 'points'}}">
+      <view class="search-row">
+        <input
+          class="search-input"
+          value="{{pointsKeyword}}"
+          placeholder="按 UID 或昵称搜索"
+          confirm-type="search"
+          bindinput="onPointsKeyword"
+          bindconfirm="searchPoints"
+        />
+        <view class="search-btn" bindtap="searchPoints">搜索</view>
+      </view>
+      <view class="list-meta" wx:if="{{pointsTotal}}">共 {{pointsTotal}} 个积分账户</view>
+      <view wx:if="{{pointsLoading && !points.length}}" class="hint">加载中</view>
+      <view wx:elif="{{pointsError}}" class="hint error">{{pointsError}}</view>
+      <view wx:elif="{{!points.length}}" class="hint">暂无积分账户</view>
+      <view wx:else class="row-list">
+        <view wx:for="{{points}}" wx:key="id" class="row-card">
+          <view class="row-top">
+            <text class="row-title">{{item.uid}}</text>
+            <text class="row-balance">{{item.balance}}</text>
+          </view>
+          <view class="row-sub" wx:if="{{item.nickname}}">{{item.nickname}}</view>
+          <view class="row-sub">累计获得 {{item.total_earned}}</view>
+          <view class="row-foot">
+            <text>{{item.updated_text}}</text>
+            <view class="row-action" data-id="{{item.id}}" bindtap="openAdjust">调整</view>
           </view>
         </view>
       </view>
@@ -81,40 +116,25 @@
         <input
           class="search-input"
           value="{{logsKeyword}}"
-          placeholder="按上传用户名搜索"
+          placeholder="按 UID 或昵称搜索"
           confirm-type="search"
           bindinput="onLogsKeyword"
           bindconfirm="searchLogs"
         />
-        <view class="search-btn ghost" bindtap="toggleLogsFilter">日期</view>
         <view class="search-btn" bindtap="searchLogs">搜索</view>
       </view>
-      <view wx:if="{{logsFilterOpen}}" class="filter-panel">
-        <view class="filter-line">
-          <text class="filter-label">开始</text>
-          <picker mode="date" value="{{logsDateFrom}}" bindchange="onLogsDateFrom">
-            <view class="filter-value">{{logsDateFrom || '选择日期'}}</view>
-          </picker>
-        </view>
-        <view class="filter-line">
-          <text class="filter-label">结束</text>
-          <picker mode="date" value="{{logsDateTo}}" bindchange="onLogsDateTo">
-            <view class="filter-value">{{logsDateTo || '选择日期'}}</view>
-          </picker>
-        </view>
-        <view class="filter-actions">
-          <view class="filter-btn" bindtap="resetLogsFilter">重置</view>
-          <view class="filter-btn primary" bindtap="searchLogs">应用</view>
-        </view>
-      </view>
-      <view class="list-meta" wx:if="{{logsTotal}}">共 {{logsTotal}} 条日志</view>
+      <view class="list-meta" wx:if="{{logsTotal}}">共 {{logsTotal}} 条积分流水</view>
       <view wx:if="{{logsLoading && !logs.length}}" class="hint">加载中</view>
       <view wx:elif="{{logsError}}" class="hint error">{{logsError}}</view>
-      <view wx:elif="{{!logs.length}}" class="hint">暂无日志</view>
+      <view wx:elif="{{!logs.length}}" class="hint">暂无流水</view>
       <view wx:else class="row-list">
         <view wx:for="{{logs}}" wx:key="id" class="row-card">
-          <view class="row-title wrap">{{item.file_name}}</view>
-          <view class="row-sub">{{item.username}} · {{item.ip}}</view>
+          <view class="row-top">
+            <text class="row-title">{{item.uid}}</text>
+            <text class="row-delta {{item.delta > 0 ? 'up' : 'down'}}">{{item.delta_text}}</text>
+          </view>
+          <view class="row-sub" wx:if="{{item.nickname}}">{{item.nickname}}</view>
+          <view class="row-sub">{{item.reason || '积分变动'}} · 余额 {{item.balance_after}}</view>
           <view class="row-foot">
             <text>{{item.created_text}}</text>
           </view>
@@ -122,6 +142,19 @@
       </view>
     </view>
 
-    <view wx:if="{{(tab === 'users' && usersLoading && users.length) || (tab === 'codes' && codesLoading && codes.length) || (tab === 'logs' && logsLoading && logs.length)}}" class="footer">加载中</view>
+    <view wx:if="{{(tab === 'users' && usersLoading && users.length) || (tab === 'points' && pointsLoading && points.length) || (tab === 'logs' && logsLoading && logs.length)}}" class="footer">加载中</view>
   </block>
+
+  <view wx:if="{{editing}}" class="modal-mask" bindtap="closeAdjust">
+    <view class="modal-card" catchtap="noop">
+      <view class="modal-title">调整积分 · {{editing.uid}}</view>
+      <view class="modal-sub">当前余额 {{editing.balance}}，正数增加、负数扣减</view>
+      <input class="modal-input" type="number" value="{{editDelta}}" placeholder="例如 10 或 -5" bindinput="onDeltaInput" />
+      <input class="modal-input" value="{{editReason}}" placeholder="调整原因（可选）" maxlength="32" bindinput="onReasonInput" />
+      <view class="modal-actions">
+        <view class="filter-btn" bindtap="closeAdjust">取消</view>
+        <view class="filter-btn primary" bindtap="submitAdjust">{{saving ? '提交中' : '确认调整'}}</view>
+      </view>
+    </view>
+  </view>
 </view>

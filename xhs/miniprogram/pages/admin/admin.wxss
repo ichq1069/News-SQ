@@ -239,3 +239,93 @@
   font-size: 24rpx;
   color: var(--ink-2, #9ca3af);
 }
+
+.row-balance {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #19b98b;
+}
+
+.row-delta {
+  font-size: 30rpx;
+  font-weight: 700;
+}
+
+.row-delta.up {
+  color: #19b98b;
+}
+
+.row-delta.down {
+  color: #e05a5a;
+}
+
+.row-action {
+  padding: 8rpx 22rpx;
+  border-radius: 999rpx;
+  background: rgba(25, 185, 139, 0.14);
+  color: #19b98b;
+  font-size: 24rpx;
+}
+
+.modal-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48rpx;
+  background: rgba(8, 14, 24, 0.55);
+}
+
+.modal-card {
+  width: 100%;
+  border-radius: 28rpx;
+  padding: 36rpx 32rpx 28rpx;
+  background: #ffffff;
+  box-shadow: 0 24rpx 60rpx rgba(8, 14, 24, 0.24);
+}
+
+.theme-dark .modal-card {
+  background: #12203a;
+}
+
+.modal-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #0f2137;
+}
+
+.theme-dark .modal-title {
+  color: #eaf2ff;
+}
+
+.modal-sub {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: #7b8ba3;
+}
+
+.modal-input {
+  margin-top: 20rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 18rpx;
+  background: #f2f5fa;
+  color: #0f2137;
+  font-size: 28rpx;
+}
+
+.theme-dark .modal-input {
+  background: #1b2c4a;
+  color: #eaf2ff;
+}
+
+.modal-actions {
+  margin-top: 28rpx;
+  display: flex;
+  justify-content: flex-end;
+  gap: 20rpx;
+}

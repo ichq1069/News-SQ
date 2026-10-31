@@ -867,6 +867,100 @@ def admin_logs(
         raise _fail(exc)
 
 
+class AdminPointAdjustPayload(BaseModel):
+    delta: int = Field(ge=-100000, le=100000)
+    reason: str = Field(default="", max_length=64)
+
+
+@router.get("/admin/sq/overview")
+def admin_sq_overview(
+    token: str = Depends(_mini_token), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_sq_overview(db, session)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/admin/sq/users")
+def admin_sq_users(
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+    keyword: str = Query(default="", max_length=64),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_sq_users(
+            db, session, page=page, limit=limit, keyword=keyword
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/admin/sq/qrcodes")
+def admin_sq_qrcodes(
+    token: str = Depends(_mini_token), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_sq_qrcodes(db, session)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/admin/sq/points")
+def admin_sq_points(
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+    keyword: str = Query(default="", max_length=64),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_sq_points(
+            db, session, page=page, limit=limit, keyword=keyword
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/admin/sq/point-logs")
+def admin_sq_point_logs(
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+    keyword: str = Query(default="", max_length=64),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_sq_point_logs(
+            db, session, page=page, limit=limit, keyword=keyword
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/admin/sq/points/{user_id}/adjust")
+def admin_sq_adjust_points(
+    user_id: int,
+    payload: AdminPointAdjustPayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_sq_adjust_points(
+            db, session, user_id=user_id, delta=payload.delta, reason=payload.reason
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
 @router.post("/admin/reviews/{album_id}/{image_id}")
 def admin_review(
     album_id: str,

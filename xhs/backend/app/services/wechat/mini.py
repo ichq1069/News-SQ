@@ -26,9 +26,13 @@ from backend.app.models import (
     WechatAccount,
     WechatAlbumBinding,
     WechatMiniNonce,
+    WechatMiniPointAccount,
+    WechatMiniPointLog,
     WechatMiniUnlock,
     WechatMiniUpload,
     WechatMiniUser,
+    WechatQrcode,
+    WechatQrcodeEvent,
     WechatSubscribeConsent,
     WechatSubscriber,
     WechatUnionidBinding,
@@ -2247,3 +2251,279 @@ def admin_album_images(
         "limit": limit,
         "album_name": binding.album_name or binding.album_id,
     }
+
+
+SQ_OFFICIAL_TYPES = ("service", "subscription")
+
+
+def _sq_account_ids(db: Session, session: dict[str, Any]) -> list[int]:
+    admin_guard(db, session)
+    rows = db.scalars(
+        select(WechatAccount.id).where(
+            WechatAccount.account_type.in_(SQ_OFFICIAL_TYPES),
+            WechatAccount.enabled.is_(True),
+        )
+    ).all()
+    return [int(row) for row in rows]
+
+
+def admin_sq_overview(db: Session, session: dict[str, Any]) -> dict[str, Any]:
+    account_ids = _sq_account_ids(db, session)
+    day_start = shanghai_now().replace(hour=0, minute=0, second=0, microsecond=0)
+
+    user_total = db.scalar(select(func.count()).select_from(WechatMiniUser)) or 0
+    user_today = (
+        db.scalar(
+            select(func.count())
+            .select_from(WechatMiniUser)
+            .where(WechatMiniUser.created_at >= day_start)
+        )
+        or 0
+    )
+
+    subs_query = select(func.count()).select_from(WechatSubscriber)
+    subs_today_query = select(func.count()).select_from(WechatSubscriber).where(
+        WechatSubscriber.first_seen_at >= day_start
+    )
+    qr_query = select(func.count()).select_from(WechatQrcode)
+    scan_total_query = select(func.coalesce(func.sum(WechatQrcode.scan_count), 0))
+    scan_today_query = select(func.count()).select_from(WechatQrcodeEvent).where(
+        WechatQrcodeEvent.created_at >= day_start
+    )
+    if account_ids:
+        subs_query = subs_query.where(WechatSubscriber.account_id.in_(account_ids))
+        subs_today_query = subs_today_query.where(WechatSubscriber.account_id.in_(account_ids))
+        qr_query = qr_query.where(WechatQrcode.account_id.in_(account_ids))
+        scan_total_query = scan_total_query.where(WechatQrcode.account_id.in_(account_ids))
+        scan_today_query = scan_today_query.where(WechatQrcodeEvent.account_id.in_(account_ids))
+
+    subs_total = db.scalar(subs_query) or 0
+    subs_today = db.scalar(subs_today_query) or 0
+    qr_total = db.scalar(qr_query) or 0
+    scan_total = int(db.scalar(scan_total_query) or 0)
+    scan_today = db.scalar(scan_today_query) or 0
+
+    points_total = db.scalar(select(func.coalesce(func.sum(WechatMiniPointAccount.balance), 0))) or 0
+    points_today = (
+        db.scalar(
+            select(func.coalesce(func.sum(WechatMiniPointLog.delta), 0)).where(
+                WechatMiniPointLog.created_at >= day_start,
+                WechatMiniPointLog.delta > 0,
+            )
+        )
+        or 0
+    )
+
+    items = [
+        {"name": "小程序用户", "value": str(user_total)},
+        {"name": "今日新增用户", "value": str(user_today)},
+        {"name": "公众号粉丝", "value": str(subs_total)},
+        {"name": "今日新增粉丝", "value": str(subs_today)},
+        {"name": "渠道码", "value": str(qr_total)},
+        {"name": "累计扫码", "value": str(scan_total)},
+        {"name": "今日扫码", "value": str(scan_today)},
+        {"name": "积分总量", "value": str(points_total)},
+        {"name": "今日发放积分", "value": str(points_today)},
+    ]
+    return {"stats": items, "accountIds": account_ids}
+
+
+def admin_sq_users(
+    db: Session,
+    session: dict[str, Any],
+    *,
+    page: int = 1,
+    limit: int = 20,
+    keyword: str = "",
+) -> dict[str, Any]:
+    _sq_account_ids(db, session)
+    page = max(1, int(page or 1))
+    limit = min(100, max(1, int(limit or 20)))
+    query = select(WechatMiniUser, WechatMiniPointAccount).outerjoin(
+        WechatMiniPointAccount, WechatMiniPointAccount.user_id == WechatMiniUser.id
+    )
+    count_query = select(func.count()).select_from(WechatMiniUser)
+    keyword = (keyword or "").strip()
+    if keyword:
+        like = f"%{keyword}%"
+        condition = or_(WechatMiniUser.uid.ilike(like), WechatMiniUser.nickname.ilike(like))
+        query = query.where(condition)
+        count_query = count_query.where(condition)
+    total = db.scalar(count_query) or 0
+    rows = db.execute(
+        query.order_by(WechatMiniUser.id.desc()).offset((page - 1) * limit).limit(limit)
+    ).all()
+    users = []
+    for user, points in rows:
+        users.append(
+            {
+                "id": user.id,
+                "uid": user.uid,
+                "nickname": user.nickname,
+                "avatarUrl": user.avatar_url,
+                "accountId": user.account_id,
+                "isReviewer": bool(user.is_reviewer),
+                "loginCount": user.login_count,
+                "balance": points.balance if points else 0,
+                "totalEarned": points.total_earned if points else 0,
+                "createdAt": _iso_sh(user.created_at),
+                "lastLoginAt": _iso_sh(user.last_login_at),
+            }
+        )
+    return {"users": users, "total": int(total), "page": page, "limit": limit}
+
+
+def admin_sq_qrcodes(db: Session, session: dict[str, Any]) -> dict[str, Any]:
+    account_ids = _sq_account_ids(db, session)
+    if not account_ids:
+        return {"qrcodes": [], "total": 0}
+    day_start = shanghai_now().replace(hour=0, minute=0, second=0, microsecond=0)
+    accounts = {
+        row.id: row.name
+        for row in db.scalars(select(WechatAccount).where(WechatAccount.id.in_(account_ids))).all()
+    }
+    rows = db.scalars(
+        select(WechatQrcode)
+        .where(WechatQrcode.account_id.in_(account_ids))
+        .order_by(WechatQrcode.id.desc())
+    ).all()
+    today_rows = db.execute(
+        select(WechatQrcodeEvent.qrcode_id, func.count())
+        .where(
+            WechatQrcodeEvent.account_id.in_(account_ids),
+            WechatQrcodeEvent.created_at >= day_start,
+        )
+        .group_by(WechatQrcodeEvent.qrcode_id)
+    ).all()
+    today_map = {int(qid): int(count) for qid, count in today_rows}
+    items = []
+    for row in rows:
+        items.append(
+            {
+                "id": row.id,
+                "name": row.name or row.channel,
+                "channel": row.channel,
+                "accountId": row.account_id,
+                "accountName": accounts.get(row.account_id, ""),
+                "enabled": bool(row.enabled),
+                "scanCount": row.scan_count,
+                "subscribeCount": row.subscribe_count,
+                "todayScan": today_map.get(row.id, 0),
+                "qrUrl": row.qr_url,
+                "createdAt": _iso_sh(row.created_at),
+            }
+        )
+    return {"qrcodes": items, "total": len(items)}
+
+
+def admin_sq_points(
+    db: Session,
+    session: dict[str, Any],
+    *,
+    page: int = 1,
+    limit: int = 20,
+    keyword: str = "",
+) -> dict[str, Any]:
+    _sq_account_ids(db, session)
+    page = max(1, int(page or 1))
+    limit = min(100, max(1, int(limit or 20)))
+    query = select(WechatMiniPointAccount, WechatMiniUser).outerjoin(
+        WechatMiniUser, WechatMiniUser.id == WechatMiniPointAccount.user_id
+    )
+    count_query = select(func.count()).select_from(WechatMiniPointAccount)
+    keyword = (keyword or "").strip()
+    if keyword:
+        like = f"%{keyword}%"
+        condition = or_(WechatMiniUser.uid.ilike(like), WechatMiniUser.nickname.ilike(like))
+        query = query.where(condition)
+        count_query = (
+            count_query.select_from(WechatMiniPointAccount)
+            .outerjoin(WechatMiniUser, WechatMiniUser.id == WechatMiniPointAccount.user_id)
+            .where(condition)
+        )
+    total = db.scalar(count_query) or 0
+    rows = db.execute(
+        query.order_by(WechatMiniPointAccount.balance.desc())
+        .offset((page - 1) * limit)
+        .limit(limit)
+    ).all()
+    items = []
+    for points, user in rows:
+        items.append(
+            {
+                "id": points.id,
+                "userId": points.user_id,
+                "uid": user.uid if user else "",
+                "nickname": user.nickname if user else "",
+                "balance": points.balance,
+                "totalEarned": points.total_earned,
+                "updatedAt": _iso_sh(points.updated_at),
+            }
+        )
+    return {"points": items, "total": int(total), "page": page, "limit": limit}
+
+
+def admin_sq_point_logs(
+    db: Session,
+    session: dict[str, Any],
+    *,
+    page: int = 1,
+    limit: int = 20,
+    keyword: str = "",
+) -> dict[str, Any]:
+    _sq_account_ids(db, session)
+    page = max(1, int(page or 1))
+    limit = min(100, max(1, int(limit or 20)))
+    query = select(WechatMiniPointLog, WechatMiniUser).outerjoin(
+        WechatMiniUser, WechatMiniUser.id == WechatMiniPointLog.user_id
+    )
+    count_query = select(func.count()).select_from(WechatMiniPointLog)
+    keyword = (keyword or "").strip()
+    if keyword:
+        like = f"%{keyword}%"
+        condition = or_(WechatMiniUser.uid.ilike(like), WechatMiniUser.nickname.ilike(like))
+        query = query.where(condition)
+        count_query = (
+            count_query.select_from(WechatMiniPointLog)
+            .outerjoin(WechatMiniUser, WechatMiniUser.id == WechatMiniPointLog.user_id)
+            .where(condition)
+        )
+    total = db.scalar(count_query) or 0
+    rows = db.execute(
+        query.order_by(WechatMiniPointLog.id.desc())
+        .offset((page - 1) * limit)
+        .limit(limit)
+    ).all()
+    items = []
+    for log, user in rows:
+        items.append(
+            {
+                "id": log.id,
+                "userId": log.user_id,
+                "uid": user.uid if user else "",
+                "nickname": user.nickname if user else "",
+                "delta": log.delta,
+                "balanceAfter": log.balance_after,
+                "reason": log.reason,
+                "createdAt": _iso_sh(log.created_at),
+            }
+        )
+    return {"logs": items, "total": int(total), "page": page, "limit": limit}
+
+
+def admin_sq_adjust_points(
+    db: Session,
+    session: dict[str, Any],
+    *,
+    user_id: int,
+    delta: int,
+    reason: str = "",
+) -> dict[str, Any]:
+    _sq_account_ids(db, session)
+    from backend.app.services.wechat import mini_growth
+
+    try:
+        return mini_growth.adjust_points(db, int(user_id), int(delta), reason)
+    except ValueError as exc:
+        db.rollback()
+        raise WechatError(-1, str(exc)) from exc
