@@ -365,7 +365,11 @@ Page({
           const file = res.tempFiles && res.tempFiles[0]
           if (file && file.tempFilePath) finish(file.tempFilePath)
         },
-        fail: () => {}
+        fail: (err) => {
+          const message = (err && err.errMsg) || ''
+          if (!message || message.indexOf('cancel') >= 0) return
+          wx.showToast({ title: '无法打开相册，请在设置中允许访问', icon: 'none' })
+        }
       })
       return
     }
@@ -377,7 +381,11 @@ Page({
         const path = res.tempFilePaths && res.tempFilePaths[0]
         if (path) finish(path)
       },
-      fail: () => {}
+      fail: (err) => {
+        const message = (err && err.errMsg) || ''
+        if (!message || message.indexOf('cancel') >= 0) return
+        wx.showToast({ title: '无法打开相册，请在设置中允许访问', icon: 'none' })
+      }
     })
   },
 

@@ -283,8 +283,11 @@
 
 .modal-card {
   width: 100%;
+  max-height: 82vh;
+  overflow-y: auto;
   border-radius: 28rpx;
   padding: 36rpx 32rpx 28rpx;
+  box-sizing: border-box;
   background: #ffffff;
   box-shadow: 0 24rpx 60rpx rgba(8, 14, 24, 0.24);
 }
@@ -444,7 +447,10 @@
 
 .modal-mask {
   position: fixed;
-  inset: 0;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
   z-index: 80;
   display: flex;
   align-items: center;

@@ -1017,7 +1017,10 @@
 
 .pv-mask {
   position: fixed;
-  inset: 0;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
   z-index: 90;
   display: flex;
   flex-direction: column;
@@ -1077,10 +1080,10 @@
 
 .pv-phone {
   position: relative;
-  width: 78%;
-  max-width: 560rpx;
-  aspect-ratio: 9 / 19.5;
-  padding: 16rpx;
+  width: 29vh;
+  height: 62vh;
+  max-height: 1080rpx;
+  padding: 14rpx;
   border-radius: 74rpx;
   background: linear-gradient(150deg, #2a2f3b 0%, #10131a 52%, #262b36 100%);
   box-shadow:
