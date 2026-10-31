@@ -2050,6 +2050,28 @@ def admin_overview(db: Session, session: dict[str, Any]) -> dict[str, Any]:
                 "value": "" if value is None else str(value),
             }
         )
+    yesterday = (shanghai_now() - timedelta(days=1)).strftime("%Y-%m-%d")
+    try:
+        yesterday_data = _call(
+            "POST",
+            "/api/admin/images",
+            json={
+                "page": 1,
+                "limit": 1,
+                "dateFrom": yesterday,
+                "dateTo": yesterday,
+            },
+        )
+        yesterday_total = int(yesterday_data.get("total") or 0) if isinstance(yesterday_data, dict) else 0
+    except Exception:  # noqa: BLE001
+        yesterday_total = None
+    if yesterday_total is not None:
+        insert_at = len(items)
+        for index, item in enumerate(items):
+            if item["name"] == "今日上传":
+                insert_at = index + 1
+                break
+        items.insert(insert_at, {"name": "昨日上传", "value": str(yesterday_total)})
     return {"stats": items}
 
 
