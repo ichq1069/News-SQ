@@ -375,8 +375,17 @@
         <view class="pv-phone-side"></view>
         <view class="pv-phone-screen">
           <image class="pv-phone-image" src="{{previewUrl}}" mode="aspectFill"></image>
+          <view class="pv-phone-scrim"></view>
           <view class="pv-phone-notch"></view>
-          <view class="pv-phone-time">9:41</view>
+          <view class="pv-phone-time">{{previewClockTime}}</view>
+          <view class="pv-lock">
+            <view class="pv-lock-date">{{previewClockDate}}</view>
+            <view class="pv-lock-time">{{previewClockTime}}</view>
+          </view>
+          <view class="pv-lock-widget">
+            <view class="pv-lock-widget-icon">W</view>
+            <view class="pv-lock-widget-text">今天也要加油</view>
+          </view>
         </view>
       </view>
       <image wx:else class="pv-image" src="{{previewUrl}}" mode="aspectFit" show-menu-by-longpress></image>

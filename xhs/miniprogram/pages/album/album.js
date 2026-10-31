@@ -51,6 +51,16 @@ const eventTime = (stamp) => {
   return sameDay ? hhmm : `${beijing.getMonth() + 1}月${beijing.getDate()}日 ${hhmm}`
 }
 
+const WEEK_LABELS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
+
+const lockClock = () => {
+  const now = new Date(Date.now() + BASE_OFFSET)
+  return {
+    time: `${pad2(now.getHours())}:${pad2(now.getMinutes())}`,
+    date: `${now.getMonth() + 1}月${now.getDate()}日 ${WEEK_LABELS[now.getDay()]}`
+  }
+}
+
 const MODE_OPTIONS = [
   { value: 'waterfall', label: '瀑布流' },
   { value: 'grid', label: '宫格' },
@@ -237,6 +247,8 @@ Page({
     previewUrl: '',
     previewList: [],
     previewMockup: false,
+    previewClockTime: '',
+    previewClockDate: '',
     noteEdit: { open: false, title: '', text: '', imageIds: [], saving: false }
   },
 
@@ -547,7 +559,15 @@ Page({
   openPreview(url, urls) {
     if (!url) return
     const list = urls && urls.length ? urls : [url]
-    this.setData({ previewOpen: true, previewUrl: url, previewList: list, previewMockup: false })
+    const clock = lockClock()
+    this.setData({
+      previewOpen: true,
+      previewUrl: url,
+      previewList: list,
+      previewMockup: false,
+      previewClockTime: clock.time,
+      previewClockDate: clock.date
+    })
   },
 
   closePreview() {
