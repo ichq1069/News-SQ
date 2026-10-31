@@ -822,3 +822,21 @@ data class AlbumNoteMergeRequest(
     @SerializedName("image_ids") val imageIds: List<String> = emptyList(),
     val text: String = "",
 )
+
+data class AlbumImageItem(
+    val id: String = "",
+    val name: String = "",
+    val thumb: String = "",
+    val url: String = "",
+    val remarks: String = "",
+    val status: String = "",
+    @SerializedName("created_at") val createdAt: String? = null,
+)
+
+data class AlbumImagePage(
+    val items: List<AlbumImageItem> = emptyList(),
+    val total: Int = 0,
+    val page: Int = 1,
+    val limit: Int = 30,
+    @SerializedName("album_name") val albumName: String = "",
+)

@@ -2171,3 +2171,57 @@ def admin_upload_logs(
         )
     total = int(data.get("total") or 0) if isinstance(data, dict) else 0
     return {"items": items, "total": total, "page": page, "limit": limit}
+
+
+def admin_album_images(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    *,
+    page: int = 1,
+    limit: int = 30,
+) -> dict[str, Any]:
+    from backend.app.api.stb_admin import _call
+    from backend.app.services.wechat import sources as stb_sources
+
+    binding = _admin_binding(db, session, binding_id)
+    page = max(1, int(page or 1))
+    limit = min(60, max(1, int(limit or 30)))
+    try:
+        data = _call(
+            "POST",
+            "/api/admin/images",
+            json={"page": page, "limit": limit, "albumId": binding.album_id},
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise WechatError(-1, f"图片读取失败: {exc}") from exc
+    base = stb_sources.stb_public_base()
+    items: list[dict[str, Any]] = []
+    rows = data.get("images") if isinstance(data, dict) else []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        image_id = str(row.get("_id") or "")
+        if not image_id:
+            continue
+        thumb = _absolute_asset(stb_sources._stb_display_url(row.get("thumb"), base)[0])
+        url = _absolute_asset(stb_sources._stb_display_url(row.get("url"), base)[0])
+        items.append(
+            {
+                "id": image_id,
+                "name": str(row.get("name") or row.get("filename") or ""),
+                "thumb": thumb,
+                "url": url,
+                "remarks": str(row.get("remarks") or ""),
+                "status": str(row.get("status") or ""),
+                "created_at": _js_time(row.get("createdAt")),
+            }
+        )
+    total = int(data.get("total") or 0) if isinstance(data, dict) else 0
+    return {
+        "items": items,
+        "total": total,
+        "page": page,
+        "limit": limit,
+        "album_name": binding.album_name or binding.album_id,
+    }

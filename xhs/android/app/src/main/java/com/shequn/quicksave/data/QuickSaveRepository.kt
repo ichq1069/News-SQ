@@ -303,4 +303,13 @@ class QuickSaveRepository(
 
     suspend fun updateAlbumSettings(bindingId: Long, body: AlbumSettingsUpdateRequest): AlbumBindingDetail =
         api.updateAlbumSettings(bindingId, body)
+
+    suspend fun albumImages(bindingId: Long, page: Int = 1): AlbumImagePage =
+        api.albumImages(bindingId, page)
+
+    suspend fun mergeAlbumNote(bindingId: Long, imageId: String, text: String): StatusResponse =
+        api.mergeAlbumNote(bindingId, AlbumNoteMergeRequest(imageIds = listOf(imageId), text = text))
+
+    suspend fun deleteAlbumImage(bindingId: Long, imageId: String): StatusResponse =
+        api.deleteAlbumImage(bindingId, imageId)
 }

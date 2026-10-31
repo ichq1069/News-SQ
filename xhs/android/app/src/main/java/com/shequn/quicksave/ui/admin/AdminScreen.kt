@@ -731,7 +731,11 @@ private val PERMISSION_OPTIONS = listOf(
 private fun BindingPane(state: AdminUiState, viewModel: AdminViewModel) {
     val detail = state.binding
     if (detail != null) {
-        BindingEditor(detail, state, viewModel)
+        if (state.imagesVisible) {
+            AlbumImagesPane(state, viewModel)
+        } else {
+            BindingEditor(detail, state, viewModel)
+        }
         return
     }
     var keyword by remember { mutableStateOf(state.bindingKeyword) }
@@ -916,6 +920,12 @@ private fun BindingEditor(
                 FilterField("域名标识", domainSlug, { domainSlug = it }, Modifier.fillMaxWidth())
                 ToggleRow("允许游客上传", allowTourist) { allowTourist = it }
                 Button(
+                    onClick = viewModel::openImages,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("管理图片（${detail.album.imageCount}）")
+                }
+                Button(
                     onClick = {
                         viewModel.saveAlbumSettings(
                             AlbumSettingsUpdateRequest(
@@ -945,6 +955,158 @@ private fun BindingEditor(
                     color = TextMuted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumImagesPane(state: AdminUiState, viewModel: AdminViewModel) {
+    var editing by remember { mutableStateOf<com.shequn.quicksave.data.AlbumImageItem?>(null) }
+    var noteText by remember { mutableStateOf("") }
+    var pendingDelete by remember { mutableStateOf<com.shequn.quicksave.data.AlbumImageItem?>(null) }
+
+    if (editing != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("编辑手记", style = MaterialTheme.typography.titleMedium, color = TextPrimary) },
+            text = {
+                OutlinedTextField(
+                    value = noteText,
+                    onValueChange = { noteText = it },
+                    label = { Text("手记内容（留空可清除）") },
+                    singleLine = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val target = editing
+                        editing = null
+                        if (target != null) viewModel.saveImageNote(target.id, noteText)
+                    },
+                ) { Text("保存", color = PrimaryBlue) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editing = null }) { Text("取消", color = TextMuted) }
+            },
+        )
+    }
+
+    if (pendingDelete != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除图片", style = MaterialTheme.typography.titleMedium, color = TextPrimary) },
+            text = { Text("删除后不可恢复，确认删除？", style = MaterialTheme.typography.bodyMedium, color = TextSecondary) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val target = pendingDelete
+                        pendingDelete = null
+                        if (target != null) viewModel.deleteImage(target.id)
+                    },
+                ) { Text("删除", color = Danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("取消", color = TextMuted) }
+            },
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 40.dp, top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = viewModel::closeImages) { Text("返回设置", color = PrimaryBlue) }
+                Text(
+                    text = "相册图片（${state.imagesTotal}）",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TextPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        item {
+            if (state.imageMessage != null) HintRow(state.imageMessage)
+            if (state.imagesError != null) HintRow(state.imagesError ?: "", error = true)
+        }
+        items(state.images, key = { it.id }) { image ->
+            AlbumImageRow(
+                image = image,
+                busy = state.imageBusy == image.id,
+                onNote = {
+                    editing = image
+                    noteText = image.remarks
+                },
+                onDelete = { pendingDelete = image },
+            )
+        }
+        item {
+            LoadingHint(state.imagesLoading, state.images.isEmpty(), "暂无图片")
+            MoreButton(state.imagesLoading, state.images.size, state.imagesTotal) {
+                viewModel.loadImages(reset = false)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumImageRow(
+    image: com.shequn.quicksave.data.AlbumImageItem,
+    busy: Boolean,
+    onNote: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(PanelRaised)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = image.name.ifBlank { image.id },
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (image.remarks.isNotBlank()) {
+            Text(
+                text = image.remarks,
+                style = MaterialTheme.typography.labelSmall,
+                color = AccentMint,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                text = image.createdAt.orEmpty().replace("T", " ").take(16),
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted,
+                modifier = Modifier.weight(1f),
+            )
+            Text(image.status, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onNote, enabled = !busy) { Text("编辑手记") }
+            OutlinedButton(onClick = onDelete, enabled = !busy) {
+                Text("删除", color = Danger)
+            }
+            if (busy) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .size(16.dp),
+                    color = PrimaryBlue,
+                    strokeWidth = 2.dp,
                 )
             }
         }

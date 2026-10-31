@@ -279,6 +279,25 @@ interface ApiService {
         @Body body: AlbumSettingsUpdateRequest,
     ): AlbumBindingDetail
 
+    @GET("api/stb-admin/album-bindings/{bindingId}/images")
+    suspend fun albumImages(
+        @Path("bindingId") bindingId: Long,
+        @Query("page") page: Int = 1,
+        @Query("limit") limit: Int = 30,
+    ): AlbumImagePage
+
+    @POST("api/stb-admin/album-bindings/{bindingId}/notes/merge")
+    suspend fun mergeAlbumNote(
+        @Path("bindingId") bindingId: Long,
+        @Body body: AlbumNoteMergeRequest,
+    ): StatusResponse
+
+    @DELETE("api/stb-admin/album-bindings/{bindingId}/images/{imageId}")
+    suspend fun deleteAlbumImage(
+        @Path("bindingId") bindingId: Long,
+        @Path("imageId") imageId: String,
+    ): StatusResponse
+
     @POST("api/stb-admin/reviews/{albumId}/{imageId}")
     suspend fun adminReview(
         @Path("albumId") albumId: String,

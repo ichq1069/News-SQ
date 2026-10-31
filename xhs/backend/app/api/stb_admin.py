@@ -467,3 +467,20 @@ def admin_review_single(
             reason=reason,
         )
     )
+
+
+@router.get("/album-bindings/{binding_id}/images")
+def admin_album_images(
+    binding_id: int,
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=30, ge=1, le=60),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat import mini as mini_service
+
+    return _run_mini(
+        lambda: mini_service.admin_album_images(
+            db, mini_service.APP_ADMIN_SESSION, binding_id, page=page, limit=limit
+        )
+    )

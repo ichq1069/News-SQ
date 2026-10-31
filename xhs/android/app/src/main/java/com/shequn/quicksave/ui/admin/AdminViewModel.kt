@@ -12,6 +12,7 @@ import com.shequn.quicksave.data.AdminStatItem
 import com.shequn.quicksave.data.AdminUserItem
 import com.shequn.quicksave.data.AlbumBindingDetail
 import com.shequn.quicksave.data.AlbumBindingItem
+import com.shequn.quicksave.data.AlbumImageItem
 import com.shequn.quicksave.data.AlbumBindingUpdateRequest
 import com.shequn.quicksave.data.AlbumSettingsUpdateRequest
 import com.shequn.quicksave.data.QuickSaveRepository
@@ -68,6 +69,14 @@ data class AdminUiState(
     val bindingSaving: Boolean = false,
     val bindingError: String? = null,
     val bindingMessage: String? = null,
+    val imagesVisible: Boolean = false,
+    val images: List<AlbumImageItem> = emptyList(),
+    val imagesTotal: Int = 0,
+    val imagesPage: Int = 1,
+    val imagesLoading: Boolean = false,
+    val imagesError: String? = null,
+    val imageBusy: String = "",
+    val imageMessage: String? = null,
 )
 
 class AdminViewModel(
@@ -321,7 +330,83 @@ class AdminViewModel(
     }
 
     fun closeBinding() {
-        _state.update { it.copy(binding = null, bindingError = null, bindingMessage = null) }
+        _state.update {
+            it.copy(
+                binding = null,
+                bindingError = null,
+                bindingMessage = null,
+                imagesVisible = false,
+                images = emptyList(),
+                imagesTotal = 0,
+                imagesPage = 1,
+                imageMessage = null,
+            )
+        }
+    }
+
+    fun openImages() {
+        _state.update { it.copy(imagesVisible = true, imageMessage = null) }
+        loadImages(reset = true)
+    }
+
+    fun closeImages() {
+        _state.update { it.copy(imagesVisible = false, imageMessage = null) }
+    }
+
+    fun loadImages(reset: Boolean = true) {
+        val current = _state.value
+        val detail = current.binding ?: return
+        if (current.imagesLoading) return
+        val page = if (reset) 1 else current.imagesPage + 1
+        _state.update { it.copy(imagesLoading = true, imagesError = null) }
+        viewModelScope.launch {
+            runCatching { repository.albumImages(detail.id, page) }
+                .onSuccess { data ->
+                    _state.update { state ->
+                        state.copy(
+                            images = if (reset) data.items else state.images + data.items,
+                            imagesTotal = data.total,
+                            imagesPage = page,
+                            imagesLoading = false,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(imagesLoading = false, imagesError = error.userMessage()) }
+                }
+        }
+    }
+
+    fun saveImageNote(imageId: String, text: String) {
+        val detail = _state.value.binding ?: return
+        if (_state.value.imageBusy.isNotBlank()) return
+        _state.update { it.copy(imageBusy = imageId, imagesError = null) }
+        viewModelScope.launch {
+            runCatching { repository.mergeAlbumNote(detail.id, imageId, text) }
+                .onSuccess {
+                    _state.update { it.copy(imageBusy = "", imageMessage = "手记已保存") }
+                    loadImages(reset = true)
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(imageBusy = "", imagesError = error.userMessage()) }
+                }
+        }
+    }
+
+    fun deleteImage(imageId: String) {
+        val detail = _state.value.binding ?: return
+        if (_state.value.imageBusy.isNotBlank()) return
+        _state.update { it.copy(imageBusy = imageId, imagesError = null) }
+        viewModelScope.launch {
+            runCatching { repository.deleteAlbumImage(detail.id, imageId) }
+                .onSuccess {
+                    _state.update { it.copy(imageBusy = "", imageMessage = "图片已删除") }
+                    loadImages(reset = true)
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(imageBusy = "", imagesError = error.userMessage()) }
+                }
+        }
     }
 
     fun saveBinding(body: AlbumBindingUpdateRequest) {
