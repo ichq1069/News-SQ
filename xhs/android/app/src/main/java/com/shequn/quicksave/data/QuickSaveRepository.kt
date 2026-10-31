@@ -246,4 +246,61 @@ class QuickSaveRepository(
 
     suspend fun job(platform: String, jobId: Long): CrawlJob =
         if (platform == "quick") api.quickJob(jobId) else api.job(platform, jobId)
+
+    suspend fun adminStats(): List<AdminStatItem> = api.adminStats().stats
+
+    suspend fun adminUsers(page: Int = 1, keyword: String = ""): AdminUserPage =
+        api.adminUsers(AdminPageRequest(page = page, keyword = keyword))
+
+    suspend fun adminInviteCodes(page: Int = 1): AdminInviteCodePage =
+        api.adminInviteCodes(AdminPageRequest(page = page))
+
+    suspend fun adminLogs(
+        page: Int = 1,
+        keyword: String = "",
+        dateFrom: String = "",
+        dateTo: String = "",
+    ): AdminLogPage = api.adminLogs(
+        AdminLogsQuery(page = page, keyword = keyword, dateFrom = dateFrom, dateTo = dateTo),
+    )
+
+    suspend fun adminReviews(
+        status: String,
+        page: Int = 1,
+        albumId: String = "",
+        keyword: String = "",
+        dateFrom: String = "",
+        dateTo: String = "",
+    ): AdminReviewPage = api.adminReviews(
+        status = status,
+        page = page,
+        albumId = albumId,
+        keyword = keyword,
+        dateFrom = dateFrom,
+        dateTo = dateTo,
+    )
+
+    suspend fun adminReviewStats(): AdminReviewStats = api.adminReviewStats()
+
+    suspend fun adminReviewBatch(
+        items: List<AdminReviewKey>,
+        action: String,
+        reason: String = "",
+    ): AdminReviewBatchResult = api.adminReviewBatch(
+        AdminReviewBatchRequest(items = items, action = action, reason = reason),
+    )
+
+    suspend fun adminReview(albumId: String, imageId: String, action: String, reason: String = ""): StatusResponse =
+        api.adminReview(albumId, imageId, mapOf("action" to action, "reason" to reason))
+
+    suspend fun albumBindings(keyword: String = ""): List<AlbumBindingItem> =
+        api.albumBindings(keyword).items
+
+    suspend fun albumBinding(bindingId: Long): AlbumBindingDetail = api.albumBinding(bindingId)
+
+    suspend fun updateAlbumBinding(bindingId: Long, body: AlbumBindingUpdateRequest): AlbumBindingDetail =
+        api.updateAlbumBinding(bindingId, body)
+
+    suspend fun updateAlbumSettings(bindingId: Long, body: AlbumSettingsUpdateRequest): AlbumBindingDetail =
+        api.updateAlbumSettings(bindingId, body)
 }

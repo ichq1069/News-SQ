@@ -6,7 +6,9 @@ from typing import Any
 
 import requests
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
 
+from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_admin
 from backend.app.models import User
 
@@ -201,3 +203,267 @@ def decide_duplicate(
 @router.get("/site-config")
 def site_config(_: User = Depends(get_current_admin)):
     return _call("POST", "/api/auth/config")
+
+
+def _run_mini(call):
+    from backend.app.services.wechat.mini import WechatError
+
+    try:
+        return call()
+    except WechatError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+
+
+@router.post("/stats")
+def system_stats(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat import mini as mini_service
+
+    return _run_mini(lambda: mini_service.admin_overview(db, mini_service.APP_ADMIN_SESSION))
+
+
+@router.post("/users/query")
+def query_users(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat import mini as mini_service
+
+    return _run_mini(
+        lambda: mini_service.admin_users(
+            db,
+            mini_service.APP_ADMIN_SESSION,
+            page=int(payload.get("page") or 1),
+            limit=min(100, max(1, int(payload.get("limit") or 20))),
+            keyword=str(payload.get("keyword") or payload.get("username") or ""),
+        )
+    )
+
+
+@router.post("/invite-codes/query")
+def query_invite_codes(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat import mini as mini_service
+
+    return _run_mini(
+        lambda: mini_service.admin_invite_codes(
+            db,
+            mini_service.APP_ADMIN_SESSION,
+            page=int(payload.get("page") or 1),
+            limit=min(100, max(1, int(payload.get("limit") or 20))),
+        )
+    )
+
+
+@router.post("/logs/query")
+def query_logs(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat import mini as mini_service
+
+    return _run_mini(
+        lambda: mini_service.admin_upload_logs(
+            db,
+            mini_service.APP_ADMIN_SESSION,
+            page=int(payload.get("page") or 1),
+            limit=min(100, max(1, int(payload.get("limit") or 20))),
+            keyword=str(payload.get("keyword") or ""),
+            date_from=str(payload.get("date_from") or ""),
+            date_to=str(payload.get("date_to") or ""),
+        )
+    )
+
+
+@router.get("/album-bindings")
+def admin_album_bindings(
+    keyword: str = Query(default="", max_length=64),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat import mini as mini_service
+
+    return _run_mini(
+        lambda: mini_service.admin_bindings(
+            db, mini_service.APP_ADMIN_SESSION, keyword=keyword
+        )
+    )
+
+
+@router.get("/album-bindings/{binding_id}")
+def admin_album_binding_detail(
+    binding_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat import mini as mini_service
+
+    return _run_mini(
+        lambda: mini_service.admin_binding_detail(
+            db, mini_service.APP_ADMIN_SESSION, binding_id
+        )
+    )
+
+
+@router.put("/album-bindings/{binding_id}")
+def admin_album_binding_update(
+    binding_id: int,
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat import mini as mini_service
+
+    return _run_mini(
+        lambda: mini_service.admin_binding_update(
+            db, mini_service.APP_ADMIN_SESSION, binding_id, payload
+        )
+    )
+
+
+@router.put("/album-bindings/{binding_id}/album")
+def admin_album_settings_update(
+    binding_id: int,
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat import mini as mini_service
+
+    return _run_mini(
+        lambda: mini_service.admin_album_update(
+            db, mini_service.APP_ADMIN_SESSION, binding_id, payload
+        )
+    )
+
+
+@router.post("/album-bindings/{binding_id}/notes/merge")
+def admin_album_note_merge(
+    binding_id: int,
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat import mini as mini_service
+
+    image_ids = payload.get("image_ids") or []
+    text = str(payload.get("text") or "")
+    return _run_mini(
+        lambda: mini_service.admin_album_note_merge(
+            db,
+            mini_service.APP_ADMIN_SESSION,
+            binding_id,
+            image_ids=list(image_ids),
+            text=text,
+        )
+    )
+
+
+@router.delete("/album-bindings/{binding_id}/images/{image_id}")
+def admin_album_delete_image(
+    binding_id: int,
+    image_id: str,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat import mini as mini_service
+
+    return _run_mini(
+        lambda: mini_service.admin_album_delete_image(
+            db, mini_service.APP_ADMIN_SESSION, binding_id, image_id
+        )
+    )
+
+
+@router.get("/reviews")
+def admin_reviews(
+    status: str = Query(default="pending"),
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+    album_id: str = Query(default="", max_length=64),
+    keyword: str = Query(default="", max_length=64),
+    date_from: str = Query(default="", max_length=10),
+    date_to: str = Query(default="", max_length=10),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat import mini as mini_service
+
+    return _run_mini(
+        lambda: mini_service.admin_review_queue(
+            db,
+            mini_service.APP_ADMIN_SESSION,
+            status=status,
+            page=page,
+            limit=limit,
+            album_id=album_id,
+            keyword=keyword,
+            date_from=date_from,
+            date_to=date_to,
+        )
+    )
+
+
+@router.get("/reviews/stats")
+def admin_review_stats(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat import mini as mini_service
+
+    return _run_mini(
+        lambda: mini_service.admin_review_stats(db, mini_service.APP_ADMIN_SESSION)
+    )
+
+
+@router.post("/reviews/batch")
+def admin_review_batch(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat import mini as mini_service
+
+    items = payload.get("items") or []
+    action = str(payload.get("action") or "")
+    reason = str(payload.get("reason") or "")
+    return _run_mini(
+        lambda: mini_service.admin_review_batch(
+            db,
+            mini_service.APP_ADMIN_SESSION,
+            items=list(items),
+            action=action,
+            reason=reason,
+        )
+    )
+
+
+@router.post("/reviews/{album_id}/{image_id}")
+def admin_review_single(
+    album_id: str,
+    image_id: str,
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat import mini as mini_service
+
+    action = str(payload.get("action") or "")
+    reason = str(payload.get("reason") or "")
+    return _run_mini(
+        lambda: mini_service.admin_review_upload(
+            db,
+            mini_service.APP_ADMIN_SESSION,
+            album_id=album_id,
+            image_id=image_id,
+            action=action,
+            reason=reason,
+        )
+    )

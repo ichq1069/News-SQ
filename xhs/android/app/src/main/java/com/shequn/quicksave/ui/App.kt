@@ -64,7 +64,7 @@ import com.shequn.quicksave.ui.queue.JobDetailRoute
 import com.shequn.quicksave.ui.queue.QueueRoute
 import com.shequn.quicksave.ui.settings.ConfigRoute
 import com.shequn.quicksave.ui.settings.ProfileRoute
-import com.shequn.quicksave.ui.stats.StatsRoute
+import com.shequn.quicksave.ui.admin.ManagementRoute
 import com.shequn.quicksave.ui.wechat.WechatDraftRoute
 import com.shequn.quicksave.ui.theme.AccentMint
 import com.shequn.quicksave.ui.theme.Ink
@@ -86,7 +86,7 @@ private val baseTabs = listOf(
     TabItem("profile", "我", "我的"),
 )
 
-private val statsTab = TabItem("stats", "数", "数据")
+private val statsTab = TabItem("stats", "管", "管理")
 
 private fun tabsFor(isAdmin: Boolean): List<TabItem> =
     if (isAdmin) baseTabs.dropLast(1) + statsTab + baseTabs.last() else baseTabs
@@ -316,7 +316,7 @@ private fun MainShell(container: AppContainer, session: SessionState.LoggedIn) {
             }
             if (isAdmin) {
                 composable("stats") {
-                    StatsRoute(container = container)
+                    ManagementRoute(container = container)
                 }
             }
             composable("profile") {

@@ -640,3 +640,185 @@ data class AlbumStatItem(
 data class AlbumStatsResponse(
     val items: List<AlbumStatItem> = emptyList(),
 )
+
+data class AdminStatItem(
+    val name: String = "",
+    val value: String = "",
+)
+
+data class AdminStatsResponse(
+    val stats: List<AdminStatItem> = emptyList(),
+)
+
+data class AdminPageRequest(
+    val page: Int = 1,
+    val limit: Int = 20,
+    val keyword: String = "",
+)
+
+data class AdminLogsQuery(
+    val page: Int = 1,
+    val limit: Int = 20,
+    val keyword: String = "",
+    @SerializedName("date_from") val dateFrom: String = "",
+    @SerializedName("date_to") val dateTo: String = "",
+)
+
+data class AdminUserItem(
+    val id: String = "",
+    val username: String = "",
+    val email: String = "",
+    val role: String = "",
+    val status: String = "",
+    @SerializedName("created_at") val createdAt: String? = null,
+)
+
+data class AdminUserPage(
+    val items: List<AdminUserItem> = emptyList(),
+    val total: Int = 0,
+    val page: Int = 1,
+    val limit: Int = 20,
+)
+
+data class AdminInviteCodeItem(
+    val id: String = "",
+    val code: String = "",
+    val used: Boolean = false,
+    @SerializedName("used_by") val usedBy: String = "",
+    @SerializedName("created_at") val createdAt: String? = null,
+)
+
+data class AdminInviteCodePage(
+    val items: List<AdminInviteCodeItem> = emptyList(),
+    val total: Int = 0,
+    val page: Int = 1,
+    val limit: Int = 20,
+)
+
+data class AdminLogItem(
+    val id: String = "",
+    val username: String = "",
+    val ip: String = "",
+    @SerializedName("file_name") val fileName: String = "",
+    @SerializedName("created_at") val createdAt: String? = null,
+)
+
+data class AdminLogPage(
+    val items: List<AdminLogItem> = emptyList(),
+    val total: Int = 0,
+    val page: Int = 1,
+    val limit: Int = 20,
+)
+
+data class AdminReviewItem(
+    @SerializedName("album_id") val albumId: String = "",
+    @SerializedName("album_name") val albumName: String = "",
+    @SerializedName("image_id") val imageId: String = "",
+    val name: String = "",
+    val thumb: String = "",
+    val url: String = "",
+    val status: String = "",
+    @SerializedName("created_at") val createdAt: String? = null,
+) {
+    val key: String get() = "$albumId/$imageId"
+}
+
+data class AdminReviewAlbumOption(
+    val id: String = "",
+    val name: String = "",
+)
+
+data class AdminReviewPage(
+    val items: List<AdminReviewItem> = emptyList(),
+    val total: Int = 0,
+    val albums: List<AdminReviewAlbumOption> = emptyList(),
+)
+
+data class AdminReviewStats(
+    val pending: Int = 0,
+    val approved: Int = 0,
+    val rejected: Int = 0,
+)
+
+data class AdminReviewKey(
+    @SerializedName("album_id") val albumId: String,
+    @SerializedName("image_id") val imageId: String,
+)
+
+data class AdminReviewBatchRequest(
+    val items: List<AdminReviewKey> = emptyList(),
+    val action: String = "",
+    val reason: String = "",
+)
+
+data class AdminReviewBatchResult(
+    val ok: Boolean = false,
+    val success: Int = 0,
+    val failed: List<Map<String, String>> = emptyList(),
+    val action: String = "",
+)
+
+data class AlbumBindingItem(
+    val id: Long = 0,
+    @SerializedName("album_id") val albumId: String = "",
+    @SerializedName("album_name") val albumName: String = "",
+    val keyword: String = "",
+    @SerializedName("link_mode") val linkMode: String = "",
+    @SerializedName("date_mode") val dateMode: String = "",
+    val enabled: Boolean = true,
+    @SerializedName("share_url") val shareUrl: String = "",
+)
+
+data class AlbumBindingList(
+    val items: List<AlbumBindingItem> = emptyList(),
+)
+
+data class AlbumBindingAlbumInfo(
+    val name: String = "",
+    val permission: String = "public",
+    @SerializedName("allow_tourist_upload") val allowTouristUpload: Boolean = false,
+    @SerializedName("domain_slug") val domainSlug: String = "",
+    @SerializedName("cover_url") val coverUrl: String = "",
+    @SerializedName("image_count") val imageCount: Int = 0,
+)
+
+data class AlbumBindingDetail(
+    val id: Long = 0,
+    @SerializedName("album_id") val albumId: String = "",
+    @SerializedName("album_name") val albumName: String = "",
+    val keyword: String = "",
+    @SerializedName("link_mode") val linkMode: String = "",
+    @SerializedName("date_mode") val dateMode: String = "",
+    val enabled: Boolean = true,
+    val searchable: Boolean = true,
+    @SerializedName("search_visible") val searchVisible: Boolean = false,
+    @SerializedName("in_wechat_browsing") val inWechatBrowsing: Boolean = false,
+    @SerializedName("unlock_open_mode") val unlockOpenMode: String = "miniapp",
+    @SerializedName("share_url") val shareUrl: String = "",
+    val album: AlbumBindingAlbumInfo = AlbumBindingAlbumInfo(),
+)
+
+data class AlbumBindingUpdateRequest(
+    @SerializedName("album_name") val albumName: String? = null,
+    val keyword: String? = null,
+    val enabled: Boolean? = null,
+    val searchable: Boolean? = null,
+    @SerializedName("search_visible") val searchVisible: Boolean? = null,
+    @SerializedName("in_wechat_browsing") val inWechatBrowsing: Boolean? = null,
+    @SerializedName("unlock_open_mode") val unlockOpenMode: String? = null,
+    @SerializedName("link_mode") val linkMode: String? = null,
+    @SerializedName("date_mode") val dateMode: String? = null,
+)
+
+data class AlbumSettingsUpdateRequest(
+    val name: String? = null,
+    val permission: String? = null,
+    @SerializedName("access_password") val accessPassword: String? = null,
+    @SerializedName("allow_tourist_upload") val allowTouristUpload: Boolean? = null,
+    @SerializedName("domain_slug") val domainSlug: String? = null,
+)
+
+data class AlbumNoteMergeRequest(
+    @SerializedName("image_ids") val imageIds: List<String> = emptyList(),
+    val text: String = "",
+)

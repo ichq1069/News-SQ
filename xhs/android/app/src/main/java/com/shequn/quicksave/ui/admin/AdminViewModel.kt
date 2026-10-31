@@ -1,0 +1,362 @@
+package com.shequn.quicksave.ui.admin
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.shequn.quicksave.data.AdminInviteCodeItem
+import com.shequn.quicksave.data.AdminLogItem
+import com.shequn.quicksave.data.AdminReviewAlbumOption
+import com.shequn.quicksave.data.AdminReviewItem
+import com.shequn.quicksave.data.AdminReviewKey
+import com.shequn.quicksave.data.AdminReviewStats
+import com.shequn.quicksave.data.AdminStatItem
+import com.shequn.quicksave.data.AdminUserItem
+import com.shequn.quicksave.data.AlbumBindingDetail
+import com.shequn.quicksave.data.AlbumBindingItem
+import com.shequn.quicksave.data.AlbumBindingUpdateRequest
+import com.shequn.quicksave.data.AlbumSettingsUpdateRequest
+import com.shequn.quicksave.data.QuickSaveRepository
+import com.shequn.quicksave.data.userMessage
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class AdminUiState(
+    val overview: List<AdminStatItem> = emptyList(),
+    val overviewLoading: Boolean = false,
+    val overviewError: String? = null,
+    val reviewStats: AdminReviewStats = AdminReviewStats(),
+    val reviewStatus: String = "pending",
+    val reviewItems: List<AdminReviewItem> = emptyList(),
+    val reviewAlbums: List<AdminReviewAlbumOption> = emptyList(),
+    val reviewAlbumId: String = "",
+    val reviewKeyword: String = "",
+    val reviewDateFrom: String = "",
+    val reviewDateTo: String = "",
+    val reviewTotal: Int = 0,
+    val reviewPage: Int = 1,
+    val reviewLoading: Boolean = false,
+    val reviewError: String? = null,
+    val reviewBusy: String = "",
+    val selected: Set<String> = emptySet(),
+    val users: List<AdminUserItem> = emptyList(),
+    val usersTotal: Int = 0,
+    val usersPage: Int = 1,
+    val usersKeyword: String = "",
+    val usersLoading: Boolean = false,
+    val usersError: String? = null,
+    val codes: List<AdminInviteCodeItem> = emptyList(),
+    val codesTotal: Int = 0,
+    val codesPage: Int = 1,
+    val codesLoading: Boolean = false,
+    val codesError: String? = null,
+    val logs: List<AdminLogItem> = emptyList(),
+    val logsTotal: Int = 0,
+    val logsPage: Int = 1,
+    val logsKeyword: String = "",
+    val logsDateFrom: String = "",
+    val logsDateTo: String = "",
+    val logsLoading: Boolean = false,
+    val logsError: String? = null,
+    val bindings: List<AlbumBindingItem> = emptyList(),
+    val bindingsLoading: Boolean = false,
+    val bindingsError: String? = null,
+    val bindingKeyword: String = "",
+    val binding: AlbumBindingDetail? = null,
+    val bindingLoading: Boolean = false,
+    val bindingSaving: Boolean = false,
+    val bindingError: String? = null,
+    val bindingMessage: String? = null,
+)
+
+class AdminViewModel(
+    private val repository: QuickSaveRepository,
+) : ViewModel() {
+    private val _state = MutableStateFlow(AdminUiState())
+    val state: StateFlow<AdminUiState> = _state.asStateFlow()
+
+    fun loadOverview() {
+        if (_state.value.overviewLoading) return
+        _state.update { it.copy(overviewLoading = true, overviewError = null) }
+        viewModelScope.launch {
+            runCatching { repository.adminStats() }
+                .onSuccess { stats ->
+                    _state.update { it.copy(overview = stats, overviewLoading = false) }
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(overviewLoading = false, overviewError = error.userMessage())
+                    }
+                }
+        }
+    }
+
+    fun loadReviews(reset: Boolean = true) {
+        val current = _state.value
+        if (current.reviewLoading) return
+        val page = if (reset) 1 else current.reviewPage + 1
+        _state.update { it.copy(reviewLoading = true, reviewError = null) }
+        viewModelScope.launch {
+            val statsResult = runCatching { repository.adminReviewStats() }
+            val pageResult = runCatching {
+                repository.adminReviews(
+                    status = current.reviewStatus,
+                    page = page,
+                    albumId = current.reviewAlbumId,
+                    keyword = current.reviewKeyword,
+                    dateFrom = current.reviewDateFrom,
+                    dateTo = current.reviewDateTo,
+                )
+            }
+            val data = pageResult.getOrNull()
+            _state.update { state ->
+                state.copy(
+                    reviewStats = statsResult.getOrNull() ?: state.reviewStats,
+                    reviewItems = if (reset) {
+                        data?.items ?: state.reviewItems
+                    } else {
+                        state.reviewItems + (data?.items ?: emptyList())
+                    },
+                    reviewAlbums = data?.albums ?: state.reviewAlbums,
+                    reviewTotal = data?.total ?: state.reviewTotal,
+                    reviewPage = page,
+                    reviewLoading = false,
+                    reviewError = pageResult.exceptionOrNull()?.userMessage(),
+                )
+            }
+        }
+    }
+
+    fun setReviewStatus(status: String) {
+        if (status == _state.value.reviewStatus) return
+        _state.update { it.copy(reviewStatus = status, selected = emptySet()) }
+        loadReviews(reset = true)
+    }
+
+    fun setReviewFilters(albumId: String, keyword: String, dateFrom: String, dateTo: String) {
+        _state.update {
+            it.copy(
+                reviewAlbumId = albumId,
+                reviewKeyword = keyword,
+                reviewDateFrom = dateFrom,
+                reviewDateTo = dateTo,
+                selected = emptySet(),
+            )
+        }
+        loadReviews(reset = true)
+    }
+
+    fun toggleSelect(key: String) {
+        _state.update { state ->
+            val next = if (state.selected.contains(key)) {
+                state.selected - key
+            } else {
+                state.selected + key
+            }
+            state.copy(selected = next)
+        }
+    }
+
+    fun selectAllVisible() {
+        _state.update { state ->
+            state.copy(selected = state.reviewItems.map { it.key }.toSet())
+        }
+    }
+
+    fun clearSelection() {
+        _state.update { it.copy(selected = emptySet()) }
+    }
+
+    fun reviewOne(item: AdminReviewItem, action: String) {
+        if (_state.value.reviewBusy.isNotBlank()) return
+        _state.update { it.copy(reviewBusy = item.key) }
+        viewModelScope.launch {
+            runCatching { repository.adminReview(item.albumId, item.imageId, action) }
+                .onSuccess {
+                    _state.update { it.copy(reviewBusy = "") }
+                    loadReviews(reset = true)
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(reviewBusy = item.key, reviewError = error.userMessage()) }
+                    _state.update { it.copy(reviewBusy = "") }
+                }
+        }
+    }
+
+    fun batchReview(action: String) {
+        val current = _state.value
+        if (current.reviewBusy.isNotBlank() || current.selected.isEmpty()) return
+        val keys = current.selected
+        val items = current.reviewItems
+            .filter { keys.contains(it.key) }
+            .map { AdminReviewKey(albumId = it.albumId, imageId = it.imageId) }
+        if (items.isEmpty()) return
+        _state.update { it.copy(reviewBusy = "batch") }
+        viewModelScope.launch {
+            runCatching { repository.adminReviewBatch(items, action) }
+                .onSuccess {
+                    _state.update { it.copy(reviewBusy = "", selected = emptySet()) }
+                    loadReviews(reset = true)
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(reviewBusy = "", reviewError = error.userMessage()) }
+                }
+        }
+    }
+
+    fun loadUsers(reset: Boolean = true) {
+        val current = _state.value
+        if (current.usersLoading) return
+        val page = if (reset) 1 else current.usersPage + 1
+        _state.update { it.copy(usersLoading = true, usersError = null) }
+        viewModelScope.launch {
+            runCatching { repository.adminUsers(page = page, keyword = current.usersKeyword) }
+                .onSuccess { data ->
+                    _state.update { state ->
+                        state.copy(
+                            users = if (reset) data.items else state.users + data.items,
+                            usersTotal = data.total,
+                            usersPage = page,
+                            usersLoading = false,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(usersLoading = false, usersError = error.userMessage()) }
+                }
+        }
+    }
+
+    fun setUsersKeyword(keyword: String) {
+        _state.update { it.copy(usersKeyword = keyword) }
+    }
+
+    fun loadCodes(reset: Boolean = true) {
+        val current = _state.value
+        if (current.codesLoading) return
+        val page = if (reset) 1 else current.codesPage + 1
+        _state.update { it.copy(codesLoading = true, codesError = null) }
+        viewModelScope.launch {
+            runCatching { repository.adminInviteCodes(page = page) }
+                .onSuccess { data ->
+                    _state.update { state ->
+                        state.copy(
+                            codes = if (reset) data.items else state.codes + data.items,
+                            codesTotal = data.total,
+                            codesPage = page,
+                            codesLoading = false,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(codesLoading = false, codesError = error.userMessage()) }
+                }
+        }
+    }
+
+    fun loadLogs(reset: Boolean = true) {
+        val current = _state.value
+        if (current.logsLoading) return
+        val page = if (reset) 1 else current.logsPage + 1
+        _state.update { it.copy(logsLoading = true, logsError = null) }
+        viewModelScope.launch {
+            runCatching {
+                repository.adminLogs(
+                    page = page,
+                    keyword = current.logsKeyword,
+                    dateFrom = current.logsDateFrom,
+                    dateTo = current.logsDateTo,
+                )
+            }
+                .onSuccess { data ->
+                    _state.update { state ->
+                        state.copy(
+                            logs = if (reset) data.items else state.logs + data.items,
+                            logsTotal = data.total,
+                            logsPage = page,
+                            logsLoading = false,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(logsLoading = false, logsError = error.userMessage()) }
+                }
+        }
+    }
+
+    fun setLogsKeyword(keyword: String) {
+        _state.update { it.copy(logsKeyword = keyword) }
+    }
+
+    fun setLogsDates(from: String, to: String) {
+        _state.update { it.copy(logsDateFrom = from, logsDateTo = to) }
+    }
+
+    fun loadBindings(keyword: String = _state.value.bindingKeyword) {
+        if (_state.value.bindingsLoading) return
+        _state.update { it.copy(bindingKeyword = keyword, bindingsLoading = true, bindingsError = null) }
+        viewModelScope.launch {
+            runCatching { repository.albumBindings(keyword) }
+                .onSuccess { items ->
+                    _state.update { it.copy(bindings = items, bindingsLoading = false) }
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(bindingsLoading = false, bindingsError = error.userMessage()) }
+                }
+        }
+    }
+
+    fun openBinding(bindingId: Long) {
+        _state.update { it.copy(bindingLoading = true, bindingError = null, bindingMessage = null) }
+        viewModelScope.launch {
+            runCatching { repository.albumBinding(bindingId) }
+                .onSuccess { detail ->
+                    _state.update { it.copy(binding = detail, bindingLoading = false) }
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(bindingLoading = false, bindingError = error.userMessage()) }
+                }
+        }
+    }
+
+    fun closeBinding() {
+        _state.update { it.copy(binding = null, bindingError = null, bindingMessage = null) }
+    }
+
+    fun saveBinding(body: AlbumBindingUpdateRequest) {
+        val detail = _state.value.binding ?: return
+        if (_state.value.bindingSaving) return
+        _state.update { it.copy(bindingSaving = true, bindingError = null, bindingMessage = null) }
+        viewModelScope.launch {
+            runCatching { repository.updateAlbumBinding(detail.id, body) }
+                .onSuccess { updated ->
+                    _state.update {
+                        it.copy(binding = updated, bindingSaving = false, bindingMessage = "绑定设置已保存")
+                    }
+                    loadBindings()
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(bindingSaving = false, bindingError = error.userMessage()) }
+                }
+        }
+    }
+
+    fun saveAlbumSettings(body: AlbumSettingsUpdateRequest) {
+        val detail = _state.value.binding ?: return
+        if (_state.value.bindingSaving) return
+        _state.update { it.copy(bindingSaving = true, bindingError = null, bindingMessage = null) }
+        viewModelScope.launch {
+            runCatching { repository.updateAlbumSettings(detail.id, body) }
+                .onSuccess { updated ->
+                    _state.update {
+                        it.copy(binding = updated, bindingSaving = false, bindingMessage = "相册设置已保存")
+                    }
+                    loadBindings()
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(bindingSaving = false, bindingError = error.userMessage()) }
+                }
+        }
+    }
+}

@@ -1481,8 +1481,16 @@ def my_uploads(db: Session, session: dict[str, Any], limit: int = 50) -> dict[st
     return {"items": items, "pending": pending, "total": len(items)}
 
 
-def admin_guard(db: Session, session: dict[str, Any]) -> WechatMiniUser:
-    """小程序审核员由后台显式授权，绑定账号本身不授予审核权限。"""
+APP_ADMIN_SESSION: dict[str, Any] = {"uid": 0, "sh": "", "uh": "", "app_admin": True}
+
+
+def admin_guard(db: Session, session: dict[str, Any]) -> Optional[WechatMiniUser]:
+    """小程序审核员由后台显式授权，绑定账号本身不授予审核权限。
+
+    APP 管理端使用独立的 JWT 管理员鉴权，传入 APP_ADMIN_SESSION 跳过小程序审核员校验。
+    """
+    if session.get("app_admin"):
+        return None
     user = db.get(WechatMiniUser, int(session.get("uid") or 0))
     if user is None or not user.is_reviewer:
         raise WechatError(-1, "当前账号无审核权限")

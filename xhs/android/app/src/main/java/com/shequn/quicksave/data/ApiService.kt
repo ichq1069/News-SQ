@@ -231,6 +231,60 @@ interface ApiService {
         @Path("platform") platform: String,
         @Path("jobId") jobId: Long,
     ): CrawlJob
+
+    @POST("api/stb-admin/stats")
+    suspend fun adminStats(): AdminStatsResponse
+
+    @POST("api/stb-admin/users/query")
+    suspend fun adminUsers(@Body body: AdminPageRequest): AdminUserPage
+
+    @POST("api/stb-admin/invite-codes/query")
+    suspend fun adminInviteCodes(@Body body: AdminPageRequest): AdminInviteCodePage
+
+    @POST("api/stb-admin/logs/query")
+    suspend fun adminLogs(@Body body: AdminLogsQuery): AdminLogPage
+
+    @GET("api/stb-admin/reviews")
+    suspend fun adminReviews(
+        @Query("status") status: String = "pending",
+        @Query("page") page: Int = 1,
+        @Query("limit") limit: Int = 20,
+        @Query("album_id") albumId: String = "",
+        @Query("keyword") keyword: String = "",
+        @Query("date_from") dateFrom: String = "",
+        @Query("date_to") dateTo: String = "",
+    ): AdminReviewPage
+
+    @GET("api/stb-admin/reviews/stats")
+    suspend fun adminReviewStats(): AdminReviewStats
+
+    @POST("api/stb-admin/reviews/batch")
+    suspend fun adminReviewBatch(@Body body: AdminReviewBatchRequest): AdminReviewBatchResult
+
+    @GET("api/stb-admin/album-bindings")
+    suspend fun albumBindings(@Query("keyword") keyword: String = ""): AlbumBindingList
+
+    @GET("api/stb-admin/album-bindings/{bindingId}")
+    suspend fun albumBinding(@Path("bindingId") bindingId: Long): AlbumBindingDetail
+
+    @PUT("api/stb-admin/album-bindings/{bindingId}")
+    suspend fun updateAlbumBinding(
+        @Path("bindingId") bindingId: Long,
+        @Body body: AlbumBindingUpdateRequest,
+    ): AlbumBindingDetail
+
+    @PUT("api/stb-admin/album-bindings/{bindingId}/album")
+    suspend fun updateAlbumSettings(
+        @Path("bindingId") bindingId: Long,
+        @Body body: AlbumSettingsUpdateRequest,
+    ): AlbumBindingDetail
+
+    @POST("api/stb-admin/reviews/{albumId}/{imageId}")
+    suspend fun adminReview(
+        @Path("albumId") albumId: String,
+        @Path("imageId") imageId: String,
+        @Body body: Map<String, String>,
+    ): StatusResponse
 }
 
 interface AuthApi {

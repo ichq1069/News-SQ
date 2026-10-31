@@ -95,31 +95,40 @@ private fun StatsScreen(
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
             )
 
-            when {
-                state.overview == null && state.loading -> CenterLoading(Modifier.padding(top = 70.dp))
-                state.overview == null -> Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = state.error ?: "统计数据加载失败",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary,
-                        )
-                        TextButton(onClick = onRefresh) {
-                            Text("重试", style = MaterialTheme.typography.labelLarge, color = PrimaryBlue)
-                        }
-                    }
-                }
-                else -> StatsContent(
-                    state = state,
-                    onDaysChange = onDaysChange,
+            StatsBody(state = state, onDaysChange = onDaysChange, onRefresh = onRefresh)
+        }
+    }
+}
+
+@Composable
+internal fun StatsBody(
+    state: StatsUiState,
+    onDaysChange: (Int) -> Unit,
+    onRefresh: () -> Unit,
+) {
+    when {
+        state.overview == null && state.loading -> CenterLoading(Modifier.padding(top = 70.dp))
+        state.overview == null -> Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = state.error ?: "统计数据加载失败",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
                 )
+                TextButton(onClick = onRefresh) {
+                    Text("重试", style = MaterialTheme.typography.labelLarge, color = PrimaryBlue)
+                }
             }
         }
+        else -> StatsContent(
+            state = state,
+            onDaysChange = onDaysChange,
+        )
     }
 }
 
