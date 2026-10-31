@@ -402,3 +402,129 @@
   display: flex;
   gap: 20rpx;
 }
+
+/* Aurora 主题细化 */
+.admin-page {
+  background: transparent;
+}
+
+.tab-item.on {
+  background: linear-gradient(135deg, #6d5cf6 0%, #3b82f6 52%, #22d3ee 100%);
+  box-shadow: 0 10rpx 22rpx -10rpx rgba(83, 93, 240, 0.7);
+}
+
+.search-row {
+  padding: 8rpx;
+  border-radius: 22rpx;
+}
+
+.search-icon {
+  padding-left: 14rpx;
+  font-size: 32rpx;
+  color: var(--muted, #7c89a3);
+}
+
+.search-input {
+  background: transparent;
+}
+
+.search-btn {
+  border-radius: 16rpx;
+  background: linear-gradient(135deg, #6d5cf6 0%, #3b82f6 52%, #22d3ee 100%);
+  box-shadow: 0 10rpx 22rpx -12rpx rgba(83, 93, 240, 0.7);
+}
+
+.stat-card {
+  border-radius: 24rpx;
+}
+
+.row-card {
+  border-radius: 24rpx;
+}
+
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48rpx;
+  background: rgba(9, 14, 26, 0.42);
+}
+
+.modal-card {
+  width: 100%;
+  padding: 40rpx 32rpx 30rpx;
+  border-radius: 32rpx;
+}
+
+.modal-title {
+  font-size: 34rpx;
+  font-weight: 700;
+  color: var(--ink, #0f1c33);
+}
+
+.modal-sub {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  color: var(--muted, #7c89a3);
+}
+
+.modal-field {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 22rpx;
+  padding: 14rpx 20rpx;
+  border-radius: 20rpx;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1rpx solid rgba(255, 255, 255, 0.7);
+}
+
+.theme-dark .modal-field {
+  background: rgba(30, 42, 66, 0.55);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.modal-label {
+  flex: 0 0 auto;
+  font-size: 26rpx;
+  color: var(--ink-2, #3a4863);
+}
+
+.modal-input {
+  flex: 1;
+  height: 56rpx;
+  font-size: 28rpx;
+  color: var(--ink, #0f1c33);
+}
+
+.modal-actions {
+  display: flex;
+  gap: 20rpx;
+  margin-top: 30rpx;
+}
+
+.modal-btn {
+  flex: 1;
+  height: 84rpx;
+  line-height: 84rpx;
+  text-align: center;
+  border-radius: 999rpx;
+  font-size: 28rpx;
+  color: var(--ink-2, #3a4863);
+  background: rgba(255, 255, 255, 0.6);
+  border: 1rpx solid rgba(255, 255, 255, 0.7);
+}
+
+.modal-btn.primary {
+  color: #ffffff;
+  border: none;
+}
+
+.row-action {
+  background: linear-gradient(135deg, #6d5cf6 0%, #3b82f6 52%, #22d3ee 100%);
+  color: #ffffff;
+  box-shadow: 0 8rpx 20rpx -10rpx rgba(83, 93, 240, 0.7);
+}

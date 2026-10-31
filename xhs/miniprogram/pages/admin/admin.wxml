@@ -7,7 +7,7 @@
   <view wx:if="{{denied}}" class="hint">仅管理员可用</view>
 
   <block wx:else>
-    <view class="tab-bar">
+    <view class="tab-bar glass-card">
       <view class="tab-item {{tab === 'overview' ? 'on' : ''}}" data-tab="overview" bindtap="switchTab">概览</view>
       <view class="tab-item {{tab === 'users' ? 'on' : ''}}" data-tab="users" bindtap="switchTab">用户</view>
       <view class="tab-item {{tab === 'channels' ? 'on' : ''}}" data-tab="channels" bindtap="switchTab">渠道码</view>
@@ -16,38 +16,39 @@
     </view>
 
     <view wx:if="{{tab === 'overview'}}">
-      <view wx:if="{{overviewLoading && !overviewStats.length}}" class="state-box">
-        <van-loading size="24px" color="#1989fa">加载中</van-loading>
-      </view>
+      <view wx:if="{{overviewLoading && !overviewStats.length}}" class="hint">加载中…</view>
       <view wx:elif="{{overviewError}}" class="hint error">{{overviewError}}</view>
-      <van-empty wx:elif="{{!overviewStats.length}}" description="暂无统计" />
-      <van-grid wx:else column-num="{{3}}" border="{{false}}" gutter="{{10}}" clickable="{{false}}">
-        <van-grid-item wx:for="{{overviewStats}}" wx:key="name" custom-class="stat-cell">
+      <view wx:elif="{{!overviewStats.length}}" class="hint">暂无统计</view>
+      <view wx:else class="stat-grid">
+        <view wx:for="{{overviewStats}}" wx:key="name" class="stat-card">
           <view class="stat-value">{{item.value}}</view>
           <view class="stat-name">{{item.name}}</view>
-        </van-grid-item>
-      </van-grid>
+        </view>
+      </view>
     </view>
 
     <view wx:if="{{tab === 'users'}}">
-      <van-search
-        value="{{usersKeyword}}"
-        placeholder="按 UID 或昵称搜索"
-        shape="round"
-        bind:change="onUsersKeyword"
-        bind:search="searchUsers"
-      />
-      <view class="list-meta" wx:if="{{usersTotal}}">共 {{usersTotal}} 位小程序用户</view>
-      <view wx:if="{{usersLoading && !users.length}}" class="state-box">
-        <van-loading size="24px" color="#1989fa">加载中</van-loading>
+      <view class="search-row glass-card">
+        <text class="cuIcon-search search-icon"></text>
+        <input
+          class="search-input"
+          value="{{usersKeyword}}"
+          placeholder="按 UID 或昵称搜索"
+          confirm-type="search"
+          bindinput="onUsersKeyword"
+          bindconfirm="searchUsers"
+        />
+        <view class="search-btn" bindtap="searchUsers">搜索</view>
       </view>
+      <view class="list-meta" wx:if="{{usersTotal}}">共 {{usersTotal}} 位小程序用户</view>
+      <view wx:if="{{usersLoading && !users.length}}" class="hint">加载中…</view>
       <view wx:elif="{{usersError}}" class="hint error">{{usersError}}</view>
-      <van-empty wx:elif="{{!users.length}}" description="暂无用户" />
+      <view wx:elif="{{!users.length}}" class="hint">暂无用户</view>
       <view wx:else class="row-list">
         <view wx:for="{{users}}" wx:key="id" class="row-card">
           <view class="row-top">
             <text class="row-title">{{item.uid}}</text>
-            <van-tag wx:if="{{item.reviewer}}" type="primary" round>审核员</van-tag>
+            <text wx:if="{{item.reviewer}}" class="badge on">审核员</text>
           </view>
           <view class="row-sub" wx:if="{{item.nickname}}">{{item.nickname}}</view>
           <view class="row-sub">积分 {{item.balance}} · 累计 {{item.total_earned}} · 登录 {{item.login_count}} 次</view>
@@ -61,16 +62,14 @@
 
     <view wx:if="{{tab === 'channels'}}">
       <view class="list-meta" wx:if="{{channelsTotal}}">共 {{channelsTotal}} 个渠道码</view>
-      <view wx:if="{{channelsLoading && !channels.length}}" class="state-box">
-        <van-loading size="24px" color="#1989fa">加载中</van-loading>
-      </view>
+      <view wx:if="{{channelsLoading && !channels.length}}" class="hint">加载中…</view>
       <view wx:elif="{{channelsError}}" class="hint error">{{channelsError}}</view>
-      <van-empty wx:elif="{{!channels.length}}" description="暂无渠道码" />
+      <view wx:elif="{{!channels.length}}" class="hint">暂无渠道码</view>
       <view wx:else class="row-list">
         <view wx:for="{{channels}}" wx:key="id" class="row-card">
           <view class="row-top">
             <text class="row-code">{{item.channel}}</text>
-            <van-tag type="{{item.enabled ? 'success' : 'default'}}" plain round>{{item.enabled ? '启用' : '停用'}}</van-tag>
+            <text class="badge {{item.enabled ? 'on' : ''}}">{{item.enabled ? '启用' : '停用'}}</text>
           </view>
           <view class="row-sub">{{item.name}} · {{item.account_name}}</view>
           <view class="row-sub">扫码 {{item.scan_count}} · 关注 {{item.subscribe_count}} · 今日 {{item.today_scan}}</view>
@@ -82,19 +81,22 @@
     </view>
 
     <view wx:if="{{tab === 'points'}}">
-      <van-search
-        value="{{pointsKeyword}}"
-        placeholder="按 UID 或昵称搜索"
-        shape="round"
-        bind:change="onPointsKeyword"
-        bind:search="searchPoints"
-      />
-      <view class="list-meta" wx:if="{{pointsTotal}}">共 {{pointsTotal}} 个积分账户</view>
-      <view wx:if="{{pointsLoading && !points.length}}" class="state-box">
-        <van-loading size="24px" color="#1989fa">加载中</van-loading>
+      <view class="search-row glass-card">
+        <text class="cuIcon-search search-icon"></text>
+        <input
+          class="search-input"
+          value="{{pointsKeyword}}"
+          placeholder="按 UID 或昵称搜索"
+          confirm-type="search"
+          bindinput="onPointsKeyword"
+          bindconfirm="searchPoints"
+        />
+        <view class="search-btn" bindtap="searchPoints">搜索</view>
       </view>
+      <view class="list-meta" wx:if="{{pointsTotal}}">共 {{pointsTotal}} 个积分账户</view>
+      <view wx:if="{{pointsLoading && !points.length}}" class="hint">加载中…</view>
       <view wx:elif="{{pointsError}}" class="hint error">{{pointsError}}</view>
-      <van-empty wx:elif="{{!points.length}}" description="暂无积分账户" />
+      <view wx:elif="{{!points.length}}" class="hint">暂无积分账户</view>
       <view wx:else class="row-list">
         <view wx:for="{{points}}" wx:key="id" class="row-card">
           <view class="row-top">
@@ -105,26 +107,29 @@
           <view class="row-sub">累计获得 {{item.total_earned}}</view>
           <view class="row-foot">
             <text>{{item.updated_text}}</text>
-            <van-button size="mini" round type="primary" plain data-id="{{item.id}}" bindtap="openAdjust">调整</van-button>
+            <view class="row-action gradient-primary" data-id="{{item.id}}" bindtap="openAdjust">调整</view>
           </view>
         </view>
       </view>
     </view>
 
     <view wx:if="{{tab === 'logs'}}">
-      <van-search
-        value="{{logsKeyword}}"
-        placeholder="按 UID 或昵称搜索"
-        shape="round"
-        bind:change="onLogsKeyword"
-        bind:search="searchLogs"
-      />
-      <view class="list-meta" wx:if="{{logsTotal}}">共 {{logsTotal}} 条积分流水</view>
-      <view wx:if="{{logsLoading && !logs.length}}" class="state-box">
-        <van-loading size="24px" color="#1989fa">加载中</van-loading>
+      <view class="search-row glass-card">
+        <text class="cuIcon-search search-icon"></text>
+        <input
+          class="search-input"
+          value="{{logsKeyword}}"
+          placeholder="按 UID 或昵称搜索"
+          confirm-type="search"
+          bindinput="onLogsKeyword"
+          bindconfirm="searchLogs"
+        />
+        <view class="search-btn" bindtap="searchLogs">搜索</view>
       </view>
+      <view class="list-meta" wx:if="{{logsTotal}}">共 {{logsTotal}} 条积分流水</view>
+      <view wx:if="{{logsLoading && !logs.length}}" class="hint">加载中…</view>
       <view wx:elif="{{logsError}}" class="hint error">{{logsError}}</view>
-      <van-empty wx:elif="{{!logs.length}}" description="暂无流水" />
+      <view wx:elif="{{!logs.length}}" class="hint">暂无流水</view>
       <view wx:else class="row-list">
         <view wx:for="{{logs}}" wx:key="id" class="row-card">
           <view class="row-top">
@@ -140,46 +145,25 @@
       </view>
     </view>
 
-    <view wx:if="{{(tab === 'users' && usersLoading && users.length) || (tab === 'points' && pointsLoading && points.length) || (tab === 'logs' && logsLoading && logs.length)}}" class="footer">
-      <van-loading size="18px" color="#1989fa">加载中</van-loading>
-    </view>
+    <view wx:if="{{(tab === 'users' && usersLoading && users.length) || (tab === 'points' && pointsLoading && points.length) || (tab === 'logs' && logsLoading && logs.length)}}" class="footer">加载中…</view>
   </block>
 
-  <van-popup
-    show="{{!!editing}}"
-    position="center"
-    round
-    closeable
-    custom-style="width: 84%;"
-    bind:close="closeAdjust"
-  >
-    <view class="adjust-card">
-      <view class="adjust-title">调整积分 · {{editing.uid}}</view>
-      <view class="adjust-sub">当前余额 {{editing.balance}}，正数增加、负数扣减</view>
-      <view class="adjust-field">
-        <van-field
-          value="{{editDelta}}"
-          type="number"
-          label="变动值"
-          placeholder="例如 10 或 -5"
-          border="{{false}}"
-          bind:change="onDeltaInput"
-        />
+  <view wx:if="{{editing}}" class="modal-mask" bindtap="closeAdjust">
+    <view class="modal-card glass-card" catchtap="noop">
+      <view class="modal-title">调整积分 · {{editing.uid}}</view>
+      <view class="modal-sub">当前余额 {{editing.balance}}，正数增加、负数扣减</view>
+      <view class="modal-field">
+        <text class="modal-label">变动值</text>
+        <input class="modal-input" type="number" value="{{editDelta}}" placeholder="例如 10 或 -5" bindinput="onDeltaInput" />
       </view>
-      <view class="adjust-field">
-        <van-field
-          value="{{editReason}}"
-          label="原因"
-          placeholder="可选"
-          maxlength="32"
-          border="{{false}}"
-          bind:change="onReasonInput"
-        />
+      <view class="modal-field">
+        <text class="modal-label">原因</text>
+        <input class="modal-input" value="{{editReason}}" placeholder="可选" maxlength="32" bindinput="onReasonInput" />
       </view>
-      <view class="adjust-actions">
-        <van-button round plain block bindtap="closeAdjust">取消</van-button>
-        <van-button round type="primary" block loading="{{saving}}" bindtap="submitAdjust">确认调整</van-button>
+      <view class="modal-actions">
+        <view class="modal-btn" bindtap="closeAdjust">取消</view>
+        <view class="modal-btn primary gradient-primary" bindtap="submitAdjust">{{saving ? '提交中…' : '确认调整'}}</view>
       </view>
     </view>
-  </van-popup>
+  </view>
 </view>

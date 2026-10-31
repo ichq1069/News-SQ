@@ -1,3 +1,7 @@
+@import "/styles/colorui/main.wxss";
+@import "/styles/colorui/icon.wxss";
+@import "/styles/colorui/animation.wxss";
+
 page {
   --bg: #f8f8f8;
   --surface: #ffffff;
@@ -921,4 +925,164 @@ button[disabled],
 
 .diy-embed {
   width: 100%;
+}
+
+/* ================= Aurora Glass 视觉层 ================= */
+page {
+  --bg: #edf1fb;
+  --surface: rgba(255, 255, 255, 0.62);
+  --surface-2: rgba(255, 255, 255, 0.42);
+  --ink: #0f1c33;
+  --ink-2: #3a4863;
+  --muted: #7c89a3;
+  --primary: #5b5bf0;
+  --primary-soft: rgba(109, 92, 246, 0.14);
+  --line: rgba(15, 28, 51, 0.08);
+  --card: rgba(255, 255, 255, 0.62);
+  --text: #0f1c33;
+  --text-2: #3a4863;
+  --accent: #5b5bf0;
+  --accent-soft: rgba(109, 92, 246, 0.14);
+  --border: rgba(15, 28, 51, 0.08);
+  --glass-blur: 26rpx;
+  --glow-a: rgba(109, 92, 246, 0.28);
+  --glow-b: rgba(34, 211, 238, 0.22);
+  --glow-c: rgba(255, 122, 162, 0.18);
+  --shadow: 0 18rpx 44rpx -18rpx rgba(31, 45, 90, 0.28);
+
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(760rpx 620rpx at 6% -6%, var(--glow-a), transparent 62%),
+    radial-gradient(720rpx 640rpx at 104% 4%, var(--glow-b), transparent 60%),
+    radial-gradient(820rpx 720rpx at 46% 108%, var(--glow-c), transparent 64%),
+    linear-gradient(168deg, #f4f7ff 0%, #eef2fb 46%, #f8f3fb 100%);
+  background-attachment: fixed;
+}
+
+.theme-dark {
+  --bg: #0b1220;
+  --surface: rgba(24, 34, 54, 0.62);
+  --surface-2: rgba(30, 42, 66, 0.5);
+  --ink: #eef3ff;
+  --ink-2: #c3cee6;
+  --muted: #8b9ab8;
+  --line: rgba(255, 255, 255, 0.09);
+  --card: rgba(24, 34, 54, 0.62);
+  --text: #eef3ff;
+  --text-2: #c3cee6;
+  --glow-a: rgba(109, 92, 246, 0.34);
+  --glow-b: rgba(34, 211, 238, 0.18);
+  --glow-c: rgba(255, 122, 162, 0.16);
+  --shadow: 0 20rpx 48rpx -20rpx rgba(0, 0, 0, 0.7);
+}
+
+.page,
+.mine-page,
+.albums-page,
+.album-page,
+.search-page,
+.note-page,
+.about-page,
+.upload-page,
+.review-page,
+.favorites-page,
+.point-page,
+.settings-page {
+  background: transparent !important;
+}
+
+.glass,
+.glass-card {
+  background: var(--surface);
+  backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+  border: 1rpx solid rgba(255, 255, 255, 0.66);
+  box-shadow: var(--shadow);
+}
+
+.theme-dark .glass,
+.theme-dark .glass-card {
+  border-color: rgba(255, 255, 255, 0.10);
+}
+
+.gradient-primary {
+  background-image: linear-gradient(135deg, #6d5cf6 0%, #3b82f6 52%, #22d3ee 100%);
+  color: #ffffff;
+}
+
+.gradient-text {
+  background-image: linear-gradient(120deg, #6d5cf6 0%, #3b82f6 50%, #22d3ee 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* 卡片统一毛玻璃质感 */
+page .hero,
+page .stats-card,
+page .notify-card,
+page .panel,
+page .quick-card,
+page .points-card,
+page .album-row,
+page .row-card,
+page .list-item,
+page .svc-panel,
+page .photo-cell,
+page .diy-card,
+page .stat-card,
+page .access-code-input {
+  background: var(--surface) !important;
+  backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(170%);
+  border: 1rpx solid rgba(255, 255, 255, 0.62);
+  box-shadow: var(--shadow);
+}
+
+.theme-dark .hero,
+.theme-dark .stats-card,
+.theme-dark .notify-card,
+.theme-dark .panel,
+.theme-dark .quick-card,
+.theme-dark .points-card,
+.theme-dark .album-row,
+.theme-dark .row-card,
+.theme-dark .list-item,
+.theme-dark .svc-panel,
+.theme-dark .photo-cell,
+.theme-dark .diy-card,
+.theme-dark .stat-card {
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+/* 主按钮渐变 */
+page .btn-primary,
+page .search-btn,
+page .filter-btn.primary,
+page .row-btn,
+page .tab-item-active {
+  background-image: linear-gradient(135deg, #6d5cf6 0%, #3b82f6 52%, #22d3ee 100%) !important;
+  color: #ffffff !important;
+  border: none !important;
+  box-shadow: 0 14rpx 30rpx -12rpx rgba(83, 93, 240, 0.65);
+}
+
+/* 顶部标题渐变字 */
+page .page-title,
+page .hero-nickname,
+page .section-title,
+page .block-title {
+  background-image: linear-gradient(120deg, #4c46d6 0%, #2f7bff 56%, #12b5d8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.theme-dark .page-title,
+.theme-dark .section-title,
+.theme-dark .block-title {
+  background-image: linear-gradient(120deg, #b9b4ff 0%, #8cc4ff 56%, #7ff0ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }

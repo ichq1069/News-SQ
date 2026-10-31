@@ -1,6 +1,6 @@
 {
   "name": "xhs-album-miniprogram",
-  "version": "2.8.20",
+  "version": "2.8.22",
   "private": true,
   "description": "公众号相册小程序端",
   "scripts": {
@@ -13,8 +13,5 @@
   },
   "overrides": {
     "less": "3.13.1"
-  },
-  "dependencies": {
-    "@vant/weapp": "^1.11.7"
   }
 }

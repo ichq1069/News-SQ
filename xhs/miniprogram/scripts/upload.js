@@ -17,6 +17,7 @@ const project = new ci.Project({
   privateKeyPath,
   ignores: [
     'node_modules/**/*',
+    'miniprogram_npm/**/*',
     'scripts/**/*',
     'package.json',
     'package-lock.json',
