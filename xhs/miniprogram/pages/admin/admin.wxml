@@ -1,0 +1,127 @@
+<view class="admin-page {{themeClass}}">
+  <view class="page-head">
+    <view class="page-title">管理后台</view>
+    <view class="head-meta">统计、用户、邀请码与上传日志</view>
+  </view>
+
+  <view wx:if="{{denied}}" class="hint">仅管理员可用</view>
+
+  <block wx:else>
+    <view class="tab-bar">
+      <view class="tab-item {{tab === 'overview' ? 'on' : ''}}" data-tab="overview" bindtap="switchTab">概览</view>
+      <view class="tab-item {{tab === 'users' ? 'on' : ''}}" data-tab="users" bindtap="switchTab">用户</view>
+      <view class="tab-item {{tab === 'codes' ? 'on' : ''}}" data-tab="codes" bindtap="switchTab">邀请码</view>
+      <view class="tab-item {{tab === 'logs' ? 'on' : ''}}" data-tab="logs" bindtap="switchTab">日志</view>
+    </view>
+
+    <view wx:if="{{tab === 'overview'}}">
+      <view wx:if="{{overviewLoading && !overviewStats.length}}" class="hint">加载中</view>
+      <view wx:elif="{{overviewError}}" class="hint error">{{overviewError}}</view>
+      <view wx:elif="{{!overviewStats.length}}" class="hint">暂无统计</view>
+      <view wx:else class="stat-grid">
+        <view wx:for="{{overviewStats}}" wx:key="name" class="stat-card">
+          <view class="stat-value">{{item.value}}</view>
+          <view class="stat-name">{{item.name}}</view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{tab === 'users'}}">
+      <view class="search-row">
+        <input
+          class="search-input"
+          value="{{usersKeyword}}"
+          placeholder="按用户名搜索"
+          confirm-type="search"
+          bindinput="onUsersKeyword"
+          bindconfirm="searchUsers"
+        />
+        <view class="search-btn" bindtap="searchUsers">搜索</view>
+      </view>
+      <view class="list-meta" wx:if="{{usersTotal}}">共 {{usersTotal}} 位用户</view>
+      <view wx:if="{{usersLoading && !users.length}}" class="hint">加载中</view>
+      <view wx:elif="{{usersError}}" class="hint error">{{usersError}}</view>
+      <view wx:elif="{{!users.length}}" class="hint">暂无用户</view>
+      <view wx:else class="row-list">
+        <view wx:for="{{users}}" wx:key="id" class="row-card">
+          <view class="row-top">
+            <text class="row-title">{{item.username}}</text>
+            <text class="badge {{item.role === 'admin' ? 'on' : ''}}">{{item.role === 'admin' ? '管理员' : item.role}}</text>
+          </view>
+          <view class="row-sub">{{item.email}}</view>
+          <view class="row-foot">
+            <text>{{item.created_text}}</text>
+            <text>{{item.status}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{tab === 'codes'}}">
+      <view class="list-meta" wx:if="{{codesTotal}}">共 {{codesTotal}} 个邀请码</view>
+      <view wx:if="{{codesLoading && !codes.length}}" class="hint">加载中</view>
+      <view wx:elif="{{codesError}}" class="hint error">{{codesError}}</view>
+      <view wx:elif="{{!codes.length}}" class="hint">暂无邀请码</view>
+      <view wx:else class="row-list">
+        <view wx:for="{{codes}}" wx:key="id" class="row-card">
+          <view class="row-top">
+            <text class="row-code">{{item.code}}</text>
+            <text class="badge {{item.used ? '' : 'on'}}">{{item.used ? '已使用' : '未使用'}}</text>
+          </view>
+          <view class="row-sub" wx:if="{{item.used_by}}">使用者：{{item.used_by}}</view>
+          <view class="row-foot">
+            <text>{{item.created_text}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{tab === 'logs'}}">
+      <view class="search-row">
+        <input
+          class="search-input"
+          value="{{logsKeyword}}"
+          placeholder="按上传用户名搜索"
+          confirm-type="search"
+          bindinput="onLogsKeyword"
+          bindconfirm="searchLogs"
+        />
+        <view class="search-btn ghost" bindtap="toggleLogsFilter">日期</view>
+        <view class="search-btn" bindtap="searchLogs">搜索</view>
+      </view>
+      <view wx:if="{{logsFilterOpen}}" class="filter-panel">
+        <view class="filter-line">
+          <text class="filter-label">开始</text>
+          <picker mode="date" value="{{logsDateFrom}}" bindchange="onLogsDateFrom">
+            <view class="filter-value">{{logsDateFrom || '选择日期'}}</view>
+          </picker>
+        </view>
+        <view class="filter-line">
+          <text class="filter-label">结束</text>
+          <picker mode="date" value="{{logsDateTo}}" bindchange="onLogsDateTo">
+            <view class="filter-value">{{logsDateTo || '选择日期'}}</view>
+          </picker>
+        </view>
+        <view class="filter-actions">
+          <view class="filter-btn" bindtap="resetLogsFilter">重置</view>
+          <view class="filter-btn primary" bindtap="searchLogs">应用</view>
+        </view>
+      </view>
+      <view class="list-meta" wx:if="{{logsTotal}}">共 {{logsTotal}} 条日志</view>
+      <view wx:if="{{logsLoading && !logs.length}}" class="hint">加载中</view>
+      <view wx:elif="{{logsError}}" class="hint error">{{logsError}}</view>
+      <view wx:elif="{{!logs.length}}" class="hint">暂无日志</view>
+      <view wx:else class="row-list">
+        <view wx:for="{{logs}}" wx:key="id" class="row-card">
+          <view class="row-title wrap">{{item.file_name}}</view>
+          <view class="row-sub">{{item.username}} · {{item.ip}}</view>
+          <view class="row-foot">
+            <text>{{item.created_text}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{(tab === 'users' && usersLoading && users.length) || (tab === 'codes' && codesLoading && codes.length) || (tab === 'logs' && logsLoading && logs.length)}}" class="footer">加载中</view>
+  </block>
+</view>

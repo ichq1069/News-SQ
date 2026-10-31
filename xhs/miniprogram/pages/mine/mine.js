@@ -746,6 +746,10 @@ Page({
     wx.navigateTo({ url: '/pages/album-admin/album-admin' })
   },
 
+  goAdmin() {
+    wx.navigateTo({ url: '/pages/admin/admin' })
+  },
+
   goSearch() {
     wx.navigateTo({ url: '/pages/search/search' })
   },

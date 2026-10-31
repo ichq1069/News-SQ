@@ -4,7 +4,7 @@ import os
 import re
 import secrets
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Optional
 from urllib.parse import quote, urlparse
 from uuid import uuid4
@@ -1999,3 +1999,167 @@ def admin_album_delete_image(
         raise WechatError(-1, "图片不属于该相册")
     _call("DELETE", f"/api/admin/images/{target}")
     return {"ok": True, "image_id": target}
+
+
+# ---------------------------------------------------------------------------
+# 小程序管理后台：统计 / 用户 / 邀请码 / 上传日志
+# ---------------------------------------------------------------------------
+
+
+def _js_time(value: Any) -> Optional[str]:
+    if value is None or value == "":
+        return None
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (int, float)):
+        ts = float(value)
+        if ts > 1e11:
+            ts /= 1000.0
+        try:
+            return datetime.fromtimestamp(ts, SHANGHAI_TZ).isoformat()
+        except (OverflowError, OSError, ValueError):
+            return None
+    return _iso_sh(value)
+
+
+def admin_overview(db: Session, session: dict[str, Any]) -> dict[str, Any]:
+    admin_guard(db, session)
+    from backend.app.api.stb_admin import _call
+
+    try:
+        data = _call("POST", "/api/admin/stats", json={})
+    except Exception as exc:  # noqa: BLE001
+        raise WechatError(-1, f"统计读取失败: {exc}") from exc
+    items: list[dict[str, str]] = []
+    rows = data.get("stats") if isinstance(data, dict) else []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        value = row.get("value")
+        items.append(
+            {
+                "name": str(row.get("name") or ""),
+                "value": "" if value is None else str(value),
+            }
+        )
+    return {"stats": items}
+
+
+def admin_users(
+    db: Session,
+    session: dict[str, Any],
+    *,
+    page: int = 1,
+    limit: int = 20,
+    keyword: str = "",
+) -> dict[str, Any]:
+    admin_guard(db, session)
+    from backend.app.api.stb_admin import _call
+
+    page = max(1, int(page or 1))
+    limit = min(100, max(1, int(limit or 20)))
+    try:
+        data = _call(
+            "POST",
+            "/api/admin/users",
+            json={"page": page, "limit": limit, "username": (keyword or "").strip()},
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise WechatError(-1, f"用户读取失败: {exc}") from exc
+    items: list[dict[str, Any]] = []
+    rows = data.get("users") if isinstance(data, dict) else []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        items.append(
+            {
+                "id": str(row.get("_id") or row.get("id") or ""),
+                "username": str(row.get("username") or ""),
+                "email": str(row.get("email") or ""),
+                "role": str(row.get("role") or ""),
+                "status": str(row.get("status") or ""),
+                "created_at": _js_time(row.get("createdAt")),
+            }
+        )
+    total = int(data.get("total") or 0) if isinstance(data, dict) else 0
+    return {"items": items, "total": total, "page": page, "limit": limit}
+
+
+def admin_invite_codes(
+    db: Session, session: dict[str, Any], *, page: int = 1, limit: int = 20
+) -> dict[str, Any]:
+    admin_guard(db, session)
+    from backend.app.api.stb_admin import _call
+
+    page = max(1, int(page or 1))
+    limit = min(100, max(1, int(limit or 20)))
+    try:
+        data = _call(
+            "POST", "/api/admin/invite-codes", json={"page": page, "limit": limit}
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise WechatError(-1, f"邀请码读取失败: {exc}") from exc
+    items: list[dict[str, Any]] = []
+    rows = data.get("codes") if isinstance(data, dict) else []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        used_by = row.get("usedBy") if isinstance(row.get("usedBy"), dict) else {}
+        items.append(
+            {
+                "id": str(row.get("_id") or row.get("id") or ""),
+                "code": str(row.get("code") or ""),
+                "used": bool(row.get("used") or used_by),
+                "used_by": str(used_by.get("username") or ""),
+                "created_at": _js_time(row.get("createdAt")),
+            }
+        )
+    total = int(data.get("total") or 0) if isinstance(data, dict) else 0
+    return {"items": items, "total": total, "page": page, "limit": limit}
+
+
+def admin_upload_logs(
+    db: Session,
+    session: dict[str, Any],
+    *,
+    page: int = 1,
+    limit: int = 20,
+    keyword: str = "",
+    date_from: str = "",
+    date_to: str = "",
+) -> dict[str, Any]:
+    admin_guard(db, session)
+    from backend.app.api.stb_admin import _call
+
+    page = max(1, int(page or 1))
+    limit = min(100, max(1, int(limit or 20)))
+    body: dict[str, Any] = {"page": page, "limit": limit}
+    kw = (keyword or "").strip()
+    if kw:
+        body["username"] = kw
+    if date_from:
+        body["startDate"] = f"{date_from} 00:00:00"
+    if date_to:
+        body["endDate"] = f"{date_to} 23:59:59"
+    try:
+        data = _call("POST", "/api/admin/logs", json=body)
+    except Exception as exc:  # noqa: BLE001
+        raise WechatError(-1, f"日志读取失败: {exc}") from exc
+    items: list[dict[str, Any]] = []
+    rows = data.get("logs") if isinstance(data, dict) else []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        user = row.get("user") if isinstance(row.get("user"), dict) else {}
+        image = row.get("image") if isinstance(row.get("image"), dict) else {}
+        items.append(
+            {
+                "id": str(row.get("_id") or row.get("id") or ""),
+                "username": str(user.get("username") or ""),
+                "ip": str(row.get("ip") or ""),
+                "file_name": str(image.get("name") or image.get("originalName") or ""),
+                "created_at": _js_time(row.get("createdAt")),
+            }
+        )
+    total = int(data.get("total") or 0) if isinstance(data, dict) else 0
+    return {"items": items, "total": total, "page": page, "limit": limit}

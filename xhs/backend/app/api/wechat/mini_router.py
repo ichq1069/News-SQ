@@ -800,6 +800,73 @@ def admin_delete_image(
 
 
 
+@router.get("/admin/overview")
+def admin_overview(
+    token: str = Depends(_mini_token), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_overview(db, session)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/admin/users")
+def admin_users(
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+    keyword: str = Query(default="", max_length=64),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_users(
+            db, session, page=page, limit=limit, keyword=keyword
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/admin/invite-codes")
+def admin_invite_codes(
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_invite_codes(db, session, page=page, limit=limit)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/admin/logs")
+def admin_logs(
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+    keyword: str = Query(default="", max_length=64),
+    date_from: str = Query(default="", max_length=10),
+    date_to: str = Query(default="", max_length=10),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_upload_logs(
+            db,
+            session,
+            page=page,
+            limit=limit,
+            keyword=keyword,
+            date_from=date_from,
+            date_to=date_to,
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
 @router.post("/admin/reviews/{album_id}/{image_id}")
 def admin_review(
     album_id: str,

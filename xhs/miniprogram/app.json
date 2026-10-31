@@ -12,6 +12,7 @@
     "pages/upload/upload",
     "pages/review/review",
     "pages/album-admin/album-admin",
+    "pages/admin/admin",
     "pages/album/album",
     "pages/search/search",
     "pages/about/about",

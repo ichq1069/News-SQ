@@ -1,0 +1,241 @@
+.admin-page {
+  min-height: 100vh;
+  padding: 24rpx 24rpx calc(40rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  background: var(--bg, #f5f6f8);
+}
+
+.page-head {
+  margin-bottom: 20rpx;
+}
+
+.page-title {
+  font-size: 40rpx;
+  font-weight: 600;
+  color: var(--ink, #1f2937);
+}
+
+.head-meta {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  color: var(--ink-2, #6b7280);
+}
+
+.hint {
+  padding: 60rpx 0;
+  text-align: center;
+  font-size: 26rpx;
+  color: var(--ink-2, #6b7280);
+}
+
+.hint.error {
+  color: #dc2626;
+}
+
+.tab-bar {
+  display: flex;
+  padding: 6rpx;
+  margin-bottom: 20rpx;
+  border-radius: 16rpx;
+  background: var(--surface, #fff);
+  box-shadow: var(--shadow, 0 2rpx 12rpx rgba(15, 23, 42, 0.06));
+}
+
+.tab-item {
+  flex: 1;
+  padding: 14rpx 0;
+  text-align: center;
+  font-size: 26rpx;
+  border-radius: 12rpx;
+  color: var(--ink-2, #6b7280);
+}
+
+.tab-item.on {
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent, #2563eb);
+}
+
+.stat-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+}
+
+.stat-card {
+  width: calc(50% - 8rpx);
+  padding: 24rpx;
+  box-sizing: border-box;
+  border-radius: 18rpx;
+  background: var(--surface, #fff);
+  box-shadow: var(--shadow, 0 2rpx 12rpx rgba(15, 23, 42, 0.06));
+}
+
+.stat-value {
+  font-size: 40rpx;
+  font-weight: 600;
+  color: var(--ink, #1f2937);
+  word-break: break-all;
+}
+
+.stat-name {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  color: var(--ink-2, #6b7280);
+}
+
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 16rpx;
+}
+
+.search-input {
+  flex: 1;
+  height: 76rpx;
+  padding: 0 22rpx;
+  font-size: 26rpx;
+  border-radius: 14rpx;
+  color: var(--ink, #1f2937);
+  background: var(--surface, #fff);
+}
+
+.search-btn {
+  padding: 0 26rpx;
+  height: 76rpx;
+  line-height: 76rpx;
+  font-size: 26rpx;
+  border-radius: 14rpx;
+  color: #fff;
+  background: var(--accent, #2563eb);
+}
+
+.search-btn.ghost {
+  color: var(--ink-2, #6b7280);
+  background: var(--surface, #fff);
+}
+
+.filter-panel {
+  margin-bottom: 16rpx;
+  padding: 18rpx 22rpx;
+  border-radius: 16rpx;
+  background: var(--surface, #fff);
+}
+
+.filter-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12rpx 0;
+}
+
+.filter-label {
+  font-size: 26rpx;
+  color: var(--ink-2, #6b7280);
+}
+
+.filter-value {
+  font-size: 26rpx;
+  color: var(--ink, #1f2937);
+}
+
+.filter-actions {
+  display: flex;
+  gap: 16rpx;
+  margin-top: 12rpx;
+}
+
+.filter-btn {
+  flex: 1;
+  height: 72rpx;
+  line-height: 72rpx;
+  text-align: center;
+  font-size: 26rpx;
+  border-radius: 12rpx;
+  color: var(--ink-2, #6b7280);
+  background: var(--bg, #f1f5f9);
+}
+
+.filter-btn.primary {
+  color: #fff;
+  background: var(--accent, #2563eb);
+}
+
+.list-meta {
+  margin: 4rpx 0 14rpx;
+  font-size: 24rpx;
+  color: var(--ink-2, #6b7280);
+}
+
+.row-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+}
+
+.row-card {
+  padding: 22rpx 24rpx;
+  border-radius: 18rpx;
+  background: var(--surface, #fff);
+  box-shadow: var(--shadow, 0 2rpx 12rpx rgba(15, 23, 42, 0.06));
+}
+
+.row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+
+.row-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--ink, #1f2937);
+}
+
+.row-title.wrap {
+  word-break: break-all;
+}
+
+.row-code {
+  font-size: 30rpx;
+  font-weight: 600;
+  letter-spacing: 2rpx;
+  color: var(--ink, #1f2937);
+}
+
+.badge {
+  padding: 4rpx 14rpx;
+  font-size: 22rpx;
+  border-radius: 999rpx;
+  color: var(--ink-2, #6b7280);
+  background: var(--bg, #f1f5f9);
+}
+
+.badge.on {
+  color: #065f46;
+  background: rgba(16, 185, 129, 0.14);
+}
+
+.row-sub {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: var(--ink-2, #6b7280);
+  word-break: break-all;
+}
+
+.row-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10rpx;
+  font-size: 22rpx;
+  color: var(--ink-2, #9ca3af);
+}
+
+.footer {
+  padding: 24rpx 0;
+  text-align: center;
+  font-size: 24rpx;
+  color: var(--ink-2, #9ca3af);
+}

@@ -120,6 +120,10 @@
           <view class="quick-icon-wrap">相</view>
           <view class="quick-title">相册管理</view>
         </view>
+        <view wx:if="{{isReviewer}}" class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goAdmin">
+          <view class="quick-icon-wrap">管</view>
+          <view class="quick-title">管理后台</view>
+        </view>
         <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goMockup">
           <view class="quick-icon-wrap">✨</view>
           <view class="quick-title">样机工坊</view>
