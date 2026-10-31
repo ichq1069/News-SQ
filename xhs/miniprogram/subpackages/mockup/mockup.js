@@ -1,5 +1,6 @@
 const engine = require('./mockup-engine')
 const theme = require('../../utils/theme')
+const { request } = require('../../utils/api')
 const { apiBase } = require('../../config')
 
 const CONFIG_KEY = 'stb.mockup.config'
@@ -43,7 +44,16 @@ Page({
     wallpaperLabel: '',
     wallpaperUrl: '',
     sampledColor: '',
-    saving: false
+    saving: false,
+    sourceOpen: false,
+    onlineOpen: false,
+    albums: [],
+    albumsLoading: false,
+    albumsError: '',
+    activeAlbumId: 0,
+    onlineImages: [],
+    onlineLoading: false,
+    onlineError: ''
   },
 
   onLoad(options) {
@@ -71,25 +81,55 @@ Page({
       })
   },
 
-  loadImageObject(src) {
+  createOffscreen(width, height) {
+    return wx.createOffscreenCanvas({ type: '2d', width, height })
+  },
+
+  renderDeps() {
+    return {
+      createOffscreen: (w, h) => this.createOffscreen(w, h)
+    }
+  },
+
+  loadImageSource(src, maxEdge) {
     return new Promise((resolve, reject) => {
-      const canvas = this.canvas
-      if (!canvas || typeof canvas.createImage !== 'function') {
-        reject(new Error('画布尚未就绪'))
-        return
-      }
-      const img = canvas.createImage()
-      img.onload = () => resolve(img)
-      img.onerror = () => reject(new Error('图片解码失败'))
-      img.src = src
+      wx.getImageInfo({
+        src,
+        success: (info) => {
+          let width = Math.max(1, Math.round(Number(info.width) || 1))
+          let height = Math.max(1, Math.round(Number(info.height) || 1))
+          const limit = Number(maxEdge) || 0
+          if (limit) {
+            const ratio = Math.min(1, limit / Math.max(width, height))
+            width = Math.max(1, Math.round(width * ratio))
+            height = Math.max(1, Math.round(height * ratio))
+          }
+          const canvas = this.createOffscreen(width, height)
+          const ctx = canvas.getContext('2d')
+          const img = canvas.createImage()
+          img.onload = () => {
+            try {
+              ctx.drawImage(img, 0, 0, width, height)
+              resolve(canvas)
+            } catch (err) {
+              reject(err)
+            }
+          }
+          img.onerror = () => reject(new Error('图片解码失败'))
+          img.src = src
+        },
+        fail: () => reject(new Error('图片读取失败'))
+      })
     })
   },
 
   applyWallpaper(src, label) {
-    return this.loadImageObject(src)
+    return this.loadImageSource(src, 1600)
       .then((img) => this.loadWallpaperInfo(img, label))
-      .catch(() => wx.showToast({ title: '图片加载失败', icon: 'none' }))
+      .catch(() => wx.showToast({ title: '图片加载失败，请检查图片地址', icon: 'none' }))
   },
+
+  noop() {},
 
   onShareAppMessage() {
     return { title: '壁纸样机工坊', path: '/subpackages/mockup/mockup' }
@@ -124,7 +164,7 @@ Page({
         this.data.config,
         { wallpaper: this.wallpaper || null, foreground: this.foreground || null, template: this.template || null },
         { w: this.canvas.width, h: this.canvas.height },
-        undefined,
+        this.renderDeps(),
         this.data.sampledColor || undefined
       )
       this.drawBrandCode(this.ctx, { w: this.canvas.width, h: this.canvas.height })
@@ -222,7 +262,7 @@ Page({
     }
     const tpl = engine.PHOTO_TEMPLATES[device]
     if (!tpl) return Promise.resolve()
-    return this.loadImageObject(tpl.image)
+    return this.loadImageSource(tpl.image, 0)
       .then((img) => {
         this.template = img
       })
@@ -329,13 +369,89 @@ Page({
     this.loadWallpaper(url, url.length > 42 ? `${url.slice(0, 40)}…` : url)
   },
 
-  chooseWallpaper() {
+  openSourcePicker() {
+    this.setData({
+      sourceOpen: true,
+      onlineOpen: false,
+      onlineImages: [],
+      onlineError: '',
+      activeAlbumId: 0
+    })
+  },
+
+  closeSourcePicker() {
+    this.setData({ sourceOpen: false, onlineOpen: false })
+  },
+
+  pickLocalImage() {
+    this.setData({ sourceOpen: false, onlineOpen: false })
     this.pickImage((src) => this.applyWallpaper(src, '本地图片'))
+  },
+
+  openOnlineAlbums() {
+    if (this.data.onlineOpen) {
+      this.setData({ onlineOpen: false })
+      return
+    }
+    this.setData({ onlineOpen: true, albumsLoading: !this.data.albums.length })
+    if (this.data.albums.length) return
+    return getApp()
+      .whenReady()
+      .then((result) => {
+        if (!result) throw new Error(getApp().globalData.loginError || '登录失败')
+        return request('/albums')
+      })
+      .then((data) => {
+        const albums = (data.albums || []).filter((item) => item.unlocked)
+        this.setData({ albums, albumsLoading: false })
+        if (!albums.length) {
+          this.setData({ albumsError: '暂无可访问的在线相册，请先在首页解锁' })
+        }
+      })
+      .catch((error) => {
+        this.setData({ albumsLoading: false, albumsError: error.message || '相册加载失败' })
+      })
+  },
+
+  chooseOnlineAlbum(event) {
+    const id = Number(event.currentTarget.dataset.id)
+    if (!id || id === this.data.activeAlbumId) return
+    this.setData({
+      activeAlbumId: id,
+      onlineImages: [],
+      onlineLoading: true,
+      onlineError: ''
+    })
+    return request('/albums/' + id + '/images', {
+      data: { page: 1, page_size: 40, type: 'image', sort: 'desc', sort_field: 'createdAt' }
+    })
+      .then((data) => {
+        const items = (data.items || []).map((item) => ({
+          id: item.id,
+          url: item.url || item.thumb || '',
+          thumb: item.thumb || item.url || ''
+        }))
+        this.setData({
+          onlineImages: items.filter((item) => item.url),
+          onlineLoading: false
+        })
+        if (!items.length) this.setData({ onlineError: '该相册暂无可选图片' })
+      })
+      .catch((error) => {
+        this.setData({ onlineLoading: false, onlineError: error.message || '图片加载失败' })
+      })
+  },
+
+  pickOnlineImage(event) {
+    const url = event.currentTarget.dataset.url
+    if (!url) return
+    this.setData({ sourceOpen: false, onlineOpen: false })
+    this.applyWallpaper(url, '在线相册')
   },
 
   chooseForeground() {
     this.pickImage((src) => {
-      this.loadImageObject(src)
+      this.loadImageSource(src, 1600)
         .then((img) => {
           this.foreground = img
           this.setData({ foregroundLabel: '已选择' })
@@ -453,7 +569,7 @@ Page({
       this.data.config,
       { wallpaper: this.wallpaper || null, foreground: this.foreground || null, template: this.template || null },
       { w: width, h: height },
-      undefined,
+      this.renderDeps(),
       this.data.sampledColor || undefined
     )
     this.setData({ saving: true })

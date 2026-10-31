@@ -35,7 +35,7 @@
   <view class="panel">
     <view class="panel-title">壁纸</view>
     <view class="btn-row">
-      <button class="mini-btn" bindtap="chooseWallpaper">从相册选择</button>
+      <button class="mini-btn" bindtap="openSourcePicker">从相册选择</button>
       <button class="mini-btn ghost" bindtap="clearWallpaper">清除</button>
     </view>
     <view class="url-row">
@@ -229,6 +229,67 @@
     <view class="btn-row">
       <button class="mini-btn primary" loading="{{saving}}" bindtap="saveImage">保存到相册</button>
       <button class="mini-btn ghost" bindtap="resetAll">恢复默认</button>
+    </view>
+  </view>
+
+  <view wx:if="{{sourceOpen}}" class="src-mask" bindtap="closeSourcePicker">
+    <view class="src-sheet" catchtap="noop">
+      <view class="src-head">
+        <text class="src-title">{{onlineOpen ? '在线共享相册' : '选择图片来源'}}</text>
+        <view class="src-close" bindtap="closeSourcePicker">×</view>
+      </view>
+
+      <block wx:if="{{!onlineOpen}}">
+        <view class="src-option" bindtap="pickLocalImage">
+          <view class="src-icon">L</view>
+          <view class="src-main">
+            <view class="src-name">本地相册</view>
+            <view class="src-desc">从手机相册或相机选择图片</view>
+          </view>
+          <view class="src-arrow">›</view>
+        </view>
+        <view class="src-option" bindtap="openOnlineAlbums">
+          <view class="src-icon online">O</view>
+          <view class="src-main">
+            <view class="src-name">在线共享相册</view>
+            <view class="src-desc">选择有权限访问的相册图片</view>
+          </view>
+          <view class="src-arrow">›</view>
+        </view>
+      </block>
+
+      <block wx:else>
+        <view class="src-back" bindtap="openOnlineAlbums">‹ 返回来源</view>
+        <view wx:if="{{albumsLoading}}" class="src-hint">相册加载中…</view>
+        <view wx:elif="{{albumsError}}" class="src-hint error">{{albumsError}}</view>
+        <block wx:else>
+          <scroll-view scroll-x class="src-albums" enhanced show-scrollbar="{{false}}">
+            <view class="src-album-row">
+              <view
+                wx:for="{{albums}}"
+                wx:key="id"
+                class="src-album {{activeAlbumId === item.id ? 'on' : ''}}"
+                data-id="{{item.id}}"
+                bindtap="chooseOnlineAlbum"
+              >{{item.album_name || '未命名相册'}}</view>
+            </view>
+          </scroll-view>
+          <view wx:if="{{onlineLoading}}" class="src-hint">图片加载中…</view>
+          <view wx:elif="{{onlineError}}" class="src-hint error">{{onlineError}}</view>
+          <view wx:elif="{{!onlineImages.length}}" class="src-hint">请选择上方相册</view>
+          <view wx:else class="src-grid">
+            <view
+              wx:for="{{onlineImages}}"
+              wx:key="id"
+              class="src-cell"
+              data-url="{{item.url}}"
+              bindtap="pickOnlineImage"
+            >
+              <image class="src-thumb" src="{{item.thumb}}" mode="aspectFill" lazy-load></image>
+            </view>
+          </view>
+        </block>
+      </block>
     </view>
   </view>
 </view>
