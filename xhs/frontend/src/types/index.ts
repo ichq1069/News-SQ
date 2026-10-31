@@ -1567,6 +1567,7 @@ export type WechatQrcode = {
   enabled: boolean;
   scan_count: number;
   subscribe_count: number;
+  unlock_count?: number;
   binding_id?: number | null;
   action_type?: string;
   action_config?: Record<string, unknown>;
@@ -1594,6 +1595,8 @@ export type WechatQrcodeStats = {
     range_subscribe: number;
     range_unique: number;
     range_conversion_rate: number;
+    unlock_count?: number;
+    range_unlock?: number;
   };
   trend: { date: string; scan: number; subscribe: number }[];
   events: { total: number; page: number; page_size: number; items: WechatQrcodeEvent[] };
@@ -1851,6 +1854,7 @@ export type WechatAlbumBinding = {
   search_visible?: boolean;
   account_scope?: "single" | "all";
   entry_scenes?: string;
+  access_mode?: "any" | "qr_only";
   miniapp_reply?: boolean;
   group_ids?: number[];
   code_max_attempts: number;

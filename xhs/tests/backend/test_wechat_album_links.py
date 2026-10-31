@@ -9,6 +9,7 @@ from sqlalchemy.orm import sessionmaker
 from backend.app.core.database import Base
 from backend.app.models import WechatAccount, WechatAlbumBinding
 from backend.app.services.wechat import album_links as links
+from backend.app.services.wechat.errors import WechatError
 
 
 @pytest.fixture()
@@ -174,3 +175,16 @@ def test_binding_stats_by_album_groups_links_and_failures(db, binding):
     assert item["total_opens"] == 6
     assert item["failed"] == 1
     assert links.binding_stats_by_album(db, [], None, None) == {}
+
+
+def test_issue_link_qr_only_requires_qrcode(db, binding):
+    binding.access_mode = "qr_only"
+    db.commit()
+    with pytest.raises(WechatError):
+        links.issue_link(db, binding, openid="openid-qr")
+    link, token, _ = links.issue_link(
+        db, binding, openid="openid-qr", qrcode_id=7, channel="chan-a"
+    )
+    assert link.qrcode_id == 7
+    assert link.channel == "chan-a"
+    assert links.find_short_link(db, token).qrcode_id == 7

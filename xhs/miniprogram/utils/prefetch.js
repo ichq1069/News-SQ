@@ -80,13 +80,23 @@ function fetchAccess(bindingId) {
   return prefetchAccess(bindingId)
 }
 
-function prefetchAlbumFirstPage(bindingId, scene) {
+function albumSourceKey(bindingId, scene, extra) {
+  const lt = extra && extra.lt ? String(extra.lt) : ''
+  const qid = extra && extra.qid ? Number(extra.qid) : 0
+  return `${Number(bindingId || 0)}:${scene || ''}:${lt}:${qid}`
+}
+
+function prefetchAlbumFirstPage(bindingId, scene, extra) {
   const id = Number(bindingId || 0)
   if (!id) return null
-  const key = `${id}:${scene || ''}`
+  const lt = extra && extra.lt ? String(extra.lt) : ''
+  const qid = extra && extra.qid ? Number(extra.qid) : 0
+  const key = albumSourceKey(id, scene, { lt, qid })
   if (fresh(detailCache[key], DETAIL_TTL)) return detailCache[key].promise
   const params = { page: 1, page_size: 30, type: 'image' }
   if (scene) params.scene = scene
+  if (lt) params.lt = lt
+  if (qid) params.qid = qid
   const entry = { ts: Date.now(), data: null, promise: null }
   entry.promise = getApp()
     .whenReady()
@@ -107,8 +117,8 @@ function prefetchAlbumFirstPage(bindingId, scene) {
   return entry.promise
 }
 
-function takeAlbumFirstPage(bindingId, scene) {
-  const key = `${Number(bindingId || 0)}:${scene || ''}`
+function takeAlbumFirstPage(bindingId, scene, extra) {
+  const key = albumSourceKey(bindingId, scene, extra)
   return fresh(detailCache[key], DETAIL_TTL) ? detailCache[key].promise : null
 }
 

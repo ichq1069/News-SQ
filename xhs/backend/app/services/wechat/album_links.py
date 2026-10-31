@@ -238,8 +238,12 @@ def issue_link(
     openid: str = "",
     viewer_hash: str = "",
     base: str = "",
+    qrcode_id: Optional[int] = None,
+    channel: str = "",
 ) -> tuple[WechatAlbumLink, str, str]:
     validate_modes(binding.link_mode, binding.date_mode)
+    if (binding.access_mode or "any") == "qr_only" and not qrcode_id:
+        raise WechatError(-1, "该相册仅支持扫码进入，请扫描渠道二维码打开")
     now = shanghai_now()
     identity = openid or viewer_hash or "anonymous"
     openid_hash = hmac_hex(openid, "openid") if openid else ""
@@ -314,6 +318,9 @@ def issue_link(
         link.openid_masked = mask_openid(openid_hash)
     if viewer_hash:
         link.viewer_cookie_hash = viewer_hash
+    if qrcode_id:
+        link.qrcode_id = int(qrcode_id)
+        link.channel = (channel or "")[:64]
     record_event(db, link.id, "issue", viewer_hash=viewer_hash, detail={"period": period, "mode": binding.link_mode})
     db.commit()
     db.refresh(link)

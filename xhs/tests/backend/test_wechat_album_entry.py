@@ -240,7 +240,7 @@ def test_wechat_guide_includes_mini_unlock_button(client, monkeypatch):
     session.commit()
     session.refresh(binding)
     _link, token, _code = links.issue_link(session, binding, openid="openid-guide3")
-    monkeypatch.setattr(album_router, "_mini_unlock_url", lambda db, row: "https://mini.example.com/unlock")
+    monkeypatch.setattr(album_router, "_mini_unlock_url", lambda *args, **kwargs: "https://mini.example.com/unlock")
 
     response = http.get(
         f"/api/wechat/album-entry/{token}",
@@ -264,14 +264,16 @@ def test_binding_api_defaults_and_open_modes(admin_client):
     body = created.json()
     assert body["in_wechat_browsing"] is True
     assert body["unlock_open_mode"] == "miniapp"
+    assert body["access_mode"] == "any"
 
     updated = http.put(
         f"/api/wechat/album-bindings/{body['id']}",
-        json={"in_wechat_browsing": False, "unlock_open_mode": "browser"},
+        json={"in_wechat_browsing": False, "unlock_open_mode": "browser", "access_mode": "qr_only"},
     )
     assert updated.status_code == 200
     assert updated.json()["in_wechat_browsing"] is False
     assert updated.json()["unlock_open_mode"] == "browser"
+    assert updated.json()["access_mode"] == "qr_only"
 
     invalid = http.put(
         f"/api/wechat/album-bindings/{body['id']}",

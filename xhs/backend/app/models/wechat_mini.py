@@ -92,6 +92,9 @@ class WechatMiniUnlock(Base):
     link_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     day_key: Mapped[str] = mapped_column(String(10), default="")
     ad_unit_id: Mapped[str] = mapped_column(String(64), default="")
+    # 扫码来源归因：渠道二维码（为空表示非扫码入口）
+    qrcode_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    channel: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
 
 

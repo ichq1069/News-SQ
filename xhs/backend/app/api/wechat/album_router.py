@@ -24,6 +24,7 @@ from backend.app.models import (
     WechatAlbumLink,
     WechatAlbumLinkEvent,
     WechatMiniUser,
+    WechatQrcode,
 )
 from backend.app.services.unified import audience as audience_service
 from backend.app.services.unified import stb as stb_client
@@ -85,6 +86,7 @@ def _detail(binding: WechatAlbumBinding) -> dict[str, Any]:
         "search_visible": bool(binding.search_visible),
         "account_scope": binding.account_scope or "single",
         "entry_scenes": binding.entry_scenes or "",
+        "access_mode": binding.access_mode or "any",
         "miniapp_reply": bool(binding.miniapp_reply),
         "group_ids": list(binding.group_ids or []),
         "code_max_attempts": binding.code_max_attempts,
@@ -140,6 +142,7 @@ class BindingPayload(BaseModel):
     search_visible: bool = True
     account_scope: str = Field(default="single", pattern="^(single|all)$")
     entry_scenes: str = Field(default="", max_length=255)
+    access_mode: str = Field(default="any", pattern="^(any|qr_only)$")
     miniapp_reply: bool = False
     group_ids: list[int] = Field(default_factory=list)
     code_max_attempts: int = Field(default=5, ge=1, le=20)
@@ -166,6 +169,7 @@ class BindingUpdatePayload(BaseModel):
     search_visible: Optional[bool] = None
     account_scope: Optional[str] = Field(default=None, pattern="^(single|all)$")
     entry_scenes: Optional[str] = Field(default=None, max_length=255)
+    access_mode: Optional[str] = Field(default=None, pattern="^(any|qr_only)$")
     miniapp_reply: Optional[bool] = None
     group_ids: Optional[list[int]] = None
     code_max_attempts: Optional[int] = Field(default=None, ge=1, le=20)
@@ -275,7 +279,22 @@ def test_binding(
     account = _account(db, current_user, binding.account_id)
     base = link_service.public_base(request)
     viewer = link_service.hmac_hex(f"test:{current_user.id}", "viewer")
-    link, token, code = link_service.issue_link(db, binding, viewer_hash=viewer, base=base)
+    qr = db.scalar(
+        select(WechatQrcode)
+        .where(WechatQrcode.binding_id == binding.id)
+        .order_by(WechatQrcode.id.desc())
+    )
+    try:
+        link, token, code = link_service.issue_link(
+            db,
+            binding,
+            viewer_hash=viewer,
+            base=base,
+            qrcode_id=qr.id if qr else None,
+            channel=qr.channel if qr else "",
+        )
+    except WechatError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
     return {
         "link": _link_detail(link),
         "short_url": link_service.short_url(base, token),
@@ -454,9 +473,19 @@ def revoke_link(link_id: int, current_user: User = Depends(get_current_user), db
     return {"id": link.id, "status": "revoked"}
 
 
-def _mini_unlock_url(db: Session, binding: WechatAlbumBinding) -> str:
+def _mini_unlock_url(
+    db: Session,
+    binding: WechatAlbumBinding,
+    link: Optional[WechatAlbumLink] = None,
+    token: str = "",
+) -> str:
     try:
-        return mini_service.generate_unlock_url(db, binding.id)
+        return mini_service.generate_unlock_url(
+            db,
+            binding.id,
+            link_token=token or "",
+            qrcode_id=int(getattr(link, "qrcode_id", 0) or 0),
+        )
     except Exception:
         return ""
 
@@ -523,7 +552,7 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
                 entry_service.guide_page(
                     target_url,
                     in_wechat=True,
-                    mini_url=_mini_unlock_url(db, binding),
+                    mini_url=_mini_unlock_url(db, binding, link, token),
                 )
             )
         if not ticket_value and not access_ok:
@@ -531,7 +560,7 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
                 entry_service.guide_page(
                     target_url,
                     in_wechat=False,
-                    mini_url=_mini_unlock_url(db, binding),
+                    mini_url=_mini_unlock_url(db, binding, link, token),
                 )
             )
 
@@ -548,7 +577,7 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
                 entry_service.guide_page(
                     target_url,
                     in_wechat=True,
-                    mini_url=_mini_unlock_url(db, binding),
+                    mini_url=_mini_unlock_url(db, binding, link, token),
                 )
             )
         if account.account_type == "service" and link_service.oauth_enabled(account):
@@ -565,7 +594,7 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
             entry_service.guide_page(
                 target_url,
                 in_wechat=True,
-                mini_url=_mini_unlock_url(db, binding),
+                mini_url=_mini_unlock_url(db, binding, link, token),
             )
         )
 
@@ -602,12 +631,12 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
             state = link_service.sign_state({"t": token, "mode": "enter", "exp": _state_exp()})
             return RedirectResponse(link_service.oauth_authorize_url(account, redirect_uri, state), status_code=302)
         return _html(
-            entry_service.code_page(token, mini_url=_mini_unlock_url(db, binding)),
+            entry_service.code_page(token, mini_url=_mini_unlock_url(db, binding, link, token)),
             headers=_viewer_cookie_headers(request, link),
         )
 
     return _html(
-        entry_service.code_page(token, mini_url="" if in_wechat else _mini_unlock_url(db, binding)),
+        entry_service.code_page(token, mini_url="" if in_wechat else _mini_unlock_url(db, binding, link, token)),
         headers=_viewer_cookie_headers(request, link),
     )
 

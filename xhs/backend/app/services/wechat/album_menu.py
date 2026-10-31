@@ -8,6 +8,12 @@ from sqlalchemy.orm import Session
 from backend.app.models import WechatAccount, WechatAlbumBinding
 from backend.app.services.wechat import album_links as link_service
 from backend.app.services.wechat import album_reply
+from backend.app.services.wechat.errors import WechatError
+
+
+def _qr_only_reply(binding: WechatAlbumBinding) -> str:
+    name = binding.album_name or "该相册"
+    return f"「{name}」仅支持扫码进入，请扫描相册对应的渠道二维码打开。"
 
 
 DEFAULT_LIST_WORDS = ("相册", "相册列表", "我的相册")
@@ -76,9 +82,12 @@ def handle_album_message(
         for binding in bindings:
             if binding.menu_key and binding.menu_key == event_key:
                 viewer = link_service.hmac_hex(openid, "openid") if openid else ""
-                link, token, code = link_service.issue_link(
-                    db, binding, openid=openid, viewer_hash=viewer, base=base
-                )
+                try:
+                    link, token, code = link_service.issue_link(
+                        db, binding, openid=openid, viewer_hash=viewer, base=base
+                    )
+                except WechatError:
+                    return _qr_only_reply(binding)
                 if album_reply.send_miniapp_card(db, account, binding, openid):
                     return album_reply.CARD_HINT
                 return link_service.issue_reply_text(binding, account, link, token, code, base)
@@ -90,9 +99,12 @@ def handle_album_message(
     binding = _match_text(bindings, content)
     if binding is not None:
         viewer = link_service.hmac_hex(openid, "openid") if openid else ""
-        link, token, code = link_service.issue_link(
-            db, binding, openid=openid, viewer_hash=viewer, base=base
-        )
+        try:
+            link, token, code = link_service.issue_link(
+                db, binding, openid=openid, viewer_hash=viewer, base=base
+            )
+        except WechatError:
+            return _qr_only_reply(binding)
         if album_reply.send_miniapp_card(db, account, binding, openid):
             return album_reply.CARD_HINT
         return link_service.issue_reply_text(binding, account, link, token, code, base)

@@ -40,6 +40,8 @@ class WechatAlbumBinding(Base):
     account_scope: Mapped[str] = mapped_column(String(16), default="single")
     # 允许进入的微信场景值，逗号分隔；空串表示全部场景；link 表示专属链接
     entry_scenes: Mapped[str] = mapped_column(String(255), default="")
+    # 访问模式：any 全部入口；qr_only 仅渠道二维码/带参小程序码（需有效扫码凭证）
+    access_mode: Mapped[str] = mapped_column(String(16), default="any")
     # 公众号关键词回复是否改为发送小程序卡片
     miniapp_reply: Mapped[bool] = mapped_column(Boolean, default=False)
     reply_thumb_media_id: Mapped[str] = mapped_column(String(128), default="")
@@ -85,6 +87,9 @@ class WechatAlbumLink(Base):
     open_count: Mapped[int] = mapped_column(Integer, default=0)
     auth_level: Mapped[str] = mapped_column(String(16), default="")
     viewer_cookie_hash: Mapped[str] = mapped_column(String(64), default="")
+    # 最近一次签发该链接的渠道码，用于扫码来源归因
+    qrcode_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    channel: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
 
 

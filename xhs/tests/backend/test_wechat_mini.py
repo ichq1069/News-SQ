@@ -14,7 +14,7 @@ from backend.app.models import (
     WechatMiniUser,
     WechatMiniUnlock,
 )
-from backend.app.services.wechat import mini
+from backend.app.services.wechat import album_links, mini
 from backend.app.services.wechat.errors import WechatError
 
 
@@ -894,3 +894,50 @@ def test_admin_cannot_review_own_upload(db, binding, wx, monkeypatch):
             action="approve",
         )
     assert "自己上传" in exc.value.message
+
+
+def _qr_only_binding(db, account):
+    row = WechatAlbumBinding(
+        account_id=account.id,
+        album_id="672222222222222222222222",
+        album_name="扫码相册",
+        keyword="扫码",
+        link_mode="per_user_daily",
+        date_mode="before_today_keep",
+        access_mode="qr_only",
+        enabled=True,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def test_qr_only_binding_hidden_from_album_list(db, account, wx):
+    binding = _qr_only_binding(db, account)
+    assert binding.id
+    albums = mini.login(db, "code-1", ip="1.2.3.4", user_agent="MicroMessenger")["albums"]
+    assert albums == []
+
+
+def test_qr_only_requires_qrcode_entry(db, account, wx):
+    binding = _qr_only_binding(db, account)
+    session = mini.read_session(_login(db)["token"])
+    with pytest.raises(WechatError):
+        mini.create_nonce(db, session, binding.id)
+    with pytest.raises(WechatError):
+        mini.create_nonce(db, session, binding.id, link_token="bogus", qrcode_id=9)
+
+    link, token, _code = album_links.issue_link(
+        db, binding, openid="mini-openid-1", qrcode_id=9, channel="wx-a"
+    )
+    assert link.qrcode_id == 9
+    nonce = mini.create_nonce(db, session, binding.id, link_token=token, qrcode_id=9)["nonce"]
+    mini.mark_ad_click(db, session, binding.id, nonce, ip="1.2.3.4", user_agent="MicroMessenger")
+    result = mini.unlock(db, session, binding.id, nonce, link_token=token, qrcode_id=9)
+    assert result["already"] is False
+    row = db.scalar(select(WechatMiniUnlock))
+    assert row.qrcode_id == 9
+    assert row.channel == "wx-a"
+
+    assert mini.create_nonce(db, session, binding.id)["nonce"]

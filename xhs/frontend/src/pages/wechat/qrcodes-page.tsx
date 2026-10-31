@@ -234,6 +234,7 @@ export function WechatQrcodesPage() {
             },
             { title: "新增关注", dataIndex: "subscribe_count", width: 100, render: (value: number) => <Text strong>{value}</Text> },
             { title: "扫码次数", dataIndex: "scan_count", width: 100 },
+            { title: "解锁次数", dataIndex: "unlock_count", width: 100, render: (value?: number) => value || 0 },
             {
               title: "扫码动作",
               dataIndex: "action_type",

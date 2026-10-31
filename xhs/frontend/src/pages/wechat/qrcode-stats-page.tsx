@@ -93,6 +93,8 @@ export function WechatQrcodeStatsPage() {
         <Card style={{ minWidth: 160 }}><Statistic title="区间扫码" value={stats?.summary.range_scan || 0} /></Card>
         <Card style={{ minWidth: 160 }}><Statistic title="区间新增关注" value={stats?.summary.range_subscribe || 0} /></Card>
         <Card style={{ minWidth: 160 }}><Statistic title="区间独立扫码人" value={stats?.summary.range_unique || 0} /></Card>
+        <Card style={{ minWidth: 160 }}><Statistic title="累计解锁" value={stats?.summary.unlock_count || 0} /></Card>
+        <Card style={{ minWidth: 160 }}><Statistic title="区间解锁" value={stats?.summary.range_unlock || 0} /></Card>
       </Space>
 
       <Card title="按日趋势">

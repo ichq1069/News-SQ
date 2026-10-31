@@ -64,6 +64,7 @@ type BindingForm = {
   search_visible: boolean;
   account_scope: "single" | "all";
   entry_scenes: string[];
+  access_mode: "any" | "qr_only";
   miniapp_reply: boolean;
   group_ids: number[];
   enabled: boolean;
@@ -181,6 +182,7 @@ export function WechatBindingsPage() {
       search_visible: true,
       account_scope: "single",
       entry_scenes: [],
+      access_mode: "any",
       miniapp_reply: false,
       group_ids: [],
       enabled: true,
@@ -206,6 +208,7 @@ export function WechatBindingsPage() {
       search_visible: record.search_visible !== false,
       account_scope: record.account_scope === "all" ? "all" : "single",
       entry_scenes: (record.entry_scenes || "").split(",").filter(Boolean),
+      access_mode: record.access_mode === "qr_only" ? "qr_only" : "any",
       miniapp_reply: record.miniapp_reply === true,
       group_ids: record.group_ids || [],
       enabled: record.enabled,
@@ -423,10 +426,13 @@ export function WechatBindingsPage() {
                 <Space direction="vertical" size={2}>
                   <Text style={{ fontSize: 12 }}>{row.account_scope === "all" ? "全部公众号" : "仅当前公众号"}</Text>
                   <Text type="secondary" style={{ fontSize: 12 }}>
-                    {row.entry_scenes
-                      ? row.entry_scenes.split(",").map((value) => sceneLabels[value] || value).join("、")
-                      : "全部入口"}
+                    {row.access_mode === "qr_only"
+                      ? "仅渠道二维码"
+                      : row.entry_scenes
+                        ? row.entry_scenes.split(",").map((value) => sceneLabels[value] || value).join("、")
+                        : "全部入口"}
                   </Text>
+                  {row.access_mode === "qr_only" ? <Tag color="purple">仅扫码进入</Tag> : null}
                   {row.miniapp_reply ? <Tag color="green">小程序卡片回复</Tag> : null}
                 </Space>
               ),
@@ -564,10 +570,22 @@ export function WechatBindingsPage() {
               <Select mode="multiple" allowClear placeholder="不限用户组" optionFilterProp="label" options={groupOptions} />
             </Form.Item>
             <Form.Item
+              name="access_mode"
+              label="访问模式"
+              extra="「仅渠道二维码」开启后，关键词、菜单与直接链接都无法进入，必须扫码打开。"
+            >
+              <Select
+                options={[
+                  { value: "any", label: "全部入口" },
+                  { value: "qr_only", label: "仅渠道二维码 / 带参小程序码" },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item
               name="entry_scenes"
               label="允许进入的微信入口"
-              style={{ gridColumn: "span 2" }}
-              extra="不选表示全部入口均可进入；选中后仅列出的场景值可打开该相册。"
+              style={{ gridColumn: "span 3" }}
+              extra="不选表示全部入口均可进入；选中后仅列出的场景值可打开该相册。访问模式为「仅渠道二维码」时本项不生效。"
             >
               <Select
                 mode="multiple"

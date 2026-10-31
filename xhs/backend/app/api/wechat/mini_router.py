@@ -36,6 +36,8 @@ class LoginPayload(BaseModel):
 class NoncePayload(BaseModel):
     binding_id: int = Field(ge=1)
     scene: str = Field(default="", max_length=32)
+    lt: str = Field(default="", max_length=64)
+    qid: int = Field(default=0, ge=0)
 
 
 class UnlockPayload(BaseModel):
@@ -43,6 +45,8 @@ class UnlockPayload(BaseModel):
     nonce: str = Field(min_length=8, max_length=128)
     ad_unit_id: str = Field(default="", max_length=64)
     scene: str = Field(default="", max_length=32)
+    lt: str = Field(default="", max_length=64)
+    qid: int = Field(default=0, ge=0)
 
 
 class ClickPayload(BaseModel):
@@ -90,6 +94,7 @@ class AdminBindingUpdatePayload(BaseModel):
     account_scope: Optional[str] = Field(default=None, pattern="^(single|all)$")
     group_ids: Optional[list[int]] = None
     entry_scenes: Optional[str] = Field(default=None, max_length=255)
+    access_mode: Optional[str] = Field(default=None, pattern="^(any|qr_only)$")
 
 
 class AdminAlbumUpdatePayload(BaseModel):
@@ -535,6 +540,8 @@ def album_images(
     page_size: int = 40,
     type: str = Query("image", pattern="^(image|video|all)$"),
     scene: str = Query(default="", max_length=32),
+    lt: str = Query(default="", max_length=64),
+    qid: int = Query(default=0, ge=0),
     sort: str = Query("desc", pattern="^(asc|desc)$"),
     sort_field: str = Query("capturedAt", pattern="^(capturedAt|createdAt)$"),
     token: str = Depends(_mini_token),
@@ -552,6 +559,8 @@ def album_images(
             scene=scene,
             sort=sort,
             sort_field=sort_field,
+            link_token=lt,
+            qrcode_id=qid,
         )
     except WechatError as exc:
         raise _fail(exc)
@@ -563,6 +572,8 @@ def album_notes(
     page: int = 1,
     page_size: int = 20,
     scene: str = Query(default="", max_length=32),
+    lt: str = Query(default="", max_length=64),
+    qid: int = Query(default=0, ge=0),
     token: str = Depends(_mini_token),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -575,6 +586,8 @@ def album_notes(
             page=max(1, page),
             page_size=min(50, max(1, page_size)),
             scene=scene,
+            link_token=lt,
+            qrcode_id=qid,
         )
     except WechatError as exc:
         raise _fail(exc)
@@ -881,6 +894,7 @@ class AdminQrcodeCreatePayload(BaseModel):
     name: str = Field(default="", max_length=64)
     channel: str = Field(min_length=1, max_length=64)
     account_id: Optional[int] = None
+    binding_id: Optional[int] = None
     qr_url: str = Field(default="", max_length=2048)
 
 
@@ -965,6 +979,7 @@ def admin_sq_create_qrcode(
             name=payload.name,
             channel=payload.channel,
             account_id=payload.account_id,
+            binding_id=payload.binding_id,
             qr_url=payload.qr_url,
         )
     except WechatError as exc:
@@ -1187,7 +1202,14 @@ def create_nonce(
 ):
     session = _session(token, db)
     try:
-        return mini_service.create_nonce(db, session, payload.binding_id, scene=payload.scene)
+        return mini_service.create_nonce(
+            db,
+            session,
+            payload.binding_id,
+            scene=payload.scene,
+            link_token=payload.lt,
+            qrcode_id=payload.qid,
+        )
     except WechatError as exc:
         raise _fail(exc)
 
@@ -1228,6 +1250,8 @@ def unlock(
             payload.nonce,
             ad_unit_id_value=payload.ad_unit_id,
             scene=payload.scene,
+            link_token=payload.lt,
+            qrcode_id=payload.qid,
         )
     except WechatError as exc:
         raise _fail(exc)
@@ -1236,12 +1260,14 @@ def unlock(
 @router.get("/access/{binding_id}")
 def access(
     binding_id: int,
+    lt: str = Query(default="", max_length=64),
+    qid: int = Query(default=0, ge=0),
     token: str = Depends(_mini_token),
     db: Session = Depends(get_db),
 ):
     session = _session(token, db)
     try:
-        return mini_service.access(db, session, binding_id)
+        return mini_service.access(db, session, binding_id, link_token=lt, qrcode_id=qid)
     except WechatError as exc:
         raise _fail(exc)
 

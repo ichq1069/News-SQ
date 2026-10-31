@@ -259,6 +259,8 @@ Page({
     this._page = { images: 0, videos: 0, notes: 0 }
     this._more = { images: true, videos: true, notes: true }
     this._scene = String(query.scene || getApp().globalData.entryScene || '')
+    this._lt = String(query.lt || '')
+    this._qid = Number(query.qid || 0) || 0
     this._browseReported = false
     this.setData({
       bindingId,
@@ -457,6 +459,8 @@ Page({
     const pageSize = tab === 'notes' ? NOTE_PAGE_SIZE : PAGE_SIZE
     const params = { page, page_size: pageSize }
     if (this._scene) params.scene = this._scene
+    if (this._lt) params.lt = this._lt
+    if (this._qid) params.qid = this._qid
     if (tab === 'videos') params.type = 'video'
     if (tab === 'photos') params.type = 'image'
     if (tab === 'notes') {
@@ -471,7 +475,7 @@ Page({
     const path = `/albums/${this.data.bindingId}/images`
     const defaultSort = this.data.sortField === 'capturedAt' && this.data.sortDir === 'desc'
     const prefetched = tab === 'photos' && reset && defaultSort
-      ? prefetch.takeAlbumFirstPage(this.data.bindingId, this._scene)
+      ? prefetch.takeAlbumFirstPage(this.data.bindingId, this._scene, { lt: this._lt, qid: this._qid })
       : null
     const pending = prefetched || getApp()
       .whenReady()

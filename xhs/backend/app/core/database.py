@@ -134,6 +134,18 @@ def _ensure_optional_columns(bind) -> None:
                 conn.execute(text("ALTER TABLE wechat_album_links ADD COLUMN code_prev_hash VARCHAR(64) NOT NULL DEFAULT ''"))
             if "code_prev_expires_at" not in columns:
                 conn.execute(text("ALTER TABLE wechat_album_links ADD COLUMN code_prev_expires_at DATETIME NULL"))
+            if "qrcode_id" not in columns:
+                conn.execute(text("ALTER TABLE wechat_album_links ADD COLUMN qrcode_id INTEGER NULL"))
+            if "channel" not in columns:
+                conn.execute(text("ALTER TABLE wechat_album_links ADD COLUMN channel VARCHAR(64) NOT NULL DEFAULT ''"))
+
+    if "wechat_mini_unlocks" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_mini_unlocks")}
+        with bind.begin() as conn:
+            if "qrcode_id" not in columns:
+                conn.execute(text("ALTER TABLE wechat_mini_unlocks ADD COLUMN qrcode_id INTEGER NULL"))
+            if "channel" not in columns:
+                conn.execute(text("ALTER TABLE wechat_mini_unlocks ADD COLUMN channel VARCHAR(64) NOT NULL DEFAULT ''"))
 
     if "wechat_draft_articles" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_draft_articles")}
@@ -160,6 +172,9 @@ def _ensure_optional_columns(bind) -> None:
         if "entry_scenes" not in columns:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN entry_scenes VARCHAR(255) NOT NULL DEFAULT ''"))
+        if "access_mode" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN access_mode VARCHAR(16) NOT NULL DEFAULT 'any'"))
         if "miniapp_reply" not in columns:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN miniapp_reply TINYINT(1) NOT NULL DEFAULT 0"))

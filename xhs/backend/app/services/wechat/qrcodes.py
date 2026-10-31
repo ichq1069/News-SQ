@@ -17,6 +17,7 @@ from backend.app.models import (
     WechatAccount,
     WechatAlbumBinding,
     WechatMessage,
+    WechatMiniUnlock,
     WechatQrcode,
     WechatQrcodeEvent,
 )
@@ -156,7 +157,11 @@ def _schedule_page_card(
     threading.Thread(target=job, daemon=True, name=f"wechat-page-card-{qrcode_id}").start()
 
 
-def _detail(row: WechatQrcode, account: Optional[WechatAccount] = None) -> dict[str, Any]:
+def _detail(
+    row: WechatQrcode,
+    account: Optional[WechatAccount] = None,
+    unlock_count: int = 0,
+) -> dict[str, Any]:
     return {
         "id": row.id,
         "account_id": row.account_id,
@@ -175,6 +180,7 @@ def _detail(row: WechatQrcode, account: Optional[WechatAccount] = None) -> dict[
         "enabled": row.enabled,
         "scan_count": row.scan_count,
         "subscribe_count": row.subscribe_count,
+        "unlock_count": int(unlock_count or 0),
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
@@ -192,7 +198,18 @@ def list_qrcodes(db: Session, user: User, *, account_id: Optional[int] = None) -
         account.id: account
         for account in db.scalars(select(WechatAccount).where(WechatAccount.id.in_(account_ids))).all()
     } if account_ids else {}
-    return [_detail(row, accounts.get(row.account_id)) for row in rows]
+    unlock_map: dict[int, int] = {}
+    if rows:
+        counts = db.execute(
+            select(WechatMiniUnlock.qrcode_id, func.count())
+            .where(WechatMiniUnlock.qrcode_id.in_([row.id for row in rows]))
+            .group_by(WechatMiniUnlock.qrcode_id)
+        ).all()
+        unlock_map = {int(qid): int(count) for qid, count in counts if qid}
+    return [
+        _detail(row, accounts.get(row.account_id), unlock_map.get(row.id, 0))
+        for row in rows
+    ]
 
 
 def _request_ticket(db: Session, account: WechatAccount, scene: str) -> str:
@@ -406,7 +423,13 @@ def handle_scan_event(
         binding = db.get(WechatAlbumBinding, row.binding_id)
         if binding is not None and binding.account_id == account.id:
             try:
-                _, token, _ = album_links.issue_link(db, binding, openid=openid)
+                _, token, _ = album_links.issue_link(
+                    db,
+                    binding,
+                    openid=openid,
+                    qrcode_id=row.id,
+                    channel=row.channel,
+                )
                 base = album_links.public_base() or album_links.album_base(binding)
                 link = album_links.short_url(base, token)
                 reply = f"{reply} 相册直达链接：{link}".strip()
@@ -615,10 +638,22 @@ def qrcode_stats(
         except Exception:  # 档案解析失败不影响扫码统计
             logger.warning("扫码统计解析统一 uid 失败", exc_info=True)
 
+    unlock_total = db.scalar(
+        select(func.count()).select_from(WechatMiniUnlock).where(
+            WechatMiniUnlock.qrcode_id == row.id
+        )
+    ) or 0
+    unlock_range = db.scalar(
+        select(func.count()).select_from(WechatMiniUnlock).where(
+            WechatMiniUnlock.qrcode_id == row.id,
+            WechatMiniUnlock.created_at >= start_at,
+            WechatMiniUnlock.created_at < end_at,
+        )
+    ) or 0
     scan_count = int(row.scan_count or 0) or total_events
     subscribe_count = int(row.subscribe_count or 0)
     return {
-        "qrcode": _detail(row, account),
+        "qrcode": _detail(row, account, unlock_total),
         "range": {"date_from": start_date.isoformat(), "date_to": end_date.isoformat()},
         "summary": {
             "scan_count": scan_count,
@@ -629,6 +664,8 @@ def qrcode_stats(
             "range_subscribe": subscribe_range,
             "range_unique": unique_range,
             "range_conversion_rate": round(subscribe_range / total_range * 100, 2) if total_range else 0,
+            "unlock_count": unlock_total,
+            "range_unlock": unlock_range,
         },
         "trend": trend,
         "events": {

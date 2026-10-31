@@ -48,7 +48,7 @@ from backend.app.services.wechat.errors import WechatError
 
 MINI_SUB = "mini"
 NONCE_TTL_SECONDS = 600
-_URL_LINK_CACHE: dict[int, tuple[str, float]] = {}
+_URL_LINK_CACHE: dict[str, tuple[str, float]] = {}
 _URL_LINK_FAIL_UNTIL: dict[int, float] = {}
 
 
@@ -426,7 +426,14 @@ def _visible_bindings(db: Session, session: dict[str, Any]) -> list[WechatAlbumB
     statement = (
         select(WechatAlbumBinding)
         .join(WechatAccount, WechatAccount.id == WechatAlbumBinding.account_id)
-        .where(WechatAlbumBinding.enabled.is_(True), WechatAccount.enabled.is_(True))
+        .where(
+            WechatAlbumBinding.enabled.is_(True),
+            WechatAccount.enabled.is_(True),
+            or_(
+                WechatAlbumBinding.access_mode.is_(None),
+                WechatAlbumBinding.access_mode != "qr_only",
+            ),
+        )
     )
     account_ids = unionid_account_ids(db, str(session.get("uh") or ""))
     if account_ids:
@@ -506,6 +513,77 @@ def _check_entry_scene(binding: WechatAlbumBinding, scene: str) -> None:
         raise WechatError(-1, "该相册仅支持指定入口进入，请回到公众号或对应二维码重新打开")
 
 
+def _resolve_qr_source(
+    db: Session,
+    binding: WechatAlbumBinding,
+    *,
+    link_token: str = "",
+    qrcode_id: int = 0,
+) -> tuple[Optional[Any], int, str]:
+    """解析本次访问的扫码来源，返回 (链接记录, 渠道码 id, 渠道标识)。
+
+    链接 token 由服务端签发，优先作为扫码凭证；qrcode_id 仅在缺少凭证时兜底。
+    """
+    link = None
+    token = (link_token or "").strip()
+    if token:
+        candidate = link_service.find_short_link(db, token)
+        if candidate is not None:
+            account = db.get(WechatAccount, binding.account_id)
+            if (
+                candidate.binding_id == binding.id
+                and account is not None
+                and not link_service.link_state_error(candidate, binding, account)
+            ):
+                link = candidate
+    link_qid = int(getattr(link, "qrcode_id", 0) or 0) if link is not None else 0
+    qid = link_qid
+    channel = str(getattr(link, "channel", "") or "")
+    if not qid:
+        candidate_qid = int(qrcode_id or 0)
+        if candidate_qid:
+            row = db.get(WechatQrcode, candidate_qid)
+            if row is not None and row.account_id == binding.account_id:
+                qid = candidate_qid
+                channel = row.channel or ""
+    elif not channel:
+        row = db.get(WechatQrcode, qid)
+        if row is not None:
+            channel = row.channel or ""
+    return link, qid, channel
+
+
+def _unlocked_by_qr_today(
+    db: Session, session: dict[str, Any], binding_id: int
+) -> bool:
+    row = db.scalar(
+        select(WechatMiniUnlock.id).where(
+            WechatMiniUnlock.subject_hash == _session_subject(session),
+            WechatMiniUnlock.binding_id == binding_id,
+            WechatMiniUnlock.day_key == link_service.day_key(),
+            WechatMiniUnlock.qrcode_id.is_not(None),
+        )
+    )
+    return row is not None
+
+
+def _check_access_mode(
+    db: Session,
+    binding: WechatAlbumBinding,
+    *,
+    link_token: str = "",
+    qrcode_id: int = 0,
+    session: Optional[dict[str, Any]] = None,
+) -> tuple[Optional[Any], int, str]:
+    link, qid, channel = _resolve_qr_source(
+        db, binding, link_token=link_token, qrcode_id=qrcode_id
+    )
+    if (binding.access_mode or "any") == "qr_only" and link is None:
+        if session is None or not _unlocked_by_qr_today(db, session, binding.id):
+            raise WechatError(-1, "该相册仅支持扫码进入，请扫描渠道二维码或小程序码重新打开")
+    return link, qid, channel
+
+
 def _unlock_rules(binding: WechatAlbumBinding, *, has_channel: bool) -> list[str]:
     if binding.date_mode == "same_day_only":
         cutoff_rule = "仅可查看当天上传的内容"
@@ -523,11 +601,20 @@ def _unlock_rules(binding: WechatAlbumBinding, *, has_channel: bool) -> list[str
 
 
 def create_nonce(
-    db: Session, session: dict[str, Any], binding_id: int, *, scene: str = ""
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    *,
+    scene: str = "",
+    link_token: str = "",
+    qrcode_id: int = 0,
 ) -> dict[str, Any]:
     binding = _binding(db, binding_id)
     _check_entry_scene(binding, scene)
     _require_group(db, binding, session)
+    _check_access_mode(
+        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+    )
     subject = _session_subject(session)
     now = shanghai_now()
     recent = db.scalar(
@@ -662,22 +749,48 @@ def _album_access_token(
     return token
 
 
-def _link_for(db: Session, binding: WechatAlbumBinding, subject: str) -> tuple[Any, str]:
+def _link_for(
+    db: Session,
+    binding: WechatAlbumBinding,
+    subject: str,
+    *,
+    qrcode_id: int = 0,
+    channel: str = "",
+) -> tuple[Any, str]:
     identity = f"mini:{subject}"
-    link, _, _ = link_service.issue_link(db, binding, openid=identity, viewer_hash=subject)
+    link, _, _ = link_service.issue_link(
+        db,
+        binding,
+        openid=identity,
+        viewer_hash=subject,
+        qrcode_id=qrcode_id or None,
+        channel=channel,
+    )
     link_service.refresh_open(db, link)
     token = link_service.create_entry(db, binding, link, subject)
     return link, token
 
 
-def access(db: Session, session: dict[str, Any], binding_id: int) -> dict[str, Any]:
+def access(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    *,
+    link_token: str = "",
+    qrcode_id: int = 0,
+) -> dict[str, Any]:
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
+    _, source_qrcode_id, source_channel = _check_access_mode(
+        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+    )
     subject = _session_subject(session)
     unlock = _today_unlock(db, subject, binding.id)
     if unlock is None:
         raise WechatError(-1, "今日尚未解锁该相册")
-    link, token = _link_for(db, binding, subject)
+    link, token = _link_for(
+        db, binding, subject, qrcode_id=source_qrcode_id, channel=source_channel
+    )
     if unlock.link_id != link.id:
         unlock.link_id = link.id
         db.commit()
@@ -868,12 +981,17 @@ def list_album_images(
     scene: str = "",
     sort: str = "desc",
     sort_field: str = "capturedAt",
+    link_token: str = "",
+    qrcode_id: int = 0,
 ) -> dict[str, Any]:
     from backend.app.services.wechat.sources import list_stb_images, stb_album_stats
 
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
+    _check_access_mode(
+        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+    )
     subject = _session_subject(session)
     unlock = _today_unlock(db, subject, binding.id)
     if unlock is None:
@@ -934,12 +1052,17 @@ def list_album_notes(
     page: int = 1,
     page_size: int = 20,
     scene: str = "",
+    link_token: str = "",
+    qrcode_id: int = 0,
 ) -> dict[str, Any]:
     from backend.app.services.wechat.sources import list_stb_notes
 
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
+    _check_access_mode(
+        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+    )
     subject = _session_subject(session)
     unlock = _today_unlock(db, subject, binding.id)
     if unlock is None:
@@ -980,10 +1103,15 @@ def unlock(
     *,
     ad_unit_id_value: str = "",
     scene: str = "",
+    link_token: str = "",
+    qrcode_id: int = 0,
 ) -> dict[str, Any]:
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
+    _, source_qrcode_id, source_channel = _check_access_mode(
+        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+    )
     subject = _session_subject(session)
     now = shanghai_now()
     day = link_service.day_key(now)
@@ -1013,7 +1141,16 @@ def unlock(
     existing = _today_unlock(db, subject, binding.id)
     if existing is not None:
         db.commit()
-        return {"already": True, **access(db, session, binding.id)}
+        return {
+            "already": True,
+            **access(
+                db,
+                session,
+                binding.id,
+                link_token=link_token,
+                qrcode_id=qrcode_id,
+            ),
+        }
 
     total = db.scalar(
         select(func.count())
@@ -1041,19 +1178,39 @@ def unlock(
             binding_id=binding.id,
             day_key=day,
             ad_unit_id=selected_ad or configured_ad,
+            qrcode_id=source_qrcode_id or None,
+            channel=source_channel or "",
         )
     )
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-    return {"already": False, **access(db, session, binding.id)}
+    return {
+        "already": False,
+        **access(
+            db,
+            session,
+            binding.id,
+            link_token=link_token,
+            qrcode_id=qrcode_id,
+        ),
+    }
 
 
-def generate_unlock_url(db: Session, binding_id: int, *, force: bool = False) -> str:
+def generate_unlock_url(
+    db: Session,
+    binding_id: int,
+    *,
+    force: bool = False,
+    link_token: str = "",
+    qrcode_id: int = 0,
+) -> str:
     binding = _binding(db, binding_id)
     now = time.time()
-    cached = _URL_LINK_CACHE.get(binding.id)
+    token = (link_token or "").strip()
+    cache_key = f"{binding.id}:{token}:{int(qrcode_id or 0)}"
+    cached = _URL_LINK_CACHE.get(cache_key)
     if not force and cached and cached[1] > now:
         return cached[0]
     if not force and _URL_LINK_FAIL_UNTIL.get(binding.id, 0) > now:
@@ -1062,6 +1219,10 @@ def generate_unlock_url(db: Session, binding_id: int, *, force: bool = False) ->
     if account is None:
         raise WechatError(-1, "小程序未启用或未配置")
     query = f"bindingId={binding.id}&name={quote(binding.album_name or '', safe='')}&scene=link"
+    if token:
+        query += f"&lt={quote(token, safe='')}"
+    if qrcode_id:
+        query += f"&qid={int(qrcode_id)}"
     try:
         payload = mini_client.request(
             "POST",
@@ -1083,7 +1244,7 @@ def generate_unlock_url(db: Session, binding_id: int, *, force: bool = False) ->
         _URL_LINK_FAIL_UNTIL[binding.id] = now + 300
         raise WechatError(-1, "微信未返回小程序链接")
     _URL_LINK_FAIL_UNTIL.pop(binding.id, None)
-    _URL_LINK_CACHE[binding.id] = (url, now + 3500)
+    _URL_LINK_CACHE[cache_key] = (url, now + 3500)
     return url
 
 
@@ -1779,6 +1940,7 @@ def _binding_admin_item(binding: WechatAlbumBinding) -> dict[str, Any]:
         "account_scope": binding.account_scope or "single",
         "group_ids": list(binding.group_ids or []),
         "entry_scenes": binding.entry_scenes or "",
+        "access_mode": binding.access_mode or "any",
         "share_url": link_service.album_base(binding),
     }
 
@@ -1886,6 +2048,8 @@ def admin_binding_update(
             binding.entry_scenes = album_scenes.normalize_scenes(data["entry_scenes"])
         except ValueError as exc:
             raise WechatError(-1, str(exc)) from exc
+    if data.get("access_mode") in ("any", "qr_only"):
+        binding.access_mode = data["access_mode"]
     link_mode = str(data.get("link_mode") or binding.link_mode)
     date_mode = str(data.get("date_mode") or binding.date_mode)
     try:
@@ -2398,6 +2562,12 @@ def admin_sq_qrcodes(db: Session, session: dict[str, Any]) -> dict[str, Any]:
         .group_by(WechatQrcodeEvent.qrcode_id)
     ).all()
     today_map = {int(qid): int(count) for qid, count in today_rows}
+    unlock_rows = db.execute(
+        select(WechatMiniUnlock.qrcode_id, func.count())
+        .where(WechatMiniUnlock.qrcode_id.is_not(None))
+        .group_by(WechatMiniUnlock.qrcode_id)
+    ).all()
+    unlock_map = {int(qid): int(count) for qid, count in unlock_rows if qid}
     items = []
     for row in rows:
         items.append(
@@ -2411,6 +2581,7 @@ def admin_sq_qrcodes(db: Session, session: dict[str, Any]) -> dict[str, Any]:
                 "scanCount": row.scan_count,
                 "subscribeCount": row.subscribe_count,
                 "todayScan": today_map.get(row.id, 0),
+                "unlockCount": unlock_map.get(row.id, 0),
                 "qrUrl": row.qr_url,
                 "createdAt": _iso_sh(row.created_at),
             }
@@ -2653,6 +2824,7 @@ def admin_sq_create_qrcode(
     name: str = "",
     channel: str = "",
     account_id: Optional[int] = None,
+    binding_id: Optional[int] = None,
     qr_url: str = "",
 ) -> dict[str, Any]:
     account_ids = _sq_account_ids(db, session)
@@ -2665,6 +2837,11 @@ def admin_sq_create_qrcode(
     channel = (channel or "").strip()
     if not channel:
         raise WechatError(-1, "请填写渠道标识")
+    binding = None
+    if binding_id:
+        binding = db.get(WechatAlbumBinding, int(binding_id))
+        if binding is None or binding.account_id != account.id:
+            raise WechatError(-1, "相册绑定不存在或不属于该公众号")
     manual_url = (qr_url or "").strip()
     if manual_url:
         scene = qrcode_service._normalize_channel(channel)
@@ -2684,8 +2861,9 @@ def admin_sq_create_qrcode(
             scene_str=scene,
             ticket="",
             qr_url=manual_url,
+            binding_id=binding.id if binding else None,
             action_type="album",
-            action_config={},
+            action_config={"binding_id": binding.id} if binding else {},
             enabled=True,
         )
         db.add(row)
@@ -2706,6 +2884,7 @@ def admin_sq_create_qrcode(
             admin_user,
             name=(name or channel).strip(),
             channel=channel,
+            binding_id=binding.id if binding else None,
         )
     except WechatError:
         db.rollback()

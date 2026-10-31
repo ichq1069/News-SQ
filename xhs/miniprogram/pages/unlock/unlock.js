@@ -40,6 +40,8 @@ Page({
 
   onLoad(query) {
     this._scene = String(query.scene || getApp().globalData.entryScene || '')
+    this._lt = String(query.lt || '')
+    this._qid = Number(query.qid || 0) || 0
     this.setData({
       bindingId: Number(query.bindingId || 0),
       albumName: decodeURIComponent(query.name || '')
@@ -93,6 +95,13 @@ Page({
     })
   },
 
+  qrQuery() {
+    const parts = []
+    if (this._lt) parts.push(`lt=${encodeURIComponent(this._lt)}`)
+    if (this._qid) parts.push(`qid=${this._qid}`)
+    return parts.length ? `?${parts.join('&')}` : ''
+  },
+
   prepare() {
     this.setData({
       loading: true,
@@ -123,7 +132,7 @@ Page({
           if (fallback) units.push(fallback)
         }
         const adUnitId = units[0] || ''
-        return request(`/access/${this.data.bindingId}`)
+        return request(`/access/${this.data.bindingId}${this.qrQuery()}`)
           .then((data) => ({ opened: data }))
           .catch(() => null)
           .then((opened) => {
@@ -133,6 +142,8 @@ Page({
             }
             const nonceData = { binding_id: this.data.bindingId }
             if (this._scene) nonceData.scene = this._scene
+            if (this._lt) nonceData.lt = this._lt
+            if (this._qid) nonceData.qid = this._qid
             return request('/unlock/nonce', {
               method: 'POST',
               data: nonceData
@@ -169,20 +180,21 @@ Page({
   openAlbum(data, already) {
     this.setData({ loading: false, unlocking: false })
     prefetch
-      .prefetchAlbumFirstPage(this.data.bindingId, this._scene)
+      .prefetchAlbumFirstPage(this.data.bindingId, this._scene, { lt: this._lt, qid: this._qid })
       .catch(() => null)
     const validUntil = this.data.validUntil || untilShanghaiMidnightLabel()
     const sceneQuery = this._scene ? `&scene=${encodeURIComponent(this._scene)}` : ''
+    const qrQuery = `${this._lt ? `&lt=${encodeURIComponent(this._lt)}` : ''}${this._qid ? `&qid=${this._qid}` : ''}`
     const validQuery = `&validUntil=${encodeURIComponent(validUntil)}`
     if (data.open_mode === 'browser' && data.url) {
       const name = encodeURIComponent(this.data.albumName || '')
       const browserUrl = encodeURIComponent(data.url)
       wx.redirectTo({
-        url: `/pages/album/album?bindingId=${this.data.bindingId}&name=${name}&browserUrl=${browserUrl}${sceneQuery}${validQuery}`
+        url: `/pages/album/album?bindingId=${this.data.bindingId}&name=${name}&browserUrl=${browserUrl}${sceneQuery}${qrQuery}${validQuery}`
       })
       return
     }
-    const enterUrl = `/pages/album/album?bindingId=${this.data.bindingId}&name=${encodeURIComponent(this.data.albumName || '')}${sceneQuery}${validQuery}`
+    const enterUrl = `/pages/album/album?bindingId=${this.data.bindingId}&name=${encodeURIComponent(this.data.albumName || '')}${sceneQuery}${qrQuery}${validQuery}`
     if (already) {
       wx.redirectTo({ url: enterUrl })
       return
@@ -303,7 +315,9 @@ Page({
         binding_id: this.data.bindingId,
         nonce: this.data.nonce,
         ad_unit_id: this.data.adUnitId,
-        scene: this._scene || ""
+        scene: this._scene || "",
+        lt: this._lt || "",
+        qid: this._qid || 0
       }
     })
       .then((data) => {
