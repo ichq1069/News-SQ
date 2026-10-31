@@ -1514,21 +1514,16 @@ def _local_r2_review_items(db: Session, status: str, limit: int) -> list[dict[st
     ]
 
 
-def admin_review_queue(
-    db: Session,
-    session: dict[str, Any],
-    *,
-    status: str = "pending",
-    page: int = 1,
-    limit: int = 20,
-) -> dict[str, Any]:
+def _admin_review_raw(
+    db: Session, subject: str, status: str, limit: int = 100
+) -> tuple[list[dict[str, Any]], int]:
+    """拉取某状态下的审核记录（STB + 本地 R2），返回 (items, STB 总数)。"""
     from backend.app.api.stb_admin import tourist_uploads
 
     from backend.app.services.wechat import sources as stb_sources
 
-    admin_guard(db, session)
-    subject = _session_subject(session)
-    data = tourist_uploads(status=status, page=max(1, page), limit=max(1, min(50, limit)))
+    limit = max(1, min(100, limit))
+    data = tourist_uploads(status=status, page=1, limit=limit)
     images = data.get("images") if isinstance(data, dict) else []
     base = stb_sources.stb_public_base()
     own_image_ids = set(
@@ -1539,7 +1534,7 @@ def admin_review_queue(
             )
         ).all()
     )
-    items = _local_r2_review_items(db, status, max(1, min(50, limit)))
+    items = _local_r2_review_items(db, status, limit)
     for image in images or []:
         uploader = str(image.get("uploaderEmail") or "")
         if not uploader.startswith("mini-"):
@@ -1562,10 +1557,125 @@ def admin_review_queue(
                 "created_at": image.get("createdAt"),
             }
         )
-    total = int(data.get("total") or 0) if isinstance(data, dict) else len(items)
-    if status == "pending":
-        total += len(_local_r2_review_items(db, status, 50))
-    return {"items": items, "total": total}
+    remote_total = int(data.get("total") or 0) if isinstance(data, dict) else 0
+    return items, remote_total
+
+
+def _review_match(
+    item: dict[str, Any],
+    *,
+    keyword: str,
+    album_id: str,
+    date_from: str,
+    date_to: str,
+) -> bool:
+    if album_id and str(item.get("album_id") or "") != album_id:
+        return False
+    if keyword:
+        haystack = " ".join(
+            str(item.get(field) or "")
+            for field in ("name", "album_name", "album_id", "image_id")
+        ).lower()
+        if keyword.strip().lower() not in haystack:
+            return False
+    day = str(item.get("created_at") or "")[:10]
+    if date_from and (not day or day < date_from):
+        return False
+    if date_to and (not day or day > date_to):
+        return False
+    return True
+
+
+def admin_review_queue(
+    db: Session,
+    session: dict[str, Any],
+    *,
+    status: str = "pending",
+    page: int = 1,
+    limit: int = 20,
+    album_id: str = "",
+    keyword: str = "",
+    date_from: str = "",
+    date_to: str = "",
+) -> dict[str, Any]:
+    admin_guard(db, session)
+    subject = _session_subject(session)
+    items, remote_total = _admin_review_raw(db, subject, status, 100)
+    albums: dict[str, str] = {}
+    for row in items:
+        aid = str(row.get("album_id") or "")
+        if aid and aid not in albums:
+            albums[aid] = str(row.get("album_name") or aid)
+    filtered = [
+        row
+        for row in items
+        if _review_match(
+            row,
+            keyword=keyword,
+            album_id=album_id,
+            date_from=date_from,
+            date_to=date_to,
+        )
+    ]
+    filtering = bool(album_id or keyword or date_from or date_to)
+    if filtering:
+        total = len(filtered)
+    else:
+        total = remote_total + len(_local_r2_review_items(db, status, 100))
+        total = max(total, len(items))
+    start = (max(1, page) - 1) * max(1, limit)
+    return {
+        "items": filtered[start : start + max(1, limit)],
+        "total": total,
+        "albums": [{"id": key, "name": name} for key, name in albums.items()],
+    }
+
+
+def admin_review_stats(db: Session, session: dict[str, Any]) -> dict[str, Any]:
+    admin_guard(db, session)
+    subject = _session_subject(session)
+    counts: dict[str, int] = {}
+    for status in ("pending", "approved", "rejected"):
+        items, remote_total = _admin_review_raw(db, subject, status, 100)
+        local_count = len(_local_r2_review_items(db, status, 100))
+        counts[status] = max(remote_total + local_count, len(items))
+    return counts
+
+
+def admin_review_batch(
+    db: Session,
+    session: dict[str, Any],
+    *,
+    items: list[dict[str, Any]],
+    action: str,
+    reason: str = "",
+) -> dict[str, Any]:
+    admin_guard(db, session)
+    if action not in ("approve", "reject"):
+        raise WechatError(-1, "无效的审核动作")
+    success = 0
+    failed: list[dict[str, Any]] = []
+    for raw in items or []:
+        album_id = str(raw.get("album_id") or "")
+        image_id = str(raw.get("image_id") or "")
+        if not album_id or not image_id:
+            failed.append({"album_id": album_id, "image_id": image_id, "error": "缺少相册或图片"})
+            continue
+        try:
+            admin_review_upload(
+                db,
+                session,
+                album_id=album_id,
+                image_id=image_id,
+                action=action,
+                reason=reason,
+            )
+            success += 1
+        except WechatError as exc:
+            failed.append({"album_id": album_id, "image_id": image_id, "error": exc.message})
+        except Exception as exc:  # noqa: BLE001
+            failed.append({"album_id": album_id, "image_id": image_id, "error": str(exc)})
+    return {"ok": True, "success": success, "failed": failed, "action": action}
 
 
 def admin_review_upload(

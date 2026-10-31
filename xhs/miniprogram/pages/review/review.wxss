@@ -179,3 +179,200 @@
 .panel-note.error {
   color: #ef4444;
 }
+
+/* ---------- 审核统计 ---------- */
+
+.stat-row {
+  display: flex;
+  gap: 16rpx;
+  margin-top: 20rpx;
+}
+
+.stat-chip {
+  flex: 1;
+  padding: 20rpx 0;
+  text-align: center;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.stat-chip.on {
+  background: rgba(24, 120, 243, 0.1);
+}
+
+.stat-num {
+  display: block;
+  font-size: 34rpx;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.stat-chip.on .stat-num {
+  color: var(--primary);
+}
+
+.stat-label {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: var(--muted);
+}
+
+/* ---------- 筛选 ---------- */
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 22rpx;
+}
+
+.filter-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.filter-input {
+  height: 64rpx;
+  padding: 0 48rpx 0 20rpx;
+  font-size: 24rpx;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.filter-clear {
+  position: absolute;
+  right: 16rpx;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 30rpx;
+  color: var(--muted);
+}
+
+.filter-picker {
+  max-width: 180rpx;
+  height: 64rpx;
+  padding: 0 18rpx;
+  font-size: 24rpx;
+  line-height: 64rpx;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.filter-toggle {
+  height: 64rpx;
+  padding: 0 18rpx;
+  font-size: 24rpx;
+  line-height: 64rpx;
+  border-radius: var(--radius-sm);
+  color: var(--ink-2);
+  background: var(--surface-2);
+}
+
+.filter-toggle.on {
+  color: var(--primary);
+}
+
+.filter-panel {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 14rpx;
+}
+
+.filter-date {
+  height: 60rpx;
+  padding: 0 18rpx;
+  font-size: 24rpx;
+  line-height: 60rpx;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.filter-reset {
+  height: 60rpx;
+  padding: 0 20rpx;
+  font-size: 24rpx;
+  line-height: 60rpx;
+  color: var(--primary);
+}
+
+.select-row {
+  display: flex;
+  align-items: center;
+  gap: 28rpx;
+  margin-top: 18rpx;
+}
+
+.select-action {
+  font-size: 24rpx;
+  color: var(--primary);
+}
+
+.select-action.muted {
+  color: var(--muted);
+}
+
+.batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-top: 18rpx;
+  padding: 16rpx 20rpx;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.batch-count {
+  font-size: 24rpx;
+  color: var(--ink-2);
+}
+
+.batch-actions {
+  display: flex;
+  gap: 12rpx;
+}
+
+.batch-btn {
+  margin: 0;
+  padding: 0 20rpx;
+  height: 56rpx;
+  font-size: 22rpx;
+  line-height: 56rpx;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink-2);
+}
+
+.batch-btn.accent {
+  color: #ffffff;
+  background: var(--primary);
+}
+
+.batch-btn.danger {
+  color: #ffffff;
+  background: var(--danger);
+}
+
+.pick {
+  flex: 0 0 auto;
+  align-self: center;
+  width: 34rpx;
+  height: 34rpx;
+  border-radius: 50%;
+  border: 2rpx solid var(--line);
+  background: var(--surface);
+}
+
+.pick.on {
+  border-color: var(--primary);
+  background: var(--primary);
+}

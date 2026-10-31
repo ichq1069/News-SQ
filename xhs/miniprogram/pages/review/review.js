@@ -12,6 +12,10 @@ function formatTime(value) {
   return String(value).replace('T', ' ').slice(0, 16)
 }
 
+function itemKey(item) {
+  return `${item.album_id || ''}/${item.image_id || ''}`
+}
+
 Page({
   data: {
     loading: true,
@@ -26,18 +30,32 @@ Page({
     adminTotal: 0,
     reviewing: '',
     busyKey: '',
-    themeClass: 'theme-light'
+    themeClass: 'theme-light',
+    adminStats: { pending: 0, approved: 0, rejected: 0 },
+    albumFilterOptions: ['全部相册'],
+    albumFilterIds: [''],
+    albumFilterIndex: 0,
+    albumFilterName: '全部相册',
+    filterKeyword: '',
+    filterDateFrom: '',
+    filterDateTo: '',
+    filterOpen: false,
+    selection: {},
+    selectedCount: 0,
+    batching: false
   },
 
   onShow() {
     this.setData({ themeClass: theme.apply(theme.readMode()) === 'dark' ? 'theme-dark' : 'theme-light' })
     this.loadMine()
-    this.loadAdmin()
+    this.loadAdmin().then(() => this.loadStats())
   },
 
   onPullDownRefresh() {
     const done = () => wx.stopPullDownRefresh()
-    Promise.all([this.loadMine(), this.loadAdmin()]).then(done, done)
+    Promise.all([this.loadMine(), this.loadAdmin()])
+      .then(() => this.loadStats())
+      .then(done, done)
   },
 
   loadMine() {
@@ -74,6 +92,25 @@ Page({
       })
   },
 
+  loadStats() {
+    return Promise.resolve()
+      .then(() => {
+        if (!this.data.admin) return null
+        return request('/admin/reviews/stats')
+      })
+      .then((data) => {
+        if (!data) return
+        this.setData({
+          adminStats: {
+            pending: Number(data.pending || 0),
+            approved: Number(data.approved || 0),
+            rejected: Number(data.rejected || 0)
+          }
+        })
+      })
+      .catch(() => {})
+  },
+
   loadAdmin() {
     this.setData({ adminLoading: true, adminError: '' })
     return getApp()
@@ -82,18 +119,46 @@ Page({
         if (!loginResult) {
           throw new Error(getApp().globalData.loginError || '登录失败')
         }
-        return request('/admin/reviews', { data: { status: this.data.adminStatus, limit: 20 } })
+        const params = { status: this.data.adminStatus, limit: 20 }
+        const albumId = this.data.albumFilterIds[this.data.albumFilterIndex] || ''
+        if (albumId) params.album_id = albumId
+        if (this.data.filterKeyword) params.keyword = this.data.filterKeyword
+        if (this.data.filterDateFrom) params.date_from = this.data.filterDateFrom
+        if (this.data.filterDateTo) params.date_to = this.data.filterDateTo
+        return request('/admin/reviews', { data: params })
       })
       .then((data) => {
         const items = (data.items || []).map((item) => ({
           ...item,
-          key: `${item.album_id || ''}/${item.image_id || ''}`
+          key: itemKey(item),
+          selected: false
         }))
+        const nameById = {}
+        this.data.albumFilterIds.forEach((id, i) => {
+          if (id) nameById[id] = this.data.albumFilterOptions[i]
+        })
+        ;(data.albums || []).forEach((album) => {
+          if (album.id) nameById[album.id] = album.name || album.id
+        })
+        const albums = [{ id: '', name: '全部相册' }].concat(
+          Object.keys(nameById).map((id) => ({ id, name: nameById[id] }))
+        )
+        const currentId = this.data.albumFilterIds[this.data.albumFilterIndex] || ''
+        let index = 0
+        albums.forEach((album, i) => {
+          if (album.id === currentId) index = i
+        })
         this.setData({
           admin: true,
           adminItems: items,
           adminTotal: Number(data.total || items.length),
-          adminLoading: false
+          adminLoading: false,
+          albumFilterOptions: albums.map((album) => album.name),
+          albumFilterIds: albums.map((album) => album.id),
+          albumFilterIndex: index,
+          albumFilterName: albums[index] ? albums[index].name : '全部相册',
+          selection: {},
+          selectedCount: 0
         })
       })
       .catch((error) => {
@@ -111,8 +176,144 @@ Page({
   switchAdminStatus(event) {
     const status = event.currentTarget.dataset.status
     if (!status || status === this.data.adminStatus) return
-    this.setData({ adminStatus: status })
+    this.setData({ adminStatus: status, selection: {}, selectedCount: 0 })
     this.loadAdmin()
+  },
+
+  toggleFilter() {
+    this.setData({ filterOpen: !this.data.filterOpen })
+  },
+
+  onKeywordInput(event) {
+    this.setData({ filterKeyword: event.detail.value })
+  },
+
+  onKeywordConfirm() {
+    this.loadAdmin()
+  },
+
+  clearKeyword() {
+    this.setData({ filterKeyword: '' })
+    this.loadAdmin()
+  },
+
+  onAlbumChange(event) {
+    const index = Number(event.detail.value || 0)
+    this.setData({
+      albumFilterIndex: index,
+      albumFilterName: this.data.albumFilterOptions[index] || '全部相册'
+    })
+    this.loadAdmin()
+  },
+
+  onDateFromChange(event) {
+    this.setData({ filterDateFrom: event.detail.value })
+    this.loadAdmin()
+  },
+
+  onDateToChange(event) {
+    this.setData({ filterDateTo: event.detail.value })
+    this.loadAdmin()
+  },
+
+  clearFilters() {
+    this.setData({
+      filterKeyword: '',
+      filterDateFrom: '',
+      filterDateTo: '',
+      albumFilterIndex: 0,
+      albumFilterName: '全部相册'
+    })
+    this.loadAdmin()
+  },
+
+  toggleSelect(event) {
+    const item = event.currentTarget.dataset.item
+    if (!item || !item.image_id) return
+    const key = itemKey(item)
+    const selection = Object.assign({}, this.data.selection)
+    const on = !selection[key]
+    if (on) {
+      selection[key] = { album_id: item.album_id, image_id: item.image_id, name: item.name }
+    } else {
+      delete selection[key]
+    }
+    const adminItems = this.data.adminItems.map((row) => {
+      if (itemKey(row) !== key) return row
+      return Object.assign({}, row, { selected: on })
+    })
+    this.setData({ selection, adminItems, selectedCount: Object.keys(selection).length })
+  },
+
+  selectAll() {
+    const selection = {}
+    const adminItems = this.data.adminItems.map((item) => {
+      if (!item.image_id) return item
+      selection[itemKey(item)] = {
+        album_id: item.album_id,
+        image_id: item.image_id,
+        name: item.name
+      }
+      return Object.assign({}, item, { selected: true })
+    })
+    this.setData({ selection, adminItems, selectedCount: Object.keys(selection).length })
+  },
+
+  clearSelection() {
+    const adminItems = this.data.adminItems.map((item) => Object.assign({}, item, { selected: false }))
+    this.setData({ selection: {}, adminItems, selectedCount: 0 })
+  },
+
+  selectedItems() {
+    return Object.keys(this.data.selection).map((key) => this.data.selection[key])
+  },
+
+  batchApprove() {
+    if (!this.data.selectedCount || this.data.batching) return
+    wx.showModal({
+      title: '批量通过',
+      content: `确认通过选中的 ${this.data.selectedCount} 张图片？`,
+      success: (res) => {
+        if (res.confirm) this.runBatch('approve', '')
+      }
+    })
+  },
+
+  batchReject() {
+    if (!this.data.selectedCount || this.data.batching) return
+    wx.showModal({
+      title: '批量拒绝',
+      editable: true,
+      placeholderText: '可填写拒绝原因（选填）',
+      success: (res) => {
+        if (res.confirm) this.runBatch('reject', res.content || '')
+      }
+    })
+  },
+
+  runBatch(action, reason) {
+    const items = this.selectedItems()
+    if (!items.length) return
+    this.setData({ batching: true })
+    request('/admin/reviews/batch', {
+      method: 'POST',
+      data: { items, action, reason }
+    })
+      .then((data) => {
+        const success = Number((data && data.success) || 0)
+        const failed = (data && data.failed) || []
+        wx.showToast({
+          title: failed.length ? `成功 ${success}，失败 ${failed.length}` : `已处理 ${success} 张`,
+          icon: 'none'
+        })
+        this.setData({ selection: {}, selectedCount: 0 })
+        this.loadAdmin()
+        this.loadStats()
+      })
+      .catch((error) => {
+        wx.showToast({ title: (error && error.message) || '批量操作失败', icon: 'none' })
+      })
+      .then(() => this.setData({ batching: false }))
   },
 
   previewMine(event) {
@@ -167,12 +368,17 @@ Page({
           const items = this.data.adminItems.filter((row) => {
             return !(row.album_id === item.album_id && row.image_id === item.image_id)
           })
+          const selection = Object.assign({}, this.data.selection)
+          delete selection[key]
           this.setData({
             adminItems: items,
-            adminTotal: Math.max(0, this.data.adminTotal - 1)
+            adminTotal: Math.max(0, this.data.adminTotal - 1),
+            selection,
+            selectedCount: Object.keys(selection).length
           })
         }
         this.loadAdmin()
+        this.loadStats()
       })
       .catch((error) => {
         wx.showToast({ title: (error && error.message) || '操作失败', icon: 'none' })

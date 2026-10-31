@@ -69,6 +69,12 @@ class ReviewActionPayload(BaseModel):
     reason: str = Field(default="", max_length=200)
 
 
+class BatchReviewPayload(BaseModel):
+    items: list[dict[str, Any]] = Field(default_factory=list, max_length=100)
+    action: str = Field(pattern="^(approve|reject)$")
+    reason: str = Field(default="", max_length=200)
+
+
 class ProfilePayload(BaseModel):
     nickname: str = Field(default="", max_length=32)
 
@@ -620,12 +626,56 @@ def admin_reviews(
     status: str = Query(default="pending"),
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=20, ge=1, le=50),
+    album_id: str = Query(default="", max_length=32),
+    keyword: str = Query(default="", max_length=64),
+    date_from: str = Query(default="", max_length=10),
+    date_to: str = Query(default="", max_length=10),
     token: str = Depends(_mini_token),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     session = _session(token, db)
     try:
-        return mini_service.admin_review_queue(db, session, status=status, page=page, limit=limit)
+        return mini_service.admin_review_queue(
+            db,
+            session,
+            status=status,
+            page=page,
+            limit=limit,
+            album_id=album_id,
+            keyword=keyword,
+            date_from=date_from,
+            date_to=date_to,
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/admin/reviews/stats")
+def admin_review_stats(
+    token: str = Depends(_mini_token), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_review_stats(db, session)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/admin/reviews/batch")
+def admin_review_batch(
+    payload: BatchReviewPayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_review_batch(
+            db,
+            session,
+            items=payload.items,
+            action=payload.action,
+            reason=payload.reason,
+        )
     except WechatError as exc:
         raise _fail(exc)
 

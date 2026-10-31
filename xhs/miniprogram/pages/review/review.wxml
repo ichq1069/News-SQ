@@ -42,19 +42,76 @@
         <button class="link-action" bindtap="loadAdmin">刷新</button>
       </view>
     </view>
-    <view class="panel-note">管理员可在此审核用户提交的图片</view>
+
+    <view class="stat-row">
+      <view class="stat-chip {{adminStatus == 'pending' ? 'on' : ''}}" data-status="pending" bindtap="switchAdminStatus">
+        <text class="stat-num">{{adminStats.pending}}</text>
+        <text class="stat-label">待审核</text>
+      </view>
+      <view class="stat-chip {{adminStatus == 'approved' ? 'on' : ''}}" data-status="approved" bindtap="switchAdminStatus">
+        <text class="stat-num">{{adminStats.approved}}</text>
+        <text class="stat-label">已通过</text>
+      </view>
+      <view class="stat-chip {{adminStatus == 'rejected' ? 'on' : ''}}" data-status="rejected" bindtap="switchAdminStatus">
+        <text class="stat-num">{{adminStats.rejected}}</text>
+        <text class="stat-label">未通过</text>
+      </view>
+    </view>
+
     <view wx:if="{{adminError}}" class="panel-note error">{{adminError}}</view>
 
-    <view class="tabs">
-      <view class="tab {{adminStatus == 'pending' ? 'active' : ''}}" data-status="pending" bindtap="switchAdminStatus">待审核</view>
-      <view class="tab {{adminStatus == 'approved' ? 'active' : ''}}" data-status="approved" bindtap="switchAdminStatus">已通过</view>
-      <view class="tab {{adminStatus == 'rejected' ? 'active' : ''}}" data-status="rejected" bindtap="switchAdminStatus">已拒绝</view>
+    <view class="filter-row">
+      <view class="filter-input-wrap">
+        <input
+          class="filter-input"
+          value="{{filterKeyword}}"
+          placeholder="搜索文件名或相册"
+          confirm-type="search"
+          bindinput="onKeywordInput"
+          bindconfirm="onKeywordConfirm"
+        />
+        <text wx:if="{{filterKeyword}}" class="filter-clear" bindtap="clearKeyword">×</text>
+      </view>
+      <picker mode="selector" range="{{albumFilterOptions}}" value="{{albumFilterIndex}}" bindchange="onAlbumChange">
+        <view class="filter-picker">{{albumFilterName}}</view>
+      </picker>
+      <view class="filter-toggle {{filterOpen ? 'on' : ''}}" bindtap="toggleFilter">筛选</view>
+    </view>
+
+    <view wx:if="{{filterOpen}}" class="filter-panel">
+      <picker mode="date" value="{{filterDateFrom}}" bindchange="onDateFromChange">
+        <view class="filter-date">{{filterDateFrom || '开始日期'}}</view>
+      </picker>
+      <picker mode="date" value="{{filterDateTo}}" bindchange="onDateToChange">
+        <view class="filter-date">{{filterDateTo || '结束日期'}}</view>
+      </picker>
+      <view class="filter-reset" bindtap="clearFilters">重置</view>
+    </view>
+
+    <view wx:if="{{adminStatus === 'pending' && adminItems.length}}" class="select-row">
+      <text class="select-action" bindtap="selectAll">全选</text>
+      <text wx:if="{{selectedCount}}" class="select-action muted" bindtap="clearSelection">清空选择</text>
+    </view>
+
+    <view wx:if="{{selectedCount > 0}}" class="batch-bar">
+      <text class="batch-count">已选 {{selectedCount}}</text>
+      <view class="batch-actions">
+        <button class="batch-btn" bindtap="clearSelection">取消</button>
+        <button class="batch-btn accent" disabled="{{batching}}" bindtap="batchApprove">批量通过</button>
+        <button class="batch-btn danger" disabled="{{batching}}" bindtap="batchReject">批量拒绝</button>
+      </view>
     </view>
 
     <view wx:if="{{adminLoading && !adminItems.length}}" class="panel-note">加载中</view>
     <view wx:elif="{{!adminItems.length}}" class="panel-note">当前没有{{adminStatus === 'pending' ? '待审核' : '符合条件'}}的记录。</view>
     <view wx:else class="admin-list">
       <view wx:for="{{adminItems}}" wx:key="key" class="admin-item">
+        <view
+          wx:if="{{adminStatus == 'pending'}}"
+          class="pick {{item.selected ? 'on' : ''}}"
+          data-item="{{item}}"
+          bindtap="toggleSelect"
+        ></view>
         <image
           class="admin-thumb"
           src="{{item.thumb || item.url}}"
