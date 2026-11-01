@@ -1,4 +1,4 @@
-<view class="album-page {{themeClass}}">
+<view class="album-page {{themeClass}} {{manageMode ? 'managing' : ''}}">
   <view wx:if="{{loading}}" class="skeleton">
     <view class="sk-hero sk-shimmer"></view>
     <view class="sk-bar">
@@ -65,8 +65,6 @@
       </view>
     </view>
 
-    <view wx:if="{{manageMode}}" class="manage-tip">管理模式：点击图片可删除，删除后不可恢复</view>
-
     <view wx:if="{{tab !== 'notes'}}" class="view-bar">
       <view class="view-count">{{activeList.length}} 项</view>
       <view class="filter-entry" bindtap="openFilter" hover-class="nav-hover">
@@ -76,7 +74,50 @@
     </view>
 
     <block wx:if="{{tab !== 'notes'}}">
-      <view wx:if="{{activeList.length === 0}}" class="empty">
+      <block wx:if="{{manageMode}}">
+        <view class="manage-head">
+          <text class="manage-hint">点选图片，可多选后一起删除</text>
+          <view class="manage-all" bindtap="toggleSelectAll" hover-class="nav-hover">{{allSelected ? '取消全选' : '全选'}}</view>
+        </view>
+        <view wx:if="{{manageItems.length === 0}}" class="empty">
+          <view class="empty-title">{{tab === 'videos' ? '相册暂无视频' : '相册暂无照片'}}</view>
+          <view class="empty-hint">切换到其他标签再看看</view>
+        </view>
+        <view class="grid manage-grid">
+          <view
+            wx:for="{{manageItems}}"
+            wx:key="id"
+            class="cell manage-cell {{item.selected ? 'selected' : ''}}"
+            data-index="{{index}}"
+            bindtap="toggleSelect"
+          >
+            <image wx:if="{{item.media_type !== 'video'}}" class="cell-img" src="{{item.thumb || item.url}}" mode="aspectFill" lazy-load />
+            <video
+              wx:else
+              class="cell-img cell-video"
+              src="{{item.url}}"
+              poster="{{item.thumb}}"
+              object-fit="cover"
+              controls="{{false}}"
+              show-center-play-btn="{{false}}"
+              show-fullscreen-btn="{{false}}"
+              show-play-btn="{{false}}"
+              enable-progress-gesture="{{false}}"
+              lazy-load
+            ></video>
+            <view wx:if="{{item.media_type === 'video'}}" class="cell-play"><view class="cell-play-icon"></view></view>
+            <view class="cell-check {{item.selected ? 'on' : ''}}">
+              <view wx:if="{{item.selected}}" class="cell-check-mark"></view>
+            </view>
+          </view>
+        </view>
+        <view class="manage-bar">
+          <view class="manage-bar-info">已选 <text class="manage-bar-num">{{selectedCount}}</text> 张</view>
+          <view class="manage-bar-btn {{selectedCount ? '' : 'off'}}" bindtap="deleteSelected">删除</view>
+        </view>
+      </block>
+
+      <view wx:elif="{{activeList.length === 0}}" class="empty">
         <view class="empty-title">{{tab === 'videos' ? '相册暂无视频' : '相册暂无照片'}}</view>
         <view class="empty-hint">{{tab === 'videos' ? '照片标签里还有内容' : '换个标签看看，或稍后再来'}}</view>
       </view>
@@ -348,34 +389,40 @@
       <view class="fd-handle"></view>
       <view class="fd-head">
         <text class="fd-title">筛选</text>
-        <view class="fd-close" bindtap="closeFilter">×</view>
+        <view class="fd-close" bindtap="closeFilter" hover-class="nav-hover">×</view>
       </view>
-      <view class="fd-section">
-        <text class="fd-label">模式</text>
-        <view class="fd-opts">
-          <view
-            wx:for="{{modeOptions}}"
-            wx:key="value"
-            class="fd-opt {{mode === item.value ? 'on' : ''}}"
-            data-mode="{{item.value}}"
-            bindtap="chooseMode"
-            hover-class="nav-hover"
-          >{{item.label}}</view>
+      <scroll-view scroll-y class="fd-scroll" enhanced show-scrollbar="{{false}}">
+        <view class="fd-section">
+          <text class="fd-label">模式</text>
+          <view class="fd-opts">
+            <view
+              wx:for="{{modeOptions}}"
+              wx:key="value"
+              class="fd-opt {{mode === item.value ? 'on' : ''}}"
+              data-mode="{{item.value}}"
+              bindtap="chooseMode"
+              hover-class="nav-hover"
+            >{{item.label}}</view>
+          </view>
         </view>
-      </view>
-      <view class="fd-section">
-        <text class="fd-label">排序</text>
-        <view class="fd-opts fd-opts-col">
-          <view
-            wx:for="{{sortOptions}}"
-            wx:key="key"
-            class="fd-opt fd-opt-row {{sortField === item.field && sortDir === item.dir ? 'on' : ''}}"
-            data-key="{{item.key}}"
-            bindtap="chooseSort"
-            hover-class="nav-hover"
-          >{{item.label}}</view>
+        <view class="fd-section">
+          <text class="fd-label">排序</text>
+          <view class="fd-opts fd-opts-col">
+            <view
+              wx:for="{{sortOptions}}"
+              wx:key="key"
+              class="fd-opt fd-opt-row {{sortField === item.field && sortDir === item.dir ? 'on' : ''}}"
+              data-key="{{item.key}}"
+              bindtap="chooseSort"
+              hover-class="nav-hover"
+            >
+              <text>{{item.label}}</text>
+              <view wx:if="{{sortField === item.field && sortDir === item.dir}}" class="fd-opt-check"></view>
+            </view>
+          </view>
         </view>
-      </view>
+        <view class="fd-safe"></view>
+      </scroll-view>
     </view>
   </view>
 
@@ -405,11 +452,38 @@
       </view>
       <image wx:else class="pv-image" src="{{previewUrl}}" mode="aspectFit" show-menu-by-longpress></image>
     </view>
+    <view wx:if="{{previewInfoOpen}}" class="pv-info" catchtap="noop">
+      <view class="pv-info-title">图片详情</view>
+      <view wx:if="{{previewInfo.type}}" class="pv-info-row">
+        <text class="pv-info-k">类型</text>
+        <text class="pv-info-v">{{previewInfo.type}}</text>
+      </view>
+      <view wx:if="{{previewInfo.uploaded}}" class="pv-info-row">
+        <text class="pv-info-k">上传时间</text>
+        <text class="pv-info-v">{{previewInfo.uploaded}}</text>
+      </view>
+      <view wx:if="{{previewInfo.captured}}" class="pv-info-row">
+        <text class="pv-info-k">拍摄时间</text>
+        <text class="pv-info-v">{{previewInfo.captured}}</text>
+      </view>
+      <view wx:if="{{previewInfo.dims}}" class="pv-info-row">
+        <text class="pv-info-k">尺寸</text>
+        <text class="pv-info-v">{{previewInfo.dims}}</text>
+      </view>
+      <view wx:if="{{previewInfo.filename}}" class="pv-info-row">
+        <text class="pv-info-k">文件名</text>
+        <text class="pv-info-v pv-info-file">{{previewInfo.filename}}</text>
+      </view>
+    </view>
     <view class="pv-foot" catchtap="noop">
+      <view class="pv-info-btn {{previewInfoOpen ? 'on' : ''}}" catchtap="togglePreviewInfo">
+        <view class="pv-info-icon">i</view>
+        <text class="pv-info-btn-text">详情</text>
+      </view>
       <view class="pv-hint">{{previewMockup ? '样机展示效果，可前往样机工坊导出' : '上下滑动切换图片'}}</view>
       <view class="pv-btn" bindtap="previewToMockup">去样机工坊</view>
     </view>
-    <view class="pv-fab" catchtap="togglePreviewMockup">
+    <view wx:if="{{!previewInfoOpen}}" class="pv-fab" catchtap="togglePreviewMockup">
       <view class="pv-fab-icon {{previewMockup ? 'rect' : ''}}"></view>
       <view class="pv-fab-text">{{previewMockup ? '原图' : '样机'}}</view>
     </view>

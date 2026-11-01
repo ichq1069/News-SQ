@@ -51,6 +51,15 @@ const eventTime = (stamp) => {
   return sameDay ? hhmm : `${beijing.getMonth() + 1}月${beijing.getDate()}日 ${hhmm}`
 }
 
+// 详情面板时间：按北京时间展示到分钟
+const stampText = (stamp) => {
+  if (!stamp) return ''
+  const date = new Date(typeof stamp === 'number' ? stamp : String(stamp))
+  if (Number.isNaN(date.getTime())) return ''
+  const beijing = new Date(date.getTime() + BASE_OFFSET)
+  return `${beijing.getFullYear()}-${pad2(beijing.getMonth() + 1)}-${pad2(beijing.getDate())} ${pad2(beijing.getHours())}:${pad2(beijing.getMinutes())}`
+}
+
 const WEEK_LABELS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
 
 const lockClock = () => {
@@ -196,6 +205,7 @@ const decorate = (item) => ({
   height: Number(item.height) || 0,
   captured_at: item.captured_at || '',
   created_at: item.created_at || '',
+  filename: item.filename || '',
   duration_text: durationLabel(item.duration),
   ratio: ratioOf(item),
   wf_height: waterfallHeight(item)
@@ -257,12 +267,17 @@ Page({
     cutoffLabel: '',
     canManage: false,
     manageMode: false,
+    manageItems: [],
+    selectedCount: 0,
+    allSelected: false,
     previewOpen: false,
     previewUrl: '',
     previewList: [],
     previewIndex: 0,
     previewCellId: '',
     previewMockup: false,
+    previewInfoOpen: false,
+    previewInfo: {},
     previewClockTime: '',
     previewClockDate: '',
     noteEdit: { open: false, title: '', text: '', imageIds: [], saving: false }
@@ -459,13 +474,19 @@ Page({
     const key = LIST_KEY[tab] || 'images'
     const hasContent = (this.data[key] || []).length > 0
     const list = tab === 'notes' ? [] : (this.data[key] || [])
+    const manageItems = this.data.manageMode
+      ? list.map((item) => Object.assign({}, item, { selected: false }))
+      : []
     const patch = {
       tab,
       error: '',
       hasMore: !!this._more[key],
       filmOpen: false,
       activeList: list,
-      viewGroups: this.buildGroups(list)
+      viewGroups: this.buildGroups(list),
+      manageItems,
+      selectedCount: 0,
+      allSelected: false
     }
     this._colState = null
     if (this.data.mode === 'waterfall') {
@@ -645,6 +666,18 @@ Page({
       } else if (this.data.mode === 'waterfall') {
         this.appendColumnsPatch(patch, items, start, reset)
       }
+      if (this.data.manageMode) {
+        if (reset) {
+          patch.manageItems = items.map((item) => Object.assign({}, item, { selected: false }))
+          patch.selectedCount = 0
+          patch.allSelected = false
+        } else {
+          items.forEach((item, index) => {
+            patch[`manageItems[${start + index}]`] = Object.assign({}, item, { selected: false })
+          })
+          if (this.data.allSelected) patch.allSelected = false
+        }
+      }
     }
     this.setData(patch)
     // 首屏没铺满时继续补拉，交由哨兵判断是否需要下一页
@@ -734,9 +767,52 @@ Page({
         return
       }
       if (item.media_type === 'video' || !item.url) return
-      list.push({ id: item.id || '', url: item.url })
+      list.push({
+        id: item.id || '',
+        url: item.url,
+        media_type: item.media_type || 'image',
+        created_at: item.created_at || '',
+        captured_at: item.captured_at || '',
+        filename: item.filename || '',
+        width: Number(item.width) || 0,
+        height: Number(item.height) || 0
+      })
     })
     return list
+  },
+
+  // 大图详情：上传时间、拍摄时间、尺寸、文件名
+  buildPreviewInfo(item) {
+    const info = { type: item && item.media_type === 'video' ? '视频' : '图片' }
+    if (!item) return info
+    const uploaded = stampText(item.created_at)
+    const captured = stampText(item.captured_at)
+    if (uploaded) info.uploaded = uploaded
+    if (captured) info.captured = captured
+    const width = Number(item.width) || 0
+    const height = Number(item.height) || 0
+    if (width > 0 && height > 0) info.dims = `${width} × ${height}`
+    if (item.filename) info.filename = item.filename
+    return info
+  },
+
+  // 缺宽高时向微信图片组件要一次真实尺寸，只补详情里的尺寸行
+  fillPreviewDims(item) {
+    const url = item && item.url
+    if (!url || (Number(item.width) > 0 && Number(item.height) > 0)) return
+    wx.getImageInfo({
+      src: url,
+      success: (info) => {
+        if (this.data.previewUrl !== url) return
+        const width = Number(info.width) || 0
+        const height = Number(info.height) || 0
+        if (!width || !height) return
+        item.width = width
+        item.height = height
+        this.setData({ 'previewInfo.dims': `${width} × ${height}` })
+      },
+      fail: () => {}
+    })
   },
 
   openPreview(url, items) {
@@ -757,14 +833,21 @@ Page({
       previewIndex: index,
       previewCellId: current.id,
       previewMockup: false,
+      previewInfoOpen: false,
+      previewInfo: this.buildPreviewInfo(current),
       previewClockTime: clock.time,
       previewClockDate: clock.date
     })
+    this.fillPreviewDims(current)
+  },
+
+  togglePreviewInfo() {
+    this.setData({ previewInfoOpen: !this.data.previewInfoOpen })
   },
 
   closePreview() {
     const cellId = this.data.previewCellId
-    this.setData({ previewOpen: false, previewMockup: false })
+    this.setData({ previewOpen: false, previewMockup: false, previewInfoOpen: false })
     this.syncListPosition(cellId)
   },
 
@@ -830,8 +913,10 @@ Page({
     this.setData({
       previewIndex: next,
       previewUrl: item.url || '',
-      previewCellId: item.id || ''
+      previewCellId: item.id || '',
+      previewInfo: this.buildPreviewInfo(item)
     })
+    this.fillPreviewDims(item)
     this.ensurePreviewMore()
   },
 
@@ -870,8 +955,10 @@ Page({
           this.setData({
             previewIndex: next,
             previewUrl: item.url || '',
-            previewCellId: item.id || ''
+            previewCellId: item.id || '',
+            previewInfo: this.buildPreviewInfo(item)
           })
+          this.fillPreviewDims(item)
         }
       }
       this.ensurePreviewMore()
@@ -881,7 +968,7 @@ Page({
   previewToMockup() {
     const url = this.data.previewUrl
     if (!url) return
-    this.setData({ previewOpen: false, previewMockup: false })
+    this.setData({ previewOpen: false, previewMockup: false, previewInfoOpen: false })
     this.syncListPosition(this.data.previewCellId)
     wx.navigateTo({ url: '/subpackages/mockup/mockup?url=' + encodeURIComponent(url) })
   },
@@ -893,10 +980,6 @@ Page({
     const list = this.data.activeList || []
     const item = list[index]
     if (!item) return
-    if (this.data.manageMode) {
-      this.confirmDelete(item)
-      return
-    }
     if (item.media_type === 'video') {
       this.openFilm({ currentTarget: { dataset: { index } } })
       return
@@ -909,10 +992,6 @@ Page({
     const list = this.data.notes || []
     const item = list[index]
     if (!item || !item.url) return
-    if (this.data.manageMode) {
-      this.confirmDelete(item)
-      return
-    }
     if (item.media_type === 'video') {
       if (typeof wx.previewMedia === 'function') {
         wx.previewMedia({ current: 0, sources: [{ url: item.url, type: 'video' }] })
@@ -1000,39 +1079,105 @@ Page({
   toggleManage() {
     if (!this.data.canManage) return
     const next = !this.data.manageMode
-    this.setData({ manageMode: next })
-    if (next) wx.showToast({ title: '点击图片可删除', icon: 'none' })
+    if (!next) {
+      this.setData({ manageMode: false, manageItems: [], selectedCount: 0, allSelected: false })
+      return
+    }
+    const items = (this.data.activeList || []).map((item) =>
+      Object.assign({}, item, { selected: false })
+    )
+    this.setData({ manageMode: true, manageItems: items, selectedCount: 0, allSelected: false })
   },
 
-  confirmDelete(item) {
-    if (!item) return Promise.resolve()
-    const imageId = String(item.id || item.image_id || '')
-    if (!/^[0-9a-fA-F]{24}$/.test(imageId)) {
-      wx.showToast({ title: '本地直传图片请在审核页处理', icon: 'none' })
-      return Promise.resolve()
+  // 管理模式：点选切换选中，多选后统一删除
+  toggleSelect(event) {
+    const index = Number(event.currentTarget.dataset.index)
+    const items = this.data.manageItems || []
+    const item = items[index]
+    if (!item) return
+    const selected = !item.selected
+    const patch = { [`manageItems[${index}].selected`]: selected }
+    const count = Math.max(0, Number(this.data.selectedCount) + (selected ? 1 : -1))
+    patch.selectedCount = count
+    patch.allSelected = items.length > 0 && count === items.length
+    this.setData(patch)
+  },
+
+  toggleSelectAll() {
+    const items = this.data.manageItems || []
+    if (!items.length) return
+    const next = !this.data.allSelected
+    const patch = {
+      selectedCount: next ? items.length : 0,
+      allSelected: next
     }
-    return new Promise((resolve) => {
-      wx.showModal({
-        title: '删除图片',
-        content: '删除后不可恢复，确认删除？',
-        success: (res) => {
-          if (!res.confirm) {
-            resolve()
-            return
-          }
-          request(`/admin/bindings/${this.data.bindingId}/images/${imageId}`, { method: 'DELETE' })
-            .then(() => {
-              wx.showToast({ title: '已删除', icon: 'none' })
-              this.load(this.data.tab, true)
-              resolve()
-            })
-            .catch((error) => {
-              wx.showToast({ title: (error && error.message) || '删除失败', icon: 'none' })
-              resolve()
-            })
-        },
-        fail: () => resolve()
+    items.forEach((item, index) => {
+      if (!!item.selected !== next) patch[`manageItems[${index}].selected`] = next
+    })
+    this.setData(patch)
+  },
+
+  deleteSelected() {
+    const items = this.data.manageItems || []
+    const picked = items.filter((item) => item.selected)
+    if (!picked.length) {
+      wx.showToast({ title: '请先选择图片', icon: 'none' })
+      return
+    }
+    const ids = []
+    let skipped = 0
+    picked.forEach((item) => {
+      const imageId = String(item.id || item.image_id || '')
+      if (/^[0-9a-fA-F]{24}$/.test(imageId)) ids.push(imageId)
+      else skipped += 1
+    })
+    if (!ids.length) {
+      wx.showToast({ title: '本地直传图片请在审核页处理', icon: 'none' })
+      return
+    }
+    const content = skipped
+      ? `已选 ${picked.length} 项，其中 ${skipped} 项需在审核页处理，确认删除其余 ${ids.length} 项？删除后不可恢复`
+      : `确认删除选中的 ${ids.length} 项？删除后不可恢复`
+    wx.showModal({
+      title: '删除图片',
+      content,
+      confirmText: '删除',
+      confirmColor: '#ff444f',
+      success: (res) => {
+        if (!res.confirm) return
+        this.runDelete(ids)
+      }
+    })
+  },
+
+  // 逐张调用删除接口，最多 3 路并发，避免一次打满后端
+  runDelete(ids) {
+    wx.showLoading({ title: '删除中', mask: true })
+    let cursor = 0
+    let failed = 0
+    const worker = () => {
+      if (cursor >= ids.length) return Promise.resolve()
+      const imageId = ids[cursor]
+      cursor += 1
+      return request(`/admin/bindings/${this.data.bindingId}/images/${imageId}`, {
+        method: 'DELETE'
       })
+        .catch(() => {
+          failed += 1
+        })
+        .then(worker)
+    }
+    const workers = []
+    for (let i = 0; i < 3; i += 1) workers.push(worker())
+    Promise.all(workers).then(() => {
+      wx.hideLoading()
+      const done = ids.length - failed
+      wx.showToast({
+        title: failed ? `已删除 ${done} 项，${failed} 项失败` : `已删除 ${done} 项`,
+        icon: 'none'
+      })
+      this.setData({ manageMode: false, manageItems: [], selectedCount: 0, allSelected: false })
+      this.load(this.data.tab, true)
     })
   },
 
