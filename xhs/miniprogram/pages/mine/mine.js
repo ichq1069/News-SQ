@@ -76,6 +76,10 @@ Page({
     avatarUrl: '',
     avatarText: '微',
     profileSaving: false,
+    profileEditing: false,
+    draftNickname: '',
+    draftAvatarUrl: '',
+    draftAvatarPath: '',
     points: 0,
     pointStreak: 0,
     pointTotal: 0,
@@ -282,36 +286,67 @@ Page({
     })
   },
 
+  // 进入编辑态：先复制一份草稿，取消时不改动已保存资料
+  startEditProfile() {
+    this.setData({
+      profileEditing: true,
+      draftNickname: this.data.nickname,
+      draftAvatarUrl: this.data.avatarUrl,
+      draftAvatarPath: ''
+    })
+  },
+
+  cancelEditProfile() {
+    if (this.data.profileSaving) return
+    this.setData({
+      profileEditing: false,
+      draftNickname: '',
+      draftAvatarUrl: '',
+      draftAvatarPath: ''
+    })
+  },
+
   onChooseAvatar(event) {
     const filePath = event.detail && event.detail.avatarUrl
     if (!filePath) return
-    this.setData({ profileSaving: true })
-    uploadProfileAvatar(filePath)
-      .then((data) => {
-        this.applyProfile({ nickname: this.data.nickname, avatar_url: data.avatar_url })
-        wx.showToast({ title: '头像已更新', icon: 'none' })
-      })
-      .catch((error) => {
-        wx.showToast({ title: error.message || '头像上传失败', icon: 'none' })
-      })
-      .then(() => this.setData({ profileSaving: false }))
+    this.setData({ draftAvatarPath: filePath, draftAvatarUrl: filePath })
   },
 
   onNicknameInput(event) {
     const nickname = (event.detail && event.detail.value) || ''
-    this.setData({
-      nickname,
-      avatarText: nickname ? nickname.slice(0, 1) : '微'
-    })
+    this.setData({ draftNickname: nickname })
   },
 
-  saveNickname() {
-    const nickname = (this.data.nickname || '').trim()
-    if (nickname === ((getApp().globalData.profile || {}).nickname || '')) return
+  // 统一在保存时提交：先传头像，再更新昵称
+  saveProfileEdit() {
+    if (this.data.profileSaving) return
+    const nickname = (this.data.draftNickname || '').trim()
+    if (!nickname) {
+      wx.showToast({ title: '请填写昵称', icon: 'none' })
+      return
+    }
+    const avatarPath = this.data.draftAvatarPath
     this.setData({ profileSaving: true })
-    updateProfile(nickname)
+    const upload = avatarPath ? uploadProfileAvatar(avatarPath) : Promise.resolve(null)
+    upload
       .then((data) => {
-        this.applyProfile(data)
+        const avatarUrl = (data && data.avatar_url) || this.data.avatarUrl
+        const current = (getApp().globalData.profile || {}).nickname || ''
+        if (nickname === current && !avatarPath) {
+          this.applyProfile({ nickname, avatar_url: avatarUrl })
+          return null
+        }
+        return updateProfile(nickname).then((profile) => {
+          this.applyProfile(Object.assign({}, profile, { nickname, avatar_url: avatarUrl }))
+        })
+      })
+      .then(() => {
+        this.setData({
+          profileEditing: false,
+          draftNickname: '',
+          draftAvatarUrl: '',
+          draftAvatarPath: ''
+        })
         wx.showToast({ title: '资料已保存', icon: 'none' })
       })
       .catch((error) => {

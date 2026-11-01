@@ -695,7 +695,7 @@
   position: absolute;
   left: 28rpx;
   right: 28rpx;
-  bottom: calc(48rpx + env(safe-area-inset-bottom));
+  bottom: calc(var(--tabbar-height, 100rpx) + env(safe-area-inset-bottom) + 28rpx);
   display: flex;
   align-items: center;
   justify-content: space-between;

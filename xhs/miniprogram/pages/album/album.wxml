@@ -508,17 +508,17 @@
     </view>
   </view>
 
-  <view wx:if="{{previewOpen}}" class="pv-mask" bindtap="closePreview" catchtouchmove="noop">
+  <view wx:if="{{previewOpen}}" class="pv-mask" bindtap="handlePreviewMaskTap" catchtouchmove="noop">
     <view class="pv-head" catchtap="noop" style="padding-top: {{statusBarHeight + 10}}px">
       <view class="pv-close" catchtap="closePreview">×</view>
       <view class="pv-count">{{previewIndex + 1}} / {{previewList.length}}</view>
       <view class="pv-head-gap"></view>
     </view>
-    <view class="pv-body" catchtap="noop" bindtouchstart="previewTouchStart" bindtouchend="previewTouchEnd">
+    <view class="pv-body" catchtap="handlePreviewBodyTap" bindtouchstart="previewTouchStart" bindtouchend="previewTouchEnd">
       <view wx:if="{{previewMockup}}" class="pv-phone">
         <view class="pv-phone-side"></view>
         <view class="pv-phone-screen">
-          <image class="pv-phone-image" src="{{previewUrl}}" mode="aspectFill"></image>
+          <image class="pv-phone-image" src="{{previewUrl}}" mode="aspectFill" binderror="onPreviewImageError"></image>
           <view class="pv-phone-scrim"></view>
           <view class="pv-phone-notch"></view>
           <view class="pv-phone-time">{{previewClockTime}}</view>
@@ -532,7 +532,7 @@
           </view>
         </view>
       </view>
-      <image wx:else class="pv-image" src="{{previewUrl}}" mode="aspectFit" show-menu-by-longpress></image>
+      <image wx:else class="pv-image" src="{{previewUrl}}" mode="aspectFit" show-menu-by-longpress binderror="onPreviewImageError"></image>
     </view>
     <view wx:if="{{previewInfoOpen}}" class="pv-info" catchtap="noop">
       <view class="pv-info-title">图片详情</view>

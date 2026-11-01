@@ -1027,6 +1027,7 @@ Page({
       list.push({
         id: item.id || '',
         url: item.url,
+        thumb: item.thumb || '',
         media_type: item.media_type || 'image',
         created_at: item.created_at || '',
         captured_at: item.captured_at || '',
@@ -1100,6 +1101,29 @@ Page({
 
   togglePreviewInfo() {
     this.setData({ previewInfoOpen: !this.data.previewInfoOpen })
+  },
+
+  // 遮罩点击：详情面板打开时先收起详情，再点一次才退出大图
+  handlePreviewMaskTap() {
+    if (this.data.previewInfoOpen) {
+      this.setData({ previewInfoOpen: false })
+      return
+    }
+    this.closePreview()
+  },
+
+  // 详情打开时，点击图片区域也能收起详情
+  handlePreviewBodyTap() {
+    if (this.data.previewInfoOpen) this.setData({ previewInfoOpen: false })
+  },
+
+  // 原图过期/无法访问时回退到缩略图，避免大图空白
+  onPreviewImageError() {
+    const item = (this.data.previewList || [])[this.data.previewIndex] || {}
+    const fallback = item.thumb || ''
+    if (fallback && fallback !== this.data.previewUrl) {
+      this.setData({ previewUrl: fallback })
+    }
   },
 
   closePreview() {
