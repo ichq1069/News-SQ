@@ -85,22 +85,38 @@
     </view>
 
     <view wx:if="{{sections.points !== false}}" class="points-card">
-      <view class="points-main">
-        <view class="points-value">{{points}}</view>
-        <view class="points-label">我的积分 <text wx:if="{{pointStreak}}">· 连续签到 {{pointStreak}} 天</text></view>
+      <view class="points-head">
+        <view class="points-main">
+          <view class="points-cap">我的积分</view>
+          <view class="points-value">{{points}}</view>
+          <view class="points-label">{{pointStreak ? '连续签到 ' + pointStreak + ' 天' : '签到即得积分'}}</view>
+        </view>
+        <view class="points-checkin {{todayChecked ? 'is-done' : ''}}" hover-class="points-checkin-hover" hover-stay-time="60" bindtap="doCheckin">
+          <text class="points-checkin-icon">{{todayChecked ? '✓' : '+'}}</text>
+          <text class="points-checkin-text">{{checkinBusy ? '签到中' : (todayChecked ? '今日已签到' : '签到')}}</text>
+        </view>
       </view>
-      <view class="points-actions">
-        <button class="points-btn {{todayChecked ? 'is-done' : ''}}" loading="{{checkinBusy}}" bindtap="doCheckin">
-          {{todayChecked ? '今日已签到' : '签到'}}
-        </button>
-        <view class="points-link" hover-class="card-hover" hover-stay-time="60" bindtap="goTasks">
-          任务中心 ›
+      <view class="points-entries">
+        <view class="points-entry" hover-class="card-hover" hover-stay-time="60" bindtap="goTasks">
+          <view class="points-entry-icon"><text class="cuIcon-rank"></text></view>
+          <view class="points-entry-body">
+            <view class="points-entry-title">任务中心</view>
+            <view class="points-entry-desc">做任务赚积分</view>
+          </view>
         </view>
-        <view class="points-link" hover-class="card-hover" hover-stay-time="60" bindtap="goPointShop">
-          积分兑换 ›
+        <view class="points-entry" hover-class="card-hover" hover-stay-time="60" bindtap="goPointShop">
+          <view class="points-entry-icon"><text class="cuIcon-present"></text></view>
+          <view class="points-entry-body">
+            <view class="points-entry-title">积分兑换</view>
+            <view class="points-entry-desc">好礼随心兑</view>
+          </view>
         </view>
-        <view class="points-link" hover-class="card-hover" hover-stay-time="60" bindtap="goPointLogs">
-          积分记录 ›
+        <view class="points-entry" hover-class="card-hover" hover-stay-time="60" bindtap="goPointLogs">
+          <view class="points-entry-icon"><text class="cuIcon-order"></text></view>
+          <view class="points-entry-body">
+            <view class="points-entry-title">积分记录</view>
+            <view class="points-entry-desc">收支明细</view>
+          </view>
         </view>
       </view>
     </view>

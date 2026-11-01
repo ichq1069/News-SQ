@@ -1,5 +1,6 @@
 const { request } = require('../../utils/api')
 const prefetch = require('../../utils/prefetch')
+const rewarded = require('../../utils/rewarded-ad')
 const config = require('../../config')
 
 // 解锁按上海时区自然日有效，展示到期时间到次日 00:00
@@ -50,10 +51,9 @@ Page({
   },
 
   onUnload() {
-    if (this.ad) {
-      this.ad.destroy()
-      this.ad = null
-    }
+    if (this.adEntry) rewarded.release(this.adEntry)
+    this.adEntry = null
+    this.ad = null
   },
 
   setProblem(message) {
@@ -245,31 +245,39 @@ Page({
   },
 
   initAd(adUnitId, index) {
-    if (!wx.createRewardedVideoAd) {
+    if (!rewarded.supported()) {
       this.setAdProblem('当前微信版本不支持激励视频')
       return
     }
-    if (this.ad) this.ad.destroy()
-    this.ad = wx.createRewardedVideoAd({ adUnitId })
-    this.ad.onError((error) => {
+    if (this.adEntry) rewarded.release(this.adEntry)
+    const entry = rewarded.bind(adUnitId)
+    if (!entry) {
+      this.setAdProblem('广告加载失败，请稍后重试')
+      return
+    }
+    this.adEntry = entry
+    this.ad = entry.ad
+    entry.onError = (error) => {
       // 广告失败回调里不要再抛出，否则基础库调试桥缺失时会二次报
       // "__debuggerMessager__?.sendCustomMessage is not a function"
       try {
+        this.adEntry = null
         this.ad = null
         this.rotateAd(index)
         this.setAdProblem((error && error.errMsg) || '广告加载失败')
       } catch (err) {
         this.setAdProblem('广告加载失败')
       }
-    })
-    this.ad.onClose((result) => {
+    }
+    entry.onClose = (result) => {
       if (result && result.isEnded) {
         this.confirmUnlock()
         return
       }
       wx.showToast({ title: '需看完广告才能解锁', icon: 'none' })
-    })
-    this.ad.load().catch(() => {
+    }
+    entry.ad.load().catch(() => {
+      this.adEntry = null
       this.ad = null
       this.rotateAd(index)
     })

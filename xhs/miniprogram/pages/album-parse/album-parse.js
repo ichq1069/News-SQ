@@ -19,6 +19,28 @@ function platformLabel(value) {
   return key ? key.toUpperCase() : '链接'
 }
 
+function buildMedia(note) {
+  const cover = note.cover || ''
+  return (note.media || []).map((item, index) => ({
+    index,
+    type: item.type === 'video' ? 'video' : 'image',
+    url: item.url || '',
+    thumb: item.type === 'video' ? cover : (item.url || cover),
+    checked: true
+  }))
+}
+
+function recountNote(note) {
+  const media = note.media || []
+  let selected = 0
+  media.forEach((item) => {
+    if (item.checked) selected += 1
+  })
+  note.selectedCount = selected
+  note.checked = selected > 0
+  return note
+}
+
 Page({
   data: {
     themeClass: 'theme-light',
@@ -29,6 +51,7 @@ Page({
     text: '',
     parsing: false,
     storing: false,
+    selectedTotal: 0,
     notes: []
   },
 
@@ -101,18 +124,21 @@ Page({
     this.setData({ parsing: true })
     request(`/admin/bindings/${bindingId}/parse/preview`, { method: 'POST', data: { text } })
       .then((data) => {
-        const notes = ((data && data.notes) || []).map((note, index) => ({
-          key: `n-${index}`,
-          url: note.url,
-          title: note.title || '未命名内容',
-          author: note.author || '',
-          cover: note.cover || '',
-          platform: platformLabel(note.platform),
-          media: note.media || [],
-          count: Number(note.count || 0),
-          checked: true
-        }))
-        this.setData({ notes, parsing: false })
+        const notes = ((data && data.notes) || []).map((note, index) => {
+          const item = {
+            key: `n-${index}`,
+            url: note.url,
+            title: note.title || '未命名内容',
+            author: note.author || '',
+            cover: note.cover || '',
+            platform: platformLabel(note.platform),
+            media: buildMedia(note),
+            count: Number(note.count || 0)
+          }
+          return recountNote(item)
+        })
+        const selectedTotal = notes.reduce((sum, note) => sum + note.selectedCount, 0)
+        this.setData({ notes, selectedTotal, parsing: false })
         if (!notes.length) {
           wx.showToast({ title: '没有解析到内容', icon: 'none' })
         }
@@ -128,45 +154,79 @@ Page({
     const notes = this.data.notes || []
     const note = notes[index]
     if (!note) return
-    note.checked = !note.checked
-    this.setData({ notes })
+    const checked = !note.checked
+    ;(note.media || []).forEach((item) => {
+      item.checked = checked
+    })
+    recountNote(note)
+    this.applyNotes(notes)
+  },
+
+  toggleMedia(event) {
+    const noteIndex = Number(event.currentTarget.dataset.note || 0)
+    const mediaIndex = Number(event.currentTarget.dataset.media || 0)
+    const notes = this.data.notes || []
+    const note = notes[noteIndex]
+    if (!note || !note.media || !note.media[mediaIndex]) return
+    note.media[mediaIndex].checked = !note.media[mediaIndex].checked
+    recountNote(note)
+    this.applyNotes(notes)
+  },
+
+  applyNotes(notes) {
+    const selectedTotal = notes.reduce((sum, note) => sum + (note.selectedCount || 0), 0)
+    this.setData({ notes, selectedTotal })
   },
 
   store() {
     const bindingId = Number(this.data.bindingId || 0)
-    const selected = (this.data.notes || []).filter((note) => note.checked)
+    const selected = (this.data.notes || []).filter((note) => note.selectedCount > 0)
     if (!bindingId) return
     if (!selected.length) {
-      wx.showToast({ title: '请选择要入库的内容', icon: 'none' })
+      wx.showToast({ title: '请选择要入库的素材', icon: 'none' })
       return
     }
     this.setData({ storing: true })
     wx.showLoading({ title: '入库中', mask: true })
     let uploaded = 0
     let failed = 0
+    const reasons = []
     const next = (index) => {
       if (index >= selected.length) {
         wx.hideLoading()
         this.setData({ storing: false })
+        let content = `成功入库 ${uploaded} 项，失败 ${failed} 项`
+        const detail = reasons.slice(0, 3).join('\n')
+        if (failed && detail) content += `\n${detail}`
         wx.showModal({
-          title: '解析完成',
-          content: `成功入库 ${uploaded} 项，失败 ${failed} 项`,
+          title: uploaded ? '入库完成' : '入库失败',
+          content,
           showCancel: false,
           confirmText: '知道了'
         })
         return
       }
       const note = selected[index]
+      const indexes = note.media
+        .filter((item) => item.checked)
+        .map((item) => item.index)
       request(`/admin/bindings/${bindingId}/parse/store`, {
         method: 'POST',
-        data: { url: note.url, indexes: [] }
+        data: { url: note.url, indexes }
       })
         .then((data) => {
           uploaded += Number((data && data.uploaded) || 0)
           failed += Number((data && data.failed) || 0)
+          const errors = (data && data.errors) || []
+          errors.forEach((item) => {
+            const reason = String(item.reason || '素材入库失败')
+            if (reasons.indexOf(reason) < 0) reasons.push(reason)
+          })
         })
-        .catch(() => {
+        .catch((error) => {
           failed += 1
+          const reason = String((error && error.message) || '入库失败')
+          if (reasons.indexOf(reason) < 0) reasons.push(reason)
         })
         .then(() => next(index + 1))
     }

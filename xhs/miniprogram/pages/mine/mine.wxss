@@ -479,28 +479,18 @@
 
 
 .points-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24rpx;
   margin: 16rpx 32rpx 24rpx;
-  padding: 28rpx 32rpx;
-  border-radius: 28rpx;
+  padding: 28rpx 28rpx 24rpx;
+  border-radius: 24rpx;
   background: var(--surface, #ffffff);
   box-shadow: 0 12rpx 32rpx -16rpx rgba(20, 20, 20, 0.18);
 }
 
-.points-actions {
+.points-head {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 12rpx;
-}
-
-.points-link {
-  font-size: 22rpx;
-  color: var(--primary, #1878f3);
-  line-height: 1.2;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24rpx;
 }
 
 .points-main {
@@ -509,37 +499,110 @@
   gap: 6rpx;
 }
 
+.points-cap {
+  font-size: 24rpx;
+  color: var(--muted, #9c9c9c);
+}
+
 .points-value {
-  font-size: 48rpx;
+  font-size: 52rpx;
   font-weight: 700;
   line-height: 1;
   color: var(--primary, #1878f3);
 }
 
 .points-label {
-  font-size: 24rpx;
+  font-size: 22rpx;
   color: var(--muted, #9c9c9c);
 }
 
-.points-btn {
+.points-checkin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6rpx;
+  min-width: 176rpx;
   height: 68rpx;
-  line-height: 68rpx;
-  padding: 0 32rpx;
-  margin: 0;
+  padding: 0 26rpx;
   border-radius: 999rpx;
   background: var(--primary, #1878f3);
   color: #ffffff;
+  box-shadow: 0 12rpx 24rpx -16rpx rgba(24, 120, 243, 0.7);
+}
+
+.points-checkin-hover {
+  opacity: 0.85;
+}
+
+.points-checkin-icon {
   font-size: 26rpx;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.points-checkin-text {
+  font-size: 24rpx;
   font-weight: 500;
 }
 
-.points-btn::after {
-  border: none;
-}
-
-.points-btn.is-done {
+.points-checkin.is-done {
   background: var(--primary-soft, #eef3fb);
   color: var(--primary, #1878f3);
+  box-shadow: none;
+}
+
+.points-entries {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 24rpx;
+  padding-top: 22rpx;
+  border-top: 2rpx solid var(--line, rgba(0, 0, 0, 0.06));
+}
+
+.points-entry {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 14rpx 12rpx;
+  border-radius: 16rpx;
+  background: var(--surface-2, #f6f7fb);
+}
+
+.points-entry-icon {
+  width: 48rpx;
+  height: 48rpx;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14rpx;
+  font-size: 26rpx;
+  color: var(--primary, #1878f3);
+  background: var(--primary-soft, #eef3fb);
+}
+
+.points-entry-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.points-entry-title {
+  font-size: 24rpx;
+  color: var(--ink, #1f2329);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.points-entry-desc {
+  margin-top: 2rpx;
+  font-size: 18rpx;
+  color: var(--muted, #9c9c9c);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 
@@ -760,6 +823,23 @@
 
 .theme-dark .quick-icon-wrap {
   background: rgba(24, 120, 243, 0.18);
+}
+
+.theme-dark .points-entry {
+  background: #232325;
+}
+
+.theme-dark .points-entry-icon {
+  background: rgba(24, 120, 243, 0.18);
+}
+
+.theme-dark .points-entry-title {
+  color: #f5f5f7;
+}
+
+.theme-dark .points-checkin.is-done {
+  background: rgba(24, 120, 243, 0.18);
+  color: #7cb0ff;
 }
 
 .theme-dark .theme-btn {

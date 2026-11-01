@@ -42,20 +42,42 @@
     <view
       wx:for="{{notes}}"
       wx:key="key"
-      class="parse-note {{item.checked ? 'on' : ''}}"
-      data-index="{{index}}"
-      bindtap="toggleNote"
-      hover-class="card-hover"
+      class="parse-note-wrap {{item.media.length ? 'has-media' : ''}}"
     >
-      <view class="parse-check {{item.checked ? 'on' : ''}}"><view wx:if="{{item.checked}}" class="parse-check-mark"></view></view>
-      <image wx:if="{{item.cover}}" class="parse-cover" src="{{item.cover}}" mode="aspectFill" />
-      <view wx:else class="parse-cover empty"></view>
-      <view class="parse-note-meta">
-        <text class="parse-note-title">{{item.title}}</text>
-        <text class="parse-note-sub">{{item.platform}}{{item.author ? ' · ' + item.author : ''}} · {{item.count}} 项素材</text>
+      <view
+        class="parse-note {{item.checked ? 'on' : ''}}"
+        data-index="{{index}}"
+        bindtap="toggleNote"
+        hover-class="card-hover"
+      >
+        <view class="parse-check {{item.checked ? 'on' : ''}}"><view wx:if="{{item.checked}}" class="parse-check-mark"></view></view>
+        <image wx:if="{{item.cover}}" class="parse-cover" src="{{item.cover}}" mode="aspectFill" />
+        <view wx:else class="parse-cover empty"></view>
+        <view class="parse-note-meta">
+          <text class="parse-note-title">{{item.title}}</text>
+          <text class="parse-note-sub">{{item.platform}}{{item.author ? ' · ' + item.author : ''}} · 已选 {{item.selectedCount}}/{{item.count}} 项</text>
+        </view>
+      </view>
+      <view wx:if="{{item.media.length}}" class="parse-media {{item.checked ? 'on' : 'off'}}">
+        <view
+          wx:for="{{item.media}}"
+          wx:for-item="media"
+          wx:for-index="mediaIndex"
+          wx:key="index"
+          class="parse-media-item {{media.checked ? 'on' : 'off'}}"
+          data-note="{{index}}"
+          data-media="{{mediaIndex}}"
+          catchtap="toggleMedia"
+        >
+          <image class="parse-media-thumb" src="{{media.thumb}}" mode="aspectFill" />
+          <view wx:if="{{media.type === 'video'}}" class="parse-media-badge">视频</view>
+          <view class="parse-media-check {{media.checked ? 'on' : ''}}">
+            <view wx:if="{{media.checked}}" class="parse-check-mark"></view>
+          </view>
+        </view>
       </view>
     </view>
-    <view class="parse-store {{storing ? 'off' : ''}}" bindtap="store" hover-class="nav-hover">{{storing ? '入库中…' : '存入相册'}}</view>
+    <view class="parse-store {{storing ? 'off' : ''}}" bindtap="store" hover-class="nav-hover">{{storing ? '入库中…' : '存入相册' + (selectedTotal ? ' · ' + selectedTotal + ' 项' : '')}}</view>
   </view>
 
   <view wx:elif="{{!parsing}}" class="parse-empty">

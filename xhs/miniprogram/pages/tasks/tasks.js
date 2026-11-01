@@ -1,4 +1,5 @@
 const { fetchTasks, reportTask, request } = require('../../utils/api')
+const rewarded = require('../../utils/rewarded-ad')
 Page({
   data: {
     loading: true,
@@ -129,55 +130,55 @@ Page({
 
   showRewardedAd() {
     return new Promise((resolve, reject) => {
-      if (!wx.createRewardedVideoAd) {
+      if (!rewarded.supported()) {
         reject(new Error('当前微信版本不支持激励视频'))
         return
       }
-      const units = this.data.adUnits.length ? this.data.adUnits : [this.data.adUnitId]
+      const units = (this.data.adUnits.length ? this.data.adUnits : [this.data.adUnitId])
+        .map((item) => String(item || '').trim())
+        .filter(Boolean)
+      if (!units.length) {
+        reject(new Error('广告加载失败'))
+        return
+      }
       let index = 0
-      const attach = (unit) => {
-        const ad = wx.createRewardedVideoAd({ adUnitId: unit })
+      const open = (unit) => {
+        // 同一广告位复用同一个实例，onError/onClose 只绑定一次
+        const entry = rewarded.bind(unit)
+        if (!entry) {
+          fail(new Error('广告加载失败'))
+          return
+        }
         let settled = false
-        ad.onError(() => {
+        const finish = () => {
+          settled = true
+          rewarded.release(entry)
+        }
+        const fail = (error) => {
           if (settled) return
-          index += 1
-          try {
-            ad.destroy()
-          } catch (err) {
-            settled = true
-            reject(new Error('广告加载失败'))
+          finish()
+          if (index + 1 < units.length) {
+            index += 1
+            open(units[index])
             return
           }
-          if (index < units.length) {
-            attach(units[index])
-            return
-          }
-          settled = true
-          reject(new Error('广告加载失败'))
-        })
-        ad.onClose((result) => {
+          reject(error || new Error('广告加载失败'))
+        }
+        entry.onError = () => fail(new Error('广告加载失败'))
+        entry.onClose = (result) => {
           if (settled) return
-          settled = true
-          const ended = !!(result && result.isEnded)
-          try {
-            ad.destroy()
-          } catch (err) {
-            /* noop */
-          }
-          resolve(ended)
-        })
-        ad.load()
-          .then(() => ad.show())
+          finish()
+          resolve(!!(result && result.isEnded))
+        }
+        entry.ad
+          .load()
+          .then(() => entry.ad.show())
           .catch(() => {
             if (settled) return
-            ad.load().then(() => ad.show()).catch(() => {
-              if (settled) return
-              settled = true
-              reject(new Error('广告加载失败'))
-            })
+            entry.ad.load().then(() => entry.ad.show()).catch(() => fail(new Error('广告加载失败')))
           })
       }
-      attach(units[0])
+      open(units[0])
     })
   },
 

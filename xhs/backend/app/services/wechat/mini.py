@@ -3442,26 +3442,70 @@ def _parse_media_ext(url: str, content_type: str, fallback: str) -> str:
     return fallback
 
 
+_MEDIA_REFERERS = (
+    ("xiaohongshu", "https://www.xiaohongshu.com/"),
+    ("xhscdn", "https://www.xiaohongshu.com/"),
+    ("weibo", "https://m.weibo.cn/"),
+    ("douyin", "https://www.douyin.com/"),
+    ("kuaishou", "https://www.kuaishou.com/"),
+    ("bilibili", "https://www.bilibili.com/"),
+    ("youtube", "https://www.youtube.com/"),
+    ("instagram", "https://www.instagram.com/"),
+    ("tiktok", "https://www.tiktok.com/"),
+)
+
+
+def _media_referers(url: str, referer: str) -> list[str]:
+    """按平台依次尝试 Referer，避免 CDN 因来源校验拒绝下载。"""
+    host = (urlparse(url).hostname or "").lower()
+    candidates = [referer]
+    for key, base in _MEDIA_REFERERS:
+        if key in host:
+            candidates.append(base)
+            break
+    candidates.append("")
+    ordered: list[str] = []
+    for item in candidates:
+        value = str(item or "").strip()
+        if value not in ordered:
+            ordered.append(value)
+    return ordered
+
+
 def _download_media(url: str, referer: str, max_bytes: int) -> tuple[bytes, str]:
-    headers = {"User-Agent": _PARSE_UA}
-    if referer:
-        headers["Referer"] = referer
-    with httpx.stream(
-        "GET", url, headers=headers, follow_redirects=True, timeout=60
-    ) as resp:
-        resp.raise_for_status()
-        content_type = resp.headers.get("content-type") or ""
-        chunks: list[bytes] = []
-        total = 0
-        for chunk in resp.iter_bytes(65536):
-            total += len(chunk)
-            if total > max_bytes:
-                raise WechatError(-1, "素材体积超过限制，已跳过")
-            chunks.append(chunk)
-    content = b"".join(chunks)
-    if not content:
-        raise WechatError(-1, "素材内容为空")
-    return content, content_type
+    last_error = "下载失败"
+    for ref in _media_referers(url, referer):
+        headers = {
+            "User-Agent": _PARSE_UA,
+            "Accept": "image/avif,image/webp,image/apng,image/*,video/*,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+        }
+        if ref:
+            headers["Referer"] = ref
+        try:
+            with httpx.stream(
+                "GET", url, headers=headers, follow_redirects=True, timeout=60
+            ) as resp:
+                resp.raise_for_status()
+                content_type = resp.headers.get("content-type") or ""
+                chunks: list[bytes] = []
+                total = 0
+                for chunk in resp.iter_bytes(65536):
+                    total += len(chunk)
+                    if total > max_bytes:
+                        raise WechatError(-1, "素材体积超过限制")
+                    chunks.append(chunk)
+            content = b"".join(chunks)
+            if not content:
+                last_error = "素材内容为空"
+                continue
+            return content, content_type
+        except WechatError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            last_error = str(exc) or exc.__class__.__name__
+            continue
+    raise WechatError(-1, f"素材下载失败：{last_error}")
 
 
 def _resolve_xhs_media(db: Session, link: str) -> dict[str, Any]:
@@ -3613,6 +3657,7 @@ def admin_parse_store(
     if not entries:
         raise WechatError(-1, "请选择要入库的素材")
     uploaded: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
     failed = 0
     for idx, entry in enumerate(entries):
         max_bytes = (
@@ -3633,11 +3678,31 @@ def admin_parse_store(
                 client_ip="",
                 auto_approve=True,
             )
-        except WechatError:
+        except Exception as exc:  # noqa: BLE001
             failed += 1
-            continue
-        except Exception:  # noqa: BLE001
-            failed += 1
+            reason = (
+                getattr(exc, "detail", None)
+                or str(exc)
+                or "素材入库失败"
+            )
+            reason = str(reason)[:300]
+            errors.append(
+                {
+                    "index": idx,
+                    "type": entry["type"],
+                    "url": entry["url"],
+                    "reason": reason,
+                }
+            )
+            logger.warning(
+                "parse store item failed binding={} album={} idx={} type={} url={} err={}",
+                binding.id,
+                binding.album_id,
+                idx,
+                entry["type"],
+                entry["url"][:180],
+                reason,
+            )
             continue
         uploaded.append(
             {
@@ -3645,8 +3710,21 @@ def admin_parse_store(
                 "id": str(result.get("id") or "") if isinstance(result, dict) else "",
             }
         )
+    logger.info(
+        "parse store finished binding={} album={} uploaded={} failed={}",
+        binding.id,
+        binding.album_id,
+        len(uploaded),
+        failed,
+    )
     if not uploaded:
-        raise WechatError(-1, "素材下载或上传失败，请稍后重试")
+        reasons: list[str] = []
+        for item in errors:
+            text = str(item.get("reason") or "").strip()
+            if text and text not in reasons:
+                reasons.append(text)
+        detail = "；".join(reasons)[:300] or "素材下载或上传失败"
+        raise WechatError(-1, f"入库失败：{detail}")
     return {
         "ok": True,
         "binding_id": binding.id,
@@ -3655,4 +3733,5 @@ def admin_parse_store(
         "uploaded": len(uploaded),
         "failed": failed,
         "items": uploaded,
+        "errors": errors,
     }

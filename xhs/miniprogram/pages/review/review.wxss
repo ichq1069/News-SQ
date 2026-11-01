@@ -101,8 +101,8 @@
 
 .status-tag {
   flex: 0 0 auto;
-  padding: 6rpx 16rpx;
-  border-radius: var(--radius-sm);
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
   font-size: 20rpx;
   font-weight: 500;
   color: var(--ink-2);
@@ -192,7 +192,7 @@
   flex: 1;
   padding: 20rpx 0;
   text-align: center;
-  border-radius: var(--radius-sm);
+  border-radius: 20rpx;
   background: var(--surface-2);
 }
 
@@ -235,9 +235,9 @@
 
 .filter-input {
   height: 64rpx;
-  padding: 0 48rpx 0 20rpx;
+  padding: 0 48rpx 0 28rpx;
   font-size: 24rpx;
-  border-radius: var(--radius-sm);
+  border-radius: 999rpx;
   background: var(--surface-2);
   color: var(--ink);
 }
@@ -252,12 +252,12 @@
 }
 
 .filter-picker {
-  max-width: 180rpx;
+  max-width: 200rpx;
   height: 64rpx;
-  padding: 0 18rpx;
+  padding: 0 24rpx;
   font-size: 24rpx;
   line-height: 64rpx;
-  border-radius: var(--radius-sm);
+  border-radius: 999rpx;
   background: var(--surface-2);
   color: var(--ink-2);
   overflow: hidden;
@@ -267,10 +267,10 @@
 
 .filter-toggle {
   height: 64rpx;
-  padding: 0 18rpx;
+  padding: 0 24rpx;
   font-size: 24rpx;
   line-height: 64rpx;
-  border-radius: var(--radius-sm);
+  border-radius: 999rpx;
   color: var(--ink-2);
   background: var(--surface-2);
 }
@@ -288,10 +288,10 @@
 
 .filter-date {
   height: 60rpx;
-  padding: 0 18rpx;
+  padding: 0 24rpx;
   font-size: 24rpx;
   line-height: 60rpx;
-  border-radius: var(--radius-sm);
+  border-radius: 999rpx;
   background: var(--surface-2);
   color: var(--ink-2);
 }
@@ -326,8 +326,8 @@
   justify-content: space-between;
   gap: 16rpx;
   margin-top: 18rpx;
-  padding: 16rpx 20rpx;
-  border-radius: var(--radius-sm);
+  padding: 12rpx 12rpx 12rpx 24rpx;
+  border-radius: 999rpx;
   background: var(--surface-2);
 }
 
@@ -343,11 +343,11 @@
 
 .batch-btn {
   margin: 0;
-  padding: 0 20rpx;
+  padding: 0 22rpx;
   height: 56rpx;
   font-size: 22rpx;
   line-height: 56rpx;
-  border-radius: var(--radius-sm);
+  border-radius: 999rpx;
   background: var(--surface);
   color: var(--ink-2);
 }
