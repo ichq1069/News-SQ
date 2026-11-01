@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -15,6 +16,7 @@ from backend.app.services.wechat.errors import WechatError
 logger = logging.getLogger(__name__)
 
 CARD_HINT = "已发送小程序卡片，点击卡片进入相册解锁。"
+QRCODE_HINT = "已发送相册二维码，长按识别即可进入相册。"
 
 
 def mini_appid(db: Session) -> str:
@@ -217,5 +219,83 @@ def send_miniapp_card(
         return False
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"发送小程序卡片异常 binding={binding.id}: {exc}")
+        return False
+    return True
+
+
+# 临时素材有效期 3 天，本地缓存 2 天，避免每次回复都重新上传二维码图片
+_QR_MEDIA_CACHE: dict[tuple[int, str], tuple[str, float]] = {}
+_QR_MEDIA_TTL = 2 * 24 * 3600
+
+
+def _qr_media_id(db: Session, account: WechatAccount, binding: WechatAlbumBinding) -> str:
+    from backend.app.models import WechatQrcode
+
+    qr = db.scalar(
+        select(WechatQrcode)
+        .where(
+            WechatQrcode.binding_id == binding.id,
+            WechatQrcode.enabled.is_(True),
+        )
+        .order_by(WechatQrcode.id.desc())
+    )
+    if qr is None or not qr.qr_url:
+        return ""
+    url = str(qr.qr_url)
+    cache_key = (int(qr.id), str(qr.ticket or ""))
+    now = time.time()
+    cached = _QR_MEDIA_CACHE.get(cache_key)
+    if cached and cached[1] > now:
+        return cached[0]
+    try:
+        response = requests.get(url, timeout=10)
+    except requests.RequestException as exc:
+        logger.warning(f"下载相册二维码失败 binding={binding.id}: {exc}")
+        return ""
+    if response.status_code != 200 or not response.content:
+        return ""
+    content_type = response.headers.get("Content-Type") or "image/jpeg"
+    try:
+        result = WechatClient(db, account).upload(
+            "/cgi-bin/media/upload",
+            filename="album-qrcode.jpg",
+            content=response.content,
+            content_type=content_type,
+            params={"type": "image"},
+            timeout=30,
+        )
+    except WechatError as exc:
+        logger.warning(f"上传相册二维码素材失败 binding={binding.id}: {exc}")
+        return ""
+    media_id = str(result.get("media_id") or "")
+    if media_id:
+        _QR_MEDIA_CACHE[cache_key] = (media_id, now + _QR_MEDIA_TTL)
+    return media_id
+
+
+def send_qrcode_image(
+    db: Session,
+    account: WechatAccount,
+    binding: WechatAlbumBinding,
+    openid: str,
+) -> bool:
+    """仅二维码入口的相册：直接回复渠道二维码图片，失败由调用方回落文字提示。"""
+    if not str(openid or "").strip():
+        return False
+    media_id = _qr_media_id(db, account, binding)
+    if not media_id:
+        return False
+    body = {
+        "touser": str(openid).strip(),
+        "msgtype": "image",
+        "image": {"media_id": media_id},
+    }
+    try:
+        WechatClient(db, account).post("/cgi-bin/message/custom/send", body, timeout=30)
+    except WechatError as exc:
+        logger.warning(f"发送相册二维码失败 binding={binding.id}: {exc}")
+        return False
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"发送相册二维码异常 binding={binding.id}: {exc}")
         return False
     return True

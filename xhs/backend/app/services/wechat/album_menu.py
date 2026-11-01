@@ -59,6 +59,29 @@ def _list_text(bindings: list[WechatAlbumBinding]) -> str:
     return "\n".join(lines)
 
 
+def _reply_for_binding(
+    db: Session,
+    account: WechatAccount,
+    binding: WechatAlbumBinding,
+    openid: str,
+    base: str,
+) -> str:
+    """按相册配置回复：仅扫码 → 二维码图片；小程序打开 → 小程序卡片；浏览器打开 → 文字链接。"""
+    viewer = link_service.hmac_hex(openid, "openid") if openid else ""
+    try:
+        link, token, code = link_service.issue_link(
+            db, binding, openid=openid, viewer_hash=viewer, base=base
+        )
+    except WechatError:
+        if album_reply.send_qrcode_image(db, account, binding, openid):
+            return album_reply.QRCODE_HINT
+        return _qr_only_reply(binding)
+    force_card = bool(binding.miniapp_reply) or (binding.unlock_open_mode or "miniapp") == "miniapp"
+    if album_reply.send_miniapp_card(db, account, binding, openid, force=force_card):
+        return album_reply.CARD_HINT
+    return link_service.issue_reply_text(binding, account, link, token, code, base)
+
+
 def handle_album_message(
     db: Session,
     account: WechatAccount,
@@ -81,16 +104,7 @@ def handle_album_message(
             return None
         for binding in bindings:
             if binding.menu_key and binding.menu_key == event_key:
-                viewer = link_service.hmac_hex(openid, "openid") if openid else ""
-                try:
-                    link, token, code = link_service.issue_link(
-                        db, binding, openid=openid, viewer_hash=viewer, base=base
-                    )
-                except WechatError:
-                    return _qr_only_reply(binding)
-                if album_reply.send_miniapp_card(db, account, binding, openid):
-                    return album_reply.CARD_HINT
-                return link_service.issue_reply_text(binding, account, link, token, code, base)
+                return _reply_for_binding(db, account, binding, openid, base)
         return None
 
     if msg_type != "text":
@@ -98,16 +112,7 @@ def handle_album_message(
     content = str(data.get("Content") or "").strip()
     binding = _match_text(bindings, content)
     if binding is not None:
-        viewer = link_service.hmac_hex(openid, "openid") if openid else ""
-        try:
-            link, token, code = link_service.issue_link(
-                db, binding, openid=openid, viewer_hash=viewer, base=base
-            )
-        except WechatError:
-            return _qr_only_reply(binding)
-        if album_reply.send_miniapp_card(db, account, binding, openid):
-            return album_reply.CARD_HINT
-        return link_service.issue_reply_text(binding, account, link, token, code, base)
+        return _reply_for_binding(db, account, binding, openid, base)
     if content in DEFAULT_LIST_WORDS:
         return _list_text(bindings)
     return None

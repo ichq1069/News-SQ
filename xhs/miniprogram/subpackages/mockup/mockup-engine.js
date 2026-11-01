@@ -257,20 +257,52 @@ function drawFitted(ctx, img, x, y, w, h, opts = {}) {
   ctx.drawImage(img, dx, dy, dw, dh);
 }
 
-/** Blur by successive downscale-upscale (portable: canvas filter is not universal). */
+/** Blur an image to fill a rect: native canvas filter when available, else multi-step resample. */
 function drawBlurredCover(ctx, img, x, y, w, h, radius, deps) {
   if (!img || !img.width || !img.height) return;
-  const f = Math.max(3, Math.min(24, Math.round(radius / 4)));
+  const d = resolveDeps(deps);
+  const r = Math.max(6, Math.min(80, Number(radius) || 48));
+  let native = false;
+  try {
+    ctx.filter = `blur(${Math.max(2, Math.round(r / 2))}px)`;
+    native = !!ctx.filter && ctx.filter !== 'none';
+  } catch (e) {
+    native = false;
+  }
+  if (native) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    // 绘制区域外扩，避免模糊后边缘透出底色
+    drawFitted(ctx, img, x - r, y - r, w + r * 2, h + r * 2, { fit: 'cover' });
+    ctx.restore();
+    return;
+  }
+  // 回退：先逐级减半缩小，再分两级放大，避免一次性放大产生马赛克块
   let src = img;
-  let sw = Math.max(6, Math.round(w / f));
-  let sh = Math.max(6, Math.round(h / f));
-  for (let pass = 0; pass < 2; pass += 1) {
-    const tmp = deps.createOffscreen(sw, sh);
+  let cw = img.width;
+  let ch = img.height;
+  for (let pass = 0; pass < 3; pass += 1) {
+    const nextW = Math.round(cw / 2);
+    const nextH = Math.round(ch / 2);
+    if (nextW < 48 || nextH < 48) break;
+    cw = nextW;
+    ch = nextH;
+    const tmp = d.createOffscreen(cw, ch);
     const tg = tmp.getContext('2d');
-    drawFitted(tg, src, 0, 0, sw, sh, { fit: 'cover' });
+    tg.imageSmoothingEnabled = true;
+    drawFitted(tg, src, 0, 0, cw, ch, { fit: 'cover' });
     src = tmp;
-    sw = Math.max(6, Math.round(sw / 2));
-    sh = Math.max(6, Math.round(sh / 2));
+  }
+  const midW = Math.max(cw, Math.round(w / 3));
+  const midH = Math.max(ch, Math.round(h / 3));
+  if (midW > cw || midH > ch) {
+    const tmp = d.createOffscreen(midW, midH);
+    const tg = tmp.getContext('2d');
+    tg.imageSmoothingEnabled = true;
+    drawFitted(tg, src, 0, 0, midW, midH, { fit: 'cover' });
+    src = tmp;
   }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
