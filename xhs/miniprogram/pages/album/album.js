@@ -185,27 +185,39 @@ const measureMissing = (list, onDone) => {
   })
 }
 
-const decorate = (item) => {
-  const record = Object.assign({}, item)
-  record.duration_text = durationLabel(item.duration)
-  record.ratio = ratioOf(item)
-  record.wf_height = waterfallHeight(item)
-  return record
-}
+// 只保留视图真正用到的字段：setData 要把数据序列化给渲染层，字段越少翻页越轻
+const decorate = (item) => ({
+  id: item.id || '',
+  url: item.url || '',
+  thumb: item.thumb || '',
+  media_type: item.media_type || 'image',
+  duration: Number(item.duration) || 0,
+  width: Number(item.width) || 0,
+  height: Number(item.height) || 0,
+  captured_at: item.captured_at || '',
+  created_at: item.created_at || '',
+  duration_text: durationLabel(item.duration),
+  ratio: ratioOf(item),
+  wf_height: waterfallHeight(item)
+})
 
 // 依次放入当前最矮的一列，保持三列视觉平衡
-const buildColumns = (list) => {
+const buildColumnState = (list) => {
   const columns = [[], [], []]
   const heights = [0, 0, 0]
+  const lens = [0, 0, 0]
   list.forEach((item, filmIndex) => {
     let index = 0
     if (heights[1] < heights[index]) index = 1
     if (heights[2] < heights[index]) index = 2
     columns[index].push(Object.assign({}, item, { film_index: filmIndex }))
+    lens[index] += 1
     heights[index] += (item.wf_height || 260) + 10
   })
-  return columns
+  return { columns, heights, lens }
 }
+
+const buildColumns = (list) => buildColumnState(list).columns
 
 Page({
   data: {
@@ -227,6 +239,8 @@ Page({
     notes: [],
     noteGroups: [],
     noteEvents: [],
+    skeletonCells: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+    skeletonMore: [1, 2, 3],
     stats: { photos: 0, videos: 0, view_count: 0 },
     totals: { photos: 0, videos: 0, notes: 0 },
     loading: true,
@@ -393,11 +407,14 @@ Page({
   refreshLayout() {
     const tab = this.data.tab
     const base = tab === 'notes' ? [] : (this.data[LIST_KEY[tab] || 'images'] || [])
-    this.setData({
-      activeList: base,
-      viewGroups: this.buildGroups(base),
-      columns: buildColumns(base)
-    })
+    const patch = { activeList: base, viewGroups: this.buildGroups(base) }
+    this._colState = null
+    if (this.data.mode === 'waterfall') {
+      const state = buildColumnState(base)
+      this._colState = { heights: state.heights, lens: state.lens }
+      patch.columns = state.columns
+    }
+    this.setData(patch)
   },
 
   setMode(event) {
@@ -442,15 +459,21 @@ Page({
     const key = LIST_KEY[tab] || 'images'
     const hasContent = (this.data[key] || []).length > 0
     const list = tab === 'notes' ? [] : (this.data[key] || [])
-    this.setData({
+    const patch = {
       tab,
       error: '',
       hasMore: !!this._more[key],
       filmOpen: false,
       activeList: list,
-      viewGroups: this.buildGroups(list),
-      columns: buildColumns(list)
-    })
+      viewGroups: this.buildGroups(list)
+    }
+    this._colState = null
+    if (this.data.mode === 'waterfall') {
+      const state = buildColumnState(list)
+      this._colState = { heights: state.heights, lens: state.lens }
+      patch.columns = state.columns
+    }
+    this.setData(patch)
     if (!hasContent) {
       this.load(tab, true)
     }
@@ -574,17 +597,22 @@ Page({
     const key = LIST_KEY[tab] || 'images'
     const page = reset ? 1 : (this._page[key] || 0) + 1
     const items = (data.items || []).map(decorate)
-    const list = reset ? items : this.data[key].concat(items)
-    const total = Number(data.total || list.length)
+    const prev = reset ? [] : (this.data[key] || [])
+    const start = prev.length
+    const len = start + items.length
+    const total = Number(data.total || len)
     this._page[key] = page
-    this._more[key] = list.length < total && items.length > 0
-    const patch = {
-      [key]: list,
-      loading: false,
-      loadingMore: false,
-      hasMore: !!this._more[key]
+    this._more[key] = len < total && items.length > 0
+    const patch = { loading: false, loadingMore: false, hasMore: !!this._more[key] }
+    // 翻页只下发新增的那几条（数组下标路径），避免把整份列表重新序列化给渲染层
+    if (reset) {
+      patch[key] = items
+    } else {
+      items.forEach((item, index) => {
+        patch[`${key}[${start + index}]`] = item
+      })
     }
-    if (tab === 'videos') patch.filmTotal = list.length
+    if (tab === 'videos') patch.filmTotal = len
     patch.totals = { ...this.data.totals, [tab]: total }
     if (tab === 'photos' && data.stats) {
       patch.stats = {
@@ -593,37 +621,101 @@ Page({
         view_count: Number(data.stats.view_count || 0)
       }
     }
-    if (tab === 'photos' && !this.data.cover && list.length) {
-      patch.cover = list[0].thumb || list[0].url || ''
+    if (tab === 'photos' && !this.data.cover && len) {
+      const first = reset ? items[0] : prev[0]
+      patch.cover = (first && (first.thumb || first.url)) || ''
       patch.albumName = this.data.albumName || '相册'
     }
     if (data.valid_until) patch.validUntil = String(data.valid_until)
     if (data.cutoff_label) patch.cutoffLabel = String(data.cutoff_label)
     if (tab === 'notes') {
-      patch.noteEvents = this.buildNoteEvents(list)
+      const full = prev.concat(items)
+      patch.noteEvents = this.buildNoteEvents(full)
     }
-    if (tab === 'photos' || tab === 'videos') {
-      patch.viewGroups = this.buildGroups(list)
-      if (this.data.tab === tab) {
-        patch.activeList = list
-        patch.columns = buildColumns(list)
+    if ((tab === 'photos' || tab === 'videos') && this.data.tab === tab) {
+      if (reset) {
+        patch.activeList = items
+      } else {
+        items.forEach((item, index) => {
+          patch[`activeList[${start + index}]`] = item
+        })
+      }
+      if (this.data.mode === 'date') {
+        this.appendGroupsPatch(patch, items, start)
+      } else if (this.data.mode === 'waterfall') {
+        this.appendColumnsPatch(patch, items, start, reset)
       }
     }
     this.setData(patch)
     // 首屏没铺满时继续补拉，交由哨兵判断是否需要下一页
     if (this.data.hasMore && reset) setTimeout(() => this.checkSentinel(), 80)
-    // 缺宽高的图异步量一次真实尺寸，再重建瀑布流，保证按原图比例（长边）排布
-    if (tab === 'photos' || tab === 'videos') {
-      measureMissing(list, () => {
-        if (this.data.tab !== tab) return
-        const key = LIST_KEY[tab] || 'images'
-        this.setData({ columns: buildColumns(this.data[key] || list) })
+    // 瀑布流缺宽高的图异步量一次真实尺寸，再重建列（其他视图不需要）
+    if ((tab === 'photos' || tab === 'videos') && this.data.tab === tab && this.data.mode === 'waterfall') {
+      measureMissing(this.data[key] || [], () => {
+        if (this.data.tab !== tab || this.data.mode !== 'waterfall') return
+        const state = buildColumnState(this.data[key] || [])
+        this._colState = { heights: state.heights, lens: state.lens }
+        this.setData({ columns: state.columns })
       })
     }
     if (data.album_name && data.album_name !== this.data.albumName) {
       this.setData({ albumName: data.album_name })
       recordHistory({ bindingId: this.data.bindingId, albumName: data.album_name })
     }
+  },
+
+  // 按日分组增量追加：只追加到最后一个分组，跨天才新建分组
+  appendGroupsPatch(patch, items, startIndex) {
+    const field = this.data.sortField
+    const base = (this.data.viewGroups || []).map((group) => ({
+      key: group.key,
+      label: group.label,
+      items: group.items.slice()
+    }))
+    let current = base.length ? base[base.length - 1] : null
+    let newGroup = null
+    items.forEach((item, index) => {
+      const raw = field === 'createdAt' ? item.created_at : (item.captured_at || item.created_at)
+      const dayKeyValue = dayKey(raw)
+      const entry = Object.assign({}, item, { index: startIndex + index })
+      if (!current || current.key !== dayKeyValue) {
+        current = { key: dayKeyValue, label: dayLabel(raw), items: [] }
+        base.push(current)
+        newGroup = current
+      }
+      current.items.push(entry)
+      if (current !== newGroup) {
+        patch[`viewGroups[${base.length - 1}].items[${current.items.length - 1}]`] = entry
+      }
+    })
+    if (newGroup) {
+      // 新建的分组整组下发，避免先写空数组再逐条填造成顺序问题
+      let pos = base.length - 1
+      while (pos >= 0 && base[pos] !== newGroup) pos -= 1
+      if (pos >= 0) patch[`viewGroups[${pos}]`] = newGroup
+    }
+  },
+
+  // 瀑布流增量追加：只把新图按最矮列继续往后接
+  appendColumnsPatch(patch, items, startIndex, reset) {
+    if (reset || !this._colState) {
+      const base = reset
+        ? items
+        : (this.data[LIST_KEY[this.data.tab] || 'images'] || []).concat(items)
+      const state = buildColumnState(base)
+      this._colState = { heights: state.heights, lens: state.lens }
+      patch.columns = state.columns
+      return
+    }
+    const state = this._colState
+    items.forEach((item, index) => {
+      let col = 0
+      if (state.heights[1] < state.heights[col]) col = 1
+      if (state.heights[2] < state.heights[col]) col = 2
+      patch[`columns[${col}][${state.lens[col]}]`] = Object.assign({}, item, { film_index: startIndex + index })
+      state.lens[col] += 1
+      state.heights[col] += (item.wf_height || 260) + 10
+    })
   },
 
   preview(event) {

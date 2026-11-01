@@ -428,6 +428,67 @@
   color: var(--primary);
 }
 
+/* ---------- 骨架屏 ---------- */
+
+.skeleton {
+  min-height: 100vh;
+  background: var(--bg);
+}
+
+.sk-shimmer {
+  background: linear-gradient(
+    100deg,
+    var(--surface-2) 22%,
+    rgba(255, 255, 255, 0.55) 38%,
+    var(--surface-2) 54%
+  );
+  background-size: 260% 100%;
+  animation: sk-shimmer 1.3s ease-in-out infinite;
+}
+
+@keyframes sk-shimmer {
+  0% {
+    background-position: 140% 0;
+  }
+  100% {
+    background-position: -60% 0;
+  }
+}
+
+.sk-hero {
+  width: 100%;
+  height: 660rpx;
+}
+
+.sk-bar {
+  display: flex;
+  gap: 16rpx;
+  padding: 24rpx var(--page-x) 8rpx;
+}
+
+.sk-pill {
+  width: 120rpx;
+  height: 44rpx;
+  border-radius: 22rpx;
+}
+
+.sk-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6rpx;
+  padding: 16rpx 6rpx 0;
+}
+
+.sk-grid-more {
+  padding-top: 8rpx;
+}
+
+.sk-cell {
+  width: calc((100% - 12rpx) / 3);
+  height: 300rpx;
+  border-radius: 12rpx;
+}
+
 .load-sentinel {
   width: 100%;
   height: 2rpx;

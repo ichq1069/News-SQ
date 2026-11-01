@@ -1,7 +1,14 @@
 <view class="album-page {{themeClass}}">
-  <view wx:if="{{loading}}" class="loading-block">
-    <view class="loading-spinner"></view>
-    <view>加载中</view>
+  <view wx:if="{{loading}}" class="skeleton">
+    <view class="sk-hero sk-shimmer"></view>
+    <view class="sk-bar">
+      <view class="sk-pill sk-shimmer"></view>
+      <view class="sk-pill sk-shimmer"></view>
+      <view class="sk-pill sk-shimmer"></view>
+    </view>
+    <view class="sk-grid">
+      <view wx:for="{{skeletonCells}}" wx:key="*this" class="sk-cell sk-shimmer"></view>
+    </view>
   </view>
 
   <view wx:elif="{{error}}" class="state-wrap">
@@ -254,6 +261,9 @@
     </block>
 
     <view class="load-sentinel"></view>
+    <view wx:if="{{loadingMore}}" class="sk-grid sk-grid-more">
+      <view wx:for="{{skeletonMore}}" wx:key="*this" class="sk-cell sk-shimmer"></view>
+    </view>
     <view wx:if="{{loadingMore}}" class="footer">加载中</view>
     <view wx:elif="{{hasMore}}" class="footer footer-more" bindtap="loadMore">加载更多</view>
     <view wx:else class="footer">已加载全部</view>
