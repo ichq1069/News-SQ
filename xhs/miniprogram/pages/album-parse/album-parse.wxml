@@ -1,0 +1,67 @@
+<view class="parse-page {{themeClass}}">
+  <view class="parse-head">
+    <view class="parse-title">平台解析</view>
+    <view class="parse-sub">粘贴小红书、抖音等分享链接，解析后直接存入相册</view>
+  </view>
+
+  <view class="parse-card">
+    <view class="parse-row">
+      <text class="parse-label">目标相册</text>
+      <picker
+        wx:if="{{bindings.length}}"
+        mode="selector"
+        range="{{bindingNames}}"
+        value="{{bindingIndex}}"
+        bindchange="onBindingChange"
+      >
+        <view class="parse-picker">{{bindingName || '选择相册'}}<text class="parse-picker-arrow">›</text></view>
+      </picker>
+      <text wx:else class="parse-picker muted">暂无可选相册</text>
+    </view>
+    <textarea
+      class="parse-input"
+      value="{{text}}"
+      placeholder="粘贴分享链接，支持一次多条"
+      placeholder-class="parse-placeholder"
+      maxlength="8000"
+      auto-height
+      bindinput="onTextInput"
+    ></textarea>
+    <view class="parse-actions">
+      <view class="parse-btn ghost" bindtap="pasteFromClipboard" hover-class="nav-hover">粘贴</view>
+      <view class="parse-btn ghost" bindtap="clearText" hover-class="nav-hover">清空</view>
+      <view class="parse-btn primary {{parsing || !text ? 'off' : ''}}" bindtap="parse" hover-class="nav-hover">{{parsing ? '解析中…' : '解析链接'}}</view>
+    </view>
+  </view>
+
+  <view wx:if="{{notes.length}}" class="parse-result">
+    <view class="parse-result-head">
+      <text class="parse-result-title">解析结果</text>
+      <text class="parse-result-sub">共 {{notes.length}} 条</text>
+    </view>
+    <view
+      wx:for="{{notes}}"
+      wx:key="key"
+      class="parse-note {{item.checked ? 'on' : ''}}"
+      data-index="{{index}}"
+      bindtap="toggleNote"
+      hover-class="card-hover"
+    >
+      <view class="parse-check {{item.checked ? 'on' : ''}}"><view wx:if="{{item.checked}}" class="parse-check-mark"></view></view>
+      <image wx:if="{{item.cover}}" class="parse-cover" src="{{item.cover}}" mode="aspectFill" />
+      <view wx:else class="parse-cover empty"></view>
+      <view class="parse-note-meta">
+        <text class="parse-note-title">{{item.title}}</text>
+        <text class="parse-note-sub">{{item.platform}}{{item.author ? ' · ' + item.author : ''}} · {{item.count}} 项素材</text>
+      </view>
+    </view>
+    <view class="parse-store {{storing ? 'off' : ''}}" bindtap="store" hover-class="nav-hover">{{storing ? '入库中…' : '存入相册'}}</view>
+  </view>
+
+  <view wx:elif="{{!parsing}}" class="parse-empty">
+    <view class="parse-empty-title">还没有解析结果</view>
+    <view class="parse-empty-desc">选择相册，粘贴分享链接后点击「解析链接」</view>
+  </view>
+
+  <view class="parse-safe"></view>
+</view>

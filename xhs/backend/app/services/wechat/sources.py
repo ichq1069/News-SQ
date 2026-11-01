@@ -232,6 +232,71 @@ def stb_album_session(album_id: str, entry_token: str) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def mark_stb_image_broken(
+    album_id: str, image_id: str, *, access_token: str = "", reason: str = "preview"
+) -> dict[str, Any]:
+    """把加载失败的原图标记为失效，相册列表与统计随即隐藏。"""
+    from backend.app.api.stb_admin import _call
+
+    if not album_id or not image_id:
+        return {}
+    headers = {"X-Album-Access-Token": access_token} if access_token else None
+    try:
+        data = _call(
+            "POST",
+            f"/api/public/albums/{album_id}/images/{image_id}/broken",
+            json={"reason": reason},
+            headers=headers,
+            service_token=not bool(access_token),
+        )
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def stb_broken_images(
+    album_id: str, *, access_token: str = "", page: int = 1, limit: int = 50
+) -> dict[str, Any]:
+    """读取相册内失效图片清单，供管理员重新拉取或删除。"""
+    from backend.app.api.stb_admin import _call
+
+    if not album_id:
+        return {}
+    headers = {"X-Album-Access-Token": access_token} if access_token else None
+    try:
+        data = _call(
+            "POST",
+            f"/api/public/albums/{album_id}/broken-images",
+            json={"page": page, "limit": limit},
+            headers=headers,
+            service_token=not bool(access_token),
+        )
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def resolve_share_link(url: str) -> dict[str, Any]:
+    """调用 STB 解析服务，返回平台、标题与媒体地址。"""
+    from backend.app.api.stb_admin import _call
+
+    target = str(url or "").strip()
+    if not target:
+        return {}
+    data = _call("POST", "/api/parse/admin/resolve", json={"url": target})
+    return data if isinstance(data, dict) else {}
+
+
+def refresh_stb_image(album_id: str, image_id: str) -> dict[str, Any]:
+    """按来源链接重新解析并写回可用的原图地址。"""
+    from backend.app.api.stb_admin import _call
+
+    data = _call(
+        "POST", f"/api/admin/albums/{album_id}/images/{image_id}/refresh-source", json={}
+    )
+    return data if isinstance(data, dict) else {}
+
+
 _THUMB_PROXY_SUFFIXES = ("wo58.cn", "dhso.top")
 
 

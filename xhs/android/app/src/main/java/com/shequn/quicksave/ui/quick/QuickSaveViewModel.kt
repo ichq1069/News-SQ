@@ -32,6 +32,15 @@ data class QuickSaveUiState(
     val promptText: String = "",
 )
 
+/** 新识别到的剪贴板内容：清掉上一轮提交结果，弹窗按钮回到「提交」 */
+private fun QuickSaveUiState.freshPrompt(): QuickSaveUiState = copy(
+    results = emptyList(),
+    total = 0,
+    saved = 0,
+    skipped = 0,
+    failed = 0,
+)
+
 class QuickSaveViewModel(
     private val repository: QuickSaveRepository,
     private val accountPreferences: AccountPreferences,
@@ -71,7 +80,7 @@ class QuickSaveViewModel(
             promptOpen = true,
             promptText = formatLinks(text),
             error = null,
-        )
+        ).freshPrompt()
     }
 
     /** 系统分享进入：直接解析并保存，无需再确认 */
@@ -98,7 +107,7 @@ class QuickSaveViewModel(
             promptOpen = true,
             promptText = formatted,
             error = null,
-        )
+        ).freshPrompt()
     }
 
     fun onClipboardScan(value: String): Boolean {
@@ -110,7 +119,7 @@ class QuickSaveViewModel(
             promptOpen = true,
             promptText = formatLinks(text),
             error = null,
-        )
+        ).freshPrompt()
         return true
     }
 

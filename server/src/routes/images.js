@@ -1108,9 +1108,11 @@ router.post('/images/albums/:albumId/upload', auth, upload.single('image'), chec
     if (!isEmail && !isQq) return fail(400, '上传邮箱无效')
     const email = isQq ? `${emailStr}@qq.com` : emailStr
     req.user = owner
+    // 服务端解析入库可要求直接过审，其余场景仍按相册设置进入审核
+    const autoApprove = String(req.body?.autoApprove || '') === '1'
     req.body = { ...req.body, albumId: String(album._id), email }
     const image = await uploadImageToStorage(file, req, true, {
-      review: Boolean(album.allowTouristUpload)
+      review: autoApprove ? false : Boolean(album.allowTouristUpload)
     })
     return res.status(201).json({
       id: String(image._id),

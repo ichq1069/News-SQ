@@ -136,6 +136,10 @@
           <view class="quick-icon-wrap"><text class="cuIcon-pic quick-glyph"></text></view>
           <view class="quick-title">相册管理</view>
         </view>
+        <view wx:if="{{isReviewer}}" class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goParse">
+          <view class="quick-icon-wrap"><text class="cuIcon-link quick-glyph"></text></view>
+          <view class="quick-title">平台解析</view>
+        </view>
         <view wx:if="{{isReviewer}}" class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goAdmin">
           <view class="quick-icon-wrap"><text class="cuIcon-settings quick-glyph"></text></view>
           <view class="quick-title">管理后台</view>
@@ -143,6 +147,32 @@
         <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goMockup">
           <view class="quick-icon-wrap"><text class="cuIcon-magic quick-glyph"></text></view>
           <view class="quick-title">样机工坊</view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{isReviewer && brokenTotal > 0}}" class="block">
+      <view class="block-head">
+        <view class="block-title">失效图片</view>
+        <view class="block-more">{{brokenTotal}} 张待处理</view>
+      </view>
+      <view class="panel broken-panel">
+        <view class="broken-head">原图地址已过期，进入相册可重新拉取或删除</view>
+        <view
+          wx:for="{{brokenItems}}"
+          wx:key="binding_id"
+          class="broken-row"
+          hover-class="card-hover"
+          hover-stay-time="60"
+          data-binding="{{item.binding_id}}"
+          data-name="{{item.album_name}}"
+          bindtap="goBroken"
+        >
+          <view class="broken-copy">
+            <view class="broken-name">{{item.album_name}}</view>
+            <view class="broken-tip">{{item.count}} 张失效</view>
+          </view>
+          <view class="broken-go">去处理</view>
         </view>
       </view>
     </view>

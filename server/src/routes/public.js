@@ -439,7 +439,7 @@ router.post('/albums/:albumId/images', async (req, res) => {
     const mediaFilter = mediaType === 'all' ? {} : { mediaType }
     const cutoffFilter = buildAlbumCutoff(access.session)
     // aggregate 不做类型转换，album 需显式转 ObjectId，否则匹配不到
-    const query = { album: new mongoose.Types.ObjectId(albumId), ...mediaFilter, status: { $nin: ['pending', 'rejected'] }, ...cutoffFilter }
+    const query = { album: new mongoose.Types.ObjectId(albumId), ...mediaFilter, status: { $nin: ['pending', 'rejected'] }, broken: { $ne: true }, ...cutoffFilter }
     // capturedAt 缺失时回退 createdAt 排序，与需求的回退语义一致
     const sortSpec = { _sortTime: sortDir }
     const pipeline = [
@@ -475,14 +475,14 @@ router.post('/albums/:albumId/images', async (req, res) => {
     let stats = null
     if (pageMath === 1) {
       const [photos, videos] = await Promise.all([
-        Image.countDocuments({ album: albumId, mediaType: 'image', status: { $nin: ['pending', 'rejected'] }, ...cutoffFilter }),
-        Image.countDocuments({ album: albumId, mediaType: 'video', status: { $nin: ['pending', 'rejected'] }, ...cutoffFilter })
+        Image.countDocuments({ album: albumId, mediaType: 'image', status: { $nin: ['pending', 'rejected'] }, broken: { $ne: true }, ...cutoffFilter }),
+        Image.countDocuments({ album: albumId, mediaType: 'video', status: { $nin: ['pending', 'rejected'] }, broken: { $ne: true }, ...cutoffFilter })
       ])
       stats = { photos, videos, followers: album.followerCount || 0, viewCount: album.viewCount || 0 }
     }
     // 分享响应不暴露访问密码哈希与白名单成员
     if (access.session) {
-      const cover = await Image.findOne({ album: new mongoose.Types.ObjectId(albumId), mediaType: { $ne: 'video' }, status: { $nin: ['pending', 'rejected'] }, ...cutoffFilter }).sort({ createdAt: -1 }).select('thumb url').lean()
+      const cover = await Image.findOne({ album: new mongoose.Types.ObjectId(albumId), mediaType: { $ne: 'video' }, status: { $nin: ['pending', 'rejected'] }, broken: { $ne: true }, ...cutoffFilter }).sort({ createdAt: -1 }).select('thumb url').lean()
       album.coverFallback = cover ? { _id: cover._id, thumb: cover.thumb, url: cover.url } : null
       album.coverImage = null
     } else {
@@ -536,6 +536,7 @@ router.post('/albums/:albumId/daily-counts', async (req, res) => {
     const query = {
       album: new mongoose.Types.ObjectId(albumId),
       status: { $nin: ['pending', 'rejected'] },
+      broken: { $ne: true },
       ...mediaFilter,
       ...cutoffFilter
     }
@@ -558,6 +559,86 @@ router.post('/albums/:albumId/daily-counts', async (req, res) => {
     })
   } catch (error) {
     console.error('日历统计失败:', error.message)
+    res.status(500).json({ error: error.message })
+  }
+})
+
+// 标记原图失效：小程序预览加载失败时上报，失效图片从列表与统计中隐藏
+router.post('/albums/:albumId/images/:imageId/broken', async (req, res) => {
+  try {
+    const { albumId, imageId } = req.params
+    if (!mongoose.isValidObjectId(albumId) || !mongoose.isValidObjectId(imageId)) {
+      return res.status(400).json({ error: '参数格式错误' })
+    }
+    const authHeader = req.header('Authorization')
+    if (authHeader?.startsWith('Bearer ')) {
+      try {
+        const decoded = jwt.verify(authHeader.replace('Bearer ', ''), process.env.JWT_SECRET)
+        const user = await User.findById(decoded.userId)
+        if (user) req.user = user
+      } catch { /* 非法 token 按游客处理 */ }
+    }
+    const album = await Album.findById(albumId).select('_id permission user whitelist accessPassword').exec()
+    if (!album) {
+      return res.status(404).json({ error: '相册不存在或不是公开相册' })
+    }
+    const access = await authorizeAlbumAccess(album, req)
+    if (!access.ok) {
+      return res.status(access.status).json(access.payload)
+    }
+    const reason = String(req.body?.reason || 'preview').slice(0, 40)
+    const image = await Image.findOneAndUpdate(
+      { _id: imageId, album: albumId },
+      { $set: { broken: true, brokenAt: new Date(), brokenReason: reason } },
+      { new: true }
+    ).select('_id broken')
+    if (!image) {
+      return res.status(404).json({ error: '图片不存在' })
+    }
+    res.json({ ok: true, imageId: String(image._id) })
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
+// 失效图片列表：管理员在小程序里重新拉取或删除
+router.post('/albums/:albumId/broken-images', async (req, res) => {
+  try {
+    const { albumId } = req.params
+    if (!mongoose.isValidObjectId(albumId)) {
+      return res.status(400).json({ error: '相册 ID 格式错误' })
+    }
+    const authHeader = req.header('Authorization')
+    if (authHeader?.startsWith('Bearer ')) {
+      try {
+        const decoded = jwt.verify(authHeader.replace('Bearer ', ''), process.env.JWT_SECRET)
+        const user = await User.findById(decoded.userId)
+        if (user) req.user = user
+      } catch { /* 非法 token 按游客处理 */ }
+    }
+    const album = await Album.findById(albumId).select('_id permission user whitelist accessPassword').exec()
+    if (!album) {
+      return res.status(404).json({ error: '相册不存在或不是公开相册' })
+    }
+    const access = await authorizeAlbumAccess(album, req)
+    if (!access.ok) {
+      return res.status(access.status).json(access.payload)
+    }
+    const { page = 1, limit = 50 } = req.body || {}
+    const pageMath = Math.max(1, parseInt(page))
+    const limitMath = Math.min(100, Math.max(1, parseInt(limit)))
+    const base = { album: new mongoose.Types.ObjectId(albumId), broken: true }
+    const [rows, total] = await Promise.all([
+      Image.find(base)
+        .sort({ brokenAt: -1 })
+        .skip((pageMath - 1) * limitMath)
+        .limit(limitMath)
+        .select('name filename thumb url originUrl sourcePageUrl mediaType brokenAt brokenReason')
+        .lean(),
+      Image.countDocuments(base)
+    ])
+    res.json({ albumId: String(albumId), images: rows, total })
+  } catch (error) {
     res.status(500).json({ error: error.message })
   }
 })
@@ -597,7 +678,7 @@ router.post('/albums/:albumId/notes', async (req, res) => {
       return res.status(access.status).json(access.payload)
     }
     const cutoffFilter = buildAlbumCutoff(access.session)
-    const query = { album: new mongoose.Types.ObjectId(albumId), remarks: { $exists: true, $nin: ['', null] }, status: { $nin: ['pending', 'rejected'] }, ...cutoffFilter }
+    const query = { album: new mongoose.Types.ObjectId(albumId), remarks: { $exists: true, $nin: ['', null] }, status: { $nin: ['pending', 'rejected'] }, broken: { $ne: true }, ...cutoffFilter }
     const notes = await Image.aggregate([
       { $match: query },
       { $addFields: { _sortTime: { $ifNull: [`$${sortField}`, '$createdAt'] } } },

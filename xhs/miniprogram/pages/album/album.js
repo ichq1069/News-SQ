@@ -349,6 +349,10 @@ Page({
     calendarNextDisabled: true,
     calendarLoading: false,
     dayOptions: [],
+    brokenOpen: false,
+    brokenLoading: false,
+    brokenItems: [],
+    brokenTotal: 0,
     cover: '',
     images: [],
     videos: [],
@@ -403,6 +407,7 @@ Page({
     this._lt = String(query.lt || '')
     this._qid = Number(query.qid || 0) || 0
     this._browseReported = false
+    this._brokenReported = {}
     this.setData({
       bindingId,
       albumName,
@@ -417,6 +422,9 @@ Page({
         this.setData({ canManage: !!(result && result.is_reviewer) })
       })
       .catch(() => {})
+    if (String(query.broken || '') === '1') {
+      this._openBrokenOnReady = true
+    }
     const browserUrl = decodeURIComponent(query.browserUrl || '')
     const ready = this.load('photos', true)
     if (browserUrl) {
@@ -468,6 +476,10 @@ Page({
 
   onReady() {
     this.setupAutoLoad()
+    if (this._openBrokenOnReady) {
+      this._openBrokenOnReady = false
+      setTimeout(() => this.openBroken(), 300)
+    }
   },
 
   onUnload() {
@@ -1120,10 +1132,107 @@ Page({
   // 原图过期/无法访问时回退到缩略图，避免大图空白
   onPreviewImageError() {
     const item = (this.data.previewList || [])[this.data.previewIndex] || {}
+    this.reportBrokenImage(item)
     const fallback = item.thumb || ''
     if (fallback && fallback !== this.data.previewUrl) {
       this.setData({ previewUrl: fallback })
     }
+  },
+
+  // 原图与缩略图都打不开时上报失效，管理员可在「失效图片」里重新拉取或删除
+  reportBrokenImage(item) {
+    const imageId = String((item && (item.id || item.image_id)) || '')
+    if (!/^[0-9a-fA-F]{24}$/.test(imageId)) return
+    if (this._brokenReported[imageId]) return
+    this._brokenReported[imageId] = true
+    request(
+      `/albums/${this.data.bindingId}/images/${imageId}/broken?scene=${encodeURIComponent(this._scene || '')}&lt=${encodeURIComponent(this._lt || '')}&qid=${this._qid || 0}`,
+      { method: 'POST', data: { reason: 'preview' } }
+    ).catch(() => {
+      delete this._brokenReported[imageId]
+    })
+  },
+
+  openBroken() {
+    if (!this.data.canManage) return
+    this.setData({ brokenOpen: true })
+    this.loadBroken()
+  },
+
+  closeBroken() {
+    this.setData({ brokenOpen: false })
+  },
+
+  loadBroken() {
+    if (!this.data.bindingId) return
+    this.setData({ brokenLoading: true })
+    request(`/admin/bindings/${this.data.bindingId}/broken-images?limit=100`)
+      .then((data) => {
+        const items = (data && data.items) || []
+        this.setData({
+          brokenItems: items,
+          brokenTotal: Number((data && data.total) || 0),
+          brokenLoading: false
+        })
+        if (!items.length) {
+          wx.showToast({ title: '暂无失效图片', icon: 'none' })
+        }
+      })
+      .catch((error) => {
+        this.setData({ brokenLoading: false })
+        wx.showToast({ title: error.message || '读取失败', icon: 'none' })
+      })
+  },
+
+  // 重新拉取：回到来源链接解析，写回可访问的原图
+  refreshBroken(event) {
+    const imageId = String(event.currentTarget.dataset.id || '')
+    if (!imageId) return
+    wx.showLoading({ title: '重新拉取', mask: true })
+    request(`/admin/bindings/${this.data.bindingId}/images/${imageId}/refresh-source`, {
+      method: 'POST'
+    })
+      .then(() => {
+        wx.hideLoading()
+        wx.showToast({ title: '已恢复', icon: 'success' })
+        this.setData({
+          brokenItems: (this.data.brokenItems || []).filter((item) => String(item._id || item.id) !== imageId)
+        })
+        this.load(this.data.tab, true)
+        this.loadBroken()
+      })
+      .catch((error) => {
+        wx.hideLoading()
+        wx.showToast({ title: error.message || '重新拉取失败', icon: 'none' })
+      })
+  },
+
+  deleteBroken(event) {
+    const imageId = String(event.currentTarget.dataset.id || '')
+    if (!imageId) return
+    wx.showModal({
+      title: '删除失效图片',
+      content: '删除后不可恢复，确认删除这张失效图片？',
+      confirmText: '删除',
+      confirmColor: '#ff444f',
+      success: (res) => {
+        if (!res.confirm) return
+        wx.showLoading({ title: '删除中', mask: true })
+        request(`/admin/bindings/${this.data.bindingId}/images/${imageId}`, { method: 'DELETE' })
+          .then(() => {
+            wx.hideLoading()
+            this.setData({
+              brokenItems: (this.data.brokenItems || []).filter((item) => String(item._id || item.id) !== imageId)
+            })
+            this.load(this.data.tab, true)
+            this.loadBroken()
+          })
+          .catch((error) => {
+            wx.hideLoading()
+            wx.showToast({ title: error.message || '删除失败', icon: 'none' })
+          })
+      }
+    })
   },
 
   closePreview() {

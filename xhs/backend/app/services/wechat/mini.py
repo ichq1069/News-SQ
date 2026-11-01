@@ -3273,3 +3273,316 @@ def admin_sq_update_qrcode(
         "enabled": bool(row.enabled),
         "qrUrl": row.qr_url,
     }
+
+
+# ---- 失效图片处理 ----
+
+_BROKEN_REASONS = {"preview", "probe"}
+
+
+def mark_album_image_broken(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    image_id: str,
+    *,
+    scene: str = "",
+    link_token: str = "",
+    qrcode_id: int = 0,
+    reason: str = "preview",
+) -> dict[str, Any]:
+    """浏览端预览加载失败时上报原图失效，服务端随后从列表与统计中隐藏。"""
+    from backend.app.services.wechat import sources as stb_sources
+
+    binding = _binding(db, binding_id)
+    _require_group(db, binding, session)
+    _check_entry_scene(binding, scene)
+    _check_access_mode(
+        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+    )
+    subject = _session_subject(session)
+    unlock = _today_unlock(db, subject, binding.id)
+    if unlock is None:
+        raise WechatError(-1, "今日尚未解锁该相册")
+    target = str(image_id or "").strip()
+    if not _ALBUM_OBJECT_ID.match(target):
+        return {"ok": True, "image_id": target, "skipped": True}
+    access_token = _album_access_token(db, binding, unlock, subject)
+    kind = reason if reason in _BROKEN_REASONS else "preview"
+    stb_sources.mark_stb_image_broken(
+        binding.album_id, target, access_token=access_token, reason=kind
+    )
+    return {"ok": True, "image_id": target}
+
+
+def admin_album_broken_images(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    *,
+    page: int = 1,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """管理员查看相册内失效图片，用于重新拉取或删除。"""
+    from backend.app.services.wechat import sources as stb_sources
+
+    binding = _admin_binding(db, session, binding_id)
+    data = stb_sources.stb_broken_images(
+        binding.album_id, page=max(1, int(page or 1)), limit=min(100, max(1, int(limit or 50)))
+    )
+    base = stb_sources.stb_public_base()
+    items: list[dict[str, Any]] = []
+    for row in data.get("images") or []:
+        if not isinstance(row, dict):
+            continue
+        item = dict(row)
+        for key in ("url", "thumb"):
+            item[key] = _absolute_asset(stb_sources._stb_display_url(item.get(key), base)[0])
+        items.append(item)
+    return {
+        "binding_id": binding.id,
+        "album_id": binding.album_id,
+        "album_name": binding.album_name,
+        "total": int(data.get("total") or 0),
+        "items": items,
+    }
+
+
+def admin_broken_summary(db: Session, session: dict[str, Any]) -> dict[str, Any]:
+    """我的页面通知中心：汇总各相册失效图片数量。"""
+    from backend.app.services.wechat import sources as stb_sources
+
+    admin_guard(db, session)
+    rows = db.scalars(
+        select(WechatAlbumBinding).order_by(
+            WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id.desc()
+        )
+    ).all()
+    items: list[dict[str, Any]] = []
+    total = 0
+    for binding in rows[:100]:
+        try:
+            data = stb_sources.stb_broken_images(binding.album_id, page=1, limit=1)
+        except Exception:  # noqa: BLE001
+            continue
+        count = int(data.get("total") or 0)
+        if count <= 0:
+            continue
+        total += count
+        items.append(
+            {
+                "binding_id": binding.id,
+                "album_id": binding.album_id,
+                "album_name": binding.album_name,
+                "count": count,
+            }
+        )
+    return {"total": total, "items": items}
+
+
+def admin_refresh_broken_image(
+    db: Session, session: dict[str, Any], binding_id: int, image_id: str
+) -> dict[str, Any]:
+    """按来源链接重新解析，写回可访问的原图地址。"""
+    from fastapi import HTTPException
+
+    from backend.app.services.wechat import sources as stb_sources
+
+    binding = _admin_binding(db, session, binding_id)
+    target = str(image_id or "").strip()
+    if not _ALBUM_OBJECT_ID.match(target):
+        raise WechatError(-1, "该图片没有可重新拉取的来源")
+    try:
+        data = stb_sources.refresh_stb_image(binding.album_id, target)
+    except HTTPException as exc:
+        raise WechatError(-1, _stb_error_text(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise WechatError(-1, f"重新拉取失败: {exc}") from exc
+    return {"ok": True, "image_id": target, "url": data.get("url") or ""}
+
+
+def _stb_error_text(exc: Exception) -> str:
+    detail = getattr(exc, "detail", "")
+    if isinstance(detail, str) and detail:
+        return detail
+    return "STB 请求失败"
+
+
+# ---- 平台解析存入相册（仅管理员） ----
+
+_PARSE_UA = (
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+    "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+)
+_PARSE_IMAGE_MAX_BYTES = 25 * 1024 * 1024
+_PARSE_VIDEO_MAX_BYTES = 300 * 1024 * 1024
+_PARSE_MAX_LINKS = 5
+_PARSE_MAX_MEDIA = 60
+_PARSE_UPLOAD_EMAIL = "mini-parse@wo58.cn"
+
+_EXT_BY_TYPE = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+    "image/bmp": ".bmp",
+    "video/mp4": ".mp4",
+    "video/quicktime": ".mov",
+    "video/webm": ".webm",
+}
+
+
+def _parse_media_ext(url: str, content_type: str, fallback: str) -> str:
+    kind = (content_type or "").split(";", 1)[0].strip().lower()
+    if kind in _EXT_BY_TYPE:
+        return _EXT_BY_TYPE[kind]
+    suffix = os.path.splitext(urlparse(url).path)[1].lower()
+    if suffix and len(suffix) <= 5:
+        return suffix
+    return fallback
+
+
+def _download_media(url: str, referer: str, max_bytes: int) -> tuple[bytes, str]:
+    headers = {"User-Agent": _PARSE_UA}
+    if referer:
+        headers["Referer"] = referer
+    with httpx.stream(
+        "GET", url, headers=headers, follow_redirects=True, timeout=60
+    ) as resp:
+        resp.raise_for_status()
+        content_type = resp.headers.get("content-type") or ""
+        chunks: list[bytes] = []
+        total = 0
+        for chunk in resp.iter_bytes(65536):
+            total += len(chunk)
+            if total > max_bytes:
+                raise WechatError(-1, "素材体积超过限制，已跳过")
+            chunks.append(chunk)
+    content = b"".join(chunks)
+    if not content:
+        raise WechatError(-1, "素材内容为空")
+    return content, content_type
+
+
+def _parse_entries(data: dict[str, Any], link: str) -> list[dict[str, str]]:
+    entries: list[dict[str, str]] = []
+    video = str(data.get("videoUrl") or "").strip()
+    if video:
+        entries.append({"type": "video", "url": video})
+    for url in data.get("images") or []:
+        target = str(url or "").strip()
+        if target:
+            entries.append({"type": "image", "url": target})
+    return entries[:_PARSE_MAX_MEDIA]
+
+
+def admin_parse_preview(
+    db: Session, session: dict[str, Any], binding_id: int, *, text: str
+) -> dict[str, Any]:
+    """解析分享链接，返回平台、标题与可入库素材（不落库）。"""
+    from backend.app.api.quick_save import _extract_links
+    from backend.app.services.wechat import sources as stb_sources
+
+    binding = _admin_binding(db, session, binding_id)
+    links = _extract_links(text or "")[:_PARSE_MAX_LINKS]
+    if not links:
+        raise WechatError(-1, "没有识别到支持的分享链接")
+    notes: list[dict[str, Any]] = []
+    for link in links:
+        try:
+            data = stb_sources.resolve_share_link(link)
+        except Exception as exc:  # noqa: BLE001
+            raise WechatError(-1, _stb_error_text(exc)) from exc
+        entries = _parse_entries(data, link)
+        cover = _absolute_asset(str(data.get("coverUrl") or ""))
+        notes.append(
+            {
+                "url": link,
+                "platform": str(data.get("platform") or ""),
+                "title": str(data.get("title") or ""),
+                "author": str(data.get("author") or ""),
+                "cover": cover,
+                "media": entries,
+                "count": len(entries),
+            }
+        )
+    return {
+        "binding_id": binding.id,
+        "album_id": binding.album_id,
+        "album_name": binding.album_name,
+        "notes": notes,
+    }
+
+
+def admin_parse_store(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    *,
+    url: str,
+    indexes: Optional[list[int]] = None,
+) -> dict[str, Any]:
+    """解析链接并把选中的素材下载后上传到指定相册。"""
+    from backend.app.api import stb_admin
+    from backend.app.services.wechat import sources as stb_sources
+
+    binding = _admin_binding(db, session, binding_id)
+    link = str(url or "").strip()
+    if not link:
+        raise WechatError(-1, "缺少分享链接")
+    try:
+        data = stb_sources.resolve_share_link(link)
+    except Exception as exc:  # noqa: BLE001
+        raise WechatError(-1, _stb_error_text(exc)) from exc
+    entries = _parse_entries(data, link)
+    if not entries:
+        raise WechatError(-1, "链接未解析到可入库的素材")
+    wanted = {int(i) for i in (indexes or []) if isinstance(i, int) or str(i).isdigit()}
+    if wanted:
+        entries = [item for idx, item in enumerate(entries) if idx in wanted]
+    if not entries:
+        raise WechatError(-1, "请选择要入库的素材")
+    uploaded: list[dict[str, Any]] = []
+    failed = 0
+    for idx, entry in enumerate(entries):
+        max_bytes = (
+            _PARSE_VIDEO_MAX_BYTES if entry["type"] == "video" else _PARSE_IMAGE_MAX_BYTES
+        )
+        try:
+            content, content_type = _download_media(entry["url"], link, max_bytes)
+            ext = _parse_media_ext(
+                entry["url"], content_type, ".mp4" if entry["type"] == "video" else ".jpg"
+            )
+            filename = f"parse-{binding.id}-{idx}{ext}"
+            result = stb_admin.upload_album_image(
+                binding.album_id,
+                filename=filename,
+                content=content,
+                content_type=content_type,
+                email=_PARSE_UPLOAD_EMAIL,
+                client_ip="",
+                auto_approve=True,
+            )
+        except WechatError:
+            failed += 1
+            continue
+        except Exception:  # noqa: BLE001
+            failed += 1
+            continue
+        uploaded.append(
+            {
+                "type": entry["type"],
+                "id": str(result.get("id") or "") if isinstance(result, dict) else "",
+            }
+        )
+    if not uploaded:
+        raise WechatError(-1, "素材下载或上传失败，请稍后重试")
+    return {
+        "ok": True,
+        "binding_id": binding.id,
+        "album_id": binding.album_id,
+        "album_name": binding.album_name,
+        "uploaded": len(uploaded),
+        "failed": failed,
+        "items": uploaded,
+    }

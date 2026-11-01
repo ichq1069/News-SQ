@@ -5,6 +5,7 @@ import { User } from '../models/User.js'
 const isServicePath = (url = '') => {
   if (url.startsWith('/api/admin/')) return true
   if (/^\/api\/images\/albums\/[^/]+\/upload\/?(?:\?|$)/.test(url)) return true
+  if (url.startsWith('/api/parse/admin/')) return true
   return /^\/api\/auth\/albums\/[^/]+\/tourist-uploads\//.test(url)
 }
 

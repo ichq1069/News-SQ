@@ -32,6 +32,7 @@ import { LinkSchedule } from '../models/LinkSchedule.js'
 import { normalizeSlug } from '../utils/domain.js'
 import { attachCoverFallback } from '../utils/cover.js'
 import { appearDayKey, appearDayOffset, shanghaiDayKey, shanghaiDayStart } from '../utils/albumCutoff.js'
+import { getParseBase, parseShareUrl } from './parse.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 import { sendTestMail } from '../utils/mailer.js'
@@ -2872,5 +2873,89 @@ export const runImportTask = async (taskId) => {
     await task.save()
   }
 }
+
+const REFRESH_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+
+const canonicalMediaUrl = (value) => {
+  try {
+    const parsed = new URL(String(value || '').trim())
+    return `${parsed.hostname.toLowerCase()}${decodeURIComponent(parsed.pathname)}`
+  } catch {
+    return String(value || '').trim()
+  }
+}
+
+const mediaReachable = async (url, referer) => {
+  try {
+    const resp = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'User-Agent': REFRESH_UA,
+        Range: 'bytes=0-1023',
+        ...(referer ? { Referer: referer } : {})
+      },
+      signal: AbortSignal.timeout(15000)
+    })
+    if (!resp.ok) return false
+    const type = String(resp.headers.get('content-type') || '').toLowerCase()
+    return type.startsWith('image/') || type.startsWith('video/') || type === 'application/octet-stream'
+  } catch {
+    return false
+  }
+}
+
+// 失效图片重新拉取：回到来源链接解析，按原始外链匹配媒体并写回新地址
+router.post('/albums/:albumId/images/:imageId/refresh-source', auth, async (req, res) => {
+  try {
+    if (!req.isService && req.user?.role !== 'admin') {
+      return res.status(403).json({ error: '需要管理员权限' })
+    }
+    const { albumId, imageId } = req.params
+    if (!mongoose.isValidObjectId(albumId) || !mongoose.isValidObjectId(imageId)) {
+      return res.status(400).json({ error: '参数格式错误' })
+    }
+    const image = await Image.findOne({ _id: imageId, album: albumId })
+      .select('name filename url thumb originUrl sourcePageUrl mediaType platform')
+      .exec()
+    if (!image) return res.status(404).json({ error: '图片不存在' })
+    const sourceUrl = String(image.sourcePageUrl || image.originUrl || '').trim()
+    if (!/^https?:\/\//i.test(sourceUrl)) {
+      return res.status(400).json({ error: '该图片没有可用的来源链接，只能删除' })
+    }
+    const { config, base } = await getParseBase()
+    const hasRules = (config?.parse?.rules || []).some(r => r && r.enabled !== false)
+    if (!base && !hasRules) {
+      return res.status(501).json({ error: '解析服务未配置' })
+    }
+    const result = await parseShareUrl(sourceUrl, config, base)
+    const candidates = []
+    ;(result.images || []).forEach((url, index) => {
+      candidates.push({ url, origin: (result.origins || [])[index] || url })
+    })
+    if (result.videoUrl) candidates.push({ url: result.videoUrl, origin: result.videoUrl })
+    if (!candidates.length) {
+      return res.status(404).json({ error: '来源链接未解析到可用的图片或视频' })
+    }
+    const wanted = canonicalMediaUrl(image.originUrl || image.url)
+    const matched = candidates.find(item => canonicalMediaUrl(item.origin) === wanted || canonicalMediaUrl(item.url) === wanted)
+      || (candidates.length === 1 ? candidates[0] : null)
+    if (!matched) {
+      return res.status(404).json({ error: '来源链接已找不到这张图片' })
+    }
+    if (!(await mediaReachable(matched.url, sourceUrl))) {
+      return res.status(502).json({ error: '新地址仍无法访问，请稍后重试或删除' })
+    }
+    image.url = matched.url
+    image.thumb = matched.url
+    image.originUrl = matched.origin || matched.url
+    image.broken = false
+    image.brokenAt = null
+    image.brokenReason = null
+    await image.save()
+    res.json({ ok: true, imageId: String(image._id), url: matched.url, sourcePageUrl: sourceUrl })
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.message })
+  }
+})
 
 export default router 

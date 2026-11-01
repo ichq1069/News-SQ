@@ -15,6 +15,7 @@
     "pages/admin/admin",
     "pages/album/album",
     "pages/album-upcoming/album-upcoming",
+    "pages/album-parse/album-parse",
     "pages/search/search",
     "pages/about/about",
     "pages/unlock/unlock",

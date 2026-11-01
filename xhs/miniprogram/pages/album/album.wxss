@@ -1062,7 +1062,7 @@
 .fab-stack {
   position: fixed;
   right: 28rpx;
-  bottom: calc(48rpx + env(safe-area-inset-bottom));
+  bottom: calc(220rpx + env(safe-area-inset-bottom));
   z-index: 60;
   display: flex;
   flex-direction: column;
@@ -1880,4 +1880,104 @@
   font-size: 25rpx;
   color: #ffffff;
   background: linear-gradient(135deg, #6d5cf6 0%, #3b82f6 52%, #22d3ee 100%);
+}
+
+/* ---------- 失效图片 ---------- */
+
+.manage-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+}
+
+.manage-badge {
+  min-width: 30rpx;
+  height: 30rpx;
+  padding: 0 8rpx;
+  border-radius: 999rpx;
+  font-size: 20rpx;
+  line-height: 30rpx;
+  text-align: center;
+  color: #ffffff;
+  background: #ff444f;
+}
+
+.broken-sheet {
+  background: var(--surface);
+}
+
+.broken-tip {
+  padding: 12rpx 0 20rpx;
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.broken-list {
+  max-height: 60vh;
+}
+
+.broken-item {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid var(--line, rgba(0, 0, 0, 0.06));
+}
+
+.broken-thumb {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 14rpx;
+  background: var(--surface-2);
+  flex: 0 0 auto;
+}
+
+.broken-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.broken-name {
+  font-size: 26rpx;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.broken-sub {
+  font-size: 22rpx;
+  color: var(--muted);
+}
+
+.broken-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+  flex: 0 0 auto;
+}
+
+.broken-btn {
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  text-align: center;
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.broken-btn.danger {
+  color: #ff444f;
+  background: rgba(255, 68, 79, 0.1);
+}
+
+.broken-empty {
+  padding: 60rpx 0;
+  text-align: center;
+  font-size: 24rpx;
+  color: var(--muted);
 }

@@ -77,12 +77,16 @@ def upload_album_image(
     content_type: str,
     email: str,
     client_ip: str = "",
+    auto_approve: bool = False,
 ) -> Any:
     headers = {"X-STB-Service-Token": _service_token()}
+    fields = {"albumId": album_id, "email": email, "ip": client_ip}
+    if auto_approve:
+        fields["autoApprove"] = "1"
     try:
         response = requests.post(
             f"{_base_url()}/api/images/albums/{album_id}/upload",
-            data={"albumId": album_id, "email": email, "ip": client_ip},
+            data=fields,
             files={"image": (filename, content, content_type or "application/octet-stream")},
             headers=headers,
             timeout=120,

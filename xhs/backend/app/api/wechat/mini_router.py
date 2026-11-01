@@ -131,6 +131,19 @@ class AlbumImageBase64Payload(BaseModel):
     qq: str = Field(default="", max_length=64)
 
 
+class BrokenImagePayload(BaseModel):
+    reason: str = Field(default="preview", max_length=16)
+
+
+class ParsePreviewPayload(BaseModel):
+    text: str = Field(min_length=1, max_length=8000)
+
+
+class ParseStorePayload(BaseModel):
+    url: str = Field(min_length=8, max_length=2048)
+    indexes: list[int] = Field(default_factory=list)
+
+
 class ReviewCallbackPayload(BaseModel):
     album_id: str = Field(default="", max_length=64)
     image_id: str = Field(default="", max_length=64)
@@ -1408,3 +1421,105 @@ def delete_ad(
     if row is None:
         raise HTTPException(status_code=404, detail="广告位不存在")
     return mini_ads.disable_ad(db, row)
+
+
+@router.post("/albums/{binding_id}/images/{image_id}/broken")
+def mark_album_image_broken(
+    binding_id: int,
+    image_id: str,
+    payload: BrokenImagePayload,
+    scene: str = Query(default="", max_length=32),
+    lt: str = Query(default="", max_length=64),
+    qid: int = Query(default=0, ge=0),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.mark_album_image_broken(
+            db,
+            session,
+            binding_id,
+            image_id,
+            scene=scene,
+            link_token=lt,
+            qrcode_id=qid,
+            reason=payload.reason,
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/admin/broken-images")
+def admin_broken_summary(
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_broken_summary(db, session)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/admin/bindings/{binding_id}/broken-images")
+def admin_album_broken_images(
+    binding_id: int,
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=50, ge=1, le=100),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_album_broken_images(
+            db, session, binding_id, page=page, limit=limit
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/admin/bindings/{binding_id}/images/{image_id}/refresh-source")
+def admin_refresh_broken_image(
+    binding_id: int,
+    image_id: str,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_refresh_broken_image(db, session, binding_id, image_id)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/admin/bindings/{binding_id}/parse/preview")
+def admin_parse_preview(
+    binding_id: int,
+    payload: ParsePreviewPayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_parse_preview(
+            db, session, binding_id, text=payload.text
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/admin/bindings/{binding_id}/parse/store")
+def admin_parse_store(
+    binding_id: int,
+    payload: ParseStorePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_parse_store(
+            db, session, binding_id, url=payload.url, indexes=payload.indexes
+        )
+    except WechatError as exc:
+        raise _fail(exc)

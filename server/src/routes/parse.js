@@ -73,7 +73,7 @@ const normalizeResult = (data, shareUrl) => {
   }
 }
 
-const getParseBase = async () => {
+export const getParseBase = async () => {
   const config = await Config.findOne()
   const base = config?.parse?.baseUrl || process.env.PARSE_BASE_URL || ''
   return { config, base: String(base).replace(/\/+$/, '') }
@@ -299,7 +299,7 @@ const xhsBareUrl = (url) => {
   }
 }
 
-const parseShareUrl = async (rawInput, config, base) => {
+export const parseShareUrl = async (rawInput, config, base) => {
   const shareUrl = extractShareUrl(rawInput)
   if (!shareUrl || !/^https?:\/\//i.test(shareUrl)) {
     const err = new Error('请粘贴 http(s) 分享链接')
@@ -355,6 +355,33 @@ router.post('/', auth, checkDailyLimit, async (req, res) => {
     const result = await parseShareUrl(req.body?.url, config, base)
     const { origins, coverOrigin, ...publicResult } = result
     res.json(publicResult)
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.message })
+  }
+})
+
+// 服务端解析入口：小程序管理员解析链接后存入相册，以及失效图片重新拉取
+router.post('/admin/resolve', auth, async (req, res) => {
+  try {
+    if (req.user?.role !== 'admin') {
+      return res.status(403).json({ error: '需要管理员权限' })
+    }
+    const { config, base } = await getParseBase()
+    const hasRules = (config?.parse?.rules || []).some(r => r && r.enabled !== false)
+    if (!base && !hasRules) {
+      return res.status(501).json({ error: '解析服务未配置' })
+    }
+    const result = await parseShareUrl(req.body?.url, config, base)
+    res.json({
+      platform: result.platform,
+      title: result.title,
+      author: result.author,
+      coverUrl: result.coverUrl,
+      coverOrigin: result.coverOrigin,
+      videoUrl: result.videoUrl,
+      images: result.images,
+      origins: result.origins
+    })
   } catch (error) {
     res.status(error.status || 500).json({ error: error.message })
   }

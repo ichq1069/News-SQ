@@ -82,6 +82,7 @@
         <view class="manage-head">
           <text class="manage-hint">点选图片，可多选后一起删除</text>
           <view class="manage-actions">
+            <view class="manage-all" bindtap="openBroken" hover-class="nav-hover">失效图片<text wx:if="{{brokenTotal}}" class="manage-badge">{{brokenTotal}}</text></view>
             <view class="manage-all" bindtap="openUpcoming" hover-class="nav-hover">未来内容</view>
             <view class="manage-all" bindtap="toggleSelectAll" hover-class="nav-hover">{{allSelected ? '取消全选' : '全选'}}</view>
           </view>
@@ -441,7 +442,7 @@
     </view>
   </view>
 
-  <view wx:if="{{tab !== 'notes' && !filterOpen && !calendarOpen && !previewOpen && !manageMode}}" class="fab-stack">
+  <view wx:if="{{tab !== 'notes' && !filterOpen && !calendarOpen && !previewOpen && !brokenOpen && !manageMode}}" class="fab-stack">
     <view class="fab" bindtap="backToTop" hover-class="nav-hover">
       <view class="fab-arrow"></view>
     </view>
@@ -504,6 +505,33 @@
           hover-class="nav-hover"
         >{{item.label}} · {{item.count}}</view>
       </view>
+      <view class="cal-safe"></view>
+    </view>
+  </view>
+
+  <view wx:if="{{brokenOpen}}" class="cal-root">
+    <view class="cal-mask" bindtap="closeBroken"></view>
+    <view class="cal-sheet broken-sheet">
+      <view class="cal-sheet-head">
+        <text class="cal-sheet-title">失效图片</text>
+        <view class="cal-sheet-close" bindtap="closeBroken" hover-class="nav-hover">×</view>
+      </view>
+      <view class="broken-tip">原图地址已过期或打不开。可以回到来源链接重新拉取，或直接删除。</view>
+      <scroll-view scroll-y class="broken-list">
+        <view wx:if="{{brokenLoading}}" class="cal-loading">加载中…</view>
+        <view wx:elif="{{brokenItems.length === 0}}" class="broken-empty">暂无失效图片</view>
+        <view wx:for="{{brokenItems}}" wx:key="_id" class="broken-item">
+          <image class="broken-thumb" src="{{item.thumb || item.url}}" mode="aspectFill" />
+          <view class="broken-meta">
+            <text class="broken-name">{{item.name || item.filename || '未命名'}}</text>
+            <text class="broken-sub">{{item.mediaType === 'video' ? '视频' : '图片'}}</text>
+          </view>
+          <view class="broken-actions">
+            <view class="broken-btn" data-id="{{item._id}}" bindtap="refreshBroken" hover-class="nav-hover">重新拉取</view>
+            <view class="broken-btn danger" data-id="{{item._id}}" bindtap="deleteBroken" hover-class="nav-hover">删除</view>
+          </view>
+        </view>
+      </scroll-view>
       <view class="cal-safe"></view>
     </view>
   </view>

@@ -220,6 +220,20 @@ const imageSchema = new mongoose.Schema({
   publishAt: {
     type: Date,
     default: null
+  },
+  // 原图地址失效（404/过期）标记：为 true 时列表与统计不再展示，等待重新拉取或删除
+  broken: {
+    type: Boolean,
+    default: false
+  },
+  brokenAt: {
+    type: Date,
+    default: null
+  },
+  // 失效原因：preview=客户端预览加载失败，probe=服务端探测失败
+  brokenReason: {
+    type: String,
+    default: null
   }
 }, { timestamps: true })
 
@@ -235,6 +249,7 @@ imageSchema.index({ isPublic: 1, date: -1 })
 imageSchema.index({ tags: 1 })
 imageSchema.index({ status: 1, album: 1 })
 imageSchema.index({ uploaderEmail: 1, user: 1 })
+imageSchema.index({ album: 1, broken: 1 })
 
 // 图片增删改时刷新所属相册 updatedAt（圈子「最近更新时间」）
 const touchAlbum = (albumId) => {

@@ -5,12 +5,29 @@
 
 .hero {
   padding: 56rpx 40rpx 104rpx;
-  background: linear-gradient(160deg, #2c3e50 0%, #34495e 100%);
+  background: linear-gradient(160deg, var(--surface) 0%, var(--surface-2) 100%);
   border-radius: 0 0 64rpx 64rpx;
 }
 
 .theme-dark .hero {
-  background: linear-gradient(160deg, #1a1a2e 0%, #16213e 100%);
+  background: linear-gradient(160deg, var(--surface) 0%, var(--surface-2) 100%);
+}
+
+/* 浅底卡片上的文字统一用主题深色，避免与背景同色 */
+.mine-page .hero .nickname-text,
+.mine-page .hero .nickname-input {
+  color: var(--ink);
+}
+
+.nickname-text.is-empty,
+.mine-page .hero .nickname-placeholder {
+  color: var(--muted);
+}
+
+.mine-page .hero .hero-sub,
+.mine-page .hero .hero-uid,
+.mine-page .hero .hero-dot {
+  color: var(--muted);
 }
 
 .hero-inner {
@@ -81,20 +98,16 @@
   font-size: 40rpx;
   font-weight: 700;
   line-height: 56rpx;
-  color: #ffffff;
+  color: var(--ink);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.nickname-text.is-empty {
-  color: rgba(255, 255, 255, 0.6);
-}
-
 .nickname-input-edit {
   padding: 0 16rpx;
   border-radius: 12rpx;
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--surface-2);
 }
 
 .profile-edit-row {
@@ -107,26 +120,27 @@
 .profile-edit-btn {
   padding: 6rpx 18rpx;
   border-radius: 999rpx;
-  border: 1px solid rgba(255, 255, 255, 0.4);
+  border: 1rpx solid var(--line);
   font-size: 22rpx;
-  color: rgba(255, 255, 255, 0.9);
+  color: var(--primary);
+  background: var(--surface);
 }
 
 .profile-edit-cancel {
   padding: 6rpx 20rpx;
   border-radius: 999rpx;
-  border: 1px solid rgba(255, 255, 255, 0.32);
+  border: 1rpx solid var(--line);
   font-size: 22rpx;
-  color: rgba(255, 255, 255, 0.8);
+  color: var(--muted);
 }
 
 .profile-edit-save {
   padding: 6rpx 24rpx;
   border-radius: 999rpx;
-  background: #ffffff;
+  background: var(--primary);
   font-size: 22rpx;
   font-weight: 600;
-  color: var(--primary, #3a6ff7);
+  color: #ffffff;
 }
 
 .profile-edit-save.is-saving {
@@ -144,11 +158,11 @@
   font-size: 40rpx;
   font-weight: 700;
   line-height: 56rpx;
-  color: #ffffff;
+  color: var(--ink);
 }
 
 .nickname-placeholder {
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--muted);
   font-weight: 500;
 }
 
@@ -1202,4 +1216,58 @@
 .mine-page.theme-dark .quick-grid,
 .mine-page.theme-dark .panel {
   background: #17233a !important;
+}
+
+/* ---------- 失效图片通知 ---------- */
+
+.broken-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.broken-head {
+  padding: 4rpx 0 12rpx;
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.broken-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 18rpx 0;
+  border-top: 1rpx solid var(--line, rgba(0, 0, 0, 0.06));
+}
+
+.broken-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.broken-name {
+  font-size: 27rpx;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.broken-tip {
+  font-size: 22rpx;
+  color: #ff444f;
+}
+
+.broken-go {
+  flex: 0 0 auto;
+  padding: 10rpx 22rpx;
+  border-radius: 999rpx;
+  font-size: 23rpx;
+  color: var(--primary);
+  background: var(--primary-soft);
 }
