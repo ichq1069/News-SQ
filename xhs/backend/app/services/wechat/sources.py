@@ -144,6 +144,7 @@ def list_stb_images(
     access_token: str = "",
     sort: str = "desc",
     sort_field: str = "capturedAt",
+    day: str = "",
 ) -> dict[str, Any]:
     return list_stb_media(
         album_id=album_id,
@@ -153,6 +154,7 @@ def list_stb_images(
         access_token=access_token,
         sort=sort,
         sort_field=sort_field,
+        day=day,
     )
 
 
@@ -178,6 +180,32 @@ def stb_public_album(
             "POST",
             f"/api/public/albums/{album_id}/{path}",
             json=body,
+            headers=headers,
+            service_token=not bool(access_token),
+        )
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def stb_daily_counts(
+    album_id: str,
+    *,
+    access_token: str = "",
+    sort_field: str = "capturedAt",
+    media_type: str = "all",
+) -> dict[str, Any]:
+    """按自然日统计相册可见内容数量，用于日期视图的日历。"""
+    from backend.app.api.stb_admin import _call
+
+    if not album_id:
+        return {}
+    headers = {"X-Album-Access-Token": access_token} if access_token else None
+    try:
+        data = _call(
+            "POST",
+            f"/api/public/albums/{album_id}/daily-counts",
+            json={"sortField": sort_field, "mediaType": media_type},
             headers=headers,
             service_token=not bool(access_token),
         )
@@ -340,6 +368,7 @@ def list_stb_media(
     access_token: str = "",
     sort: str = "desc",
     sort_field: str = "capturedAt",
+    day: str = "",
 ) -> dict[str, Any]:
     from backend.app.api.stb_admin import _call
 
@@ -355,7 +384,7 @@ def list_stb_media(
             page=page,
             page_size=page_size,
             access_token=access_token,
-            extra={"mediaType": kind, "sort": sort, "sortField": sort_field},
+            extra={"mediaType": kind, "sort": sort, "sortField": sort_field, **({"day": day} if day else {})},
         )
         images = data.get("images") or []
     else:
@@ -368,6 +397,8 @@ def list_stb_media(
         }
         if album_id:
             body["albumId"] = album_id
+        if day:
+            body["day"] = day
         try:
             data = _call("POST", "/api/admin/images", json=body)
         except Exception:

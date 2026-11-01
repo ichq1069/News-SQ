@@ -60,6 +60,65 @@ const stampText = (stamp) => {
   return `${beijing.getFullYear()}-${pad2(beijing.getMonth() + 1)}-${pad2(beijing.getDate())} ${pad2(beijing.getHours())}:${pad2(beijing.getMinutes())}`
 }
 
+const WEEK_TITLES = ['日', '一', '二', '三', '四', '五', '六']
+
+// 日历单元格数量文案：超过千张时缩写，避免单元格溢出
+const countText = (count) => {
+  const value = Number(count) || 0
+  if (!value) return ''
+  return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value)
+}
+
+// 生成某个月的日历网格（周日起始），空格用于对齐当月 1 号
+const buildCalendarCells = (monthKey, countMap, selectedDay) => {
+  const parts = String(monthKey || '').split('-')
+  const year = Number(parts[0])
+  const month = Number(parts[1])
+  if (!year || !month) return []
+  const lead = new Date(Date.UTC(year, month - 1, 1)).getUTCDay()
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  const counts = countMap || {}
+  const cells = []
+  for (let i = 0; i < lead; i += 1) {
+    cells.push({ key: `lead-${i}`, day: '', label: '', count: 0, countText: '' })
+  }
+  for (let d = 1; d <= daysInMonth; d += 1) {
+    const key = `${year}-${pad2(month)}-${pad2(d)}`
+    const count = Number(counts[key] || 0)
+    cells.push({
+      key,
+      day: key,
+      label: String(d),
+      count,
+      countText: countText(count),
+      on: key === selectedDay
+    })
+  }
+  return cells
+}
+
+const monthLabelOf = (monthKey) => {
+  const parts = String(monthKey || '').split('-')
+  return `${parts[0]}年${Number(parts[1])}月`
+}
+
+const shiftMonthKey = (monthKey, delta) => {
+  const parts = String(monthKey || '').split('-')
+  const date = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1 + delta, 1))
+  return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}`
+}
+
+// 当前北京时间的月份键，用于限制日历不能翻到未来
+const currentMonthKey = () => {
+  const now = new Date(Date.now() + 8 * 3600 * 1000)
+  return `${now.getUTCFullYear()}-${pad2(now.getUTCMonth() + 1)}`
+}
+
+const dayKeyOfToday = () => {
+  const now = new Date(Date.now() + 8 * 3600 * 1000)
+  return `${now.getUTCFullYear()}-${pad2(now.getUTCMonth() + 1)}-${pad2(now.getUTCDate())}`
+}
+
 const WEEK_LABELS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
 
 const lockClock = () => {
@@ -240,6 +299,15 @@ Page({
     filterOpen: false,
     modeOptions: MODE_OPTIONS,
     sortOptions: SORT_OPTIONS,
+    filterDay: '',
+    filterDayLabel: '',
+    calendarMonth: '',
+    calendarLabel: '',
+    calendarCells: [],
+    calendarWeekTitles: WEEK_TITLES,
+    calendarNextDisabled: true,
+    calendarLoading: false,
+    dayOptions: [],
     cover: '',
     images: [],
     videos: [],
@@ -403,18 +471,21 @@ Page({
     })
   },
 
+  // 按日分组：同一天只保留一个分组，避免混合来源（STB / 本地直传）产生重复的日期块
   buildGroups(list) {
     const field = this.data.sortField
     const groups = []
-    let current = null
-    list.forEach((item, index) => {
+    const index = {}
+    list.forEach((item, i) => {
       const raw = field === 'createdAt' ? item.created_at : (item.captured_at || item.created_at)
       const key = dayKey(raw)
-      if (!current || current.key !== key) {
-        current = { key, label: dayLabel(raw), items: [] }
-        groups.push(current)
+      let group = index[key]
+      if (!group) {
+        group = { key, label: dayLabel(raw), items: [] }
+        index[key] = group
+        groups.push(group)
       }
-      current.items.push(Object.assign({}, item, { index }))
+      group.items.push(Object.assign({}, item, { index: i }))
     })
     return groups
   },
@@ -446,10 +517,95 @@ Page({
 
   openFilter() {
     this.setData({ filterOpen: true })
+    const month = this.data.filterDay
+      ? this.data.filterDay.slice(0, 7)
+      : (this.data.calendarMonth || currentMonthKey())
+    this.loadCalendar(month)
   },
 
   closeFilter() {
     this.setData({ filterOpen: false })
+  },
+
+  // 读取某个月的每日数量并生成日历网格
+  loadCalendar(month) {
+    const monthKey = month || currentMonthKey()
+    const today = currentMonthKey()
+    this.setData({
+      calendarMonth: monthKey,
+      calendarLabel: monthLabelOf(monthKey),
+      calendarNextDisabled: monthKey >= today,
+      calendarLoading: true
+    })
+    request(`/albums/${this.data.bindingId}/daily-counts`, {
+      data: { month: monthKey, sort_field: this.data.sortField }
+    })
+      .then((data) => {
+        if (this.data.calendarMonth !== monthKey) return
+        const countMap = {}
+        const days = (data && data.days) || []
+        days.forEach((row) => {
+          if (row && row.day) countMap[row.day] = Number(row.count) || 0
+        })
+        const options = days
+          .filter((row) => row && row.day && row.count)
+          .slice(0, 8)
+          .map((row) => ({ day: row.day, label: dayLabel(`${row.day}T12:00:00+08:00`), count: row.count }))
+        this.setData({
+          calendarCells: buildCalendarCells(monthKey, countMap, this.data.filterDay),
+          dayOptions: options,
+          calendarLoading: false
+        })
+      })
+      .catch(() => {
+        if (this.data.calendarMonth === monthKey) {
+          this.setData({
+            calendarCells: buildCalendarCells(monthKey, {}, this.data.filterDay),
+            dayOptions: [],
+            calendarLoading: false
+          })
+        }
+      })
+  },
+
+  shiftCalendarMonth(event) {
+    const delta = Number(event.currentTarget.dataset.delta || 0)
+    if (!delta) return
+    const next = shiftMonthKey(this.data.calendarMonth || currentMonthKey(), delta)
+    if (next > currentMonthKey()) return
+    this.loadCalendar(next)
+  },
+
+  chooseDay(event) {
+    const day = String(event.currentTarget.dataset.day || '')
+    if (!day) return
+    this.pickDay(day)
+  },
+
+  clearDayFilter() {
+    this.pickDay('')
+  },
+
+  pickDay(day) {
+    const label = day ? dayLabel(`${day}T12:00:00+08:00`) : ''
+    if (day === this.data.filterDay) {
+      this.setData({ filterOpen: false })
+      return
+    }
+    const cells = this.data.calendarCells.map((cell) => Object.assign({}, cell, { on: cell.day === day }))
+    this.setData({
+      filterDay: day,
+      filterDayLabel: label,
+      calendarCells: cells,
+      filterOpen: false,
+      hasMore: true
+    })
+    const tab = this.data.tab
+    if (tab === 'photos' || tab === 'videos') {
+      this._page[LIST_KEY[tab]] = 0
+      this._more[LIST_KEY[tab]] = true
+      this.load(tab, true)
+    }
   },
 
   chooseSort(event) {
@@ -555,6 +711,7 @@ Page({
     } else {
       params.sort = this.data.sortDir
       params.sort_field = this.data.sortField
+      if (this.data.filterDay) params.day = this.data.filterDay
     }
     return params
   },
@@ -586,7 +743,7 @@ Page({
     // 刷新/切排序后已有分页缓存可能过期，先丢掉再按需重新预取
     if (reset) prefetch.clearAlbumPages()
     let prefetched = null
-    if (tab === 'photos' && reset && defaultSort) {
+    if (tab === 'photos' && reset && defaultSort && !this.data.filterDay) {
       prefetched = prefetch.takeAlbumFirstPage(this.data.bindingId, this._scene, extra)
     } else if (!reset) {
       prefetched = prefetch.takeAlbumPage(this.data.bindingId, this._scene, extra, params)
@@ -662,7 +819,7 @@ Page({
         })
       }
       if (this.data.mode === 'date') {
-        this.appendGroupsPatch(patch, items, start)
+        this.appendGroupsPatch(patch, items, start, reset)
       } else if (this.data.mode === 'waterfall') {
         this.appendColumnsPatch(patch, items, start, reset)
       }
@@ -698,38 +855,51 @@ Page({
   },
 
   // 按日分组增量追加：只追加到最后一个分组，跨天才新建分组
-  appendGroupsPatch(patch, items, startIndex) {
+  appendGroupsPatch(patch, items, startIndex, reset) {
     const field = this.data.sortField
+    // 重新加载时整份重建，避免把新一页追加到上一次的旧分组里
+    if (reset) {
+      const groups = []
+      const index = {}
+      items.forEach((item, i) => {
+        const raw = field === 'createdAt' ? item.created_at : (item.captured_at || item.created_at)
+        const key = dayKey(raw)
+        let group = index[key]
+        if (!group) {
+          group = { key, label: dayLabel(raw), items: [] }
+          index[key] = group
+          groups.push(group)
+        }
+        group.items.push(Object.assign({}, item, { index: i }))
+      })
+      patch.viewGroups = groups
+      return
+    }
     const base = (this.data.viewGroups || []).map((group) => ({
       key: group.key,
       label: group.label,
       items: group.items.slice()
     }))
-    let current = base.length ? base[base.length - 1] : null
-    let newGroup = null
-    items.forEach((item, index) => {
-      const raw = field === 'createdAt' ? item.created_at : (item.captured_at || item.created_at)
-      const dayKeyValue = dayKey(raw)
-      const entry = Object.assign({}, item, { index: startIndex + index })
-      if (!current || current.key !== dayKeyValue) {
-        current = { key: dayKeyValue, label: dayLabel(raw), items: [] }
-        base.push(current)
-        newGroup = current
-      }
-      current.items.push(entry)
-      if (current !== newGroup) {
-        patch[`viewGroups[${base.length - 1}].items[${current.items.length - 1}]`] = entry
-      }
+    const index = {}
+    base.forEach((group, i) => {
+      index[group.key] = i
     })
-    if (newGroup) {
-      // 新建的分组整组下发，避免先写空数组再逐条填造成顺序问题
-      let pos = base.length - 1
-      while (pos >= 0 && base[pos] !== newGroup) pos -= 1
-      if (pos >= 0) patch[`viewGroups[${pos}]`] = newGroup
-    }
+    items.forEach((item, i) => {
+      const raw = field === 'createdAt' ? item.created_at : (item.captured_at || item.created_at)
+      const key = dayKey(raw)
+      const entry = Object.assign({}, item, { index: startIndex + i })
+      let pos = index[key]
+      if (pos === undefined) {
+        pos = base.length
+        base.push({ key, label: dayLabel(raw), items: [] })
+        index[key] = pos
+        patch[`viewGroups[${pos}]`] = base[pos]
+        return
+      }
+      base[pos].items.push(entry)
+      patch[`viewGroups[${pos}].items[${base[pos].items.length - 1}]`] = entry
+    })
   },
-
-  // 瀑布流增量追加：只把新图按最矮列继续往后接
   appendColumnsPatch(patch, items, startIndex, reset) {
     if (reset || !this._colState) {
       const base = reset

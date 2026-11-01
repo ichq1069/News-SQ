@@ -67,6 +67,10 @@
 
     <view wx:if="{{tab !== 'notes'}}" class="view-bar">
       <view class="view-count">{{activeList.length}} 项</view>
+      <view wx:if="{{filterDay}}" class="day-chip" hover-class="nav-hover">
+        <text class="day-chip-text">{{filterDayLabel}}</text>
+        <view class="day-chip-close" catchtap="clearDayFilter">×</view>
+      </view>
       <view class="filter-entry" bindtap="openFilter" hover-class="nav-hover">
         <view class="filter-icon"></view>
         <text>筛选</text>
@@ -421,6 +425,53 @@
             >
               <text>{{item.label}}</text>
               <view wx:if="{{sortField === item.field && sortDir === item.dir}}" class="fd-opt-check"></view>
+            </view>
+          </view>
+        </view>
+        <view class="fd-section">
+          <view class="fd-day-head">
+            <text class="fd-label">日期</text>
+            <text wx:if="{{filterDay}}" class="fd-day-clear" bindtap="clearDayFilter">显示全部</text>
+          </view>
+          <view class="fd-day">
+            <scroll-view scroll-y class="fd-day-list" enhanced show-scrollbar="{{false}}">
+              <view class="fd-day-item {{filterDay === '' ? 'on' : ''}}" data-day="" bindtap="chooseDay" hover-class="nav-hover">
+                <text class="fd-day-name">全部日期</text>
+              </view>
+              <view
+                wx:for="{{dayOptions}}"
+                wx:key="day"
+                class="fd-day-item {{filterDay === item.day ? 'on' : ''}}"
+                data-day="{{item.day}}"
+                bindtap="chooseDay"
+                hover-class="nav-hover"
+              >
+                <text class="fd-day-name">{{item.label}}</text>
+                <text class="fd-day-count">{{item.count}}</text>
+              </view>
+            </scroll-view>
+            <view class="cal">
+              <view class="cal-head">
+                <view class="cal-nav" data-delta="-1" bindtap="shiftCalendarMonth" hover-class="nav-hover">‹</view>
+                <text class="cal-title">{{calendarLabel}}</text>
+                <view class="cal-nav {{calendarNextDisabled ? 'off' : ''}}" data-delta="1" bindtap="shiftCalendarMonth" hover-class="nav-hover">›</view>
+              </view>
+              <view class="cal-week">
+                <text wx:for="{{calendarWeekTitles}}" wx:key="*this" class="cal-week-cell">{{item}}</text>
+              </view>
+              <view class="cal-grid">
+                <view
+                  wx:for="{{calendarCells}}"
+                  wx:key="key"
+                  class="cal-cell {{item.day ? '' : 'empty'}} {{item.count ? 'has' : ''}} {{item.on ? 'on' : ''}}"
+                  data-day="{{item.day}}"
+                  bindtap="chooseDay"
+                >
+                  <text class="cal-num">{{item.label}}</text>
+                  <text wx:if="{{item.countText}}" class="cal-count">{{item.countText}}</text>
+                </view>
+              </view>
+              <view wx:if="{{calendarLoading}}" class="cal-loading">加载中…</view>
             </view>
           </view>
         </view>

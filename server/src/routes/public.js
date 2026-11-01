@@ -405,7 +405,11 @@ router.post('/albums/:albumId/images', async (req, res) => {
         if (user) req.user = user
       } catch { /* 非法 token 按游客处理 */ }
     }
-    const { page = 1, limit = 20, sort, mediaType = 'all', sortField = 'capturedAt' } = req.body
+    const { page = 1, limit = 20, sort, mediaType = 'all', sortField = 'capturedAt', day = '' } = req.body
+    const dayKey = typeof day === 'string' ? day.trim() : ''
+    if (dayKey && !/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) {
+      return res.status(400).json({ error: 'day 参数错误' })
+    }
     const pageMath = Math.max(1, parseInt(page))
     const limitMath = Math.max(1, parseInt(limit))
     if (!['all', 'image', 'video'].includes(mediaType)) {
@@ -438,9 +442,18 @@ router.post('/albums/:albumId/images', async (req, res) => {
     const query = { album: new mongoose.Types.ObjectId(albumId), ...mediaFilter, status: { $nin: ['pending', 'rejected'] }, ...cutoffFilter }
     // capturedAt 缺失时回退 createdAt 排序，与需求的回退语义一致
     const sortSpec = { _sortTime: sortDir }
-    const images = await Image.aggregate([
+    const pipeline = [
       { $match: query },
-      { $addFields: { _sortTime: { $ifNull: [`$${sortField}`, '$createdAt'] } } },
+      { $addFields: { _sortTime: { $ifNull: [`$${sortField}`, '$createdAt'] } } }
+    ]
+    // 日期筛选：按所选排序口径的自然日（北京时间）过滤
+    if (dayKey) {
+      const from = new Date(`${dayKey}T00:00:00+08:00`)
+      const to = new Date(from.getTime() + 24 * 3600 * 1000)
+      pipeline.push({ $match: { _sortTime: { $gte: from, $lt: to } } })
+    }
+    const images = await Image.aggregate([
+      ...pipeline,
       { $sort: sortSpec },
       { $skip: skip },
       { $limit: limitMath },
@@ -451,7 +464,13 @@ router.post('/albums/:albumId/images', async (req, res) => {
         }
       }
     ])
-    const total = await Image.countDocuments(query)
+    let total
+    if (dayKey) {
+      const counted = await Image.aggregate([...pipeline, { $count: 'total' }])
+      total = counted[0]?.total || 0
+    } else {
+      total = await Image.countDocuments(query)
+    }
     // 首页附带头图统计：照片数 / 视频数 / 关注数
     let stats = null
     if (pageMath === 1) {
@@ -481,6 +500,64 @@ router.post('/albums/:albumId/images', async (req, res) => {
       setImmediate(() => { prewarmDisplay(urls) })
     }
   } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
+// 日历视图：按自然日（北京时间）统计相册内可见内容数量
+router.post('/albums/:albumId/daily-counts', async (req, res) => {
+  try {
+    const { albumId } = req.params
+    if (!mongoose.isValidObjectId(albumId)) {
+      return res.status(400).json({ error: '相册 ID 格式错误' })
+    }
+    const authHeader = req.header('Authorization')
+    if (authHeader?.startsWith('Bearer ')) {
+      try {
+        const decoded = jwt.verify(authHeader.replace('Bearer ', ''), process.env.JWT_SECRET)
+        const user = await User.findById(decoded.userId)
+        if (user) req.user = user
+      } catch { /* 非法 token 按游客处理 */ }
+    }
+    const album = await Album.findById(albumId).select('_id permission user whitelist accessPassword').exec()
+    if (!album) {
+      return res.status(404).json({ error: '相册不存在或不是公开相册' })
+    }
+    const access = await authorizeAlbumAccess(album, req)
+    if (!access.ok) {
+      return res.status(access.status).json(access.payload)
+    }
+    const { sortField = 'capturedAt', dateMode = '', mediaType = 'all' } = req.body || {}
+    const mediaFilter = ['image', 'video'].includes(mediaType) ? { mediaType } : {}
+    const field = sortField === 'createdAt'
+      ? '$createdAt'
+      : { $ifNull: ['$capturedAt', { $ifNull: ['$date', '$createdAt'] }] }
+    const cutoffFilter = buildAlbumCutoff(access.session)
+    const query = {
+      album: new mongoose.Types.ObjectId(albumId),
+      status: { $nin: ['pending', 'rejected'] },
+      ...mediaFilter,
+      ...cutoffFilter
+    }
+    const rows = await Image.aggregate([
+      { $match: query },
+      { $addFields: { _day: { $dateToString: { format: '%Y-%m-%d', date: field, timezone: 'Asia/Shanghai' } } } },
+      { $match: { _day: { $ne: null } } },
+      { $group: { _id: '$_day', count: { $sum: 1 } } },
+      { $sort: { _id: 1 } }
+    ])
+    const days = rows.map((row) => ({ day: row._id, count: row.count }))
+    res.json({
+      albumId: String(albumId),
+      sortField: sortField === 'createdAt' ? 'createdAt' : 'capturedAt',
+      days,
+      total: days.reduce((sum, item) => sum + item.count, 0),
+      cutoff: access.session?.cutoff || null,
+      dayStart: access.session?.dayStart || null,
+      dayEnd: access.session?.dayEnd || null
+    })
+  } catch (error) {
+    console.error('日历统计失败:', error.message)
     res.status(500).json({ error: error.message })
   }
 })

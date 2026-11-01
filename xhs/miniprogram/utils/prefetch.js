@@ -138,6 +138,7 @@ function pageKey(bindingId, scene, extra, params) {
     p.type || 'image',
     p.sort || 'desc',
     p.sort_field || p.sortField || 'capturedAt',
+    p.day || '',
     Number(p.page || 1),
     Number(p.page_size || 30)
   ].join(':')

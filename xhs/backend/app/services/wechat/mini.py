@@ -937,7 +937,9 @@ def upload_album_image(
     }
 
 
-def _local_r2_uploads(db: Session, binding: Any, subject: str) -> list[dict[str, Any]]:
+def _local_r2_uploads(
+    db: Session, binding: Any, subject: str, day: str = ""
+) -> list[dict[str, Any]]:
     """读取直传 R2 的小程序上传记录，合并进相册列表。仅返回已通过审核的图片。"""
     rows = db.scalars(
         select(WechatMiniUpload)
@@ -958,6 +960,14 @@ def _local_r2_uploads(db: Session, binding: Any, subject: str) -> list[dict[str,
         url = _absolute_asset(row.thumb)
         if not url:
             continue
+        created = row.created_at
+        created_iso: Optional[str] = None
+        if created is not None:
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=SHANGHAI_TZ)
+            created_iso = created.isoformat()
+            if day and created.strftime("%Y-%m-%d") != day:
+                continue
         items.append(
             {
                 "id": row.image_id,
@@ -969,6 +979,8 @@ def _local_r2_uploads(db: Session, binding: Any, subject: str) -> list[dict[str,
                 "status": "approved",
                 "media_type": "image",
                 "source": "mini_r2",
+                "created_at": created_iso,
+                "captured_at": None,
             }
         )
     return items
@@ -1050,6 +1062,7 @@ def list_album_images(
     sort_field: str = "capturedAt",
     link_token: str = "",
     qrcode_id: int = 0,
+    day: str = "",
 ) -> dict[str, Any]:
     from backend.app.services.wechat.sources import list_stb_images, stb_album_stats
 
@@ -1064,6 +1077,9 @@ def list_album_images(
     if unlock is None:
         raise WechatError(-1, "今日尚未解锁该相册")
     kind = media_type if media_type in ("image", "video", "all") else "image"
+    day_key = str(day or "").strip()
+    if day_key and len(day_key) != 10:
+        day_key = ""
     access_token = _album_access_token(db, binding, unlock, subject)
     data = list_stb_images(
         album_id=binding.album_id,
@@ -1073,6 +1089,7 @@ def list_album_images(
         access_token=access_token,
         sort=sort,
         sort_field=sort_field,
+        day=day_key,
     )
     base = link_service.public_base()
     items = []
@@ -1083,9 +1100,14 @@ def list_album_images(
             if value.startswith("/") and base:
                 record[key] = f"{base}{value}"
         items.append(record)
-    items.extend(_local_r2_uploads(db, binding, subject))
-    total = int(data.get("total") or 0)
-    if kind != "video" and page * page_size < total:
+    # 本地直传图片不进 STB 分页，只在首页合并一次，避免翻页时重复出现
+    local_count = 0
+    if page == 1 and kind != "video":
+        local_items = _local_r2_uploads(db, binding, subject, day_key)
+        local_count = len(local_items)
+        items.extend(local_items)
+    total = int(data.get("total") or 0) + local_count
+    if kind != "video" and not day_key and page * page_size < total:
         _warm_album_page_async(
             binding,
             page + 1,
@@ -1111,7 +1133,7 @@ def list_album_images(
         "album_name": binding.album_name,
         "page": page,
         "page_size": page_size,
-        "total": data.get("total", 0),
+        "total": total,
         "items": items,
         "media_type": kind,
         "stats": stats,
@@ -1119,6 +1141,83 @@ def list_album_images(
         "valid_until": shanghai_now().strftime("%Y-%m-%d"),
         "cutoff": _iso_sh(cutoff),
         "cutoff_label": cutoff_label,
+    }
+
+
+def album_daily_counts(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    *,
+    month: str = "",
+    sort_field: str = "capturedAt",
+    media_type: str = "image",
+    scene: str = "",
+    link_token: str = "",
+    qrcode_id: int = 0,
+) -> dict[str, Any]:
+    """日期视图日历：返回可见内容按自然日的数量统计（含本地直传图片）。"""
+    from backend.app.services.wechat.sources import stb_daily_counts
+
+    binding = _binding(db, binding_id)
+    _require_group(db, binding, session)
+    _check_entry_scene(binding, scene)
+    _check_access_mode(
+        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+    )
+    subject = _session_subject(session)
+    unlock = _today_unlock(db, subject, binding.id)
+    if unlock is None:
+        raise WechatError(-1, "今日尚未解锁该相册")
+    kind = media_type if media_type in ("image", "video", "all") else "image"
+    access_token = _album_access_token(db, binding, unlock, subject)
+    field = "createdAt" if sort_field == "createdAt" else "capturedAt"
+    data = stb_daily_counts(
+        binding.album_id,
+        access_token=access_token,
+        sort_field=field,
+        media_type="video" if kind == "video" else ("all" if kind == "all" else "image"),
+    )
+    counts: dict[str, int] = {}
+    for row in data.get("days") or []:
+        if not isinstance(row, dict):
+            continue
+        day = str(row.get("day") or "")
+        if not day:
+            continue
+        counts[day] = counts.get(day, 0) + int(row.get("count") or 0)
+    # 本地直传图片不在 STB 统计内，按上传日期补进同日计数
+    if kind != "video":
+        rows = db.scalars(
+            select(WechatMiniUpload)
+            .where(
+                WechatMiniUpload.binding_id == binding.id,
+                WechatMiniUpload.subject_hash == subject,
+                WechatMiniUpload.status == "approved",
+                WechatMiniUpload.image_id.like("r2-%"),
+            )
+            .order_by(WechatMiniUpload.id.desc())
+            .limit(500)
+        ).all()
+        for row in rows:
+            moment = row.created_at
+            if moment is None:
+                continue
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=SHANGHAI_TZ)
+            day = (moment.astimezone(SHANGHAI_TZ)).strftime("%Y-%m-%d")
+            counts[day] = counts.get(day, 0) + 1
+    prefix = str(month or "").strip()[:7]
+    days = [
+        {"day": day, "count": count}
+        for day, count in sorted(counts.items(), reverse=True)
+        if not prefix or day.startswith(prefix)
+    ]
+    return {
+        "binding_id": binding.id,
+        "month": prefix,
+        "days": days,
+        "total": sum(item["count"] for item in days),
     }
 
 

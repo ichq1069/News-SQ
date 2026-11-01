@@ -549,6 +549,7 @@ def album_images(
     qid: int = Query(default=0, ge=0),
     sort: str = Query("desc", pattern="^(asc|desc)$"),
     sort_field: str = Query("capturedAt", pattern="^(capturedAt|createdAt)$"),
+    day: str = Query(default="", max_length=10),
     token: str = Depends(_mini_token),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -564,6 +565,36 @@ def album_images(
             scene=scene,
             sort=sort,
             sort_field=sort_field,
+            link_token=lt,
+            qrcode_id=qid,
+            day=day,
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/albums/{binding_id}/daily-counts")
+def album_daily_counts(
+    binding_id: int,
+    month: str = Query(default="", max_length=7),
+    type: str = Query("image", pattern="^(image|video|all)$"),
+    scene: str = Query(default="", max_length=32),
+    lt: str = Query(default="", max_length=64),
+    qid: int = Query(default=0, ge=0),
+    sort_field: str = Query("capturedAt", pattern="^(capturedAt|createdAt)$"),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.album_daily_counts(
+            db,
+            session,
+            binding_id,
+            month=month,
+            sort_field=sort_field,
+            media_type=type,
+            scene=scene,
             link_token=lt,
             qrcode_id=qid,
         )
