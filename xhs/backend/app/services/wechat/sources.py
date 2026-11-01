@@ -204,6 +204,28 @@ def stb_album_session(album_id: str, entry_token: str) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+_THUMB_PROXY_SUFFIXES = ("wo58.cn", "dhso.top")
+
+
+def _thumb_proxy_url(url: str, api_base: str) -> str:
+    """把原图地址换成按展示宽度压缩并缓存的缩略图地址。
+
+    STB 的 thumb 字段常常就是原图，直接下发会让列表页按原图体积下载；
+    这里统一改走 /api/notes/assets/thumb，宽度取后台配置的 listWidth。
+    """
+    if not api_base or not url:
+        return ""
+    parsed = urlsplit(url)
+    if parsed.scheme not in ("http", "https"):
+        return ""
+    host = (parsed.hostname or "").lower()
+    if not any(host == suffix or host.endswith("." + suffix) for suffix in _THUMB_PROXY_SUFFIXES):
+        return ""
+    if _looks_like_video_url(url):
+        return ""
+    return f"{api_base}/api/notes/assets/thumb?url={quote(url, safe='')}"
+
+
 def _stb_item(
     record: dict[str, Any],
     *,
@@ -213,11 +235,15 @@ def _stb_item(
     api_base: str,
 ) -> dict[str, Any]:
     url, raw_url = _stb_display_url(record.get("r2Url") or record.get("url"), base)
-    thumb, _ = _stb_display_url(record.get("thumb"), base)
+    thumb, thumb_raw = _stb_display_url(record.get("thumb"), base)
     if not thumb:
-        thumb = url
+        thumb, thumb_raw = url, raw_url
     is_video = record.get("mediaType") == "video"
     resolved_kind = "video" if is_video else ("image" if kind == "all" else kind)
+    if resolved_kind != "video":
+        proxy_thumb = _thumb_proxy_url(thumb_raw or raw_url, api_base)
+        if proxy_thumb:
+            thumb = proxy_thumb
     if resolved_kind == "video" and api_base and _looks_like_video_url(thumb):
         thumb = f"{api_base}/api/notes/assets/video-thumb?url={quote(thumb, safe='')}&w=640"
     return {

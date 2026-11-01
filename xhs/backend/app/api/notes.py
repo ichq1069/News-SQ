@@ -1144,6 +1144,21 @@ def public_thumb_settings():
     }
 
 
+_thumb_locks: dict[str, threading.Lock] = {}
+_thumb_locks_guard = threading.Lock()
+
+
+def _thumb_lock(key: str) -> threading.Lock:
+    with _thumb_locks_guard:
+        lock = _thumb_locks.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            if len(_thumb_locks) > 4096:
+                _thumb_locks.clear()
+            _thumb_locks[key] = lock
+        return lock
+
+
 def _ensure_thumb(url: str, width: int, quality: int, platform: str) -> Path:
     local = _read_local_media(url)
     if local is None and not _thumb_allowed(url):
@@ -1156,24 +1171,28 @@ def _ensure_thumb(url: str, width: int, quality: int, platform: str) -> Path:
 
     from PIL import Image, ImageOps
 
-    try:
-        data = local if local is not None else _fetch_remote_media(url, platform)
-        image = Image.open(io.BytesIO(data))
-        image = ImageOps.exif_transpose(image)
-        image.thumbnail((width, width), Image.LANCZOS)
-        if image.mode not in ("RGB", "L"):
-            background = Image.new("RGB", image.size, (255, 255, 255))
-            rgba = image.convert("RGBA")
-            background.paste(rgba, mask=rgba.getchannel("A"))
-            image = background
-        tmp = target.with_suffix(".tmp")
-        image.save(tmp, format="JPEG", quality=quality, optimize=True, progressive=True)
-        tmp.replace(target)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.warning(f"thumb failed: {exc}")
-        raise HTTPException(status_code=502, detail="thumb generation failed")
+    # 单飞：同一张图并发请求（列表页 + 后台预热）只生成一次，避免重复下载与写坏临时文件
+    with _thumb_lock(key):
+        if target.exists() and target.stat().st_size > 0:
+            return target
+        try:
+            data = local if local is not None else _fetch_remote_media(url, platform)
+            image = Image.open(io.BytesIO(data))
+            image = ImageOps.exif_transpose(image)
+            image.thumbnail((width, width), Image.LANCZOS)
+            if image.mode not in ("RGB", "L"):
+                background = Image.new("RGB", image.size, (255, 255, 255))
+                rgba = image.convert("RGBA")
+                background.paste(rgba, mask=rgba.getchannel("A"))
+                image = background
+            tmp = target.with_name(f"{target.stem}.{uuid4().hex}.tmp")
+            image.save(tmp, format="JPEG", quality=quality, optimize=True, progressive=True)
+            tmp.replace(target)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.warning(f"thumb failed: {exc}")
+            raise HTTPException(status_code=502, detail="thumb generation failed")
     return target
 
 

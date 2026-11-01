@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import threading
 import time
 from datetime import datetime, timedelta
 from typing import Any, Optional
@@ -949,6 +950,9 @@ def _local_r2_uploads(db: Session, binding: Any, subject: str) -> list[dict[str,
         .order_by(WechatMiniUpload.id.desc())
         .limit(200)
     ).all()
+    from backend.app.services.wechat.sources import _thumb_proxy_url
+
+    api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
     items: list[dict[str, Any]] = []
     for row in rows:
         url = _absolute_asset(row.thumb)
@@ -961,13 +965,76 @@ def _local_r2_uploads(db: Session, binding: Any, subject: str) -> list[dict[str,
                 "name": row.filename,
                 "filename": row.filename,
                 "url": url,
-                "thumb": url,
+                "thumb": _thumb_proxy_url(url, api_base) or url,
                 "status": "approved",
                 "media_type": "image",
                 "source": "mini_r2",
             }
         )
     return items
+
+
+_THUMB_WARM_TTL_SECONDS = 300
+_THUMB_WARMED: dict[tuple[int, int], float] = {}
+_THUMB_WARM_LOCK = threading.Lock()
+
+
+def _warm_album_page_async(
+    binding: Any,
+    page: int,
+    page_size: int,
+    access_token: str,
+    *,
+    kind: str,
+    sort: str,
+    sort_field: str,
+) -> None:
+    """后台预生成下一页缩略图，用户继续下滑时列表已就绪。"""
+    if page < 1:
+        return
+    key = (int(getattr(binding, "id", 0) or 0), page)
+    now = time.time()
+    with _THUMB_WARM_LOCK:
+        if now - _THUMB_WARMED.get(key, 0.0) < _THUMB_WARM_TTL_SECONDS:
+            return
+        _THUMB_WARMED[key] = now
+        if len(_THUMB_WARMED) > 512:
+            _THUMB_WARMED.clear()
+
+    album_id = str(getattr(binding, "album_id", "") or "")
+
+    def run() -> None:
+        try:
+            time.sleep(1.5)
+            from backend.app.api.notes import warm_thumbs
+            from backend.app.services.thumb_settings import load_thumb_settings
+            from backend.app.services.wechat.sources import list_stb_media
+
+            data = list_stb_media(
+                album_id=album_id,
+                page=page,
+                page_size=page_size,
+                media_type=kind,
+                access_token=access_token,
+                sort=sort,
+                sort_field=sort_field,
+            )
+            urls = [
+                str(item.get("raw_url") or "")
+                for item in data.get("items") or []
+                if item.get("media_type") != "video"
+            ]
+            urls = [url for url in urls if url]
+            if not urls:
+                return
+            settings = load_thumb_settings()
+            if not settings.get("enabled", True):
+                return
+            warm_thumbs(urls, width=int(settings.get("listWidth") or 480), platform="x", workers=4)
+        except Exception:
+            pass
+
+    threading.Thread(target=run, daemon=True, name="mini-thumb-warm").start()
 
 
 def list_album_images(
@@ -1017,6 +1084,17 @@ def list_album_images(
                 record[key] = f"{base}{value}"
         items.append(record)
     items.extend(_local_r2_uploads(db, binding, subject))
+    total = int(data.get("total") or 0)
+    if kind != "video" and page * page_size < total:
+        _warm_album_page_async(
+            binding,
+            page + 1,
+            page_size,
+            access_token,
+            kind=kind,
+            sort=sort,
+            sort_field=sort_field,
+        )
     stats = stb_album_stats(album_id=binding.album_id, access_token=access_token) if page == 1 else None
     # 可见范围截止提示：与网页相册口径一致（按解锁时刻 + 相册日期模式计算）
     anchor = unlock.created_at or shanghai_now()
