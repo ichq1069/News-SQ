@@ -82,3 +82,8 @@ __pycache__/
 
 # 根目录 APK
 /quicksave.apk
+
+# local sqlite runtime data
+xhs/data/*.db
+xhs/data/*.db-shm
+xhs/data/*.db-wal

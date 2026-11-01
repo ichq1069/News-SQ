@@ -5,7 +5,7 @@
     </view>
     <view class="panel">
       <view class="row row-tap" hover-class="row-hover" hover-stay-time="60" bindtap="goRedeem">
-        <view class="row-icon tone-amber"><image class="row-icon-img" src="/assets/icons/ticket.png" mode="aspectFit"></image></view>
+        <view class="row-icon"><image class="row-icon-img" src="/assets/icons/ticket.png" mode="aspectFit"></image></view>
         <view class="row-main">
           <view class="row-name">兑换码</view>
           <view class="row-meta">输入兑换码加入专属用户组</view>
@@ -20,8 +20,8 @@
       <view class="block-title">支持</view>
     </view>
     <view class="panel">
-      <button class="row row-btn" hover-class="row-hover" hover-stay-time="60" open-type="contact">
-        <view class="row-icon tone-cyan"><image class="row-icon-img" src="/assets/icons/feedback.png" mode="aspectFit"></image></view>
+      <button class="row row-contact" hover-class="row-hover" hover-stay-time="60" open-type="contact">
+        <view class="row-icon"><image class="row-icon-img" src="/assets/icons/feedback.png" mode="aspectFit"></image></view>
         <view class="row-main">
           <view class="row-name">意见反馈</view>
           <view class="row-meta">联系在线客服</view>
@@ -29,7 +29,7 @@
         <view class="row-chevron">›</view>
       </button>
       <view class="row row-tap" hover-class="row-hover" hover-stay-time="60" bindtap="openPrivacy">
-        <view class="row-icon tone-violet"><image class="row-icon-img" src="/assets/icons/shield.png" mode="aspectFit"></image></view>
+        <view class="row-icon"><image class="row-icon-img" src="/assets/icons/shield.png" mode="aspectFit"></image></view>
         <view class="row-main">
           <view class="row-name">隐私保护指引</view>
           <view class="row-meta">查看小程序隐私协议</view>
@@ -37,7 +37,7 @@
         <view class="row-chevron">›</view>
       </view>
       <view class="row row-tap" hover-class="row-hover" hover-stay-time="60" bindtap="copyHomePath">
-        <view class="row-icon tone-green"><image class="row-icon-img" src="/assets/icons/link.png" mode="aspectFit"></image></view>
+        <view class="row-icon"><image class="row-icon-img" src="/assets/icons/link.png" mode="aspectFit"></image></view>
         <view class="row-main">
           <view class="row-name">复制首页路径</view>
           <view class="row-meta">便于配置分享与跳转</view>
@@ -53,7 +53,7 @@
     </view>
     <view class="panel">
       <view class="row row-tap" hover-class="row-hover" hover-stay-time="60" bindtap="goAbout">
-        <view class="row-icon tone-slate"><image class="row-icon-img" src="/assets/icons/info.png" mode="aspectFit"></image></view>
+        <view class="row-icon"><image class="row-icon-img" src="/assets/icons/info.png" mode="aspectFit"></image></view>
         <view class="row-main">
           <view class="row-name">关于</view>
           <view class="row-meta">版本与使用说明</view>
@@ -61,7 +61,7 @@
         <view class="row-chevron">›</view>
       </view>
       <view class="row">
-        <view class="row-icon tone-indigo">V</view>
+        <view class="row-icon">V</view>
         <view class="row-main">
           <view class="row-name">当前版本</view>
           <view class="row-meta">{{version}}</view>

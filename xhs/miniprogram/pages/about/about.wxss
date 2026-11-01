@@ -81,9 +81,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  width: 100%;
+  width: 100% !important;
   margin: 0;
-  padding: 20rpx 0;
+  padding: 22rpx 0;
+  box-sizing: border-box;
+  text-align: left;
   border: none;
   border-bottom: 2rpx solid var(--line);
   background: transparent;

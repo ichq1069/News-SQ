@@ -363,12 +363,13 @@
   </view>
 
   <view wx:if="{{previewOpen}}" class="pv-mask" bindtap="closePreview">
-    <view class="pv-head" catchtap="noop">
+    <view class="pv-head" catchtap="noop" style="padding-top: {{statusBarHeight + 10}}px">
+      <view class="pv-close" catchtap="closePreview">×</view>
       <view class="pv-switch">
         <view class="pv-tab {{previewMockup ? '' : 'on'}}" data-mockup="0" bindtap="setPreviewMode">原图</view>
         <view class="pv-tab {{previewMockup ? 'on' : ''}}" data-mockup="1" bindtap="setPreviewMode">样机</view>
       </view>
-      <view class="pv-close" catchtap="closePreview">×</view>
+      <view class="pv-head-gap"></view>
     </view>
     <view class="pv-body" catchtap="noop">
       <view wx:if="{{previewMockup}}" class="pv-phone">
