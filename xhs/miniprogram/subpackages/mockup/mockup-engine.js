@@ -110,7 +110,8 @@ const PHOTO_TEMPLATES = {
 
 const PHOTO_DEVICE_LIST = Object.values(PHOTO_TEMPLATES);
 
-const DEVICE_LIST = Object.values(DEVICES).concat(PHOTO_DEVICE_LIST);
+// 实拍模板暂时下线：贴图在真机上仍未对齐，先在设备列表隐藏，渲染代码保留
+const DEVICE_LIST = Object.values(DEVICES);
 
 function isPhotoDevice(key) {
   return Boolean(PHOTO_TEMPLATES[key]);
@@ -157,6 +158,7 @@ function mergeConfig(stored) {
   const base = createDefaultConfig();
   if (!stored || typeof stored !== 'object') return base;
   const merged = { ...base, ...stored };
+  if (isPhotoDevice(merged.device)) merged.device = base.device;
   merged.wallpaper = { ...base.wallpaper, ...(stored.wallpaper || {}) };
   // v2: 默认改为「整张」显示，避免照片被铺满裁切；用户手动改过后不再覆盖。
   if (Number(stored.v || 0) < 2) merged.wallpaper.fit = 'contain';
@@ -257,56 +259,39 @@ function drawFitted(ctx, img, x, y, w, h, opts = {}) {
   ctx.drawImage(img, dx, dy, dw, dh);
 }
 
-/** Blur an image to fill a rect: native canvas filter when available, else multi-step resample. */
+/**
+ * Blur an image to fill a rect by shrinking it and smoothing it back up.
+ * WeChat canvas ignores `ctx.filter`, so this always uses resampling.
+ */
 function drawBlurredCover(ctx, img, x, y, w, h, radius, deps) {
   if (!img || !img.width || !img.height) return;
   const d = resolveDeps(deps);
   const r = Math.max(6, Math.min(80, Number(radius) || 48));
-  let native = false;
-  try {
-    ctx.filter = `blur(${Math.max(2, Math.round(r / 2))}px)`;
-    native = !!ctx.filter && ctx.filter !== 'none';
-  } catch (e) {
-    native = false;
-  }
-  if (native) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(x, y, w, h);
-    ctx.clip();
-    // 绘制区域外扩，避免模糊后边缘透出底色
-    drawFitted(ctx, img, x - r, y - r, w + r * 2, h + r * 2, { fit: 'cover' });
-    ctx.restore();
-    return;
-  }
-  // 回退：先逐级减半缩小，再分两级放大，避免一次性放大产生马赛克块
-  let src = img;
-  let cw = img.width;
-  let ch = img.height;
-  for (let pass = 0; pass < 3; pass += 1) {
-    const nextW = Math.round(cw / 2);
-    const nextH = Math.round(ch / 2);
-    if (nextW < 48 || nextH < 48) break;
-    cw = nextW;
-    ch = nextH;
+  const destShort = Math.max(1, Math.min(w, h));
+  const srcShort = Math.max(1, Math.min(img.width, img.height));
+  const targetShort = Math.max(8, Math.round(destShort / Math.max(10, r / 1.6)));
+  const ratio = Math.min(1, targetShort / srcShort);
+
+  const shrink = (source, factor) => {
+    const cw = Math.max(1, Math.round(source.width * factor));
+    const ch = Math.max(1, Math.round(source.height * factor));
     const tmp = d.createOffscreen(cw, ch);
     const tg = tmp.getContext('2d');
     tg.imageSmoothingEnabled = true;
-    drawFitted(tg, src, 0, 0, cw, ch, { fit: 'cover' });
-    src = tmp;
-  }
-  const midW = Math.max(cw, Math.round(w / 3));
-  const midH = Math.max(ch, Math.round(h / 3));
-  if (midW > cw || midH > ch) {
-    const tmp = d.createOffscreen(midW, midH);
-    const tg = tmp.getContext('2d');
-    tg.imageSmoothingEnabled = true;
-    drawFitted(tg, src, 0, 0, midW, midH, { fit: 'cover' });
-    src = tmp;
+    tg.imageSmoothingQuality = 'high';
+    drawFitted(tg, source, 0, 0, cw, ch, { fit: 'cover' });
+    return tmp;
+  };
+
+  let photo = img;
+  if (ratio < 0.98) {
+    const mid = Math.sqrt(ratio);
+    photo = shrink(photo, mid);
+    photo = shrink(photo, ratio / mid);
   }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  drawFitted(ctx, src, x, y, w, h, { fit: 'cover' });
+  drawFitted(ctx, photo, x, y, w, h, { fit: 'cover' });
 }
 
 /**

@@ -110,7 +110,8 @@ export const PHOTO_TEMPLATES = {
 
 export const PHOTO_DEVICE_LIST = Object.values(PHOTO_TEMPLATES);
 
-export const DEVICE_LIST = Object.values(DEVICES).concat(PHOTO_DEVICE_LIST);
+// 实拍模板暂时下线：贴图在真机上仍未对齐，先在设备列表隐藏，渲染代码保留
+export const DEVICE_LIST = Object.values(DEVICES);
 
 export function isPhotoDevice(key) {
   return Boolean(PHOTO_TEMPLATES[key]);
@@ -156,6 +157,7 @@ export function mergeConfig(stored) {
   const base = createDefaultConfig();
   if (!stored || typeof stored !== 'object') return base;
   const merged = { ...base, ...stored };
+  if (isPhotoDevice(merged.device)) merged.device = base.device;
   merged.wallpaper = { ...base.wallpaper, ...(stored.wallpaper || {}) };
   // v2: 默认改为「整张」显示，避免照片被铺满裁切；用户手动改过后不再覆盖。
   if (Number(stored.v || 0) < 2) merged.wallpaper.fit = 'contain';
