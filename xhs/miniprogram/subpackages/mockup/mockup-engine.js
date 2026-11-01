@@ -328,6 +328,39 @@ function drawWallpaperFill(ctx, img, x, y, w, h, opts, deps) {
   drawFitted(ctx, img, x, y, w, h, o);
 }
 
+/** Photo-template wallpaper: draws only real image sources so the warp transform stays reliable. */
+function drawPhotoWallpaper(ctx, img, x, y, w, h, opts) {
+  if (!img) return
+  const source = img.sourceImage || img
+  if (!source.width || !source.height) return
+  const o = opts || {}
+  if ((o.fit || 'cover') !== 'contain') {
+    drawFitted(ctx, source, x, y, w, h, o)
+    return
+  }
+  let native = false
+  try {
+    ctx.filter = 'blur(32px)'
+    native = !!ctx.filter && ctx.filter !== 'none'
+  } catch (e) {
+    native = false
+  }
+  drawFitted(ctx, source, x - 48, y - 48, w + 96, h + 96, { fit: 'cover' })
+  try {
+    ctx.filter = 'none'
+  } catch (e) { /* noop */ }
+  ctx.save()
+  ctx.fillStyle = 'rgba(0,0,0,0.28)'
+  ctx.fillRect(x, y, w, h)
+  ctx.restore()
+  drawFitted(ctx, source, x, y, w, h, {
+    fit: 'contain',
+    scale: o.scale,
+    offsetX: o.offsetX,
+    offsetY: o.offsetY
+  })
+}
+
 function drawBackground(ctx, config, assets, size, deps) {
   const bg = config.background;
   ctx.fillStyle = bg.color || '#0d0f14';
@@ -949,20 +982,23 @@ function renderPhoto(ctx, config, assets, size, deps, sampledColor, tpl) {
   // Draw screen content directly under the quad transform so text stays sharp
   // and is not lost when an offscreen bitmap is used as a drawImage source.
   warpQuad(ctx, quad, sw, sh, (target) => {
+    target.save();
+    roundRectPath(target, 0, 0, sw, sh, tpl.screenRadius || 28);
+    target.clip();
     target.fillStyle = '#000000';
     target.fillRect(0, 0, sw, sh);
     if (config.mode !== 'bare' || assets.wallpaper) {
-      drawWallpaperFill(target, assets.wallpaper, 0, 0, sw, sh, {
+      drawPhotoWallpaper(target, assets.wallpaper, 0, 0, sw, sh, {
         fit: config.wallpaper.fit,
         scale: config.wallpaper.scale,
         offsetX: config.wallpaper.offsetX,
         offsetY: config.wallpaper.offsetY
-      }, deps);
+      });
     }
     if (config.mode === 'lock') {
       drawLockContent(target, geo, config, color, now);
       if (config.lock.foreground && assets.foreground) {
-        drawFitted(target, assets.foreground, 0, 0, sw, sh, { fit: 'cover' });
+        drawFitted(target, assets.foreground.sourceImage || assets.foreground, 0, 0, sw, sh, { fit: 'cover' });
       }
     } else if (config.mode === 'home') {
       drawHomeContent(target, geo);
@@ -971,6 +1007,7 @@ function renderPhoto(ctx, config, assets, size, deps, sampledColor, tpl) {
     } else if (config.mode === 'redpacket') {
       drawRedpacketContent(target, geo);
     }
+    target.restore();
   });
 }
 

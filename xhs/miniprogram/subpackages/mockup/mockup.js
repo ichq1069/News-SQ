@@ -110,6 +110,9 @@ Page({
           img.onload = () => {
             try {
               ctx.drawImage(img, 0, 0, width, height)
+              try {
+                canvas.sourceImage = img
+              } catch (e) { /* noop */ }
               resolve(canvas)
             } catch (err) {
               reject(err)
@@ -178,7 +181,7 @@ Page({
     if (this.brandCodeTried) return Promise.resolve(null)
     if (this.brandCodeLoading) return this.brandCodeLoading
     this.brandCodeLoading = new Promise((resolve) => {
-      const url = `${apiBase}/api/wechat/mini/brandcode?scene=mockup&width=430`
+      const url = `${apiBase}/api/wechat/mini/brandcode?scene=mockup&page=${encodeURIComponent('subpackages/mockup/mockup')}&width=430`
       wx.request({
         url,
         responseType: 'arrayBuffer',
@@ -510,8 +513,16 @@ Page({
 
   loadWallpaperInfo(info, label) {
     this.wallpaper = info
+    const config = Object.assign({}, this.data.config, {
+      wallpaper: Object.assign({}, this.data.config.wallpaper, {
+        scale: 1,
+        offsetX: 0,
+        offsetY: 0
+      })
+    })
+    this.setData({ config, wallpaperLabel: label })
+    wx.setStorageSync(CONFIG_KEY, config)
     this.refreshSampledColor()
-    this.setData({ wallpaperLabel: label })
     this.drawPreview()
   },
 

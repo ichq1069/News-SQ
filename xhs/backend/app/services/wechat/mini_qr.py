@@ -58,12 +58,21 @@ def brand_code(scene: str = "home", page: str = "", width: int = 430) -> bytes:
         if cached and cached[1] > now:
             return cached[0]
 
+    def _fetch(page: str) -> bytes:
+        try:
+            return _request_code(clean_scene, page, clean_width, get_access_token())
+        except WechatError as exc:
+            if exc.code not in _TOKEN_CODES:
+                raise
+            return _request_code(clean_scene, page, clean_width, get_access_token(force=True))
+
     try:
-        data = _request_code(clean_scene, clean_page, clean_width, get_access_token())
-    except WechatError as exc:
-        if exc.code not in _TOKEN_CODES:
+        data = _fetch(clean_page)
+    except WechatError:
+        if not clean_page:
             raise
-        data = _request_code(clean_scene, clean_page, clean_width, get_access_token(force=True))
+        # 指定页面在小程序未发布时会被微信拒绝，回退到默认页面
+        data = _fetch("")
 
     with _LOCK:
         if len(_CACHE) > 32:

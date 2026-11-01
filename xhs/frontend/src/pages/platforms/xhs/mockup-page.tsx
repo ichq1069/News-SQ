@@ -120,10 +120,16 @@ export function XhsMockupPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config.device]);
 
+  const resetWallpaperTransform = () => {
+    Object.assign(configRef.current.wallpaper, { scale: 1, offsetX: 0, offsetY: 0 });
+    setConfigState({ ...configRef.current });
+  };
+
   const setWallpaperUrl = async (url: string) => {
     if (!url.trim()) return;
     try {
       const img = await loadImageWithFallback(url.trim());
+      resetWallpaperTransform();
       setWallpaperImg(img);
       setWallpaperSource(url.trim());
       if (configRef.current.colors.auto) {
@@ -141,6 +147,7 @@ export function XhsMockupPage() {
     reader.onload = () => {
       loadImage(String(reader.result))
         .then(img => {
+          resetWallpaperTransform();
           setWallpaperImg(img);
           setWallpaperSource(`本地:${file.name}`);
           if (configRef.current.colors.auto) {

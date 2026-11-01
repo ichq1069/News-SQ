@@ -246,6 +246,8 @@ Page({
     previewOpen: false,
     previewUrl: '',
     previewList: [],
+    previewIndex: 0,
+    previewCellId: '',
     previewMockup: false,
     previewClockTime: '',
     previewClockDate: '',
@@ -555,19 +557,42 @@ Page({
 
   preview(event) {
     const url = event.currentTarget.dataset.url
-    const urls = this.data.images.map((item) => item.url).filter(Boolean)
-    if (!url || !urls.length) return
-    this.openPreview(url, urls)
+    const items = this.data.images.filter((item) => item && item.url && item.media_type !== 'video')
+    if (!url || !items.length) return
+    this.openPreview(url, items)
   },
 
-  openPreview(url, urls) {
+  normalizePreviewItems(items) {
+    const list = []
+    ;(items || []).forEach((item) => {
+      if (!item) return
+      if (typeof item === 'string') {
+        list.push({ id: '', url: item })
+        return
+      }
+      if (item.media_type === 'video' || !item.url) return
+      list.push({ id: item.id || '', url: item.url })
+    })
+    return list
+  },
+
+  openPreview(url, items) {
     if (!url) return
-    const list = urls && urls.length ? urls : [url]
+    let list = this.normalizePreviewItems(items)
+    if (!list.length) list = [{ id: '', url }]
+    let index = list.findIndex((item) => item.url === url)
+    if (index < 0) {
+      list.unshift({ id: '', url })
+      index = 0
+    }
     const clock = lockClock()
+    const current = list[index]
     this.setData({
       previewOpen: true,
-      previewUrl: url,
+      previewUrl: current.url,
       previewList: list,
+      previewIndex: index,
+      previewCellId: current.id,
       previewMockup: false,
       previewClockTime: clock.time,
       previewClockDate: clock.date
@@ -575,7 +600,23 @@ Page({
   },
 
   closePreview() {
+    const cellId = this.data.previewCellId
     this.setData({ previewOpen: false, previewMockup: false })
+    this.syncListPosition(cellId)
+  },
+
+  syncListPosition(cellId) {
+    if (!cellId) return
+    const query = wx.createSelectorQuery()
+    query.select('#cell-' + cellId).boundingClientRect()
+    query.selectViewport().scrollOffset()
+    query.exec((res) => {
+      const rect = res && res[0]
+      const view = res && res[1]
+      if (!rect || !view) return
+      const top = Math.max(0, rect.top + (view.scrollTop || 0) - 160)
+      wx.pageScrollTo({ scrollTop: top, duration: 0 })
+    })
   },
 
   setPreviewMode(event) {
@@ -583,10 +624,54 @@ Page({
     this.setData({ previewMockup: mockup })
   },
 
+  togglePreviewMockup() {
+    this.setData({ previewMockup: !this.data.previewMockup })
+  },
+
+  previewTouchStart(event) {
+    const touch = (event.touches && event.touches[0]) || {}
+    this.previewTouch = { x: Number(touch.clientX) || 0, y: Number(touch.clientY) || 0 }
+  },
+
+  previewTouchEnd(event) {
+    const start = this.previewTouch
+    this.previewTouch = null
+    if (!start) return
+    const touch = (event.changedTouches && event.changedTouches[0]) || {}
+    const dx = (Number(touch.clientX) || 0) - start.x
+    const dy = (Number(touch.clientY) || 0) - start.y
+    const ax = Math.abs(dx)
+    const ay = Math.abs(dy)
+    if (ax < 60 && ay < 60) return
+    if (ax > ay * 1.2) {
+      this.setData({ previewMockup: !this.data.previewMockup })
+      return
+    }
+    if (ay > ax * 1.2) this.stepPreview(dy < 0 ? 1 : -1)
+  },
+
+  stepPreview(step) {
+    const list = this.data.previewList || []
+    if (list.length < 2) return
+    const from = Number(this.data.previewIndex) || 0
+    const next = Math.min(list.length - 1, Math.max(0, from + step))
+    if (next === from) {
+      wx.showToast({ title: step > 0 ? '已经是最后一张' : '已经是第一张', icon: 'none' })
+      return
+    }
+    const item = list[next] || {}
+    this.setData({
+      previewIndex: next,
+      previewUrl: item.url || '',
+      previewCellId: item.id || ''
+    })
+  },
+
   previewToMockup() {
     const url = this.data.previewUrl
     if (!url) return
     this.setData({ previewOpen: false, previewMockup: false })
+    this.syncListPosition(this.data.previewCellId)
     wx.navigateTo({ url: '/subpackages/mockup/mockup?url=' + encodeURIComponent(url) })
   },
 
@@ -605,8 +690,7 @@ Page({
       this.openFilm({ currentTarget: { dataset: { index } } })
       return
     }
-    const urls = list.filter((it) => it.media_type !== 'video').map((it) => it.url).filter(Boolean)
-    this.openPreview(item.url, urls.length ? urls : [item.url])
+    this.openPreview(item.url, list)
   },
 
   previewStreamItem(event) {
@@ -626,8 +710,7 @@ Page({
       this.previewClip(item.url)
       return
     }
-    const urls = list.filter((it) => it.media_type !== 'video').map((it) => it.url).filter(Boolean)
-    this.openPreview(item.url, urls.length ? urls : [item.url])
+    this.openPreview(item.url, list)
   },
 
   openFilm(event) {
@@ -682,11 +765,7 @@ Page({
       this.previewClip(url)
       return
     }
-    const urls = this.data.notes
-      .filter((item) => item.media_type !== 'video')
-      .map((item) => item.url)
-      .filter(Boolean)
-    this.openPreview(url, urls.length ? urls : [url])
+    this.openPreview(url, this.data.notes)
   },
 
   toggleFavorite() {

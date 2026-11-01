@@ -327,6 +327,37 @@ function drawWallpaperFill(ctx, img, x, y, w, h, opts, deps) {
   drawFitted(ctx, img, x, y, w, h, o);
 }
 
+/** Photo-template wallpaper: draws only real image sources so the warp transform stays reliable. */
+function drawPhotoWallpaper(ctx, img, x, y, w, h, opts) {
+  if (!img) return;
+  const source = img.sourceImage || img;
+  if (!source.width || !source.height) return;
+  const o = opts || {};
+  if ((o.fit || "cover") !== "contain") {
+    drawFitted(ctx, source, x, y, w, h, o);
+    return;
+  }
+  let native = false;
+  try {
+    ctx.filter = "blur(32px)";
+    native = !!ctx.filter && ctx.filter !== "none";
+  } catch (e) {
+    native = false;
+  }
+  drawFitted(ctx, source, x - 48, y - 48, w + 96, h + 96, { fit: "cover" });
+  ctx.filter = "none";
+  ctx.save();
+  ctx.fillStyle = "rgba(0,0,0,0.28)";
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+  drawFitted(ctx, source, x, y, w, h, {
+    fit: "contain",
+    scale: o.scale,
+    offsetX: o.offsetX,
+    offsetY: o.offsetY
+  });
+}
+
 function drawBackground(ctx, config, assets, size, deps) {
   const bg = config.background;
   ctx.fillStyle = bg.color || '#0d0f14';
@@ -938,15 +969,18 @@ function renderPhoto(ctx, config, assets, size, deps, sampledColor, tpl) {
   const sh = tpl.screenH;
   const off = deps.createOffscreen(sw, sh);
   const octx = off.getContext('2d');
+  octx.save();
+  roundRectPath(octx, 0, 0, sw, sh, tpl.screenRadius || 28);
+  octx.clip();
   octx.fillStyle = '#000000';
   octx.fillRect(0, 0, sw, sh);
   if (config.mode !== 'bare' || assets.wallpaper) {
-    drawWallpaperFill(octx, assets.wallpaper, 0, 0, sw, sh, {
+    drawPhotoWallpaper(octx, assets.wallpaper, 0, 0, sw, sh, {
       fit: config.wallpaper.fit,
       scale: config.wallpaper.scale,
       offsetX: config.wallpaper.offsetX,
       offsetY: config.wallpaper.offsetY
-    }, deps);
+    });
   }
   const geo = { sx: 0, sy: 0, sw, sh, screenRadius: tpl.screenRadius };
   if (config.mode === 'lock') {
@@ -961,6 +995,7 @@ function renderPhoto(ctx, config, assets, size, deps, sampledColor, tpl) {
   } else if (config.mode === 'redpacket') {
     drawRedpacketContent(octx, geo);
   }
+  octx.restore();
 
   // warp screen content onto the quad
   const quad = tpl.quad.map(p => [ox + p[0] * scale, oy + p[1] * scale]);
