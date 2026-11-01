@@ -259,39 +259,188 @@ function drawFitted(ctx, img, x, y, w, h, opts = {}) {
   ctx.drawImage(img, dx, dy, dw, dh);
 }
 
+/** 背景虚化工作画布短边 = 目标短边 / 该系数；系数越大越省性能、虚化越强 */
+const BLUR_WORK_DIVISOR = 5;
+const BLUR_MIN_WORK = 48;
+const BLUR_MAX_WORK = 200;
+/** box 模糊迭代次数：3 次已非常接近高斯，继续增加收益递减 */
+const BLUR_PASSES = 3;
+/** 模糊结果缓存，避免拖动滑块时重复计算（每张图最多缓存 4 种尺寸/半径组合） */
+const BLUR_CACHE = new WeakMap();
+const BLUR_CACHE_MAX = 4;
+
+function blurCacheGet(img, key) {
+  try {
+    const bucket = BLUR_CACHE.get(img);
+    return (bucket && bucket.get(key)) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function blurCacheSet(img, key, canvas) {
+  try {
+    let bucket = BLUR_CACHE.get(img);
+    if (!bucket) {
+      bucket = new Map();
+      BLUR_CACHE.set(img, bucket);
+    }
+    if (!bucket.has(key) && bucket.size >= BLUR_CACHE_MAX) {
+      bucket.delete(bucket.keys().next().value);
+    }
+    bucket.set(key, canvas);
+  } catch (e) { /* noop */ }
+}
+
 /**
- * Blur an image to fill a rect by shrinking it and smoothing it back up.
- * WeChat canvas ignores `ctx.filter`, so this always uses resampling.
+ * 可分离 box 模糊（RGBA 原地多通道），横向 + 纵向各一次算一轮。
+ * 多轮叠加后接近高斯模糊，且每轮是 O(像素数)，不会出现采样网格或马赛克。
+ * @returns 结果缓冲区（可能是传入的 src，也可能是内部缓冲）
+ */
+function boxBlurRGBA(src, width, height, radius, passes) {
+  if (!src || radius < 1 || width < 2 || height < 2) return src;
+  const r = Math.min(radius, Math.max(1, Math.floor((Math.min(width, height) - 1) / 2)));
+  const len = width * height * 4;
+  const rowStride = width * 4;
+  const win = r * 2 + 1;
+  let cur = src;
+  let next = new Uint8ClampedArray(len);
+  for (let pass = 0; pass < passes; pass += 1) {
+    // 横向：滑动窗口累加，边缘按复制延伸处理
+    for (let yy = 0; yy < height; yy += 1) {
+      const row = yy * rowStride;
+      let s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+      for (let k = -r; k <= r; k += 1) {
+        const xx = k < 0 ? 0 : (k >= width ? width - 1 : k);
+        const i = row + xx * 4;
+        s0 += cur[i]; s1 += cur[i + 1]; s2 += cur[i + 2]; s3 += cur[i + 3];
+      }
+      for (let xx = 0; xx < width; xx += 1) {
+        const o = row + xx * 4;
+        next[o] = s0 / win;
+        next[o + 1] = s1 / win;
+        next[o + 2] = s2 / win;
+        next[o + 3] = s3 / win;
+        const xOut = xx - r < 0 ? 0 : xx - r;
+        const xIn = xx + r + 1 >= width ? width - 1 : xx + r + 1;
+        const iOut = row + xOut * 4;
+        const iIn = row + xIn * 4;
+        s0 += cur[iIn] - cur[iOut];
+        s1 += cur[iIn + 1] - cur[iOut + 1];
+        s2 += cur[iIn + 2] - cur[iOut + 2];
+        s3 += cur[iIn + 3] - cur[iOut + 3];
+      }
+    }
+    // 横向结果换入 cur，纵向在另一块缓冲上算，避免覆盖横向结果
+    let swapBuf = cur;
+    cur = next;
+    next = swapBuf;
+    // 纵向
+    for (let xx = 0; xx < width; xx += 1) {
+      const col = xx * 4;
+      let s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+      for (let k = -r; k <= r; k += 1) {
+        const yy = k < 0 ? 0 : (k >= height ? height - 1 : k);
+        const i = yy * rowStride + col;
+        s0 += cur[i]; s1 += cur[i + 1]; s2 += cur[i + 2]; s3 += cur[i + 3];
+      }
+      for (let yy = 0; yy < height; yy += 1) {
+        const o = yy * rowStride + col;
+        next[o] = s0 / win;
+        next[o + 1] = s1 / win;
+        next[o + 2] = s2 / win;
+        next[o + 3] = s3 / win;
+        const yOut = yy - r < 0 ? 0 : yy - r;
+        const yIn = yy + r + 1 >= height ? height - 1 : yy + r + 1;
+        const iOut = yOut * rowStride + col;
+        const iIn = yIn * rowStride + col;
+        s0 += cur[iIn] - cur[iOut];
+        s1 += cur[iIn + 1] - cur[iOut + 1];
+        s2 += cur[iIn + 2] - cur[iOut + 2];
+        s3 += cur[iIn + 3] - cur[iOut + 3];
+      }
+    }
+    swapBuf = cur;
+    cur = next;
+    next = swapBuf;
+  }
+  return cur;
+}
+
+/** 把源图画满到指定尺寸的离屏画布 */
+function drawCoverCanvas(d, source, cw, ch) {
+  const canvas = d.createOffscreen(cw, ch);
+  const g = canvas.getContext('2d');
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = 'high';
+  drawFitted(g, source, 0, 0, cw, ch, { fit: 'cover' });
+  return canvas;
+}
+
+/**
+ * 背景虚化：多次 box 模糊近似高斯虚化（微信 canvas 不支持 ctx.filter）。
+ *
+ * 流程：
+ *   1. 原图按 cover 盖满一张小工作画布（短边约为目标的 1/5，分两步缩减更平滑）
+ *   2. 在工作画布上做 3 轮可分离 box 模糊，半径由 blurRadius 换算
+ *   3. 平滑放大回目标矩形，过渡均匀、无分块与采样纹理
+ *
+ * blurRadius 越大，box 半径越大，虚化越强；性能只与工作画布尺寸相关，与 radius 无关。
+ *
+ * 旧方案（回滚用）：
+ *   先把图片缩到目标短边的 1/30 左右，再分两级放大。
+ *   缺点：放大幅度大，容易出现块状与采样纹理。
+ *
+ *   const r = Math.max(6, Math.min(80, Number(radius) || 48));
+ *   const destShort = Math.max(1, Math.min(w, h));
+ *   const srcShort = Math.max(1, Math.min(img.width, img.height));
+ *   const targetShort = Math.max(8, Math.round(destShort / Math.max(10, r / 1.6)));
+ *   const ratio = Math.min(1, targetShort / srcShort);
+ *   let photo = img;
+ *   if (ratio < 0.98) {
+ *     const mid = Math.sqrt(ratio);
+ *     photo = shrink(photo, mid);
+ *     photo = shrink(photo, ratio / mid);
+ *   }
+ *   drawFitted(ctx, photo, x, y, w, h, { fit: 'cover' });
  */
 function drawBlurredCover(ctx, img, x, y, w, h, radius, deps) {
   if (!img || !img.width || !img.height) return;
   const d = resolveDeps(deps);
-  const r = Math.max(6, Math.min(80, Number(radius) || 48));
+  const r = Math.max(6, Math.min(120, Number(radius) || 48));
   const destShort = Math.max(1, Math.min(w, h));
-  const srcShort = Math.max(1, Math.min(img.width, img.height));
-  const targetShort = Math.max(8, Math.round(destShort / Math.max(10, r / 1.6)));
-  const ratio = Math.min(1, targetShort / srcShort);
+  const workShort = Math.max(
+    BLUR_MIN_WORK,
+    Math.min(BLUR_MAX_WORK, Math.round(destShort / BLUR_WORK_DIVISOR))
+  );
+  const scale = workShort / destShort;
+  const workW = Math.max(2, Math.round(w * scale));
+  const workH = Math.max(2, Math.round(h * scale));
+  const boxR = Math.max(1, Math.round((r * scale) / 2));
+  const cacheKey = `${workW}x${workH}x${boxR}`;
 
-  const shrink = (source, factor) => {
-    const cw = Math.max(1, Math.round(source.width * factor));
-    const ch = Math.max(1, Math.round(source.height * factor));
-    const tmp = d.createOffscreen(cw, ch);
-    const tg = tmp.getContext('2d');
-    tg.imageSmoothingEnabled = true;
-    tg.imageSmoothingQuality = 'high';
-    drawFitted(tg, source, 0, 0, cw, ch, { fit: 'cover' });
-    return tmp;
-  };
-
-  let photo = img;
-  if (ratio < 0.98) {
-    const mid = Math.sqrt(ratio);
-    photo = shrink(photo, mid);
-    photo = shrink(photo, ratio / mid);
+  let work = blurCacheGet(img, cacheKey);
+  if (!work) {
+    // 两次缩减，避免大比例一次性缩放的锯齿被放大
+    const midW = Math.max(workW, Math.round(workW * 2));
+    const midH = Math.max(workH, Math.round(workH * 2));
+    const mid = drawCoverCanvas(d, img, midW, midH);
+    work = drawCoverCanvas(d, mid, workW, workH);
+    const g = work.getContext('2d');
+    try {
+      const imageData = g.getImageData(0, 0, workW, workH);
+      const blurred = boxBlurRGBA(imageData.data, workW, workH, boxR, BLUR_PASSES);
+      if (blurred !== imageData.data) imageData.data.set(blurred);
+      g.putImageData(imageData, 0, 0);
+    } catch (e) {
+      // 环境不支持像素读写时，退化为纯缩放虚化（仍有平滑过渡）
+    }
+    blurCacheSet(img, cacheKey, work);
   }
+
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  drawFitted(ctx, photo, x, y, w, h, { fit: 'cover' });
+  drawFitted(ctx, work, x, y, w, h, { fit: 'cover' });
 }
 
 /**
