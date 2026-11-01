@@ -1501,7 +1501,11 @@
   width: 100%;
   padding: 28rpx 28rpx calc(28rpx + env(safe-area-inset-bottom));
   border-radius: 28rpx 28rpx 0 0;
-  background: var(--surface);
+  background: #ffffff;
+}
+
+.theme-dark .note-dialog {
+  background: #1c1e28;
 }
 
 .note-dialog-title {
@@ -1903,7 +1907,11 @@
 }
 
 .broken-sheet {
-  background: var(--surface);
+  background: #ffffff;
+}
+
+.theme-dark .broken-sheet {
+  background: #1c1e28;
 }
 
 .broken-tip {

@@ -266,7 +266,7 @@
   max-height: 74vh;
   padding: 24rpx var(--page-x) calc(24rpx + env(safe-area-inset-bottom));
   border-radius: 28rpx 28rpx 0 0;
-  background: var(--surface);
+  background: #ffffff;
   display: flex;
   flex-direction: column;
   overflow: hidden;

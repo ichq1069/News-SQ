@@ -3464,6 +3464,84 @@ def _download_media(url: str, referer: str, max_bytes: int) -> tuple[bytes, str]
     return content, content_type
 
 
+def _resolve_xhs_media(db: Session, link: str) -> dict[str, Any]:
+    """用内容库的小红书 PC 账号直接取笔记详情，返回可下载的媒体地址。"""
+    from backend.app.api.platforms.xhs.pc import (
+        _cookies_to_string,
+        _normalize_detail_payload,
+        get_xhs_pc_api_adapter_factory,
+    )
+    from backend.app.api.quick_save import (
+        _is_login_error,
+        _mark_expired,
+        _normalize_xhs_url,
+        _resolve_link,
+    )
+    from backend.app.models import AccountCookieVersion, PlatformAccount
+
+    resolved, _platform = _resolve_link(link)
+    resolved, note_id_hint = _normalize_xhs_url(resolved)
+    accounts = db.scalars(
+        select(PlatformAccount).where(
+            PlatformAccount.platform == "xhs",
+            PlatformAccount.status != "expired",
+        )
+    ).all()
+    usable = sorted(accounts, key=lambda item: 0 if str(item.status or "") == "active" else 1)
+    if not usable:
+        raise WechatError(-1, "没有可用的小红书账号，请先在账号矩阵登录")
+    factory = get_xhs_pc_api_adapter_factory()
+    last_error = ""
+    for account in usable:
+        cookie_version = db.scalars(
+            select(AccountCookieVersion)
+            .where(AccountCookieVersion.platform_account_id == account.id)
+            .order_by(AccountCookieVersion.created_at.desc())
+        ).first()
+        if cookie_version is None:
+            last_error = "账号缺少 Cookie"
+            continue
+        try:
+            cookies = _cookies_to_string(decrypt_text(cookie_version.encrypted_cookies))
+            ok, message, raw = factory(cookies).get_note_info(resolved)
+        except Exception as exc:  # noqa: BLE001
+            last_error = str(exc)
+            continue
+        if not ok:
+            last_error = str(message or "小红书详情抓取失败")
+            if _is_login_error(last_error):
+                _mark_expired(db, account, last_error)
+                continue
+            break
+        normalized = _normalize_detail_payload(raw or {}, source_url=resolved)
+        images = [str(url) for url in (normalized.get("image_urls") or []) if url]
+        video = str(normalized.get("video_url") or "")
+        cover = str(normalized.get("cover_url") or (images[0] if images else ""))
+        return {
+            "platform": "xhs",
+            "title": str(normalized.get("title") or ""),
+            "author": str(normalized.get("author_name") or ""),
+            "coverUrl": cover,
+            "videoUrl": video,
+            "images": images,
+            "origins": list(images),
+        }
+    raise WechatError(-1, last_error or "所有小红书账号均不可用")
+
+
+def _resolve_parse_source(db: Session, link: str) -> dict[str, Any]:
+    """小红书走内容库账号解析，其余平台沿用 STB 解析服务。"""
+    from backend.app.api.quick_save import _detect_platform
+    from backend.app.services.wechat import sources as stb_sources
+
+    if _detect_platform(link) == "xhs":
+        return _resolve_xhs_media(db, link)
+    try:
+        return stb_sources.resolve_share_link(link)
+    except Exception as exc:  # noqa: BLE001
+        raise WechatError(-1, _stb_error_text(exc)) from exc
+
+
 def _parse_entries(data: dict[str, Any], link: str) -> list[dict[str, str]]:
     entries: list[dict[str, str]] = []
     video = str(data.get("videoUrl") or "").strip()
@@ -3481,7 +3559,6 @@ def admin_parse_preview(
 ) -> dict[str, Any]:
     """解析分享链接，返回平台、标题与可入库素材（不落库）。"""
     from backend.app.api.quick_save import _extract_links
-    from backend.app.services.wechat import sources as stb_sources
 
     binding = _admin_binding(db, session, binding_id)
     links = _extract_links(text or "")[:_PARSE_MAX_LINKS]
@@ -3489,10 +3566,7 @@ def admin_parse_preview(
         raise WechatError(-1, "没有识别到支持的分享链接")
     notes: list[dict[str, Any]] = []
     for link in links:
-        try:
-            data = stb_sources.resolve_share_link(link)
-        except Exception as exc:  # noqa: BLE001
-            raise WechatError(-1, _stb_error_text(exc)) from exc
+        data = _resolve_parse_source(db, link)
         entries = _parse_entries(data, link)
         cover = _absolute_asset(str(data.get("coverUrl") or ""))
         notes.append(
@@ -3524,16 +3598,12 @@ def admin_parse_store(
 ) -> dict[str, Any]:
     """解析链接并把选中的素材下载后上传到指定相册。"""
     from backend.app.api import stb_admin
-    from backend.app.services.wechat import sources as stb_sources
 
     binding = _admin_binding(db, session, binding_id)
     link = str(url or "").strip()
     if not link:
         raise WechatError(-1, "缺少分享链接")
-    try:
-        data = stb_sources.resolve_share_link(link)
-    except Exception as exc:  # noqa: BLE001
-        raise WechatError(-1, _stb_error_text(exc)) from exc
+    data = _resolve_parse_source(db, link)
     entries = _parse_entries(data, link)
     if not entries:
         raise WechatError(-1, "链接未解析到可入库的素材")
