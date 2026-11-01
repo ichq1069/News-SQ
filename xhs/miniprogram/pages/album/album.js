@@ -327,10 +327,51 @@ Page({
     )
   },
 
-  onReachBottom() {
-    if (this.data.hasMore && !this.data.loadingMore) {
-      this.load(this.data.tab, false)
+  onReady() {
+    this.setupAutoLoad()
+  },
+
+  onUnload() {
+    if (this._autoLoad) {
+      try {
+        this._autoLoad.disconnect()
+      } catch (e) { /* noop */ }
+      this._autoLoad = null
     }
+  },
+
+  onReachBottom() {
+    this.loadMore()
+  },
+
+  // 列表底部哨兵进入视口即自动翻页，避免个别机型 onReachBottom 不触发时卡在首屏
+  setupAutoLoad() {
+    if (this._autoLoad || !wx.createIntersectionObserver) return
+    this._autoLoad = wx.createIntersectionObserver(this, { thresholds: [0] })
+    this._autoLoad
+      .relativeToViewport({ bottom: 300 })
+      .observe('.load-sentinel', (res) => {
+        if (res && res.intersectionRatio > 0) this.loadMore()
+      })
+  },
+
+  loadMore() {
+    if (!this.data.hasMore || this.data.loadingMore || this.data.loading) return
+    this.load(this.data.tab, false)
+  },
+
+  // 内容不足一屏时哨兵始终可见，主动补拉，直到铺满或没有更多
+  checkSentinel() {
+    if (!this.data.hasMore || this.data.loadingMore || this.data.loading) return
+    const query = wx.createSelectorQuery()
+    query.select('.load-sentinel').boundingClientRect()
+    query.exec((res) => {
+      const rect = res && res[0]
+      if (!rect) return
+      const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
+      const height = (info && info.windowHeight) || 0
+      if (rect.top <= height + 300) this.loadMore()
+    })
   },
 
   buildGroups(list) {
@@ -541,6 +582,8 @@ Page({
       }
     }
     this.setData(patch)
+    // 首屏没铺满时继续补拉，交由哨兵判断是否需要下一页
+    if (this.data.hasMore && reset) setTimeout(() => this.checkSentinel(), 80)
     // 缺宽高的图异步量一次真实尺寸，再重建瀑布流，保证按原图比例（长边）排布
     if (tab === 'photos' || tab === 'videos') {
       measureMissing(list, () => {
@@ -652,10 +695,14 @@ Page({
 
   stepPreview(step) {
     const list = this.data.previewList || []
-    if (list.length < 2) return
+    if (list.length < 2 && !this.data.hasMore) return
     const from = Number(this.data.previewIndex) || 0
     const next = Math.min(list.length - 1, Math.max(0, from + step))
     if (next === from) {
+      if (step > 0 && this.data.hasMore) {
+        this.loadPreviewMore(step)
+        return
+      }
       wx.showToast({ title: step > 0 ? '已经是最后一张' : '已经是第一张', icon: 'none' })
       return
     }
@@ -664,6 +711,50 @@ Page({
       previewIndex: next,
       previewUrl: item.url || '',
       previewCellId: item.id || ''
+    })
+    this.ensurePreviewMore()
+  },
+
+  // 大图快滑到已加载列表末尾时自动续拉，避免预览停在第 30 张
+  ensurePreviewMore() {
+    if (!this.data.previewOpen) return
+    const list = this.data.previewList || []
+    if (!list.length) return
+    const from = Number(this.data.previewIndex) || 0
+    if (list.length - 1 - from > 5) return
+    if (!this.data.hasMore || this.data.loadingMore || this._previewMorePending) return
+    this.loadPreviewMore(0)
+  },
+
+  loadPreviewMore(step) {
+    if (this._previewMorePending) return
+    const tab = this.data.tab
+    const key = LIST_KEY[tab] || 'images'
+    const before = (this.data[key] || []).length
+    const from = Number(this.data.previewIndex) || 0
+    this._previewMorePending = true
+    this.load(tab, false).then(() => {
+      this._previewMorePending = false
+      const raw = this.data[key] || []
+      if (raw.length <= before) return
+      const items = this.normalizePreviewItems(raw)
+      if (!items.length) return
+      const url = this.data.previewUrl
+      const found = items.findIndex((item) => item.url === url)
+      const index = found < 0 ? Math.max(0, from) : found
+      this.setData({ previewList: items, previewIndex: index })
+      if (step) {
+        const next = Math.min(items.length - 1, index + step)
+        if (next !== index) {
+          const item = items[next] || {}
+          this.setData({
+            previewIndex: next,
+            previewUrl: item.url || '',
+            previewCellId: item.id || ''
+          })
+        }
+      }
+      this.ensurePreviewMore()
     })
   },
 

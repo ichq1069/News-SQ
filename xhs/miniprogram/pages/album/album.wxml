@@ -253,8 +253,10 @@
       </view>
     </block>
 
+    <view class="load-sentinel"></view>
     <view wx:if="{{loadingMore}}" class="footer">加载中</view>
-    <view wx:elif="{{!hasMore}}" class="footer">已加载全部</view>
+    <view wx:elif="{{hasMore}}" class="footer footer-more" bindtap="loadMore">加载更多</view>
+    <view wx:else class="footer">已加载全部</view>
 
     <view wx:if="{{noteEdit.open}}" class="note-mask" bindtap="closeNoteEdit">
       <view class="note-dialog" catchtap="noop">

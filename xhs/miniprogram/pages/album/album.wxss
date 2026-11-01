@@ -424,6 +424,15 @@
   color: var(--muted);
 }
 
+.footer-more {
+  color: var(--primary);
+}
+
+.load-sentinel {
+  width: 100%;
+  height: 2rpx;
+}
+
 /* ---------- 视图切换 ---------- */
 
 .view-bar {
