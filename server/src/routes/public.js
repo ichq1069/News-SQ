@@ -15,6 +15,7 @@ import { Config } from '../models/Config.js'
 import { normalizeHost, normalizeSlug } from '../utils/domain.js'
 import { createAlbumSession, resolveAlbumSession } from '../services/albumSession.js'
 import { buildAlbumCutoff, cutoffLabel } from '../utils/albumCutoff.js'
+import { prewarmDisplay } from './display.js'
 
 const router = express.Router()
 
@@ -471,6 +472,14 @@ router.post('/albums/:albumId/images', async (req, res) => {
     const { accessPassword, whitelist, ...albumPublic } = album.toObject()
     const viewerIsOwner = !!req.user && String(album.user?._id ?? album.user) === String(req.user._id)
     res.json({ images, total, album: albumPublic, stats, viewerIsOwner, cutoff: access.session?.cutoff || null, dateMode: access.session?.dateMode || '', dayStart: access.session?.dayStart || null, dayEnd: access.session?.dayEnd || null, cutoffLabel: cutoffLabel(access.session) })
+    // 首屏预生成缩略图：响应发出后再预热，避免冷缓存时前端 40 张图串行排队
+    if (pageMath === 1 && images.length) {
+      const urls = images
+        .filter((item) => item.mediaType !== 'video')
+        .map((item) => item.thumb || item.url)
+        .filter(Boolean)
+      setImmediate(() => { prewarmDisplay(urls) })
+    }
   } catch (error) {
     res.status(500).json({ error: error.message })
   }

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from typing import Any, Optional
 from urllib.parse import urlencode, urlparse
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
@@ -736,9 +736,27 @@ def subscribe_consent(payload: SubscribeConsentPayload, db: Session = Depends(ge
     return {"ok": True, "redirect": str(state.get("u") or "/")}
 
 
+def _capture_unionid_bg(account_id: int, openid: str) -> None:
+    """后台补 unionid：失败静默，独立会话避免阻塞请求。"""
+    from backend.app.core.database import SessionLocal
+
+    session = SessionLocal()
+    try:
+        account = session.get(WechatAccount, account_id)
+        if account is None:
+            return
+        mini_service.capture_unionid(session, account, openid, timeout=5.0)
+        session.commit()
+    except Exception:
+        session.rollback()
+    finally:
+        session.close()
+
+
 @router.get("/wechat/album-oauth/callback", response_class=HTMLResponse)
 def oauth_callback(
     request: Request,
+    background_tasks: BackgroundTasks,
     code: str = "",
     state: str = "",
     db: Session = Depends(get_db),
@@ -768,7 +786,8 @@ def oauth_callback(
         link_service.record_event(db, link.id, "oauth_denied", detail={"reason": "openid_mismatch"})
         db.commit()
         return _html(entry_service.error_page("无访问权限", "该链接不属于当前微信用户。", status=403))
-    mini_service.capture_unionid(db, account, openid)
+    # unionid 只是补充信息，放后台执行，避免阻塞首开跳转
+    background_tasks.add_task(_capture_unionid_bg, int(account.id), openid)
     subscriber = None
     notify_service = None
     try:
