@@ -214,6 +214,12 @@ const imageSchema = new mongoose.Schema({
   duration: {
     type: Number,
     default: null
+  },
+  // 计划可见日期：管理员排期用，按北京时间当日 00:00 表示；
+  // 为空时按 createdAt（上传时间）参与相册可见性计算
+  publishAt: {
+    type: Date,
+    default: null
   }
 }, { timestamps: true })
 
@@ -223,6 +229,7 @@ imageSchema.index({ user: 1, date: -1 })
 imageSchema.index({ album: 1, date: -1 })
 imageSchema.index({ album: 1, mediaType: 1 })
 imageSchema.index({ album: 1, capturedAt: -1 })
+imageSchema.index({ album: 1, publishAt: 1 })
 imageSchema.index({ capturedAt: 1 })
 imageSchema.index({ isPublic: 1, date: -1 })
 imageSchema.index({ tags: 1 })

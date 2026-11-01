@@ -111,6 +111,11 @@ class AdminNoteMergePayload(BaseModel):
     text: str = Field(default="", max_length=2000)
 
 
+class AdminImageSchedulePayload(BaseModel):
+    image_ids: list[str] = Field(default_factory=list, max_length=200)
+    day: str = Field(default="", max_length=10)
+
+
 class ProfilePayload(BaseModel):
     nickname: str = Field(default="", max_length=32)
 
@@ -793,6 +798,36 @@ def admin_note_merge(
     try:
         return mini_service.admin_album_note_merge(
             db, session, binding_id, image_ids=payload.image_ids, text=payload.text
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/admin/bindings/{binding_id}/upcoming")
+def admin_album_upcoming(
+    binding_id: int,
+    days: int = Query(default=7, ge=1, le=14),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_album_upcoming(db, session, binding_id, days=days)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/admin/bindings/{binding_id}/images/schedule")
+def admin_album_schedule(
+    binding_id: int,
+    payload: AdminImageSchedulePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_album_schedule(
+            db, session, binding_id, image_ids=payload.image_ids, day=payload.day
         )
     except WechatError as exc:
         raise _fail(exc)

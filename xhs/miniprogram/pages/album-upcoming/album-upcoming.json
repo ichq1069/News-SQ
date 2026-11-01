@@ -1,0 +1,7 @@
+{
+  "navigationBarTitleText": "未来内容",
+  "navigationBarBackgroundColor": "#F7F8FC",
+  "navigationBarTextStyle": "black",
+  "backgroundColor": "#F7F8FC",
+  "enablePullDownRefresh": true
+}

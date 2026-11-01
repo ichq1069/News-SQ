@@ -787,6 +787,12 @@
   padding: 18rpx 28rpx 6rpx;
 }
 
+.manage-actions {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
 .manage-hint {
   flex: 1;
   font-size: 24rpx;

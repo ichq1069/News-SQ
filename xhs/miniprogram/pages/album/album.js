@@ -1117,6 +1117,13 @@ Page({
     this.setData(patch)
   },
 
+  openUpcoming() {
+    const bindingId = Number(this.data.bindingId || 0)
+    if (!bindingId) return
+    const name = encodeURIComponent(this.data.albumName || '')
+    wx.navigateTo({ url: `/pages/album-upcoming/album-upcoming?bindingId=${bindingId}&name=${name}` })
+  },
+
   deleteSelected() {
     const items = this.data.manageItems || []
     const picked = items.filter((item) => item.selected)

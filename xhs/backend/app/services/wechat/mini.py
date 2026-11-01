@@ -2257,6 +2257,172 @@ def admin_album_delete_image(
     return {"ok": True, "image_id": target}
 
 
+def _appear_offset(date_mode: str) -> int:
+    """与 STB 口径一致：今天之前可看的模式，内容次日才会出现在相册。"""
+    return 1 if date_mode in ("before_today_keep", "before_today_expire") else 0
+
+
+def _day_label(day: str, today: str) -> str:
+    if day == today:
+        return "今天"
+    try:
+        current = datetime.strptime(day, "%Y-%m-%d").date()
+        base = datetime.strptime(today, "%Y-%m-%d").date()
+    except ValueError:
+        return day
+    delta = (current - base).days
+    if delta == 1:
+        return "明天"
+    if delta == 2:
+        return "后天"
+    return f"{current.month}月{current.day}日"
+
+
+def _upcoming_item(record: dict[str, Any], *, album_id: str, day: str) -> dict[str, Any]:
+    from backend.app.services.wechat.sources import (
+        _stb_display_url,
+        _thumb_proxy_url,
+        stb_public_base,
+    )
+
+    base = stb_public_base()
+    api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
+    url, raw_url = _stb_display_url(record.get("r2Url") or record.get("url"), base)
+    thumb, thumb_raw = _stb_display_url(record.get("thumb"), base)
+    if not thumb:
+        thumb, thumb_raw = url, raw_url
+    is_video = record.get("mediaType") == "video"
+    if not is_video:
+        proxy_thumb = _thumb_proxy_url(thumb_raw or raw_url, api_base)
+        if proxy_thumb:
+            thumb = proxy_thumb
+    return {
+        "id": str(record.get("_id") or ""),
+        "url": url,
+        "thumb": thumb,
+        "raw_url": raw_url,
+        "media_type": "video" if is_video else "image",
+        "filename": str(record.get("name") or record.get("filename") or ""),
+        "album_id": album_id,
+        "appear_day": day,
+        "width": int(record.get("width") or 0),
+        "height": int(record.get("height") or 0),
+        "created_at": _js_time(record.get("createdAt") or record.get("date")),
+        "scheduled": bool(record.get("publishAt")),
+    }
+
+
+def admin_album_upcoming(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    *,
+    days: int = 7,
+) -> dict[str, Any]:
+    """管理员查看未来几天会出现在相册的内容（按出现日期分组）。"""
+    from backend.app.api.stb_admin import _call
+
+    binding = _admin_binding(db, session, binding_id)
+    span = max(1, min(int(days or 7), 14))
+    try:
+        data = _call(
+            "POST",
+            "/api/admin/images/upcoming",
+            json={
+                "albumId": binding.album_id,
+                "dateMode": binding.date_mode,
+                "days": span,
+                "limitPerDay": 60,
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise WechatError(-1, f"未来内容读取失败: {exc}") from exc
+    if not isinstance(data, dict):
+        raise WechatError(-1, "未来内容读取失败")
+    today = str(data.get("today") or link_service.day_key())
+    groups: list[dict[str, Any]] = []
+    for group in data.get("days") or []:
+        if not isinstance(group, dict):
+            continue
+        day = str(group.get("day") or "")
+        items = [
+            _upcoming_item(item, album_id=binding.album_id, day=day)
+            for item in (group.get("items") or [])
+            if isinstance(item, dict)
+        ]
+        groups.append(
+            {
+                "day": day,
+                "label": _day_label(day, today),
+                "count": int(group.get("count") or len(items)),
+                "items": items,
+            }
+        )
+    return {
+        "binding_id": binding.id,
+        "album_id": binding.album_id,
+        "album_name": binding.album_name,
+        "date_mode": binding.date_mode,
+        "today": today,
+        "days": groups,
+        "total": int(data.get("total") or 0),
+        "later_count": int(data.get("laterCount") or 0),
+    }
+
+
+def admin_album_schedule(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    *,
+    image_ids: list[str],
+    day: str,
+) -> dict[str, Any]:
+    """把选中图片调整到指定日期出现在相册。"""
+    from backend.app.api.stb_admin import _call
+
+    binding = _admin_binding(db, session, binding_id)
+    target_text = str(day or "").strip()
+    if target_text:
+        try:
+            target = datetime.strptime(target_text, "%Y-%m-%d").date()
+        except ValueError as exc:
+            raise WechatError(-1, "请选择正确的日期") from exc
+        today = shanghai_now().date()
+        if target < today:
+            raise WechatError(-1, "只能调整到今天或之后的日期")
+        if (target - today).days > 60:
+            raise WechatError(-1, "最多调整到 60 天以内")
+    ids: list[str] = []
+    for raw in image_ids or []:
+        value = str(raw or "").strip()
+        if _ALBUM_OBJECT_ID.match(value) and value not in ids:
+            ids.append(value)
+    if not ids:
+        raise WechatError(-1, "请选择要调整的图片")
+    if target_text:
+        visible_day = target - timedelta(days=_appear_offset(binding.date_mode))
+        publish_at: Optional[str] = f"{visible_day.isoformat()}T00:00:00+08:00"
+    else:
+        # 空日期表示清除排期，恢复按上传时间计算
+        publish_at = None
+    try:
+        data = _call(
+            "POST",
+            "/api/admin/images/publish",
+            json={"albumId": binding.album_id, "ids": ids, "publishAt": publish_at},
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise WechatError(-1, f"日期调整失败: {exc}") from exc
+    affected = int((data or {}).get("affected") or 0) if isinstance(data, dict) else 0
+    return {
+        "affected": affected,
+        "day": target_text,
+        "reset": not target_text,
+        "requested": len(ids),
+    }
+
+
 # ---------------------------------------------------------------------------
 # 小程序管理后台：统计 / 用户 / 邀请码 / 上传日志
 # ---------------------------------------------------------------------------

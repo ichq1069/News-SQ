@@ -77,7 +77,10 @@
       <block wx:if="{{manageMode}}">
         <view class="manage-head">
           <text class="manage-hint">点选图片，可多选后一起删除</text>
-          <view class="manage-all" bindtap="toggleSelectAll" hover-class="nav-hover">{{allSelected ? '取消全选' : '全选'}}</view>
+          <view class="manage-actions">
+            <view class="manage-all" bindtap="openUpcoming" hover-class="nav-hover">未来内容</view>
+            <view class="manage-all" bindtap="toggleSelectAll" hover-class="nav-hover">{{allSelected ? '取消全选' : '全选'}}</view>
+          </view>
         </view>
         <view wx:if="{{manageItems.length === 0}}" class="empty">
           <view class="empty-title">{{tab === 'videos' ? '相册暂无视频' : '相册暂无照片'}}</view>

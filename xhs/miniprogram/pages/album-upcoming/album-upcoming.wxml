@@ -1,0 +1,114 @@
+<view class="up-page {{themeClass}}">
+  <view class="up-head">
+    <view class="up-title">未来内容</view>
+    <view class="up-sub">{{albumName || '相册'}} · 按出现日期查看，提前清理</view>
+  </view>
+
+  <view wx:if="{{loading}}" class="up-hint">加载中</view>
+  <view wx:elif="{{error}}" class="up-hint up-hint-error">{{error}}</view>
+  <block wx:else>
+    <view wx:if="{{!days.length}}" class="up-empty">
+      <view class="up-empty-title">未来 7 天暂无排期内容</view>
+      <view class="up-empty-desc">今天上传的内容会在次日出现在相册</view>
+    </view>
+    <block wx:else>
+      <scroll-view scroll-x class="up-days" enhanced show-scrollbar="{{false}}">
+        <view class="up-days-inner">
+          <view
+            wx:for="{{days}}"
+            wx:key="day"
+            class="up-day {{index === activeIndex ? 'on' : ''}}"
+            data-index="{{index}}"
+            bindtap="switchDay"
+            hover-class="nav-hover"
+          >
+            <text class="up-day-label">{{item.label}}</text>
+            <text class="up-day-count">{{item.count}}</text>
+          </view>
+        </view>
+      </scroll-view>
+
+      <view class="up-toolbar">
+        <view class="up-toolbar-info">
+          <text class="up-toolbar-day">{{activeLabel || '今天'}}</text>
+          <text class="up-toolbar-count">{{activeCount}} 项</text>
+        </view>
+        <view class="up-toolbar-actions">
+          <view class="up-tool" bindtap="toggleAll" hover-class="nav-hover">{{allSelected ? '取消全选' : '全选'}}</view>
+        </view>
+      </view>
+
+      <view class="up-grid">
+        <view
+          wx:for="{{activeItems}}"
+          wx:for-item="item"
+          wx:for-index="itemIndex"
+          wx:key="id"
+          class="up-cell {{item.selected ? 'selected' : ''}}"
+          data-day="{{activeIndex}}"
+          data-index="{{itemIndex}}"
+          bindtap="toggleItem"
+          bindlongpress="previewItem"
+          hover-class="cell-hover"
+        >
+          <image wx:if="{{item.media_type !== 'video'}}" class="up-img" src="{{item.thumb || item.url}}" mode="aspectFill" lazy-load />
+          <video
+            wx:else
+            class="up-img"
+            src="{{item.url}}"
+            poster="{{item.thumb}}"
+            object-fit="cover"
+            controls="{{false}}"
+            show-center-play-btn="{{false}}"
+            show-fullscreen-btn="{{false}}"
+            show-play-btn="{{false}}"
+            enable-progress-gesture="{{false}}"
+            lazy-load
+          ></video>
+          <view wx:if="{{item.scheduled}}" class="up-tag">排期</view>
+          <view class="up-check {{item.selected ? 'on' : ''}}">
+            <view wx:if="{{item.selected}}" class="up-check-mark"></view>
+          </view>
+        </view>
+      </view>
+
+      <view wx:if="{{activeCount > activeItems.length}}" class="up-more">
+        仅显示前 {{activeItems.length}} 项，共 {{activeCount}} 项
+      </view>
+      <view wx:if="{{laterCount}}" class="up-more">另有 {{laterCount}} 项排在 7 天之后</view>
+      <view class="up-tipline">长按可预览原图</view>
+    </block>
+  </block>
+
+  <view wx:if="{{selectedCount}}" class="up-bar">
+    <view class="up-bar-info">已选 {{selectedCount}} 项</view>
+    <view class="up-bar-actions">
+      <view class="up-bar-btn" bindtap="openSchedule" hover-class="nav-hover">调整日期</view>
+      <view class="up-bar-btn danger" bindtap="deleteSelected" hover-class="nav-hover">删除</view>
+    </view>
+  </view>
+
+  <view wx:if="{{scheduleOpen}}" class="up-mask" bindtap="closeSchedule">
+    <view class="up-sheet" catchtap="noop">
+      <view class="up-sheet-head">
+        <text class="up-sheet-title">调整出现日期</text>
+        <view class="up-sheet-close" bindtap="closeSchedule" hover-class="nav-hover">×</view>
+      </view>
+      <view class="up-sheet-hint">选中 {{selectedCount}} 项，选择它们出现在相册的日期</view>
+      <scroll-view scroll-y class="up-sheet-scroll">
+        <view
+          wx:for="{{scheduleOptions}}"
+          wx:key="day"
+          class="up-sheet-opt"
+          data-day="{{item.day}}"
+          bindtap="chooseSchedule"
+          hover-class="nav-hover"
+        >
+          <text class="up-sheet-opt-label">{{item.label}}</text>
+          <text class="up-sheet-opt-day">{{item.day}}</text>
+        </view>
+      </scroll-view>
+      <view class="up-sheet-foot" bindtap="resetSchedule" hover-class="nav-hover">恢复按上传时间</view>
+    </view>
+  </view>
+</view>

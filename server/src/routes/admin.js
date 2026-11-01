@@ -31,6 +31,9 @@ import { LinkEntry } from '../models/LinkEntry.js'
 import { LinkSchedule } from '../models/LinkSchedule.js'
 import { normalizeSlug } from '../utils/domain.js'
 import { attachCoverFallback } from '../utils/cover.js'
+import { appearDayKey, appearDayOffset, shanghaiDayKey, shanghaiDayStart } from '../utils/albumCutoff.js'
+
+const DAY_MS = 24 * 60 * 60 * 1000
 import { sendTestMail } from '../utils/mailer.js'
 import { getCaptureTime } from '../utils/exif.js'
 import { computePhash } from '../utils/phash.js'
@@ -744,8 +747,8 @@ router.patch('/images/:id', auth, checkRole(['admin']), async (req, res) => {
   try {
     const { id } = req.params
     const updates = req.body
-    // 允许修改备注与标签
-    const allowedUpdates = ['remarks', 'tags']
+    // 允许修改备注、标签与计划可见日期
+    const allowedUpdates = ['remarks', 'tags', 'publishAt']
     const actualUpdates = {}
     Object.keys(updates).forEach(key => {
       if (allowedUpdates.includes(key)) {
@@ -754,6 +757,17 @@ router.patch('/images/:id', auth, checkRole(['admin']), async (req, res) => {
     })
     if (Object.keys(actualUpdates).length === 0) {
       return res.status(400).json({ error: '没有要更新的字段' })
+    }
+    if (actualUpdates.publishAt !== undefined) {
+      if (actualUpdates.publishAt === null || actualUpdates.publishAt === '') {
+        actualUpdates.publishAt = null
+      } else {
+        const parsed = new Date(actualUpdates.publishAt)
+        if (Number.isNaN(parsed.getTime())) {
+          return res.status(400).json({ error: '计划日期格式不正确' })
+        }
+        actualUpdates.publishAt = parsed
+      }
     }
     if (actualUpdates.tags !== undefined) {
       if (!Array.isArray(actualUpdates.tags)) {
@@ -777,6 +791,102 @@ router.patch('/images/:id', auth, checkRole(['admin']), async (req, res) => {
     res.json({ message: '图片数据更新成功', image: updatedImage })
   } catch ({ message }) {
     console.error('Admin 更新图片数据失败:', message)
+    res.status(500).json({ error: message })
+  }
+})
+
+// 未来内容排期：按「会出现在相册的日期」聚合尚未展示的图片
+// 可见性口径与相册会话一致：publishAt（计划日期）优先，未设置时回退 createdAt
+router.post('/images/upcoming', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { albumId, dateMode = 'before_today_keep', days = 7, limitPerDay = 60 } = req.body || {}
+    if (!mongoose.isValidObjectId(albumId)) {
+      return res.status(400).json({ error: '相册 ID 格式错误' })
+    }
+    const mode = ['before_today_keep', 'before_today_expire', 'before_issue_keep', 'same_day_only'].includes(dateMode)
+      ? dateMode
+      : 'before_today_keep'
+    const offset = appearDayOffset(mode)
+    const windowDays = Math.min(Math.max(parseInt(days, 10) || 7, 1), 14)
+    const perDay = Math.min(Math.max(parseInt(limitPerDay, 10) || 60, 1), 200)
+    const todayStart = shanghaiDayStart(new Date())
+    // 出现日期 = 可见日期 + offset，因此候选可见时间从 (今天 - offset) 开始
+    const candidateStart = new Date(todayStart.getTime() - offset * DAY_MS)
+    const query = {
+      album: new mongoose.Types.ObjectId(albumId),
+      status: { $nin: ['pending', 'rejected'] },
+      $or: [
+        { publishAt: { $gte: candidateStart } },
+        { publishAt: null, createdAt: { $gte: candidateStart } }
+      ]
+    }
+    const docs = await Image.find(query)
+      .select('_id url thumb r2Url name filename mediaType width height size date createdAt publishAt status')
+      .sort({ createdAt: 1 })
+      .limit(3000)
+      .lean()
+    const todayKey = shanghaiDayKey(todayStart)
+    const groups = new Map()
+    let laterCount = 0
+    for (const doc of docs) {
+      const visibleAt = doc.publishAt || doc.createdAt || doc.date
+      if (!visibleAt) continue
+      const day = appearDayKey(visibleAt, mode)
+      if (day < todayKey) continue
+      const bucket = groups.get(day) || { day, count: 0, items: [] }
+      bucket.count += 1
+      if (bucket.items.length < perDay) bucket.items.push(doc)
+      groups.set(day, bucket)
+    }
+    const days_list = Array.from(groups.values()).sort((a, b) => (a.day < b.day ? -1 : 1))
+    // 超出窗口的未来内容只给数量，避免一次拉太多
+    const windowEnd = shanghaiDayKey(new Date(todayStart.getTime() + windowDays * DAY_MS))
+    const visibleDays = days_list.filter((item) => item.day < windowEnd)
+    for (const item of days_list) {
+      if (item.day >= windowEnd) laterCount += item.count
+    }
+    res.json({
+      albumId: String(albumId),
+      dateMode: mode,
+      offset,
+      today: todayKey,
+      windowDays,
+      total: visibleDays.reduce((sum, item) => sum + item.count, 0),
+      laterCount,
+      days: visibleDays
+    })
+  } catch ({ message }) {
+    console.error('未来内容读取失败:', message)
+    res.status(500).json({ error: message })
+  }
+})
+
+// 批量调整计划日期：publishAt 为空表示恢复按上传时间计算
+router.post('/images/publish', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { albumId, ids, publishAt } = req.body || {}
+    if (!mongoose.isValidObjectId(albumId)) {
+      return res.status(400).json({ error: '相册 ID 格式错误' })
+    }
+    const validIds = (Array.isArray(ids) ? ids : []).filter(id => mongoose.isValidObjectId(id))
+    if (!validIds.length) {
+      return res.status(400).json({ error: '请至少选择一张图片' })
+    }
+    let value = null
+    if (publishAt !== undefined && publishAt !== null && publishAt !== '') {
+      const parsed = new Date(publishAt)
+      if (Number.isNaN(parsed.getTime())) {
+        return res.status(400).json({ error: '计划日期格式不正确' })
+      }
+      value = parsed
+    }
+    const result = await Image.updateMany(
+      { _id: { $in: validIds }, album: albumId },
+      { $set: { publishAt: value } }
+    )
+    res.json({ affected: result.modifiedCount || 0, publishAt: value })
+  } catch ({ message }) {
+    console.error('计划日期调整失败:', message)
     res.status(500).json({ error: message })
   }
 })
