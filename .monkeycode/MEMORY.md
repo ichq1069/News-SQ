@@ -366,3 +366,14 @@ Entries discovered by the Agent during task execution should follow this format:
   - 小程序代码同步服务器：`rsync -az --delete --exclude node_modules --exclude project.private.config.json -e "ssh -i /tmp/opencode/vm_key -p 22590" /workspace/xhs/miniprogram/ root@161.97.156.14:/opt/xhs/miniprogram/`
   - 上传命令：`cd /workspace/xhs/miniprogram && MINI_APPID=wx65df39b8ac301dd3 MINI_PRIVATE_KEY_PATH="/workspace/update/private.wx65df39b8ac301dd3 (1).key" MINI_VERSION=<config.js 中 version> MINI_DESC="<描述>" npm run upload`；版本号同时写在 `config.js` 与 `package.json`
   - STB 前端产物是 bind 挂载（/opt/stb/server/public），部署只需 rsync `server/public/`，无需重建镜像；验证 `curl -s -o /dev/null -w '%{http_code}' https://stb.wo58.cn/<route>`
+
+[Project Knowledge Entry]
+- Date: 2026-11-01
+- Context: Discovered by Agent while 实现「未来内容排期」功能（管理员按出现日期预览/删除/调整日期）
+- Category: Operations & Deployment
+- Instructions:
+  - 相册可见性口径：STB `src/utils/albumCutoff.js` 用 `publishAt ?? createdAt` 与截止时间比较；`publishAt` 存在 Image 模型里，表示「可见时间（北京时间当日 00:00）」，`appearDay = day(publishAt) + offset`，`before_today_*` 模式 offset=1（内容次日才进相册），`same_day_only` / `before_issue_keep` offset=0
+  - 排期写接口 `POST /api/admin/images/publish`（body: albumId、ids、publishAt；publishAt 为空表示清除排期）；查询接口 `POST /api/admin/images/upcoming`（body: albumId、dateMode、days、limitPerDay）返回按 appearDay 分组的 items
+  - 小程序侧接口：`GET /api/wechat/mini/admin/bindings/{id}/upcoming?days=7`、`POST .../images/schedule`（image_ids、day；day 传空字符串 = 恢复按上传时间），页面 `pages/album-upcoming/album-upcoming` 由相册页管理模式「未来内容」进入
+  - STB 源码目录 `/opt/stb/server/src` 是 bind mount，改完 `docker restart stb-app-1` 即生效；本次改动前先用 `md5sum` 对比本地 `server/src` 与服务器确认同源，再备份到 `/opt/stb/backup/<TS>/` 后 scp 单文件覆盖
+  - 签发小程序 reviewer 测试 token：从 `systemctl show xhs-all-in-one -p Environment` 取 `ALBUM_LINK_SECRET`（64 位，别把 `ALBUM_LINK_SECRET=` 前缀带进去），`ALBUM_LINK_SECRET=<值> ./venv/bin/python -c 'from backend.app.services.wechat import mini as m; print(m._issue_session({"sh": <用户 mini_openid_hash>, "uid": <id>, "uh": ""}))'`，请求头 `X-Mini-Token`
