@@ -81,6 +81,12 @@
   padding: 14rpx 0;
 }
 
+.fit-hint {
+  padding: 0 0 8rpx 0;
+  font-size: 22rpx;
+  color: var(--muted);
+}
+
 .row-label {
   width: 140rpx;
   flex-shrink: 0;

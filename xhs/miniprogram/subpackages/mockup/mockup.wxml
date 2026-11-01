@@ -38,17 +38,6 @@
       <button class="mini-btn" bindtap="openSourcePicker">从相册选择</button>
       <button class="mini-btn ghost" bindtap="clearWallpaper">清除</button>
     </view>
-    <view class="url-row">
-      <input
-        class="url-input"
-        placeholder="或粘贴图片 URL"
-        value="{{wallpaperUrl}}"
-        bindinput="onWallpaperUrl"
-        confirm-type="go"
-        bindconfirm="loadWallpaperUrl"
-      />
-      <button class="mini-btn" size="mini" bindtap="loadWallpaperUrl">加载</button>
-    </view>
     <view class="row">
       <view class="row-label">适配</view>
       <view class="chips inline">
@@ -61,6 +50,7 @@
         >{{item.label}}</view>
       </view>
     </view>
+    <view class="fit-hint">「整张」完整显示壁纸，多余区域用模糊背景填充</view>
     <view class="row">
       <view class="row-label">缩放</view>
       <slider class="row-slider" min="0.5" max="2" step="0.05" value="{{config.wallpaper.scale}}" activeColor="#1878f3" block-size="18" data-path="wallpaper.scale" bindchanging="onSliderChanging" bindchange="onSlider" />
@@ -72,6 +62,17 @@
     <view class="row">
       <view class="row-label">垂直</view>
       <slider class="row-slider" min="-0.5" max="0.5" step="0.02" value="{{config.wallpaper.offsetY}}" activeColor="#1878f3" block-size="18" data-path="wallpaper.offsetY" bindchanging="onSliderChanging" bindchange="onSlider" />
+    </view>
+    <view class="url-row">
+      <input
+        class="url-input"
+        placeholder="或粘贴图片 URL"
+        value="{{wallpaperUrl}}"
+        bindinput="onWallpaperUrl"
+        confirm-type="go"
+        bindconfirm="loadWallpaperUrl"
+      />
+      <button class="mini-btn" size="mini" bindtap="loadWallpaperUrl">加载</button>
     </view>
   </view>
 

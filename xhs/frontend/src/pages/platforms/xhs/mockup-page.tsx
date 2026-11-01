@@ -278,8 +278,8 @@ export function XhsMockupPage() {
                   size="small"
                   value={config.wallpaper.fit}
                   options={[
-                    { label: "填充", value: "cover" },
-                    { label: "完整", value: "contain" },
+                    { label: "铺满", value: "cover" },
+                    { label: "整张", value: "contain" },
                   ]}
                   onChange={v => updateNested("wallpaper", { fit: String(v) })}
                 />

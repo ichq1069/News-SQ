@@ -7,7 +7,7 @@ const CONFIG_KEY = 'stb.mockup.config'
 
 const FITS = [
   { key: 'cover', label: '铺满' },
-  { key: 'contain', label: '完整' }
+  { key: 'contain', label: '整张' }
 ]
 
 const EXPORT_SCALES = [

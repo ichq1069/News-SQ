@@ -123,7 +123,7 @@ function getDevice(key) {
 const DEFAULT_CONFIG = {
   device: 'iphone',
   mode: 'lock',
-  wallpaper: { fit: 'cover', scale: 1, offsetX: 0, offsetY: 0 },
+  wallpaper: { fit: 'contain', scale: 1, offsetX: 0, offsetY: 0 },
   background: {
     blur: true,
     blurRadius: 48,
@@ -142,7 +142,8 @@ const DEFAULT_CONFIG = {
     deviceName: 'iPhone',
     foreground: false
   },
-  export: { scale: 1, name: '', withQr: true }
+  export: { scale: 1, name: '', withQr: true },
+  v: 2
 };
 
 const FONT = '-apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
@@ -157,6 +158,8 @@ function mergeConfig(stored) {
   if (!stored || typeof stored !== 'object') return base;
   const merged = { ...base, ...stored };
   merged.wallpaper = { ...base.wallpaper, ...(stored.wallpaper || {}) };
+  // v2: 默认改为「整张」显示，避免照片被铺满裁切；用户手动改过后不再覆盖。
+  if (Number(stored.v || 0) < 2) merged.wallpaper.fit = 'contain';
   merged.background = { ...base.background, ...(stored.background || {}) };
   merged.background.overlay = {
     ...base.background.overlay,
@@ -272,6 +275,25 @@ function drawBlurredCover(ctx, img, x, y, w, h, radius, deps) {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   drawFitted(ctx, src, x, y, w, h, { fit: 'cover' });
+}
+
+/**
+ * Paint the wallpaper into a screen rect. When fitting the whole image
+ * ('contain'), fill the leftover area with a blurred copy so the screen never
+ * shows bare letterbox bars.
+ */
+function drawWallpaperFill(ctx, img, x, y, w, h, opts, deps) {
+  const o = opts || {};
+  if ((o.fit || 'cover') !== 'contain') {
+    drawFitted(ctx, img, x, y, w, h, o);
+    return;
+  }
+  drawBlurredCover(ctx, img, x, y, w, h, 64, resolveDeps(deps));
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+  drawFitted(ctx, img, x, y, w, h, o);
 }
 
 function drawBackground(ctx, config, assets, size, deps) {
@@ -671,7 +693,7 @@ function drawRedpacketContent(ctx, geo) {
   ctx.restore();
 }
 
-function drawScreenContent(ctx, geo, config, color, assets, now) {
+function drawScreenContent(ctx, geo, config, color, assets, now, deps) {
   const { sw, sh, sx, sy } = geo;
   ctx.save();
   roundRectPath(ctx, sx, sy, sw, sh, geo.screenRadius || 40);
@@ -680,12 +702,12 @@ function drawScreenContent(ctx, geo, config, color, assets, now) {
   ctx.fillStyle = '#000000';
   ctx.fillRect(sx, sy, sw, sh);
   if (config.mode !== 'bare' || assets.wallpaper) {
-    drawFitted(ctx, assets.wallpaper, sx, sy, sw, sh, {
+    drawWallpaperFill(ctx, assets.wallpaper, sx, sy, sw, sh, {
       fit: config.wallpaper.fit,
       scale: config.wallpaper.scale,
       offsetX: config.wallpaper.offsetX,
       offsetY: config.wallpaper.offsetY
-    });
+    }, deps);
   }
 
   if (config.mode === 'lock') {
@@ -898,12 +920,12 @@ function renderPhoto(ctx, config, assets, size, deps, sampledColor, tpl) {
     target.fillStyle = '#000000';
     target.fillRect(0, 0, sw, sh);
     if (config.mode !== 'bare' || assets.wallpaper) {
-      drawFitted(target, assets.wallpaper, 0, 0, sw, sh, {
+      drawWallpaperFill(target, assets.wallpaper, 0, 0, sw, sh, {
         fit: config.wallpaper.fit,
         scale: config.wallpaper.scale,
         offsetX: config.wallpaper.offsetX,
         offsetY: config.wallpaper.offsetY
-      });
+      }, deps);
     }
     if (config.mode === 'lock') {
       drawLockContent(target, geo, config, color, now);
@@ -949,7 +971,7 @@ function render(ctx, config, assets = {}, size, deps, sampledColor) {
   ctx.scale(geo.scale, geo.scale);
 
   drawBody(ctx, geo, dev);
-  const circular = drawScreenContent(ctx, geo, config, color, assets, now);
+  const circular = drawScreenContent(ctx, geo, config, color, assets, now, d);
   drawNotch(ctx, geo, dev);
   if (!circular && dev.kind !== 'avatar') drawHomeIndicator(ctx, geo);
 
