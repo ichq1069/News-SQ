@@ -496,9 +496,7 @@ Page({
     })
   },
 
-  load(tab, reset) {
-    const key = LIST_KEY[tab] || 'images'
-    const page = reset ? 1 : (this._page[key] || 0) + 1
+  loadParams(tab, page) {
     const pageSize = tab === 'notes' ? NOTE_PAGE_SIZE : PAGE_SIZE
     const params = { page, page_size: pageSize }
     if (this._scene) params.scene = this._scene
@@ -514,12 +512,41 @@ Page({
       params.sort = this.data.sortDir
       params.sort_field = this.data.sortField
     }
+    return params
+  },
+
+  // 后台预取下一页，滚到底时直接命中缓存
+  prefetchNextPage(tab) {
+    const key = LIST_KEY[tab] || 'images'
+    if (!this._more[key]) return
+    const next = (this._page[key] || 0) + 1
+    if (next < 2) return
+    prefetch
+      .prefetchAlbumPage(
+        this.data.bindingId,
+        this._scene,
+        { lt: this._lt, qid: this._qid },
+        this.loadParams(tab, next)
+      )
+      .catch(() => null)
+  },
+
+  load(tab, reset) {
+    const key = LIST_KEY[tab] || 'images'
+    const page = reset ? 1 : (this._page[key] || 0) + 1
+    const params = this.loadParams(tab, page)
     this.setData(reset ? { loading: true, error: '' } : { loadingMore: true, error: '' })
     const path = `/albums/${this.data.bindingId}/images`
     const defaultSort = this.data.sortField === 'capturedAt' && this.data.sortDir === 'desc'
-    const prefetched = tab === 'photos' && reset && defaultSort
-      ? prefetch.takeAlbumFirstPage(this.data.bindingId, this._scene, { lt: this._lt, qid: this._qid })
-      : null
+    const extra = { lt: this._lt, qid: this._qid }
+    // 刷新/切排序后已有分页缓存可能过期，先丢掉再按需重新预取
+    if (reset) prefetch.clearAlbumPages()
+    let prefetched = null
+    if (tab === 'photos' && reset && defaultSort) {
+      prefetched = prefetch.takeAlbumFirstPage(this.data.bindingId, this._scene, extra)
+    } else if (!reset) {
+      prefetched = prefetch.takeAlbumPage(this.data.bindingId, this._scene, extra, params)
+    }
     const pending = prefetched || getApp()
       .whenReady()
       .then((loginResult) => {
@@ -532,6 +559,7 @@ Page({
       .then((data) => {
         this.applyList(tab, reset, data)
         this.maybeReportBrowse()
+        this.prefetchNextPage(tab)
       })
       .catch((error) => {
         this.setData({
