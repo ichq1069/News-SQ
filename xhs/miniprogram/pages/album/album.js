@@ -10,54 +10,93 @@ const LIST_KEY = { photos: 'images', videos: 'videos', notes: 'notes' }
 
 const pad2 = (value) => (value < 10 ? `0${value}` : String(value))
 
-// 手记按自然日分组，日期以后台上传时间戳为基准，按北京时间（UTC+8）展示，保证跨设备口径一致
+// 手记按自然日分组，日期以后台上传时间戳为基准，统一换算到北京时间（UTC+8）展示
 const BASE_OFFSET = 8 * 3600 * 1000
-const dayKey = (stamp) => {
-  if (!stamp) return '未知日期'
-  const date = new Date(typeof stamp === 'number' ? stamp : String(stamp))
-  if (Number.isNaN(date.getTime())) {
-    return String(stamp).slice(0, 10) || '未知日期'
+// 带时区的时间戳按绝对时刻解析；不带时区的按北京时间理解，避免夏令时/设备时区造成偏移
+const parseStamp = (stamp) => {
+  if (stamp === null || stamp === undefined || stamp === '') return null
+  if (typeof stamp === 'number') {
+    const fromNumber = new Date(stamp)
+    return Number.isNaN(fromNumber.getTime()) ? null : fromNumber
   }
-  const beijing = new Date(date.getTime() + BASE_OFFSET)
-  return `${beijing.getFullYear()}-${pad2(beijing.getMonth() + 1)}-${pad2(beijing.getDate())}`
+  const text = String(stamp).trim()
+  if (!text) return null
+  if (/(?:z|[+-]\d{2}:?\d{2})$/i.test(text)) {
+    const direct = new Date(text)
+    return Number.isNaN(direct.getTime()) ? null : direct
+  }
+  const naive = new Date(`${text.replace(' ', 'T')}+08:00`)
+  return Number.isNaN(naive.getTime()) ? null : naive
 }
 
-// 日期分组标题：今天 / 昨天 / M月D日（跨年补年份），口径与网页版一致
+// 统一用 UTC 取值读取「北京时间」分量，不受设备时区影响
+const beijingParts = (stamp) => {
+  const date = parseStamp(stamp)
+  if (!date) return null
+  const beijing = new Date(date.getTime() + BASE_OFFSET)
+  return {
+    year: beijing.getUTCFullYear(),
+    month: beijing.getUTCMonth() + 1,
+    day: beijing.getUTCDate(),
+    hours: beijing.getUTCHours(),
+    minutes: beijing.getUTCMinutes()
+  }
+}
+
+const dayKey = (stamp) => {
+  const parts = beijingParts(stamp)
+  if (!parts) {
+    return stamp ? (String(stamp).slice(0, 10) || '未知日期') : '未知日期'
+  }
+  return `${parts.year}-${pad2(parts.month)}-${pad2(parts.day)}`
+}
+
+const todayKey = () => {
+  const parts = beijingParts(Date.now())
+  return `${parts.year}-${pad2(parts.month)}-${pad2(parts.day)}`
+}
+
+// 日期分组标题：今天 / 昨天 / M月D日（跨年补年份），同一天只用一个标签
+const groupLabelOf = (key) => {
+  if (!key || key === '未知日期') return '未知日期'
+  const parts = String(key).split('-')
+  if (parts.length !== 3) return key
+  const monthDay = `${Number(parts[1])}月${Number(parts[2])}日`
+  const today = todayKey()
+  if (key === today) return `今天 ${monthDay}`
+  const yesterday = (() => {
+    const now = new Date(parseStamp(Date.now()).getTime() + BASE_OFFSET - 24 * 3600 * 1000)
+    return `${now.getUTCFullYear()}-${pad2(now.getUTCMonth() + 1)}-${pad2(now.getUTCDate())}`
+  })()
+  if (key === yesterday) return `昨天 ${monthDay}`
+  const sameYear = String(beijingParts(Date.now()).year) === parts[0]
+  return sameYear ? monthDay : `${parts[0]}年${monthDay}`
+}
+
 const dayLabel = (stamp) => {
   const key = dayKey(stamp)
   if (key === '未知日期') return key
-  const now = new Date(Date.now() + BASE_OFFSET)
-  const today = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`
-  const yesterdayDate = new Date(now.getTime() - 24 * 3600 * 1000)
-  const yesterday = `${yesterdayDate.getFullYear()}-${pad2(yesterdayDate.getMonth() + 1)}-${pad2(yesterdayDate.getDate())}`
-  if (key === today) return '今天'
-  if (key === yesterday) return '昨天'
+  const today = todayKey()
   const parts = key.split('-')
-  const sameYear = String(now.getFullYear()) === parts[0]
-  return sameYear ? `${Number(parts[1])}月${Number(parts[2])}日` : `${parts[0]}年${Number(parts[1])}月${Number(parts[2])}日`
+  if (key === today) return `今天 ${Number(parts[1])}月${Number(parts[2])}日`
+  return groupLabelOf(key)
 }
 
 // 共享事件时间：当天只显示 HH:mm，跨天显示 M月D日 HH:mm（北京时间）
 const eventTime = (stamp) => {
-  const date = new Date(stamp)
-  if (Number.isNaN(date.getTime())) return ''
-  const beijing = new Date(date.getTime() + BASE_OFFSET)
-  const now = new Date(Date.now() + BASE_OFFSET)
-  const sameDay =
-    beijing.getFullYear() === now.getFullYear() &&
-    beijing.getMonth() === now.getMonth() &&
-    beijing.getDate() === now.getDate()
-  const hhmm = `${pad2(beijing.getHours())}:${pad2(beijing.getMinutes())}`
-  return sameDay ? hhmm : `${beijing.getMonth() + 1}月${beijing.getDate()}日 ${hhmm}`
+  const parts = beijingParts(stamp)
+  if (!parts) return ''
+  const now = beijingParts(Date.now())
+  const hhmm = `${pad2(parts.hours)}:${pad2(parts.minutes)}`
+  const sameDay = parts.year === now.year && parts.month === now.month && parts.day === now.day
+  return sameDay ? hhmm : `${parts.month}月${parts.day}日 ${hhmm}`
 }
 
 // 详情面板时间：按北京时间展示到分钟
 const stampText = (stamp) => {
-  if (!stamp) return ''
-  const date = new Date(typeof stamp === 'number' ? stamp : String(stamp))
-  if (Number.isNaN(date.getTime())) return ''
-  const beijing = new Date(date.getTime() + BASE_OFFSET)
-  return `${beijing.getFullYear()}-${pad2(beijing.getMonth() + 1)}-${pad2(beijing.getDate())} ${pad2(beijing.getHours())}:${pad2(beijing.getMinutes())}`
+  const parts = beijingParts(stamp)
+  if (!parts) return ''
+  return `${parts.year}-${pad2(parts.month)}-${pad2(parts.day)} ${pad2(parts.hours)}:${pad2(parts.minutes)}`
 }
 
 const WEEK_TITLES = ['日', '一', '二', '三', '四', '五', '六']
@@ -122,10 +161,11 @@ const dayKeyOfToday = () => {
 const WEEK_LABELS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
 
 const lockClock = () => {
-  const now = new Date(Date.now() + BASE_OFFSET)
+  const now = beijingParts(Date.now())
+  const weekday = new Date(Date.UTC(now.year, now.month - 1, now.day)).getUTCDay()
   return {
-    time: `${pad2(now.getHours())}:${pad2(now.getMinutes())}`,
-    date: `${now.getMonth() + 1}月${now.getDate()}日 ${WEEK_LABELS[now.getDay()]}`
+    time: `${pad2(now.hours)}:${pad2(now.minutes)}`,
+    date: `${now.month}月${now.day}日 ${WEEK_LABELS[weekday]}`
   }
 }
 
@@ -301,6 +341,7 @@ Page({
     sortOptions: SORT_OPTIONS,
     filterDay: '',
     filterDayLabel: '',
+    calendarOpen: false,
     calendarMonth: '',
     calendarLabel: '',
     calendarCells: [],
@@ -357,6 +398,7 @@ Page({
     const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
     this._page = { images: 0, videos: 0, notes: 0 }
     this._more = { images: true, videos: true, notes: true }
+    this._collapsed = {}
     this._scene = String(query.scene || getApp().globalData.entryScene || '')
     this._lt = String(query.lt || '')
     this._qid = Number(query.qid || 0) || 0
@@ -481,13 +523,25 @@ Page({
       const key = dayKey(raw)
       let group = index[key]
       if (!group) {
-        group = { key, label: dayLabel(raw), items: [] }
+        group = { key, label: groupLabelOf(key), collapsed: !!(this._collapsed && this._collapsed[key]), items: [] }
         index[key] = group
         groups.push(group)
       }
       group.items.push(Object.assign({}, item, { index: i }))
     })
     return groups
+  },
+
+  // 折叠/展开某个日期分组
+  toggleGroup(event) {
+    const key = String(event.currentTarget.dataset.key || '')
+    if (!key) return
+    this._collapsed = this._collapsed || {}
+    this._collapsed[key] = !this._collapsed[key]
+    const groups = (this.data.viewGroups || []).map((group) => (
+      group.key === key ? Object.assign({}, group, { collapsed: !!this._collapsed[key] }) : group
+    ))
+    this.setData({ viewGroups: groups })
   },
 
   refreshLayout() {
@@ -517,10 +571,47 @@ Page({
 
   openFilter() {
     this.setData({ filterOpen: true })
+  },
+
+  openCalendar() {
+    this.setData({ calendarOpen: true })
     const month = this.data.filterDay
       ? this.data.filterDay.slice(0, 7)
       : (this.data.calendarMonth || currentMonthKey())
     this.loadCalendar(month)
+  },
+
+  closeCalendar() {
+    this.setData({ calendarOpen: false })
+  },
+
+  backToTop() {
+    wx.pageScrollTo({ scrollTop: 0, duration: 200 })
+  },
+
+  // 日历口径切换：显示日期（拍摄）/上传日期，仅切换列表与统计
+  chooseCalendarField(event) {
+    const field = String(event.currentTarget.dataset.field || '')
+    if (!field || field === this.data.sortField) return
+    this.setData({ sortField: field })
+    this.loadCalendar(this.data.calendarMonth || currentMonthKey())
+    this.reloadList()
+  },
+
+  chooseCalendarDir(event) {
+    const dir = String(event.currentTarget.dataset.dir || '')
+    if (!dir || dir === this.data.sortDir) return
+    this.setData({ sortDir: dir })
+    this.reloadList()
+  },
+
+  reloadList() {
+    const tab = this.data.tab
+    if (tab !== 'photos' && tab !== 'videos') return
+    const key = LIST_KEY[tab]
+    this._page[key] = 0
+    this._more[key] = true
+    this.load(tab, true)
   },
 
   closeFilter() {
@@ -551,6 +642,7 @@ Page({
           .filter((row) => row && row.day && row.count)
           .slice(0, 8)
           .map((row) => ({ day: row.day, label: dayLabel(`${row.day}T12:00:00+08:00`), count: row.count }))
+        if (this.data.sortDir === 'asc') options.reverse()
         this.setData({
           calendarCells: buildCalendarCells(monthKey, countMap, this.data.filterDay),
           dayOptions: options,
@@ -589,7 +681,7 @@ Page({
   pickDay(day) {
     const label = day ? dayLabel(`${day}T12:00:00+08:00`) : ''
     if (day === this.data.filterDay) {
-      this.setData({ filterOpen: false })
+      this.setData({ calendarOpen: false })
       return
     }
     const cells = this.data.calendarCells.map((cell) => Object.assign({}, cell, { on: cell.day === day }))
@@ -597,15 +689,10 @@ Page({
       filterDay: day,
       filterDayLabel: label,
       calendarCells: cells,
-      filterOpen: false,
+      calendarOpen: false,
       hasMore: true
     })
-    const tab = this.data.tab
-    if (tab === 'photos' || tab === 'videos') {
-      this._page[LIST_KEY[tab]] = 0
-      this._more[LIST_KEY[tab]] = true
-      this.load(tab, true)
-    }
+    this.reloadList()
   },
 
   chooseSort(event) {
@@ -792,14 +879,14 @@ Page({
     }
     if (tab === 'videos') patch.filmTotal = len
     patch.totals = { ...this.data.totals, [tab]: total }
-    if (tab === 'photos' && data.stats) {
+    if (tab === 'photos' && data.stats && !this.data.filterDay) {
       patch.stats = {
         photos: Number(data.stats.photos || 0),
         videos: Number(data.stats.videos || 0),
         view_count: Number(data.stats.view_count || 0)
       }
     }
-    if (tab === 'photos' && !this.data.cover && len) {
+    if (tab === 'photos' && !this.data.cover && len && !this.data.filterDay) {
       const first = reset ? items[0] : prev[0]
       patch.cover = (first && (first.thumb || first.url)) || ''
       patch.albumName = this.data.albumName || '相册'
@@ -848,7 +935,7 @@ Page({
         this.setData({ columns: state.columns })
       })
     }
-    if (data.album_name && data.album_name !== this.data.albumName) {
+    if (data.album_name && data.album_name !== this.data.albumName && !this.data.filterDay) {
       this.setData({ albumName: data.album_name })
       recordHistory({ bindingId: this.data.bindingId, albumName: data.album_name })
     }
@@ -866,7 +953,7 @@ Page({
         const key = dayKey(raw)
         let group = index[key]
         if (!group) {
-          group = { key, label: dayLabel(raw), items: [] }
+          group = { key, label: groupLabelOf(key), collapsed: !!(this._collapsed && this._collapsed[key]), items: [] }
           index[key] = group
           groups.push(group)
         }
@@ -891,7 +978,7 @@ Page({
       let pos = index[key]
       if (pos === undefined) {
         pos = base.length
-        base.push({ key, label: dayLabel(raw), items: [] })
+        base.push({ key, label: groupLabelOf(key), collapsed: !!(this._collapsed && this._collapsed[key]), items: [] })
         index[key] = pos
         patch[`viewGroups[${pos}]`] = base[pos]
         return
