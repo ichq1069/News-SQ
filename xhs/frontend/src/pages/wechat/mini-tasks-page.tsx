@@ -75,19 +75,25 @@ export function WechatMiniTasksPage() {
     });
   }, []);
 
-  useEffect(() => {
+  const load = async () => {
     if (!accountId) return;
     setLoading(true);
-    Promise.all([
-      fetchWechatMiniGrowthConfig(accountId),
-      fetchWechatMiniGroups(accountId),
-    ])
-      .then(([growth, groupResult]) => {
-        setConfig(growth as TaskConfig);
-        setGroups(groupResult.items);
-      })
-      .catch((error) => message.error(error instanceof Error ? error.message : "加载任务策略失败"))
-      .finally(() => setLoading(false));
+    try {
+      const [growth, groupResult] = await Promise.all([
+        fetchWechatMiniGrowthConfig(accountId),
+        fetchWechatMiniGroups(accountId),
+      ]);
+      setConfig(growth as TaskConfig);
+      setGroups(groupResult.items);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "加载任务策略失败");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
   }, [accountId]);
 
   const patchConfig = (key: keyof TaskConfig, value: number) => {
@@ -151,7 +157,7 @@ export function WechatMiniTasksPage() {
               onChange={setAccountId}
               options={accounts.map((item) => ({ value: item.id, label: item.name || `小程序 #${item.id}` }))}
             />
-            <Button icon={<ReloadOutlined />} onClick={() => accountId && setAccountId(accountId)}>
+            <Button icon={<ReloadOutlined />} onClick={() => void load()}>
               刷新
             </Button>
             <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={() => void save()}>
