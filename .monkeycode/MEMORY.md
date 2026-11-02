@@ -378,3 +378,14 @@ Entries discovered by the Agent during task execution should follow this format:
   - 小程序侧接口：`GET /api/wechat/mini/admin/bindings/{id}/upcoming?days=7`、`POST .../images/schedule`（image_ids、day；day 传空字符串 = 恢复按上传时间），页面 `pages/album-upcoming/album-upcoming` 由相册页管理模式「未来内容」进入
   - STB 源码目录 `/opt/stb/server/src` 是 bind mount，改完 `docker restart stb-app-1` 即生效；本次改动前先用 `md5sum` 对比本地 `server/src` 与服务器确认同源，再备份到 `/opt/stb/backup/<TS>/` 后 scp 单文件覆盖
   - 签发小程序 reviewer 测试 token：从 `systemctl show xhs-all-in-one -p Environment` 取 `ALBUM_LINK_SECRET`（64 位，别把 `ALBUM_LINK_SECRET=` 前缀带进去），`ALBUM_LINK_SECRET=<值> ./venv/bin/python -c 'from backend.app.services.wechat import mini as m; print(m._issue_session({"sh": <用户 mini_openid_hash>, "uid": <id>, "uh": ""}))'`，请求头 `X-Mini-Token`
+
+[Project Knowledge Entry]
+- Date: 2026-11-02
+- Context: Discovered by Agent while fixing SQ 渠道码自动生成与新增小程序渠道码
+- Category: Troubleshooting & Debugging
+- Instructions:
+  - 公众号订阅号（如「特控」账号 id=2）调用 `/cgi-bin/qrcode/create` 返回 `api unauthorized`，无法生成带参二维码；服务号（id=3）正常。新增渠道码因此默认「自动」：公众号失败时回退生成小程序码。
+  - 小程序码复用现成免鉴权接口 `GET /api/wechat/mini/brandcode?scene=<渠道标识>&page=<页面>`（`mini_qr.brand_code`，12h 进程缓存），渠道码记录里 `action_config.code_type=miniprogram`。
+  - 网页端渠道码接口：XHS `GET/POST /api/wechat/mini/web/qrcodes`、`PUT /api/wechat/mini/web/qrcodes/{id}`（网页管理员 JWT）；STB 代理 `GET/POST /api/admin/mini-channels`、`PUT /api/admin/mini-channels/:id`（`xhsRequest` 服务账号）。
+  - STB 上传查重走 `POST /api/admin/images/check-md5`（`{albumId, md5}`），依赖 Mongo 索引 `md5_1_album_1`（已在线上 `db.images.createIndex({md5:1,album:1})` 创建）。
+  - 独立进程探测 XHS 服务时 `SQ_PUBLIC_BASE` 不在 shell 环境里，需要手动带上，否则相对地址拼接会得到空 base。
