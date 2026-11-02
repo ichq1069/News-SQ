@@ -134,23 +134,13 @@ Page({
           if (fallback) units.push(fallback)
         }
         const adUnitId = units[0] || ''
-        return request(`/access/${this.data.bindingId}${this.qrQuery()}`)
-          .then((data) => ({ opened: data }))
-          .catch(() => null)
-          .then((opened) => {
-            if (opened) {
-              this.openAlbum(opened.opened, true)
-              return null
-            }
-            const nonceData = { binding_id: this.data.bindingId }
-            if (this._scene) nonceData.scene = this._scene
-            if (this._lt) nonceData.lt = this._lt
-            if (this._qid) nonceData.qid = this._qid
-            return request('/unlock/nonce', {
-              method: 'POST',
-              data: nonceData
-            }).then((nonce) => ({ adUnitId, units, nonce }))
+        const privileges = (loginResult.profile && loginResult.profile.privileges) || {}
+        if (privileges.skip_ad) {
+          return this.privilegeUnlock().then((done) => {
+            return done ? null : this.startAdFlow(adUnitId, units)
           })
+        }
+        return this.startAdFlow(adUnitId, units)
       })
       .then((result) => {
         if (!result) return
@@ -176,6 +166,39 @@ Page({
       })
       .catch((error) => {
         this.setProblem(error && error.message)
+      })
+  },
+
+  privilegeUnlock() {
+    const payload = { binding_id: this.data.bindingId }
+    if (this._scene) payload.scene = this._scene
+    if (this._lt) payload.lt = this._lt
+    if (this._qid) payload.qid = this._qid
+    return request('/unlock/privilege', { method: 'POST', data: payload })
+      .then((data) => {
+        this.openAlbum(data, Boolean(data.already))
+        return true
+      })
+      .catch(() => false)
+  },
+
+  startAdFlow(adUnitId, units) {
+    return request(`/access/${this.data.bindingId}${this.qrQuery()}`)
+      .then((data) => ({ opened: data }))
+      .catch(() => null)
+      .then((opened) => {
+        if (opened) {
+          this.openAlbum(opened.opened, true)
+          return null
+        }
+        const nonceData = { binding_id: this.data.bindingId }
+        if (this._scene) nonceData.scene = this._scene
+        if (this._lt) nonceData.lt = this._lt
+        if (this._qid) nonceData.qid = this._qid
+        return request('/unlock/nonce', {
+          method: 'POST',
+          data: nonceData
+        }).then((nonce) => ({ adUnitId, units, nonce }))
       })
   },
 

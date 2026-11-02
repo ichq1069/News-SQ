@@ -465,6 +465,8 @@ def access_state(
                 select(WechatMiniUserGroupMember.id).where(
                     WechatMiniUserGroupMember.user_id == user_id,
                     WechatMiniUserGroupMember.group_id.in_(groups),
+                    (WechatMiniUserGroupMember.expires_at.is_(None))
+                    | (WechatMiniUserGroupMember.expires_at > shanghai_now()),
                 )
             )
             is not None

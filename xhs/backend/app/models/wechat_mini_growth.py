@@ -20,6 +20,8 @@ class WechatMiniUserGroup(Base):
     account_id: Mapped[int] = mapped_column(Integer, index=True)
     name: Mapped[str] = mapped_column(String(64))
     remark: Mapped[str] = mapped_column(String(255), default="")
+    privileges: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    default_duration: Mapped[str] = mapped_column(String(16), default="permanent")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
 
 
@@ -32,6 +34,7 @@ class WechatMiniUserGroupMember(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     group_id: Mapped[int] = mapped_column(Integer, index=True)
     user_id: Mapped[int] = mapped_column(Integer, index=True)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
 
 

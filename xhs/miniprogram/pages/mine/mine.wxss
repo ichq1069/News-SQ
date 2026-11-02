@@ -94,6 +94,40 @@
   overflow: hidden;
 }
 
+.nickname-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  min-width: 0;
+}
+
+.hero-badge {
+  flex: 0 0 auto;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  font-size: 20rpx;
+  font-weight: 600;
+  color: #7a5cff;
+  background: linear-gradient(135deg, rgba(122, 92, 255, 0.16), rgba(64, 123, 255, 0.16));
+  border: 1rpx solid rgba(122, 92, 255, 0.28);
+}
+
+.mine-page.theme-dark .hero-badge {
+  color: #b9b2ff;
+  background: rgba(122, 92, 255, 0.22);
+  border-color: rgba(122, 92, 255, 0.4);
+}
+
+.hero-privilege {
+  margin-top: 6rpx;
+  font-size: 20rpx;
+  color: #6d7bf7;
+}
+
+.mine-page.theme-dark .hero-privilege {
+  color: #9aa8ff;
+}
+
 .nickname-text {
   font-size: 40rpx;
   font-weight: 700;

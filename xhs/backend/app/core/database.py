@@ -139,6 +139,20 @@ def _ensure_optional_columns(bind) -> None:
             if "channel" not in columns:
                 conn.execute(text("ALTER TABLE wechat_album_links ADD COLUMN channel VARCHAR(64) NOT NULL DEFAULT ''"))
 
+    if "wechat_mini_user_groups" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_mini_user_groups")}
+        with bind.begin() as conn:
+            if "privileges" not in columns:
+                conn.execute(text("ALTER TABLE wechat_mini_user_groups ADD COLUMN privileges JSON NULL"))
+            if "default_duration" not in columns:
+                conn.execute(text("ALTER TABLE wechat_mini_user_groups ADD COLUMN default_duration VARCHAR(16) NOT NULL DEFAULT 'permanent'"))
+
+    if "wechat_mini_user_group_members" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_mini_user_group_members")}
+        if "expires_at" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_mini_user_group_members ADD COLUMN expires_at DATETIME NULL"))
+
     if "wechat_mini_unlocks" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_mini_unlocks")}
         with bind.begin() as conn:

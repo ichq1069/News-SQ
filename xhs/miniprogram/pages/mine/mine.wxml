@@ -33,7 +33,10 @@
         </view>
         <view class="hero-body">
           <block wx:if="{{!profileEditing}}">
-            <view class="nickname-text {{nickname ? '' : 'is-empty'}}">{{nickname || '未设置昵称'}}</view>
+            <view class="nickname-row">
+              <view class="nickname-text {{nickname ? '' : 'is-empty'}}">{{nickname || '未设置昵称'}}</view>
+              <view wx:if="{{badge}}" class="hero-badge">{{badge}}</view>
+            </view>
             <view class="profile-edit-row">
               <view class="profile-edit-btn" bindtap="startEditProfile" hover-class="nav-hover">编辑资料</view>
             </view>
@@ -62,6 +65,7 @@
             <text>{{unionidBound ? '已关联公众号' : '仅小程序登录'}}</text>
           </view>
           <view wx:if="{{groupLabel}}" class="hero-group">用户组：{{groupLabel}}</view>
+          <view wx:if="{{privilegeLabel}}" class="hero-privilege">{{privilegeLabel}}</view>
         </view>
         <view class="theme-btn" hover-class="theme-btn-hover" hover-stay-time="60" bindtap="cycleTheme">
           <view class="theme-icon {{themeMode === 'dark' ? 'is-dark' : (themeMode === 'light' ? 'is-light' : 'is-auto')}}"></view>
@@ -85,15 +89,6 @@
         <view class="stat-num">{{favorites.length}}</view>
         <view class="stat-label">收藏</view>
       </view>
-    </view>
-
-    <view class="bind-card" hover-class="bind-card-hover" hover-stay-time="60" bindtap="openOfficialBind">
-      <view class="bind-icon"><text class="cuIcon-link"></text></view>
-      <view class="bind-body">
-        <view class="bind-title">{{officialBound ? '已关联公众号' : '关联公众号'}}</view>
-        <view class="bind-desc">{{officialBound ? (officialAccountsLabel || '已关联公众号') : '关注后自动关联，免来回切换'}}</view>
-      </view>
-      <view class="bind-action">{{officialBound ? '查看' : '去关联'}}</view>
     </view>
 
     <view wx:if="{{sections.points !== false}}" class="points-card">
@@ -260,27 +255,4 @@
 
   <view class="footer-version">v{{appVersion}}</view>
 
-  <view wx:if="{{bindOpen}}" class="bind-mask" bindtap="closeOfficialBind">
-    <view class="bind-sheet" catchtap="noop">
-      <view class="bind-sheet-head">
-        <view class="bind-sheet-title">{{officialBound ? '公众号已关联' : '关联公众号'}}</view>
-        <view class="bind-sheet-close" bindtap="closeOfficialBind">×</view>
-      </view>
-      <view class="bind-sheet-desc">{{bindHint}}</view>
-      <block wx:if="{{officialBound}}">
-        <view class="bind-bound-list">
-          <view wx:for="{{officialAccounts}}" wx:key="id" class="bind-bound-item">{{item.name}}</view>
-        </view>
-        <view class="bind-bound-label">{{officialAccountsLabel}}</view>
-      </block>
-      <block wx:else>
-        <view class="bind-qr-wrap">
-          <image wx:if="{{bindQr}}" class="bind-qr" src="{{bindQr}}" mode="aspectFit" show-menu-by-longpress />
-          <view wx:else class="bind-qr-empty">{{bindLoading ? '加载中' : '暂无可用的公众号二维码'}}</view>
-        </view>
-        <view class="bind-sheet-tip">长按识别或扫码关注「{{bindServiceName}}」，关注后自动关联</view>
-      </block>
-      <button class="bind-refresh" loading="{{bindLoading}}" bindtap="refreshOfficialBind">刷新关联状态</button>
-    </view>
-  </view>
 </view>

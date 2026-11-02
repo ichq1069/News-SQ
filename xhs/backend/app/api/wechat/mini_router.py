@@ -1349,6 +1349,26 @@ def unlock(
         raise _fail(exc)
 
 
+@router.post("/unlock/privilege")
+def unlock_privilege(
+    payload: NoncePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    session = _session(token, db)
+    try:
+        return mini_service.privileged_unlock(
+            db,
+            session,
+            payload.binding_id,
+            scene=payload.scene,
+            link_token=payload.lt,
+            qrcode_id=payload.qid,
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
 @router.get("/access/{binding_id}")
 def access(
     binding_id: int,

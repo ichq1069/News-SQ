@@ -4,43 +4,19 @@
       <view class="block-title">账户</view>
     </view>
     <view class="panel">
+      <view class="row row-tap" hover-class="row-hover" hover-stay-time="60" bindtap="openOfficialBind">
+        <view class="row-icon"><image class="row-icon-img" src="/assets/icons/link.png" mode="aspectFit"></image></view>
+        <view class="row-main">
+          <view class="row-name">关联公众号</view>
+          <view class="row-meta">关注服务号后自动关联</view>
+        </view>
+        <view class="row-chevron">›</view>
+      </view>
       <view class="row row-tap" hover-class="row-hover" hover-stay-time="60" bindtap="goRedeem">
         <view class="row-icon"><image class="row-icon-img" src="/assets/icons/ticket.png" mode="aspectFit"></image></view>
         <view class="row-main">
           <view class="row-name">兑换码</view>
           <view class="row-meta">输入兑换码加入专属用户组</view>
-        </view>
-        <view class="row-chevron">›</view>
-      </view>
-    </view>
-  </view>
-
-  <view class="block">
-    <view class="block-head">
-      <view class="block-title">支持</view>
-    </view>
-    <view class="panel">
-      <button class="row row-contact" hover-class="row-hover" hover-stay-time="60" open-type="contact">
-        <view class="row-icon"><image class="row-icon-img" src="/assets/icons/feedback.png" mode="aspectFit"></image></view>
-        <view class="row-main">
-          <view class="row-name">意见反馈</view>
-          <view class="row-meta">联系在线客服</view>
-        </view>
-        <view class="row-chevron">›</view>
-      </button>
-      <view class="row row-tap" hover-class="row-hover" hover-stay-time="60" bindtap="openPrivacy">
-        <view class="row-icon"><image class="row-icon-img" src="/assets/icons/shield.png" mode="aspectFit"></image></view>
-        <view class="row-main">
-          <view class="row-name">隐私保护指引</view>
-          <view class="row-meta">查看小程序隐私协议</view>
-        </view>
-        <view class="row-chevron">›</view>
-      </view>
-      <view class="row row-tap" hover-class="row-hover" hover-stay-time="60" bindtap="copyHomePath">
-        <view class="row-icon"><image class="row-icon-img" src="/assets/icons/link.png" mode="aspectFit"></image></view>
-        <view class="row-main">
-          <view class="row-name">复制首页路径</view>
-          <view class="row-meta">便于配置分享与跳转</view>
         </view>
         <view class="row-chevron">›</view>
       </view>
@@ -67,6 +43,30 @@
           <view class="row-meta">{{version}}</view>
         </view>
       </view>
+    </view>
+  </view>
+
+  <view wx:if="{{bindOpen}}" class="bind-mask" bindtap="closeOfficialBind">
+    <view class="bind-sheet" catchtap="noop">
+      <view class="bind-sheet-head">
+        <view class="bind-sheet-title">{{officialBound ? '公众号已关联' : '关联公众号'}}</view>
+        <view class="bind-sheet-close" bindtap="closeOfficialBind">×</view>
+      </view>
+      <view class="bind-sheet-desc">{{bindHint}}</view>
+      <block wx:if="{{officialBound}}">
+        <view class="bind-bound-list">
+          <view wx:for="{{officialAccounts}}" wx:key="id" class="bind-bound-item">{{item.name}}</view>
+        </view>
+        <view class="bind-bound-label">{{officialAccountsLabel}}</view>
+      </block>
+      <block wx:else>
+        <view class="bind-qr-wrap">
+          <image wx:if="{{bindQr}}" class="bind-qr" src="{{bindQr}}" mode="aspectFit" show-menu-by-longpress />
+          <view wx:else class="bind-qr-empty">{{bindLoading ? '加载中' : '暂无可用的公众号二维码'}}</view>
+        </view>
+        <view class="bind-sheet-tip">长按识别关注「{{bindServiceName}}」后自动关联</view>
+      </block>
+      <button class="bind-refresh" loading="{{bindLoading}}" bindtap="refreshOfficialBind">刷新关联状态</button>
     </view>
   </view>
 </view>

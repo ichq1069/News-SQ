@@ -30,6 +30,28 @@ from backend.app.models import (
 )
 
 CHECKIN_POINTS = 1
+PRIVILEGE_DEFAULTS = {
+    "skip_ad": False,
+    "daily_extra": 0,
+    "point_multiplier": 1.0,
+    "badge": "",
+}
+PRIVILEGE_DAILY_LIMIT = 3
+DURATION_DAYS = {
+    "hour": 1 / 24,
+    "day": 1,
+    "week": 7,
+    "month": 30,
+    "year": 365,
+}
+DURATION_LABELS = {
+    "hour": "1 小时",
+    "day": "1 天",
+    "week": "1 周",
+    "month": "1 个月",
+    "year": "1 年",
+    "permanent": "永久",
+}
 DEFAULT_GROWTH_CONFIG = {
     "checkin_points": 1,
     "streak_bonus": 1,
@@ -82,6 +104,117 @@ CODE_LENGTH = 8
 
 def _fail(message: str) -> None:
     raise ValueError(message)
+
+
+def normalize_privileges(raw: Any) -> dict[str, Any]:
+    """把后台传入的特权配置收敛成固定字段，避免脏数据进入展示层。"""
+    data = raw if isinstance(raw, dict) else {}
+    try:
+        daily_extra = int(data.get("daily_extra") or 0)
+    except (TypeError, ValueError):
+        daily_extra = 0
+    try:
+        multiplier = float(data.get("point_multiplier") or 1)
+    except (TypeError, ValueError):
+        multiplier = 1.0
+    return {
+        "skip_ad": bool(data.get("skip_ad")),
+        "daily_extra": max(0, min(daily_extra, PRIVILEGE_DAILY_LIMIT)),
+        "point_multiplier": round(max(1.0, min(multiplier, 5.0)), 1),
+        "badge": str(data.get("badge") or "").strip()[:16],
+    }
+
+
+def normalize_duration(value: Any) -> str:
+    key = str(value or "").strip().lower()
+    return key if key in DURATION_LABELS else "permanent"
+
+
+def duration_expires_at(duration: Any, base: Optional[Any] = None):
+    key = normalize_duration(duration)
+    if key == "permanent":
+        return None
+    start = base or shanghai_now()
+    return start + timedelta(days=DURATION_DAYS[key])
+
+
+def active_member_clause(now=None):
+    moment = now or shanghai_now()
+    return (WechatMiniUserGroupMember.expires_at.is_(None)) | (
+        WechatMiniUserGroupMember.expires_at > moment
+    )
+
+
+def active_memberships(db: Session, user_id: int) -> list[tuple[WechatMiniUserGroup, WechatMiniUserGroupMember]]:
+    if not user_id:
+        return []
+    return list(
+        db.execute(
+            select(WechatMiniUserGroup, WechatMiniUserGroupMember)
+            .join(
+                WechatMiniUserGroupMember,
+                WechatMiniUserGroupMember.group_id == WechatMiniUserGroup.id,
+            )
+            .where(
+                WechatMiniUserGroupMember.user_id == user_id,
+                active_member_clause(),
+            )
+            .order_by(WechatMiniUserGroup.id)
+        ).all()
+    )
+
+
+def user_privileges(db: Session, user_id: int) -> dict[str, Any]:
+    """合并用户所有生效用户组的特权：免广告取或、次数/倍率取最大、徽章取首个。"""
+    merged = dict(PRIVILEGE_DEFAULTS)
+    badges: list[str] = []
+    groups: list[dict[str, Any]] = []
+    for group, member in active_memberships(db, user_id):
+        privileges = normalize_privileges(group.privileges)
+        merged["skip_ad"] = merged["skip_ad"] or privileges["skip_ad"]
+        merged["daily_extra"] = max(merged["daily_extra"], privileges["daily_extra"])
+        merged["point_multiplier"] = max(
+            merged["point_multiplier"], privileges["point_multiplier"]
+        )
+        if privileges["badge"] and privileges["badge"] not in badges:
+            badges.append(privileges["badge"])
+        groups.append(
+            {
+                "id": group.id,
+                "name": group.name,
+                "badge": privileges["badge"],
+                "expires_at": member.expires_at.strftime("%Y-%m-%d %H:%M")
+                if member.expires_at
+                else "",
+                "permanent": member.expires_at is None,
+            }
+        )
+    merged["badge"] = badges[0] if badges else ""
+    merged["badges"] = badges
+    merged["groups"] = groups
+    return merged
+
+
+def privilege_unlock_limit(db: Session, user_id: int) -> int:
+    if not user_id:
+        return 0
+    merged = user_privileges(db, user_id)
+    if not merged["skip_ad"]:
+        return 0
+    return 1 + int(merged["daily_extra"])
+
+
+def point_multiplier(db: Session, user_id: int) -> float:
+    if not user_id:
+        return 1.0
+    return float(user_privileges(db, user_id)["point_multiplier"] or 1.0)
+
+
+def apply_point_multiplier(db: Session, user_id: int, points: int) -> int:
+    multiplier = point_multiplier(db, user_id)
+    if multiplier <= 1:
+        return int(points)
+    return max(0, int(round(int(points) * multiplier)))
 
 
 def _mini_account_id(db: Session, account_id: int = 0) -> int:
@@ -176,7 +309,9 @@ def list_groups(db: Session, account_id: int, keyword: str = "") -> dict[str, An
             select(
                 WechatMiniUserGroupMember.group_id,
                 func.count(WechatMiniUserGroupMember.id),
-            ).group_by(WechatMiniUserGroupMember.group_id)
+            )
+            .where(active_member_clause())
+            .group_by(WechatMiniUserGroupMember.group_id)
         ).all()
     )
     return {
@@ -185,6 +320,8 @@ def list_groups(db: Session, account_id: int, keyword: str = "") -> dict[str, An
                 "id": row.id,
                 "name": row.name,
                 "remark": row.remark or "",
+                "privileges": normalize_privileges(row.privileges),
+                "default_duration": normalize_duration(row.default_duration),
                 "member_count": int(counts.get(row.id) or 0),
                 "created_at": row.created_at,
             }
@@ -193,7 +330,26 @@ def list_groups(db: Session, account_id: int, keyword: str = "") -> dict[str, An
     }
 
 
-def create_group(db: Session, account_id: int, name: str, remark: str = "") -> dict[str, Any]:
+def _group_payload(row: WechatMiniUserGroup, member_count: int = 0) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "name": row.name,
+        "remark": row.remark or "",
+        "privileges": normalize_privileges(row.privileges),
+        "default_duration": normalize_duration(row.default_duration),
+        "member_count": int(member_count or 0),
+        "created_at": row.created_at,
+    }
+
+
+def create_group(
+    db: Session,
+    account_id: int,
+    name: str,
+    remark: str = "",
+    privileges: Optional[dict[str, Any]] = None,
+    default_duration: str = "permanent",
+) -> dict[str, Any]:
     value = (name or "").strip()[:64]
     if not value:
         _fail("请填写用户组名称")
@@ -205,11 +361,59 @@ def create_group(db: Session, account_id: int, name: str, remark: str = "") -> d
     )
     if exists:
         _fail("同名用户组已存在")
-    row = WechatMiniUserGroup(account_id=account_id, name=value, remark=(remark or "").strip()[:255])
+    row = WechatMiniUserGroup(
+        account_id=account_id,
+        name=value,
+        remark=(remark or "").strip()[:255],
+        privileges=normalize_privileges(privileges),
+        default_duration=normalize_duration(default_duration),
+    )
     db.add(row)
     db.commit()
     db.refresh(row)
-    return {"id": row.id, "name": row.name, "remark": row.remark, "member_count": 0, "created_at": row.created_at}
+    return _group_payload(row)
+
+
+def update_group(
+    db: Session,
+    account_id: int,
+    group_id: int,
+    *,
+    name: Optional[str] = None,
+    remark: Optional[str] = None,
+    privileges: Optional[dict[str, Any]] = None,
+    default_duration: Optional[str] = None,
+) -> dict[str, Any]:
+    row = _group(db, account_id, group_id)
+    if name is not None:
+        value = str(name).strip()[:64]
+        if not value:
+            _fail("请填写用户组名称")
+        exists = db.scalar(
+            select(WechatMiniUserGroup.id).where(
+                WechatMiniUserGroup.account_id == account_id,
+                WechatMiniUserGroup.name == value,
+                WechatMiniUserGroup.id != row.id,
+            )
+        )
+        if exists:
+            _fail("同名用户组已存在")
+        row.name = value
+    if remark is not None:
+        row.remark = str(remark).strip()[:255]
+    if privileges is not None:
+        row.privileges = normalize_privileges(privileges)
+    if default_duration is not None:
+        row.default_duration = normalize_duration(default_duration)
+    db.commit()
+    db.refresh(row)
+    count = db.scalar(
+        select(func.count(WechatMiniUserGroupMember.id)).where(
+            WechatMiniUserGroupMember.group_id == row.id,
+            active_member_clause(),
+        )
+    ) or 0
+    return _group_payload(row, int(count))
 
 
 def delete_group(db: Session, account_id: int, group_id: int) -> None:
@@ -222,8 +426,13 @@ def delete_group(db: Session, account_id: int, group_id: int) -> None:
 
 def list_members(db: Session, account_id: int, group_id: int) -> dict[str, Any]:
     _group(db, account_id, group_id)
+    now = shanghai_now()
     rows = db.execute(
-        select(WechatMiniUser, WechatMiniUserGroupMember.created_at)
+        select(
+            WechatMiniUser,
+            WechatMiniUserGroupMember.created_at,
+            WechatMiniUserGroupMember.expires_at,
+        )
         .join(WechatMiniUserGroupMember, WechatMiniUserGroupMember.user_id == WechatMiniUser.id)
         .where(WechatMiniUserGroupMember.group_id == group_id)
         .order_by(WechatMiniUserGroupMember.id.desc())
@@ -236,30 +445,52 @@ def list_members(db: Session, account_id: int, group_id: int) -> dict[str, Any]:
                 "avatar_url": user.avatar_url or "",
                 "subject": (user.unionid_hash or user.mini_openid_hash)[:10],
                 "joined_at": joined_at,
+                "expires_at": expires_at.strftime("%Y-%m-%d %H:%M") if expires_at else "",
+                "permanent": expires_at is None,
+                "expired": bool(expires_at and expires_at <= now),
             }
-            for user, joined_at in rows
+            for user, joined_at, expires_at in rows
         ]
     }
 
 
-def add_members(db: Session, account_id: int, group_id: int, user_ids: list[int]) -> dict[str, Any]:
-    _group(db, account_id, group_id)
+def add_members(
+    db: Session,
+    account_id: int,
+    group_id: int,
+    user_ids: list[int],
+    duration: str = "",
+) -> dict[str, Any]:
+    group = _group(db, account_id, group_id)
+    key = normalize_duration(duration or group.default_duration)
+    expires_at = duration_expires_at(key)
     valid = set(
         db.scalars(select(WechatMiniUser.id).where(WechatMiniUser.id.in_(set(user_ids or [])))).all()
     )
-    existing = set(
-        db.scalars(
-            select(WechatMiniUserGroupMember.user_id).where(
+    rows = {
+        row.user_id: row
+        for row in db.scalars(
+            select(WechatMiniUserGroupMember).where(
                 WechatMiniUserGroupMember.group_id == group_id
             )
         ).all()
-    )
+    }
     added = 0
-    for user_id in sorted(valid - existing):
-        db.add(WechatMiniUserGroupMember(group_id=group_id, user_id=user_id))
-        added += 1
+    updated = 0
+    for user_id in sorted(valid):
+        row = rows.get(user_id)
+        if row is None:
+            db.add(
+                WechatMiniUserGroupMember(
+                    group_id=group_id, user_id=user_id, expires_at=expires_at
+                )
+            )
+            added += 1
+        elif row.expires_at is not None and row.expires_at <= shanghai_now():
+            row.expires_at = expires_at
+            updated += 1
     db.commit()
-    return {"added": added}
+    return {"added": added, "renewed": updated, "duration": key, "expires_at": expires_at.strftime("%Y-%m-%d %H:%M") if expires_at else ""}
 
 
 def remove_member(db: Session, account_id: int, group_id: int, user_id: int) -> None:
@@ -358,7 +589,13 @@ def redeem(db: Session, account_id: int, session: Optional[dict[str, Any]], code
     if code_row.used_count >= code_row.max_uses:
         _fail("兑换码已被使用完")
     code_row.used_count = (code_row.used_count or 0) + 1
-    db.add(WechatMiniUserGroupMember(group_id=group.id, user_id=user_id))
+    db.add(
+        WechatMiniUserGroupMember(
+            group_id=group.id,
+            user_id=user_id,
+            expires_at=duration_expires_at(group.default_duration),
+        )
+    )
     db.commit()
     return {"group_id": group.id, "group_name": group.name, "already_member": False}
 
@@ -401,6 +638,7 @@ def point_state(db: Session, user_id: int) -> dict[str, Any]:
     today_points = int(config["checkin_points"]) + int(config["streak_bonus"]) * max(
         0, min(streak + 1, int(config["streak_bonus_max_days"])) - 1
     )
+    today_points = apply_point_multiplier(db, user_id, today_points)
     account = _point_account(db, user_id)
     db.commit()
     today = shanghai_now().strftime("%Y-%m-%d")
@@ -454,6 +692,7 @@ def checkin(db: Session, user_id: int, double: bool = False) -> dict[str, Any]:
     doubled = bool(double) and int(config.get("ad_double") or 0) > 0
     if doubled:
         points *= 2
+    points = apply_point_multiplier(db, user_id, points)
     account = _point_account(db, user_id)
     account.balance += points
     account.total_earned += points
@@ -547,7 +786,7 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
     ad_unit = str(config.get("ad_unit_id") or "")
     tasks: list[dict[str, Any]] = []
     for task in DAILY_TASKS:
-        points = int(config.get(task["points_key"]) or 0)
+        points = apply_point_multiplier(db, user_id, int(config.get(task["points_key"]) or 0))
         limit = int(task["limit"] or 1)
         progress = 0
         claimed = False
@@ -558,7 +797,7 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
             streak_points = int(config["checkin_points"]) + int(config["streak_bonus"]) * max(
                 0, min(streak + 1, int(config["streak_bonus_max_days"])) - 1
             )
-            points = streak_points
+            points = apply_point_multiplier(db, user_id, streak_points)
             limit = 1
         elif task["kind"] == "passive":
             earned = _today_earned(db, user_id, TASK_REASON_PREFIX.get(task["id"], task["title"]))
@@ -633,7 +872,7 @@ def report_task(db: Session, user_id: int, task_id: str, payload: Optional[dict[
 
     if int(row.progress or 0) >= limit and not row.claimed:
         row.claimed = True
-        points = int(config.get(task["points_key"]) or 0)
+        points = apply_point_multiplier(db, user_id, int(config.get(task["points_key"]) or 0))
         if points > 0:
             account = _point_account(db, user_id)
             account.balance += points
@@ -786,7 +1025,10 @@ def list_users(db: Session, account_id: int, keyword: str = "", page: int = 1, p
     group_rows = db.execute(
         select(WechatMiniUserGroupMember.user_id, WechatMiniUserGroup.name)
         .join(WechatMiniUserGroup, WechatMiniUserGroup.id == WechatMiniUserGroupMember.group_id)
-        .where(WechatMiniUserGroupMember.user_id.in_(user_ids))
+        .where(
+            WechatMiniUserGroupMember.user_id.in_(user_ids),
+            active_member_clause(),
+        )
     ).all() if user_ids else []
     group_map: dict[int, list[str]] = {}
     for user_id, name in group_rows:
@@ -847,7 +1089,10 @@ def get_user_detail(db: Session, account_id: int, user_id: int) -> dict[str, Any
     groups = db.execute(
         select(WechatMiniUserGroup.id, WechatMiniUserGroup.name)
         .join(WechatMiniUserGroupMember, WechatMiniUserGroupMember.group_id == WechatMiniUserGroup.id)
-        .where(WechatMiniUserGroupMember.user_id == user_id)
+        .where(
+            WechatMiniUserGroupMember.user_id == user_id,
+            active_member_clause(),
+        )
         .order_by(WechatMiniUserGroup.id.desc())
     ).all()
     unlock_rows = db.execute(
@@ -984,7 +1229,7 @@ def claim_invite(db: Session, user_id: int, inviter_uid: str) -> dict[str, Any]:
         return {"ok": True, "awarded": 0}
     invitee = db.get(WechatMiniUser, user_id)
     config = get_config(db, invitee.account_id if invitee else 0)
-    points = int(config["invite_points"])
+    points = apply_point_multiplier(db, inviter.id, int(config["invite_points"]))
     db.add(
         WechatMiniInvite(
             inviter_id=inviter.id,

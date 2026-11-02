@@ -389,3 +389,14 @@ Entries discovered by the Agent during task execution should follow this format:
   - 网页端渠道码接口：XHS `GET/POST /api/wechat/mini/web/qrcodes`、`PUT /api/wechat/mini/web/qrcodes/{id}`（网页管理员 JWT）；STB 代理 `GET/POST /api/admin/mini-channels`、`PUT /api/admin/mini-channels/:id`（`xhsRequest` 服务账号）。
   - STB 上传查重走 `POST /api/admin/images/check-md5`（`{albumId, md5}`），依赖 Mongo 索引 `md5_1_album_1`（已在线上 `db.images.createIndex({md5:1,album:1})` 创建）。
   - 独立进程探测 XHS 服务时 `SQ_PUBLIC_BASE` 不在 shell 环境里，需要手动带上，否则相对地址拼接会得到空 base。
+
+[Project Knowledge Entry]
+- Date: 2026-11-02
+- Context: Discovered by Agent while 实现用户组特权与成员时效（XHS 运营后台 + 小程序）
+- Category: Operations & Deployment / Build Methods
+- Instructions:
+  - 用户组特权字段存 `wechat_mini_user_groups.privileges`（JSON：skip_ad/daily_extra/point_multiplier/badge），默认时效 `default_duration`（hour/day/week/month/year/permanent）；成员有效期 `wechat_mini_user_group_members.expires_at`（NULL 为永久）；存量库由 `core/database.py::_ensure_optional_columns` 启动时 ALTER 补列
+  - 特权合并规则在 `mini_growth.user_privileges`：免广告取或、额外次数与积分倍率取最大、徽章取首个生效组；所有组校验必须带 `active_member_clause()`，否则过期成员仍可访问
+  - 免广告解锁走 `POST /api/wechat/mini/unlock/privilege`，按天计数 `wechat_mini_unlocks.ad_unit_id='privilege'`，上限 1+daily_extra；小程序 `pages/unlock` 登录后读 `profile.privileges.skip_ad` 自动直解，失败回落到原广告流程
+  - 小程序「关联公众号」入口已迁到设置页紧凑行 + 小尺寸弹层，「我的」页只保留状态文字；设置页「支持」块已移除，反馈/隐私/复制路径统一在关于页
+  - XHS 后台前端 TS 构建只能在服务器 `/opt/xhs/frontend` 跑（本地 tsgo 报 TS5108），流程：rsync `frontend/src` → 服务器 `npm run build` → `systemctl restart xhs-all-in-one`

@@ -445,14 +445,27 @@ def handle_scan_event(
         elif action == "group":
             group = db.get(WechatMiniUserGroup, int(config.get("group_id") or 0))
             if group is not None:
-                exists = db.scalar(
-                    select(WechatMiniUserGroupMember.id).where(
+                member_row = db.scalar(
+                    select(WechatMiniUserGroupMember).where(
                         WechatMiniUserGroupMember.group_id == group.id,
                         WechatMiniUserGroupMember.user_id == user.id,
                     )
                 )
+                exists = member_row.id if member_row is not None else None
+                if member_row is not None and member_row.expires_at is not None and member_row.expires_at <= shanghai_now():
+                    member_row.expires_at = mini_growth.duration_expires_at(
+                        group.default_duration
+                    )
                 if exists is None:
-                    db.add(WechatMiniUserGroupMember(group_id=group.id, user_id=user.id))
+                    db.add(
+                        WechatMiniUserGroupMember(
+                            group_id=group.id,
+                            user_id=user.id,
+                            expires_at=mini_growth.duration_expires_at(
+                                group.default_duration
+                            ),
+                        )
+                    )
                 reply = f"{reply} 已加入用户组「{group.name}」".strip()
         elif action == "points":
             points = int(config.get("points") or 0)

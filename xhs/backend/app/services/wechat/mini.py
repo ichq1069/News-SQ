@@ -471,6 +471,8 @@ def _group_allowed(db: Session, binding: WechatAlbumBinding, session: dict[str, 
             select(WechatMiniUserGroupMember.id).where(
                 WechatMiniUserGroupMember.user_id == user_id,
                 WechatMiniUserGroupMember.group_id.in_(required),
+                (WechatMiniUserGroupMember.expires_at.is_(None))
+                | (WechatMiniUserGroupMember.expires_at > shanghai_now()),
             )
         )
         is not None
@@ -1515,6 +1517,76 @@ def unlock(
     }
 
 
+def privileged_unlock(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    *,
+    scene: str = "",
+    link_token: str = "",
+    qrcode_id: int = 0,
+) -> dict[str, Any]:
+    """用户组特权免广告解锁：按天限制次数，免观看激励视频。"""
+    from backend.app.services.wechat import mini_growth
+
+    binding = _binding(db, binding_id)
+    _require_group(db, binding, session)
+    _check_entry_scene(binding, scene)
+    _, source_qrcode_id, source_channel = _check_access_mode(
+        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+    )
+    subject = _session_subject(session)
+    user_id = int(session.get("uid") or 0)
+    now = shanghai_now()
+    day = link_service.day_key(now)
+    existing = _today_unlock(db, subject, binding.id)
+    if existing is not None:
+        db.commit()
+        return {
+            "already": True,
+            "privilege": True,
+            **access(
+                db, session, binding.id, link_token=link_token, qrcode_id=qrcode_id
+            ),
+        }
+    limit = mini_growth.privilege_unlock_limit(db, user_id)
+    if limit <= 0:
+        raise WechatError(-1, "当前用户组暂无免广告解锁特权")
+    used = db.scalar(
+        select(func.count(WechatMiniUnlock.id)).where(
+            WechatMiniUnlock.subject_hash == subject,
+            WechatMiniUnlock.day_key == day,
+            WechatMiniUnlock.ad_unit_id == "privilege",
+        )
+    ) or 0
+    if int(used) >= limit:
+        raise WechatError(-1, f"今日免广告解锁次数已用完（{limit} 次）")
+    db.add(
+        WechatMiniUnlock(
+            subject_hash=subject,
+            unionid_hash=str(session.get("uh") or ""),
+            mini_openid_hash=str(session.get("moh") or ""),
+            binding_id=binding.id,
+            day_key=day,
+            ad_unit_id="privilege",
+            qrcode_id=source_qrcode_id or None,
+            channel=source_channel or "",
+        )
+    )
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+    return {
+        "already": False,
+        "privilege": True,
+        "remaining": max(0, limit - int(used) - 1),
+        **access(
+            db, session, binding.id, link_token=link_token, qrcode_id=qrcode_id
+        ),
+    }
+
+
 def generate_unlock_url(
     db: Session,
     binding_id: int,
@@ -1635,6 +1707,13 @@ def _profile_payload(db: Session, user: Optional[WechatMiniUser]) -> dict[str, A
             "created_at": "",
             "birth_days": 0,
             "groups": [],
+            "privileges": {
+                "skip_ad": False,
+                "daily_extra": 0,
+                "point_multiplier": 1.0,
+                "badge": "",
+                "badges": [],
+            },
         }
     created_at = user.created_at
     birth_days = 0
@@ -1644,18 +1723,10 @@ def _profile_payload(db: Session, user: Optional[WechatMiniUser]) -> dict[str, A
             created_at = created_at.astimezone(SHANGHAI_TZ).replace(tzinfo=None)
         created_label = created_at.strftime("%Y-%m-%d %H:%M")
         birth_days = max(0, (shanghai_now() - created_at).days)
-    groups = [
-        {"id": row.id, "name": row.name}
-        for row in db.scalars(
-            select(WechatMiniUserGroup)
-            .join(
-                WechatMiniUserGroupMember,
-                WechatMiniUserGroupMember.group_id == WechatMiniUserGroup.id,
-            )
-            .where(WechatMiniUserGroupMember.user_id == user.id)
-            .order_by(WechatMiniUserGroup.id)
-        ).all()
-    ]
+    from backend.app.services.wechat import mini_growth
+
+    privileges = mini_growth.user_privileges(db, user.id)
+    groups = privileges.pop("groups", [])
     return {
         "nickname": user.nickname or _default_nickname(db, user),
         "avatar_url": user.avatar_url or "",
@@ -1663,6 +1734,7 @@ def _profile_payload(db: Session, user: Optional[WechatMiniUser]) -> dict[str, A
         "created_at": created_label,
         "birth_days": birth_days,
         "groups": groups,
+        "privileges": privileges,
     }
 
 
@@ -2244,7 +2316,9 @@ def admin_review_upload(
 
             user = db.get(WechatMiniUser, record.mini_user_id)
             config = mini_growth.get_config(db, user.account_id if user else 0)
-            awarded = int(config.get("upload_points") or 0)
+            awarded = mini_growth.apply_point_multiplier(
+                db, record.mini_user_id, int(config.get("upload_points") or 0)
+            )
             if awarded > 0:
                 mini_growth.add_points(db, record.mini_user_id, awarded, "上传通过奖励")
         db.commit()

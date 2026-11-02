@@ -60,21 +60,16 @@ function withIndex(items) {
 
 Page({
   data: {
+    officialBound: false,
+    unionidBound: false,
     loading: true,
     error: '',
-    unionidBound: false,
     birthDays: 0,
     createdAt: '',
     groups: [],
     groupLabel: '',
-    officialBound: false,
-    officialAccounts: [],
-    officialAccountsLabel: '',
-    bindOpen: false,
-    bindLoading: false,
-    bindQr: '',
-    bindServiceName: '',
-    bindHint: '',
+    badge: '',
+    privilegeLabel: '',
     albums: [],
     unlockedCount: 0,
     searchableCount: 0,
@@ -295,6 +290,15 @@ Page({
     const avatarUrl = profile.avatar_url || ''
     getApp().globalData.profile = { nickname, avatar_url: avatarUrl, uid: profile.uid || '' }
     const groups = Array.isArray(profile.groups) ? profile.groups : []
+    const privileges = profile.privileges || {}
+    const parts = []
+    if (privileges.skip_ad) parts.push('免广告解锁')
+    if (Number(privileges.daily_extra || 0) > 0) parts.push(`每日额外 ${Number(privileges.daily_extra)} 次`)
+    if (Number(privileges.point_multiplier || 1) > 1) parts.push(`积分 ×${Number(privileges.point_multiplier)}`)
+    const groupLabel = groups
+      .map((item) => (item && item.expires_at ? `${item.name}（至 ${item.expires_at.slice(0, 10)}）` : (item && item.name) || ''))
+      .filter(Boolean)
+      .join(' · ')
     this.setData({
       nickname,
       avatarUrl,
@@ -303,7 +307,9 @@ Page({
       birthDays: Number(profile.birth_days || 0),
       createdAt: profile.created_at || '',
       groups,
-      groupLabel: groups.map((item) => item.name).join(' · ')
+      groupLabel,
+      badge: String(privileges.badge || ''),
+      privilegeLabel: parts.join(' · ')
     })
   },
 
@@ -317,40 +323,6 @@ Page({
       confirmText: '知道了'
     })
   },
-
-  openOfficialBind() {
-    this.setData({ bindOpen: true })
-    this.refreshOfficialBind()
-  },
-
-  closeOfficialBind() {
-    this.setData({ bindOpen: false })
-  },
-
-  refreshOfficialBind() {
-    if (this.data.bindLoading) return Promise.resolve()
-    this.setData({ bindLoading: true })
-    return request('/bind/official')
-      .then((data) => {
-        const accounts = data.accounts || []
-        const bound = Boolean(data.bound)
-        this.setData({
-          bindLoading: false,
-          officialBound: bound,
-          officialAccounts: accounts,
-          officialAccountsLabel: accounts.map((item) => item.name).join(' · ') || (bound ? '已关联公众号' : ''),
-          bindQr: data.qr_url || '',
-          bindServiceName: (data.service && data.service.name) || '服务号',
-          bindHint: bound ? '已关联，无需来回切换' : '扫码关注后自动关联，无需来回切换',
-          unionidBound: bound || this.data.unionidBound
-        })
-      })
-      .catch((error) => {
-        this.setData({ bindLoading: false, bindHint: error.message || '加载失败' })
-      })
-  },
-
-  noop() {},
 
   // 进入编辑态：先复制一份草稿，取消时不改动已保存资料
   startEditProfile() {

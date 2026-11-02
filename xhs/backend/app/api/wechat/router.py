@@ -98,10 +98,20 @@ class MiniTabBarPayload(BaseModel):
 class MiniGroupPayload(BaseModel):
     name: str = Field(default="", max_length=64)
     remark: str = Field(default="", max_length=255)
+    privileges: Optional[dict[str, Any]] = None
+    default_duration: str = Field(default="permanent", max_length=16)
+
+
+class MiniGroupUpdatePayload(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=64)
+    remark: Optional[str] = Field(default=None, max_length=255)
+    privileges: Optional[dict[str, Any]] = None
+    default_duration: Optional[str] = Field(default=None, max_length=16)
 
 
 class MiniGroupMembersPayload(BaseModel):
     user_ids: list[int] = Field(default_factory=list)
+    duration: str = Field(default="", max_length=16)
 
 
 class MiniGroupCodePayload(BaseModel):
@@ -1547,7 +1557,38 @@ def create_mini_group(
 ) -> dict[str, Any]:
     _mini_account(db, user, account_id)
     try:
-        return mini_growth.create_group(db, account_id, payload.name, payload.remark)
+        return mini_growth.create_group(
+            db,
+            account_id,
+            payload.name,
+            payload.remark,
+            payload.privileges,
+            payload.default_duration,
+        )
+    except ValueError as exc:
+        db.rollback()
+        raise _mini_page_fail(exc)
+
+
+@router.patch("/accounts/{account_id}/miniprogram/groups/{group_id}")
+def update_mini_group(
+    account_id: int,
+    group_id: int,
+    payload: MiniGroupUpdatePayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_growth.update_group(
+            db,
+            account_id,
+            group_id,
+            name=payload.name,
+            remark=payload.remark,
+            privileges=payload.privileges,
+            default_duration=payload.default_duration,
+        )
     except ValueError as exc:
         db.rollback()
         raise _mini_page_fail(exc)
@@ -1593,7 +1634,9 @@ def add_mini_group_members(
 ) -> dict[str, Any]:
     _mini_account(db, user, account_id)
     try:
-        return mini_growth.add_members(db, account_id, group_id, payload.user_ids)
+        return mini_growth.add_members(
+            db, account_id, group_id, payload.user_ids, payload.duration
+        )
     except ValueError as exc:
         db.rollback()
         raise _mini_page_fail(exc)

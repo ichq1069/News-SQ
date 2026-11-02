@@ -2772,9 +2772,34 @@ export async function fetchWechatMiniGroups(accountId: number, keyword = "") {
   return response.data;
 }
 
-export async function createWechatMiniGroup(accountId: number, payload: { name: string; remark?: string }) {
+export async function createWechatMiniGroup(
+  accountId: number,
+  payload: {
+    name: string;
+    remark?: string;
+    privileges?: import("../types").WechatMiniGroupPrivileges;
+    default_duration?: string;
+  }
+) {
   const response = await http.post<import("../types").WechatMiniGroup>(
     `/wechat/accounts/${accountId}/miniprogram/groups`,
+    payload
+  );
+  return response.data;
+}
+
+export async function updateWechatMiniGroup(
+  accountId: number,
+  groupId: number,
+  payload: {
+    name?: string;
+    remark?: string;
+    privileges?: import("../types").WechatMiniGroupPrivileges;
+    default_duration?: string;
+  }
+) {
+  const response = await http.patch<import("../types").WechatMiniGroup>(
+    `/wechat/accounts/${accountId}/miniprogram/groups/${groupId}`,
     payload
   );
   return response.data;
@@ -2791,10 +2816,15 @@ export async function fetchWechatMiniGroupMembers(accountId: number, groupId: nu
   return response.data;
 }
 
-export async function addWechatMiniGroupMembers(accountId: number, groupId: number, userIds: number[]) {
-  const response = await http.post<{ added: number }>(
+export async function addWechatMiniGroupMembers(
+  accountId: number,
+  groupId: number,
+  userIds: number[],
+  duration = ""
+) {
+  const response = await http.post<{ added: number; renewed?: number }>(
     `/wechat/accounts/${accountId}/miniprogram/groups/${groupId}/members`,
-    { user_ids: userIds }
+    { user_ids: userIds, duration }
   );
   return response.data;
 }

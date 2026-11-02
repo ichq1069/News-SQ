@@ -11,6 +11,7 @@ import {
   Pagination,
   Select,
   Space,
+  Switch,
   Table,
   Tabs,
   Tag,
@@ -39,6 +40,7 @@ import {
   fetchWechatMiniUsers,
   removeWechatMiniGroupMember,
   saveWechatMiniGrowthConfig,
+  updateWechatMiniGroup,
 } from "../../lib/api";
 import { formatDateTime } from "../../lib/datetime";
 import type {
@@ -57,6 +59,22 @@ import type {
 
 const { Text, Paragraph } = Typography;
 
+const DURATION_OPTIONS = [
+  { value: "hour", label: "1 小时" },
+  { value: "day", label: "1 天" },
+  { value: "week", label: "1 周" },
+  { value: "month", label: "1 个月" },
+  { value: "year", label: "1 年" },
+  { value: "permanent", label: "永久" },
+];
+
+const defaultPrivileges = {
+  skip_ad: false,
+  daily_extra: 0,
+  point_multiplier: 1,
+  badge: "",
+};
+
 export function WechatMiniGrowthPage() {
   const [accounts, setAccounts] = useState<WechatAccount[]>([]);
   const [accountId, setAccountId] = useState<number | undefined>(undefined);
@@ -67,6 +85,10 @@ export function WechatMiniGrowthPage() {
   const [groupModal, setGroupModal] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [groupRemark, setGroupRemark] = useState("");
+  const [groupEditing, setGroupEditing] = useState<WechatMiniGroup | null>(null);
+  const [groupPrivileges, setGroupPrivileges] = useState({ ...defaultPrivileges });
+  const [groupDuration, setGroupDuration] = useState("permanent");
+  const [memberDuration, setMemberDuration] = useState("");
 
   const [memberGroup, setMemberGroup] = useState<WechatMiniGroup | null>(null);
   const [members, setMembers] = useState<WechatMiniGroupMember[]>([]);
@@ -212,17 +234,40 @@ export function WechatMiniGrowthPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountId]);
 
+  const openGroupModal = (group?: WechatMiniGroup) => {
+    setGroupEditing(group || null);
+    setGroupName(group?.name || "");
+    setGroupRemark(group?.remark || "");
+    setGroupPrivileges({ ...defaultPrivileges, ...(group?.privileges || {}) });
+    setGroupDuration(group?.default_duration || "permanent");
+    setGroupModal(true);
+  };
+
   const submitGroup = async () => {
     if (!accountId) return;
+    const payload = {
+      name: groupName,
+      remark: groupRemark,
+      privileges: groupPrivileges,
+      default_duration: groupDuration,
+    };
     try {
-      await createWechatMiniGroup(accountId, { name: groupName, remark: groupRemark });
-      message.success("用户组已创建");
+      if (groupEditing) {
+        await updateWechatMiniGroup(accountId, groupEditing.id, payload);
+        message.success("用户组已更新");
+      } else {
+        await createWechatMiniGroup(accountId, payload);
+        message.success("用户组已创建");
+      }
       setGroupModal(false);
+      setGroupEditing(null);
       setGroupName("");
       setGroupRemark("");
+      setGroupPrivileges({ ...defaultPrivileges });
+      setGroupDuration("permanent");
       await loadGroups();
     } catch (error) {
-      message.error(error instanceof Error ? error.message : "创建失败");
+      message.error(error instanceof Error ? error.message : "保存失败");
     }
   };
 
@@ -243,9 +288,16 @@ export function WechatMiniGrowthPage() {
   const submitMembers = async () => {
     if (!accountId || !memberGroup) return;
     try {
-      const result = await addWechatMiniGroupMembers(accountId, memberGroup.id, pickedUsers);
-      message.success(`已添加 ${result.added} 位用户`);
+      const result = await addWechatMiniGroupMembers(
+        accountId,
+        memberGroup.id,
+        pickedUsers,
+        memberDuration
+      );
+      const renewed = result.renewed ? `，续期 ${result.renewed} 位` : "";
+      message.success(`已添加 ${result.added} 位用户${renewed}`);
       setMemberPick(false);
+      setMemberDuration("");
       await openMembers(memberGroup);
       await loadGroups();
     } catch (error) {
@@ -486,7 +538,7 @@ export function WechatMiniGrowthPage() {
             children: (
               <Card size="small">
                 <Space style={{ marginBottom: 12 }}>
-                  <Button type="primary" icon={<PlusOutlined />} onClick={() => setGroupModal(true)}>
+                  <Button type="primary" icon={<PlusOutlined />} onClick={() => openGroupModal()}>
                     新建用户组
                   </Button>
                 </Space>
@@ -499,6 +551,35 @@ export function WechatMiniGrowthPage() {
                   columns={[
                     { title: "名称", dataIndex: "name" },
                     { title: "备注", dataIndex: "remark" },
+                    {
+                      title: "特权",
+                      width: 220,
+                      render: (_, row) => (
+                        <Space wrap size={4}>
+                          {row.privileges?.skip_ad ? <Tag color="purple">免广告</Tag> : null}
+                          {Number(row.privileges?.daily_extra || 0) > 0 ? (
+                            <Tag color="blue">额外 {row.privileges.daily_extra} 次</Tag>
+                          ) : null}
+                          {Number(row.privileges?.point_multiplier || 1) > 1 ? (
+                            <Tag color="gold">积分 ×{row.privileges.point_multiplier}</Tag>
+                          ) : null}
+                          {row.privileges?.badge ? <Tag color="magenta">{row.privileges.badge}</Tag> : null}
+                          {!row.privileges?.skip_ad &&
+                          Number(row.privileges?.daily_extra || 0) === 0 &&
+                          Number(row.privileges?.point_multiplier || 1) <= 1 &&
+                          !row.privileges?.badge ? (
+                            <Text type="secondary">-</Text>
+                          ) : null}
+                        </Space>
+                      ),
+                    },
+                    {
+                      title: "默认时效",
+                      dataIndex: "default_duration",
+                      width: 100,
+                      render: (value: string) =>
+                        DURATION_OPTIONS.find((item) => item.value === value)?.label || "永久",
+                    },
                     { title: "成员", dataIndex: "member_count", width: 90 },
                     { title: "创建时间", dataIndex: "created_at", render: (value: string | null) => (value ? formatDateTime(value) : "-") },
                     {
@@ -506,6 +587,7 @@ export function WechatMiniGrowthPage() {
                       width: 260,
                       render: (_, row) => (
                         <Space>
+                          <Button size="small" onClick={() => openGroupModal(row)}>编辑</Button>
                           <Button size="small" onClick={() => void openMembers(row)}>成员</Button>
                           <Button size="small" onClick={() => { setCodeGroup(row.id); setTab("codes"); void loadCodes(row.id); }}>兑换码</Button>
                           <Button
@@ -706,15 +788,61 @@ export function WechatMiniGrowthPage() {
       />
 
       <Modal
-        title="新建用户组"
+        title={groupEditing ? `编辑用户组 · ${groupEditing.name}` : "新建用户组"}
         open={groupModal}
+        width={560}
         onCancel={() => setGroupModal(false)}
         onOk={() => void submitGroup()}
-        okText="创建"
+        okText={groupEditing ? "保存" : "创建"}
       >
         <Space direction="vertical" size={12} style={{ width: "100%" }}>
           <Input placeholder="用户组名称" value={groupName} maxLength={64} onChange={(event) => setGroupName(event.target.value)} />
           <Input placeholder="备注（可选）" value={groupRemark} maxLength={255} onChange={(event) => setGroupRemark(event.target.value)} />
+          <Space wrap>
+            <Text>默认时效</Text>
+            <Select
+              style={{ width: 140 }}
+              value={groupDuration}
+              onChange={setGroupDuration}
+              options={DURATION_OPTIONS}
+            />
+            <Text type="secondary">新成员与兑换码默认有效期</Text>
+          </Space>
+          <Space wrap>
+            <Switch
+              checked={groupPrivileges.skip_ad}
+              onChange={(checked) => setGroupPrivileges((prev) => ({ ...prev, skip_ad: checked }))}
+            />
+            <Text>免广告解锁</Text>
+            <Text type="secondary">开启后组成员解锁无需观看激励视频</Text>
+          </Space>
+          <Space wrap>
+            <Text>每日额外次数</Text>
+            <InputNumber
+              min={0}
+              max={3}
+              value={groupPrivileges.daily_extra}
+              onChange={(value) => setGroupPrivileges((prev) => ({ ...prev, daily_extra: Number(value || 0) }))}
+            />
+            <Text type="secondary">在免广告基础上叠加，最多 3 次</Text>
+          </Space>
+          <Space wrap>
+            <Text>积分倍率</Text>
+            <InputNumber
+              min={1}
+              max={5}
+              step={0.1}
+              value={groupPrivileges.point_multiplier}
+              onChange={(value) => setGroupPrivileges((prev) => ({ ...prev, point_multiplier: Number(value || 1) }))}
+            />
+            <Text type="secondary">签到与任务积分按倍率发放</Text>
+          </Space>
+          <Input
+            placeholder="专属徽章文字（可选，最多 16 字）"
+            value={groupPrivileges.badge}
+            maxLength={16}
+            onChange={(event) => setGroupPrivileges((prev) => ({ ...prev, badge: event.target.value }))}
+          />
         </Space>
       </Modal>
 
@@ -789,7 +917,9 @@ export function WechatMiniGrowthPage() {
               <List.Item.Meta
                 avatar={<Avatar src={item.avatar_url || undefined}>{item.nickname?.slice(0, 1) || "微"}</Avatar>}
                 title={item.nickname || item.subject}
-                description={`加入于 ${item.joined_at ? formatDateTime(item.joined_at) : "-"}`}
+                description={`加入于 ${item.joined_at ? formatDateTime(item.joined_at) : "-"} · ${
+                  item.permanent ? "永久" : item.expires_at ? `至 ${item.expires_at}` : "永久"
+                }`}
               />
             </List.Item>
           )}
@@ -897,18 +1027,30 @@ export function WechatMiniGrowthPage() {
         onOk={() => void submitMembers()}
         okText="添加"
       >
-        <Select
-          mode="multiple"
-          style={{ width: "100%" }}
-          placeholder="选择用户"
-          value={pickedUsers}
-          onChange={setPickedUsers}
-          optionFilterProp="label"
-          options={userOptions.map((user) => ({
-            value: user.id,
-            label: `${user.nickname || "微信用户"} · ${user.id}`,
-          }))}
-        />
+        <Space direction="vertical" size={12} style={{ width: "100%" }}>
+          <Space wrap>
+            <Text>成员时效</Text>
+            <Select
+              style={{ width: 140 }}
+              value={memberDuration || memberGroup?.default_duration || "permanent"}
+              onChange={setMemberDuration}
+              options={DURATION_OPTIONS}
+            />
+            <Text type="secondary">留空使用用户组默认时效</Text>
+          </Space>
+          <Select
+            mode="multiple"
+            style={{ width: "100%" }}
+            placeholder="选择用户"
+            value={pickedUsers}
+            onChange={setPickedUsers}
+            optionFilterProp="label"
+            options={userOptions.map((user) => ({
+              value: user.id,
+              label: `${user.nickname || "微信用户"} · ${user.id}`,
+            }))}
+          />
+        </Space>
       </Modal>
     </Space>
   );

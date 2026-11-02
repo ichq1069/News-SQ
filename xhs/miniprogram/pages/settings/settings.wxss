@@ -153,3 +153,137 @@
 .theme-dark .row-hover {
   background: #232325;
 }
+
+.bind-mask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(15, 22, 38, 0.45);
+}
+
+.bind-sheet {
+  width: 100%;
+  padding: 28rpx 32rpx calc(24rpx + env(safe-area-inset-bottom));
+  border-radius: 28rpx 28rpx 0 0;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.theme-dark .bind-sheet {
+  background: #141414;
+}
+
+.bind-sheet-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.bind-sheet-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: var(--ink, #16233b);
+}
+
+.theme-dark .bind-sheet-title {
+  color: #e8eeff;
+}
+
+.bind-sheet-close {
+  width: 44rpx;
+  height: 44rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 34rpx;
+  color: #9aa4b8;
+}
+
+.bind-sheet-desc {
+  width: 100%;
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  line-height: 1.5;
+  color: var(--muted, #7c89a3);
+  text-align: center;
+}
+
+.bind-qr-wrap {
+  margin-top: 20rpx;
+  width: 280rpx;
+  height: 280rpx;
+  border-radius: 20rpx;
+  background: #f4f7ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.theme-dark .bind-qr-wrap {
+  background: #1c1c1e;
+}
+
+.bind-qr {
+  width: 248rpx;
+  height: 248rpx;
+}
+
+.bind-qr-empty {
+  font-size: 22rpx;
+  color: #9aa4b8;
+  padding: 0 32rpx;
+  text-align: center;
+}
+
+.bind-sheet-tip {
+  margin-top: 14rpx;
+  font-size: 20rpx;
+  color: var(--muted, #7c89a3);
+  text-align: center;
+}
+
+.bind-bound-list {
+  margin-top: 20rpx;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  justify-content: center;
+}
+
+.bind-bound-item {
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  color: #5d6ef0;
+  background: rgba(109, 123, 247, 0.1);
+}
+
+.bind-bound-label {
+  margin-top: 12rpx;
+  font-size: 20rpx;
+  color: var(--muted, #7c89a3);
+}
+
+.bind-refresh {
+  margin-top: 22rpx;
+  width: 100%;
+  height: 72rpx;
+  line-height: 72rpx;
+  border-radius: 18rpx;
+  font-size: 26rpx;
+  color: #ffffff;
+  background: linear-gradient(135deg, #6d7bf7, #8b7cf6);
+}
+
+.bind-refresh::after {
+  border: none;
+}

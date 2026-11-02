@@ -2103,10 +2103,19 @@ export type WechatAudienceRecordType =
   | "albums";
 
 
+export type WechatMiniGroupPrivileges = {
+  skip_ad: boolean;
+  daily_extra: number;
+  point_multiplier: number;
+  badge: string;
+};
+
 export type WechatMiniGroup = {
   id: number;
   name: string;
   remark: string;
+  privileges: WechatMiniGroupPrivileges;
+  default_duration: string;
   member_count: number;
   created_at?: string | null;
 };
@@ -2117,6 +2126,9 @@ export type WechatMiniGroupMember = {
   avatar_url: string;
   subject: string;
   joined_at?: string | null;
+  expires_at?: string | null;
+  permanent?: boolean;
+  expired?: boolean;
 };
 
 export type WechatMiniGroupCode = {
