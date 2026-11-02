@@ -81,6 +81,7 @@ data class AdminUiState(
     val duplicateStatus: String = "pending",
     val duplicateItems: List<AdminDuplicateItem> = emptyList(),
     val duplicateTotal: Int = 0,
+    val duplicatePage: Int = 1,
     val duplicateLoading: Boolean = false,
     val duplicateError: String? = null,
     val duplicateBusy: String = "",
@@ -221,17 +222,26 @@ class AdminViewModel(
         }
     }
 
-    fun loadDuplicates() {
+    fun loadDuplicates(reset: Boolean = true) {
         val current = _state.value
         if (current.duplicateLoading) return
+        if (!reset && current.duplicateItems.size >= current.duplicateTotal) return
+        val page = if (reset) 1 else current.duplicatePage + 1
         _state.update { it.copy(duplicateLoading = true, duplicateError = null) }
         viewModelScope.launch {
-            runCatching { repository.adminDuplicateUploads(status = current.duplicateStatus) }
+            runCatching {
+                repository.adminDuplicateUploads(status = current.duplicateStatus, page = page)
+            }
                 .onSuccess { data ->
                     _state.update { state ->
                         state.copy(
-                            duplicateItems = data.items,
+                            duplicateItems = if (reset) {
+                                data.items
+                            } else {
+                                state.duplicateItems + data.items
+                            },
                             duplicateTotal = data.total,
+                            duplicatePage = page,
                             duplicateLoading = false,
                         )
                     }
@@ -246,8 +256,8 @@ class AdminViewModel(
 
     fun setDuplicateStatus(status: String) {
         if (status == _state.value.duplicateStatus) return
-        _state.update { it.copy(duplicateStatus = status) }
-        loadDuplicates()
+        _state.update { it.copy(duplicateStatus = status, duplicatePage = 1) }
+        loadDuplicates(reset = true)
     }
 
     fun decideDuplicate(item: AdminDuplicateItem, action: String) {

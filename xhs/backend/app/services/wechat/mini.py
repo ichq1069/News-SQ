@@ -859,6 +859,51 @@ def _absolute_asset(value: str) -> str:
     return f"{base}{raw}" if base else raw
 
 
+def _stb_album_duplicate(album_id: str, content_hash: str) -> Optional[dict[str, Any]]:
+    """按 MD5 在 STB 目标相册内查找同名素材，实现 R2 直传与图床素材统一查重。"""
+    from backend.app.api import stb_admin
+
+    if not album_id or not content_hash:
+        return None
+    try:
+        data = stb_admin._call(
+            "POST",
+            "/api/admin/images",
+            json={
+                "page": 1,
+                "limit": 5,
+                "albumId": str(album_id),
+                "searchQuery": content_hash,
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("album dedup query failed album={} err={}", album_id, exc)
+        return None
+    for image in (data.get("images") or []) if isinstance(data, dict) else []:
+        if not isinstance(image, dict):
+            continue
+        if str(image.get("md5") or "").lower() == content_hash:
+            return image
+    return None
+
+
+def _duplicate_upload_result(
+    binding_id: int, image_id: str, thumb: str, status: str
+) -> dict[str, Any]:
+    return {
+        "ok": True,
+        "duplicate": True,
+        "binding_id": binding_id,
+        "image_id": image_id,
+        "status": status,
+        "review": status == "pending",
+        "url": thumb,
+        "thumb": thumb,
+        "r2_url": thumb,
+        "message": "该图片已在相册中，已跳过重复上传",
+    }
+
+
 def upload_album_image(
     db: Session,
     session: dict[str, Any],
@@ -917,53 +962,35 @@ def upload_album_image(
         .order_by(WechatMiniUpload.id.desc())
         .limit(1)
     ).first()
-    if existing is not None and existing.subject_hash == subject:
-        return {
-            "ok": True,
-            "duplicate": True,
-            "binding_id": binding.id,
-            "image_id": existing.image_id,
-            "status": existing.status,
-            "review": existing.status == "pending",
-            "url": existing.thumb,
-            "thumb": existing.thumb,
-            "r2_url": existing.thumb,
-            "message": "该图片已在相册中，已跳过重复上传",
-        }
     if existing is not None:
-        record = WechatMiniUpload(
-            subject_hash=subject,
-            mini_user_id=uid,
-            binding_id=binding.id,
-            album_id=str(binding.album_id),
-            album_name=binding.album_name or "",
-            image_id=f"r2-{uuid4().hex}",
-            filename=raw_name or f"{default_name}{ext}",
-            thumb=existing.thumb,
-            status="pending",
-            reason="重复素材：与其他用户上传的图片相同",
-            content_hash=content_hash,
-        )
-        db.add(record)
-        db.commit()
         logger.info(
-            "mini upload duplicate binding={} existing={} subject={}",
+            "mini upload local duplicate binding={} existing={}",
             binding.id,
             existing.image_id,
-            subject,
         )
-        return {
-            "ok": True,
-            "duplicate": True,
-            "binding_id": binding.id,
-            "image_id": record.image_id,
-            "status": "pending",
-            "review": True,
-            "url": record.thumb,
-            "thumb": record.thumb,
-            "r2_url": record.thumb,
-            "message": "该图片与已有素材重复，已提交审核",
-        }
+        return _duplicate_upload_result(
+            binding.id,
+            existing.image_id,
+            existing.thumb,
+            existing.status,
+        )
+    stb_duplicate = _stb_album_duplicate(str(binding.album_id), content_hash)
+    if stb_duplicate is not None:
+        thumb = _absolute_asset(
+            str(stb_duplicate.get("thumb") or stb_duplicate.get("url") or "")
+        )
+        logger.info(
+            "mini upload album duplicate binding={} album={} image={}",
+            binding.id,
+            binding.album_id,
+            stb_duplicate.get("_id"),
+        )
+        return _duplicate_upload_result(
+            binding.id,
+            str(stb_duplicate.get("_id") or ""),
+            thumb,
+            "approved",
+        )
 
     image_id = f"r2-{uuid4().hex}"
     object_key = f"mini/upload/{binding.album_id or binding.id}/{image_id}{ext}"
@@ -3715,6 +3742,28 @@ def _resolve_parse_source(db: Session, link: str) -> dict[str, Any]:
         raise WechatError(-1, _stb_error_text(exc)) from exc
 
 
+_PARSE_RESOLVE_TTL = 300
+_PARSE_RESOLVE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_PARSE_RESOLVE_LOCK = threading.Lock()
+
+
+def _resolve_parse_cached(db: Session, link: str) -> dict[str, Any]:
+    """短时缓存解析结果，避免逐素材入库时重复调用平台接口。"""
+    now = time.time()
+    with _PARSE_RESOLVE_LOCK:
+        cached = _PARSE_RESOLVE_CACHE.get(link)
+        if cached is not None and now - cached[0] < _PARSE_RESOLVE_TTL:
+            return cached[1]
+    data = _resolve_parse_source(db, link)
+    with _PARSE_RESOLVE_LOCK:
+        if len(_PARSE_RESOLVE_CACHE) >= 64:
+            stale = sorted(_PARSE_RESOLVE_CACHE.items(), key=lambda item: item[1][0])[:16]
+            for key, _ in stale:
+                _PARSE_RESOLVE_CACHE.pop(key, None)
+        _PARSE_RESOLVE_CACHE[link] = (now, data)
+    return data
+
+
 def _parse_entries(data: dict[str, Any], link: str) -> list[dict[str, str]]:
     entries: list[dict[str, str]] = []
     video = str(data.get("videoUrl") or "").strip()
@@ -3739,7 +3788,7 @@ def admin_parse_preview(
         raise WechatError(-1, "没有识别到支持的分享链接")
     notes: list[dict[str, Any]] = []
     for link in links:
-        data = _resolve_parse_source(db, link)
+        data = _resolve_parse_cached(db, link)
         entries = _parse_entries(data, link)
         cover = _absolute_asset(str(data.get("coverUrl") or ""))
         notes.append(
@@ -3776,7 +3825,7 @@ def admin_parse_store(
     link = str(url or "").strip()
     if not link:
         raise WechatError(-1, "缺少分享链接")
-    data = _resolve_parse_source(db, link)
+    data = _resolve_parse_cached(db, link)
     entries = _parse_entries(data, link)
     if not entries:
         raise WechatError(-1, "链接未解析到可入库的素材")

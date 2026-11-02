@@ -459,6 +459,13 @@ private fun ReviewPane(state: AdminUiState, viewModel: AdminViewModel) {
                         }
                     }
                 }
+                if (state.duplicateItems.size < state.duplicateTotal) {
+                    Button(
+                        onClick = { viewModel.loadDuplicates(reset = false) },
+                        enabled = !state.duplicateLoading,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (state.duplicateLoading) "加载中" else "加载更多") }
+                }
                 OutlinedButton(
                     onClick = { viewModel.loadDuplicates() },
                     enabled = !state.duplicateLoading,

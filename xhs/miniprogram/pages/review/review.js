@@ -46,6 +46,7 @@ Page({
     dupStatus: 'pending',
     dupItems: [],
     dupTotal: 0,
+    dupPage: 1,
     dupLoading: false,
     dupError: '',
     dupBusy: ''
@@ -182,11 +183,14 @@ Page({
       })
   },
 
-  loadDuplicates() {
+  loadDuplicates(reset) {
     if (!this.data.admin) return Promise.resolve()
+    const first = reset !== false
+    if (!first && this.data.dupItems.length >= this.data.dupTotal) return Promise.resolve()
+    const page = first ? 1 : this.data.dupPage + 1
     this.setData({ dupLoading: true, dupError: '' })
     return request('/admin/duplicate-uploads', {
-      data: { status: this.data.dupStatus, limit: 20 }
+      data: { status: this.data.dupStatus, page: page, limit: 20 }
     })
       .then((data) => {
         const items = (data.items || []).map((item) => ({
@@ -199,15 +203,24 @@ Page({
           created_text: formatTime(item.createdAt || item.created_at || '')
         }))
         this.setData({
-          dupItems: items,
+          dupItems: first ? items : this.data.dupItems.concat(items),
           dupTotal: Number((data && data.total) || items.length),
+          dupPage: page,
           dupLoading: false
         })
       })
       .catch((error) => {
         const message = (error && error.message) || '重复素材加载失败'
-        this.setData({ dupLoading: false, dupError: message, dupItems: [] })
+        this.setData({
+          dupLoading: false,
+          dupError: message,
+          dupItems: first ? [] : this.data.dupItems
+        })
       })
+  },
+
+  loadMoreDuplicates() {
+    this.loadDuplicates(false)
   },
 
   switchDupStatus(event) {

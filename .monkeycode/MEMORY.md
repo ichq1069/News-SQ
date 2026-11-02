@@ -206,6 +206,7 @@ Entries discovered by the Agent during task execution should follow this format:
 - Instructions:
   - 安卓构建：`cd /workspace/xhs/android && ./gradlew :app:assembleDebug --no-daemon`；Gradle 在配置阶段读取 `version.properties`，`preBuild` 的 `bumpVersion` 在读取之后执行，所以 APK 内是递增前的版本（例：文件 1.0.13/14 时产出 APK 为 1.0.12/13）
   - 需要 APK 版本与 `version.properties` 一致时：先手动把文件改成目标版本，再执行 `./gradlew :app:assembleDebug -x bumpVersion --no-daemon`，最后用 `/opt/android-sdk/build-tools/35.0.0/aapt dump badging app/build/outputs/apk/debug/app-debug.apk | head -2` 校验 versionCode/versionName，导出命名以 aapt 读到的为准
+  - 低内存构建（本机约 8G 内存且无 swap，`dmesg` 出现 `virtio_balloon ... Out of puff`）时，Gradle 默认 Kotlin 守护进程会大面积误报 `Unresolved reference`；临时在 `gradle.properties` 增加 `kotlin.compiler.execution.strategy=in-process` 并把 `-Xmx2048m` 降为 `-Xmx1536m`，构建完成后必须恢复原配置
 
 [Project Knowledge Entry]
 - Date: 2026-10-21

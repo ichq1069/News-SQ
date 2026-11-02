@@ -178,5 +178,12 @@
         </view>
       </view>
     </view>
+
+    <button
+      wx:if="{{dupItems.length < dupTotal}}"
+      class="link-action"
+      disabled="{{dupLoading}}"
+      bindtap="loadMoreDuplicates"
+    >{{dupLoading ? '加载中' : '加载更多'}}</button>
   </view>
 </view>
