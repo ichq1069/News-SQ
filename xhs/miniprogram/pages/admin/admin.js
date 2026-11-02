@@ -3,6 +3,14 @@ const theme = require('../../utils/theme')
 
 const TABS = ['overview', 'users', 'channels', 'points', 'logs']
 
+const CHANNEL_PAGES = [
+  { value: 'pages/index/index', label: '首页' },
+  { value: 'pages/albums/albums', label: '相册列表' },
+  { value: 'pages/point-shop/point-shop', label: '积分商城' },
+  { value: 'pages/tasks/tasks', label: '任务中心' },
+  { value: 'pages/mine/mine', label: '我的' }
+]
+
 function formatTime(value) {
   if (!value) return ''
   return String(value).replace('T', ' ').slice(0, 16)
@@ -61,7 +69,8 @@ Page({
     channelQrUrl: '',
     channelEnabled: true,
     channelType: 'auto',
-    channelPage: ''
+    channelPage: '',
+    channelPages: CHANNEL_PAGES
   },
 
   noop() {},
@@ -452,6 +461,11 @@ Page({
 
   onChannelPage(event) {
     this.setData({ channelPage: this.readValue(event) })
+  },
+
+  onChannelPagePick(event) {
+    const page = String(event.currentTarget.dataset.page || '')
+    this.setData({ channelPage: this.data.channelPage === page ? '' : page })
   },
 
   submitChannel() {

@@ -305,6 +305,20 @@ def handle_bridge_message(
     base: str = "",
 ) -> Optional[BridgeReply]:
     if account.account_type == "service":
+        scene = ""
+        if (message.msg_type or "").lower() == "event" and (message.event or "").lower() in (
+            "subscribe",
+            "scan",
+        ):
+            scene = (message.content or "").strip()
+            if scene.startswith("qrscene_"):
+                scene = scene[len("qrscene_"):]
+            if scene == mini_service.MINI_BIND_SCENE:
+                mini_service.capture_unionid(db, account, message.openid, timeout=5.0)
+                return BridgeReply(text="公众号已关联，回到小程序即可免切换使用。")
+            if not scene.startswith(BIND_SCENE_PREFIX):
+                # 关注/扫码即尽力补齐 UnionID，小程序侧据此自动显示已关联
+                mini_service.capture_unionid(db, account, message.openid, timeout=5.0)
         scene_reply = _consume_bind_scene(db, account, message)
         if scene_reply:
             return BridgeReply(text=scene_reply)

@@ -63,6 +63,18 @@ Page({
     loading: true,
     error: '',
     unionidBound: false,
+    birthDays: 0,
+    createdAt: '',
+    groups: [],
+    groupLabel: '',
+    officialBound: false,
+    officialAccounts: [],
+    officialAccountsLabel: '',
+    bindOpen: false,
+    bindLoading: false,
+    bindQr: '',
+    bindServiceName: '',
+    bindHint: '',
     albums: [],
     unlockedCount: 0,
     searchableCount: 0,
@@ -280,13 +292,63 @@ Page({
     const nickname = profile.nickname || ''
     const avatarUrl = profile.avatar_url || ''
     getApp().globalData.profile = { nickname, avatar_url: avatarUrl, uid: profile.uid || '' }
+    const groups = Array.isArray(profile.groups) ? profile.groups : []
     this.setData({
       nickname,
       avatarUrl,
       avatarText: nickname ? nickname.slice(0, 1) : '微',
-      profileUid: profile.uid || this.data.profileUid
+      profileUid: profile.uid || this.data.profileUid,
+      birthDays: Number(profile.birth_days || 0),
+      createdAt: profile.created_at || '',
+      groups,
+      groupLabel: groups.map((item) => item.name).join(' · ')
     })
   },
+
+  showBirthInfo() {
+    const created = this.data.createdAt || '未知'
+    const days = this.data.birthDays ? `陪伴 ${this.data.birthDays} 天` : ''
+    wx.showModal({
+      title: '注册时间',
+      content: `${created}${days ? '\n' + days : ''}`,
+      showCancel: false,
+      confirmText: '知道了'
+    })
+  },
+
+  openOfficialBind() {
+    this.setData({ bindOpen: true })
+    this.refreshOfficialBind()
+  },
+
+  closeOfficialBind() {
+    this.setData({ bindOpen: false })
+  },
+
+  refreshOfficialBind() {
+    if (this.data.bindLoading) return Promise.resolve()
+    this.setData({ bindLoading: true })
+    return request('/bind/official')
+      .then((data) => {
+        const accounts = data.accounts || []
+        const bound = Boolean(data.bound)
+        this.setData({
+          bindLoading: false,
+          officialBound: bound,
+          officialAccounts: accounts,
+          officialAccountsLabel: accounts.map((item) => item.name).join(' · ') || (bound ? '已关联公众号' : ''),
+          bindQr: data.qr_url || '',
+          bindServiceName: (data.service && data.service.name) || '服务号',
+          bindHint: bound ? '已关联，无需来回切换' : '扫码关注后自动关联，无需来回切换',
+          unionidBound: bound || this.data.unionidBound
+        })
+      })
+      .catch((error) => {
+        this.setData({ bindLoading: false, bindHint: error.message || '加载失败' })
+      })
+  },
+
+  noop() {},
 
   // 进入编辑态：先复制一份草稿，取消时不改动已保存资料
   startEditProfile() {
@@ -554,7 +616,8 @@ Page({
         this.setData({
           templates: notifyTemplate ? [notifyTemplate] : [],
           notifyLabel: notifyLabelFor(loginResult),
-          unionidBound: Boolean(loginResult.unionid_bound)
+          unionidBound: Boolean(loginResult.unionid_bound),
+          officialBound: Boolean(loginResult.unionid_bound)
         })
         this.applyConsents(loginResult.subscribe_consents)
         return request('/status')
@@ -568,6 +631,7 @@ Page({
           unlockedCount: albums.filter((item) => item.unlocked).length,
           searchableCount: albums.filter((item) => item.searchable !== false).length,
           unionidBound: Boolean(data.unionid_bound),
+          officialBound: Boolean(data.unionid_bound) || this.data.officialBound,
           isReviewer: Boolean(data.is_reviewer),
           templates: notifyTemplate ? [notifyTemplate] : [],
           notifyLabel: notifyLabelFor(data),

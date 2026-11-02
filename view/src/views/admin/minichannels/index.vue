@@ -5,12 +5,15 @@
         <NInput v-model:value="form.name" class="mc-name" clearable placeholder="渠道名称，如 抖音主页" />
         <NInput v-model:value="form.channel" class="mc-code" clearable placeholder="渠道标识（字母/数字/_/-）" />
         <NSelect v-model:value="form.code_type" class="mc-type" :options="typeOptions" />
-        <NInput
-          v-if="form.code_type === 'miniprogram'"
+        <NSelect
+          v-if="form.code_type !== 'official'"
           v-model:value="form.page"
           class="mc-page-path"
+          :options="pageOptions"
+          filterable
+          tag
           clearable
-          placeholder="页面，默认 pages/index/index"
+          placeholder="落地页面，默认 pages/index/index"
         />
         <NButton type="primary" :loading="creating" @click="createChannel">创建渠道码</NButton>
       </div>
@@ -92,6 +95,14 @@ const typeOptions = [
   { label: '自动', value: 'auto' },
   { label: '公众号码', value: 'official' },
   { label: '小程序码', value: 'miniprogram' }
+];
+
+const pageOptions = [
+  { label: '首页', value: 'pages/index/index' },
+  { label: '相册列表', value: 'pages/albums/albums' },
+  { label: '积分商城', value: 'pages/point-shop/point-shop' },
+  { label: '任务中心', value: 'pages/tasks/tasks' },
+  { label: '我的', value: 'pages/mine/mine' }
 ];
 
 const typeLabel = (value: string) => {
@@ -195,6 +206,7 @@ const columns: DataTableColumns<ChannelRow> = [
     render: row => h(NTag, { size: 'small', type: typeTag(row.codeType) }, { default: () => typeLabel(row.codeType) })
   },
   { title: '公众号', key: 'accountName', minWidth: 120, render: row => row.accountName || '-' },
+  { title: '落地页面', key: 'page', minWidth: 160, render: row => row.page || 'pages/index/index' },
   {
     title: '扫码 / 关注 / 今日',
     key: 'scanCount',

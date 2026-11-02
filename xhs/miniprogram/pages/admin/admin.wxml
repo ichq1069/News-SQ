@@ -249,9 +249,21 @@
           <view class="type-chip {{channelType === 'miniprogram' ? 'on' : ''}}" data-type="miniprogram" bindtap="onChannelType">小程序码</view>
         </view>
       </view>
-      <view wx:if="{{!channelId && channelType === 'miniprogram'}}" class="modal-field">
-        <text class="modal-label">小程序页面</text>
-        <input class="modal-input" value="{{channelPage}}" placeholder="留空默认 pages/index/index" maxlength="128" bindinput="onChannelPage" />
+      <view wx:if="{{!channelId && channelType !== 'official'}}" class="modal-field align-top">
+        <text class="modal-label">落地页面</text>
+        <view class="page-picker">
+          <view class="type-row">
+            <view
+              wx:for="{{channelPages}}"
+              wx:key="value"
+              class="type-chip {{channelPage === item.value ? 'on' : ''}}"
+              data-page="{{item.value}}"
+              bindtap="onChannelPagePick"
+            >{{item.label}}</view>
+          </view>
+          <input class="modal-input page-input" value="{{channelPage}}" placeholder="留空默认 pages/index/index" maxlength="128" bindinput="onChannelPage" />
+          <view class="field-hint">扫码后直达所选页面，并带上渠道标识</view>
+        </view>
       </view>
       <view class="modal-field">
         <text class="modal-label">二维码图</text>

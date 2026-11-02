@@ -34,6 +34,8 @@ from backend.app.models import (
     WechatMiniUnlock,
     WechatMiniUpload,
     WechatMiniUser,
+    WechatMiniUserGroup,
+    WechatMiniUserGroupMember,
     WechatQrcode,
     WechatQrcodeEvent,
     WechatSubscribeConsent,
@@ -49,6 +51,8 @@ from backend.app.services.wechat import qrcodes as qrcode_service
 from backend.app.services.wechat.errors import WechatError
 
 MINI_SUB = "mini"
+MINI_BIND_SCENE = "minibind"
+_BIND_QR_CACHE: dict[int, tuple[float, str]] = {}
 NONCE_TTL_SECONDS = 600
 _URL_LINK_CACHE: dict[str, tuple[str, float]] = {}
 _URL_LINK_FAIL_UNTIL: dict[int, float] = {}
@@ -270,6 +274,60 @@ def capture_unionid(db: Session, account: WechatAccount, openid: str, timeout: f
             record_unionid(db, account.id, unionid, openid)
     except Exception:
         db.rollback()
+
+
+def _official_bind_qr(db: Session, account: WechatAccount) -> str:
+    now = time.time()
+    cached = _BIND_QR_CACHE.get(account.id)
+    if cached is not None and cached[0] > now:
+        return cached[1]
+    try:
+        from backend.app.services.wechat.client import WechatClient
+
+        payload = WechatClient(db, account).post(
+            "/cgi-bin/qrcode/create",
+            {
+                "action_name": "QR_LIMIT_STR_SCENE",
+                "action_info": {"scene": {"scene_str": MINI_BIND_SCENE}},
+            },
+            timeout=8.0,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"公众号绑定二维码生成失败 account={account.id} error={exc}")
+        return ""
+    ticket = str(payload.get("ticket") or "")
+    if not ticket:
+        return ""
+    url = f"https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket={quote(ticket, safe='')}"
+    _BIND_QR_CACHE[account.id] = (now + 12 * 3600, url)
+    return url
+
+
+def official_bind_info(db: Session, session: dict[str, Any]) -> dict[str, Any]:
+    from backend.app.services.wechat import bridge
+
+    uid = int(session.get("uid") or 0)
+    user = db.get(WechatMiniUser, uid) if uid else None
+    unionid_hash = (user.unionid_hash if user else "") or str(session.get("uh") or "")
+    account_ids = unionid_account_ids(db, unionid_hash)
+    accounts: list[dict[str, Any]] = []
+    if account_ids:
+        accounts = [
+            {"id": row.id, "name": row.name}
+            for row in db.scalars(
+                select(WechatAccount).where(WechatAccount.id.in_(account_ids))
+            ).all()
+        ]
+    service = bridge.service_account(db)
+    qr_url = ""
+    if service is not None and not accounts:
+        qr_url = _official_bind_qr(db, service)
+    return {
+        "bound": bool(accounts),
+        "accounts": accounts,
+        "service": {"id": service.id, "name": service.name} if service is not None else None,
+        "qr_url": qr_url,
+    }
 
 
 def _issue_session(payload: dict[str, Any]) -> str:
@@ -1568,13 +1626,43 @@ def status(db: Session, session: dict[str, Any]) -> dict[str, Any]:
 PROFILE_NICKNAME_MAX = 32
 
 
-def _profile_payload(db: Session, user: Optional[WechatMiniUser]) -> dict[str, str]:
+def _profile_payload(db: Session, user: Optional[WechatMiniUser]) -> dict[str, Any]:
     if user is None:
-        return {"nickname": "", "avatar_url": "", "uid": ""}
+        return {
+            "nickname": "",
+            "avatar_url": "",
+            "uid": "",
+            "created_at": "",
+            "birth_days": 0,
+            "groups": [],
+        }
+    created_at = user.created_at
+    birth_days = 0
+    created_label = ""
+    if created_at is not None:
+        if created_at.tzinfo is not None:
+            created_at = created_at.astimezone(SHANGHAI_TZ).replace(tzinfo=None)
+        created_label = created_at.strftime("%Y-%m-%d %H:%M")
+        birth_days = max(0, (shanghai_now() - created_at).days)
+    groups = [
+        {"id": row.id, "name": row.name}
+        for row in db.scalars(
+            select(WechatMiniUserGroup)
+            .join(
+                WechatMiniUserGroupMember,
+                WechatMiniUserGroupMember.group_id == WechatMiniUserGroup.id,
+            )
+            .where(WechatMiniUserGroupMember.user_id == user.id)
+            .order_by(WechatMiniUserGroup.id)
+        ).all()
+    ]
     return {
         "nickname": user.nickname or _default_nickname(db, user),
         "avatar_url": user.avatar_url or "",
         "uid": user.uid or "",
+        "created_at": created_label,
+        "birth_days": birth_days,
+        "groups": groups,
     }
 
 

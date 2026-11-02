@@ -305,6 +305,15 @@ def page_access(
     return {"page_key": key, **mini_page_service.access_state(db, account.id, key, session)}
 
 
+@router.get("/bind/official")
+def official_bind(
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    return mini_service.official_bind_info(db, session)
+
+
 @router.get("/points")
 def point_state(
     token: str = Depends(_mini_token),
