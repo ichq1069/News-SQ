@@ -217,6 +217,17 @@ function fetchTasks() {
   return request('/tasks')
 }
 
+function fetchPointState() {
+  return request('/points')
+}
+
+function makeupCheckin(date, source, adNonce) {
+  return request('/points/checkin/makeup', {
+    method: 'POST',
+    data: { date, source, ad_nonce: adNonce || '' }
+  })
+}
+
 function reportTask(taskId, payload) {
   return request('/tasks/report', { method: 'POST', data: { task_id: taskId, payload: payload || {} } })
 }
@@ -230,6 +241,8 @@ module.exports = {
   fetchSpendItems,
   spendPoints,
   fetchTasks,
+  fetchPointState,
+  makeupCheckin,
   reportTask,
   switchUserGroup,
   uploadAlbumImage,

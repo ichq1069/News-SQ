@@ -66,3 +66,18 @@
 .state-title { font-size: 30rpx; color: var(--ink); }
 .state-desc { font-size: 24rpx; color: var(--ink-muted); }
 .state-action { font-size: 26rpx; color: var(--primary); margin-top: 8rpx; }
+
+
+.shop-name-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.shop-owned {
+  font-size: 22rpx;
+  color: #6f7cf0;
+  background: rgba(111, 124, 240, 0.12);
+  border-radius: 999rpx;
+  padding: 4rpx 14rpx;
+}

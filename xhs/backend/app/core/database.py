@@ -161,6 +161,18 @@ def _ensure_optional_columns(bind) -> None:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_mini_user_group_members ADD COLUMN expires_at DATETIME NULL"))
 
+    if "wechat_mini_point_accounts" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_mini_point_accounts")}
+        if "makeup_cards" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_mini_point_accounts ADD COLUMN makeup_cards INTEGER NOT NULL DEFAULT 0"))
+
+    if "wechat_mini_checkins" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_mini_checkins")}
+        if "makeup" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_mini_checkins ADD COLUMN makeup BOOLEAN NOT NULL DEFAULT 0"))
+
     if "wechat_mini_unlocks" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_mini_unlocks")}
         with bind.begin() as conn:

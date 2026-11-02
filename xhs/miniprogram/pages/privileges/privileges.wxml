@@ -30,6 +30,29 @@
 
   <view class="section">
     <view class="section-head">
+      <text class="section-title">我的兑换权益</text>
+      <text class="section-more" bindtap="goTasks">去任务页 ›</text>
+    </view>
+    <view wx:if="{{entitlements.length}}" class="feature-list">
+      <view wx:for="{{entitlements}}" wx:key="key" class="feature-row">
+        <view class="feature-dot"></view>
+        <view class="feature-main">
+          <view class="feature-title">{{item.title}}</view>
+          <view class="feature-desc">{{item.desc}}</view>
+        </view>
+      </view>
+    </view>
+    <view wx:else class="empty">暂未兑换权益，积分可在积分兑换中购买补签卡或解锁次数</view>
+    <view wx:if="{{redemptions.length}}" class="redeem-list">
+      <view wx:for="{{redemptions}}" wx:key="id" class="redeem-row">
+        <text class="redeem-reason">{{item.reason}}</text>
+        <text class="redeem-date">{{item.date}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="section">
+    <view class="section-head">
       <text class="section-title">我的用户组</text>
       <text class="section-more">{{groups.length}} 个</text>
     </view>

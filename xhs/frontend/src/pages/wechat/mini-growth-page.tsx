@@ -57,6 +57,7 @@ import type {
   WechatMiniPointLogRow,
   WechatMiniPointUser,
   WechatMiniUser,
+  WechatMiniSpendItem,
   WechatMiniUserDetail,
   WechatMiniUserRow,
 } from "../../types";
@@ -166,6 +167,18 @@ export function WechatMiniGrowthPage() {
     } finally {
       setRulesSaving(false);
     }
+  };
+
+  const patchSpendItem = (id: string, patch: Partial<WechatMiniSpendItem>) => {
+    setGrowthRules((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        spend_items: (prev.spend_items || []).map((item) =>
+          item.id === id ? { ...item, ...patch } : item
+        ),
+      };
+    });
   };
 
   const loadGroups = async () => {
@@ -481,7 +494,17 @@ export function WechatMiniGrowthPage() {
                   columns={[
                     { title: "UID", dataIndex: "uid", width: 110, render: (value: string) => <Text code>{value}</Text> },
                     { title: "用户", dataIndex: "nickname", render: (value: string) => value || "未设置昵称" },
-                    { title: "签到日期", dataIndex: "date", width: 120 },
+                    {
+                      title: "签到日期",
+                      dataIndex: "date",
+                      width: 140,
+                      render: (value: string, row) => (
+                        <Space size={6}>
+                          <span>{value}</span>
+                          {row.makeup ? <Tag color="orange">补签</Tag> : null}
+                        </Space>
+                      ),
+                    },
                     { title: "积分", dataIndex: "points", width: 80 },
                     { title: "签到时间", dataIndex: "created_at", width: 170, render: (value: string | null) => (value ? formatDateTime(value) : "-") },
                   ]}
@@ -807,6 +830,16 @@ export function WechatMiniGrowthPage() {
                     <Text type="secondary">每位好友仅奖励一次</Text>
                   </Space>
                   <Space>
+                    <Text style={{ width: 140 }}>可补签天数</Text>
+                    <InputNumber
+                      min={1}
+                      max={31}
+                      value={growthRules?.makeup_days}
+                      onChange={(value) => setGrowthRules((prev) => (prev ? { ...prev, makeup_days: Number(value || 7) } : prev))}
+                    />
+                    <Text type="secondary">用户可补签最近多少天内的漏签</Text>
+                  </Space>
+                  <Space>
                     <Text style={{ width: 140 }}>积分体验用户组</Text>
                     <Select
                       allowClear
@@ -895,6 +928,82 @@ export function WechatMiniGrowthPage() {
                             删除
                           </Button>
                         </Space>
+                      ),
+                    },
+                  ]}
+                />
+              </Card>
+            ),
+          },
+          {
+            key: "shop",
+            label: "兑换商城",
+            children: (
+              <Card
+                size="small"
+                title="积分兑换商城"
+                extra={
+                  <Button type="primary" loading={rulesSaving} onClick={() => void saveGrowthRules()}>
+                    保存商城
+                  </Button>
+                }
+              >
+                <Paragraph type="secondary">
+                  商城商品固定为现有能力，可调整名称、说明、价格与上下架；积分兑换后会记录在用户积分流水中。
+                </Paragraph>
+                <Table<WechatMiniSpendItem>
+                  rowKey="id"
+                  size="small"
+                  pagination={false}
+                  dataSource={growthRules?.spend_items || []}
+                  columns={[
+                    {
+                      title: "商品",
+                      width: 190,
+                      render: (_, row) => (
+                        <Input
+                          value={row.name}
+                          maxLength={32}
+                          onChange={(event) => patchSpendItem(row.id, { name: event.target.value })}
+                        />
+                      ),
+                    },
+                    {
+                      title: "说明",
+                      render: (_, row) => (
+                        <Input
+                          value={row.desc}
+                          maxLength={80}
+                          onChange={(event) => patchSpendItem(row.id, { desc: event.target.value })}
+                        />
+                      ),
+                    },
+                    {
+                      title: "积分",
+                      width: 110,
+                      render: (_, row) => (
+                        <InputNumber
+                          min={0}
+                          max={100000}
+                          style={{ width: 90 }}
+                          value={row.cost}
+                          onChange={(value) => patchSpendItem(row.id, { cost: Number(value || 0) })}
+                        />
+                      ),
+                    },
+                    {
+                      title: "单位",
+                      width: 80,
+                      render: (_, row) => <Text type="secondary">{row.unit}</Text>,
+                    },
+                    {
+                      title: "上架",
+                      width: 80,
+                      render: (_, row) => (
+                        <Switch
+                          checked={row.enabled !== false}
+                          onChange={(checked) => patchSpendItem(row.id, { enabled: checked })}
+                        />
                       ),
                     },
                   ]}
@@ -1202,7 +1311,17 @@ export function WechatMiniGrowthPage() {
                 pagination={false}
                 dataSource={userDetail.checkins}
                 columns={[
-                  { title: "日期", dataIndex: "date", width: 110 },
+                  {
+                    title: "日期",
+                    dataIndex: "date",
+                    width: 140,
+                    render: (value: string, row) => (
+                      <Space size={6}>
+                        <span>{value}</span>
+                        {row.makeup ? <Tag color="orange">补签</Tag> : null}
+                      </Space>
+                    ),
+                  },
                   { title: "积分", dataIndex: "points", width: 70 },
                   { title: "时间", dataIndex: "created_at", render: (value: string | null) => (value ? formatDateTime(value) : "-") },
                 ]}

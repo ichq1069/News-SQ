@@ -58,6 +58,7 @@ class WechatMiniPointAccount(Base):
     user_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
     balance: Mapped[int] = mapped_column(Integer, default=0)
     total_earned: Mapped[int] = mapped_column(Integer, default=0)
+    makeup_cards: Mapped[int] = mapped_column(Integer, default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
 
 
@@ -82,6 +83,7 @@ class WechatMiniCheckin(Base):
     user_id: Mapped[int] = mapped_column(Integer, index=True)
     checkin_date: Mapped[str] = mapped_column(String(10), index=True)
     points: Mapped[int] = mapped_column(Integer, default=1)
+    makeup: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
 
 

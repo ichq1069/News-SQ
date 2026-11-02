@@ -378,6 +378,29 @@ def point_checkin(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.post("/points/checkin/makeup")
+def point_checkin_makeup(
+    payload: dict[str, Any] = Body(default={}),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        raise HTTPException(status_code=401, detail="请先登录")
+    try:
+        return mini_growth.makeup_checkin(
+            db,
+            uid,
+            str(payload.get("date") or ""),
+            str(payload.get("source") or "card"),
+            str(payload.get("ad_nonce") or ""),
+        )
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.get("/tasks")
 def daily_tasks(
     token: str = Depends(_mini_token),

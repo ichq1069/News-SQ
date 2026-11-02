@@ -264,3 +264,56 @@
     background-position: 0 50%;
   }
 }
+
+
+
+
+.makeup-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.makeup-desc {
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: #6b7280;
+}
+
+.makeup-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 16rpx;
+}
+
+.makeup-date {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 12rpx 20rpx;
+  border-radius: 999rpx;
+  background: rgba(120, 130, 255, 0.12);
+  border: 1rpx solid rgba(120, 130, 255, 0.35);
+}
+
+.makeup-date-label {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--text-main, #2b2f45);
+}
+
+.makeup-date-sub {
+  font-size: 22rpx;
+  color: #6b6fff;
+}
+
+
+.theme-dark .makeup-title {
+  color: #f1f5f9;
+}
+
+.theme-dark .makeup-desc {
+  color: #94a3b8;
+}

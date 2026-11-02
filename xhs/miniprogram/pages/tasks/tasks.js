@@ -1,4 +1,4 @@
-const { fetchTasks, reportTask, request } = require('../../utils/api')
+const { fetchTasks, reportTask, request, makeupCheckin } = require('../../utils/api')
 const rewarded = require('../../utils/rewarded-ad')
 const theme = require('../../utils/theme')
 Page({
@@ -14,6 +14,9 @@ Page({
     adUnitId: '',
     adUnits: [],
     adNonce: '',
+    makeupCards: 0,
+    makeupDays: 7,
+    makeupDates: [],
     tasks: [],
     busyId: '',
     highlight: ''
@@ -50,6 +53,9 @@ Page({
           adUnitId: String(data.ad_unit_id || ''),
           adUnits: units,
           adNonce: String(data.ad_nonce || ''),
+          makeupCards: Number(data.makeup_cards || 0),
+          makeupDays: Number(data.makeup_days || 7),
+          makeupDates: data.makeup_dates || [],
           tasks: data.tasks || []
         })
       })
@@ -109,11 +115,27 @@ Page({
 
   doCheckin() {
     if (this.data.busyId) return
+    const task = this.findTask('checkin')
+    const base = Number((task && task.points) || 0)
     const needAd = this.data.adDouble && !!this.data.adUnitId
     if (!needAd) {
       this.submitCheckin(false)
       return
     }
+    wx.showActionSheet({
+      itemList: ['普通签到 +' + base, '看视频签到 +' + base * 2 + ' 积分'],
+      success: (res) => {
+        if (res.tapIndex === 0) {
+          this.submitCheckin(false)
+          return
+        }
+        if (res.tapIndex === 1) this.checkinWithAd()
+      }
+    })
+  },
+
+  checkinWithAd() {
+    if (this.data.busyId) return
     this.setData({ busyId: 'checkin' })
     this.showRewardedAd()
       .then((ended) => {
@@ -133,6 +155,75 @@ Page({
             if (res.confirm) this.submitCheckin(false)
           }
         })
+      })
+  },
+
+  onMakeupDate(event) {
+    if (this.data.busyId) return
+    const index = Number(event.currentTarget.dataset.index || 0)
+    const target = (this.data.makeupDates || [])[index]
+    if (target) this.chooseMakeupSource(target)
+  },
+
+  chooseMakeupSource(target) {
+    const cards = Number(this.data.makeupCards || 0)
+    const hasAd = this.data.adDouble && !!this.data.adUnitId
+    const choices = []
+    if (cards > 0) choices.push('使用补签卡（剩余 ' + cards + ' 张）')
+    if (hasAd) choices.push('看激励视频补签')
+    if (!choices.length) {
+      wx.showModal({
+        title: '暂无可用的补签方式',
+        content: '可到积分兑换购买补签卡，或等广告配置完成后观看视频补签。',
+        showCancel: false
+      })
+      return
+    }
+    wx.showActionSheet({
+      itemList: choices,
+      success: (res) => {
+        const useCard = choices[res.tapIndex].indexOf('补签卡') >= 0
+        if (useCard) {
+          this.submitMakeup(target.date, 'card', '')
+          return
+        }
+        this.makeupWithAd(target)
+      }
+    })
+  },
+
+  makeupWithAd(target) {
+    if (this.data.busyId) return
+    this.setData({ busyId: 'makeup' })
+    this.showRewardedAd()
+      .then((ended) => {
+        if (ended) return this.submitMakeup(target.date, 'ad', target.ad_nonce)
+        this.setData({ busyId: '' })
+        wx.showToast({ title: '看完视频才能补签', icon: 'none' })
+        return null
+      })
+      .catch(() => {
+        this.setData({ busyId: '' })
+        wx.showToast({ title: '广告加载失败，请稍后再试', icon: 'none' })
+      })
+  },
+
+  submitMakeup(date, source, adNonce) {
+    if (this.data.busyId === 'makeup-submitting') return
+    this.setData({ busyId: 'makeup-submitting' })
+    makeupCheckin(date, source, adNonce)
+      .then((result) => {
+        this.setData({ busyId: '' })
+        wx.showToast({
+          title: '补签成功 +' + Number(result.makeup_awarded || 0),
+          icon: 'none'
+        })
+        this.load(true)
+      })
+      .catch((error) => {
+        this.setData({ busyId: '' })
+        wx.showToast({ title: (error && error.message) || '补签失败', icon: 'none' })
+        this.load(true)
       })
   },
 

@@ -62,11 +62,37 @@
       </view>
     </view>
 
+    <view wx:if="{{makeupDates.length}}" class="block">
+      <view class="block-head">
+        <view class="block-title">补签</view>
+        <view class="block-sub">最近 {{makeupDays}} 天 · 补签卡 {{makeupCards}} 张</view>
+      </view>
+      <view class="panel">
+        <view class="makeup-title">漏签了？可以补回来</view>
+        <view class="makeup-desc">选择漏签日期，使用补签卡或看激励视频补签，签到记录与连签同步恢复</view>
+        <view class="makeup-dates">
+          <view
+            wx:for="{{makeupDates}}"
+            wx:key="date"
+            class="makeup-date"
+            hover-class="task-hover"
+            hover-stay-time="60"
+            data-index="{{index}}"
+            bindtap="onMakeupDate"
+          >
+            <text class="makeup-date-label">{{item.label}}</text>
+            <text class="makeup-date-sub">补签</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
     <view class="tips">
       <view class="tips-title">积分怎么用</view>
       <view class="tips-item">签到、逛相册、分享、上传素材都能攒积分</view>
       <view class="tips-item">积分可在"积分兑换"换解锁次数、样机高清导出、用户组体验</view>
-      <view class="tips-item">签到时看完整激励视频，当天签到积分翻倍</view>
+      <view class="tips-item">签到时可选普通签到或看激励视频双倍签到</view>
+      <view class="tips-item">漏签可使用补签卡或看激励视频补签</view>
     </view>
   </block>
 </view>

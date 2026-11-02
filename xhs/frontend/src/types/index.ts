@@ -2217,7 +2217,7 @@ export type WechatMiniUserDetail = {
   active_group_id?: number | null;
   custom_fields?: { key: string; label: string; field_type: string; options: string[]; required: boolean; value: string }[];
   profile_complete?: boolean;
-  checkins: { id: number; date: string; points: number; created_at?: string | null }[];
+  checkins: { id: number; date: string; points: number; makeup?: boolean; created_at?: string | null }[];
   logs: { id: number; delta: number; balance_after: number; reason: string; created_at?: string | null }[];
   unlocks: { day_key: string; created_at?: string | null; album_name: string }[];
 };
@@ -2229,6 +2229,7 @@ export type WechatMiniCheckinRow = {
   nickname: string;
   date: string;
   points: number;
+  makeup?: boolean;
   created_at?: string | null;
 };
 
@@ -2271,6 +2272,16 @@ export type WechatMiniCustomTask = {
   enabled?: boolean;
 };
 
+export type WechatMiniSpendItem = {
+  id: string;
+  name: string;
+  cost: number;
+  unit: string;
+  desc: string;
+  category: string;
+  enabled: boolean;
+};
+
 export type WechatMiniGrowthConfig = {
   checkin_points: number;
   streak_bonus: number;
@@ -2287,5 +2298,7 @@ export type WechatMiniGrowthConfig = {
   album_seconds_target?: number;
   app_duration_points?: number;
   app_duration_target?: number;
+  makeup_days?: number;
+  spend_items?: WechatMiniSpendItem[];
   custom_tasks?: WechatMiniCustomTask[];
 };

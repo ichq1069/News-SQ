@@ -63,6 +63,7 @@ Page({
               }))
             })
             wx.showToast({ title: '兑换成功', icon: 'success' })
+            this.loadItems()
           })
           .catch((error) => {
             this.setData({ busy: false })

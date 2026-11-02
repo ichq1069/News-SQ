@@ -1,4 +1,4 @@
-const { request, switchUserGroup } = require('../../utils/api')
+const { request, switchUserGroup, fetchPointState } = require('../../utils/api')
 const theme = require('../../utils/theme')
 
 Page({
@@ -12,7 +12,9 @@ Page({
     uid: '',
     groups: [],
     privileges: {},
-    features: []
+    features: [],
+    entitlements: [],
+    redemptions: []
   },
 
   onLoad() {
@@ -32,15 +34,19 @@ Page({
     if (cached.nickname) {
       this.applyProfile(cached)
     }
-    request('/status')
-      .then((data) => {
+    Promise.all([
+      request('/status').then((data) => {
         if (data && data.profile) this.applyProfile(data.profile)
-        this.setData({ loading: false })
-      })
+      }),
+      fetchPointState()
+        .then((state) => this.applyPointState(state || {}))
+        .catch(() => null)
+    ])
       .catch((error) => {
         this.setData({ loading: false, error: (error && error.message) || '加载失败' })
       })
       .then(() => {
+        this.setData({ loading: false })
         this._loading = false
       })
   },
@@ -78,6 +84,32 @@ Page({
       features
     })
     getApp().globalData.profile = Object.assign({}, getApp().globalData.profile || {}, profile)
+  },
+
+  applyPointState(state) {
+    const entitlements = []
+    const cards = Number(state.makeup_cards || 0)
+    if (cards > 0) {
+      entitlements.push({ key: 'makeup', title: '补签卡 ×' + cards, desc: '可在任务页补签最近漏签的日期' })
+    }
+    const extra = Number(state.extra_unlock_today || 0)
+    if (extra > 0) {
+      entitlements.push({ key: 'unlock', title: '今日额外解锁 ×' + extra, desc: '今日解锁上限已增加，次日重置' })
+    }
+    const redemptions = (state.logs || [])
+      .filter((log) => String(log.reason || '').indexOf('兑换') >= 0)
+      .slice(0, 5)
+      .map((log) => ({
+        id: String(log.id),
+        reason: log.reason,
+        delta: log.delta,
+        date: String(log.created_at || '').slice(0, 10)
+      }))
+    this.setData({ entitlements, redemptions })
+  },
+
+  goTasks() {
+    wx.navigateTo({ url: '/pages/tasks/tasks' })
   },
 
   switchGroup(event) {

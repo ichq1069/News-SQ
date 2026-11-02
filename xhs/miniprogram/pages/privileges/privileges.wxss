@@ -264,3 +264,31 @@
   background: rgba(122, 92, 255, 0.14);
   border-color: rgba(122, 92, 255, 0.35);
 }
+
+
+.redeem-list {
+  margin-top: 16rpx;
+  padding-top: 16rpx;
+  border-top: 2rpx solid rgba(148, 163, 184, 0.24);
+}
+
+.redeem-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10rpx 0;
+}
+
+.redeem-reason {
+  font-size: 24rpx;
+  color: #4b5563;
+}
+
+.redeem-date {
+  font-size: 22rpx;
+  color: #9ca3af;
+}
+
+.theme-dark .redeem-reason {
+  color: #cbd5e1;
+}

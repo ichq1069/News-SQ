@@ -73,16 +73,48 @@ DEFAULT_GROWTH_CONFIG = {
     "album_seconds_target": 60,
     "app_duration_points": 5,
     "app_duration_target": 300,
+    "makeup_days": 7,
 }
 STRING_GROWTH_CONFIG = ("ad_unit_id",)
-SPEND_ITEMS = [
+DEFAULT_SPEND_ITEMS = [
     {"id": "extra_unlock", "name": "赠送解锁次数", "cost": 50, "unit": "次",
-     "desc": "兑换后今日解锁上限增加 1 次，立即生效", "category": "unlock"},
+     "desc": "兑换后今日解锁上限增加 1 次，立即生效", "category": "unlock", "enabled": True},
+    {"id": "makeup_card", "name": "补签卡", "cost": 80, "unit": "张",
+     "desc": "补签最近漏签的一天，签到记录与连签同步恢复", "category": "checkin", "enabled": True},
     {"id": "mockup_hd", "name": "样机高清导出", "cost": 20, "unit": "次",
-     "desc": "消耗 20 积分导出无水印高清样机图", "category": "mockup"},
+     "desc": "兑换后可导出无水印高清样机图", "category": "mockup", "enabled": True},
     {"id": "group_trial_7d", "name": "用户组体验 7 天", "cost": 200, "unit": "天",
-     "desc": "消耗 200 积分体验专属用户组 7 天", "category": "group"},
+     "desc": "体验后台配置的专属用户组 7 天", "category": "group", "enabled": True},
 ]
+SPEND_ITEM_IDS = {item["id"] for item in DEFAULT_SPEND_ITEMS}
+
+
+def normalize_spend_items(raw: Any) -> list[dict[str, Any]]:
+    """后台只能调整商城商品的价格、文案和开关，商品能力固定在代码中。"""
+    saved = raw if isinstance(raw, list) else []
+    overrides: dict[str, dict[str, Any]] = {}
+    for item in saved:
+        if not isinstance(item, dict):
+            continue
+        item_id = str(item.get("id") or "").strip()
+        if item_id in SPEND_ITEM_IDS:
+            overrides[item_id] = item
+    result: list[dict[str, Any]] = []
+    for default in DEFAULT_SPEND_ITEMS:
+        item = dict(default)
+        override = overrides.get(default["id"], {})
+        name = str(override.get("name") or item["name"]).strip()[:32]
+        desc = str(override.get("desc") or item["desc"]).strip()[:80]
+        try:
+            cost = int(override.get("cost", item["cost"]))
+        except (TypeError, ValueError):
+            cost = int(item["cost"])
+        item["name"] = name or default["name"]
+        item["desc"] = desc or default["desc"]
+        item["cost"] = max(0, min(cost, 100000))
+        item["enabled"] = bool(override.get("enabled", item["enabled"]))
+        result.append(item)
+    return result
 # 每日任务定义：kind=checkin 由签到驱动；progress 由客户端上报；passive 由系统发奖
 DAILY_TASKS = [
     {"id": "checkin", "kind": "checkin", "title": "每日签到",
@@ -460,6 +492,7 @@ def get_config(db: Session, account_id: int = 0) -> dict[str, Any]:
         value = saved.get(name, "")
         merged[name] = str(value or "").strip()
     merged["custom_tasks"] = normalize_custom_tasks(saved.get("custom_tasks"))
+    merged["spend_items"] = normalize_spend_items(saved.get("spend_items"))
     return merged
 
 
@@ -481,6 +514,8 @@ def update_config(db: Session, account_id: int, payload: dict[str, Any]) -> dict
             current[name] = str(payload[name] or "").strip()[:64]
     if "custom_tasks" in payload:
         current["custom_tasks"] = normalize_custom_tasks(payload.get("custom_tasks"))
+    if "spend_items" in payload:
+        current["spend_items"] = normalize_spend_items(payload.get("spend_items"))
     row.config = current
     db.commit()
     return get_config(db, key)
@@ -1010,6 +1045,34 @@ def _streak(db: Session, user_id: int) -> int:
     return streak
 
 
+def _makeup_dates(db: Session, user_id: int, days: int) -> list[dict[str, str]]:
+    from datetime import date, timedelta as td
+
+    today = shanghai_now().date()
+    existing = set(
+        db.scalars(
+            select(WechatMiniCheckin.checkin_date).where(
+                WechatMiniCheckin.user_id == user_id,
+                WechatMiniCheckin.checkin_date >= (today - td(days=days)).isoformat(),
+            )
+        ).all()
+    )
+    items: list[dict[str, str]] = []
+    for offset in range(1, max(1, days) + 1):
+        day = today - td(days=offset)
+        key = day.isoformat()
+        if key in existing:
+            continue
+        items.append(
+            {
+                "date": key,
+                "label": day.strftime("%m-%d"),
+                "ad_nonce": _makeup_ad_token(user_id, key),
+            }
+        )
+    return items
+
+
 def point_state(db: Session, user_id: int) -> dict[str, Any]:
     user = db.get(WechatMiniUser, user_id)
     config = get_config(db, user.account_id if user else 0)
@@ -1033,12 +1096,21 @@ def point_state(db: Session, user_id: int) -> dict[str, Any]:
         .order_by(WechatMiniPointLog.id.desc())
         .limit(20)
     ).all()
+    bonus = db.scalar(
+        select(WechatMiniUnlockBonus).where(
+            WechatMiniUnlockBonus.user_id == user_id,
+            WechatMiniUnlockBonus.day_key == today,
+        )
+    )
     return {
         "balance": account.balance,
         "total_earned": account.total_earned,
         "today_checked": checked is not None,
         "streak": streak,
         "checkin_points": today_points,
+        "makeup_cards": int(account.makeup_cards or 0),
+        "makeup_days": int(config.get("makeup_days") or 7),
+        "extra_unlock_today": int(bonus.count or 0) if bonus is not None else 0,
         "logs": [
             {
                 "id": log.id,
@@ -1089,6 +1161,89 @@ def checkin(db: Session, user_id: int, double: bool = False) -> dict[str, Any]:
     state["checkin_awarded"] = points
     state["doubled"] = doubled
     return state
+
+
+def makeup_checkin(
+    db: Session,
+    user_id: int,
+    date_text: str,
+    source: str = "card",
+    ad_token: str = "",
+) -> dict[str, Any]:
+    from datetime import date
+
+    user = db.get(WechatMiniUser, user_id)
+    if user is None:
+        _fail("用户不存在")
+    config = get_config(db, user.account_id or 0)
+    days = max(1, min(int(config.get("makeup_days") or 7), 31))
+    try:
+        target = date.fromisoformat(str(date_text or "").strip())
+    except (TypeError, ValueError):
+        _fail("补签日期无效")
+    today = shanghai_now().date()
+    if target >= today:
+        _fail("只能补签今天之前的日期")
+    if (today - target).days > days:
+        _fail(f"只能补签最近 {days} 天")
+    key = target.isoformat()
+    exists = db.scalar(
+        select(WechatMiniCheckin.id).where(
+            WechatMiniCheckin.user_id == user_id,
+            WechatMiniCheckin.checkin_date == key,
+        )
+    )
+    if exists:
+        _fail("该日期已经签到")
+    account = _point_account(db, user_id)
+    mode = str(source or "card").strip().lower()
+    if mode == "ad":
+        verify_makeup_ad_token(user_id, key, ad_token)
+    else:
+        mode = "card"
+        if int(account.makeup_cards or 0) < 1:
+            _fail("补签卡不足，可看激励视频补签或到积分兑换购买")
+        account.makeup_cards = int(account.makeup_cards or 0) - 1
+    base = int(config["checkin_points"] or 0)
+    points = apply_point_multiplier(db, user_id, base)
+    account.balance += points
+    account.total_earned += points
+    db.add(WechatMiniCheckin(user_id=user_id, checkin_date=key, points=points, makeup=True))
+    db.add(
+        WechatMiniPointLog(
+            user_id=user_id,
+            delta=points,
+            balance_after=account.balance,
+            reason=("补签(看视频)" if mode == "ad" else "补签"),
+        )
+    )
+    db.commit()
+    state = point_state(db, user_id)
+    state["makeup_awarded"] = points
+    return state
+
+
+def _makeup_ad_token(user_id: int, date_key: str, ttl: int = 900) -> str:
+    exp = int(_time.time()) + ttl
+    message = f"{user_id}:makeup:{date_key}:{exp}".encode()
+    secret = str(get_settings().secret_key or "").encode()
+    signature = hmac.new(secret, message, hashlib.sha256).hexdigest()[:24]
+    return f"{exp}.{signature}"
+
+
+def verify_makeup_ad_token(user_id: int, date_key: str, token: str) -> None:
+    try:
+        exp_text, signature = str(token or "").split(".", 1)
+        exp = int(exp_text)
+    except (TypeError, ValueError):
+        _fail("广告凭证无效，请重新观看")
+    if exp < int(_time.time()):
+        _fail("广告凭证已过期，请重新观看")
+    message = f"{user_id}:makeup:{date_key}:{exp}".encode()
+    secret = str(get_settings().secret_key or "").encode()
+    expected = hmac.new(secret, message, hashlib.sha256).hexdigest()[:24]
+    if not hmac.compare_digest(signature, expected):
+        _fail("广告凭证校验失败，请重新观看")
 
 
 def _ad_token(user_id: int, ttl: int = 900) -> str:
@@ -1253,6 +1408,7 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
             }
         )
     db.commit()
+    makeup_days = int(config.get("makeup_days") or 7)
     return {
         "balance": account.balance,
         "total_earned": account.total_earned,
@@ -1261,6 +1417,9 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
         "ad_double": int(config.get("ad_double") or 0) > 0,
         "ad_unit_id": ad_unit,
         "ad_nonce": _ad_token(user_id),
+        "makeup_cards": int(account.makeup_cards or 0),
+        "makeup_days": makeup_days,
+        "makeup_dates": _makeup_dates(db, user_id, makeup_days),
         "tasks": tasks,
     }
 
@@ -1522,31 +1681,42 @@ def list_spend_items(db: Session, user_id: int) -> dict[str, Any]:
     config = get_config(db, user.account_id if user else 0)
     trial_group = db.get(WechatMiniUserGroup, int(config.get("trial_group_id") or 0))
     items = []
-    for item in SPEND_ITEMS:
+    for item in config.get("spend_items") or normalize_spend_items([]):
+        if not item.get("enabled", True):
+            continue
         if item["id"] == "extra_unlock" and privileges["skip_ad"]:
             continue
-        row = dict(item, affordable=account.balance >= item["cost"])
+        row = dict(item, affordable=account.balance >= int(item["cost"]))
         if item["id"] == "group_trial_7d":
             if trial_group is None:
                 continue
             row["group_name"] = trial_group.name
-            row["desc"] = f"消耗 200 积分体验「{trial_group.name}」7 天"
+            row["desc"] = f"消耗 {item['cost']} 积分体验「{trial_group.name}」7 天"
+        if item["id"] == "makeup_card":
+            row["owned"] = int(account.makeup_cards or 0)
         items.append(row)
-    return {"balance": account.balance, "items": items}
+    return {
+        "balance": account.balance,
+        "makeup_cards": int(account.makeup_cards or 0),
+        "items": items,
+    }
 
 
 def spend_points(db: Session, user_id: int, item_id: str, quantity: int = 1) -> dict[str, Any]:
     user = db.get(WechatMiniUser, user_id)
     if user is None:
         _fail("用户不存在")
-    item = next((s for s in SPEND_ITEMS if s["id"] == item_id), None)
-    if item is None:
-        _fail("兑换项不存在")
+    config = get_config(db, user.account_id or 0)
+    item = next(
+        (s for s in (config.get("spend_items") or normalize_spend_items([])) if s["id"] == item_id),
+        None,
+    )
+    if item is None or not item.get("enabled", True):
+        _fail("兑换项不存在或已下架")
     if item_id == "extra_unlock" and user_privileges(db, user_id)["skip_ad"]:
         _fail("当前用户组已支持不限次数解锁")
     trial = None
     if item_id == "group_trial_7d":
-        config = get_config(db, user.account_id or 0)
         trial_group_id = int(config.get("trial_group_id") or 0)
         if not trial_group_id:
             _fail("暂未配置体验用户组，请联系管理员")
@@ -1558,10 +1728,13 @@ def spend_points(db: Session, user_id: int, item_id: str, quantity: int = 1) -> 
     account.balance -= cost
     if item_id == "extra_unlock":
         grant_unlock_bonus(db, user_id, qty)
+    if item_id == "makeup_card":
+        account.makeup_cards = int(account.makeup_cards or 0) + qty
     if item_id == "group_trial_7d":
         trial = grant_trial_group(db, user_id, trial_group_id, days=7)
     reason_map = {
         "extra_unlock": "兑换额外解锁次数",
+        "makeup_card": "兑换补签卡",
         "mockup_hd": "兑换样机高清导出",
         "group_trial_7d": "兑换用户组体验",
     }
@@ -1799,7 +1972,7 @@ def get_user_detail(db: Session, account_id: int, user_id: int) -> dict[str, Any
         "custom_fields": _profile_values(db, user),
         "profile_complete": _profile_ready(db, user),
         "checkins": [
-            {"id": item.id, "date": item.checkin_date, "points": item.points, "created_at": item.created_at}
+            {"id": item.id, "date": item.checkin_date, "points": item.points, "makeup": bool(item.makeup), "created_at": item.created_at}
             for item in checkins
         ],
         "logs": [
@@ -1845,6 +2018,7 @@ def list_checkins(db: Session, account_id: int, keyword: str = "", page: int = 1
                 "nickname": user.nickname or "",
                 "date": checkin.checkin_date,
                 "points": int(checkin.points or 0),
+                "makeup": bool(checkin.makeup),
                 "created_at": checkin.created_at,
             }
             for checkin, user in rows
