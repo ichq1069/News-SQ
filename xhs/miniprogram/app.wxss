@@ -1089,3 +1089,20 @@ page .block-title {
   background-clip: text;
   color: transparent;
 }
+
+/* ================= 深色渐变底 ================= */
+page .theme-dark.mine-page,
+page .theme-dark.albums-page,
+page .theme-dark.album-page,
+page .theme-dark.up-page,
+page .theme-dark.parse-page,
+page .theme-dark.review-page,
+page .theme-dark.favorites-page,
+page .theme-dark.admin-page,
+page .theme-dark.diy-page {
+  background-color: #000000 !important;
+  background-image:
+    radial-gradient(900rpx 720rpx at 6% -8%, rgba(93, 94, 240, 0.16), transparent 62%),
+    radial-gradient(860rpx 680rpx at 104% 0%, rgba(43, 196, 224, 0.1), transparent 58%),
+    linear-gradient(180deg, #101014 0%, #000000 48%, #050507 100%) !important;
+}

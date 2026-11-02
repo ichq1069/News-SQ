@@ -41,6 +41,12 @@ function apply(mode) {
   }
   const pages = getCurrentPages ? getCurrentPages() : []
   const page = pages[pages.length - 1]
+  if (page && page.data && typeof page.setData === 'function') {
+    const patch = {}
+    if (page.data.themeClass !== undefined) patch.themeClass = dark ? 'theme-dark' : 'theme-light'
+    if (page.data.diyThemeClass !== undefined) patch.diyThemeClass = dark ? 'theme-dark' : 'theme-light'
+    if (Object.keys(patch).length) page.setData(patch)
+  }
   if (page && typeof page.getTabBar === 'function') {
     const tabBar = page.getTabBar()
     if (tabBar) tabBar.setData({ theme: resolved })

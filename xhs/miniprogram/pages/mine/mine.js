@@ -116,11 +116,13 @@ Page({
   },
 
   onLoad() {
+    this.applyTheme()
     this.applyMineCache()
     this.applyDiyCache()
   },
 
   onShow() {
+    this.applyTheme()
     this.syncTabBar()
     this.applyMineCache()
     this.applyDiyCache()
@@ -653,6 +655,16 @@ Page({
         this.saveMineCache()
       })
       .catch((error) => {
+        const hasCache = Boolean(
+          (this.data.albums && this.data.albums.length) ||
+            this.data.nickname ||
+            this.data.profileUid
+        )
+        if (hasCache) {
+          this.setData({ loading: false, error: '' })
+          wx.showToast({ title: error.message || '网络波动，已显示缓存', icon: 'none' })
+          return
+        }
         this.setData({
           loading: false,
           error: error.message || '加载失败'

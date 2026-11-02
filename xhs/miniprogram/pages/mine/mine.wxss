@@ -784,7 +784,7 @@
 }
 
 .theme-dark .hero {
-  background: linear-gradient(160deg, #141414 0%, #000000 100%);
+  background: linear-gradient(160deg, #1a1a22 0%, #0a0a0d 55%, #000000 100%);
 }
 
 .theme-dark .stats-card,
@@ -1279,7 +1279,7 @@
 }
 
 .mine-page.theme-dark .hero {
-  background: linear-gradient(135deg, #141414 0%, #000000 100%) !important;
+  background: linear-gradient(150deg, #1a1a22 0%, #0a0a0d 58%, #000000 100%) !important;
 }
 
 .mine-page.theme-dark .nickname-input,
