@@ -23,6 +23,7 @@ import { useEffect, useState } from "react";
 
 import {
   addWechatMiniGroupMembers,
+  updateWechatMiniGroupMember,
   adjustWechatMiniPoints,
   createWechatMiniGroup,
   createWechatMiniGroupCode,
@@ -917,6 +918,24 @@ export function WechatMiniGrowthPage() {
           renderItem={(item) => (
             <List.Item
               actions={[
+                <Select
+                  key="duration"
+                  size="small"
+                  style={{ width: 104 }}
+                  value={item.permanent ? "permanent" : undefined}
+                  placeholder="设置时限"
+                  options={DURATION_OPTIONS}
+                  onChange={async (value: string) => {
+                    if (!accountId || !memberGroup) return;
+                    try {
+                      await updateWechatMiniGroupMember(accountId, memberGroup.id, item.id, value);
+                      message.success("成员时限已更新");
+                      await openMembers(memberGroup);
+                    } catch (error) {
+                      message.error(error instanceof Error ? error.message : "更新失败");
+                    }
+                  }}
+                />,
                 <Button
                   key="remove"
                   size="small"

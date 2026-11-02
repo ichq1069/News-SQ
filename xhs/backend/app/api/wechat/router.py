@@ -111,6 +111,10 @@ class MiniGroupUpdatePayload(BaseModel):
     is_default: Optional[bool] = None
 
 
+class MiniGroupMemberDurationPayload(BaseModel):
+    duration: str = Field(default="permanent", max_length=16)
+
+
 class MiniGroupMembersPayload(BaseModel):
     user_ids: list[int] = Field(default_factory=list)
     duration: str = Field(default="", max_length=16)
@@ -1625,6 +1629,25 @@ def list_mini_group_members(
     try:
         return mini_growth.list_members(db, account_id, group_id)
     except ValueError as exc:
+        raise _mini_page_fail(exc)
+
+
+@router.patch("/accounts/{account_id}/miniprogram/groups/{group_id}/members/{user_id}")
+def update_mini_group_member(
+    account_id: int,
+    group_id: int,
+    user_id: int,
+    payload: MiniGroupMemberDurationPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_growth.update_member_duration(
+            db, account_id, group_id, user_id, payload.duration
+        )
+    except ValueError as exc:
+        db.rollback()
         raise _mini_page_fail(exc)
 
 

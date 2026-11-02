@@ -2831,6 +2831,19 @@ export async function addWechatMiniGroupMembers(
   return response.data;
 }
 
+export async function updateWechatMiniGroupMember(
+  accountId: number,
+  groupId: number,
+  userId: number,
+  duration: string
+) {
+  const response = await http.patch<{ duration: string; expires_at: string; permanent: boolean }>(
+    `/wechat/accounts/${accountId}/miniprogram/groups/${groupId}/members/${userId}`,
+    { duration }
+  );
+  return response.data;
+}
+
 export async function removeWechatMiniGroupMember(accountId: number, groupId: number, memberId: number) {
   await http.delete(`/wechat/accounts/${accountId}/miniprogram/groups/${groupId}/members/${memberId}`);
 }

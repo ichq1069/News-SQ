@@ -540,6 +540,28 @@ def add_members(
     return {"added": added, "renewed": updated, "duration": key, "expires_at": expires_at.strftime("%Y-%m-%d %H:%M") if expires_at else ""}
 
 
+def update_member_duration(
+    db: Session, account_id: int, group_id: int, user_id: int, duration: str
+) -> dict[str, Any]:
+    _group(db, account_id, group_id)
+    row = db.scalar(
+        select(WechatMiniUserGroupMember).where(
+            WechatMiniUserGroupMember.group_id == group_id,
+            WechatMiniUserGroupMember.user_id == user_id,
+        )
+    )
+    if row is None:
+        _fail("成员不存在")
+    key = normalize_duration(duration)
+    row.expires_at = duration_expires_at(key)
+    db.commit()
+    return {
+        "duration": key,
+        "expires_at": row.expires_at.strftime("%Y-%m-%d %H:%M") if row.expires_at else "",
+        "permanent": row.expires_at is None,
+    }
+
+
 def remove_member(db: Session, account_id: int, group_id: int, user_id: int) -> None:
     _group(db, account_id, group_id)
     db.query(WechatMiniUserGroupMember).filter(
