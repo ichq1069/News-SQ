@@ -59,6 +59,7 @@ interface ApiService {
         @Query("media") media: String? = null,
         @Query("exclude_tidied") excludeTidied: Boolean? = null,
         @Query("tidied") tidied: Boolean? = null,
+        @Query("order") order: String? = null,
     ): Page<WallAsset>
 
     @GET("api/notes/private-assets")

@@ -25,6 +25,7 @@ data class ImageWallUiState(
     val stbPushed: Boolean? = null,
     val media: String? = null,
     val tidiedFilter: Boolean? = null,
+    val sortOrder: String = "newest",
     val defaultAlbum: StbAlbum? = null,
     val pushAlbum: StbAlbum? = null,
     val albums: List<StbAlbum> = emptyList(),
@@ -108,6 +109,13 @@ class ImageWallViewModel(
     fun setTidiedFilter(value: Boolean?) {
         if (_state.value.tidiedFilter == value) return
         _state.value = _state.value.copy(tidiedFilter = value, selected = emptySet())
+        load(reset = true)
+    }
+
+    fun setSortOrder(value: String) {
+        val order = if (value == "oldest") "oldest" else "newest"
+        if (_state.value.sortOrder == order) return
+        _state.value = _state.value.copy(sortOrder = order, selected = emptySet())
         load(reset = true)
     }
 
@@ -227,6 +235,7 @@ class ImageWallViewModel(
                     stbPushed = current.stbPushed,
                     media = current.media,
                     tidied = current.tidiedFilter,
+                    order = current.sortOrder,
                 )
                 val merged = if (reset) response.items else current.items + response.items
                 _state.value = _state.value.copy(

@@ -1,6 +1,7 @@
 package com.shequn.quicksave.ui.library
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -118,6 +119,7 @@ fun ImageWallRoute(
         onStbChange = viewModel::setStbPushed,
         onMediaChange = viewModel::setMedia,
         onTidiedFilterChange = viewModel::setTidiedFilter,
+        onSortChange = viewModel::setSortOrder,
         onToggleSelected = viewModel::toggleSelected,
         onSelectNote = viewModel::selectNote,
         onEnterSelectionMode = viewModel::enterSelectionMode,
@@ -151,6 +153,7 @@ private fun ImageWallScreen(
     onStbChange: (Boolean?) -> Unit,
     onMediaChange: (String?) -> Unit,
     onTidiedFilterChange: (Boolean?) -> Unit,
+    onSortChange: (String) -> Unit,
     onToggleSelected: (Long) -> Unit,
     onSelectNote: (Long, Set<Long>) -> Unit,
     onEnterSelectionMode: () -> Unit,
@@ -172,6 +175,7 @@ private fun ImageWallScreen(
     val gridState = rememberLazyStaggeredGridState()
     val fixedGridState = rememberLazyGridState()
     var gridMode by remember { mutableStateOf(false) }
+    var filtersExpanded by remember { mutableStateOf(true) }
     var actionAsset by remember { mutableStateOf<WallAsset?>(null) }
     var deleteIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var pushIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -216,6 +220,15 @@ private fun ImageWallScreen(
         }
     }
 
+    val scrollIndex by remember(gridMode) {
+        derivedStateOf {
+            if (gridMode) fixedGridState.firstVisibleItemIndex else gridState.firstVisibleItemIndex
+        }
+    }
+    LaunchedEffect(scrollIndex) {
+        if (scrollIndex >= 2) filtersExpanded = false
+    }
+
     AppBackground {
         Column(modifier = Modifier.fillMaxSize()) {
             CenterAlignedTopAppBar(
@@ -243,6 +256,27 @@ private fun ImageWallScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                WallChip(
+                    label = if (filtersExpanded) "收起筛选" else "筛选",
+                    selected = filtersExpanded,
+                    onClick = { filtersExpanded = !filtersExpanded },
+                )
+                WallChip("最新", state.sortOrder == "newest") { onSortChange("newest") }
+                WallChip("最早", state.sortOrder == "oldest") { onSortChange("oldest") }
+                WallChip(label = "网格", selected = gridMode, onClick = { gridMode = true })
+                WallChip(label = "瀑布流", selected = !gridMode, onClick = { gridMode = false })
+            }
+
+            AnimatedVisibility(visible = filtersExpanded) {
+                Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -253,8 +287,6 @@ private fun ImageWallScreen(
                         onClick = { onPlatformChange(filter.value) },
                     )
                 }
-                WallChip(label = "网格", selected = gridMode, onClick = { gridMode = true })
-                WallChip(label = "瀑布流", selected = !gridMode, onClick = { gridMode = false })
             }
 
             Row(
@@ -294,6 +326,8 @@ private fun ImageWallScreen(
                 WallChip("未推STB", state.stbPushed == false) { onStbChange(if (state.stbPushed == false) null else false) }
                 WallChip("已推TG", state.telegramSynced == true) { onTelegramChange(if (state.telegramSynced == true) null else true) }
                 WallChip("未推TG", state.telegramSynced == false) { onTelegramChange(if (state.telegramSynced == false) null else false) }
+            }
+                }
             }
 
             if (state.selectionMode) {

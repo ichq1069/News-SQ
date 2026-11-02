@@ -159,6 +159,15 @@ private fun MainShell(container: AppContainer, session: SessionState.LoggedIn) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2000)
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                clipboardTick += 1
+            }
+        }
+    }
+
     LaunchedEffect(clipboardTick) {
         delay(450)
         if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect

@@ -1320,6 +1320,7 @@ def get_asset_wall(
     media: Optional[str] = Query(None, pattern="^(image|video)$"),
     exclude_tidied: bool = False,
     tidied: Optional[bool] = None,
+    order: Optional[str] = Query(None, pattern="^(newest|oldest)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(60, ge=1, le=200),
     current_user: User = Depends(get_current_user),
@@ -1386,10 +1387,12 @@ def get_asset_wall(
             NoteAsset.tidied_at.is_not(None) if tidied else NoteAsset.tidied_at.is_(None)
         )
     total = int(db.scalar(select(func.count()).select_from(statement.subquery())) or 0)
+    created_order = Note.created_at.asc() if order == "oldest" else Note.created_at.desc()
+    note_order = Note.id.asc() if order == "oldest" else Note.id.desc()
     rows = db.execute(
         statement.order_by(
-            Note.created_at.desc(),
-            Note.id.desc(),
+            created_order,
+            note_order,
             NoteAsset.sort_order.asc(),
             NoteAsset.id.asc(),
         )

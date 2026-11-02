@@ -24,6 +24,7 @@ from backend.app.models import (
     WechatMiniPointLog,
     WechatMiniTaskProgress,
     WechatMiniUnlock,
+    WechatMiniUnlockBonus,
     WechatMiniUser,
     WechatMiniUserGroup,
     WechatMiniUserGroupMember,
@@ -64,8 +65,8 @@ DEFAULT_GROWTH_CONFIG = {
 }
 STRING_GROWTH_CONFIG = ("ad_unit_id",)
 SPEND_ITEMS = [
-    {"id": "extra_unlock", "name": "额外解锁次数", "cost": 50, "unit": "次",
-     "desc": "消耗 50 积分获得今日额外 1 次解锁机会", "category": "unlock"},
+    {"id": "extra_unlock", "name": "赠送解锁次数", "cost": 50, "unit": "次",
+     "desc": "兑换后今日解锁上限增加 1 次，立即生效", "category": "unlock"},
     {"id": "mockup_hd", "name": "样机高清导出", "cost": 20, "unit": "次",
      "desc": "消耗 20 积分导出无水印高清样机图", "category": "mockup"},
     {"id": "group_trial_7d", "name": "用户组体验 7 天", "cost": 200, "unit": "天",
@@ -282,6 +283,40 @@ def privilege_unlock_limit(db: Session, user_id: int) -> int:
     if not merged["skip_ad"]:
         return 0
     return -1
+
+
+def _today_key() -> str:
+    return shanghai_now().strftime("%Y-%m-%d")
+
+
+def unlock_bonus_today(db: Session, user_id: int) -> int:
+    if not user_id:
+        return 0
+    row = db.scalar(
+        select(WechatMiniUnlockBonus).where(
+            WechatMiniUnlockBonus.user_id == user_id,
+            WechatMiniUnlockBonus.day_key == _today_key(),
+        )
+    )
+    return max(0, int(row.count or 0)) if row is not None else 0
+
+
+def grant_unlock_bonus(db: Session, user_id: int, count: int) -> int:
+    amount = max(1, int(count or 1))
+    day = _today_key()
+    row = db.scalar(
+        select(WechatMiniUnlockBonus).where(
+            WechatMiniUnlockBonus.user_id == user_id,
+            WechatMiniUnlockBonus.day_key == day,
+        )
+    )
+    if row is None:
+        row = WechatMiniUnlockBonus(user_id=user_id, day_key=day, count=amount)
+        db.add(row)
+    else:
+        row.count = int(row.count or 0) + amount
+    db.flush()
+    return int(row.count or 0)
 
 
 def point_multiplier(db: Session, user_id: int) -> float:
@@ -1225,12 +1260,14 @@ def adjust_points(db: Session, user_id: int, delta: int, reason: str = "") -> di
 
 def list_spend_items(db: Session, user_id: int) -> dict[str, Any]:
     account = _point_account(db, user_id)
+    privileges = user_privileges(db, user_id)
     db.commit()
     return {
         "balance": account.balance,
         "items": [
             dict(item, affordable=account.balance >= item["cost"])
             for item in SPEND_ITEMS
+            if not (item["id"] == "extra_unlock" and privileges["skip_ad"])
         ],
     }
 
@@ -1242,12 +1279,16 @@ def spend_points(db: Session, user_id: int, item_id: str, quantity: int = 1) -> 
     item = next((s for s in SPEND_ITEMS if s["id"] == item_id), None)
     if item is None:
         _fail("兑换项不存在")
+    if item_id == "extra_unlock" and user_privileges(db, user_id)["skip_ad"]:
+        _fail("当前用户组已支持不限次数解锁")
     qty = max(1, min(int(quantity or 1), 10))
     cost = item["cost"] * qty
     account = _point_account(db, user_id)
     if account.balance < cost:
         _fail(f"积分不足，需要 {cost} 积分，当前 {account.balance}")
     account.balance -= cost
+    if item_id == "extra_unlock":
+        grant_unlock_bonus(db, user_id, qty)
     reason_map = {
         "extra_unlock": "兑换额外解锁次数",
         "mockup_hd": "兑换样机高清导出",

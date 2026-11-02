@@ -590,15 +590,11 @@ export function WechatMiniGrowthPage() {
                       render: (_, row) => (
                         <Space wrap size={4}>
                           {row.privileges?.skip_ad ? <Tag color="purple">免广告</Tag> : null}
-                          {Number(row.privileges?.daily_extra || 0) > 0 ? (
-                            <Tag color="blue">额外 {row.privileges.daily_extra} 次</Tag>
-                          ) : null}
                           {Number(row.privileges?.point_multiplier || 1) > 1 ? (
                             <Tag color="gold">积分 ×{row.privileges.point_multiplier}</Tag>
                           ) : null}
                           {row.privileges?.badge ? <Tag color="magenta">{row.privileges.badge}</Tag> : null}
                           {!row.privileges?.skip_ad &&
-                          Number(row.privileges?.daily_extra || 0) === 0 &&
                           Number(row.privileges?.point_multiplier || 1) <= 1 &&
                           !row.privileges?.badge ? (
                             <Text type="secondary">-</Text>
@@ -987,16 +983,6 @@ export function WechatMiniGrowthPage() {
             />
             <Text>免广告解锁</Text>
             <Text type="secondary">开启后组成员解锁无需观看激励视频</Text>
-          </Space>
-          <Space wrap>
-            <Text>每日额外次数</Text>
-            <InputNumber
-              min={0}
-              max={3}
-              value={groupPrivileges.daily_extra}
-              onChange={(value) => setGroupPrivileges((prev) => ({ ...prev, daily_extra: Number(value || 0) }))}
-            />
-            <Text type="secondary">在免广告基础上叠加，最多 3 次</Text>
           </Space>
           <Space wrap>
             <Text>积分倍率</Text>

@@ -1481,7 +1481,11 @@ def unlock(
         .select_from(WechatMiniUnlock)
         .where(WechatMiniUnlock.subject_hash == subject, WechatMiniUnlock.day_key == day)
     )
-    if int(total or 0) >= _daily_limit():
+    uid = int(session.get("uid") or 0)
+    from backend.app.services.wechat import mini_growth
+
+    daily_limit = _daily_limit() + mini_growth.unlock_bonus_today(db, uid)
+    if int(total or 0) >= daily_limit:
         db.commit()
         raise WechatError(45009, "今日解锁次数已达上限，请明天再来")
 

@@ -243,7 +243,13 @@ class TidyViewModel(
                 val remaining = current.items.filterNot { it.id in removed }
                 val deletedMsg = if (selectedIds.isNotEmpty()) "删除 ${selectedIds.size} 张" else ""
                 val tidiedMsg = response?.let { "标记 ${it.updated} 张已整理" } ?: ""
-                val msg = listOf(deletedMsg, tidiedMsg).filter { it.isNotBlank() }.joinToString("，")
+                val msg = listOf(
+                    deletedMsg,
+                    tidiedMsg,
+                    if (toTidy.isNotEmpty()) "本批剩余已纳入已整理" else "",
+                )
+                    .filter { it.isNotBlank() }
+                    .joinToString("，")
                 _state.value = _state.value.copy(
                     busy = false,
                     batchSelected = emptySet(),

@@ -7,10 +7,13 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -59,6 +63,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shequn.quicksave.AppContainer
@@ -665,6 +671,7 @@ private fun FinishedView(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BatchGridView(
     state: TidyUiState,
@@ -676,6 +683,7 @@ private fun BatchGridView(
     onRetry: () -> Unit,
 ) {
     val visible = state.items.drop(state.index).take(42)
+    var preview by remember { mutableStateOf<WallAsset?>(null) }
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -728,7 +736,10 @@ private fun BatchGridView(
                                 color = if (selected) Danger else Line.copy(alpha = 0.7f),
                                 shape = RoundedCornerShape(8.dp),
                             )
-                            .clickable { onToggleBatchSelected(asset.id) },
+                            .combinedClickable(
+                                onClick = { onToggleBatchSelected(asset.id) },
+                                onLongClick = { preview = asset },
+                            ),
                     ) {
                         NetworkImage(
                             url = asset.url,
@@ -766,7 +777,7 @@ private fun BatchGridView(
                 modifier = Modifier.weight(1f),
             ) {
                 Text(
-                    if (state.busy) "处理中…" else "整理完成",
+                    if (state.busy) "处理中…" else "完成并进入下一批",
                     color = if (!state.busy) AccentMint else TextMuted,
                 )
             }
@@ -779,6 +790,56 @@ private fun BatchGridView(
                     "删除 ${state.batchSelected.size}",
                     color = if (state.batchSelected.isNotEmpty() && !state.busy) Danger else TextMuted,
                 )
+            }
+        }
+    }
+
+    preview?.let { asset ->
+        BatchPreviewDialog(asset = asset, onDismiss = { preview = null })
+    }
+}
+
+@Composable
+private fun BatchPreviewDialog(asset: WallAsset, onDismiss: () -> Unit) {
+    var scale by remember(asset.id) { mutableStateOf(1f) }
+    var offset by remember(asset.id) { mutableStateOf(Offset.Zero) }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            NetworkImage(
+                url = asset.url,
+                contentDescription = asset.title,
+                kind = ThumbKind.Cover,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = scale,
+                        scaleY = scale,
+                        translationX = offset.x,
+                        translationY = offset.y,
+                    )
+                    .pointerInput(asset.id) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scale = (scale * zoom).coerceIn(1f, 5f)
+                            offset = if (scale <= 1f) Offset.Zero else offset + pan
+                        }
+                    }
+                    .clickable(onClick = onDismiss),
+            )
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(16.dp),
+            ) {
+                Text("关闭", color = Color.White)
             }
         }
     }
