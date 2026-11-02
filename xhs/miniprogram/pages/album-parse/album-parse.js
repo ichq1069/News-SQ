@@ -122,7 +122,7 @@ Page({
       return
     }
     this.setData({ parsing: true })
-    request(`/admin/bindings/${bindingId}/parse/preview`, { method: 'POST', data: { text } })
+    request(`/admin/bindings/${bindingId}/parse/preview`, { method: 'POST', data: { text }, timeout: 60000 })
       .then((data) => {
         const notes = ((data && data.notes) || []).map((note, index) => {
           const item = {
@@ -186,33 +186,48 @@ Page({
       wx.showToast({ title: '请选择要入库的素材', icon: 'none' })
       return
     }
+    const tasks = []
+    selected.forEach((note) => {
+      note.media.forEach((media) => {
+        if (media.checked) {
+          tasks.push({ url: note.url, index: media.index, type: media.type })
+        }
+      })
+    })
+    if (!tasks.length) {
+      wx.showToast({ title: '请选择要入库的素材', icon: 'none' })
+      return
+    }
     this.setData({ storing: true })
-    wx.showLoading({ title: '入库中', mask: true })
+    wx.showLoading({ title: `入库中 0/${tasks.length}`, mask: true })
     let uploaded = 0
     let failed = 0
+    let done = 0
     const reasons = []
-    const next = (index) => {
-      if (index >= selected.length) {
-        wx.hideLoading()
-        this.setData({ storing: false })
-        let content = `成功入库 ${uploaded} 项，失败 ${failed} 项`
-        const detail = reasons.slice(0, 3).join('\n')
-        if (failed && detail) content += `\n${detail}`
-        wx.showModal({
-          title: uploaded ? '入库完成' : '入库失败',
-          content,
-          showCancel: false,
-          confirmText: '知道了'
-        })
+    const finish = () => {
+      wx.hideLoading()
+      this.setData({ storing: false })
+      let content = `成功入库 ${uploaded} 项，失败 ${failed} 项`
+      const detail = reasons.slice(0, 3).join('\n')
+      if (failed && detail) content += `\n${detail}`
+      wx.showModal({
+        title: uploaded ? '入库完成' : '入库失败',
+        content,
+        showCancel: false,
+        confirmText: '知道了'
+      })
+    }
+    const next = () => {
+      if (done >= tasks.length) {
+        finish()
         return
       }
-      const note = selected[index]
-      const indexes = note.media
-        .filter((item) => item.checked)
-        .map((item) => item.index)
+      const task = tasks[done]
+      wx.showLoading({ title: `入库中 ${done + 1}/${tasks.length}`, mask: true })
       request(`/admin/bindings/${bindingId}/parse/store`, {
         method: 'POST',
-        data: { url: note.url, indexes }
+        data: { url: task.url, indexes: [task.index] },
+        timeout: 60000
       })
         .then((data) => {
           uploaded += Number((data && data.uploaded) || 0)
@@ -225,11 +240,16 @@ Page({
         })
         .catch((error) => {
           failed += 1
-          const reason = String((error && error.message) || '入库失败')
+          const reason = String(
+            (error && (error.errMsg || error.message)) || '网络超时或服务异常'
+          )
           if (reasons.indexOf(reason) < 0) reasons.push(reason)
         })
-        .then(() => next(index + 1))
+        .then(() => {
+          done += 1
+          next()
+        })
     }
-    next(0)
+    next()
   }
 })

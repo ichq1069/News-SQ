@@ -23,7 +23,10 @@ function request(path, options = {}) {
         error.statusCode = res.statusCode
         reject(error)
       },
-      fail: reject
+      fail(error) {
+        const message = (error && (error.errMsg || error.message)) || '网络请求失败'
+        reject(new Error(message))
+      }
     })
   })
 }
