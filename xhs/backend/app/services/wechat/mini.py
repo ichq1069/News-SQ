@@ -1555,17 +1555,18 @@ def privileged_unlock(
             ),
         }
     limit = mini_growth.privilege_unlock_limit(db, user_id)
-    if limit <= 0:
+    if limit == 0:
         raise WechatError(-1, "当前用户组暂无免广告解锁特权")
-    used = db.scalar(
-        select(func.count(WechatMiniUnlock.id)).where(
-            WechatMiniUnlock.subject_hash == subject,
-            WechatMiniUnlock.day_key == day,
-            WechatMiniUnlock.ad_unit_id == "privilege",
-        )
-    ) or 0
-    if int(used) >= limit:
-        raise WechatError(-1, f"今日免广告解锁次数已用完（{limit} 次）")
+    if limit > 0:
+        used = db.scalar(
+            select(func.count(WechatMiniUnlock.id)).where(
+                WechatMiniUnlock.subject_hash == subject,
+                WechatMiniUnlock.day_key == day,
+                WechatMiniUnlock.ad_unit_id == "privilege",
+            )
+        ) or 0
+        if int(used) >= limit:
+            raise WechatError(-1, f"今日免广告解锁次数已用完（{limit} 次）")
     db.add(
         WechatMiniUnlock(
             subject_hash=subject,

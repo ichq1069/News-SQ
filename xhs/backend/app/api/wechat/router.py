@@ -788,6 +788,12 @@ def _run_from_notes_draft(
             placeholder.wx_error_code = exc.code
             placeholder.wx_error_message = str(exc)
             db.commit()
+        except Exception as exc:
+            db.rollback()
+            placeholder.status = "error"
+            placeholder.wx_error_code = -1
+            placeholder.wx_error_message = f"生成失败：{exc}"
+            db.commit()
     finally:
         db.close()
 
@@ -871,6 +877,12 @@ def _run_auto_draft(
             placeholder.status = "error"
             placeholder.wx_error_code = exc.code
             placeholder.wx_error_message = str(exc)
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            placeholder.status = "error"
+            placeholder.wx_error_code = -1
+            placeholder.wx_error_message = f"生成失败：{exc}"
             db.commit()
     finally:
         db.close()

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+
+from loguru import logger
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -44,6 +46,17 @@ from backend.app.services.ins_crawl_service import shutdown_ins_job_watchdog, st
 async def lifespan(app: FastAPI):
     prefer_ipv4()
     init_db()
+    try:
+        from backend.app.core.database import SessionLocal
+        from backend.app.services.wechat.drafts import recover_stale_drafts
+
+        recovery_db = SessionLocal()
+        try:
+            recover_stale_drafts(recovery_db)
+        finally:
+            recovery_db.close()
+    except Exception as exc:
+        logger.warning(f"recover stale drafts failed: {exc}")
     settings = get_settings()
     scheduler = None
     if settings.scheduler_enabled:

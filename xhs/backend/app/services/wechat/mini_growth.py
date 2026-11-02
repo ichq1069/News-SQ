@@ -281,7 +281,7 @@ def privilege_unlock_limit(db: Session, user_id: int) -> int:
     merged = user_privileges(db, user_id)
     if not merged["skip_ad"]:
         return 0
-    return 1 + int(merged["daily_extra"])
+    return -1
 
 
 def point_multiplier(db: Session, user_id: int) -> float:

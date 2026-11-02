@@ -450,7 +450,8 @@ def refresh_publish_record(db: Session, account: WechatAccount, record: WechatPu
     return record
 
 
-MAX_ASSET_BYTES = 10 * 1024 * 1024
+MAX_ASSET_BYTES = 30 * 1024 * 1024
+MAX_UPLOAD_BYTES = 9 * 1024 * 1024
 
 
 def _local_asset_bytes(asset: NoteAsset) -> Optional[bytes]:
@@ -517,12 +518,14 @@ def _normalize_image(content: bytes) -> bytes:
     from io import BytesIO
 
     kind = imghdr.what(None, h=content[:32])
-    if kind in ("jpeg", "png", "gif", "bmp"):
+    if kind in ("jpeg", "png", "gif", "bmp") and len(content) <= MAX_UPLOAD_BYTES:
         return content
     try:
         from PIL import Image
 
         with Image.open(BytesIO(content)) as image:
+            if max(image.size) > 2560:
+                image.thumbnail((2560, 2560))
             if image.mode in ("RGBA", "LA", "P"):
                 rgba = image.convert("RGBA")
                 background = Image.new("RGB", rgba.size, (255, 255, 255))
@@ -530,19 +533,23 @@ def _normalize_image(content: bytes) -> bytes:
                 converted = background
             else:
                 converted = image.convert("RGB")
-            buffer = BytesIO()
-            converted.save(buffer, format="JPEG", quality=90)
+            for quality in (90, 82, 72, 60):
+                buffer = BytesIO()
+                converted.save(buffer, format="JPEG", quality=quality, optimize=True)
+                if buffer.tell() <= MAX_UPLOAD_BYTES:
+                    return buffer.getvalue()
             return buffer.getvalue()
     except Exception as exc:
         logger.warning(f"wechat draft convert image failed: {exc}")
-        return content
+        return content if len(content) <= MAX_UPLOAD_BYTES else b""
 
 
 def _asset_bytes(asset: NoteAsset) -> Optional[bytes]:
     content = _local_asset_bytes(asset) or _r2_asset_bytes(asset) or _remote_asset_bytes(asset)
-    if content is None:
+    if not content:
         return None
-    return _normalize_image(content)
+    normalized = _normalize_image(content)
+    return normalized or None
 
 
 def _asset_material(
@@ -866,3 +873,23 @@ def create_auto_from_albums(
         }
     ]
     return create_draft(db, account, user, article_type="single_multi", articles=articles, source_note_ids=[], submit=False)
+
+
+def recover_stale_drafts(db: Session, *, minutes: int = 10) -> int:
+    """把长时间停留在生成中的草稿标记为失败，避免前端一直等待。"""
+    from datetime import timedelta
+
+    cutoff = shanghai_now() - timedelta(minutes=minutes)
+    rows = db.scalars(
+        select(WechatDraft).where(
+            WechatDraft.status == "generating",
+            WechatDraft.updated_at < cutoff,
+        )
+    ).all()
+    for row in rows:
+        row.status = "error"
+        row.wx_error_code = -1
+        row.wx_error_message = "生成超时，请重试"
+    if rows:
+        db.commit()
+    return len(rows)

@@ -52,9 +52,9 @@ Page({
     const nickname = profile.nickname || ''
     const features = []
     if (privileges.skip_ad) {
-      features.push({ key: 'skip_ad', title: '免广告解锁', desc: '解锁相册无需观看激励视频' })
+      features.push({ key: 'skip_ad', title: '免广告解锁', desc: '无需观看激励视频，且不限解锁次数' })
     }
-    if (Number(privileges.daily_extra || 0) > 0) {
+    if (!privileges.skip_ad && Number(privileges.daily_extra || 0) > 0) {
       features.push({
         key: 'daily_extra',
         title: `每日额外 ${Number(privileges.daily_extra)} 次`,
