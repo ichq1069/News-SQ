@@ -28,6 +28,7 @@ from backend.app.models import (
     WechatMiniUser,
     WechatMiniUserGroup,
     WechatMiniUserGroupMember,
+    WechatSubscriber,
 )
 
 CHECKIN_POINTS = 1
@@ -62,6 +63,16 @@ DEFAULT_GROWTH_CONFIG = {
     "browse_points": 5,
     "share_points": 3,
     "ad_double": 1,
+    "trial_group_id": 0,
+    "browse_limit": 3,
+    "share_limit": 1,
+    "upload_limit": 1,
+    "view_images_points": 1,
+    "view_images_limit": 10,
+    "album_seconds_points": 3,
+    "album_seconds_target": 60,
+    "app_duration_points": 5,
+    "app_duration_target": 300,
 }
 STRING_GROWTH_CONFIG = ("ad_unit_id",)
 SPEND_ITEMS = [
@@ -78,14 +89,23 @@ DAILY_TASKS = [
      "desc": "每天打开小程序签一次，连签有加成", "limit": 1, "points_key": "checkin_points",
      "route": "/pages/tasks/tasks", "cta": "去签到", "icon": "📅"},
     {"id": "browse", "kind": "progress", "title": "逛逛相册",
-     "desc": "浏览 3 个不同的相册", "limit": 3, "points_key": "browse_points",
+     "desc": "浏览不同相册", "limit_key": "browse_limit", "points_key": "browse_points",
      "route": "/pages/albums/albums", "cta": "去浏览", "icon": "🖼"},
     {"id": "share", "kind": "progress", "title": "分享给好友",
-     "desc": "把小程序分享给 1 位好友", "limit": 1, "points_key": "share_points",
+     "desc": "把小程序分享给好友", "limit_key": "share_limit", "points_key": "share_points",
      "route": "", "cta": "去分享", "icon": "🔗"},
     {"id": "upload", "kind": "passive", "title": "上传素材",
-     "desc": "素材通过审核后自动到账", "limit": 1, "points_key": "upload_points",
+     "desc": "素材通过审核后自动到账", "limit_key": "upload_limit", "points_key": "upload_points",
      "route": "/pages/upload/upload", "cta": "去上传", "icon": "⬆"},
+    {"id": "view_images", "kind": "progress", "title": "浏览图片",
+     "desc": "浏览图片", "limit_key": "view_images_limit", "points_key": "view_images_points",
+     "route": "/pages/albums/albums", "cta": "去看看", "icon": "👀"},
+    {"id": "album_seconds", "kind": "progress", "title": "相册停留",
+     "desc": "在相册内停留", "limit_key": "album_seconds_target", "points_key": "album_seconds_points",
+     "route": "/pages/albums/albums", "cta": "去浏览", "icon": "⏱"},
+    {"id": "app_duration", "kind": "progress", "title": "使用小程序",
+     "desc": "使用小程序", "limit_key": "app_duration_target", "points_key": "app_duration_points",
+     "route": "", "cta": "去使用", "icon": "📱"},
 ]
 TASK_REASON_PREFIX = {
     "browse": "浏览相册奖励",
@@ -99,6 +119,26 @@ CUSTOM_TASK_BEHAVIORS = {
     "share": "分享好友",
     "upload": "上传素材",
     "invite": "邀请好友",
+    "view_images": "浏览图片",
+    "album_seconds": "相册停留时长",
+    "app_duration": "使用小程序时长",
+    "ad": "观看激励视频",
+    "unlock": "解锁相册",
+    "profile_complete": "完善资料",
+}
+CUSTOM_TASK_TARGETS = {
+    "manual": 1,
+    "checkin": 1,
+    "browse": 3,
+    "share": 1,
+    "upload": 1,
+    "invite": 1,
+    "view_images": 10,
+    "album_seconds": 60,
+    "app_duration": 300,
+    "ad": 1,
+    "unlock": 1,
+    "profile_complete": 1,
 }
 CUSTOM_TASK_ROUTES = {
     "checkin": "/pages/tasks/tasks",
@@ -167,6 +207,11 @@ def normalize_custom_tasks(raw: Any) -> list[dict[str, Any]]:
         behavior = str(item.get("behavior") or "manual").strip().lower()
         if behavior not in CUSTOM_TASK_BEHAVIORS:
             behavior = "manual"
+        try:
+            target = int(item.get("target") or CUSTOM_TASK_TARGETS.get(behavior, 1))
+        except (TypeError, ValueError):
+            target = CUSTOM_TASK_TARGETS.get(behavior, 1)
+        target = max(1, min(target, 86400))
         group_ids: list[int] = []
         for value in item.get("group_ids") or []:
             try:
@@ -184,6 +229,7 @@ def normalize_custom_tasks(raw: Any) -> list[dict[str, Any]]:
                 "icon": str(item.get("icon") or "🎯").strip()[:4] or "🎯",
                 "points": max(0, min(points, 1000)),
                 "behavior": behavior,
+                "target": target,
                 "group_ids": group_ids,
                 "enabled": bool(item.get("enabled", True)),
             }
@@ -273,6 +319,44 @@ def user_privileges(db: Session, user_id: int) -> dict[str, Any]:
     merged["groups"] = groups
     merged["active_group_id"] = active_id
     return merged
+
+
+def grant_trial_group(db: Session, user_id: int, group_id: int, days: int = 7) -> dict[str, Any]:
+    user = db.get(WechatMiniUser, user_id)
+    if user is None:
+        _fail("用户不存在")
+    group = db.scalar(
+        select(WechatMiniUserGroup).where(
+            WechatMiniUserGroup.id == int(group_id),
+            WechatMiniUserGroup.account_id == _mini_account_id(db, user.account_id or 0),
+        )
+    )
+    if group is None:
+        _fail("体验用户组不存在或已下线")
+    now = shanghai_now()
+    row = db.scalar(
+        select(WechatMiniUserGroupMember).where(
+            WechatMiniUserGroupMember.user_id == user_id,
+            WechatMiniUserGroupMember.group_id == group.id,
+        )
+    )
+    base = now
+    if row is not None and row.expires_at is not None and row.expires_at > now:
+        base = row.expires_at
+    expires_at = base + timedelta(days=max(1, int(days or 7)))
+    if row is None:
+        db.add(
+            WechatMiniUserGroupMember(
+                group_id=group.id,
+                user_id=user_id,
+                expires_at=expires_at,
+            )
+        )
+    else:
+        row.expires_at = expires_at
+    user.active_group_id = group.id
+    db.flush()
+    return {"group_id": group.id, "group_name": group.name, "expires_at": expires_at}
 
 
 def switch_user_group(db: Session, user_id: int, group_id: int) -> dict[str, Any]:
@@ -1082,7 +1166,20 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
     tasks: list[dict[str, Any]] = []
     for task in DAILY_TASKS:
         points = apply_point_multiplier(db, user_id, int(config.get(task["points_key"]) or 0))
-        limit = int(task["limit"] or 1)
+        limit = int(config.get(task.get("limit_key") or "") or task.get("limit") or 1)
+        desc = task["desc"]
+        if task["id"] == "browse":
+            desc = f"浏览 {limit} 个不同的相册"
+        elif task["id"] == "share":
+            desc = f"分享给 {limit} 位好友"
+        elif task["id"] == "upload":
+            desc = f"上传 {limit} 个素材并通过审核"
+        elif task["id"] == "view_images":
+            desc = f"浏览 {limit} 张图片"
+        elif task["id"] == "album_seconds":
+            desc = f"在相册内停留 {limit} 秒"
+        elif task["id"] == "app_duration":
+            desc = f"使用小程序满 {limit} 秒"
         progress = 0
         claimed = False
         done = False
@@ -1109,7 +1206,7 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
             "id": task["id"],
             "kind": task["kind"],
             "title": task["title"],
-            "desc": task["desc"],
+            "desc": desc,
             "icon": task["icon"],
             "cta": task["cta"],
             "route": task["route"],
@@ -1120,7 +1217,8 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
             "claimed": claimed,
             "done": done,
         })
-    active_group_id = int((active_group(db, user_id) or (None, None))[0].id) if active_group(db, user_id) else 0
+    current_group = active_group(db, user_id)
+    active_group_id = int(current_group[0].id) if current_group else 0
     for task in config.get("custom_tasks") or []:
         if not task.get("enabled", True):
             continue
@@ -1130,7 +1228,10 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
         row = progress_map.get(task["id"])
         claimed = bool(row.claimed) if row else False
         behavior = str(task.get("behavior") or "manual")
-        reached = _custom_task_reached(db, user_id, behavior, config)
+        target = int(task.get("target") or CUSTOM_TASK_TARGETS.get(behavior, 1))
+        raw_progress = int(row.progress or 0) if row else 0
+        reached = _custom_task_reached(db, user_id, behavior, config, task=task, row=row)
+        shown_progress = min(target, max(raw_progress, 1 if reached else 0))
         tasks.append(
             {
                 "id": task["id"],
@@ -1143,9 +1244,9 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
                 "cta": "已领取" if claimed else ("领取" if reached else "去完成"),
                 "route": "" if claimed or reached else CUSTOM_TASK_ROUTES.get(behavior, ""),
                 "points": apply_point_multiplier(db, user_id, int(task.get("points") or 0)),
-                "progress": 1 if reached else 0,
-                "limit": 1,
-                "percent": 100 if reached else 0,
+                "progress": shown_progress,
+                "limit": target,
+                "percent": int(round(shown_progress * 100 / target)) if target else 0,
                 "claimed": claimed,
                 "done": claimed,
                 "reached": reached,
@@ -1173,7 +1274,7 @@ def report_task(db: Session, user_id: int, task_id: str, payload: Optional[dict[
     data = payload or {}
     user = db.get(WechatMiniUser, user_id)
     config = get_config(db, user.account_id if user else 0)
-    limit = int(task["limit"] or 1)
+    limit = int(config.get(task.get("limit_key") or "") or task.get("limit") or 1)
     today = shanghai_now().strftime("%Y-%m-%d")
     row = _task_row(db, user_id, task_id, today)
     if row.claimed:
@@ -1194,6 +1295,13 @@ def report_task(db: Session, user_id: int, task_id: str, payload: Optional[dict[
             seen.append(binding_id)
             row.detail = json.dumps(seen[-20:])
             row.progress = len(seen)
+    elif task_id in ("view_images", "album_seconds", "app_duration"):
+        try:
+            amount = max(1, min(int(data.get("value") or 1), 3600))
+        except (TypeError, ValueError):
+            amount = 1
+        if int(row.progress or 0) < limit:
+            row.progress = min(limit, int(row.progress or 0) + amount)
     else:
         if int(row.progress or 0) < limit:
             row.progress = int(row.progress or 0) + 1
@@ -1213,14 +1321,73 @@ def report_task(db: Session, user_id: int, task_id: str, payload: Optional[dict[
                     reason=(TASK_REASON_PREFIX.get(task_id, task["title"]) + f" +{points}")[:64],
                 )
             )
+    _advance_custom_tasks(db, user_id, task_id, data)
     db.commit()
     return list_tasks(db, user_id)
 
 
-def _custom_task_reached(db: Session, user_id: int, behavior: str, config: dict[str, Any]) -> bool:
+def _advance_custom_tasks(db: Session, user_id: int, event: str, data: dict[str, Any]) -> None:
+    user = db.get(WechatMiniUser, user_id)
+    if user is None:
+        return
+    config = get_config(db, user.account_id or 0)
+    current = active_group(db, user_id)
+    active_group_id = int(current[0].id) if current else 0
     today = shanghai_now().strftime("%Y-%m-%d")
+    for task in config.get("custom_tasks") or []:
+        if not task.get("enabled", True) or str(task.get("behavior") or "manual") != event:
+            continue
+        group_ids = [int(value) for value in task.get("group_ids") or []]
+        if group_ids and active_group_id not in group_ids:
+            continue
+        row = _task_row(db, user_id, str(task.get("id")), today)
+        if row.claimed:
+            continue
+        target = int(task.get("target") or CUSTOM_TASK_TARGETS.get(event, 1))
+        if event == "browse":
+            binding_id = str(data.get("binding_id") or "").strip()
+            if not binding_id:
+                continue
+            try:
+                seen = json.loads(row.detail or "[]")
+            except (TypeError, ValueError):
+                seen = []
+            if not isinstance(seen, list):
+                seen = []
+            if binding_id in seen:
+                continue
+            seen.append(binding_id)
+            row.detail = json.dumps(seen[-50:])
+            row.progress = min(target, len(seen))
+        else:
+            try:
+                amount = max(1, min(int(data.get("value") or 1), 3600))
+            except (TypeError, ValueError):
+                amount = 1
+            if event in ("view_images", "album_seconds", "app_duration"):
+                row.progress = min(target, int(row.progress or 0) + amount)
+            else:
+                row.progress = min(target, int(row.progress or 0) + 1)
+    db.flush()
+
+
+def _custom_task_reached(
+    db: Session,
+    user_id: int,
+    behavior: str,
+    config: dict[str, Any],
+    *,
+    task: Optional[dict[str, Any]] = None,
+    row: Optional[WechatMiniTaskProgress] = None,
+) -> bool:
+    today = shanghai_now().strftime("%Y-%m-%d")
+    target = int((task or {}).get("target") or CUSTOM_TASK_TARGETS.get(behavior, 1))
+    if row is not None and target > 0 and int(row.progress or 0) >= target:
+        return True
     if behavior == "manual":
         return True
+    if task is not None and target > int(CUSTOM_TASK_TARGETS.get(behavior, 1)):
+        return False
     if behavior == "checkin":
         return db.scalar(
             select(WechatMiniCheckin.id).where(
@@ -1248,6 +1415,24 @@ def _custom_task_reached(db: Session, user_id: int, behavior: str, config: dict[
             )
         )
         return int(count or 0) > 0
+    if behavior in ("ad", "unlock"):
+        user = db.get(WechatMiniUser, user_id)
+        if user is None or not user.mini_openid_hash:
+            return False
+        statement = select(func.count(WechatMiniUnlock.id)).where(
+            WechatMiniUnlock.mini_openid_hash == user.mini_openid_hash,
+            WechatMiniUnlock.day_key == today,
+        )
+        if behavior == "ad":
+            statement = statement.where(
+                WechatMiniUnlock.ad_unit_id != "privilege",
+                WechatMiniUnlock.ad_unit_id != "",
+            )
+        return int(db.scalar(statement) or 0) > 0
+    if behavior == "profile_complete":
+        from backend.app.services.wechat import mini_profile
+
+        return mini_profile.profile_complete(db, user_id)
     return False
 
 
@@ -1265,14 +1450,27 @@ def _claim_custom_task(db: Session, user_id: int, task_id: str) -> dict[str, Any
     active_group_id = int(current[0].id) if current else 0
     if group_ids and active_group_id not in group_ids:
         _fail("当前用户组不可领取该任务")
-    if not _custom_task_reached(db, user_id, str(task.get("behavior") or "manual"), config):
+    if not _custom_task_reached(
+        db,
+        user_id,
+        str(task.get("behavior") or "manual"),
+        config,
+        task=task,
+        row=db.scalar(
+            select(WechatMiniTaskProgress).where(
+                WechatMiniTaskProgress.user_id == user_id,
+                WechatMiniTaskProgress.task_date == shanghai_now().strftime("%Y-%m-%d"),
+                WechatMiniTaskProgress.task_id == task_id,
+            )
+        ),
+    ):
         _fail("完成对应任务后可领取奖励")
     today = shanghai_now().strftime("%Y-%m-%d")
     row = _task_row(db, user_id, task_id, today)
     if row.claimed:
         db.commit()
         return list_tasks(db, user_id)
-    row.progress = 1
+    row.progress = max(int(row.progress or 0), int(task.get("target") or 1))
     row.claimed = True
     points = apply_point_multiplier(db, user_id, int(task.get("points") or 0))
     if points > 0:
@@ -1320,14 +1518,21 @@ def list_spend_items(db: Session, user_id: int) -> dict[str, Any]:
     account = _point_account(db, user_id)
     privileges = user_privileges(db, user_id)
     db.commit()
-    return {
-        "balance": account.balance,
-        "items": [
-            dict(item, affordable=account.balance >= item["cost"])
-            for item in SPEND_ITEMS
-            if not (item["id"] == "extra_unlock" and privileges["skip_ad"])
-        ],
-    }
+    user = db.get(WechatMiniUser, user_id)
+    config = get_config(db, user.account_id if user else 0)
+    trial_group = db.get(WechatMiniUserGroup, int(config.get("trial_group_id") or 0))
+    items = []
+    for item in SPEND_ITEMS:
+        if item["id"] == "extra_unlock" and privileges["skip_ad"]:
+            continue
+        row = dict(item, affordable=account.balance >= item["cost"])
+        if item["id"] == "group_trial_7d":
+            if trial_group is None:
+                continue
+            row["group_name"] = trial_group.name
+            row["desc"] = f"消耗 200 积分体验「{trial_group.name}」7 天"
+        items.append(row)
+    return {"balance": account.balance, "items": items}
 
 
 def spend_points(db: Session, user_id: int, item_id: str, quantity: int = 1) -> dict[str, Any]:
@@ -1339,6 +1544,12 @@ def spend_points(db: Session, user_id: int, item_id: str, quantity: int = 1) -> 
         _fail("兑换项不存在")
     if item_id == "extra_unlock" and user_privileges(db, user_id)["skip_ad"]:
         _fail("当前用户组已支持不限次数解锁")
+    trial = None
+    if item_id == "group_trial_7d":
+        config = get_config(db, user.account_id or 0)
+        trial_group_id = int(config.get("trial_group_id") or 0)
+        if not trial_group_id:
+            _fail("暂未配置体验用户组，请联系管理员")
     qty = max(1, min(int(quantity or 1), 10))
     cost = item["cost"] * qty
     account = _point_account(db, user_id)
@@ -1347,6 +1558,8 @@ def spend_points(db: Session, user_id: int, item_id: str, quantity: int = 1) -> 
     account.balance -= cost
     if item_id == "extra_unlock":
         grant_unlock_bonus(db, user_id, qty)
+    if item_id == "group_trial_7d":
+        trial = grant_trial_group(db, user_id, trial_group_id, days=7)
     reason_map = {
         "extra_unlock": "兑换额外解锁次数",
         "mockup_hd": "兑换样机高清导出",
@@ -1363,6 +1576,8 @@ def spend_points(db: Session, user_id: int, item_id: str, quantity: int = 1) -> 
     db.commit()
     result = point_state(db, user_id)
     result["redeemed"] = {"item_id": item_id, "quantity": qty, "cost": cost}
+    if trial is not None:
+        result["redeemed"]["trial"] = trial
     return result
 
 
@@ -1400,6 +1615,41 @@ def list_point_accounts(db: Session, account_id: int, keyword: str = "", page: i
             for user, account in rows
         ],
     }
+
+
+def official_follows(db: Session, user: WechatMiniUser) -> list[dict[str, Any]]:
+    if not user.unionid_hash:
+        return []
+    rows = list(
+        db.scalars(
+            select(WechatSubscriber).where(
+                WechatSubscriber.channel == "official",
+                WechatSubscriber.unionid_hash == user.unionid_hash,
+            )
+        ).all()
+    )
+    if not rows:
+        return []
+    account_ids = {int(row.account_id) for row in rows}
+    accounts = {
+        account.id: account
+        for account in db.scalars(select(WechatAccount).where(WechatAccount.id.in_(account_ids))).all()
+    }
+    items = []
+    for row in rows:
+        account = accounts.get(int(row.account_id))
+        if account is None:
+            continue
+        items.append(
+            {
+                "id": account.id,
+                "name": account.name,
+                "account_type": account.account_type,
+                "subscribed": bool(row.subscribed),
+                "last_seen_at": row.last_seen_at,
+            }
+        )
+    return sorted(items, key=lambda item: item["id"])
 
 
 def _mini_user_uid(user: WechatMiniUser) -> str:
@@ -1471,9 +1721,22 @@ def list_users(db: Session, account_id: int, keyword: str = "", page: int = 1, p
                 "streak": _streak(db, user.id),
                 "checkin_count": int(checkin_counts.get(user.id) or 0),
                 "groups": group_map.get(user.id, []),
+                "official_follow": official_follows(db, user),
             }
         )
     return {"total": total, "page": page, "page_size": page_size, "items": items}
+
+
+def _profile_values(db: Session, user: WechatMiniUser) -> list[dict[str, Any]]:
+    from backend.app.services.wechat import mini_profile
+
+    return mini_profile.user_custom_fields(db, user)
+
+
+def _profile_ready(db: Session, user: WechatMiniUser) -> bool:
+    from backend.app.services.wechat import mini_profile
+
+    return mini_profile.profile_complete(db, user.id)
 
 
 def get_user_detail(db: Session, account_id: int, user_id: int) -> dict[str, Any]:
@@ -1531,6 +1794,10 @@ def get_user_detail(db: Session, account_id: int, user_id: int) -> dict[str, Any
             "today_checked": any(item.checkin_date == shanghai_now().strftime("%Y-%m-%d") for item in checkins),
         },
         "groups": [{"id": group_id, "name": name} for group_id, name in groups],
+        "official_follow": official_follows(db, user),
+        "active_group_id": user.active_group_id,
+        "custom_fields": _profile_values(db, user),
+        "profile_complete": _profile_ready(db, user),
         "checkins": [
             {"id": item.id, "date": item.checkin_date, "points": item.points, "created_at": item.created_at}
             for item in checkins

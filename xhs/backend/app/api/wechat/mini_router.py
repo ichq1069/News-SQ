@@ -20,6 +20,7 @@ from backend.app.services.wechat import mini_ads
 from backend.app.services.wechat import mini_assets
 from backend.app.services.wechat import mini_growth
 from backend.app.services.wechat import mini_pages as mini_page_service
+from backend.app.services.wechat import mini_profile
 from backend.app.services.wechat import mini_tabbar as mini_tabbar_service
 from backend.app.services.wechat import mini_qr
 from backend.app.services.wechat import notifications as notify_service
@@ -121,7 +122,18 @@ class AdminImageSchedulePayload(BaseModel):
 
 
 class ProfilePayload(BaseModel):
-    nickname: str = Field(default="", max_length=32)
+    nickname: Optional[str] = Field(default=None, max_length=32)
+    custom_fields: Optional[dict[str, Any]] = None
+
+
+class ProfileFieldPayload(BaseModel):
+    key: str = Field(default="", max_length=32)
+    label: str = Field(min_length=1, max_length=32)
+    field_type: str = Field(default="text", max_length=16)
+    options: list[str] = Field(default_factory=list)
+    required: bool = False
+    enabled: bool = True
+    sort_order: int = 0
 
 
 class AvatarPayload(BaseModel):
@@ -1223,9 +1235,67 @@ def update_profile(
 ):
     session = _session(token, db)
     try:
-        return mini_service.update_profile(db, session, payload.nickname)
+        return mini_service.update_profile(
+            db,
+            session,
+            payload.nickname,
+            payload.custom_fields,
+        )
     except WechatError as exc:
         raise _fail(exc)
+
+
+@router.get("/accounts/{account_id}/profile-fields")
+def list_profile_fields(
+    account_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return {"items": mini_profile.list_fields(db, account_id)}
+
+
+@router.post("/accounts/{account_id}/profile-fields")
+def create_profile_field(
+    account_id: int,
+    payload: ProfileFieldPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return mini_profile.create_field(db, account_id, payload.model_dump())
+    except ValueError as exc:
+        db.rollback()
+        raise _fail(WechatError(-1, str(exc)))
+
+
+@router.put("/accounts/{account_id}/profile-fields/{field_id}")
+def update_profile_field(
+    account_id: int,
+    field_id: int,
+    payload: ProfileFieldPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return mini_profile.update_field(db, account_id, field_id, payload.model_dump())
+    except ValueError as exc:
+        db.rollback()
+        raise _fail(WechatError(-1, str(exc)))
+
+
+@router.delete("/accounts/{account_id}/profile-fields/{field_id}")
+def delete_profile_field(
+    account_id: int,
+    field_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        mini_profile.delete_field(db, account_id, field_id)
+        return {"ok": True}
+    except ValueError as exc:
+        db.rollback()
+        raise _fail(WechatError(-1, str(exc)))
 
 
 @router.post("/profile/avatar")

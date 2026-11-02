@@ -110,6 +110,8 @@ import type {
   WechatMiniTabConfig,
   WechatMiniTabItem,
   WechatMiniGrowthConfig,
+  WechatMiniProfileField,
+  WechatMiniProfileFieldInput,
   WechatMiniAd,
   WechatUsersResponse,
   WechatAlbumBinding,
@@ -2930,6 +2932,40 @@ export async function fetchWechatMiniUserDetail(accountId: number, userId: numbe
     `/wechat/accounts/${accountId}/miniprogram/users/${userId}`
   );
   return response.data;
+}
+
+export async function fetchWechatMiniProfileFields(accountId: number): Promise<WechatMiniProfileField[]> {
+  const response = await http.get<{ items: WechatMiniProfileField[] }>(
+    `/wechat/mini/accounts/${accountId}/profile-fields`
+  );
+  return response.data.items;
+}
+
+export async function createWechatMiniProfileField(
+  accountId: number,
+  payload: WechatMiniProfileFieldInput
+): Promise<WechatMiniProfileField> {
+  const response = await http.post<WechatMiniProfileField>(
+    `/wechat/mini/accounts/${accountId}/profile-fields`,
+    payload
+  );
+  return response.data;
+}
+
+export async function updateWechatMiniProfileField(
+  accountId: number,
+  fieldId: number,
+  payload: WechatMiniProfileFieldInput
+): Promise<WechatMiniProfileField> {
+  const response = await http.put<WechatMiniProfileField>(
+    `/wechat/mini/accounts/${accountId}/profile-fields/${fieldId}`,
+    payload
+  );
+  return response.data;
+}
+
+export async function deleteWechatMiniProfileField(accountId: number, fieldId: number): Promise<void> {
+  await http.delete(`/wechat/mini/accounts/${accountId}/profile-fields/${fieldId}`);
 }
 
 export async function fetchWechatMiniCheckins(

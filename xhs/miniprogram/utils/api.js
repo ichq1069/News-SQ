@@ -168,6 +168,10 @@ function updateProfile(nickname) {
   return request('/profile', { method: 'PATCH', data: { nickname } })
 }
 
+function updateProfileFields(customFields) {
+  return request('/profile', { method: 'PATCH', data: { custom_fields: customFields } })
+}
+
 function login() {
   return new Promise((resolve, reject) => {
     wx.login({
@@ -231,5 +235,6 @@ module.exports = {
   uploadAlbumImage,
   uploadProfileAvatar,
   updateProfile,
+  updateProfileFields,
   TOKEN_KEY
 }

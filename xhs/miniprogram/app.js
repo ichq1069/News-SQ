@@ -1,4 +1,4 @@
-const { login, claimInvite, request } = require('./utils/api')
+const { login, claimInvite, request, reportTask } = require('./utils/api')
 const prefetch = require('./utils/prefetch')
 const theme = require('./utils/theme')
 const { appId, version } = require('./config')
@@ -143,6 +143,19 @@ App({
     const query = (options && options.query) || {}
     const inviter = String(query.inviter || '').trim()
     if (inviter) wx.setStorageSync('pending_inviter', inviter)
+    this._appStartedAt = Date.now()
+  },
+
+  onHide() {
+    this.flushAppDuration()
+  },
+
+  flushAppDuration() {
+    if (!this._appStartedAt) return
+    const seconds = Math.floor((Date.now() - this._appStartedAt) / 1000)
+    this._appStartedAt = Date.now()
+    if (seconds < 5) return
+    reportTask('app_duration', { value: Math.min(seconds, 3600) }).catch(() => null)
   },
   whenReady() {
     return this.ready || Promise.resolve(this.globalData.loginResult)

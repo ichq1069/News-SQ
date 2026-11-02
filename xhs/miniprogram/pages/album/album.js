@@ -465,6 +465,19 @@ Page({
     if (this.data.bindingId) {
       this.setData({ favorite: isFavorite(this.data.bindingId) })
     }
+    this._albumStartedAt = Date.now()
+  },
+
+  onHide() {
+    this.flushAlbumSeconds()
+  },
+
+  flushAlbumSeconds() {
+    if (!this._albumStartedAt || !this.data.bindingId) return
+    const seconds = Math.floor((Date.now() - this._albumStartedAt) / 1000)
+    this._albumStartedAt = Date.now()
+    if (seconds < 5) return
+    reportTask('album_seconds', { value: Math.min(seconds, 3600) }).catch(() => null)
   },
 
   onPullDownRefresh() {
@@ -483,6 +496,7 @@ Page({
   },
 
   onUnload() {
+    this.flushAlbumSeconds()
     if (this._autoLoad) {
       try {
         this._autoLoad.disconnect()
@@ -1108,6 +1122,7 @@ Page({
       previewClockTime: clock.time,
       previewClockDate: clock.date
     })
+    reportTask('view_images', { value: 1 }).catch(() => null)
     this.fillPreviewDims(current)
   },
 

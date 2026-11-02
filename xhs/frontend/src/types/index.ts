@@ -2169,6 +2169,33 @@ export type WechatMiniUserRow = {
   groups: string[];
 };
 
+export type WechatMiniProfileField = {
+  id: number;
+  key: string;
+  label: string;
+  field_type: "text" | "textarea" | "number" | "date" | "select" | string;
+  options: string[];
+  required: boolean;
+  enabled: boolean;
+  sort_order: number;
+};
+
+export type WechatMiniProfileFieldInput = {
+  key?: string;
+  label: string;
+  field_type?: string;
+  options?: string[];
+  required?: boolean;
+  enabled?: boolean;
+  sort_order?: number;
+};
+
+export type WechatMiniOfficialFollow = {
+  account_id: number;
+  name: string;
+  subscribed: boolean;
+};
+
 export type WechatMiniUserDetail = {
   id: number;
   uid: string;
@@ -2186,6 +2213,10 @@ export type WechatMiniUserDetail = {
     today_checked: boolean;
   };
   groups: { id: number; name: string }[];
+  official_follow?: WechatMiniOfficialFollow[];
+  active_group_id?: number | null;
+  custom_fields?: { key: string; label: string; field_type: string; options: string[]; required: boolean; value: string }[];
+  profile_complete?: boolean;
   checkins: { id: number; date: string; points: number; created_at?: string | null }[];
   logs: { id: number; delta: number; balance_after: number; reason: string; created_at?: string | null }[];
   unlocks: { day_key: string; created_at?: string | null; album_name: string }[];
@@ -2235,6 +2266,7 @@ export type WechatMiniCustomTask = {
   icon?: string;
   points: number;
   behavior?: string;
+  target?: number;
   group_ids?: number[];
   enabled?: boolean;
 };
@@ -2245,5 +2277,15 @@ export type WechatMiniGrowthConfig = {
   streak_bonus_max_days: number;
   upload_points: number;
   invite_points: number;
+  browse_limit?: number;
+  share_limit?: number;
+  upload_limit?: number;
+  trial_group_id?: number;
+  view_images_points?: number;
+  view_images_limit?: number;
+  album_seconds_points?: number;
+  album_seconds_target?: number;
+  app_duration_points?: number;
+  app_duration_target?: number;
   custom_tasks?: WechatMiniCustomTask[];
 };

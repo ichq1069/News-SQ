@@ -806,6 +806,22 @@ export function WechatMiniGrowthPage() {
                     />
                     <Text type="secondary">每位好友仅奖励一次</Text>
                   </Space>
+                  <Space>
+                    <Text style={{ width: 140 }}>积分体验用户组</Text>
+                    <Select
+                      allowClear
+                      placeholder="未配置"
+                      style={{ width: 220 }}
+                      value={(growthRules as { trial_group_id?: number } | null)?.trial_group_id || undefined}
+                      onChange={(value) =>
+                        setGrowthRules((prev) =>
+                          prev ? ({ ...prev, trial_group_id: Number(value || 0) } as typeof prev) : prev
+                        )
+                      }
+                      options={groups.map((group) => ({ value: group.id, label: group.name }))}
+                    />
+                    <Text type="secondary">兑换「用户组体验 7 天」时授予该组</Text>
+                  </Space>
                   <Button type="primary" loading={rulesSaving} onClick={() => void saveGrowthRules()}>
                     保存规则
                   </Button>
@@ -1139,11 +1155,46 @@ export function WechatMiniGrowthPage() {
                   label: "用户组",
                   span: 2,
                   children: userDetail.groups.length
-                    ? userDetail.groups.map((group) => <Tag key={group.id}>{group.name}</Tag>)
+                    ? userDetail.groups.map((group) => (
+                        <Tag key={group.id} color={group.id === userDetail.active_group_id ? "blue" : undefined}>
+                          {group.name}
+                          {group.id === userDetail.active_group_id ? " · 当前" : ""}
+                        </Tag>
+                      ))
                     : <Text type="secondary">未加入用户组</Text>,
+                },
+                {
+                  key: "official",
+                  label: "公众号关注",
+                  span: 2,
+                  children: userDetail.official_follow?.length ? (
+                    <Space wrap size={4}>
+                      {userDetail.official_follow.map((item) => (
+                        <Tag key={item.account_id} color={item.subscribed ? "green" : undefined}>
+                          {item.name} · {item.subscribed ? "已关注" : "未关注"}
+                        </Tag>
+                      ))}
+                    </Space>
+                  ) : (
+                    <Text type="secondary">暂无绑定公众号</Text>
+                  ),
                 },
               ]}
             />
+            {userDetail.custom_fields?.length ? (
+              <Card size="small" title={`自定义资料${userDetail.profile_complete ? " · 已完善" : ""}`}>
+                <Descriptions
+                  size="small"
+                  column={1}
+                  bordered
+                  items={userDetail.custom_fields.map((field) => ({
+                    key: field.key,
+                    label: field.label,
+                    children: field.value || <Text type="secondary">未填写</Text>,
+                  }))}
+                />
+              </Card>
+            ) : null}
             <Card size="small" title={`签到记录 (${userDetail.checkins.length})`}>
               <Table
                 rowKey="id"

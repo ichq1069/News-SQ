@@ -75,7 +75,7 @@ def record_inbound(db: Session, account: WechatAccount, data: dict[str, Any]) ->
             )
         )
         if existing is not None:
-            if openid:
+            if openid and (event or "").lower() != "unsubscribe":
                 from backend.app.services.wechat import notifications as notify_service
 
                 notify_service.record_inbound_subscriber(db, account, openid)
@@ -94,7 +94,7 @@ def record_inbound(db: Session, account: WechatAccount, data: dict[str, Any]) ->
     db.add(message)
     db.commit()
     db.refresh(message)
-    if openid:
+    if openid and (event or "").lower() != "unsubscribe":
         from backend.app.services.wechat import notifications as notify_service
 
         notify_service.record_inbound_subscriber(db, account, openid)

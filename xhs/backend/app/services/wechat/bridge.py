@@ -8,7 +8,7 @@ from typing import Optional
 from urllib.parse import quote
 
 from loguru import logger
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -298,23 +298,38 @@ def _consume_bind_scene(
 
 
 def _handle_unsubscribe(db: Session, account: WechatAccount, openid: str) -> None:
-    """取关后清除该微信与公众号的关联，避免小程序继续显示「已关注」。"""
-    openid_hash = link_service.hmac_hex(openid, "openid") if openid else ""
-    if not openid_hash:
+    """取关后同步订阅者与小程序关联状态，避免继续显示「已关注」。"""
+    openid = (openid or "").strip()
+    if not openid:
         return
-    db.query(WechatUnionidBinding).filter(
-        WechatUnionidBinding.account_id == account.id,
-        WechatUnionidBinding.openid_hash == openid_hash,
-    ).delete()
+    openid_hash = link_service.hmac_hex(openid, "openid")
     subscriber = db.scalar(
         select(WechatSubscriber).where(
             WechatSubscriber.channel == "official",
             WechatSubscriber.account_id == account.id,
-            WechatSubscriber.openid_hash == openid_hash,
+            or_(
+                WechatSubscriber.openid == openid,
+                WechatSubscriber.openid_hash == openid_hash,
+            ),
         )
     )
+    hashes = {openid_hash}
     if subscriber is not None:
+        hashes.add(subscriber.openid_hash or "")
         subscriber.subscribed = False
+        if not subscriber.unionid_hash:
+            binding = db.scalar(
+                select(WechatUnionidBinding).where(
+                    WechatUnionidBinding.account_id == account.id,
+                    WechatUnionidBinding.openid_hash.in_(list(hashes)),
+                )
+            )
+            if binding is not None:
+                subscriber.unionid_hash = binding.unionid_hash
+    db.query(WechatUnionidBinding).filter(
+        WechatUnionidBinding.account_id == account.id,
+        WechatUnionidBinding.openid_hash.in_([value for value in hashes if value]),
+    ).delete(synchronize_session=False)
     db.commit()
 
 

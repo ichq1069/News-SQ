@@ -299,6 +299,11 @@ Page({
       .map((item) => (item && item.expires_at ? `${item.name}（至 ${item.expires_at.slice(0, 10)}）` : (item && item.name) || ''))
       .filter(Boolean)
       .join(' · ')
+    const activeGroup = profile.active_group || groups.find((item) => item && item.active) || null
+    const activeGroupName = (activeGroup && activeGroup.name) || ''
+    const activeGroupLabel = activeGroupName
+      ? `当前用户组：${activeGroupName}${groups.length > 1 ? ` · 另有 ${groups.length - 1} 个可用组` : ''}`
+      : (groupLabel ? `用户组：${groupLabel}` : '')
     this.setData({
       nickname,
       avatarUrl,
@@ -308,6 +313,8 @@ Page({
       createdAt: profile.created_at || '',
       groups,
       groupLabel,
+      activeGroupName,
+      activeGroupLabel,
       badge: String(privileges.badge || ''),
       privilegeLabel: parts.join(' · ')
     })

@@ -47,6 +47,8 @@ type TaskRow = {
   icon: string;
   behavior: string;
   limit: string;
+  limitKey?: keyof TaskConfig;
+  limitUnit: string;
   points: number;
   pointsKey?: keyof TaskConfig;
   groupIds: number[];
@@ -59,13 +61,18 @@ const SYSTEM_TASKS: Array<{
   desc: string;
   icon: string;
   behavior: string;
-  limit: string;
+  limit: number;
+  limitKey?: keyof TaskConfig;
+  limitUnit: string;
   pointsKey: keyof TaskConfig;
 }> = [
-  { id: "checkin", title: "每日签到", desc: "每天签到一次，连签有额外加成", icon: "📅", behavior: "每日签到", limit: "1 次", pointsKey: "checkin_points" },
-  { id: "browse", title: "逛逛相册", desc: "浏览 3 个不同的相册", icon: "🖼", behavior: "浏览相册", limit: "3 个相册", pointsKey: "browse_points" },
-  { id: "share", title: "分享给好友", desc: "把小程序分享给 1 位好友", icon: "🔗", behavior: "分享好友", limit: "1 次", pointsKey: "share_points" },
-  { id: "upload", title: "上传素材", desc: "素材审核通过后自动到账", icon: "⬆", behavior: "上传素材", limit: "审核通过", pointsKey: "upload_points" },
+  { id: "checkin", title: "每日签到", desc: "每天签到一次，连签有额外加成", icon: "📅", behavior: "每日签到", limit: 1, limitUnit: "次", pointsKey: "checkin_points" },
+  { id: "browse", title: "逛逛相册", desc: "浏览不同相册", icon: "🖼", behavior: "浏览相册", limit: 3, limitKey: "browse_limit", limitUnit: "个相册", pointsKey: "browse_points" },
+  { id: "share", title: "分享给好友", desc: "把小程序分享给好友", icon: "🔗", behavior: "分享好友", limit: 1, limitKey: "share_limit", limitUnit: "次", pointsKey: "share_points" },
+  { id: "upload", title: "上传素材", desc: "素材审核通过后自动到账", icon: "⬆", behavior: "上传素材", limit: 1, limitKey: "upload_limit", limitUnit: "个", pointsKey: "upload_points" },
+  { id: "view_images", title: "浏览图片", desc: "浏览图片", icon: "👀", behavior: "浏览图片", limit: 10, limitKey: "view_images_limit", limitUnit: "张", pointsKey: "view_images_points" },
+  { id: "album_seconds", title: "相册停留", desc: "在相册内停留", icon: "⏱", behavior: "相册停留时长", limit: 60, limitKey: "album_seconds_target", limitUnit: "秒", pointsKey: "album_seconds_points" },
+  { id: "app_duration", title: "使用小程序", desc: "使用小程序", icon: "📱", behavior: "使用小程序时长", limit: 300, limitKey: "app_duration_target", limitUnit: "秒", pointsKey: "app_duration_points" },
 ];
 
 const BEHAVIOR_OPTIONS = [
@@ -75,7 +82,25 @@ const BEHAVIOR_OPTIONS = [
   { value: "share", label: "分享好友", desc: "完成「分享给好友」任务后可领取" },
   { value: "upload", label: "上传素材", desc: "当天有素材审核通过后可领取" },
   { value: "invite", label: "邀请好友", desc: "当天成功邀请新用户后可领取" },
+  { value: "view_images", label: "浏览图片", desc: "当天浏览指定张数图片后可领取" },
+  { value: "album_seconds", label: "相册停留时长", desc: "当天在相册内累计停留指定秒数后可领取" },
+  { value: "app_duration", label: "使用小程序时长", desc: "当天使用小程序累计达到指定秒数后可领取" },
+  { value: "ad", label: "观看激励视频", desc: "当天观看激励视频后自动达成" },
+  { value: "unlock", label: "解锁相册", desc: "当天解锁任意相册后自动达成" },
+  { value: "profile_complete", label: "完善资料", desc: "填写完成全部必填资料后自动达成" },
 ];
+
+const TARGET_UNITS: Record<string, string> = {
+  browse: "个相册",
+  share: "次",
+  upload: "个",
+  invite: "人",
+  view_images: "张",
+  album_seconds: "秒",
+  app_duration: "秒",
+  ad: "次",
+  unlock: "次",
+};
 
 const EXTRA_FIELDS: Array<{ key: keyof TaskConfig; title: string; desc: string; max: number }> = [
   { key: "streak_bonus", title: "连签加成", desc: "连续签到额外增加的积分", max: 100 },
@@ -263,7 +288,9 @@ export function WechatMiniTasksPage() {
       desc: task.desc,
       icon: task.icon,
       behavior: task.behavior,
-      limit: task.limit,
+      limit: task.limitKey ? `${Number(config?.[task.limitKey] ?? task.limit)} ${task.limitUnit}` : `${task.limit} ${task.limitUnit}`,
+      limitKey: task.limitKey,
+      limitUnit: task.limitUnit,
       points: Number(config?.[task.pointsKey] ?? 0),
       pointsKey: task.pointsKey,
       groupIds: [],
@@ -277,7 +304,8 @@ export function WechatMiniTasksPage() {
       desc: task.desc || "",
       icon: task.icon || "🎯",
       behavior: behaviorLabel(task.behavior),
-      limit: "1 次",
+      limit: `${Number(task.target || 1)} ${TARGET_UNITS[task.behavior || "manual"] || "次"}`,
+      limitUnit: TARGET_UNITS[task.behavior || "manual"] || "次",
       points: Number(task.points || 0),
       groupIds: task.group_ids || [],
       enabled: task.enabled !== false,
@@ -345,7 +373,28 @@ export function WechatMiniTasksPage() {
               width: 130,
               render: (_, row) => <Tag color={row.source === "system" ? "blue" : "geekblue"}>{row.behavior}</Tag>,
             },
-            { title: "每日上限", dataIndex: "limit", width: 100 },
+            {
+              title: "每日上限",
+              width: 150,
+              render: (_, row) =>
+                row.source === "system" ? (
+                  row.limitKey ? (
+                    <InputNumber
+                      size="small"
+                      min={1}
+                      max={86400}
+                      addonAfter={row.limitUnit}
+                      style={{ width: 130 }}
+                      value={Number(config?.[row.limitKey] ?? 1)}
+                      onChange={(value) => patchConfig(row.limitKey as keyof TaskConfig, Number(value || 1))}
+                    />
+                  ) : (
+                    row.limit
+                  )
+                ) : (
+                  row.limit
+                ),
+            },
             {
               title: "奖励积分",
               width: 120,
@@ -468,6 +517,14 @@ export function WechatMiniTasksPage() {
               max={100}
               value={taskDraft.points}
               onChange={(value) => setTaskDraft((prev) => ({ ...prev, points: Number(value || 0) }))}
+            />
+            <Text style={{ marginLeft: 12 }}>达成数量</Text>
+            <InputNumber
+              min={1}
+              max={86400}
+              addonAfter={TARGET_UNITS[taskDraft.behavior || "manual"] || "次"}
+              value={Number(taskDraft.target || 1)}
+              onChange={(value) => setTaskDraft((prev) => ({ ...prev, target: Number(value || 1) }))}
             />
           </Space>
           <div>

@@ -121,3 +121,34 @@ class WechatMiniTaskProgress(Base):
     claimed: Mapped[bool] = mapped_column(Boolean, default=False)
     detail: Mapped[str] = mapped_column(Text, default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
+
+
+class WechatMiniProfileField(Base):
+    __tablename__ = "wechat_mini_profile_fields"
+    __table_args__ = (
+        UniqueConstraint("account_id", "field_key", name="uq_wechat_mini_profile_field_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(Integer, index=True)
+    field_key: Mapped[str] = mapped_column(String(32))
+    label: Mapped[str] = mapped_column(String(32), default="")
+    field_type: Mapped[str] = mapped_column(String(16), default="text")
+    options: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    required: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+
+class WechatMiniProfileValue(Base):
+    __tablename__ = "wechat_mini_profile_values"
+    __table_args__ = (
+        UniqueConstraint("user_id", "field_id", name="uq_wechat_mini_profile_value"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    field_id: Mapped[int] = mapped_column(Integer, index=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)

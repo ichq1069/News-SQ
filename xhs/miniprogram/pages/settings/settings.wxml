@@ -23,6 +23,47 @@
     </view>
   </view>
 
+  <view class="block" wx:if="{{customFields.length}}">
+    <view class="block-head">
+      <view class="block-title">个人资料</view>
+      <view class="block-action" bindtap="saveProfileFields">{{profileSaving ? '保存中' : '保存'}}</view>
+    </view>
+    <view class="panel">
+      <view wx:for="{{customFields}}" wx:key="key" class="field">
+        <view class="field-label">{{item.label}}<text wx:if="{{item.required}}" class="field-required">*</text></view>
+        <picker
+          wx:if="{{item.field_type === 'select'}}"
+          range="{{item.options}}"
+          value="{{item.selectedIndex}}"
+          data-key="{{item.key}}"
+          bindchange="onFieldPick"
+        >
+          <view class="field-select">{{item.value || '请选择'}}</view>
+        </picker>
+        <textarea
+          wx:elif="{{item.field_type === 'textarea'}}"
+          class="field-textarea"
+          auto-height
+          maxlength="500"
+          placeholder="请输入{{item.label}}"
+          value="{{item.value}}"
+          data-key="{{item.key}}"
+          bindinput="onFieldInput"
+        />
+        <input
+          wx:else
+          class="field-input"
+          type="{{item.field_type === 'number' ? 'number' : 'text'}}"
+          placeholder="请输入{{item.label}}"
+          maxlength="500"
+          value="{{item.value}}"
+          data-key="{{item.key}}"
+          bindinput="onFieldInput"
+        />
+      </view>
+    </view>
+  </view>
+
   <view class="block">
     <view class="block-head">
       <view class="block-title">关于</view>

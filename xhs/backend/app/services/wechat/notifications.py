@@ -180,6 +180,25 @@ def ensure_subscriber(
             WechatSubscriber.openid_hash == openid_hash,
         )
     )
+    if row is None and channel == "official":
+        row = db.scalar(
+            select(WechatSubscriber).where(
+                WechatSubscriber.channel == "official",
+                WechatSubscriber.account_id == account_id,
+                WechatSubscriber.openid == openid,
+            )
+        )
+        if row is not None and row.openid_hash != openid_hash:
+            conflict = db.scalar(
+                select(WechatSubscriber.id).where(
+                    WechatSubscriber.channel == "official",
+                    WechatSubscriber.account_id == account_id,
+                    WechatSubscriber.openid_hash == openid_hash,
+                    WechatSubscriber.id != row.id,
+                )
+            )
+            if conflict is None:
+                row.openid_hash = openid_hash
     now = shanghai_now()
     if row is None:
         row = WechatSubscriber(

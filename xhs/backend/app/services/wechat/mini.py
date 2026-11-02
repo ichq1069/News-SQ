@@ -49,6 +49,7 @@ from backend.app.services.wechat import album_scenes
 from backend.app.services.wechat import mini_client
 from backend.app.services.wechat import qrcodes as qrcode_service
 from backend.app.services.wechat.errors import WechatError
+from backend.app.services.wechat.errors import WechatError
 
 MINI_SUB = "mini"
 MINI_BIND_SCENE = "minibind"
@@ -322,9 +323,13 @@ def official_bind_info(db: Session, session: dict[str, Any]) -> dict[str, Any]:
     qr_url = ""
     if service is not None and not accounts:
         qr_url = _official_bind_qr(db, service)
+    from backend.app.services.wechat import mini_growth
+
+    follows = mini_growth.official_follows(db, user) if user is not None else []
     return {
         "bound": bool(accounts),
         "accounts": accounts,
+        "follows": follows,
         "service": {"id": service.id, "name": service.name} if service is not None else None,
         "qr_url": qr_url,
     }
@@ -1717,6 +1722,10 @@ def _profile_payload(db: Session, user: Optional[WechatMiniUser]) -> dict[str, A
             "created_at": "",
             "birth_days": 0,
             "groups": [],
+            "active_group": None,
+            "official_follow": [],
+            "custom_fields": [],
+            "profile_complete": False,
             "privileges": {
                 "skip_ad": False,
                 "daily_extra": 0,
@@ -1733,10 +1742,11 @@ def _profile_payload(db: Session, user: Optional[WechatMiniUser]) -> dict[str, A
             created_at = created_at.astimezone(SHANGHAI_TZ).replace(tzinfo=None)
         created_label = created_at.strftime("%Y-%m-%d %H:%M")
         birth_days = max(0, (shanghai_now() - created_at).days)
-    from backend.app.services.wechat import mini_growth
+    from backend.app.services.wechat import mini_growth, mini_profile
 
     privileges = mini_growth.user_privileges(db, user.id)
     groups = privileges.pop("groups", [])
+    active_group = next((group for group in groups if group.get("active")), None)
     return {
         "nickname": user.nickname or _default_nickname(db, user),
         "avatar_url": user.avatar_url or "",
@@ -1744,6 +1754,10 @@ def _profile_payload(db: Session, user: Optional[WechatMiniUser]) -> dict[str, A
         "created_at": created_label,
         "birth_days": birth_days,
         "groups": groups,
+        "active_group": active_group,
+        "official_follow": mini_growth.official_follows(db, user),
+        "custom_fields": mini_profile.user_custom_fields(db, user),
+        "profile_complete": mini_profile.profile_complete(db, user.id),
         "privileges": privileges,
     }
 
@@ -1830,11 +1844,24 @@ def profile(db: Session, session: dict[str, Any]) -> dict[str, str]:
     return _profile_payload(db, _require_mini_user(db, session))
 
 
-def update_profile(db: Session, session: dict[str, Any], nickname: str) -> dict[str, str]:
+def update_profile(
+    db: Session,
+    session: dict[str, Any],
+    nickname: Optional[str] = None,
+    custom_fields: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    from backend.app.services.wechat import mini_profile
+
     user = _require_mini_user(db, session)
-    value = (nickname or "").strip()[:PROFILE_NICKNAME_MAX]
-    user.nickname = value
-    _sync_subscriber_profile(db, user)
+    if nickname is not None:
+        user.nickname = (nickname or "").strip()[:PROFILE_NICKNAME_MAX]
+        _sync_subscriber_profile(db, user)
+    if custom_fields is not None:
+        try:
+            mini_profile.save_values(db, user, custom_fields)
+        except ValueError as exc:
+            db.rollback()
+            raise WechatError(-1, str(exc))
     db.commit()
     db.refresh(user)
     return _profile_payload(db, user)
