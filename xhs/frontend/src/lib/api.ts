@@ -2779,6 +2779,7 @@ export async function createWechatMiniGroup(
     remark?: string;
     privileges?: import("../types").WechatMiniGroupPrivileges;
     default_duration?: string;
+    is_default?: boolean;
   }
 ) {
   const response = await http.post<import("../types").WechatMiniGroup>(
@@ -2796,6 +2797,7 @@ export async function updateWechatMiniGroup(
     remark?: string;
     privileges?: import("../types").WechatMiniGroupPrivileges;
     default_duration?: string;
+    is_default?: boolean;
   }
 ) {
   const response = await http.patch<import("../types").WechatMiniGroup>(

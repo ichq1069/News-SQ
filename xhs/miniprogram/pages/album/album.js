@@ -373,7 +373,7 @@ Page({
     favorite: false,
     statusBarHeight: 20,
     filmOpen: false,
-    themeClass: 'theme-light',
+    themeClass: theme.initialClass(),
     filmIndex: 0,
     filmTotal: 0,
     validUntil: '',

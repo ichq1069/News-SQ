@@ -22,6 +22,7 @@ class WechatMiniUserGroup(Base):
     remark: Mapped[str] = mapped_column(String(255), default="")
     privileges: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     default_duration: Mapped[str] = mapped_column(String(16), default="permanent")
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
 
 

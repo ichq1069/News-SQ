@@ -24,6 +24,10 @@ function resolve(mode) {
   return systemTheme()
 }
 
+function initialClass() {
+  return resolve(readMode()) === 'dark' ? 'theme-dark' : 'theme-light'
+}
+
 function apply(mode) {
   const current = MODES.includes(mode) ? mode : readMode()
   const resolved = resolve(current)
@@ -71,4 +75,4 @@ function nextMode(mode) {
   return MODES[(index + 1) % MODES.length]
 }
 
-module.exports = { KEY, MODES, readMode, resolve, apply, setMode, label, nextMode }
+module.exports = { KEY, MODES, readMode, resolve, initialClass, apply, setMode, label, nextMode }

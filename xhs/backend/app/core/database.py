@@ -146,6 +146,8 @@ def _ensure_optional_columns(bind) -> None:
                 conn.execute(text("ALTER TABLE wechat_mini_user_groups ADD COLUMN privileges JSON NULL"))
             if "default_duration" not in columns:
                 conn.execute(text("ALTER TABLE wechat_mini_user_groups ADD COLUMN default_duration VARCHAR(16) NOT NULL DEFAULT 'permanent'"))
+            if "is_default" not in columns:
+                conn.execute(text("ALTER TABLE wechat_mini_user_groups ADD COLUMN is_default BOOLEAN NOT NULL DEFAULT 0"))
 
     if "wechat_mini_user_group_members" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_mini_user_group_members")}

@@ -1,0 +1,95 @@
+const { request } = require('../../utils/api')
+const theme = require('../../utils/theme')
+
+Page({
+  data: {
+    themeClass: theme.initialClass(),
+    loading: true,
+    error: '',
+    nickname: '',
+    avatarUrl: '',
+    avatarText: '微',
+    uid: '',
+    groups: [],
+    privileges: {},
+    features: []
+  },
+
+  onLoad() {
+    this.setData({ themeClass: theme.initialClass() })
+  },
+
+  onShow() {
+    theme.apply(theme.readMode())
+    this.load()
+  },
+
+  load() {
+    if (this._loading) return
+    this._loading = true
+    this.setData({ loading: !this.data.groups.length, error: '' })
+    const cached = getApp().globalData.profile || {}
+    if (cached.nickname) {
+      this.applyProfile(cached)
+    }
+    request('/status')
+      .then((data) => {
+        if (data && data.profile) this.applyProfile(data.profile)
+        this.setData({ loading: false })
+      })
+      .catch((error) => {
+        this.setData({ loading: false, error: (error && error.message) || '加载失败' })
+      })
+      .then(() => {
+        this._loading = false
+      })
+  },
+
+  applyProfile(profile) {
+    if (!profile) return
+    const groups = Array.isArray(profile.groups) ? profile.groups : []
+    const privileges = profile.privileges || {}
+    const nickname = profile.nickname || ''
+    const features = []
+    if (privileges.skip_ad) {
+      features.push({ key: 'skip_ad', title: '免广告解锁', desc: '解锁相册无需观看激励视频' })
+    }
+    if (Number(privileges.daily_extra || 0) > 0) {
+      features.push({
+        key: 'daily_extra',
+        title: `每日额外 ${Number(privileges.daily_extra)} 次`,
+        desc: '每天可额外直解的次数'
+      })
+    }
+    if (Number(privileges.point_multiplier || 1) > 1) {
+      features.push({
+        key: 'point_multiplier',
+        title: `积分 ×${Number(privileges.point_multiplier)}`,
+        desc: '签到、任务与上传积分加成'
+      })
+    }
+    this.setData({
+      nickname,
+      avatarUrl: profile.avatar_url || '',
+      avatarText: nickname ? nickname.slice(0, 1) : '微',
+      uid: profile.uid || '',
+      groups,
+      privileges,
+      features
+    })
+    getApp().globalData.profile = Object.assign({}, getApp().globalData.profile || {}, profile)
+  },
+
+  copyUid() {
+    if (!this.data.uid) return
+    wx.setClipboardData({ data: this.data.uid })
+  },
+
+  goRedeem() {
+    wx.navigateTo({ url: '/pages/redeem/redeem' })
+  },
+
+  goPointShop() {
+    wx.navigateTo({ url: '/pages/point-shop/point-shop' })
+  }
+})

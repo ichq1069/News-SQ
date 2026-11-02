@@ -100,6 +100,7 @@ class MiniGroupPayload(BaseModel):
     remark: str = Field(default="", max_length=255)
     privileges: Optional[dict[str, Any]] = None
     default_duration: str = Field(default="permanent", max_length=16)
+    is_default: bool = False
 
 
 class MiniGroupUpdatePayload(BaseModel):
@@ -107,6 +108,7 @@ class MiniGroupUpdatePayload(BaseModel):
     remark: Optional[str] = Field(default=None, max_length=255)
     privileges: Optional[dict[str, Any]] = None
     default_duration: Optional[str] = Field(default=None, max_length=16)
+    is_default: Optional[bool] = None
 
 
 class MiniGroupMembersPayload(BaseModel):
@@ -1564,6 +1566,7 @@ def create_mini_group(
             payload.remark,
             payload.privileges,
             payload.default_duration,
+            payload.is_default,
         )
     except ValueError as exc:
         db.rollback()
@@ -1588,6 +1591,7 @@ def update_mini_group(
             remark=payload.remark,
             privileges=payload.privileges,
             default_duration=payload.default_duration,
+            is_default=payload.is_default,
         )
     except ValueError as exc:
         db.rollback()

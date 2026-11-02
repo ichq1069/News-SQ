@@ -403,6 +403,16 @@ def login(
             raise
     db.refresh(user)
 
+    try:
+        from backend.app.services.wechat import mini_growth
+
+        mini_account = _candidate_account(db, app_id)
+        if mini_account is not None:
+            mini_growth.ensure_default_member(db, int(mini_account.id), int(user.id))
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        logger.warning(f"默认用户组加入失败 user={user.id}: {exc}")
+
     from backend.app.services.wechat import notifications as notify_service
 
     try:

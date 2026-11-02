@@ -246,7 +246,12 @@ def issue_link(
         raise WechatError(-1, "该相册仅支持扫码进入，请扫描渠道二维码打开")
     now = shanghai_now()
     identity = openid or viewer_hash or "anonymous"
-    openid_hash = hmac_hex(openid, "openid") if openid else ""
+    # 公共链接对所有微信用户开放，不绑定到第一个打开的人
+    openid_hash = (
+        hmac_hex(openid, "openid")
+        if openid and binding.link_mode != "daily_public"
+        else ""
+    )
     subject_hash = _subject(binding, identity if not openid else openid, now)
     period = _period_key(binding, now)
     token = short_token(binding.id, period, subject_hash)

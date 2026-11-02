@@ -96,7 +96,7 @@ Page({
     profileUid: '',
     themeMode: 'auto',
     themeLabel: '跟随系统',
-    themeClass: 'theme-light',
+    themeClass: theme.initialClass(),
     consentQuota: 0,
     consentCount: 0,
     resetBusy: false,
@@ -687,6 +687,10 @@ Page({
 
   goAlbums() {
     wx.navigateTo({ url: '/pages/albums/albums' })
+  },
+
+  goPrivileges() {
+    wx.navigateTo({ url: '/pages/privileges/privileges' })
   },
 
   goFavorites() {

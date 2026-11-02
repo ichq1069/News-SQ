@@ -36,7 +36,7 @@ function stampText(value) {
 
 Page({
   data: {
-    themeClass: 'theme-light',
+    themeClass: theme.initialClass(),
     bindingId: 0,
     albumName: '',
     loading: true,

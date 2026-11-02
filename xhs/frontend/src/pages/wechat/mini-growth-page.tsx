@@ -109,6 +109,7 @@ export function WechatMiniGrowthPage() {
   const [adjustUser, setAdjustUser] = useState<WechatMiniPointUser | null>(null);
   const [adjustDelta, setAdjustDelta] = useState(1);
   const [adjustReason, setAdjustReason] = useState("");
+  const [groupIsDefault, setGroupIsDefault] = useState(false);
 
   const [users, setUsers] = useState<WechatMiniUserRow[]>([]);
   const [userTotal, setUserTotal] = useState(0);
@@ -240,6 +241,7 @@ export function WechatMiniGrowthPage() {
     setGroupRemark(group?.remark || "");
     setGroupPrivileges({ ...defaultPrivileges, ...(group?.privileges || {}) });
     setGroupDuration(group?.default_duration || "permanent");
+    setGroupIsDefault(Boolean(group?.is_default));
     setGroupModal(true);
   };
 
@@ -250,6 +252,7 @@ export function WechatMiniGrowthPage() {
       remark: groupRemark,
       privileges: groupPrivileges,
       default_duration: groupDuration,
+      is_default: groupIsDefault,
     };
     try {
       if (groupEditing) {
@@ -265,6 +268,7 @@ export function WechatMiniGrowthPage() {
       setGroupRemark("");
       setGroupPrivileges({ ...defaultPrivileges });
       setGroupDuration("permanent");
+      setGroupIsDefault(false);
       await loadGroups();
     } catch (error) {
       message.error(error instanceof Error ? error.message : "保存失败");
@@ -549,7 +553,16 @@ export function WechatMiniGrowthPage() {
                   dataSource={groups}
                   pagination={false}
                   columns={[
-                    { title: "名称", dataIndex: "name" },
+                    {
+                      title: "名称",
+                      dataIndex: "name",
+                      render: (value: string, row) => (
+                        <Space size={4}>
+                          <span>{value}</span>
+                          {row.is_default ? <Tag color="green">默认</Tag> : null}
+                        </Space>
+                      ),
+                    },
                     { title: "备注", dataIndex: "remark" },
                     {
                       title: "特权",
@@ -807,6 +820,11 @@ export function WechatMiniGrowthPage() {
               options={DURATION_OPTIONS}
             />
             <Text type="secondary">新成员与兑换码默认有效期</Text>
+          </Space>
+          <Space wrap>
+            <Switch checked={groupIsDefault} onChange={setGroupIsDefault} />
+            <Text>设为默认组</Text>
+            <Text type="secondary">新用户登录后自动加入该组</Text>
           </Space>
           <Space wrap>
             <Switch

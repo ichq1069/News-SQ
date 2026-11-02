@@ -64,8 +64,8 @@
             <text class="hero-dot" wx:if="{{birthDays}}">·</text>
             <text>{{unionidBound ? '已关联公众号' : '仅小程序登录'}}</text>
           </view>
-          <view wx:if="{{groupLabel}}" class="hero-group">用户组：{{groupLabel}}</view>
-          <view wx:if="{{privilegeLabel}}" class="hero-privilege">{{privilegeLabel}}</view>
+          <view wx:if="{{groupLabel}}" class="hero-group" bindtap="goPrivileges">用户组：{{groupLabel}}</view>
+          <view wx:if="{{privilegeLabel}}" class="hero-privilege" bindtap="goPrivileges">{{privilegeLabel}} ›</view>
         </view>
         <view class="theme-btn" hover-class="theme-btn-hover" hover-stay-time="60" bindtap="cycleTheme">
           <view class="theme-icon {{themeMode === 'dark' ? 'is-dark' : (themeMode === 'light' ? 'is-light' : 'is-auto')}}"></view>
@@ -154,6 +154,10 @@
         <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goSearch">
           <view class="quick-icon-wrap"><text class="cuIcon-search quick-glyph"></text></view>
           <view class="quick-title">搜索相册</view>
+        </view>
+        <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goPrivileges">
+          <view class="quick-icon-wrap"><text class="cuIcon-vip quick-glyph"></text></view>
+          <view class="quick-title">我的权益</view>
         </view>
         <view wx:if="{{isReviewer}}" class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goAlbumAdmin">
           <view class="quick-icon-wrap"><text class="cuIcon-pic quick-glyph"></text></view>

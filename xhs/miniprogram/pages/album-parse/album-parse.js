@@ -43,7 +43,7 @@ function recountNote(note) {
 
 Page({
   data: {
-    themeClass: 'theme-light',
+    themeClass: theme.initialClass(),
     bindings: [],
     bindingNames: [],
     bindingIndex: -1,

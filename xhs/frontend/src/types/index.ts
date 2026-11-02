@@ -2116,6 +2116,7 @@ export type WechatMiniGroup = {
   remark: string;
   privileges: WechatMiniGroupPrivileges;
   default_duration: string;
+  is_default?: boolean;
   member_count: number;
   created_at?: string | null;
 };

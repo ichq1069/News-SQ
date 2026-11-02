@@ -35,7 +35,7 @@ function indexOf(options, value) {
 
 Page({
   data: {
-    themeClass: 'theme-light',
+    themeClass: theme.initialClass(),
     mode: 'list',
     loading: true,
     error: '',

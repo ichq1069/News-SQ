@@ -30,7 +30,7 @@ Page({
     adminTotal: 0,
     reviewing: '',
     busyKey: '',
-    themeClass: 'theme-light',
+    themeClass: theme.initialClass(),
     adminStats: { pending: 0, approved: 0, rejected: 0 },
     albumFilterOptions: ['全部相册'],
     albumFilterIds: [''],

@@ -782,7 +782,11 @@ def oauth_callback(
         db.commit()
         return _html(entry_service.error_page("授权失败", exc.message, status=403))
     openid_hash = link_service.hmac_hex(openid, "openid")
-    if link.openid_hash and not _safe_equal(link.openid_hash, openid_hash):
+    if (
+        link.openid_hash
+        and link.link_mode != "daily_public"
+        and not _safe_equal(link.openid_hash, openid_hash)
+    ):
         link_service.record_event(db, link.id, "oauth_denied", detail={"reason": "openid_mismatch"})
         db.commit()
         return _html(entry_service.error_page("无访问权限", "该链接不属于当前微信用户。", status=403))

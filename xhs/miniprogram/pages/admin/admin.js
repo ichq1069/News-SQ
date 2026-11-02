@@ -22,7 +22,7 @@ function text(value) {
 
 Page({
   data: {
-    themeClass: 'theme-light',
+    themeClass: theme.initialClass(),
     tab: 'overview',
     denied: false,
     overviewLoading: false,

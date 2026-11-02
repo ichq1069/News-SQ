@@ -337,6 +337,7 @@ def _group_payload(row: WechatMiniUserGroup, member_count: int = 0) -> dict[str,
         "remark": row.remark or "",
         "privileges": normalize_privileges(row.privileges),
         "default_duration": normalize_duration(row.default_duration),
+        "is_default": bool(row.is_default),
         "member_count": int(member_count or 0),
         "created_at": row.created_at,
     }
@@ -349,6 +350,7 @@ def create_group(
     remark: str = "",
     privileges: Optional[dict[str, Any]] = None,
     default_duration: str = "permanent",
+    is_default: bool = False,
 ) -> dict[str, Any]:
     value = (name or "").strip()[:64]
     if not value:
@@ -367,7 +369,12 @@ def create_group(
         remark=(remark or "").strip()[:255],
         privileges=normalize_privileges(privileges),
         default_duration=normalize_duration(default_duration),
+        is_default=bool(is_default),
     )
+    if is_default:
+        db.query(WechatMiniUserGroup).filter(
+            WechatMiniUserGroup.account_id == account_id
+        ).update({WechatMiniUserGroup.is_default: False})
     db.add(row)
     db.commit()
     db.refresh(row)
@@ -383,6 +390,7 @@ def update_group(
     remark: Optional[str] = None,
     privileges: Optional[dict[str, Any]] = None,
     default_duration: Optional[str] = None,
+    is_default: Optional[bool] = None,
 ) -> dict[str, Any]:
     row = _group(db, account_id, group_id)
     if name is not None:
@@ -405,6 +413,13 @@ def update_group(
         row.privileges = normalize_privileges(privileges)
     if default_duration is not None:
         row.default_duration = normalize_duration(default_duration)
+    if is_default is not None:
+        row.is_default = bool(is_default)
+        if row.is_default:
+            db.query(WechatMiniUserGroup).filter(
+                WechatMiniUserGroup.account_id == account_id,
+                WechatMiniUserGroup.id != row.id,
+            ).update({WechatMiniUserGroup.is_default: False})
     db.commit()
     db.refresh(row)
     count = db.scalar(
@@ -414,6 +429,38 @@ def update_group(
         )
     ) or 0
     return _group_payload(row, int(count))
+
+
+def ensure_default_member(db: Session, account_id: int, user_id: int) -> None:
+    """新用户自动加入默认用户组，已加入或不存在默认组时跳过。"""
+    if not account_id or not user_id:
+        return
+    group = db.scalar(
+        select(WechatMiniUserGroup)
+        .where(
+            WechatMiniUserGroup.account_id == account_id,
+            WechatMiniUserGroup.is_default.is_(True),
+        )
+        .order_by(WechatMiniUserGroup.id)
+    )
+    if group is None:
+        return
+    exists = db.scalar(
+        select(WechatMiniUserGroupMember.id).where(
+            WechatMiniUserGroupMember.group_id == group.id,
+            WechatMiniUserGroupMember.user_id == user_id,
+        )
+    )
+    if exists:
+        return
+    db.add(
+        WechatMiniUserGroupMember(
+            group_id=group.id,
+            user_id=user_id,
+            expires_at=duration_expires_at(group.default_duration),
+        )
+    )
+    db.commit()
 
 
 def delete_group(db: Session, account_id: int, group_id: int) -> None:
@@ -895,7 +942,11 @@ def adjust_points(db: Session, user_id: int, delta: int, reason: str = "") -> di
         _fail("用户不存在")
     account = _point_account(db, user_id)
     change = int(delta)
-    account.balance = max(0, account.balance + change)
+    if change == 0:
+        _fail("调整数量不能为 0")
+    if change < 0 and account.balance + change < 0:
+        _fail(f"积分余额不足，当前余额 {account.balance}")
+    account.balance = account.balance + change
     if change > 0:
         account.total_earned += change
     db.add(

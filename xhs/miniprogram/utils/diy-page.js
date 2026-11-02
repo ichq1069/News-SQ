@@ -511,6 +511,22 @@ function normalizeComponent(item, index, theme, depth) {
   return null
 }
 
+function initialDark() {
+  return themeUtil.resolve(themeUtil.readMode()) === 'dark'
+}
+
+function initializeTheme() {
+  if (!initialDark()) return DEFAULT_THEME
+  return Object.assign({}, DEFAULT_THEME, {
+    background: '#000000',
+    card: '#141414',
+    text: '#f5f5f7',
+    ink: '#f5f5f7',
+    muted: '#8e8e93',
+    line: 'rgba(255, 255, 255, 0.1)'
+  })
+}
+
 function createDiyPage(pageKey) {
   return {
     data: {
@@ -526,7 +542,8 @@ function createDiyPage(pageKey) {
       unlockBusy: false,
       searchKeyword: '',
       components: [],
-      theme: DEFAULT_THEME,
+      theme: initializeTheme(),
+      diyThemeClass: initialDark() ? 'theme-dark' : 'theme-light',
       pageTitle: '相册',
       pageVersion: 0,
       statusBarHeight: 20,

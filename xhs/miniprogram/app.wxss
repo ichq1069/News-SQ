@@ -1108,6 +1108,7 @@ page .theme-dark.note-page,
 page .theme-dark.about-page,
 page .theme-dark.upload-page,
 page .theme-dark.redeem-page,
+page .theme-dark.privilege-page,
 page .theme-dark.unlock-page {
   min-height: 100vh;
   background-color: #000000 !important;

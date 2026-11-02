@@ -6,7 +6,7 @@ Page({
     loading: true,
     error: '',
     albums: [],
-    themeClass: 'theme-light'
+    themeClass: theme.initialClass()
   },
 
   onShow() {

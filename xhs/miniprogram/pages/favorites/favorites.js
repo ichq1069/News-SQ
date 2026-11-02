@@ -5,7 +5,7 @@ const theme = require('../../utils/theme')
 Page({
   data: {
     favorites: [],
-    themeClass: 'theme-light'
+    themeClass: theme.initialClass()
   },
 
   onShow() {

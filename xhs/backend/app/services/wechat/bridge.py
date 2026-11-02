@@ -297,6 +297,27 @@ def _consume_bind_scene(
     ) or ""
 
 
+def _handle_unsubscribe(db: Session, account: WechatAccount, openid: str) -> None:
+    """取关后清除该微信与公众号的关联，避免小程序继续显示「已关注」。"""
+    openid_hash = link_service.hmac_hex(openid, "openid") if openid else ""
+    if not openid_hash:
+        return
+    db.query(WechatUnionidBinding).filter(
+        WechatUnionidBinding.account_id == account.id,
+        WechatUnionidBinding.openid_hash == openid_hash,
+    ).delete()
+    subscriber = db.scalar(
+        select(WechatSubscriber).where(
+            WechatSubscriber.channel == "official",
+            WechatSubscriber.account_id == account.id,
+            WechatSubscriber.openid_hash == openid_hash,
+        )
+    )
+    if subscriber is not None:
+        subscriber.subscribed = False
+    db.commit()
+
+
 def handle_bridge_message(
     db: Session,
     account: WechatAccount,
@@ -304,6 +325,12 @@ def handle_bridge_message(
     *,
     base: str = "",
 ) -> Optional[BridgeReply]:
+    if (
+        (message.msg_type or "").lower() == "event"
+        and (message.event or "").lower() == "unsubscribe"
+    ):
+        _handle_unsubscribe(db, account, message.openid)
+        return None
     if account.account_type == "service":
         scene = ""
         if (message.msg_type or "").lower() == "event" and (message.event or "").lower() in (

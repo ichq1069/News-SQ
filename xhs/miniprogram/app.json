@@ -9,6 +9,7 @@
     "pages/tasks/tasks",
     "pages/settings/settings",
     "pages/favorites/favorites",
+    "pages/privileges/privileges",
     "pages/upload/upload",
     "pages/review/review",
     "pages/album-admin/album-admin",

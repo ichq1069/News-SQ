@@ -138,6 +138,9 @@ def send_page_card(
     """发送打开指定小程序页面的卡片，返回 (是否成功, 缩略图 media_id)。"""
     if not str(openid or "").strip():
         return False, media_id
+    # 客服消息卡片仅认证服务号可用，订阅号调用会返回 api unauthorized
+    if (account.account_type or "") != "service":
+        return False, media_id
     appid = mini_appid(db)
     if not appid:
         return False, media_id
@@ -193,6 +196,8 @@ def send_miniapp_card(
     if not force and not binding.miniapp_reply:
         return False
     if not str(openid or "").strip():
+        return False
+    if (account.account_type or "") != "service":
         return False
     appid = mini_appid(db)
     if not appid:
