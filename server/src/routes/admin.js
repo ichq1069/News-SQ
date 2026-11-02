@@ -38,6 +38,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 import { sendTestMail } from '../utils/mailer.js'
 import { getCaptureTime } from '../utils/exif.js'
 import { computePhash } from '../utils/phash.js'
+import { xhsRequest } from '../services/xhsClient.js'
 import { APP_VERSION } from '../version.js'
 import sharp from 'sharp'
 import fs from 'fs/promises'
@@ -344,7 +345,30 @@ router.post('/images', auth, checkRole(['admin']), async (req, res) => {
   }
 })
 
-// 筛选面板数据源：标签词表、相册、存储类型
+// 按 MD5 精确查重（SQ 小程序上传去重使用；服务令牌同样可调用）
+router.post('/images/check-md5', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const md5 = String(req.body?.md5 || '').trim().toLowerCase()
+    const albumId = String(req.body?.albumId || '').trim()
+    if (!/^[a-f0-9]{32}$/.test(md5)) {
+      return res.status(400).json({ error: 'md5 格式不正确' })
+    }
+    if (albumId && !mongoose.isValidObjectId(albumId)) {
+      return res.status(400).json({ error: '相册 ID 无效' })
+    }
+    const query = { md5 }
+    if (albumId) query.album = albumId
+    const image = await Image.findOne(query)
+      .select('name thumb url md5 status album createdAt')
+      .populate('album', 'name')
+      .lean()
+    res.json({ exists: Boolean(image), image: image || null })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+
 router.post('/images/facets', auth, checkRole(['admin']), async (req, res) => {
   try {
     const [tagList, albums, types] = await Promise.all([
@@ -1665,6 +1689,54 @@ router.post('/duplicate-uploads/:id/decision', auth, checkRole(['admin']), async
     res.json({ ok: true, status: request.status })
   } catch ({ message }) {
     res.status(500).json({ error: message })
+  }
+})
+
+// 小程序渠道码：代理 XHS 后台渠道码接口，网页端与小程序共用同一份数据
+router.get('/mini-channels', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const data = await xhsRequest('/api/wechat/mini/web/qrcodes', { method: 'GET' })
+    res.json(data)
+  } catch (error) {
+    res.status(502).json({ error: error.message || '获取小程序渠道码失败' })
+  }
+})
+
+router.post('/mini-channels', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const body = {
+      name: String(req.body?.name || '').slice(0, 64),
+      channel: String(req.body?.channel || '').slice(0, 64),
+      code_type: String(req.body?.code_type || 'auto').slice(0, 16),
+      page: String(req.body?.page || '').slice(0, 128),
+      qr_url: String(req.body?.qr_url || '').slice(0, 2048)
+    }
+    if (req.body?.account_id) body.account_id = Number(req.body.account_id)
+    if (req.body?.binding_id) body.binding_id = Number(req.body.binding_id)
+    const data = await xhsRequest('/api/wechat/mini/web/qrcodes', {
+      method: 'POST',
+      body,
+      timeout: 30000
+    })
+    res.json(data)
+  } catch (error) {
+    res.status(502).json({ error: error.message || '创建小程序渠道码失败' })
+  }
+})
+
+router.put('/mini-channels/:id', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const body = {}
+    if (req.body?.name !== undefined) body.name = String(req.body.name || '').slice(0, 64)
+    if (req.body?.enabled !== undefined) body.enabled = Boolean(req.body.enabled)
+    if (req.body?.qr_url !== undefined) body.qr_url = String(req.body.qr_url || '').slice(0, 2048)
+    const data = await xhsRequest(
+      `/api/wechat/mini/web/qrcodes/${encodeURIComponent(req.params.id)}`,
+      { method: 'PUT', body }
+    )
+    res.json(data)
+  } catch (error) {
+    res.status(502).json({ error: error.message || '更新小程序渠道码失败' })
   }
 })
 

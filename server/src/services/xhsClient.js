@@ -100,6 +100,9 @@ export const notifyMiniReview = async ({ album_id, image_id, image_name, status,
   return data
 }
 
+// 通用 XHS 后端请求（管理端代理使用），自动附带服务账号鉴权
+export const xhsRequest = (pathAndQuery, options) => xhsFetch(pathAndQuery, options)
+
 // 短链 expand：若为 xhslink.cn/xhslink.com 短链，先解析出真实 URL 再返回
 // 非短链原样返回。返回 { url, kind } 或抛错
 export const expandIfNeeded = async (url) => {

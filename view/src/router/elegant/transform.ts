@@ -176,6 +176,7 @@ const routeMap: RouteMap = {
   "admin_invitecodes": "/admin/invitecodes",
   "admin_links": "/admin/links",
   "admin_logs": "/admin/logs",
+  "admin_minichannels": "/admin/minichannels",
   "admin_storagegroups": "/admin/storagegroups",
   "admin_users": "/admin/users",
   "admin_xhsimport": "/admin/xhsimport",

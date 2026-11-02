@@ -59,7 +59,9 @@ Page({
     channelName: '',
     channelCode: '',
     channelQrUrl: '',
-    channelEnabled: true
+    channelEnabled: true,
+    channelType: 'auto',
+    channelPage: ''
   },
 
   noop() {},
@@ -202,6 +204,8 @@ Page({
           subscribe_count: Number(item.subscribeCount || 0),
           today_scan: Number(item.todayScan || 0),
           qr_url: item.qrUrl || '',
+          code_type: item.codeType || 'official',
+          page: item.page || '',
           created_text: formatTime(item.createdAt)
         }))
         this.setData({
@@ -265,7 +269,8 @@ Page({
   },
 
   onDeltaInput(event) {
-    this.setData({ editDelta: this.readValue(event) })
+    const raw = String(this.readValue(event) || '').replace(/[^0-9]/g, '')
+    this.setData({ editDelta: raw })
   },
 
   onReasonInput(event) {
@@ -276,8 +281,12 @@ Page({
     const editing = this.data.editing
     const delta = parseInt(this.data.editDelta, 10)
     if (!editing) return
-    if (!delta || Number.isNaN(delta)) {
-      wx.showToast({ title: '请输入非零积分', icon: 'none' })
+    if (!delta || Number.isNaN(delta) || delta <= 0) {
+      wx.showToast({ title: '请输入正整数积分', icon: 'none' })
+      return
+    }
+    if (delta > 10000) {
+      wx.showToast({ title: '单次最多 10000 积分', icon: 'none' })
       return
     }
     this.setData({ saving: true })
@@ -393,6 +402,8 @@ Page({
       channelCode: '',
       channelQrUrl: '',
       channelEnabled: true,
+      channelType: 'auto',
+      channelPage: '',
       channelSaving: false
     })
   },
@@ -408,6 +419,8 @@ Page({
       channelCode: row.channel,
       channelQrUrl: row.qr_url,
       channelEnabled: row.enabled,
+      channelType: row.code_type === 'miniprogram' ? 'miniprogram' : (row.code_type === 'official' ? 'official' : 'auto'),
+      channelPage: row.page || '',
       channelSaving: false
     })
   },
@@ -431,6 +444,14 @@ Page({
 
   onChannelEnabled(event) {
     this.setData({ channelEnabled: !!(event.detail && event.detail.value) })
+  },
+
+  onChannelType(event) {
+    this.setData({ channelType: String(event.currentTarget.dataset.type || 'auto') })
+  },
+
+  onChannelPage(event) {
+    this.setData({ channelPage: this.readValue(event) })
   },
 
   submitChannel() {
@@ -473,7 +494,9 @@ Page({
       data: {
         name,
         channel: code,
-        qr_url: (this.data.channelQrUrl || '').trim()
+        qr_url: (this.data.channelQrUrl || '').trim(),
+        code_type: this.data.channelType || 'auto',
+        page: (this.data.channelPage || '').trim()
       }
     }).then(() => done('已创建'), fail)
   },

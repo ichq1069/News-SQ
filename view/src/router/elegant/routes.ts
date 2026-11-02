@@ -150,6 +150,17 @@ export const generatedRoutes: GeneratedRoute[] = [
         }
       },
       {
+        name: 'admin_minichannels',
+        path: '/admin/minichannels',
+        component: 'view.admin_minichannels',
+        meta: {
+          title: '小程序渠道码',
+          icon: 'mdi:qrcode',
+          order: 9,
+          i18nKey: null
+        }
+      },
+      {
         name: 'admin_storagegroups',
         path: '/admin/storagegroups',
         component: 'view.admin_storagegroups',

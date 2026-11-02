@@ -31,6 +31,7 @@ export const views: Record<LastLevelRouteKey, RouteComponent | (() => Promise<Ro
   admin_invitecodes: () => import("@/views/admin/invitecodes/index.vue"),
   admin_links: () => import("@/views/admin/links/index.vue"),
   admin_logs: () => import("@/views/admin/logs/index.vue"),
+  admin_minichannels: () => import("@/views/admin/minichannels/index.vue"),
   admin_storagegroups: () => import("@/views/admin/storagegroups/index.vue"),
   admin_users: () => import("@/views/admin/users/index.vue"),
   admin_xhsimport: () => import("@/views/admin/xhsimport/index.vue"),

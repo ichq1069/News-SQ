@@ -240,6 +240,7 @@ const local: App.I18n.Schema = {
     admin_invitecodes: 'Invite Codes',
     admin_links: 'Links',
     admin_logs: 'Logs',
+    admin_minichannels: 'Mini App Channels',
     admin_storagegroups: 'Storage Groups',
     admin_users: 'Users',
     admin_xhsimport: 'XHS Import',

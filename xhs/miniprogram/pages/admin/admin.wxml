@@ -74,6 +74,7 @@
           <view class="channel-main">
             <view class="row-top">
               <text class="row-code">{{item.channel}}</text>
+              <text class="badge {{item.code_type === 'miniprogram' ? 'mini' : ''}}">{{item.code_type === 'miniprogram' ? '小程序码' : '公众号码'}}</text>
               <text class="badge {{item.enabled ? 'on' : ''}}">{{item.enabled ? '启用' : '停用'}}</text>
             </view>
             <view class="row-sub">{{item.name}} · {{item.account_name}}</view>
@@ -158,10 +159,10 @@
   <view wx:if="{{editing}}" class="modal-mask" bindtap="closeAdjust">
     <view class="modal-card glass-card" catchtap="noop">
       <view class="modal-title">调整积分 · {{editing.uid}}</view>
-      <view class="modal-sub">当前余额 {{editing.balance}}，正数增加、负数扣减</view>
+      <view class="modal-sub">当前余额 {{editing.balance}}，仅支持正整数，单次最多 10000</view>
       <view class="modal-field">
-        <text class="modal-label">变动值</text>
-        <input class="modal-input" type="number" value="{{editDelta}}" placeholder="例如 10 或 -5" bindinput="onDeltaInput" />
+        <text class="modal-label">增加积分</text>
+        <input class="modal-input" type="number" value="{{editDelta}}" placeholder="例如 10" bindinput="onDeltaInput" />
       </view>
       <view class="modal-field align-top">
         <text class="modal-label">原因</text>
@@ -239,6 +240,18 @@
       <view wx:if="{{!channelId}}" class="modal-field">
         <text class="modal-label">渠道标识</text>
         <input class="modal-input" value="{{channelCode}}" placeholder="字母/数字/下划线/短横线" maxlength="64" bindinput="onChannelCode" />
+      </view>
+      <view wx:if="{{!channelId}}" class="modal-field">
+        <text class="modal-label">渠道码类型</text>
+        <view class="type-row">
+          <view class="type-chip {{channelType === 'auto' ? 'on' : ''}}" data-type="auto" bindtap="onChannelType">自动</view>
+          <view class="type-chip {{channelType === 'official' ? 'on' : ''}}" data-type="official" bindtap="onChannelType">公众号码</view>
+          <view class="type-chip {{channelType === 'miniprogram' ? 'on' : ''}}" data-type="miniprogram" bindtap="onChannelType">小程序码</view>
+        </view>
+      </view>
+      <view wx:if="{{!channelId && channelType === 'miniprogram'}}" class="modal-field">
+        <text class="modal-label">小程序页面</text>
+        <input class="modal-input" value="{{channelPage}}" placeholder="留空默认 pages/index/index" maxlength="128" bindinput="onChannelPage" />
       </view>
       <view class="modal-field">
         <text class="modal-label">二维码图</text>

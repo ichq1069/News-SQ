@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
-from backend.app.core.deps import get_current_user
+from backend.app.core.deps import get_current_admin, get_current_user
 from backend.app.models import User, WechatMiniAd
 from backend.app.services.wechat import mini as mini_service
 from backend.app.services.wechat import mini_ads
@@ -975,6 +975,8 @@ class AdminQrcodeCreatePayload(BaseModel):
     account_id: Optional[int] = None
     binding_id: Optional[int] = None
     qr_url: str = Field(default="", max_length=2048)
+    code_type: str = Field(default="auto", max_length=16)
+    page: str = Field(default="", max_length=128)
 
 
 class AdminQrcodeUpdatePayload(BaseModel):
@@ -1060,6 +1062,8 @@ def admin_sq_create_qrcode(
             account_id=payload.account_id,
             binding_id=payload.binding_id,
             qr_url=payload.qr_url,
+            code_type=payload.code_type,
+            page=payload.page,
         )
     except WechatError as exc:
         raise _fail(exc)
@@ -1552,6 +1556,62 @@ def admin_parse_store(
     try:
         return mini_service.admin_parse_store(
             db, session, binding_id, url=payload.url, indexes=payload.indexes
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+# ---- 网页管理端：小程序渠道码（STB Web 后台通过服务账号调用）----
+
+
+@router.get("/web/qrcodes")
+def web_qrcodes(
+    user: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    try:
+        return mini_service.admin_sq_qrcodes(db, {"uid": user.id, "app_admin": True})
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/web/qrcodes")
+def web_create_qrcode(
+    payload: AdminQrcodeCreatePayload,
+    user: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    try:
+        return mini_service.admin_sq_create_qrcode(
+            db,
+            {"uid": user.id, "app_admin": True},
+            name=payload.name,
+            channel=payload.channel,
+            account_id=payload.account_id,
+            binding_id=payload.binding_id,
+            qr_url=payload.qr_url,
+            code_type=payload.code_type,
+            page=payload.page,
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.put("/web/qrcodes/{qrcode_id}")
+def web_update_qrcode(
+    qrcode_id: int,
+    payload: AdminQrcodeUpdatePayload,
+    user: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    try:
+        return mini_service.admin_sq_update_qrcode(
+            db,
+            {"uid": user.id, "app_admin": True},
+            qrcode_id=qrcode_id,
+            name=payload.name,
+            enabled=payload.enabled,
+            qr_url=payload.qr_url,
         )
     except WechatError as exc:
         raise _fail(exc)

@@ -248,6 +248,8 @@ imageSchema.index({ capturedAt: 1 })
 imageSchema.index({ isPublic: 1, date: -1 })
 imageSchema.index({ tags: 1 })
 imageSchema.index({ status: 1, album: 1 })
+// 上传查重：按 MD5 精确命中相册内素材
+imageSchema.index({ md5: 1, album: 1 })
 imageSchema.index({ uploaderEmail: 1, user: 1 })
 imageSchema.index({ album: 1, broken: 1 })
 

@@ -236,6 +236,7 @@ const local: App.I18n.Schema = {
     admin_invitecodes: '邀请码管理',
     admin_links: '链接库',
     admin_logs: '日志管理',
+    admin_minichannels: '小程序渠道码',
     admin_storagegroups: '存储组管理',
     admin_users: '用户管理',
     admin_xhsimport: '小红书导入',

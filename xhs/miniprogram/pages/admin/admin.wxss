@@ -655,3 +655,27 @@
   border-radius: 16rpx;
   background: #ffffff;
 }
+
+.badge.mini {
+  color: #3b3fa8;
+  background: rgba(99, 102, 241, 0.14);
+}
+
+.type-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14rpx;
+}
+
+.type-chip {
+  padding: 12rpx 26rpx;
+  font-size: 24rpx;
+  color: var(--ink-2, #6b7280);
+  background: rgba(148, 163, 184, 0.16);
+  border-radius: 999rpx;
+}
+
+.type-chip.on {
+  color: #ffffff;
+  background: linear-gradient(135deg, #6d7bf7, #8b7cf6);
+}

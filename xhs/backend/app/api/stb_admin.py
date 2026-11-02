@@ -174,6 +174,23 @@ def review_tourist_upload(
     )
 
 
+def _asset_url(value: Any) -> str:
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith("http://") or raw.startswith("https://"):
+        return raw
+    from backend.app.services.wechat import sources as stb_sources
+
+    display, _ = stb_sources._stb_display_url(raw, stb_sources.stb_public_base())
+    if display.startswith("/"):
+        from backend.app.services.wechat import album_links
+
+        base = album_links.public_base()
+        return f"{base}{display}" if base else display
+    return display
+
+
 @router.get("/duplicate-uploads")
 def duplicate_uploads(
     status: str = Query(default="pending"),
@@ -197,8 +214,10 @@ def duplicate_uploads(
             {
                 "id": str(row.get("_id") or row.get("id") or ""),
                 "name": str(image.get("name") or row.get("name") or ""),
-                "thumb": str(image.get("thumb") or image.get("url") or row.get("thumb") or ""),
-                "url": str(image.get("url") or row.get("url") or ""),
+                "thumb": _asset_url(
+                    image.get("thumb") or image.get("url") or row.get("thumb") or ""
+                ),
+                "url": _asset_url(image.get("url") or row.get("url") or ""),
                 "md5": str(image.get("md5") or row.get("md5") or ""),
                 "status": str(row.get("status") or ""),
                 "album": str(target.get("name") or row.get("album") or ""),

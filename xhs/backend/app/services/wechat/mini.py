@@ -868,22 +868,15 @@ def _stb_album_duplicate(album_id: str, content_hash: str) -> Optional[dict[str,
     try:
         data = stb_admin._call(
             "POST",
-            "/api/admin/images",
-            json={
-                "page": 1,
-                "limit": 5,
-                "albumId": str(album_id),
-                "searchQuery": content_hash,
-            },
+            "/api/admin/images/check-md5",
+            json={"albumId": str(album_id), "md5": content_hash},
         )
     except Exception as exc:  # noqa: BLE001
-        logger.warning("album dedup query failed album={} err={}", album_id, exc)
+        logger.warning("album dedup check-md5 failed album={} err={}", album_id, exc)
         return None
-    for image in (data.get("images") or []) if isinstance(data, dict) else []:
-        if not isinstance(image, dict):
-            continue
-        if str(image.get("md5") or "").lower() == content_hash:
-            return image
+    image = data.get("image") if isinstance(data, dict) else None
+    if isinstance(image, dict) and str(image.get("md5") or "").lower() == content_hash:
+        return image
     return None
 
 
@@ -3002,6 +2995,8 @@ def admin_sq_qrcodes(db: Session, session: dict[str, Any]) -> dict[str, Any]:
     unlock_map = {int(qid): int(count) for qid, count in unlock_rows if qid}
     items = []
     for row in rows:
+        config = row.action_config if isinstance(row.action_config, dict) else {}
+        code_type = str(config.get("code_type") or "official")
         items.append(
             {
                 "id": row.id,
@@ -3015,6 +3010,8 @@ def admin_sq_qrcodes(db: Session, session: dict[str, Any]) -> dict[str, Any]:
                 "todayScan": today_map.get(row.id, 0),
                 "unlockCount": unlock_map.get(row.id, 0),
                 "qrUrl": row.qr_url,
+                "codeType": code_type,
+                "page": str(config.get("page") or ""),
                 "createdAt": _iso_sh(row.created_at),
             }
         )
@@ -3127,8 +3124,13 @@ def admin_sq_adjust_points(
     _sq_account_ids(db, session)
     from backend.app.services.wechat import mini_growth
 
+    change = int(delta)
+    if change <= 0:
+        raise WechatError(-1, "请输入正整数积分")
+    if change > 10000:
+        raise WechatError(-1, "单次最多调整 10000 积分")
     try:
-        return mini_growth.adjust_points(db, int(user_id), int(delta), reason)
+        return mini_growth.adjust_points(db, int(user_id), change, reason)
     except ValueError as exc:
         db.rollback()
         raise WechatError(-1, str(exc)) from exc
@@ -3249,6 +3251,79 @@ def _sq_pick_account(db: Session, account_ids: list[int], account_id: Optional[i
     return account
 
 
+MINI_CHANNEL_PAGE = "pages/index/index"
+_CHANNEL_CODE_TYPES = ("auto", "official", "miniprogram")
+
+
+def _mini_channel_qr_url(channel: str, page: str) -> str:
+    base = link_service.public_base().rstrip("/") or "https://xhs-down.wo58.cn"
+    scene = quote(channel, safe="")
+    target = page or MINI_CHANNEL_PAGE
+    return f"{base}/api/wechat/mini/brandcode?scene={scene}&page={quote(target, safe='')}"
+
+
+def _create_mini_channel(
+    db: Session,
+    account: WechatAccount,
+    admin_user: User,
+    *,
+    name: str,
+    channel: str,
+    binding_id: Optional[int],
+    page: str,
+) -> dict[str, Any]:
+    from backend.app.services.wechat import mini_qr
+
+    scene = qrcode_service._normalize_channel(channel)
+    if len(scene) > 32:
+        raise WechatError(-1, "小程序码渠道标识最长 32 位")
+    target_page = (page or MINI_CHANNEL_PAGE).strip().lstrip("/")
+    if not target_page.startswith("pages/"):
+        raise WechatError(-1, "小程序页面路径需以 pages/ 开头")
+    existing = db.scalar(
+        select(WechatQrcode).where(
+            WechatQrcode.account_id == account.id,
+            WechatQrcode.channel == scene,
+        )
+    )
+    if existing is not None:
+        raise WechatError(-1, "该渠道标识已存在，请换一个")
+    try:
+        mini_qr.brand_code(scene=scene, page=target_page)
+    except WechatError as exc:
+        raise WechatError(-1, f"小程序码生成失败：{exc.message}") from exc
+    except Exception as exc:  # noqa: BLE001
+        raise WechatError(-1, f"小程序码生成失败：{exc}") from exc
+    config: dict[str, Any] = {"code_type": "miniprogram", "page": target_page}
+    if binding_id:
+        config["binding_id"] = int(binding_id)
+    row = WechatQrcode(
+        account_id=account.id,
+        user_id=admin_user.id,
+        name=(name or scene).strip()[:64],
+        channel=scene,
+        scene_str=scene,
+        ticket="",
+        qr_url=_mini_channel_qr_url(scene, target_page),
+        binding_id=int(binding_id) if binding_id else None,
+        action_type="album",
+        action_config=config,
+        enabled=True,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {
+        "id": row.id,
+        "name": row.name,
+        "channel": row.channel,
+        "accountId": row.account_id,
+        "qrUrl": row.qr_url,
+        "codeType": "miniprogram",
+        "page": target_page,
+    }
+
+
 def admin_sq_create_qrcode(
     db: Session,
     session: dict[str, Any],
@@ -3258,6 +3333,8 @@ def admin_sq_create_qrcode(
     account_id: Optional[int] = None,
     binding_id: Optional[int] = None,
     qr_url: str = "",
+    code_type: str = "auto",
+    page: str = "",
 ) -> dict[str, Any]:
     account_ids = _sq_account_ids(db, session)
     if not account_ids:
@@ -3269,12 +3346,25 @@ def admin_sq_create_qrcode(
     channel = (channel or "").strip()
     if not channel:
         raise WechatError(-1, "请填写渠道标识")
+    mode = (code_type or "auto").strip().lower()
+    if mode not in _CHANNEL_CODE_TYPES:
+        raise WechatError(-1, "不支持的渠道码类型")
     binding = None
     if binding_id:
         binding = db.get(WechatAlbumBinding, int(binding_id))
         if binding is None or binding.account_id != account.id:
             raise WechatError(-1, "相册绑定不存在或不属于该公众号")
     manual_url = (qr_url or "").strip()
+    if not manual_url and mode == "miniprogram":
+        return _create_mini_channel(
+            db,
+            account,
+            admin_user,
+            name=name,
+            channel=channel,
+            binding_id=binding.id if binding else None,
+            page=page,
+        )
     if manual_url:
         scene = qrcode_service._normalize_channel(channel)
         existing = db.scalar(
@@ -3295,7 +3385,9 @@ def admin_sq_create_qrcode(
             qr_url=manual_url,
             binding_id=binding.id if binding else None,
             action_type="album",
-            action_config={"binding_id": binding.id} if binding else {},
+            action_config=(
+                {"binding_id": binding.id} if binding else {}
+            ) | {"code_type": "manual"},
             enabled=True,
         )
         db.add(row)
@@ -3307,6 +3399,7 @@ def admin_sq_create_qrcode(
             "channel": row.channel,
             "accountId": row.account_id,
             "qrUrl": row.qr_url,
+            "codeType": "manual",
             "manual": True,
         }
     try:
@@ -3318,18 +3411,35 @@ def admin_sq_create_qrcode(
             channel=channel,
             binding_id=binding.id if binding else None,
         )
-    except WechatError:
+    except WechatError as exc:
         db.rollback()
+        if mode == "auto":
+            logger.warning(f"公众号渠道码创建失败，回退为小程序码: {exc.message}")
+            return _create_mini_channel(
+                db,
+                account,
+                admin_user,
+                name=name,
+                channel=channel,
+                binding_id=binding.id if binding else None,
+                page=page,
+            )
         raise
     except Exception as exc:  # noqa: BLE001
         db.rollback()
         raise WechatError(-1, f"创建渠道码失败：{exc}") from exc
+    config = dict(row.action_config or {})
+    if config.get("code_type") != "official":
+        row.action_config = {**config, "code_type": "official"}
+        db.commit()
+        db.refresh(row)
     return {
         "id": row.id,
         "name": row.name,
         "channel": row.channel,
         "accountId": row.account_id,
         "qrUrl": row.qr_url,
+        "codeType": "official",
     }
 
 
