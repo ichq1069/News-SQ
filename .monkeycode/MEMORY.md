@@ -400,3 +400,13 @@ Entries discovered by the Agent during task execution should follow this format:
   - 免广告解锁走 `POST /api/wechat/mini/unlock/privilege`，按天计数 `wechat_mini_unlocks.ad_unit_id='privilege'`，上限 1+daily_extra；小程序 `pages/unlock` 登录后读 `profile.privileges.skip_ad` 自动直解，失败回落到原广告流程
   - 小程序「关联公众号」入口已迁到设置页紧凑行 + 小尺寸弹层，「我的」页只保留状态文字；设置页「支持」块已移除，反馈/隐私/复制路径统一在关于页
   - XHS 后台前端 TS 构建只能在服务器 `/opt/xhs/frontend` 跑（本地 tsgo 报 TS5108），流程：rsync `frontend/src` → 服务器 `npm run build` → `systemctl restart xhs-all-in-one`
+
+[Project Knowledge Entry]
+- Date: 2026-11-02
+- Context: Discovered by Agent while 实现小程序自定义资料字段、任务数量/时长与公众号取关修复
+- Category: Operations & Deployment / Troubleshooting & Debugging
+- Instructions:
+  - 小程序自定义资料字段存 `wechat_mini_profile_fields` / `wechat_mini_profile_values`，后台接口 `GET/POST/PUT/DELETE /api/wechat/mini/accounts/{account_id}/profile-fields`，小程序 `PATCH /api/wechat/mini/profile` 传 `custom_fields`；必填字段未填会返回业务错误
+  - 任务上报统一走 `POST /api/wechat/mini/tasks/report`（`task_id` + `payload.value`/`payload.binding_id`）；图片浏览、相册停留秒数、使用时长由小程序 `album.js`/`app.js` 周期上报，上限 3600 秒/次
+  - 公众号取关事件 `_handle_unsubscribe` 必须同时按 `openid` 与 `openid_hash` 匹配订阅者（历史数据哈希可能不一致），否则 `wechat_subscribers.subscribed` 不会置 0；`messages.py` 收到 unsubscribe 时不要再调用 `record_inbound_subscriber`
+  - 用户详情与 `profile` 返回 `official_follow`、`active_group_id`、`custom_fields`、`profile_complete`；兑换「用户组体验 7 天」会授予后台 `trial_group_id` 并把当前用户组切换过去
