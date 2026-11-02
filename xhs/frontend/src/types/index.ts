@@ -2234,6 +2234,7 @@ export type WechatMiniCustomTask = {
   desc?: string;
   icon?: string;
   points: number;
+  behavior?: string;
   group_ids?: number[];
   enabled?: boolean;
 };

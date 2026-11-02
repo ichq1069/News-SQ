@@ -92,6 +92,19 @@ TASK_REASON_PREFIX = {
     "share": "分享好友奖励",
     "upload": "上传通过奖励",
 }
+CUSTOM_TASK_BEHAVIORS = {
+    "manual": "手动领取",
+    "checkin": "每日签到",
+    "browse": "浏览相册",
+    "share": "分享好友",
+    "upload": "上传素材",
+    "invite": "邀请好友",
+}
+CUSTOM_TASK_ROUTES = {
+    "checkin": "/pages/tasks/tasks",
+    "browse": "/pages/albums/albums",
+    "upload": "/pages/upload/upload",
+}
 
 
 def _scope_account(db: Session, account_id: int) -> Optional[int]:
@@ -151,6 +164,9 @@ def normalize_custom_tasks(raw: Any) -> list[dict[str, Any]]:
             points = int(item.get("points") or 0)
         except (TypeError, ValueError):
             points = 0
+        behavior = str(item.get("behavior") or "manual").strip().lower()
+        if behavior not in CUSTOM_TASK_BEHAVIORS:
+            behavior = "manual"
         group_ids: list[int] = []
         for value in item.get("group_ids") or []:
             try:
@@ -167,6 +183,7 @@ def normalize_custom_tasks(raw: Any) -> list[dict[str, Any]]:
                 "desc": str(item.get("desc") or "").strip()[:64],
                 "icon": str(item.get("icon") or "🎯").strip()[:4] or "🎯",
                 "points": max(0, min(points, 1000)),
+                "behavior": behavior,
                 "group_ids": group_ids,
                 "enabled": bool(item.get("enabled", True)),
             }
@@ -1112,6 +1129,8 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
             continue
         row = progress_map.get(task["id"])
         claimed = bool(row.claimed) if row else False
+        behavior = str(task.get("behavior") or "manual")
+        reached = _custom_task_reached(db, user_id, behavior, config)
         tasks.append(
             {
                 "id": task["id"],
@@ -1119,14 +1138,17 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
                 "title": task["title"],
                 "desc": task.get("desc") or "",
                 "icon": task.get("icon") or "🎯",
-                "cta": "领取" if not claimed else "已领取",
-                "route": "",
+                "behavior": behavior,
+                "behavior_label": CUSTOM_TASK_BEHAVIORS.get(behavior, "手动领取"),
+                "cta": "已领取" if claimed else ("领取" if reached else "去完成"),
+                "route": "" if claimed or reached else CUSTOM_TASK_ROUTES.get(behavior, ""),
                 "points": apply_point_multiplier(db, user_id, int(task.get("points") or 0)),
-                "progress": 1 if claimed else 0,
+                "progress": 1 if reached else 0,
                 "limit": 1,
-                "percent": 100 if claimed else 0,
+                "percent": 100 if reached else 0,
                 "claimed": claimed,
                 "done": claimed,
+                "reached": reached,
             }
         )
     db.commit()
@@ -1195,6 +1217,40 @@ def report_task(db: Session, user_id: int, task_id: str, payload: Optional[dict[
     return list_tasks(db, user_id)
 
 
+def _custom_task_reached(db: Session, user_id: int, behavior: str, config: dict[str, Any]) -> bool:
+    today = shanghai_now().strftime("%Y-%m-%d")
+    if behavior == "manual":
+        return True
+    if behavior == "checkin":
+        return db.scalar(
+            select(WechatMiniCheckin.id).where(
+                WechatMiniCheckin.user_id == user_id,
+                WechatMiniCheckin.checkin_date == today,
+            )
+        ) is not None
+    if behavior in ("browse", "share"):
+        row = db.scalar(
+            select(WechatMiniTaskProgress).where(
+                WechatMiniTaskProgress.user_id == user_id,
+                WechatMiniTaskProgress.task_date == today,
+                WechatMiniTaskProgress.task_id == behavior,
+            )
+        )
+        return bool(row and row.claimed)
+    if behavior == "upload":
+        return _today_earned(db, user_id, TASK_REASON_PREFIX["upload"]) > 0
+    if behavior == "invite":
+        start = shanghai_day_start()
+        count = db.scalar(
+            select(func.count(WechatMiniInvite.id)).where(
+                WechatMiniInvite.inviter_id == user_id,
+                WechatMiniInvite.created_at >= start,
+            )
+        )
+        return int(count or 0) > 0
+    return False
+
+
 def _claim_custom_task(db: Session, user_id: int, task_id: str) -> dict[str, Any]:
     user = db.get(WechatMiniUser, user_id)
     config = get_config(db, user.account_id if user else 0)
@@ -1209,6 +1265,8 @@ def _claim_custom_task(db: Session, user_id: int, task_id: str) -> dict[str, Any
     active_group_id = int(current[0].id) if current else 0
     if group_ids and active_group_id not in group_ids:
         _fail("当前用户组不可领取该任务")
+    if not _custom_task_reached(db, user_id, str(task.get("behavior") or "manual"), config):
+        _fail("完成对应任务后可领取奖励")
     today = shanghai_now().strftime("%Y-%m-%d")
     row = _task_row(db, user_id, task_id, today)
     if row.claimed:

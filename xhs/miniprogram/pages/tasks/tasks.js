@@ -72,6 +72,14 @@ Page({
       return
     }
     if (task.kind === 'manual') {
+      if (!task.reached) {
+        if (task.route) {
+          wx.navigateTo({ url: task.route })
+        } else {
+          wx.showToast({ title: '完成对应任务后可领取', icon: 'none' })
+        }
+        return
+      }
       if (this.data.busyId) return
       this.setData({ busyId: task.id })
       reportTask(task.id, {})

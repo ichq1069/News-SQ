@@ -1,6 +1,7 @@
 import {
   Button,
   Card,
+  Checkbox,
   Input,
   InputNumber,
   Modal,
@@ -37,13 +38,48 @@ type TaskConfig = WechatMiniGrowthConfig & {
   ad_double?: number;
 };
 
-const POINT_FIELDS: Array<{ key: keyof TaskConfig; title: string; desc: string; max: number }> = [
-  { key: "checkin_points", title: "每日签到积分", desc: "每天签到一次发放的积分", max: 100 },
+type TaskRow = {
+  key: string;
+  source: "system" | "custom";
+  index: number;
+  title: string;
+  desc: string;
+  icon: string;
+  behavior: string;
+  limit: string;
+  points: number;
+  pointsKey?: keyof TaskConfig;
+  groupIds: number[];
+  enabled: boolean;
+};
+
+const SYSTEM_TASKS: Array<{
+  id: string;
+  title: string;
+  desc: string;
+  icon: string;
+  behavior: string;
+  limit: string;
+  pointsKey: keyof TaskConfig;
+}> = [
+  { id: "checkin", title: "每日签到", desc: "每天签到一次，连签有额外加成", icon: "📅", behavior: "每日签到", limit: "1 次", pointsKey: "checkin_points" },
+  { id: "browse", title: "逛逛相册", desc: "浏览 3 个不同的相册", icon: "🖼", behavior: "浏览相册", limit: "3 个相册", pointsKey: "browse_points" },
+  { id: "share", title: "分享给好友", desc: "把小程序分享给 1 位好友", icon: "🔗", behavior: "分享好友", limit: "1 次", pointsKey: "share_points" },
+  { id: "upload", title: "上传素材", desc: "素材审核通过后自动到账", icon: "⬆", behavior: "上传素材", limit: "审核通过", pointsKey: "upload_points" },
+];
+
+const BEHAVIOR_OPTIONS = [
+  { value: "manual", label: "手动领取", desc: "成员在小程序任务页直接领取奖励" },
+  { value: "checkin", label: "每日签到", desc: "当天完成签到后可领取" },
+  { value: "browse", label: "浏览相册", desc: "完成「逛逛相册」任务后可领取" },
+  { value: "share", label: "分享好友", desc: "完成「分享给好友」任务后可领取" },
+  { value: "upload", label: "上传素材", desc: "当天有素材审核通过后可领取" },
+  { value: "invite", label: "邀请好友", desc: "当天成功邀请新用户后可领取" },
+];
+
+const EXTRA_FIELDS: Array<{ key: keyof TaskConfig; title: string; desc: string; max: number }> = [
   { key: "streak_bonus", title: "连签加成", desc: "连续签到额外增加的积分", max: 100 },
   { key: "streak_bonus_max_days", title: "连签加成上限天数", desc: "连续签到加成最多累计的天数", max: 60 },
-  { key: "browse_points", title: "浏览相册积分", desc: "浏览 3 个不同相册后发放", max: 100 },
-  { key: "share_points", title: "分享好友积分", desc: "分享小程序给好友后发放", max: 100 },
-  { key: "upload_points", title: "上传素材积分", desc: "素材审核通过后发放", max: 100 },
   { key: "invite_points", title: "邀请好友积分", desc: "邀请新用户后发放", max: 100 },
   { key: "ad_double", title: "广告双倍次数", desc: "每日可翻倍领取的任务次数", max: 10 },
 ];
@@ -52,9 +88,78 @@ const EMPTY_TASK: WechatMiniCustomTask = {
   title: "",
   desc: "",
   points: 1,
+  behavior: "manual",
   group_ids: [],
   enabled: true,
 };
+
+function GroupPicker({
+  groups,
+  value,
+  onChange,
+}: {
+  groups: WechatMiniGroup[];
+  value: number[];
+  onChange: (value: number[]) => void;
+}) {
+  return (
+    <div
+      style={{
+        border: "1px solid rgba(127, 127, 127, 0.24)",
+        borderRadius: 10,
+        padding: "8px 12px",
+        maxHeight: 180,
+        overflowY: "auto",
+        background: "rgba(127, 127, 127, 0.05)",
+      }}
+    >
+      {groups.length === 0 ? (
+        <Text type="secondary">暂无可选用户组</Text>
+      ) : (
+        <Space direction="vertical" size={6} style={{ width: "100%" }}>
+          {groups.map((group) => {
+            const checked = value.includes(group.id);
+            return (
+              <div
+                key={group.id}
+                onClick={() =>
+                  onChange(
+                    checked ? value.filter((id) => id !== group.id) : [...value, group.id]
+                  )
+                }
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  padding: "6px 8px",
+                  borderRadius: 8,
+                  cursor: "pointer",
+                  background: checked ? "rgba(99, 102, 241, 0.12)" : "transparent",
+                }}
+              >
+                <Checkbox
+                  checked={checked}
+                  onClick={(event) => event.stopPropagation()}
+                  onChange={() =>
+                    onChange(
+                      checked ? value.filter((id) => id !== group.id) : [...value, group.id]
+                    )
+                  }
+                />
+                <span style={{ flex: 1 }}>{group.name}</span>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  {group.member_count} 人
+                </Text>
+                {group.is_default && <Tag color="blue">默认</Tag>}
+                {group.privileges?.badge && <Tag color="purple">{group.privileges.badge}</Tag>}
+              </div>
+            );
+          })}
+        </Space>
+      )}
+    </div>
+  );
+}
 
 export function WechatMiniTasksPage() {
   const [accounts, setAccounts] = useState<WechatAccount[]>([]);
@@ -127,7 +232,12 @@ export function WechatMiniTasksPage() {
       return;
     }
     const list = [...(config.custom_tasks || [])];
-    const next = { ...taskDraft, title: taskDraft.title.trim(), desc: taskDraft.desc?.trim() || "" };
+    const next = {
+      ...taskDraft,
+      title: taskDraft.title.trim(),
+      desc: taskDraft.desc?.trim() || "",
+      behavior: taskDraft.behavior || "manual",
+    };
     if (editingIndex >= 0) list[editingIndex] = next;
     else list.push(next);
     setConfig({ ...config, custom_tasks: list });
@@ -141,12 +251,45 @@ export function WechatMiniTasksPage() {
     setConfig({ ...config, custom_tasks: list });
   };
 
+  const behaviorLabel = (behavior?: string) =>
+    BEHAVIOR_OPTIONS.find((item) => item.value === (behavior || "manual"))?.label || "手动领取";
+
+  const rows: TaskRow[] = [
+    ...SYSTEM_TASKS.map((task) => ({
+      key: `system-${task.id}`,
+      source: "system" as const,
+      index: -1,
+      title: task.title,
+      desc: task.desc,
+      icon: task.icon,
+      behavior: task.behavior,
+      limit: task.limit,
+      points: Number(config?.[task.pointsKey] ?? 0),
+      pointsKey: task.pointsKey,
+      groupIds: [],
+      enabled: true,
+    })),
+    ...(config?.custom_tasks || []).map((task, index) => ({
+      key: task.id || `custom-${index}`,
+      source: "custom" as const,
+      index,
+      title: task.title,
+      desc: task.desc || "",
+      icon: task.icon || "🎯",
+      behavior: behaviorLabel(task.behavior),
+      limit: "1 次",
+      points: Number(task.points || 0),
+      groupIds: task.group_ids || [],
+      enabled: task.enabled !== false,
+    })),
+  ];
+
   return (
     <div>
       <PageHeader
         eyebrow="小程序"
         title="任务策略"
-        description="配置小程序每日任务奖励、连签加成与按用户组投放的自定义任务。"
+        description="系统默认任务与自定义任务统一管理，自定义任务可绑定真实的小程序用户行为。"
         action={
           <Space>
             <Select
@@ -167,12 +310,100 @@ export function WechatMiniTasksPage() {
         }
       />
 
-      <Card title="每日任务奖励" style={{ marginBottom: 16 }}>
+      <Card
+        title="任务列表"
+        extra={
+          <Button icon={<PlusOutlined />} onClick={() => openTask()}>
+            新增任务
+          </Button>
+        }
+      >
         <Paragraph type="secondary">
-          积分在任务完成后即时到账；连签加成按连续签到天数累加，超过上限后不再增加。
+          系统默认任务内置于小程序，积分可直接在列表中调整；自定义任务按用户组投放，完成绑定的行为后当天可领取一次奖励。
         </Paragraph>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 16 }}>
-          {POINT_FIELDS.map((field) => (
+        <Table<TaskRow>
+          rowKey={(row) => row.key}
+          size="small"
+          pagination={false}
+          dataSource={rows}
+          columns={[
+            {
+              title: "任务",
+              width: 280,
+              render: (_, row) => (
+                <Space>
+                  <span style={{ fontSize: 18 }}>{row.icon}</span>
+                  <span>
+                    <div>{row.title}</div>
+                    <Text type="secondary" style={{ fontSize: 12 }}>{row.desc}</Text>
+                  </span>
+                </Space>
+              ),
+            },
+            {
+              title: "关联行为",
+              width: 130,
+              render: (_, row) => <Tag color={row.source === "system" ? "blue" : "geekblue"}>{row.behavior}</Tag>,
+            },
+            { title: "每日上限", dataIndex: "limit", width: 100 },
+            {
+              title: "奖励积分",
+              width: 120,
+              render: (_, row) =>
+                row.source === "system" && row.pointsKey ? (
+                  <InputNumber
+                    size="small"
+                    min={0}
+                    max={100}
+                    style={{ width: 88 }}
+                    value={row.points}
+                    onChange={(value) => patchConfig(row.pointsKey as keyof TaskConfig, Number(value || 0))}
+                  />
+                ) : (
+                  row.points
+                ),
+            },
+            {
+              title: "限定用户组",
+              width: 220,
+              render: (_, row) =>
+                row.source === "system" || row.groupIds.length === 0
+                  ? "全部用户"
+                  : row.groupIds
+                      .map((id) => groups.find((group) => group.id === id)?.name || `#${id}`)
+                      .join("、"),
+            },
+            {
+              title: "来源",
+              width: 100,
+              render: (_, row) =>
+                row.source === "system" ? <Tag>系统默认</Tag> : <Tag color="purple">自定义</Tag>,
+            },
+            {
+              title: "状态",
+              width: 80,
+              render: (_, row) => (row.enabled ? <Tag color="green">启用</Tag> : <Tag>停用</Tag>),
+            },
+            {
+              title: "操作",
+              width: 140,
+              render: (_, row) =>
+                row.source === "system" ? (
+                  <Text type="secondary">内置</Text>
+                ) : (
+                  <Space>
+                    <Button size="small" onClick={() => openTask(row.index)}>编辑</Button>
+                    <Button size="small" danger onClick={() => removeTask(row.index)}>删除</Button>
+                  </Space>
+                ),
+            },
+          ]}
+        />
+      </Card>
+
+      <Card title="连签与广告策略" style={{ marginTop: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 16 }}>
+          {EXTRA_FIELDS.map((field) => (
             <Card key={String(field.key)} size="small">
               <Space direction="vertical" size={4} style={{ width: "100%" }}>
                 <Text strong>{field.title}</Text>
@@ -190,62 +421,34 @@ export function WechatMiniTasksPage() {
         </div>
       </Card>
 
-      <Card
-        title="自定义任务"
-        extra={
-          <Button icon={<PlusOutlined />} onClick={() => openTask()}>
-            新增任务
-          </Button>
-        }
-      >
-        <Paragraph type="secondary">
-          自定义任务按用户组投放，成员在小程序任务页手动领取；同一任务每天只能领取一次。
-        </Paragraph>
-        <Table<WechatMiniCustomTask>
-          rowKey={(row, index) => row.id || `${row.title}-${index}`}
-          size="small"
-          pagination={false}
-          dataSource={config?.custom_tasks || []}
-          columns={[
-            { title: "标题", dataIndex: "title" },
-            { title: "描述", dataIndex: "desc" },
-            { title: "积分", dataIndex: "points", width: 90 },
-            {
-              title: "限定用户组",
-              width: 220,
-              render: (_, row) =>
-                (row.group_ids || [])
-                  .map((id) => groups.find((group) => group.id === id)?.name || `#${id}`)
-                  .join("、") || "全部用户",
-            },
-            {
-              title: "状态",
-              dataIndex: "enabled",
-              width: 90,
-              render: (value: boolean) => (value === false ? <Tag>停用</Tag> : <Tag color="green">启用</Tag>),
-            },
-            {
-              title: "操作",
-              width: 150,
-              render: (_, __, index) => (
-                <Space>
-                  <Button size="small" onClick={() => openTask(index)}>编辑</Button>
-                  <Button size="small" danger onClick={() => removeTask(index)}>删除</Button>
-                </Space>
-              ),
-            },
-          ]}
-        />
-      </Card>
-
       <Modal
         title={editingIndex >= 0 ? "编辑任务" : "新增任务"}
         open={taskModal}
         onCancel={() => setTaskModal(false)}
         onOk={submitTask}
         okText="确定"
+        width={560}
       >
-        <Space direction="vertical" size={12} style={{ width: "100%" }}>
+        <Space direction="vertical" size={14} style={{ width: "100%" }}>
+          <div>
+            <Text strong>关联用户行为</Text>
+            <Select
+              style={{ width: "100%", marginTop: 6 }}
+              value={taskDraft.behavior || "manual"}
+              options={BEHAVIOR_OPTIONS.map((item) => ({ value: item.value, label: item.label }))}
+              onChange={(value) => {
+                const option = BEHAVIOR_OPTIONS.find((item) => item.value === value);
+                setTaskDraft((prev) => ({
+                  ...prev,
+                  behavior: value,
+                  title: prev.title.trim() ? prev.title : option?.label || prev.title,
+                }));
+              }}
+            />
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {BEHAVIOR_OPTIONS.find((item) => item.value === (taskDraft.behavior || "manual"))?.desc}
+            </Text>
+          </div>
           <Input
             placeholder="任务标题"
             maxLength={32}
@@ -267,14 +470,19 @@ export function WechatMiniTasksPage() {
               onChange={(value) => setTaskDraft((prev) => ({ ...prev, points: Number(value || 0) }))}
             />
           </Space>
-          <Select
-            mode="multiple"
-            allowClear
-            placeholder="限定用户组（留空表示全部用户）"
-            value={taskDraft.group_ids || []}
-            onChange={(value) => setTaskDraft((prev) => ({ ...prev, group_ids: value }))}
-            options={groups.map((group) => ({ value: group.id, label: group.name }))}
-          />
+          <div>
+            <Text strong>限定用户组</Text>
+            <div style={{ marginTop: 6 }}>
+              <GroupPicker
+                groups={groups}
+                value={taskDraft.group_ids || []}
+                onChange={(value) => setTaskDraft((prev) => ({ ...prev, group_ids: value }))}
+              />
+            </div>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              不勾选表示全部用户可见；勾选后仅所选用户组的成员可领取。
+            </Text>
+          </div>
           <Space>
             <Switch
               checked={taskDraft.enabled !== false}
