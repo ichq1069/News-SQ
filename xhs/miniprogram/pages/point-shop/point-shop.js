@@ -1,7 +1,9 @@
 const { fetchSpendItems, spendPoints } = require('../../utils/api')
+const theme = require('../../utils/theme')
 
 Page({
   data: {
+    themeClass: theme.resolve() === 'dark' ? 'theme-dark' : 'theme-light',
     loading: true,
     error: '',
     balance: 0,

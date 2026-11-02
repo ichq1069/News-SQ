@@ -1,4 +1,4 @@
-<view class="redeem-page">
+<view class="redeem-page {{themeClass}}">
   <view class="redeem-card">
     <view class="redeem-title">输入兑换码</view>
     <view class="redeem-desc">兑换成功后会加入对应的用户组，可继续在相册页面使用组权限。</view>

@@ -1,8 +1,10 @@
 const { request } = require('../../utils/api')
 const { appId } = require('../../config')
+const theme = require('../../utils/theme')
 
 Page({
   data: {
+    themeClass: theme.resolve() === 'dark' ? 'theme-dark' : 'theme-light',
     noteId: 0,
     note: null,
     loading: true,

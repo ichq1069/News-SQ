@@ -1,4 +1,4 @@
-<view class="search-page">
+<view class="search-page {{themeClass}}">
   <view class="search-head">
     <view class="page-title">搜索</view>
   </view>

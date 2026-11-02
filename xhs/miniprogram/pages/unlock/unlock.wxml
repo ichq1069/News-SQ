@@ -1,4 +1,4 @@
-<view class="unlock-page {{noticeText ? 'has-notice' : ''}}">
+<view class="unlock-page {{noticeText ? 'has-notice' : ''}} {{themeClass}}">
   <view class="hero">
     <view class="folder-art">
       <view class="folder-tab"></view>

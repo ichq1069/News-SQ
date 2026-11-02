@@ -2,6 +2,7 @@ const { request } = require('../../utils/api')
 const prefetch = require('../../utils/prefetch')
 const rewarded = require('../../utils/rewarded-ad')
 const config = require('../../config')
+const theme = require('../../utils/theme')
 
 // 解锁按上海时区自然日有效，展示到期时间到次日 00:00
 function untilShanghaiMidnightLabel() {
@@ -16,6 +17,7 @@ function untilShanghaiMidnightLabel() {
 
 Page({
   data: {
+    themeClass: theme.resolve() === 'dark' ? 'theme-dark' : 'theme-light',
     bindingId: 0,
     albumName: '',
     adUnitId: '',

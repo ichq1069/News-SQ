@@ -1,4 +1,5 @@
 const { request, subscribe, uploadAlbumImage } = require('../../utils/api')
+const theme = require('../../utils/theme')
 
 const MAX_BYTES = 20 * 1024 * 1024
 const MAX_COUNT = 9
@@ -27,6 +28,7 @@ function fileExt(path) {
 
 Page({
   data: {
+    themeClass: theme.resolve() === 'dark' ? 'theme-dark' : 'theme-light',
     bindingId: 0,
     albumName: '',
     albums: [],

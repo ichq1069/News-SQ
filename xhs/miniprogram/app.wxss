@@ -1099,7 +1099,17 @@ page .theme-dark.parse-page,
 page .theme-dark.review-page,
 page .theme-dark.favorites-page,
 page .theme-dark.admin-page,
-page .theme-dark.diy-page {
+page .theme-dark.diy-page,
+page .theme-dark.page,
+page .theme-dark.shop,
+page .theme-dark.tasks-page,
+page .theme-dark.search-page,
+page .theme-dark.note-page,
+page .theme-dark.about-page,
+page .theme-dark.upload-page,
+page .theme-dark.redeem-page,
+page .theme-dark.unlock-page {
+  min-height: 100vh;
   background-color: #000000 !important;
   background-image:
     radial-gradient(900rpx 720rpx at 6% -8%, rgba(93, 94, 240, 0.16), transparent 62%),

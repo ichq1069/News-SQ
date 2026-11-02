@@ -254,3 +254,15 @@
 .notice-bar.is-group .notice-text {
   color: #c46a0a;
 }
+
+.unlock-page.theme-dark .notice-bar {
+  border-color: rgba(229, 72, 77, 0.4);
+  background: #2a1416;
+  box-shadow: none;
+}
+
+.unlock-page.theme-dark .notice-bar.is-group {
+  border-color: rgba(234, 140, 30, 0.4);
+  background: #2a1d10;
+  box-shadow: none;
+}

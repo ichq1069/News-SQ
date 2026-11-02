@@ -1,8 +1,10 @@
 const { request } = require('../../utils/api')
 const prefetch = require('../../utils/prefetch')
+const theme = require('../../utils/theme')
 
 Page({
   data: {
+    themeClass: theme.resolve() === 'dark' ? 'theme-dark' : 'theme-light',
     keyword: '',
     loading: true,
     error: '',

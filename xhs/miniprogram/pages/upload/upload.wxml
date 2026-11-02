@@ -1,4 +1,4 @@
-<view class="upload-page">
+<view class="upload-page {{themeClass}}">
   <view wx:if="{{loading}}" class="loading-block"><view class="loading-spinner"></view><view>加载中</view></view>
 
   <view wx:elif="{{error}}" class="state-block">

@@ -1,4 +1,4 @@
-<view class="about-page">
+<view class="about-page {{themeClass}}">
   <view class="about-card">
     <view class="page-title">相册小程序</view>
     <view class="head-meta">版本 {{version}}</view>

@@ -1,4 +1,5 @@
 const { request } = require('../../utils/api')
+const theme = require('../../utils/theme')
 
 function formatPointTime(value) {
   if (!value) return ''
@@ -17,6 +18,7 @@ function decoratePointLogs(logs) {
 
 Page({
   data: {
+    themeClass: theme.resolve() === 'dark' ? 'theme-dark' : 'theme-light',
     loading: true,
     error: '',
     points: 0,

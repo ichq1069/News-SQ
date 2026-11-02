@@ -1,4 +1,4 @@
-<view class="tasks-page">
+<view class="tasks-page {{themeClass}}">
   <view class="balance-card">
     <view class="balance-main">
       <view class="balance-value">{{balance}}</view>
