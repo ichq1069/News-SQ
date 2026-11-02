@@ -78,7 +78,7 @@
 }
 
 .theme-dark .favorites-page {
-  background: #111111;
+  background: #000000;
 }
 
 .theme-dark .state-title {

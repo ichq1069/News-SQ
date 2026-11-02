@@ -124,12 +124,12 @@
 }
 
 .theme-dark {
-  --bg: #121212;
+  --bg: #000000;
   --surface: #1c1c1e;
 }
 
 .theme-dark .page {
-  background: #121212;
+  background: #000000;
 }
 
 .theme-dark .panel {

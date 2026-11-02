@@ -1,5 +1,6 @@
 const { request, subscribe } = require('./api')
 const prefetch = require('./prefetch')
+const themeUtil = require('./theme')
 const { appId, apiBase, version } = require('../config')
 
 const DEFAULT_THEME = {
@@ -605,6 +606,11 @@ function createDiyPage(pageKey) {
 
     onShow() {
       this.startVersionPolling()
+      const nextClass = themeUtil.resolve(themeUtil.readMode()) === 'dark' ? 'theme-dark' : 'theme-light'
+      if (this._pageData && this.data.diyThemeClass && this.data.diyThemeClass !== nextClass) {
+        this.applyPage(this._pageData)
+        return
+      }
       const hasContent =
         (this.data.components && this.data.components.length) ||
         (this.data.albums && this.data.albums.length)
@@ -758,15 +764,28 @@ function createDiyPage(pageKey) {
 
     applyPage(pageData) {
       const config = pageData && pageData.config ? pageData.config : {}
-      const theme = resolveTheme(config.theme)
+      const baseTheme = resolveTheme(config.theme)
+      const dark = themeUtil.resolve(themeUtil.readMode()) === 'dark'
+      const theme = dark
+        ? Object.assign({}, baseTheme, {
+            background: '#000000',
+            card: '#141414',
+            text: '#f5f5f7',
+            ink: '#f5f5f7',
+            muted: '#8e8e93',
+            line: 'rgba(255, 255, 255, 0.1)'
+          })
+        : baseTheme
       const source = Array.isArray(config.components) ? config.components : []
       const components = normalizeComponents(source, theme, 0)
       const title = config.title || (pageData && pageData.title) || (this.data.pageKey === 'home' ? '相册' : '页面')
       const hasSubscribeBlock = hasBlockType(components, 'subscribe')
       const isHome = this.data.pageKey === 'home'
       const singlePage = config.single_page === true
+      this._pageData = pageData
       this.setData({
         theme,
+        diyThemeClass: dark ? 'theme-dark' : 'theme-light',
         pageTitle: title,
         components: components.length
           ? components

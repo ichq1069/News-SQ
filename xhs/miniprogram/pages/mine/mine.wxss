@@ -775,16 +775,16 @@
 }
 
 .theme-dark {
-  --bg: #121212;
+  --bg: #000000;
   --surface: #1c1c1e;
 }
 
 .theme-dark .mine-page {
-  background: #121212;
+  background: #000000;
 }
 
 .theme-dark .hero {
-  background: linear-gradient(160deg, #1f2937 0%, #111827 100%);
+  background: linear-gradient(160deg, #141414 0%, #000000 100%);
 }
 
 .theme-dark .stats-card,
@@ -1275,11 +1275,11 @@
 
 /* 深色模式保留可用性 */
 .mine-page.theme-dark {
-  background: linear-gradient(180deg, #0d1424 0%, #101a2e 100%) !important;
+  background: #000000 !important;
 }
 
 .mine-page.theme-dark .hero {
-  background: linear-gradient(135deg, #16233c 0%, #1b1f3a 100%) !important;
+  background: linear-gradient(135deg, #141414 0%, #000000 100%) !important;
 }
 
 .mine-page.theme-dark .nickname-input,
@@ -1295,7 +1295,61 @@
 .mine-page.theme-dark .points-card,
 .mine-page.theme-dark .quick-grid,
 .mine-page.theme-dark .panel {
-  background: #17233a !important;
+  background: #141414 !important;
+}
+
+.mine-page.theme-dark .quick-title {
+  color: #d1d1d6 !important;
+}
+
+.mine-page.theme-dark .quick-cell.card-hover {
+  background: rgba(255, 255, 255, 0.05) !important;
+}
+
+.mine-page.theme-dark .quick-icon-wrap {
+  background: #1c1c1e !important;
+}
+
+.mine-page.theme-dark .quick-glyph {
+  color: #8ab4ff !important;
+}
+
+.mine-page.theme-dark .points-entry {
+  background: #1c1c1e !important;
+}
+
+.mine-page.theme-dark .points-entry-title {
+  color: #f5f5f7 !important;
+}
+
+.mine-page.theme-dark .points-entry-desc,
+.mine-page.theme-dark .stat-label,
+.mine-page.theme-dark .points-label,
+.mine-page.theme-dark .row-meta,
+.mine-page.theme-dark .notify-tip {
+  color: #8e8e93 !important;
+}
+
+.mine-page.theme-dark .stat-line,
+.mine-page.theme-dark .panel-split {
+  background: #2c2c2e !important;
+}
+
+.mine-page.theme-dark .points-btn {
+  color: #8ab4ff !important;
+  background: #1c1c1e !important;
+  border-color: #2c2c2e !important;
+}
+
+.mine-page.theme-dark .points-btn.is-done {
+  color: #6b7280 !important;
+  background: #141414 !important;
+  border-color: #2c2c2e !important;
+}
+
+.mine-page.theme-dark .points-checkin.is-done {
+  background: #1c1c1e !important;
+  color: #8ab4ff !important;
 }
 
 /* ---------- 失效图片通知 ---------- */
@@ -1408,13 +1462,13 @@
 }
 
 .theme-dark .bind-card {
-  background: rgba(30, 42, 66, 0.72);
+  background: #141414;
   border-color: rgba(140, 156, 255, 0.18);
   box-shadow: none;
 }
 
 .theme-dark .bind-card-hover {
-  background: rgba(38, 52, 80, 0.9);
+  background: #1c1c1e;
 }
 
 .bind-icon {
@@ -1491,7 +1545,7 @@
 }
 
 .theme-dark .bind-sheet {
-  background: #1c2335;
+  background: #141414;
 }
 
 .bind-sheet-head {
@@ -1543,7 +1597,7 @@
 }
 
 .theme-dark .bind-qr-wrap {
-  background: #263149;
+  background: #1c1c1e;
 }
 
 .bind-qr {

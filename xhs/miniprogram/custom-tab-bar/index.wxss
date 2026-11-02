@@ -67,7 +67,7 @@
 }
 
 .theme-dark .tab-pill {
-  background: rgba(28, 28, 30, 0.92);
+  background: rgba(18, 18, 18, 0.96);
   border-color: rgba(255, 255, 255, 0.08);
   box-shadow: 0 8rpx 40rpx rgba(0, 0, 0, 0.5);
 }
@@ -78,5 +78,5 @@
 
 .theme-dark .tab-item-active {
   color: #ffffff;
-  background: linear-gradient(135deg, rgba(109, 92, 246, 0.42) 0%, rgba(34, 211, 238, 0.28) 100%);
+  background: linear-gradient(135deg, #5b5bf0 0%, #3b82f6 100%);
 }

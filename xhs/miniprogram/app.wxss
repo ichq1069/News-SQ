@@ -90,6 +90,11 @@ image {
   border-bottom: 2rpx solid var(--line);
 }
 
+.theme-dark .diy-nav {
+  background: rgba(0, 0, 0, 0.92);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
 .diy-nav-bar {
   position: relative;
   display: flex;
@@ -857,7 +862,7 @@ button[disabled],
 }
 
 .theme-dark {
-  --bg: #121212;
+  --bg: #000000;
   --surface: #1c1c1e;
   --surface-2: #242426;
   --ink: #f5f5f7;
@@ -960,19 +965,19 @@ page {
 }
 
 .theme-dark {
-  --bg: #0b1220;
-  --surface: rgba(24, 34, 54, 0.62);
-  --surface-2: rgba(30, 42, 66, 0.5);
-  --ink: #eef3ff;
-  --ink-2: #c3cee6;
-  --muted: #8b9ab8;
+  --bg: #000000;
+  --surface: #141414;
+  --surface-2: #1c1c1e;
+  --ink: #f5f5f7;
+  --ink-2: #d1d1d6;
+  --muted: #8e8e93;
   --line: rgba(255, 255, 255, 0.09);
-  --card: rgba(24, 34, 54, 0.62);
-  --text: #eef3ff;
-  --text-2: #c3cee6;
-  --glow-a: rgba(109, 92, 246, 0.34);
-  --glow-b: rgba(34, 211, 238, 0.18);
-  --glow-c: rgba(255, 122, 162, 0.16);
+  --card: #141414;
+  --text: #f5f5f7;
+  --text-2: #d1d1d6;
+  --glow-a: rgba(109, 92, 246, 0.24);
+  --glow-b: rgba(34, 211, 238, 0.12);
+  --glow-c: rgba(255, 122, 162, 0.1);
   --shadow: 0 20rpx 48rpx -20rpx rgba(0, 0, 0, 0.7);
 }
 

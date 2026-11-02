@@ -293,7 +293,7 @@
 }
 
 .theme-dark .modal-card {
-  background: #12203a;
+  background: #111111;
 }
 
 .modal-title {
@@ -322,7 +322,7 @@
 }
 
 .theme-dark .modal-input {
-  background: #1b2c4a;
+  background: #1c1c1e;
   color: #eaf2ff;
 }
 
@@ -347,7 +347,7 @@
 }
 
 .theme-dark .stat-cell {
-  background: #16253f !important;
+  background: #141414 !important;
 }
 
 .stat-cell .stat-value {
@@ -397,7 +397,7 @@
 }
 
 .theme-dark .adjust-field {
-  background: #1b2c4a;
+  background: #1c1c1e;
 }
 
 .adjust-actions {
@@ -489,7 +489,7 @@
 }
 
 .theme-dark .modal-field {
-  background: rgba(30, 42, 66, 0.55);
+  background: rgba(28, 28, 30, 0.85);
   border-color: rgba(255, 255, 255, 0.08);
 }
 
@@ -707,7 +707,7 @@
 }
 
 .theme-dark .modal-field .page-input {
-  background: rgba(20, 32, 52, 0.7);
+  background: rgba(28, 28, 30, 0.9);
 }
 
 .field-hint {

@@ -30,13 +30,13 @@ function apply(mode) {
   const dark = resolved === 'dark'
   wx.setNavigationBarColor({
     frontColor: dark ? '#ffffff' : '#000000',
-    backgroundColor: dark ? '#121212' : '#F8F8F8'
+    backgroundColor: dark ? '#000000' : '#F8F8F8'
   })
   if (wx.setBackgroundColor) {
     wx.setBackgroundColor({
-      backgroundColor: dark ? '#121212' : '#F8F8F8',
-      backgroundColorTop: dark ? '#121212' : '#F8F8F8',
-      backgroundColorBottom: dark ? '#121212' : '#F8F8F8'
+      backgroundColor: dark ? '#000000' : '#F8F8F8',
+      backgroundColorTop: dark ? '#000000' : '#F8F8F8',
+      backgroundColorBottom: dark ? '#000000' : '#F8F8F8'
     })
   }
   const pages = getCurrentPages ? getCurrentPages() : []
