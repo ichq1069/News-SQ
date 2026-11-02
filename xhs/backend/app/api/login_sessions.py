@@ -224,17 +224,31 @@ def login_session(
     if session.sub_type not in {"pc", "creator"} or not session.qr_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported login session")
 
-    cookies, sync_creator = _load_temp_state(decrypt_text(session.encrypted_temp_cookies))
-    if session.sub_type == "pc":
-        if not session.code:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported login session")
-        result = pc_adapter.check_qrcode_status(session.qr_id, session.code, cookies)
-        account_sub_type = "pc"
-        user_info = pc_adapter.get_user_info(result["cookies"]) if result["status"] == "confirmed" else None
-    else:
-        result = creator_adapter.check_qrcode_status(session.qr_id, cookies)
-        account_sub_type = "creator"
-        user_info = creator_adapter.get_user_info(result["cookies"]) if result["status"] == "confirmed" else None
+    try:
+        cookies, sync_creator = _load_temp_state(decrypt_text(session.encrypted_temp_cookies))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="登录会话数据已失效，请重新生成二维码",
+        ) from exc
+    try:
+        if session.sub_type == "pc":
+            if not session.code:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported login session")
+            result = pc_adapter.check_qrcode_status(session.qr_id, session.code, cookies)
+            account_sub_type = "pc"
+            user_info = pc_adapter.get_user_info(result["cookies"]) if result["status"] == "confirmed" else None
+        else:
+            result = creator_adapter.check_qrcode_status(session.qr_id, cookies)
+            account_sub_type = "creator"
+            user_info = creator_adapter.get_user_info(result["cookies"]) if result["status"] == "confirmed" else None
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="小红书登录状态查询失败，请稍后重试或重新生成二维码",
+        ) from exc
     session.status = result["status"]
     session.encrypted_temp_cookies = encrypt_text(
         _dump_temp_state(result["cookies"], sync_creator=sync_creator)

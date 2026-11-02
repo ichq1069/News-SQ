@@ -74,8 +74,13 @@ export function QrLoginPanel({ accountType, onConfirmed }: QrLoginPanelProps) {
           setStatusText("账号绑定成功");
           onConfirmed(polled.account);
         }
-      } catch {
-        setError("轮询登录状态失败，正在等待下一次尝试。");
+      } catch (caught) {
+        const detail = axios.isAxiosError(caught) ? caught.response?.data?.detail : null;
+        setError(
+          typeof detail === "string" && detail
+            ? detail
+            : "轮询登录状态失败，正在等待下一次尝试。",
+        );
       }
     }, 2000);
 
