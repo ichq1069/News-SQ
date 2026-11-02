@@ -476,17 +476,12 @@ def _group_allowed(db: Session, binding: WechatAlbumBinding, session: dict[str, 
     user_id = int(session.get("uid") or 0)
     if not user_id:
         return False
-    return (
-        db.scalar(
-            select(WechatMiniUserGroupMember.id).where(
-                WechatMiniUserGroupMember.user_id == user_id,
-                WechatMiniUserGroupMember.group_id.in_(required),
-                (WechatMiniUserGroupMember.expires_at.is_(None))
-                | (WechatMiniUserGroupMember.expires_at > shanghai_now()),
-            )
-        )
-        is not None
-    )
+    from backend.app.services.wechat import mini_growth
+
+    current = mini_growth.active_group(db, user_id)
+    if current is None:
+        return False
+    return int(current[0].id) in required
 
 
 def _require_group(db: Session, binding: WechatAlbumBinding, session: dict[str, Any]) -> None:

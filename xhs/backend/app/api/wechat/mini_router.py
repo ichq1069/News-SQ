@@ -40,6 +40,10 @@ class NoncePayload(BaseModel):
     qid: int = Field(default=0, ge=0)
 
 
+class GroupSwitchPayload(BaseModel):
+    group_id: int = Field(ge=1)
+
+
 class UnlockPayload(BaseModel):
     binding_id: int = Field(ge=1)
     nonce: str = Field(min_length=8, max_length=128)
@@ -1186,6 +1190,23 @@ def admin_review(
 def status(token: str = Depends(_mini_token), db: Session = Depends(get_db)):
     session = _session(token, db)
     return mini_service.status(db, session)
+
+
+@router.post("/groups/switch")
+def switch_group(
+    payload: GroupSwitchPayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    session = _session(token, db)
+    user_id = int(session.get("uid") or 0)
+    if not user_id:
+        raise HTTPException(status_code=401, detail="登录已过期，请重新登录")
+    try:
+        return mini_growth.switch_user_group(db, user_id, payload.group_id)
+    except ValueError as exc:
+        db.rollback()
+        raise _fail(WechatError(-1, str(exc)))
 
 
 @router.get("/profile")

@@ -119,10 +119,22 @@ export function WechatBindingsPage() {
         setAccountId(first);
         void load(first);
       }
-      const mini = rows.find((item) => item.enabled && item.account_type === "mini");
-      if (mini) {
-        void fetchWechatMiniGroups(mini.id)
-          .then((data) => setGroupOptions(data.items.map((group) => ({ value: group.id, label: group.name }))))
+      const miniAccounts = rows.filter((item) => item.enabled && item.account_type === "mini");
+      if (miniAccounts.length) {
+        void Promise.all(
+          miniAccounts.map((account) =>
+            fetchWechatMiniGroups(account.id).catch(() => ({ items: [] }))
+          )
+        )
+          .then((results) => {
+            const options = results.flatMap((data) =>
+              (data.items || []).map((group) => ({
+                value: group.id,
+                label: group.name,
+              }))
+            );
+            setGroupOptions(options);
+          })
           .catch(() => setGroupOptions([]));
       }
     });

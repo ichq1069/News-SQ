@@ -42,7 +42,8 @@
           </view>
           <view class="group-meta">{{item.permanent ? '永久有效' : '有效期至 ' + item.expires_at}}</view>
         </view>
-        <view class="group-state {{item.permanent ? 'is-permanent' : ''}}">{{item.permanent ? '永久' : '限时'}}</view>
+        <view wx:if="{{item.active}}" class="group-state is-active">使用中</view>
+        <button wx:else class="group-switch" data-id="{{item.id}}" bindtap="switchGroup">切换</button>
       </view>
     </view>
     <view wx:else class="empty">还没有加入任何用户组</view>

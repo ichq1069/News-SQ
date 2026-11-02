@@ -2818,6 +2818,13 @@ export async function fetchWechatMiniGroupMembers(accountId: number, groupId: nu
   return response.data;
 }
 
+export async function backfillWechatMiniGroupMembers(accountId: number) {
+  const response = await http.post<{ added: number; group_id: number; active_fixed: number }>(
+    `/wechat/accounts/${accountId}/miniprogram/groups/backfill`
+  );
+  return response.data;
+}
+
 export async function addWechatMiniGroupMembers(
   accountId: number,
   groupId: number,

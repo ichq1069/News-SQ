@@ -205,6 +205,10 @@ function spendPoints(itemId, quantity) {
   return request('/points/spend', { method: 'POST', data: { item_id: itemId, quantity } })
 }
 
+function switchUserGroup(groupId) {
+  return request('/groups/switch', { method: 'POST', data: { group_id: groupId } })
+}
+
 function fetchTasks() {
   return request('/tasks')
 }
@@ -223,6 +227,7 @@ module.exports = {
   spendPoints,
   fetchTasks,
   reportTask,
+  switchUserGroup,
   uploadAlbumImage,
   uploadProfileAvatar,
   updateProfile,

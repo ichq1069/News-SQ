@@ -130,6 +130,49 @@ def normalize_duration(value: Any) -> str:
     return key if key in DURATION_LABELS else "permanent"
 
 
+def normalize_custom_tasks(raw: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    tasks: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw[:50]:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()[:32]
+        if not title:
+            continue
+        task_id = str(item.get("id") or "").strip()[:32]
+        if not task_id or task_id in seen:
+            task_id = "custom_" + secrets.token_hex(4)
+        if task_id in seen:
+            continue
+        try:
+            points = int(item.get("points") or 0)
+        except (TypeError, ValueError):
+            points = 0
+        group_ids: list[int] = []
+        for value in item.get("group_ids") or []:
+            try:
+                group_id = int(value)
+            except (TypeError, ValueError):
+                continue
+            if group_id > 0 and group_id not in group_ids:
+                group_ids.append(group_id)
+        seen.add(task_id)
+        tasks.append(
+            {
+                "id": task_id,
+                "title": title,
+                "desc": str(item.get("desc") or "").strip()[:64],
+                "icon": str(item.get("icon") or "🎯").strip()[:4] or "🎯",
+                "points": max(0, min(points, 1000)),
+                "group_ids": group_ids,
+                "enabled": bool(item.get("enabled", True)),
+            }
+        )
+    return tasks
+
+
 def duration_expires_at(duration: Any, base: Optional[Any] = None):
     key = normalize_duration(duration)
     if key == "permanent":
@@ -164,35 +207,72 @@ def active_memberships(db: Session, user_id: int) -> list[tuple[WechatMiniUserGr
     )
 
 
+def active_group(db: Session, user_id: int) -> Optional[tuple[WechatMiniUserGroup, WechatMiniUserGroupMember]]:
+    """用户组互斥：只返回当前生效的一个组，未切换时取最早加入的生效组。"""
+    memberships = active_memberships(db, user_id)
+    if not memberships:
+        return None
+    user = db.get(WechatMiniUser, user_id)
+    target = int(user.active_group_id) if user and user.active_group_id else 0
+    for group, member in memberships:
+        if group.id == target:
+            return group, member
+    return memberships[0]
+
+
 def user_privileges(db: Session, user_id: int) -> dict[str, Any]:
-    """合并用户所有生效用户组的特权：免广告取或、次数/倍率取最大、徽章取首个。"""
+    """合并用户当前生效用户组的特权；多个组互斥，只取当前选择的一个。"""
     merged = dict(PRIVILEGE_DEFAULTS)
     badges: list[str] = []
     groups: list[dict[str, Any]] = []
+    current = active_group(db, user_id)
+    user = db.get(WechatMiniUser, user_id)
+    active_id = current[0].id if current else 0
     for group, member in active_memberships(db, user_id):
         privileges = normalize_privileges(group.privileges)
-        merged["skip_ad"] = merged["skip_ad"] or privileges["skip_ad"]
-        merged["daily_extra"] = max(merged["daily_extra"], privileges["daily_extra"])
-        merged["point_multiplier"] = max(
-            merged["point_multiplier"], privileges["point_multiplier"]
-        )
-        if privileges["badge"] and privileges["badge"] not in badges:
-            badges.append(privileges["badge"])
         groups.append(
             {
                 "id": group.id,
                 "name": group.name,
                 "badge": privileges["badge"],
+                "active": group.id == active_id,
                 "expires_at": member.expires_at.strftime("%Y-%m-%d %H:%M")
                 if member.expires_at
                 else "",
                 "permanent": member.expires_at is None,
             }
         )
+    if current is not None:
+        group, _member = current
+        privileges = normalize_privileges(group.privileges)
+        merged["skip_ad"] = privileges["skip_ad"]
+        merged["daily_extra"] = privileges["daily_extra"]
+        merged["point_multiplier"] = privileges["point_multiplier"]
+        if privileges["badge"]:
+            badges.append(privileges["badge"])
     merged["badge"] = badges[0] if badges else ""
     merged["badges"] = badges
     merged["groups"] = groups
+    merged["active_group_id"] = active_id
     return merged
+
+
+def switch_user_group(db: Session, user_id: int, group_id: int) -> dict[str, Any]:
+    user = db.get(WechatMiniUser, user_id)
+    if user is None:
+        _fail("用户不存在")
+    row = db.scalar(
+        select(WechatMiniUserGroupMember).where(
+            WechatMiniUserGroupMember.user_id == user_id,
+            WechatMiniUserGroupMember.group_id == group_id,
+            active_member_clause(),
+        )
+    )
+    if row is None:
+        _fail("你不在该用户组中或已过期")
+    user.active_group_id = int(group_id)
+    db.commit()
+    return user_privileges(db, user_id)
 
 
 def privilege_unlock_limit(db: Session, user_id: int) -> int:
@@ -243,6 +323,7 @@ def get_config(db: Session, account_id: int = 0) -> dict[str, Any]:
     for name in STRING_GROWTH_CONFIG:
         value = saved.get(name, "")
         merged[name] = str(value or "").strip()
+    merged["custom_tasks"] = normalize_custom_tasks(saved.get("custom_tasks"))
     return merged
 
 
@@ -262,6 +343,8 @@ def update_config(db: Session, account_id: int, payload: dict[str, Any]) -> dict
     for name in STRING_GROWTH_CONFIG:
         if name in payload:
             current[name] = str(payload[name] or "").strip()[:64]
+    if "custom_tasks" in payload:
+        current["custom_tasks"] = normalize_custom_tasks(payload.get("custom_tasks"))
     row.config = current
     db.commit()
     return get_config(db, key)
@@ -378,6 +461,8 @@ def create_group(
     db.add(row)
     db.commit()
     db.refresh(row)
+    if is_default:
+        backfill_default_members(db, account_id)
     return _group_payload(row)
 
 
@@ -422,6 +507,9 @@ def update_group(
             ).update({WechatMiniUserGroup.is_default: False})
     db.commit()
     db.refresh(row)
+    if is_default:
+        backfill_default_members(db, account_id)
+    backfill_active_groups(db, account_id)
     count = db.scalar(
         select(func.count(WechatMiniUserGroupMember.id)).where(
             WechatMiniUserGroupMember.group_id == row.id,
@@ -460,7 +548,87 @@ def ensure_default_member(db: Session, account_id: int, user_id: int) -> None:
             expires_at=duration_expires_at(group.default_duration),
         )
     )
+    user = db.get(WechatMiniUser, user_id)
+    if user is not None and not user.active_group_id:
+        user.active_group_id = int(group.id)
     db.commit()
+
+
+def backfill_default_members(db: Session, account_id: int) -> dict[str, int]:
+    """把所有尚未加入任何用户组的小程序用户补入默认组，并补齐生效组。"""
+    group = db.scalar(
+        select(WechatMiniUserGroup)
+        .where(
+            WechatMiniUserGroup.account_id == account_id,
+            WechatMiniUserGroup.is_default.is_(True),
+        )
+        .order_by(WechatMiniUserGroup.id)
+    )
+    if group is None:
+        _fail("请先设置默认用户组")
+    now = shanghai_now()
+    expires_at = duration_expires_at(group.default_duration)
+    joined_ids = set(
+        db.scalars(
+            select(WechatMiniUserGroupMember.user_id)
+            .join(WechatMiniUserGroup, WechatMiniUserGroup.id == WechatMiniUserGroupMember.group_id)
+            .where(
+                WechatMiniUserGroup.account_id == account_id,
+                active_member_clause(now),
+            )
+        ).all()
+    )
+    user_ids = db.scalars(select(WechatMiniUser.id)).all()
+    added = 0
+    for user_id in user_ids:
+        if user_id in joined_ids:
+            continue
+        db.add(
+            WechatMiniUserGroupMember(
+                group_id=group.id, user_id=int(user_id), expires_at=expires_at
+            )
+        )
+        user = db.get(WechatMiniUser, user_id)
+        if user is not None and not user.active_group_id:
+            user.active_group_id = int(group.id)
+        added += 1
+    db.commit()
+    return {"added": added, "group_id": int(group.id)}
+
+
+def backfill_active_groups(db: Session, account_id: int) -> int:
+    """为已加入多个组的用户补齐生效组，避免互斥后无生效组。"""
+    fixed = 0
+    users = db.scalars(select(WechatMiniUser)).all()
+    for user in users:
+        if user.active_group_id:
+            continue
+        rows = db.execute(
+            select(WechatMiniUserGroup, WechatMiniUserGroupMember)
+            .join(
+                WechatMiniUserGroupMember,
+                WechatMiniUserGroupMember.group_id == WechatMiniUserGroup.id,
+            )
+            .where(
+                WechatMiniUserGroup.account_id == account_id,
+                WechatMiniUserGroupMember.user_id == user.id,
+                active_member_clause(),
+            )
+        ).all()
+        if not rows:
+            continue
+        best_group = max(
+            rows,
+            key=lambda item: (
+                normalize_privileges(item[0].privileges)["skip_ad"],
+                normalize_privileges(item[0].privileges)["daily_extra"],
+                normalize_privileges(item[0].privileges)["point_multiplier"],
+            ),
+        )[0]
+        user.active_group_id = int(best_group.id)
+        fixed += 1
+    db.commit()
+    return fixed
 
 
 def delete_group(db: Session, account_id: int, group_id: int) -> None:
@@ -532,6 +700,9 @@ def add_members(
                     group_id=group_id, user_id=user_id, expires_at=expires_at
                 )
             )
+            user = db.get(WechatMiniUser, user_id)
+            if user is not None and not user.active_group_id:
+                user.active_group_id = int(group_id)
             added += 1
         elif row.expires_at is not None and row.expires_at <= shanghai_now():
             row.expires_at = expires_at
@@ -564,6 +735,9 @@ def update_member_duration(
 
 def remove_member(db: Session, account_id: int, group_id: int, user_id: int) -> None:
     _group(db, account_id, group_id)
+    user = db.get(WechatMiniUser, user_id)
+    if user is not None and int(user.active_group_id or 0) == int(group_id):
+        user.active_group_id = None
     db.query(WechatMiniUserGroupMember).filter(
         WechatMiniUserGroupMember.group_id == group_id,
         WechatMiniUserGroupMember.user_id == user_id,
@@ -894,6 +1068,32 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
             "claimed": claimed,
             "done": done,
         })
+    active_group_id = int((active_group(db, user_id) or (None, None))[0].id) if active_group(db, user_id) else 0
+    for task in config.get("custom_tasks") or []:
+        if not task.get("enabled", True):
+            continue
+        group_ids = [int(value) for value in task.get("group_ids") or []]
+        if group_ids and active_group_id not in group_ids:
+            continue
+        row = progress_map.get(task["id"])
+        claimed = bool(row.claimed) if row else False
+        tasks.append(
+            {
+                "id": task["id"],
+                "kind": "manual",
+                "title": task["title"],
+                "desc": task.get("desc") or "",
+                "icon": task.get("icon") or "🎯",
+                "cta": "领取" if not claimed else "已领取",
+                "route": "",
+                "points": apply_point_multiplier(db, user_id, int(task.get("points") or 0)),
+                "progress": 1 if claimed else 0,
+                "limit": 1,
+                "percent": 100 if claimed else 0,
+                "claimed": claimed,
+                "done": claimed,
+            }
+        )
     db.commit()
     return {
         "balance": account.balance,
@@ -909,7 +1109,9 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
 
 def report_task(db: Session, user_id: int, task_id: str, payload: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     task = next((t for t in DAILY_TASKS if t["id"] == task_id), None)
-    if task is None or task["kind"] != "progress":
+    if task is None:
+        return _claim_custom_task(db, user_id, task_id)
+    if task["kind"] != "progress":
         _fail("该任务不支持上报")
     data = payload or {}
     user = db.get(WechatMiniUser, user_id)
@@ -954,6 +1156,44 @@ def report_task(db: Session, user_id: int, task_id: str, payload: Optional[dict[
                     reason=(TASK_REASON_PREFIX.get(task_id, task["title"]) + f" +{points}")[:64],
                 )
             )
+    db.commit()
+    return list_tasks(db, user_id)
+
+
+def _claim_custom_task(db: Session, user_id: int, task_id: str) -> dict[str, Any]:
+    user = db.get(WechatMiniUser, user_id)
+    config = get_config(db, user.account_id if user else 0)
+    task = next(
+        (item for item in (config.get("custom_tasks") or []) if item.get("id") == task_id),
+        None,
+    )
+    if task is None or not task.get("enabled", True):
+        _fail("任务不存在或已下架")
+    group_ids = [int(value) for value in task.get("group_ids") or []]
+    current = active_group(db, user_id)
+    active_group_id = int(current[0].id) if current else 0
+    if group_ids and active_group_id not in group_ids:
+        _fail("当前用户组不可领取该任务")
+    today = shanghai_now().strftime("%Y-%m-%d")
+    row = _task_row(db, user_id, task_id, today)
+    if row.claimed:
+        db.commit()
+        return list_tasks(db, user_id)
+    row.progress = 1
+    row.claimed = True
+    points = apply_point_multiplier(db, user_id, int(task.get("points") or 0))
+    if points > 0:
+        account = _point_account(db, user_id)
+        account.balance += points
+        account.total_earned += points
+        db.add(
+            WechatMiniPointLog(
+                user_id=user_id,
+                delta=points,
+                balance_after=account.balance,
+                reason=(str(task.get("title") or "任务奖励") + f" +{points}")[:64],
+            )
+        )
     db.commit()
     return list_tasks(db, user_id)
 

@@ -71,6 +71,25 @@ Page({
       this.doCheckin()
       return
     }
+    if (task.kind === 'manual') {
+      if (this.data.busyId) return
+      this.setData({ busyId: task.id })
+      reportTask(task.id, {})
+        .then((data) => {
+          this.setData({
+            busyId: '',
+            balance: data.balance || this.data.balance,
+            totalEarned: data.total_earned || this.data.totalEarned,
+            tasks: data.tasks || this.data.tasks
+          })
+          wx.showToast({ title: '领取成功', icon: 'none' })
+        })
+        .catch((error) => {
+          this.setData({ busyId: '' })
+          wx.showToast({ title: (error && error.message) || '领取失败', icon: 'none' })
+        })
+      return
+    }
     if (task.id === 'share') {
       this.setData({ highlight: 'share' })
       wx.showShareMenu({ menus: ['shareAppMessage'] })

@@ -1,4 +1,4 @@
-const { request } = require('../../utils/api')
+const { request, switchUserGroup } = require('../../utils/api')
 const theme = require('../../utils/theme')
 
 Page({
@@ -78,6 +78,23 @@ Page({
       features
     })
     getApp().globalData.profile = Object.assign({}, getApp().globalData.profile || {}, profile)
+  },
+
+  switchGroup(event) {
+    const id = Number(event.currentTarget.dataset.id || 0)
+    if (!id || this._switching) return
+    this._switching = true
+    switchUserGroup(id)
+      .then(() => {
+        wx.showToast({ title: '已切换用户组', icon: 'success' })
+        this.load()
+      })
+      .catch((error) => {
+        wx.showToast({ title: (error && error.message) || '切换失败', icon: 'none' })
+      })
+      .then(() => {
+        this._switching = false
+      })
   },
 
   copyUid() {

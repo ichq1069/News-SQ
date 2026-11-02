@@ -460,17 +460,10 @@ def access_state(
     groups = set(page.access_groups or []) if page is not None else set()
     in_group = False
     if user_id and groups:
-        in_group = (
-            db.scalar(
-                select(WechatMiniUserGroupMember.id).where(
-                    WechatMiniUserGroupMember.user_id == user_id,
-                    WechatMiniUserGroupMember.group_id.in_(groups),
-                    (WechatMiniUserGroupMember.expires_at.is_(None))
-                    | (WechatMiniUserGroupMember.expires_at > shanghai_now()),
-                )
-            )
-            is not None
-        )
+        from backend.app.services.wechat import mini_growth
+
+        current = mini_growth.active_group(db, user_id)
+        in_group = bool(current and int(current[0].id) in groups)
     granted = bool(user_id) and (
         db.scalar(
             select(WechatMiniPageGrant.id).where(

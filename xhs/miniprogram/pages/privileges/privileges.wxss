@@ -151,8 +151,33 @@
   color: #b08b2e;
 }
 
-.group-state.is-permanent {
-  color: #3d9a6a;
+.group-state.is-active {
+  color: #6d7bf7;
+  background: rgba(109, 123, 247, 0.12);
+  padding: 4rpx 16rpx;
+  border-radius: 999rpx;
+}
+
+.group-switch {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0 22rpx;
+  height: 52rpx;
+  line-height: 52rpx;
+  min-height: 0;
+  font-size: 22rpx;
+  color: #6d7bf7;
+  background: rgba(109, 123, 247, 0.1);
+  border-radius: 999rpx;
+}
+
+.group-switch::after {
+  border: none;
+}
+
+.privilege-page.theme-dark .group-switch {
+  color: #b9b2ff;
+  background: rgba(122, 92, 255, 0.18);
 }
 
 .empty {

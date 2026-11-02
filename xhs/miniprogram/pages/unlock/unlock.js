@@ -136,9 +136,12 @@ Page({
         const adUnitId = units[0] || ''
         const privileges = (loginResult.profile && loginResult.profile.privileges) || {}
         if (privileges.skip_ad) {
-          return this.privilegeUnlock().then((done) => {
-            return done ? null : this.startAdFlow(adUnitId, units)
-          })
+          return this.privilegeUnlock()
+            .then(() => null)
+            .catch((error) => {
+              this.setProblem((error && error.message) || '免广告解锁失败，请稍后重试')
+              return null
+            })
         }
         return this.startAdFlow(adUnitId, units)
       })
@@ -177,9 +180,8 @@ Page({
     return request('/unlock/privilege', { method: 'POST', data: payload })
       .then((data) => {
         this.openAlbum(data, Boolean(data.already))
-        return true
+        return data
       })
-      .catch(() => false)
   },
 
   startAdFlow(adUnitId, units) {

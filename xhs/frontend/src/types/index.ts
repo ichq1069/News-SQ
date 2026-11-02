@@ -2228,10 +2228,21 @@ export type WechatMiniPointState = {
 };
 
 
+export type WechatMiniCustomTask = {
+  id?: string;
+  title: string;
+  desc?: string;
+  icon?: string;
+  points: number;
+  group_ids?: number[];
+  enabled?: boolean;
+};
+
 export type WechatMiniGrowthConfig = {
   checkin_points: number;
   streak_bonus: number;
   streak_bonus_max_days: number;
   upload_points: number;
   invite_points: number;
+  custom_tasks?: WechatMiniCustomTask[];
 };

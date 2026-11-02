@@ -149,6 +149,12 @@ def _ensure_optional_columns(bind) -> None:
             if "is_default" not in columns:
                 conn.execute(text("ALTER TABLE wechat_mini_user_groups ADD COLUMN is_default BOOLEAN NOT NULL DEFAULT 0"))
 
+    if "wechat_mini_users" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_mini_users")}
+        if "active_group_id" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_mini_users ADD COLUMN active_group_id INTEGER NULL"))
+
     if "wechat_mini_user_group_members" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_mini_user_group_members")}
         if "expires_at" not in columns:

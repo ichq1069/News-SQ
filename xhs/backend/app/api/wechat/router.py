@@ -136,6 +136,7 @@ class MiniGrowthConfigPayload(BaseModel):
     streak_bonus_max_days: int | None = None
     upload_points: int | None = None
     invite_points: int | None = None
+    custom_tasks: list[dict[str, Any]] | None = None
 
 
 class MiniPageAccessPayload(BaseModel):
@@ -1552,6 +1553,22 @@ def list_mini_groups(
 ) -> dict[str, Any]:
     _mini_account(db, user, account_id)
     return mini_growth.list_groups(db, account_id, keyword)
+
+
+@router.post("/accounts/{account_id}/miniprogram/groups/backfill")
+def backfill_mini_group_members(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        result = mini_growth.backfill_default_members(db, account_id)
+        result["active_fixed"] = mini_growth.backfill_active_groups(db, account_id)
+        return result
+    except ValueError as exc:
+        db.rollback()
+        raise _mini_page_fail(exc)
 
 
 @router.post("/accounts/{account_id}/miniprogram/groups")

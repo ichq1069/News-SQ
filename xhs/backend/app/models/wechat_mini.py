@@ -18,6 +18,7 @@ class WechatMiniUser(Base):
     mini_openid_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     unionid_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
     account_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    active_group_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     nickname: Mapped[str] = mapped_column(String(64), default="")
     avatar_url: Mapped[str] = mapped_column(String(512), default="")
     is_reviewer: Mapped[bool] = mapped_column(Boolean, default=False)

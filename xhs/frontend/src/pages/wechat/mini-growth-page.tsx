@@ -3,6 +3,7 @@ import {
   Button,
   Card,
   Descriptions,
+  Divider,
   Drawer,
   Input,
   InputNumber,
@@ -23,6 +24,7 @@ import { useEffect, useState } from "react";
 
 import {
   addWechatMiniGroupMembers,
+  backfillWechatMiniGroupMembers,
   updateWechatMiniGroupMember,
   adjustWechatMiniPoints,
   createWechatMiniGroup,
@@ -46,6 +48,7 @@ import {
 import { formatDateTime } from "../../lib/datetime";
 import type {
   WechatAccount,
+  WechatMiniCustomTask,
   WechatMiniGroup,
   WechatMiniGroupCode,
   WechatMiniCheckinRow,
@@ -132,6 +135,8 @@ export function WechatMiniGrowthPage() {
 
   const [growthRules, setGrowthRules] = useState<WechatMiniGrowthConfig | null>(null);
   const [rulesSaving, setRulesSaving] = useState(false);
+  const [taskModal, setTaskModal] = useState(false);
+  const [taskDraft, setTaskDraft] = useState<WechatMiniCustomTask>({ title: "", desc: "", points: 1, group_ids: [], enabled: true });
 
   useEffect(() => {
     void fetchWechatAccounts({ include_mini: true }).then(({ items }) => {
@@ -546,6 +551,20 @@ export function WechatMiniGrowthPage() {
                   <Button type="primary" icon={<PlusOutlined />} onClick={() => openGroupModal()}>
                     新建用户组
                   </Button>
+                  <Button
+                    onClick={async () => {
+                      if (!accountId) return;
+                      try {
+                        const result = await backfillWechatMiniGroupMembers(accountId);
+                        message.success(`已补入 ${result.added} 位用户，修正 ${result.active_fixed} 个生效组`);
+                        await loadGroups();
+                      } catch (error) {
+                        message.error(error instanceof Error ? error.message : "补入失败");
+                      }
+                    }}
+                  >
+                    补入未分组用户
+                  </Button>
                 </Space>
                 <Table<WechatMiniGroup>
                   rowKey="id"
@@ -795,11 +814,145 @@ export function WechatMiniGrowthPage() {
                     保存规则
                   </Button>
                 </Space>
+                <Divider />
+                <Space style={{ marginBottom: 12 }}>
+                  <Text strong>自定义任务</Text>
+                  <Button
+                    size="small"
+                    icon={<PlusOutlined />}
+                    onClick={() => {
+                      setTaskDraft({ title: "", desc: "", points: 1, group_ids: [], enabled: true });
+                      setTaskModal(true);
+                    }}
+                  >
+                    新增任务
+                  </Button>
+                  <Text type="secondary">任务仅在勾选的用户组内展示；不选表示所有用户可见</Text>
+                </Space>
+                <Table<WechatMiniCustomTask>
+                  rowKey={(row) => row.id || row.title}
+                  size="small"
+                  pagination={false}
+                  dataSource={growthRules?.custom_tasks || []}
+                  columns={[
+                    { title: "标题", dataIndex: "title" },
+                    { title: "描述", dataIndex: "desc" },
+                    { title: "积分", dataIndex: "points", width: 80 },
+                    {
+                      title: "限定用户组",
+                      width: 200,
+                      render: (_, row) =>
+                        (row.group_ids || [])
+                          .map((id) => groups.find((group) => group.id === id)?.name || `#${id}`)
+                          .join("、") || "全部",
+                    },
+                    {
+                      title: "状态",
+                      dataIndex: "enabled",
+                      width: 80,
+                      render: (value: boolean) => (value === false ? <Tag>停用</Tag> : <Tag color="green">启用</Tag>),
+                    },
+                    {
+                      title: "操作",
+                      width: 120,
+                      render: (_, row) => (
+                        <Space>
+                          <Button
+                            size="small"
+                            onClick={() => {
+                              setTaskDraft({ ...row, group_ids: [...(row.group_ids || [])] });
+                              setTaskModal(true);
+                            }}
+                          >
+                            编辑
+                          </Button>
+                          <Button
+                            size="small"
+                            danger
+                            onClick={() =>
+                              setGrowthRules((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      custom_tasks: (prev.custom_tasks || []).filter((item) => item.id !== row.id),
+                                    }
+                                  : prev
+                              )
+                            }
+                          >
+                            删除
+                          </Button>
+                        </Space>
+                      ),
+                    },
+                  ]}
+                />
               </Card>
             ),
           },
         ]}
       />
+
+      <Modal
+        title={taskDraft.id ? "编辑任务" : "新增任务"}
+        open={taskModal}
+        onCancel={() => setTaskModal(false)}
+        onOk={() => {
+          if (!taskDraft.title.trim()) {
+            message.warning("请填写任务标题");
+            return;
+          }
+          setGrowthRules((prev) => {
+            if (!prev) return prev;
+            const list = [...(prev.custom_tasks || [])];
+            const index = taskDraft.id ? list.findIndex((item) => item.id === taskDraft.id) : -1;
+            if (index >= 0) list[index] = { ...taskDraft };
+            else list.push({ ...taskDraft });
+            return { ...prev, custom_tasks: list };
+          });
+          setTaskModal(false);
+        }}
+        okText="确定"
+      >
+        <Space direction="vertical" size={12} style={{ width: "100%" }}>
+          <Input
+            placeholder="任务标题"
+            maxLength={32}
+            value={taskDraft.title}
+            onChange={(event) => setTaskDraft((prev) => ({ ...prev, title: event.target.value }))}
+          />
+          <Input
+            placeholder="任务描述（可选）"
+            maxLength={64}
+            value={taskDraft.desc}
+            onChange={(event) => setTaskDraft((prev) => ({ ...prev, desc: event.target.value }))}
+          />
+          <Space>
+            <Text>奖励积分</Text>
+            <InputNumber
+              min={0}
+              max={1000}
+              value={taskDraft.points}
+              onChange={(value) => setTaskDraft((prev) => ({ ...prev, points: Number(value || 0) }))}
+            />
+            <Text>启用</Text>
+            <Switch
+              checked={taskDraft.enabled !== false}
+              onChange={(checked) => setTaskDraft((prev) => ({ ...prev, enabled: checked }))}
+            />
+          </Space>
+          <Select
+            mode="multiple"
+            allowClear
+            style={{ width: "100%" }}
+            placeholder="限定用户组（不选表示全部用户）"
+            value={taskDraft.group_ids || []}
+            onChange={(value: number[]) => setTaskDraft((prev) => ({ ...prev, group_ids: value }))}
+            options={groups.map((group) => ({ value: group.id, label: group.name }))}
+          />
+          <Text type="secondary">保存任务后需要点击上方「保存规则」生效</Text>
+        </Space>
+      </Modal>
 
       <Modal
         title={groupEditing ? `编辑用户组 · ${groupEditing.name}` : "新建用户组"}
