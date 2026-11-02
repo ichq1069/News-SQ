@@ -1655,3 +1655,55 @@
 .bind-refresh::after {
   border: none;
 }
+
+.mine-page.theme-dark .notify-btn {
+  color: #8ab4ff !important;
+  background: #1c1c1e !important;
+  border-color: #2c2c2e !important;
+}
+
+.mine-page.theme-dark .notify-reset {
+  color: #8e8e93 !important;
+}
+
+.mine-page.theme-dark .notify-reset.is-disabled {
+  color: #4b5563 !important;
+}
+
+.mine-page.theme-dark .row-btn {
+  color: #f5f5f7 !important;
+  background: linear-gradient(180deg, #17171a 0%, #101013 100%) !important;
+  border-color: #26262a !important;
+}
+
+.mine-page.theme-dark .row-hover {
+  background: #1c1c1e !important;
+}
+
+.mine-page.theme-dark .row-icon {
+  background: linear-gradient(135deg, #232a3d 0%, #262238 100%) !important;
+}
+
+.mine-page.theme-dark .row-icon.tone-slate {
+  background: linear-gradient(135deg, #1e2330 0%, #232a3d 100%) !important;
+}
+
+.mine-page.theme-dark .row-glyph {
+  color: #8ab4ff !important;
+}
+
+.mine-page.theme-dark .row-icon.tone-slate .row-glyph {
+  color: #9aa8c8 !important;
+}
+
+.mine-page.theme-dark .row-name {
+  color: #f5f5f7 !important;
+}
+
+.mine-page.theme-dark .row-meta {
+  color: #8e8e93 !important;
+}
+
+.mine-page.theme-dark .row-chevron {
+  color: #6b7280 !important;
+}
