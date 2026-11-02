@@ -293,6 +293,12 @@ class QuickSaveRepository(
     suspend fun adminReview(albumId: String, imageId: String, action: String, reason: String = ""): StatusResponse =
         api.adminReview(albumId, imageId, mapOf("action" to action, "reason" to reason))
 
+    suspend fun adminDuplicateUploads(status: String = "pending", page: Int = 1): AdminDuplicatePage =
+        api.adminDuplicateUploads(status = status, page = page)
+
+    suspend fun adminDuplicateDecision(requestId: String, action: String): StatusResponse =
+        api.adminDuplicateDecision(requestId, mapOf("action" to action))
+
     suspend fun albumBindings(keyword: String = ""): List<AlbumBindingItem> =
         api.albumBindings(keyword).items
 

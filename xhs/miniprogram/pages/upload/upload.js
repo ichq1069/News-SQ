@@ -8,7 +8,8 @@ const STATUS_TEXT = {
   uploading: '上传中',
   review: '待审核',
   done: '已入库',
-  error: '上传失败'
+  error: '上传失败',
+  duplicate: '重复跳过'
 }
 
 function formatSize(bytes) {
@@ -40,6 +41,7 @@ Page({
     totalSizeText: '0KB',
     doneCount: 0,
     reviewCount: 0,
+    duplicateCount: 0,
     errorCount: 0,
     progress: 0,
     uploading: false,
@@ -289,7 +291,8 @@ Page({
     const done = list.filter((item) => item.status === 'done').length
     const review = list.filter((item) => item.status === 'review').length
     const error = list.filter((item) => item.status === 'error').length
-    const finished = done + review + error
+    const duplicate = list.filter((item) => item.status === 'duplicate').length
+    const finished = done + review + error + duplicate
     const total = list.length
     const bytes = list.reduce((sum, item) => sum + Number(item.size || 0), 0)
     this.setData({
@@ -297,6 +300,7 @@ Page({
       totalSizeText: bytes ? formatSize(bytes) : '0KB',
       doneCount: done,
       reviewCount: review,
+      duplicateCount: duplicate,
       errorCount: error,
       progress: total ? Math.round((finished * 100) / total) : 0
     })
@@ -391,6 +395,13 @@ Page({
     this.updateItem(id, { status: 'uploading', message: '' })
     uploadAlbumImage(this.data.bindingId, item.path, this.data.qq)
       .then((data) => {
+        if (data && data.duplicate) {
+          this.updateItem(id, {
+            status: 'duplicate',
+            message: data.message || '该图片已在相册中'
+          })
+          return
+        }
         const status = (data && data.status) || 'pending'
         const approved = status === 'approved'
         this.updateItem(id, {
@@ -412,15 +423,21 @@ Page({
   finishUpload() {
     const done = this.data.doneCount
     const review = this.data.reviewCount
+    const duplicate = this.data.duplicateCount
     const failed = this.data.errorCount
     this.setData({ uploading: false, allDone: true })
     this.refreshSummary()
-    if (!done && !review && failed) {
+    if (!done && !review && !duplicate && failed) {
       wx.showToast({ title: '上传失败，请重试', icon: 'none' })
       return
     }
+    const parts = []
+    if (done) parts.push(`${done} 张已入库`)
+    if (review) parts.push(`${review} 张待审核`)
+    if (duplicate) parts.push(`${duplicate} 张重复跳过`)
+    if (failed) parts.push(`${failed} 张失败`)
     wx.showToast({
-      title: failed ? `完成，${failed} 张失败` : '上传完成',
+      title: parts.length ? `完成，${parts.join('，')}` : '上传完成',
       icon: 'none'
     })
   },

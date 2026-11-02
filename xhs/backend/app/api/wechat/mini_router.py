@@ -1450,6 +1450,38 @@ def mark_album_image_broken(
         raise _fail(exc)
 
 
+@router.get("/admin/duplicate-uploads")
+def admin_duplicate_uploads(
+    status: str = Query(default="pending", pattern="^(pending|joined|ignored)$"),
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_duplicate_uploads(
+            db, session, status=status, page=page, limit=limit
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/admin/duplicate-uploads/{request_id}/decision")
+def admin_decide_duplicate(
+    request_id: str,
+    payload: dict[str, Any] = Body(default_factory=dict),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    action = str(payload.get("action") or "")
+    try:
+        return mini_service.admin_decide_duplicate(db, session, request_id, action=action)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
 @router.get("/admin/broken-images")
 def admin_broken_summary(
     token: str = Depends(_mini_token),

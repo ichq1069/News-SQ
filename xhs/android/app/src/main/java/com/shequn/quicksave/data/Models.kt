@@ -758,6 +758,24 @@ data class AdminReviewBatchResult(
     val action: String = "",
 )
 
+data class AdminDuplicateItem(
+    val id: String = "",
+    val name: String = "",
+    val thumb: String = "",
+    val url: String = "",
+    val md5: String = "",
+    val status: String = "",
+    @SerializedName("album") val albumName: String = "",
+    @SerializedName("album_id") val albumId: String = "",
+    @SerializedName("source_album") val sourceAlbum: String = "",
+    @SerializedName("created_at") val createdAt: String? = null,
+)
+
+data class AdminDuplicatePage(
+    val items: List<AdminDuplicateItem> = emptyList(),
+    val total: Int = 0,
+)
+
 data class AlbumBindingItem(
     val id: Long = 0,
     @SerializedName("album_id") val albumId: String = "",

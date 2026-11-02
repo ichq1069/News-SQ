@@ -42,19 +42,28 @@ Page({
     filterOpen: false,
     selection: {},
     selectedCount: 0,
-    batching: false
+    batching: false,
+    dupStatus: 'pending',
+    dupItems: [],
+    dupTotal: 0,
+    dupLoading: false,
+    dupError: '',
+    dupBusy: ''
   },
 
   onShow() {
     this.setData({ themeClass: theme.apply(theme.readMode()) === 'dark' ? 'theme-dark' : 'theme-light' })
     this.loadMine()
-    this.loadAdmin().then(() => this.loadStats())
+    this.loadAdmin()
+      .then(() => this.loadStats())
+      .then(() => this.loadDuplicates())
   },
 
   onPullDownRefresh() {
     const done = () => wx.stopPullDownRefresh()
     Promise.all([this.loadMine(), this.loadAdmin()])
       .then(() => this.loadStats())
+      .then(() => this.loadDuplicates())
       .then(done, done)
   },
 
@@ -171,6 +180,79 @@ Page({
           adminError: message
         })
       })
+  },
+
+  loadDuplicates() {
+    if (!this.data.admin) return Promise.resolve()
+    this.setData({ dupLoading: true, dupError: '' })
+    return request('/admin/duplicate-uploads', {
+      data: { status: this.data.dupStatus, limit: 20 }
+    })
+      .then((data) => {
+        const items = (data.items || []).map((item) => ({
+          id: String(item.id || ''),
+          name: item.name || item.filename || '重复素材',
+          album: item.album || item.target_album || '',
+          md5: item.md5 || '',
+          thumb: item.thumb || item.url || '',
+          url: item.url || item.thumb || '',
+          created_text: formatTime(item.createdAt || item.created_at || '')
+        }))
+        this.setData({
+          dupItems: items,
+          dupTotal: Number((data && data.total) || items.length),
+          dupLoading: false
+        })
+      })
+      .catch((error) => {
+        const message = (error && error.message) || '重复素材加载失败'
+        this.setData({ dupLoading: false, dupError: message, dupItems: [] })
+      })
+  },
+
+  switchDupStatus(event) {
+    const status = event.currentTarget.dataset.status
+    if (!status || status === this.data.dupStatus) return
+    this.setData({ dupStatus: status })
+    this.loadDuplicates()
+  },
+
+  previewDuplicate(event) {
+    const url = event.currentTarget.dataset.url
+    if (!url) return
+    const urls = this.data.dupItems.map((item) => item.url || item.thumb).filter(Boolean)
+    wx.previewImage({ current: url, urls: urls.length ? urls : [url] })
+  },
+
+  decideDuplicate(event) {
+    const id = event.currentTarget.dataset.id
+    const action = event.currentTarget.dataset.action
+    if (!id || !action || this.data.dupBusy) return
+    const label = action === 'join' ? '加入相册' : '忽略'
+    wx.showModal({
+      title: `重复素材 · ${label}`,
+      content: action === 'join' ? '确认将该素材加入目标相册？' : '确认忽略该重复素材？',
+      success: (res) => {
+        if (!res.confirm) return
+        this.setData({ dupBusy: id })
+        request(`/admin/duplicate-uploads/${id}/decision`, {
+          method: 'POST',
+          data: { action }
+        })
+          .then(() => {
+            wx.showToast({ title: `已${label}`, icon: 'none' })
+            this.setData({
+              dupItems: this.data.dupItems.filter((item) => item.id !== id),
+              dupTotal: Math.max(0, this.data.dupTotal - 1)
+            })
+            this.loadDuplicates()
+          })
+          .catch((error) => {
+            wx.showToast({ title: (error && error.message) || '操作失败', icon: 'none' })
+          })
+          .then(() => this.setData({ dupBusy: '' }))
+      }
+    })
   },
 
   switchAdminStatus(event) {

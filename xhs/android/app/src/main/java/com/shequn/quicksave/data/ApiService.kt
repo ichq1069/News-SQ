@@ -261,6 +261,19 @@ interface ApiService {
     @POST("api/stb-admin/reviews/batch")
     suspend fun adminReviewBatch(@Body body: AdminReviewBatchRequest): AdminReviewBatchResult
 
+    @GET("api/stb-admin/duplicate-uploads")
+    suspend fun adminDuplicateUploads(
+        @Query("status") status: String = "pending",
+        @Query("page") page: Int = 1,
+        @Query("limit") limit: Int = 20,
+    ): AdminDuplicatePage
+
+    @POST("api/stb-admin/duplicate-uploads/{requestId}/decision")
+    suspend fun adminDuplicateDecision(
+        @Path("requestId") requestId: String,
+        @Body body: Map<String, String>,
+    ): StatusResponse
+
     @GET("api/stb-admin/album-bindings")
     suspend fun albumBindings(@Query("keyword") keyword: String = ""): AlbumBindingList
 

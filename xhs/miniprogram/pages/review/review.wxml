@@ -130,4 +130,53 @@
       </view>
     </view>
   </view>
+
+  <view wx:if="{{admin}}" class="panel">
+    <view class="section-head">
+      <view class="section-title">重复素材</view>
+      <view class="section-actions">
+        <text class="head-count">{{dupTotal}} 条</text>
+        <button class="link-action" bindtap="loadDuplicates">刷新</button>
+      </view>
+    </view>
+
+    <view class="stat-row">
+      <view class="stat-chip {{dupStatus == 'pending' ? 'on' : ''}}" data-status="pending" bindtap="switchDupStatus">
+        <text class="stat-num">{{dupStatus == 'pending' ? dupTotal : '·'}}</text>
+        <text class="stat-label">待处理</text>
+      </view>
+      <view class="stat-chip {{dupStatus == 'joined' ? 'on' : ''}}" data-status="joined" bindtap="switchDupStatus">
+        <text class="stat-num">{{dupStatus == 'joined' ? dupTotal : '·'}}</text>
+        <text class="stat-label">已加入</text>
+      </view>
+      <view class="stat-chip {{dupStatus == 'ignored' ? 'on' : ''}}" data-status="ignored" bindtap="switchDupStatus">
+        <text class="stat-num">{{dupStatus == 'ignored' ? dupTotal : '·'}}</text>
+        <text class="stat-label">已忽略</text>
+      </view>
+    </view>
+
+    <view wx:if="{{dupError}}" class="panel-note error">{{dupError}}</view>
+    <view wx:if="{{dupLoading && !dupItems.length}}" class="panel-note">加载中</view>
+    <view wx:elif="{{!dupItems.length}}" class="panel-note">当前没有{{dupStatus === 'pending' ? '待处理' : '符合条件'}}的重复素材。</view>
+    <view wx:else class="admin-list">
+      <view wx:for="{{dupItems}}" wx:key="id" class="admin-item">
+        <image
+          class="admin-thumb"
+          src="{{item.thumb}}"
+          mode="aspectFill"
+          data-url="{{item.url || item.thumb}}"
+          bindtap="previewDuplicate"
+        />
+        <view class="admin-main">
+          <view class="upload-name">{{item.name}}</view>
+          <view class="upload-meta">{{item.album || '未指定相册'}} {{item.created_text}}</view>
+          <view wx:if="{{item.md5}}" class="upload-reason">MD5 · {{item.md5}}</view>
+          <view class="admin-actions">
+            <button class="link-action accent" disabled="{{dupBusy === item.id}}" data-id="{{item.id}}" data-action="join" bindtap="decideDuplicate">{{dupBusy === item.id ? '处理中' : '加入相册'}}</button>
+            <button class="link-action danger" disabled="{{dupBusy === item.id}}" data-id="{{item.id}}" data-action="ignore" bindtap="decideDuplicate">忽略</button>
+          </view>
+        </view>
+      </view>
+    </view>
+  </view>
 </view>

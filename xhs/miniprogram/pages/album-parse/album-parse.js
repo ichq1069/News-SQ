@@ -201,17 +201,21 @@ Page({
     this.setData({ storing: true })
     wx.showLoading({ title: `入库中 0/${tasks.length}`, mask: true })
     let uploaded = 0
+    let duplicate = 0
     let failed = 0
     let done = 0
     const reasons = []
     const finish = () => {
       wx.hideLoading()
       this.setData({ storing: false })
-      let content = `成功入库 ${uploaded} 项，失败 ${failed} 项`
+      const parts = [`成功入库 ${uploaded} 项`]
+      if (duplicate) parts.push(`重复跳过 ${duplicate} 项`)
+      parts.push(`失败 ${failed} 项`)
+      let content = parts.join('，')
       const detail = reasons.slice(0, 3).join('\n')
       if (failed && detail) content += `\n${detail}`
       wx.showModal({
-        title: uploaded ? '入库完成' : '入库失败',
+        title: uploaded || duplicate ? '入库完成' : '入库失败',
         content,
         showCancel: false,
         confirmText: '知道了'
@@ -231,6 +235,7 @@ Page({
       })
         .then((data) => {
           uploaded += Number((data && data.uploaded) || 0)
+          duplicate += Number((data && data.duplicates) || 0)
           failed += Number((data && data.failed) || 0)
           const errors = (data && data.errors) || []
           errors.forEach((item) => {

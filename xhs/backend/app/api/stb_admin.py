@@ -181,11 +181,38 @@ def duplicate_uploads(
     limit: int = Query(default=20, ge=1, le=100),
     _: User = Depends(get_current_admin),
 ):
-    return _call(
+    data = _call(
         "GET",
         "/api/admin/duplicate-uploads",
         params={"status": status, "page": page, "limit": limit},
     )
+    items: list[dict[str, Any]] = []
+    for row in (data.get("requests") or data.get("items") or []):
+        if not isinstance(row, dict):
+            continue
+        image = row.get("image") if isinstance(row.get("image"), dict) else {}
+        target = row.get("targetAlbum") if isinstance(row.get("targetAlbum"), dict) else {}
+        source = row.get("sourceAlbum") if isinstance(row.get("sourceAlbum"), dict) else {}
+        items.append(
+            {
+                "id": str(row.get("_id") or row.get("id") or ""),
+                "name": str(image.get("name") or row.get("name") or ""),
+                "thumb": str(image.get("thumb") or image.get("url") or row.get("thumb") or ""),
+                "url": str(image.get("url") or row.get("url") or ""),
+                "md5": str(image.get("md5") or row.get("md5") or ""),
+                "status": str(row.get("status") or ""),
+                "album": str(target.get("name") or row.get("album") or ""),
+                "album_id": str(target.get("_id") or row.get("targetAlbum") or ""),
+                "source_album": str(source.get("name") or row.get("source_album") or ""),
+                "created_at": str(row.get("createdAt") or row.get("created_at") or ""),
+            }
+        )
+    return {
+        "items": items,
+        "total": int(data.get("total") or len(items)),
+        "page": int(data.get("page") or page),
+        "status": status,
+    }
 
 
 @router.post("/duplicate-uploads/{request_id}/decision")

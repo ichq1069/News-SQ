@@ -2,6 +2,7 @@ package com.shequn.quicksave.ui.admin
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.shequn.quicksave.data.AdminDuplicateItem
 import com.shequn.quicksave.data.AdminInviteCodeItem
 import com.shequn.quicksave.data.AdminLogItem
 import com.shequn.quicksave.data.AdminReviewAlbumOption
@@ -77,6 +78,12 @@ data class AdminUiState(
     val imagesError: String? = null,
     val imageBusy: String = "",
     val imageMessage: String? = null,
+    val duplicateStatus: String = "pending",
+    val duplicateItems: List<AdminDuplicateItem> = emptyList(),
+    val duplicateTotal: Int = 0,
+    val duplicateLoading: Boolean = false,
+    val duplicateError: String? = null,
+    val duplicateBusy: String = "",
 )
 
 class AdminViewModel(
@@ -210,6 +217,57 @@ class AdminViewModel(
                 }
                 .onFailure { error ->
                     _state.update { it.copy(reviewBusy = "", reviewError = error.userMessage()) }
+                }
+        }
+    }
+
+    fun loadDuplicates() {
+        val current = _state.value
+        if (current.duplicateLoading) return
+        _state.update { it.copy(duplicateLoading = true, duplicateError = null) }
+        viewModelScope.launch {
+            runCatching { repository.adminDuplicateUploads(status = current.duplicateStatus) }
+                .onSuccess { data ->
+                    _state.update { state ->
+                        state.copy(
+                            duplicateItems = data.items,
+                            duplicateTotal = data.total,
+                            duplicateLoading = false,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(duplicateLoading = false, duplicateError = error.userMessage())
+                    }
+                }
+        }
+    }
+
+    fun setDuplicateStatus(status: String) {
+        if (status == _state.value.duplicateStatus) return
+        _state.update { it.copy(duplicateStatus = status) }
+        loadDuplicates()
+    }
+
+    fun decideDuplicate(item: AdminDuplicateItem, action: String) {
+        if (_state.value.duplicateBusy.isNotBlank()) return
+        _state.update { it.copy(duplicateBusy = item.id) }
+        viewModelScope.launch {
+            runCatching { repository.adminDuplicateDecision(item.id, action) }
+                .onSuccess {
+                    _state.update { state ->
+                        state.copy(
+                            duplicateBusy = "",
+                            duplicateItems = state.duplicateItems.filterNot { row -> row.id == item.id },
+                            duplicateTotal = (state.duplicateTotal - 1).coerceAtLeast(0),
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(duplicateBusy = "", duplicateError = error.userMessage())
+                    }
                 }
         }
     }

@@ -141,6 +141,10 @@
   background: rgba(255, 68, 79, 0.92);
 }
 
+.status-duplicate {
+  background: rgba(120, 96, 220, 0.92);
+}
+
 .status-uploading {
   background: rgba(0, 0, 0, 0.62);
 }

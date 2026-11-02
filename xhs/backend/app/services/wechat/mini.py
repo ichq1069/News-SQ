@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import secrets
@@ -905,6 +906,65 @@ def upload_album_image(
         raise WechatError(-1, "上传服务暂不可用，请稍后重试")
 
     uid = int(session.get("uid") or 0)
+    content_hash = hashlib.md5(content).hexdigest()
+    existing = db.scalars(
+        select(WechatMiniUpload)
+        .where(
+            WechatMiniUpload.binding_id == binding.id,
+            WechatMiniUpload.content_hash == content_hash,
+            WechatMiniUpload.status != "rejected",
+        )
+        .order_by(WechatMiniUpload.id.desc())
+        .limit(1)
+    ).first()
+    if existing is not None and existing.subject_hash == subject:
+        return {
+            "ok": True,
+            "duplicate": True,
+            "binding_id": binding.id,
+            "image_id": existing.image_id,
+            "status": existing.status,
+            "review": existing.status == "pending",
+            "url": existing.thumb,
+            "thumb": existing.thumb,
+            "r2_url": existing.thumb,
+            "message": "该图片已在相册中，已跳过重复上传",
+        }
+    if existing is not None:
+        record = WechatMiniUpload(
+            subject_hash=subject,
+            mini_user_id=uid,
+            binding_id=binding.id,
+            album_id=str(binding.album_id),
+            album_name=binding.album_name or "",
+            image_id=f"r2-{uuid4().hex}",
+            filename=raw_name or f"{default_name}{ext}",
+            thumb=existing.thumb,
+            status="pending",
+            reason="重复素材：与其他用户上传的图片相同",
+            content_hash=content_hash,
+        )
+        db.add(record)
+        db.commit()
+        logger.info(
+            "mini upload duplicate binding={} existing={} subject={}",
+            binding.id,
+            existing.image_id,
+            subject,
+        )
+        return {
+            "ok": True,
+            "duplicate": True,
+            "binding_id": binding.id,
+            "image_id": record.image_id,
+            "status": "pending",
+            "review": True,
+            "url": record.thumb,
+            "thumb": record.thumb,
+            "r2_url": record.thumb,
+            "message": "该图片与已有素材重复，已提交审核",
+        }
+
     image_id = f"r2-{uuid4().hex}"
     object_key = f"mini/upload/{binding.album_id or binding.id}/{image_id}{ext}"
     try:
@@ -922,11 +982,13 @@ def upload_album_image(
         filename=raw_name or f"{default_name}{ext}",
         thumb=r2_url,
         status="pending",
+        content_hash=content_hash,
     )
     db.add(record)
     db.commit()
     return {
         "ok": True,
+        "duplicate": False,
         "binding_id": binding.id,
         "image_id": image_id,
         "status": "pending",
@@ -3348,6 +3410,73 @@ def admin_album_broken_images(
     }
 
 
+def admin_duplicate_uploads(
+    db: Session,
+    session: dict[str, Any],
+    *,
+    status: str = "pending",
+    page: int = 1,
+    limit: int = 20,
+) -> dict[str, Any]:
+    """管理员查看内容重复的素材，决定加入相册或忽略。"""
+    from backend.app.api import stb_admin
+
+    admin_guard(db, session)
+    status = status if status in ("pending", "joined", "ignored") else "pending"
+    data = stb_admin.duplicate_uploads(
+        status=status,
+        page=max(1, int(page or 1)),
+        limit=min(100, max(1, int(limit or 20))),
+    )
+    raw_items = data.get("items") or data.get("requests") or []
+    items: list[dict[str, Any]] = []
+    for row in raw_items:
+        if not isinstance(row, dict):
+            continue
+        image = row.get("image") if isinstance(row.get("image"), dict) else {}
+        target = row.get("targetAlbum") if isinstance(row.get("targetAlbum"), dict) else {}
+        source = row.get("sourceAlbum") if isinstance(row.get("sourceAlbum"), dict) else {}
+        thumb = str(image.get("thumb") or image.get("url") or row.get("thumb") or "")
+        url = str(image.get("url") or row.get("url") or "")
+        items.append(
+            {
+                "id": str(row.get("id") or row.get("_id") or ""),
+                "name": str(image.get("name") or row.get("name") or ""),
+                "thumb": _absolute_asset(thumb),
+                "url": _absolute_asset(url),
+                "md5": str(image.get("md5") or ""),
+                "status": str(row.get("status") or ""),
+                "album": str(target.get("name") or row.get("album") or ""),
+                "album_id": str(target.get("_id") or row.get("album_id") or ""),
+                "source_album": str(source.get("name") or row.get("source_album") or ""),
+                "created_at": str(row.get("createdAt") or row.get("created_at") or ""),
+            }
+        )
+    return {
+        "items": items,
+        "total": int(data.get("total") or len(items)),
+        "page": int(data.get("page") or page),
+        "status": status,
+    }
+
+
+def admin_decide_duplicate(
+    db: Session, session: dict[str, Any], request_id: str, *, action: str
+) -> dict[str, Any]:
+    """对重复素材做出决策：加入相册或忽略。"""
+    from backend.app.api import stb_admin
+
+    admin_guard(db, session)
+    if action not in ("join", "ignore"):
+        raise WechatError(-1, "无效的决策动作")
+    rid = str(request_id or "").strip()
+    if not rid:
+        raise WechatError(-1, "缺少重复素材 ID")
+    result = stb_admin.decide_duplicate(rid, {"action": action})
+    logger.info("duplicate decision id={} action={} admin={}", rid, action, session.get("uid"))
+    return {"ok": True, "action": action, "result": result if isinstance(result, dict) else {}}
+
+
 def admin_broken_summary(db: Session, session: dict[str, Any]) -> dict[str, Any]:
     """我的页面通知中心：汇总各相册失效图片数量。"""
     from backend.app.services.wechat import sources as stb_sources
@@ -3657,6 +3786,7 @@ def admin_parse_store(
     if not entries:
         raise WechatError(-1, "请选择要入库的素材")
     uploaded: list[dict[str, Any]] = []
+    duplicates: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
     failed = 0
     for idx, entry in enumerate(entries):
@@ -3704,6 +3834,25 @@ def admin_parse_store(
                 reason,
             )
             continue
+        if isinstance(result, dict) and (
+            result.get("pendingDuplicate") or result.get("dedup") == "md5"
+        ):
+            duplicates.append(
+                {
+                    "type": entry["type"],
+                    "id": str(result.get("id") or ""),
+                    "reason": "相册中已存在相同素材",
+                }
+            )
+            logger.info(
+                "parse store duplicate binding={} album={} idx={} type={} id={}",
+                binding.id,
+                binding.album_id,
+                idx,
+                entry["type"],
+                result.get("id"),
+            )
+            continue
         uploaded.append(
             {
                 "type": entry["type"],
@@ -3711,13 +3860,14 @@ def admin_parse_store(
             }
         )
     logger.info(
-        "parse store finished binding={} album={} uploaded={} failed={}",
+        "parse store finished binding={} album={} uploaded={} duplicate={} failed={}",
         binding.id,
         binding.album_id,
         len(uploaded),
+        len(duplicates),
         failed,
     )
-    if not uploaded:
+    if not uploaded and not duplicates:
         reasons: list[str] = []
         for item in errors:
             text = str(item.get("reason") or "").strip()
@@ -3731,7 +3881,9 @@ def admin_parse_store(
         "album_id": binding.album_id,
         "album_name": binding.album_name,
         "uploaded": len(uploaded),
+        "duplicates": len(duplicates),
         "failed": failed,
         "items": uploaded,
+        "duplicate_items": duplicates,
         "errors": errors,
     }

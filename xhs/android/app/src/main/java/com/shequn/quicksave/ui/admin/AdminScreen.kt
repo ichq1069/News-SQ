@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shequn.quicksave.AppContainer
+import com.shequn.quicksave.data.AdminDuplicateItem
 import com.shequn.quicksave.data.AdminInviteCodeItem
 import com.shequn.quicksave.data.AdminLogItem
 import com.shequn.quicksave.data.AdminReviewItem
@@ -89,7 +90,10 @@ fun ManagementRoute(container: AppContainer) {
     LaunchedEffect(tab) {
         when (tab) {
             1 -> adminViewModel.loadOverview()
-            2 -> adminViewModel.loadReviews()
+            2 -> {
+                adminViewModel.loadReviews()
+                adminViewModel.loadDuplicates()
+            }
             3 -> adminViewModel.loadUsers()
             4 -> adminViewModel.loadCodes()
             5 -> adminViewModel.loadLogs()
@@ -120,7 +124,10 @@ fun ManagementRoute(container: AppContainer) {
                             when (tab) {
                                 0 -> statsViewModel.refresh()
                                 1 -> adminViewModel.loadOverview()
-                                2 -> adminViewModel.loadReviews()
+                                2 -> {
+                                    adminViewModel.loadReviews()
+                                    adminViewModel.loadDuplicates()
+                                }
                                 3 -> adminViewModel.loadUsers()
                                 4 -> adminViewModel.loadCodes()
                                 5 -> adminViewModel.loadLogs()
@@ -417,6 +424,104 @@ private fun ReviewPane(state: AdminUiState, viewModel: AdminViewModel) {
                 count = state.reviewItems.size,
                 total = state.reviewTotal,
             ) { viewModel.loadReviews(reset = false) }
+        }
+
+        item {
+            SectionCard("重复素材", "当前筛选下共 ${state.duplicateTotal} 条") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("pending" to "待处理", "joined" to "已加入", "ignored" to "已忽略").forEach { (value, label) ->
+                        ChoiceChip(label, state.duplicateStatus == value) {
+                            viewModel.setDuplicateStatus(value)
+                        }
+                    }
+                }
+                HintRow(state.duplicateError.orEmpty(), error = true)
+                when {
+                    state.duplicateLoading && state.duplicateItems.isEmpty() -> {
+                        Text("加载中", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                    }
+                    state.duplicateItems.isEmpty() -> {
+                        Text(
+                            text = if (state.duplicateStatus == "pending") "暂无待处理的重复素材" else "当前没有符合条件的记录",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted,
+                        )
+                    }
+                    else -> {
+                        state.duplicateItems.forEach { item ->
+                            DuplicateRow(
+                                item = item,
+                                pending = state.duplicateStatus == "pending",
+                                busy = state.duplicateBusy == item.id,
+                                onJoin = { viewModel.decideDuplicate(item, "join") },
+                                onIgnore = { viewModel.decideDuplicate(item, "ignore") },
+                            )
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = { viewModel.loadDuplicates() },
+                    enabled = !state.duplicateLoading,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("刷新重复素材") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DuplicateRow(
+    item: AdminDuplicateItem,
+    pending: Boolean,
+    busy: Boolean,
+    onJoin: () -> Unit,
+    onIgnore: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(PanelRaised)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = item.name.ifBlank { "重复素材" },
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = item.createdAt.orEmpty().replace("T", " ").take(16),
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted,
+            )
+        }
+        Text(
+            text = "目标相册 ${item.albumName.ifBlank { "未指定" }}" +
+                if (item.sourceAlbum.isNotBlank()) " · 来源 ${item.sourceAlbum}" else "",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (item.md5.isNotBlank()) {
+            Text(
+                text = "MD5 ${item.md5}",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (pending) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onJoin, enabled = !busy) { Text(if (busy) "处理中" else "加入相册") }
+                OutlinedButton(onClick = onIgnore, enabled = !busy) { Text("忽略") }
+            }
         }
     }
 }
