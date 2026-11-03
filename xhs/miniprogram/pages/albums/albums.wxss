@@ -43,7 +43,7 @@
 .album-name {
   font-size: 30rpx;
   font-weight: 600;
-  color: #141414;
+  color: var(--ink, #141414);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -52,7 +52,7 @@
 .album-meta {
   margin-top: 6rpx;
   font-size: 22rpx;
-  color: #9c9c9c;
+  color: var(--muted, #9c9c9c);
 }
 
 .album-action {
