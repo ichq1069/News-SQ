@@ -249,57 +249,10 @@ Page({
   },
 
   showRewardedAd() {
-    return new Promise((resolve, reject) => {
-      if (!rewarded.supported()) {
-        reject(new Error('当前微信版本不支持激励视频'))
-        return
-      }
-      const units = (this.data.adUnits.length ? this.data.adUnits : [this.data.adUnitId])
-        .map((item) => String(item || '').trim())
-        .filter(Boolean)
-      if (!units.length) {
-        reject(new Error('广告加载失败'))
-        return
-      }
-      let index = 0
-      const open = (unit) => {
-        // 同一广告位复用同一个实例，onError/onClose 只绑定一次
-        const entry = rewarded.bind(unit)
-        if (!entry) {
-          fail(new Error('广告加载失败'))
-          return
-        }
-        let settled = false
-        const finish = () => {
-          settled = true
-          rewarded.release(entry)
-        }
-        const fail = (error) => {
-          if (settled) return
-          finish()
-          if (index + 1 < units.length) {
-            index += 1
-            open(units[index])
-            return
-          }
-          reject(error || new Error('广告加载失败'))
-        }
-        entry.onError = () => fail(new Error('广告加载失败'))
-        entry.onClose = (result) => {
-          if (settled) return
-          finish()
-          resolve(!!(result && result.isEnded))
-        }
-        entry.ad
-          .load()
-          .then(() => entry.ad.show())
-          .catch(() => {
-            if (settled) return
-            entry.ad.load().then(() => entry.ad.show()).catch(() => fail(new Error('广告加载失败')))
-          })
-      }
-      open(units[0])
-    })
+    const units = (this.data.adUnits.length ? this.data.adUnits : [this.data.adUnitId])
+      .map((item) => String(item || '').trim())
+      .filter(Boolean)
+    return rewarded.show(units)
   },
 
   findTask(id) {

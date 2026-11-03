@@ -342,6 +342,19 @@ def point_state(
     return mini_growth.point_state(db, uid)
 
 
+@router.get("/points/calendar")
+def point_calendar(
+    month: str = "",
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        raise HTTPException(status_code=401, detail="请先登录")
+    return mini_growth.point_calendar(db, uid, month)
+
+
 @router.post("/invite/claim")
 def invite_claim(
     payload: InviteClaimPayload,

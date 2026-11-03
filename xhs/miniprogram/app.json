@@ -7,6 +7,7 @@
     "pages/point-logs/point-logs",
     "pages/point-shop/point-shop",
     "pages/tasks/tasks",
+    "pages/checkin/checkin",
     "pages/settings/settings",
     "pages/favorites/favorites",
     "pages/privileges/privileges",

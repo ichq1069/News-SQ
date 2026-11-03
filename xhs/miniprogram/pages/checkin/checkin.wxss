@@ -1,0 +1,357 @@
+.page {
+  min-height: 100vh;
+  padding: 24rpx 32rpx calc(48rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  background: var(--bg, #f6f7fb);
+  color: var(--ink, #1f2329);
+}
+
+.hero-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24rpx;
+  padding: 34rpx 32rpx;
+  border-radius: 30rpx;
+  background: linear-gradient(135deg, #8fa8f6, #6f7cf0);
+  color: #ffffff;
+  box-shadow: 0 16rpx 36rpx -20rpx rgba(111, 124, 240, 0.72);
+}
+
+.hero-main {
+  min-width: 0;
+}
+
+.hero-cap {
+  font-size: 24rpx;
+  opacity: 0.82;
+}
+
+.hero-value {
+  margin-top: 8rpx;
+  font-size: 62rpx;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.hero-sub {
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  opacity: 0.86;
+}
+
+.hero-side {
+  flex: 0 0 auto;
+  text-align: right;
+}
+
+.hero-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 10rpx 20rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  background: rgba(255, 255, 255, 0.2);
+  border: 1rpx solid rgba(255, 255, 255, 0.36);
+}
+
+.hero-chip.is-done {
+  background: rgba(255, 255, 255, 0.92);
+  color: #5b64d8;
+}
+
+.hero-card-count {
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  opacity: 0.86;
+}
+
+.calendar-card {
+  margin-top: 24rpx;
+  padding: 28rpx 24rpx 24rpx;
+  border-radius: 30rpx;
+  background: var(--surface, #ffffff);
+  box-shadow: 0 8rpx 28rpx rgba(20, 20, 20, 0.05);
+}
+
+.calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8rpx 20rpx;
+}
+
+.month-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--ink, #1f2329);
+}
+
+.month-btn {
+  width: 64rpx;
+  height: 64rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 20rpx;
+  font-size: 40rpx;
+  line-height: 1;
+  color: #6f7cf0;
+  background: rgba(111, 124, 240, 0.1);
+}
+
+.month-btn.is-disabled {
+  color: #c7ccd8;
+  background: rgba(120, 128, 150, 0.06);
+}
+
+.month-btn-hover {
+  background: rgba(111, 124, 240, 0.2);
+}
+
+.week-row {
+  display: flex;
+  padding: 0 0 8rpx;
+}
+
+.week-cell {
+  width: 14.2857%;
+  text-align: center;
+  font-size: 22rpx;
+  color: var(--muted, #9aa1b2);
+}
+
+.day-grid {
+  display: flex;
+  flex-wrap: wrap;
+  padding-top: 8rpx;
+}
+
+.day-cell {
+  position: relative;
+  width: 14.2857%;
+  height: 96rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.day-cell.is-blank {
+  visibility: hidden;
+}
+
+.day-num {
+  width: 58rpx;
+  height: 58rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 26rpx;
+  color: var(--ink, #2b2f3a);
+}
+
+.day-cell.is-today .day-num {
+  box-shadow: 0 0 0 2rpx #8b95f4 inset;
+  font-weight: 600;
+}
+
+.day-cell.is-checked .day-num {
+  background: linear-gradient(135deg, #9aa8fb, #6f7cf0);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.day-cell.is-makeup .day-num {
+  background: linear-gradient(135deg, #c6b4f5, #9a83e8);
+}
+
+.day-cell.can-makeup .day-num {
+  color: #6f7cf0;
+  border: 2rpx dashed #aab2f7;
+  box-sizing: border-box;
+}
+
+.day-cell.is-future .day-num {
+  color: #c7ccd8;
+}
+
+.day-mark,
+.day-sub {
+  position: absolute;
+  bottom: 2rpx;
+  font-size: 18rpx;
+  line-height: 1;
+}
+
+.day-mark {
+  color: #6f7cf0;
+}
+
+.day-cell.is-makeup .day-mark {
+  color: #8f74de;
+}
+
+.day-sub {
+  color: #8b95f4;
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 28rpx;
+  margin-top: 18rpx;
+  padding: 0 8rpx;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  font-size: 20rpx;
+  color: var(--muted, #8b93a7);
+}
+
+.legend-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+}
+
+.legend-dot.is-checked {
+  background: linear-gradient(135deg, #9aa8fb, #6f7cf0);
+}
+
+.legend-dot.is-makeup {
+  background: linear-gradient(135deg, #c6b4f5, #9a83e8);
+}
+
+.legend-dot.can-makeup {
+  border: 2rpx dashed #aab2f7;
+  box-sizing: border-box;
+}
+
+.calendar-tip {
+  margin-top: 16rpx;
+  padding: 18rpx 20rpx;
+  border-radius: 18rpx;
+  background: rgba(111, 124, 240, 0.08);
+  font-size: 21rpx;
+  line-height: 1.55;
+  color: #7b83a0;
+}
+
+.checkin-card {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  margin-top: 24rpx;
+  padding: 30rpx;
+  border-radius: 30rpx;
+  background: var(--surface, #ffffff);
+  box-shadow: 0 8rpx 28rpx rgba(20, 20, 20, 0.05);
+}
+
+.checkin-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.checkin-title {
+  font-size: 29rpx;
+  font-weight: 600;
+  color: var(--ink, #1f2329);
+}
+
+.checkin-desc {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  line-height: 1.5;
+  color: var(--muted, #8b93a7);
+}
+
+.checkin-action {
+  flex: 0 0 auto;
+  padding: 18rpx 30rpx;
+  border-radius: 999rpx;
+  font-size: 26rpx;
+  color: #ffffff;
+  background: linear-gradient(135deg, #9aa8fb, #6f7cf0);
+  box-shadow: 0 10rpx 24rpx -12rpx rgba(111, 124, 240, 0.8);
+}
+
+.checkin-action.is-done {
+  color: #7b83a0;
+  background: rgba(120, 128, 150, 0.1);
+  box-shadow: none;
+}
+
+.checkin-hover {
+  opacity: 0.88;
+}
+
+.quick-row {
+  display: flex;
+  gap: 20rpx;
+  margin-top: 24rpx;
+}
+
+.quick-item {
+  flex: 1;
+  padding: 26rpx;
+  border-radius: 24rpx;
+  background: var(--surface, #ffffff);
+  box-shadow: 0 8rpx 24rpx rgba(20, 20, 20, 0.04);
+}
+
+.quick-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--ink, #1f2329);
+}
+
+.quick-desc {
+  margin-top: 8rpx;
+  font-size: 21rpx;
+  color: var(--muted, #8b93a7);
+}
+
+.quick-hover {
+  background: var(--surface-2, #f4f5f9);
+}
+
+.theme-dark .calendar-card,
+.theme-dark .checkin-card,
+.theme-dark .quick-item {
+  background: #1e1f26;
+  box-shadow: none;
+}
+
+.theme-dark .hero-card {
+  background: linear-gradient(135deg, #3d478f, #5a63c8);
+  box-shadow: none;
+}
+
+.theme-dark .day-num {
+  color: #e8eaf3;
+}
+
+.theme-dark .day-cell.is-future .day-num {
+  color: #5c6072;
+}
+
+.theme-dark .month-btn {
+  background: rgba(140, 150, 255, 0.16);
+}
+
+.theme-dark .calendar-tip {
+  background: rgba(140, 150, 255, 0.1);
+  color: #aab1c9;
+}
+
+.theme-dark .checkin-action.is-done {
+  background: rgba(140, 150, 255, 0.12);
+  color: #aab1c9;
+}

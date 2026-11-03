@@ -45,9 +45,62 @@ function destroy(entry) {
   }
 }
 
+function show(units) {
+  return new Promise((resolve, reject) => {
+    const list = (units || []).map((item) => String(item || '').trim()).filter(Boolean)
+    if (!supported()) {
+      reject(new Error('当前微信版本不支持激励视频'))
+      return
+    }
+    if (!list.length) {
+      reject(new Error('广告加载失败'))
+      return
+    }
+    let index = 0
+    const open = (unit) => {
+      // 同一广告位复用同一个实例，onError/onClose 只绑定一次
+      const entry = bind(unit)
+      if (!entry) {
+        fail(new Error('广告加载失败'))
+        return
+      }
+      let settled = false
+      const finish = () => {
+        settled = true
+        release(entry)
+      }
+      const fail = (error) => {
+        if (settled) return
+        finish()
+        if (index + 1 < list.length) {
+          index += 1
+          open(list[index])
+          return
+        }
+        reject(error || new Error('广告加载失败'))
+      }
+      entry.onError = () => fail(new Error('广告加载失败'))
+      entry.onClose = (result) => {
+        if (settled) return
+        finish()
+        resolve(!!(result && result.isEnded))
+      }
+      entry.ad
+        .load()
+        .then(() => entry.ad.show())
+        .catch(() => {
+          if (settled) return
+          entry.ad.load().then(() => entry.ad.show()).catch(() => fail(new Error('广告加载失败')))
+        })
+    }
+    open(list[0])
+  })
+}
+
 module.exports = {
   supported,
   bind,
   release,
-  destroy
+  destroy,
+  show
 }

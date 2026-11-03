@@ -92,7 +92,6 @@ Page({
     pointTotal: 0,
     pointLogs: [],
     todayChecked: false,
-    checkinBusy: false,
     profileUid: '',
     themeMode: 'auto',
     themeLabel: '跟随系统',
@@ -670,26 +669,9 @@ Page({
       .then(() => this.setData({ resetBusy: false }))
   },
 
-  doCheckin() {
-    if (this.data.todayChecked || this.data.checkinBusy) return
-    this.setData({ checkinBusy: true })
-    request('/points/checkin', { method: 'POST' })
-      .then((points) => {
-        this.setData({
-          points: points.balance || 0,
-          pointStreak: points.streak || 0,
-          pointTotal: points.total_earned || 0,
-          todayChecked: Boolean(points.today_checked),
-          pointLogs: decoratePointLogs(points.logs),
-          checkinBusy: false
-        })
-        this.saveMineCache()
-        wx.showToast({ title: '签到成功 +' + (points.checkin_points || 1), icon: 'none' })
-      })
-      .catch((error) => {
-        this.setData({ checkinBusy: false })
-        wx.showToast({ title: (error && error.message) || '签到失败', icon: 'none' })
-      })
+  openCheckin() {
+    this._lastLoadAt = 0
+    wx.navigateTo({ url: '/pages/checkin/checkin' })
   },
 
   goAlbums() {

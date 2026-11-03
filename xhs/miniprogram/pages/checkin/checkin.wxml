@@ -1,0 +1,84 @@
+<view class="page {{themeClass}}">
+  <view wx:if="{{loading}}" class="loading-block">
+    <view class="loading-spinner"></view>
+    <view>加载中</view>
+  </view>
+
+  <view wx:elif="{{error}}" class="state-block">
+    <view class="state-icon">!</view>
+    <view class="state-title">签到日历加载失败</view>
+    <view class="state-desc">{{error}}</view>
+    <button class="btn-primary" bindtap="retry">重试</button>
+  </view>
+
+  <block wx:else>
+    <view class="hero-card">
+      <view class="hero-main">
+        <view class="hero-cap">我的积分</view>
+        <view class="hero-value">{{balance}}</view>
+        <view class="hero-sub">连续签到 {{streak}} 天 · 累计 {{totalEarned}}</view>
+      </view>
+      <view class="hero-side">
+        <view class="hero-chip {{todayChecked ? 'is-done' : ''}}">{{todayChecked ? '今日已签' : '今日未签'}}</view>
+        <view class="hero-card-count">补签卡 {{makeupCards}} 张</view>
+      </view>
+    </view>
+
+    <view class="calendar-card">
+      <view class="calendar-head">
+        <view class="month-btn" hover-class="month-btn-hover" hover-stay-time="60" bindtap="prevMonth">‹</view>
+        <view class="month-title">{{year}}年{{monthNumber}}月</view>
+        <view class="month-btn {{canNext ? '' : 'is-disabled'}}" hover-class="{{canNext ? 'month-btn-hover' : ''}}" hover-stay-time="60" bindtap="nextMonth">›</view>
+      </view>
+
+      <view class="week-row">
+        <view wx:for="{{weekLabels}}" wx:key="*this" class="week-cell">{{item}}</view>
+      </view>
+
+      <view class="day-grid">
+        <view
+          wx:for="{{cells}}"
+          wx:key="key"
+          class="day-cell {{item.blank ? 'is-blank' : ''}} {{item.checked ? 'is-checked' : ''}} {{item.makeup ? 'is-makeup' : ''}} {{item.isToday ? 'is-today' : ''}} {{item.canMakeup ? 'can-makeup' : ''}} {{item.isFuture ? 'is-future' : ''}}"
+          data-index="{{index}}"
+          bindtap="onDayTap"
+        >
+          <block wx:if="{{!item.blank}}">
+            <text class="day-num">{{item.day}}</text>
+            <text wx:if="{{item.checked}}" class="day-mark">{{item.makeup ? '补' : '✓'}}</text>
+            <text wx:elif="{{item.canMakeup}}" class="day-sub">可补</text>
+          </block>
+        </view>
+      </view>
+
+      <view class="legend">
+        <view class="legend-item"><view class="legend-dot is-checked"></view>已签到</view>
+        <view class="legend-item"><view class="legend-dot is-makeup"></view>补签</view>
+        <view class="legend-item"><view class="legend-dot can-makeup"></view>可补签</view>
+      </view>
+      <view class="calendar-tip">点选带“可补”的日期进行补签，点选已签到日期可查看当天积分。</view>
+    </view>
+
+    <view class="checkin-card">
+      <view class="checkin-main">
+        <view class="checkin-title">{{todayChecked ? '今天已经签到' : '今天还没签到'}}</view>
+        <view class="checkin-desc">{{todayChecked ? '连续签到 ' + streak + ' 天，明天记得再来' : '签到得 ' + checkinPoints + ' 积分，看激励视频可双倍'}}</view>
+      </view>
+      <view class="checkin-action {{todayChecked ? 'is-done' : ''}}" hover-class="checkin-hover" hover-stay-time="60" bindtap="doCheckin">
+        <text wx:if="{{todayChecked}}">已签到</text>
+        <text wx:else>立即签到 +{{checkinPoints}}</text>
+      </view>
+    </view>
+
+    <view class="quick-row">
+      <view class="quick-item" hover-class="quick-hover" hover-stay-time="60" bindtap="goPointShop">
+        <view class="quick-title">积分兑换</view>
+        <view class="quick-desc">换补签卡与解锁次数</view>
+      </view>
+      <view class="quick-item" hover-class="quick-hover" hover-stay-time="60" bindtap="goTasks">
+        <view class="quick-title">任务中心</view>
+        <view class="quick-desc">做任务赚更多积分</view>
+      </view>
+    </view>
+  </block>
+</view>

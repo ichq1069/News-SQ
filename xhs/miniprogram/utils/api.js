@@ -221,6 +221,11 @@ function fetchPointState() {
   return request('/points')
 }
 
+function fetchCheckinCalendar(month) {
+  const suffix = month ? '?month=' + encodeURIComponent(month) : ''
+  return request('/points/calendar' + suffix)
+}
+
 function makeupCheckin(date, source, adNonce) {
   return request('/points/checkin/makeup', {
     method: 'POST',
@@ -242,6 +247,7 @@ module.exports = {
   spendPoints,
   fetchTasks,
   fetchPointState,
+  fetchCheckinCalendar,
   makeupCheckin,
   reportTask,
   switchUserGroup,

@@ -413,3 +413,5 @@ Entries discovered by the Agent during task execution should follow this format:
 - 签到支持「普通签到」与「看激励视频双倍」二选一；补签接口 `POST /api/wechat/mini/points/checkin/makeup`（`date` + `source=card|ad`），补签卡库存字段 `wechat_mini_point_accounts.makeup_cards`，补签记录 `wechat_mini_checkins.makeup`，可补窗口由成长配置 `makeup_days` 控制（默认 7 天）
 - 积分兑换商品配置存成长配置 `spend_items`，后台仅允许改名称/说明/价格/上架，商品能力 id 固定在 `mini_growth.DEFAULT_SPEND_ITEMS`；补签卡的广告凭证按「用户+日期」签名，不能跨日期复用
 - 小程序补签日期用任务页日期胶囊直接选择，避免微信 `showActionSheet` 最多 6 项的限制；「我的-权益」通过 `/points` 展示补签卡、今日额外解锁与兑换流水
+- 签到日历接口 `GET /api/wechat/mini/points/calendar?month=YYYY-MM` 返回当月签到记录、补签窗口、签到积分与广告位；小程序页面 `pages/checkin/checkin`，从「我的」积分卡签到按钮进入，日历中可直接补签
+- 激励视频播放逻辑统一在 `utils/rewarded-ad.js::show(units)`，任务页与签到日历页复用；广告位列表为空或加载失败时按普通签到兜底

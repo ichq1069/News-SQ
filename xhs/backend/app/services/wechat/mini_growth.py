@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import calendar as _calendar
 import hashlib
 import hmac
 import json
 import secrets
 import time as _time
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any, Optional
 
 from sqlalchemy import func, select
@@ -1071,6 +1072,58 @@ def _makeup_dates(db: Session, user_id: int, days: int) -> list[dict[str, str]]:
             }
         )
     return items
+
+
+def point_calendar(db: Session, user_id: int, month: str = "") -> dict[str, Any]:
+    state = point_state(db, user_id)
+    user = db.get(WechatMiniUser, user_id)
+    config = get_config(db, user.account_id if user else 0)
+    today = shanghai_now().date()
+    selected = None
+    text = str(month or "").strip()
+    if len(text) == 7 and text[4] == "-":
+        try:
+            selected = date(int(text[:4]), int(text[5:]), 1)
+        except ValueError:
+            selected = None
+    if selected is None:
+        selected = today.replace(day=1)
+    if selected > today.replace(day=1):
+        selected = today.replace(day=1)
+    first_weekday = (_calendar.monthrange(selected.year, selected.month)[0] + 1) % 7
+    days_in_month = _calendar.monthrange(selected.year, selected.month)[1]
+    start = selected.isoformat()
+    end = selected.replace(day=days_in_month).isoformat()
+    rows = db.scalars(
+        select(WechatMiniCheckin)
+        .where(
+            WechatMiniCheckin.user_id == user_id,
+            WechatMiniCheckin.checkin_date >= start,
+            WechatMiniCheckin.checkin_date <= end,
+        )
+        .order_by(WechatMiniCheckin.checkin_date)
+    ).all()
+    makeup_days = int(config.get("makeup_days") or 7)
+    state.update(
+        {
+            "month": selected.strftime("%Y-%m"),
+            "year": selected.year,
+            "month_number": selected.month,
+            "today": today.isoformat(),
+            "first_weekday": first_weekday,
+            "days_in_month": days_in_month,
+            "checkins": [
+                {
+                    "date": row.checkin_date,
+                    "points": int(row.points or 0),
+                    "makeup": bool(row.makeup),
+                }
+                for row in rows
+            ],
+            "makeup_dates": _makeup_dates(db, user_id, makeup_days),
+        }
+    )
+    return state
 
 
 def point_state(db: Session, user_id: int) -> dict[str, Any]:
