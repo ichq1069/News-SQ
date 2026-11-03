@@ -31,6 +31,7 @@ Page({
     canNext: false,
     isCurrentMonth: true,
     monthAnim: '',
+    monthLoading: false,
     busy: '',
     sheetVisible: false,
     sheetClosing: false,
@@ -71,11 +72,13 @@ Page({
       })
       .then((data) => this.applyCalendar(data || {}))
       .catch((error) => {
+        this._pendingMonthAnim = ''
         if (silent) {
+          this.setData({ monthLoading: false })
           wx.showToast({ title: (error && error.message) || '加载失败', icon: 'none' })
           return
         }
-        this.setData({ loading: false, error: (error && error.message) || '签到日历加载失败' })
+        this.setData({ loading: false, monthLoading: false, error: (error && error.message) || '签到日历加载失败' })
       })
       .then(() => {
         this._loaded = true
@@ -140,7 +143,8 @@ Page({
       today: today,
       cells: cells,
       canNext: monthKey < todayMonth,
-      isCurrentMonth: monthKey === todayMonth
+      isCurrentMonth: monthKey === todayMonth,
+      monthLoading: false
     })
     const anim = this._pendingMonthAnim
     this._pendingMonthAnim = ''
@@ -161,7 +165,7 @@ Page({
   },
 
   turnMonth(delta) {
-    if (this.data.busy) return
+    if (this.data.busy || this.data.monthLoading) return
     if (delta > 0 && !this.data.canNext) {
       wx.showToast({ title: '已经是当前月份', icon: 'none' })
       return
@@ -177,8 +181,9 @@ Page({
       year += 1
     }
     this._pendingMonthAnim = delta > 0 ? 'is-next' : 'is-prev'
+    this.setData({ monthLoading: true })
     this.vibrate('light')
-    this.load(year + '-' + pad2(month))
+    this.load(year + '-' + pad2(month), true)
   },
 
   prevMonth() {
@@ -190,10 +195,11 @@ Page({
   },
 
   goToday() {
-    if (this.data.isCurrentMonth || this.data.busy) return
+    if (this.data.isCurrentMonth || this.data.busy || this.data.monthLoading) return
     this._pendingMonthAnim = 'is-next'
+    this.setData({ monthLoading: true })
     this.vibrate('light')
-    this.load('')
+    this.load('', true)
   },
 
   onCalendarTouchStart(event) {

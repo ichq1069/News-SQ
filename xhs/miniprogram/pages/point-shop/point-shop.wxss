@@ -76,8 +76,8 @@
 
 .shop-owned {
   font-size: 22rpx;
-  color: #6f7cf0;
-  background: rgba(111, 124, 240, 0.12);
+  color: #1878f3;
+  background: rgba(24, 120, 243, 0.12);
   border-radius: 999rpx;
   padding: 4rpx 14rpx;
 }

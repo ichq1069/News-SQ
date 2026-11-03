@@ -38,7 +38,7 @@
         <view wx:for="{{weekLabels}}" wx:key="*this" class="week-cell">{{item}}</view>
       </view>
 
-      <view class="day-grid {{monthAnim}}">
+      <view class="day-grid {{monthAnim}} {{monthLoading ? 'is-loading' : ''}}">
         <view
           wx:for="{{cells}}"
           wx:key="key"

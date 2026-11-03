@@ -25,7 +25,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #a9b4ff, #7d8cf5);
+  background: linear-gradient(135deg, #7db4f9, #4c93f7);
 }
 
 .avatar-img {
@@ -61,9 +61,9 @@
   padding: 6rpx 18rpx;
   border-radius: 999rpx;
   font-size: 22rpx;
-  color: #6d7bf7;
-  background: rgba(109, 123, 247, 0.12);
-  border: 2rpx solid rgba(109, 123, 247, 0.25);
+  color: #1878f3;
+  background: rgba(24, 120, 243, 0.12);
+  border: 2rpx solid rgba(24, 120, 243, 0.25);
 }
 
 .section {
@@ -111,7 +111,7 @@
   height: 12rpx;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: linear-gradient(135deg, #8f9bff, #6f7cf0);
+  background: linear-gradient(135deg, #5b9df9, #1878f3);
 }
 
 .feature-main,
@@ -141,8 +141,8 @@
   padding: 2rpx 12rpx;
   border-radius: 999rpx;
   font-size: 20rpx;
-  color: #6d7bf7;
-  background: rgba(109, 123, 247, 0.12);
+  color: #1878f3;
+  background: rgba(24, 120, 243, 0.12);
 }
 
 .group-state {
@@ -152,8 +152,8 @@
 }
 
 .group-state.is-active {
-  color: #6d7bf7;
-  background: rgba(109, 123, 247, 0.12);
+  color: #1878f3;
+  background: rgba(24, 120, 243, 0.12);
   padding: 4rpx 16rpx;
   border-radius: 999rpx;
 }
@@ -166,8 +166,8 @@
   line-height: 52rpx;
   min-height: 0;
   font-size: 22rpx;
-  color: #6d7bf7;
-  background: rgba(109, 123, 247, 0.1);
+  color: #1878f3;
+  background: rgba(24, 120, 243, 0.1);
   border-radius: 999rpx;
 }
 
@@ -176,8 +176,8 @@
 }
 
 .privilege-page.theme-dark .group-switch {
-  color: #b9b2ff;
-  background: rgba(122, 92, 255, 0.18);
+  color: #8ab4ff;
+  background: rgba(24, 120, 243, 0.18);
 }
 
 .empty {
@@ -206,14 +206,14 @@
   font-size: 28rpx;
   font-weight: 500;
   color: #ffffff;
-  background: linear-gradient(135deg, #7d8cf5, #6f7cf0);
-  box-shadow: 0 10rpx 24rpx rgba(109, 123, 247, 0.28);
+  background: linear-gradient(135deg, #4c93f7, #1878f3);
+  box-shadow: 0 10rpx 24rpx rgba(24, 120, 243, 0.28);
 }
 
 .action-btn.ghost {
-  color: #6d7bf7;
+  color: #1878f3;
   background: #ffffff;
-  border: 2rpx solid rgba(109, 123, 247, 0.3);
+  border: 2rpx solid rgba(24, 120, 243, 0.3);
   box-shadow: none;
 }
 
@@ -260,9 +260,9 @@
 }
 
 .privilege-page.theme-dark .action-btn.ghost {
-  color: #b9b2ff;
-  background: rgba(122, 92, 255, 0.14);
-  border-color: rgba(122, 92, 255, 0.35);
+  color: #8ab4ff;
+  background: rgba(24, 120, 243, 0.14);
+  border-color: rgba(24, 120, 243, 0.35);
 }
 
 

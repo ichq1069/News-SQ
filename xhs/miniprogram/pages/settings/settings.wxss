@@ -57,8 +57,8 @@
   align-items: center;
   justify-content: center;
   border-radius: 22rpx;
-  background: linear-gradient(135deg, #9aa8fb, #6f7cf0);
-  box-shadow: 0 8rpx 18rpx rgba(111, 124, 240, 0.18);
+  background: linear-gradient(135deg, #5b9df9, #1878f3);
+  box-shadow: 0 8rpx 18rpx rgba(24, 120, 243, 0.18);
   line-height: 1;
   color: #ffffff;
   font-size: 28rpx;
@@ -163,13 +163,13 @@
   z-index: 60;
   display: flex;
   align-items: flex-end;
-  background: rgba(15, 22, 38, 0.45);
+  background: rgba(12, 14, 26, 0.34);
 }
 
 .bind-sheet {
   width: 100%;
   padding: 28rpx 32rpx calc(24rpx + env(safe-area-inset-bottom));
-  border-radius: 28rpx 28rpx 0 0;
+  border-radius: 36rpx 36rpx 0 0;
   background: #ffffff;
   display: flex;
   flex-direction: column;
@@ -263,8 +263,8 @@
   padding: 8rpx 20rpx;
   border-radius: 999rpx;
   font-size: 22rpx;
-  color: #5d6ef0;
-  background: rgba(109, 123, 247, 0.1);
+  color: #1878f3;
+  background: rgba(24, 120, 243, 0.1);
 }
 
 .bind-bound-label {
@@ -281,7 +281,7 @@
   border-radius: 18rpx;
   font-size: 26rpx;
   color: #ffffff;
-  background: linear-gradient(135deg, #6d7bf7, #8b7cf6);
+  background: linear-gradient(135deg, #1878f3, #4c93f7);
 }
 
 .bind-refresh::after {
@@ -291,7 +291,7 @@
 
 .block-action {
   font-size: 26rpx;
-  color: #6f7cf0;
+  color: #1878f3;
 }
 
 .field {

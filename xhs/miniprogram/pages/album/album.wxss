@@ -1484,8 +1484,8 @@
   padding: 4rpx 18rpx;
   border-radius: 999rpx;
   font-size: 22rpx;
-  color: var(--accent, #2563eb);
-  background: rgba(37, 99, 235, 0.1);
+  color: var(--accent, #1878f3);
+  background: rgba(24, 120, 243, 0.1);
 }
 
 .note-mask {
@@ -1547,7 +1547,7 @@
 
 .note-dialog-btn.primary {
   color: #fff;
-  background: var(--accent, #2563eb);
+  background: var(--accent, #1878f3);
 }
 
 

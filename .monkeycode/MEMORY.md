@@ -415,3 +415,12 @@ Entries discovered by the Agent during task execution should follow this format:
 - 小程序补签日期用任务页日期胶囊直接选择，避免微信 `showActionSheet` 最多 6 项的限制；「我的-权益」通过 `/points` 展示补签卡、今日额外解锁与兑换流水
 - 签到日历接口 `GET /api/wechat/mini/points/calendar?month=YYYY-MM` 返回当月签到记录、补签窗口、签到积分与广告位；小程序页面 `pages/checkin/checkin`，从「我的」积分卡签到按钮进入，日历中可直接补签
 - 激励视频播放逻辑统一在 `utils/rewarded-ad.js::show(units)`，任务页与签到日历页复用；广告位列表为空或加载失败时按普通签到兜底
+
+[Project Knowledge Entry]
+- Date: 2026-11-03
+- Context: Discovered by Agent while 统一签到日历与用户页视觉、修正切月刷新
+- Category: Workflow & Collaboration
+- Instructions:
+  - 小程序 UI 口径：单一强调色 `#1878f3`；卡片圆角 24-32rpx、底部弹层 36rpx；遮罩 `rgba(12,14,26,0.34)`，毛玻璃只用于遮罩/弹层，内容卡用高不透明实色
+  - 日历切月用静默加载 `load(month, true)` + `monthLoading`，只淡出 `.day-grid`，避免整页 loading 闪烁
+  - 微信社区文章正文由 JS 渲染，抓正文用 JSON 接口 `https://developers.weixin.qq.com/community/ngi/doc/detail/<docId>`
