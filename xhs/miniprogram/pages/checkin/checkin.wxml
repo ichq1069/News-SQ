@@ -12,7 +12,7 @@
   </view>
 
   <block wx:else>
-    <view class="hero-card">
+    <view class="hero-card enter enter-1">
       <view class="hero-main">
         <view class="hero-cap">我的积分</view>
         <view class="hero-value">{{balance}}</view>
@@ -24,10 +24,13 @@
       </view>
     </view>
 
-    <view class="calendar-card">
+    <view class="calendar-card enter enter-2" bindtouchstart="onCalendarTouchStart" bindtouchend="onCalendarTouchEnd">
       <view class="calendar-head">
         <view class="month-btn" hover-class="month-btn-hover" hover-stay-time="60" bindtap="prevMonth">‹</view>
-        <view class="month-title">{{year}}年{{monthNumber}}月</view>
+        <view class="month-center">
+          <view class="month-title">{{year}}年{{monthNumber}}月</view>
+          <view wx:if="{{!isCurrentMonth}}" class="month-back" hover-class="month-back-hover" hover-stay-time="60" bindtap="goToday">回到本月</view>
+        </view>
         <view class="month-btn {{canNext ? '' : 'is-disabled'}}" hover-class="{{canNext ? 'month-btn-hover' : ''}}" hover-stay-time="60" bindtap="nextMonth">›</view>
       </view>
 
@@ -35,17 +38,20 @@
         <view wx:for="{{weekLabels}}" wx:key="*this" class="week-cell">{{item}}</view>
       </view>
 
-      <view class="day-grid">
+      <view class="day-grid {{monthAnim}}">
         <view
           wx:for="{{cells}}"
           wx:key="key"
           class="day-cell {{item.blank ? 'is-blank' : ''}} {{item.checked ? 'is-checked' : ''}} {{item.makeup ? 'is-makeup' : ''}} {{item.isToday ? 'is-today' : ''}} {{item.canMakeup ? 'can-makeup' : ''}} {{item.isFuture ? 'is-future' : ''}}"
           data-index="{{index}}"
+          hover-class="day-press"
+          hover-stay-time="40"
           bindtap="onDayTap"
         >
           <block wx:if="{{!item.blank}}">
             <text class="day-num">{{item.day}}</text>
             <text wx:if="{{item.checked}}" class="day-mark">{{item.makeup ? '补' : '✓'}}</text>
+            <text wx:elif="{{item.isToday}}" class="day-sub is-today-label">今天</text>
             <text wx:elif="{{item.canMakeup}}" class="day-sub">可补</text>
           </block>
         </view>
@@ -56,10 +62,10 @@
         <view class="legend-item"><view class="legend-dot is-makeup"></view>补签</view>
         <view class="legend-item"><view class="legend-dot can-makeup"></view>可补签</view>
       </view>
-      <view class="calendar-tip">点选带“可补”的日期进行补签，点选已签到日期可查看当天积分。</view>
+      <view class="calendar-tip">左右滑动切换月份；点选带“可补”的日期补签，点选已签到日期查看当天积分。</view>
     </view>
 
-    <view class="checkin-card">
+    <view class="checkin-card enter enter-3">
       <view class="checkin-main">
         <view class="checkin-title">{{todayChecked ? '今天已经签到' : '今天还没签到'}}</view>
         <view class="checkin-desc">{{todayChecked ? '连续签到 ' + streak + ' 天，明天记得再来' : '签到得 ' + checkinPoints + ' 积分，看激励视频可双倍'}}</view>
@@ -70,7 +76,7 @@
       </view>
     </view>
 
-    <view class="quick-row">
+    <view class="quick-row enter enter-4">
       <view class="quick-item" hover-class="quick-hover" hover-stay-time="60" bindtap="goPointShop">
         <view class="quick-title">积分兑换</view>
         <view class="quick-desc">换补签卡与解锁次数</view>
@@ -81,4 +87,32 @@
       </view>
     </view>
   </block>
+
+  <view wx:if="{{sheetVisible}}" class="sheet-mask {{sheetClosing ? 'is-closing' : ''}}" bindtap="closeSheet" catchtouchmove="noop"></view>
+  <view wx:if="{{sheetVisible}}" class="sheet {{sheetClosing ? 'is-closing' : ''}}" catchtouchmove="noop">
+    <view class="sheet-grabber"></view>
+    <view class="sheet-head">
+      <view class="sheet-title">{{sheetTitle}}</view>
+      <view class="sheet-desc">{{sheetDesc}}</view>
+    </view>
+    <view class="sheet-options">
+      <view
+        wx:for="{{sheetOptions}}"
+        wx:key="action"
+        class="sheet-option"
+        hover-class="sheet-option-hover"
+        hover-stay-time="60"
+        data-action="{{item.action}}"
+        bindtap="onSheetOption"
+      >
+        <view class="sheet-icon">{{item.icon}}</view>
+        <view class="sheet-option-main">
+          <view class="sheet-option-title">{{item.title}}</view>
+          <view class="sheet-option-desc">{{item.desc}}</view>
+        </view>
+        <view wx:if="{{item.badge}}" class="sheet-badge">{{item.badge}}</view>
+      </view>
+    </view>
+    <view class="sheet-cancel" hover-class="sheet-cancel-hover" hover-stay-time="60" bindtap="closeSheet">取消</view>
+  </view>
 </view>

@@ -96,11 +96,11 @@
         <view class="points-main">
           <view class="points-cap">我的积分</view>
           <view class="points-value">{{points}}</view>
-          <view class="points-label">{{pointStreak ? '连续签到 ' + pointStreak + ' 天' : '签到即得积分'}}</view>
+          <view class="points-label" bindtap="openCheckin">{{pointStreak ? '连续签到 ' + pointStreak + ' 天' : '签到即得积分'}} · 查看日历</view>
         </view>
         <view class="points-checkin {{todayChecked ? 'is-done' : ''}}" hover-class="points-checkin-hover" hover-stay-time="60" bindtap="openCheckin">
-          <text class="points-checkin-icon">{{todayChecked ? '✓' : '+'}}</text>
-          <text class="points-checkin-text">{{todayChecked ? '签到日历' : '签到'}}</text>
+          <text class="cuIcon-calendar points-checkin-icon"></text>
+          <text class="points-checkin-text">{{todayChecked ? '签到日历' : '去签到'}}</text>
         </view>
       </view>
       <view class="points-entries">

@@ -29,7 +29,16 @@ Page({
     cells: [],
     weekLabels: ['日', '一', '二', '三', '四', '五', '六'],
     canNext: false,
-    busy: ''
+    isCurrentMonth: true,
+    monthAnim: '',
+    busy: '',
+    sheetVisible: false,
+    sheetClosing: false,
+    sheetMode: '',
+    sheetTitle: '',
+    sheetDesc: '',
+    sheetOptions: [],
+    sheetTarget: null
   },
 
   onLoad() {
@@ -38,6 +47,11 @@ Page({
 
   onShow() {
     if (this._loaded) this.load(this.data.monthKey, true)
+  },
+
+  onUnload() {
+    if (this._sheetTimer) clearTimeout(this._sheetTimer)
+    this._sheetTimer = null
   },
 
   onPullDownRefresh() {
@@ -125,41 +139,159 @@ Page({
       monthKey: monthKey,
       today: today,
       cells: cells,
-      canNext: monthKey < todayMonth
+      canNext: monthKey < todayMonth,
+      isCurrentMonth: monthKey === todayMonth
     })
-  },
-
-  prevMonth() {
-    if (this.data.busy) return
-    let year = this.data.year
-    let month = this.data.monthNumber - 1
-    if (month < 1) {
-      month = 12
-      year -= 1
+    const anim = this._pendingMonthAnim
+    this._pendingMonthAnim = ''
+    if (anim) {
+      this.setData({ monthAnim: anim })
+      setTimeout(() => {
+        if (this.data.monthAnim === anim) this.setData({ monthAnim: '' })
+      }, 320)
     }
-    this.load(year + '-' + pad2(month))
   },
 
-  nextMonth() {
+  vibrate(type) {
+    try {
+      wx.vibrateShort({ type: type || 'light', fail: () => null })
+    } catch (error) {
+      /* noop */
+    }
+  },
+
+  turnMonth(delta) {
     if (this.data.busy) return
-    if (!this.data.canNext) {
+    if (delta > 0 && !this.data.canNext) {
       wx.showToast({ title: '已经是当前月份', icon: 'none' })
       return
     }
     let year = this.data.year
-    let month = this.data.monthNumber + 1
+    let month = this.data.monthNumber + delta
+    if (month < 1) {
+      month = 12
+      year -= 1
+    }
     if (month > 12) {
       month = 1
       year += 1
     }
+    this._pendingMonthAnim = delta > 0 ? 'is-next' : 'is-prev'
+    this.vibrate('light')
     this.load(year + '-' + pad2(month))
   },
 
+  prevMonth() {
+    this.turnMonth(-1)
+  },
+
+  nextMonth() {
+    this.turnMonth(1)
+  },
+
+  goToday() {
+    if (this.data.isCurrentMonth || this.data.busy) return
+    this._pendingMonthAnim = 'is-next'
+    this.vibrate('light')
+    this.load('')
+  },
+
+  onCalendarTouchStart(event) {
+    const touch = event.touches && event.touches[0]
+    if (!touch) return
+    this._calendarTouch = { x: touch.clientX, y: touch.clientY }
+  },
+
+  onCalendarTouchEnd(event) {
+    const start = this._calendarTouch
+    this._calendarTouch = null
+    const touch = event.changedTouches && event.changedTouches[0]
+    if (!start || !touch) return
+    const dx = touch.clientX - start.x
+    const dy = touch.clientY - start.y
+    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.5) return
+    this._ignoreTap = true
+    setTimeout(() => {
+      this._ignoreTap = false
+    }, 350)
+    this.turnMonth(dx < 0 ? 1 : -1)
+  },
+
+  openSheet(options) {
+    if (this._sheetTimer) clearTimeout(this._sheetTimer)
+    this._sheetTimer = null
+    this.vibrate('light')
+    this.setData(
+      Object.assign(
+        {
+          sheetVisible: true,
+          sheetClosing: false,
+          sheetMode: '',
+          sheetTitle: '',
+          sheetDesc: '',
+          sheetOptions: [],
+          sheetTarget: null
+        },
+        options
+      )
+    )
+  },
+
+  closeSheet() {
+    if (!this.data.sheetVisible || this.data.sheetClosing) return
+    this.setData({ sheetClosing: true })
+    if (this._sheetTimer) clearTimeout(this._sheetTimer)
+    this._sheetTimer = setTimeout(() => {
+      this.setData({
+        sheetVisible: false,
+        sheetClosing: false,
+        sheetTarget: null
+      })
+      this._sheetTimer = null
+    }, 180)
+  },
+
+  onSheetOption(event) {
+    if (this.data.sheetClosing) return
+    const action = String(event.currentTarget.dataset.action || '')
+    const mode = this.data.sheetMode
+    const target = this.data.sheetTarget
+    this.closeSheet()
+    setTimeout(() => {
+      if (mode === 'checkin') {
+        if (action === 'ad') {
+          this.checkinWithAd()
+          return
+        }
+        this.submitCheckin(false)
+        return
+      }
+      if (action === 'shop') {
+        this.goPointShop()
+        return
+      }
+      if (action === 'ad') {
+        this.makeupWithAd(target)
+        return
+      }
+      if (action === 'card' && target) {
+        this.submitMakeup(target.date, 'card', '')
+      }
+    }, 190)
+  },
+
+  noop() {},
+
   onDayTap(event) {
     if (this.data.busy) return
+    if (this._ignoreTap) {
+      this._ignoreTap = false
+      return
+    }
     const index = Number(event.currentTarget.dataset.index || 0)
     const cell = (this.data.cells || [])[index]
     if (!cell || cell.blank) return
+    this.vibrate('light')
     if (cell.checked) {
       wx.showToast({
         title: '已签到 +' + cell.points + (cell.makeup ? '（补签）' : ''),
@@ -190,15 +322,26 @@ Page({
       this.submitCheckin(false)
       return
     }
-    wx.showActionSheet({
-      itemList: ['普通签到 +' + base, '看视频签到 +' + base * 2 + ' 积分'],
-      success: (res) => {
-        if (res.tapIndex === 0) {
-          this.submitCheckin(false)
-          return
+    this.openSheet({
+      sheetMode: 'checkin',
+      sheetTitle: '选择签到方式',
+      sheetDesc: '每天可签到一次，看完视频可获得双倍积分',
+      sheetOptions: [
+        {
+          action: 'normal',
+          icon: '签',
+          title: '普通签到',
+          desc: '直接领取 ' + base + ' 积分',
+          badge: ''
+        },
+        {
+          action: 'ad',
+          icon: '播',
+          title: '看视频签到',
+          desc: '观看完整激励视频，领取 ' + base * 2 + ' 积分',
+          badge: '双倍'
         }
-        if (res.tapIndex === 1) this.checkinWithAd()
-      }
+      ]
     })
   },
 
@@ -234,6 +377,7 @@ Page({
       .then((result) => {
         this.setData({ busy: '' })
         const awarded = Number(result.checkin_awarded || result.checkin_points || 0)
+        this.vibrate('medium')
         wx.showToast({
           title: (result.doubled ? '双倍签到 +' : '签到成功 +') + awarded,
           icon: 'none'
@@ -251,27 +395,40 @@ Page({
     if (!target || this.data.busy) return
     const cards = Number(this.data.makeupCards || 0)
     const hasAd = this.data.adDouble && !!this.data.adUnitId
-    const choices = []
-    if (cards > 0) choices.push('使用补签卡（剩余 ' + cards + ' 张）')
-    if (hasAd) choices.push('看激励视频补签')
-    if (!choices.length) {
-      wx.showModal({
-        title: '暂无可用的补签方式',
-        content: '可到积分兑换购买补签卡，或等广告配置完成后观看视频补签。',
-        showCancel: false
+    const options = []
+    if (cards > 0) {
+      options.push({
+        action: 'card',
+        icon: '卡',
+        title: '使用补签卡',
+        desc: '立即补签 ' + target.label + '，不消耗积分',
+        badge: '剩余 ' + cards + ' 张'
       })
-      return
     }
-    wx.showActionSheet({
-      itemList: choices,
-      success: (res) => {
-        const useCard = choices[res.tapIndex].indexOf('补签卡') >= 0
-        if (useCard) {
-          this.submitMakeup(target.date, 'card', '')
-          return
-        }
-        this.makeupWithAd(target)
-      }
+    if (hasAd) {
+      options.push({
+        action: 'ad',
+        icon: '播',
+        title: '看激励视频补签',
+        desc: '观看完整视频，免费补签 ' + target.label,
+        badge: '免费'
+      })
+    }
+    if (!options.length) {
+      options.push({
+        action: 'shop',
+        icon: '兑',
+        title: '购买补签卡',
+        desc: '到积分兑换购买补签卡后再来补签',
+        badge: '去兑换'
+      })
+    }
+    this.openSheet({
+      sheetMode: 'makeup',
+      sheetTitle: '补签 ' + target.label,
+      sheetDesc: '补签后签到记录与连续签到会同步恢复',
+      sheetOptions: options,
+      sheetTarget: target
     })
   },
 
@@ -297,6 +454,7 @@ Page({
     makeupCheckin(date, source, adNonce)
       .then((result) => {
         this.setData({ busy: '' })
+        this.vibrate('medium')
         wx.showToast({
           title: '补签成功 +' + Number(result.makeup_awarded || 0),
           icon: 'none'
