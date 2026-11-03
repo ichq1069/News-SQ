@@ -656,16 +656,19 @@ def _check_access_mode(
     return link, qid, channel
 
 
-def _unlock_rules(binding: WechatAlbumBinding, *, has_channel: bool) -> list[str]:
+def _unlock_rules(
+    binding: WechatAlbumBinding, *, has_channel: bool, daily_limit: int = 0
+) -> list[str]:
     if binding.date_mode == "same_day_only":
         cutoff_rule = "仅可查看当天上传的内容"
     elif binding.date_mode == "before_issue_keep":
         cutoff_rule = "仅可查看解锁之前上传的内容"
     else:
         cutoff_rule = "仅可查看今天之前上传的内容"
-    rules = [cutoff_rule, "每日仅可解锁1次，解锁后当日可反复访问"]
+    limit = max(1, int(daily_limit or _daily_limit()))
+    rules = [cutoff_rule, f"每日可解锁 {limit} 次，解锁后当日可反复访问"]
     if has_channel:
-        rules.append("观看完整激励视频即可解锁全部相册内容")
+        rules.append("观看完整激励视频或使用已兑换的解锁次数")
     else:
         rules.append("当前暂无可用解锁渠道，请联系相册管理员")
     rules.append("次日访问需要重新解锁")
@@ -710,11 +713,37 @@ def create_nonce(
         )
     )
     db.commit()
+
+    from backend.app.services.wechat import mini_growth
+
+    uid = int(session.get("uid") or 0)
+    bonus = mini_growth.unlock_bonus_today(db, uid)
+    daily_limit = _daily_limit() + bonus
+    used = db.scalar(
+        select(func.count())
+        .select_from(WechatMiniUnlock)
+        .where(
+            WechatMiniUnlock.subject_hash == subject,
+            WechatMiniUnlock.day_key == link_service.day_key(now),
+        )
+    )
+    used = int(used or 0)
     return {
         "nonce": nonce,
         "expires_in": NONCE_TTL_SECONDS,
         "binding_id": binding.id,
-        "rules": _unlock_rules(binding, has_channel=bool(primary_ad_unit(db))),
+        "rules": _unlock_rules(
+            binding,
+            has_channel=bool(primary_ad_unit(db)),
+            daily_limit=daily_limit,
+        ),
+        "quota": {
+            "daily_limit": daily_limit,
+            "base_limit": _daily_limit(),
+            "bonus": bonus,
+            "used": used,
+            "remaining": max(0, daily_limit - used),
+        },
     }
 
 
@@ -1559,23 +1588,20 @@ def privileged_unlock(
         return {
             "already": True,
             "privilege": True,
+            "source": "existing",
             **access(
                 db, session, binding.id, link_token=link_token, qrcode_id=qrcode_id
             ),
         }
-    limit = mini_growth.privilege_unlock_limit(db, user_id)
-    if limit == 0:
-        raise WechatError(-1, "当前用户组暂无免广告解锁特权")
-    if limit > 0:
-        used = db.scalar(
-            select(func.count(WechatMiniUnlock.id)).where(
-                WechatMiniUnlock.subject_hash == subject,
-                WechatMiniUnlock.day_key == day,
-                WechatMiniUnlock.ad_unit_id == "privilege",
-            )
-        ) or 0
-        if int(used) >= limit:
-            raise WechatError(-1, f"今日免广告解锁次数已用完（{limit} 次）")
+    privileges = mini_growth.user_privileges(db, user_id)
+    skip_ad = bool(privileges.get("skip_ad"))
+    source = "privilege" if skip_ad else "bonus"
+    remaining = -1
+    if not skip_ad:
+        bonus = mini_growth.unlock_bonus_today(db, user_id)
+        if bonus <= 0:
+            raise WechatError(-1, "没有可用的解锁次数，请观看广告解锁")
+        remaining = bonus - 1
     db.add(
         WechatMiniUnlock(
             subject_hash=subject,
@@ -1583,19 +1609,31 @@ def privileged_unlock(
             mini_openid_hash=str(session.get("moh") or ""),
             binding_id=binding.id,
             day_key=day,
-            ad_unit_id="privilege",
+            ad_unit_id=source,
             qrcode_id=source_qrcode_id or None,
             channel=source_channel or "",
         )
     )
+    if source == "bonus" and not mini_growth.consume_unlock_bonus(db, user_id, 1):
+        db.rollback()
+        raise WechatError(-1, "解锁次数不足，请重新进入")
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
+        return {
+            "already": True,
+            "privilege": skip_ad,
+            "source": source,
+            **access(
+                db, session, binding.id, link_token=link_token, qrcode_id=qrcode_id
+            ),
+        }
     return {
         "already": False,
-        "privilege": True,
-        "remaining": max(0, limit - int(used) - 1),
+        "privilege": skip_ad,
+        "source": source,
+        "remaining": remaining,
         **access(
             db, session, binding.id, link_token=link_token, qrcode_id=qrcode_id
         ),

@@ -25,7 +25,14 @@
         </view>
       </view>
     </view>
-    <view wx:else class="empty">当前没有生效特权，加入用户组后自动生效</view>
+    <view wx:else class="empty">
+      <view>当前没有生效特权</view>
+      <view wx:if="{{betterGroup}}" class="empty-action">
+        <text class="empty-action-text">「{{betterGroup.name}}」已具备特权，切换后立即生效</text>
+        <button class="group-switch" data-id="{{betterGroup.id}}" bindtap="switchGroup">切换</button>
+      </view>
+      <view wx:else>加入用户组后自动生效</view>
+    </view>
   </view>
 
   <view class="section">
@@ -40,6 +47,13 @@
           <view class="feature-title">{{item.title}}</view>
           <view class="feature-desc">{{item.desc}}</view>
         </view>
+        <button
+          wx:if="{{item.action}}"
+          class="row-action"
+          hover-class="row-action-hover"
+          data-key="{{item.key}}"
+          bindtap="goEntitlement"
+        >{{item.action}}</button>
       </view>
     </view>
     <view wx:else class="empty">暂未兑换权益，积分可在积分兑换中购买补签卡或解锁次数</view>
@@ -75,7 +89,13 @@
   <view wx:if="{{error}}" class="error-text">{{error}}</view>
 
   <view class="actions">
-    <button class="action-btn" hover-class="action-hover" bindtap="goRedeem">使用兑换码</button>
-    <button class="action-btn ghost" hover-class="action-hover" bindtap="goPointShop">积分兑换</button>
+    <view class="actions-meta">
+      <text class="actions-label">积分余额</text>
+      <text class="actions-balance">{{balance}}</text>
+    </view>
+    <view class="actions-btns">
+      <button class="action-btn ghost" hover-class="action-hover" bindtap="goRedeem">兑换码</button>
+      <button class="action-btn" hover-class="action-hover" bindtap="goPointShop">积分兑换</button>
+    </view>
   </view>
 </view>

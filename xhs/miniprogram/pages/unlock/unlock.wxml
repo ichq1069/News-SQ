@@ -28,15 +28,26 @@
       <view class="loading-spinner"></view>
       <view>正在准备解锁渠道</view>
     </view>
-    <button
-      wx:elif="{{!noChannel && !noticeText}}"
-      class="btn-primary unlock-btn"
-      loading="{{unlocking}}"
-      disabled="{{unlocking}}"
-      bindtap="watchAd"
-    >
-      {{unlocking ? '解锁中' : '观看广告解锁'}}
-    </button>
+    <block wx:elif="{{!noticeText}}">
+      <button
+        wx:if="{{bonus > 0}}"
+        class="btn-primary unlock-btn"
+        loading="{{unlocking}}"
+        disabled="{{unlocking}}"
+        bindtap="bonusUnlock"
+      >
+        {{unlocking ? '解锁中' : '使用兑换次数解锁（剩 ' + bonus + ' 次）'}}
+      </button>
+      <button
+        wx:if="{{!noChannel}}"
+        class="unlock-btn unlock-btn-ghost"
+        loading="{{unlocking && bonus <= 0}}"
+        disabled="{{unlocking}}"
+        bindtap="watchAd"
+      >
+        {{bonus > 0 ? '观看广告解锁' : (unlocking ? '解锁中' : '观看广告解锁')}}
+      </button>
+    </block>
   </view>
 
   <view wx:if="{{noticeText}}" class="notice-bar {{noticeType === 'group' ? 'is-group' : ''}}">

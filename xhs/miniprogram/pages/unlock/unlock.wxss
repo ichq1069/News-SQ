@@ -203,6 +203,17 @@
   font-weight: 600;
 }
 
+.unlock-btn-ghost {
+  margin-top: 20rpx;
+  color: #1878f3;
+  background: rgba(24, 120, 243, 0.1);
+  border: 2rpx solid rgba(24, 120, 243, 0.28);
+}
+
+.unlock-btn-ghost::after {
+  border: none;
+}
+
 .notice-bar {
   position: fixed;
   left: 24rpx;

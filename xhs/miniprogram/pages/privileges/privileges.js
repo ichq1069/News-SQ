@@ -11,8 +11,11 @@ Page({
     avatarText: '微',
     uid: '',
     groups: [],
+    activeGroup: null,
     privileges: {},
     features: [],
+    balance: 0,
+    betterGroup: null,
     entitlements: [],
     redemptions: []
   },
@@ -56,6 +59,15 @@ Page({
     const groups = Array.isArray(profile.groups) ? profile.groups : []
     const privileges = profile.privileges || {}
     const nickname = profile.nickname || ''
+    const activeGroup = groups.find((group) => group.active) || null
+    const betterGroup =
+      groups.find(
+        (group) =>
+          !group.active &&
+          (group.skip_ad ||
+            Number(group.daily_extra || 0) > 0 ||
+            Number(group.point_multiplier || 1) > 1)
+      ) || null
     const features = []
     if (privileges.skip_ad) {
       features.push({ key: 'skip_ad', title: '免广告解锁', desc: '无需观看激励视频，且不限解锁次数' })
@@ -80,6 +92,8 @@ Page({
       avatarText: nickname ? nickname.slice(0, 1) : '微',
       uid: profile.uid || '',
       groups,
+      activeGroup,
+      betterGroup,
       privileges,
       features
     })
@@ -90,11 +104,21 @@ Page({
     const entitlements = []
     const cards = Number(state.makeup_cards || 0)
     if (cards > 0) {
-      entitlements.push({ key: 'makeup', title: '补签卡 ×' + cards, desc: '可在任务页补签最近漏签的日期' })
+      entitlements.push({
+        key: 'makeup',
+        title: '补签卡 ×' + cards,
+        desc: '可在签到页补签最近漏签的日期',
+        action: '去补签'
+      })
     }
     const extra = Number(state.extra_unlock_today || 0)
     if (extra > 0) {
-      entitlements.push({ key: 'unlock', title: '今日额外解锁 ×' + extra, desc: '今日解锁上限已增加，次日重置' })
+      entitlements.push({
+        key: 'unlock',
+        title: '今日解锁次数 ×' + extra,
+        desc: '相册解锁页可直接使用，无需观看广告，次日重置',
+        action: '去相册'
+      })
     }
     const redemptions = (state.logs || [])
       .filter((log) => String(log.reason || '').indexOf('兑换') >= 0)
@@ -105,11 +129,24 @@ Page({
         delta: log.delta,
         date: String(log.created_at || '').slice(0, 10)
       }))
-    this.setData({ entitlements, redemptions })
+    this.setData({
+      entitlements,
+      redemptions,
+      balance: Number(state.balance || 0)
+    })
   },
 
   goTasks() {
     wx.navigateTo({ url: '/pages/tasks/tasks' })
+  },
+
+  goEntitlement(event) {
+    const key = event.currentTarget.dataset.key
+    if (key === 'makeup') {
+      wx.navigateTo({ url: '/pages/checkin/checkin' })
+      return
+    }
+    wx.switchTab({ url: '/pages/index/index' })
   },
 
   switchGroup(event) {

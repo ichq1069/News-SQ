@@ -29,6 +29,8 @@ Page({
     clicked: false,
     error: '',
     noChannel: false,
+    bonus: 0,
+    quotaRemaining: 0,
     statusTitle: '相册内容需要解锁查看',
     statusHint: '',
     noticeText: '',
@@ -110,6 +112,8 @@ Page({
       error: '',
       clicked: false,
       noChannel: false,
+      bonus: 0,
+      quotaRemaining: 0,
       noticeText: '',
       noticeType: '',
       statusTitle: '相册内容需要解锁查看',
@@ -148,7 +152,9 @@ Page({
       .then((result) => {
         if (!result) return
         this.adFailed = {}
-        const noChannel = !result.adUnitId
+        const quota = (result.nonce && result.nonce.quota) || {}
+        const bonus = Number(quota.bonus || 0)
+        const noChannel = !result.adUnitId && bonus <= 0
         this.setData({
           adUnitId: result.adUnitId,
           adUnits: result.units || [],
@@ -156,6 +162,8 @@ Page({
           nonce: result.nonce ? result.nonce.nonce : '',
           loading: false,
           noChannel,
+          bonus,
+          quotaRemaining: Number(quota.remaining || 0),
           statusTitle: noChannel ? '当前暂无解锁渠道' : '相册内容需要解锁查看',
           statusHint: noChannel ? '暂无可用广告，请稍后重试' : '',
           validUntil: untilShanghaiMidnightLabel(),
@@ -321,6 +329,22 @@ Page({
     }).then(() => {
       this.setData({ clicked: true })
     })
+  },
+
+  bonusUnlock() {
+    if (this.data.unlocking) return
+    const payload = { binding_id: this.data.bindingId }
+    if (this._scene) payload.scene = this._scene
+    if (this._lt) payload.lt = this._lt
+    if (this._qid) payload.qid = this._qid
+    this.setData({ unlocking: true, error: '' })
+    request('/unlock/privilege', { method: 'POST', data: payload })
+      .then((data) => {
+        this.openAlbum(data, Boolean(data.already))
+      })
+      .catch((error) => {
+        this.setProblem((error && error.message) || '解锁失败')
+      })
   },
 
   watchAd() {

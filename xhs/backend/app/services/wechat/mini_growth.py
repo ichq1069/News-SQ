@@ -333,6 +333,9 @@ def user_privileges(db: Session, user_id: int) -> dict[str, Any]:
                 "name": group.name,
                 "badge": privileges["badge"],
                 "active": group.id == active_id,
+                "skip_ad": privileges["skip_ad"],
+                "daily_extra": privileges["daily_extra"],
+                "point_multiplier": privileges["point_multiplier"],
                 "expires_at": member.expires_at.strftime("%Y-%m-%d %H:%M")
                 if member.expires_at
                 else "",
@@ -385,6 +388,8 @@ def grant_trial_group(db: Session, user_id: int, group_id: int, days: int = 7) -
                 expires_at=expires_at,
             )
         )
+    elif row.expires_at is None:
+        expires_at = None
     else:
         row.expires_at = expires_at
     user.active_group_id = group.id
@@ -451,6 +456,23 @@ def grant_unlock_bonus(db: Session, user_id: int, count: int) -> int:
         row.count = int(row.count or 0) + amount
     db.flush()
     return int(row.count or 0)
+
+
+def consume_unlock_bonus(db: Session, user_id: int, count: int = 1) -> bool:
+    amount = max(1, int(count or 1))
+    row = db.scalar(
+        select(WechatMiniUnlockBonus).where(
+            WechatMiniUnlockBonus.user_id == user_id,
+            WechatMiniUnlockBonus.day_key == _today_key(),
+        )
+    )
+    if row is None or int(row.count or 0) < amount:
+        return False
+    row.count = int(row.count or 0) - amount
+    if row.count <= 0:
+        db.delete(row)
+    db.flush()
+    return True
 
 
 def point_multiplier(db: Session, user_id: int) -> float:
