@@ -1,0 +1,9 @@
+<view wx:if="{{ready}}" class="diy-ad">
+  <ad
+    unit-id="{{unitId}}"
+    ad-type="{{adType}}"
+    ad-theme="{{adTheme}}"
+    ad-intervals="{{adIntervals}}"
+    binderror="handleError"
+  ></ad>
+</view>

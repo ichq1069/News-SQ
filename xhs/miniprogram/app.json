@@ -74,5 +74,8 @@
       }
     ]
   },
+  "usingComponents": {
+    "diy-ad": "/components/diy-ad/index"
+  },
   "__usePrivacyCheck__": true
 }

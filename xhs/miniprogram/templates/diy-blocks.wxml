@@ -118,12 +118,12 @@
       </view>
 
       <view wx:elif="{{item.type == 'ad'}}" style="{{item.wrapStyle}}">
-        <ad
+        <diy-ad
           unit-id="{{item.unitId}}"
           ad-type="{{item.adType}}"
           ad-theme="{{item.adTheme}}"
           ad-intervals="{{item.adIntervals}}"
-        ></ad>
+        />
       </view>
 
       <view wx:elif="{{item.type == 'rich_text'}}" style="{{item.wrapStyle}}">
