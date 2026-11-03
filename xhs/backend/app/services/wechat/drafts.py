@@ -1013,15 +1013,41 @@ def _layout_big_multi_html(urls: list[str]) -> str:
     return "".join(parts)
 
 
+def _layout_square_grid(urls: list[str], columns: int = 3, max_rows: int = 3) -> str:
+    """把图片按 columns x max_rows 的方格排列，每格为 1:1 正方形。"""
+    cols = max(1, columns)
+    chunk_size = cols * max(1, max_rows)
+    parts: list[str] = []
+    for start in range(0, len(urls), chunk_size):
+        chunk = urls[start : start + chunk_size]
+        rows = [chunk[index : index + cols] for index in range(0, len(chunk), cols)]
+        body = "".join(
+            "<tr>"
+            + "".join(
+                f'<td style="padding:2px;width:{100 // cols}%;vertical-align:top;">'
+                f'<img src="{escape(url, quote=True)}" width="300" height="300" '
+                f'style="width:100%;height:auto;display:block;object-fit:cover;" /></td>'
+                for url in row
+            )
+            + "</tr>"
+            for row in rows
+        )
+        parts.append(
+            '<table style="width:100%;border-collapse:collapse;table-layout:fixed;">'
+            f"{body}</table>"
+        )
+    return "".join(parts)
+
+
 def _layout_single_multi_html(urls: list[str], columns: int = 3) -> str:
-    """单（多图）：首图完整展示，其余图片以三列宫格排列。"""
+    """单（多图）：首图完整展示，其余图片按 3x3 正方形宫格排列。"""
     clean = [str(url) for url in urls if str(url).strip()]
     if not clean:
         return ""
     parts = [f'<p style="text-align:center;margin:0;">{_layout_image_tag(clean[0])}</p>']
     rest = clean[1:]
     if rest:
-        parts.append(_layout_table_images(rest, columns))
+        parts.append(_layout_square_grid(rest, columns))
     return "".join(parts)
 
 

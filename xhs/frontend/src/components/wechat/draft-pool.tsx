@@ -47,7 +47,7 @@ const LAYOUT_OPTIONS = [
   { value: "big_multi", label: "大多图（首图可见其余隐藏）" },
   { value: "single", label: "单图（仅首图）" },
   { value: "newspic", label: "小多图（微信图集）" },
-  { value: "single_multi", label: "单（多图）（首图大图 + 其余3列宫格）" },
+  { value: "single_multi", label: "单（多图）（首图大图 + 其余3×3宫格）" },
 ];
 
 type SelectedItem = {

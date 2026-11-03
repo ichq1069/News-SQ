@@ -83,6 +83,32 @@ function tableImages(images: DraftImage[], columns: number): string {
   return `<table style="width:100%;border-collapse:collapse;table-layout:fixed;">${body}</table>`;
 }
 
+function squareGrid(images: DraftImage[], columns = 3, maxRows = 3): string {
+  const cols = Math.max(1, columns);
+  const chunkSize = cols * Math.max(1, maxRows);
+  const tables: string[] = [];
+  for (let start = 0; start < images.length; start += chunkSize) {
+    const chunk = images.slice(start, start + chunkSize);
+    const rows: DraftImage[][] = [];
+    for (let index = 0; index < chunk.length; index += cols) {
+      rows.push(chunk.slice(index, index + cols));
+    }
+    const body = rows
+      .map(
+        (row) =>
+          `<tr>${row
+            .map(
+              (image) =>
+                `<td style="padding:2px;width:${Math.floor(100 / cols)}%;vertical-align:top;"><img src="${escapeHtml(image.url)}" width="300" height="300" style="width:100%;height:auto;display:block;object-fit:cover;" /></td>`,
+            )
+            .join("")}</tr>`,
+      )
+      .join("");
+    tables.push(`<table style="width:100%;border-collapse:collapse;table-layout:fixed;">${body}</table>`);
+  }
+  return tables.join("");
+}
+
 export function blocksToHtml(blocks: DraftBlock[]): string {
   return blocks
     .map((block) => {
@@ -163,7 +189,7 @@ export function singleMultiHtml(images: DraftImage[], description = ""): string 
   parts.push(`<p style="text-align:center;margin:0;">${imageTag(valid[0])}</p>`);
   const rest = valid.slice(1);
   if (rest.length) {
-    parts.push(`<div style="margin-top:8px;">${tableImages(rest, 3)}</div>`);
+    parts.push(`<div style="margin-top:8px;">${squareGrid(rest, 3)}</div>`);
   }
   return parts.join("");
 }
