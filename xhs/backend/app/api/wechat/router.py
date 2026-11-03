@@ -741,13 +741,14 @@ def list_drafts(
     keyword: str = "",
     article_type: str = "",
     status: str = "",
+    account_id: Optional[int] = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     return draft_service.list_drafts(
-        db, current_user, keyword=keyword, article_type=article_type, status=status, page=page, page_size=page_size
+        db, current_user, keyword=keyword, article_type=article_type, status=status, account_id=account_id, page=page, page_size=page_size
     )
 
 
@@ -952,6 +953,278 @@ def create_auto_draft(
     }
 
 
+class BatchGenerateItem(BaseModel):
+    asset_id: Optional[int] = None
+    url: str = ""
+    filename: str = ""
+
+
+class BatchGeneratePayload(BaseModel):
+    account_id: int
+    layout: str = "grid"
+    columns: int = 3
+    title: str = ""
+    description: str = ""
+    items: list[BatchGenerateItem] = Field(default_factory=list)
+    submit: bool = False
+    source_note_ids: list[int] = Field(default_factory=list)
+
+
+def _run_batch_generate(draft_id: int, account_id: int, user_id: int, payload: dict[str, Any]) -> None:
+    from backend.app.core.database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        account = db.get(WechatAccount, account_id)
+        user = db.get(User, user_id)
+        placeholder = db.get(WechatDraft, draft_id)
+        if account is None or user is None or placeholder is None:
+            return
+
+        def progress(index: int, total: int) -> None:
+            placeholder.payload_json = {
+                "progress": {"done": index, "total": total, "step": "上传图片"}
+            }
+            db.commit()
+
+        try:
+            draft = draft_service.create_from_image_items(
+                db,
+                account,
+                user,
+                items=payload.get("items") or [],
+                layout=str(payload.get("layout") or "grid"),
+                columns=int(payload.get("columns") or 3),
+                title=str(payload.get("title") or ""),
+                description=str(payload.get("description") or ""),
+                strategy=payload.get("strategy") if isinstance(payload.get("strategy"), dict) else None,
+                submit=bool(payload.get("submit")),
+                progress=progress,
+                source_note_ids=payload.get("source_note_ids") or [],
+            )
+            placeholder.media_id = draft.media_id
+            placeholder.article_type = draft.article_type
+            placeholder.title = draft.title
+            placeholder.digest = draft.digest
+            placeholder.article_count = draft.article_count
+            placeholder.status = draft.status
+            placeholder.layout = draft.layout
+            placeholder.tracking_id = draft.tracking_id
+            placeholder.payload_json = draft.payload_json
+            placeholder.source_note_ids = draft.source_note_ids
+            placeholder.wx_error_code = draft.wx_error_code
+            placeholder.wx_error_message = draft.wx_error_message
+            _adopt_generated_draft(db, placeholder, draft)
+            db.commit()
+        except WechatError as exc:
+            db.rollback()
+            placeholder.status = "error"
+            placeholder.wx_error_code = exc.code
+            placeholder.wx_error_message = str(exc)
+            db.commit()
+        except Exception as exc:
+            db.rollback()
+            placeholder.status = "error"
+            placeholder.wx_error_code = -1
+            placeholder.wx_error_message = f"生成失败：{exc}"
+            db.commit()
+    finally:
+        db.close()
+
+
+@router.post("/drafts/batch-generate")
+def batch_generate_draft(
+    payload: BatchGeneratePayload,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, payload.account_id)
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="请至少选择一张图片")
+    config = draft_service.get_draft_config(db, account)
+    article_type = "newspic" if payload.layout == "newspic" else "single_multi" if payload.layout == "single_multi" else "news"
+    placeholder = WechatDraft(
+        account_id=account.id,
+        user_id=current_user.id,
+        article_type=article_type,
+        layout=payload.layout,
+        title="生成中...",
+        status="generating",
+        payload_json={"progress": {"done": 0, "total": len(payload.items), "step": "准备中"}},
+    )
+    db.add(placeholder)
+    db.commit()
+    db.refresh(placeholder)
+    task_payload = {
+        "layout": payload.layout,
+        "columns": payload.columns,
+        "title": payload.title,
+        "description": payload.description,
+        "items": [item.model_dump() for item in payload.items],
+        "submit": payload.submit,
+        "strategy": config.get("strategy") if isinstance(config.get("strategy"), dict) else None,
+        "source_note_ids": payload.source_note_ids,
+    }
+    background_tasks.add_task(
+        _run_batch_generate, placeholder.id, account.id, current_user.id, task_payload
+    )
+    return {
+        "id": placeholder.id,
+        "status": "generating",
+        "poll_url": f"/wechat/drafts/{placeholder.id}",
+    }
+
+
+class DraftConfigPayload(BaseModel):
+    strategy: Optional[dict[str, Any]] = None
+    default_author: str = ""
+    default_digest: str = ""
+
+
+@router.get("/drafts/config")
+def get_draft_config(
+    account_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, account_id)
+    return draft_service.get_draft_config(db, account)
+
+
+@router.put("/drafts/config")
+def update_draft_config(
+    payload: DraftConfigPayload,
+    account_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, account_id)
+    return draft_service.save_draft_config(
+        db,
+        account,
+        current_user,
+        strategy=payload.strategy,
+        default_author=payload.default_author,
+        default_digest=payload.default_digest,
+    )
+
+
+class DraftAdoptPayload(BaseModel):
+    is_adopted: bool = True
+
+
+@router.post("/drafts/sync-status")
+def sync_draft_status(
+    account_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, account_id)
+    try:
+        return draft_service.sync_draft_status(db, account)
+    except WechatError as exc:
+        db.rollback()
+        raise _fail(exc) from exc
+
+
+@router.get("/drafts/used-images")
+def list_used_images(
+    account_id: Optional[int] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(40, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return draft_service.list_used_images(
+        db, current_user, account_id=account_id, page=page, page_size=page_size
+    )
+
+
+@router.delete("/drafts/used-images/{row_id}")
+def delete_used_image(
+    row_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not draft_service.remove_used_image(db, current_user, row_id):
+        raise HTTPException(status_code=404, detail="记录不存在或无权限")
+    return {"ok": True}
+
+
+class DraftSchedulePayload(BaseModel):
+    enabled: bool = False
+    generate_time: str = "09:00"
+    layout: str = "big_multi"
+    columns: int = 3
+    min_images: int = 8
+    max_images: int = 9
+    source: str = "auto"
+    platform: str = ""
+    album_id: str = ""
+    title_template: str = ""
+    submit: bool = False
+
+
+@router.get("/drafts/schedule")
+def get_draft_schedule(
+    account_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, account_id)
+    return draft_service.schedule_to_dict(draft_service._schedule_row(db, account), account)
+
+
+@router.put("/drafts/schedule")
+def update_draft_schedule(
+    payload: DraftSchedulePayload,
+    account_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, account_id)
+    return draft_service.save_schedule(db, account, current_user, payload.model_dump())
+
+
+@router.post("/drafts/schedule/run")
+def run_draft_schedule(
+    account_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, account_id)
+    row = draft_service._schedule_row(db, account)
+    if row is None:
+        raise HTTPException(status_code=404, detail="尚未配置定时任务")
+    return draft_service.run_schedule(db, row, task_name="manual_draft")
+
+
+@router.get("/drafts/schedule/trigger")
+def trigger_draft_schedule(token: str = "", db: Session = Depends(get_db)):
+    from backend.app.models import WechatDraftSchedule
+
+    if not token:
+        raise HTTPException(status_code=400, detail="缺少 token")
+    row = db.scalar(select(WechatDraftSchedule).where(WechatDraftSchedule.token == token))
+    if row is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return draft_service.run_schedule(db, row, task_name="http_trigger")
+
+
+@router.get("/drafts/task-logs")
+def list_draft_task_logs(
+    account_id: Optional[int] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return draft_service.list_task_logs(
+        db, current_user, account_id=account_id, page=page, page_size=page_size
+    )
+
+
 @router.get("/drafts/{draft_id}")
 def get_draft(draft_id: int, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     draft = db.get(WechatDraft, draft_id)
@@ -980,6 +1253,20 @@ def update_draft(draft_id: int, payload: DraftPayload, current_user: User = Depe
         raise _fail(exc) from exc
     db.refresh(draft)
     return draft_service.draft_detail(db, draft)
+
+
+@router.post("/drafts/{draft_id}/adopt")
+def adopt_draft(
+    draft_id: int,
+    payload: DraftAdoptPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    draft = db.get(WechatDraft, draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="草稿不存在")
+    _account(db, current_user, draft.account_id)
+    return draft_service.draft_detail(db, draft_service.set_draft_adopted(db, draft, payload.is_adopted))
 
 
 @router.post("/drafts/{draft_id}/submit")
@@ -1104,6 +1391,7 @@ def list_platform_assets(
     media_type: str = "image",
     platform: str = "",
     keyword: str = "",
+    exclude_used: bool = False,
     page: int = Query(1, ge=1),
     page_size: int = Query(40, ge=1, le=100),
     current_user: User = Depends(get_current_user),
@@ -1117,6 +1405,7 @@ def list_platform_assets(
         keyword=keyword,
         page=page,
         page_size=page_size,
+        exclude_used=exclude_used,
     )
 
 
@@ -1124,6 +1413,7 @@ def list_platform_assets(
 def list_platform_images(
     platform: str = "",
     keyword: str = "",
+    exclude_used: bool = False,
     page: int = Query(1, ge=1),
     page_size: int = Query(40, ge=1, le=100),
     current_user: User = Depends(get_current_user),
@@ -1136,6 +1426,7 @@ def list_platform_images(
         keyword=keyword,
         page=page,
         page_size=page_size,
+        exclude_used=exclude_used,
     )
 
 

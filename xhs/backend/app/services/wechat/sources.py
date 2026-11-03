@@ -58,6 +58,7 @@ def list_platform_images(
     keyword: str = "",
     page: int = 1,
     page_size: int = 40,
+    exclude_used: bool = False,
 ) -> dict[str, Any]:
     return list_platform_media(
         db,
@@ -67,6 +68,7 @@ def list_platform_images(
         keyword=keyword,
         page=page,
         page_size=page_size,
+        exclude_used=exclude_used,
     )
 
 
@@ -79,6 +81,7 @@ def list_platform_media(
     keyword: str = "",
     page: int = 1,
     page_size: int = 40,
+    exclude_used: bool = False,
 ) -> dict[str, Any]:
     asset_type = "video" if media_type == "video" else "image"
     statement = (
@@ -98,6 +101,11 @@ def list_platform_media(
     if keyword.strip():
         pattern = f"%{keyword.strip()}%"
         statement = statement.where((Note.title.ilike(pattern)) | (Note.author_name.ilike(pattern)))
+    if exclude_used:
+        from backend.app.models import WechatDraftImage
+
+        used_ids = select(WechatDraftImage.asset_id).where(WechatDraftImage.asset_id.isnot(None))
+        statement = statement.where(NoteAsset.id.not_in(used_ids))
     total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
     rows = db.execute(
         statement.order_by(NoteAsset.id.desc()).offset((page - 1) * page_size).limit(page_size)

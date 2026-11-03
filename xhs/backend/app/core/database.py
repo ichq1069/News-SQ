@@ -181,6 +181,18 @@ def _ensure_optional_columns(bind) -> None:
             if "channel" not in columns:
                 conn.execute(text("ALTER TABLE wechat_mini_unlocks ADD COLUMN channel VARCHAR(64) NOT NULL DEFAULT ''"))
 
+    if "wechat_drafts" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_drafts")}
+        with bind.begin() as conn:
+            if "layout" not in columns:
+                conn.execute(text("ALTER TABLE wechat_drafts ADD COLUMN layout VARCHAR(16) NOT NULL DEFAULT ''"))
+            if "tracking_id" not in columns:
+                conn.execute(text("ALTER TABLE wechat_drafts ADD COLUMN tracking_id VARCHAR(32) NOT NULL DEFAULT ''"))
+            if "is_adopted" not in columns:
+                conn.execute(text("ALTER TABLE wechat_drafts ADD COLUMN is_adopted BOOLEAN NOT NULL DEFAULT 0"))
+            if "sync_status" not in columns:
+                conn.execute(text("ALTER TABLE wechat_drafts ADD COLUMN sync_status VARCHAR(16) NOT NULL DEFAULT ''"))
+
     if "wechat_draft_articles" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_draft_articles")}
         with bind.begin() as conn:

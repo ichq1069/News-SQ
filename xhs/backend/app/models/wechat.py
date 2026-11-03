@@ -62,6 +62,10 @@ class WechatDraft(Base):
     digest: Mapped[str] = mapped_column(String(255), default="")
     article_count: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(16), default="local", index=True)
+    layout: Mapped[str] = mapped_column(String(16), default="")
+    tracking_id: Mapped[str] = mapped_column(String(32), default="", index=True)
+    is_adopted: Mapped[bool] = mapped_column(Boolean, default=False)
+    sync_status: Mapped[str] = mapped_column(String(16), default="")
     payload_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     source_note_ids: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     wx_error_code: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
@@ -188,3 +192,66 @@ class WechatQrcodeEvent(Base):
     source_message_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, unique=True, index=True)
     raw_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, index=True)
+
+
+class WechatDraftConfig(Base):
+    __tablename__ = "wechat_draft_configs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("wechat_accounts.id"), unique=True, index=True)
+    strategy: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    default_author: Mapped[str] = mapped_column(String(64), default="")
+    default_digest: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
+
+
+class WechatDraftImage(Base):
+    __tablename__ = "wechat_draft_images"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    draft_id: Mapped[int] = mapped_column(ForeignKey("wechat_drafts.id"), index=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("wechat_accounts.id"), index=True)
+    asset_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
+    source_url: Mapped[str] = mapped_column(Text, default="")
+    preview_url: Mapped[str] = mapped_column(Text, default="")
+    wx_url: Mapped[str] = mapped_column(Text, default="")
+    media_id: Mapped[str] = mapped_column(String(128), default="")
+    used_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+
+class WechatDraftSchedule(Base):
+    __tablename__ = "wechat_draft_schedules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("wechat_accounts.id"), unique=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    generate_time: Mapped[str] = mapped_column(String(5), default="09:00")
+    layout: Mapped[str] = mapped_column(String(16), default="big_multi")
+    columns: Mapped[int] = mapped_column(Integer, default=3)
+    min_images: Mapped[int] = mapped_column(Integer, default=8)
+    max_images: Mapped[int] = mapped_column(Integer, default=9)
+    source: Mapped[str] = mapped_column(String(16), default="auto")
+    platform: Mapped[str] = mapped_column(String(32), default="")
+    album_id: Mapped[str] = mapped_column(String(64), default="")
+    title_template: Mapped[str] = mapped_column(String(128), default="")
+    submit: Mapped[bool] = mapped_column(Boolean, default=False)
+    token: Mapped[str] = mapped_column(String(64), default="", unique=True, index=True)
+    last_run_date: Mapped[str] = mapped_column(String(10), default="")
+    last_status: Mapped[str] = mapped_column(String(16), default="")
+    last_message: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
+
+
+class WechatDraftTaskLog(Base):
+    __tablename__ = "wechat_draft_task_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("wechat_accounts.id"), index=True)
+    task_name: Mapped[str] = mapped_column(String(64), default="generate_draft")
+    status: Mapped[str] = mapped_column(String(16), default="success")
+    message: Mapped[str] = mapped_column(Text, default="")
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    execution_time: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, index=True)

@@ -1504,6 +1504,12 @@ export type WechatDraftArticle = {
   blocks?: DraftBlock[];
 };
 
+export type WechatDraftProgress = {
+  done: number;
+  total: number;
+  step?: string;
+};
+
 export type WechatDraft = {
   id: number;
   account_id: number;
@@ -1517,9 +1523,74 @@ export type WechatDraft = {
   wx_error_message: string;
   published_url: string;
   source_note_ids: number[];
+  layout?: string;
+  tracking_id?: string;
+  is_adopted?: boolean;
+  sync_status?: string;
+  progress?: WechatDraftProgress | null;
   created_at?: string | null;
   updated_at?: string | null;
   articles: WechatDraftArticle[];
+};
+
+export type WechatDraftStrategy = {
+  enabled?: boolean;
+  first_url?: string;
+  nth_n?: number;
+  nth_url?: string;
+  last_url?: string;
+};
+
+export type WechatDraftConfig = {
+  strategy: WechatDraftStrategy;
+  default_author: string;
+  default_digest: string;
+};
+
+export type WechatUsedImage = {
+  id: number;
+  draft_id: number;
+  draft_title: string;
+  draft_status: string;
+  tracking_id: string;
+  is_adopted: boolean;
+  asset_id?: number | null;
+  source_url: string;
+  preview_url: string;
+  media_id: string;
+  used_at?: string | null;
+};
+
+export type WechatDraftSchedule = {
+  account_id: number;
+  enabled: boolean;
+  generate_time: string;
+  layout: string;
+  columns: number;
+  min_images: number;
+  max_images: number;
+  source: "auto" | "platform" | "album" | string;
+  platform: string;
+  album_id: string;
+  title_template: string;
+  submit: boolean;
+  token: string;
+  last_run_date: string;
+  last_status: string;
+  last_message: string;
+  next_run_at?: string;
+  updated_at?: string | null;
+};
+
+export type WechatDraftTaskLog = {
+  id: number;
+  account_id: number;
+  account_name: string;
+  task_name: string;
+  status: string;
+  message: string;
+  duration_ms: number;
+  execution_time?: string | null;
 };
 
 export type WechatPublishRecord = {

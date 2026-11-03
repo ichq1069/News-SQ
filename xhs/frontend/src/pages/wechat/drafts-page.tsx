@@ -1,9 +1,10 @@
-import { Button, Card, Empty, Form, Input, InputNumber, Modal, Select, Space, Spin, Table, Tag, Typography, message } from "antd";
-import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import { Button, Card, Col, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Table, Tabs, Tag, Typography, message } from "antd";
+import { PlusOutlined, ReloadOutlined, SyncOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
+  adoptWechatDraft,
   createWechatDraft,
   createWechatDraftAutoFromAlbums,
   createWechatDraftFromNotes,
@@ -12,7 +13,11 @@ import {
   fetchWechatAccounts,
   fetchWechatDraft,
   fetchWechatDrafts,
+  syncWechatDraftStatus,
 } from "../../lib/api";
+import { WechatDraftPool } from "../../components/wechat/draft-pool";
+import { WechatDraftSchedulePanel } from "../../components/wechat/draft-schedule";
+import { WechatDraftUsed } from "../../components/wechat/draft-used";
 import { formatDateTime } from "../../lib/datetime";
 import type { SavedNote, WechatAccount, WechatDraft } from "../../types";
 
@@ -44,6 +49,16 @@ const platformLabels: Record<string, string> = {
   x: "X",
 };
 
+const LAYOUT_LABELS: Record<string, string> = {
+  single: "单图",
+  grid: "宫格图",
+  sliding: "滑动图",
+  concatenated: "连体图",
+  big_multi: "大多图",
+  newspic: "小多图",
+  single_multi: "单（多图）",
+};
+
 const statusColor: Record<string, string> = {
   local: "default",
   submitted: "blue",
@@ -68,12 +83,14 @@ export function WechatDraftsPage() {
   const [selectedNoteIds, setSelectedNoteIds] = useState<number[]>([]);
   const [selectedAssetIds, setSelectedAssetIds] = useState<number[]>([]);
   const [autoGenerating, setAutoGenerating] = useState(false);
+  const [accountFilter, setAccountFilter] = useState<number>();
+  const [syncing, setSyncing] = useState(false);
   const articleType = Form.useWatch("article_type", form) ?? "news";
 
   const load = async () => {
     setLoading(true);
     try {
-      const data = await fetchWechatDrafts({ keyword, page_size: 50 });
+      const data = await fetchWechatDrafts({ keyword, account_id: accountFilter, page_size: 50 });
       setItems(data.items);
     } finally {
       setLoading(false);
@@ -81,9 +98,13 @@ export function WechatDraftsPage() {
   };
 
   useEffect(() => {
-    void load();
     void fetchWechatAccounts().then((data) => setAccounts(data.items));
   }, []);
+
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountFilter]);
 
   const loadLibraryNotes = async (query = noteQuery, platform = notePlatform) => {
     setNotesLoading(true);
@@ -226,6 +247,30 @@ export function WechatDraftsPage() {
     }
   };
 
+  const handleAdopt = async (row: WechatDraft) => {
+    await adoptWechatDraft(row.id, !row.is_adopted);
+    message.success(row.is_adopted ? "已取消采用" : "已标记采用");
+    await load();
+  };
+
+  const handleSync = async () => {
+    const target = accountFilter ?? accounts.find((item) => item.enabled)?.id;
+    if (!target) {
+      message.error("请先选择公众号");
+      return;
+    }
+    setSyncing(true);
+    try {
+      const result = await syncWechatDraftStatus(target);
+      message.success(`同步完成：存在 ${result.exists}，缺失 ${result.missing}`);
+      await load();
+    } catch {
+      message.error("同步失败，请检查公众号配置");
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   const pollForDraft = (draftId: number, onSuccess: () => void, onError: () => void) => {
     let attempts = 0;
     const maxAttempts = 120;
@@ -255,19 +300,40 @@ export function WechatDraftsPage() {
   };
 
   return (
-    <Card
-      title={<Title level={4} style={{ margin: 0 }}>公众号草稿</Title>}
-      extra={
-        <Space>
-          <Input.Search placeholder="搜索标题" allowClear value={keyword} onChange={(event) => setKeyword(event.target.value)} onSearch={() => void load()} />
-          <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建草稿</Button>
-          <Button icon={<PlusOutlined />} onClick={openFromNotes}>从内容库生成</Button>
-          <Button loading={autoGenerating} onClick={() => void handleAutoGenerate()}>自动生成（相册随机取图）</Button>
-        </Space>
-      }
-    >
-      <Table<WechatDraft>
+    <Card title={<Title level={4} style={{ margin: 0 }}>公众号草稿</Title>}>
+      <Tabs
+        items={[
+          {
+            key: "list",
+            label: "草稿列表",
+            children: (
+              <Space direction="vertical" size={12} style={{ width: "100%" }}>
+                <Row gutter={[12, 12]} align="middle">
+                  <Col>
+                    <Select
+                      style={{ minWidth: 180 }}
+                      placeholder="全部公众号"
+                      allowClear
+                      value={accountFilter}
+                      onChange={setAccountFilter}
+                      options={accounts.filter((item) => item.enabled).map((item) => ({ value: item.id, label: item.name || item.app_id }))}
+                    />
+                  </Col>
+                  <Col>
+                    <Input.Search placeholder="搜索标题" allowClear value={keyword} onChange={(event) => setKeyword(event.target.value)} onSearch={() => void load()} />
+                  </Col>
+                  <Col flex="auto" />
+                  <Col>
+                    <Space wrap>
+                      <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
+                      <Button icon={<SyncOutlined />} loading={syncing} onClick={() => void handleSync()}>同步草稿箱</Button>
+                      <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建草稿</Button>
+                      <Button icon={<PlusOutlined />} onClick={openFromNotes}>从内容库生成</Button>
+                      <Button loading={autoGenerating} onClick={() => void handleAutoGenerate()}>自动生成（相册随机取图）</Button>
+                    </Space>
+                  </Col>
+                </Row>
+                <Table<WechatDraft>
         rowKey="id"
         loading={loading}
         dataSource={items}
@@ -276,11 +342,36 @@ export function WechatDraftsPage() {
           { title: "ID", dataIndex: "id", width: 70 },
           { title: "标题", dataIndex: "title", render: (value: string) => value || "未命名" },
           { title: "类型", dataIndex: "article_type", render: (value: string) => TYPE_LABELS[value] || value },
-          { title: "篇数", dataIndex: "article_count", width: 80 },
+          {
+            title: "布局",
+            dataIndex: "layout",
+            width: 100,
+            render: (value: string) => (value ? LAYOUT_LABELS[value] || value : "-"),
+          },
+          { title: "篇数", dataIndex: "article_count", width: 70 },
           {
             title: "状态",
             dataIndex: "status",
+            width: 100,
             render: (value: string) => <Tag color={statusColor[value] || "default"}>{value}</Tag>,
+          },
+          {
+            title: "采用",
+            dataIndex: "is_adopted",
+            width: 90,
+            render: (value: boolean) => (
+              <Tag color={value ? "green" : "default"}>{value ? "已采用" : "未采用"}</Tag>
+            ),
+          },
+          {
+            title: "草稿箱",
+            dataIndex: "sync_status",
+            width: 90,
+            render: (value: string) => {
+              if (value === "exists") return <Tag color="blue">存在</Tag>;
+              if (value === "missing") return <Tag color="red">已删除</Tag>;
+              return <Tag>未同步</Tag>;
+            },
           },
           {
             title: "错误",
@@ -298,6 +389,9 @@ export function WechatDraftsPage() {
             render: (_, row) => (
               <Space>
                 <Button size="small" onClick={() => navigate(`/wechat/drafts/${row.id}`)}>编辑</Button>
+                <Button size="small" onClick={() => void handleAdopt(row)}>
+                  {row.is_adopted ? "取消采用" : "采用"}
+                </Button>
                 {row.published_url ? (
                   <Button size="small" href={row.published_url} target="_blank">查看</Button>
                 ) : null}
@@ -321,6 +415,14 @@ export function WechatDraftsPage() {
               </Space>
             ),
           },
+                ]}
+                />
+              </Space>
+            ),
+          },
+          { key: "pool", label: "素材生成", children: <WechatDraftPool onCreated={load} /> },
+          { key: "schedule", label: "定时任务", children: <WechatDraftSchedulePanel /> },
+          { key: "used", label: "已入稿库", children: <WechatDraftUsed onChange={load} /> },
         ]}
       />
       <Modal title="新建草稿" open={createOpen} onOk={() => void handleCreate()} onCancel={() => setCreateOpen(false)} destroyOnClose>

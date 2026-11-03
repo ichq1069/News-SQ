@@ -29,6 +29,7 @@ from backend.app.core.config import get_settings
 from backend.app.core.database import init_db
 from backend.app.core.net import prefer_ipv4
 from backend.app.services.scheduler_service import run_due_auto_tasks, shutdown_due_publish_scheduler, start_due_publish_scheduler
+from backend.app.services.wechat.drafts import shutdown_draft_schedule_scheduler, start_draft_schedule_scheduler
 from backend.app.services.cloud_poller import shutdown_cloud_poller, start_cloud_poller
 from backend.app.services.keyword_collect_service import start_keyword_collect_poller
 from backend.app.services.author_autotrack_service import (
@@ -70,6 +71,7 @@ async def lifespan(app: FastAPI):
     ins_watchdog_stop = start_ins_job_watchdog()
     start_quick_save_worker()
     api_log_stop = start_api_log_pruner()
+    draft_schedule_stop = start_draft_schedule_scheduler(60)
     app.state.scheduler = scheduler
     app.state.cloud_poller = cloud_poller
     app.state.keyword_poller = keyword_poller
@@ -79,6 +81,7 @@ async def lifespan(app: FastAPI):
     app.state.x_watchdog_stop = x_watchdog_stop
     app.state.ins_watchdog_stop = ins_watchdog_stop
     app.state.api_log_stop = api_log_stop
+    app.state.draft_schedule_stop = draft_schedule_stop
     try:
         yield
     finally:
@@ -90,6 +93,7 @@ async def lifespan(app: FastAPI):
         shutdown_x_job_watchdog(x_watchdog_stop)
         shutdown_ins_job_watchdog(ins_watchdog_stop)
         shutdown_quick_save_worker()
+        shutdown_draft_schedule_scheduler(draft_schedule_stop)
         if api_log_stop is not None:
             api_log_stop.set()
         if keyword_poller is not None and keyword_poller.running:

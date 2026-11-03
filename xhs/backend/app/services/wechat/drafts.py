@@ -15,7 +15,7 @@ from loguru import logger
 
 from backend.app.core.time import shanghai_now
 from backend.app.core.config import get_settings
-from backend.app.models import Note, NoteAsset, User, WechatAccount, WechatAlbumBinding, WechatDraft, WechatDraftArticle, WechatMaterial, WechatPublishRecord
+from backend.app.models import Note, NoteAsset, User, WechatAccount, WechatAlbumBinding, WechatDraft, WechatDraftArticle, WechatDraftImage, WechatMaterial, WechatPublishRecord
 from backend.app.services.wechat.client import WechatClient
 from backend.app.services.wechat.errors import WechatError
 from backend.app.services.wechat.materials import upload_material, upload_material_from_url
@@ -361,6 +361,7 @@ def list_drafts(
     keyword: str = "",
     article_type: str = "",
     status: str = "",
+    account_id: Optional[int] = None,
     page: int = 1,
     page_size: int = 20,
 ) -> dict[str, Any]:
@@ -369,6 +370,8 @@ def list_drafts(
     statement = select(WechatDraft).where(WechatDraft.deleted_at.is_(None))
     if user.role != "admin":
         statement = statement.where(WechatDraft.user_id == user.id)
+    if account_id:
+        statement = statement.where(WechatDraft.account_id == account_id)
     if keyword:
         like = f"%{keyword}%"
         statement = statement.where(WechatDraft.title.ilike(like) | WechatDraft.digest.ilike(like))
@@ -399,6 +402,11 @@ def list_drafts(
                 "wx_error_code": row.wx_error_code,
                 "wx_error_message": row.wx_error_message,
                 "published_url": row.published_url,
+                "layout": row.layout or "",
+                "tracking_id": row.tracking_id or "",
+                "is_adopted": bool(row.is_adopted),
+                "sync_status": row.sync_status or "",
+                "progress": (row.payload_json or {}).get("progress") if isinstance(row.payload_json, dict) else None,
                 "updated_at": row.updated_at.isoformat() if row.updated_at else None,
             }
             for row in rows
@@ -425,6 +433,11 @@ def draft_detail(db: Session, draft: WechatDraft) -> dict[str, Any]:
         "wx_error_message": draft.wx_error_message,
         "published_url": draft.published_url,
         "source_note_ids": draft.source_note_ids or [],
+        "layout": draft.layout or "",
+        "tracking_id": draft.tracking_id or "",
+        "is_adopted": bool(draft.is_adopted),
+        "sync_status": draft.sync_status or "",
+        "progress": (draft.payload_json or {}).get("progress") if isinstance(draft.payload_json, dict) else None,
         "created_at": draft.created_at.isoformat() if draft.created_at else None,
         "updated_at": draft.updated_at.isoformat() if draft.updated_at else None,
         "articles": [
@@ -691,10 +704,10 @@ def create_from_notes(
                 )
             ).all()
             for asset in assets:
-                material = _asset_material(db, account, user, asset, "content")
-                if material and material.media_id and material.wx_url:
+                material = _asset_material(db, account, user, asset, "newspic")
+                if material and material.media_id:
                     media_ids.append(material.media_id)
-                    image_urls.append(material.wx_url)
+                    image_urls.append(material.wx_url or "")
                 if len(media_ids) >= cap:
                     break
             if len(media_ids) >= cap:
@@ -838,7 +851,7 @@ def create_from_assets(
                 }
             )
     else:
-        usage = "newspic" if article_type == "newspic" else "content"
+        usage = "newspic"
         cap = min(limit, MAX_NEWSPIC_IMAGES if article_type == "newspic" else MAX_SINGLE_MULTI_IMAGES)
         media_ids: list[str] = []
         image_urls: list[str] = []
@@ -918,7 +931,7 @@ def create_auto_from_albums(
     for item in picked:
         url = str(item.get("url") or "")
         try:
-            material = upload_material_from_url(db, account, user, url=url, usage="content")
+            material = upload_material_from_url(db, account, user, url=url, usage="newspic")
         except WechatError:
             continue
         if material.media_id:
@@ -963,3 +976,748 @@ def recover_stale_drafts(db: Session, *, minutes: int = 10) -> int:
     if rows:
         db.commit()
     return len(rows)
+
+
+LAYOUT_LABELS = {
+    "single": "单图",
+    "grid": "宫格图",
+    "sliding": "滑动图",
+    "concatenated": "连体图",
+    "big_multi": "大多图",
+    "newspic": "小多图",
+    "single_multi": "单（多图）",
+}
+IMAGE_LAYOUTS = {"single", "grid", "sliding", "concatenated", "big_multi", "newspic", "single_multi"}
+
+
+def _layout_image_tag(url: str, style: str = "max-width:100%;") -> str:
+    return f'<img src="{escape(url, quote=True)}" style="{style}" />'
+
+
+def _layout_table_images(urls: list[str], columns: int) -> str:
+    cols = min(4, max(2, columns or 3))
+    rows: list[list[str]] = []
+    for index in range(0, len(urls), cols):
+        rows.append(urls[index : index + cols])
+    body = "".join(
+        "<tr>"
+        + "".join(
+            f'<td style="padding:2px;width:{100 // cols}%;vertical-align:top;">'
+            f'{_layout_image_tag(url, "width:100%;display:block;")}</td>'
+            for url in row
+        )
+        + "</tr>"
+        for row in rows
+    )
+    return (
+        '<table style="width:100%;border-collapse:collapse;table-layout:fixed;">'
+        f"{body}</table>"
+    )
+
+
+def _layout_big_multi_html(urls: list[str]) -> str:
+    if not urls:
+        return ""
+    first = urls[0]
+    rest = urls[1:]
+    parts = [f'<p style="text-align:center;margin:0;">{_layout_image_tag(first)}</p>']
+    if rest:
+        hidden = "".join(
+            f'<img src="{escape(url, quote=True)}" width="1" height="1" '
+            f'style="display:none!important;" alt="图片" _width="1px" '
+            f'data-report-img-idx="{index}" data-fail="0" />'
+            for index, url in enumerate(rest, start=1)
+        )
+        parts.append(
+            '<div style="display:none!important;width:0;height:0;overflow:hidden;visibility:hidden;">'
+            f"{hidden}</div>"
+        )
+    return "".join(parts)
+
+
+def render_layout_html(
+    layout: str,
+    urls: list[str],
+    *,
+    columns: int = 3,
+    description: str = "",
+) -> str:
+    """把图片列表渲染成微信公众号安全的表格布局 HTML，对齐前端 draft-blocks.ts。"""
+    clean = [str(url) for url in urls if str(url).strip()]
+    parts: list[str] = []
+    text = (description or "").strip()
+    if text:
+        if "<" in text:
+            parts.append(sanitize_html(text))
+        else:
+            parts.append(
+                f'<p style="margin:0 0 16px;line-height:1.8;">'
+                f"{escape(text).replace(chr(10), '<br/>')}</p>"
+            )
+    if not clean:
+        return "".join(parts)
+    if layout == "single":
+        parts.append(f'<p style="text-align:center;margin:0;">{_layout_image_tag(clean[0])}</p>')
+    elif layout == "concatenated":
+        width = 100 // len(clean)
+        parts.append(
+            '<table style="width:100%;border-collapse:collapse;table-layout:fixed;"><tr>'
+            + "".join(
+                f'<td style="padding:0;width:{width}%;vertical-align:top;">'
+                f'{_layout_image_tag(url, "width:100%;display:block;")}</td>'
+                for url in clean
+            )
+            + "</tr></table>"
+        )
+    elif layout == "sliding":
+        parts.append(
+            '<section style="white-space:nowrap;overflow-x:auto;margin:0 0 16px;">'
+            + "".join(
+                _layout_image_tag(url, "display:inline-block;width:72%;margin-right:8px;vertical-align:top;")
+                for url in clean
+            )
+            + "</section>"
+        )
+    elif layout == "grid":
+        parts.append(_layout_table_images(clean, columns))
+    elif layout == "big_multi":
+        parts.append(_layout_big_multi_html(clean))
+    elif layout in {"newspic", "single_multi"}:
+        parts.append(_layout_big_multi_html(clean))
+    else:
+        parts.append(_layout_table_images(clean, columns))
+    return "".join(parts)
+
+
+def apply_layout_strategy(urls: list[str], layout: str, strategy: Optional[dict[str, Any]]) -> list[str]:
+    """按库策略在大多图中补插首图/第 N 张/尾图，去重并保持顺序。"""
+    if layout != "big_multi" or not strategy or not strategy.get("enabled"):
+        return urls
+    result = list(urls)
+    first = str(strategy.get("first_url") or "").strip()
+    last = str(strategy.get("last_url") or "").strip()
+    nth_url = str(strategy.get("nth_url") or "").strip()
+    try:
+        nth_n = int(strategy.get("nth_n") or 0)
+    except (TypeError, ValueError):
+        nth_n = 0
+
+    def insert(position: int, url: str) -> None:
+        if not url or url in result:
+            return
+        result.insert(max(0, min(position, len(result))), url)
+
+    if first:
+        insert(0, first)
+    if nth_url and nth_n > 0:
+        insert(nth_n - 1, nth_url)
+    if last:
+        insert(len(result), last)
+    return result
+
+
+def _config_row(db: Session, account: WechatAccount) -> Optional["WechatDraftConfig"]:
+    from backend.app.models import WechatDraftConfig
+
+    return db.scalar(select(WechatDraftConfig).where(WechatDraftConfig.account_id == account.id))
+
+
+def get_draft_config(db: Session, account: WechatAccount) -> dict[str, Any]:
+    row = _config_row(db, account)
+    if row is None:
+        return {"strategy": {}, "default_author": "", "default_digest": ""}
+    return {
+        "strategy": row.strategy or {},
+        "default_author": row.default_author or "",
+        "default_digest": row.default_digest or "",
+    }
+
+
+def save_draft_config(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    *,
+    strategy: Optional[dict[str, Any]],
+    default_author: str = "",
+    default_digest: str = "",
+) -> dict[str, Any]:
+    from backend.app.models import WechatDraftConfig
+
+    row = _config_row(db, account)
+    if row is None:
+        row = WechatDraftConfig(account_id=account.id)
+        db.add(row)
+    row.strategy = strategy or {}
+    row.default_author = (default_author or "")[:64]
+    row.default_digest = (default_digest or "")[:255]
+    db.commit()
+    db.refresh(row)
+    return get_draft_config(db, account)
+
+
+def _resolve_item_material(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    item: dict[str, Any],
+    usage: str,
+) -> Optional[tuple[WechatMaterial, Optional[int], str]]:
+    """返回 (素材, asset_id, 原始地址)。素材为永久素材，同时带 media_id 与 wx_url。"""
+    asset_id = item.get("asset_id")
+    if asset_id is not None:
+        try:
+            asset = db.get(NoteAsset, int(asset_id))
+        except (TypeError, ValueError):
+            return None
+        if asset is None or asset.private_at is not None or asset.deleted_at is not None:
+            return None
+        note = db.get(Note, asset.note_id)
+        if note is None or note.deleted_at is not None or (user.role != "admin" and note.user_id != user.id):
+            return None
+        material = _asset_material(db, account, user, asset, usage)
+        if material is None or not material.media_id:
+            return None
+        return material, asset.id, str(asset.url or "")
+    url = str(item.get("url") or "").strip()
+    if not url:
+        return None
+    if url.startswith("/"):
+        base = str(get_settings().public_base_url or "").rstrip("/")
+        if base:
+            url = f"{base}{url}"
+    try:
+        material = upload_material_from_url(
+            db, account, user, url=url, usage=usage, filename=str(item.get("filename") or "")
+        )
+    except WechatError:
+        return None
+    if not material.media_id:
+        return None
+    return material, None, url
+
+
+def create_from_image_items(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    *,
+    items: list[dict[str, Any]],
+    layout: str = "grid",
+    columns: int = 3,
+    title: str = "",
+    description: str = "",
+    strategy: Optional[dict[str, Any]] = None,
+    submit: bool = False,
+    progress: Optional[Any] = None,
+    source_note_ids: Optional[list[int]] = None,
+) -> WechatDraft:
+    """按选中的图片和布局生成草稿，逐张上传并记录进度。"""
+    layout = layout if layout in IMAGE_LAYOUTS else "grid"
+    if not items:
+        raise WechatError(-1, "请至少选择一张图片")
+    usage = "newspic" if layout in {"newspic", "single_multi"} else "cover"
+    cap = MAX_NEWSPIC_IMAGES if layout == "newspic" else MAX_SINGLE_MULTI_IMAGES if layout == "single_multi" else MAX_NEWS_ARTICLES * 50
+    total = min(len(items), cap)
+
+    media_ids: list[str] = []
+    urls: list[str] = []
+    recorded: list[tuple[WechatMaterial, Optional[int], str]] = []
+    for index, item in enumerate(items[:total]):
+        if progress is not None:
+            try:
+                progress(index, total)
+            except Exception:
+                pass
+        resolved = _resolve_item_material(db, account, user, item, usage)
+        if resolved is None:
+            continue
+        material, asset_id, origin_url = resolved
+        media_ids.append(material.media_id)
+        urls.append(material.wx_url or origin_url)
+        recorded.append((material, asset_id, origin_url))
+    if not media_ids:
+        raise WechatError(-1, "所选图片均不可用，请先同步图片或更换素材后重试")
+
+    final_urls = apply_layout_strategy(urls, layout, strategy)
+    final_title = (title or "").strip()[:MAX_TITLE] or "未命名草稿"
+    digest = (description or "").strip()[:MAX_DIGEST]
+
+    if layout == "newspic":
+        article_type = "newspic"
+        articles = [
+            {
+                "title": final_title,
+                "content_html": description or "",
+                "image_media_ids": media_ids,
+                "need_open_comment": True,
+            }
+        ]
+    elif layout == "single_multi":
+        article_type = "single_multi"
+        articles = [
+            {
+                "title": final_title,
+                "author": "",
+                "digest": digest,
+                "content_html": description or "",
+                "image_media_ids": media_ids,
+                "image_urls": urls,
+                "need_open_comment": True,
+            }
+        ]
+    else:
+        article_type = "news"
+        content_html = render_layout_html(layout, final_urls, columns=columns, description=description)
+        blocks = [
+            {
+                "id": f"block_{shanghai_now().timestamp():.0f}",
+                "type": layout,
+                "images": [
+                    {"mediaId": media_id, "url": url}
+                    for media_id, url in zip(media_ids, urls)
+                ],
+                "columns": columns,
+            }
+        ]
+        articles = [
+            {
+                "title": final_title,
+                "author": "",
+                "digest": digest,
+                "content_html": content_html,
+                "thumb_media_id": media_ids[0],
+                "need_open_comment": True,
+                "image_urls": urls,
+                "blocks": blocks,
+            }
+        ]
+
+    draft = create_draft(
+        db,
+        account,
+        user,
+        article_type=article_type,
+        articles=articles,
+        source_note_ids=source_note_ids or [],
+        submit=submit,
+    )
+    draft.layout = layout
+    if not draft.tracking_id:
+        draft.tracking_id = _make_tracking_id()
+    for material, asset_id, origin_url in recorded:
+        db.add(
+            WechatDraftImage(
+                draft_id=draft.id,
+                account_id=account.id,
+                asset_id=asset_id,
+                source_url=origin_url[:1024],
+                preview_url=(material.wx_url or origin_url)[:1024],
+                wx_url=(material.wx_url or "")[:1024],
+                media_id=material.media_id,
+            )
+        )
+    db.commit()
+    db.refresh(draft)
+    return draft
+
+
+def _make_tracking_id() -> str:
+    import secrets
+
+    return f"trk_{secrets.token_hex(8)}"
+
+
+def set_draft_adopted(db: Session, draft: WechatDraft, adopted: bool) -> WechatDraft:
+    draft.is_adopted = bool(adopted)
+    if adopted and not draft.tracking_id:
+        draft.tracking_id = _make_tracking_id()
+    db.commit()
+    db.refresh(draft)
+    return draft
+
+
+def sync_draft_status(db: Session, account: WechatAccount) -> dict[str, Any]:
+    """调用微信 draft/batchget 同步本地草稿是否仍存在于微信草稿箱。"""
+    rows = db.scalars(
+        select(WechatDraft).where(
+            WechatDraft.account_id == account.id,
+            WechatDraft.deleted_at.is_(None),
+            WechatDraft.media_id != "",
+        )
+    ).all()
+    media_ids = [row.media_id for row in rows if row.media_id]
+    if not media_ids:
+        return {"checked": 0, "exists": 0, "missing": 0}
+    client = WechatClient(db, account)
+    exists: set[str] = set()
+    for start in range(0, len(media_ids), 20):
+        chunk = media_ids[start : start + 20]
+        try:
+            result = client.post(
+                "/cgi-bin/draft/batchget",
+                {"offset": 0, "count": len(chunk), "no_content": 1},
+            )
+        except WechatError:
+            continue
+        for item in result.get("item") or []:
+            media_id = str(item.get("media_id") or "")
+            if media_id:
+                exists.add(media_id)
+    missing = 0
+    for row in rows:
+        if row.media_id in exists:
+            row.sync_status = "exists"
+        else:
+            row.sync_status = "missing"
+            missing += 1
+    db.commit()
+    return {"checked": len(rows), "exists": len(rows) - missing, "missing": missing}
+
+
+def list_used_images(
+    db: Session,
+    user: User,
+    *,
+    account_id: Optional[int] = None,
+    page: int = 1,
+    page_size: int = 40,
+) -> dict[str, Any]:
+    from sqlalchemy import func
+
+    statement = (
+        select(WechatDraftImage, WechatDraft)
+        .join(WechatDraft, WechatDraft.id == WechatDraftImage.draft_id)
+        .where(WechatDraft.deleted_at.is_(None))
+    )
+    if user.role != "admin":
+        statement = statement.where(WechatDraft.user_id == user.id)
+    if account_id:
+        statement = statement.where(WechatDraftImage.account_id == account_id)
+    total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
+    rows = db.execute(
+        statement.order_by(WechatDraftImage.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "items": [
+            {
+                "id": image.id,
+                "draft_id": image.draft_id,
+                "draft_title": draft.title,
+                "draft_status": draft.status,
+                "tracking_id": draft.tracking_id,
+                "is_adopted": draft.is_adopted,
+                "asset_id": image.asset_id,
+                "source_url": image.source_url,
+                "preview_url": image.preview_url,
+                "media_id": image.media_id,
+                "used_at": image.used_at.isoformat() if image.used_at else None,
+            }
+            for image, draft in rows
+        ],
+    }
+
+
+def remove_used_image(db: Session, user: User, row_id: int) -> bool:
+    row = db.get(WechatDraftImage, row_id)
+    if row is None:
+        return False
+    draft = db.get(WechatDraft, row.draft_id)
+    if draft is None:
+        return False
+    if user.role != "admin" and draft.user_id != user.id:
+        return False
+    db.delete(row)
+    db.commit()
+    return True
+
+
+def _schedule_row(db: Session, account: WechatAccount) -> Optional["WechatDraftSchedule"]:
+    from backend.app.models import WechatDraftSchedule
+
+    return db.scalar(select(WechatDraftSchedule).where(WechatDraftSchedule.account_id == account.id))
+
+
+def schedule_to_dict(row: Optional["WechatDraftSchedule"], account: WechatAccount) -> dict[str, Any]:
+    if row is None:
+        return {
+            "account_id": account.id,
+            "enabled": False,
+            "generate_time": "09:00",
+            "layout": "big_multi",
+            "columns": 3,
+            "min_images": 8,
+            "max_images": 9,
+            "source": "auto",
+            "platform": "",
+            "album_id": "",
+            "title_template": "",
+            "submit": False,
+            "token": "",
+            "last_run_date": "",
+            "last_status": "",
+            "last_message": "",
+            "next_run_at": "",
+        }
+    return {
+        "account_id": row.account_id,
+        "enabled": bool(row.enabled),
+        "generate_time": row.generate_time or "09:00",
+        "layout": row.layout or "big_multi",
+        "columns": row.columns or 3,
+        "min_images": row.min_images or 8,
+        "max_images": row.max_images or 9,
+        "source": row.source or "auto",
+        "platform": row.platform or "",
+        "album_id": row.album_id or "",
+        "title_template": row.title_template or "",
+        "submit": bool(row.submit),
+        "token": row.token or "",
+        "last_run_date": row.last_run_date or "",
+        "last_status": row.last_status or "",
+        "last_message": row.last_message or "",
+        "next_run_at": "",
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def save_schedule(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    import secrets
+
+    from backend.app.models import WechatDraftSchedule
+
+    row = _schedule_row(db, account)
+    if row is None:
+        row = WechatDraftSchedule(account_id=account.id, user_id=user.id, token=secrets.token_hex(16))
+        db.add(row)
+    generate_time = str(payload.get("generate_time") or "09:00").strip()[:5]
+    if len(generate_time) != 5 or generate_time[2] != ":":
+        generate_time = "09:00"
+    row.enabled = bool(payload.get("enabled", False))
+    row.generate_time = generate_time
+    row.layout = str(payload.get("layout") or "big_multi")[:16]
+    row.columns = max(2, min(4, int(payload.get("columns") or 3)))
+    row.min_images = max(1, min(20, int(payload.get("min_images") or 8)))
+    row.max_images = max(row.min_images, min(20, int(payload.get("max_images") or 9)))
+    row.source = str(payload.get("source") or "auto")[:16]
+    row.platform = str(payload.get("platform") or "")[:32]
+    row.album_id = str(payload.get("album_id") or "")[:64]
+    row.title_template = str(payload.get("title_template") or "")[:128]
+    row.submit = bool(payload.get("submit", False))
+    if not row.token:
+        row.token = secrets.token_hex(16)
+    db.commit()
+    db.refresh(row)
+    return schedule_to_dict(row, account)
+
+
+def _schedule_items(db: Session, user: User, row: "WechatDraftSchedule") -> list[dict[str, Any]]:
+    """按定时任务来源抽选图片，返回 batch 生成所需 items。"""
+    import random as _random
+
+    from backend.app.services.wechat import sources as source_service
+
+    target = _random.randint(row.min_images, max(row.min_images, row.max_images))
+    items: list[dict[str, Any]] = []
+    if row.source == "platform":
+        data = source_service.list_platform_media(
+            db, user, media_type="image", platform=row.platform or "", page=1, page_size=100
+        )
+        candidates = [
+            item for item in (data.get("items") or []) if item.get("id") and item.get("url")
+        ]
+        picked = _random.sample(candidates, min(target, len(candidates)))
+        items = [{"asset_id": int(item["id"])} for item in picked]
+        return items
+    if row.source == "album" and row.album_id:
+        data = source_service.list_stb_images(album_id=row.album_id, page=1, page_size=100)
+        candidates = [item for item in (data.get("items") or []) if item.get("url")]
+        picked = _random.sample(candidates, min(target, len(candidates)))
+        items = [{"url": str(item.get("url")), "filename": str(item.get("title") or "")} for item in picked]
+        return items
+    bindings = db.scalars(
+        select(WechatAlbumBinding)
+        .where(WechatAlbumBinding.account_id == row.account_id, WechatAlbumBinding.enabled.is_(True))
+        .order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id)
+    ).all()
+    seen: set[str] = set()
+    candidates: list[dict[str, Any]] = []
+    for binding in bindings:
+        try:
+            data = source_service.list_stb_images(album_id=binding.album_id, page=1, page_size=100)
+        except Exception:
+            continue
+        for item in data.get("items") or []:
+            url = str(item.get("url") or "")
+            if not url or url in seen:
+                continue
+            seen.add(url)
+            candidates.append(item)
+        if len(candidates) >= target * 3:
+            break
+    picked = _random.sample(candidates, min(target, len(candidates)))
+    return [{"url": str(item.get("url")), "filename": str(item.get("title") or "")} for item in picked]
+
+
+def run_schedule(db: Session, row: "WechatDraftSchedule", *, task_name: str = "scheduled_draft") -> dict[str, Any]:
+    """执行一次定时草稿生成并写任务日志。"""
+    import time as _time
+
+    from backend.app.models import WechatDraftTaskLog
+
+    started = _time.monotonic()
+    account = db.get(WechatAccount, row.account_id)
+    user = db.get(User, row.user_id)
+    status = "failed"
+    message = "公众号或用户不存在"
+    draft_id: Optional[int] = None
+    if account is not None and user is not None:
+        try:
+            items = _schedule_items(db, user, row)
+            if not items:
+                raise WechatError(-1, "没有可用的图片素材")
+            config = get_draft_config(db, account)
+            draft = create_from_image_items(
+                db,
+                account,
+                user,
+                items=items,
+                layout=row.layout,
+                columns=row.columns,
+                title=row.title_template or "精选图集",
+                description="",
+                strategy=config.get("strategy") if isinstance(config.get("strategy"), dict) else None,
+                submit=bool(row.submit),
+            )
+            draft_id = draft.id
+            status = "success"
+            message = f"已生成草稿 #{draft.id}，共 {draft.article_count} 篇"
+        except WechatError as exc:
+            db.rollback()
+            message = str(exc)
+        except Exception as exc:
+            db.rollback()
+            message = f"生成失败：{exc}"
+    duration_ms = int((_time.monotonic() - started) * 1000)
+    row.last_run_date = shanghai_now().strftime("%Y-%m-%d")
+    row.last_status = status
+    row.last_message = message[:500]
+    db.add(
+        WechatDraftTaskLog(
+            account_id=row.account_id,
+            task_name=task_name,
+            status=status,
+            message=message[:1000],
+            duration_ms=duration_ms,
+        )
+    )
+    db.commit()
+    return {"status": status, "message": message, "draft_id": draft_id, "duration_ms": duration_ms}
+
+
+def run_due_schedules(db: Session) -> int:
+    """扫描并执行到点的定时生成任务，返回执行数量。"""
+    from backend.app.models import WechatDraftSchedule
+
+    now = shanghai_now()
+    today = now.strftime("%Y-%m-%d")
+    current_time = now.strftime("%H:%M")
+    rows = db.scalars(
+        select(WechatDraftSchedule).where(
+            WechatDraftSchedule.enabled.is_(True),
+            WechatDraftSchedule.generate_time == current_time,
+            WechatDraftSchedule.last_run_date != today,
+        )
+    ).all()
+    count = 0
+    for row in rows:
+        row.last_run_date = today
+        db.commit()
+        run_schedule(db, row)
+        count += 1
+    return count
+
+
+def list_task_logs(
+    db: Session,
+    user: User,
+    *,
+    account_id: Optional[int] = None,
+    page: int = 1,
+    page_size: int = 20,
+) -> dict[str, Any]:
+    from sqlalchemy import func
+
+    from backend.app.models import WechatDraftTaskLog
+
+    statement = select(WechatDraftTaskLog, WechatAccount).join(
+        WechatAccount, WechatAccount.id == WechatDraftTaskLog.account_id
+    )
+    if user.role != "admin":
+        statement = statement.where(WechatAccount.user_id == user.id)
+    if account_id:
+        statement = statement.where(WechatDraftTaskLog.account_id == account_id)
+    total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
+    rows = db.execute(
+        statement.order_by(WechatDraftTaskLog.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "items": [
+            {
+                "id": log.id,
+                "account_id": log.account_id,
+                "account_name": account.name or account.app_id,
+                "task_name": log.task_name,
+                "status": log.status,
+                "message": log.message,
+                "duration_ms": log.duration_ms,
+                "execution_time": log.execution_time.isoformat() if log.execution_time else None,
+            }
+            for log, account in rows
+        ],
+    }
+
+
+def start_draft_schedule_scheduler(interval_seconds: int = 60):
+    """启动定时生成草稿的后台线程，返回停止信号。"""
+    import threading
+
+    stop_event = threading.Event()
+
+    def _loop() -> None:
+        from backend.app.core.database import SessionLocal
+
+        while not stop_event.is_set():
+            try:
+                db = SessionLocal()
+                try:
+                    run_due_schedules(db)
+                finally:
+                    db.close()
+            except Exception as exc:
+                logger.warning(f"draft schedule loop failed: {exc}")
+            stop_event.wait(max(10, interval_seconds))
+
+    thread = threading.Thread(target=_loop, name="wechat-draft-schedule", daemon=True)
+    thread.start()
+    return stop_event
+
+
+def shutdown_draft_schedule_scheduler(stop_event) -> None:
+    if stop_event is not None:
+        stop_event.set()

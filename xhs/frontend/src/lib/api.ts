@@ -120,6 +120,10 @@ import type {
   WechatAlbumStats,
   WechatCallbackConfig,
   WechatDraft,
+  WechatDraftConfig,
+  WechatDraftSchedule,
+  WechatDraftTaskLog,
+  WechatUsedImage,
   WechatKeyword,
   WechatMaterial,
   WechatMessage,
@@ -2248,6 +2252,7 @@ export async function fetchWechatDrafts(params: {
   keyword?: string;
   article_type?: string;
   status?: string;
+  account_id?: number;
   page?: number;
   page_size?: number;
 }): Promise<{ total: number; items: WechatDraft[] }> {
@@ -2287,6 +2292,119 @@ export async function createWechatDraftAutoFromAlbums(payload: {
   max_images?: number;
 }): Promise<WechatDraft> {
   const response = await http.post<WechatDraft>("/wechat/drafts/auto-from-albums", payload);
+  return response.data;
+}
+
+export type WechatBatchGenerateItem = {
+  asset_id?: number;
+  url?: string;
+  filename?: string;
+};
+
+export async function batchGenerateWechatDraft(payload: {
+  account_id: number;
+  layout: string;
+  columns?: number;
+  title?: string;
+  description?: string;
+  items: WechatBatchGenerateItem[];
+  submit?: boolean;
+}): Promise<{ id: number; status: string; poll_url: string }> {
+  const response = await http.post<{ id: number; status: string; poll_url: string }>(
+    "/wechat/drafts/batch-generate",
+    payload
+  );
+  return response.data;
+}
+
+export async function fetchWechatDraftConfig(accountId: number): Promise<WechatDraftConfig> {
+  const response = await http.get<WechatDraftConfig>("/wechat/drafts/config", {
+    params: { account_id: accountId },
+  });
+  return response.data;
+}
+
+export async function updateWechatDraftConfig(
+  accountId: number,
+  payload: WechatDraftConfig
+): Promise<WechatDraftConfig> {
+  const response = await http.put<WechatDraftConfig>("/wechat/drafts/config", payload, {
+    params: { account_id: accountId },
+  });
+  return response.data;
+}
+
+export async function adoptWechatDraft(draftId: number, isAdopted: boolean): Promise<WechatDraft> {
+  const response = await http.post<WechatDraft>(`/wechat/drafts/${draftId}/adopt`, {
+    is_adopted: isAdopted,
+  });
+  return response.data;
+}
+
+export async function syncWechatDraftStatus(
+  accountId: number
+): Promise<{ checked: number; exists: number; missing: number }> {
+  const response = await http.post<{ checked: number; exists: number; missing: number }>(
+    "/wechat/drafts/sync-status",
+    undefined,
+    { params: { account_id: accountId } }
+  );
+  return response.data;
+}
+
+export async function fetchWechatUsedImages(params: {
+  account_id?: number;
+  page?: number;
+  page_size?: number;
+}): Promise<{ total: number; items: WechatUsedImage[] }> {
+  const response = await http.get<{ total: number; items: WechatUsedImage[] }>(
+    "/wechat/drafts/used-images",
+    { params }
+  );
+  return response.data;
+}
+
+export async function deleteWechatUsedImage(rowId: number): Promise<void> {
+  await http.delete(`/wechat/drafts/used-images/${rowId}`);
+}
+
+export async function fetchWechatDraftSchedule(accountId: number): Promise<WechatDraftSchedule> {
+  const response = await http.get<WechatDraftSchedule>("/wechat/drafts/schedule", {
+    params: { account_id: accountId },
+  });
+  return response.data;
+}
+
+export async function updateWechatDraftSchedule(
+  accountId: number,
+  payload: Omit<WechatDraftSchedule, "account_id" | "token" | "last_run_date" | "last_status" | "last_message" | "next_run_at" | "updated_at">
+): Promise<WechatDraftSchedule> {
+  const response = await http.put<WechatDraftSchedule>("/wechat/drafts/schedule", payload, {
+    params: { account_id: accountId },
+  });
+  return response.data;
+}
+
+export async function runWechatDraftSchedule(
+  accountId: number
+): Promise<{ status: string; message: string; draft_id?: number | null; duration_ms: number }> {
+  const response = await http.post<{ status: string; message: string; draft_id?: number | null; duration_ms: number }>(
+    "/wechat/drafts/schedule/run",
+    undefined,
+    { params: { account_id: accountId } }
+  );
+  return response.data;
+}
+
+export async function fetchWechatDraftTaskLogs(params: {
+  account_id?: number;
+  page?: number;
+  page_size?: number;
+}): Promise<{ total: number; items: WechatDraftTaskLog[] }> {
+  const response = await http.get<{ total: number; items: WechatDraftTaskLog[] }>(
+    "/wechat/drafts/task-logs",
+    { params }
+  );
   return response.data;
 }
 
