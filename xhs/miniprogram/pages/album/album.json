@@ -2,5 +2,9 @@
   "navigationStyle": "custom",
   "navigationBarTitleText": "相册",
   "enablePullDownRefresh": true,
-  "backgroundTextStyle": "light"
+  "backgroundTextStyle": "light",
+  "usingComponents": {
+    "ui-sheet": "/components/ui-sheet/index",
+    "ui-alert": "/components/ui-alert/index"
+  }
 }

@@ -1,0 +1,29 @@
+<view
+  class="ui-layer {{visible ? 'is-open' : ''}}"
+  style="z-index: {{zIndex}};"
+  catchtouchmove="noop"
+>
+  <view class="ui-mask" bindtap="onClose"></view>
+  <view class="ui-panel {{align === 'center' ? 'ui-panel--center' : ''}}" catchtap="noop">
+    <view wx:if="{{grabber}}" class="ui-grabber"></view>
+    <view wx:if="{{title || desc || showClose}}" class="ui-head">
+      <view class="ui-head-main">
+        <view wx:if="{{title}}" class="ui-title">{{title}}</view>
+        <view wx:if="{{desc}}" class="ui-desc">{{desc}}</view>
+      </view>
+      <view
+        wx:if="{{showClose}}"
+        class="ui-close"
+        hover-class="ui-close-hover"
+        hover-stay-time="60"
+        bindtap="onClose"
+      >×</view>
+    </view>
+    <view class="ui-body">
+      <slot></slot>
+    </view>
+    <view class="ui-foot">
+      <slot name="footer"></slot>
+    </view>
+  </view>
+</view>

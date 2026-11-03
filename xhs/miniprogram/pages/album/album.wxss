@@ -1989,3 +1989,12 @@
   font-size: 24rpx;
   color: var(--muted);
 }
+
+.cal-scroll {
+  flex: 1;
+  min-height: 0;
+}
+
+.broken-gap {
+  height: 16rpx;
+}

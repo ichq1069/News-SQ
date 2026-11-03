@@ -1,0 +1,13 @@
+<view
+  class="ui-snackbar {{visible ? 'is-on' : ''}}"
+  style="bottom: calc({{bottom}}rpx + env(safe-area-inset-bottom));"
+>
+  <view class="ui-snackbar-text">{{message}}</view>
+  <view
+    wx:if="{{actionText}}"
+    class="ui-snackbar-action"
+    hover-class="ui-snackbar-action-hover"
+    hover-stay-time="60"
+    bindtap="onAction"
+  >{{actionText}}</view>
+</view>

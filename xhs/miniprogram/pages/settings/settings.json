@@ -1,4 +1,7 @@
 {
   "navigationBarTitleText": "设置与帮助",
-  "backgroundColor": "#F8F8F8"
+  "backgroundColor": "#F8F8F8",
+  "usingComponents": {
+    "ui-sheet": "/components/ui-sheet/index"
+  }
 }

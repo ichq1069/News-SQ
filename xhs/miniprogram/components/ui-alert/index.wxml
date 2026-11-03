@@ -1,0 +1,8 @@
+<view class="ui-alert ui-alert--{{type}} {{compact ? 'ui-alert--compact' : ''}}">
+  <view class="ui-alert-dot"></view>
+  <view class="ui-alert-main">
+    <view wx:if="{{title}}" class="ui-alert-title">{{title}}</view>
+    <view wx:if="{{desc}}" class="ui-alert-desc">{{desc}}</view>
+    <slot></slot>
+  </view>
+</view>

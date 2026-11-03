@@ -1,0 +1,66 @@
+.ui-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 16rpx;
+  padding: 22rpx 24rpx;
+  border-radius: var(--radius-md, 24rpx);
+  background: rgba(24, 120, 243, 0.08);
+  box-sizing: border-box;
+}
+
+.ui-alert--compact {
+  padding: 14rpx 18rpx;
+  border-radius: var(--radius-sm, 20rpx);
+}
+
+.ui-alert-dot {
+  flex: none;
+  width: 12rpx;
+  height: 12rpx;
+  margin-top: 12rpx;
+  border-radius: 999rpx;
+  background: #2b7fff;
+}
+
+.ui-alert-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.ui-alert-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ink, #141414);
+}
+
+.ui-alert-desc {
+  margin-top: 4rpx;
+  font-size: 23rpx;
+  line-height: 1.6;
+  color: var(--ink-2, #3c3c3c);
+}
+
+.ui-alert--success {
+  background: rgba(0, 181, 115, 0.1);
+}
+
+.ui-alert--success .ui-alert-dot {
+  background: #00b573;
+}
+
+.ui-alert--warning {
+  background: rgba(217, 143, 0, 0.12);
+}
+
+.ui-alert--warning .ui-alert-dot {
+  background: #d98f00;
+}
+
+.ui-alert--danger {
+  background: rgba(255, 77, 87, 0.1);
+}
+
+.ui-alert--danger .ui-alert-dot {
+  background: #ff4d57;
+}

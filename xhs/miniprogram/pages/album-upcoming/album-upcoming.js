@@ -54,7 +54,9 @@ Page({
     laterCount: 0,
     scheduleOpen: false,
     scheduleOptions: [],
-    scheduleBusy: false
+    scheduleBusy: false,
+    snackbarVisible: false,
+    snackbarMessage: ''
   },
 
   onLoad(options) {
@@ -254,13 +256,19 @@ Page({
     Promise.all(workers).then(() => {
       wx.hideLoading()
       const done = ids.length - failed
-      wx.showToast({
-        title: failed ? `已删除 ${done} 项，${failed} 项失败` : `已删除 ${done} 项`,
-        icon: 'none'
+      this.setData({
+        selection: {},
+        selectedCount: 0,
+        allSelected: false,
+        snackbarVisible: true,
+        snackbarMessage: failed ? `已删除 ${done} 项，${failed} 项失败` : `已删除 ${done} 项`
       })
-      this.setData({ selection: {}, selectedCount: 0, allSelected: false })
       this.load()
     })
+  },
+
+  closeSnackbar() {
+    this.setData({ snackbarVisible: false })
   },
 
   openSchedule() {

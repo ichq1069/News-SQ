@@ -244,17 +244,16 @@ Page({
   },
 
   closeSheet() {
-    if (!this.data.sheetVisible || this.data.sheetClosing) return
-    this.setData({ sheetClosing: true })
-    if (this._sheetTimer) clearTimeout(this._sheetTimer)
-    this._sheetTimer = setTimeout(() => {
-      this.setData({
-        sheetVisible: false,
-        sheetClosing: false,
-        sheetTarget: null
-      })
+    if (!this.data.sheetVisible) return
+    if (this._sheetTimer) {
+      clearTimeout(this._sheetTimer)
       this._sheetTimer = null
-    }, 180)
+    }
+    this.setData({
+      sheetVisible: false,
+      sheetClosing: false,
+      sheetTarget: null
+    })
   },
 
   onSheetOption(event) {

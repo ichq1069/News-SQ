@@ -399,48 +399,45 @@
     </cover-view>
   </view>
 
-  <view wx:if="{{filterOpen}}" class="fd-root">
-    <view class="fd-mask" bindtap="closeFilter"></view>
-    <view class="fd-panel">
-      <view class="fd-handle"></view>
-      <view class="fd-head">
-        <text class="fd-title">筛选</text>
-        <view class="fd-close" bindtap="closeFilter" hover-class="nav-hover">×</view>
+  <ui-sheet
+    visible="{{filterOpen}}"
+    title="筛选"
+    grabber
+    z-index="{{80}}"
+    bind:close="closeFilter"
+  >
+    <scroll-view scroll-y class="fd-scroll" enhanced show-scrollbar="{{false}}">
+      <view class="fd-section">
+        <text class="fd-label">模式</text>
+        <view class="fd-opts">
+          <view
+            wx:for="{{modeOptions}}"
+            wx:key="value"
+            class="fd-opt {{mode === item.value ? 'on' : ''}}"
+            data-mode="{{item.value}}"
+            bindtap="chooseMode"
+            hover-class="nav-hover"
+          >{{item.label}}</view>
+        </view>
       </view>
-      <scroll-view scroll-y class="fd-scroll" enhanced show-scrollbar="{{false}}">
-        <view class="fd-section">
-          <text class="fd-label">模式</text>
-          <view class="fd-opts">
-            <view
-              wx:for="{{modeOptions}}"
-              wx:key="value"
-              class="fd-opt {{mode === item.value ? 'on' : ''}}"
-              data-mode="{{item.value}}"
-              bindtap="chooseMode"
-              hover-class="nav-hover"
-            >{{item.label}}</view>
+      <view class="fd-section">
+        <text class="fd-label">排序</text>
+        <view class="fd-opts fd-opts-col">
+          <view
+            wx:for="{{sortOptions}}"
+            wx:key="key"
+            class="fd-opt fd-opt-row {{sortField === item.field && sortDir === item.dir ? 'on' : ''}}"
+            data-key="{{item.key}}"
+            bindtap="chooseSort"
+            hover-class="nav-hover"
+          >
+            <text>{{item.label}}</text>
+            <view wx:if="{{sortField === item.field && sortDir === item.dir}}" class="fd-opt-check"></view>
           </view>
         </view>
-        <view class="fd-section">
-          <text class="fd-label">排序</text>
-          <view class="fd-opts fd-opts-col">
-            <view
-              wx:for="{{sortOptions}}"
-              wx:key="key"
-              class="fd-opt fd-opt-row {{sortField === item.field && sortDir === item.dir ? 'on' : ''}}"
-              data-key="{{item.key}}"
-              bindtap="chooseSort"
-              hover-class="nav-hover"
-            >
-              <text>{{item.label}}</text>
-              <view wx:if="{{sortField === item.field && sortDir === item.dir}}" class="fd-opt-check"></view>
-            </view>
-          </view>
-        </view>
-        <view class="fd-safe"></view>
-      </scroll-view>
-    </view>
-  </view>
+      </view>
+    </scroll-view>
+  </ui-sheet>
 
   <view wx:if="{{tab !== 'notes' && !filterOpen && !calendarOpen && !previewOpen && !brokenOpen && !manageMode}}" class="fab-stack">
     <view class="fab" bindtap="backToTop" hover-class="nav-hover">
@@ -454,13 +451,13 @@
     </view>
   </view>
 
-  <view wx:if="{{calendarOpen}}" class="cal-root">
-    <view class="cal-mask" bindtap="closeCalendar"></view>
-    <view class="cal-sheet">
-      <view class="cal-sheet-head">
-        <text class="cal-sheet-title">按日期查看</text>
-        <view class="cal-sheet-close" bindtap="closeCalendar" hover-class="nav-hover">×</view>
-      </view>
+  <ui-sheet
+    visible="{{calendarOpen}}"
+    title="按日期查看"
+    z-index="{{82}}"
+    bind:close="closeCalendar"
+  >
+    <scroll-view scroll-y class="cal-scroll" enhanced show-scrollbar="{{false}}">
       <view class="cal-basis">
         <view class="cal-basis-group">
           <view class="cal-basis-opt {{sortField === 'capturedAt' ? 'on' : ''}}" data-field="capturedAt" bindtap="chooseCalendarField" hover-class="nav-hover">显示日期</view>
@@ -505,36 +502,36 @@
           hover-class="nav-hover"
         >{{item.label}} · {{item.count}}</view>
       </view>
-      <view class="cal-safe"></view>
-    </view>
-  </view>
+    </scroll-view>
+  </ui-sheet>
 
-  <view wx:if="{{brokenOpen}}" class="cal-root">
-    <view class="cal-mask" bindtap="closeBroken"></view>
-    <view class="cal-sheet broken-sheet">
-      <view class="cal-sheet-head">
-        <text class="cal-sheet-title">失效图片</text>
-        <view class="cal-sheet-close" bindtap="closeBroken" hover-class="nav-hover">×</view>
-      </view>
-      <view class="broken-tip">原图地址已过期或打不开。可以回到来源链接重新拉取，或直接删除。</view>
-      <scroll-view scroll-y class="broken-list">
-        <view wx:if="{{brokenLoading}}" class="cal-loading">加载中…</view>
-        <view wx:elif="{{brokenItems.length === 0}}" class="broken-empty">暂无失效图片</view>
-        <view wx:for="{{brokenItems}}" wx:key="_id" class="broken-item">
-          <image class="broken-thumb" src="{{item.thumb || item.url}}" mode="aspectFill" />
-          <view class="broken-meta">
-            <text class="broken-name">{{item.name || item.filename || '未命名'}}</text>
-            <text class="broken-sub">{{item.mediaType === 'video' ? '视频' : '图片'}}</text>
-          </view>
-          <view class="broken-actions">
-            <view class="broken-btn" data-id="{{item._id}}" bindtap="refreshBroken" hover-class="nav-hover">重新拉取</view>
-            <view class="broken-btn danger" data-id="{{item._id}}" bindtap="deleteBroken" hover-class="nav-hover">删除</view>
-          </view>
+  <ui-sheet
+    visible="{{brokenOpen}}"
+    title="失效图片"
+    z-index="{{82}}"
+    bind:close="closeBroken"
+  >
+    <ui-alert
+      type="warning"
+      desc="原图地址已过期或打不开。可以回到来源链接重新拉取，或直接删除。"
+    ></ui-alert>
+    <view class="broken-gap"></view>
+    <scroll-view scroll-y class="broken-list">
+      <view wx:if="{{brokenLoading}}" class="cal-loading">加载中…</view>
+      <view wx:elif="{{brokenItems.length === 0}}" class="broken-empty">暂无失效图片</view>
+      <view wx:for="{{brokenItems}}" wx:key="_id" class="broken-item">
+        <image class="broken-thumb" src="{{item.thumb || item.url}}" mode="aspectFill" />
+        <view class="broken-meta">
+          <text class="broken-name">{{item.name || item.filename || '未命名'}}</text>
+          <text class="broken-sub">{{item.mediaType === 'video' ? '视频' : '图片'}}</text>
         </view>
-      </scroll-view>
-      <view class="cal-safe"></view>
-    </view>
-  </view>
+        <view class="broken-actions">
+          <view class="broken-btn" data-id="{{item._id}}" bindtap="refreshBroken" hover-class="nav-hover">重新拉取</view>
+          <view class="broken-btn danger" data-id="{{item._id}}" bindtap="deleteBroken" hover-class="nav-hover">删除</view>
+        </view>
+      </view>
+    </scroll-view>
+  </ui-sheet>
 
   <view wx:if="{{previewOpen}}" class="pv-mask" bindtap="handlePreviewMaskTap" catchtouchmove="noop">
     <view class="pv-head" catchtap="noop" style="padding-top: {{statusBarHeight + 10}}px">

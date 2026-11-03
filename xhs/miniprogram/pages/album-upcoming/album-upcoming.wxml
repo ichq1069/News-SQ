@@ -88,27 +88,32 @@
     </view>
   </view>
 
-  <view wx:if="{{scheduleOpen}}" class="up-mask" bindtap="closeSchedule">
-    <view class="up-sheet" catchtap="noop">
-      <view class="up-sheet-head">
-        <text class="up-sheet-title">调整出现日期</text>
-        <view class="up-sheet-close" bindtap="closeSchedule" hover-class="nav-hover">×</view>
+  <ui-sheet
+    visible="{{scheduleOpen}}"
+    title="调整出现日期"
+    desc="选中 {{selectedCount}} 项，选择它们出现在相册的日期"
+    bind:close="closeSchedule"
+  >
+    <scroll-view scroll-y class="up-sheet-scroll">
+      <view
+        wx:for="{{scheduleOptions}}"
+        wx:key="day"
+        class="up-sheet-opt"
+        data-day="{{item.day}}"
+        bindtap="chooseSchedule"
+        hover-class="nav-hover"
+      >
+        <text class="up-sheet-opt-label">{{item.label}}</text>
+        <text class="up-sheet-opt-day">{{item.day}}</text>
       </view>
-      <view class="up-sheet-hint">选中 {{selectedCount}} 项，选择它们出现在相册的日期</view>
-      <scroll-view scroll-y class="up-sheet-scroll">
-        <view
-          wx:for="{{scheduleOptions}}"
-          wx:key="day"
-          class="up-sheet-opt"
-          data-day="{{item.day}}"
-          bindtap="chooseSchedule"
-          hover-class="nav-hover"
-        >
-          <text class="up-sheet-opt-label">{{item.label}}</text>
-          <text class="up-sheet-opt-day">{{item.day}}</text>
-        </view>
-      </scroll-view>
-      <view class="up-sheet-foot" bindtap="resetSchedule" hover-class="nav-hover">恢复按上传时间</view>
-    </view>
-  </view>
+    </scroll-view>
+    <view slot="footer" class="up-sheet-foot" bindtap="resetSchedule" hover-class="nav-hover">恢复按上传时间</view>
+  </ui-sheet>
+
+  <ui-snackbar
+    visible="{{snackbarVisible}}"
+    message="{{snackbarMessage}}"
+    bottom="{{40}}"
+    bind:close="closeSnackbar"
+  ></ui-snackbar>
 </view>

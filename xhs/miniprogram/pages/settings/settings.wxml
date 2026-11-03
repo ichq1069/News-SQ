@@ -87,27 +87,26 @@
     </view>
   </view>
 
-  <view wx:if="{{bindOpen}}" class="bind-mask" bindtap="closeOfficialBind">
-    <view class="bind-sheet" catchtap="noop">
-      <view class="bind-sheet-head">
-        <view class="bind-sheet-title">{{officialBound ? '公众号已关联' : '关联公众号'}}</view>
-        <view class="bind-sheet-close" bindtap="closeOfficialBind">×</view>
+  <ui-sheet
+    visible="{{bindOpen}}"
+    title="{{officialBound ? '公众号已关联' : '关联公众号'}}"
+    desc="{{bindHint}}"
+    align="center"
+    bind:close="closeOfficialBind"
+  >
+    <block wx:if="{{officialBound}}">
+      <view class="bind-bound-list">
+        <view wx:for="{{officialAccounts}}" wx:key="id" class="bind-bound-item">{{item.name}}</view>
       </view>
-      <view class="bind-sheet-desc">{{bindHint}}</view>
-      <block wx:if="{{officialBound}}">
-        <view class="bind-bound-list">
-          <view wx:for="{{officialAccounts}}" wx:key="id" class="bind-bound-item">{{item.name}}</view>
-        </view>
-        <view class="bind-bound-label">{{officialAccountsLabel}}</view>
-      </block>
-      <block wx:else>
-        <view class="bind-qr-wrap">
-          <image wx:if="{{bindQr}}" class="bind-qr" src="{{bindQr}}" mode="aspectFit" show-menu-by-longpress />
-          <view wx:else class="bind-qr-empty">{{bindLoading ? '加载中' : '暂无可用的公众号二维码'}}</view>
-        </view>
-        <view class="bind-sheet-tip">长按识别关注「{{bindServiceName}}」后自动关联</view>
-      </block>
-      <button class="bind-refresh" loading="{{bindLoading}}" bindtap="refreshOfficialBind">刷新关联状态</button>
-    </view>
-  </view>
+      <view class="bind-bound-label">{{officialAccountsLabel}}</view>
+    </block>
+    <block wx:else>
+      <view class="bind-qr-wrap">
+        <image wx:if="{{bindQr}}" class="bind-qr" src="{{bindQr}}" mode="aspectFit" show-menu-by-longpress />
+        <view wx:else class="bind-qr-empty">{{bindLoading ? '加载中' : '暂无可用的公众号二维码'}}</view>
+      </view>
+      <view class="bind-sheet-tip">长按识别关注「{{bindServiceName}}」后自动关联</view>
+    </block>
+    <button slot="footer" class="bind-refresh" loading="{{bindLoading}}" bindtap="refreshOfficialBind">刷新关联状态</button>
+  </ui-sheet>
 </view>

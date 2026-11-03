@@ -1,4 +1,7 @@
 {
   "navigationBarTitleText": "签到日历",
-  "enablePullDownRefresh": true
+  "enablePullDownRefresh": true,
+  "usingComponents": {
+    "ui-sheet": "/components/ui-sheet/index"
+  }
 }
