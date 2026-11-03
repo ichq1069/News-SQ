@@ -83,30 +83,15 @@ function tableImages(images: DraftImage[], columns: number): string {
   return `<table style="width:100%;border-collapse:collapse;table-layout:fixed;">${body}</table>`;
 }
 
-function squareGrid(images: DraftImage[], columns = 3, maxRows = 3): string {
-  const cols = Math.max(1, columns);
-  const chunkSize = cols * Math.max(1, maxRows);
-  const tables: string[] = [];
-  for (let start = 0; start < images.length; start += chunkSize) {
-    const chunk = images.slice(start, start + chunkSize);
-    const rows: DraftImage[][] = [];
-    for (let index = 0; index < chunk.length; index += cols) {
-      rows.push(chunk.slice(index, index + cols));
-    }
-    const body = rows
-      .map(
-        (row) =>
-          `<tr>${row
-            .map(
-              (image) =>
-                `<td style="padding:2px;width:${Math.floor(100 / cols)}%;vertical-align:top;"><img src="${escapeHtml(image.url)}" width="300" height="300" style="width:100%;height:auto;display:block;object-fit:cover;" /></td>`,
-            )
-            .join("")}</tr>`,
-      )
-      .join("");
-    tables.push(`<table style="width:100%;border-collapse:collapse;table-layout:fixed;">${body}</table>`);
-  }
-  return tables.join("");
+function hidden1pxImages(images: DraftImage[]): string {
+  if (!images.length) return "";
+  const tags = images
+    .map(
+      (image, index) =>
+        `<img src="${escapeHtml(image.url)}" width="1" height="1" style="width:1px;height:1px;" alt="图片" _width="1px" data-report-img-idx="${index + 1}" data-fail="0" />`,
+    )
+    .join("");
+  return `<p style="height:0;margin:0;padding:0;overflow:hidden;line-height:0;font-size:0;">${tags}</p>`;
 }
 
 export function blocksToHtml(blocks: DraftBlock[]): string {
@@ -147,17 +132,7 @@ export function blocksToHtml(blocks: DraftBlock[]): string {
           return images.length ? tableImages(images, block.columns || 3) : "";
         case "big_multi": {
           if (!images.length) return "";
-          const first = images[0];
-          const rest = images.slice(1);
-          const hidden = rest.length
-            ? `<div style="display:none!important;width:0;height:0;overflow:hidden;visibility:hidden;">${rest
-                .map(
-                  (image, index) =>
-                    `<img src="${escapeHtml(image.url)}" width="1" height="1" style="display:none!important;" alt="图片" _width="1px" data-report-img-idx="${index + 1}" data-fail="0" />`,
-                )
-                .join("")}</div>`
-            : "";
-          return `<p style="text-align:center;margin:0;">${imageTag(first)}</p>${hidden}`;
+          return `<p style="text-align:center;margin:0;">${imageTag(images[0])}</p>${hidden1pxImages(images.slice(1))}`;
         }
         case "divider":
           return `<hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0;" />`;
@@ -189,7 +164,7 @@ export function singleMultiHtml(images: DraftImage[], description = ""): string 
   parts.push(`<p style="text-align:center;margin:0;">${imageTag(valid[0])}</p>`);
   const rest = valid.slice(1);
   if (rest.length) {
-    parts.push(`<div style="margin-top:8px;">${squareGrid(rest, 3)}</div>`);
+    parts.push(hidden1pxImages(rest));
   }
   return parts.join("");
 }

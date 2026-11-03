@@ -996,58 +996,36 @@ def _layout_table_images(urls: list[str], columns: int) -> str:
 def _layout_big_multi_html(urls: list[str]) -> str:
     if not urls:
         return ""
-    first = urls[0]
-    rest = urls[1:]
-    parts = [f'<p style="text-align:center;margin:0;">{_layout_image_tag(first)}</p>']
-    if rest:
-        hidden = "".join(
-            f'<img src="{escape(url, quote=True)}" width="1" height="1" '
-            f'style="display:none!important;" alt="图片" _width="1px" '
-            f'data-report-img-idx="{index}" data-fail="0" />'
-            for index, url in enumerate(rest, start=1)
-        )
-        parts.append(
-            '<div style="display:none!important;width:0;height:0;overflow:hidden;visibility:hidden;">'
-            f"{hidden}</div>"
-        )
+    parts = [f'<p style="text-align:center;margin:0;">{_layout_image_tag(urls[0])}</p>']
+    if len(urls) > 1:
+        parts.append(_hidden_1px_images(urls[1:]))
     return "".join(parts)
 
 
-def _layout_square_grid(urls: list[str], columns: int = 3, max_rows: int = 3) -> str:
-    """把图片按 columns x max_rows 的方格排列，每格为 1:1 正方形。"""
-    cols = max(1, columns)
-    chunk_size = cols * max(1, max_rows)
-    parts: list[str] = []
-    for start in range(0, len(urls), chunk_size):
-        chunk = urls[start : start + chunk_size]
-        rows = [chunk[index : index + cols] for index in range(0, len(chunk), cols)]
-        body = "".join(
-            "<tr>"
-            + "".join(
-                f'<td style="padding:2px;width:{100 // cols}%;vertical-align:top;">'
-                f'<img src="{escape(url, quote=True)}" width="300" height="300" '
-                f'style="width:100%;height:auto;display:block;object-fit:cover;" /></td>'
-                for url in row
-            )
-            + "</tr>"
-            for row in rows
-        )
-        parts.append(
-            '<table style="width:100%;border-collapse:collapse;table-layout:fixed;">'
-            f"{body}</table>"
-        )
-    return "".join(parts)
+def _hidden_1px_images(urls: list[str]) -> str:
+    """把图片按 1x1 尺寸写入正文：肉眼不可见，但仍保留在页面图片列表中。"""
+    if not urls:
+        return ""
+    images = "".join(
+        f'<img src="{escape(url, quote=True)}" width="1" height="1" '
+        f'style="width:1px;height:1px;" alt="图片" _width="1px" '
+        f'data-report-img-idx="{index}" data-fail="0" />'
+        for index, url in enumerate(urls, start=1)
+    )
+    return (
+        '<p style="height:0;margin:0;padding:0;overflow:hidden;'
+        f'line-height:0;font-size:0;">{images}</p>'
+    )
 
 
 def _layout_single_multi_html(urls: list[str], columns: int = 3) -> str:
-    """单（多图）：首图完整展示，其余图片按 3x3 正方形宫格排列。"""
+    """单（多图）：首图正常显示，其余图片以 1x1 尺寸保留在正文中。"""
     clean = [str(url) for url in urls if str(url).strip()]
     if not clean:
         return ""
     parts = [f'<p style="text-align:center;margin:0;">{_layout_image_tag(clean[0])}</p>']
-    rest = clean[1:]
-    if rest:
-        parts.append(_layout_square_grid(rest, columns))
+    if len(clean) > 1:
+        parts.append(_hidden_1px_images(clean[1:]))
     return "".join(parts)
 
 
