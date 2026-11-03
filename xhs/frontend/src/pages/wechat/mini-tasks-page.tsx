@@ -112,6 +112,7 @@ const EXTRA_FIELDS: Array<{ key: keyof TaskConfig; title: string; desc: string; 
 const EMPTY_TASK: WechatMiniCustomTask = {
   title: "",
   desc: "",
+  icon: "🎯",
   points: 1,
   behavior: "manual",
   group_ids: [],
@@ -510,6 +511,17 @@ export function WechatMiniTasksPage() {
             value={taskDraft.desc}
             onChange={(event) => setTaskDraft((prev) => ({ ...prev, desc: event.target.value }))}
           />
+          <Space>
+            <Text>任务图标</Text>
+            <Input
+              placeholder="如 🎯"
+              maxLength={4}
+              style={{ width: 96 }}
+              value={taskDraft.icon}
+              onChange={(event) => setTaskDraft((prev) => ({ ...prev, icon: event.target.value }))}
+            />
+            <Text type="secondary">支持 Emoji，显示在任务列表左侧</Text>
+          </Space>
           <Space>
             <Text>奖励积分</Text>
             <InputNumber

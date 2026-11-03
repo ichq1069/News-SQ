@@ -5,7 +5,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
@@ -17,6 +17,7 @@ from backend.app.models import (
     WechatAccount,
     WechatCallbackConfig,
     WechatDraft,
+    WechatDraftArticle,
     WechatKeyword,
     WechatMaterial,
     WechatMessage,
@@ -53,6 +54,18 @@ def _account(db: Session, user: User, account_id: int) -> WechatAccount:
     if account.user_id != user.id and user.role != "admin":
         raise HTTPException(status_code=403, detail="无权操作该公众号")
     return account
+
+
+def _adopt_generated_draft(db: Session, placeholder: WechatDraft, generated: WechatDraft) -> None:
+    """把后台生成草稿的文章迁移到占位草稿，再删除临时草稿，避免外键约束和文章丢失。"""
+    db.execute(delete(WechatDraftArticle).where(WechatDraftArticle.draft_id == placeholder.id))
+    db.execute(
+        update(WechatDraftArticle)
+        .where(WechatDraftArticle.draft_id == generated.id)
+        .values(draft_id=placeholder.id)
+    )
+    db.delete(generated)
+
 
 
 class AccountPayload(BaseModel):
@@ -136,7 +149,23 @@ class MiniGrowthConfigPayload(BaseModel):
     streak_bonus_max_days: int | None = None
     upload_points: int | None = None
     invite_points: int | None = None
+    browse_points: int | None = None
+    share_points: int | None = None
+    ad_double: int | None = None
+    trial_group_id: int | None = None
+    browse_limit: int | None = None
+    share_limit: int | None = None
+    upload_limit: int | None = None
+    view_images_points: int | None = None
+    view_images_limit: int | None = None
+    album_seconds_points: int | None = None
+    album_seconds_target: int | None = None
+    app_duration_points: int | None = None
+    app_duration_target: int | None = None
+    makeup_days: int | None = None
+    ad_unit_id: str | None = None
     custom_tasks: list[dict[str, Any]] | None = None
+    spend_items: list[dict[str, Any]] | None = None
 
 
 class MiniPageAccessPayload(BaseModel):
@@ -780,7 +809,7 @@ def _run_from_notes_draft(
             placeholder.source_note_ids = draft.source_note_ids
             placeholder.wx_error_code = draft.wx_error_code
             placeholder.wx_error_message = draft.wx_error_message
-            db.delete(draft)
+            _adopt_generated_draft(db, placeholder, draft)
             db.commit()
         except WechatError as exc:
             db.rollback()
@@ -870,7 +899,7 @@ def _run_auto_draft(
             placeholder.source_note_ids = draft.source_note_ids
             placeholder.wx_error_code = draft.wx_error_code
             placeholder.wx_error_message = draft.wx_error_message
-            db.delete(draft)
+            _adopt_generated_draft(db, placeholder, draft)
             db.commit()
         except WechatError as exc:
             db.rollback()

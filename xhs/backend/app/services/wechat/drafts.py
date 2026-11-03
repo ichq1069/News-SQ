@@ -180,9 +180,31 @@ def build_wechat_articles(
     return [_validate_news(article, strict=strict) for article in articles]
 
 
+def _replace_images_deep(value: Any, mapping: dict[str, Any]) -> Any:
+    if isinstance(value, str):
+        return _replace_images(value, mapping)
+    if isinstance(value, list):
+        return [_replace_images_deep(item, mapping) for item in value]
+    if isinstance(value, dict):
+        return {key: _replace_images_deep(item, mapping) for key, item in value.items()}
+    return value
+
+
+def _drop_unresolved_images(html: str) -> str:
+    return re.sub(r'<img[^>]+src="\{\{image:[^}]+\}\}"[^>]*>', "", html)
+
+
 def _save_articles(db: Session, draft: WechatDraft, articles: list[dict[str, Any]]) -> None:
     db.execute(delete(WechatDraftArticle).where(WechatDraftArticle.draft_id == draft.id))
     for index, article in enumerate(articles):
+        mapping = dict(article.get("content_images") or {})
+        for image_index, url in enumerate(article.get("image_urls") or []):
+            mapping.setdefault(str(image_index), str(url))
+        content_html = _replace_images(
+            str(article.get("content_html") or article.get("content") or ""), mapping
+        )
+        content_html = _drop_unresolved_images(content_html)
+        blocks = _replace_images_deep(article.get("blocks") or [], mapping)
         db.add(
             WechatDraftArticle(
                 draft_id=draft.id,
@@ -190,20 +212,64 @@ def _save_articles(db: Session, draft: WechatDraft, articles: list[dict[str, Any
                 title=str(article.get("title") or ""),
                 author=str(article.get("author") or ""),
                 digest=str(article.get("digest") or ""),
-                content_html=str(article.get("content_html") or article.get("content") or ""),
+                content_html=content_html,
                 thumb_media_id=str(article.get("thumb_media_id") or ""),
                 content_source_url=str(article.get("content_source_url") or ""),
                 need_open_comment=bool(article.get("need_open_comment")),
                 only_fans_can_comment=bool(article.get("only_fans_can_comment")),
                 image_media_ids=article.get("image_media_ids") or [],
                 image_urls=article.get("image_urls") or [],
-                blocks_json=article.get("blocks") or [],
+                blocks_json=blocks,
             )
         )
     draft.article_count = len(articles)
     draft.title = str(articles[0].get("title") or "")[:128] if articles else ""
     draft.digest = str(articles[0].get("digest") or "")[:255] if articles else ""
 
+
+
+
+def _payload_articles(draft: WechatDraft) -> list[dict[str, Any]]:
+    payload = draft.payload_json if isinstance(draft.payload_json, dict) else {}
+    items = payload.get("articles")
+    if not isinstance(items, list):
+        return []
+    return [dict(item) for item in items if isinstance(item, dict)]
+
+
+def _payload_detail_articles(draft: WechatDraft) -> list[dict[str, Any]]:
+    """生成的占位草稿可能没有文章行，用 payload_json 兜底展示，避免预览为空。"""
+    result: list[dict[str, Any]] = []
+    for article in _payload_articles(draft):
+        content = str(article.get("content") or article.get("content_html") or "")
+        media_ids = [str(value) for value in (article.get("image_media_ids") or []) if str(value)]
+        if not media_ids:
+            image_list = (article.get("image_info") or {}).get("image_list") or []
+            media_ids = [
+                str(item.get("image_media_id"))
+                for item in image_list
+                if isinstance(item, dict) and item.get("image_media_id")
+            ]
+        urls = [str(value) for value in (article.get("image_urls") or []) if str(value)]
+        if not urls:
+            urls = re.findall(r'<img[^>]+src=["\']([^"\']+)', content)
+        result.append(
+            {
+                "sort_order": len(result),
+                "title": str(article.get("title") or ""),
+                "author": str(article.get("author") or ""),
+                "digest": str(article.get("digest") or ""),
+                "content_html": content,
+                "thumb_media_id": str(article.get("thumb_media_id") or ""),
+                "content_source_url": str(article.get("content_source_url") or ""),
+                "need_open_comment": bool(article.get("need_open_comment")),
+                "only_fans_can_comment": bool(article.get("only_fans_can_comment")),
+                "image_media_ids": media_ids,
+                "image_urls": urls,
+                "blocks": article.get("blocks") or [],
+            }
+        )
+    return result
 
 def create_draft(
     db: Session,
@@ -240,25 +306,28 @@ def submit_draft(db: Session, account: WechatAccount, draft: WechatDraft) -> Wec
         .where(WechatDraftArticle.draft_id == draft.id)
         .order_by(WechatDraftArticle.sort_order.asc())
     ).all()
-    if not rows:
-        raise WechatError(-1, "草稿内容为空，无法提交")
-    local_articles = [
-        {
-            "title": row.title,
-            "author": row.author,
-            "digest": row.digest,
-            "content_html": row.content_html,
-            "thumb_media_id": row.thumb_media_id,
-            "content_source_url": row.content_source_url,
-            "need_open_comment": row.need_open_comment,
-            "only_fans_can_comment": row.only_fans_can_comment,
-            "image_media_ids": row.image_media_ids or [],
-            "image_urls": row.image_urls or [],
-            "blocks": row.blocks_json or [],
-        }
-        for row in rows
-    ]
-    articles = build_wechat_articles(draft.article_type, local_articles, strict=True)
+    if rows:
+        local_articles = [
+            {
+                "title": row.title,
+                "author": row.author,
+                "digest": row.digest,
+                "content_html": row.content_html,
+                "thumb_media_id": row.thumb_media_id,
+                "content_source_url": row.content_source_url,
+                "need_open_comment": row.need_open_comment,
+                "only_fans_can_comment": row.only_fans_can_comment,
+                "image_media_ids": row.image_media_ids or [],
+                "image_urls": row.image_urls or [],
+                "blocks": row.blocks_json or [],
+            }
+            for row in rows
+        ]
+        articles = build_wechat_articles(draft.article_type, local_articles, strict=True)
+    else:
+        articles = _payload_articles(draft)
+        if not articles:
+            raise WechatError(-1, "草稿内容为空，无法提交")
     draft.payload_json = {"articles": articles}
     client = WechatClient(db, account)
     try:
@@ -374,7 +443,8 @@ def draft_detail(db: Session, draft: WechatDraft) -> dict[str, Any]:
                 "blocks": row.blocks_json or [],
             }
             for row in articles
-        ],
+        ]
+        or _payload_detail_articles(draft),
     }
 
 

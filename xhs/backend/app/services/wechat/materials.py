@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import imghdr
+import ipaddress
+import socket
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 import httpx
 

@@ -137,7 +137,7 @@ export function WechatMiniGrowthPage() {
   const [growthRules, setGrowthRules] = useState<WechatMiniGrowthConfig | null>(null);
   const [rulesSaving, setRulesSaving] = useState(false);
   const [taskModal, setTaskModal] = useState(false);
-  const [taskDraft, setTaskDraft] = useState<WechatMiniCustomTask>({ title: "", desc: "", points: 1, group_ids: [], enabled: true });
+  const [taskDraft, setTaskDraft] = useState<WechatMiniCustomTask>({ title: "", desc: "", icon: "🎯", points: 1, group_ids: [], enabled: true });
 
   useEffect(() => {
     void fetchWechatAccounts({ include_mini: true }).then(({ items }) => {
@@ -251,6 +251,7 @@ export function WechatMiniGrowthPage() {
     void loadUsers(1);
     void loadCheckins(1);
     void loadPointLogs(1);
+    void loadGrowthRules();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountId]);
 
@@ -866,7 +867,7 @@ export function WechatMiniGrowthPage() {
                     size="small"
                     icon={<PlusOutlined />}
                     onClick={() => {
-                      setTaskDraft({ title: "", desc: "", points: 1, group_ids: [], enabled: true });
+                      setTaskDraft({ title: "", desc: "", icon: "🎯", points: 1, group_ids: [], enabled: true });
                       setTaskModal(true);
                     }}
                   >
@@ -880,6 +881,12 @@ export function WechatMiniGrowthPage() {
                   pagination={false}
                   dataSource={growthRules?.custom_tasks || []}
                   columns={[
+                    {
+                      title: "图标",
+                      dataIndex: "icon",
+                      width: 70,
+                      render: (value: string) => <span style={{ fontSize: 18 }}>{value || "🎯"}</span>,
+                    },
                     { title: "标题", dataIndex: "title" },
                     { title: "描述", dataIndex: "desc" },
                     { title: "积分", dataIndex: "points", width: 80 },
@@ -1048,6 +1055,17 @@ export function WechatMiniGrowthPage() {
             value={taskDraft.desc}
             onChange={(event) => setTaskDraft((prev) => ({ ...prev, desc: event.target.value }))}
           />
+          <Space>
+            <Text>任务图标</Text>
+            <Input
+              placeholder="如 🎯"
+              maxLength={4}
+              style={{ width: 96 }}
+              value={taskDraft.icon}
+              onChange={(event) => setTaskDraft((prev) => ({ ...prev, icon: event.target.value }))}
+            />
+            <Text type="secondary">支持 Emoji，显示在任务列表左侧</Text>
+          </Space>
           <Space>
             <Text>奖励积分</Text>
             <InputNumber
