@@ -31,7 +31,7 @@ export const BLOCK_LABELS: Record<DraftBlockType, string> = {
   concatenated: "无缝拼接",
   sliding: "左右滑动",
   grid: "宫格",
-  big_multi: "单（多图）",
+  big_multi: "大多图",
   divider: "分割线",
   spacer: "空白",
   raw_html: "原始 HTML",
@@ -163,13 +163,7 @@ export function singleMultiHtml(images: DraftImage[], description = ""): string 
   parts.push(`<p style="text-align:center;margin:0;">${imageTag(valid[0])}</p>`);
   const rest = valid.slice(1);
   if (rest.length) {
-    const hidden = rest
-      .map(
-        (image, index) =>
-          `<img src="${escapeHtml(image.url)}" width="1" height="1" style="display:none!important;" alt="图片" _width="1px" data-report-img-idx="${index + 1}" data-fail="0" />`,
-      )
-      .join("");
-    parts.push(`<div style="display:none!important;width:0;height:0;overflow:hidden;visibility:hidden;">${hidden}</div>`);
+    parts.push(`<div style="margin-top:8px;">${tableImages(rest, 3)}</div>`);
   }
   return parts.join("");
 }

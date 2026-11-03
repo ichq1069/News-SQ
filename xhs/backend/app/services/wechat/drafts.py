@@ -102,30 +102,8 @@ def _validate_newspic(article: dict[str, Any], strict: bool = True) -> dict[str,
 
 def _single_multi_html(article: dict[str, Any]) -> str:
     urls = [str(item) for item in (article.get("image_urls") or []) if str(item).strip()]
-    parts = []
-    description = sanitize_html(str(article.get("content_html") or article.get("content") or "")).strip()
-    if description:
-        if "<" in description:
-            parts.append(description)
-        else:
-            parts.append(f'<p style="margin:0 0 16px;line-height:1.8;">{escape(description).replace(chr(10), "<br/>")}</p>')
-    if not urls:
-        return "".join(parts)
-    first = escape(urls[0], quote=True)
-    parts.append(f'<p style="text-align:center;margin:0;"><img src="{first}" style="max-width:100%;" /></p>')
-    rest = urls[1:]
-    if rest:
-        hidden = "".join(
-            f'<img src="{escape(url, quote=True)}" width="1" height="1" '
-            f'style="display:none!important;" alt="图片" _width="1px" '
-            f'data-report-img-idx="{index}" data-fail="0" />'
-            for index, url in enumerate(rest, start=1)
-        )
-        parts.append(
-            '<div style="display:none!important;width:0;height:0;overflow:hidden;visibility:hidden;">'
-            f"{hidden}</div>"
-        )
-    return "".join(parts)
+    description = str(article.get("content_html") or article.get("content") or "")
+    return render_layout_html("single_multi", urls, columns=3, description=description)
 
 
 def _validate_single_multi(article: dict[str, Any], strict: bool = True) -> dict[str, Any]:
@@ -1035,6 +1013,18 @@ def _layout_big_multi_html(urls: list[str]) -> str:
     return "".join(parts)
 
 
+def _layout_single_multi_html(urls: list[str], columns: int = 3) -> str:
+    """单（多图）：首图完整展示，其余图片以三列宫格排列。"""
+    clean = [str(url) for url in urls if str(url).strip()]
+    if not clean:
+        return ""
+    parts = [f'<p style="text-align:center;margin:0;">{_layout_image_tag(clean[0])}</p>']
+    rest = clean[1:]
+    if rest:
+        parts.append(_layout_table_images(rest, columns))
+    return "".join(parts)
+
+
 def render_layout_html(
     layout: str,
     urls: list[str],
@@ -1082,8 +1072,10 @@ def render_layout_html(
         parts.append(_layout_table_images(clean, columns))
     elif layout == "big_multi":
         parts.append(_layout_big_multi_html(clean))
-    elif layout in {"newspic", "single_multi"}:
+    elif layout == "newspic":
         parts.append(_layout_big_multi_html(clean))
+    elif layout == "single_multi":
+        parts.append(_layout_single_multi_html(clean, columns))
     else:
         parts.append(_layout_table_images(clean, columns))
     return "".join(parts)
