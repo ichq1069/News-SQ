@@ -998,34 +998,38 @@ def _layout_big_multi_html(urls: list[str]) -> str:
         return ""
     parts = [f'<p style="text-align:center;margin:0;">{_layout_image_tag(urls[0])}</p>']
     if len(urls) > 1:
-        parts.append(_hidden_1px_images(urls[1:]))
+        parts.append(_hidden_gallery_images(urls[1:]))
     return "".join(parts)
 
 
-def _hidden_1px_images(urls: list[str]) -> str:
-    """把图片按 1x1 尺寸写入正文：肉眼不可见，但仍保留在页面图片列表中。"""
+def _hidden_gallery_images(urls: list[str]) -> str:
+    """把图片按正常尺寸写入正文，外层容器只保留 1px 高度。
+
+    微信会把 1x1 的图片当作追踪像素过滤掉，导致大图浏览只剩首图；
+    这里让图片本身保持正常尺寸，仅用固定高度的容器裁剪显示区域，
+    读者肉眼看不到，但图片仍会进入文章的大图浏览列表。
+    """
     if not urls:
         return ""
     images = "".join(
-        f'<img src="{escape(url, quote=True)}" width="1" height="1" '
-        f'style="width:1px;height:1px;" alt="图片" _width="1px" '
-        f'data-report-img-idx="{index}" data-fail="0" />'
-        for index, url in enumerate(urls, start=1)
+        f'<img src="{escape(url, quote=True)}" alt="图片" data-fail="0" '
+        'style="width:100%;display:block;margin:0;padding:0;border:0;" />'
+        for url in urls
     )
     return (
-        '<p style="height:0;margin:0;padding:0;overflow:hidden;'
-        f'line-height:0;font-size:0;">{images}</p>'
+        '<section style="height:1px;line-height:0;font-size:0;overflow:hidden;'
+        f'margin:0;padding:0;">{images}</section>'
     )
 
 
 def _layout_single_multi_html(urls: list[str], columns: int = 3) -> str:
-    """单（多图）：首图正常显示，其余图片以 1x1 尺寸保留在正文中。"""
+    """单（多图）：首图正常显示，其余图片以 1px 高度裁剪保留在大图浏览列表中。"""
     clean = [str(url) for url in urls if str(url).strip()]
     if not clean:
         return ""
     parts = [f'<p style="text-align:center;margin:0;">{_layout_image_tag(clean[0])}</p>']
     if len(clean) > 1:
-        parts.append(_hidden_1px_images(clean[1:]))
+        parts.append(_hidden_gallery_images(clean[1:]))
     return "".join(parts)
 
 

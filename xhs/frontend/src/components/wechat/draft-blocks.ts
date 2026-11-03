@@ -83,15 +83,15 @@ function tableImages(images: DraftImage[], columns: number): string {
   return `<table style="width:100%;border-collapse:collapse;table-layout:fixed;">${body}</table>`;
 }
 
-function hidden1pxImages(images: DraftImage[]): string {
+function hiddenGalleryImages(images: DraftImage[]): string {
   if (!images.length) return "";
   const tags = images
     .map(
-      (image, index) =>
-        `<img src="${escapeHtml(image.url)}" width="1" height="1" style="width:1px;height:1px;" alt="图片" _width="1px" data-report-img-idx="${index + 1}" data-fail="0" />`,
+      (image) =>
+        `<img src="${escapeHtml(image.url)}" alt="图片" data-fail="0" style="width:100%;display:block;margin:0;padding:0;border:0;" />`,
     )
     .join("");
-  return `<p style="height:0;margin:0;padding:0;overflow:hidden;line-height:0;font-size:0;">${tags}</p>`;
+  return `<section style="height:1px;line-height:0;font-size:0;overflow:hidden;margin:0;padding:0;">${tags}</section>`;
 }
 
 export function blocksToHtml(blocks: DraftBlock[]): string {
@@ -132,7 +132,7 @@ export function blocksToHtml(blocks: DraftBlock[]): string {
           return images.length ? tableImages(images, block.columns || 3) : "";
         case "big_multi": {
           if (!images.length) return "";
-          return `<p style="text-align:center;margin:0;">${imageTag(images[0])}</p>${hidden1pxImages(images.slice(1))}`;
+          return `<p style="text-align:center;margin:0;">${imageTag(images[0])}</p>${hiddenGalleryImages(images.slice(1))}`;
         }
         case "divider":
           return `<hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0;" />`;
@@ -164,7 +164,7 @@ export function singleMultiHtml(images: DraftImage[], description = ""): string 
   parts.push(`<p style="text-align:center;margin:0;">${imageTag(valid[0])}</p>`);
   const rest = valid.slice(1);
   if (rest.length) {
-    parts.push(hidden1pxImages(rest));
+    parts.push(hiddenGalleryImages(rest));
   }
   return parts.join("");
 }
