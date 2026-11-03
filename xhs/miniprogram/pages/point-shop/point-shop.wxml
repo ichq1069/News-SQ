@@ -23,7 +23,7 @@
       <view class="shop-info">
         <view class="shop-name-row">
           <text class="shop-name">{{item.name}}</text>
-          <text wx:if="{{item.id === 'makeup_card'}}" class="shop-owned">已有 {{item.owned || 0}} 张</text>
+          <text wx:if="{{item.category === 'checkin'}}" class="shop-owned">已有 {{item.owned || 0}} 张</text>
         </view>
         <text class="shop-desc">{{item.desc}}</text>
       </view>

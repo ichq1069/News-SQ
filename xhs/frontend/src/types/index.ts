@@ -2279,6 +2279,8 @@ export type WechatMiniSpendItem = {
   unit: string;
   desc: string;
   category: string;
+  group_id?: number;
+  days?: number;
   enabled: boolean;
 };
 

@@ -80,6 +80,32 @@ const defaultPrivileges = {
   badge: "",
 };
 
+const SPEND_CATEGORY_OPTIONS = [
+  { value: "unlock", label: "赠送解锁次数" },
+  { value: "checkin", label: "补签卡" },
+  { value: "mockup", label: "样机高清导出" },
+  { value: "group", label: "用户组体验" },
+];
+
+const SPEND_CATEGORY_UNITS: Record<string, string> = {
+  unlock: "次",
+  checkin: "张",
+  mockup: "次",
+  group: "天",
+};
+
+const emptyShopItem = (): WechatMiniSpendItem => ({
+  id: "",
+  name: "",
+  desc: "",
+  cost: 50,
+  unit: "次",
+  category: "unlock",
+  group_id: 0,
+  days: 7,
+  enabled: true,
+});
+
 export function WechatMiniGrowthPage() {
   const [accounts, setAccounts] = useState<WechatAccount[]>([]);
   const [accountId, setAccountId] = useState<number | undefined>(undefined);
@@ -138,6 +164,8 @@ export function WechatMiniGrowthPage() {
   const [rulesSaving, setRulesSaving] = useState(false);
   const [taskModal, setTaskModal] = useState(false);
   const [taskDraft, setTaskDraft] = useState<WechatMiniCustomTask>({ title: "", desc: "", icon: "🎯", points: 1, group_ids: [], enabled: true });
+  const [shopModal, setShopModal] = useState(false);
+  const [shopDraft, setShopDraft] = useState<WechatMiniSpendItem>(emptyShopItem());
 
   useEffect(() => {
     void fetchWechatAccounts({ include_mini: true }).then(({ items }) => {
@@ -179,6 +207,53 @@ export function WechatMiniGrowthPage() {
         ),
       };
     });
+  };
+
+  const openShopItem = (item?: WechatMiniSpendItem) => {
+    setShopDraft(
+      item
+        ? { ...item, group_id: item.group_id || 0, days: item.days || 7 }
+        : { ...emptyShopItem(), group_id: groups[0]?.id || 0 }
+    );
+    setShopModal(true);
+  };
+
+  const submitShopItem = () => {
+    const name = shopDraft.name.trim();
+    if (!name) {
+      message.warning("请填写商品名称");
+      return;
+    }
+    const category = shopDraft.category || "unlock";
+    if (category === "group" && !shopDraft.group_id) {
+      message.warning("请选择要绑定的用户组");
+      return;
+    }
+    const next: WechatMiniSpendItem = {
+      ...shopDraft,
+      id: shopDraft.id || `custom_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      desc: shopDraft.desc.trim(),
+      cost: Math.max(0, Number(shopDraft.cost || 0)),
+      unit: category === "group" ? "天" : shopDraft.unit || SPEND_CATEGORY_UNITS[category] || "次",
+      group_id: category === "group" ? Number(shopDraft.group_id || 0) : 0,
+      days: category === "group" ? Math.max(1, Number(shopDraft.days || 7)) : 0,
+    };
+    setGrowthRules((prev) => {
+      if (!prev) return prev;
+      const list = [...(prev.spend_items || [])];
+      const index = list.findIndex((item) => item.id === next.id);
+      if (index >= 0) list[index] = next;
+      else list.push(next);
+      return { ...prev, spend_items: list };
+    });
+    setShopModal(false);
+  };
+
+  const removeShopItem = (id: string) => {
+    setGrowthRules((prev) =>
+      prev ? { ...prev, spend_items: (prev.spend_items || []).filter((item) => item.id !== id) } : prev
+    );
   };
 
   const loadGroups = async () => {
@@ -950,23 +1025,29 @@ export function WechatMiniGrowthPage() {
                 size="small"
                 title="积分兑换商城"
                 extra={
-                  <Button type="primary" loading={rulesSaving} onClick={() => void saveGrowthRules()}>
-                    保存商城
-                  </Button>
+                  <Space>
+                    <Button icon={<PlusOutlined />} onClick={() => openShopItem()}>
+                      新增商品
+                    </Button>
+                    <Button type="primary" loading={rulesSaving} onClick={() => void saveGrowthRules()}>
+                      保存商城
+                    </Button>
+                  </Space>
                 }
               >
                 <Paragraph type="secondary">
-                  商城商品固定为现有能力，可调整名称、说明、价格与上下架；积分兑换后会记录在用户积分流水中。
+                  可新增商品并绑定兑换能力；用户组体验商品需绑定具体用户组。积分兑换后会记录在用户积分流水中。
                 </Paragraph>
                 <Table<WechatMiniSpendItem>
                   rowKey="id"
                   size="small"
                   pagination={false}
+                  scroll={{ x: 1080 }}
                   dataSource={growthRules?.spend_items || []}
                   columns={[
                     {
                       title: "商品",
-                      width: 190,
+                      width: 170,
                       render: (_, row) => (
                         <Input
                           value={row.name}
@@ -976,7 +1057,25 @@ export function WechatMiniGrowthPage() {
                       ),
                     },
                     {
+                      title: "类型",
+                      width: 130,
+                      render: (_, row) => (
+                        <Tag>{SPEND_CATEGORY_OPTIONS.find((item) => item.value === row.category)?.label || row.category}</Tag>
+                      ),
+                    },
+                    {
+                      title: "绑定用户组",
+                      width: 150,
+                      render: (_, row) =>
+                        row.category === "group" ? (
+                          <Text>{groups.find((group) => group.id === row.group_id)?.name || "未绑定"}</Text>
+                        ) : (
+                          <Text type="secondary">-</Text>
+                        ),
+                    },
+                    {
                       title: "说明",
+                      width: 200,
                       render: (_, row) => (
                         <Input
                           value={row.desc}
@@ -1000,17 +1099,31 @@ export function WechatMiniGrowthPage() {
                     },
                     {
                       title: "单位",
-                      width: 80,
+                      width: 70,
                       render: (_, row) => <Text type="secondary">{row.unit}</Text>,
                     },
                     {
                       title: "上架",
-                      width: 80,
+                      width: 70,
                       render: (_, row) => (
                         <Switch
                           checked={row.enabled !== false}
                           onChange={(checked) => patchSpendItem(row.id, { enabled: checked })}
                         />
+                      ),
+                    },
+                    {
+                      title: "操作",
+                      width: 140,
+                      render: (_, row) => (
+                        <Space>
+                          <Button size="small" onClick={() => openShopItem(row)}>
+                            编辑
+                          </Button>
+                          <Button size="small" danger onClick={() => removeShopItem(row.id)}>
+                            删除
+                          </Button>
+                        </Space>
                       ),
                     },
                   ]}
@@ -1090,6 +1203,89 @@ export function WechatMiniGrowthPage() {
             options={groups.map((group) => ({ value: group.id, label: group.name }))}
           />
           <Text type="secondary">保存任务后需要点击上方「保存规则」生效</Text>
+        </Space>
+      </Modal>
+
+      <Modal
+        title={shopDraft.id ? "编辑商品" : "新增商品"}
+        open={shopModal}
+        onCancel={() => setShopModal(false)}
+        onOk={submitShopItem}
+        okText="确定"
+        width={560}
+      >
+        <Space direction="vertical" size={12} style={{ width: "100%" }}>
+          <div>
+            <Text strong>兑换类型</Text>
+            <Select
+              style={{ width: "100%", marginTop: 6 }}
+              value={shopDraft.category}
+              options={SPEND_CATEGORY_OPTIONS}
+              onChange={(value) =>
+                setShopDraft((prev) => ({
+                  ...prev,
+                  category: value,
+                  unit: SPEND_CATEGORY_UNITS[value] || prev.unit,
+                  group_id: value === "group" ? prev.group_id || groups[0]?.id || 0 : 0,
+                  days: value === "group" ? prev.days || 7 : 0,
+                }))
+              }
+            />
+          </div>
+          <Input
+            placeholder="商品名称"
+            maxLength={32}
+            value={shopDraft.name}
+            onChange={(event) => setShopDraft((prev) => ({ ...prev, name: event.target.value }))}
+          />
+          <Input
+            placeholder="商品说明（可选）"
+            maxLength={80}
+            value={shopDraft.desc}
+            onChange={(event) => setShopDraft((prev) => ({ ...prev, desc: event.target.value }))}
+          />
+          <Space>
+            <Text>所需积分</Text>
+            <InputNumber
+              min={0}
+              max={100000}
+              value={shopDraft.cost}
+              onChange={(value) => setShopDraft((prev) => ({ ...prev, cost: Number(value || 0) }))}
+            />
+            <Text>单位</Text>
+            <Input
+              style={{ width: 80 }}
+              maxLength={8}
+              disabled={shopDraft.category === "group"}
+              value={shopDraft.unit}
+              onChange={(event) => setShopDraft((prev) => ({ ...prev, unit: event.target.value }))}
+            />
+            <Text>上架</Text>
+            <Switch
+              checked={shopDraft.enabled !== false}
+              onChange={(checked) => setShopDraft((prev) => ({ ...prev, enabled: checked }))}
+            />
+          </Space>
+          {shopDraft.category === "group" ? (
+            <Space wrap>
+              <Text>绑定用户组</Text>
+              <Select
+                style={{ width: 220 }}
+                value={shopDraft.group_id || undefined}
+                placeholder="选择用户组"
+                options={groups.map((group) => ({ value: group.id, label: group.name }))}
+                onChange={(value: number) => setShopDraft((prev) => ({ ...prev, group_id: value }))}
+              />
+              <Text>体验天数</Text>
+              <InputNumber
+                min={1}
+                max={365}
+                value={shopDraft.days || 7}
+                onChange={(value) => setShopDraft((prev) => ({ ...prev, days: Number(value || 7) }))}
+              />
+            </Space>
+          ) : null}
+          <Text type="secondary">保存商品后需要点击上方「保存商城」生效</Text>
         </Space>
       </Modal>
 

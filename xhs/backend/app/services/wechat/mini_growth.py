@@ -79,42 +79,81 @@ DEFAULT_GROWTH_CONFIG = {
 STRING_GROWTH_CONFIG = ("ad_unit_id",)
 DEFAULT_SPEND_ITEMS = [
     {"id": "extra_unlock", "name": "赠送解锁次数", "cost": 50, "unit": "次",
-     "desc": "兑换后今日解锁上限增加 1 次，立即生效", "category": "unlock", "enabled": True},
+     "desc": "兑换后今日解锁上限增加 1 次，立即生效", "category": "unlock",
+     "group_id": 0, "days": 0, "enabled": True},
     {"id": "makeup_card", "name": "补签卡", "cost": 80, "unit": "张",
-     "desc": "补签最近漏签的一天，签到记录与连签同步恢复", "category": "checkin", "enabled": True},
+     "desc": "补签最近漏签的一天，签到记录与连签同步恢复", "category": "checkin",
+     "group_id": 0, "days": 0, "enabled": True},
     {"id": "mockup_hd", "name": "样机高清导出", "cost": 20, "unit": "次",
-     "desc": "兑换后可导出无水印高清样机图", "category": "mockup", "enabled": True},
+     "desc": "兑换后可导出无水印高清样机图", "category": "mockup",
+     "group_id": 0, "days": 0, "enabled": True},
     {"id": "group_trial_7d", "name": "用户组体验 7 天", "cost": 200, "unit": "天",
-     "desc": "体验后台配置的专属用户组 7 天", "category": "group", "enabled": True},
+     "desc": "体验指定用户组 7 天", "category": "group",
+     "group_id": 0, "days": 7, "enabled": True},
 ]
 SPEND_ITEM_IDS = {item["id"] for item in DEFAULT_SPEND_ITEMS}
+SPEND_CATEGORIES = {"unlock", "checkin", "mockup", "group"}
+SPEND_CATEGORY_UNITS = {"unlock": "次", "checkin": "张", "mockup": "次", "group": "天"}
+LEGACY_SPEND_CATEGORY = {
+    "extra_unlock": "unlock",
+    "makeup_card": "checkin",
+    "mockup_hd": "mockup",
+    "group_trial_7d": "group",
+}
+DEFAULT_SPEND_BY_ID = {item["id"]: item for item in DEFAULT_SPEND_ITEMS}
 
 
-def normalize_spend_items(raw: Any) -> list[dict[str, Any]]:
-    """后台只能调整商城商品的价格、文案和开关，商品能力固定在代码中。"""
-    saved = raw if isinstance(raw, list) else []
-    overrides: dict[str, dict[str, Any]] = {}
-    for item in saved:
+def normalize_spend_items(raw: Any, default_group_id: int = 0) -> list[dict[str, Any]]:
+    """后台可新增、编辑、下架商品；商品能力由 category 绑定到固定兑换逻辑。"""
+    source = raw if isinstance(raw, list) else [dict(item) for item in DEFAULT_SPEND_ITEMS]
+    result: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in source[:50]:
         if not isinstance(item, dict):
             continue
-        item_id = str(item.get("id") or "").strip()
-        if item_id in SPEND_ITEM_IDS:
-            overrides[item_id] = item
-    result: list[dict[str, Any]] = []
-    for default in DEFAULT_SPEND_ITEMS:
-        item = dict(default)
-        override = overrides.get(default["id"], {})
-        name = str(override.get("name") or item["name"]).strip()[:32]
-        desc = str(override.get("desc") or item["desc"]).strip()[:80]
+        item_id = str(item.get("id") or "").strip()[:32]
+        category = str(item.get("category") or LEGACY_SPEND_CATEGORY.get(item_id) or "").strip().lower()
+        if category not in SPEND_CATEGORIES:
+            continue
+        if not item_id or item_id in seen:
+            item_id = "custom_" + secrets.token_hex(4)
+        if item_id in seen:
+            continue
+        default = DEFAULT_SPEND_BY_ID.get(item_id, {})
+        name = str(item.get("name") or default.get("name") or "积分兑换").strip()[:32]
+        desc = str(item.get("desc") or default.get("desc") or "").strip()[:80]
         try:
-            cost = int(override.get("cost", item["cost"]))
+            cost = int(item.get("cost", default.get("cost", 0)))
         except (TypeError, ValueError):
-            cost = int(item["cost"])
-        item["name"] = name or default["name"]
-        item["desc"] = desc or default["desc"]
-        item["cost"] = max(0, min(cost, 100000))
-        item["enabled"] = bool(override.get("enabled", item["enabled"]))
-        result.append(item)
+            cost = int(default.get("cost", 0))
+        unit = str(item.get("unit") or SPEND_CATEGORY_UNITS.get(category) or "次").strip()[:8]
+        group_id = 0
+        days = 0
+        if category == "group":
+            try:
+                group_id = int(item.get("group_id") or default_group_id or 0)
+            except (TypeError, ValueError):
+                group_id = 0
+            try:
+                days = int(item.get("days") or default.get("days") or 7)
+            except (TypeError, ValueError):
+                days = 7
+            days = max(1, min(days, 365))
+            unit = "天"
+        seen.add(item_id)
+        result.append(
+            {
+                "id": item_id,
+                "name": name or "积分兑换",
+                "desc": desc,
+                "cost": max(0, min(cost, 100000)),
+                "unit": unit,
+                "category": category,
+                "group_id": group_id,
+                "days": days,
+                "enabled": bool(item.get("enabled", True)),
+            }
+        )
     return result
 # 每日任务定义：kind=checkin 由签到驱动；progress 由客户端上报；passive 由系统发奖
 DAILY_TASKS = [
@@ -518,7 +557,9 @@ def get_config(db: Session, account_id: int = 0) -> dict[str, Any]:
         value = saved.get(name, "")
         merged[name] = str(value or "").strip()
     merged["custom_tasks"] = normalize_custom_tasks(saved.get("custom_tasks"))
-    merged["spend_items"] = normalize_spend_items(saved.get("spend_items"))
+    merged["spend_items"] = normalize_spend_items(
+        saved.get("spend_items"), int(merged.get("trial_group_id") or 0)
+    )
     return merged
 
 
@@ -541,7 +582,9 @@ def update_config(db: Session, account_id: int, payload: dict[str, Any]) -> dict
     if "custom_tasks" in payload:
         current["custom_tasks"] = normalize_custom_tasks(payload.get("custom_tasks"))
     if "spend_items" in payload:
-        current["spend_items"] = normalize_spend_items(payload.get("spend_items"))
+        current["spend_items"] = normalize_spend_items(
+            payload.get("spend_items"), int(current.get("trial_group_id") or 0)
+        )
     row.config = current
     db.commit()
     return get_config(db, key)
@@ -1757,33 +1800,41 @@ def list_spend_items(db: Session, user_id: int) -> dict[str, Any]:
     db.commit()
     user = db.get(WechatMiniUser, user_id)
     config = get_config(db, user.account_id if user else 0)
-    trial_group = db.get(WechatMiniUserGroup, int(config.get("trial_group_id") or 0))
-    trial_member = None
-    if trial_group is not None:
-        trial_member = db.scalar(
-            select(WechatMiniUserGroupMember).where(
-                WechatMiniUserGroupMember.user_id == user_id,
-                WechatMiniUserGroupMember.group_id == trial_group.id,
-            )
-        )
+    account_id = _mini_account_id(db, user.account_id if user else 0)
+    groups = {
+        group.id: group
+        for group in db.scalars(
+            select(WechatMiniUserGroup).where(WechatMiniUserGroup.account_id == account_id)
+        ).all()
+    }
     items = []
-    for item in config.get("spend_items") or normalize_spend_items([]):
+    for item in config.get("spend_items") or []:
         if not item.get("enabled", True):
             continue
-        if item["id"] == "extra_unlock" and privileges["skip_ad"]:
+        category = str(item.get("category") or "")
+        if category == "unlock" and privileges["skip_ad"]:
             continue
         row = dict(item, affordable=account.balance >= int(item["cost"]))
-        if item["id"] == "group_trial_7d":
-            if trial_group is None:
+        if category == "group":
+            group = groups.get(int(item.get("group_id") or 0))
+            if group is None:
                 continue
-            row["group_name"] = trial_group.name
-            if trial_member is not None and trial_member.expires_at is None:
+            days = int(item.get("days") or 7)
+            row["group_name"] = group.name
+            row["days"] = days
+            member = db.scalar(
+                select(WechatMiniUserGroupMember).where(
+                    WechatMiniUserGroupMember.user_id == user_id,
+                    WechatMiniUserGroupMember.group_id == group.id,
+                )
+            )
+            if member is not None and member.expires_at is None:
                 row["owned"] = True
                 row["affordable"] = False
-                row["desc"] = f"你已永久拥有「{trial_group.name}」，无需兑换"
+                row["desc"] = f"你已永久拥有「{group.name}」，无需兑换"
             else:
-                row["desc"] = f"消耗 {item['cost']} 积分体验「{trial_group.name}」7 天"
-        if item["id"] == "makeup_card":
+                row["desc"] = f"消耗 {item['cost']} 积分体验「{group.name}」{days} 天"
+        if category == "checkin":
             row["owned"] = int(account.makeup_cards or 0)
         items.append(row)
     return {
@@ -1799,22 +1850,31 @@ def spend_points(db: Session, user_id: int, item_id: str, quantity: int = 1) -> 
         _fail("用户不存在")
     config = get_config(db, user.account_id or 0)
     item = next(
-        (s for s in (config.get("spend_items") or normalize_spend_items([])) if s["id"] == item_id),
+        (s for s in (config.get("spend_items") or []) if s["id"] == item_id),
         None,
     )
     if item is None or not item.get("enabled", True):
         _fail("兑换项不存在或已下架")
-    if item_id == "extra_unlock" and user_privileges(db, user_id)["skip_ad"]:
+    category = str(item.get("category") or "")
+    if category == "unlock" and user_privileges(db, user_id)["skip_ad"]:
         _fail("当前用户组已支持不限次数解锁")
     trial = None
-    if item_id == "group_trial_7d":
-        trial_group_id = int(config.get("trial_group_id") or 0)
-        if not trial_group_id:
-            _fail("暂未配置体验用户组，请联系管理员")
+    if category == "group":
+        group_id = int(item.get("group_id") or 0)
+        if not group_id:
+            _fail("该商品未绑定用户组，请联系管理员")
+        group = db.scalar(
+            select(WechatMiniUserGroup).where(
+                WechatMiniUserGroup.id == group_id,
+                WechatMiniUserGroup.account_id == _mini_account_id(db, user.account_id or 0),
+            )
+        )
+        if group is None:
+            _fail("绑定的用户组不存在或已下线")
         existing_member = db.scalar(
             select(WechatMiniUserGroupMember).where(
                 WechatMiniUserGroupMember.user_id == user_id,
-                WechatMiniUserGroupMember.group_id == trial_group_id,
+                WechatMiniUserGroupMember.group_id == group_id,
             )
         )
         if existing_member is not None and existing_member.expires_at is None:
@@ -1825,24 +1885,18 @@ def spend_points(db: Session, user_id: int, item_id: str, quantity: int = 1) -> 
     if account.balance < cost:
         _fail(f"积分不足，需要 {cost} 积分，当前 {account.balance}")
     account.balance -= cost
-    if item_id == "extra_unlock":
+    if category == "unlock":
         grant_unlock_bonus(db, user_id, qty)
-    if item_id == "makeup_card":
+    elif category == "checkin":
         account.makeup_cards = int(account.makeup_cards or 0) + qty
-    if item_id == "group_trial_7d":
-        trial = grant_trial_group(db, user_id, trial_group_id, days=7)
-    reason_map = {
-        "extra_unlock": "兑换额外解锁次数",
-        "makeup_card": "兑换补签卡",
-        "mockup_hd": "兑换样机高清导出",
-        "group_trial_7d": "兑换用户组体验",
-    }
+    elif category == "group":
+        trial = grant_trial_group(db, user_id, int(item.get("group_id") or 0), days=int(item.get("days") or 7))
     db.add(
         WechatMiniPointLog(
             user_id=user_id,
             delta=-cost,
             balance_after=account.balance,
-            reason=(reason_map.get(item_id, "积分兑换") + f" x{qty}")[:64],
+            reason=(f"兑换{item.get('name') or '积分商品'}" + f" x{qty}")[:64],
         )
     )
     db.commit()
