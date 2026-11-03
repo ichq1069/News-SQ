@@ -5,6 +5,7 @@
   "backgroundTextStyle": "light",
   "usingComponents": {
     "ui-sheet": "/components/ui-sheet/index",
-    "ui-alert": "/components/ui-alert/index"
+    "ui-alert": "/components/ui-alert/index",
+    "ui-blur-img": "/components/ui-blur-img/index"
   }
 }

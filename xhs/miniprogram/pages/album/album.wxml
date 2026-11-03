@@ -99,7 +99,7 @@
             data-index="{{index}}"
             bindtap="toggleSelect"
           >
-            <image wx:if="{{item.media_type !== 'video'}}" class="cell-img" src="{{item.thumb || item.url}}" mode="aspectFill" lazy-load />
+            <ui-blur-img wx:if="{{item.media_type !== 'video'}}" class="cell-img" src="{{item.thumb || item.url}}" mode="aspectFill" lazy />
             <video
               wx:else
               class="cell-img cell-video"
@@ -153,7 +153,7 @@
               data-index="{{cell.index}}"
               bindtap="previewAt"
             >
-              <image wx:if="{{cell.media_type !== 'video'}}" class="cell-img" src="{{cell.thumb || cell.url}}" mode="aspectFill" lazy-load />
+              <ui-blur-img wx:if="{{cell.media_type !== 'video'}}" class="cell-img" src="{{cell.thumb || cell.url}}" mode="aspectFill" lazy />
               <video
                 wx:else
                 class="cell-img cell-video"
@@ -249,7 +249,7 @@
             data-index="{{index}}"
             bindtap="previewAt"
           >
-            <image wx:if="{{item.media_type !== 'video'}}" class="cell-img" src="{{item.thumb || item.url}}" mode="aspectFill" lazy-load />
+            <ui-blur-img wx:if="{{item.media_type !== 'video'}}" class="cell-img" src="{{item.thumb || item.url}}" mode="aspectFill" lazy />
             <video
               wx:else
               class="cell-img cell-video"
@@ -302,7 +302,7 @@
                 data-index="{{cell.index}}"
                 bindtap="previewStreamItem"
               >
-                <image class="tl-thumb-img" src="{{cell.thumb || cell.url}}" mode="aspectFill" lazy-load />
+                <ui-blur-img class="tl-thumb-img" src="{{cell.thumb || cell.url}}" mode="aspectFill" lazy />
                 <view wx:if="{{cell.media_type === 'video'}}" class="tl-thumb-play"></view>
               </view>
               <view

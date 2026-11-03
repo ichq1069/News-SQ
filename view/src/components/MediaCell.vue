@@ -11,11 +11,14 @@
     <img
       v-else
       class="media-cell-image"
+      :class="{ 'is-loaded': loaded }"
       :src="imageSrc"
       alt=""
       loading="lazy"
+      decoding="async"
       referrerpolicy="no-referrer"
       draggable="false"
+      @load="onLoad"
       @error="onImgError"
     />
     <span v-if="isVideo" class="media-cell-play" aria-hidden="true">
@@ -29,7 +32,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useUserStore } from '@/stores/user'
 import { displayImageUrl, resolveImageUrl, thumbWidth } from '@/stores/url'
 import { advanceImageFallback } from '@/stores/imageFallback'
@@ -48,8 +51,21 @@ const imageSrc = computed(() =>
   displayImageUrl(userStore.config?.site?.url, props.item?.thumb || props.item?.url, props.width || thumbWidth('list'))
 )
 
+const loaded = ref(false)
+
+watch(imageSrc, () => {
+  loaded.value = false
+})
+
+const onLoad = () => {
+  loaded.value = true
+}
+
 // 缩略图失败先落主图，主图失败按 原始地址 → Tele → R2 → 主存储 继续回退
-const onImgError = (event) => advanceImageFallback(event, props.item, userStore.config?.site?.url)
+const onImgError = (event) => {
+  loaded.value = false
+  advanceImageFallback(event, props.item, userStore.config?.site?.url)
+}
 
 // #t=0.1 让浏览器 seek 到首帧并渲染出来，替代缺失的视频缩略图
 const videoSrc = computed(() => {
@@ -92,6 +108,28 @@ const durationLabel = computed(() => {
   height: 100%;
   display: block;
   object-fit: cover;
+  filter: blur(18px);
+  transform: scale(1.04);
+  opacity: 0;
+  transition:
+    filter 0.45s ease,
+    transform 0.45s ease,
+    opacity 0.3s ease;
+}
+
+.media-cell-image.is-loaded {
+  filter: none;
+  transform: none;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .media-cell-image {
+    filter: none;
+    transform: none;
+    opacity: 1;
+    transition: none;
+  }
 }
 
 .media-cell-image {

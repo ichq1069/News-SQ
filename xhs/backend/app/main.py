@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.app.api_log_middleware import ApiLogMiddleware, start_api_log_pruner
+from backend.app.gzip_middleware import SelectiveGZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from backend.app.api import accounts, ai, auth, auto_tasks, drafts, files, keyword_collect, keyword_groups, login_sessions, model_configs, notes, notifications, publish, quick_save, tags, tasks
@@ -113,6 +114,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(SelectiveGZipMiddleware, minimum_size=1024)
 
     @app.get("/api/health", tags=["health"])
     def health() -> dict:

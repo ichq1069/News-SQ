@@ -635,8 +635,8 @@ function createDiyPage(pageKey) {
         this.load()
         return
       }
-      this.checkVersion()
       if (this._lastLoadAt && Date.now() - this._lastLoadAt < 15000) return
+      this.checkVersion()
       this.load({ silent: true })
     },
 
@@ -650,7 +650,7 @@ function createDiyPage(pageKey) {
 
     startVersionPolling() {
       if (this._versionTimer) return
-      this._versionTimer = setInterval(() => this.checkVersion(), 20000)
+      this._versionTimer = setInterval(() => this.checkVersion(), 60000)
     },
 
     stopVersionPolling() {
@@ -701,11 +701,20 @@ function createDiyPage(pageKey) {
           }
           const templates = selectNotifyTemplates(loginResult)
           this.setData({ subscribeTemplates: templates })
-          return request('/page/access', {
-            data: { page_key: this.data.pageKey, app_id: appId, client_version: version }
-          })
+          return Promise.all([
+            request('/page/access', {
+              data: { page_key: this.data.pageKey, app_id: appId, client_version: version }
+            }),
+            prefetch.fetchAlbums(!!opts.force).catch(() => ({ albums: [] })),
+            request('/page', {
+              data: { page_key: this.data.pageKey, app_id: appId, client_version: version }
+            }).catch(() => null)
+          ])
         })
-        .then((state) => {
+        .then((result) => {
+          const state = result[0] || {}
+          const albumResult = result[1] || { albums: [] }
+          const pageData = result[2]
           if (!state.allowed) {
             this.setData({
               forbidden: true,
@@ -715,10 +724,8 @@ function createDiyPage(pageKey) {
             return null
           }
           this.setData({ accessMode: state.mode || 'public' })
-          return Promise.all([
-            request('/page', { data: { page_key: this.data.pageKey, app_id: appId, client_version: version } }),
-            prefetch.fetchAlbums(!!opts.force)
-          ])
+          if (!pageData) throw new Error('加载失败')
+          return [pageData, albumResult]
         })
         .then((result) => {
           if (!result) return

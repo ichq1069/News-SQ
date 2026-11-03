@@ -1,0 +1,11 @@
+<view class="bi">
+  <view class="bi-ph"></view>
+  <image
+    class="bi-img {{loaded ? 'is-loaded' : ''}}"
+    src="{{src}}"
+    mode="{{mode}}"
+    lazy-load="{{lazy}}"
+    bindload="onLoad"
+    binderror="onError"
+  ></image>
+</view>
