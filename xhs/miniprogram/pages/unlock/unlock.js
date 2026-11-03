@@ -138,16 +138,29 @@ Page({
           if (fallback) units.push(fallback)
         }
         const adUnitId = units[0] || ''
-        const privileges = (loginResult.profile && loginResult.profile.privileges) || {}
-        if (privileges.skip_ad) {
-          return this.privilegeUnlock()
-            .then(() => null)
-            .catch((error) => {
-              this.setProblem((error && error.message) || '免广告解锁失败，请稍后重试')
-              return null
-            })
-        }
-        return this.startAdFlow(adUnitId, units)
+        return request('/status')
+          .catch(() => null)
+          .then((status) => {
+            const profile =
+              (status && status.profile) ||
+              getApp().globalData.profile ||
+              loginResult.profile ||
+              {}
+            if (getApp().globalData.loginResult && profile) {
+              getApp().globalData.loginResult.profile = profile
+            }
+            getApp().globalData.profile = profile
+            const privileges = profile.privileges || {}
+            if (privileges.skip_ad) {
+              return this.privilegeUnlock()
+                .then(() => null)
+                .catch((error) => {
+                  this.setProblem((error && error.message) || '免广告解锁失败，请稍后重试')
+                  return null
+                })
+            }
+            return this.startAdFlow(adUnitId, units)
+          })
       })
       .then((result) => {
         if (!result) return

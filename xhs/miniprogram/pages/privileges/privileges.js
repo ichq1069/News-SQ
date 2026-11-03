@@ -17,6 +17,8 @@ Page({
     balance: 0,
     betterGroup: null,
     entitlements: [],
+    makeupCards: 0,
+    extraUnlockToday: 0,
     redemptions: []
   },
 
@@ -98,28 +100,10 @@ Page({
       features
     })
     getApp().globalData.profile = Object.assign({}, getApp().globalData.profile || {}, profile)
+    this.rebuildEntitlements()
   },
 
   applyPointState(state) {
-    const entitlements = []
-    const cards = Number(state.makeup_cards || 0)
-    if (cards > 0) {
-      entitlements.push({
-        key: 'makeup',
-        title: '补签卡 ×' + cards,
-        desc: '可在签到页补签最近漏签的日期',
-        action: '去补签'
-      })
-    }
-    const extra = Number(state.extra_unlock_today || 0)
-    if (extra > 0) {
-      entitlements.push({
-        key: 'unlock',
-        title: '今日解锁次数 ×' + extra,
-        desc: '相册解锁页可直接使用，无需观看广告，次日重置',
-        action: '去相册'
-      })
-    }
     const redemptions = (state.logs || [])
       .filter((log) => String(log.reason || '').indexOf('兑换') >= 0)
       .slice(0, 5)
@@ -130,10 +114,46 @@ Page({
         date: String(log.created_at || '').slice(0, 10)
       }))
     this.setData({
-      entitlements,
+      makeupCards: Number(state.makeup_cards || 0),
+      extraUnlockToday: Number(state.extra_unlock_today || 0),
       redemptions,
       balance: Number(state.balance || 0)
     })
+    this.rebuildEntitlements()
+  },
+
+  rebuildEntitlements() {
+    const entitlements = []
+    const cards = Number(this.data.makeupCards || 0)
+    if (cards > 0) {
+      entitlements.push({
+        key: 'makeup',
+        title: '补签卡 ×' + cards,
+        desc: '可在签到页补签最近漏签的日期',
+        action: '去补签'
+      })
+    }
+    const extra = Number(this.data.extraUnlockToday || 0)
+    const skipAd = Boolean((this.data.privileges || {}).skip_ad)
+    if (extra > 0) {
+      entitlements.push(
+        skipAd
+          ? {
+              key: 'unlock',
+              title: '兑换解锁次数 ×' + extra,
+              desc: '当前用户组已免广告解锁，此次数会在切换到其他用户组后继续可用',
+              action: '',
+              muted: true
+            }
+          : {
+              key: 'unlock',
+              title: '今日解锁次数 ×' + extra,
+              desc: '相册解锁页可直接使用，不占用广告次数，次日重置',
+              action: '去相册'
+            }
+      )
+    }
+    this.setData({ entitlements })
   },
 
   goTasks() {

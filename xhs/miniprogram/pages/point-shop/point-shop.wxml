@@ -35,7 +35,7 @@
           disabled="{{!item.affordable || busy}}"
           data-id="{{item.id}}"
           bindtap="handleSpend"
-        >{{item.affordable ? '兑换' : '积分不足'}}</button>
+        >{{item.owned ? '已拥有' : (item.affordable ? '兑换' : '积分不足')}}</button>
       </view>
     </view>
 

@@ -228,6 +228,16 @@
   border: none;
 }
 
+.ent-tag {
+  flex: 0 0 auto;
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+  font-size: 18rpx;
+  font-weight: 400;
+  color: #8b90a3;
+  background: rgba(139, 144, 163, 0.14);
+}
+
 .row-action-hover {
   opacity: 0.8;
 }
@@ -285,6 +295,8 @@
   flex: 1;
   min-width: 0;
   width: auto;
+  margin: 0;
+  padding: 0;
   box-sizing: border-box;
   height: 80rpx;
   line-height: 80rpx;

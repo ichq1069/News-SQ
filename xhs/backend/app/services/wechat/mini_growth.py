@@ -288,6 +288,8 @@ def active_member_clause(now=None):
 def active_memberships(db: Session, user_id: int) -> list[tuple[WechatMiniUserGroup, WechatMiniUserGroupMember]]:
     if not user_id:
         return []
+    user = db.get(WechatMiniUser, user_id)
+    account_id = _mini_account_id(db, user.account_id if user else 0)
     return list(
         db.execute(
             select(WechatMiniUserGroup, WechatMiniUserGroupMember)
@@ -297,6 +299,7 @@ def active_memberships(db: Session, user_id: int) -> list[tuple[WechatMiniUserGr
             )
             .where(
                 WechatMiniUserGroupMember.user_id == user_id,
+                WechatMiniUserGroup.account_id == account_id,
                 active_member_clause(),
             )
             .order_by(WechatMiniUserGroup.id)
@@ -1755,6 +1758,14 @@ def list_spend_items(db: Session, user_id: int) -> dict[str, Any]:
     user = db.get(WechatMiniUser, user_id)
     config = get_config(db, user.account_id if user else 0)
     trial_group = db.get(WechatMiniUserGroup, int(config.get("trial_group_id") or 0))
+    trial_member = None
+    if trial_group is not None:
+        trial_member = db.scalar(
+            select(WechatMiniUserGroupMember).where(
+                WechatMiniUserGroupMember.user_id == user_id,
+                WechatMiniUserGroupMember.group_id == trial_group.id,
+            )
+        )
     items = []
     for item in config.get("spend_items") or normalize_spend_items([]):
         if not item.get("enabled", True):
@@ -1766,7 +1777,12 @@ def list_spend_items(db: Session, user_id: int) -> dict[str, Any]:
             if trial_group is None:
                 continue
             row["group_name"] = trial_group.name
-            row["desc"] = f"消耗 {item['cost']} 积分体验「{trial_group.name}」7 天"
+            if trial_member is not None and trial_member.expires_at is None:
+                row["owned"] = True
+                row["affordable"] = False
+                row["desc"] = f"你已永久拥有「{trial_group.name}」，无需兑换"
+            else:
+                row["desc"] = f"消耗 {item['cost']} 积分体验「{trial_group.name}」7 天"
         if item["id"] == "makeup_card":
             row["owned"] = int(account.makeup_cards or 0)
         items.append(row)
@@ -1795,6 +1811,14 @@ def spend_points(db: Session, user_id: int, item_id: str, quantity: int = 1) -> 
         trial_group_id = int(config.get("trial_group_id") or 0)
         if not trial_group_id:
             _fail("暂未配置体验用户组，请联系管理员")
+        existing_member = db.scalar(
+            select(WechatMiniUserGroupMember).where(
+                WechatMiniUserGroupMember.user_id == user_id,
+                WechatMiniUserGroupMember.group_id == trial_group_id,
+            )
+        )
+        if existing_member is not None and existing_member.expires_at is None:
+            _fail("你已永久拥有该用户组，无需兑换")
     qty = max(1, min(int(quantity or 1), 10))
     cost = item["cost"] * qty
     account = _point_account(db, user_id)

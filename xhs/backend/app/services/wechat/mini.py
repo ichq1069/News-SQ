@@ -657,7 +657,11 @@ def _check_access_mode(
 
 
 def _unlock_rules(
-    binding: WechatAlbumBinding, *, has_channel: bool, daily_limit: int = 0
+    binding: WechatAlbumBinding,
+    *,
+    has_channel: bool,
+    base_limit: int = 0,
+    bonus: int = 0,
 ) -> list[str]:
     if binding.date_mode == "same_day_only":
         cutoff_rule = "仅可查看当天上传的内容"
@@ -665,10 +669,12 @@ def _unlock_rules(
         cutoff_rule = "仅可查看解锁之前上传的内容"
     else:
         cutoff_rule = "仅可查看今天之前上传的内容"
-    limit = max(1, int(daily_limit or _daily_limit()))
-    rules = [cutoff_rule, f"每日可解锁 {limit} 次，解锁后当日可反复访问"]
+    base = max(1, int(base_limit or _daily_limit()))
+    rules = [cutoff_rule, f"每日可看广告解锁 {base} 次，解锁后当日可反复访问"]
+    if bonus > 0:
+        rules.append(f"已兑换的 {bonus} 次可直接解锁，不占用广告次数")
     if has_channel:
-        rules.append("观看完整激励视频或使用已兑换的解锁次数")
+        rules.append("观看完整激励视频即可解锁全部相册内容")
     else:
         rules.append("当前暂无可用解锁渠道，请联系相册管理员")
     rules.append("次日访问需要重新解锁")
@@ -718,16 +724,18 @@ def create_nonce(
 
     uid = int(session.get("uid") or 0)
     bonus = mini_growth.unlock_bonus_today(db, uid)
-    daily_limit = _daily_limit() + bonus
-    used = db.scalar(
+    base_limit = _daily_limit()
+    ad_used = db.scalar(
         select(func.count())
         .select_from(WechatMiniUnlock)
         .where(
             WechatMiniUnlock.subject_hash == subject,
             WechatMiniUnlock.day_key == link_service.day_key(now),
+            WechatMiniUnlock.ad_unit_id.notin_(("privilege", "bonus")),
         )
     )
-    used = int(used or 0)
+    ad_used = int(ad_used or 0)
+    ad_remaining = max(0, base_limit - ad_used)
     return {
         "nonce": nonce,
         "expires_in": NONCE_TTL_SECONDS,
@@ -735,14 +743,15 @@ def create_nonce(
         "rules": _unlock_rules(
             binding,
             has_channel=bool(primary_ad_unit(db)),
-            daily_limit=daily_limit,
+            base_limit=base_limit,
+            bonus=bonus,
         ),
         "quota": {
-            "daily_limit": daily_limit,
-            "base_limit": _daily_limit(),
+            "base_limit": base_limit,
             "bonus": bonus,
-            "used": used,
-            "remaining": max(0, daily_limit - used),
+            "ad_used": ad_used,
+            "ad_remaining": ad_remaining,
+            "remaining": ad_remaining + bonus,
         },
     }
 
@@ -1513,13 +1522,13 @@ def unlock(
     total = db.scalar(
         select(func.count())
         .select_from(WechatMiniUnlock)
-        .where(WechatMiniUnlock.subject_hash == subject, WechatMiniUnlock.day_key == day)
+        .where(
+            WechatMiniUnlock.subject_hash == subject,
+            WechatMiniUnlock.day_key == day,
+            WechatMiniUnlock.ad_unit_id.notin_(("privilege", "bonus")),
+        )
     )
-    uid = int(session.get("uid") or 0)
-    from backend.app.services.wechat import mini_growth
-
-    daily_limit = _daily_limit() + mini_growth.unlock_bonus_today(db, uid)
-    if int(total or 0) >= daily_limit:
+    if int(total or 0) >= _daily_limit():
         db.commit()
         raise WechatError(45009, "今日解锁次数已达上限，请明天再来")
 

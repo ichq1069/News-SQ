@@ -14,7 +14,7 @@
   <view class="section">
     <view class="section-head">
       <text class="section-title">当前特权</text>
-      <text class="section-more">{{features.length}} 项生效</text>
+      <text class="section-more">{{features.length}} 项生效{{activeGroup ? ' · ' + activeGroup.name : ''}}</text>
     </view>
     <view wx:if="{{features.length}}" class="feature-list">
       <view wx:for="{{features}}" wx:key="key" class="feature-row">
@@ -44,7 +44,10 @@
       <view wx:for="{{entitlements}}" wx:key="key" class="feature-row">
         <view class="feature-dot"></view>
         <view class="feature-main">
-          <view class="feature-title">{{item.title}}</view>
+          <view class="feature-title">
+            <text>{{item.title}}</text>
+            <text wx:if="{{item.muted}}" class="ent-tag">用户组已覆盖</text>
+          </view>
           <view class="feature-desc">{{item.desc}}</view>
         </view>
         <button
