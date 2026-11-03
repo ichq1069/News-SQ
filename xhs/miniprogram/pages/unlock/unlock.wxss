@@ -194,13 +194,24 @@
   color: var(--muted);
 }
 
+.quota-tip {
+  margin-top: 24rpx;
+  font-size: 22rpx;
+  color: #8b90a3;
+  text-align: center;
+}
+
 .unlock-btn {
   margin-top: 32rpx;
-  height: 92rpx;
-  line-height: 92rpx;
+  height: auto;
+  min-height: 92rpx;
+  box-sizing: border-box;
+  padding: 22rpx 24rpx;
+  line-height: 1.4;
   border-radius: 22rpx;
-  font-size: 30rpx;
+  font-size: 28rpx;
   font-weight: 600;
+  white-space: normal;
 }
 
 .unlock-btn-ghost {

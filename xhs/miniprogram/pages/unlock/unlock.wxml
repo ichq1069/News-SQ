@@ -29,6 +29,9 @@
       <view>正在准备解锁渠道</view>
     </view>
     <block wx:elif="{{!noticeText}}">
+      <view wx:if="{{bonus > 0}}" class="quota-tip">
+        今日剩余 {{quotaRemaining}} 次，其中兑换次数 {{bonus}} 次
+      </view>
       <button
         wx:if="{{bonus > 0}}"
         class="btn-primary unlock-btn"
@@ -36,7 +39,7 @@
         disabled="{{unlocking}}"
         bindtap="bonusUnlock"
       >
-        {{unlocking ? '解锁中' : '使用兑换次数解锁（剩 ' + bonus + ' 次）'}}
+        {{unlocking ? '解锁中' : '使用兑换次数解锁'}}
       </button>
       <button
         wx:if="{{!noChannel}}"

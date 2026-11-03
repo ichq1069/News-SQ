@@ -160,12 +160,15 @@
 
 .group-switch {
   flex: 0 0 auto;
+  width: 128rpx;
+  box-sizing: border-box;
   margin: 0;
-  padding: 0 22rpx;
+  padding: 0;
   height: 52rpx;
   line-height: 52rpx;
   min-height: 0;
   font-size: 22rpx;
+  white-space: nowrap;
   color: #1878f3;
   background: rgba(24, 120, 243, 0.1);
   border-radius: 999rpx;
@@ -207,12 +210,15 @@
 
 .row-action {
   flex: 0 0 auto;
+  width: 136rpx;
+  box-sizing: border-box;
   margin: 0;
-  padding: 0 20rpx;
+  padding: 0;
   height: 52rpx;
   line-height: 52rpx;
   min-height: 0;
   font-size: 22rpx;
+  white-space: nowrap;
   color: #1878f3;
   background: rgba(24, 120, 243, 0.1);
   border-radius: 999rpx;
@@ -241,6 +247,7 @@
   display: flex;
   align-items: center;
   gap: 20rpx;
+  box-sizing: border-box;
   padding: 16rpx 32rpx calc(16rpx + env(safe-area-inset-bottom));
   background: rgba(246, 247, 251, 0.92);
   backdrop-filter: blur(24rpx);
@@ -269,12 +276,16 @@
 
 .actions-btns {
   flex: 1;
+  min-width: 0;
   display: flex;
   gap: 16rpx;
 }
 
 .action-btn {
   flex: 1;
+  min-width: 0;
+  width: auto;
+  box-sizing: border-box;
   height: 80rpx;
   line-height: 80rpx;
   border-radius: 999rpx;
