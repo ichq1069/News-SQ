@@ -29,26 +29,54 @@ const { Text, Title } = Typography;
 
 const menuItems: MenuProps["items"] = [
   { key: "/wechat", icon: <DashboardOutlined />, label: "工作台" },
-  { key: "/wechat/accounts", icon: <SafetyCertificateOutlined />, label: "账号绑定" },
-  { key: "/wechat/miniprogram", icon: <MobileOutlined />, label: "小程序" },
-  { key: "/wechat/mini-pages", icon: <LayoutOutlined />, label: "小程序装修" },
-  { key: "/wechat/mini-growth", icon: <TeamOutlined />, label: "用户组与积分" },
-  { key: "/wechat/mini-tasks", icon: <CheckSquareOutlined />, label: "任务策略" },
-  { key: "/wechat/mini-profile", icon: <IdcardOutlined />, label: "资料字段" },
-  { key: "/wechat/mini-ui", icon: <BgColorsOutlined />, label: "界面配置" },
-  { key: "/wechat/qrcodes", icon: <QrcodeOutlined />, label: "渠道二维码" },
-  { key: "/wechat/bindings", icon: <LinkOutlined />, label: "相册专属链接" },
-  { key: "/wechat/drafts", icon: <FileTextOutlined />, label: "公众号草稿" },
-  { key: "/wechat/gallery", icon: <PictureOutlined />, label: "公众号图库" },
-  { key: "/wechat/keywords", icon: <TagsOutlined />, label: "关键词回复" },
-  { key: "/wechat/messages", icon: <MessageOutlined />, label: "消息中心" },
-  { key: "/wechat/notifications", icon: <BellOutlined />, label: "通知中心" },
-  { key: "/wechat/stats", icon: <LineChartOutlined />, label: "统一统计" },
-  { key: "/wechat/users", icon: <TeamOutlined />, label: "观众档案" },
+  {
+    type: "group",
+    label: "小程序",
+    children: [
+      { key: "/wechat/miniprogram", icon: <MobileOutlined />, label: "小程序" },
+      { key: "/wechat/mini-pages", icon: <LayoutOutlined />, label: "小程序装修" },
+      { key: "/wechat/mini-growth", icon: <TeamOutlined />, label: "用户组与积分" },
+      { key: "/wechat/mini-tasks", icon: <CheckSquareOutlined />, label: "任务策略" },
+      { key: "/wechat/mini-profile", icon: <IdcardOutlined />, label: "资料字段" },
+      { key: "/wechat/mini-ui", icon: <BgColorsOutlined />, label: "界面配置" },
+    ],
+  },
+  {
+    type: "group",
+    label: "公众号",
+    children: [
+      { key: "/wechat/accounts", icon: <SafetyCertificateOutlined />, label: "账号绑定" },
+      { key: "/wechat/qrcodes", icon: <QrcodeOutlined />, label: "渠道二维码" },
+      { key: "/wechat/bindings", icon: <LinkOutlined />, label: "相册专属链接" },
+      { key: "/wechat/drafts", icon: <FileTextOutlined />, label: "公众号草稿" },
+      { key: "/wechat/gallery", icon: <PictureOutlined />, label: "公众号图库" },
+      { key: "/wechat/keywords", icon: <TagsOutlined />, label: "关键词回复" },
+      { key: "/wechat/messages", icon: <MessageOutlined />, label: "消息中心" },
+    ],
+  },
+  {
+    type: "group",
+    label: "用户与数据",
+    children: [
+      { key: "/wechat/users", icon: <TeamOutlined />, label: "观众档案" },
+      { key: "/wechat/notifications", icon: <BellOutlined />, label: "通知中心" },
+      { key: "/wechat/stats", icon: <LineChartOutlined />, label: "统一统计" },
+    ],
+  },
 ];
 
+const flatMenuKeys = (menuItems || []).flatMap((item) => {
+  if (!item) return [];
+  if ("children" in item && Array.isArray(item.children)) {
+    return item.children
+      .map((child) => (child && "key" in child ? String(child.key) : ""))
+      .filter(Boolean);
+  }
+  return "key" in item ? [String(item.key)] : [];
+});
+
 const pageMeta: Record<string, { title: string; desc: string }> = {
-  "/wechat": { title: "工作台", desc: "微信公众号与小程序能力总览" },
+  "/wechat": { title: "工作台", desc: "微信服务：公众号与小程序能力总览" },
   "/wechat/accounts": { title: "账号绑定", desc: "绑定服务号并配置消息回调" },
   "/wechat/miniprogram": { title: "小程序", desc: "小程序用户、相册解锁与订阅消息" },
   "/wechat/mini-pages": { title: "小程序装修", desc: "拖拽配置小程序首页，发布后实时生效" },
@@ -82,7 +110,7 @@ export function WechatAppShell() {
         ? "/wechat/bindings"
         : location.pathname.startsWith("/wechat/archive")
           ? "/wechat/users"
-        : menuItems?.map((item) => (item && "key" in item ? String(item.key) : "")).find((key) => key === location.pathname) || "/wechat";
+        : flatMenuKeys.find((key) => key === location.pathname) || "/wechat";
   const meta = pageMeta[active] || pageMeta["/wechat"];
 
   return (
@@ -108,8 +136,8 @@ export function WechatAppShell() {
               <WechatOutlined style={{ color: "#fff", fontSize: 18 }} />
             </div>
             <div>
-              <div style={{ color: "#fff", fontWeight: 700, fontSize: 15, letterSpacing: 0.3 }}>微信公众号</div>
-              <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 11 }}>内容与粉丝运营</div>
+              <div style={{ color: "#fff", fontWeight: 700, fontSize: 15, letterSpacing: 0.3 }}>微信服务</div>
+              <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 11 }}>公众号与小程序运营</div>
             </div>
           </Space>
         </div>
@@ -147,7 +175,7 @@ export function WechatAppShell() {
           </div>
           <Space>
             <Button type="text" onClick={toggle}>{isDark ? "亮色" : "暗色"}</Button>
-            <Tag color="green" style={{ borderRadius: 999, marginInlineEnd: 0 }}>公众号模块</Tag>
+            <Tag color="green" style={{ borderRadius: 999, marginInlineEnd: 0 }}>微信服务</Tag>
           </Space>
         </Header>
         <Content style={{ padding: 24 }}>

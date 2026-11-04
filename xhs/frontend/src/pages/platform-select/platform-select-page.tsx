@@ -98,7 +98,7 @@ export function PlatformSelectPage() {
               <Space align="start">
                 <WechatOutlined style={{ color: "#22c55e", fontSize: 20, marginTop: 2 }} />
                 <div>
-                  <Text strong>微信公众号</Text>
+                  <Text strong>微信服务</Text>
                   <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
                     账号、粉丝、通知、二维码与相册链接总览
                   </Text>

@@ -1943,6 +1943,12 @@ def list_point_accounts(db: Session, account_id: int, keyword: str = "", page: i
     }
 
 
+def _mask_hash(value: str) -> str:
+    if not value:
+        return ""
+    return f"{value[:6]}****{value[-4:]}"
+
+
 def official_follows(db: Session, user: WechatMiniUser) -> list[dict[str, Any]]:
     if not user.unionid_hash:
         return []
@@ -1972,6 +1978,7 @@ def official_follows(db: Session, user: WechatMiniUser) -> list[dict[str, Any]]:
                 "name": account.name,
                 "account_type": account.account_type,
                 "subscribed": bool(row.subscribed),
+                "openid_masked": _mask_hash(row.openid_hash),
                 "last_seen_at": row.last_seen_at,
             }
         )
@@ -2042,6 +2049,9 @@ def list_users(db: Session, account_id: int, keyword: str = "", page: int = 1, p
                 "is_reviewer": bool(user.is_reviewer),
                 "last_login_at": user.last_login_at,
                 "created_at": user.created_at,
+                "openid_masked": _mask_hash(user.mini_openid_hash),
+                "unionid_masked": _mask_hash(user.unionid_hash),
+                "profile_complete": _profile_ready(db, user),
                 "balance": account.balance if account else 0,
                 "total_earned": account.total_earned if account else 0,
                 "streak": _streak(db, user.id),
@@ -2113,6 +2123,8 @@ def get_user_detail(db: Session, account_id: int, user_id: int) -> dict[str, Any
         "is_reviewer": bool(user.is_reviewer),
         "last_login_at": user.last_login_at,
         "created_at": user.created_at,
+        "openid_masked": _mask_hash(user.mini_openid_hash),
+        "unionid_masked": _mask_hash(user.unionid_hash),
         "points": {
             "balance": account.balance,
             "total_earned": account.total_earned,

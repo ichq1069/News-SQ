@@ -858,6 +858,17 @@ def _config_hash(config: dict[str, Any]) -> str:
     return hashlib.sha1(encoded).hexdigest()[:12]
 
 
+def _viewer_key(db: Session, session: Optional[dict[str, Any]]) -> str:
+    """返回当前访问者标识，用于客户端按身份隔离页面缓存。"""
+    user_id = int(session.get("uid") or 0) if session else 0
+    if not user_id:
+        return ""
+    user = db.get(WechatMiniUser, user_id)
+    if user is None:
+        return ""
+    return user.uid or f"id{user_id}"
+
+
 def public_config(
     db: Session,
     app_id: str = "",
@@ -869,6 +880,7 @@ def public_config(
         key = _page_key(page_key)
     except ValueError:
         key = "home"
+    viewer = _viewer_key(db, session)
     account = mini_service.resolve_account(db, app_id)
     if account is None:
         config = default_config(key)
@@ -878,6 +890,7 @@ def public_config(
             "version": 0,
             "config": config,
             "config_hash": _config_hash(config),
+            "viewer": viewer,
         }
     # When requesting home page, resolve if a custom page has is_home flag or review version
     requested_key = key
@@ -896,6 +909,7 @@ def public_config(
             "config": config,
             "is_review": True,
             "config_hash": _config_hash(config),
+            "viewer": viewer,
         }
     state = access_state(db, account.id, key, session)
     if not state["allowed"]:
@@ -910,6 +924,7 @@ def public_config(
             "config": config,
             "is_review": is_review,
             "config_hash": _config_hash(config),
+            "viewer": viewer,
         }
     try:
         config = validate_config(page.published_config)
@@ -922,6 +937,7 @@ def public_config(
             "config": config,
             "is_review": is_review,
             "config_hash": _config_hash(config),
+            "viewer": viewer,
         }
     config = _apply_permissions(config, db, account.id, session)
     return {
@@ -932,4 +948,5 @@ def public_config(
         "config": config,
         "is_review": is_review,
         "config_hash": _config_hash(config),
+        "viewer": viewer,
     }

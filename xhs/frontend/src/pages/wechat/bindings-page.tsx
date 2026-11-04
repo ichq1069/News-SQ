@@ -111,8 +111,8 @@ export function WechatBindingsPage() {
   };
 
   useEffect(() => {
-    void fetchWechatAccounts().then(({ items: rows }) => {
-      const enabled = rows.filter((item) => item.enabled);
+    void fetchWechatAccounts({ include_mini: true }).then(({ items: rows }) => {
+      const enabled = rows.filter((item) => item.enabled && item.account_type !== "mini");
       setAccounts(enabled);
       const first = enabled[0]?.id;
       if (first) {

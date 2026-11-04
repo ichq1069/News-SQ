@@ -90,7 +90,7 @@ export function WechatHomePage() {
         }}
       >
         <Space direction="vertical" size={6}>
-          <Tag color="rgba(255,255,255,0.18)" style={{ color: "#dcfce7", border: 0 }}>微信公众号工作台</Tag>
+          <Tag color="rgba(255,255,255,0.18)" style={{ color: "#dcfce7", border: 0 }}>微信服务工作台</Tag>
           <Title level={3} style={{ color: "#fff", margin: 0 }}>内容、粉丝与多端用户统一管理</Title>
           <Paragraph style={{ color: "rgba(255,255,255,0.75)", marginBottom: 0 }}>
             账号、相册链接、渠道二维码、订阅通知和小程序能力集中在这里，常用入口按业务分组。

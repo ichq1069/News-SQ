@@ -521,6 +521,18 @@ export function WechatMiniGrowthPage() {
                       dataIndex: "groups",
                       render: (value: string[]) => (value.length ? value.map((name) => <Tag key={name}>{name}</Tag>) : <Text type="secondary">-</Text>),
                     },
+                    {
+                      title: "资料",
+                      dataIndex: "profile_complete",
+                      width: 90,
+                      render: (value: boolean) => (value ? <Tag color="green">已完善</Tag> : <Tag>待完善</Tag>),
+                    },
+                    {
+                      title: "小程序 OpenID",
+                      dataIndex: "openid_masked",
+                      width: 175,
+                      render: (value: string) => (value ? <Text code>{value}</Text> : <Text type="secondary">-</Text>),
+                    },
                     { title: "登录次数", dataIndex: "login_count", width: 90 },
                     {
                       title: "最近登录",
@@ -1487,14 +1499,25 @@ export function WechatMiniGrowthPage() {
                     : <Text type="secondary">未加入用户组</Text>,
                 },
                 {
+                  key: "mini-openid",
+                  label: "小程序 OpenID",
+                  children: userDetail.openid_masked ? <Text code>{userDetail.openid_masked}</Text> : <Text type="secondary">-</Text>,
+                },
+                {
+                  key: "unionid",
+                  label: "UnionID",
+                  children: userDetail.unionid_masked ? <Text code>{userDetail.unionid_masked}</Text> : <Text type="secondary">-</Text>,
+                },
+                {
                   key: "official",
-                  label: "公众号关注",
+                  label: "公众号关注与 OpenID",
                   span: 2,
                   children: userDetail.official_follow?.length ? (
                     <Space wrap size={4}>
                       {userDetail.official_follow.map((item) => (
                         <Tag key={item.account_id} color={item.subscribed ? "green" : undefined}>
                           {item.name} · {item.subscribed ? "已关注" : "未关注"}
+                          {item.openid_masked ? ` · ${item.openid_masked}` : ""}
                         </Tag>
                       ))}
                     </Space>

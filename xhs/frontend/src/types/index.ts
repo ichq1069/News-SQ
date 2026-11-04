@@ -2255,6 +2255,9 @@ export type WechatMiniUserRow = {
   streak: number;
   checkin_count: number;
   groups: string[];
+  openid_masked?: string;
+  unionid_masked?: string;
+  profile_complete?: boolean;
 };
 
 export type WechatMiniProfileField = {
@@ -2282,6 +2285,7 @@ export type WechatMiniOfficialFollow = {
   account_id: number;
   name: string;
   subscribed: boolean;
+  openid_masked?: string;
 };
 
 export type WechatMiniUserDetail = {
@@ -2302,6 +2306,8 @@ export type WechatMiniUserDetail = {
   };
   groups: { id: number; name: string }[];
   official_follow?: WechatMiniOfficialFollow[];
+  openid_masked?: string;
+  unionid_masked?: string;
   active_group_id?: number | null;
   custom_fields?: { key: string; label: string; field_type: string; options: string[]; required: boolean; value: string }[];
   profile_complete?: boolean;

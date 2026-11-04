@@ -406,6 +406,9 @@ Page({
     try {
       const cached = wx.getStorageSync('diy_page_v1_mine')
       if (!cached || !cached.config) return
+      const profile = (getApp().globalData && getApp().globalData.profile) || {}
+      const viewer = profile.uid || ''
+      if (String(cached.viewer || '') !== String(viewer)) return
       const diyTheme = resolveTheme(cached.config.theme)
       const components = normalizeComponents(cached.config.components || [], diyTheme, 0)
       const albums = decorateAlbums(this.data.albums || [])
@@ -440,6 +443,8 @@ Page({
         const config = (page && page.config) || {}
         const remoteVersion = Number((page && page.version) || 0)
         const renderedVersion = Number(this.data.diyPageVersion || 0)
+        const remoteHash = String((page && page.config_hash) || '')
+        const hashChanged = !!remoteHash && remoteHash !== String(this.data.diyConfigHash || '')
         const albums = decorateAlbums(this.data.albums || [])
         const sections = Object.assign({}, config.sections || {})
         if (page && page.is_review) {
@@ -448,12 +453,13 @@ Page({
         }
         const hasContent = !!(this.data.diyComponents && this.data.diyComponents.length)
         const versionChanged = hasContent && remoteVersion !== renderedVersion
-        if (!hasContent || versionChanged) {
+        if (!hasContent || versionChanged || hashChanged) {
           const diyTheme = resolveTheme(config.theme)
           const components = normalizeComponents(config.components || [], diyTheme, 0)
           this.setData({
             diyComponents: components.length ? attachBlockAlbums(components, albums) : [],
             diyPageVersion: remoteVersion,
+            diyConfigHash: remoteHash,
             sections
           })
           if (components.length) prefetch.prefetchAccesses(this.data.albums || [])
@@ -461,13 +467,17 @@ Page({
           this.setData({
             diyComponents: attachBlockAlbums(this.data.diyComponents, albums),
             diyPageVersion: remoteVersion,
+            diyConfigHash: remoteHash,
             sections
           })
         }
         try {
+          const profile = (getApp().globalData && getApp().globalData.profile) || {}
           wx.setStorageSync('diy_page_v1_mine', {
             config,
             version: remoteVersion,
+            config_hash: remoteHash,
+            viewer: String(profile.uid || ''),
             isReview: !!(page && page.is_review),
             ts: Date.now()
           })

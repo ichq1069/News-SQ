@@ -582,18 +582,8 @@ function createDiyPage(pageKey) {
       }
       const statusBarHeight = info.statusBarHeight || 20
       const navBarHeight = 44
-      const cached = wx.getStorageSync('diy_page_v1_' + key)
-      if (cached && cached.config) {
-        this.applyPage({ title: cached.title || '', config: cached.config })
-        const cachedAlbums = decorateAlbums(cached.albums || [])
-        this.setData({
-          albums: cachedAlbums,
-          components: attachBlockAlbums(this.data.components, cachedAlbums),
-          pageVersion: Number(cached.version || 0),
-          configHash: String(cached.config_hash || ''),
-          loading: false
-        })
-      }
+      // 缓存延迟到登录完成、确认访问者身份后再套用，避免不同用户共用同一份页面缓存。
+      this._cachedPage = wx.getStorageSync('diy_page_v1_' + key) || null
       this.setData({
         pageKey: key,
         pagePath: key === 'home' ? 'pages/index/index' : `pages/diy/diy?pageKey=${key}`,
@@ -643,7 +633,6 @@ function createDiyPage(pageKey) {
       const nextClass = themeUtil.resolve(themeUtil.readMode()) === 'dark' ? 'theme-dark' : 'theme-light'
       if (this._pageData && this.data.diyThemeClass && this.data.diyThemeClass !== nextClass) {
         this.applyPage(this._pageData)
-        return
       }
       const hasContent =
         (this.data.components && this.data.components.length) ||
@@ -717,6 +706,7 @@ function createDiyPage(pageKey) {
             throw new Error(getApp().globalData.loginError || '登录失败')
           }
           const templates = selectNotifyTemplates(loginResult)
+          this._viewerKey = (loginResult && loginResult.profile && loginResult.profile.uid) || ''
           this.setData({ subscribeTemplates: templates })
           return Promise.all([
             request('/page/access', {
@@ -741,6 +731,7 @@ function createDiyPage(pageKey) {
             return null
           }
           this.setData({ accessMode: state.mode || 'public' })
+          this.applyCachedPage(this._viewerKey || '')
           if (!pageData) throw new Error('加载失败')
           return [pageData, albumResult]
         })
@@ -769,6 +760,7 @@ function createDiyPage(pageKey) {
               config: pageData.config || {},
               version: remoteVersion,
               config_hash: remoteHash,
+              viewer: String(this._viewerKey || ''),
               albums: result[1].albums || [],
               ts: Date.now()
             })
@@ -803,6 +795,22 @@ function createDiyPage(pageKey) {
         success: (res) => {
           if (res.confirm) this.load({ force: true, silent: true })
         }
+      })
+    },
+
+    applyCachedPage(viewer) {
+      const cached = this._cachedPage
+      this._cachedPage = null
+      if (!cached || !cached.config) return
+      if (String(cached.viewer || '') !== String(viewer || '')) return
+      if (this.data.components && this.data.components.length) return
+      this.applyPage({ title: cached.title || '', config: cached.config })
+      const cachedAlbums = decorateAlbums(cached.albums || [])
+      this.setData({
+        albums: cachedAlbums,
+        components: attachBlockAlbums(this.data.components, cachedAlbums),
+        pageVersion: Number(cached.version || 0),
+        configHash: String(cached.config_hash || '')
       })
     },
 

@@ -432,3 +432,12 @@ Entries discovered by the Agent during task execution should follow this format:
   - 小程序 UI 口径：单一强调色 `#1878f3`；卡片圆角 24-32rpx、底部弹层 36rpx；遮罩 `rgba(12,14,26,0.34)`，毛玻璃只用于遮罩/弹层，内容卡用高不透明实色
   - 日历切月用静默加载 `load(month, true)` + `monthLoading`，只淡出 `.day-grid`，避免整页 loading 闪烁
   - 微信社区文章正文由 JS 渲染，抓正文用 JSON 接口 `https://developers.weixin.qq.com/community/ngi/doc/detail/<docId>`
+
+[Project Knowledge Entry]
+- Date: 2026-11-04
+- Context: Discovered by Agent while performing XHS/SQ 后端与前端部署
+- Category: Operations & Deployment
+- Instructions:
+  - 服务器 `/opt/xhs` 的 git 仓库停留在旧提交且含多处本地改动，不要用 `git pull/reset` 部署；后端改动按文件 rsync 到 `/opt/xhs/backend/...` 后 `systemctl restart xhs-all-in-one.service`
+  - 前端先 rsync 改动的 `xhs/frontend/src/**` 文件到 `/opt/xhs/frontend/`，再 `cd /opt/xhs/frontend && npm run build`（含 tsc），成功后重启同一服务
+  - 直接 `git status` 服务器仓库会看到大量历史本地改动，属正常现象，避免整体覆盖
