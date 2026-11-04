@@ -263,8 +263,8 @@ watch(
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f5f5f5;
-  color: rgba(0, 0, 0, 0.45);
+  background: var(--stb-surface-soft);
+  color: var(--stb-text-3);
 }
 
 .followed-name {
@@ -276,7 +276,7 @@ watch(
 
 .followed-meta {
   margin-top: 4px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
   font-size: 12px;
 }
 
@@ -294,7 +294,7 @@ watch(
 }
 
 .feed-time {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
   font-size: 12px;
   margin-top: 4px;
 }

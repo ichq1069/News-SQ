@@ -144,7 +144,7 @@ const goUserPage = (imageInfo, type) => {
 <style scoped>
 .src-line {
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
   word-break: break-all;
 }
 </style>
@@ -160,8 +160,8 @@ const goUserPage = (imageInfo, type) => {
 }
 
 .gallery-modal.isUser .ant-modal-content {
-  background-color: #fff;
-  box-shadow: 0 6px 16px 0 rgba(0, 0, 0, 0.08), 0 3px 6px -4px rgba(0, 0, 0, 0.12), 0 9px 28px 8px rgba(0, 0, 0, 0.05);
+  background-color: var(--stb-surface);
+  box-shadow: var(--stb-shadow);
 }
 
 .gallery-modal .modal-image-container {

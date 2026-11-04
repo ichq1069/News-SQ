@@ -270,10 +270,10 @@ onMounted(loadChannels);
   margin-top: 10px;
   font-size: 12px;
   line-height: 1.6;
-  color: #8a8f9c;
+  color: var(--stb-text-3);
 }
 
 .mc-muted {
-  color: #a3a8b3;
+  color: var(--stb-text-3);
 }
 </style>

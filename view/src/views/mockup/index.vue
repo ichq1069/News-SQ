@@ -948,13 +948,13 @@ onBeforeUnmount(() => {
   transition: all 0.15s ease;
 
   &:hover {
-    border-color: var(--primary-color, #1677ff);
+    border-color: rgb(var(--primary-color, 22 113 255));
   }
 
   &.active {
     color: #fff;
-    background: var(--primary-color, #1677ff);
-    border-color: var(--primary-color, #1677ff);
+    background: rgb(var(--primary-color, 22 113 255));
+    border-color: rgb(var(--primary-color, 22 113 255));
   }
 }
 
@@ -1062,7 +1062,7 @@ onBeforeUnmount(() => {
 .mk-batch-progress {
   margin-top: 8px;
   font-size: 13px;
-  color: var(--primary-color, #1677ff);
+  color: rgb(var(--primary-color, 22 113 255));
 }
 
 .mk-error {
@@ -1145,7 +1145,7 @@ onBeforeUnmount(() => {
   background: var(--body-color, #f1f5f9);
 
   &.selected {
-    border-color: var(--primary-color, #1677ff);
+    border-color: rgb(var(--primary-color, 22 113 255));
   }
 
   img {
@@ -1166,7 +1166,7 @@ onBeforeUnmount(() => {
   height: 20px;
   font-size: 13px;
   color: #fff;
-  background: var(--primary-color, #1677ff);
+  background: rgb(var(--primary-color, 22 113 255));
   border-radius: 50%;
 }
 

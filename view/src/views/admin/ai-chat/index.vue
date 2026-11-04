@@ -463,7 +463,7 @@ onMounted(() => {
   flex-direction: column;
   height: calc(100vh - 160px);
   min-height: 420px;
-  background: #fff;
+  background: var(--stb-surface);
   border: 1px solid rgba(5, 0, 0, 0.06);
   border-radius: 8px;
   overflow: hidden;
@@ -485,7 +485,7 @@ onMounted(() => {
 
 .ac-agent-meta {
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .ac-skills {
@@ -494,13 +494,13 @@ onMounted(() => {
   flex-wrap: wrap;
   gap: 8px;
   padding: 8px 16px;
-  background: #fafafa;
+  background: var(--stb-surface-soft);
   border-bottom: 1px solid rgba(5, 0, 0, 0.06);
 }
 
 .ac-skills-label {
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .ac-messages {
@@ -568,7 +568,7 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
   margin-bottom: 6px;
 }
 
@@ -599,7 +599,7 @@ onMounted(() => {
   gap: 8px;
   padding: 12px 16px;
   border-top: 1px solid rgba(5, 0, 0, 0.06);
-  background: #fff;
+  background: var(--stb-surface);
 }
 
 .ac-input :deep(.n-input) {

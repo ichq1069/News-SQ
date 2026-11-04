@@ -402,7 +402,7 @@ onMounted(() => {
 .mc-field-hint {
   margin-top: 4px;
   font-size: 12px;
-  color: #999;
+  color: var(--stb-text-3);
 }
 
 .api-config-box {

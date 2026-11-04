@@ -1159,7 +1159,7 @@ function onTagsChange(value: string[]) {
   font-weight: 600;
   padding: 5px 12px;
   border-radius: 999px;
-  color: #4f8cff;
+  color: #2f6ae0;
   background: rgba(79, 140, 255, 0.1);
   border: 1px solid rgba(79, 140, 255, 0.16);
 }
@@ -1214,17 +1214,17 @@ function onTagsChange(value: string[]) {
   backdrop-filter: blur(14px);
 }
 
-:global(html.dark) .hero-desc {
+:global(html.dark .hero-desc ){
   color: rgba(255, 255, 255, 0.62);
 }
 
-:global(html.dark) .hero-points span {
+:global(html.dark .hero-points span ){
   color: rgba(255, 255, 255, 0.72);
   background: rgba(255, 255, 255, 0.06);
   border-color: rgba(255, 255, 255, 0.08);
 }
 
-:global(html.dark) .upload-card {
+:global(html.dark .upload-card ){
   background: rgba(21, 28, 45, 0.78);
   border-color: rgba(255, 255, 255, 0.08);
   box-shadow: 0 30px 70px -40px rgba(0, 0, 0, 0.8);
@@ -1277,7 +1277,7 @@ function onTagsChange(value: string[]) {
 }
 
 .upload-hint {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
   margin-bottom: 10px;
 }
 
@@ -1285,9 +1285,20 @@ function onTagsChange(value: string[]) {
   margin-left: 12px;
   padding: 1px 8px;
   font-size: 12px;
-  color: #1677ff;
+  color: #0958d9;
   background: #e6f4ff;
   border-radius: 10px;
+}
+
+:global(html.dark .hero-kicker ){
+  color: #9cc0ff;
+  background: rgba(79, 140, 255, 0.16);
+  border-color: rgba(79, 140, 255, 0.32);
+}
+
+:global(html.dark .storage-source-badge ){
+  color: #91caff;
+  background: rgba(22, 119, 255, 0.18);
 }
 
 .storage-switch {
@@ -1316,7 +1327,7 @@ function onTagsChange(value: string[]) {
   box-shadow: 0 18px 40px -30px rgba(79, 140, 255, 0.6);
 }
 
-:global(html.dark) .dropzone {
+:global(html.dark .dropzone ){
   border-color: rgba(124, 160, 255, 0.35);
   background:
     radial-gradient(520px 220px at 50% 0%, rgba(79, 140, 255, 0.14), transparent 70%),
@@ -1348,11 +1359,11 @@ function onTagsChange(value: string[]) {
 }
 
 .dropzone-hint {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
   margin-bottom: 0;
 }
 
-:global(html.dark) .dropzone-hint {
+:global(html.dark .dropzone-hint ){
   color: rgba(255, 255, 255, 0.45);
 }
 
@@ -1403,18 +1414,18 @@ function onTagsChange(value: string[]) {
   flex: none;
 }
 
-:global(html.dark) .upload-visibility {
+:global(html.dark .upload-visibility ){
   border-top-color: rgba(255, 255, 255, 0.08);
 }
 
-:global(html.dark) .visibility-label {
+:global(html.dark .visibility-label ){
   color: rgba(255, 255, 255, 0.65);
 }
 
 .file-list {
   margin-top: 16px;
   margin-bottom: 16px;
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--stb-border-soft);
   border-radius: 4px;
 }
 
@@ -1423,8 +1434,8 @@ function onTagsChange(value: string[]) {
   justify-content: space-between;
   align-items: center;
   padding: 8px 16px;
-  background: #fafafa;
-  border-bottom: 1px solid #f0f0f0;
+  background: var(--stb-surface-soft);
+  border-bottom: 1px solid var(--stb-border-soft);
 }
 
 .file-list-actions {
@@ -1447,7 +1458,7 @@ function onTagsChange(value: string[]) {
 }
 
 .file-item:hover {
-  background-color: #f5f5f5;
+  background-color: var(--stb-surface-soft);
 }
 
 .file-preview {
@@ -1481,7 +1492,7 @@ function onTagsChange(value: string[]) {
 
 .file-size {
   font-size: 12px;
-  color: #999;
+  color: var(--stb-text-3);
   margin-bottom: 4px;
 }
 
@@ -1525,8 +1536,8 @@ function onTagsChange(value: string[]) {
   flex: 1;
   margin-right: 12px;
   padding: 4px 8px;
-  background: #fff;
-  border: 1px solid #d9d9d9;
+  background: var(--stb-surface);
+  border: 1px solid var(--stb-border);
   border-radius: 4px;
   cursor: pointer;
   white-space: nowrap;
@@ -1551,7 +1562,7 @@ function onTagsChange(value: string[]) {
 }
 
 .parse-meta {
-  color: #666;
+  color: var(--stb-text-2);
   font-size: 13px;
 }
 
@@ -1570,7 +1581,7 @@ function onTagsChange(value: string[]) {
   overflow: hidden;
   cursor: pointer;
   aspect-ratio: 3 / 4;
-  background: #f5f5f5;
+  background: var(--stb-surface-soft);
 }
 
 .parse-item.selected {
@@ -1632,7 +1643,7 @@ function onTagsChange(value: string[]) {
   gap: 8px;
   margin-top: 8px;
   font-size: 13px;
-  color: #666;
+  color: var(--stb-text-2);
 }
 
 .zip-import-error,

@@ -136,7 +136,7 @@ async function handleSubmit() {
     </NFormItem>
     <NSpace vertical :size="24">
       <div class="flex-y-center justify-end">
-        <NButton quaternary type="primary" @click="toggleLoginModule('reset-pwd')">忘记密码？</NButton>
+        <NButton quaternary type="primary" class="forgot-link" @click="toggleLoginModule('reset-pwd')">忘记密码？</NButton>
       </div>
       <NButton
         type="primary"
@@ -168,6 +168,10 @@ async function handleSubmit() {
 </template>
 
 <style scoped>
+.forgot-link {
+  color: var(--stb-primary-text, #1668dc) !important;
+}
+
 .linuxdo-icon {
   width: 14px;
   height: 14px;

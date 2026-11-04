@@ -923,7 +923,7 @@ onMounted(() => {
 }
 
 .overview-desc {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
   font-size: 13px;
   margin-top: 2px;
 }
@@ -936,7 +936,7 @@ onMounted(() => {
 
 .none-cover {
   height: 100px;
-  background-color: #f0f0f0;
+  background-color: var(--stb-surface-soft);
   text-align: center;
   line-height: 100px;
 }
@@ -986,7 +986,7 @@ onMounted(() => {
   left: 8px;
   z-index: 3;
   padding: 2px 4px;
-  background: #fff;
+  background: var(--stb-surface);
   border-radius: 4px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
 }
@@ -998,13 +998,13 @@ onMounted(() => {
   flex-wrap: wrap;
   padding: 10px 14px;
   margin-bottom: 14px;
-  background: #fafafa;
-  border: 1px solid #f0f0f0;
+  background: var(--stb-surface-soft);
+  border: 1px solid var(--stb-border-soft);
   border-radius: 6px;
 }
 
 .manage-count {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
   font-size: 13px;
 }
 
@@ -1016,7 +1016,7 @@ onMounted(() => {
 .image-info {
   display: flex;
   justify-content: space-between;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
   font-size: 13px;
   margin-top: 4px;
 }
@@ -1091,7 +1091,7 @@ onMounted(() => {
 
 .form-hint {
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
   margin-top: 4px;
 }
 
@@ -1130,12 +1130,12 @@ onMounted(() => {
 }
 
 .request-time {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
   font-size: 12px;
 }
 
 .album-updated {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
   font-size: 12px;
 }
 

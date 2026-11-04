@@ -308,11 +308,11 @@ defineExpose({ loadConfigs })
 .mc-key-hint {
   margin-top: 4px;
   font-size: 12px;
-  color: #999;
+  color: var(--stb-text-3);
 }
 .mc-test-hint {
   margin-left: 8px;
   font-size: 12px;
-  color: #999;
+  color: var(--stb-text-3);
 }
 </style>

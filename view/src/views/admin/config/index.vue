@@ -1802,7 +1802,7 @@ onMounted(() => {
 }
 
 .cfg-nav-item.active {
-  color: var(--primary-color, #1677ff);
+  color: rgb(var(--primary-color, 22 113 255));
   font-weight: 600;
   background: rgba(22, 119, 255, 0.12);
 }
@@ -1824,7 +1824,7 @@ onMounted(() => {
 
 .cfg-hint {
   display: block;
-  color: #888;
+  color: var(--stb-text-3);
   font-size: 12px;
   line-height: 1.7;
   margin: 0 0 14px;
@@ -1851,7 +1851,7 @@ onMounted(() => {
 }
 
 .cfg-var-hint {
-  color: #999;
+  color: var(--stb-text-3);
   font-size: 12px;
   word-break: break-all;
 }
@@ -1907,22 +1907,22 @@ onMounted(() => {
 }
 
 .proxy-hint {
-  color: #888;
+  color: var(--stb-text-3);
   font-size: 12px;
   margin-left: 8px;
 }
 
 .parse-hint {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
   font-size: 13px;
 }
 
 .notion-guide {
   margin-bottom: 14px;
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--stb-border-soft);
   border-radius: 6px;
   padding: 10px 12px;
-  background: #fafafa;
+  background: var(--stb-surface-soft);
 }
 
 .notion-guide-title {
@@ -1941,13 +1941,13 @@ onMounted(() => {
 
 .notion-table th,
 .notion-table td {
-  border: 1px solid #eee;
+  border: 1px solid var(--stb-border-soft);
   padding: 4px 8px;
   text-align: left;
 }
 
 .notion-table th {
-  background: #f5f5f5;
+  background: var(--stb-surface-soft);
 }
 
 .parse-rule {
@@ -1963,7 +1963,7 @@ p {
 }
 
 .test-hint {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
   font-size: 13px;
 }
 
@@ -1983,7 +1983,7 @@ p {
 
 .smtp-test-hint {
   font-size: 12px;
-  color: #999;
+  color: var(--stb-text-3);
   margin-top: 4px;
 }
 </style>

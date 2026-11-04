@@ -258,7 +258,7 @@ onMounted(() => {
 }
 .ng-count {
   font-size: 13px;
-  color: #8c8c8c;
+  color: var(--stb-text-3);
 }
 .ng-grid {
   display: grid;
@@ -266,19 +266,19 @@ onMounted(() => {
   gap: 14px;
 }
 .ng-card {
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--stb-border-soft);
   border-radius: 8px;
   overflow: hidden;
-  background: #fff;
+  background: var(--stb-surface);
   transition: box-shadow 0.2s;
 }
 .ng-card:hover {
-  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+  box-shadow: var(--stb-shadow);
 }
 .ng-thumb {
   position: relative;
   aspect-ratio: 3 / 2;
-  background: #f5f5f5;
+  background: var(--stb-surface-soft);
   overflow: hidden;
 }
 .ng-thumb img {
@@ -294,14 +294,14 @@ onMounted(() => {
   justify-content: center;
   font-size: 12px;
   color: #ff4d4f;
-  background: #fff0f0;
+  background: rgba(255, 77, 79, 0.12);
 }
 .ng-info {
   padding: 10px;
 }
 .ng-name {
   font-size: 13px;
-  color: #262626;
+  color: var(--stb-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -316,7 +316,7 @@ onMounted(() => {
 }
 .ng-meta {
   font-size: 11px;
-  color: #8c8c8c;
+  color: var(--stb-text-3);
   margin-top: 4px;
   display: flex;
   gap: 8px;
@@ -361,9 +361,10 @@ onMounted(() => {
   right: 0;
   width: 420px;
   max-height: 560px;
-  background: #fff;
+  background: var(--stb-surface);
+  border: 1px solid var(--stb-border-soft);
   border-radius: 12px;
-  box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+  box-shadow: var(--stb-shadow);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -414,7 +415,7 @@ onMounted(() => {
 }
 .ng-msg-body {
   flex: 1;
-  background: #f5f5f5;
+  background: var(--stb-surface-soft);
   border-radius: 8px;
   padding: 8px 12px;
   font-size: 13px;
@@ -428,13 +429,13 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #8c8c8c;
+  color: var(--stb-text-3);
   font-size: 12px;
 }
 .ng-tool-call {
   margin: 4px 0;
   padding: 4px 8px;
-  background: #fff7e6;
+  background: rgba(250, 140, 22, 0.14);
   border-radius: 4px;
   font-size: 11px;
 }
@@ -443,7 +444,7 @@ onMounted(() => {
   color: #fa8c16;
 }
 .ng-tool-args {
-  color: #8c8c8c;
+  color: var(--stb-text-3);
   margin-left: 4px;
 }
 .ng-chat-input {

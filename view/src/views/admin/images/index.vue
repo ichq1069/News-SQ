@@ -794,7 +794,7 @@ onMounted(() => {
 }
 
 .batch-hint {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
   font-size: 12px;
 }
 
@@ -881,7 +881,7 @@ onMounted(() => {
 }
 
 .dim-text {
-  color: rgba(0, 0, 0, 0.25);
+  color: var(--stb-text-3);
 }
 
 @media (min-width: 768px) and (max-width: 1199.98px) {

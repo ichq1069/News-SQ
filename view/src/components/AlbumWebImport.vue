@@ -580,7 +580,7 @@ const handleClose = () => {
 
 .wi-mode-hint {
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .wi-input-row {
@@ -602,7 +602,7 @@ const handleClose = () => {
 
 .wi-count {
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .wi-toolbar {
@@ -615,13 +615,13 @@ const handleClose = () => {
 
 .wi-selected {
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
   margin-right: auto;
 }
 
 .wi-public-label {
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .wi-shot {
@@ -677,7 +677,7 @@ const handleClose = () => {
   align-items: center;
   justify-content: center;
   font-size: 11px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
   text-align: center;
 }
 
@@ -734,7 +734,7 @@ const handleClose = () => {
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .wi-result-summary {
@@ -778,7 +778,7 @@ const handleClose = () => {
 }
 
 .wi-existing-name {
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .wi-link {
@@ -790,7 +790,7 @@ const handleClose = () => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .wi-result-item .wi-url {
@@ -803,6 +803,6 @@ const handleClose = () => {
 
 .wi-result-item.fail .wi-reason { color: #ff4d4f; flex: none; }
 .wi-result-item.skip .wi-reason { color: #faad14; flex: none; }
-.wi-result-item.ignore .wi-reason { color: #8b93a3; flex: none; }
-.wi-result-summary .ignore { color: #8b93a3; }
+.wi-result-item.ignore .wi-reason { color: var(--stb-text-3); flex: none; }
+.wi-result-summary .ignore { color: var(--stb-text-3); }
 </style>

@@ -206,7 +206,7 @@ watch(() => props.open, (val) => {
 .ibm-progress {
   margin-top: 16px;
   padding: 16px;
-  background: #fafafa;
+  background: var(--stb-surface-soft);
   border-radius: 8px;
 }
 .ibm-progress-detail {
@@ -214,7 +214,7 @@ watch(() => props.open, (val) => {
   justify-content: space-between;
   margin-top: 12px;
   font-size: 13px;
-  color: #8c8c8c;
+  color: var(--stb-text-3);
 }
 .ibm-result {
   margin-top: 12px;
@@ -229,7 +229,7 @@ watch(() => props.open, (val) => {
 }
 .ibm-results-title {
   font-size: 12px;
-  color: #8c8c8c;
+  color: var(--stb-text-3);
   margin-bottom: 6px;
 }
 .ibm-result-row {

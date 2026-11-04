@@ -409,7 +409,7 @@ onMounted(() => {
   width: 100%;
   overflow: hidden;
   border-radius: 4px;
-  background: #fafafa;
+  background: var(--stb-surface-soft);
 }
 
 .wf-card-img :deep(.ant-image),
@@ -443,9 +443,9 @@ onMounted(() => {
   align-items: center;
   gap: 16px;
   padding: 10px 14px;
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--stb-border-soft);
   border-radius: 8px;
-  background: #fff;
+  background: var(--stb-surface);
 }
 
 .list-thumb {
@@ -469,7 +469,7 @@ onMounted(() => {
 }
 
 .list-meta-type {
-  color: #888;
+  color: var(--stb-text-3);
   font-size: 12px;
   margin-bottom: 4px;
 }
@@ -524,8 +524,8 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #f5f5f5;
-  color: rgba(0, 0, 0, 0.45);
+  background: var(--stb-surface-soft);
+  color: var(--stb-text-3);
 }
 
 .album-name {
@@ -537,7 +537,7 @@ onMounted(() => {
 
 .album-count {
   margin-left: 8px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
 }
 
 .album-toolbar {
@@ -567,7 +567,7 @@ onMounted(() => {
 .album-meta-sub {
   display: flex;
   justify-content: space-between;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
   font-size: 12px;
   margin-top: 2px;
 }

@@ -1388,7 +1388,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.cutoff-label { margin-left: 10px; font-size: 12px; color: #8a919f; }
+.cutoff-label { margin-left: 10px; font-size: 12px; color: var(--stb-text-3); }
 .public-album-detail {
   background: #0a0c10;
   min-height: calc(100vh - 104px);
@@ -1458,7 +1458,7 @@ onBeforeUnmount(() => {
 
 .bar-meta {
   font-size: 12px;
-  color: #9aa3b2;
+  color: var(--stb-text-3);
   margin-top: 2px;
   display: flex;
   gap: 6px;
@@ -1467,7 +1467,7 @@ onBeforeUnmount(() => {
 }
 
 .bar-meta .dot {
-  color: #4b5563;
+  color: var(--stb-text-2);
 }
 
 .bar-filter,
@@ -1612,7 +1612,7 @@ onBeforeUnmount(() => {
 
 .content-count {
   font-size: 13px;
-  color: #9aa3b2;
+  color: var(--stb-text-3);
 }
 
 .access-gate {
@@ -1862,7 +1862,7 @@ onBeforeUnmount(() => {
 
 .tl-loading {
   text-align: center;
-  color: #6b7280;
+  color: var(--stb-text-2);
   font-size: 13px;
   padding: 8px 0 4px;
 }
@@ -1903,7 +1903,7 @@ onBeforeUnmount(() => {
   min-height: 56px;
   border: none;
   background: transparent;
-  color: #8b93a3;
+  color: var(--stb-text-3);
   font-size: 12px;
   display: flex;
   flex-direction: column;
@@ -2008,7 +2008,7 @@ onBeforeUnmount(() => {
 
 .fd-label {
   font-size: 13px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
   margin-bottom: 10px;
 }
 
@@ -2159,10 +2159,10 @@ onBeforeUnmount(() => {
 .tourist-upload-panel {
   margin: 12px 0 16px;
   padding: 16px;
-  background: #fff;
-  border: 1px solid #f0f0f0;
+  background: var(--stb-surface);
+  border: 1px solid var(--stb-border-soft);
   border-radius: 10px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+  box-shadow: var(--stb-shadow);
 }
 .tourist-upload-head {
   display: flex;
@@ -2171,20 +2171,20 @@ onBeforeUnmount(() => {
   margin-bottom: 12px;
   font-size: 15px;
   font-weight: 600;
-  color: #262626;
+  color: var(--stb-text);
 }
 .tourist-upload-close {
   border: none;
   background: transparent;
   cursor: pointer;
   font-size: 16px;
-  color: #8c8c8c;
+  color: var(--stb-text-3);
 }
 .tourist-upload-close:hover {
-  color: #262626;
+  color: var(--stb-text);
 }
 .tourist-upload-drag {
-  background: #fafafa;
+  background: var(--stb-surface-soft);
 }
 .tourist-upload-drag .ant-upload-drag-icon {
   color: #1677ff;
@@ -2204,7 +2204,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   margin-bottom: 10px;
   font-size: 13px;
-  color: #8c8c8c;
+  color: var(--stb-text-3);
 }
 .tourist-file-actions {
   display: flex;
@@ -2220,7 +2220,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 12px;
   padding: 10px;
-  background: #fafafa;
+  background: var(--stb-surface-soft);
   border-radius: 8px;
 }
 .tourist-file-preview {
@@ -2243,14 +2243,14 @@ onBeforeUnmount(() => {
 }
 .tourist-file-name {
   font-size: 13px;
-  color: #262626;
+  color: var(--stb-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .tourist-file-size {
   font-size: 12px;
-  color: #8c8c8c;
+  color: var(--stb-text-3);
   margin-top: 2px;
 }
 .tourist-file-status {
@@ -2271,6 +2271,6 @@ onBeforeUnmount(() => {
 .tourist-empty-tip {
   margin-top: 16px;
   text-align: center;
-  color: #8c8c8c;
+  color: var(--stb-text-3);
 }
 </style>

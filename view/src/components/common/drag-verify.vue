@@ -140,8 +140,8 @@ function onStart(ev: MouseEvent | TouchEvent) {
   width: 40px;
   height: 100%;
   font-size: 20px;
-  color: #c8c9cc;
-  background-color: #fff;
+  color: var(--stb-text-3);
+  background-color: var(--stb-surface);
   cursor: pointer;
   display: flex;
   justify-content: center;

@@ -665,7 +665,7 @@ onMounted(() => {
 }
 
 .sched-meta {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
 }
 
 .edit-inline {
@@ -683,12 +683,12 @@ onMounted(() => {
   background: rgba(0, 0, 0, 0.04);
   border-radius: 6px;
   font-size: 13px;
-  color: rgba(0, 0, 0, 0.65);
+  color: var(--stb-text-2);
   line-height: 22px;
 }
 
 .collect-sep {
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
 }
 
 .collect-selector {
@@ -698,7 +698,7 @@ onMounted(() => {
 .collect-hint {
   margin-top: 10px;
   font-size: 12px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
 }
 
 .toolbar {
@@ -718,7 +718,7 @@ onMounted(() => {
 
 .total-text {
   font-size: 13px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
 }
 
 .pagination {

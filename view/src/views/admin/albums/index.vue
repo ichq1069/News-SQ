@@ -1250,7 +1250,7 @@ const albumImageColumns = computed<DataTableColumns<AlbumImageRow>>(() => [
       h('div', {}, [
         h('div', {}, row.name || '—'),
         row.remarks
-          ? h('div', { style: 'font-size:12px;color:#8b93a3;' }, row.remarks)
+          ? h('div', { style: 'font-size:12px;color:var(--stb-text-3);' }, row.remarks)
           : null
       ])
   },
@@ -2453,7 +2453,7 @@ onUnmounted(() => {
 
 .form-hint {
   font-size: 12px;
-  color: #999;
+  color: var(--stb-text-3);
   margin-top: 4px;
 }
 
@@ -2525,7 +2525,7 @@ onUnmounted(() => {
 .mono-id {
   font-family: monospace;
   font-size: 12px;
-  color: #999;
+  color: var(--stb-text-3);
 }
 
 .muted-cell {
@@ -2567,7 +2567,7 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: 10px;
   font-size: 12px;
-  color: #888;
+  color: var(--stb-text-3);
 }
 
 .zip-error-list {
@@ -2592,11 +2592,11 @@ onUnmounted(() => {
   justify-content: space-between;
   align-items: center;
   font-size: 12px;
-  color: #666;
+  color: var(--stb-text-2);
 }
 
 .zip-log-count {
-  color: #999;
+  color: var(--stb-text-3);
 }
 
 .zip-log-scroll {
@@ -2615,7 +2615,7 @@ onUnmounted(() => {
 }
 
 .zip-log-name {
-  color: #444;
+  color: var(--stb-text);
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2623,7 +2623,7 @@ onUnmounted(() => {
 }
 
 .zip-log-reason {
-  color: #888;
+  color: var(--stb-text-3);
   word-break: break-all;
 }
 

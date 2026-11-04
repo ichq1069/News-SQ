@@ -967,7 +967,7 @@ resumeInfo.value = readPending()
 
 .cw-hint {
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .cw-resume {
@@ -1016,7 +1016,7 @@ resumeInfo.value = readPending()
 
 .cw-selected {
   font-size: 13px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .cw-public-label {
@@ -1059,7 +1059,7 @@ resumeInfo.value = readPending()
   justify-content: center;
   height: 100%;
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
   text-align: center;
 }
 
@@ -1104,7 +1104,7 @@ resumeInfo.value = readPending()
 
 .cw-phase-text {
   font-size: 13px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
   margin-top: 6px;
 }
 
@@ -1163,6 +1163,6 @@ resumeInfo.value = readPending()
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 </style>

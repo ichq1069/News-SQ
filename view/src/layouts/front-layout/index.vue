@@ -257,7 +257,7 @@ onMounted(() => {
   font-size: 16px;
   font-weight: 800;
   letter-spacing: -0.01em;
-  color: var(--primary-color, #1677ff);
+  color: var(--stb-primary-text, #1668dc);
   white-space: nowrap;
 }
 
@@ -358,28 +358,33 @@ onMounted(() => {
   gap: 6px;
   padding: 22px 16px;
   font-size: 13px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
   border-top: 1px solid rgba(15, 23, 42, 0.05);
 }
 
-:global(html.dark) .front-layout {
+:global(html.dark .front-layout ){
   background:
     radial-gradient(1100px 520px at 8% -8%, rgba(79, 140, 255, 0.16), transparent 62%),
     radial-gradient(900px 460px at 100% 0%, rgba(124, 92, 255, 0.14), transparent 58%),
     var(--bg-color, #101014);
 }
 
-:global(html.dark) .front-header {
+:global(html.dark .front-header ){
   background: rgba(18, 24, 38, 0.72);
   border-bottom-color: rgba(255, 255, 255, 0.08);
   box-shadow: 0 12px 32px -28px rgba(0, 0, 0, 0.9);
 }
 
-:global(html.dark) .front-menu-wrap :deep(.n-menu-item-content--selected) {
+:global(html.dark .front-menu-wrap) :deep(.n-menu-item-content--selected) {
   background: rgba(124, 160, 255, 0.16);
 }
 
-:global(html.dark) .front-footer {
+:global(html.dark .front-menu-wrap) :deep(.n-menu-item-content--selected .n-menu-item-content-header) {
+  --n-item-text-color-active: #6ea8ff;
+  color: #6ea8ff;
+}
+
+:global(html.dark .front-footer ){
   border-top-color: rgba(255, 255, 255, 0.06);
 }
 </style>

@@ -250,7 +250,8 @@ export function getNaiveTheme(
   const theme: GlobalThemeOverrides = {
     common: {
       ...getNaiveThemeColors(colors, settings.recommendColor),
-      borderRadius: `${settings.themeRadius}px`
+      borderRadius: `${settings.themeRadius}px`,
+      placeholderColor: settings.themeScheme === 'dark' ? 'rgba(255, 255, 255, 0.5)' : 'rgba(31, 31, 31, 0.5)'
     },
     LoadingBar: {
       colorLoading
@@ -268,7 +269,12 @@ export function getNaiveTheme(
       itemHeight: '38px'
     },
     Button: {
-      fontWeight: '500'
+      fontWeight: '500',
+      textColorPrimary: '#fff',
+      textColorHoverPrimary: '#fff',
+      textColorPressedPrimary: '#fff',
+      textColorFocusPrimary: '#fff',
+      textColorDisabledPrimary: 'rgba(255, 255, 255, 0.6)'
     },
     Tabs: {
       tabFontWeightActive: '600'

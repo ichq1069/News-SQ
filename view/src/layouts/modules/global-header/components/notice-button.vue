@@ -201,7 +201,7 @@ watch(
 .notice-item-body {
   margin-top: 2px;
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .notice-item-time {

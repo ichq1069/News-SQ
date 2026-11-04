@@ -1000,7 +1000,7 @@ onUnmounted(() => {
 }
 
 .field-label {
-  color: rgba(0, 0, 0, 0.55);
+  color: var(--stb-text-2);
   font-size: 13px;
 }
 
@@ -1026,13 +1026,13 @@ onUnmounted(() => {
 
 .cloud-tick-text {
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .cloud-tick-hint {
   margin-top: 6px;
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
   word-break: break-all;
 }
 
@@ -1044,12 +1044,12 @@ onUnmounted(() => {
 
 .task-progress-text {
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .task-counts-text {
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .pagination {
@@ -1072,14 +1072,14 @@ onUnmounted(() => {
 
 .detail-source {
   font-size: 12px;
-  color: #8b93a3;
+  color: var(--stb-text-3);
   word-break: break-all;
 }
 
 .detail-counts {
   margin: 8px 0 12px;
   font-size: 13px;
-  color: #5f6673;
+  color: var(--stb-text-2);
 }
 
 .detail-retry-btn {
@@ -1127,7 +1127,7 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .detail-thumb {
@@ -1135,12 +1135,12 @@ onUnmounted(() => {
   height: 36px;
   object-fit: cover;
   border-radius: 4px;
-  border: 1px solid #f0f0f0;
+  border: 1px solid var(--stb-border-soft);
   flex: none;
 }
 
 .detail-existing-name {
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .detail-link {
@@ -1161,13 +1161,13 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #8b93a3;
+  color: var(--stb-text-3);
 }
 
 .detail-empty {
   padding: 20px;
   text-align: center;
-  color: #8b93a3;
+  color: var(--stb-text-3);
   font-size: 12px;
 }
 

@@ -2,6 +2,7 @@
 import { computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { NConfigProvider, darkTheme } from 'naive-ui';
+import { ConfigProvider as AConfigProvider, theme as antdTheme } from 'ant-design-vue';
 import type { WatermarkProps } from 'naive-ui';
 import { naiveDateLocales, naiveLocales } from './locales/naive';
 import { useAppStore } from './store/modules/app';
@@ -39,6 +40,15 @@ watch(
 
 const naiveDarkTheme = computed(() => (themeStore.darkMode ? darkTheme : undefined));
 
+const antdThemeConfig = computed(() => ({
+  algorithm: themeStore.darkMode ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+  token: {
+    colorPrimary: '#1668dc',
+    borderRadius: 6,
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif'
+  }
+}));
+
 const naiveLocale = computed(() => {
   return naiveLocales[appStore.locale];
 });
@@ -72,10 +82,12 @@ const watermarkProps = computed<WatermarkProps>(() => {
     :date-locale="naiveDateLocale"
     class="h-full"
   >
-    <AppProvider>
-      <RouterView class="bg-layout" />
-      <NWatermark v-if="themeStore.watermark.visible" v-bind="watermarkProps" />
-    </AppProvider>
+    <AConfigProvider :theme="antdThemeConfig">
+      <AppProvider>
+        <RouterView class="bg-layout" />
+        <NWatermark v-if="themeStore.watermark.visible" v-bind="watermarkProps" />
+      </AppProvider>
+    </AConfigProvider>
   </NConfigProvider>
 </template>
 

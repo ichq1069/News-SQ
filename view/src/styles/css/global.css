@@ -12,6 +12,52 @@ body,
 html {
   overflow-x: hidden;
   color: rgb(var(--base-text-color));
+  color-scheme: light;
+}
+
+/* Cross-page surface tokens: keep text and backgrounds in sync in both schemes */
+:root {
+  --stb-surface: #ffffff;
+  --stb-surface-soft: #fafafa;
+  --stb-surface-muted: #f5f7fa;
+  --stb-border: #e8e8e8;
+  --stb-border-soft: #f0f0f0;
+  --stb-text: #1f1f1f;
+  --stb-text-2: rgba(31, 31, 31, 0.65);
+  --stb-text-3: rgba(31, 31, 31, 0.45);
+  --stb-header-bg: rgba(255, 255, 255, 0.72);
+  --stb-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --stb-primary-text: #1668dc;
+}
+
+html.dark {
+  color-scheme: dark;
+  --stb-surface: #1f1f1f;
+  --stb-surface-soft: #262626;
+  --stb-surface-muted: #141414;
+  --stb-border: #303030;
+  --stb-border-soft: #262626;
+  --stb-text: rgba(255, 255, 255, 0.88);
+  --stb-text-2: rgba(255, 255, 255, 0.6);
+  --stb-text-3: rgba(255, 255, 255, 0.42);
+  --stb-header-bg: rgba(20, 20, 20, 0.72);
+  --stb-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+  --stb-primary-text: #6ea8ff;
+}
+
+html.dark .text-primary {
+  color: var(--stb-primary-text) !important;
+}
+
+html.dark .n-menu .n-menu-item-content--selected .n-menu-item-content-header {
+  color: var(--stb-primary-text) !important;
+}
+
+html.dark .n-button--primary-type.n-button--quaternary-type {
+  --n-text-color: #6ea8ff !important;
+  --n-text-color-hover: #8ab4ff !important;
+  --n-text-color-pressed: #4f8cff !important;
+  --n-text-color-focus: #6ea8ff !important;
 }
 
 /* XHS-aligned card hover: lift + primary border + soft blue shadow */

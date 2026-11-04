@@ -262,7 +262,7 @@ onMounted(() => {
 
 .tips {
   margin-top: 16px;
-  color: rgba(0, 0, 0, 0.45);
+  color: var(--stb-text-3);
 }
 
 @media (min-width: 768px) and (max-width: 1199.98px) {
