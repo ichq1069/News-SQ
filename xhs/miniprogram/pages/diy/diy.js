@@ -1,3 +1,6 @@
 const { createDiyPage } = require('../../utils/diy-page')
+const uiThemeBehavior = require('../../utils/ui-theme-behavior')
 
-Page(createDiyPage(''))
+const pageOptions = createDiyPage('')
+pageOptions.behaviors = [uiThemeBehavior]
+Page(pageOptions)

@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <import src="/templates/diy-blocks.wxml" />
 <include src="/templates/page.wxml" />
 .diy-page {

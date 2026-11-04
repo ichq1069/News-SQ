@@ -32,6 +32,7 @@ from backend.app.services.wechat import mini_assets
 from backend.app.services.wechat import mini_growth
 from backend.app.services.wechat import mini_pages as mini_page_service
 from backend.app.services.wechat import mini_tabbar as mini_tabbar_service
+from backend.app.services.wechat import mini_ui as mini_ui_service
 from backend.app.services.wechat import miniprogram_ci
 from backend.app.services.wechat import qrcodes as qrcode_service
 from backend.app.services.wechat import sources as source_service
@@ -106,6 +107,11 @@ class MiniPagePublishPayload(BaseModel):
 
 class MiniTabBarPayload(BaseModel):
     tabs: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class MiniUiPayload(BaseModel):
+    enabled: bool = True
+    tokens: dict[str, Any] = Field(default_factory=dict)
 
 
 class MiniGroupPayload(BaseModel):
@@ -580,6 +586,27 @@ def save_mini_tabbar(
     except ValueError as exc:
         db.rollback()
         raise _mini_page_fail(exc)
+
+
+@router.get("/accounts/{account_id}/miniprogram/ui")
+def get_mini_ui(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return mini_ui_service.get_config(db, account_id)
+
+
+@router.put("/accounts/{account_id}/miniprogram/ui")
+def save_mini_ui(
+    account_id: int,
+    payload: MiniUiPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return mini_ui_service.set_config(db, account_id, {"enabled": payload.enabled, "tokens": payload.tokens})
 
 
 @router.post("/accounts/{account_id}/miniprogram/assets")

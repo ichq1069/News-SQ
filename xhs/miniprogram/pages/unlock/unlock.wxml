@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <view class="unlock-page {{noticeText ? 'has-notice' : ''}} {{themeClass}}">
   <view class="hero">
     <view class="folder-art">

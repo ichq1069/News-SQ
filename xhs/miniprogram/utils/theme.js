@@ -1,3 +1,5 @@
+const uiTheme = require('./ui-theme')
+
 const KEY = 'theme_mode'
 const MODES = ['auto', 'light', 'dark']
 
@@ -49,8 +51,10 @@ function apply(mode) {
     const patch = {}
     if (page.data.themeClass !== undefined) patch.themeClass = dark ? 'theme-dark' : 'theme-light'
     if (page.data.diyThemeClass !== undefined) patch.diyThemeClass = dark ? 'theme-dark' : 'theme-light'
+    if (page.data.uiStyle !== undefined) patch.uiStyle = uiTheme.currentStyle()
     if (Object.keys(patch).length) page.setData(patch)
   }
+  if (!dark) uiTheme.applyChrome()
   if (page && typeof page.getTabBar === 'function') {
     const tabBar = page.getTabBar()
     if (tabBar) tabBar.setData({ theme: resolved })

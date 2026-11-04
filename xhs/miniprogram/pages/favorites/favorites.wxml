@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <view class="favorites-page {{themeClass}}">
   <view wx:if="{{favorites.length === 0}}" class="state-block">
     <view class="state-title">暂无收藏</view>

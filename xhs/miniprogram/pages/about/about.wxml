@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <view class="about-page {{themeClass}}">
   <view class="about-card">
     <view class="page-title">相册小程序</view>

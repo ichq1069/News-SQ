@@ -2,7 +2,10 @@ const { readFavorites } = require('../../utils/library')
 const prefetch = require('../../utils/prefetch')
 const theme = require('../../utils/theme')
 
+const uiThemeBehavior = require('../../utils/ui-theme-behavior')
+
 Page({
+  behaviors: [uiThemeBehavior],
   data: {
     favorites: [],
     themeClass: theme.initialClass()

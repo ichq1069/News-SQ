@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <view class="redeem-page {{themeClass}}">
   <view class="redeem-card">
     <view class="redeem-title">输入兑换码</view>

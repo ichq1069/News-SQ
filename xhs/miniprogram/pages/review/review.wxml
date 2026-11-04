@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <view class="review-page {{themeClass}}">
   <view class="page-head">
     <view class="page-title">审核</view>

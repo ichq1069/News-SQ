@@ -2,7 +2,10 @@ const { request } = require('../../utils/api')
 const { appId } = require('../../config')
 const theme = require('../../utils/theme')
 
+const uiThemeBehavior = require('../../utils/ui-theme-behavior')
+
 Page({
+  behaviors: [uiThemeBehavior],
   data: {
     themeClass: theme.resolve() === 'dark' ? 'theme-dark' : 'theme-light',
     noteId: 0,

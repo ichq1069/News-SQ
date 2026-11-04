@@ -34,7 +34,10 @@ function stampText(value) {
   return text.slice(0, 16)
 }
 
+const uiThemeBehavior = require('../../utils/ui-theme-behavior')
+
 Page({
+  behaviors: [uiThemeBehavior],
   data: {
     themeClass: theme.initialClass(),
     bindingId: 0,

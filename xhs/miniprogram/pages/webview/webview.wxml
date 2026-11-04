@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <web-view wx:if="{{url}}" src="{{url}}"></web-view>
 <view wx:else class="diy-page">
   <view class="state-block">

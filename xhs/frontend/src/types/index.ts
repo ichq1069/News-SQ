@@ -1452,6 +1452,23 @@ export type WechatMiniTabConfig = {
   tabs: WechatMiniTabItem[];
 };
 
+export type WechatMiniUiTokens = {
+  primary: string;
+  background: string;
+  surface: string;
+  ink: string;
+  muted: string;
+  line: string;
+  radius: number;
+  page_x: number;
+};
+
+export type WechatMiniUiConfig = {
+  enabled: boolean;
+  tokens: WechatMiniUiTokens;
+  hash: string;
+};
+
 export type WechatMiniPageDoc = {
   id: number;
   account_id: number;

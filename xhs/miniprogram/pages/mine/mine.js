@@ -58,7 +58,10 @@ function withIndex(items) {
   )
 }
 
+const uiThemeBehavior = require('../../utils/ui-theme-behavior')
+
 Page({
+  behaviors: [uiThemeBehavior],
   data: {
     officialBound: false,
     unionidBound: false,

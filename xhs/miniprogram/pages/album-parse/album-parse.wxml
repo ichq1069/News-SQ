@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <view class="parse-page {{themeClass}}">
   <view class="parse-head">
     <view class="parse-title">平台解析</view>

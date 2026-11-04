@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <view class="page {{themeClass}}">
   <view class="block">
     <view class="block-head">

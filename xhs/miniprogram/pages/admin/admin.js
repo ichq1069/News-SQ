@@ -20,7 +20,10 @@ function text(value) {
   return value === undefined || value === null ? '' : String(value)
 }
 
+const uiThemeBehavior = require('../../utils/ui-theme-behavior')
+
 Page({
+  behaviors: [uiThemeBehavior],
   data: {
     themeClass: theme.initialClass(),
     tab: 'overview',

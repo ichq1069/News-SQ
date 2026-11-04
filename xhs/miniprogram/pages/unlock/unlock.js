@@ -15,7 +15,10 @@ function untilShanghaiMidnightLabel() {
   return `${month}-${day} 24:00`
 }
 
+const uiThemeBehavior = require('../../utils/ui-theme-behavior')
+
 Page({
+  behaviors: [uiThemeBehavior],
   data: {
     themeClass: theme.resolve() === 'dark' ? 'theme-dark' : 'theme-light',
     bindingId: 0,

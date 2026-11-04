@@ -41,7 +41,10 @@ function recountNote(note) {
   return note
 }
 
+const uiThemeBehavior = require('../../utils/ui-theme-behavior')
+
 Page({
+  behaviors: [uiThemeBehavior],
   data: {
     themeClass: theme.initialClass(),
     bindings: [],

@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <view class="admin-page {{themeClass}}">
   <block wx:if="{{mode === 'list'}}">
     <view class="page-head">

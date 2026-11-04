@@ -104,6 +104,7 @@ import type {
   WechatMiniProgramStatus,
   WechatMiniProgramUploadResult,
   WechatMiniPageAccess,
+  WechatMiniUiConfig,
   WechatMiniPageConfig,
   WechatMiniPageDoc,
   WechatMiniPageVersion,
@@ -2085,6 +2086,19 @@ export async function fetchWechatMiniTabBar(accountId: number): Promise<WechatMi
 
 export async function saveWechatMiniTabBar(accountId: number, tabs: WechatMiniTabItem[]): Promise<WechatMiniTabConfig> {
   const response = await http.put<WechatMiniTabConfig>(`/wechat/accounts/${accountId}/miniprogram/tabbar`, { tabs });
+  return response.data;
+}
+
+export async function fetchWechatMiniUi(accountId: number): Promise<WechatMiniUiConfig> {
+  const response = await http.get<WechatMiniUiConfig>(`/wechat/accounts/${accountId}/miniprogram/ui`);
+  return response.data;
+}
+
+export async function saveWechatMiniUi(
+  accountId: number,
+  payload: { enabled: boolean; tokens: Record<string, string | number> }
+): Promise<WechatMiniUiConfig> {
+  const response = await http.put<WechatMiniUiConfig>(`/wechat/accounts/${accountId}/miniprogram/ui`, payload);
   return response.data;
 }
 

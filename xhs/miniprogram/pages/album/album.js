@@ -328,7 +328,10 @@ const buildColumnState = (list) => {
 
 const buildColumns = (list) => buildColumnState(list).columns
 
+const uiThemeBehavior = require('../../utils/ui-theme-behavior')
+
 Page({
+  behaviors: [uiThemeBehavior],
   data: {
     bindingId: 0,
     albumName: '',

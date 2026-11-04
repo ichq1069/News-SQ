@@ -1,7 +1,10 @@
 const { request, switchUserGroup, fetchPointState } = require('../../utils/api')
 const theme = require('../../utils/theme')
 
+const uiThemeBehavior = require('../../utils/ui-theme-behavior')
+
 Page({
+  behaviors: [uiThemeBehavior],
   data: {
     themeClass: theme.initialClass(),
     loading: true,

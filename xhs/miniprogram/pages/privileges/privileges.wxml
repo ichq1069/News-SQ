@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <view class="privilege-page {{themeClass}}">
   <view class="hero-card">
     <view class="hero-avatar">

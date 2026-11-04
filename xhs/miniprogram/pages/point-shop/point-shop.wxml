@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <view class="shop {{themeClass}}">
   <view class="balance-card">
     <view class="balance-label">当前积分</view>

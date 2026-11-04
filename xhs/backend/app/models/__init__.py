@@ -68,6 +68,7 @@ from backend.app.models.wechat_mini_page import (
     WechatMiniPageGrant,
     WechatMiniPageVersion,
     WechatMiniTabConfig,
+    WechatMiniUiConfig,
 )
 from backend.app.models.wechat_notify import (
     WechatNotification,
@@ -148,6 +149,7 @@ __all__ = [
     "WechatMiniPageGrant",
     "WechatMiniPageVersion",
     "WechatMiniTabConfig",
+    "WechatMiniUiConfig",
     "WechatMiniUserGroup",
     "WechatMiniUserGroupMember",
     "WechatMiniGroupCode",

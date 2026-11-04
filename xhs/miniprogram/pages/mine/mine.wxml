@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <import src="../../templates/diy-blocks.wxml" />
 <view class="mine-page {{themeClass}}">
   <view wx:if="{{loading}}" class="loading-block">

@@ -22,4 +22,5 @@ page.onShow = function onShow() {
   if (originalOnShow) originalOnShow.call(this)
 }
 
+page.behaviors = [require('../../utils/ui-theme-behavior')]
 Page(page)

@@ -6,7 +6,10 @@ function pad2(value) {
   return value < 10 ? '0' + value : String(value)
 }
 
+const uiThemeBehavior = require('../../utils/ui-theme-behavior')
+
 Page({
+  behaviors: [uiThemeBehavior],
   data: {
     themeClass: theme.resolve() === 'dark' ? 'theme-dark' : 'theme-light',
     loading: true,

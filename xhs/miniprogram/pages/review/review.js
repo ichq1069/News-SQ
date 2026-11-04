@@ -16,7 +16,10 @@ function itemKey(item) {
   return `${item.album_id || ''}/${item.image_id || ''}`
 }
 
+const uiThemeBehavior = require('../../utils/ui-theme-behavior')
+
 Page({
+  behaviors: [uiThemeBehavior],
   data: {
     loading: true,
     error: '',

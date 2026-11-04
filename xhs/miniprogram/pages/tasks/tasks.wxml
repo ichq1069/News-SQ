@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <view class="tasks-page {{themeClass}}">
   <view class="balance-card">
     <view class="balance-main">

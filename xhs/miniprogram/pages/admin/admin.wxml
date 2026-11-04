@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <view class="admin-page {{themeClass}}">
   <view class="page-head">
     <view class="page-title">管理后台</view>

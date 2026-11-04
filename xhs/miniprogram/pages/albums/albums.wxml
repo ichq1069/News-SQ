@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <view class="albums-page {{themeClass}}">
   <view wx:if="{{loading}}" class="loading-block">
     <view class="loading-spinner"></view>

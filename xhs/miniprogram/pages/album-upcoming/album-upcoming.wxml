@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <view class="up-page {{themeClass}}">
   <view class="up-head">
     <view class="up-title">未来内容</view>
