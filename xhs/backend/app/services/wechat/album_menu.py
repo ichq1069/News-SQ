@@ -69,8 +69,10 @@ def _reply_for_binding(
     """按相册配置回复：仅扫码 → 二维码图片；小程序打开 → 小程序卡片；浏览器打开 → 文字链接。"""
     viewer = link_service.hmac_hex(openid, "openid") if openid else ""
     try:
+        # 跨账号共用（account_scope=all）时，链接必须归属当前接待的公众号，
+        # 否则网页授权会用原绑定账号换取 openid，造成 openid 不匹配。
         link, token, code = link_service.issue_link(
-            db, binding, openid=openid, viewer_hash=viewer, base=base
+            db, binding, openid=openid, viewer_hash=viewer, base=base, account_id=account.id
         )
     except WechatError:
         if album_reply.send_qrcode_image(db, account, binding, openid):

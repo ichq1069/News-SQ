@@ -240,6 +240,7 @@ def issue_link(
     base: str = "",
     qrcode_id: Optional[int] = None,
     channel: str = "",
+    account_id: Optional[int] = None,
 ) -> tuple[WechatAlbumLink, str, str]:
     validate_modes(binding.link_mode, binding.date_mode)
     if (binding.access_mode or "any") == "qr_only" and not qrcode_id:
@@ -269,7 +270,7 @@ def issue_link(
     if link is None:
         link = WechatAlbumLink(
             binding_id=binding.id,
-            account_id=binding.account_id,
+            account_id=int(account_id or binding.account_id or 0),
             album_id=binding.album_id,
             link_mode=binding.link_mode,
             date_mode=binding.date_mode,
@@ -304,6 +305,10 @@ def issue_link(
     if link.status == "revoked":
         link.status = "issued"
         link.revoked_at = None
+    if account_id and int(account_id) != int(link.account_id or 0):
+        # 同一个人可能在不同公众号触发同一条共用相册，链接归最近一次接待的公众号，
+        # 避免网页授权用旧账号换 openid 导致“链接不属于当前微信用户”。
+        link.account_id = int(account_id)
     link.short_token_hash = sha256_hex(token)
     link.link_mode = binding.link_mode
     link.date_mode = binding.date_mode
