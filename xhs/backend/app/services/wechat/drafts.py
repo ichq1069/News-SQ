@@ -869,7 +869,7 @@ def create_auto_from_albums(
     min_images: int = 8,
     max_images: int = 9,
 ) -> WechatDraft:
-    """从公共分享相册随机取图自动生成草稿（单多图模式，图片不重复）。"""
+    """从已绑定相册随机取图自动生成草稿（单多图模式，图片不重复，尽量覆盖多个相册）。"""
     from backend.app.services.wechat.sources import list_stb_images
 
     bindings = db.scalars(
@@ -884,22 +884,25 @@ def create_auto_from_albums(
     target = random.randint(min_images, max_images)
     seen_urls: set[str] = set()
     candidates: list[dict[str, Any]] = []
+    # 每个绑定相册都取一批候选，避免第一个相册图片足够时就跳过其余相册
+    per_album_limit = max(1, max_images)
     for binding in bindings:
         try:
             data = list_stb_images(album_id=binding.album_id, page=1, page_size=100, media_type="image")
         except Exception:
             continue
+        album_items: list[dict[str, Any]] = []
         for item in data.get("items") or []:
             url = str(item.get("url") or "").strip()
             if not url or url in seen_urls:
                 continue
             seen_urls.add(url)
-            candidates.append(item)
-        if len(candidates) >= target * 3:
-            break
+            album_items.append(item)
+        random.shuffle(album_items)
+        candidates.extend(album_items[:per_album_limit])
 
     if not candidates:
-        raise WechatError(-1, "公共分享相册中没有可用图片")
+        raise WechatError(-1, "已绑定相册中没有可用图片")
 
     picked = random.sample(candidates, min(target, len(candidates)))
 

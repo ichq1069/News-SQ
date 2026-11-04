@@ -118,7 +118,7 @@ export function WechatDraftsPage() {
 
   const openCreate = () => {
     createForm.setFieldsValue({
-      account_id: accounts.find((item) => item.enabled)?.id,
+      account_id: accountFilter ?? accounts.find((item) => item.enabled)?.id,
       article_type: "news",
       title: "",
     });
@@ -147,7 +147,7 @@ export function WechatDraftsPage() {
     setNoteQuery("");
     setNotePlatform("");
     form.setFieldsValue({
-      account_id: accounts.find((item) => item.enabled)?.id,
+      account_id: accountFilter ?? accounts.find((item) => item.enabled)?.id,
       article_type: "news",
       limit: 8,
     });
@@ -212,10 +212,18 @@ export function WechatDraftsPage() {
     }
   };
 
+  const resolveTargetAccount = () => {
+    const enabled = accounts.filter((item) => item.enabled);
+    if (accountFilter) {
+      return enabled.find((item) => item.id === accountFilter);
+    }
+    return enabled.length === 1 ? enabled[0] : undefined;
+  };
+
   const handleAutoGenerate = async () => {
-    const account = accounts.find((item) => item.enabled);
+    const account = resolveTargetAccount();
     if (!account) {
-      message.error("请先启用一个公众号");
+      message.warning(accounts.some((item) => item.enabled) ? "请先在顶部选择公众号" : "请先启用一个公众号");
       return;
     }
     setAutoGenerating(true);
@@ -226,7 +234,7 @@ export function WechatDraftsPage() {
         max_images: 9,
       });
       if ((result as any).status === "generating") {
-        message.loading("正在从公共相册随机取图生成草稿，请稍候...", 0);
+        message.loading(`正在为「${account.name || account.app_id}」从已绑定相册随机取图生成草稿，请稍候...`, 0);
         const draftId = (result as any).id;
         pollForDraft(draftId, () => {
           message.destroy();
