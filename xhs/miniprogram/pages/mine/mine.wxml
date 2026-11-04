@@ -31,14 +31,13 @@
             <view wx:else class="avatar">{{avatarText}}</view>
           </button>
         </view>
+
         <view class="hero-body">
           <block wx:if="{{!profileEditing}}">
             <view class="nickname-row">
               <view class="nickname-text {{nickname ? '' : 'is-empty'}}">{{nickname || '未设置昵称'}}</view>
               <view wx:if="{{badge}}" class="hero-badge">{{badge}}</view>
-            </view>
-            <view class="profile-edit-row">
-              <view class="profile-edit-btn" bindtap="startEditProfile" hover-class="nav-hover">编辑资料</view>
+              <view class="hero-edit-link" catchtap="startEditProfile" hover-class="hero-edit-hover">编辑</view>
             </view>
           </block>
           <block wx:else>
@@ -64,12 +63,23 @@
             <text class="hero-dot" wx:if="{{birthDays}}">·</text>
             <text>{{unionidBound ? '已关联公众号' : '仅小程序登录'}}</text>
           </view>
-          <view wx:if="{{activeGroupLabel}}" class="hero-group" bindtap="goPrivileges">{{activeGroupLabel}}</view>
-          <view wx:if="{{privilegeLabel}}" class="hero-privilege" bindtap="goPrivileges">{{privilegeLabel}} ›</view>
         </view>
+
         <view class="theme-btn" hover-class="theme-btn-hover" hover-stay-time="60" bindtap="cycleTheme">
           <view class="theme-icon {{themeMode === 'dark' ? 'is-dark' : (themeMode === 'light' ? 'is-light' : 'is-auto')}}"></view>
           <view class="theme-text">{{themeLabel}}</view>
+        </view>
+      </view>
+
+      <view wx:if="{{activeGroupLabel || privilegeLabel}}" class="hero-tags">
+        <view wx:if="{{activeGroupLabel}}" class="hero-chip hero-chip-group" hover-class="hero-chip-hover" hover-stay-time="60" bindtap="goPrivileges">
+          <text class="cuIcon-group hero-chip-icon"></text>
+          <view class="hero-chip-text">{{activeGroupLabel}}</view>
+        </view>
+        <view wx:if="{{privilegeLabel}}" class="hero-chip hero-chip-priv" hover-class="hero-chip-hover" hover-stay-time="60" bindtap="goPrivileges">
+          <text class="cuIcon-vip hero-chip-icon"></text>
+          <view class="hero-chip-text">{{privilegeLabel}}</view>
+          <text class="hero-chip-arrow">›</text>
         </view>
       </view>
     </view>

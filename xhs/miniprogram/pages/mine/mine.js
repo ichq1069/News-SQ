@@ -301,8 +301,8 @@ Page({
     const activeGroup = profile.active_group || groups.find((item) => item && item.active) || null
     const activeGroupName = (activeGroup && activeGroup.name) || ''
     const activeGroupLabel = activeGroupName
-      ? `当前用户组：${activeGroupName}${groups.length > 1 ? ` · 另有 ${groups.length - 1} 个可用组` : ''}`
-      : (groupLabel ? `用户组：${groupLabel}` : '')
+      ? `${activeGroupName}${groups.length > 1 ? ` · 另有 ${groups.length - 1} 组` : ''}`
+      : (groupLabel ? groupLabel : '')
     this.setData({
       nickname,
       avatarUrl,
