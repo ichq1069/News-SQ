@@ -356,3 +356,12 @@
   background: rgba(255, 255, 255, 0.08);
   color: #f8fafc;
 }
+
+.bind-sheet-fallback {
+  margin-top: 10rpx;
+  padding: 0 24rpx;
+  font-size: 20rpx;
+  line-height: 1.6;
+  color: var(--muted, #7c89a3);
+  text-align: center;
+}

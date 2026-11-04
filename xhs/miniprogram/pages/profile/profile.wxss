@@ -73,17 +73,19 @@
 
 .profile-avatar-badge {
   position: absolute;
-  left: 50%;
+  right: 0;
   bottom: 0;
-  transform: translateX(-50%);
-  width: 100%;
-  padding: 6rpx 0 8rpx;
-  font-size: 18rpx;
-  line-height: 1;
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  font-size: 22rpx;
   color: #fff;
-  background: rgba(15, 20, 34, 0.45);
-  backdrop-filter: blur(4rpx);
+  background: var(--primary);
+  border: 3rpx solid var(--surface);
+  box-shadow: 0 6rpx 14rpx -6rpx rgba(24, 120, 243, 0.8);
 }
 
 .profile-name {
@@ -128,7 +130,7 @@
 }
 
 .profile-stat-num {
-  font-size: 44rpx;
+  font-size: 40rpx;
   font-weight: 700;
   line-height: 1.1;
   color: var(--ink);
@@ -161,7 +163,7 @@
 }
 
 .profile-section-title {
-  font-size: 28rpx;
+  font-size: 30rpx;
   font-weight: 600;
   color: var(--ink);
 }
@@ -192,12 +194,36 @@
   border-top: none;
 }
 
+.profile-field.is-inline {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+}
+
+.profile-field.is-inline picker {
+  flex: 1;
+  min-width: 0;
+}
+
+.profile-field.is-inline .profile-field-label {
+  flex: 0 0 auto;
+}
+
+.profile-field.is-inline .profile-field-input,
+.profile-field.is-inline .profile-field-value {
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
+  text-align: right;
+}
+
 .profile-field-label {
   font-size: 24rpx;
   color: var(--muted);
 }
 
 .profile-field-required {
+  margin-left: 4rpx;
   color: #e5484d;
 }
 
@@ -253,13 +279,22 @@
   word-break: break-all;
 }
 
+.profile-row-value.is-on {
+  color: #00a06a;
+}
+
+.profile-row-value.is-off {
+  color: #c07a00;
+}
+
 .profile-save-wrap {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   padding: 18rpx 28rpx calc(18rpx + env(safe-area-inset-bottom));
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, var(--bg) 32%);
+  background: var(--bg);
+  border-top: 1rpx solid var(--line);
 }
 
 .profile-save {
@@ -280,5 +315,8 @@
 }
 
 .profile-save[disabled] {
-  opacity: 0.7;
+  opacity: 1 !important;
+  color: var(--muted) !important;
+  background: var(--surface-2, rgba(150, 150, 150, 0.14)) !important;
+  box-shadow: none;
 }

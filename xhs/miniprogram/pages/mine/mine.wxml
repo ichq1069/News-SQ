@@ -32,7 +32,7 @@
           <view class="hero-sub">
             <text class="hero-meta" wx:if="{{profileUid}}">UID {{profileUid}}</text>
             <text wx:if="{{birthDays}}" class="hero-meta hero-birth" bindtap="showBirthInfo">陪伴 {{birthDays}} 天</text>
-            <text class="hero-meta">{{unionidBound ? '已关联公众号' : '仅小程序登录'}}</text>
+            <text class="hero-meta">{{unionidBound ? '已关联公众号' : (officialUnsubscribed ? '公众号已取消关注' : '仅小程序登录')}}</text>
           </view>
         </view>
 
@@ -53,6 +53,15 @@
           <text class="hero-chip-arrow">›</text>
         </view>
       </view>
+    </view>
+
+    <view wx:if="{{officialUnsubscribed}}" class="rebind-card">
+      <view class="rebind-icon"><text class="cuIcon-attentionfill"></text></view>
+      <view class="rebind-main">
+        <view class="rebind-title">公众号已取消关注</view>
+        <view class="rebind-desc">重新关注{{officialFollowName ? '「' + officialFollowName + '」' : '公众号'}}可恢复关联，继续接收更新提醒</view>
+      </view>
+      <view class="rebind-btn" hover-class="rebind-btn-hover" hover-stay-time="60" bindtap="openOfficialRebind">去关注</view>
     </view>
 
     <view wx:if="{{sections.stats !== false}}" class="stats-card">

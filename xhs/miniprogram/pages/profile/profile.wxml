@@ -20,7 +20,7 @@
           mode="aspectFill"
         />
         <view wx:else class="profile-avatar-text">{{avatarText}}</view>
-        <view class="profile-avatar-badge">更换</view>
+        <view class="profile-avatar-badge"><text class="cuIcon-cameraaddfill"></text></view>
       </button>
       <view class="profile-name">
         <input
@@ -32,7 +32,7 @@
           placeholder-class="profile-name-placeholder"
           bindinput="onNicknameInput"
         />
-        <view class="profile-name-tip">点头像换图，昵称可直接编辑</view>
+        <view class="profile-name-tip">点击头像可更换，昵称支持直接修改</view>
       </view>
     </view>
 
@@ -59,7 +59,11 @@
         <view class="profile-section-tag {{profileComplete ? 'is-done' : ''}}">{{profileComplete ? '已完善' : '待完善'}}</view>
       </view>
       <view class="profile-section-body">
-        <view wx:for="{{customFields}}" wx:key="key" class="profile-field">
+        <view
+          wx:for="{{customFields}}"
+          wx:key="key"
+          class="profile-field {{item.field_type == 'textarea' || item.field_type == 'select' ? '' : 'is-inline'}}"
+        >
           <view class="profile-field-label">
             {{item.label}}
             <text wx:if="{{item.required}}" class="profile-field-required">*</text>
@@ -71,7 +75,7 @@
             data-key="{{item.key}}"
             bindchange="onFieldPick"
           >
-            <view class="profile-field-value {{item.value ? '' : 'is-empty'}}">{{item.value || '请选择'}}</view>
+            <view class="profile-field-value is-link {{item.value ? '' : 'is-empty'}}">{{item.value || '请选择'}}</view>
           </picker>
           <textarea
             wx:elif="{{item.field_type == 'textarea'}}"
@@ -84,6 +88,15 @@
             data-key="{{item.key}}"
             bindinput="onFieldInput"
           />
+          <picker
+            wx:elif="{{item.field_type == 'date'}}"
+            mode="date"
+            value="{{item.value}}"
+            data-key="{{item.key}}"
+            bindchange="onFieldDate"
+          >
+            <view class="profile-field-value is-link {{item.value ? '' : 'is-empty'}}">{{item.value || '请选择日期'}}</view>
+          </picker>
           <input
             wx:else
             class="profile-field-input"
@@ -113,8 +126,8 @@
           <view class="profile-row-value">{{createdAt || '-'}}</view>
         </view>
         <view class="profile-row">
-          <view class="profile-row-label">登录方式</view>
-          <view class="profile-row-value">{{officialFollow.length ? '已关联公众号' : '仅小程序登录'}}</view>
+          <view class="profile-row-label">公众号</view>
+          <view class="profile-row-value {{loginTone}}">{{loginLabel}}</view>
         </view>
         <view class="profile-row">
           <view class="profile-row-label">当前用户组</view>
@@ -124,8 +137,13 @@
     </view>
 
     <view class="profile-save-wrap">
-      <button class="profile-save" loading="{{saving}}" disabled="{{saving}}" bindtap="save">
-        {{saving ? '保存中' : '保存资料'}}
+      <button
+        class="profile-save"
+        loading="{{saving}}"
+        disabled="{{saving || !dirty}}"
+        bindtap="save"
+      >
+        {{saving ? '保存中' : (dirty ? '保存资料' : '已是最新')}}
       </button>
     </view>
   </block>

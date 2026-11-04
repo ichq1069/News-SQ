@@ -1745,9 +1745,10 @@ def status(db: Session, session: dict[str, Any]) -> dict[str, Any]:
 
     user = db.get(WechatMiniUser, int(session.get("uid") or 0))
     notification_templates = notify_service.mini_notification_templates(db)
+    account_ids = unionid_account_ids(db, str(session.get("uh") or ""))
     return {
-        "unionid_bound": bool(str(session.get("uh") or "")),
-        "account_ids": unionid_account_ids(db, str(session.get("uh") or "")),
+        "unionid_bound": bool(account_ids),
+        "account_ids": account_ids,
         "notification_templates": notification_templates,
         "review_template_id": notification_templates.get("review") or "",
         "subscribe_consents": notify_service.mini_consents_for_session(db, session),

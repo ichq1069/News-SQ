@@ -17,14 +17,23 @@ Page({
     bindQr: '',
     bindServiceName: '',
     bindHint: '',
+    bindUnsubscribed: false,
     customFields: [],
     profileLoading: false,
     profileSaving: false,
     fieldValues: {}
   },
 
+  onLoad(options) {
+    this._autoBind = Boolean(options && options.bind)
+  },
+
   onShow() {
     this.loadProfile()
+    if (this._autoBind) {
+      this._autoBind = false
+      this.openOfficialBind()
+    }
   },
 
   loadProfile() {
@@ -119,14 +128,21 @@ Page({
       .then((data) => {
         const accounts = data.accounts || []
         const bound = Boolean(data.bound)
+        const follows = data.follows || []
+        const hasSubscribed = follows.some((item) => item && item.subscribed)
+        const unsubscribed = !bound && !hasSubscribed && follows.some((item) => item && item.subscribed === false)
+        let hint = '扫码关注后自动关联，无需来回切换'
+        if (bound) hint = '已关联，无需来回切换'
+        else if (unsubscribed) hint = '公众号已取消关注，重新关注后自动恢复关联'
         this.setData({
           bindLoading: false,
           officialBound: bound,
+          bindUnsubscribed: unsubscribed,
           officialAccounts: accounts,
           officialAccountsLabel: accounts.map((item) => item.name).join(' · ') || (bound ? '已关联公众号' : ''),
           bindQr: data.qr_url || '',
           bindServiceName: (data.service && data.service.name) || '服务号',
-          bindHint: bound ? '已关联，无需来回切换' : '扫码关注后自动关联，无需来回切换'
+          bindHint: hint
         })
       })
       .catch((error) => {

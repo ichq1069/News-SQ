@@ -2,6 +2,15 @@ const { request, updateProfile, updateProfileFields, uploadProfileAvatar } = req
 const theme = require('../../utils/theme')
 const uiThemeBehavior = require('../../utils/ui-theme-behavior')
 
+function followState(follows) {
+  const list = Array.isArray(follows) ? follows : []
+  const subscribed = list.some((item) => item && item.subscribed)
+  const unsubscribed = list.some((item) => item && item.subscribed === false)
+  if (subscribed) return { label: '已关联', tone: 'is-on' }
+  if (unsubscribed) return { label: '已取消关注', tone: 'is-off' }
+  return { label: '未关联', tone: '' }
+}
+
 Page({
   behaviors: [uiThemeBehavior],
 
@@ -9,6 +18,7 @@ Page({
     themeClass: theme.resolve() === 'dark' ? 'theme-dark' : 'theme-light',
     loading: true,
     saving: false,
+    dirty: false,
     nickname: '',
     avatarUrl: '',
     avatarPreview: '',
@@ -20,6 +30,8 @@ Page({
     groups: [],
     activeGroupName: '',
     officialFollow: [],
+    loginLabel: '未关联',
+    loginTone: '',
     customFields: [],
     fieldValues: {},
     profileComplete: false
@@ -34,6 +46,10 @@ Page({
     if (themeClass !== this.data.themeClass) {
       this.setData({ themeClass })
     }
+  },
+
+  onUnload() {
+    this.alertOnLeave(false)
   },
 
   loadProfile() {
@@ -63,6 +79,7 @@ Page({
       values[field.key] = field.value
     })
     const nickname = profile.nickname || ''
+    const follow = followState(profile.official_follow)
     this.setData({
       nickname,
       avatarUrl: profile.avatar_url || '',
@@ -75,21 +92,46 @@ Page({
       groups,
       activeGroupName: activeGroup ? (activeGroup.name || '') : '',
       officialFollow: profile.official_follow || [],
+      loginLabel: follow.label,
+      loginTone: follow.tone,
       customFields: fields,
       fieldValues: values,
-      profileComplete: !!profile.profile_complete
+      profileComplete: !!profile.profile_complete,
+      dirty: false
     })
+    this.alertOnLeave(false)
+  },
+
+  setDirty(dirty) {
+    this.setData({ dirty })
+    this.alertOnLeave(dirty)
+  },
+
+  alertOnLeave(enable) {
+    try {
+      if (enable) {
+        if (wx.enableAlertBeforeUnload) {
+          wx.enableAlertBeforeUnload({ message: '资料还没有保存，确定离开吗？' })
+        }
+      } else if (wx.disableAlertBeforeUnload) {
+        wx.disableAlertBeforeUnload()
+      }
+    } catch (error) {
+      // 低版本基础库不支持离开确认，忽略即可
+    }
   },
 
   onChooseAvatar(event) {
     const filePath = event.detail && event.detail.avatarUrl
     if (!filePath) return
     this.setData({ avatarPath: filePath, avatarPreview: filePath })
+    this.setDirty(true)
   },
 
   onNicknameInput(event) {
     const nickname = (event.detail && event.detail.value) || ''
     this.setData({ nickname, avatarText: nickname ? nickname.slice(0, 1) : '微' })
+    this.setDirty(true)
   },
 
   onFieldInput(event) {
@@ -101,6 +143,7 @@ Page({
       field.key === key ? Object.assign({}, field, { value }) : field
     )
     this.setData({ fieldValues: values, customFields: fields })
+    this.setDirty(true)
   },
 
   onFieldPick(event) {
@@ -114,10 +157,23 @@ Page({
     const values = Object.assign({}, this.data.fieldValues)
     values[key] = fields.find((field) => field.key === key).value
     this.setData({ fieldValues: values, customFields: fields })
+    this.setDirty(true)
+  },
+
+  onFieldDate(event) {
+    const key = event.currentTarget.dataset.key
+    const value = (event.detail && event.detail.value) || ''
+    const fields = this.data.customFields.map((field) =>
+      field.key === key ? Object.assign({}, field, { value }) : field
+    )
+    const values = Object.assign({}, this.data.fieldValues)
+    values[key] = value
+    this.setData({ fieldValues: values, customFields: fields })
+    this.setDirty(true)
   },
 
   save() {
-    if (this.data.saving) return
+    if (this.data.saving || !this.data.dirty) return
     const nickname = String(this.data.nickname || '').trim()
     if (!nickname) {
       wx.showToast({ title: '请填写昵称', icon: 'none' })

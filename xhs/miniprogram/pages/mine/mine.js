@@ -65,6 +65,8 @@ Page({
   data: {
     officialBound: false,
     unionidBound: false,
+    officialUnsubscribed: false,
+    officialFollowName: '',
     loading: true,
     error: '',
     birthDays: 0,
@@ -125,6 +127,11 @@ Page({
       (this.data.pointLogs && this.data.pointLogs.length) ||
       (this.data.diyComponents && this.data.diyComponents.length)
     this.checkDiyVersion()
+    if (this._refreshAfterRebind) {
+      this._refreshAfterRebind = false
+      this.load({ silent: true })
+      return
+    }
     if (hasContent && this._lastLoadAt && Date.now() - this._lastLoadAt < 15000) return
     this.load({ silent: !!hasContent })
   },
@@ -316,10 +323,21 @@ Page({
     const activeGroupLabel = activeGroupName
       ? `${activeGroupName}${groups.length > 1 ? ` · 另有 ${groups.length - 1} 组` : ''}`
       : (groupLabel ? groupLabel : '')
-    this.setData({
+    const follows = Array.isArray(profile.official_follow) ? profile.official_follow : []
+    const subscribed = follows.filter((item) => item && item.subscribed)
+    const unsubscribed = follows.filter((item) => item && item.subscribed === false)
+    const followNameSource = (unsubscribed[0] || subscribed[0] || null)
+    const followPatch = {}
+    if (follows.length) {
+      followPatch.unionidBound = subscribed.length > 0
+      followPatch.officialBound = subscribed.length > 0
+    }
+    this.setData(Object.assign({
       nickname,
       avatarUrl,
       avatarText: nickname ? nickname.slice(0, 1) : '微',
+      officialUnsubscribed: unsubscribed.length > 0 && subscribed.length === 0,
+      officialFollowName: (followNameSource && followNameSource.name) || '',
       profileUid: profile.uid || this.data.profileUid,
       birthDays: Number(profile.birth_days || 0),
       createdAt: profile.created_at || '',
@@ -329,7 +347,7 @@ Page({
       activeGroupLabel,
       badge: String(privileges.badge || ''),
       privilegeLabel: parts.join(' · ')
-    })
+    }, followPatch))
   },
 
   showBirthInfo() {
@@ -344,6 +362,11 @@ Page({
 
   openProfilePage() {
     wx.navigateTo({ url: '/pages/profile/profile' })
+  },
+
+  openOfficialRebind() {
+    this._refreshAfterRebind = true
+    wx.navigateTo({ url: '/pages/settings/settings?bind=1' })
   },
 
   applyDiyCache() {
