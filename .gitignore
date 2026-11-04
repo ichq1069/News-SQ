@@ -87,3 +87,5 @@ __pycache__/
 xhs/data/*.db
 xhs/data/*.db-shm
 xhs/data/*.db-wal
+
+xhs/miniprogram/preview*.jpg
