@@ -5,6 +5,7 @@ import {
   Card,
   Checkbox,
   Col,
+  Divider,
   Drawer,
   Empty,
   Image,
@@ -109,6 +110,7 @@ import {
   newBlockId,
   ensureMiniPageDraft,
   type MiniPageBlock,
+  type MiniPageBlockPermission,
   type MiniPageBlockProps,
   type MiniPageBlockType,
   type MiniPageDraftConfig,
@@ -575,6 +577,7 @@ function NestedBlocksEditor({
   pages,
   templates,
   accountId,
+  groups,
 }: {
   blocks: MiniPageBlock[];
   onChange: (blocks: MiniPageBlock[]) => void;
@@ -582,6 +585,7 @@ function NestedBlocksEditor({
   pages: WechatMiniPageDoc[];
   templates: WechatSubscribeTemplate[];
   accountId?: number;
+  groups: { value: number; label: string }[];
 }) {
   const dndId = useId();
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -609,6 +613,7 @@ function NestedBlocksEditor({
                 pages={pages}
                 templates={templates}
                 accountId={accountId}
+                groups={groups}
                 onChange={(props) => update(child.id, props)}
                 onRemove={() => onChange(blocks.filter((item) => item.id !== child.id))}
                 onDuplicate={() =>
@@ -645,6 +650,7 @@ function TabsContainerEditor({
   pages,
   templates,
   accountId,
+  groups,
 }: {
   tabs: NonNullable<MiniPageBlockProps["tabs"]>;
   onChange: (tabs: NonNullable<MiniPageBlockProps["tabs"]>) => void;
@@ -652,6 +658,7 @@ function TabsContainerEditor({
   pages: WechatMiniPageDoc[];
   templates: WechatSubscribeTemplate[];
   accountId?: number;
+  groups: { value: number; label: string }[];
 }) {
   const patchTab = (index: number, patch: Partial<(typeof tabs)[number]>) => {
     onChange(tabs.map((tab, tabIndex) => (tabIndex === index ? { ...tab, ...patch } : tab)));
@@ -688,6 +695,7 @@ function TabsContainerEditor({
               pages={pages}
               templates={templates}
               accountId={accountId}
+              groups={groups}
             />
           </Space>
         </Card>
@@ -713,6 +721,7 @@ function ColumnsContainerEditor({
   pages,
   templates,
   accountId,
+  groups,
 }: {
   panes: NonNullable<MiniPageBlockProps["panes"]>;
   gap?: number;
@@ -723,6 +732,7 @@ function ColumnsContainerEditor({
   pages: WechatMiniPageDoc[];
   templates: WechatSubscribeTemplate[];
   accountId?: number;
+  groups: { value: number; label: string }[];
 }) {
   const patchPane = (index: number, patch: Partial<(typeof panes)[number]>) => {
     onChange(panes.map((pane, paneIndex) => (paneIndex === index ? { ...pane, ...patch } : pane)));
@@ -773,10 +783,138 @@ function ColumnsContainerEditor({
             pages={pages}
             templates={templates}
             accountId={accountId}
+            groups={groups}
           />
         </Card>
       ))}
     </Space>
+  );
+}
+
+function BlockPermissionField({
+  props,
+  patch,
+  groups,
+  bindings,
+  pages,
+}: {
+  props: MiniPageBlockProps;
+  patch: (next: MiniPageBlockProps) => void;
+  groups: { value: number; label: string }[];
+  bindings: WechatAlbumBinding[];
+  pages: WechatMiniPageDoc[];
+}) {
+  const permission = props.permission;
+  const mode = permission?.mode || "public";
+  const deny = permission?.deny || "notice";
+
+  const clearPermission = () => {
+    const next = { ...props };
+    delete next.permission;
+    patch(next);
+  };
+  const updatePermission = (next: Partial<MiniPageBlockPermission>) => {
+    patch({
+      ...props,
+      permission: {
+        mode: permission?.mode || "login",
+        group_ids: permission?.group_ids || [],
+        deny: permission?.deny || "notice",
+        reason: permission?.reason || "",
+        action_text: permission?.action_text || "",
+        action_link: permission?.action_link || "",
+        ...next,
+      },
+    });
+  };
+  const switchMode = (value: string) => {
+    if (value === "public") {
+      clearPermission();
+      return;
+    }
+    const nextMode = value === "group" ? "group" : "login";
+    updatePermission({ mode: nextMode, group_ids: nextMode === "group" ? permission?.group_ids || [] : [] });
+  };
+
+  return (
+    <>
+      <Divider style={{ margin: "10px 0 8px" }} />
+      <Space direction="vertical" size={8} style={{ width: "100%" }}>
+        <Space wrap align="center">
+          <Text type="secondary" style={{ fontSize: 12 }}>访问权限</Text>
+          <Select
+            size="small"
+            style={{ width: 150 }}
+            value={mode}
+            onChange={switchMode}
+            options={[
+              { value: "public", label: "公开" },
+              { value: "login", label: "登录后可见" },
+              { value: "group", label: "指定用户组" },
+            ]}
+          />
+          {mode === "group" ? (
+            <Select
+              size="small"
+              mode="multiple"
+              allowClear
+              style={{ minWidth: 220 }}
+              placeholder="选择可访问的用户组"
+              value={permission?.group_ids || []}
+              options={groups}
+              onChange={(group_ids) => updatePermission({ group_ids })}
+              notFoundContent="请先在「用户组与积分」中创建用户组"
+            />
+          ) : null}
+          {mode !== "public" ? (
+            <Select
+              size="small"
+              style={{ width: 170 }}
+              value={deny}
+              onChange={(value) => updatePermission({ deny: value as "hide" | "notice" })}
+              options={[
+                { value: "notice", label: "无权限时显示提醒" },
+                { value: "hide", label: "无权限时直接隐藏" },
+              ]}
+            />
+          ) : null}
+        </Space>
+        {mode !== "public" ? (
+          <Space wrap style={{ width: "100%" }}>
+            <Input
+              size="small"
+              style={{ width: 360 }}
+              maxLength={120}
+              value={permission?.reason || ""}
+              placeholder="无权限提示文字，例如：该内容仅对已加入用户组的成员开放"
+              onChange={(event) => updatePermission({ reason: event.target.value })}
+            />
+            {deny !== "hide" ? (
+              <>
+                <Input
+                  size="small"
+                  style={{ width: 180 }}
+                  maxLength={16}
+                  value={permission?.action_text || ""}
+                  placeholder="按钮文字（可选）"
+                  onChange={(event) => updatePermission({ action_text: event.target.value })}
+                />
+                {permission?.action_text ? (
+                  <MiniPageLinkField
+                    compact
+                    label="按钮跳转"
+                    value={permission?.action_link || ""}
+                    bindings={bindings}
+                    pages={pages}
+                    onChange={(action_link) => updatePermission({ action_link })}
+                  />
+                ) : null}
+              </>
+            ) : null}
+          </Space>
+        ) : null}
+      </Space>
+    </>
   );
 }
 
@@ -789,6 +927,7 @@ function SortableBlockCard({
   pages,
   templates,
   accountId,
+  groups,
   focused,
   hideHandle,
 }: {
@@ -800,6 +939,7 @@ function SortableBlockCard({
   pages: WechatMiniPageDoc[];
   templates: WechatSubscribeTemplate[];
   accountId?: number;
+  groups: { value: number; label: string }[];
   focused?: boolean;
   hideHandle?: boolean;
 }) {
@@ -831,6 +971,7 @@ function SortableBlockCard({
               <Button type="text" size="small" icon={<HolderOutlined />} {...attributes} {...listeners} style={{ cursor: "grab" }} />
             )}
             <Tag color="green">{MINI_BLOCK_LABELS[block.type]}</Tag>
+            {props.permission ? <Tag color="orange">{props.permission.mode === "login" ? "需登录" : "限用户组"}</Tag> : null}
             {collapsed ? <Text type="secondary" style={{ fontSize: 12, maxWidth: 320 }} ellipsis>{summary}</Text> : null}
           </Space>
         }
@@ -1157,6 +1298,7 @@ function SortableBlockCard({
             pages={pages}
             templates={templates}
             accountId={accountId}
+            groups={groups}
           />
         ) : null}
 
@@ -1171,8 +1313,10 @@ function SortableBlockCard({
             pages={pages}
             templates={templates}
             accountId={accountId}
+            groups={groups}
           />
         ) : null}
+        <BlockPermissionField props={props} patch={patch} groups={groups} bindings={bindings} pages={pages} />
       </Card>
     </div>
   );
@@ -2632,6 +2776,7 @@ export function WechatMiniPageEditorPage() {
                         pages={pages}
                         templates={templates}
                         accountId={accountId}
+                        groups={groupOptions}
                         focused={previewFocus === block.id}
                       />
                     ))}

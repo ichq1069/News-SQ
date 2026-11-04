@@ -1,6 +1,14 @@
 <template name="diyBlockFields">
 
-      <view wx:if="{{item.type == 'banner'}}" style="{{item.wrapStyle}}">
+      <view wx:if="{{item.locked}}" class="diy-locked" data-link="{{item.lockLink}}" bindtap="handleLink">
+        <view class="diy-locked-icon"></view>
+        <view class="diy-locked-main">
+          <view class="diy-locked-text">{{item.lockText}}</view>
+          <view wx:if="{{item.lockActionText}}" class="diy-locked-action">{{item.lockActionText}} ›</view>
+        </view>
+      </view>
+
+      <view wx:elif="{{item.type == 'banner'}}" style="{{item.wrapStyle}}">
         <swiper
           style="{{item.swiperStyle}}"
           autoplay="{{item.autoplay}}"
@@ -221,7 +229,10 @@
     </template>
 
 <template name="diyBlock">
-      <view wx:if="{{item.type == 'tabs'}}" style="{{item.wrapStyle}}">
+      <view wx:if="{{item.locked}}">
+        <template is="diyBlockFields" data="{{item}}" />
+      </view>
+      <view wx:elif="{{item.type == 'tabs'}}" style="{{item.wrapStyle}}">
         <view class="diy-tabs-bar">
           <view
             wx:for="{{item.tabs}}"

@@ -234,6 +234,15 @@ function normalizeComponent(item, index, theme, depth) {
   const props = item.props && typeof item.props === 'object' ? item.props : {}
   const base = { id: String(item.id || `block-${index + 1}`), type }
 
+  if (props.locked) {
+    return Object.assign(base, {
+      locked: true,
+      lockText: String(props.lockText || '该内容需要更高权限查看'),
+      lockActionText: String(props.lockActionText || ''),
+      lockLink: String(props.lockLink || '')
+    })
+  }
+
   if (type === 'banner') {
     const height = numberValue(props.height, 320)
     const images = normalizeImages(props.images)
@@ -552,6 +561,7 @@ function createDiyPage(pageKey) {
       diyThemeClass: initialDark() ? 'theme-dark' : 'theme-light',
       pageTitle: '相册',
       pageVersion: 0,
+      configHash: '',
       statusBarHeight: 20,
       navBarHeight: 44,
       navTotalHeight: 64,
@@ -580,6 +590,7 @@ function createDiyPage(pageKey) {
           albums: cachedAlbums,
           components: attachBlockAlbums(this.data.components, cachedAlbums),
           pageVersion: Number(cached.version || 0),
+          configHash: String(cached.config_hash || ''),
           loading: false
         })
       }
@@ -738,9 +749,11 @@ function createDiyPage(pageKey) {
           const pageData = result[0] || {}
           const remoteVersion = Number(pageData.version || 0)
           const renderedVersion = Number(this.data.pageVersion || 0)
+          const remoteHash = String(pageData.config_hash || '')
+          const hashChanged = !!remoteHash && remoteHash !== String(this.data.configHash || '')
           const hasContent = !!(this.data.components && this.data.components.length)
           const versionChanged = hasContent && remoteVersion !== renderedVersion
-          if (!hasContent || versionChanged) {
+          if (!hasContent || versionChanged || hashChanged) {
             this.applyPage(pageData)
           }
           const albums = decorateAlbums(result[1].albums)
@@ -755,6 +768,7 @@ function createDiyPage(pageKey) {
               title: pageData.title || this.data.pageTitle,
               config: pageData.config || {},
               version: remoteVersion,
+              config_hash: remoteHash,
               albums: result[1].albums || [],
               ts: Date.now()
             })
@@ -817,6 +831,7 @@ function createDiyPage(pageKey) {
         theme,
         diyThemeClass: dark ? 'theme-dark' : 'theme-light',
         pageTitle: title,
+        configHash: String(pageData.config_hash || ''),
         components: components.length
           ? components
           : isHome

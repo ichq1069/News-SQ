@@ -1125,3 +1125,66 @@ page .theme-dark.unlock-page {
     radial-gradient(860rpx 680rpx at 104% 0%, rgba(43, 196, 224, 0.1), transparent 58%),
     linear-gradient(180deg, #101014 0%, #000000 48%, #050507 100%) !important;
 }
+
+.diy-locked {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  margin: 0 32rpx 16rpx;
+  padding: 28rpx;
+  border-radius: 24rpx;
+  background: var(--surface, #ffffff);
+  border: 1rpx solid var(--line, rgba(0, 0, 0, 0.06));
+  box-shadow: 0 8rpx 24rpx -16rpx rgba(0, 0, 0, 0.18);
+}
+
+.diy-locked-icon {
+  position: relative;
+  flex: 0 0 auto;
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 20rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--primary-soft, #d8e5ff);
+}
+
+.diy-locked-icon::before {
+  content: "";
+  position: absolute;
+  top: 11rpx;
+  width: 22rpx;
+  height: 16rpx;
+  border: 4rpx solid var(--primary, #1878f3);
+  border-bottom: 0;
+  border-radius: 12rpx 12rpx 0 0;
+}
+
+.diy-locked-icon::after {
+  content: "";
+  position: absolute;
+  bottom: 13rpx;
+  width: 30rpx;
+  height: 24rpx;
+  border-radius: 6rpx;
+  background: var(--primary, #1878f3);
+}
+
+.diy-locked-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.diy-locked-text {
+  font-size: 26rpx;
+  line-height: 1.5;
+  color: var(--ink-2, #3c3c3c);
+}
+
+.diy-locked-action {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: var(--primary, #1878f3);
+}

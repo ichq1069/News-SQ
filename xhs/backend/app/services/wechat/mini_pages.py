@@ -17,6 +17,7 @@ from backend.app.models import (
     WechatMiniPageGrant,
     WechatMiniPageVersion,
     WechatMiniUser,
+    WechatMiniUserGroup,
     WechatMiniUserGroupMember,
 )
 from backend.app.services.wechat import mini as mini_service
@@ -24,6 +25,8 @@ from backend.app.services.wechat import mini as mini_service
 PAGE_KEY_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,30}$")
 RESERVED_PAGE_KEYS: set[str] = set()
 ACCESS_MODES = ("public", "login", "grant", "key", "group", "group_key")
+PERMISSION_MODES = ("login", "group")
+PERMISSION_DENY = ("hide", "notice")
 MAX_PAGES_PER_ACCOUNT = 20
 COMPONENT_TYPES = {
     "banner",
@@ -122,6 +125,35 @@ def _page_key(page_key: str) -> str:
     return key
 
 
+def _clean_permission(raw: Any) -> Optional[dict[str, Any]]:
+    if not isinstance(raw, dict):
+        return None
+    mode = str(raw.get("mode") or "").strip().lower()
+    if mode not in PERMISSION_MODES:
+        return None
+    group_ids: list[int] = []
+    for value in raw.get("group_ids") or []:
+        try:
+            group_id = int(value)
+        except (TypeError, ValueError):
+            continue
+        if group_id > 0 and group_id not in group_ids:
+            group_ids.append(group_id)
+    if mode == "group" and not group_ids:
+        _fail("请选择可访问的用户组")
+    deny = str(raw.get("deny") or "notice").strip().lower()
+    if deny not in PERMISSION_DENY:
+        deny = "notice"
+    return {
+        "mode": mode,
+        "group_ids": group_ids[:50],
+        "deny": deny,
+        "reason": str(raw.get("reason") or "").strip()[:120],
+        "action_text": str(raw.get("action_text") or "").strip()[:16],
+        "action_link": str(raw.get("action_link") or "").strip()[:512],
+    }
+
+
 def _validate_components(
     components: list[Any],
     depth: int,
@@ -147,6 +179,11 @@ def _validate_components(
         if not isinstance(raw_props, dict):
             _fail("组件属性格式错误")
         props = dict(raw_props)
+        permission = _clean_permission(raw_props.get("permission"))
+        if permission is None:
+            props.pop("permission", None)
+        else:
+            props["permission"] = permission
         if component_type == "tabs":
             tabs = raw_props.get("tabs")
             if not isinstance(tabs, list) or not 1 <= len(tabs) <= MAX_TABS:
@@ -710,6 +747,117 @@ def _review_placeholder_config(page_key: str) -> dict[str, Any]:
     }
 
 
+def _user_group_ids(db: Session, account_id: int, user_id: int) -> set[int]:
+    if not user_id:
+        return set()
+    from backend.app.services.wechat.mini_growth import active_member_clause
+
+    rows = db.scalars(
+        select(WechatMiniUserGroupMember.group_id)
+        .join(
+            WechatMiniUserGroup,
+            WechatMiniUserGroup.id == WechatMiniUserGroupMember.group_id,
+        )
+        .where(
+            WechatMiniUserGroupMember.user_id == user_id,
+            WechatMiniUserGroup.account_id == account_id,
+            active_member_clause(),
+        )
+    ).all()
+    return {int(value) for value in rows if value}
+
+
+def _permission_allowed(
+    permission: dict[str, Any], user_id: int, group_ids: set[int]
+) -> tuple[bool, str]:
+    mode = str(permission.get("mode") or "")
+    if mode == "login":
+        return bool(user_id), "登录后即可查看该内容"
+    if mode == "group":
+        wanted = {int(value) for value in permission.get("group_ids") or [] if int(value) > 0}
+        if not user_id:
+            return False, "登录并加入指定用户组后即可查看该内容"
+        return bool(wanted & group_ids), "该内容仅限指定用户组查看"
+    return True, ""
+
+
+def _apply_permissions(
+    config: dict[str, Any],
+    db: Session,
+    account_id: int,
+    session: Optional[dict[str, Any]],
+) -> dict[str, Any]:
+    user_id = int(session.get("uid") or 0) if session else 0
+    group_ids = _user_group_ids(db, account_id, user_id) if user_id else set()
+
+    def walk(components: Any, depth: int = 0) -> list[dict[str, Any]]:
+        if not isinstance(components, list) or depth > 2:
+            return []
+        result: list[dict[str, Any]] = []
+        for item in components:
+            if not isinstance(item, dict):
+                continue
+            item = deepcopy(item)
+            raw_props = item.get("props")
+            props = dict(raw_props) if isinstance(raw_props, dict) else {}
+            permission = props.pop("permission", None)
+            if isinstance(permission, dict):
+                allowed, default_reason = _permission_allowed(permission, user_id, group_ids)
+                if not allowed:
+                    if str(permission.get("deny") or "notice") == "hide":
+                        continue
+                    result.append(
+                        {
+                            "id": str(item.get("id") or ""),
+                            "type": str(item.get("type") or "notice"),
+                            "props": {
+                                "locked": True,
+                                "lockText": str(permission.get("reason") or default_reason),
+                                "lockActionText": str(permission.get("action_text") or ""),
+                                "lockLink": str(permission.get("action_link") or ""),
+                            },
+                        }
+                    )
+                    continue
+            if item.get("type") == "tabs":
+                tabs = props.get("tabs") if isinstance(props.get("tabs"), list) else []
+                props["tabs"] = [
+                    {
+                        "label": str(tab.get("label") or ""),
+                        "components": walk(tab.get("components"), depth + 1),
+                    }
+                    for tab in tabs
+                    if isinstance(tab, dict)
+                ]
+            elif item.get("type") == "columns":
+                panes = props.get("panes") if isinstance(props.get("panes"), list) else []
+                props["panes"] = [
+                    {
+                        "width": pane.get("width"),
+                        "components": walk(pane.get("components"), depth + 1),
+                    }
+                    for pane in panes
+                    if isinstance(pane, dict)
+                ]
+            result.append(
+                {
+                    "id": str(item.get("id") or ""),
+                    "type": str(item.get("type") or ""),
+                    "props": props,
+                }
+            )
+        return result
+
+    clean = deepcopy(config)
+    clean["components"] = walk(config.get("components"))
+    return clean
+
+
+def _config_hash(config: dict[str, Any]) -> str:
+    encoded = json.dumps(config, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha1(encoded).hexdigest()[:12]
+
+
 def public_config(
     db: Session,
     app_id: str = "",
@@ -724,7 +872,13 @@ def public_config(
     account = mini_service.resolve_account(db, app_id)
     if account is None:
         config = default_config(key)
-        return {"page_key": key, "title": config["title"], "version": 0, "config": config}
+        return {
+            "page_key": key,
+            "title": config["title"],
+            "version": 0,
+            "config": config,
+            "config_hash": _config_hash(config),
+        }
     # When requesting home page, resolve if a custom page has is_home flag or review version
     requested_key = key
     is_review = _is_review_version(db, account.id, client_version)
@@ -735,19 +889,41 @@ def public_config(
     # 审核模式：仅允许 review / mine 页面，其余返回占位配置
     if is_review and key not in ("review", "mine"):
         config = _review_placeholder_config(key)
-        return {"page_key": requested_key, "title": "相册", "version": 0, "config": config, "is_review": True}
+        return {
+            "page_key": requested_key,
+            "title": "相册",
+            "version": 0,
+            "config": config,
+            "is_review": True,
+            "config_hash": _config_hash(config),
+        }
     state = access_state(db, account.id, key, session)
     if not state["allowed"]:
         raise PageAccessDenied(str(state["mode"]), str(state["reason"]))
     page = _get(db, account.id, key)
     if page is None or not page.published_config:
         config = default_config(key if is_review else requested_key)
-        return {"page_key": requested_key, "title": config["title"], "version": 0, "config": config, "is_review": is_review}
+        return {
+            "page_key": requested_key,
+            "title": config["title"],
+            "version": 0,
+            "config": config,
+            "is_review": is_review,
+            "config_hash": _config_hash(config),
+        }
     try:
         config = validate_config(page.published_config)
     except ValueError:
         config = default_config(key if is_review else requested_key)
-        return {"page_key": requested_key, "title": config["title"], "version": 0, "config": config, "is_review": is_review}
+        return {
+            "page_key": requested_key,
+            "title": config["title"],
+            "version": 0,
+            "config": config,
+            "is_review": is_review,
+            "config_hash": _config_hash(config),
+        }
+    config = _apply_permissions(config, db, account.id, session)
     return {
         "page_key": requested_key,
         "title": page.title or config["title"],
@@ -755,4 +931,5 @@ def public_config(
         "access_mode": page.access_mode or "public",
         "config": config,
         "is_review": is_review,
+        "config_hash": _config_hash(config),
     }

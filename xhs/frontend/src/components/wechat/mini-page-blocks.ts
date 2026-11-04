@@ -41,6 +41,15 @@ export type MiniPagePane = {
   components: MiniPageBlock[];
 };
 
+export type MiniPageBlockPermission = {
+  mode: "login" | "group";
+  group_ids?: number[];
+  deny?: "hide" | "notice";
+  reason?: string;
+  action_text?: string;
+  action_link?: string;
+};
+
 export type MiniPageBlockProps = {
   content?: string;
   text?: string;
@@ -84,6 +93,7 @@ export type MiniPageBlockProps = {
   buttonBackground?: string;
   tabs?: MiniPageTab[];
   panes?: MiniPagePane[];
+  permission?: MiniPageBlockPermission;
 };
 
 export type MiniPageBlock = {
