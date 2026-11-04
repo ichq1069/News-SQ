@@ -1,5 +1,10 @@
 <template>
   <div class="users">
+    <AdminPageHeader
+      eyebrow="ACCOUNTS"
+      title="用户管理"
+      description="注册用户、权限与存储配额"
+    />
     <div class="header">
       <NInput v-model:value="userName" clearable placeholder="输入用户名搜索" class="search-input" @update:value="fetchUsers" />
       <NButton type="primary" @click="showCreateModal">创建用户</NButton>
@@ -103,6 +108,7 @@ import { computed, h, onMounted, ref } from 'vue';
 import { NButton, NTag } from 'naive-ui';
 import type { FormInst, FormRules, DataTableColumns } from 'naive-ui';
 import axios from '@/stores/axios';
+import AdminPageHeader from '@/components/common/admin-page-header.vue';
 import { formatDate } from '@/stores/formatDate';
 import qs from 'qs';
 

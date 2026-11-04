@@ -1,5 +1,10 @@
 <template>
   <div class="config-container">
+    <AdminPageHeader
+      eyebrow="SETTINGS"
+      title="系统配置"
+      description="站点参数、上传策略与通知设置"
+    />
     <NSpin :show="loading">
       <div class="cfg-layout">
         <nav class="cfg-nav" aria-label="配置分组">
@@ -993,6 +998,7 @@ import type { DataTableColumns } from 'naive-ui';
 import { useMessage } from 'naive-ui';
 import { useRoute } from 'vue-router';
 import axios from '@/stores/axios';
+import AdminPageHeader from '@/components/common/admin-page-header.vue';
 import { useUserStore } from '@/stores/user';
 import { imageStoreType, resolveImageUrl, formatDate } from '@/stores/formatDate';
 

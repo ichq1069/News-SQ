@@ -1,6 +1,6 @@
 /** Default theme settings */
 export const themeSettings: App.Theme.ThemeSetting = {
-  themeScheme: 'light',
+  themeScheme: 'dark',
   grayscale: false,
   colourWeakness: false,
   recommendColor: false,
@@ -22,20 +22,20 @@ export const themeSettings: App.Theme.ThemeSetting = {
     animateMode: 'fade-slide'
   },
   header: {
-    height: 56,
+    height: 48,
     breadcrumb: {
-      visible: true,
-      showIcon: true
+      visible: false,
+      showIcon: false
     },
     multilingual: {
-      visible: true
+      visible: false
     },
     globalSearch: {
-      visible: true
+      visible: false
     }
   },
   tab: {
-    visible: true,
+    visible: false,
     cache: true,
     height: 44,
     mode: 'chrome',
@@ -52,7 +52,7 @@ export const themeSettings: App.Theme.ThemeSetting = {
     autoSelectFirstMenu: false
   },
   footer: {
-    visible: true,
+    visible: false,
     fixed: false,
     height: 48,
     right: true
@@ -93,4 +93,31 @@ export const themeSettings: App.Theme.ThemeSetting = {
  *
  * If publish new version, use `overrideThemeSettings` to override certain theme settings
  */
-export const overrideThemeSettings: Partial<App.Theme.ThemeSetting> = {};
+export const overrideThemeSettings: Partial<App.Theme.ThemeSetting> = {
+  themeScheme: 'dark',
+  themeColor: '#1668dc',
+  themeRadius: 6,
+  header: {
+    height: 48,
+    breadcrumb: {
+      visible: false,
+      showIcon: false
+    },
+    multilingual: {
+      visible: false
+    },
+    globalSearch: {
+      visible: false
+    }
+  },
+  tab: {
+    visible: false,
+    height: 44
+  },
+  footer: {
+    visible: false,
+    fixed: false,
+    height: 48,
+    right: true
+  }
+};

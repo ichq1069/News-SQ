@@ -1,5 +1,10 @@
 <template>
   <div class="invite-codes">
+    <AdminPageHeader
+      eyebrow="ACCESS"
+      title="邀请码管理"
+      description="注册邀请码的生成、导出与使用记录"
+    />
     <div class="header">
       <NButton type="primary" @click="showGenerateModal">生成邀请码</NButton>
       <NButton :disabled="!codes.length" @click="handleExport">导出邀请码</NButton>
@@ -46,6 +51,7 @@ import { NButton, NTag, NSpace } from 'naive-ui';
 import type { FormInst, FormRules, DataTableColumns } from 'naive-ui';
 import { useMessage, useDialog } from 'naive-ui';
 import axios from '@/stores/axios';
+import AdminPageHeader from '@/components/common/admin-page-header.vue';
 import { formatDate } from '@/stores/formatDate';
 import qs from 'qs';
 

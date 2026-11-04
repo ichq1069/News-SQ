@@ -1,5 +1,10 @@
 <template>
   <div class="albums">
+    <AdminPageHeader
+      eyebrow="ALBUMS"
+      title="相册管理"
+      description="管理用户相册、可见权限与分享链接"
+    />
     <NTabs v-model:value="activeTab" type="line" class="album-tabs">
       <NTabPane name="list" tab="相册列表">
         <div class="search-area">
@@ -553,6 +558,7 @@ import { formatDate, resolveImageUrl, copyText } from '@/stores/formatDate';
 import { displayImageUrl, encodeAlbumId, thumbWidth } from '@/stores/url';
 import { useUserStore } from '@/stores/user';
 import AlbumWebImport from '@/components/AlbumWebImport.vue';
+import AdminPageHeader from '@/components/common/admin-page-header.vue';
 import qs from 'qs';
 
 interface AlbumUser {

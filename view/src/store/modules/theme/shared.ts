@@ -257,6 +257,21 @@ export function getNaiveTheme(
     },
     Tag: {
       borderRadius: `${settings.themeRadius}px`
+    },
+    Card: {
+      borderRadius: '10px'
+    },
+    DataTable: {
+      thFontWeight: '500'
+    },
+    Menu: {
+      itemHeight: '38px'
+    },
+    Button: {
+      fontWeight: '500'
+    },
+    Tabs: {
+      tabFontWeightActive: '600'
     }
   };
 

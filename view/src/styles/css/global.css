@@ -57,3 +57,12 @@ html {
     transition: none;
   }
 }
+
+/* Admin pages aligned with SQ ops console */
+.n-card {
+  transition: border-color 0.2s ease;
+}
+
+.n-data-table .n-data-table-th {
+  letter-spacing: 0.2px;
+}

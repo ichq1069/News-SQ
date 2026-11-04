@@ -1,5 +1,10 @@
 <template>
   <div class="images">
+    <AdminPageHeader
+      eyebrow="LIBRARY"
+      title="图片管理"
+      description="全站图片、标签与存储分布"
+    />
     <div class="header">
       <NInput v-model:value="searchQuery" clearable class="filter search" placeholder="关键词：文件名/MD5/SHA-1/备注/IP/标签" @update:value="handleSearch" />
       <NSelect v-model:value="filterType" clearable class="filter" placeholder="存储类型" :options="typeOptions" @update:value="handleFilterChange" />
@@ -149,6 +154,7 @@ import { Image as AImage } from 'ant-design-vue';
 import axios from '@/stores/axios';
 import NotionGallery from '@/components/NotionGallery.vue';
 import ImportBatchModal from '@/components/ImportBatchModal.vue';
+import AdminPageHeader from '@/components/common/admin-page-header.vue';
 import { useUserStore } from '@/stores/user';
 import {
   formatDate,

@@ -1,6 +1,11 @@
 <template>
   <NSpin :show="loading">
     <div class="dashboard">
+      <AdminPageHeader
+        eyebrow="OVERVIEW"
+        title="仪表盘"
+        description="站点运行状态、存储用量与近期数据概览"
+      />
       <div class="stats-row">
         <NCard v-for="(item, index) in stats" :key="index" class="stats-item" size="small" :bordered="false">
           <template #header>{{ item.name }}</template>
@@ -18,6 +23,7 @@
 import { h, onMounted, ref } from 'vue';
 import type { DataTableColumns } from 'naive-ui';
 import axios from '@/stores/axios';
+import AdminPageHeader from '@/components/common/admin-page-header.vue';
 
 interface StatItem {
   name: string;
