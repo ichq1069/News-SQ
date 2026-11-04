@@ -1,8 +1,8 @@
 <import src="../../templates/diy-blocks.wxml" />
 <view class="mine-page {{themeClass}}">
   <view wx:if="{{loading}}" class="loading-block">
-    <view class="loading-spinner"></view>
-    <view>加载中</view>
+    <ui-cube-loader />
+    <view class="loading-caption">加载中</view>
   </view>
 
   <view wx:elif="{{error}}" class="state-block">
@@ -57,11 +57,9 @@
             </view>
           </block>
           <view class="hero-sub">
-            <text class="hero-uid" wx:if="{{profileUid}}">UID {{profileUid}}</text>
-            <text class="hero-dot" wx:if="{{profileUid}}">·</text>
-            <text wx:if="{{birthDays}}" class="hero-birth" bindtap="showBirthInfo">陪伴 {{birthDays}} 天</text>
-            <text class="hero-dot" wx:if="{{birthDays}}">·</text>
-            <text>{{unionidBound ? '已关联公众号' : '仅小程序登录'}}</text>
+            <text class="hero-meta" wx:if="{{profileUid}}">UID {{profileUid}}</text>
+            <text wx:if="{{birthDays}}" class="hero-meta hero-birth" bindtap="showBirthInfo">陪伴 {{birthDays}} 天</text>
+            <text class="hero-meta">{{unionidBound ? '已关联公众号' : '仅小程序登录'}}</text>
           </view>
         </view>
 
@@ -106,7 +104,7 @@
         <view class="points-main">
           <view class="points-cap">我的积分</view>
           <view class="points-value">{{points}}</view>
-          <view class="points-label" bindtap="openCheckin">{{pointStreak ? '连续签到 ' + pointStreak + ' 天' : '签到即得积分'}} · 查看日历</view>
+          <view class="points-label">{{pointStreak ? '连续签到 ' + pointStreak + ' 天' : '签到即得积分'}}</view>
         </view>
         <view class="points-checkin {{todayChecked ? 'is-done' : ''}}" hover-class="points-checkin-hover" hover-stay-time="60" bindtap="openCheckin">
           <text class="cuIcon-calendar points-checkin-icon"></text>

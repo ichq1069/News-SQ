@@ -24,9 +24,7 @@
   color: var(--muted);
 }
 
-.mine-page .hero .hero-sub,
-.mine-page .hero .hero-uid,
-.mine-page .hero .hero-dot {
+.mine-page .hero .hero-sub {
   color: var(--muted);
 }
 
@@ -648,15 +646,6 @@
   text-overflow: ellipsis;
 }
 
-.hero-uid {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 1rpx;
-}
-
-.hero-dot {
-  opacity: 0.6;
-}
-
 .theme-btn {
   flex: 0 0 auto;
   display: flex;
@@ -974,15 +963,6 @@
 .mine-page .hero-sub {
   color: #9aa4b8;
   font-size: 22rpx;
-}
-
-.mine-page .hero-uid {
-  color: #9aa4b8;
-}
-
-.mine-page .hero-dot {
-  color: #c3cbdb;
-  opacity: 1;
 }
 
 .mine-page .theme-btn {
@@ -1839,4 +1819,100 @@
 
 .mine-page.theme-dark .theme-text {
   color: #9aa7c7;
+}
+
+/* ===== 加载态 ===== */
+.mine-page .loading-block {
+  padding: 160rpx 0 140rpx;
+  color: #6b7280;
+}
+
+.mine-page .loading-caption {
+  margin-top: 28rpx;
+  font-size: 24rpx;
+  letter-spacing: 1rpx;
+  color: #6b7280;
+}
+
+/* ===== 功能宫格：3 列消除孤行 ===== */
+.mine-page .quick-grid {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12rpx;
+  padding: 24rpx 20rpx;
+}
+
+.mine-page .quick-cell {
+  min-height: 164rpx;
+}
+
+.mine-page .quick-title {
+  font-size: 24rpx;
+}
+
+/* ===== 字号、对比度与容器规范 ===== */
+.mine-page .hero {
+  padding: 40rpx 32rpx 88rpx;
+  border-radius: 0 0 24rpx 24rpx;
+}
+
+.mine-page .hero .hero-sub {
+  gap: 6rpx 18rpx;
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: #5f6d8a;
+}
+
+.mine-page .hero-meta {
+  white-space: nowrap;
+}
+
+.mine-page .hero-birth {
+  color: #4f5f8a;
+}
+
+.mine-page .hero-badge {
+  font-size: 22rpx;
+}
+
+.mine-page .hero-chip {
+  font-size: 22rpx;
+}
+
+.mine-page .stat-label,
+.mine-page .points-cap,
+.mine-page .points-label {
+  font-size: 24rpx;
+  color: #6b7280;
+}
+
+.mine-page .points-entry-desc {
+  font-size: 22rpx;
+  color: #6b7280;
+}
+
+.mine-page .notify-tip,
+.mine-page .row-meta {
+  font-size: 24rpx;
+  color: #6b7280;
+}
+
+.mine-page .stats-card,
+.mine-page .points-card,
+.mine-page .quick-grid,
+.mine-page .panel,
+.mine-page .bind-card,
+.mine-page .notify-card {
+  border-radius: 24rpx;
+  box-shadow: 0 10rpx 30rpx rgba(24, 120, 243, 0.08);
+}
+
+/* 深色模式下的次级文字 */
+.mine-page.theme-dark .hero .hero-sub,
+.mine-page.theme-dark .hero-birth {
+  color: #9aa4b8;
+}
+
+.mine-page.theme-dark .loading-block,
+.mine-page.theme-dark .loading-caption {
+  color: #9a9aa0;
 }

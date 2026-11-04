@@ -438,6 +438,13 @@ button[disabled],
   color: var(--muted);
 }
 
+.loading-caption {
+  margin-top: 28rpx;
+  font-size: 24rpx;
+  letter-spacing: 1rpx;
+  color: var(--muted);
+}
+
 .loading-spinner {
   width: 48rpx;
   height: 48rpx;

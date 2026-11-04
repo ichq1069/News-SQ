@@ -75,7 +75,8 @@
     ]
   },
   "usingComponents": {
-    "diy-ad": "/components/diy-ad/index"
+    "diy-ad": "/components/diy-ad/index",
+    "ui-cube-loader": "/components/ui-cube-loader/index"
   },
   "__usePrivacyCheck__": true
 }

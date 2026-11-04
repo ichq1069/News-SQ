@@ -12,8 +12,8 @@
   <view style="height: {{navTotalHeight}}px;"></view>
 
   <view wx:if="{{loading}}" class="loading-block">
-    <view class="loading-spinner"></view>
-    <view>加载中</view>
+    <ui-cube-loader />
+    <view class="loading-caption">加载中</view>
   </view>
 
   <view wx:elif="{{forbidden}}" class="state-block">

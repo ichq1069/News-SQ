@@ -1,0 +1,12 @@
+<view class="cube-loader" aria-label="加载中">
+  <view wx:for="{{letters}}" wx:key="*this" class="cube cube-{{index + 1}}">
+    <view
+      wx:for="{{faces}}"
+      wx:for-item="face"
+      wx:key="*this"
+      class="face face-{{face}}"
+    >
+      <text wx:if="{{face == 'front'}}">{{item}}</text>
+    </view>
+  </view>
+</view>
