@@ -1,4 +1,4 @@
-const { request, subscribe, resetSubscribe, updateProfile, uploadProfileAvatar } = require('../../utils/api')
+const { request, subscribe, resetSubscribe } = require('../../utils/api')
 const { appId, version } = require('../../config')
 const theme = require('../../utils/theme')
 const prefetch = require('../../utils/prefetch')
@@ -85,11 +85,7 @@ Page({
     nickname: '',
     avatarUrl: '',
     avatarText: '微',
-    profileSaving: false,
-    profileEditing: false,
-    draftNickname: '',
-    draftAvatarUrl: '',
-    draftAvatarPath: '',
+    birthOpen: false,
     points: 0,
     pointStreak: 0,
     pointTotal: 0,
@@ -122,6 +118,7 @@ Page({
     this.applyTheme()
     this.syncTabBar()
     this.applyMineCache()
+    this.syncProfileFromGlobal()
     this.applyDiyCache()
     const hasContent =
       (this.data.albums && this.data.albums.length) ||
@@ -286,6 +283,19 @@ Page({
     })
   },
 
+  syncProfileFromGlobal() {
+    const profile = (getApp().globalData && getApp().globalData.profile) || {}
+    const patch = {}
+    if (profile.nickname !== undefined && profile.nickname !== this.data.nickname) {
+      patch.nickname = profile.nickname
+      patch.avatarText = profile.nickname ? profile.nickname.slice(0, 1) : '微'
+    }
+    if (profile.avatar_url !== undefined && profile.avatar_url !== this.data.avatarUrl) {
+      patch.avatarUrl = profile.avatar_url
+    }
+    if (Object.keys(patch).length) this.setData(patch)
+  },
+
   applyProfile(profile) {
     if (!profile) return
     const nickname = profile.nickname || ''
@@ -323,83 +333,17 @@ Page({
   },
 
   showBirthInfo() {
-    const created = this.data.createdAt || '未知'
-    const days = this.data.birthDays ? `陪伴 ${this.data.birthDays} 天` : ''
-    wx.showModal({
-      title: '注册时间',
-      content: `${created}${days ? '\n' + days : ''}`,
-      showCancel: false,
-      confirmText: '知道了'
-    })
+    this.setData({ birthOpen: true })
   },
 
-  // 进入编辑态：先复制一份草稿，取消时不改动已保存资料
-  startEditProfile() {
-    this.setData({
-      profileEditing: true,
-      draftNickname: this.data.nickname,
-      draftAvatarUrl: this.data.avatarUrl,
-      draftAvatarPath: ''
-    })
+  closeBirthInfo() {
+    this.setData({ birthOpen: false })
   },
 
-  cancelEditProfile() {
-    if (this.data.profileSaving) return
-    this.setData({
-      profileEditing: false,
-      draftNickname: '',
-      draftAvatarUrl: '',
-      draftAvatarPath: ''
-    })
-  },
+  noop() {},
 
-  onChooseAvatar(event) {
-    const filePath = event.detail && event.detail.avatarUrl
-    if (!filePath) return
-    this.setData({ draftAvatarPath: filePath, draftAvatarUrl: filePath })
-  },
-
-  onNicknameInput(event) {
-    const nickname = (event.detail && event.detail.value) || ''
-    this.setData({ draftNickname: nickname })
-  },
-
-  // 统一在保存时提交：先传头像，再更新昵称
-  saveProfileEdit() {
-    if (this.data.profileSaving) return
-    const nickname = (this.data.draftNickname || '').trim()
-    if (!nickname) {
-      wx.showToast({ title: '请填写昵称', icon: 'none' })
-      return
-    }
-    const avatarPath = this.data.draftAvatarPath
-    this.setData({ profileSaving: true })
-    const upload = avatarPath ? uploadProfileAvatar(avatarPath) : Promise.resolve(null)
-    upload
-      .then((data) => {
-        const avatarUrl = (data && data.avatar_url) || this.data.avatarUrl
-        const current = (getApp().globalData.profile || {}).nickname || ''
-        if (nickname === current && !avatarPath) {
-          this.applyProfile({ nickname, avatar_url: avatarUrl })
-          return null
-        }
-        return updateProfile(nickname).then((profile) => {
-          this.applyProfile(Object.assign({}, profile, { nickname, avatar_url: avatarUrl }))
-        })
-      })
-      .then(() => {
-        this.setData({
-          profileEditing: false,
-          draftNickname: '',
-          draftAvatarUrl: '',
-          draftAvatarPath: ''
-        })
-        wx.showToast({ title: '资料已保存', icon: 'none' })
-      })
-      .catch((error) => {
-        wx.showToast({ title: error.message || '保存失败', icon: 'none' })
-      })
-      .then(() => this.setData({ profileSaving: false }))
+  openProfilePage() {
+    wx.navigateTo({ url: '/pages/profile/profile' })
   },
 
   applyDiyCache() {

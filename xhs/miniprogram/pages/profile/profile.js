@@ -1,0 +1,175 @@
+const { request, updateProfile, updateProfileFields, uploadProfileAvatar } = require('../../utils/api')
+const theme = require('../../utils/theme')
+const uiThemeBehavior = require('../../utils/ui-theme-behavior')
+
+Page({
+  behaviors: [uiThemeBehavior],
+
+  data: {
+    themeClass: theme.resolve() === 'dark' ? 'theme-dark' : 'theme-light',
+    loading: true,
+    saving: false,
+    nickname: '',
+    avatarUrl: '',
+    avatarPreview: '',
+    avatarPath: '',
+    avatarText: '微',
+    uid: '',
+    birthDays: 0,
+    createdAt: '',
+    groups: [],
+    activeGroupName: '',
+    officialFollow: [],
+    customFields: [],
+    fieldValues: {},
+    profileComplete: false
+  },
+
+  onLoad() {
+    this.loadProfile()
+  },
+
+  onShow() {
+    const themeClass = theme.resolve() === 'dark' ? 'theme-dark' : 'theme-light'
+    if (themeClass !== this.data.themeClass) {
+      this.setData({ themeClass })
+    }
+  },
+
+  loadProfile() {
+    this.setData({ loading: true })
+    return request('/profile')
+      .then((data) => {
+        this.applyProfile(data || {})
+        this.setData({ loading: false })
+      })
+      .catch((error) => {
+        this.setData({ loading: false })
+        wx.showToast({ title: (error && error.message) || '资料加载失败', icon: 'none' })
+      })
+  },
+
+  applyProfile(profile) {
+    const groups = profile.groups || []
+    const activeGroup = profile.active_group || groups.find((group) => group.active) || null
+    const fields = (profile.custom_fields || []).map((field, index) => ({
+      ...field,
+      index,
+      selectedIndex: Math.max(0, (field.options || []).indexOf(field.value)),
+      value: field.value || ''
+    }))
+    const values = {}
+    fields.forEach((field) => {
+      values[field.key] = field.value
+    })
+    const nickname = profile.nickname || ''
+    this.setData({
+      nickname,
+      avatarUrl: profile.avatar_url || '',
+      avatarPreview: '',
+      avatarPath: '',
+      avatarText: nickname ? nickname.slice(0, 1) : '微',
+      uid: profile.uid || '',
+      birthDays: Number(profile.birth_days || 0),
+      createdAt: profile.created_at || '',
+      groups,
+      activeGroupName: activeGroup ? (activeGroup.name || '') : '',
+      officialFollow: profile.official_follow || [],
+      customFields: fields,
+      fieldValues: values,
+      profileComplete: !!profile.profile_complete
+    })
+  },
+
+  onChooseAvatar(event) {
+    const filePath = event.detail && event.detail.avatarUrl
+    if (!filePath) return
+    this.setData({ avatarPath: filePath, avatarPreview: filePath })
+  },
+
+  onNicknameInput(event) {
+    const nickname = (event.detail && event.detail.value) || ''
+    this.setData({ nickname, avatarText: nickname ? nickname.slice(0, 1) : '微' })
+  },
+
+  onFieldInput(event) {
+    const key = event.currentTarget.dataset.key
+    const value = event.detail.value
+    const values = Object.assign({}, this.data.fieldValues)
+    values[key] = value
+    const fields = this.data.customFields.map((field) =>
+      field.key === key ? Object.assign({}, field, { value }) : field
+    )
+    this.setData({ fieldValues: values, customFields: fields })
+  },
+
+  onFieldPick(event) {
+    const key = event.currentTarget.dataset.key
+    const index = Number(event.detail.value)
+    const fields = this.data.customFields.map((field) => {
+      if (field.key !== key) return field
+      const options = field.options || []
+      return Object.assign({}, field, { selectedIndex: index, value: options[index] || '' })
+    })
+    const values = Object.assign({}, this.data.fieldValues)
+    values[key] = fields.find((field) => field.key === key).value
+    this.setData({ fieldValues: values, customFields: fields })
+  },
+
+  save() {
+    if (this.data.saving) return
+    const nickname = String(this.data.nickname || '').trim()
+    if (!nickname) {
+      wx.showToast({ title: '请填写昵称', icon: 'none' })
+      return
+    }
+    const missing = this.data.customFields.find(
+      (field) => field.required && !String(field.value || '').trim()
+    )
+    if (missing) {
+      wx.showToast({ title: `请填写${missing.label}`, icon: 'none' })
+      return
+    }
+    const values = {}
+    this.data.customFields.forEach((field) => {
+      values[field.key] = field.value
+    })
+    const avatarPath = this.data.avatarPath
+    this.setData({ saving: true })
+
+    const avatarTask = avatarPath ? uploadProfileAvatar(avatarPath) : Promise.resolve(null)
+    avatarTask
+      .then((avatar) => {
+        const avatarUrl = (avatar && avatar.avatar_url) || this.data.avatarUrl
+        return updateProfile(nickname).then((profile) => ({ profile, avatarUrl }))
+      })
+      .then((state) => {
+        if (!this.data.customFields.length) return state
+        return updateProfileFields(values).then((profile) => ({
+          profile: profile || state.profile,
+          avatarUrl: state.avatarUrl
+        }))
+      })
+      .then(({ profile, avatarUrl }) => {
+        const merged = Object.assign({}, profile, { nickname, avatar_url: avatarUrl })
+        this.applyProfile(merged)
+        const globalData = getApp().globalData
+        globalData.profile = Object.assign({}, globalData.profile || {}, {
+          nickname: merged.nickname,
+          avatar_url: merged.avatar_url,
+          uid: merged.uid || ''
+        })
+        this.setData({ saving: false })
+        wx.showToast({ title: '资料已保存', icon: 'success' })
+        setTimeout(() => {
+          if (getCurrentPages().length > 1) {
+            wx.navigateBack()
+          }
+        }, 600)
+      })
+      .catch((error) => {
+        this.setData({ saving: false })
+        wx.showToast({ title: (error && error.message) || '保存失败', icon: 'none' })
+      })
+  }
+})

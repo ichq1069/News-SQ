@@ -17,46 +17,18 @@
     <view wx:if="{{sections.hero !== false}}" class="hero">
       <view class="hero-inner">
         <view class="avatar-wrap">
-          <view wx:if="{{!profileEditing}}" class="avatar-static">
+          <view class="avatar-static" bindtap="openProfilePage" hover-class="avatar-hover">
             <image wx:if="{{avatarUrl}}" class="avatar-img" src="{{avatarUrl}}" mode="aspectFill" />
             <view wx:else class="avatar">{{avatarText}}</view>
           </view>
-          <button
-            wx:else
-            class="avatar-btn"
-            open-type="chooseAvatar"
-            bindchooseavatar="onChooseAvatar"
-            disabled="{{profileSaving}}"
-          >
-            <image wx:if="{{draftAvatarUrl}}" class="avatar-img" src="{{draftAvatarUrl}}" mode="aspectFill" />
-            <view wx:else class="avatar">{{avatarText}}</view>
-          </button>
         </view>
 
         <view class="hero-body">
-          <block wx:if="{{!profileEditing}}">
-            <view class="nickname-row">
-              <view class="nickname-text {{nickname ? '' : 'is-empty'}}">{{nickname || '未设置昵称'}}</view>
-              <view wx:if="{{badge}}" class="hero-badge">{{badge}}</view>
-              <view class="hero-edit-link" catchtap="startEditProfile" hover-class="hero-edit-hover">编辑</view>
-            </view>
-          </block>
-          <block wx:else>
-            <input
-              class="nickname-input nickname-input-edit"
-              type="nickname"
-              value="{{draftNickname}}"
-              placeholder="填写昵称"
-              placeholder-class="nickname-placeholder"
-              maxlength="32"
-              focus
-              bindinput="onNicknameInput"
-            />
-            <view class="profile-edit-row">
-              <view class="profile-edit-cancel" bindtap="cancelEditProfile" hover-class="nav-hover">取消</view>
-              <view class="profile-edit-save {{profileSaving ? 'is-saving' : ''}}" bindtap="saveProfileEdit" hover-class="nav-hover">{{profileSaving ? '保存中' : '保存'}}</view>
-            </view>
-          </block>
+          <view class="nickname-row">
+            <view class="nickname-text {{nickname ? '' : 'is-empty'}}">{{nickname || '未设置昵称'}}</view>
+            <view wx:if="{{badge}}" class="hero-badge">{{badge}}</view>
+            <view class="hero-edit-link" catchtap="openProfilePage" hover-class="hero-edit-hover">编辑</view>
+          </view>
           <view class="hero-sub">
             <text class="hero-meta" wx:if="{{profileUid}}">UID {{profileUid}}</text>
             <text wx:if="{{birthDays}}" class="hero-meta hero-birth" bindtap="showBirthInfo">陪伴 {{birthDays}} 天</text>
@@ -267,5 +239,22 @@
   </block>
 
   <view class="footer-version">v{{appVersion}}</view>
+
+  <view class="birth-layer {{birthOpen ? 'is-open' : ''}}" catchtouchmove="noop">
+    <view class="birth-mask" bindtap="closeBirthInfo"></view>
+    <view class="birth-panel">
+      <view class="birth-orb">
+        <text class="cuIcon-timefill"></text>
+      </view>
+      <view class="birth-eyebrow">我们的相伴时光</view>
+      <view class="birth-count">
+        <text class="birth-num">{{birthDays}}</text>
+        <text class="birth-unit">天</text>
+      </view>
+      <view class="birth-date">从 {{createdAt}} 开始</view>
+      <view class="birth-quote">感谢每一次打开，愿接下来继续同行</view>
+      <view class="birth-btn" hover-class="birth-btn-hover" bindtap="closeBirthInfo">继续相伴</view>
+    </view>
+  </view>
 
 </view>

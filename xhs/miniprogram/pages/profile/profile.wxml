@@ -1,0 +1,132 @@
+<page-meta page-style="{{uiStyle}}" />
+<view class="profile-page {{themeClass}}">
+  <view wx:if="{{loading}}" class="profile-loading">
+    <ui-cube-loader />
+    <view class="profile-loading-text">正在读取资料</view>
+  </view>
+
+  <block wx:else>
+    <view class="profile-card">
+      <button
+        class="profile-avatar"
+        open-type="chooseAvatar"
+        bindchooseavatar="onChooseAvatar"
+        hover-class="profile-avatar-hover"
+      >
+        <image
+          wx:if="{{avatarPreview || avatarUrl}}"
+          class="profile-avatar-img"
+          src="{{avatarPreview || avatarUrl}}"
+          mode="aspectFill"
+        />
+        <view wx:else class="profile-avatar-text">{{avatarText}}</view>
+        <view class="profile-avatar-badge">更换</view>
+      </button>
+      <view class="profile-name">
+        <input
+          class="profile-name-input"
+          type="nickname"
+          value="{{nickname}}"
+          maxlength="32"
+          placeholder="填写昵称"
+          placeholder-class="profile-name-placeholder"
+          bindinput="onNicknameInput"
+        />
+        <view class="profile-name-tip">点头像换图，昵称可直接编辑</view>
+      </view>
+    </view>
+
+    <view class="profile-stats">
+      <view class="profile-stat">
+        <view class="profile-stat-num">{{birthDays}}</view>
+        <view class="profile-stat-label">陪伴天数</view>
+      </view>
+      <view class="profile-stat-line"></view>
+      <view class="profile-stat">
+        <view class="profile-stat-num">{{groups.length}}</view>
+        <view class="profile-stat-label">用户组</view>
+      </view>
+      <view class="profile-stat-line"></view>
+      <view class="profile-stat">
+        <view class="profile-stat-num">{{customFields.length}}</view>
+        <view class="profile-stat-label">资料项</view>
+      </view>
+    </view>
+
+    <view wx:if="{{customFields.length}}" class="profile-section">
+      <view class="profile-section-head">
+        <view class="profile-section-title">个人资料</view>
+        <view class="profile-section-tag {{profileComplete ? 'is-done' : ''}}">{{profileComplete ? '已完善' : '待完善'}}</view>
+      </view>
+      <view class="profile-section-body">
+        <view wx:for="{{customFields}}" wx:key="key" class="profile-field">
+          <view class="profile-field-label">
+            {{item.label}}
+            <text wx:if="{{item.required}}" class="profile-field-required">*</text>
+          </view>
+          <picker
+            wx:if="{{item.field_type == 'select'}}"
+            range="{{item.options}}"
+            value="{{item.selectedIndex}}"
+            data-key="{{item.key}}"
+            bindchange="onFieldPick"
+          >
+            <view class="profile-field-value {{item.value ? '' : 'is-empty'}}">{{item.value || '请选择'}}</view>
+          </picker>
+          <textarea
+            wx:elif="{{item.field_type == 'textarea'}}"
+            class="profile-field-textarea"
+            auto-height
+            maxlength="500"
+            placeholder="请输入{{item.label}}"
+            placeholder-class="profile-field-placeholder"
+            value="{{item.value}}"
+            data-key="{{item.key}}"
+            bindinput="onFieldInput"
+          />
+          <input
+            wx:else
+            class="profile-field-input"
+            type="{{item.field_type == 'number' ? 'number' : 'text'}}"
+            maxlength="500"
+            placeholder="请输入{{item.label}}"
+            placeholder-class="profile-field-placeholder"
+            value="{{item.value}}"
+            data-key="{{item.key}}"
+            bindinput="onFieldInput"
+          />
+        </view>
+      </view>
+    </view>
+
+    <view class="profile-section">
+      <view class="profile-section-head">
+        <view class="profile-section-title">账号信息</view>
+      </view>
+      <view class="profile-section-body">
+        <view class="profile-row">
+          <view class="profile-row-label">UID</view>
+          <view class="profile-row-value">{{uid || '-'}}</view>
+        </view>
+        <view class="profile-row">
+          <view class="profile-row-label">注册时间</view>
+          <view class="profile-row-value">{{createdAt || '-'}}</view>
+        </view>
+        <view class="profile-row">
+          <view class="profile-row-label">登录方式</view>
+          <view class="profile-row-value">{{officialFollow.length ? '已关联公众号' : '仅小程序登录'}}</view>
+        </view>
+        <view class="profile-row">
+          <view class="profile-row-label">当前用户组</view>
+          <view class="profile-row-value">{{activeGroupName || '未加入用户组'}}</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="profile-save-wrap">
+      <button class="profile-save" loading="{{saving}}" disabled="{{saving}}" bindtap="save">
+        {{saving ? '保存中' : '保存资料'}}
+      </button>
+    </view>
+  </block>
+</view>

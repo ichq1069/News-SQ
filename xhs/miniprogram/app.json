@@ -4,6 +4,7 @@
     "pages/albums/albums",
     "pages/redeem/redeem",
     "pages/mine/mine",
+    "pages/profile/profile",
     "pages/point-logs/point-logs",
     "pages/point-shop/point-shop",
     "pages/tasks/tasks",
