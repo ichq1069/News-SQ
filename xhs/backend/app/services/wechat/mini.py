@@ -256,10 +256,17 @@ def record_unionid(db: Session, account_id: int, unionid: str, openid: str) -> N
     db.commit()
 
 
-def capture_unionid(db: Session, account: WechatAccount, openid: str, timeout: float = 10.0) -> None:
+def capture_unionid(
+    db: Session,
+    account: WechatAccount,
+    openid: str,
+    timeout: float = 10.0,
+    *,
+    record: bool = True,
+) -> str:
     """公众号侧拿到 openid 后尽力补 unionid，失败不影响主流程。"""
     if not openid:
-        return
+        return ""
     try:
         from backend.app.services.wechat.token import get_access_token
 
@@ -271,10 +278,12 @@ def capture_unionid(db: Session, account: WechatAccount, openid: str, timeout: f
         )
         payload = response.json()
         unionid = str(payload.get("unionid") or "")
-        if unionid:
+        if unionid and record:
             record_unionid(db, account.id, unionid, openid)
+        return unionid
     except Exception:
         db.rollback()
+        return ""
 
 
 def _official_bind_qr(db: Session, account: WechatAccount) -> str:
@@ -320,18 +329,48 @@ def official_bind_info(db: Session, session: dict[str, Any]) -> dict[str, Any]:
             ).all()
         ]
     service = bridge.service_account(db)
-    qr_url = ""
-    if service is not None and not accounts:
-        qr_url = _official_bind_qr(db, service)
+    subscription = db.scalar(
+        select(WechatAccount)
+        .where(
+            WechatAccount.account_type == "subscription",
+            WechatAccount.enabled.is_(True),
+        )
+        .order_by(WechatAccount.id)
+    )
+    qrs: list[dict[str, Any]] = []
+    if not accounts:
+        for account, account_type in ((service, "service"), (subscription, "subscription")):
+            if account is None:
+                continue
+            url = _official_bind_qr(db, account)
+            if not url:
+                continue
+            direct = account_type == "service"
+            qrs.append(
+                {
+                    "id": account.id,
+                    "name": account.name,
+                    "type": account_type,
+                    "qr_url": url,
+                    "direct": direct,
+                    "tip": (
+                        "长按识别关注后自动关联"
+                        if direct
+                        else "长按识别关注，按公众号提示回复绑定码完成关联"
+                    ),
+                }
+            )
     from backend.app.services.wechat import mini_growth
 
     follows = mini_growth.official_follows(db, user) if user is not None else []
+    primary = qrs[0] if qrs else None
     return {
         "bound": bool(accounts),
         "accounts": accounts,
         "follows": follows,
         "service": {"id": service.id, "name": service.name} if service is not None else None,
-        "qr_url": qr_url,
+        "qr_url": primary["qr_url"] if primary else "",
+        "qrs": qrs,
     }
 
 

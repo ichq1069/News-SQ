@@ -216,6 +216,46 @@
   text-align: center;
 }
 
+.bind-qr-cards {
+  width: 100%;
+  margin-top: 12rpx;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.bind-qr-card {
+  width: 300rpx;
+  margin: 8rpx;
+  padding: 20rpx 12rpx;
+  border-radius: 20rpx;
+  background: #f4f7ff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.theme-dark .bind-qr-card {
+  background: #1c1c1e;
+}
+
+.bind-qr-card .bind-qr {
+  width: 200rpx;
+  height: 200rpx;
+}
+
+.bind-qr-name {
+  margin-top: 10rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: var(--ink, #16233b);
+  text-align: center;
+}
+
+.theme-dark .bind-qr-name {
+  color: #e8eeff;
+}
+
 .bind-qr-wrap {
   margin-top: 20rpx;
   width: 280rpx;

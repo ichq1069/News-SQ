@@ -102,12 +102,19 @@
       <view class="bind-bound-label">{{officialAccountsLabel}}</view>
     </block>
     <block wx:else>
-      <view class="bind-qr-wrap">
-        <image wx:if="{{bindQr}}" class="bind-qr" src="{{bindQr}}" mode="aspectFit" show-menu-by-longpress />
-        <view wx:else class="bind-qr-empty">{{bindLoading ? '加载中' : '暂无可用的公众号二维码'}}</view>
+      <block wx:if="{{bindQrs.length}}">
+        <view class="bind-qr-cards">
+          <view wx:for="{{bindQrs}}" wx:key="id" class="bind-qr-card">
+            <image class="bind-qr" src="{{item.qr_url}}" mode="aspectFit" show-menu-by-longpress />
+            <view class="bind-qr-name">{{item.name}} · {{item.typeLabel}}</view>
+            <view class="bind-sheet-tip">{{item.tip}}</view>
+          </view>
+        </view>
+      </block>
+      <view wx:else class="bind-qr-wrap">
+        <view class="bind-qr-empty">{{bindLoading ? '加载中' : '暂无可用的公众号二维码'}}</view>
       </view>
-      <view class="bind-sheet-tip">长按识别关注「{{bindServiceName}}」后自动关联</view>
-      <view class="bind-sheet-fallback">未自动关联时，在订阅号发送「绑定」获取 6 位绑定码，再到服务号发送该码即可完成绑定。</view>
+      <view wx:if="{{bindFallback}}" class="bind-sheet-fallback">{{bindFallback}}</view>
     </block>
     <button slot="footer" class="bind-refresh" loading="{{bindLoading}}" bindtap="refreshOfficialBind">刷新关联状态</button>
   </ui-sheet>

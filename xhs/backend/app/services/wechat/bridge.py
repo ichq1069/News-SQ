@@ -364,6 +364,28 @@ def handle_bridge_message(
         scene_reply = _consume_bind_scene(db, account, message)
         if scene_reply:
             return BridgeReply(text=scene_reply)
+    if account.account_type == "subscription":
+        scene = ""
+        if (message.msg_type or "").lower() == "event" and (message.event or "").lower() in (
+            "subscribe",
+            "scan",
+        ):
+            scene = (message.content or "").strip()
+            if scene.startswith("qrscene_"):
+                scene = scene[len("qrscene_"):]
+            if scene == mini_service.MINI_BIND_SCENE:
+                openid_hash = link_service.hmac_hex(message.openid, "openid")
+                if is_bound(db, account_id=account.id, openid_hash=openid_hash):
+                    return BridgeReply(text="公众号已关联，回到小程序即可免切换使用。")
+                code = create_bind_code(db, account, message.openid)
+                if code:
+                    return BridgeReply(
+                        text=(
+                            f"绑定码 {code}，10 分钟内有效。\n"
+                            "请直接回复这 6 位数字完成关联；如需更换账号，请先发送「解绑」。"
+                        )
+                    )
+                return BridgeReply(text="请发送「绑定」获取绑定码。")
     if (message.msg_type or "").lower() != "text":
         return None
     content = (message.content or "").strip()
@@ -382,6 +404,21 @@ def handle_bridge_message(
             "绑定成功后如需更换账号，请先发送「解绑」。"
         )
         return BridgeReply(text=text, bind_code=code)
+    if account.account_type == "subscription" and CODE_RE.match(content):
+        unionid = mini_service.capture_unionid(
+            db, account, message.openid, timeout=3.0, record=False
+        )
+        if not unionid:
+            return BridgeReply(
+                text="未获取到 UnionID，请改为关注服务号后发送该绑定码完成关联。"
+            )
+        reply_text = redeem_bind_code(
+            db,
+            code=content,
+            service_account=account,
+            unionid_hash=link_service.hmac_hex(unionid, "unionid"),
+        ) or ""
+        return BridgeReply(text=reply_text) if reply_text else None
     if account.account_type == "service" and CODE_RE.match(content):
         mini_service.capture_unionid(db, account, message.openid, timeout=3.0)
         openid_hash = link_service.hmac_hex(message.openid, "openid")
