@@ -110,6 +110,8 @@ function resolveTheme(theme) {
   return resolved
 }
 
+const AD_TYPES = ['banner', 'grid', 'video', 'custom']
+
 const SERVICE_ITEMS = [
   { key: 'search', icon: '🔍', label: '搜索相册', desc: '按名称或关键字查找' },
   { key: 'contact', icon: '💬', label: '意见反馈', desc: '联系在线客服' },
@@ -356,11 +358,15 @@ function normalizeComponent(item, index, theme, depth) {
   if (type === 'ad') {
     const unitId = String(props.adUnitId || props.unitId || '').trim()
     if (!unitId) return null
+    const rawType = String(props.adType || 'banner').trim().toLowerCase()
+    const adType = AD_TYPES.indexOf(rawType) === -1 ? 'banner' : rawType
+    const intervals = numberValue(props.adIntervals, 0)
     return Object.assign(base, {
       unitId,
-      adType: String(props.adType || 'banner'),
-      adTheme: String(props.adTheme || ''),
-      adIntervals: numberValue(props.adIntervals, 0),
+      adType,
+      adTheme: String(props.adTheme || '').trim(),
+      // 只有 banner 支持轮播间隔，且微信要求不小于 30 秒
+      adIntervals: adType === 'banner' && intervals > 0 ? Math.max(30, intervals) : 0,
       wrapStyle: `padding:${numberValue(props.padding, 32)}rpx;`
     })
   }
