@@ -866,7 +866,7 @@ onBeforeUnmount(() => {
             :class="{ selected: selectedIds.includes(item._id) }"
             @click="pickerMode === 'batch' ? toggleSelect(item._id) : chooseWallpaper(item)"
           >
-            <img :src="thumbOf(item)" :alt="item.filename || ''" loading="lazy" />
+            <img v-img-fade :src="thumbOf(item)" :alt="item.filename || ''" loading="lazy" />
             <span v-if="pickerMode === 'batch'" class="mk-picker-check">
               {{ selectedIds.includes(item._id) ? '✓' : '' }}
             </span>

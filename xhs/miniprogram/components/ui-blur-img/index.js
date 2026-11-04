@@ -17,6 +17,10 @@ Component({
     lazy: {
       type: Boolean,
       value: true
+    },
+    auto: {
+      type: Boolean,
+      value: false
     }
   },
   data: {

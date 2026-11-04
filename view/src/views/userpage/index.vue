@@ -22,6 +22,7 @@
               <template #cover>
                 <img
                   v-if="album.coverImage || album.coverFallback"
+                  v-img-fade
                   class="album-cover-img"
                   :src="resolveImageUrl(userStore.config?.site?.url, (album.coverImage || album.coverFallback)?.thumb)"
                   :alt="album.name"

@@ -37,3 +37,17 @@
   transform: scale(1);
   filter: blur(0);
 }
+
+.bi-auto {
+  height: auto;
+}
+
+.bi-auto .bi-ph {
+  display: none;
+}
+
+.bi-auto .bi-img {
+  position: relative;
+  height: auto;
+  display: block;
+}

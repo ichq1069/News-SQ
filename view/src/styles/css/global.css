@@ -27,3 +27,33 @@ html {
   border-color: rgb(var(--primary-color));
   box-shadow: 0 4px 16px rgba(22, 104, 220, 0.12);
 }
+
+/* 图片渐显：v-img-fade 指令 */
+.img-fade {
+  opacity: 0;
+  transition:
+    opacity 0.35s ease,
+    filter 0.45s ease,
+    transform 0.45s ease;
+}
+
+.img-fade-blur:not(.is-loaded) {
+  filter: blur(16px);
+  transform: scale(1.03);
+}
+
+.img-fade.is-loaded {
+  opacity: 1;
+  filter: none;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .img-fade,
+  .img-fade-blur:not(.is-loaded) {
+    opacity: 1;
+    filter: none;
+    transform: none;
+    transition: none;
+  }
+}

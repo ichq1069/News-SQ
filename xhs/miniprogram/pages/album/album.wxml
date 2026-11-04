@@ -22,7 +22,7 @@
 
   <block wx:else>
     <view class="hero">
-      <image wx:if="{{cover}}" class="hero-img" src="{{cover}}" mode="aspectFill" />
+      <ui-blur-img wx:if="{{cover}}" class="hero-img" src="{{cover}}" mode="aspectFill" lazy="{{false}}" />
       <view wx:else class="hero-img hero-fallback"></view>
       <view class="hero-shade"></view>
 
@@ -185,7 +185,7 @@
           data-index="{{index}}"
           bindtap="previewAt"
         >
-          <image wx:if="{{item.media_type !== 'video'}}" class="large-img" src="{{item.url}}" mode="widthFix" lazy-load />
+          <ui-blur-img wx:if="{{item.media_type !== 'video'}}" class="large-img" src="{{item.url}}" mode="widthFix" auto />
           <video
             wx:else
             class="large-img large-video"
@@ -543,7 +543,7 @@
       <view wx:if="{{previewMockup}}" class="pv-phone">
         <view class="pv-phone-side"></view>
         <view class="pv-phone-screen">
-          <image class="pv-phone-image" src="{{previewUrl}}" mode="aspectFill" binderror="onPreviewImageError"></image>
+          <image class="pv-phone-image {{previewLoaded ? 'is-loaded' : ''}}" src="{{previewUrl}}" mode="aspectFill" binderror="onPreviewImageError" bindload="onPreviewImageLoad"></image>
           <view class="pv-phone-scrim"></view>
           <view class="pv-phone-notch"></view>
           <view class="pv-phone-time">{{previewClockTime}}</view>
@@ -557,7 +557,7 @@
           </view>
         </view>
       </view>
-      <image wx:else class="pv-image" src="{{previewUrl}}" mode="aspectFit" show-menu-by-longpress binderror="onPreviewImageError"></image>
+      <image wx:else class="pv-image {{previewLoaded ? 'is-loaded' : ''}}" src="{{previewUrl}}" mode="aspectFit" show-menu-by-longpress binderror="onPreviewImageError" bindload="onPreviewImageLoad"></image>
     </view>
     <view wx:if="{{previewInfoOpen}}" class="pv-info" catchtap="noop">
       <view class="pv-info-title">图片详情</view>

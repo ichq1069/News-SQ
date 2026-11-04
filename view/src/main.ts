@@ -6,6 +6,7 @@ import './plugins/assets';
 import { getLocale, setupI18n } from './locales';
 import { setupStore } from './store';
 import { setupRouter } from './router';
+import { setupImageFade } from './directives/imageFade';
 import App from './App.vue';
 
 async function setupApp() {
@@ -21,6 +22,8 @@ async function setupApp() {
 
   // legacy-copied components render a-* tags; register Antd so they resolve
   app.use(Antd);
+
+  setupImageFade(app);
 
   setupStore(app);
 

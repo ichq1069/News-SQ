@@ -51,7 +51,7 @@
           bindlongpress="previewItem"
           hover-class="cell-hover"
         >
-          <image wx:if="{{item.media_type !== 'video'}}" class="up-img" src="{{item.thumb || item.url}}" mode="aspectFill" lazy-load />
+          <ui-blur-img wx:if="{{item.media_type !== 'video'}}" class="up-img" src="{{item.thumb || item.url}}" mode="aspectFill" />
           <video
             wx:else
             class="up-img"

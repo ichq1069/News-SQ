@@ -1658,9 +1658,17 @@
   min-height: 0;
 }
 
-.pv-image {
+.pv-image,
+.pv-phone-image {
   width: 100%;
   height: 100%;
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+
+.pv-image.is-loaded,
+.pv-phone-image.is-loaded {
+  opacity: 1;
 }
 
 .pv-phone {

@@ -23,7 +23,7 @@
           </NCard>
           <NCard v-for="album in albums" :key="album._id" class="album-overview-card" hoverable @click="openAlbum(album)">
             <template #cover>
-              <img v-if="album.coverImage || album.coverFallback" :src="displayImageUrl(userStore.config?.site?.url as string, (album.coverImage || album.coverFallback)?.thumb || (album.coverImage || album.coverFallback)?.url, thumbWidth('cover'))" class="album-cover-img" alt="cover" />
+              <img v-if="album.coverImage || album.coverFallback" v-img-fade :src="displayImageUrl(userStore.config?.site?.url as string, (album.coverImage || album.coverFallback)?.thumb || (album.coverImage || album.coverFallback)?.url, thumbWidth('cover'))" class="album-cover-img" alt="cover" />
               <div v-else class="none-cover">无封面</div>
             </template>
             <span class="overview-title">{{ album.name }}</span>

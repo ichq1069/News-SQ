@@ -418,10 +418,18 @@ onBeforeUnmount(() => {
   max-width: none;
   max-height: none;
   opacity: 1;
+  filter: blur(16px);
+  transform: scale(1.02);
+  transition:
+    opacity 0.35s ease,
+    filter 0.35s ease,
+    transform 0.35s ease;
 }
 
 .glb-preview.is-loaded {
   opacity: 0;
+  filter: blur(0);
+  transform: none;
 }
 
 /* 原图层：load 完成后淡入替换 */

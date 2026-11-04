@@ -36,6 +36,7 @@
         <img
           v-if="heroBg"
           ref="heroImgRef"
+          v-img-fade
           class="hero-img"
           :src="heroBg"
           alt=""

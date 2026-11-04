@@ -1091,7 +1091,7 @@ function onTagsChange(value: string[]) {
                 :class="{ selected: isSel('cover') }"
                 @click="toggleSel('cover')"
               >
-                <img :src="parseResult.coverUrl" alt="封面" />
+                <img v-img-fade :src="parseResult.coverUrl" alt="封面" />
                 <span class="parse-tag">封面</span>
               </div>
               <div
@@ -1101,7 +1101,7 @@ function onTagsChange(value: string[]) {
                 :class="{ selected: isSel('image', i) }"
                 @click="toggleSel('image', i)"
               >
-                <img :src="img" :alt="`图集${i + 1}`" />
+                <img v-img-fade :src="img" :alt="`图集${i + 1}`" />
               </div>
             </div>
             <div class="parse-target">

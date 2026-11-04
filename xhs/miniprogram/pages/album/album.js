@@ -1112,6 +1112,7 @@ Page({
     const current = list[index]
     this.setData({
       previewOpen: true,
+      previewLoaded: false,
       previewUrl: current.url,
       previewList: list,
       previewIndex: index,
@@ -1144,13 +1145,17 @@ Page({
     if (this.data.previewInfoOpen) this.setData({ previewInfoOpen: false })
   },
 
+  onPreviewImageLoad() {
+    if (!this.data.previewLoaded) this.setData({ previewLoaded: true })
+  },
+
   // 原图过期/无法访问时回退到缩略图，避免大图空白
   onPreviewImageError() {
     const item = (this.data.previewList || [])[this.data.previewIndex] || {}
     this.reportBrokenImage(item)
     const fallback = item.thumb || ''
     if (fallback && fallback !== this.data.previewUrl) {
-      this.setData({ previewUrl: fallback })
+      this.setData({ previewUrl: fallback, previewLoaded: false })
     }
   },
 
@@ -1317,6 +1322,7 @@ Page({
     const item = list[next] || {}
     this.setData({
       previewIndex: next,
+      previewLoaded: false,
       previewUrl: item.url || '',
       previewCellId: item.id || '',
       previewInfo: this.buildPreviewInfo(item)
@@ -1359,6 +1365,7 @@ Page({
           const item = items[next] || {}
           this.setData({
             previewIndex: next,
+            previewLoaded: false,
             previewUrl: item.url || '',
             previewCellId: item.id || '',
             previewInfo: this.buildPreviewInfo(item)

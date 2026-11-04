@@ -95,7 +95,7 @@
             <NCard v-for="album in publicAlbums" :key="album._id" class="album-card" hoverable @click="goAlbumPage(album)">
               <template #cover>
                 <div class="album-cover-wrap">
-                  <img v-if="album.coverImage || album.coverFallback" :src="resolveImageUrl(userStore.config?.site?.url as string, (album.coverImage || album.coverFallback)?.thumb)" class="album-cover" alt="cover" />
+                  <img v-if="album.coverImage || album.coverFallback" v-img-fade :src="resolveImageUrl(userStore.config?.site?.url as string, (album.coverImage || album.coverFallback)?.thumb)" class="album-cover" alt="cover" />
                   <div v-else class="album-cover album-cover-placeholder">暂无封面</div>
                   <NTag v-if="album.permission === 'restricted'" type="warning" size="small" class="restricted-badge">私域</NTag>
                 </div>

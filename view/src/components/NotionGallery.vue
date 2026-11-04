@@ -20,7 +20,7 @@
       <div v-else class="ng-grid">
         <div v-for="img in galleryImages" :key="img.id" class="ng-card">
           <div class="ng-thumb">
-            <img :src="img.link" :alt="img.name" @error="img._broken = true" />
+            <img v-img-fade :src="img.link" :alt="img.name" @error="img._broken = true" />
             <span v-if="img._broken" class="ng-broken">图片不可用</span>
           </div>
           <div class="ng-info">

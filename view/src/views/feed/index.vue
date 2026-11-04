@@ -17,7 +17,7 @@
         <div class="followed-grid" v-else>
           <NCard v-for="album in followedAlbums" :key="album._id" class="followed-card" hoverable @click="goAlbum(album)">
             <template #cover>
-              <img v-if="album.coverImage || album.coverFallback" :src="resolveImageUrl(userStore.config?.site?.url as string, (album.coverImage || album.coverFallback)?.thumb)" class="followed-cover" alt="" />
+              <img v-if="album.coverImage || album.coverFallback" v-img-fade :src="resolveImageUrl(userStore.config?.site?.url as string, (album.coverImage || album.coverFallback)?.thumb)" class="followed-cover" alt="" />
               <div v-else class="followed-cover followed-cover-placeholder">暂无封面</div>
             </template>
             <span class="followed-name">{{ album.name }}</span>

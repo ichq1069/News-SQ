@@ -51,7 +51,7 @@
         hover-class="card-hover"
       >
         <view class="parse-check {{item.checked ? 'on' : ''}}"><view wx:if="{{item.checked}}" class="parse-check-mark"></view></view>
-        <image wx:if="{{item.cover}}" class="parse-cover" src="{{item.cover}}" mode="aspectFill" />
+        <ui-blur-img wx:if="{{item.cover}}" class="parse-cover" src="{{item.cover}}" mode="aspectFill" />
         <view wx:else class="parse-cover empty"></view>
         <view class="parse-note-meta">
           <text class="parse-note-title">{{item.title}}</text>
@@ -69,7 +69,7 @@
           data-media="{{mediaIndex}}"
           catchtap="toggleMedia"
         >
-          <image class="parse-media-thumb" src="{{media.thumb}}" mode="aspectFill" />
+          <ui-blur-img class="parse-media-thumb" src="{{media.thumb}}" mode="aspectFill" />
           <view wx:if="{{media.type === 'video'}}" class="parse-media-badge">视频</view>
           <view class="parse-media-check {{media.checked ? 'on' : ''}}">
             <view wx:if="{{media.checked}}" class="parse-check-mark"></view>

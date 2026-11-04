@@ -1,4 +1,4 @@
-<view class="bi">
+<view class="bi {{auto ? 'bi-auto' : ''}}">
   <view class="bi-ph"></view>
   <image
     class="bi-img {{loaded ? 'is-loaded' : ''}}"

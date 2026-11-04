@@ -52,7 +52,7 @@
           <NButton style="margin-right: 10px;" @click="openCoverSelect">选择封面</NButton>
           <NButton v-if="album.coverImage" type="error" @click="removeCover">移除封面</NButton>
           <div v-if="album.coverImage || album.coverFallback" class="cover-preview">
-            <img :src="resolveImageUrl(userStore.config?.site?.url, (album.coverImage || album.coverFallback)?.thumb || (album.coverImage || album.coverFallback)?.url)" alt="封面" />
+            <img v-img-fade :src="resolveImageUrl(userStore.config?.site?.url, (album.coverImage || album.coverFallback)?.thumb || (album.coverImage || album.coverFallback)?.url)" alt="封面" />
           </div>
         </div>
 
@@ -89,7 +89,7 @@
         <NSpin :show="touristUploadsLoading">
           <div v-if="touristUploads.length" class="request-list">
             <div v-for="t in touristUploads" :key="t._id" class="request-item">
-              <img class="thumb-mini" :src="resolveImageUrl(userStore.config?.site?.url, t.thumb)" :alt="t.filename" />
+              <img v-img-fade class="thumb-mini" :src="resolveImageUrl(userStore.config?.site?.url, t.thumb)" :alt="t.filename" />
               <span class="request-user">{{ t.uploaderEmail || '未知游客' }}</span>
               <span class="request-time">{{ formatDate(t.createdAt) }}</span>
               <NSpace>
@@ -123,7 +123,7 @@
             :class="{ 'is-selected': selectedIds.includes(image._id) }"
             @click="toggleSelect(image)"
           >
-            <img :src="resolveImageUrl(userStore.config?.site?.url, image.thumb || image.url)" :alt="image.filename" loading="lazy" />
+            <img v-img-fade :src="resolveImageUrl(userStore.config?.site?.url, image.thumb || image.url)" :alt="image.filename" loading="lazy" />
             <span v-if="album.coverImage?._id === image._id" class="cell-badge">封面</span>
             <span v-if="image.isPublic === false" class="cell-private">私密</span>
             <span v-if="selectedIds.includes(image._id)" class="cell-check">✓</span>
