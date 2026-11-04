@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import imghdr
+import io
 import ipaddress
 import socket
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any, Optional
 from urllib.parse import urlparse
 
 import httpx
+from PIL import Image, UnidentifiedImageError
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -36,6 +38,42 @@ def detect_image_kind(content: bytes) -> str:
     return kind
 
 
+def _convert_to_wechat_image(content: bytes, filename: str) -> tuple[bytes, str, str]:
+    """Transcode formats WeChat rejects (e.g. WebP) into PNG or JPEG.
+
+    Returns the converted bytes, a filename with the matching extension and the
+    detected image kind.
+    """
+    try:
+        with Image.open(io.BytesIO(content)) as image:
+            image.load()
+            has_alpha = image.mode in ("RGBA", "LA") or (
+                image.mode == "P" and "transparency" in image.info
+            )
+            buffer = io.BytesIO()
+            if has_alpha:
+                kind, ext = "png", "png"
+                if image.mode != "RGBA":
+                    image = image.convert("RGBA")
+                image.save(buffer, "PNG", optimize=True)
+            else:
+                kind, ext = "jpeg", "jpg"
+                if image.mode != "RGB":
+                    image = image.convert("RGB")
+                image.save(buffer, "JPEG", quality=90, optimize=True)
+            data = buffer.getvalue()
+            if len(data) > IMAGE_MAX_BYTES and kind == "png":
+                buffer = io.BytesIO()
+                background = Image.new("RGB", image.size, (255, 255, 255))
+                background.paste(image.convert("RGBA"), mask=image.convert("RGBA").split()[-1])
+                background.save(buffer, "JPEG", quality=90, optimize=True)
+                data, kind, ext = buffer.getvalue(), "jpeg", "jpg"
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise WechatError(-1, "无法识别图片格式，请使用 JPG、PNG、GIF、BMP 图片") from exc
+    stem = Path(filename).stem if filename else "image"
+    return data, f"{stem}.{ext}", kind
+
+
 def upload_material(
     db: Session,
     account: WechatAccount,
@@ -58,7 +96,9 @@ def upload_material(
     height = 0
 
     if media_type == "image":
-        kind = detect_image_kind(content)
+        kind = imghdr.what(None, h=content[:32])
+        if kind not in MIME_BY_KIND:
+            content, filename, kind = _convert_to_wechat_image(content, filename)
         content_type = MIME_BY_KIND[kind]
         if usage == "content":
             if len(content) > CONTENT_IMAGE_MAX_BYTES:
