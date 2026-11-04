@@ -48,6 +48,14 @@ Entries discovered by the Agent during task execution should follow this format:
 ## Entries
 
 [User Instruction Summary]
+- Date: 2026-11-04
+- Context: 用户指出「小程序以后提交体验版」
+- Instructions:
+  - 小程序每次改动完成后默认走 `npm run upload` 提交开发版本（供后台设为体验版），不再只生成 preview 二维码
+  - 提交前同步递增 `config.js` 与 `package.json` 的 version，并在 MINI_DESC 写清本次改动
+  - 如需真机扫码预览，再额外跑 `npm run preview`，它属于上传体验版之外的补充动作
+
+[User Instruction Summary]
 - Date: 2026-10-28
 - Context: 用户指出「你都没更新服务器 小程序 你以后直接更新部署」
 - Instructions:
