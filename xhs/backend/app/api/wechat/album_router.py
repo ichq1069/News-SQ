@@ -197,7 +197,12 @@ def list_bindings(
     statement = _scope(db, current_user)
     if account_id:
         _account(db, current_user, account_id)
-        statement = statement.where(WechatAlbumBinding.account_id == account_id)
+        statement = statement.where(
+            or_(
+                WechatAlbumBinding.account_id == account_id,
+                WechatAlbumBinding.account_scope == "all",
+            )
+        )
     if enabled is not None:
         statement = statement.where(WechatAlbumBinding.enabled.is_(enabled))
     rows = db.scalars(statement.order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id.desc())).all()
