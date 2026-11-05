@@ -1,4 +1,4 @@
-const { request, subscribe, resetSubscribe } = require('../../utils/api')
+const { request, subscribe, resetSubscribe, uploadProfileBackground, clearProfileBackground } = require('../../utils/api')
 const { appId, version } = require('../../config')
 const theme = require('../../utils/theme')
 const prefetch = require('../../utils/prefetch')
@@ -32,6 +32,12 @@ function notifyLabelFor(result) {
   if (templates.access) return '相册访问提醒'
   if (templates.review) return '审核结果通知'
   return '订阅通知'
+}
+
+function heroStyleFor(url) {
+  if (!url) return ''
+  const safe = String(url).replace(/"/g, '%22')
+  return `background-image: linear-gradient(180deg, rgba(10, 16, 30, 0.22) 0%, rgba(10, 16, 30, 0.38) 100%), url("${safe}"); background-size: cover; background-position: center;`
 }
 
 function formatPointTime(value) {
@@ -86,6 +92,8 @@ Page({
     notifyBusy: false,
     nickname: '',
     avatarUrl: '',
+    backgroundUrl: '',
+    heroStyle: '',
     avatarText: '微',
     birthOpen: false,
     points: 0,
@@ -214,6 +222,7 @@ Page({
         profile: {
           nickname: this.data.nickname,
           avatar_url: this.data.avatarUrl,
+          background_url: this.data.backgroundUrl,
           uid: this.data.profileUid
         },
         albums: this.data.albums || [],
@@ -307,7 +316,8 @@ Page({
     if (!profile) return
     const nickname = profile.nickname || ''
     const avatarUrl = profile.avatar_url || ''
-    getApp().globalData.profile = { nickname, avatar_url: avatarUrl, uid: profile.uid || '' }
+    const backgroundUrl = profile.background_url || ''
+    getApp().globalData.profile = { nickname, avatar_url: avatarUrl, background_url: backgroundUrl, uid: profile.uid || '' }
     const groups = Array.isArray(profile.groups) ? profile.groups : []
     const privileges = profile.privileges || {}
     const parts = []
@@ -335,6 +345,8 @@ Page({
     this.setData(Object.assign({
       nickname,
       avatarUrl,
+      backgroundUrl,
+      heroStyle: heroStyleFor(backgroundUrl),
       avatarText: nickname ? nickname.slice(0, 1) : '微',
       officialUnsubscribed: unsubscribed.length > 0,
       officialFollowName: (followNameSource && followNameSource.name) || '',
@@ -362,6 +374,75 @@ Page({
 
   openProfilePage() {
     wx.navigateTo({ url: '/pages/profile/profile' })
+  },
+
+  chooseHeroBackground() {
+    if (this.data.backgroundUrl) {
+      wx.showActionSheet({
+        itemList: ['更换背景', '恢复默认渐变'],
+        success: (res) => {
+          if (res.tapIndex === 0) this.pickHeroBackground()
+          if (res.tapIndex === 1) this.resetHeroBackground()
+        }
+      })
+      return
+    }
+    this.pickHeroBackground()
+  },
+
+  pickHeroBackground() {
+    const upload = (filePath) => {
+      wx.showLoading({ title: '上传中', mask: true })
+      uploadProfileBackground(filePath)
+        .then((res) => {
+          wx.hideLoading()
+          const url = (res && res.background_url) || ''
+          if (!url) {
+            wx.showToast({ title: '上传失败', icon: 'none' })
+            return
+          }
+          this.setData({ backgroundUrl: url, heroStyle: heroStyleFor(url) })
+          wx.showToast({ title: '背景已更新', icon: 'success' })
+        })
+        .catch((error) => {
+          wx.hideLoading()
+          wx.showToast({ title: (error && error.message) || '上传失败', icon: 'none' })
+        })
+    }
+    if (wx.chooseMedia) {
+      wx.chooseMedia({
+        count: 1,
+        mediaType: ['image'],
+        sizeType: ['compressed'],
+        success: (res) => {
+          const file = res.tempFiles && res.tempFiles[0]
+          if (file && file.tempFilePath) upload(file.tempFilePath)
+        }
+      })
+      return
+    }
+    wx.chooseImage({
+      count: 1,
+      sizeType: ['compressed'],
+      success: (res) => {
+        const filePath = res.tempFilePaths && res.tempFilePaths[0]
+        if (filePath) upload(filePath)
+      }
+    })
+  },
+
+  resetHeroBackground() {
+    wx.showLoading({ title: '恢复中', mask: true })
+    clearProfileBackground()
+      .then(() => {
+        wx.hideLoading()
+        this.setData({ backgroundUrl: '', heroStyle: '' })
+        wx.showToast({ title: '已恢复渐变', icon: 'success' })
+      })
+      .catch((error) => {
+        wx.hideLoading()
+        wx.showToast({ title: (error && error.message) || '操作失败', icon: 'none' })
+      })
   },
 
   openOfficialRebind() {

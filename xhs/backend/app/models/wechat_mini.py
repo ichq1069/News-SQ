@@ -21,6 +21,7 @@ class WechatMiniUser(Base):
     active_group_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     nickname: Mapped[str] = mapped_column(String(64), default="")
     avatar_url: Mapped[str] = mapped_column(String(512), default="")
+    background_url: Mapped[str] = mapped_column(String(512), default="")
     is_reviewer: Mapped[bool] = mapped_column(Boolean, default=False)
     login_count: Mapped[int] = mapped_column(Integer, default=0)
     last_ip_hash: Mapped[str] = mapped_column(String(64), default="")

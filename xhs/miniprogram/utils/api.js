@@ -164,6 +164,32 @@ function uploadProfileAvatar(filePath) {
   })
 }
 
+function uploadProfileBackground(filePath) {
+  return new Promise((resolve, reject) => {
+    wx.getFileSystemManager().readFile({
+      filePath,
+      encoding: 'base64',
+      success(res) {
+        request('/profile/background/base64', {
+          method: 'POST',
+          data: { data: res.data },
+          timeout: 60000
+        })
+          .then(resolve)
+          .catch((error) => reject(new Error((error && error.message) || '背景上传失败')))
+      },
+      fail(error) {
+        const message = (error && (error.errMsg || error.message)) || '读取图片失败'
+        reject(new Error(message))
+      }
+    })
+  })
+}
+
+function clearProfileBackground() {
+  return request('/profile/background', { method: 'DELETE' })
+}
+
 function updateProfile(nickname) {
   return request('/profile', { method: 'PATCH', data: { nickname } })
 }
@@ -253,6 +279,8 @@ module.exports = {
   switchUserGroup,
   uploadAlbumImage,
   uploadProfileAvatar,
+  uploadProfileBackground,
+  clearProfileBackground,
   updateProfile,
   updateProfileFields,
   TOKEN_KEY

@@ -256,6 +256,8 @@ def _ensure_optional_columns(bind) -> None:
                 conn.execute(text("ALTER TABLE wechat_mini_users ADD COLUMN nickname VARCHAR(64) NOT NULL DEFAULT ''"))
             if "avatar_url" not in columns:
                 conn.execute(text("ALTER TABLE wechat_mini_users ADD COLUMN avatar_url VARCHAR(512) NOT NULL DEFAULT ''"))
+            if "background_url" not in columns:
+                conn.execute(text("ALTER TABLE wechat_mini_users ADD COLUMN background_url VARCHAR(512) NOT NULL DEFAULT ''"))
             if "is_reviewer" not in columns:
                 conn.execute(text("ALTER TABLE wechat_mini_users ADD COLUMN is_reviewer TINYINT(1) NOT NULL DEFAULT 0"))
 

@@ -1818,6 +1818,7 @@ def _profile_payload(db: Session, user: Optional[WechatMiniUser]) -> dict[str, A
         return {
             "nickname": "",
             "avatar_url": "",
+            "background_url": "",
             "uid": "",
             "created_at": "",
             "birth_days": 0,
@@ -1850,6 +1851,7 @@ def _profile_payload(db: Session, user: Optional[WechatMiniUser]) -> dict[str, A
     return {
         "nickname": user.nickname or _default_nickname(db, user),
         "avatar_url": user.avatar_url or "",
+        "background_url": user.background_url or "",
         "uid": user.uid or "",
         "created_at": created_label,
         "birth_days": birth_days,
@@ -1990,6 +1992,35 @@ def update_avatar(db: Session, session: dict[str, Any], content: bytes) -> dict[
     db.commit()
     db.refresh(user)
     return {"avatar_url": user.avatar_url}
+
+
+def update_background(db: Session, session: dict[str, Any], content: bytes) -> dict[str, str]:
+    from backend.app.services.r2_direct import put_bytes, r2_direct_enabled
+    from backend.app.services.wechat import mini_assets
+
+    user = _require_mini_user(db, session)
+    try:
+        saved = mini_assets.validate_image(content)
+    except mini_assets.AssetError as exc:
+        raise WechatError(-1, str(exc)) from exc
+    if not r2_direct_enabled():
+        raise WechatError(-1, "上传服务暂不可用，请稍后重试")
+    object_key = f"mini/background/{user.id}/{saved['file_name']}"
+    try:
+        url = put_bytes(object_key, saved["content"], saved["content_type"])
+    except Exception:
+        raise WechatError(-1, "背景上传失败，请稍后重试")
+    user.background_url = url
+    db.commit()
+    db.refresh(user)
+    return {"background_url": user.background_url}
+
+
+def clear_background(db: Session, session: dict[str, Any]) -> dict[str, str]:
+    user = _require_mini_user(db, session)
+    user.background_url = ""
+    db.commit()
+    return {"background_url": ""}
 
 
 _REVIEW_EMAIL_RE = re.compile(r"^mini-(\d+)(?:-(\d+))?@wechat\.local$")

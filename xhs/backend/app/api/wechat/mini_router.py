@@ -142,6 +142,11 @@ class AvatarPayload(BaseModel):
     filename: str = Field(default="", max_length=128)
 
 
+class BackgroundPayload(BaseModel):
+    data: str = Field(min_length=16, max_length=12_000_000)
+    filename: str = Field(default="", max_length=128)
+
+
 class AlbumImageBase64Payload(BaseModel):
     data: str = Field(min_length=16, max_length=28_000_000)
     filename: str = Field(default="", max_length=128)
@@ -1376,6 +1381,55 @@ def update_profile_avatar_base64(
         raise _fail(WechatError(-1, "头像文件为空"))
     try:
         return mini_service.update_avatar(db, session, content)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/profile/background")
+def update_profile_background(
+    file: UploadFile = File(...),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    session = _session(token, db)
+    content = file.file.read(mini_assets.MAX_ASSET_BYTES + 1)
+    try:
+        return mini_service.update_background(db, session, content)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/profile/background/base64")
+def update_profile_background_base64(
+    payload: BackgroundPayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    session = _session(token, db)
+    raw = (payload.data or "").strip()
+    if raw.startswith("data:"):
+        _, _, raw = raw.partition(",")
+    raw = "".join(raw.split())
+    try:
+        content = base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError):
+        raise _fail(WechatError(-1, "背景数据格式错误"))
+    if not content:
+        raise _fail(WechatError(-1, "背景文件为空"))
+    try:
+        return mini_service.update_background(db, session, content)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.delete("/profile/background")
+def clear_profile_background(
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    session = _session(token, db)
+    try:
+        return mini_service.clear_background(db, session)
     except WechatError as exc:
         raise _fail(exc)
 

@@ -2157,3 +2157,122 @@
   top: 0;
   z-index: 3;
 }
+
+/* ===== 渐变背景与自定义背景 ===== */
+.mine-page .hero {
+  background: linear-gradient(165deg, #e9f1ff 0%, #f1ecff 46%, #ffeef7 100%);
+}
+
+.mine-page.theme-dark .hero {
+  background: linear-gradient(165deg, #151a26 0%, #1d1b2f 52%, #261a29 100%);
+}
+
+.mine-page .theme-btn {
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: 0 2rpx 10rpx rgba(20, 20, 20, 0.06);
+}
+
+.mine-page .theme-text {
+  color: #334155;
+}
+
+.mine-page.theme-dark .theme-btn {
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: none;
+}
+
+.mine-page.theme-dark .theme-text {
+  color: #dbe3f5;
+}
+
+.hero-bg-btn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 8rpx 16rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: 0 2rpx 10rpx rgba(20, 20, 20, 0.06);
+  font-size: 20rpx;
+  color: #334155;
+}
+
+.hero-bg-btn-hover {
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.hero-bg-text {
+  font-size: 20rpx;
+  line-height: 1.2;
+}
+
+.mine-page.theme-dark .hero-bg-btn {
+  background: rgba(255, 255, 255, 0.12);
+  color: #dbe3f5;
+  box-shadow: none;
+}
+
+.mine-page .hero-edit-link {
+  position: absolute;
+  right: 0;
+  top: 76rpx;
+  z-index: 3;
+  margin-left: 0;
+}
+
+.mine-page .hero.has-bg .nickname-text {
+  color: #ffffff;
+  text-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.35);
+}
+
+.mine-page .hero.has-bg .nickname-text.is-empty {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.mine-page .hero.has-bg .hero-sub,
+.mine-page .hero.has-bg .hero-sub .hero-meta {
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow: 0 2rpx 10rpx rgba(0, 0, 0, 0.3);
+}
+
+.mine-page .hero.has-bg .hero-edit-link {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.mine-page .hero.has-bg .hero-badge {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.42);
+}
+
+.mine-page .hero.has-bg .hero-verify {
+  background: rgba(255, 255, 255, 0.24);
+  border: 1rpx solid rgba(255, 255, 255, 0.42);
+}
+
+.mine-page .hero.has-bg .hero-chip,
+.mine-page .hero.has-bg .hero-chip-group,
+.mine-page .hero.has-bg .hero-chip-priv {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.mine-page .hero.has-bg .hero-chip-text {
+  color: #ffffff;
+}
+
+.mine-page .hero.has-bg .theme-btn,
+.mine-page .hero.has-bg .hero-bg-btn {
+  background: rgba(255, 255, 255, 0.22);
+  box-shadow: none;
+}
+
+.mine-page .hero.has-bg .theme-text,
+.mine-page .hero.has-bg .hero-bg-text {
+  color: #ffffff;
+}
