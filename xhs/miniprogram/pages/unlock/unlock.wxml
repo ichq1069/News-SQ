@@ -26,8 +26,7 @@
       <view class="rule-text">{{item}}</view>
     </view>
     <view wx:if="{{loading}}" class="rules-loading">
-      <view class="loading-spinner"></view>
-      <view>正在准备解锁渠道</view>
+      <ui-loading text="正在准备解锁渠道" />
     </view>
     <block wx:elif="{{!noticeText}}">
       <view wx:if="{{bonus > 0}}" class="quota-tip">

@@ -1,9 +1,9 @@
-import { Button, Card, ColorPicker, InputNumber, Select, Space, Switch, Typography, message } from "antd";
+import { Button, Card, ColorPicker, InputNumber, Select, Space, Switch, Typography, Upload, message } from "antd";
 import { ReloadOutlined, SaveOutlined } from "@ant-design/icons";
 import { useEffect, useState } from "react";
 
 import { PageHeader } from "../../components/layout/app-shell";
-import { fetchWechatAccounts, fetchWechatMiniUi, saveWechatMiniUi } from "../../lib/api";
+import { fetchWechatAccounts, fetchWechatMiniUi, saveWechatMiniUi, uploadWechatMiniAsset } from "../../lib/api";
 import type { WechatAccount, WechatMiniUiConfig, WechatMiniUiTokens } from "../../types";
 
 const { Text } = Typography;
@@ -17,7 +17,16 @@ const DEFAULT_TOKENS: WechatMiniUiTokens = {
   line: "#ececec",
   radius: 24,
   page_x: 32,
+  loading_style: "cube",
+  loading_image: "",
 };
+
+const LOADING_STYLE_OPTIONS = [
+  { value: "cube", label: "立方体动画" },
+  { value: "spinner", label: "转圈" },
+  { value: "skeleton", label: "骨架条" },
+  { value: "image", label: "自定义图片" },
+];
 
 const COLOR_FIELDS: { key: keyof WechatMiniUiTokens; label: string; hint: string }[] = [
   { key: "primary", label: "品牌主色", hint: "按钮、选中态、强调文字" },
@@ -58,6 +67,17 @@ export function WechatMiniUiPage() {
 
   const updateToken = <K extends keyof WechatMiniUiTokens>(key: K, value: WechatMiniUiTokens[K]) => {
     setTokens((current) => ({ ...current, [key]: value }));
+  };
+
+  const handleLoadingImage = async (file: File) => {
+    if (!accountId) return
+    try {
+      const result = await uploadWechatMiniAsset(accountId, file);
+      updateToken("loading_image", result.url);
+      message.success("加载图已上传，保存后生效");
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "上传失败");
+    }
   };
 
   const save = async () => {
@@ -121,6 +141,37 @@ export function WechatMiniUiPage() {
               <div style={{ width: 96 }}><Text>页面边距</Text></div>
               <InputNumber min={12} max={48} value={tokens.page_x} onChange={(value) => updateToken("page_x", Number(value || 0))} addonAfter="rpx" />
               <Text type="secondary" style={{ fontSize: 12 }}>左右留白</Text>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div style={{ width: 96 }}><Text>加载样式</Text></div>
+              <Select
+                style={{ width: 180 }}
+                value={tokens.loading_style}
+                options={LOADING_STYLE_OPTIONS}
+                onChange={(value) => updateToken("loading_style", value as WechatMiniUiTokens["loading_style"])}
+              />
+              <Text type="secondary" style={{ fontSize: 12 }}>小程序全局加载状态</Text>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div style={{ width: 96 }}><Text>加载图</Text></div>
+              <Upload
+                accept="image/*"
+                showUploadList={false}
+                beforeUpload={(file) => {
+                  void handleLoadingImage(file);
+                  return false;
+                }}
+              >
+                <Button size="small" disabled={!accountId}>上传图片</Button>
+              </Upload>
+              {tokens.loading_image ? (
+                <Space size={8}>
+                  <img src={tokens.loading_image} alt="加载图" style={{ width: 32, height: 32, objectFit: "contain", borderRadius: 6, background: "#f5f5f5" }} />
+                  <Button size="small" type="link" onClick={() => updateToken("loading_image", "")}>清除</Button>
+                </Space>
+              ) : (
+                <Text type="secondary" style={{ fontSize: 12 }}>选「自定义图片」时生效</Text>
+              )}
             </div>
           </Space>
         </Card>

@@ -9,8 +9,7 @@
   <view class="section-title">积分兑换</view>
 
   <view wx:if="{{loading}}" class="loading-spinner">
-    <view class="spinner"></view>
-    <text>加载中</text>
+    <ui-loading />
   </view>
 
   <view wx:elif="{{error}}" class="state-block" bindtap="retry">

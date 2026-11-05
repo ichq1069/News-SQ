@@ -1462,6 +1462,8 @@ export type WechatMiniUiTokens = {
   line: string;
   radius: number;
   page_x: number;
+  loading_style: "cube" | "spinner" | "skeleton" | "image";
+  loading_image: string;
 };
 
 export type WechatMiniUiConfig = {

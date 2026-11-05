@@ -5,7 +5,7 @@
     <view class="up-sub">{{albumName || '相册'}} · 按出现日期查看，提前清理</view>
   </view>
 
-  <view wx:if="{{loading}}" class="up-hint">加载中</view>
+  <view wx:if="{{loading}}" class="up-hint"><ui-loading /></view>
   <view wx:elif="{{error}}" class="up-hint up-hint-error">{{error}}</view>
   <block wx:else>
     <view wx:if="{{!days.length}}" class="up-empty">

@@ -1,0 +1,19 @@
+<view class="ui-loading ui-loading-{{style}}">
+  <block wx:if="{{style == 'image' && image}}">
+    <image class="ui-loading-image" src="{{image}}" mode="aspectFit" />
+  </block>
+  <block wx:elif="{{style == 'spinner'}}">
+    <view class="ui-loading-spinner"></view>
+  </block>
+  <block wx:elif="{{style == 'skeleton'}}">
+    <view class="ui-loading-skeleton">
+      <view class="ui-loading-sk w90"></view>
+      <view class="ui-loading-sk w70"></view>
+      <view class="ui-loading-sk w80"></view>
+    </view>
+  </block>
+  <block wx:else>
+    <ui-cube-loader />
+  </block>
+  <view wx:if="{{showText && text}}" class="ui-loading-text">{{text}}</view>
+</view>

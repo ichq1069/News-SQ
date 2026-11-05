@@ -597,8 +597,10 @@ def list_albums(db: Session, session: dict[str, Any]) -> list[dict[str, Any]]:
         ).all()
     }
     has_channel = bool(primary_ad_unit(db))
-    return [
-        {
+    rows: list[dict[str, Any]] = []
+    seen: dict[str, int] = {}
+    for binding in bindings:
+        item = {
             "id": binding.id,
             "account_id": binding.account_id,
             "account_name": accounts[binding.account_id].name if binding.account_id in accounts else "",
@@ -618,8 +620,14 @@ def list_albums(db: Session, session: dict[str, Any]) -> list[dict[str, Any]]:
                 else ("观看广告解锁" if has_channel else "暂未配置解锁渠道")
             ),
         }
-        for binding in bindings
-    ]
+        key = binding.album_id or f"binding:{binding.id}"
+        existing = seen.get(key)
+        if existing is None:
+            seen[key] = len(rows)
+            rows.append(item)
+        elif item["unlocked"] and not rows[existing]["unlocked"]:
+            rows[existing] = item
+    return rows
 
 
 def _binding(db: Session, binding_id: int) -> WechatAlbumBinding:

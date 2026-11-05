@@ -11,7 +11,7 @@
       <button class="link-action" bindtap="loadMine">刷新</button>
     </view>
 
-    <view wx:if="{{loading}}" class="panel-note">加载中</view>
+    <view wx:if="{{loading}}" class="panel-note"><ui-loading /></view>
     <view wx:elif="{{error}}" class="panel-note">{{error}}</view>
     <view wx:elif="{{!items.length}}" class="panel-note">暂无上传记录，去上传页选择图片。</view>
     <view wx:else class="upload-list">

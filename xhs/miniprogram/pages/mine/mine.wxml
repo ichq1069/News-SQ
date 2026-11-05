@@ -2,8 +2,7 @@
 <import src="../../templates/diy-blocks.wxml" />
 <view class="mine-page {{themeClass}} {{officialUnsubscribed ? 'has-rebind' : ''}}">
   <view wx:if="{{loading}}" class="loading-block">
-    <ui-cube-loader />
-    <view class="loading-caption">加载中</view>
+    <ui-loading />
   </view>
 
   <view wx:elif="{{error}}" class="state-block">

@@ -18,7 +18,7 @@
       <text wx:if="{{keyword}}" class="search-clear" bindtap="clearKeyword">×</text>
     </view>
 
-    <view wx:if="{{loading}}" class="hint">加载中</view>
+    <view wx:if="{{loading}}" class="hint"><ui-loading /></view>
     <view wx:elif="{{error}}" class="hint error">{{error}}</view>
     <view wx:elif="{{!items.length}}" class="hint">暂无相册绑定</view>
     <view wx:else class="binding-list">

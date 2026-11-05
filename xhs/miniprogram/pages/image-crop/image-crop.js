@@ -31,7 +31,15 @@ Page({
     this.type = options && options.type === 'avatar' ? 'avatar' : 'background'
     this.path = decodeURIComponent((options && options.path) || '')
     const sys = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
-    const statusBar = sys.statusBarHeight || 20
+    let menu = null
+    try {
+      menu = wx.getMenuButtonBoundingClientRect ? wx.getMenuButtonBoundingClientRect() : null
+    } catch (error) {
+      menu = null
+    }
+    const statusBar = menu && menu.top ? menu.top : (sys.statusBarHeight || 20) + 8
+    const barHeight = menu && menu.height ? menu.height : 44
+    const rightInset = menu && menu.left ? Math.max(24, sys.windowWidth - menu.left + 10) : 24
     const ratio = RATIOS[this.type]
     const maxW = Math.min(sys.windowWidth - 48, (690 * sys.windowWidth) / 750)
     let frameW = Math.max(220, maxW)
@@ -47,6 +55,8 @@ Page({
       title: this.type === 'avatar' ? '调整头像' : '调整背景',
       tip: this.type === 'avatar' ? '头像将按正方形居中显示' : '背景将铺满个人页顶部',
       statusBar,
+      barHeight,
+      rightInset,
       safeBottom: sys.safeArea ? Math.max(0, sys.screenHeight - sys.safeArea.bottom) : 0,
       frameW,
       frameH

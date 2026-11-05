@@ -1,5 +1,5 @@
 <view class="crop-page">
-  <view class="crop-top" style="padding-top:{{statusBar}}px">
+  <view class="crop-top" style="padding-top:{{statusBar}}px;height:{{barHeight}}px;padding-right:{{rightInset}}px">
     <view class="crop-action" bindtap="cancel">取消</view>
     <view class="crop-title">{{title}}</view>
     <view class="crop-action crop-done {{busy ? 'is-busy' : ''}}" bindtap="confirm">{{busy ? '处理中' : '完成'}}</view>

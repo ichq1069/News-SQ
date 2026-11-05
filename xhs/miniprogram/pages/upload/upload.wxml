@@ -1,6 +1,6 @@
 <page-meta page-style="{{uiStyle}}" />
 <view class="upload-page {{themeClass}}">
-  <view wx:if="{{loading}}" class="loading-block"><view class="loading-spinner"></view><view>加载中</view></view>
+  <view wx:if="{{loading}}" class="loading-block"><ui-loading /></view>
 
   <view wx:elif="{{error}}" class="state-block">
     <view class="eyebrow">Upload</view>

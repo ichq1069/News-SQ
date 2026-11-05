@@ -8,6 +8,7 @@
 }
 
 .crop-top {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -34,9 +35,16 @@
 }
 
 .crop-title {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  text-align: center;
   font-size: 32rpx;
   font-weight: 600;
   color: #ffffff;
+  pointer-events: none;
 }
 
 .crop-stage {

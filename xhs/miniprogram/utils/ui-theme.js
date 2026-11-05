@@ -127,4 +127,12 @@ function ensure(force) {
   return inflight
 }
 
-module.exports = { ensure, currentStyle, applyChrome, styleFrom }
+function currentLoading() {
+  const tokens = (state.enabled && state.tokens) || {}
+  return {
+    style: tokens.loading_style || 'cube',
+    image: tokens.loading_image || ''
+  }
+}
+
+module.exports = { ensure, currentStyle, applyChrome, styleFrom, currentLoading }

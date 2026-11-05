@@ -15,10 +15,7 @@
   </view>
 
   <view wx:if="{{loading}}" class="state-box">
-    <view class="skeleton skeleton-card"></view>
-    <view class="skeleton skeleton-row"></view>
-    <view class="skeleton skeleton-row"></view>
-    <view class="skeleton skeleton-row"></view>
+    <ui-loading />
   </view>
 
   <view wx:elif="{{error}}" class="state-box">

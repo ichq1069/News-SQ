@@ -16,8 +16,7 @@
   </view>
 
   <view wx:if="{{loading}}" class="loading-block">
-    <view class="loading-spinner"></view>
-    <view>加载中</view>
+    <ui-loading />
   </view>
 
   <view wx:elif="{{error}}" class="state-block">
