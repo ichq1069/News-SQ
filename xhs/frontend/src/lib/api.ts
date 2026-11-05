@@ -2044,6 +2044,7 @@ export async function createWechatAccount(payload: {
   account_type: string;
   original_id?: string;
   mini_private_key_path?: string;
+  follow_qr_url?: string;
 }): Promise<{ id: number }> {
   const response = await http.post<{ id: number }>("/wechat/accounts", payload);
   return response.data;
@@ -2057,10 +2058,21 @@ export async function updateWechatAccount(
     account_type?: string;
     original_id?: string;
     mini_private_key_path?: string;
+    follow_qr_url?: string;
     enabled?: boolean;
   }
 ): Promise<{ id: number }> {
   const response = await http.put<{ id: number }>(`/wechat/accounts/${accountId}`, payload);
+  return response.data;
+}
+
+export async function uploadWechatFollowQr(accountId: number, file: File): Promise<{ url: string; file_name: string; size: number; width: number; height: number }> {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await http.post<{ url: string; file_name: string; size: number; width: number; height: number }>(
+    `/wechat/accounts/${accountId}/follow-qr`,
+    form
+  );
   return response.data;
 }
 

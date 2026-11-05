@@ -350,9 +350,21 @@ def official_bind_info(db: Session, session: dict[str, Any]) -> dict[str, Any]:
         if account is None or int(account.id) in subscribed_ids or int(account.id) in account_ids:
             continue
         url = _official_bind_qr(db, account)
+        static = False
+        if not url:
+            url = (account.follow_qr_url or "").strip()
+            static = bool(url)
         if not url:
             continue
         direct = account_type == "service"
+        if static and not direct:
+            tip = "长按识别关注后发送「绑定」获取绑定码"
+        elif direct and accounts:
+            tip = "长按识别关注后自动恢复关联"
+        elif direct:
+            tip = "长按识别关注后自动关联"
+        else:
+            tip = "长按识别关注，按公众号提示回复绑定码完成关联"
         qrs.append(
             {
                 "id": account.id,
@@ -360,15 +372,8 @@ def official_bind_info(db: Session, session: dict[str, Any]) -> dict[str, Any]:
                 "type": account_type,
                 "qr_url": url,
                 "direct": direct,
-                "tip": (
-                    "长按识别关注后自动恢复关联"
-                    if direct and accounts
-                    else (
-                        "长按识别关注后自动关联"
-                        if direct
-                        else "长按识别关注，按公众号提示回复绑定码完成关联"
-                    )
-                ),
+                "static": static,
+                "tip": tip,
             }
         )
     primary = qrs[0] if qrs else None

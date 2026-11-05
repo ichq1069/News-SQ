@@ -1,5 +1,5 @@
-import { Alert, Button, Card, Descriptions, Form, Image, Input, InputNumber, Modal, Select, Space, Spin, Switch, Table, Tag, Typography, message } from "antd";
-import { CloudUploadOutlined, CodeOutlined, CopyOutlined, EditOutlined, PlusOutlined, QrcodeOutlined, ReloadOutlined, SettingOutlined } from "@ant-design/icons";
+import { Alert, Button, Card, Descriptions, Form, Image, Input, InputNumber, Modal, Select, Space, Spin, Switch, Table, Tag, Typography, Upload, message } from "antd";
+import { CloudUploadOutlined, CodeOutlined, CopyOutlined, EditOutlined, PlusOutlined, QrcodeOutlined, ReloadOutlined, SettingOutlined, UploadOutlined } from "@ant-design/icons";
 import { useEffect, useState } from "react";
 
 import {
@@ -13,6 +13,7 @@ import {
   testWechatAccount,
   saveWechatCallbackConfig,
   updateWechatAccount,
+  uploadWechatFollowQr,
   uploadWechatMiniProgram,
 } from "../../lib/api";
 import { formatDateTime } from "../../lib/datetime";
@@ -32,6 +33,7 @@ type AccountForm = {
   account_type: string;
   original_id?: string;
   mini_private_key_path?: string;
+  follow_qr_url?: string;
   enabled?: boolean;
 };
 
@@ -86,6 +88,7 @@ export function WechatAccountsPage() {
       account_type: record.account_type,
       original_id: record.original_id,
       mini_private_key_path: record.mini_private_key_path,
+      follow_qr_url: record.follow_qr_url,
       enabled: record.enabled,
     });
     setOpen(true);
@@ -102,6 +105,7 @@ export function WechatAccountsPage() {
           account_type: values.account_type,
           original_id: values.original_id,
           mini_private_key_path: values.mini_private_key_path,
+          follow_qr_url: values.follow_qr_url,
           enabled: values.enabled,
         });
         message.success("账号已更新");
@@ -113,6 +117,7 @@ export function WechatAccountsPage() {
           account_type: values.account_type || "service",
           original_id: values.original_id,
           mini_private_key_path: values.mini_private_key_path,
+          follow_qr_url: values.follow_qr_url,
         });
         message.success("账号已添加");
       }
@@ -123,6 +128,16 @@ export function WechatAccountsPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleQrUpload = async (file: File) => {
+    if (!editing) {
+      message.warning("请先保存账号后再上传二维码");
+      return;
+    }
+    const result = await uploadWechatFollowQr(editing.id, file);
+    form.setFieldValue("follow_qr_url", result.url);
+    message.success("二维码已上传");
   };
 
   const handleTest = async (id: number) => {
@@ -379,7 +394,34 @@ export function WechatAccountsPage() {
                   <Input placeholder="/opt/xhs/secrets/miniprogram/private.key" />
                 </Form.Item>
               ) : (
-                <Form.Item name="original_id" label="原始 ID"><Input placeholder="可选" /></Form.Item>
+                <>
+                  <Form.Item name="original_id" label="原始 ID"><Input placeholder="可选" /></Form.Item>
+                  <Form.Item
+                    label="关注二维码"
+                    extra="未认证订阅号无法生成带参二维码时，小程序会展示这张静态码引导关注；可直接粘贴图片地址或上传图片"
+                  >
+                    <Space direction="vertical" style={{ width: "100%" }}>
+                      <Form.Item name="follow_qr_url" noStyle>
+                        <Input placeholder="https://..." />
+                      </Form.Item>
+                      <Space>
+                        <Upload
+                          accept="image/*"
+                          showUploadList={false}
+                          customRequest={(options) => { void handleQrUpload(options.file as File); }}
+                        >
+                          <Button icon={<UploadOutlined />} disabled={!editing}>上传图片</Button>
+                        </Upload>
+                        <Form.Item noStyle shouldUpdate={(prev, cur) => prev.follow_qr_url !== cur.follow_qr_url}>
+                          {({ getFieldValue }) => {
+                            const url = getFieldValue("follow_qr_url");
+                            return url ? <Image src={url} width={88} height={88} style={{ objectFit: "contain" }} /> : null;
+                          }}
+                        </Form.Item>
+                      </Space>
+                    </Space>
+                  </Form.Item>
+                </>
               )
             }
           </Form.Item>

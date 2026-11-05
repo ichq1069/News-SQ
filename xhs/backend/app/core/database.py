@@ -111,6 +111,9 @@ def _ensure_optional_columns(bind) -> None:
         if "mini_private_key_path" not in columns:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_accounts ADD COLUMN mini_private_key_path VARCHAR(255) NOT NULL DEFAULT ''"))
+        if "follow_qr_url" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_accounts ADD COLUMN follow_qr_url TEXT NULL"))
 
     if "wechat_subscribe_templates" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_subscribe_templates")}

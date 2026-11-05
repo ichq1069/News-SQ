@@ -76,6 +76,7 @@ class AccountPayload(BaseModel):
     account_type: str = "service"
     original_id: str = ""
     mini_private_key_path: str = Field(default="", max_length=255)
+    follow_qr_url: str = Field(default="", max_length=1024)
 
 
 class AccountUpdatePayload(BaseModel):
@@ -84,6 +85,7 @@ class AccountUpdatePayload(BaseModel):
     account_type: Optional[str] = None
     original_id: Optional[str] = None
     mini_private_key_path: Optional[str] = None
+    follow_qr_url: Optional[str] = Field(default=None, max_length=1024)
     enabled: Optional[bool] = None
 
 
@@ -301,6 +303,7 @@ def list_accounts(
                 "account_type": row.account_type,
                 "original_id": row.original_id,
                 "mini_private_key_path": row.mini_private_key_path,
+                "follow_qr_url": row.follow_qr_url or "",
                 "enabled": row.enabled,
                 "last_error": row.last_error,
                 "last_checked_at": row.last_checked_at.isoformat() if row.last_checked_at else None,
@@ -327,6 +330,7 @@ def create_account(payload: AccountPayload, current_user: User = Depends(get_cur
         account_type=payload.account_type,
         original_id=payload.original_id,
         mini_private_key_path=payload.mini_private_key_path,
+        follow_qr_url=payload.follow_qr_url,
     )
     db.add(account)
     db.commit()
@@ -351,10 +355,35 @@ def update_account(account_id: int, payload: AccountUpdatePayload, current_user:
         account.original_id = payload.original_id
     if payload.mini_private_key_path is not None:
         account.mini_private_key_path = payload.mini_private_key_path
+    if payload.follow_qr_url is not None:
+        account.follow_qr_url = payload.follow_qr_url
     if payload.enabled is not None:
         account.enabled = payload.enabled
     db.commit()
     return {"id": account.id}
+
+
+@router.post("/accounts/{account_id}/follow-qr")
+async def upload_follow_qr(
+    account_id: int,
+    request: Request,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _account(db, current_user, account_id)
+    content = await file.read(mini_assets.MAX_ASSET_BYTES + 1)
+    try:
+        result = mini_assets.save_image(account_id, content)
+    except mini_assets.AssetError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    base = link_service.public_base(request)
+    path = f"/api/wechat/mini/assets/{account_id}/{result['file_name']}"
+    return {
+        **result,
+        "path": path,
+        "url": f"{base}{path}" if base else path,
+    }
 
 
 @router.delete("/accounts/{account_id}")

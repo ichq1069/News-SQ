@@ -1395,6 +1395,7 @@ export type WechatAccount = {
   account_type: string;
   original_id: string;
   mini_private_key_path?: string;
+  follow_qr_url?: string;
   enabled: boolean;
   last_error: string;
   last_checked_at?: string | null;
