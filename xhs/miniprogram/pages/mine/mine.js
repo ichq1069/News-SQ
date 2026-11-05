@@ -336,7 +336,7 @@ Page({
       nickname,
       avatarUrl,
       avatarText: nickname ? nickname.slice(0, 1) : '微',
-      officialUnsubscribed: unsubscribed.length > 0 && subscribed.length === 0,
+      officialUnsubscribed: unsubscribed.length > 0,
       officialFollowName: (followNameSource && followNameSource.name) || '',
       profileUid: profile.uid || this.data.profileUid,
       birthDays: Number(profile.birth_days || 0),

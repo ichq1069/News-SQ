@@ -20,6 +20,7 @@ Page({
     bindServiceName: '',
     bindHint: '',
     bindUnsubscribed: false,
+    bindHasUnsubscribed: false,
     customFields: [],
     profileLoading: false,
     profileSaving: false,
@@ -131,8 +132,10 @@ Page({
         const accounts = data.accounts || []
         const bound = Boolean(data.bound)
         const follows = data.follows || []
-        const hasSubscribed = follows.some((item) => item && item.subscribed)
-        const unsubscribed = !bound && !hasSubscribed && follows.some((item) => item && item.subscribed === false)
+        const unsubscribedNames = follows
+          .filter((item) => item && item.subscribed === false && item.name)
+          .map((item) => item.name)
+        const hasUnsubscribed = unsubscribedNames.length > 0
         const rawQrs = data.qrs || []
         const qrs = rawQrs.length
           ? rawQrs
@@ -141,22 +144,26 @@ Page({
           typeLabel: item.type === 'subscription' ? '订阅号' : '服务号'
         }))
         const hasSubscription = qrsView.some((item) => item.type === 'subscription')
-        let fallback = '未自动关联时，在订阅号发送「绑定」获取 6 位绑定码，再到服务号发送该码即可完成绑定。'
-        if (hasSubscription) {
-          fallback = '订阅号会回复 6 位绑定码，直接回复该码即可完成关联；未收到可在订阅号发送「绑定」。'
+        let fallback = ''
+        if (!bound) {
+          fallback = hasSubscription
+            ? '订阅号会回复 6 位绑定码，直接回复该码即可完成关联；未收到可在订阅号发送「绑定」。'
+            : '未自动关联时，在订阅号发送「绑定」获取 6 位绑定码，再到服务号发送该码即可完成绑定。'
         }
         let hint = '扫码关注后自动关联，无需来回切换'
-        if (bound) hint = '已关联，无需来回切换'
-        else if (unsubscribed) hint = '公众号已取消关注，重新关注后自动恢复关联'
+        if (bound && hasUnsubscribed) hint = unsubscribedNames[0] + ' 已取关，重新关注可恢复关联'
+        else if (bound) hint = '已关联，无需来回切换'
+        else if (hasUnsubscribed) hint = '公众号已取消关注，重新关注后自动恢复关联'
         this.setData({
           bindLoading: false,
           officialBound: bound,
-          bindUnsubscribed: unsubscribed,
+          bindUnsubscribed: hasUnsubscribed,
+          bindHasUnsubscribed: hasUnsubscribed,
           officialAccounts: accounts,
           officialAccountsLabel: accounts.map((item) => item.name).join(' · ') || (bound ? '已关联公众号' : ''),
           bindQr: qrsView.length ? qrsView[0].qr_url : '',
           bindQrs: qrsView,
-          bindFallback: bound ? '' : fallback,
+          bindFallback: fallback,
           bindServiceName: (qrsView[0] && qrsView[0].name) || (data.service && data.service.name) || '公众号',
           bindHint: hint
         })

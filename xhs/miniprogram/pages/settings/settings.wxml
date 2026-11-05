@@ -90,7 +90,7 @@
 
   <ui-sheet
     visible="{{bindOpen}}"
-    title="{{officialBound ? '公众号已关联' : (bindUnsubscribed ? '重新关注公众号' : '关联公众号')}}"
+    title="{{officialBound ? (bindHasUnsubscribed ? '公众号已部分取关' : '公众号已关联') : (bindUnsubscribed ? '重新关注公众号' : '关联公众号')}}"
     desc="{{bindHint}}"
     align="center"
     bind:close="closeOfficialBind"
@@ -101,21 +101,20 @@
       </view>
       <view class="bind-bound-label">{{officialAccountsLabel}}</view>
     </block>
-    <block wx:else>
-      <block wx:if="{{bindQrs.length}}">
-        <view class="bind-qr-cards">
-          <view wx:for="{{bindQrs}}" wx:key="id" class="bind-qr-card">
-            <image class="bind-qr" src="{{item.qr_url}}" mode="aspectFit" show-menu-by-longpress />
-            <view class="bind-qr-name">{{item.name}} · {{item.typeLabel}}</view>
-            <view class="bind-sheet-tip">{{item.tip}}</view>
-          </view>
+    <block wx:if="{{bindQrs.length}}">
+      <view wx:if="{{officialBound}}" class="bind-qr-heading">待重新关注</view>
+      <view class="bind-qr-cards">
+        <view wx:for="{{bindQrs}}" wx:key="id" class="bind-qr-card">
+          <image class="bind-qr" src="{{item.qr_url}}" mode="aspectFit" show-menu-by-longpress />
+          <view class="bind-qr-name">{{item.name}} · {{item.typeLabel}}</view>
+          <view class="bind-sheet-tip">{{item.tip}}</view>
         </view>
-      </block>
-      <view wx:else class="bind-qr-wrap">
-        <view class="bind-qr-empty">{{bindLoading ? '加载中' : '暂无可用的公众号二维码'}}</view>
       </view>
-      <view wx:if="{{bindFallback}}" class="bind-sheet-fallback">{{bindFallback}}</view>
     </block>
+    <view wx:if="{{!officialBound && !bindQrs.length}}" class="bind-qr-wrap">
+      <view class="bind-qr-empty">{{bindLoading ? '加载中' : '暂无可用的公众号二维码'}}</view>
+    </view>
+    <view wx:if="{{bindFallback}}" class="bind-sheet-fallback">{{bindFallback}}</view>
     <button slot="footer" class="bind-refresh" loading="{{bindLoading}}" bindtap="refreshOfficialBind">刷新关联状态</button>
   </ui-sheet>
 </view>

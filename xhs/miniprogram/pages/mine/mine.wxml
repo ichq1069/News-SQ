@@ -58,7 +58,7 @@
     <view wx:if="{{officialUnsubscribed}}" class="rebind-card">
       <view class="rebind-icon"><text class="cuIcon-attentionfill"></text></view>
       <view class="rebind-main">
-        <view class="rebind-title">公众号已取消关注</view>
+        <view class="rebind-title">{{officialFollowName ? officialFollowName + ' 已取消关注' : '公众号已取消关注'}}</view>
         <view class="rebind-desc">重新关注{{officialFollowName ? '「' + officialFollowName + '」' : '公众号'}}可恢复关联，继续接收更新提醒</view>
       </view>
       <view class="rebind-btn" hover-class="rebind-btn-hover" hover-stay-time="60" bindtap="openOfficialRebind">去关注</view>

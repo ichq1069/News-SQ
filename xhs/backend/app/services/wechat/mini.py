@@ -338,31 +338,39 @@ def official_bind_info(db: Session, session: dict[str, Any]) -> dict[str, Any]:
         .order_by(WechatAccount.id)
     )
     qrs: list[dict[str, Any]] = []
-    if not accounts:
-        for account, account_type in ((service, "service"), (subscription, "subscription")):
-            if account is None:
-                continue
-            url = _official_bind_qr(db, account)
-            if not url:
-                continue
-            direct = account_type == "service"
-            qrs.append(
-                {
-                    "id": account.id,
-                    "name": account.name,
-                    "type": account_type,
-                    "qr_url": url,
-                    "direct": direct,
-                    "tip": (
-                        "长按识别关注后自动关联"
-                        if direct
-                        else "长按识别关注，按公众号提示回复绑定码完成关联"
-                    ),
-                }
-            )
     from backend.app.services.wechat import mini_growth
 
     follows = mini_growth.official_follows(db, user) if user is not None else []
+    subscribed_ids = {
+        int(item.get("id") or 0)
+        for item in follows
+        if item.get("subscribed")
+    }
+    for account, account_type in ((service, "service"), (subscription, "subscription")):
+        if account is None or int(account.id) in subscribed_ids or int(account.id) in account_ids:
+            continue
+        url = _official_bind_qr(db, account)
+        if not url:
+            continue
+        direct = account_type == "service"
+        qrs.append(
+            {
+                "id": account.id,
+                "name": account.name,
+                "type": account_type,
+                "qr_url": url,
+                "direct": direct,
+                "tip": (
+                    "长按识别关注后自动恢复关联"
+                    if direct and accounts
+                    else (
+                        "长按识别关注后自动关联"
+                        if direct
+                        else "长按识别关注，按公众号提示回复绑定码完成关联"
+                    )
+                ),
+            }
+        )
     primary = qrs[0] if qrs else None
     return {
         "bound": bool(accounts),

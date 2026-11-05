@@ -216,6 +216,13 @@
   text-align: center;
 }
 
+.bind-qr-heading {
+  margin-top: 18rpx;
+  font-size: 22rpx;
+  font-weight: 600;
+  color: var(--muted, #7c89a3);
+}
+
 .bind-qr-cards {
   width: 100%;
   margin-top: 12rpx;
