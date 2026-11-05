@@ -30,6 +30,13 @@ MIME_BY_KIND = {
     "bmp": "image/bmp",
 }
 
+GENERIC_BINARY_TYPES = {
+    "application/octet-stream",
+    "binary/octet-stream",
+    "application/binary",
+    "application/x-binary",
+}
+
 
 def detect_image_kind(content: bytes) -> str:
     kind = imghdr.what(None, h=content[:32])
@@ -262,7 +269,11 @@ def _download_remote_image(url: str) -> tuple[bytes, str]:
             if response.status_code != 200:
                 raise WechatError(-1, f"下载图片失败: HTTP {response.status_code}")
             content_type = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
-            if content_type and not content_type.startswith("image/"):
+            if (
+                content_type
+                and not content_type.startswith("image/")
+                and content_type not in GENERIC_BINARY_TYPES
+            ):
                 raise WechatError(-1, f"远程文件不是图片: {content_type}")
             body = bytearray()
             for chunk in response.iter_bytes():
