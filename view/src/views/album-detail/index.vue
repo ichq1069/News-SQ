@@ -851,6 +851,46 @@ const requesting = ref(false)
 const cutoffLabel = ref('')
 const sessionError = ref('')
 const tokenKey = () => `album_access_${albumId.value}`
+
+// 相册停留上报：从进入详情开始计时，切后台或离开时上报增量
+const stayStartedAt = ref(0)
+const sendStay = (seconds) => {
+  if (seconds < 5) return
+  let token = ''
+  try { token = sessionStorage.getItem(tokenKey()) || '' } catch { /* 忽略隐私模式异常 */ }
+  if (!token) return
+  const url = `/api/public/albums/${albumId.value}/stay`
+  const payload = JSON.stringify({ token, seconds })
+  if (navigator.sendBeacon) {
+    try {
+      if (navigator.sendBeacon(url, new Blob([payload], { type: 'application/json' }))) return
+    } catch { /* 回退到普通请求 */ }
+  }
+  axios.post(url, payload, { headers: { 'Content-Type': 'application/json' } }).catch(() => {})
+}
+const flushStay = () => {
+  if (!stayStartedAt.value) return
+  const seconds = Math.round((Date.now() - stayStartedAt.value) / 1000)
+  stayStartedAt.value = Date.now()
+  sendStay(seconds)
+}
+const handleStayVisibility = () => {
+  if (document.hidden) flushStay()
+  else if (stayStartedAt.value) stayStartedAt.value = Date.now()
+}
+const startStayTracking = () => {
+  if (stayStartedAt.value) return
+  try { if (!sessionStorage.getItem(tokenKey())) return } catch { return }
+  stayStartedAt.value = Date.now()
+  document.addEventListener('visibilitychange', handleStayVisibility)
+  window.addEventListener('pagehide', flushStay)
+}
+const stopStayTracking = () => {
+  flushStay()
+  stayStartedAt.value = 0
+  document.removeEventListener('visibilitychange', handleStayVisibility)
+  window.removeEventListener('pagehide', flushStay)
+}
 const albumAccessHeaders = () => {
   try { localStorage.removeItem(tokenKey()) } catch { /* 清理旧版长期凭证 */ }
   const token = sessionStorage.getItem(tokenKey())
@@ -1370,6 +1410,7 @@ onMounted(async () => {
       return
     }
   }
+  startStayTracking()
   if (userId.value) fetchUserInfo(userId.value)
   if (view.value === 'notes') loadNotesNext(true)
   else loadMediaNext(true)
@@ -1377,6 +1418,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  stopStayTracking()
   heroObserver?.disconnect()
   loadObserver?.disconnect()
   clearHeroTimer()

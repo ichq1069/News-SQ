@@ -23,6 +23,8 @@ from backend.app.models import (
     WechatAlbumBrowserTicket,
     WechatAlbumLink,
     WechatAlbumLinkEvent,
+    WechatMiniAlbumStay,
+    WechatMiniUnlock,
     WechatMiniUser,
     WechatQrcode,
 )
@@ -900,6 +902,84 @@ def oauth_callback(
     return response
 
 
+def _record_web_stay(
+    db: Session,
+    link: WechatAlbumLink,
+    viewer_hash: str,
+    detail: dict[str, Any],
+) -> None:
+    """把网页相册停留事件归到具体小程序用户，按天累加。"""
+    try:
+        seconds = int(detail.get("seconds") or 0)
+    except (TypeError, ValueError):
+        return
+    if seconds < 5:
+        return
+    seconds = min(seconds, 3600)
+    user = None
+    subject = (viewer_hash or "").strip()
+    for value in (subject,):
+        if not value:
+            continue
+        user = db.scalar(
+            select(WechatMiniUser).where(
+                or_(
+                    WechatMiniUser.unionid_hash == value,
+                    WechatMiniUser.mini_openid_hash == value,
+                )
+            ).limit(1)
+        )
+        if user is not None:
+            break
+    if user is None:
+        unlock = db.scalar(
+            select(WechatMiniUnlock)
+            .where(WechatMiniUnlock.link_id == link.id)
+            .order_by(WechatMiniUnlock.id.desc())
+            .limit(1)
+        )
+        if unlock is not None and unlock.subject_hash:
+            user = db.scalar(
+                select(WechatMiniUser).where(
+                    or_(
+                        WechatMiniUser.unionid_hash == unlock.subject_hash,
+                        WechatMiniUser.mini_openid_hash == unlock.subject_hash,
+                    )
+                ).limit(1)
+            )
+    if user is None and link.openid_hash:
+        uid = audience_service.uids_for_official_openids(
+            db, [(int(link.account_id or 0), link.openid_hash)]
+        ).get((int(link.account_id or 0), link.openid_hash))
+        if uid:
+            user = db.scalar(select(WechatMiniUser).where(WechatMiniUser.uid == uid))
+    if user is None:
+        return
+    day = shanghai_now().strftime("%Y-%m-%d")
+    row = db.scalar(
+        select(WechatMiniAlbumStay).where(
+            WechatMiniAlbumStay.user_id == user.id,
+            WechatMiniAlbumStay.binding_id == link.binding_id,
+            WechatMiniAlbumStay.channel == "web",
+            WechatMiniAlbumStay.day_key == day,
+        )
+    )
+    if row is None:
+        db.add(
+            WechatMiniAlbumStay(
+                user_id=user.id,
+                binding_id=link.binding_id,
+                channel="web",
+                day_key=day,
+                seconds=seconds,
+                visits=1,
+            )
+        )
+    else:
+        row.seconds = int(row.seconds or 0) + seconds
+        row.visits = int(row.visits or 0) + 1
+
+
 @router.post("/wechat/internal/album-events")
 def internal_events(
     request: Request,
@@ -933,6 +1013,9 @@ def internal_events(
         if link.first_open_at is None:
             link.first_open_at = now
         link.last_open_at = now
+    if event_type == "album_stay":
+        detail = payload.get("detail") if isinstance(payload.get("detail"), dict) else {}
+        _record_web_stay(db, link, str(payload.get("viewer_hash") or ""), detail)
     db.commit()
     return {"ok": True}
 

@@ -42,6 +42,7 @@ EVENT_TYPES = {
     "code_ok",
     "code_fail",
     "session_exchange",
+    "album_stay",
     "revoke",
 }
 

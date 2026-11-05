@@ -89,6 +89,17 @@ export const createAlbumSession = async ({ albumId, token, req }) => {
   }
 }
 
+export const reportAlbumStay = ({ session, seconds, req }) => {
+  const amount = Math.min(Math.round(Number(seconds) || 0), 3600)
+  if (!session || amount < 5) return
+  reportEvent({
+    link_id: session.linkId,
+    event_type: 'album_stay',
+    viewer_hash: session.viewerHash,
+    detail: { seconds: amount, channel: 'web' }
+  }, req)
+}
+
 export const resolveAlbumSession = async (albumId, token) => {
   if (!token) return null
   return AlbumSession.findOne({

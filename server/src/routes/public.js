@@ -13,7 +13,7 @@ import { createReviewNotification } from '../utils/reviewNotify.js'
 import { attachCoverFallback, attachCoverFallbackOne } from '../utils/cover.js'
 import { Config } from '../models/Config.js'
 import { normalizeHost, normalizeSlug } from '../utils/domain.js'
-import { createAlbumSession, resolveAlbumSession } from '../services/albumSession.js'
+import { createAlbumSession, resolveAlbumSession, reportAlbumStay } from '../services/albumSession.js'
 import { buildAlbumCutoff, cutoffLabel } from '../utils/albumCutoff.js'
 import { prewarmDisplay } from './display.js'
 
@@ -266,6 +266,33 @@ router.post('/albums/:albumId/session', async (req, res) => {
       return res.status(error?.status || 403).json({ error: error?.message || '访问令牌无效' })
     }
     res.json(result)
+  } catch (error) {
+    res.status(500).json({ error: error.message })
+  }
+})
+
+// 网页相册停留上报：用相册会话令牌校验身份，按天回传后台统计
+const stayReports = new Map()
+router.post('/albums/:albumId/stay', async (req, res) => {
+  try {
+    const { albumId } = req.params
+    if (!mongoose.isValidObjectId(albumId)) {
+      return res.status(404).json({ error: '相册不存在' })
+    }
+    const body = req.body || {}
+    const token = String(body.token || '')
+    const seconds = Math.max(0, Math.min(Number(body.seconds) || 0, 3600))
+    if (!token) return res.status(400).json({ error: '缺少相册会话' })
+    if (seconds < 5) return res.json({ ok: true, seconds: 0 })
+    const session = await resolveAlbumSession(albumId, token)
+    if (!session) return res.status(401).json({ error: '相册会话已失效' })
+    if (Date.now() - (stayReports.get(session.tokenHash) || 0) < 3000) {
+      return res.json({ ok: true, seconds: 0 })
+    }
+    if (stayReports.size > 5000) stayReports.clear()
+    stayReports.set(session.tokenHash, Date.now())
+    reportAlbumStay({ session, seconds, req })
+    res.json({ ok: true, seconds })
   } catch (error) {
     res.status(500).json({ error: error.message })
   }
