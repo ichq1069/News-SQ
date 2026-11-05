@@ -1,3 +1,6 @@
 {
-  "navigationBarTitleText": "相册"
+  "navigationBarTitleText": "相册",
+  "renderer": "webview",
+  "componentFramework": "glass-easel",
+  "glassEaselWebview": true
 }

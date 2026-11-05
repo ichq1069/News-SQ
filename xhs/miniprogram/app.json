@@ -81,5 +81,20 @@
     "ui-cube-loader": "/components/ui-cube-loader/index",
     "ui-loading": "/components/ui-loading/index"
   },
-  "__usePrivacyCheck__": true
+  "__usePrivacyCheck__": true,
+  "lazyCodeLoading": "requiredComponents",
+  "renderer": "skyline",
+  "componentFramework": "glass-easel",
+  "rendererOptions": {
+    "skyline": {
+      "defaultDisplayBlock": true,
+      "defaultContentBox": true,
+      "tagNameStyleIsolation": "legacy",
+      "enableScrollViewAutoSize": true,
+      "keyframeStyleIsolation": "legacy",
+      "disableABTest": true,
+      "sdkVersionBegin": "3.0.0",
+      "sdkVersionEnd": "15.255.255"
+    }
+  }
 }
