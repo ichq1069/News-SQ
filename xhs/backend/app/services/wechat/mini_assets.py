@@ -34,7 +34,9 @@ def save_image(account_id: int, content: bytes) -> dict[str, object]:
     target = account_dir(account_id)
     target.mkdir(parents=True, exist_ok=True)
     (target / file_name).write_bytes(validated["content"])
-    return validated
+    payload = dict(validated)
+    payload.pop("content", None)
+    return payload
 
 
 def validate_image(content: bytes) -> dict[str, object]:

@@ -16,17 +16,19 @@
   <block wx:else>
     <view wx:if="{{sections.hero !== false}}" class="hero">
       <view class="hero-inner">
-        <view class="avatar-wrap">
+        <view class="avatar-wrap {{avatarFrameClass}}">
           <view class="avatar-static" bindtap="openProfilePage" hover-class="avatar-hover">
             <image wx:if="{{avatarUrl}}" class="avatar-img" src="{{avatarUrl}}" mode="aspectFill" />
             <view wx:else class="avatar">{{avatarText}}</view>
           </view>
+          <view wx:if="{{avatarBadgeText}}" class="avatar-badge">{{avatarBadgeText}}</view>
         </view>
 
         <view class="hero-body">
           <view class="nickname-row">
             <view class="nickname-text {{nickname ? '' : 'is-empty'}}">{{nickname || '未设置昵称'}}</view>
             <view wx:if="{{badge}}" class="hero-badge">{{badge}}</view>
+            <view wx:if="{{verifyLabel}}" class="hero-verify">{{verifyLabel}}</view>
             <view class="hero-edit-link" catchtap="openProfilePage" hover-class="hero-edit-hover">编辑</view>
           </view>
           <view class="hero-sub">

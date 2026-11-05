@@ -2069,3 +2069,91 @@
   font-size: 20rpx;
   white-space: nowrap;
 }
+
+/* ===== 头像居中排版（预留认证与头像框） ===== */
+.mine-page .hero-inner {
+  position: relative;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  padding-top: 16rpx;
+}
+
+.mine-page .avatar-wrap {
+  position: relative;
+  width: 152rpx;
+  height: 152rpx;
+  margin: 4rpx auto 24rpx;
+  border-width: 6rpx;
+  border-color: rgba(255, 255, 255, 0.72);
+  overflow: visible;
+  box-shadow: 0 12rpx 32rpx rgba(20, 20, 20, 0.16);
+}
+
+.mine-page .avatar-wrap .avatar-static {
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+.avatar-badge {
+  position: absolute;
+  right: -4rpx;
+  bottom: -4rpx;
+  min-width: 40rpx;
+  height: 40rpx;
+  padding: 0 6rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999rpx;
+  background: #1878f3;
+  color: #ffffff;
+  font-size: 20rpx;
+  font-weight: 600;
+  border: 4rpx solid var(--surface, #ffffff);
+  box-shadow: 0 4rpx 10rpx rgba(24, 120, 243, 0.35);
+  box-sizing: border-box;
+}
+
+.mine-page .hero-body {
+  width: 100%;
+  padding-top: 0;
+  text-align: center;
+}
+
+.mine-page .nickname-row {
+  justify-content: center;
+}
+
+.mine-page .nickname-text {
+  max-width: 360rpx;
+}
+
+.hero-verify {
+  flex: 0 0 auto;
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+  font-size: 18rpx;
+  line-height: 1.5;
+  color: #ffffff;
+  background: linear-gradient(135deg, #1878f3 0%, #4c93f7 100%);
+}
+
+.mine-page .hero-sub {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4rpx 16rpx;
+}
+
+.mine-page .hero-tags {
+  justify-content: center;
+  margin-top: 16rpx;
+}
+
+.mine-page .theme-btn {
+  position: absolute;
+  right: 0;
+  top: 0;
+  z-index: 3;
+}
