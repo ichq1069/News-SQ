@@ -3355,27 +3355,6 @@ def admin_album_images(
 SQ_OFFICIAL_TYPES = ("service", "subscription")
 
 
-def admin_sq_upload_qrcode_image(
-    db: Session, session: dict[str, Any], content: bytes
-) -> dict[str, str]:
-    from backend.app.services.r2_direct import put_bytes, r2_direct_enabled
-    from backend.app.services.wechat import mini_assets
-
-    admin_guard(db, session)
-    try:
-        saved = mini_assets.validate_image(content)
-    except mini_assets.AssetError as exc:
-        raise WechatError(-1, str(exc)) from exc
-    if not r2_direct_enabled():
-        raise WechatError(-1, "上传服务暂不可用，请稍后重试")
-    object_key = f"mini/qrcode/{int(session.get('uid') or 0)}/{saved['file_name']}"
-    try:
-        url = put_bytes(object_key, saved["content"], saved["content_type"])
-    except Exception:
-        raise WechatError(-1, "渠道码图片上传失败，请稍后重试") from None
-    return {"qr_url": url}
-
-
 def _sq_account_ids(db: Session, session: dict[str, Any]) -> list[int]:
     admin_guard(db, session)
     rows = db.scalars(
@@ -3516,6 +3495,19 @@ def admin_sq_qrcodes(db: Session, session: dict[str, Any]) -> dict[str, Any]:
         .group_by(WechatQrcodeEvent.qrcode_id)
     ).all()
     today_map = {int(qid): int(count) for qid, count in today_rows}
+    binding_ids = {int(row.binding_id) for row in rows if row.binding_id}
+    bindings = (
+        {
+            int(row.id): row
+            for row in db.scalars(
+                select(WechatAlbumBinding).where(
+                    WechatAlbumBinding.id.in_(binding_ids)
+                )
+            ).all()
+        }
+        if binding_ids
+        else {}
+    )
     unlock_rows = db.execute(
         select(WechatMiniUnlock.qrcode_id, func.count())
         .where(WechatMiniUnlock.qrcode_id.is_not(None))
@@ -3541,6 +3533,12 @@ def admin_sq_qrcodes(db: Session, session: dict[str, Any]) -> dict[str, Any]:
                 "qrUrl": row.qr_url,
                 "codeType": code_type,
                 "page": str(config.get("page") or ""),
+                "bindingId": int(row.binding_id) if row.binding_id else 0,
+                "bindingName": (
+                    bindings[int(row.binding_id)].album_name
+                    if row.binding_id and int(row.binding_id) in bindings
+                    else ""
+                ),
                 "createdAt": _iso_sh(row.created_at),
             }
         )
@@ -3980,11 +3978,24 @@ def admin_sq_update_qrcode(
     name: Optional[str] = None,
     enabled: Optional[bool] = None,
     qr_url: Optional[str] = None,
+    binding_id: Optional[int] = None,
 ) -> dict[str, Any]:
     account_ids = _sq_account_ids(db, session)
     row = db.get(WechatQrcode, int(qrcode_id))
     if row is None or row.account_id not in account_ids:
         raise WechatError(-1, "渠道码不存在")
+    if binding_id is not None:
+        config = dict(row.action_config or {})
+        if binding_id:
+            binding = db.get(WechatAlbumBinding, int(binding_id))
+            if binding is None or binding.account_id != row.account_id:
+                raise WechatError(-1, "相册绑定不存在或不属于该公众号")
+            row.binding_id = binding.id
+            config["binding_id"] = binding.id
+        else:
+            row.binding_id = None
+            config.pop("binding_id", None)
+        row.action_config = config
     try:
         qrcode_service.update_qrcode(db, row, name=name, enabled=enabled)
     except WechatError:
@@ -4000,6 +4011,7 @@ def admin_sq_update_qrcode(
         "channel": row.channel,
         "enabled": bool(row.enabled),
         "qrUrl": row.qr_url,
+        "bindingId": int(row.binding_id) if row.binding_id else 0,
     }
 
 

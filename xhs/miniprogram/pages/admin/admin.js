@@ -1,4 +1,4 @@
-const { request, uploadQrcodeImage } = require('../../utils/api')
+const { request } = require('../../utils/api')
 const theme = require('../../utils/theme')
 
 const TABS = ['overview', 'users', 'channels', 'points', 'logs']
@@ -70,11 +70,14 @@ Page({
     channelName: '',
     channelCode: '',
     channelQrUrl: '',
-    channelQrUploading: false,
     channelEnabled: true,
     channelType: 'auto',
     channelPage: '',
-    channelPages: CHANNEL_PAGES
+    channelPages: CHANNEL_PAGES,
+    channelBindings: [],
+    channelBindingId: 0,
+    channelBindingIndex: 0,
+    channelBindingLabel: ''
   },
 
   noop() {},
@@ -414,12 +417,15 @@ Page({
       channelName: '',
       channelCode: '',
       channelQrUrl: '',
-      channelQrUploading: false,
       channelEnabled: true,
       channelType: 'auto',
       channelPage: '',
+      channelBindingId: 0,
+      channelBindingIndex: 0,
+      channelBindingLabel: '',
       channelSaving: false
     })
+    this.loadChannelBindings().then(() => this.syncChannelBinding())
   },
 
   openChannelEdit(event) {
@@ -435,7 +441,56 @@ Page({
       channelEnabled: row.enabled,
       channelType: row.code_type === 'miniprogram' ? 'miniprogram' : (row.code_type === 'official' ? 'official' : 'auto'),
       channelPage: row.page || '',
+      channelBindingId: Number(row.bindingId) || 0,
+      channelBindingIndex: 0,
+      channelBindingLabel: row.bindingName || '',
       channelSaving: false
+    })
+    this.loadChannelBindings().then(() => this.syncChannelBinding())
+  },
+
+  loadChannelBindings() {
+    if (this.data.channelBindings.length) return Promise.resolve()
+    return request('/admin/bindings')
+      .then((data) => {
+        const options = [{ id: 0, label: '不关联相册' }]
+        const items = (data && data.items) || []
+        for (let i = 0; i < items.length; i += 1) {
+          const item = items[i] || {}
+          const name = item.album_name || item.album_id || '未命名相册'
+          options.push({ id: Number(item.id) || 0, label: name + ' #' + item.id })
+        }
+        this.setData({ channelBindings: options })
+        this.syncChannelBinding()
+      })
+      .catch(() => {})
+  },
+
+  syncChannelBinding() {
+    const options = this.data.channelBindings || []
+    let index = 0
+    for (let i = 0; i < options.length; i += 1) {
+      if (Number(options[i].id) === Number(this.data.channelBindingId)) {
+        index = i
+        break
+      }
+    }
+    const current = options[index]
+    this.setData({
+      channelBindingIndex: index,
+      channelBindingId: current ? Number(current.id) || 0 : 0,
+      channelBindingLabel: current ? current.label : ''
+    })
+  },
+
+  onChannelBinding(event) {
+    const index = Number(event.detail.value) || 0
+    const current = (this.data.channelBindings || [])[index]
+    if (!current) return
+    this.setData({
+      channelBindingIndex: index,
+      channelBindingId: Number(current.id) || 0,
+      channelBindingLabel: current.label
     })
   },
 
@@ -454,54 +509,6 @@ Page({
 
   onChannelQrUrl(event) {
     this.setData({ channelQrUrl: this.readValue(event) })
-  },
-
-  clearChannelQr() {
-    this.setData({ channelQrUrl: '' })
-  },
-
-  chooseChannelQr() {
-    if (this.data.channelQrUploading) return
-    const upload = (filePath) => {
-      this.setData({ channelQrUploading: true })
-      wx.showLoading({ title: '上传中', mask: true })
-      uploadQrcodeImage(filePath)
-        .then((url) => {
-          wx.hideLoading()
-          this.setData({ channelQrUploading: false })
-          if (!url) {
-            wx.showToast({ title: '上传失败', icon: 'none' })
-            return
-          }
-          this.setData({ channelQrUrl: url })
-          wx.showToast({ title: '图片已上传', icon: 'success' })
-        })
-        .catch((error) => {
-          wx.hideLoading()
-          this.setData({ channelQrUploading: false })
-          wx.showToast({ title: (error && error.message) || '上传失败', icon: 'none' })
-        })
-    }
-    if (wx.chooseMedia) {
-      wx.chooseMedia({
-        count: 1,
-        mediaType: ['image'],
-        sizeType: ['compressed'],
-        success: (res) => {
-          const file = res.tempFiles && res.tempFiles[0]
-          if (file && file.tempFilePath) upload(file.tempFilePath)
-        }
-      })
-      return
-    }
-    wx.chooseImage({
-      count: 1,
-      sizeType: ['compressed'],
-      success: (res) => {
-        const filePath = res.tempFilePaths && res.tempFilePaths[0]
-        if (filePath) upload(filePath)
-      }
-    })
   },
 
   onChannelEnabled(event) {
@@ -546,7 +553,8 @@ Page({
         data: {
           name,
           enabled: this.data.channelEnabled,
-          qr_url: (this.data.channelQrUrl || '').trim()
+          qr_url: (this.data.channelQrUrl || '').trim(),
+          binding_id: this.data.channelBindingId || 0
         }
       }).then(() => done('已保存'), fail)
     }
@@ -563,7 +571,8 @@ Page({
         channel: code,
         qr_url: (this.data.channelQrUrl || '').trim(),
         code_type: this.data.channelType || 'auto',
-        page: (this.data.channelPage || '').trim()
+        page: (this.data.channelPage || '').trim(),
+        binding_id: this.data.channelBindingId || 0
       }
     }).then(() => done('已创建'), fail)
   },
