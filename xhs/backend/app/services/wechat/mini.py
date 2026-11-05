@@ -785,7 +785,7 @@ def create_nonce(
     binding = _binding(db, binding_id)
     _check_entry_scene(binding, scene)
     _require_group(db, binding, session)
-    _, source_qrcode_id, source_channel = _check_access_mode(
+    source_link, source_qrcode_id, source_channel = _check_access_mode(
         db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
     )
     subject = _session_subject(session)
@@ -983,7 +983,7 @@ def access(
 ) -> dict[str, Any]:
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
-    _, source_qrcode_id, source_channel = _check_access_mode(
+    source_link, source_qrcode_id, source_channel = _check_access_mode(
         db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
     )
     subject = _session_subject(session)
@@ -995,6 +995,7 @@ def access(
                 unionid_hash=str(session.get("uh") or ""),
                 mini_openid_hash=str(session.get("moh") or ""),
                 binding_id=binding.id,
+                link_id=source_link.id if source_link is not None else None,
                 day_key=link_service.day_key(),
                 ad_unit_id="direct",
                 qrcode_id=source_qrcode_id or None,
@@ -1369,7 +1370,7 @@ def list_album_images(
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
-    _, source_qrcode_id, source_channel = _check_access_mode(
+    source_link, source_qrcode_id, source_channel = _check_access_mode(
         db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
     )
     subject = _session_subject(session)
@@ -1381,6 +1382,7 @@ def list_album_images(
                 unionid_hash=str(session.get("uh") or ""),
                 mini_openid_hash=str(session.get("moh") or ""),
                 binding_id=binding.id,
+                link_id=source_link.id if source_link is not None else None,
                 day_key=link_service.day_key(),
                 ad_unit_id="direct",
                 qrcode_id=source_qrcode_id or None,
@@ -1480,7 +1482,7 @@ def album_daily_counts(
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
-    _, source_qrcode_id, source_channel = _check_access_mode(
+    source_link, source_qrcode_id, source_channel = _check_access_mode(
         db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
     )
     subject = _session_subject(session)
@@ -1492,6 +1494,7 @@ def album_daily_counts(
                 unionid_hash=str(session.get("uh") or ""),
                 mini_openid_hash=str(session.get("moh") or ""),
                 binding_id=binding.id,
+                link_id=source_link.id if source_link is not None else None,
                 day_key=link_service.day_key(),
                 ad_unit_id="direct",
                 qrcode_id=source_qrcode_id or None,
@@ -1573,7 +1576,7 @@ def list_album_notes(
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
-    _, source_qrcode_id, source_channel = _check_access_mode(
+    source_link, source_qrcode_id, source_channel = _check_access_mode(
         db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
     )
     subject = _session_subject(session)
@@ -1585,6 +1588,7 @@ def list_album_notes(
                 unionid_hash=str(session.get("uh") or ""),
                 mini_openid_hash=str(session.get("moh") or ""),
                 binding_id=binding.id,
+                link_id=source_link.id if source_link is not None else None,
                 day_key=link_service.day_key(),
                 ad_unit_id="direct",
                 qrcode_id=source_qrcode_id or None,
@@ -1640,7 +1644,7 @@ def unlock(
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
-    _, source_qrcode_id, source_channel = _check_access_mode(
+    source_link, source_qrcode_id, source_channel = _check_access_mode(
         db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
     )
     subject = _session_subject(session)
@@ -1671,6 +1675,8 @@ def unlock(
 
     existing = _today_unlock(db, subject, binding.id)
     if existing is not None:
+        if source_link is not None and not existing.link_id:
+            existing.link_id = source_link.id
         db.commit()
         return {
             "already": True,
@@ -1711,6 +1717,7 @@ def unlock(
             unionid_hash=str(session.get("uh") or ""),
             mini_openid_hash=str(session.get("moh") or ""),
             binding_id=binding.id,
+            link_id=source_link.id if source_link is not None else None,
             day_key=day,
             ad_unit_id=selected_ad or configured_ad,
             qrcode_id=source_qrcode_id or None,
@@ -1793,7 +1800,7 @@ def privileged_unlock(
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
-    _, source_qrcode_id, source_channel = _check_access_mode(
+    source_link, source_qrcode_id, source_channel = _check_access_mode(
         db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
     )
     subject = _session_subject(session)
@@ -1826,6 +1833,7 @@ def privileged_unlock(
             unionid_hash=str(session.get("uh") or ""),
             mini_openid_hash=str(session.get("moh") or ""),
             binding_id=binding.id,
+            link_id=source_link.id if source_link is not None else None,
             day_key=day,
             ad_unit_id=source,
             qrcode_id=source_qrcode_id or None,
@@ -3996,7 +4004,7 @@ def mark_album_image_broken(
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
-    _, source_qrcode_id, source_channel = _check_access_mode(
+    source_link, source_qrcode_id, source_channel = _check_access_mode(
         db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
     )
     subject = _session_subject(session)
@@ -4008,6 +4016,7 @@ def mark_album_image_broken(
                 unionid_hash=str(session.get("uh") or ""),
                 mini_openid_hash=str(session.get("moh") or ""),
                 binding_id=binding.id,
+                link_id=source_link.id if source_link is not None else None,
                 day_key=link_service.day_key(),
                 ad_unit_id="direct",
                 qrcode_id=source_qrcode_id or None,

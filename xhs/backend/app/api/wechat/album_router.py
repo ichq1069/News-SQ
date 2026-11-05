@@ -609,12 +609,26 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
         entry = link_service.create_entry(db, binding, link, viewer)
         return RedirectResponse(link_service.album_url(binding, entry), status_code=302)
 
+    if ticket_value and not in_wechat:
+        ticket = link_service.consume_browser_ticket(db, ticket_value)
+        if ticket is None or ticket.link_id != link.id:
+            link_service.record_event(db, link.id, "browser_ticket_fail", detail={"reason": "invalid"})
+            db.commit()
+            return _html(entry_service.error_page("链接已失效", "浏览器凭证已过期或已使用，请回公众号重新获取。", status=410))
+        link_service.record_event(db, link.id, "browser_ticket_use", viewer_hash=ticket.openid_hash or ticket.viewer_cookie_hash)
+        link_service.refresh_open(db, link)
+        viewer = ticket.openid_hash or ticket.viewer_cookie_hash
+        entry = link_service.create_entry(db, binding, link, viewer)
+        response = RedirectResponse(link_service.album_url(binding, entry), status_code=302)
+        _set_access_cookie(response, link, binding)
+        return response
+
     if not bool(binding.code_enabled):
         if bool(binding.ad_enabled):
             mini_url = _mini_unlock_url(db, binding, link, token)
             if in_wechat:
                 return _html(entry_service.guide_page(target_url, in_wechat=True, mini_url=mini_url))
-            return _html(entry_service.ad_page(mini_url=mini_url))
+            return _html(entry_service.ad_page(mini_url=mini_url, token=token))
         new_cookie = ""
         if not cookie_value:
             cookie_value = entry_service.new_viewer_cookie()
@@ -667,20 +681,6 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
             _set_viewer_cookie(response, new_cookie)
         return response
 
-    if ticket_value and not in_wechat:
-        ticket = link_service.consume_browser_ticket(db, ticket_value)
-        if ticket is None or ticket.link_id != link.id:
-            link_service.record_event(db, link.id, "browser_ticket_fail", detail={"reason": "invalid"})
-            db.commit()
-            return _html(entry_service.error_page("链接已失效", "浏览器凭证已过期或已使用，请回公众号重新获取。", status=410))
-        link_service.record_event(db, link.id, "browser_ticket_use", viewer_hash=ticket.openid_hash or ticket.viewer_cookie_hash)
-        link_service.refresh_open(db, link)
-        viewer = ticket.openid_hash or ticket.viewer_cookie_hash
-        entry = link_service.create_entry(db, binding, link, viewer)
-        response = RedirectResponse(link_service.album_url(binding, entry), status_code=302)
-        _set_access_cookie(response, link, binding)
-        return response
-
     if account.account_type == "service" and link_service.oauth_enabled(account):
         if in_wechat:
             redirect_uri = f"{link_service.oauth_base(request).rstrip('/')}/api/wechat/album-oauth/callback"
@@ -695,6 +695,36 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
         entry_service.code_page(token, mini_url="" if in_wechat else _mini_unlock_url(db, binding, link, token)),
         headers=_viewer_cookie_headers(request, link),
     )
+
+
+@router.get("/wechat/album-entry/{token}/unlock-status")
+def album_unlock_status(token: str, request: Request, db: Session = Depends(get_db)):
+    """供网页广告等待页轮询：小程序解锁成功后签发一次性浏览器凭证。"""
+    resolved = entry_service.resolve_link(db, token)
+    if resolved is None:
+        raise HTTPException(status_code=404, detail="链接不可用")
+    link, binding, account = resolved
+    state_error = link_service.link_state_error(link, binding, account)
+    if state_error:
+        raise HTTPException(status_code=410, detail="链接已失效，请回公众号重新获取")
+    unlock = db.scalar(
+        select(WechatMiniUnlock)
+        .where(
+            WechatMiniUnlock.link_id == link.id,
+            WechatMiniUnlock.day_key == link_service.day_key(),
+        )
+        .order_by(WechatMiniUnlock.id.desc())
+        .limit(1)
+    )
+    headers = {"Cache-Control": "no-store"}
+    if unlock is None:
+        return JSONResponse({"unlocked": False}, headers=headers)
+    ticket = link_service.create_browser_ticket(
+        db, link, unlock.subject_hash, unlock.subject_hash, ttl=300
+    )
+    base = link_service.public_base(request)
+    url = f"{link_service.short_url(base, token)}?{urlencode({'bt': ticket})}"
+    return JSONResponse({"unlocked": True, "url": url}, headers=headers)
 
 
 @router.post("/wechat/album-entry/{token}/code")

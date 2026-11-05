@@ -4,6 +4,7 @@ import html
 import json
 import secrets
 from typing import Optional
+from urllib.parse import quote
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -111,7 +112,7 @@ def guide_page(target_url: str, *, in_wechat: bool, mini_url: str = "") -> tuple
     return _shell("请在浏览器中打开", body + script)
 
 
-def ad_page(*, mini_url: str = "") -> tuple[str, int]:
+def ad_page(*, mini_url: str = "", token: str = "") -> tuple[str, int]:
     mini_html = ""
     if mini_url:
         mini_html = (
@@ -120,13 +121,57 @@ def ad_page(*, mini_url: str = "") -> tuple[str, int]:
             '<p class="muted" style="margin-top:-4px">在小程序内看完激励视频后即可查看相册。</p>'
         )
     fallback = '<p class="tip">暂未生成小程序入口，请回公众号重新获取链接。</p>'
+    script = ""
+    status_html = ""
+    if token:
+        api = f"/api/wechat/album-entry/{quote(token, safe='')}/unlock-status"
+        script = """
+<script>
+(function () {
+  var api = %s;
+  var statusEl = document.getElementById('unlock-status');
+  var btn = document.getElementById('recheck');
+  var busy = false;
+  var tries = 0;
+  function check() {
+    if (busy) return;
+    if (tries++ > 400) {
+      statusEl.textContent = '等待超时，请重新打开链接。';
+      return;
+    }
+    busy = true;
+    fetch(api, { cache: 'no-store' }).then(function (resp) {
+      return resp.ok ? resp.json() : null;
+    }).then(function (data) {
+      busy = false;
+      if (data && data.unlocked && data.url) {
+        statusEl.textContent = '已检测到解锁，正在进入相册…';
+        window.location.replace(data.url);
+        return;
+      }
+      setTimeout(check, 3000);
+    }).catch(function () {
+      busy = false;
+      setTimeout(check, 5000);
+    });
+  }
+  btn.addEventListener('click', check);
+  check();
+})();
+</script>""" % json.dumps(api)
+        status_html = (
+            '<p id="unlock-status" class="muted" style="margin-top:16px">'
+            '完成后返回本页，会自动检测解锁并进入相册。</p>'
+            '<button id="recheck" type="button" style="margin-top:8px">已完成解锁，进入相册</button>'
+        )
     body = (
         "<h1>观看广告解锁</h1>"
         "<p>该相册当前仅支持通过小程序观看激励视频解锁。</p>"
         + (mini_html or fallback)
+        + status_html
         + '<p class="muted" style="margin-top:16px">解锁后当日可反复访问，次日需重新解锁。</p>'
     )
-    return _shell("观看广告解锁", body)
+    return _shell("观看广告解锁", body + script)
 
 
 def code_page(token: str, *, mini_url: str = "") -> tuple[str, int]:
