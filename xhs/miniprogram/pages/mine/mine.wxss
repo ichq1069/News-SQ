@@ -2043,3 +2043,29 @@
   color: #f0b64a;
   background: rgba(217, 143, 0, 0.22);
 }
+
+/* ===== 排版修正：取关提示与统计卡不再重叠 ===== */
+.mine-page {
+  padding-bottom: calc(300rpx + env(safe-area-inset-bottom));
+}
+
+.mine-page.has-rebind .hero {
+  padding-bottom: 64rpx;
+}
+
+.mine-page.has-rebind .stats-card {
+  margin-top: 20rpx;
+}
+
+.mine-page .theme-btn {
+  flex-direction: row;
+  align-items: center;
+  gap: 8rpx;
+  padding: 8rpx 16rpx;
+  border-radius: 999rpx;
+}
+
+.mine-page .theme-text {
+  font-size: 20rpx;
+  white-space: nowrap;
+}

@@ -1,6 +1,6 @@
 <page-meta page-style="{{uiStyle}}" />
 <import src="../../templates/diy-blocks.wxml" />
-<view class="mine-page {{themeClass}}">
+<view class="mine-page {{themeClass}} {{officialUnsubscribed ? 'has-rebind' : ''}}">
   <view wx:if="{{loading}}" class="loading-block">
     <ui-cube-loader />
     <view class="loading-caption">加载中</view>
@@ -56,7 +56,7 @@
     </view>
 
     <view wx:if="{{officialUnsubscribed}}" class="rebind-card">
-      <view class="rebind-icon"><text class="cuIcon-attentionfill"></text></view>
+      <view class="rebind-icon"><text class="cuIcon-warnfill"></text></view>
       <view class="rebind-main">
         <view class="rebind-title">{{officialFollowName ? officialFollowName + ' 已取消关注' : '公众号已取消关注'}}</view>
         <view class="rebind-desc">重新关注{{officialFollowName ? '「' + officialFollowName + '」' : '公众号'}}可恢复关联，继续接收更新提醒</view>
