@@ -2,6 +2,7 @@ const { request } = require('./api')
 
 const CACHE_KEY = 'ui_theme_v1'
 const TTL = 60 * 1000
+const FORCE_TTL = 10 * 1000
 
 function readCache() {
   try {
@@ -104,7 +105,8 @@ function applyChrome() {
 }
 
 function ensure(force) {
-  if (!force && state.hash && Date.now() - state.ts < TTL) return Promise.resolve(currentStyle())
+  const age = Date.now() - state.ts
+  if (state.hash && age < (force ? FORCE_TTL : TTL)) return Promise.resolve(currentStyle())
   if (inflight) return inflight
   inflight = request('/ui', { auth: false, timeout: 8000 })
     .then((config) => {
@@ -130,8 +132,7 @@ function ensure(force) {
 function currentLoading() {
   const tokens = (state.enabled && state.tokens) || {}
   return {
-    style: tokens.loading_style || 'cube',
-    image: tokens.loading_image || ''
+    style: tokens.loading_style || 'spinner'
   }
 }
 

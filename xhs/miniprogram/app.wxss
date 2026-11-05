@@ -431,7 +431,11 @@ button[disabled],
 }
 
 .loading-block {
-  padding: 140rpx 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 50vh;
   text-align: center;
   font-size: 22rpx;
   letter-spacing: 2rpx;

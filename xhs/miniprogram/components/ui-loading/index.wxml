@@ -1,19 +1,30 @@
-<view class="ui-loading ui-loading-{{style}}">
-  <block wx:if="{{style == 'image' && image}}">
-    <image class="ui-loading-image" src="{{image}}" mode="aspectFit" />
+<view class="ui-loading">
+  <block wx:if="{{style == 'dots'}}">
+    <view class="ui-dots">
+      <view class="ui-dot ui-dot-1"></view>
+      <view class="ui-dot ui-dot-2"></view>
+      <view class="ui-dot ui-dot-3"></view>
+    </view>
   </block>
-  <block wx:elif="{{style == 'spinner'}}">
-    <view class="ui-loading-spinner"></view>
+  <block wx:elif="{{style == 'pulse'}}">
+    <view class="ui-pulse"></view>
+  </block>
+  <block wx:elif="{{style == 'bars'}}">
+    <view class="ui-bars">
+      <view class="ui-bar ui-bar-1"></view>
+      <view class="ui-bar ui-bar-2"></view>
+      <view class="ui-bar ui-bar-3"></view>
+    </view>
   </block>
   <block wx:elif="{{style == 'skeleton'}}">
-    <view class="ui-loading-skeleton">
-      <view class="ui-loading-sk w90"></view>
-      <view class="ui-loading-sk w70"></view>
-      <view class="ui-loading-sk w80"></view>
+    <view class="ui-skeleton">
+      <view class="ui-sk ui-sk-1"></view>
+      <view class="ui-sk ui-sk-2"></view>
+      <view class="ui-sk ui-sk-3"></view>
     </view>
   </block>
   <block wx:else>
-    <ui-cube-loader />
+    <view class="ui-spinner"></view>
   </block>
   <view wx:if="{{showText && text}}" class="ui-loading-text">{{text}}</view>
 </view>

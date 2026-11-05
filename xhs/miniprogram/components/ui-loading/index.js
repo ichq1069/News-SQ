@@ -7,31 +7,31 @@ Component({
   },
 
   data: {
-    style: 'cube',
-    image: ''
+    style: 'spinner'
   },
 
   lifetimes: {
     attached() {
-      this.sync()
-      uiTheme.ensure()
-        .then(() => this.sync())
-        .catch(() => {})
+      this.sync(true)
     }
   },
 
   pageLifetimes: {
     show() {
-      this.sync()
+      this.sync(false)
     }
   },
 
   methods: {
-    sync() {
-      const config = uiTheme.currentLoading()
-      if (config.style !== this.data.style || config.image !== this.data.image) {
-        this.setData(config)
-      }
+    sync(force) {
+      uiTheme.ensure(force)
+        .then(() => {
+          const config = uiTheme.currentLoading()
+          if (config.style !== this.data.style) {
+            this.setData({ style: config.style })
+          }
+        })
+        .catch(() => {})
     }
   }
 })

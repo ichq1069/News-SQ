@@ -1,6 +1,6 @@
 <page-meta page-style="{{uiStyle}}" />
 <view class="album-page {{themeClass}} {{manageMode ? 'managing' : ''}}">
-  <view wx:if="{{loading}}" class="skeleton">
+  <view wx:if="{{loading}}" class="loading-screen">
     <ui-loading />
   </view>
 

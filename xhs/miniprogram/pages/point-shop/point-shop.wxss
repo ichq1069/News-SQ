@@ -49,7 +49,7 @@
 .tip-title { display: block; font-size: 28rpx; font-weight: 600; color: var(--ink); margin-bottom: 12rpx; }
 .tip-item { display: block; font-size: 24rpx; color: var(--ink-secondary); line-height: 1.8; }
 
-.loading-spinner { display: flex; flex-direction: column; align-items: center; padding: 80rpx 0; gap: 16rpx; }
+.loading-wrap { display: flex; flex-direction: column; align-items: center; min-height: 50vh; justify-content: center; }
 .spinner {
   width: 48rpx; height: 48rpx;
   border: 4rpx solid var(--ink-muted);

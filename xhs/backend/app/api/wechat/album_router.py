@@ -193,6 +193,25 @@ def list_bindings(
     return {"items": [_detail(row) for row in rows]}
 
 
+def _ensure_album_unique(db: Session, album_id: str, account_id: int, exclude_id: int = 0) -> None:
+    statement = select(WechatAlbumBinding).where(
+        WechatAlbumBinding.album_id == album_id,
+        WechatAlbumBinding.account_id != account_id,
+        WechatAlbumBinding.enabled.is_(True),
+    )
+    if exclude_id:
+        statement = statement.where(WechatAlbumBinding.id != exclude_id)
+    duplicate = db.scalar(statement)
+    if duplicate is None:
+        return
+    account = db.get(WechatAccount, duplicate.account_id)
+    name = (account.name or account.app_id) if account else str(duplicate.account_id)
+    raise HTTPException(
+        status_code=400,
+        detail=f"该相册已绑定公众号「{name}」，请把原绑定的生效范围设为全部公众号，或先停用原绑定",
+    )
+
+
 @router.post("/wechat/album-bindings")
 def create_binding(payload: BindingPayload, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _account(db, current_user, payload.account_id)
@@ -216,6 +235,7 @@ def create_binding(payload: BindingPayload, current_user: User = Depends(get_cur
     )
     if exists:
         raise HTTPException(status_code=400, detail="该相册已绑定此公众号")
+    _ensure_album_unique(db, payload.album_id, payload.account_id)
     data = payload.model_dump()
     data["group_ids"] = sorted({int(value) for value in data.get("group_ids") or [] if int(value) > 0})
     binding = WechatAlbumBinding(**{**data, "entry_scenes": scenes})
@@ -242,6 +262,10 @@ def update_binding(
         _account(db, current_user, int(data["account_id"]))
     if "album_id" in data and not _ALBUM_ID.match(str(data["album_id"] or "")):
         raise HTTPException(status_code=400, detail="相册 ID 格式错误")
+    next_album = str(data.get("album_id") or binding.album_id)
+    next_account = int(data.get("account_id") or binding.account_id)
+    if next_album != binding.album_id or next_account != binding.account_id:
+        _ensure_album_unique(db, next_album, next_account, exclude_id=binding.id)
     if "entry_scenes" in data:
         try:
             data["entry_scenes"] = album_scenes.normalize_scenes(data["entry_scenes"])

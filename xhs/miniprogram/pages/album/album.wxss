@@ -435,8 +435,12 @@
 
 /* ---------- 骨架屏 ---------- */
 
-.skeleton {
+.loading-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-height: 100vh;
+  box-sizing: border-box;
   background: var(--bg);
 }
 

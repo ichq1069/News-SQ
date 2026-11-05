@@ -559,13 +559,18 @@ def _visible_bindings(db: Session, session: dict[str, Any]) -> list[WechatAlbumB
             ),
         )
     )
+    shared = WechatAlbumBinding.account_scope == "all"
     account_ids = unionid_account_ids(db, str(session.get("uh") or ""))
     if account_ids:
-        statement = statement.where(WechatAlbumBinding.account_id.in_(account_ids))
+        statement = statement.where(
+            or_(WechatAlbumBinding.account_id.in_(account_ids), shared)
+        )
     else:
         whitelist = _account_whitelist()
         if whitelist:
-            statement = statement.where(WechatAlbumBinding.account_id.in_(whitelist))
+            statement = statement.where(
+                or_(WechatAlbumBinding.account_id.in_(whitelist), shared)
+            )
     rows = list(
         db.scalars(
             statement.order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id)
@@ -597,8 +602,8 @@ def list_albums(db: Session, session: dict[str, Any]) -> list[dict[str, Any]]:
         ).all()
     }
     has_channel = bool(primary_ad_unit(db))
-    rows: list[dict[str, Any]] = []
-    seen: dict[str, int] = {}
+    order: list[str] = []
+    ranked: dict[str, tuple[tuple[bool, bool, bool], dict[str, Any]]] = {}
     for binding in bindings:
         item = {
             "id": binding.id,
@@ -621,13 +626,13 @@ def list_albums(db: Session, session: dict[str, Any]) -> list[dict[str, Any]]:
             ),
         }
         key = binding.album_id or f"binding:{binding.id}"
-        existing = seen.get(key)
-        if existing is None:
-            seen[key] = len(rows)
-            rows.append(item)
-        elif item["unlocked"] and not rows[existing]["unlocked"]:
-            rows[existing] = item
-    return rows
+        score = (bool(item["unlocked"]), not (binding.entry_scenes or ""), binding.account_scope == "all")
+        if key not in ranked:
+            order.append(key)
+            ranked[key] = (score, item)
+        elif score > ranked[key][0]:
+            ranked[key] = (score, item)
+    return [ranked[key][1] for key in order]
 
 
 def _binding(db: Session, binding_id: int) -> WechatAlbumBinding:

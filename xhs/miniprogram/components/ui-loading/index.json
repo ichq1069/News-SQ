@@ -1,6 +1,4 @@
 {
   "component": true,
-  "usingComponents": {
-    "ui-cube-loader": "/components/ui-cube-loader/index"
-  }
+  "usingComponents": {}
 }

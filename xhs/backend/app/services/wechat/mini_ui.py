@@ -19,12 +19,11 @@ TOKEN_DEFAULTS: dict[str, Any] = {
     "line": "#ececec",
     "radius": 24,
     "page_x": 32,
-    "loading_style": "cube",
-    "loading_image": "",
+    "loading_style": "spinner",
 }
 COLOR_KEYS = ("primary", "background", "surface", "ink", "muted", "line")
 NUMBER_KEYS = {"radius": (0, 48), "page_x": (12, 48)}
-LOADING_STYLES = ("cube", "spinner", "skeleton", "image")
+LOADING_STYLES = ("spinner", "dots", "pulse", "bars", "skeleton")
 
 
 def _valid_color(value: Any) -> str:
@@ -52,10 +51,6 @@ def _clean_tokens(raw: Any) -> dict[str, Any]:
         tokens[key] = max(minimum, min(maximum, number))
     style = str(data.get("loading_style") or "").strip()
     tokens["loading_style"] = style if style in LOADING_STYLES else TOKEN_DEFAULTS["loading_style"]
-    image = str(data.get("loading_image") or "").strip()
-    if image and not (image.startswith("http://") or image.startswith("https://") or image.startswith("/")):
-        image = ""
-    tokens["loading_image"] = image[:1024]
     return tokens
 
 

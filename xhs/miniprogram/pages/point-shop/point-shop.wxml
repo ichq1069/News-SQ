@@ -8,7 +8,7 @@
 
   <view class="section-title">积分兑换</view>
 
-  <view wx:if="{{loading}}" class="loading-spinner">
+  <view wx:if="{{loading}}" class="loading-wrap">
     <ui-loading />
   </view>
 

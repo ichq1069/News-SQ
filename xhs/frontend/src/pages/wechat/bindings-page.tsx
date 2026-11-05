@@ -1,4 +1,4 @@
-import { Button, Card, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag, Typography, message } from "antd";
+import { Alert, Button, Card, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag, Typography, message } from "antd";
 import { BarChartOutlined, CopyOutlined, ExperimentOutlined, PlusOutlined, ReadOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -171,6 +171,21 @@ export function WechatBindingsPage() {
       message.error("操作失败");
     }
   };
+
+  const accountLabel = (id: number) => {
+    const account = accounts.find((item) => item.id === id);
+    return account ? (account.name || account.app_id) : `#${id}`;
+  };
+
+  const duplicateAlbums = useMemo(() => {
+    const grouped = new Map<string, WechatAlbumBinding[]>();
+    items.forEach((item) => {
+      const list = grouped.get(item.album_id) || [];
+      list.push(item);
+      grouped.set(item.album_id, list);
+    });
+    return Array.from(grouped.entries()).filter(([, rows]) => rows.length > 1);
+  }, [items]);
 
   const openCreate = () => {
     if (!accountId) {
@@ -371,6 +386,15 @@ export function WechatBindingsPage() {
         <Paragraph type="secondary" style={{ marginTop: -8 }}>
           粉丝发送关键词或点击菜单后获取专属链接，按地址模式与日期模式限制可见内容。认证服务号使用网页授权绑定微信身份，订阅号使用一次性验证码。
         </Paragraph>
+        {duplicateAlbums.length ? (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message={`检测到 ${duplicateAlbums.length} 个相册重复绑定`}
+            description={`${duplicateAlbums.map(([, rows]) => rows[0].album_name || rows[0].album_id).join("、")}。同一相册建议只保留一条绑定，并把生效范围设为「全部公众号」；重复项请先停用，避免小程序出现多个入口。`}
+          />
+        ) : null}
         <Table<WechatAlbumBinding>
           rowKey="id"
           loading={loading}
@@ -386,6 +410,12 @@ export function WechatBindingsPage() {
                   <Text type="secondary" style={{ fontSize: 12 }}>{row.album_id}</Text>
                 </Space>
               ),
+            },
+            {
+              title: "公众号",
+              dataIndex: "account_id",
+              width: 150,
+              render: (value: number) => <Text>{accountLabel(value)}</Text>,
             },
             {
               title: "触发",
@@ -597,7 +627,7 @@ export function WechatBindingsPage() {
               name="entry_scenes"
               label="允许进入的微信入口"
               style={{ gridColumn: "span 3" }}
-              extra="不选表示全部入口均可进入；选中后仅列出的场景值可打开该相册。访问模式为「仅渠道二维码」时本项不生效。"
+              extra="不选表示全部入口均可进入；只勾选「专属链接」会导致小程序内直接打开被拦截。要让小程序内也能访问，请保持不选或补充其他入口场景。"
             >
               <Select
                 mode="multiple"
