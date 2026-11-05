@@ -5,6 +5,7 @@
     "pages/redeem/redeem",
     "pages/mine/mine",
     "pages/profile/profile",
+    "pages/image-crop/image-crop",
     "pages/point-logs/point-logs",
     "pages/point-shop/point-shop",
     "pages/tasks/tasks",

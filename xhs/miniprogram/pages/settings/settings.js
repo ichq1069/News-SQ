@@ -1,5 +1,5 @@
 const config = require('../../config')
-const { request, updateProfileFields } = require('../../utils/api')
+const { request } = require('../../utils/api')
 const theme = require('../../utils/theme')
 
 const uiThemeBehavior = require('../../utils/ui-theme-behavior')
@@ -20,11 +20,7 @@ Page({
     bindServiceName: '',
     bindHint: '',
     bindUnsubscribed: false,
-    bindHasUnsubscribed: false,
-    customFields: [],
-    profileLoading: false,
-    profileSaving: false,
-    fieldValues: {}
+    bindHasUnsubscribed: false
   },
 
   onLoad(options) {
@@ -32,83 +28,10 @@ Page({
   },
 
   onShow() {
-    this.loadProfile()
     if (this._autoBind) {
       this._autoBind = false
       this.openOfficialBind()
     }
-  },
-
-  loadProfile() {
-    this.setData({ profileLoading: true })
-    return request('/profile')
-      .then((data) => {
-        const fields = (data.custom_fields || []).map((field, index) => ({
-          ...field,
-          index,
-          selectedIndex: Math.max(0, (field.options || []).indexOf(field.value)),
-          value: field.value || ''
-        }))
-        const values = {}
-        fields.forEach((field) => {
-          values[field.key] = field.value
-        })
-        this.setData({ profileLoading: false, customFields: fields, fieldValues: values })
-      })
-      .catch(() => {
-        this.setData({ profileLoading: false })
-      })
-  },
-
-  onFieldInput(event) {
-    const key = event.currentTarget.dataset.key
-    const value = event.detail.value
-    const values = Object.assign({}, this.data.fieldValues)
-    values[key] = value
-    const fields = this.data.customFields.map((field) =>
-      field.key === key ? Object.assign({}, field, { value }) : field
-    )
-    this.setData({ fieldValues: values, customFields: fields })
-  },
-
-  onFieldPick(event) {
-    const key = event.currentTarget.dataset.key
-    const index = Number(event.detail.value)
-    const fields = this.data.customFields.map((field) => {
-      if (field.key !== key) return field
-      const options = field.options || []
-      const value = options[index] || ''
-      return Object.assign({}, field, { selectedIndex: index, value })
-    })
-    const values = Object.assign({}, this.data.fieldValues)
-    values[key] = fields.find((field) => field.key === key).value
-    this.setData({ fieldValues: values, customFields: fields })
-  },
-
-  saveProfileFields() {
-    if (this.data.profileSaving) return
-    const payload = {}
-    this.data.customFields.forEach((field) => {
-      payload[field.key] = field.value
-    })
-    const missing = this.data.customFields.find(
-      (field) => field.required && !String(field.value || '').trim()
-    )
-    if (missing) {
-      wx.showToast({ title: this.data.customFields.length ? '请填写' + missing.label : '', icon: 'none' })
-      return
-    }
-    this.setData({ profileSaving: true })
-    updateProfileFields(payload)
-      .then(() => {
-        this.setData({ profileSaving: false })
-        wx.showToast({ title: '资料已保存', icon: 'success' })
-        this.loadProfile()
-      })
-      .catch((error) => {
-        this.setData({ profileSaving: false })
-        wx.showToast({ title: (error && error.message) || '保存失败', icon: 'none' })
-      })
   },
 
   goRedeem() {

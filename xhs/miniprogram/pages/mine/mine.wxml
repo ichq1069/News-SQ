@@ -133,8 +133,10 @@
     <view wx:if="{{sections.functions !== false}}" class="block">
       <view class="block-head">
         <view class="block-title">功能</view>
+        <view wx:if="{{isReviewer}}" class="block-more">左右滑动</view>
       </view>
-      <view class="quick-grid">
+      <scroll-view class="quick-scroll" scroll-x enhanced show-scrollbar="{{false}}">
+        <view class="quick-grid">
         <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goAlbums">
           <view class="quick-icon-wrap"><text class="cuIcon-album quick-glyph"></text></view>
           <view class="quick-title">全部相册</view>
@@ -171,7 +173,8 @@
           <view class="quick-icon-wrap"><text class="cuIcon-magic quick-glyph"></text></view>
           <view class="quick-title">样机工坊</view>
         </view>
-      </view>
+        </view>
+      </scroll-view>
     </view>
 
     <view wx:if="{{isReviewer && brokenTotal > 0}}" class="block">

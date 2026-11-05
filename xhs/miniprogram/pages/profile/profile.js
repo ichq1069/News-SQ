@@ -124,8 +124,16 @@ Page({
   onChooseAvatar(event) {
     const filePath = event.detail && event.detail.avatarUrl
     if (!filePath) return
-    this.setData({ avatarPath: filePath, avatarPreview: filePath })
-    this.setDirty(true)
+    wx.navigateTo({
+      url: `/pages/image-crop/image-crop?type=avatar&path=${encodeURIComponent(filePath)}`,
+      events: {
+        done: (cropped) => {
+          if (!cropped) return
+          this.setData({ avatarPath: cropped, avatarPreview: cropped })
+          this.setDirty(true)
+        }
+      }
+    })
   },
 
   onNicknameInput(event) {

@@ -409,6 +409,9 @@ Page({
           wx.showToast({ title: (error && error.message) || '上传失败', icon: 'none' })
         })
     }
+    const cropThenUpload = (filePath) => {
+      this.openImageCrop('background', filePath, upload)
+    }
     if (wx.chooseMedia) {
       wx.chooseMedia({
         count: 1,
@@ -416,7 +419,7 @@ Page({
         sizeType: ['compressed'],
         success: (res) => {
           const file = res.tempFiles && res.tempFiles[0]
-          if (file && file.tempFilePath) upload(file.tempFilePath)
+          if (file && file.tempFilePath) cropThenUpload(file.tempFilePath)
         }
       })
       return
@@ -426,7 +429,18 @@ Page({
       sizeType: ['compressed'],
       success: (res) => {
         const filePath = res.tempFilePaths && res.tempFilePaths[0]
-        if (filePath) upload(filePath)
+        if (filePath) cropThenUpload(filePath)
+      }
+    })
+  },
+
+  openImageCrop(type, path, done) {
+    wx.navigateTo({
+      url: `/pages/image-crop/image-crop?type=${type}&path=${encodeURIComponent(path)}`,
+      events: {
+        done: (cropped) => {
+          if (cropped && typeof done === 'function') done(cropped)
+        }
       }
     })
   },

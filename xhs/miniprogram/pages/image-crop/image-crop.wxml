@@ -1,0 +1,28 @@
+<view class="crop-page">
+  <view class="crop-top" style="padding-top:{{statusBar}}px">
+    <view class="crop-action" bindtap="cancel">取消</view>
+    <view class="crop-title">{{title}}</view>
+    <view class="crop-action crop-done {{busy ? 'is-busy' : ''}}" bindtap="confirm">{{busy ? '处理中' : '完成'}}</view>
+  </view>
+
+  <view class="crop-stage">
+    <view class="crop-frame" style="width:{{frameW}}px;height:{{frameH}}px">
+      <canvas
+        type="2d"
+        id="cropCanvas"
+        class="crop-canvas"
+        style="width:{{frameW}}px;height:{{frameH}}px"
+        bindtouchstart="onTouchStart"
+        bindtouchmove="onTouchMove"
+        bindtouchend="onTouchEnd"
+        bindtouchcancel="onTouchEnd"
+      ></canvas>
+      <view wx:if="{{loading}}" class="crop-loading">图片加载中</view>
+    </view>
+    <view class="crop-hint">拖动调整位置，双指缩放</view>
+  </view>
+
+  <view class="crop-bottom" style="padding-bottom:{{safeBottom}}px">
+    <view class="crop-tip">{{tip}}</view>
+  </view>
+</view>
