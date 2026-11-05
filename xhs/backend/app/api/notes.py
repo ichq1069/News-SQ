@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import re
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -176,14 +177,31 @@ def _is_hotlink_protected(url: str) -> bool:
     return any(host.endswith(suffix) for suffix in _HOTLINK_PROTECTED_HOST_SUFFIXES)
 
 
+_XHS_WEBPIC_RE = re.compile(
+    r"^https?://sns-webpic-[a-z0-9.-]+\.xhscdn\.com/\d+/[0-9a-f]+/(.+)$",
+    re.IGNORECASE,
+)
+
+
+def _recover_xhs_cdn_url(url: str) -> str:
+    """把已过期的 webpic 签名链还原为同 key 的公开 sns-img 链。"""
+    if not url:
+        return url
+    match = _XHS_WEBPIC_RE.match(url)
+    if not match:
+        return url
+    return "https://sns-img-qc.xhscdn.com/" + match.group(1)
+
+
 def _asset_display_url(asset: NoteAsset) -> str:
     if asset.local_path:
         return sign_media_url(asset.local_path)
-    if asset.asset_type == "image" and asset.url and _is_hotlink_protected(asset.url):
+    url = _recover_xhs_cdn_url(asset.url or "")
+    if asset.asset_type == "image" and url and _is_hotlink_protected(url):
         from backend.app.core.signed_url import sign_remote_image_url
 
-        return sign_remote_image_url(asset.url)
-    return asset.url
+        return sign_remote_image_url(url)
+    return url
 
 
 def _serialize_note(db: Session, note: Note, assets: list[NoteAsset] | None = None) -> dict:
@@ -1236,7 +1254,11 @@ def asset_thumb(
     width = max(96, min(1600, width))
     quality = int(settings.get("quality") or 80)
     quality = max(50, min(85, quality))
-    target = _ensure_thumb(url, width, quality, platform)
+    try:
+        target = _ensure_thumb(url, width, quality, platform)
+    except HTTPException:
+        # 超大图/上游临时异常时退回原图直连，避免列表出现空白占位
+        return RedirectResponse(url=url, status_code=302)
     return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
@@ -2477,6 +2499,146 @@ def cloud_mark_assets(
     return {"submitted": bool(ok), "pending": len(pending)}
 
 
+def _fresh_note_image_urls(db: Session, note: Note) -> tuple[list[str], dict[str, Any]]:
+    """重新抓取笔记详情，返回按展示顺序排列的新签名图链及新版 raw_json。"""
+    from backend.app.services.url_clean import clean_media_url
+
+    raw = note.raw_json if isinstance(note.raw_json, dict) else {}
+    account = db.get(PlatformAccount, note.platform_account_id)
+    if account is None:
+        return [], raw
+    try:
+        from backend.app.api.platforms.xhs.pc import (
+            _cookies_to_string,
+            get_xhs_pc_api_adapter_factory,
+        )
+        from backend.app.core.security import decrypt_text
+        from backend.app.models import AccountCookieVersion
+
+        cv = db.scalars(
+            select(AccountCookieVersion)
+            .where(AccountCookieVersion.platform_account_id == account.id)
+            .order_by(AccountCookieVersion.created_at.desc())
+        ).first()
+        if cv is None:
+            return [], raw
+        note_url = (raw.get("note_url") if isinstance(raw.get("note_url"), str) else "") or (
+            f"https://www.xiaohongshu.com/explore/{note.note_id}"
+        )
+        ok_d, _msg_d, raw_d = get_xhs_pc_api_adapter_factory()(
+            _cookies_to_string(decrypt_text(cv.encrypted_cookies))
+        ).get_note_info(note_url)
+        if not ok_d or not isinstance(raw_d, dict):
+            return [], raw
+        data_d = raw_d.get("data") if isinstance(raw_d.get("data"), dict) else {}
+        inner_d = data_d.get("data") if isinstance(data_d.get("data"), dict) else {}
+        images_d = inner_d.get("image_list") if isinstance(inner_d, dict) else None
+        fresh_urls: list[str] = []
+        if isinstance(images_d, list):
+            for img in images_d:
+                u = ""
+                if isinstance(img, dict):
+                    u = img.get("url_default") or img.get("url") or img.get("original") or ""
+                    if not u and isinstance(img.get("info_list"), list) and img.get("info_list"):
+                        first = img["info_list"][0]
+                        if isinstance(first, dict):
+                            u = first.get("url", "")
+                elif isinstance(img, str):
+                    u = img
+                if u:
+                    fresh_urls.append(clean_media_url(str(u)))
+        return fresh_urls, raw_d
+    except Exception as exc:
+        logger.info(f"detail refetch skipped: {exc}")
+        return [], raw
+
+
+@router.post("/assets/repair-expired")
+def repair_expired_assets(
+    limit: int = Query(50, ge=1, le=500),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """批量修复过期图链：按笔记重抓详情，按图片顺序回填缺失/失效的 CDN 地址。"""
+    stale = or_(
+        NoteAsset.url.like("http://sns-webpic%"),
+        NoteAsset.url.like("https://sns-webpic%"),
+        NoteAsset.url.like("https://ci.xiaohongshu.com/%"),
+    )
+    note_ids = db.scalars(
+        select(NoteAsset.note_id)
+        .join(Note, Note.id == NoteAsset.note_id)
+        .where(
+            Note.user_id == current_user.id,
+            Note.deleted_at.is_(None),
+            NoteAsset.deleted_at.is_(None),
+            NoteAsset.asset_type == "image",
+            NoteAsset.private_at.is_(None),
+            NoteAsset.cloud_marked_at.is_(None),
+            func.coalesce(NoteAsset.local_path, "") == "",
+            stale,
+        )
+        .distinct()
+        .limit(limit)
+    ).all()
+    repaired_notes = 0
+    updated = 0
+    failed: list[int] = []
+    for note_id in note_ids:
+        note = db.get(Note, note_id)
+        if note is None:
+            continue
+        siblings = db.scalars(
+            select(NoteAsset)
+            .where(
+                NoteAsset.note_id == note.id,
+                NoteAsset.asset_type == "image",
+                NoteAsset.deleted_at.is_(None),
+            )
+            .order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())
+        ).all()
+        recovered = 0
+        for sibling in siblings:
+            if sibling.cloud_marked_at is not None or sibling.local_path:
+                continue
+            fixed = _recover_xhs_cdn_url(sibling.url or "")
+            if fixed and fixed != sibling.url:
+                sibling.url = fixed
+                recovered += 1
+        if recovered:
+            db.commit()
+            updated += recovered
+            repaired_notes += 1
+            continue
+        fresh_urls, raw_d = _fresh_note_image_urls(db, note)
+        if not fresh_urls:
+            failed.append(note_id)
+            continue
+        note.raw_json = raw_d
+        for index, sibling in enumerate(siblings):
+            if index >= len(fresh_urls):
+                break
+            if sibling.cloud_marked_at is not None or sibling.local_path:
+                continue
+            current_url = sibling.url or ""
+            is_stale = (
+                current_url.startswith("http://sns-webpic")
+                or "xhscdn.com" in current_url
+                or "xiaohongshu.com" in current_url
+            )
+            if is_stale and fresh_urls[index] and fresh_urls[index] != current_url:
+                sibling.url = fresh_urls[index]
+                updated += 1
+        db.commit()
+        repaired_notes += 1
+    return {
+        "notes": repaired_notes,
+        "updated": updated,
+        "failed_notes": failed,
+        "remaining": max(0, len(note_ids) - repaired_notes),
+    }
+
+
 @router.post("/assets/{asset_id}/refresh-url")
 def refresh_asset_url(
     asset_id: int,
@@ -2493,64 +2655,28 @@ def refresh_asset_url(
 
     raw = note.raw_json if isinstance(note.raw_json, dict) else {}
     candidates: list[str] = _collect_image_candidates(note, raw)
-    from backend.app.services.url_clean import clean_media_url
+
+    fixed = _recover_xhs_cdn_url(asset.url or "")
+    if fixed and fixed != asset.url:
+        asset.url = fixed
+        db.commit()
+        return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id, "via": "cdn"}
 
     # 1) re-fetch note detail for freshly signed URLs (CDN expiry recovery)
-    try:
-        account = db.get(PlatformAccount, note.platform_account_id)
-        if account is not None:
-            from backend.app.api.platforms.xhs.pc import (
-                _cookies_to_string,
-                get_xhs_pc_api_adapter_factory,
-            )
-            from backend.app.core.security import decrypt_text
-            from backend.app.models import AccountCookieVersion
-
-            cv = db.scalars(
-                select(AccountCookieVersion)
-                .where(AccountCookieVersion.platform_account_id == account.id)
-                .order_by(AccountCookieVersion.created_at.desc())
-            ).first()
-            if cv is not None:
-                note_url = (raw.get("note_url") if isinstance(raw.get("note_url"), str) else "") or (
-                    f"https://www.xiaohongshu.com/explore/{note.note_id}"
-                )
-                ok_d, _msg_d, raw_d = get_xhs_pc_api_adapter_factory()(
-                    _cookies_to_string(decrypt_text(cv.encrypted_cookies))
-                ).get_note_info(note_url)
-                if ok_d and isinstance(raw_d, dict):
-                    data_d = raw_d.get("data") if isinstance(raw_d.get("data"), dict) else {}
-                    inner_d = data_d.get("data") if isinstance(data_d.get("data"), dict) else {}
-                    images_d = inner_d.get("image_list") if isinstance(inner_d, dict) else None
-                    fresh_urls: list[str] = []
-                    if isinstance(images_d, list):
-                        for img in images_d:
-                            u = ""
-                            if isinstance(img, dict):
-                                u = img.get("url_default") or img.get("url") or img.get("original") or ""
-                                if not u and isinstance(img.get("info_list"), list) and img.get("info_list"):
-                                    first = img["info_list"][0]
-                                    if isinstance(first, dict):
-                                        u = first.get("url", "")
-                            elif isinstance(img, str):
-                                u = img
-                            if u:
-                                fresh_urls.append(clean_media_url(str(u)))
-                    if fresh_urls:
-                        note.raw_json = raw_d
-                        siblings = db.scalars(
-                            select(NoteAsset)
-                            .where(NoteAsset.note_id == note.id)
-                            .order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())
-                        ).all()
-                        idx = next((i for i, a in enumerate(siblings) if a.id == asset.id), None)
-                        new_url = fresh_urls[idx] if idx is not None and idx < len(fresh_urls) else fresh_urls[0]
-                        if new_url:
-                            asset.url = new_url
-                            db.commit()
-                            return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id, "via": "detail"}
-    except Exception as exc:
-        logger.info(f"refresh-by-url detail refetch skipped: {exc}")
+    fresh_urls, raw_d = _fresh_note_image_urls(db, note)
+    if fresh_urls:
+        note.raw_json = raw_d
+        siblings = db.scalars(
+            select(NoteAsset)
+            .where(NoteAsset.note_id == note.id, NoteAsset.asset_type == "image")
+            .order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())
+        ).all()
+        idx = next((i for i, a in enumerate(siblings) if a.id == asset.id), None)
+        new_url = fresh_urls[idx] if idx is not None and idx < len(fresh_urls) else fresh_urls[0]
+        if new_url:
+            asset.url = new_url
+            db.commit()
+            return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id, "via": "detail"}
 
     # prefer urls not equal to current broken one
     for url in candidates:
@@ -2642,6 +2768,12 @@ def _collect_image_candidates(note: Note, raw: Any) -> list[str]:
 def _refresh_note_asset_core(db: Session, asset: NoteAsset, note: Note, current_user: User) -> dict:
     raw = note.raw_json if isinstance(note.raw_json, dict) else {}
     candidates: list[str] = _collect_image_candidates(note, raw)
+
+    fixed = _recover_xhs_cdn_url(asset.url or "")
+    if fixed and fixed != asset.url:
+        asset.url = fixed
+        db.commit()
+        return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id, "via": "cdn"}
 
     current = asset.url or ""
     imageish = [u for u in candidates if u and u != current and "avatar" not in u]
