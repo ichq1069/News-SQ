@@ -1063,6 +1063,10 @@ class AdminQrcodeUpdatePayload(BaseModel):
     qr_url: Optional[str] = Field(default=None, max_length=2048)
 
 
+class AdminQrcodeImagePayload(BaseModel):
+    data: str = Field(default="")
+
+
 @router.get("/admin/sq/overview")
 def admin_sq_overview(
     token: str = Depends(_mini_token), db: Session = Depends(get_db)
@@ -1164,6 +1168,29 @@ def admin_sq_update_qrcode(
             enabled=payload.enabled,
             qr_url=payload.qr_url,
         )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/admin/sq/qrcode-image")
+def admin_sq_upload_qrcode_image(
+    payload: AdminQrcodeImagePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    raw = (payload.data or "").strip()
+    if raw.startswith("data:"):
+        _, _, raw = raw.partition(",")
+    raw = "".join(raw.split())
+    try:
+        content = base64.b64decode(raw, validate=True)
+    except (binascii.Error, ValueError):
+        raise _fail(WechatError(-1, "图片数据格式错误"))
+    if not content:
+        raise _fail(WechatError(-1, "图片文件为空"))
+    try:
+        return mini_service.admin_sq_upload_qrcode_image(db, session, content)
     except WechatError as exc:
         raise _fail(exc)
 

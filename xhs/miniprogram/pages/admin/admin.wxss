@@ -714,3 +714,50 @@
   font-size: 22rpx;
   color: var(--muted, #7c89a3);
 }
+
+.qr-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  margin-top: 18rpx;
+}
+
+.qr-upload-thumb {
+  flex: 0 0 auto;
+  width: 108rpx;
+  height: 108rpx;
+  border-radius: 16rpx;
+  background: #ffffff;
+  border: 1rpx solid rgba(64, 123, 255, 0.18);
+}
+
+.qr-upload-btn {
+  flex: 1;
+  min-width: 0;
+  height: 64rpx;
+  line-height: 64rpx;
+  text-align: center;
+  border-radius: 32rpx;
+  font-size: 26rpx;
+  color: #407bff;
+  background: rgba(64, 123, 255, 0.1);
+  border: 1rpx solid rgba(64, 123, 255, 0.24);
+}
+
+.qr-upload-clear {
+  flex: 0 0 auto;
+  padding: 0 20rpx;
+  height: 56rpx;
+  line-height: 56rpx;
+  font-size: 24rpx;
+  color: var(--ink-2, #3a4863);
+  border-radius: 28rpx;
+  background: rgba(15, 28, 51, 0.06);
+}
+
+.qr-upload-hint {
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  line-height: 1.5;
+  color: var(--ink-3, #7a879c);
+}

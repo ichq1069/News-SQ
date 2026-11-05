@@ -1,4 +1,4 @@
-const { request } = require('../../utils/api')
+const { request, uploadQrcodeImage } = require('../../utils/api')
 const theme = require('../../utils/theme')
 
 const TABS = ['overview', 'users', 'channels', 'points', 'logs']
@@ -70,6 +70,7 @@ Page({
     channelName: '',
     channelCode: '',
     channelQrUrl: '',
+    channelQrUploading: false,
     channelEnabled: true,
     channelType: 'auto',
     channelPage: '',
@@ -413,6 +414,7 @@ Page({
       channelName: '',
       channelCode: '',
       channelQrUrl: '',
+      channelQrUploading: false,
       channelEnabled: true,
       channelType: 'auto',
       channelPage: '',
@@ -452,6 +454,54 @@ Page({
 
   onChannelQrUrl(event) {
     this.setData({ channelQrUrl: this.readValue(event) })
+  },
+
+  clearChannelQr() {
+    this.setData({ channelQrUrl: '' })
+  },
+
+  chooseChannelQr() {
+    if (this.data.channelQrUploading) return
+    const upload = (filePath) => {
+      this.setData({ channelQrUploading: true })
+      wx.showLoading({ title: '上传中', mask: true })
+      uploadQrcodeImage(filePath)
+        .then((url) => {
+          wx.hideLoading()
+          this.setData({ channelQrUploading: false })
+          if (!url) {
+            wx.showToast({ title: '上传失败', icon: 'none' })
+            return
+          }
+          this.setData({ channelQrUrl: url })
+          wx.showToast({ title: '图片已上传', icon: 'success' })
+        })
+        .catch((error) => {
+          wx.hideLoading()
+          this.setData({ channelQrUploading: false })
+          wx.showToast({ title: (error && error.message) || '上传失败', icon: 'none' })
+        })
+    }
+    if (wx.chooseMedia) {
+      wx.chooseMedia({
+        count: 1,
+        mediaType: ['image'],
+        sizeType: ['compressed'],
+        success: (res) => {
+          const file = res.tempFiles && res.tempFiles[0]
+          if (file && file.tempFilePath) upload(file.tempFilePath)
+        }
+      })
+      return
+    }
+    wx.chooseImage({
+      count: 1,
+      sizeType: ['compressed'],
+      success: (res) => {
+        const filePath = res.tempFilePaths && res.tempFilePaths[0]
+        if (filePath) upload(filePath)
+      }
+    })
   },
 
   onChannelEnabled(event) {

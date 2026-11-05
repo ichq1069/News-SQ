@@ -3355,6 +3355,27 @@ def admin_album_images(
 SQ_OFFICIAL_TYPES = ("service", "subscription")
 
 
+def admin_sq_upload_qrcode_image(
+    db: Session, session: dict[str, Any], content: bytes
+) -> dict[str, str]:
+    from backend.app.services.r2_direct import put_bytes, r2_direct_enabled
+    from backend.app.services.wechat import mini_assets
+
+    admin_guard(db, session)
+    try:
+        saved = mini_assets.validate_image(content)
+    except mini_assets.AssetError as exc:
+        raise WechatError(-1, str(exc)) from exc
+    if not r2_direct_enabled():
+        raise WechatError(-1, "上传服务暂不可用，请稍后重试")
+    object_key = f"mini/qrcode/{int(session.get('uid') or 0)}/{saved['file_name']}"
+    try:
+        url = put_bytes(object_key, saved["content"], saved["content_type"])
+    except Exception:
+        raise WechatError(-1, "渠道码图片上传失败，请稍后重试") from None
+    return {"qr_url": url}
+
+
 def _sq_account_ids(db: Session, session: dict[str, Any]) -> list[int]:
     admin_guard(db, session)
     rows = db.scalars(

@@ -270,6 +270,12 @@
         <text class="modal-label">二维码图</text>
         <input class="modal-input" value="{{channelQrUrl}}" placeholder="图片链接，留空自动生成" maxlength="1024" bindinput="onChannelQrUrl" />
       </view>
+      <view class="qr-upload-row">
+        <image wx:if="{{channelQrUrl}}" class="qr-upload-thumb" src="{{channelQrUrl}}" mode="aspectFit" bindtap="chooseChannelQr"></image>
+        <view class="qr-upload-btn" bindtap="chooseChannelQr">{{channelQrUploading ? '上传中…' : (channelQrUrl ? '重新选择图片' : '从相册选择图片')}}</view>
+        <view wx:if="{{channelQrUrl}}" class="qr-upload-clear" bindtap="clearChannelQr">移除</view>
+      </view>
+      <view class="qr-upload-hint">可直接上传图片，也可粘贴图片链接；留空自动生成</view>
       <view wx:if="{{channelId}}" class="modal-field">
         <text class="modal-label">启用状态</text>
         <switch checked="{{channelEnabled}}" color="#407bff" bindchange="onChannelEnabled" />

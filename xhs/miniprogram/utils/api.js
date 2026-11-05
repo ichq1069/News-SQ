@@ -263,6 +263,19 @@ function reportTask(taskId, payload) {
   return request('/tasks/report', { method: 'POST', data: { task_id: taskId, payload: payload || {} } })
 }
 
+function uploadQrcodeImage(filePath) {
+  return encodeAlbumImage(filePath)
+    .then((data) => {
+      if (!data) throw new Error('读取图片失败')
+      return request('/admin/sq/qrcode-image', {
+        method: 'POST',
+        data: { data },
+        timeout: 120000
+      })
+    })
+    .then((res) => (res && res.qr_url) || '')
+}
+
 module.exports = {
   request,
   login,
@@ -278,6 +291,7 @@ module.exports = {
   reportTask,
   switchUserGroup,
   uploadAlbumImage,
+  uploadQrcodeImage,
   uploadProfileAvatar,
   uploadProfileBackground,
   clearProfileBackground,
