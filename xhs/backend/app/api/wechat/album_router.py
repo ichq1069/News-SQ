@@ -89,6 +89,9 @@ def _detail(binding: WechatAlbumBinding) -> dict[str, Any]:
         "access_mode": binding.access_mode or "any",
         "miniapp_reply": bool(binding.miniapp_reply),
         "group_ids": list(binding.group_ids or []),
+        "ad_exempt_group_ids": list(binding.ad_exempt_group_ids or []),
+        "ad_enabled": bool(binding.ad_enabled),
+        "code_enabled": bool(binding.code_enabled),
         "code_max_attempts": binding.code_max_attempts,
         "enabled": bool(binding.enabled),
         "created_at": binding.created_at.isoformat() if binding.created_at else None,
@@ -137,7 +140,7 @@ class BindingPayload(BaseModel):
     code_ttl_seconds: int = Field(default=600, ge=60, le=3600)
     session_ttl_seconds: int = Field(default=7200, ge=300, le=86400)
     in_wechat_browsing: bool = True
-    unlock_open_mode: str = Field(default="miniapp", pattern="^(miniapp|browser)$")
+    unlock_open_mode: str = Field(default="miniapp", pattern="^(miniapp|browser|both)$")
     searchable: bool = True
     search_visible: bool = True
     account_scope: str = Field(default="single", pattern="^(single|all)$")
@@ -145,6 +148,9 @@ class BindingPayload(BaseModel):
     access_mode: str = Field(default="any", pattern="^(any|qr_only)$")
     miniapp_reply: bool = False
     group_ids: list[int] = Field(default_factory=list)
+    ad_exempt_group_ids: list[int] = Field(default_factory=list)
+    ad_enabled: bool = True
+    code_enabled: bool = True
     code_max_attempts: int = Field(default=5, ge=1, le=20)
     enabled: bool = True
 
@@ -164,7 +170,7 @@ class BindingUpdatePayload(BaseModel):
     code_ttl_seconds: Optional[int] = Field(default=None, ge=60, le=3600)
     session_ttl_seconds: Optional[int] = Field(default=None, ge=300, le=86400)
     in_wechat_browsing: Optional[bool] = None
-    unlock_open_mode: Optional[str] = Field(default=None, pattern="^(miniapp|browser)$")
+    unlock_open_mode: Optional[str] = Field(default=None, pattern="^(miniapp|browser|both)$")
     searchable: Optional[bool] = None
     search_visible: Optional[bool] = None
     account_scope: Optional[str] = Field(default=None, pattern="^(single|all)$")
@@ -172,6 +178,9 @@ class BindingUpdatePayload(BaseModel):
     access_mode: Optional[str] = Field(default=None, pattern="^(any|qr_only)$")
     miniapp_reply: Optional[bool] = None
     group_ids: Optional[list[int]] = None
+    ad_exempt_group_ids: Optional[list[int]] = None
+    ad_enabled: Optional[bool] = None
+    code_enabled: Optional[bool] = None
     code_max_attempts: Optional[int] = Field(default=None, ge=1, le=20)
     enabled: Optional[bool] = None
 
@@ -238,6 +247,7 @@ def create_binding(payload: BindingPayload, current_user: User = Depends(get_cur
     _ensure_album_unique(db, payload.album_id, payload.account_id)
     data = payload.model_dump()
     data["group_ids"] = sorted({int(value) for value in data.get("group_ids") or [] if int(value) > 0})
+    data["ad_exempt_group_ids"] = sorted({int(value) for value in data.get("ad_exempt_group_ids") or [] if int(value) > 0})
     binding = WechatAlbumBinding(**{**data, "entry_scenes": scenes})
     if not binding.album_base_url:
         binding.album_base_url = (os.getenv("STB_PUBLIC_URL") or "https://mpic.dhso.top").rstrip("/")
@@ -258,6 +268,8 @@ def update_binding(
     data = payload.model_dump(exclude_unset=True)
     if "group_ids" in data:
         data["group_ids"] = sorted({int(value) for value in data.get("group_ids") or [] if int(value) > 0})
+    if "ad_exempt_group_ids" in data:
+        data["ad_exempt_group_ids"] = sorted({int(value) for value in data.get("ad_exempt_group_ids") or [] if int(value) > 0})
     if "account_id" in data:
         _account(db, current_user, int(data["account_id"]))
     if "album_id" in data and not _ALBUM_ID.match(str(data["album_id"] or "")):
@@ -595,6 +607,24 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
         entry = link_service.create_entry(db, binding, link, viewer)
         return RedirectResponse(link_service.album_url(binding, entry), status_code=302)
 
+    if not bool(binding.code_enabled):
+        if bool(binding.ad_enabled):
+            mini_url = _mini_unlock_url(db, binding, link, token)
+            if in_wechat:
+                return _html(entry_service.guide_page(target_url, in_wechat=True, mini_url=mini_url))
+            return _html(entry_service.ad_page(mini_url=mini_url))
+        new_cookie = ""
+        if not cookie_value:
+            cookie_value = entry_service.new_viewer_cookie()
+            new_cookie = cookie_value
+        viewer = entry_service.viewer_for(db, link, cookie_value, _ip(request), ua)
+        link_service.refresh_open(db, link)
+        entry = link_service.create_entry(db, binding, link, viewer)
+        response = RedirectResponse(link_service.album_url(binding, entry), status_code=302)
+        if new_cookie:
+            _set_viewer_cookie(response, new_cookie)
+        return response
+
     if in_wechat and not binding.in_wechat_browsing:
         if ticket_value:
             return _html(
@@ -674,6 +704,8 @@ def submit_code(token: str, request: Request, payload: dict[str, Any] = Body(def
     state_error = link_service.link_state_error(link, binding, account)
     if state_error:
         raise HTTPException(status_code=410, detail="链接已失效，请回公众号重新获取")
+    if not bool(binding.code_enabled):
+        raise HTTPException(status_code=403, detail="该相册未启用验证码")
     if not link.code_hash and not link.code_prev_hash:
         raise HTTPException(status_code=410, detail="验证码已失效，请回公众号重新获取")
     code = str(payload.get("code") or "").strip()

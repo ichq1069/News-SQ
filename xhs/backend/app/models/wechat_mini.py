@@ -113,6 +113,24 @@ class WechatMiniUnlockBonus(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
 
 
+class WechatMiniAlbumStay(Base):
+    __tablename__ = "wechat_mini_album_stays"
+    __table_args__ = (
+        UniqueConstraint("user_id", "binding_id", "channel", "day_key", name="uq_wechat_mini_album_stay_day"),
+        Index("ix_wechat_mini_album_stay_user_day", "user_id", "day_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    binding_id: Mapped[int] = mapped_column(Integer, index=True)
+    channel: Mapped[str] = mapped_column(String(16), default="miniapp")
+    day_key: Mapped[str] = mapped_column(String(10), default="")
+    seconds: Mapped[int] = mapped_column(Integer, default=0)
+    visits: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+
 class WechatMiniUpload(Base):
     __tablename__ = "wechat_mini_uploads"
     __table_args__ = (

@@ -149,6 +149,7 @@ export function WechatMiniGrowthPage() {
   const [usersLoading, setUsersLoading] = useState(false);
   const [userDetail, setUserDetail] = useState<WechatMiniUserDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailExpanded, setDetailExpanded] = useState({ checkins: false, logs: false, unlocks: false });
 
   const [checkins, setCheckins] = useState<WechatMiniCheckinRow[]>([]);
   const [checkinTotal, setCheckinTotal] = useState(0);
@@ -310,6 +311,7 @@ export function WechatMiniGrowthPage() {
 
   const openUserDetail = async (userId: number) => {
     if (!accountId) return;
+    setDetailExpanded({ checkins: false, logs: false, unlocks: false });
     setDetailLoading(true);
     try {
       setUserDetail(await fetchWechatMiniUserDetail(accountId, userId));
@@ -1546,7 +1548,7 @@ export function WechatMiniGrowthPage() {
                 rowKey="id"
                 size="small"
                 pagination={false}
-                dataSource={userDetail.checkins}
+                dataSource={detailExpanded.checkins ? userDetail.checkins : userDetail.checkins.slice(0, 15)}
                 columns={[
                   {
                     title: "日期",
@@ -1563,13 +1565,18 @@ export function WechatMiniGrowthPage() {
                   { title: "时间", dataIndex: "created_at", render: (value: string | null) => (value ? formatDateTime(value) : "-") },
                 ]}
               />
+              {userDetail.checkins.length > 15 ? (
+                <Button type="link" size="small" onClick={() => setDetailExpanded((prev) => ({ ...prev, checkins: !prev.checkins }))}>
+                  {detailExpanded.checkins ? "收起" : `查看更多（共 ${userDetail.checkins.length} 条）`}
+                </Button>
+              ) : null}
             </Card>
             <Card size="small" title={`积分流水 (${userDetail.logs.length})`}>
               <Table
                 rowKey="id"
                 size="small"
                 pagination={false}
-                dataSource={userDetail.logs}
+                dataSource={detailExpanded.logs ? userDetail.logs : userDetail.logs.slice(0, 15)}
                 columns={[
                   {
                     title: "变动",
@@ -1582,11 +1589,43 @@ export function WechatMiniGrowthPage() {
                   { title: "时间", dataIndex: "created_at", width: 150, render: (value: string | null) => (value ? formatDateTime(value) : "-") },
                 ]}
               />
+              {userDetail.logs.length > 15 ? (
+                <Button type="link" size="small" onClick={() => setDetailExpanded((prev) => ({ ...prev, logs: !prev.logs }))}>
+                  {detailExpanded.logs ? "收起" : `查看更多（共 ${userDetail.logs.length} 条）`}
+                </Button>
+              ) : null}
+            </Card>
+            <Card size="small" title="相册停留时长">
+              <Descriptions
+                size="small"
+                column={2}
+                bordered
+                items={[
+                  { key: "mini-stay", label: "小程序累计", children: `${Math.round((userDetail.stay?.miniapp_seconds || 0) / 60)} 分钟` },
+                  { key: "web-stay", label: "网页累计", children: `${Math.round((userDetail.stay?.web_seconds || 0) / 60)} 分钟` },
+                ]}
+              />
+              {userDetail.stay?.days?.length ? (
+                <List
+                  size="small"
+                  style={{ marginTop: 8 }}
+                  dataSource={userDetail.stay.days}
+                  renderItem={(item) => (
+                    <List.Item>
+                      <Space>
+                        <Text>{item.day_key}</Text>
+                        <Text type="secondary">小程序 {item.miniapp_seconds} 秒</Text>
+                        <Text type="secondary">网页 {item.web_seconds} 秒</Text>
+                      </Space>
+                    </List.Item>
+                  )}
+                />
+              ) : null}
             </Card>
             <Card size="small" title={`相册访问 (${userDetail.unlocks.length})`}>
               <List
                 size="small"
-                dataSource={userDetail.unlocks}
+                dataSource={detailExpanded.unlocks ? userDetail.unlocks : userDetail.unlocks.slice(0, 15)}
                 locale={{ emptyText: "暂无访问记录" }}
                 renderItem={(item) => (
                   <List.Item>
@@ -1598,6 +1637,11 @@ export function WechatMiniGrowthPage() {
                   </List.Item>
                 )}
               />
+              {userDetail.unlocks.length > 15 ? (
+                <Button type="link" size="small" onClick={() => setDetailExpanded((prev) => ({ ...prev, unlocks: !prev.unlocks }))}>
+                  {detailExpanded.unlocks ? "收起" : `查看更多（共 ${userDetail.unlocks.length} 条）`}
+                </Button>
+              ) : null}
             </Card>
           </Space>
         ) : null}

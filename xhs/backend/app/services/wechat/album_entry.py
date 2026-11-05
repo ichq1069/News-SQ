@@ -111,6 +111,24 @@ def guide_page(target_url: str, *, in_wechat: bool, mini_url: str = "") -> tuple
     return _shell("请在浏览器中打开", body + script)
 
 
+def ad_page(*, mini_url: str = "") -> tuple[str, int]:
+    mini_html = ""
+    if mini_url:
+        mini_html = (
+            f'<a class="button" href="{html.escape(mini_url, quote=True)}" '
+            'style="margin-bottom:16px;background:#07c160">打开小程序观看广告解锁</a>'
+            '<p class="muted" style="margin-top:-4px">在小程序内看完激励视频后即可查看相册。</p>'
+        )
+    fallback = '<p class="tip">暂未生成小程序入口，请回公众号重新获取链接。</p>'
+    body = (
+        "<h1>观看广告解锁</h1>"
+        "<p>该相册当前仅支持通过小程序观看激励视频解锁。</p>"
+        + (mini_html or fallback)
+        + '<p class="muted" style="margin-top:16px">解锁后当日可反复访问，次日需重新解锁。</p>'
+    )
+    return _shell("观看广告解锁", body)
+
+
 def code_page(token: str, *, mini_url: str = "") -> tuple[str, int]:
     mini_html = ""
     if mini_url:

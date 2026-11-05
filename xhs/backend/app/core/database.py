@@ -230,6 +230,15 @@ def _ensure_optional_columns(bind) -> None:
         if "reply_thumb_media_id" not in columns:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN reply_thumb_media_id VARCHAR(128) NOT NULL DEFAULT ''"))
+        if "ad_exempt_group_ids" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN ad_exempt_group_ids JSON NULL"))
+        if "ad_enabled" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN ad_enabled TINYINT(1) NOT NULL DEFAULT 1"))
+        if "code_enabled" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN code_enabled TINYINT(1) NOT NULL DEFAULT 1"))
 
     if "wechat_mini_pages" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_mini_pages")}

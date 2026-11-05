@@ -22,7 +22,8 @@ const PERMISSION_OPTIONS = [
 
 const UNLOCK_OPTIONS = [
   { value: 'miniapp', label: '小程序内网页' },
-  { value: 'browser', label: '复制链接到浏览器' }
+  { value: 'browser', label: '复制链接到浏览器' },
+  { value: 'both', label: '小程序 + 浏览器均可' }
 ]
 
 function indexOf(options, value) {

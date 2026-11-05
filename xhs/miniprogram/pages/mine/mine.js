@@ -34,12 +34,6 @@ function notifyLabelFor(result) {
   return '订阅通知'
 }
 
-function heroStyleFor(url) {
-  if (!url) return ''
-  const safe = String(url).replace(/"/g, '%22')
-  return `background-image: linear-gradient(180deg, rgba(10, 16, 30, 0.22) 0%, rgba(10, 16, 30, 0.38) 100%), url("${safe}"); background-size: cover; background-position: center;`
-}
-
 function formatPointTime(value) {
   if (!value) return ''
   return String(value).replace('T', ' ').slice(0, 16)
@@ -93,7 +87,6 @@ Page({
     nickname: '',
     avatarUrl: '',
     backgroundUrl: '',
-    heroStyle: '',
     avatarText: '微',
     birthOpen: false,
     points: 0,
@@ -346,7 +339,6 @@ Page({
       nickname,
       avatarUrl,
       backgroundUrl,
-      heroStyle: heroStyleFor(backgroundUrl),
       avatarText: nickname ? nickname.slice(0, 1) : '微',
       officialUnsubscribed: unsubscribed.length > 0,
       officialFollowName: (followNameSource && followNameSource.name) || '',
@@ -401,7 +393,7 @@ Page({
             wx.showToast({ title: '上传失败', icon: 'none' })
             return
           }
-          this.setData({ backgroundUrl: url, heroStyle: heroStyleFor(url) })
+          this.setData({ backgroundUrl: url })
           wx.showToast({ title: '背景已更新', icon: 'success' })
         })
         .catch((error) => {
@@ -450,7 +442,7 @@ Page({
     clearProfileBackground()
       .then(() => {
         wx.hideLoading()
-        this.setData({ backgroundUrl: '', heroStyle: '' })
+        this.setData({ backgroundUrl: '' })
         wx.showToast({ title: '已恢复渐变', icon: 'success' })
       })
       .catch((error) => {

@@ -78,7 +78,7 @@ def _reply_for_binding(
         if album_reply.send_qrcode_image(db, account, binding, openid):
             return album_reply.QRCODE_HINT
         return _qr_only_reply(binding)
-    force_card = bool(binding.miniapp_reply) or (binding.unlock_open_mode or "miniapp") == "miniapp"
+    force_card = bool(binding.miniapp_reply) or (binding.unlock_open_mode or "miniapp") in ("miniapp", "both")
     if album_reply.send_miniapp_card(db, account, binding, openid, force=force_card):
         return album_reply.CARD_HINT
     return link_service.issue_reply_text(binding, account, link, token, code, base)

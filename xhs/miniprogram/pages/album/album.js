@@ -480,7 +480,12 @@ Page({
     const seconds = Math.floor((Date.now() - this._albumStartedAt) / 1000)
     this._albumStartedAt = Date.now()
     if (seconds < 5) return
-    reportTask('album_seconds', { value: Math.min(seconds, 3600) }).catch(() => null)
+    const value = Math.min(seconds, 3600)
+    reportTask('album_seconds', { value }).catch(() => null)
+    request('/album-stay', {
+      method: 'POST',
+      data: { binding_id: this.data.bindingId, seconds: value, channel: 'miniapp' }
+    }).catch(() => null)
   },
 
   onPullDownRefresh() {

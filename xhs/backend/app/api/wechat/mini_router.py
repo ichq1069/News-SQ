@@ -96,9 +96,12 @@ class AdminBindingUpdatePayload(BaseModel):
     searchable: Optional[bool] = None
     search_visible: Optional[bool] = None
     in_wechat_browsing: Optional[bool] = None
-    unlock_open_mode: Optional[str] = Field(default=None, pattern="^(miniapp|browser)$")
+    unlock_open_mode: Optional[str] = Field(default=None, pattern="^(miniapp|browser|both)$")
     account_scope: Optional[str] = Field(default=None, pattern="^(single|all)$")
     group_ids: Optional[list[int]] = None
+    ad_exempt_group_ids: Optional[list[int]] = None
+    ad_enabled: Optional[bool] = None
+    code_enabled: Optional[bool] = None
     entry_scenes: Optional[str] = Field(default=None, max_length=255)
     access_mode: Optional[str] = Field(default=None, pattern="^(any|qr_only)$")
 
@@ -1534,6 +1537,31 @@ def unlock(
             scene=payload.scene,
             link_token=payload.lt,
             qrcode_id=payload.qid,
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+class AlbumStayPayload(BaseModel):
+    binding_id: int
+    seconds: int = Field(default=0, ge=0, le=3600)
+    channel: str = Field(default="miniapp", pattern="^(miniapp|web)$")
+
+
+@router.post("/album-stay")
+def album_stay(
+    payload: AlbumStayPayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    session = _session(token, db)
+    try:
+        return mini_service.record_album_stay(
+            db,
+            session,
+            payload.binding_id,
+            payload.seconds,
+            channel=payload.channel,
         )
     except WechatError as exc:
         raise _fail(exc)

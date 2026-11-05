@@ -24,6 +24,7 @@ from backend.app.models import (
     WechatMiniPointAccount,
     WechatMiniPointLog,
     WechatMiniTaskProgress,
+    WechatMiniAlbumStay,
     WechatMiniUnlock,
     WechatMiniUnlockBonus,
     WechatMiniUser,
@@ -2113,6 +2114,35 @@ def get_user_detail(db: Session, account_id: int, user_id: int) -> dict[str, Any
         .order_by(WechatMiniUnlock.created_at.desc())
         .limit(30)
     ).all()
+    stay_rows = db.execute(
+        select(
+            WechatMiniAlbumStay.day_key,
+            WechatMiniAlbumStay.channel,
+            WechatMiniAlbumStay.seconds,
+            WechatMiniAlbumStay.visits,
+        )
+        .where(WechatMiniAlbumStay.user_id == user_id)
+        .order_by(WechatMiniAlbumStay.day_key.desc())
+        .limit(60)
+    ).all()
+    stay_summary = {"miniapp_seconds": 0, "web_seconds": 0, "days": []}
+    stay_days: dict[str, dict[str, Any]] = {}
+    for stay_day, stay_channel, stay_seconds, stay_visits in stay_rows:
+        seconds_value = int(stay_seconds or 0)
+        if stay_channel == "web":
+            stay_summary["web_seconds"] += seconds_value
+        else:
+            stay_summary["miniapp_seconds"] += seconds_value
+        bucket = stay_days.setdefault(
+            stay_day, {"day_key": stay_day, "miniapp_seconds": 0, "web_seconds": 0, "visits": 0}
+        )
+        if stay_channel == "web":
+            bucket["web_seconds"] += seconds_value
+        else:
+            bucket["miniapp_seconds"] += seconds_value
+        bucket["visits"] += int(stay_visits or 0)
+    stay_summary["days"] = list(stay_days.values())[:30]
+    stay_summary["total_seconds"] = stay_summary["miniapp_seconds"] + stay_summary["web_seconds"]
     return {
         "id": user.id,
         "uid": _mini_user_uid(user),
@@ -2148,6 +2178,7 @@ def get_user_detail(db: Session, account_id: int, user_id: int) -> dict[str, Any
             {"day_key": day_key, "created_at": created_at, "album_name": album_name or ""}
             for day_key, created_at, album_name in unlock_rows
         ],
+        "stay": stay_summary,
     }
 
 

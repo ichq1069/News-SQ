@@ -1939,7 +1939,7 @@ export type WechatAlbumBinding = {
   code_ttl_seconds: number;
   session_ttl_seconds: number;
   in_wechat_browsing: boolean;
-  unlock_open_mode: "miniapp" | "browser";
+  unlock_open_mode: "miniapp" | "browser" | "both";
   searchable?: boolean;
   search_visible?: boolean;
   account_scope?: "single" | "all";
@@ -1947,6 +1947,9 @@ export type WechatAlbumBinding = {
   access_mode?: "any" | "qr_only";
   miniapp_reply?: boolean;
   group_ids?: number[];
+  ad_exempt_group_ids?: number[];
+  ad_enabled?: boolean;
+  code_enabled?: boolean;
   code_max_attempts: number;
   enabled: boolean;
   created_at?: string | null;
@@ -2316,6 +2319,12 @@ export type WechatMiniUserDetail = {
   checkins: { id: number; date: string; points: number; makeup?: boolean; created_at?: string | null }[];
   logs: { id: number; delta: number; balance_after: number; reason: string; created_at?: string | null }[];
   unlocks: { day_key: string; created_at?: string | null; album_name: string }[];
+  stay?: {
+    miniapp_seconds: number;
+    web_seconds: number;
+    total_seconds: number;
+    days: { day_key: string; miniapp_seconds: number; web_seconds: number; visits: number }[];
+  };
 };
 
 export type WechatMiniCheckinRow = {

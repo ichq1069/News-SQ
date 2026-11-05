@@ -30,6 +30,7 @@ const LINK_MODE_LABELS: Record<string, string> = {
 const UNLOCK_OPEN_LABELS: Record<string, string> = {
   miniapp: "小程序内网页",
   browser: "复制链接到浏览器",
+  both: "小程序 + 浏览器均可",
 };
 
 const DATE_MODE_LABELS: Record<string, string> = {
@@ -59,7 +60,7 @@ type BindingForm = {
   link_mode: string;
   date_mode: string;
   in_wechat_browsing: boolean;
-  unlock_open_mode: "miniapp" | "browser";
+  unlock_open_mode: "miniapp" | "browser" | "both";
   searchable: boolean;
   search_visible: boolean;
   account_scope: "single" | "all";
@@ -67,6 +68,9 @@ type BindingForm = {
   access_mode: "any" | "qr_only";
   miniapp_reply: boolean;
   group_ids: number[];
+  ad_exempt_group_ids: number[];
+  ad_enabled: boolean;
+  code_enabled: boolean;
   enabled: boolean;
 };
 
@@ -212,6 +216,9 @@ export function WechatBindingsPage() {
       access_mode: "any",
       miniapp_reply: false,
       group_ids: [],
+      ad_exempt_group_ids: [],
+      ad_enabled: true,
+      code_enabled: true,
       enabled: true,
     });
     setOpen(true);
@@ -238,6 +245,9 @@ export function WechatBindingsPage() {
       access_mode: record.access_mode === "qr_only" ? "qr_only" : "any",
       miniapp_reply: record.miniapp_reply === true,
       group_ids: record.group_ids || [],
+      ad_exempt_group_ids: record.ad_exempt_group_ids || [],
+      ad_enabled: record.ad_enabled !== false,
+      code_enabled: record.code_enabled !== false,
       enabled: record.enabled,
     });
     setOpen(true);
@@ -475,6 +485,8 @@ export function WechatBindingsPage() {
                         : "全部入口"}
                   </Text>
                   {row.access_mode === "qr_only" ? <Tag color="purple">仅扫码进入</Tag> : null}
+                  {row.ad_enabled === false ? <Tag>关闭广告</Tag> : null}
+                  {row.code_enabled === false ? <Tag>关闭验证码</Tag> : null}
                   {row.miniapp_reply ? <Tag color="green">小程序卡片回复</Tag> : null}
                 </Space>
               ),
@@ -622,6 +634,29 @@ export function WechatBindingsPage() {
                   { value: "qr_only", label: "仅渠道二维码 / 带参小程序码" },
                 ]}
               />
+            </Form.Item>
+            <Form.Item
+              name="ad_enabled"
+              label="激励广告解锁"
+              valuePropName="checked"
+              extra="关闭后小程序内无需看广告（仍可配合验证码）。"
+            >
+              <Switch checkedChildren="开启" unCheckedChildren="关闭" />
+            </Form.Item>
+            <Form.Item
+              name="code_enabled"
+              label="验证码解锁"
+              valuePropName="checked"
+              extra="关闭后网页不再展示验证码；只开广告时网页引导去小程序观看。"
+            >
+              <Switch checkedChildren="开启" unCheckedChildren="关闭" />
+            </Form.Item>
+            <Form.Item
+              name="ad_exempt_group_ids"
+              label="免广告用户组"
+              extra="这些用户组成员在小程序内可直接进入，不受广告/验证码限制。"
+            >
+              <Select mode="multiple" allowClear placeholder="不免广告" optionFilterProp="label" options={groupOptions} />
             </Form.Item>
             <Form.Item
               name="entry_scenes"

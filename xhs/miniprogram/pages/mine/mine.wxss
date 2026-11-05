@@ -2315,3 +2315,40 @@
   box-shadow: none;
   backdrop-filter: none;
 }
+
+/* ===== 自定义背景图层（与裁剪比例 750:480 对齐） ===== */
+.hero {
+  position: relative;
+  overflow: hidden;
+}
+
+.hero.has-bg {
+  min-height: 480rpx;
+  box-sizing: border-box;
+}
+
+.hero-bg-img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 0;
+}
+
+.hero-bg-mask {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  background: linear-gradient(180deg, rgba(10, 16, 30, 0.22) 0%, rgba(10, 16, 30, 0.38) 100%);
+}
+
+.hero .hero-inner,
+.hero .hero-tags {
+  position: relative;
+  z-index: 2;
+}

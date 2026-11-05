@@ -546,6 +546,30 @@ def _require_group(db: Session, binding: WechatAlbumBinding, session: dict[str, 
         raise WechatError(-1, "该相册仅限指定用户组访问")
 
 
+def _in_groups(db: Session, binding: WechatAlbumBinding, session: dict[str, Any], group_ids: Any) -> bool:
+    required = {int(value) for value in (group_ids or []) if int(value) > 0}
+    if not required:
+        return False
+    user_id = int(session.get("uid") or 0)
+    if not user_id:
+        return False
+    from backend.app.services.wechat import mini_growth
+
+    current = mini_growth.active_group(db, user_id)
+    if current is None:
+        return False
+    return int(current[0].id) in required
+
+
+def _ad_exempt(db: Session, binding: WechatAlbumBinding, session: dict[str, Any]) -> bool:
+    return _in_groups(db, binding, session, binding.ad_exempt_group_ids)
+
+
+def _direct_access(db: Session, binding: WechatAlbumBinding, session: dict[str, Any]) -> bool:
+    """免广告直通：指定用户组，或后台关闭广告（含仅开验证码/全部关闭）。"""
+    return _ad_exempt(db, binding, session) or not bool(binding.ad_enabled)
+
+
 def _visible_bindings(db: Session, session: dict[str, Any]) -> list[WechatAlbumBinding]:
     statement = (
         select(WechatAlbumBinding)
@@ -614,6 +638,9 @@ def list_albums(db: Session, session: dict[str, Any]) -> list[dict[str, Any]]:
             "keyword": binding.keyword,
             "date_mode": binding.date_mode,
             "unlock_open_mode": binding.unlock_open_mode or "miniapp",
+            "ad_enabled": bool(binding.ad_enabled),
+            "code_enabled": bool(binding.code_enabled),
+            "direct": _direct_access(db, binding, session),
             "searchable": bool(binding.searchable),
             "search_visible": bool(binding.search_visible),
             "account_scope": binding.account_scope or "single",
@@ -622,7 +649,7 @@ def list_albums(db: Session, session: dict[str, Any]) -> list[dict[str, Any]]:
             "unlock_label": (
                 "今日已解锁"
                 if binding.id in unlocks
-                else ("观看广告解锁" if has_channel else "暂未配置解锁渠道")
+                else ("直接进入" if _direct_access(db, binding, session) else ("观看广告解锁" if has_channel else "暂未配置解锁渠道"))
             ),
         }
         key = binding.album_id or f"binding:{binding.id}"
@@ -758,7 +785,7 @@ def create_nonce(
     binding = _binding(db, binding_id)
     _check_entry_scene(binding, scene)
     _require_group(db, binding, session)
-    _check_access_mode(
+    _, source_qrcode_id, source_channel = _check_access_mode(
         db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
     )
     subject = _session_subject(session)
@@ -796,7 +823,7 @@ def create_nonce(
         .where(
             WechatMiniUnlock.subject_hash == subject,
             WechatMiniUnlock.day_key == link_service.day_key(now),
-            WechatMiniUnlock.ad_unit_id.notin_(("privilege", "bonus")),
+            WechatMiniUnlock.ad_unit_id.notin_(("privilege", "bonus", "direct")),
         )
     )
     ad_used = int(ad_used or 0)
@@ -961,6 +988,24 @@ def access(
     )
     subject = _session_subject(session)
     unlock = _today_unlock(db, subject, binding.id)
+    if unlock is None and _direct_access(db, binding, session):
+        db.add(
+            WechatMiniUnlock(
+                subject_hash=subject,
+                unionid_hash=str(session.get("uh") or ""),
+                mini_openid_hash=str(session.get("moh") or ""),
+                binding_id=binding.id,
+                day_key=link_service.day_key(),
+                ad_unit_id="direct",
+                qrcode_id=source_qrcode_id or None,
+                channel=source_channel or "",
+            )
+        )
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+        unlock = _today_unlock(db, subject, binding.id)
     if unlock is None:
         raise WechatError(-1, "今日尚未解锁该相册")
     link, token = _link_for(
@@ -1324,11 +1369,29 @@ def list_album_images(
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
-    _check_access_mode(
+    _, source_qrcode_id, source_channel = _check_access_mode(
         db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
     )
     subject = _session_subject(session)
     unlock = _today_unlock(db, subject, binding.id)
+    if unlock is None and _direct_access(db, binding, session):
+        db.add(
+            WechatMiniUnlock(
+                subject_hash=subject,
+                unionid_hash=str(session.get("uh") or ""),
+                mini_openid_hash=str(session.get("moh") or ""),
+                binding_id=binding.id,
+                day_key=link_service.day_key(),
+                ad_unit_id="direct",
+                qrcode_id=source_qrcode_id or None,
+                channel=source_channel or "",
+            )
+        )
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+        unlock = _today_unlock(db, subject, binding.id)
     if unlock is None:
         raise WechatError(-1, "今日尚未解锁该相册")
     kind = media_type if media_type in ("image", "video", "all") else "image"
@@ -1417,11 +1480,29 @@ def album_daily_counts(
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
-    _check_access_mode(
+    _, source_qrcode_id, source_channel = _check_access_mode(
         db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
     )
     subject = _session_subject(session)
     unlock = _today_unlock(db, subject, binding.id)
+    if unlock is None and _direct_access(db, binding, session):
+        db.add(
+            WechatMiniUnlock(
+                subject_hash=subject,
+                unionid_hash=str(session.get("uh") or ""),
+                mini_openid_hash=str(session.get("moh") or ""),
+                binding_id=binding.id,
+                day_key=link_service.day_key(),
+                ad_unit_id="direct",
+                qrcode_id=source_qrcode_id or None,
+                channel=source_channel or "",
+            )
+        )
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+        unlock = _today_unlock(db, subject, binding.id)
     if unlock is None:
         raise WechatError(-1, "今日尚未解锁该相册")
     kind = media_type if media_type in ("image", "video", "all") else "image"
@@ -1492,11 +1573,29 @@ def list_album_notes(
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
-    _check_access_mode(
+    _, source_qrcode_id, source_channel = _check_access_mode(
         db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
     )
     subject = _session_subject(session)
     unlock = _today_unlock(db, subject, binding.id)
+    if unlock is None and _direct_access(db, binding, session):
+        db.add(
+            WechatMiniUnlock(
+                subject_hash=subject,
+                unionid_hash=str(session.get("uh") or ""),
+                mini_openid_hash=str(session.get("moh") or ""),
+                binding_id=binding.id,
+                day_key=link_service.day_key(),
+                ad_unit_id="direct",
+                qrcode_id=source_qrcode_id or None,
+                channel=source_channel or "",
+            )
+        )
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+        unlock = _today_unlock(db, subject, binding.id)
     if unlock is None:
         raise WechatError(-1, "今日尚未解锁该相册")
     access_token = _album_access_token(db, binding, unlock, subject)
@@ -1590,7 +1689,7 @@ def unlock(
         .where(
             WechatMiniUnlock.subject_hash == subject,
             WechatMiniUnlock.day_key == day,
-            WechatMiniUnlock.ad_unit_id.notin_(("privilege", "bonus")),
+            WechatMiniUnlock.ad_unit_id.notin_(("privilege", "bonus", "direct")),
         )
     )
     if int(total or 0) >= _daily_limit():
@@ -1632,6 +1731,51 @@ def unlock(
             qrcode_id=qrcode_id,
         ),
     }
+
+
+def record_album_stay(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    seconds: int,
+    *,
+    channel: str = "miniapp",
+) -> dict[str, Any]:
+    from backend.app.models import WechatMiniAlbumStay
+
+    binding = _binding(db, binding_id)
+    _require_group(db, binding, session)
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        raise WechatError(-1, "登录状态已失效")
+    amount = max(0, min(int(seconds or 0), 3600))
+    if amount < 5:
+        return {"ok": True, "seconds": 0}
+    day = link_service.day_key()
+    channel_key = "web" if str(channel) == "web" else "miniapp"
+    row = db.scalar(
+        select(WechatMiniAlbumStay).where(
+            WechatMiniAlbumStay.user_id == uid,
+            WechatMiniAlbumStay.binding_id == binding.id,
+            WechatMiniAlbumStay.channel == channel_key,
+            WechatMiniAlbumStay.day_key == day,
+        )
+    )
+    if row is None:
+        row = WechatMiniAlbumStay(
+            user_id=uid,
+            binding_id=binding.id,
+            channel=channel_key,
+            day_key=day,
+            seconds=amount,
+            visits=1,
+        )
+        db.add(row)
+    else:
+        row.seconds = int(row.seconds or 0) + amount
+        row.visits = int(row.visits or 0) + 1
+    db.commit()
+    return {"ok": True, "seconds": amount, "channel": channel_key, "day_key": day}
 
 
 def privileged_unlock(
@@ -2541,6 +2685,9 @@ def _binding_admin_item(binding: WechatAlbumBinding) -> dict[str, Any]:
         "unlock_open_mode": binding.unlock_open_mode or "miniapp",
         "account_scope": binding.account_scope or "single",
         "group_ids": list(binding.group_ids or []),
+        "ad_exempt_group_ids": list(binding.ad_exempt_group_ids or []),
+        "ad_enabled": bool(binding.ad_enabled),
+        "code_enabled": bool(binding.code_enabled),
         "entry_scenes": binding.entry_scenes or "",
         "access_mode": binding.access_mode or "any",
         "share_url": link_service.album_base(binding),
@@ -2628,10 +2775,10 @@ def admin_binding_update(
             binding.priority = int(data["priority"])
         except (TypeError, ValueError):
             pass
-    for field in ("enabled", "searchable", "search_visible", "in_wechat_browsing"):
+    for field in ("enabled", "searchable", "search_visible", "in_wechat_browsing", "ad_enabled", "code_enabled"):
         if data.get(field) is not None:
             setattr(binding, field, bool(data[field]))
-    if data.get("unlock_open_mode") in ("miniapp", "browser"):
+    if data.get("unlock_open_mode") in ("miniapp", "browser", "both"):
         binding.unlock_open_mode = data["unlock_open_mode"]
     if data.get("account_scope") in ("single", "all"):
         binding.account_scope = data["account_scope"]
@@ -2645,6 +2792,16 @@ def admin_binding_update(
             if value > 0:
                 values.append(value)
         binding.group_ids = sorted(set(values))
+    if data.get("ad_exempt_group_ids") is not None:
+        values = []
+        for raw in data.get("ad_exempt_group_ids") or []:
+            try:
+                value = int(raw)
+            except (TypeError, ValueError):
+                continue
+            if value > 0:
+                values.append(value)
+        binding.ad_exempt_group_ids = sorted(set(values))
     if data.get("entry_scenes") is not None:
         try:
             binding.entry_scenes = album_scenes.normalize_scenes(data["entry_scenes"])
@@ -3839,11 +3996,29 @@ def mark_album_image_broken(
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
-    _check_access_mode(
+    _, source_qrcode_id, source_channel = _check_access_mode(
         db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
     )
     subject = _session_subject(session)
     unlock = _today_unlock(db, subject, binding.id)
+    if unlock is None and _direct_access(db, binding, session):
+        db.add(
+            WechatMiniUnlock(
+                subject_hash=subject,
+                unionid_hash=str(session.get("uh") or ""),
+                mini_openid_hash=str(session.get("moh") or ""),
+                binding_id=binding.id,
+                day_key=link_service.day_key(),
+                ad_unit_id="direct",
+                qrcode_id=source_qrcode_id or None,
+                channel=source_channel or "",
+            )
+        )
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+        unlock = _today_unlock(db, subject, binding.id)
     if unlock is None:
         raise WechatError(-1, "今日尚未解锁该相册")
     target = str(image_id or "").strip()

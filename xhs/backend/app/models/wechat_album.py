@@ -46,6 +46,11 @@ class WechatAlbumBinding(Base):
     miniapp_reply: Mapped[bool] = mapped_column(Boolean, default=False)
     reply_thumb_media_id: Mapped[str] = mapped_column(String(128), default="")
     group_ids: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    # 免广告/免验证码的指定用户组
+    ad_exempt_group_ids: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    # 是否启用激励广告解锁、是否启用验证码解锁
+    ad_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    code_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     code_max_attempts: Mapped[int] = mapped_column(Integer, default=5)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
