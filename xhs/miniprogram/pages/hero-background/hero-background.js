@@ -51,12 +51,21 @@ Page({
     const id = event.currentTarget.dataset.id
     if (!id) return
     heroBackground.setSelectedId(id)
+    this.clearImageBackground()
     const css = heroBackground.resolveGradient(id, this.data.previewDark)
     this.setData({
       selectedId: id,
       previewStyle: css ? `background: ${css};` : ''
     })
     wx.showToast({ title: '已应用', icon: 'none', duration: 800 })
+  },
+
+  clearImageBackground() {
+    const app = getApp()
+    const profile = (app.globalData && app.globalData.profile) || null
+    if (!profile || !profile.background_url) return
+    profile.background_url = ''
+    clearProfileBackground().catch(() => null)
   },
 
   pickImage() {

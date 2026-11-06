@@ -66,12 +66,13 @@
 .bg-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 20rpx;
-  margin-top: 20rpx;
+  justify-content: space-between;
+  margin-top: 24rpx;
 }
 
 .bg-cell {
-  width: calc((100% - 40rpx) / 3);
+  width: 31.5%;
+  margin-bottom: 26rpx;
   box-sizing: border-box;
 }
 
