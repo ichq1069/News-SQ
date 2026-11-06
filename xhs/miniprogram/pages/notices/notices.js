@@ -1,5 +1,6 @@
 const { fetchNotices, fetchNoticeUnread, readNotice, readAllNotices } = require('../../utils/api')
 const theme = require('../../utils/theme')
+const uiThemeBehavior = require('../../utils/ui-theme-behavior')
 
 const PAGE_SIZE = 20
 
@@ -13,6 +14,8 @@ function decorate(item) {
 }
 
 Page({
+  behaviors: [uiThemeBehavior],
+
   data: {
     themeClass: theme.initialClass(),
     items: [],

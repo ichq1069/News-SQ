@@ -1,3 +1,4 @@
+<page-meta page-style="{{uiStyle}}" />
 <view class="sky-shell {{themeClass}}">
   <nav-bar title="消息中心" />
   <scroll-view
