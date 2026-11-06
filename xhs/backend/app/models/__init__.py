@@ -83,7 +83,7 @@ from backend.app.models.wechat_notify import (
     WechatSubscriber,
 )
 from backend.app.models.unified import UnifiedUser, UnifiedUserAction, UnifiedUserLink
-from backend.app.models.stb_intermediate import StbIntermediateImage
+from backend.app.models.stb_intermediate import StbIntermediateImage, StbIntermediateSetting
 
 __all__ = [
     "AccountCookieVersion",
@@ -178,5 +178,6 @@ __all__ = [
     "UnifiedUserAction",
     "UnifiedUserLink",
     "StbIntermediateImage",
+    "StbIntermediateSetting",
     "note_tags",
 ]

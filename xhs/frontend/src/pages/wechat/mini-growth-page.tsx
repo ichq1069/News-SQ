@@ -46,6 +46,7 @@ import {
   updateWechatMiniGroup,
 } from "../../lib/api";
 import { formatDateTime } from "../../lib/datetime";
+import { WechatMiniTasksPage } from "./mini-tasks-page";
 import type {
   WechatAccount,
   WechatMiniCustomTask,
@@ -1030,6 +1031,11 @@ export function WechatMiniGrowthPage() {
                 />
               </Card>
             ),
+          },
+          {
+            key: "tasks",
+            label: "任务策略",
+            children: <WechatMiniTasksPage embedded />,
           },
           {
             key: "shop",

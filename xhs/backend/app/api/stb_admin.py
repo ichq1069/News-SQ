@@ -549,6 +549,39 @@ def list_intermediate(
     return stb_intermediate.list_items(db, status=status.strip(), page=page, limit=limit)
 
 
+@router.get("/intermediate/settings")
+def get_intermediate_settings(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services import stb_intermediate
+
+    return stb_intermediate.get_settings(db)
+
+
+@router.put("/intermediate/settings")
+def update_intermediate_settings(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services import stb_intermediate
+
+    current = stb_intermediate.get_settings(db)
+    try:
+        publish_hour = int(payload.get("publish_hour", current["publish_hour"]))
+        publish_minute = int(payload.get("publish_minute", current["publish_minute"]))
+        batch_size = int(payload.get("batch_size", current["batch_size"]))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="参数格式不正确")
+    return stb_intermediate.save_settings(
+        db,
+        publish_hour=publish_hour,
+        publish_minute=publish_minute,
+        batch_size=batch_size,
+    )
+
+
 @router.delete("/intermediate/{item_id}")
 def delete_intermediate(
     item_id: int,
@@ -568,11 +601,14 @@ def supplement_intermediate(
 ):
     from backend.app.services import stb_intermediate
 
+    raw_limit = payload.get("limit") if isinstance(payload, dict) else None
+    if raw_limit in (None, ""):
+        return stb_intermediate.publish_due(db)
     try:
-        limit = int(payload.get("limit") or 30)
+        limit = int(raw_limit)
     except (TypeError, ValueError):
         limit = 30
-    return stb_intermediate.publish_due(db, limit=max(1, min(limit, 100)))
+    return stb_intermediate.publish_due(db, limit=max(1, min(limit, 200)))
 
 
 @router.post("/intermediate/retry")

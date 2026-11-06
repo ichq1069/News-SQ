@@ -13,13 +13,14 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.database import SessionLocal
 from backend.app.core.time import shanghai_now
-from backend.app.models import StbIntermediateImage
+from backend.app.models import StbIntermediateImage, StbIntermediateSetting
 
 logger = logging.getLogger(__name__)
 
 PUBLIC_ALBUM_NAME = (os.getenv("STB_PUBLIC_ALBUM_NAME") or "公共分享").strip()
 _ALBUM_CACHE: dict[str, Any] = {"at": 0.0, "items": []}
 _ALBUM_CACHE_SECONDS = 300
+_LAST_RUN_DAY = ""
 
 
 def _stb_base() -> str:
@@ -247,7 +248,9 @@ def _publish_group(db: Session, rows: list[StbIntermediateImage], base: str, sec
     return result
 
 
-def publish_due(db: Session, *, limit: int = 30) -> dict[str, Any]:
+def publish_due(db: Session, *, limit: Optional[int] = None) -> dict[str, Any]:
+    if limit is None:
+        limit = int(get_settings(db).get("batch_size") or 30)
     base = _stb_base()
     secret = _stb_push_secret()
     if not base or not secret:
@@ -419,14 +422,63 @@ def pending_for_album(db: Session, album_id: str, *, limit: int = 60) -> list[St
     )
 
 
+def get_settings(db: Session) -> dict[str, Any]:
+    row = db.get(StbIntermediateSetting, 1)
+    if row is None:
+        row = StbIntermediateSetting(id=1, publish_hour=3, publish_minute=0, batch_size=30)
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+    return {
+        "publish_hour": int(row.publish_hour if row.publish_hour is not None else 3),
+        "publish_minute": int(row.publish_minute if row.publish_minute is not None else 0),
+        "batch_size": int(row.batch_size if row.batch_size is not None else 30),
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def save_settings(
+    db: Session,
+    *,
+    publish_hour: int,
+    publish_minute: int,
+    batch_size: int,
+) -> dict[str, Any]:
+    row = db.get(StbIntermediateSetting, 1)
+    if row is None:
+        row = StbIntermediateSetting(id=1)
+        db.add(row)
+    row.publish_hour = max(0, min(23, int(publish_hour)))
+    row.publish_minute = max(0, min(59, int(publish_minute)))
+    row.batch_size = max(1, min(200, int(batch_size)))
+    db.commit()
+    db.refresh(row)
+    return get_settings(db)
+
+
 def start_scheduler() -> BackgroundScheduler:
     scheduler = BackgroundScheduler(timezone="Asia/Shanghai")
 
     def _job() -> None:
+        global _LAST_RUN_DAY
         db = SessionLocal()
         try:
-            result = publish_due(db, limit=30)
-            logger.info("STB intermediate daily publish: %s", result)
+            config = get_settings(db)
+            now = shanghai_now()
+            if now.hour != int(config["publish_hour"]) or now.minute != int(config["publish_minute"]):
+                return
+            day_key = now.strftime("%Y-%m-%d")
+            if _LAST_RUN_DAY == day_key:
+                return
+            _LAST_RUN_DAY = day_key
+            result = publish_due(db, limit=int(config["batch_size"]))
+            logger.info(
+                "STB intermediate daily publish (%02d:%02d, %s): %s",
+                config["publish_hour"],
+                config["publish_minute"],
+                config["batch_size"],
+                result,
+            )
         except Exception as exc:  # noqa: BLE001
             logger.warning("STB intermediate daily publish failed: %s", exc)
         finally:
@@ -434,9 +486,8 @@ def start_scheduler() -> BackgroundScheduler:
 
     scheduler.add_job(
         _job,
-        "cron",
-        hour=3,
-        minute=0,
+        "interval",
+        seconds=30,
         id="stb_intermediate_daily",
         replace_existing=True,
         max_instances=1,

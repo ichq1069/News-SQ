@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   Alert,
   Avatar,
@@ -36,7 +36,6 @@ import {
 import { useAuth } from "../../hooks/use-auth";
 import { StbAlbumsPage } from "./stb-albums-page";
 import { IntermediatePage } from "./intermediate-page";
-import { MiniNoticesPage } from "./mini-notices-page";
 import { ThumbSettingsPanel } from "./thumb-settings-panel";
 import {
   deleteAdminAsset,
@@ -90,8 +89,12 @@ export function AdminPage() {
   const auth = useAuth();
   const isAdmin = (auth.user?.role ?? "user") === "admin";
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const rawTab = searchParams.get("tab") || "overview";
-  const tab = ["overview", "users", "notes", "assets", "albums", "intermediate", "notices", "logs", "settings"].includes(rawTab) ? rawTab : "overview";
+  const tab = ["overview", "users", "notes", "assets", "albums", "intermediate", "logs", "settings"].includes(rawTab) ? rawTab : "overview";
+  useEffect(() => {
+    if (rawTab === "notices") navigate("/wechat/mini-notices", { replace: true });
+  }, [navigate, rawTab]);
   const windowOptions = [
     { value: "recent_1m", label: "最近 1 分钟" },
     { value: "recent_5m", label: "最近 5 分钟" },
@@ -833,7 +836,6 @@ export function AdminPage() {
       {tab === "assets" && assetsTab}
       {tab === "albums" && <StbAlbumsPage />}
       {tab === "intermediate" && <IntermediatePage />}
-      {tab === "notices" && <MiniNoticesPage />}
       {tab === "logs" && logsTab}
       {tab === "settings" && <ThumbSettingsPanel />}
 

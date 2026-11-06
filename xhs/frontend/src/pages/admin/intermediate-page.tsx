@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   Image,
+  InputNumber,
   Popconfirm,
   Select,
   Space,
@@ -18,10 +19,12 @@ import { CloudUploadOutlined, ReloadOutlined } from "@ant-design/icons";
 import {
   deleteStbIntermediate,
   fetchStbIntermediate,
+  fetchStbIntermediateSettings,
   retryStbIntermediate,
+  saveStbIntermediateSettings,
   supplementStbIntermediate,
 } from "../../lib/api";
-import type { StbIntermediateItem } from "../../lib/api";
+import type { StbIntermediateItem, StbIntermediateSettings } from "../../lib/api";
 import { formatDateTime } from "../../lib/datetime";
 import { thumbMediaUrl } from "../../lib/media";
 
@@ -50,6 +53,8 @@ export function IntermediatePage() {
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(false);
   const [running, setRunning] = useState(false);
+  const [settings, setSettings] = useState<StbIntermediateSettings | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -64,14 +69,42 @@ export function IntermediatePage() {
     }
   }, [status, page, limit]);
 
+  const loadSettings = useCallback(async () => {
+    try {
+      setSettings(await fetchStbIntermediateSettings());
+    } catch {
+      /* interceptor shows the error */
+    }
+  }, []);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadSettings();
+  }, [load, loadSettings]);
+
+  const saveSettings = async () => {
+    if (!settings) return;
+    setSavingSettings(true);
+    try {
+      setSettings(
+        await saveStbIntermediateSettings({
+          publish_hour: settings.publish_hour,
+          publish_minute: settings.publish_minute,
+          batch_size: settings.batch_size,
+        })
+      );
+      message.success("中间库抽取设置已保存");
+    } catch {
+      /* interceptor shows the error */
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const supplement = async () => {
     setRunning(true);
     try {
-      const result = await supplementStbIntermediate(30);
+      const result = await supplementStbIntermediate();
       if (result.errors?.length) {
         message.warning(`已补入 ${result.published} 张，失败 ${result.failed} 张：${result.errors[0]}`);
       } else {
@@ -219,8 +252,43 @@ export function IntermediatePage() {
         type="info"
         showIcon
         message="中间库"
-        description="推送到「公共分享」的图片会先进入中间库，每天 03:00 随机抽取 30 张补入相册；同一笔记的图片会优先一起补入。"
+        description="推送到「公共分享」的图片会先进入中间库，按下方设置的时间与数量随机补入相册；同一笔记的图片会优先一起补入。"
       />
+      <Card title="抽取设置" size="small">
+        <Space wrap align="center" size={16}>
+          <Space>
+            <Text>补入时间</Text>
+            <Select
+              style={{ width: 90 }}
+              value={settings?.publish_hour ?? 3}
+              options={Array.from({ length: 24 }, (_, hour) => ({ value: hour, label: `${String(hour).padStart(2, "0")} 时` }))}
+              onChange={(value) => setSettings((current) => (current ? { ...current, publish_hour: value } : current))}
+            />
+            <Select
+              style={{ width: 90 }}
+              value={settings?.publish_minute ?? 0}
+              options={Array.from({ length: 60 }, (_, minute) => ({ value: minute, label: `${String(minute).padStart(2, "0")} 分` }))}
+              onChange={(value) => setSettings((current) => (current ? { ...current, publish_minute: value } : current))}
+            />
+          </Space>
+          <Space>
+            <Text>每次随机抽取</Text>
+            <InputNumber
+              min={1}
+              max={200}
+              value={settings?.batch_size ?? 30}
+              onChange={(value) => setSettings((current) => (current ? { ...current, batch_size: Number(value || 1) } : current))}
+            />
+            <Text>张</Text>
+          </Space>
+          <Button type="primary" loading={savingSettings} disabled={!settings} onClick={() => void saveSettings()}>
+            保存设置
+          </Button>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            同一笔记的图片会优先成组补入；每天到点自动执行一次。
+          </Text>
+        </Space>
+      </Card>
       <Card
         title="中间库内容"
         extra={
@@ -243,7 +311,7 @@ export function IntermediatePage() {
               loading={running}
               onClick={() => void supplement()}
             >
-              立即补充 30 张
+              立即补充 {settings?.batch_size ?? 30} 张
             </Button>
           </Space>
         }

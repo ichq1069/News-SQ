@@ -2049,9 +2049,20 @@ export type WechatStatsStbUnavailable = {
 
 export type WechatStatsStb = WechatStatsStbAvailable | WechatStatsStbUnavailable;
 
+export type WechatStatsAd = {
+  exposures: number;
+  clicks: number;
+  ctr: number;
+  unlocks: number;
+  units: number;
+  rewarded_units: number;
+};
+
 export type WechatStatsDailyPoint = {
   day: string;
   messages: number;
+  ad_exposures: number;
+  ad_clicks: number;
   scans: number;
   unlocks: number;
   album_opens: number;
@@ -2064,6 +2075,7 @@ export type WechatStatsOverview = {
   audience: WechatStatsAudience;
   sq: WechatStatsSq;
   stb: WechatStatsStb;
+  ad: WechatStatsAd;
   daily: WechatStatsDailyPoint[];
 };
 

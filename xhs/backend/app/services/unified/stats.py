@@ -20,6 +20,8 @@ from backend.app.models import (
     WechatAlbumLinkEvent,
     WechatDraft,
     WechatMessage,
+    WechatMiniAd,
+    WechatMiniNonce,
     WechatMiniUnlock,
     WechatMiniUser,
     WechatPublishRecord,
@@ -195,11 +197,40 @@ def _build(db: Session, days: int) -> dict[str, Any]:
 
     stb = _stb_stats(days)
 
+    ad_exposures = _count_between(db, WechatMiniNonce, WechatMiniNonce.created_at, start, end)
+    ad_clicks = _count_between(
+        db,
+        WechatMiniNonce,
+        WechatMiniNonce.clicked_at,
+        start,
+        end,
+        WechatMiniNonce.clicked_at.is_not(None),
+    )
+    ad = {
+        "exposures": ad_exposures,
+        "clicks": ad_clicks,
+        "ctr": round(ad_clicks / ad_exposures * 100, 1) if ad_exposures else 0.0,
+        "unlocks": audience["unlocks"],
+        "units": _count(db, WechatMiniAd, WechatMiniAd.enabled.is_(True)),
+        "rewarded_units": _count(
+            db, WechatMiniAd, WechatMiniAd.enabled.is_(True), WechatMiniAd.kind == "rewarded"
+        ),
+    }
+
     messages = _daily_counts(db, WechatMessage, WechatMessage.created_at, start, end)
     scans = _daily_counts(
         db, WechatQrcodeEvent, WechatQrcodeEvent.created_at, start, end, WechatQrcodeEvent.event_type == "scan"
     )
     unlocks = _daily_counts(db, WechatMiniUnlock, WechatMiniUnlock.created_at, start, end)
+    ad_clicks_by_day = _daily_counts(
+        db,
+        WechatMiniNonce,
+        WechatMiniNonce.clicked_at,
+        start,
+        end,
+        WechatMiniNonce.clicked_at.is_not(None),
+    )
+    ad_exposures_by_day = _daily_counts(db, WechatMiniNonce, WechatMiniNonce.created_at, start, end)
     album_opens_by_day = _daily_counts(
         db,
         WechatAlbumLinkEvent,
@@ -219,6 +250,8 @@ def _build(db: Session, days: int) -> dict[str, Any]:
         {
             "day": day,
             "messages": messages.get(day, 0),
+            "ad_exposures": ad_exposures_by_day.get(day, 0),
+            "ad_clicks": ad_clicks_by_day.get(day, 0),
             "scans": scans.get(day, 0),
             "unlocks": unlocks.get(day, 0),
             "album_opens": album_opens_by_day.get(day, 0),
@@ -238,6 +271,7 @@ def _build(db: Session, days: int) -> dict[str, Any]:
         "audience": audience,
         "sq": sq,
         "stb": stb,
+        "ad": ad,
         "daily": daily,
     }
 

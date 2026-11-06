@@ -1995,12 +1995,31 @@ export async function deleteStbIntermediate(id: number): Promise<{ deleted: numb
   return response.data;
 }
 
+export type StbIntermediateSettings = {
+  publish_hour: number;
+  publish_minute: number;
+  batch_size: number;
+  updated_at: string | null;
+};
+
+export async function fetchStbIntermediateSettings(): Promise<StbIntermediateSettings> {
+  const response = await http.get<StbIntermediateSettings>("/stb-admin/intermediate/settings");
+  return response.data;
+}
+
+export async function saveStbIntermediateSettings(
+  payload: Pick<StbIntermediateSettings, "publish_hour" | "publish_minute" | "batch_size">
+): Promise<StbIntermediateSettings> {
+  const response = await http.put<StbIntermediateSettings>("/stb-admin/intermediate/settings", payload);
+  return response.data;
+}
+
 export async function supplementStbIntermediate(
-  limit = 30
+  limit?: number
 ): Promise<{ published: number; failed: number; selected: number; errors?: string[] }> {
   const response = await http.post<{ published: number; failed: number; selected: number; errors?: string[] }>(
     "/stb-admin/intermediate/supplement",
-    { limit }
+    limit == null ? {} : { limit }
   );
   return response.data;
 }

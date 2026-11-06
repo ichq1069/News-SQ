@@ -187,7 +187,7 @@ function GroupPicker({
   );
 }
 
-export function WechatMiniTasksPage() {
+export function WechatMiniTasksPage({ embedded = false }: { embedded?: boolean }) {
   const [accounts, setAccounts] = useState<WechatAccount[]>([]);
   const [accountId, setAccountId] = useState<number | undefined>(undefined);
   const [groups, setGroups] = useState<WechatMiniGroup[]>([]);
@@ -313,31 +313,42 @@ export function WechatMiniTasksPage() {
     })),
   ];
 
+  const actions = (
+    <Space>
+      <Select
+        style={{ width: 220 }}
+        placeholder="选择小程序"
+        value={accountId}
+        loading={loading}
+        onChange={setAccountId}
+        options={accounts.map((item) => ({ value: item.id, label: item.name || `小程序 #${item.id}` }))}
+      />
+      <Button icon={<ReloadOutlined />} onClick={() => void load()}>
+        刷新
+      </Button>
+      <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={() => void save()}>
+        保存策略
+      </Button>
+    </Space>
+  );
+
   return (
     <div>
-      <PageHeader
-        eyebrow="小程序"
-        title="任务策略"
-        description="系统默认任务与自定义任务统一管理，自定义任务可绑定真实的小程序用户行为。"
-        action={
-          <Space>
-            <Select
-              style={{ width: 220 }}
-              placeholder="选择小程序"
-              value={accountId}
-              loading={loading}
-              onChange={setAccountId}
-              options={accounts.map((item) => ({ value: item.id, label: item.name || `小程序 #${item.id}` }))}
-            />
-            <Button icon={<ReloadOutlined />} onClick={() => void load()}>
-              刷新
-            </Button>
-            <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={() => void save()}>
-              保存策略
-            </Button>
+      {embedded ? (
+        <Card size="small" style={{ marginBottom: 16 }}>
+          <Space wrap style={{ justifyContent: "space-between", width: "100%" }}>
+            <Text type="secondary">系统默认任务与自定义任务统一管理，自定义任务可绑定真实的小程序用户行为。</Text>
+            {actions}
           </Space>
-        }
-      />
+        </Card>
+      ) : (
+        <PageHeader
+          eyebrow="小程序"
+          title="任务策略"
+          description="系统默认任务与自定义任务统一管理，自定义任务可绑定真实的小程序用户行为。"
+          action={actions}
+        />
+      )}
 
       <Card
         title="任务列表"

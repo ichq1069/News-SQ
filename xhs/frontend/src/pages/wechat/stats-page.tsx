@@ -18,6 +18,8 @@ const CHART_SERIES: { key: keyof WechatStatsOverview["daily"][number]; name: str
   { key: "album_opens", name: "相册打开", color: "#eb2f96" },
   { key: "sq_notes", name: "SQ 笔记", color: "#52c41a" },
   { key: "stb_uploads", name: "STB 上传", color: "#722ed1" },
+  { key: "ad_exposures", name: "广告触达", color: "#faad14" },
+  { key: "ad_clicks", name: "广告点击", color: "#f5222d" },
 ];
 
 function formatBytes(value: number): string {
@@ -65,6 +67,7 @@ export function WechatStatsPage() {
   const audience = data?.audience;
   const sq = data?.sq;
   const stb = data?.stb;
+  const ad = data?.ad;
 
   return (
     <Space direction="vertical" size={16} style={{ width: "100%" }}>
@@ -138,6 +141,20 @@ export function WechatStatsPage() {
         ) : (
           <Text type="secondary">暂无数据</Text>
         )}
+      </Card>
+
+      <Card title="广告数据" loading={loading && !data}>
+        <Paragraph type="secondary" style={{ marginTop: -8 }}>
+          广告触达按小程序发放的激励凭证统计，广告点击按用户完成广告观看后的点击回传统计；解锁数为同期相册解锁次数。
+        </Paragraph>
+        <Row gutter={[16, 16]}>
+          <Col xs={12} md={8} lg={4}><Statistic title="广告触达" value={ad?.exposures ?? 0} /></Col>
+          <Col xs={12} md={8} lg={4}><Statistic title="广告点击" value={ad?.clicks ?? 0} /></Col>
+          <Col xs={12} md={8} lg={4}><Statistic title="点击率" value={ad?.ctr ?? 0} suffix="%" precision={1} /></Col>
+          <Col xs={12} md={8} lg={4}><Statistic title="广告解锁" value={ad?.unlocks ?? 0} /></Col>
+          <Col xs={12} md={8} lg={4}><Statistic title="启用广告位" value={ad?.units ?? 0} /></Col>
+          <Col xs={12} md={8} lg={4}><Statistic title="激励视频位" value={ad?.rewarded_units ?? 0} /></Col>
+        </Row>
       </Card>
 
       <Card title="按日趋势" loading={loading && !data}>

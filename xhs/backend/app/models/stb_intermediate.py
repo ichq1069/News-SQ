@@ -42,3 +42,13 @@ class StbIntermediateImage(Base):
     published_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
+
+
+class StbIntermediateSetting(Base):
+    __tablename__ = "stb_intermediate_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    publish_hour: Mapped[int] = mapped_column(Integer, default=3)
+    publish_minute: Mapped[int] = mapped_column(Integer, default=0)
+    batch_size: Mapped[int] = mapped_column(Integer, default=30)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)

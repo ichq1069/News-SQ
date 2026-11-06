@@ -22,7 +22,8 @@ function systemTheme() {
 }
 
 function resolve(mode) {
-  if (mode === 'dark' || mode === 'light') return mode
+  const current = MODES.includes(mode) ? mode : readMode()
+  if (current === 'dark' || current === 'light') return current
   return systemTheme()
 }
 

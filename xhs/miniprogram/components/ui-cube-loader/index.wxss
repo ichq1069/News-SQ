@@ -18,7 +18,8 @@
   perspective: 220px;
   font-size: 26rpx;
   font-weight: 800;
-  color: transparent;
+  color: #ffffff;
+  text-shadow: 0 1rpx 2rpx rgba(10, 25, 60, 0.28);
 }
 
 .cube {
@@ -145,7 +146,7 @@
   0%,
   50%,
   100% {
-    color: transparent;
+    color: #ffffff;
     filter: none;
   }
   30% {

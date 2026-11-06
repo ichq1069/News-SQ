@@ -15,6 +15,7 @@ import {
   Modal,
   Popconfirm,
   Row,
+  Segmented,
   Select,
   Space,
   Spin,
@@ -62,6 +63,8 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
+
+import { WechatMiniUiPage } from "./mini-ui-page";
 
 import {
   fetchWechatAccounts,
@@ -2138,6 +2141,7 @@ export function WechatMiniPageEditorPage() {
   const [accessPage, setAccessPage] = useState(1);
   const [accessSelected, setAccessSelected] = useState<number[]>([]);
   const [previewFocus, setPreviewFocus] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<"pages" | "ui">("pages");
   const focusTimer = useRef<number | undefined>(undefined);
   const [reviewVersion, setReviewVersion] = useState("");
   const [reviewVersionInput, setReviewVersionInput] = useState("");
@@ -2494,6 +2498,22 @@ export function WechatMiniPageEditorPage() {
   const isMinePage = pageKey === "mine";
   const palette = isMinePage ? PALETTE.filter((item) => item.type !== "profile") : PALETTE;
 
+  if (viewMode === "ui") {
+    return (
+      <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+        <Segmented
+          value={viewMode}
+          onChange={(value) => setViewMode(value as "pages" | "ui")}
+          options={[
+            { value: "pages", label: "页面装修" },
+            { value: "ui", label: "界面配置" },
+          ]}
+        />
+        <WechatMiniUiPage />
+      </Space>
+    );
+  }
+
   if (!accounts.length) {
     return (
       <Card>
@@ -2510,6 +2530,14 @@ export function WechatMiniPageEditorPage() {
 
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+      <Segmented
+        value={viewMode}
+        onChange={(value) => setViewMode(value as "pages" | "ui")}
+        options={[
+          { value: "pages", label: "页面装修" },
+          { value: "ui", label: "界面配置" },
+        ]}
+      />
       <Card>
         <Row gutter={[16, 12]} align="middle">
           <Col flex="auto">

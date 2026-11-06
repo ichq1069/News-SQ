@@ -3,7 +3,6 @@ import type { MenuProps } from "antd";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   AppstoreOutlined,
-  BellOutlined,
   CrownOutlined,
   DatabaseOutlined,
   MoonOutlined,
@@ -29,7 +28,6 @@ const menuItems: MenuProps["items"] = [
   { key: "assets", icon: <PictureOutlined />, label: "素材管理" },
   { key: "albums", icon: <AppstoreOutlined />, label: "相册管理" },
   { key: "intermediate", icon: <InboxOutlined />, label: "中间库" },
-  { key: "notices", icon: <BellOutlined />, label: "通知管理" },
   { key: "logs", icon: <FileTextOutlined />, label: "日志分析" },
   { key: "settings", icon: <SettingOutlined />, label: "缩略图设置" },
 ];
@@ -41,7 +39,6 @@ const sectionTitles: Record<string, { title: string; desc: string }> = {
   assets: { title: "素材管理", desc: "集中查看并清理占用空间的媒体素材" },
   albums: { title: "相册管理", desc: "管理 STB 图床相册、游客审核与重复上传" },
   intermediate: { title: "中间库", desc: "公共分享推送暂存内容与每日自动补入记录" },
-  notices: { title: "通知管理", desc: "向小程序用户发送站内通知、弹窗与相册横幅" },
   logs: { title: "日志分析", desc: "查看并导出 APP 最近操作与运行日志，含崩溃记录" },
   settings: { title: "缩略图设置", desc: "调整各展示位的缩略图尺寸与输出质量" },
 };
