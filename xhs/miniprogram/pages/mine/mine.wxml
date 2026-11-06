@@ -1,6 +1,8 @@
 <page-meta page-style="{{uiStyle}}" />
 <import src="../../templates/diy-blocks.wxml" />
-<scroll-view class="mine-scroll {{themeClass}}" scroll-y enhanced show-scrollbar="{{false}}" style="height: 100vh;">
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="我的" showBack="{{false}}" />
+  <scroll-view class="sky-scroll" scroll-y enhanced show-scrollbar="{{false}}">
 <view class="mine-page {{themeClass}} {{officialUnsubscribed ? 'has-rebind' : ''}}">
   <view wx:if="{{loading}}" class="loading-block">
     <ui-loading />
@@ -14,7 +16,7 @@
   </view>
 
   <block wx:else>
-    <view wx:if="{{sections.hero !== false}}" class="hero {{backgroundUrl ? 'has-bg' : ''}}" style="padding-top: {{navSafeTop}}px;">
+    <view wx:if="{{sections.hero !== false}}" class="hero {{backgroundUrl ? 'has-bg' : ''}}">
       <image wx:if="{{backgroundUrl}}" class="hero-bg-img" src="{{backgroundUrl}}" mode="aspectFill" />
       <view wx:if="{{backgroundUrl}}" class="hero-bg-mask"></view>
       <view class="hero-inner">
@@ -279,3 +281,4 @@
 
 </view>
 </scroll-view>
+</view>
