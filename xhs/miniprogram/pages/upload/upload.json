@@ -1,4 +1,6 @@
 {
   "navigationBarTitleText": "上传照片",
-  "enablePullDownRefresh": false
+  "enablePullDownRefresh": false,
+  "navigationStyle": "custom",
+  "disableScroll": true
 }

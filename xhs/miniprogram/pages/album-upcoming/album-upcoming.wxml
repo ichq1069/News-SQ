@@ -1,4 +1,7 @@
 <page-meta page-style="{{uiStyle}}" />
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="未来内容" />
+  <scroll-view class="sky-scroll" scroll-y enhanced show-scrollbar="{{false}}">
 <view class="up-page {{themeClass}}">
   <view class="up-head">
     <view class="up-title">未来内容</view>
@@ -117,4 +120,7 @@
     bottom="{{40}}"
     bind:close="closeSnackbar"
   ></ui-snackbar>
+</view>
+
+  </scroll-view>
 </view>

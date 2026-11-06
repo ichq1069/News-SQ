@@ -1,4 +1,7 @@
 <page-meta page-style="{{uiStyle}}" />
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="我的资料" />
+  <scroll-view class="sky-scroll" scroll-y enhanced show-scrollbar="{{false}}">
 <view class="profile-page {{themeClass}}">
   <view wx:if="{{loading}}" class="profile-loading">
     <ui-loading text="正在读取资料" />
@@ -146,4 +149,7 @@
       </button>
     </view>
   </block>
+</view>
+
+  </scroll-view>
 </view>

@@ -1,3 +1,6 @@
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="样机工坊" />
+  <scroll-view class="sky-scroll" scroll-y enhanced show-scrollbar="{{false}}">
 <view class="mockup-page {{themeClass}}">
   <view class="preview-card">
     <canvas type="2d" id="mockupCanvas" class="mockup-canvas"></canvas>
@@ -293,4 +296,7 @@
       </block>
     </view>
   </view>
+</view>
+
+  </scroll-view>
 </view>

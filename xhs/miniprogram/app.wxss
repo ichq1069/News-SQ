@@ -1182,3 +1182,24 @@ page .theme-dark.unlock-page {
 .theme-dark .hero-nickname {
   color: var(--ink) !important;
 }
+
+/* ===== Skyline 页面外壳：自定义导航 + 独立滚动区 ===== */
+.sky-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background-color: var(--bg);
+}
+
+.sky-scroll {
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0px;
+  height: 0;
+}
+
+/* DIY 模板（首页/自定义页）滚动区 */
+.diy-scroll {
+  padding-bottom: calc(140rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}

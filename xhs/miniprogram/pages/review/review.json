@@ -1,4 +1,6 @@
 {
   "navigationBarTitleText": "审核进度",
-  "enablePullDownRefresh": true
+  "enablePullDownRefresh": true,
+  "navigationStyle": "custom",
+  "disableScroll": true
 }

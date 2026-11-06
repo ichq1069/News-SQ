@@ -1,4 +1,7 @@
 <page-meta page-style="{{uiStyle}}" />
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="关于" />
+  <scroll-view class="sky-scroll" scroll-y enhanced show-scrollbar="{{false}}">
 <view class="about-page {{themeClass}}">
   <view class="about-card">
     <view class="page-title">相册小程序</view>
@@ -50,4 +53,7 @@
       </button>
     </view>
   </view>
+</view>
+
+  </scroll-view>
 </view>

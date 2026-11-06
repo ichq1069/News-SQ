@@ -2,5 +2,7 @@
   "navigationBarTitleText": "相册管理",
   "navigationBarBackgroundColor": "#2C3E50",
   "navigationBarTextStyle": "white",
-  "enablePullDownRefresh": true
+  "enablePullDownRefresh": true,
+  "navigationStyle": "custom",
+  "disableScroll": true
 }

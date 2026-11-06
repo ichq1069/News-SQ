@@ -1,3 +1,5 @@
 {
-  "navigationBarTitleText": "积分兑换"
+  "navigationBarTitleText": "积分兑换",
+  "navigationStyle": "custom",
+  "disableScroll": true
 }

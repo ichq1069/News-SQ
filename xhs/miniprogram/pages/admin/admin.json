@@ -1,3 +1,5 @@
 {
-  "navigationBarTitleText": "管理后台"
+  "navigationBarTitleText": "管理后台",
+  "navigationStyle": "custom",
+  "disableScroll": true
 }

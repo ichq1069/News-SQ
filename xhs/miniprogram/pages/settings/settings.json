@@ -3,5 +3,7 @@
   "backgroundColor": "#F8F8F8",
   "usingComponents": {
     "ui-sheet": "/components/ui-sheet/index"
-  }
+  },
+  "navigationStyle": "custom",
+  "disableScroll": true
 }

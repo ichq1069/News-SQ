@@ -117,11 +117,13 @@
 
 .hero-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   margin-top: 24rpx;
 }
 
 .meta-item {
+  flex: 0 0 auto;
   margin-right: 28rpx;
 }
 
@@ -129,6 +131,7 @@
   font-size: 34rpx;
   font-weight: 700;
   line-height: 1.1;
+  white-space: nowrap;
   color: #ffffff;
   text-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.4);
 }
@@ -136,10 +139,12 @@
 .meta-label {
   margin-top: 4rpx;
   font-size: 20rpx;
+  white-space: nowrap;
   color: rgba(255, 255, 255, 0.75);
 }
 
 .meta-divider {
+  flex: 0 0 auto;
   width: 2rpx;
   height: 44rpx;
   margin-right: 28rpx;
@@ -149,13 +154,18 @@
 
 .hero-actions {
   display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
   align-items: center;
+  justify-content: flex-end;
+  width: 100%;
   gap: 12rpx;
-  margin-left: auto;
-  margin-bottom: 6rpx;
+  margin-top: 16rpx;
+  margin-left: 0;
 }
 
 .hero-btn {
+  flex: 0 0 auto;
   height: 56rpx;
   padding: 0 22rpx;
   border-radius: 999rpx;
@@ -164,6 +174,7 @@
   color: #ffffff;
   font-size: 22rpx;
   line-height: 52rpx;
+  white-space: nowrap;
 }
 
 .hero-btn.on {
@@ -2006,4 +2017,9 @@
 
 .broken-gap {
   height: 16rpx;
+}
+
+/* Skyline：详情页独立滚动容器 */
+.album-scroll {
+  height: 100vh;
 }

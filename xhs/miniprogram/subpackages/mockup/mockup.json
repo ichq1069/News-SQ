@@ -1,4 +1,6 @@
 {
   "navigationBarTitleText": "样机工坊",
-  "usingComponents": {}
+  "usingComponents": {},
+  "navigationStyle": "custom",
+  "disableScroll": true
 }

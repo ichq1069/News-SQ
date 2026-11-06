@@ -1,4 +1,7 @@
 <page-meta page-style="{{uiStyle}}" />
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="兑换码" />
+  <scroll-view class="sky-scroll" scroll-y enhanced show-scrollbar="{{false}}">
 <view class="redeem-page {{themeClass}}">
   <view class="redeem-card">
     <view class="redeem-title">输入兑换码</view>
@@ -14,4 +17,7 @@
     <button class="redeem-scan" bindtap="scan">扫码兑换</button>
     <view wx:if="{{result}}" class="redeem-result">{{result}}</view>
   </view>
+</view>
+
+  </scroll-view>
 </view>

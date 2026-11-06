@@ -1,5 +1,7 @@
 {
   "navigationBarTitleText": "积分记录",
   "enablePullDownRefresh": true,
-  "backgroundColor": "#F8F8F8"
+  "backgroundColor": "#F8F8F8",
+  "navigationStyle": "custom",
+  "disableScroll": true
 }

@@ -1,4 +1,7 @@
 <page-meta page-style="{{uiStyle}}" />
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="相册解锁" />
+  <scroll-view class="sky-scroll" scroll-y enhanced show-scrollbar="{{false}}">
 <view class="unlock-page {{noticeText ? 'has-notice' : ''}} {{themeClass}}">
   <view class="hero">
     <view class="folder-art">
@@ -57,4 +60,7 @@
     <view class="notice-mark">!</view>
     <view class="notice-text">{{noticeText}}</view>
   </view>
+</view>
+
+  </scroll-view>
 </view>

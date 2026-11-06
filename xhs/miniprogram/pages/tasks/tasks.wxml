@@ -1,4 +1,7 @@
 <page-meta page-style="{{uiStyle}}" />
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="任务中心" />
+  <scroll-view class="sky-scroll" scroll-y enhanced show-scrollbar="{{false}}">
 <view class="tasks-page {{themeClass}}">
   <view class="balance-card">
     <view class="balance-main">
@@ -93,4 +96,7 @@
       <view class="tips-item">漏签可使用补签卡或看激励视频补签</view>
     </view>
   </block>
+</view>
+
+  </scroll-view>
 </view>

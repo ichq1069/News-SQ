@@ -1,4 +1,7 @@
 <page-meta page-style="{{uiStyle}}" />
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="积分记录" />
+  <scroll-view class="sky-scroll" scroll-y enhanced show-scrollbar="{{false}}">
 <view class="page {{themeClass}}">
   <view wx:if="{{loading}}" class="loading-block">
     <ui-loading />
@@ -46,4 +49,7 @@
       </view>
     </view>
   </block>
+</view>
+
+  </scroll-view>
 </view>

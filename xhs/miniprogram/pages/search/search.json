@@ -1,3 +1,5 @@
 {
-  "navigationBarTitleText": "搜索相册"
+  "navigationBarTitleText": "搜索相册",
+  "navigationStyle": "custom",
+  "disableScroll": true
 }

@@ -1,5 +1,7 @@
 {
   "navigationBarTitleText": "笔记详情",
   "enablePullDownRefresh": true,
-  "backgroundTextStyle": "dark"
+  "backgroundTextStyle": "dark",
+  "navigationStyle": "custom",
+  "disableScroll": true
 }

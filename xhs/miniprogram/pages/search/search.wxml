@@ -1,4 +1,7 @@
 <page-meta page-style="{{uiStyle}}" />
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="搜索相册" />
+  <scroll-view class="sky-scroll" scroll-y enhanced show-scrollbar="{{false}}">
 <view class="search-page {{themeClass}}">
   <view class="search-head">
     <view class="page-title">搜索</view>
@@ -59,4 +62,7 @@
       </view>
     </view>
   </block>
+</view>
+
+  </scroll-view>
 </view>

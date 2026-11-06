@@ -8,5 +8,7 @@
     "ui-sheet": "/components/ui-sheet/index",
     "ui-snackbar": "/components/ui-snackbar/index",
     "ui-blur-img": "/components/ui-blur-img/index"
-  }
+  },
+  "navigationStyle": "custom",
+  "disableScroll": true
 }

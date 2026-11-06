@@ -1,4 +1,7 @@
 <page-meta page-style="{{uiStyle}}" />
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="上传照片" />
+  <scroll-view class="sky-scroll" scroll-y enhanced show-scrollbar="{{false}}">
 <view class="upload-page {{themeClass}}">
   <view wx:if="{{loading}}" class="loading-block"><ui-loading /></view>
 
@@ -170,4 +173,7 @@
       </button>
     </view>
   </block>
+</view>
+
+  </scroll-view>
 </view>

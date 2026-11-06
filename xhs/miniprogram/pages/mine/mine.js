@@ -94,6 +94,7 @@ Page({
     pointTotal: 0,
     pointLogs: [],
     todayChecked: false,
+    navSafeTop: 88,
     profileUid: '',
     themeMode: 'auto',
     themeLabel: '跟随系统',
@@ -112,6 +113,16 @@ Page({
   },
 
   onLoad() {
+    let navSafeTop = 88
+    try {
+      const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
+      const menu = wx.getMenuButtonBoundingClientRect ? wx.getMenuButtonBoundingClientRect() : null
+      const statusBarHeight = (info && info.statusBarHeight) || 20
+      navSafeTop = menu && menu.bottom ? menu.bottom + 8 : statusBarHeight + 52
+    } catch (error) {
+      navSafeTop = 88
+    }
+    this.setData({ navSafeTop })
     this.applyTheme()
     this.applyMineCache()
     this.applyDiyCache()

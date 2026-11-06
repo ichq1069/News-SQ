@@ -1,4 +1,7 @@
 <page-meta page-style="{{uiStyle}}" />
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="平台解析" />
+  <scroll-view class="sky-scroll" scroll-y enhanced show-scrollbar="{{false}}">
 <view class="parse-page {{themeClass}}">
   <view class="parse-head">
     <view class="parse-title">平台解析</view>
@@ -87,4 +90,7 @@
   </view>
 
   <view class="parse-safe"></view>
+</view>
+
+  </scroll-view>
 </view>

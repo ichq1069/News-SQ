@@ -10,6 +10,13 @@
     </view>
   </view>
   <view style="height: {{navTotalHeight}}px;"></view>
+  <scroll-view
+    class="diy-scroll"
+    scroll-y
+    enhanced
+    show-scrollbar="{{false}}"
+    style="height: calc(100vh - {{navTotalHeight}}px);"
+  >
 
   <view wx:if="{{loading}}" class="loading-block">
     <ui-cube-loader />
@@ -49,4 +56,5 @@
       <template is="diyBlock" data="{{item: item}}" />
     </block>
   </block>
+  </scroll-view>
 </view>

@@ -1,3 +1,5 @@
 {
-  "navigationBarTitleText": "相册解锁"
+  "navigationBarTitleText": "相册解锁",
+  "navigationStyle": "custom",
+  "disableScroll": true
 }

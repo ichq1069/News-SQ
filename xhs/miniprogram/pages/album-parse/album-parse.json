@@ -5,5 +5,7 @@
   "backgroundColor": "#F7F8FC",
   "usingComponents": {
     "ui-blur-img": "/components/ui-blur-img/index"
-  }
+  },
+  "navigationStyle": "custom",
+  "disableScroll": true
 }

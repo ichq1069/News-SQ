@@ -1,4 +1,7 @@
 <page-meta page-style="{{uiStyle}}" />
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="设置与帮助" />
+  <scroll-view class="sky-scroll" scroll-y enhanced show-scrollbar="{{false}}">
 <view class="page {{themeClass}}">
   <view class="block">
     <view class="block-head">
@@ -76,4 +79,7 @@
     <view wx:if="{{bindFallback}}" class="bind-sheet-fallback">{{bindFallback}}</view>
     <button slot="footer" class="bind-refresh" loading="{{bindLoading}}" bindtap="refreshOfficialBind">刷新关联状态</button>
   </ui-sheet>
+</view>
+
+  </scroll-view>
 </view>
