@@ -1,7 +1,6 @@
 .nav-wrap {
   flex: 0 0 auto;
-  background: var(--surface, #ffffff);
-  border-bottom: 1rpx solid var(--line, rgba(0, 0, 0, 0.06));
+  background: var(--bg, #ffffff);
 }
 
 .nav-bar {
