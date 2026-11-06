@@ -153,6 +153,11 @@ const http = axios.create({
 
 const REFRESH_TOKEN_KEY = "spider_xhs_refresh_token";
 let accessToken: string | null = null;
+let refreshInflight: Promise<string> | null = null;
+
+function isRefreshRequest(config: { url?: string } | undefined): boolean {
+  return String(config?.url || "").includes("/auth/refresh");
+}
 
 export type AuthCredentials = {
   username: string;
@@ -199,7 +204,12 @@ http.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config as typeof error.config & { _authRetry?: boolean; _silent?: boolean };
-    if (error.response?.status !== 401 || originalRequest?._authRetry || !getRefreshToken()) {
+    if (
+      error.response?.status !== 401 ||
+      originalRequest?._authRetry ||
+      isRefreshRequest(originalRequest) ||
+      !getRefreshToken()
+    ) {
       if (!originalRequest?._silent) {
         const detail = error.response?.data?.detail;
         const msg = typeof detail === "string" ? detail : "请求失败，请稍后重试";
@@ -232,14 +242,26 @@ export async function register(credentials: AuthCredentials): Promise<AuthPayloa
 }
 
 export async function refreshAccessToken(): Promise<string> {
+  if (refreshInflight) {
+    return refreshInflight;
+  }
+  refreshInflight = doRefreshAccessToken().finally(() => {
+    refreshInflight = null;
+  });
+  return refreshInflight;
+}
+
+async function doRefreshAccessToken(): Promise<string> {
   const refreshToken = getRefreshToken();
   if (!refreshToken) {
     throw new Error("Missing refresh token");
   }
 
-  const response = await http.post<{ access_token: string; token_type: "bearer" }>("/auth/refresh", {
-    refresh_token: refreshToken
-  });
+  const response = await http.post<{ access_token: string; token_type: "bearer" }>(
+    "/auth/refresh",
+    { refresh_token: refreshToken },
+    { _silent: true } as Record<string, unknown>
+  );
   setAccessToken(response.data.access_token);
   return response.data.access_token;
 }
