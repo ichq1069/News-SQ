@@ -2277,6 +2277,11 @@
 }
 
 /* ===== 功能区两行横向滚动（Skyline 不支持 grid，使用 flex 换行） ===== */
+.mine-scroll {
+  height: 100vh;
+  background-color: var(--bg);
+}
+
 .quick-scroll {
   width: 100%;
   height: 388rpx;

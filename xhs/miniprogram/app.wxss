@@ -1175,3 +1175,10 @@ page .theme-dark.unlock-page {
   font-weight: 600;
   color: var(--primary, #1878f3);
 }
+
+/* 深色模式下压过 DIY 后台下发的内联标题色 */
+.theme-dark .section-title,
+.theme-dark .page-title,
+.theme-dark .hero-nickname {
+  color: var(--ink) !important;
+}

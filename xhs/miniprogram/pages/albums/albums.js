@@ -9,7 +9,19 @@ Page({
     loading: true,
     error: '',
     albums: [],
+    statusBarHeight: 20,
     themeClass: theme.initialClass()
+  },
+
+  onLoad() {
+    let statusBarHeight = 20
+    try {
+      const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
+      statusBarHeight = (info && info.statusBarHeight) || 20
+    } catch (error) {
+      statusBarHeight = 20
+    }
+    this.setData({ statusBarHeight })
   },
 
   onShow() {
@@ -54,6 +66,15 @@ Page({
 
   retry() {
     this.load()
+  },
+
+  goBack() {
+    const pages = getCurrentPages()
+    if (pages && pages.length > 1) {
+      wx.navigateBack()
+      return
+    }
+    wx.switchTab({ url: '/pages/index/index' })
   },
 
   openAlbum(event) {

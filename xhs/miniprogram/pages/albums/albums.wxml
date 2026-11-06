@@ -1,36 +1,48 @@
 <page-meta page-style="{{uiStyle}}" />
-<view class="albums-page {{themeClass}}">
-  <view wx:if="{{loading}}" class="loading-block">
-    <ui-loading />
-  </view>
-
-  <view wx:elif="{{error}}" class="state-block">
-    <view class="state-title">加载失败</view>
-    <view class="state-desc">{{error}}</view>
-    <button class="btn-primary" bindtap="retry">重试</button>
-  </view>
-
-  <view wx:elif="{{albums.length === 0}}" class="state-block">
-    <view class="state-title">暂无可访问的相册</view>
-    <view class="state-desc">解锁或授权后即可查看相册内容</view>
-  </view>
-
-  <view wx:else class="album-list">
-    <view
-      wx:for="{{albums}}"
-      wx:key="id"
-      class="album-row"
-      hover-class="card-hover"
-      hover-stay-time="60"
-      data-item="{{item}}"
-      bindtap="openAlbum"
-    >
-      <view class="album-no">{{item.no}}</view>
-      <view class="album-main">
-        <view class="album-name">{{item.album_name || '未命名相册'}}</view>
-        <view class="album-meta">{{item.account_name}} · {{item.unlocked ? '今日已解锁' : '观看广告解锁'}}</view>
-      </view>
-      <view class="album-action">{{item.unlocked ? '打开' : '解锁'}} ›</view>
+<view class="albums-shell {{themeClass}}">
+  <view class="albums-nav" style="padding-top: {{statusBarHeight}}px">
+    <view class="nav-back" hover-class="nav-hover" bindtap="goBack">
+      <view class="nav-back-icon"></view>
     </view>
+    <view class="nav-title">我的相册</view>
+    <view class="nav-side"></view>
   </view>
+
+  <scroll-view class="albums-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+    <view class="albums-page {{themeClass}}">
+      <view wx:if="{{loading}}" class="loading-block">
+        <ui-loading />
+      </view>
+
+      <view wx:elif="{{error}}" class="state-block">
+        <view class="state-title">加载失败</view>
+        <view class="state-desc">{{error}}</view>
+        <button class="btn-primary" bindtap="retry">重试</button>
+      </view>
+
+      <view wx:elif="{{albums.length === 0}}" class="state-block">
+        <view class="state-title">暂无可访问的相册</view>
+        <view class="state-desc">解锁或授权后即可查看相册内容</view>
+      </view>
+
+      <view wx:else class="album-list">
+        <view
+          wx:for="{{albums}}"
+          wx:key="id"
+          class="album-row"
+          hover-class="card-hover"
+          hover-stay-time="60"
+          data-item="{{item}}"
+          bindtap="openAlbum"
+        >
+          <view class="album-no">{{item.no}}</view>
+          <view class="album-main">
+            <view class="album-name">{{item.album_name || '未命名相册'}}</view>
+            <view class="album-meta">{{item.account_name}} · {{item.unlocked ? '今日已解锁' : '观看广告解锁'}}</view>
+          </view>
+          <view class="album-action">{{item.unlocked ? '打开' : '解锁'}} ›</view>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
 </view>
