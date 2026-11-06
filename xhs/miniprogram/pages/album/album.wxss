@@ -2027,3 +2027,67 @@
 .album-scroll {
   height: 100vh;
 }
+
+.album-notice-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  padding: 20rpx 24rpx 0;
+}
+
+.album-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 18rpx;
+  padding: 24rpx;
+  border-radius: var(--radius-lg, 24rpx);
+  background: var(--surface, #ffffff);
+  border-left: 6rpx solid var(--primary, #1878f3);
+  box-sizing: border-box;
+}
+
+.album-notice.level-success {
+  border-left-color: #18a058;
+}
+
+.album-notice.level-warning {
+  border-left-color: #e8912a;
+}
+
+.album-notice-tag {
+  flex: 0 0 auto;
+  margin-top: 2rpx;
+  padding: 4rpx 12rpx;
+  border-radius: 8rpx;
+  font-size: 20rpx;
+  line-height: 1.5;
+  color: var(--primary, #1878f3);
+  background: var(--primary-soft, rgba(24, 120, 243, 0.12));
+}
+
+.album-notice-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.album-notice-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--ink, #141414);
+}
+
+.album-notice-body {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: var(--ink-2, #4a4a4a);
+  white-space: pre-wrap;
+}
+
+.album-notice-go {
+  flex: 0 0 auto;
+  align-self: center;
+  font-size: 32rpx;
+  color: var(--muted, #9c9c9c);
+}

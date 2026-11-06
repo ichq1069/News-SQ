@@ -57,4 +57,5 @@
     </block>
   </block>
   </scroll-view>
+<notice-popup />
 </view>

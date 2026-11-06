@@ -35,6 +35,7 @@ import {
 
 import { useAuth } from "../../hooks/use-auth";
 import { StbAlbumsPage } from "./stb-albums-page";
+import { MiniNoticesPage } from "./mini-notices-page";
 import { ThumbSettingsPanel } from "./thumb-settings-panel";
 import {
   deleteAdminAsset,
@@ -89,7 +90,7 @@ export function AdminPage() {
   const isAdmin = (auth.user?.role ?? "user") === "admin";
   const [searchParams] = useSearchParams();
   const rawTab = searchParams.get("tab") || "overview";
-  const tab = ["overview", "users", "notes", "assets", "albums", "logs", "settings"].includes(rawTab) ? rawTab : "overview";
+  const tab = ["overview", "users", "notes", "assets", "albums", "notices", "logs", "settings"].includes(rawTab) ? rawTab : "overview";
   const windowOptions = [
     { value: "recent_1m", label: "最近 1 分钟" },
     { value: "recent_5m", label: "最近 5 分钟" },
@@ -830,6 +831,7 @@ export function AdminPage() {
       {tab === "notes" && notesTab}
       {tab === "assets" && assetsTab}
       {tab === "albums" && <StbAlbumsPage />}
+      {tab === "notices" && <MiniNoticesPage />}
       {tab === "logs" && logsTab}
       {tab === "settings" && <ThumbSettingsPanel />}
 

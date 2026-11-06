@@ -1,4 +1,4 @@
-const { request, reportTask } = require('../../utils/api')
+const { request, reportTask, fetchAlbumNotices } = require('../../utils/api')
 const prefetch = require('../../utils/prefetch')
 const theme = require('../../utils/theme')
 const { recordHistory, isFavorite, toggleFavorite } = require('../../utils/library')
@@ -335,6 +335,7 @@ Page({
   data: {
     bindingId: 0,
     albumName: '',
+    albumNotices: [],
     tab: 'photos',
     mode: 'grid',
     sortField: 'capturedAt',
@@ -418,6 +419,7 @@ Page({
       validUntil: decodeURIComponent(query.validUntil || '')
     })
     recordHistory({ bindingId, albumName })
+    this.loadAlbumNotices(bindingId)
     this.setData({ favorite: isFavorite(bindingId) })
     getApp()
       .whenReady()
@@ -1494,6 +1496,32 @@ Page({
       return
     }
     wx.switchTab({ url: '/pages/index/index' })
+  },
+
+  loadAlbumNotices(bindingId) {
+    if (!bindingId) return
+    fetchAlbumNotices(bindingId)
+      .then((res) => {
+        this.setData({ albumNotices: (res && res.items) || [] })
+      })
+      .catch(() => {})
+  },
+
+  openAlbumNotice(event) {
+    const id = Number(event.currentTarget.dataset.id || 0)
+    const item = this.data.albumNotices.find((row) => row.id === id)
+    if (!item) return
+    if (item.action_type === 'url' && item.action_value) {
+      wx.navigateTo({ url: `/pages/webview/webview?url=${encodeURIComponent(item.action_value)}` })
+      return
+    }
+    if (item.action_type === 'inbox') {
+      wx.navigateTo({ url: '/pages/notices/notices' })
+      return
+    }
+    if (item.action_type === 'album' && item.action_value && Number(item.action_value) !== this.data.bindingId) {
+      wx.navigateTo({ url: `/pages/album/album?bindingId=${item.action_value}` })
+    }
   },
 
   openMoreActions() {

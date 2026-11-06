@@ -3137,3 +3137,36 @@ export async function fetchWechatMiniPointLogs(
   }>(`/wechat/accounts/${accountId}/miniprogram/point-logs`, { params });
   return response.data;
 }
+
+export async function fetchMiniNotices(
+  params: { keyword?: string; scope?: string; enabled?: boolean; page?: number; page_size?: number } = {}
+): Promise<{ total: number; page: number; page_size: number; items: import("../types").MiniNotice[] }> {
+  const response = await http.get<{ total: number; page: number; page_size: number; items: import("../types").MiniNotice[] }>(
+    "/wechat/mini-admin/notices",
+    { params }
+  );
+  return response.data;
+}
+
+export async function fetchMiniNoticeTargets(): Promise<import("../types").MiniNoticeTargets> {
+  const response = await http.get<import("../types").MiniNoticeTargets>("/wechat/mini-admin/notice-targets");
+  return response.data;
+}
+
+export async function createMiniNotice(payload: import("../types").MiniNoticePayload): Promise<import("../types").MiniNotice> {
+  const response = await http.post<import("../types").MiniNotice>("/wechat/mini-admin/notices", payload);
+  return response.data;
+}
+
+export async function updateMiniNotice(
+  noticeId: number,
+  payload: import("../types").MiniNoticePayload
+): Promise<import("../types").MiniNotice> {
+  const response = await http.put<import("../types").MiniNotice>(`/wechat/mini-admin/notices/${noticeId}`, payload);
+  return response.data;
+}
+
+export async function deleteMiniNotice(noticeId: number): Promise<{ id: number; deleted: boolean }> {
+  const response = await http.delete<{ id: number; deleted: boolean }>(`/wechat/mini-admin/notices/${noticeId}`);
+  return response.data;
+}

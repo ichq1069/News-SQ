@@ -263,6 +263,37 @@ function reportTask(taskId, payload) {
   return request('/tasks/report', { method: 'POST', data: { task_id: taskId, payload: payload || {} } })
 }
 
+function fetchNotices(params) {
+  return request('/notices', { data: params || {} })
+}
+
+function fetchNoticeUnread() {
+  return request('/notices/unread-count')
+}
+
+function fetchNoticePopup(bindingId) {
+  const data = {}
+  if (bindingId) data.binding_id = bindingId
+  return request('/notices/popup', { data })
+}
+
+function fetchAlbumNotices(bindingId) {
+  return request(`/notices/album/${bindingId}`, { auth: false })
+}
+
+function readNotice(noticeId) {
+  return request(`/notices/${noticeId}/read`, { method: 'POST' })
+}
+
+function dismissNotice(noticeId) {
+  return request(`/notices/${noticeId}/dismiss`, { method: 'POST' })
+}
+
+function readAllNotices() {
+  return request('/notices/read-all', { method: 'POST' })
+}
+
+
 module.exports = {
   request,
   login,
@@ -276,6 +307,13 @@ module.exports = {
   fetchCheckinCalendar,
   makeupCheckin,
   reportTask,
+  fetchNotices,
+  fetchNoticeUnread,
+  fetchNoticePopup,
+  fetchAlbumNotices,
+  readNotice,
+  dismissNotice,
+  readAllNotices,
   switchUserGroup,
   uploadAlbumImage,
   uploadProfileAvatar,

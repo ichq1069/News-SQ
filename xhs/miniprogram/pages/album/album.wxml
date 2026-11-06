@@ -60,6 +60,24 @@
       </view>
     </view>
 
+    <view wx:if="{{albumNotices.length}}" class="album-notice-list">
+      <view
+        wx:for="{{albumNotices}}"
+        wx:key="id"
+        class="album-notice level-{{item.level}}"
+        data-id="{{item.id}}"
+        bindtap="openAlbumNotice"
+        hover-class="nav-hover"
+      >
+        <view class="album-notice-tag">公告</view>
+        <view class="album-notice-main">
+          <view class="album-notice-title">{{item.title}}</view>
+          <view class="album-notice-body">{{item.body}}</view>
+        </view>
+        <view wx:if="{{item.action_type && item.action_type !== 'none'}}" class="album-notice-go">›</view>
+      </view>
+    </view>
+
     <view wx:if="{{tab !== 'notes'}}" class="view-bar">
       <view class="view-count">{{activeList.length}} 项</view>
       <view wx:if="{{filterDay}}" class="day-chip" hover-class="nav-hover">
@@ -592,3 +610,4 @@
   </view>
 </view>
 </scroll-view>
+<notice-popup binding-id="{{bindingId}}" />

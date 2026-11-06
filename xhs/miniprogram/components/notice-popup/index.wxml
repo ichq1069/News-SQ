@@ -1,0 +1,16 @@
+<view wx:if="{{visible}}" class="np-mask" catchtouchmove="stop">
+  <view class="np-card">
+    <view class="np-head">
+      <view class="np-tag level-{{notice.level}}">{{levelText}}</view>
+      <view class="np-close" bindtap="close">×</view>
+    </view>
+    <view class="np-title">{{notice.title}}</view>
+    <scroll-view class="np-body-wrap" scroll-y enhanced show-scrollbar="{{false}}">
+      <view class="np-body">{{notice.body}}</view>
+    </scroll-view>
+    <view class="np-actions">
+      <view class="np-btn ghost" bindtap="close">我知道了</view>
+      <view wx:if="{{notice.action_type && notice.action_type !== 'none'}}" class="np-btn primary" bindtap="confirm">查看详情</view>
+    </view>
+  </view>
+</view>

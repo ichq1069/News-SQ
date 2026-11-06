@@ -25,7 +25,7 @@ from backend.app.api.platforms.weibo import publisher as weibo_publisher
 from backend.app.api.platforms.ins import router as ins_router
 from backend.app.api.platforms.x import router as x_router
 from backend.app.api import admin, blogger, api_logs, app_logs, hub, media_proxy, stb_admin, telegram_sync, trash, wechat
-from backend.app.api.wechat import album_router, audience_router, mini_router, notify_router
+from backend.app.api.wechat import album_router, audience_router, mini_notice_router, mini_router, notify_router
 from backend.app.core.config import get_settings
 from backend.app.core.database import init_db
 from backend.app.core.net import prefer_ipv4
@@ -143,6 +143,7 @@ def create_app() -> FastAPI:
     app.include_router(wechat.router, prefix="/api")
     app.include_router(album_router.router, prefix="/api")
     app.include_router(mini_router.router, prefix="/api")
+    app.include_router(mini_notice_router.router, prefix="/api")
     app.include_router(notify_router.router, prefix="/api")
     app.include_router(audience_router.router, prefix="/api")
     app.include_router(pc.router, prefix="/api")

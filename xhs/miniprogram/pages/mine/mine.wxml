@@ -212,6 +212,15 @@
         <view class="block-title">通知与邀请</view>
       </view>
       <view class="panel">
+        <view class="row row-btn" hover-class="row-hover" hover-stay-time="60" bindtap="goNotices">
+          <view class="row-icon tone-blue"><text class="cuIcon-notice row-glyph"></text></view>
+          <view class="row-main">
+            <view class="row-name">消息中心</view>
+            <view class="row-meta">查看系统通知与相册公告</view>
+          </view>
+          <view wx:if="{{noticeUnread}}" class="notice-badge">{{noticeUnread > 99 ? '99+' : noticeUnread}}</view>
+          <view class="row-chevron">›</view>
+        </view>
         <view class="notify-row">
           <view class="notify-dot {{consentQuota > 0 ? 'on' : ''}}"></view>
           <view class="notify-copy">
@@ -281,4 +290,5 @@
 
 </view>
 </scroll-view>
+<notice-popup />
 </view>

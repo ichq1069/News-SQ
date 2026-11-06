@@ -1,0 +1,43 @@
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="消息中心" />
+  <scroll-view
+    class="sky-scroll"
+    scroll-y
+    enhanced
+    show-scrollbar="{{false}}"
+    bindscrolltolower="onReachBottom"
+    lower-threshold="120"
+  >
+    <view class="notices-page">
+      <view class="notice-head">
+        <view wx:if="{{unread}}" class="notice-sum">未读 {{unread}} 条</view>
+        <view wx:else class="notice-sum">暂无未读通知</view>
+        <view class="notice-readall {{unread ? '' : 'is-disabled'}}" bindtap="markAll">全部已读</view>
+      </view>
+
+      <view wx:if="{{loading && !items.length}}" class="notice-empty">加载中…</view>
+      <view wx:elif="{{!loading && !items.length}}" class="notice-empty">暂时没有通知</view>
+      <view wx:else class="notice-list">
+        <view
+          wx:for="{{items}}"
+          wx:key="id"
+          class="notice-card {{item.read ? '' : 'is-unread'}}"
+          data-id="{{item.id}}"
+          bindtap="openNotice"
+          hover-class="notice-card-hover"
+        >
+          <view class="notice-top">
+            <view class="notice-title">{{item.title}}</view>
+            <view wx:if="{{!item.read}}" class="notice-dot"></view>
+          </view>
+          <view class="notice-body">{{item.body}}</view>
+          <view class="notice-foot">
+            <text class="notice-time">{{item.timeText}}</text>
+            <text wx:if="{{item.action_type !== 'none'}}" class="notice-go">查看 ›</text>
+          </view>
+        </view>
+        <view wx:if="{{hasMore}}" class="notice-more">{{loading ? '加载中…' : '上拉加载更多'}}</view>
+      </view>
+    </view>
+  </scroll-view>
+</view>

@@ -2409,3 +2409,52 @@ export type WechatMiniGrowthConfig = {
   spend_items?: WechatMiniSpendItem[];
   custom_tasks?: WechatMiniCustomTask[];
 };
+
+export type MiniNotice = {
+  id: number;
+  title: string;
+  body: string;
+  level: "info" | "success" | "warning" | string;
+  scope: "all" | "group" | "users" | "album" | string;
+  target_group_ids: number[];
+  target_user_ids: number[];
+  binding_id: number | null;
+  album_name?: string;
+  account_name?: string;
+  show_inbox: boolean;
+  show_popup: boolean;
+  show_banner: boolean;
+  popup_policy: "once" | "until_read" | "always" | string;
+  action_type: "none" | "album" | "url" | "inbox" | string;
+  action_value: string;
+  enabled: boolean;
+  start_at: string | null;
+  end_at: string | null;
+  created_at: string | null;
+  read?: boolean;
+  dismissed?: boolean;
+};
+
+export type MiniNoticeTargets = {
+  groups: { id: number; name: string; account_id: number; account_name: string }[];
+  albums: { id: number; album_id: string; album_name: string; account_id: number; account_name: string }[];
+};
+
+export type MiniNoticePayload = {
+  title: string;
+  body: string;
+  level: string;
+  scope: string;
+  target_group_ids?: number[] | null;
+  target_user_ids?: number[] | null;
+  binding_id?: number | null;
+  show_inbox: boolean;
+  show_popup: boolean;
+  show_banner: boolean;
+  popup_policy: string;
+  action_type: string;
+  action_value: string;
+  enabled: boolean;
+  start_at?: string | null;
+  end_at?: string | null;
+};

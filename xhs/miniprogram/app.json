@@ -4,6 +4,7 @@
     "pages/albums/albums",
     "pages/redeem/redeem",
     "pages/hero-background/hero-background",
+    "pages/notices/notices",
     "pages/mine/mine",
     "pages/profile/profile",
     "pages/image-crop/image-crop",
@@ -81,7 +82,8 @@
     "diy-ad": "/components/diy-ad/index",
     "ui-cube-loader": "/components/ui-cube-loader/index",
     "ui-loading": "/components/ui-loading/index",
-    "nav-bar": "/components/nav-bar/index"
+    "nav-bar": "/components/nav-bar/index",
+    "notice-popup": "/components/notice-popup/index"
   },
   "__usePrivacyCheck__": true,
   "lazyCodeLoading": "requiredComponents",

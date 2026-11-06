@@ -1,4 +1,4 @@
-const { request, subscribe, resetSubscribe } = require('../../utils/api')
+const { request, subscribe, resetSubscribe, fetchNoticeUnread } = require('../../utils/api')
 const heroBackground = require('../../utils/hero-background')
 const { appId, version } = require('../../config')
 const theme = require('../../utils/theme')
@@ -103,6 +103,7 @@ Page({
     consentQuota: 0,
     consentCount: 0,
     resetBusy: false,
+    noticeUnread: 0,
     searchKeyword: '',
     diyComponents: [],
     diyPageVersion: 0,
@@ -122,6 +123,7 @@ Page({
   onShow() {
     this.applyTheme()
     this.syncTabBar()
+    this.loadNoticeUnread()
     this.applyMineCache()
     this.syncProfileFromGlobal()
     this.applyDiyCache()
@@ -691,6 +693,19 @@ Page({
 
   goTasks() {
     wx.navigateTo({ url: '/pages/tasks/tasks' })
+  },
+
+  loadNoticeUnread() {
+    const app = getApp()
+    const ready = app && app.whenReady ? app.whenReady() : Promise.resolve()
+    Promise.resolve(ready)
+      .then(() => fetchNoticeUnread())
+      .then((res) => this.setData({ noticeUnread: Number((res && res.unread) || 0) }))
+      .catch(() => {})
+  },
+
+  goNotices() {
+    wx.navigateTo({ url: '/pages/notices/notices' })
   },
 
   goSettings() {
