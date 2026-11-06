@@ -140,6 +140,18 @@ export function MiniNoticesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scopeFilter]);
 
+  useEffect(() => {
+    if (!scope) return;
+    const current = form.getFieldValue("channels") ?? [];
+    if (scope === "album") {
+      const next = current.filter((item: string) => item === "banner" || item === "popup");
+      form.setFieldValue("channels", next.length ? next : ["banner"]);
+    } else {
+      const next = current.filter((item: string) => item === "inbox" || item === "popup");
+      form.setFieldValue("channels", next.length ? next : ["inbox"]);
+    }
+  }, [scope, form]);
+
   const searchUsers = useCallback(async (value: string) => {
     try {
       const data = await fetchWechatMiniUsers({ keyword: value.trim(), page_size: 30 });
