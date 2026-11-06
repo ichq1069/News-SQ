@@ -58,6 +58,9 @@ export function WechatImagePicker({ open, accountId, usage, multiple, title, onC
   const [albums, setAlbums] = useState<{ id: string; name: string }[]>([]);
   const [albumId, setAlbumId] = useState("");
   const [stbImages, setStbImages] = useState<WechatStbImage[]>([]);
+  const [stbPage, setStbPage] = useState(1);
+  const [stbTotal, setStbTotal] = useState(0);
+  const [stbLoadingMore, setStbLoadingMore] = useState(false);
   const [selectedStb, setSelectedStb] = useState<Record<string, WechatStbImage>>({});
 
   const selectedCount = useMemo(() => Object.keys(selectedStb).length, [selectedStb]);
@@ -96,19 +99,35 @@ export function WechatImagePicker({ open, accountId, usage, multiple, title, onC
     try {
       const data = await fetchWechatStbAlbums();
       setAlbums(data);
-      if (!albumId && data.length) setAlbumId(data[0].id);
+      setAlbumId((current) => {
+        if (current) return current;
+        if (!data.length) return "";
+        const preferred = data.find((item) => item.name.includes("公共分享")) || data[0];
+        return preferred.id;
+      });
     } catch {
       setAlbums([]);
     }
   };
 
-  const loadStbImages = async (nextAlbumId = albumId) => {
-    setLoading(true);
+  const loadStbImages = async (nextAlbumId = albumId, nextPage = 1, append = false) => {
+    if (append) setStbLoadingMore(true);
+    else setLoading(true);
     try {
-      const data = await fetchWechatStbImages({ album_id: nextAlbumId, page_size: 80 });
-      setStbImages(data.items);
+      const data = await fetchWechatStbImages({ album_id: nextAlbumId, page: nextPage, page_size: 40 });
+      setStbTotal(Number(data.total || 0));
+      setStbPage(nextPage);
+      setStbImages((current) => {
+        if (!append) return data.items;
+        const merged = [...current];
+        data.items.forEach((item) => {
+          if (!merged.some((row) => row.id === item.id)) merged.push(item);
+        });
+        return merged;
+      });
     } finally {
-      setLoading(false);
+      if (append) setStbLoadingMore(false);
+      else setLoading(false);
     }
   };
 
@@ -116,6 +135,10 @@ export function WechatImagePicker({ open, accountId, usage, multiple, title, onC
     if (!open || !accountId) return;
     setTab("wechat");
     setSelectedStb({});
+    setAlbumId("");
+    setStbImages([]);
+    setStbPage(1);
+    setStbTotal(0);
     void loadWechat();
     void loadPlatforms();
     void loadAlbums();
@@ -128,7 +151,10 @@ export function WechatImagePicker({ open, accountId, usage, multiple, title, onC
 
   useEffect(() => {
     if (!open || tab !== "stb" || !albumId) return;
-    void loadStbImages(albumId);
+    setStbImages([]);
+    setStbPage(1);
+    setStbTotal(0);
+    void loadStbImages(albumId, 1, false);
   }, [open, tab, albumId]);
 
   const finish = (items: PickedWechatImage[]) => {
@@ -347,13 +373,16 @@ export function WechatImagePicker({ open, accountId, usage, multiple, title, onC
             label: "STB 相册",
             children: (
               <Space direction="vertical" style={{ width: "100%" }} size="middle">
-                <Select
-                  style={{ width: 260 }}
-                  value={albumId}
-                  onChange={(value) => { setAlbumId(value); setSelectedStb({}); }}
-                  options={albums.map((item) => ({ value: item.id, label: item.name }))}
-                  placeholder="选择 STB 相册"
-                />
+                <Space wrap>
+                  <Select
+                    style={{ width: 260 }}
+                    value={albumId}
+                    onChange={(value) => { setAlbumId(value); setSelectedStb({}); }}
+                    options={albums.map((item) => ({ value: item.id, label: item.name }))}
+                    placeholder="选择 STB 相册"
+                  />
+                  <Text type="secondary">共 {stbTotal} 张，已加载 {stbImages.length} 张</Text>
+                </Space>
                 <Spin spinning={loading || submitting}>
                   {stbImages.length ? (
                     <List
@@ -373,6 +402,13 @@ export function WechatImagePicker({ open, accountId, usage, multiple, title, onC
                       }
                     />
                   ) : <Empty description="该相册暂无图片" />}
+                  {stbImages.length < stbTotal ? (
+                    <div style={{ textAlign: "center", marginTop: 12 }}>
+                      <Button loading={stbLoadingMore} onClick={() => void loadStbImages(albumId, stbPage + 1, true)}>
+                        加载更多
+                      </Button>
+                    </div>
+                  ) : null}
                 </Spin>
               </Space>
             ),

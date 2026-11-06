@@ -300,8 +300,7 @@
 }
 
 .up-sheet-scroll {
-  flex: 1;
-  min-height: 0;
+  height: 44vh;
   margin-top: 16rpx;
 }
 
@@ -311,6 +310,10 @@
   justify-content: space-between;
   padding: 24rpx 12rpx;
   border-bottom: 2rpx solid var(--line);
+}
+
+.up-sheet-opt-custom {
+  border-bottom: none;
 }
 
 .up-sheet-opt-label {

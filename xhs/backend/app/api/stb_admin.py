@@ -534,3 +534,60 @@ def admin_album_images(
             db, mini_service.APP_ADMIN_SESSION, binding_id, page=page, limit=limit
         )
     )
+
+
+@router.get("/intermediate")
+def list_intermediate(
+    status: str = Query(default=""),
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services import stb_intermediate
+
+    return stb_intermediate.list_items(db, status=status.strip(), page=page, limit=limit)
+
+
+@router.delete("/intermediate/{item_id}")
+def delete_intermediate(
+    item_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services import stb_intermediate
+
+    return {"deleted": stb_intermediate.delete_items(db, [item_id])}
+
+
+@router.post("/intermediate/supplement")
+def supplement_intermediate(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services import stb_intermediate
+
+    try:
+        limit = int(payload.get("limit") or 30)
+    except (TypeError, ValueError):
+        limit = 30
+    return stb_intermediate.publish_due(db, limit=max(1, min(limit, 100)))
+
+
+@router.post("/intermediate/retry")
+def retry_intermediate(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services import stb_intermediate
+
+    raw_ids = payload.get("ids") if isinstance(payload, dict) else []
+    ids: list[int] = []
+    for value in raw_ids or []:
+        try:
+            ids.append(int(value))
+        except (TypeError, ValueError):
+            continue
+    return {"retried": stb_intermediate.retry_items(db, ids)}

@@ -3047,6 +3047,24 @@ def admin_album_upcoming(
                 "items": items,
             }
         )
+    from backend.app.services import stb_intermediate
+
+    intermediate_items: list[dict[str, Any]] = []
+    for row in stb_intermediate.pending_for_album(db, binding.album_id, limit=60):
+        item = stb_intermediate.serialize(row, absolute=True)
+        intermediate_items.append({
+            "id": f"mid:{row.id}",
+            "db_id": row.id,
+            "url": item.get("url") or "",
+            "thumb": item.get("thumb") or item.get("url") or "",
+            "media_type": item.get("media_type") or "image",
+            "filename": "",
+            "album_id": binding.album_id,
+            "created_at": item.get("created_at"),
+            "scheduled": bool(row.scheduled_day),
+            "scheduled_day": row.scheduled_day or "",
+            "intermediate": True,
+        })
     return {
         "binding_id": binding.id,
         "album_id": binding.album_id,
@@ -3056,7 +3074,71 @@ def admin_album_upcoming(
         "days": groups,
         "total": int(data.get("total") or 0),
         "later_count": int(data.get("laterCount") or 0),
+        "intermediate": {
+            "count": len(intermediate_items),
+            "items": intermediate_items,
+        },
     }
+
+
+def admin_album_intermediate_schedule(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    *,
+    ids: list[int],
+    day: str,
+) -> dict[str, Any]:
+    from backend.app.services import stb_intermediate
+
+    binding = _admin_binding(db, session, binding_id)
+    target_text = str(day or "").strip()
+    if target_text:
+        try:
+            target = datetime.strptime(target_text, "%Y-%m-%d").date()
+        except ValueError as exc:
+            raise WechatError(-1, "请选择正确的日期") from exc
+        today = shanghai_now().date()
+        if target < today:
+            raise WechatError(-1, "只能调整到今天或之后的日期")
+        if (target - today).days > 60:
+            raise WechatError(-1, "最多调整到 60 天以内")
+    clean: list[int] = []
+    for value in ids or []:
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            continue
+        if number not in clean:
+            clean.append(number)
+    if not clean:
+        raise WechatError(-1, "请选择要调整的图片")
+    affected = stb_intermediate.update_schedule(
+        db, album_id=binding.album_id, ids=clean, day=target_text
+    )
+    return {"affected": affected, "day": target_text, "reset": not target_text}
+
+
+def admin_album_intermediate_delete(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    *,
+    ids: list[int],
+) -> dict[str, Any]:
+    from backend.app.services import stb_intermediate
+
+    binding = _admin_binding(db, session, binding_id)
+    clean: list[int] = []
+    for value in ids or []:
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            continue
+        if number not in clean:
+            clean.append(number)
+    deleted = stb_intermediate.delete_pending(db, album_id=binding.album_id, ids=clean)
+    return {"deleted": deleted}
 
 
 def admin_album_schedule(

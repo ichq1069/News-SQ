@@ -273,7 +273,9 @@ function AssetCollection({
         album_id: selectedAlbumId || "",
         album_name: albumLabel,
       });
-      setBatchMsg(`已推送至相册【${albumLabel}】：新增 ${r.pushed}，跳过 ${r.skipped}，失败 ${r.failed}`);
+      setBatchMsg(r.intermediate
+        ? `已加入中间库：${r.queued || 0} 张，将自动补入公共分享相册`
+        : `已推送至相册【${albumLabel}】：新增 ${r.pushed}，跳过 ${r.skipped}，失败 ${r.failed}`);
       setSelectedIds(new Set());
       await load(page);
     } catch (e) {
@@ -525,7 +527,9 @@ export function HubPage() {
         album_id: selectedAlbumId || "",
         album_name: albumLabel,
       });
-      setPushMsg(`已推送至相册【${albumLabel || r.album_id}】：新增 ${r.pushed}，跳过 ${r.skipped}，失败 ${r.failed}`);
+      setPushMsg(r.intermediate
+        ? `已加入中间库：${r.queued || 0} 张，将自动补入公共分享相册`
+        : `已推送至相册【${albumLabel || r.album_id}】：新增 ${r.pushed}，跳过 ${r.skipped}，失败 ${r.failed}`);
     } catch (e) {
       message.error(e instanceof Error ? e.message : "推送失败");
     } finally {

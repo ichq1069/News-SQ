@@ -69,7 +69,8 @@
             enable-progress-gesture="{{false}}"
             lazy-load
           ></video>
-          <view wx:if="{{item.scheduled}}" class="up-tag">排期</view>
+          <view wx:if="{{item.scheduled}}" class="up-tag">{{item.scheduled_text || '排期'}}</view>
+          <view wx:elif="{{item.mid}}" class="up-tag">中间库</view>
           <view class="up-check {{item.selected ? 'on' : ''}}">
             <view wx:if="{{item.selected}}" class="up-check-mark"></view>
           </view>
@@ -80,6 +81,7 @@
         仅显示前 {{activeItems.length}} 项，共 {{activeCount}} 项
       </view>
       <view wx:if="{{laterCount}}" class="up-more">另有 {{laterCount}} 项排在 7 天之后</view>
+      <view wx:if="{{activeDay == '__intermediate__'}}" class="up-more">中间库内容每天 03:00 自动补入；调整日期后按日期补入</view>
       <view class="up-tipline">长按可预览原图</view>
     </block>
   </block>
@@ -98,6 +100,12 @@
     desc="选中 {{selectedCount}} 项，选择它们出现在相册的日期"
     bind:close="closeSchedule"
   >
+    <picker mode="date" start="{{today}}" end="{{maxDay}}" bindchange="chooseCustomDate">
+      <view class="up-sheet-opt up-sheet-opt-custom">
+        <text class="up-sheet-opt-label">选择其他日期</text>
+        <text class="up-sheet-opt-day">今天至 60 天内</text>
+      </view>
+    </picker>
     <scroll-view scroll-y class="up-sheet-scroll">
       <view
         wx:for="{{scheduleOptions}}"

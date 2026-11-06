@@ -125,6 +125,11 @@ class AdminImageSchedulePayload(BaseModel):
     day: str = Field(default="", max_length=10)
 
 
+class AdminIntermediatePayload(BaseModel):
+    ids: list[int] = Field(default_factory=list, max_length=200)
+    day: str = Field(default="", max_length=10)
+
+
 class ProfilePayload(BaseModel):
     nickname: Optional[str] = Field(default=None, max_length=32)
     custom_fields: Optional[dict[str, Any]] = None
@@ -950,6 +955,38 @@ def admin_album_schedule(
     try:
         return mini_service.admin_album_schedule(
             db, session, binding_id, image_ids=payload.image_ids, day=payload.day
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/admin/bindings/{binding_id}/intermediate/schedule")
+def admin_intermediate_schedule(
+    binding_id: int,
+    payload: AdminIntermediatePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_album_intermediate_schedule(
+            db, session, binding_id, ids=payload.ids, day=payload.day
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/admin/bindings/{binding_id}/intermediate/delete")
+def admin_intermediate_delete(
+    binding_id: int,
+    payload: AdminIntermediatePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_album_intermediate_delete(
+            db, session, binding_id, ids=payload.ids
         )
     except WechatError as exc:
         raise _fail(exc)

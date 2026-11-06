@@ -1048,6 +1048,53 @@ def push_to_stb(
             detail="No notes with images found to push",
         )
 
+    from backend.app.services.stb_intermediate import queue_items, resolve_public_target
+
+    public_target = resolve_public_target(album_name=album_name)
+    if public_target is not None:
+        intermediate_items: list[dict[str, Any]] = []
+        for note in notes:
+            for url in note.get("image_urls") or []:
+                intermediate_items.append({
+                    "note_id": str(note.get("note_id") or ""),
+                    "media_type": "image",
+                    "source_url": str(url or ""),
+                    "cover_url": str(note.get("cover_url") or ""),
+                    "note_url": str(note.get("note_url") or ""),
+                    "title": str(note.get("title") or ""),
+                    "content": str(note.get("content") or ""),
+                    "author_name": str(note.get("author_name") or ""),
+                    "tags": note.get("tags") or [],
+                })
+            for url in note.get("video_urls") or []:
+                intermediate_items.append({
+                    "note_id": str(note.get("note_id") or ""),
+                    "media_type": "video",
+                    "source_url": str(url or ""),
+                    "cover_url": str(note.get("cover_url") or ""),
+                    "note_url": str(note.get("note_url") or ""),
+                    "title": str(note.get("title") or ""),
+                    "content": str(note.get("content") or ""),
+                    "author_name": str(note.get("author_name") or ""),
+                    "tags": note.get("tags") or [],
+                })
+        queued = queue_items(
+            db,
+            user_id=current_user.id,
+            items=intermediate_items,
+            album_id=public_target.get("id") or "",
+            album_name=public_target.get("name") or "",
+        )
+        return {
+            "pushed": 0,
+            "skipped": 0,
+            "failed": 0,
+            "queued": queued,
+            "intermediate": True,
+            "album_id": public_target.get("id") or "",
+            "notes": notes,
+        }
+
     try:
         result = _push_notes_to_stb(
             payload.stb_base_url,
@@ -1150,6 +1197,7 @@ def push_notes_by_ids(
         raise HTTPException(status_code=404, detail="No matching notes found")
 
     push_notes: list[dict[str, Any]] = []
+    intermediate_items: list[dict[str, Any]] = []
     album_name = payload.album_name
     for note in notes:
         assets = db.scalars(
@@ -1159,6 +1207,11 @@ def push_notes_by_ids(
         pick_ids = selected_asset_ids.get(note.id)
         image_urls: list[str] = []
         video_urls: list[str] = []
+        raw = note.raw_json if isinstance(note.raw_json, dict) else {}
+        raw_cover = raw.get("cover_url") or raw.get("cover") or ""
+        if isinstance(raw_cover, dict):
+            raw_cover = raw_cover.get("url") or raw_cover.get("url_default") or ""
+        raw_cover = raw_cover if isinstance(raw_cover, str) else ""
         for a in assets:
             if a.asset_type not in ("image", "video"):
                 continue
@@ -1194,12 +1247,21 @@ def push_notes_by_ids(
             bucket = image_urls if a.asset_type == "image" else video_urls
             if absolute not in bucket:
                 bucket.append(absolute)
+            intermediate_items.append({
+                "note_id": note.note_id,
+                "asset_id": a.id,
+                "media_type": a.asset_type,
+                "local_path": a.local_path or "",
+                "source_url": (a.url or "") or (absolute if absolute.startswith(("http://", "https://")) else ""),
+                "cover_url": raw_cover,
+                "note_url": str(raw.get("note_url") or ""),
+                "title": note.title or "",
+                "content": note.content or "",
+                "author_name": note.author_name or "",
+                "tags": [],
+            })
         if not image_urls and not video_urls:
             continue
-        raw = note.raw_json if isinstance(note.raw_json, dict) else {}
-        raw_cover = raw.get("cover_url") or raw.get("cover") or ""
-        if isinstance(raw_cover, dict):
-            raw_cover = raw_cover.get("url") or raw_cover.get("url_default") or ""
         push_notes.append({
             "note_id": note.note_id,
             "note_url": raw.get("note_url", ""),
@@ -1209,13 +1271,37 @@ def push_notes_by_ids(
             "tags": [],
             "image_urls": image_urls,
             "video_urls": video_urls,
-            "cover_url": raw_cover if isinstance(raw_cover, str) else "",
+            "cover_url": raw_cover,
         })
         if not album_name:
             album_name = note.author_name or ""
 
     if not push_notes:
         raise HTTPException(status_code=404, detail="No notes with media to push")
+
+    from backend.app.services.stb_intermediate import queue_items, resolve_public_target
+
+    public_target = resolve_public_target(
+        album_id=str(getattr(payload, "album_id", "") or ""),
+        album_name=album_name,
+    )
+    if public_target is not None:
+        queued = queue_items(
+            db,
+            user_id=current_user.id,
+            items=intermediate_items,
+            album_id=public_target.get("id") or "",
+            album_name=public_target.get("name") or "",
+        )
+        return {
+            "pushed": 0,
+            "skipped": 0,
+            "failed": 0,
+            "queued": queued,
+            "intermediate": True,
+            "album_id": public_target.get("id") or str(getattr(payload, "album_id", "") or ""),
+            "notes_count": len(push_notes),
+        }
 
     try:
         import os

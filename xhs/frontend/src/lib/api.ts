@@ -1078,7 +1078,7 @@ export async function pushNotesToStb(payload: {
   images?: { note_id: number; urls: string[]; asset_ids?: number[] }[];
   album_name?: string;
   album_id?: string;
-}): Promise<{ pushed: number; skipped: number; failed: number; album_id: string; notes_count: number }> {
+}): Promise<{ pushed: number; skipped: number; failed: number; queued?: number; intermediate?: boolean; album_id: string; notes_count: number }> {
   const response = await http.post("/xhs/crawl/push-notes", payload, { timeout: 300000 });
   return response.data;
 }
@@ -1952,6 +1952,61 @@ export async function queryStbAlbums(payload: {
   username?: string;
 }): Promise<{ albums: StbAlbum[]; total: number }> {
   const response = await http.post<{ albums: StbAlbum[]; total: number }>("/stb-admin/albums/query", payload);
+  return response.data;
+}
+
+export type StbIntermediateItem = {
+  id: number;
+  note_id: string;
+  asset_id: number | null;
+  media_type: string;
+  url: string;
+  thumb: string;
+  cover_url: string;
+  note_url: string;
+  title: string;
+  content: string;
+  author_name: string;
+  album_id: string;
+  album_name: string;
+  status: "pending" | "published" | "failed";
+  scheduled_day: string | null;
+  attempts: number;
+  last_error: string;
+  published_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+};
+
+export async function fetchStbIntermediate(params: {
+  status?: string;
+  page?: number;
+  limit?: number;
+}): Promise<{ total: number; items: StbIntermediateItem[] }> {
+  const response = await http.get<{ total: number; items: StbIntermediateItem[] }>(
+    "/stb-admin/intermediate",
+    { params }
+  );
+  return response.data;
+}
+
+export async function deleteStbIntermediate(id: number): Promise<{ deleted: number }> {
+  const response = await http.delete<{ deleted: number }>(`/stb-admin/intermediate/${id}`);
+  return response.data;
+}
+
+export async function supplementStbIntermediate(
+  limit = 30
+): Promise<{ published: number; failed: number; selected: number; errors?: string[] }> {
+  const response = await http.post<{ published: number; failed: number; selected: number; errors?: string[] }>(
+    "/stb-admin/intermediate/supplement",
+    { limit }
+  );
+  return response.data;
+}
+
+export async function retryStbIntermediate(ids: number[]): Promise<{ retried: number }> {
+  const response = await http.post<{ retried: number }>("/stb-admin/intermediate/retry", { ids });
   return response.data;
 }
 

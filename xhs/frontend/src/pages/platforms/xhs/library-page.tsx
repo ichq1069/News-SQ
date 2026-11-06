@@ -463,7 +463,9 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
         album_name: picked ? picked.name : customAlbumName.trim(),
       });
       const albumLabel = picked ? picked.name : customAlbumName.trim();
-      setPushMsg(`已推送至相册【${albumLabel || result.album_id}】：新增 ${result.pushed}，跳过 ${result.skipped}，失败 ${result.failed}`);
+      setPushMsg(result.intermediate
+        ? `已加入中间库：${result.queued || 0} 张，将自动补入公共分享相册`
+        : `已推送至相册【${albumLabel || result.album_id}】：新增 ${result.pushed}，跳过 ${result.skipped}，失败 ${result.failed}`);
       setSelectedKeys(new Set());
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -955,7 +957,9 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
         album_id: batchAlbumId || "",
         album_name: albumLabel,
       });
-      setBatchActionMessage(`已推送至相册【${r.album_id || albumLabel}】：新增 ${r.pushed}，跳过 ${r.skipped}，失败 ${r.failed}`);
+      setBatchActionMessage(r.intermediate
+        ? `已加入中间库：${r.queued || 0} 张，将自动补入公共分享相册`
+        : `已推送至相册【${r.album_id || albumLabel}】：新增 ${r.pushed}，跳过 ${r.skipped}，失败 ${r.failed}`);
       void loadNotes();
     } catch (e) {
       setBatchActionMessage(`推送失败：${e instanceof Error ? e.message : String(e)}`);

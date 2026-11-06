@@ -1,0 +1,450 @@
+from __future__ import annotations
+
+import logging
+import os
+import random
+import time
+from typing import Any, Iterable, Optional
+
+import requests
+from apscheduler.schedulers.background import BackgroundScheduler
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from backend.app.core.database import SessionLocal
+from backend.app.core.time import shanghai_now
+from backend.app.models import StbIntermediateImage
+
+logger = logging.getLogger(__name__)
+
+PUBLIC_ALBUM_NAME = (os.getenv("STB_PUBLIC_ALBUM_NAME") or "公共分享").strip()
+_ALBUM_CACHE: dict[str, Any] = {"at": 0.0, "items": []}
+_ALBUM_CACHE_SECONDS = 300
+
+
+def _stb_base() -> str:
+    return (os.getenv("STB_BASE_URL") or "").strip().rstrip("/")
+
+
+def _stb_push_secret() -> str:
+    return (os.getenv("STB_PUSH_SECRET") or "").strip()
+
+
+def _stb_albums(*, force: bool = False) -> list[dict[str, Any]]:
+    now = time.time()
+    if not force and _ALBUM_CACHE["items"] and now - float(_ALBUM_CACHE["at"] or 0) < _ALBUM_CACHE_SECONDS:
+        return list(_ALBUM_CACHE["items"])
+    base = _stb_base()
+    secret = _stb_push_secret()
+    if not base or not secret:
+        return list(_ALBUM_CACHE["items"])
+    try:
+        response = requests.get(
+            f"{base}/api/parse/xhs-import/albums",
+            params={"secret": secret},
+            timeout=15,
+        )
+        response.raise_for_status()
+        data = response.json() if response.content else {}
+        items = data.get("albums") if isinstance(data, dict) else []
+        items = [item for item in (items or []) if isinstance(item, dict)]
+        _ALBUM_CACHE["items"] = items
+        _ALBUM_CACHE["at"] = now
+        return list(items)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("load STB albums failed: %s", exc)
+        return list(_ALBUM_CACHE["items"])
+
+
+def resolve_public_target(*, album_id: str = "", album_name: str = "") -> Optional[dict[str, str]]:
+    target_name = (album_name or "").strip()
+    target_id = str(album_id or "").strip()
+    if target_name == PUBLIC_ALBUM_NAME:
+        if target_id:
+            return {"id": target_id, "name": target_name}
+        for album in _stb_albums():
+            if str(album.get("name") or "").strip() == PUBLIC_ALBUM_NAME:
+                return {
+                    "id": str(album.get("id") or album.get("_id") or ""),
+                    "name": PUBLIC_ALBUM_NAME,
+                }
+        return {"id": "", "name": target_name}
+    if target_id:
+        for album in _stb_albums():
+            if str(album.get("id") or album.get("_id") or "") == target_id:
+                if str(album.get("name") or "").strip() == PUBLIC_ALBUM_NAME:
+                    return {"id": target_id, "name": PUBLIC_ALBUM_NAME}
+                return None
+    return None
+
+
+def _media_ref(item: dict[str, Any]) -> str:
+    from backend.app.core.signed_url import sign_media_url
+
+    local_path = str(item.get("local_path") or "").strip()
+    if local_path:
+        return sign_media_url(local_path)
+    return str(item.get("source_url") or "").strip()
+
+
+def _absolute_media(ref: str) -> str:
+    if not ref:
+        return ""
+    if ref.startswith(("http://", "https://")):
+        return ref
+    base = (os.getenv("XHS_MEDIA_BASE") or "").strip().rstrip("/")
+    return f"{base}{ref}" if base else ref
+
+
+def _dedupe_key(item: dict[str, Any]) -> tuple[str, str, str]:
+    album_id = str(item.get("album_id") or "")
+    asset_id = str(item.get("asset_id") or "")
+    note_id = str(item.get("note_id") or "")
+    source = str(item.get("source_url") or "").strip()
+    return (album_id, f"asset:{asset_id}" if asset_id else f"note:{note_id}:{source}")
+
+
+def queue_items(
+    db: Session,
+    *,
+    user_id: Optional[int],
+    items: Iterable[dict[str, Any]],
+    album_id: str,
+    album_name: str,
+) -> int:
+    queued = 0
+    seen: set[tuple[str, str, str]] = set()
+    for raw in items:
+        item = dict(raw)
+        item["album_id"] = album_id or item.get("album_id") or ""
+        item["album_name"] = album_name or item.get("album_name") or PUBLIC_ALBUM_NAME
+        key = _dedupe_key(item)
+        if key in seen:
+            continue
+        seen.add(key)
+        asset_id = item.get("asset_id")
+        source_url = str(item.get("source_url") or "").strip()
+        existing = None
+        if asset_id:
+            existing = db.scalar(
+                select(StbIntermediateImage.id).where(
+                    StbIntermediateImage.status == "pending",
+                    StbIntermediateImage.album_id == item["album_id"],
+                    StbIntermediateImage.asset_id == int(asset_id),
+                ).limit(1)
+            )
+        elif source_url:
+            existing = db.scalar(
+                select(StbIntermediateImage.id).where(
+                    StbIntermediateImage.status == "pending",
+                    StbIntermediateImage.album_id == item["album_id"],
+                    StbIntermediateImage.source_url == source_url,
+                ).limit(1)
+            )
+        if existing:
+            continue
+        row = StbIntermediateImage(
+            user_id=user_id,
+            note_id=str(item.get("note_id") or ""),
+            asset_id=int(asset_id) if asset_id else None,
+            media_type=str(item.get("media_type") or "image"),
+            local_path=str(item.get("local_path") or ""),
+            source_url=source_url,
+            cover_url=str(item.get("cover_url") or ""),
+            note_url=str(item.get("note_url") or ""),
+            title=str(item.get("title") or "")[:255],
+            content=str(item.get("content") or ""),
+            author_name=str(item.get("author_name") or "")[:128],
+            tags=item.get("tags") or [],
+            album_id=item["album_id"],
+            album_name=item["album_name"],
+            status="pending",
+        )
+        db.add(row)
+        queued += 1
+    if queued:
+        db.commit()
+    return queued
+
+
+def _pending_query(album_id: str = ""):
+    stmt = select(StbIntermediateImage).where(StbIntermediateImage.status == "pending")
+    if album_id:
+        stmt = stmt.where(StbIntermediateImage.album_id == album_id)
+    return stmt.order_by(StbIntermediateImage.created_at, StbIntermediateImage.id)
+
+
+def _due_rows(db: Session, limit: int) -> list[StbIntermediateImage]:
+    today = shanghai_now().date().isoformat()
+    rows = db.scalars(_pending_query()).all()
+    due = [row for row in rows if not row.scheduled_day or row.scheduled_day <= today]
+    groups: dict[tuple[str, str], list[StbIntermediateImage]] = {}
+    for row in due:
+        groups.setdefault((row.album_id, row.note_id), []).append(row)
+    keys = list(groups.keys())
+    random.shuffle(keys)
+    selected: list[StbIntermediateImage] = []
+    for key in keys:
+        if len(selected) >= limit:
+            break
+        group = groups[key]
+        remaining = limit - len(selected)
+        selected.extend(group[:remaining])
+    return selected
+
+
+def _fresh_ref(db: Session, row: StbIntermediateImage) -> str:
+    if row.local_path:
+        return _media_ref({"local_path": row.local_path, "source_url": ""})
+    if row.asset_id:
+        from backend.app.api.notes import _asset_display_url
+        from backend.app.models import NoteAsset
+
+        asset = db.get(NoteAsset, row.asset_id)
+        if asset is not None and asset.deleted_at is None:
+            return _asset_display_url(asset)
+    return str(row.source_url or "")
+
+
+def _publish_group(db: Session, rows: list[StbIntermediateImage], base: str, secret: str) -> dict[str, Any]:
+    from backend.app.api.platforms.xhs.crawl import _push_notes_to_stb
+
+    first = rows[0]
+    album_id = first.album_id
+    album_name = first.album_name or PUBLIC_ALBUM_NAME
+    if not album_id:
+        target = resolve_public_target(album_name=album_name)
+        if target:
+            album_id = target.get("id") or ""
+    image_urls: list[str] = []
+    video_urls: list[str] = []
+    for row in rows:
+        absolute = _absolute_media(_fresh_ref(db, row))
+        if not absolute:
+            continue
+        bucket = video_urls if row.media_type == "video" else image_urls
+        if absolute not in bucket:
+            bucket.append(absolute)
+    if not image_urls and not video_urls:
+        return {"failed": len(rows), "created": 0, "skipped": 0, "album_id": album_id}
+    note = {
+        "note_id": first.note_id,
+        "note_url": first.note_url,
+        "title": first.title,
+        "content": first.content,
+        "author_name": first.author_name,
+        "tags": first.tags or [],
+        "image_urls": image_urls,
+        "video_urls": video_urls,
+        "cover_url": first.cover_url,
+    }
+    try:
+        result = _push_notes_to_stb(base, secret, [note], album_name=album_name, album_id=album_id)
+    except Exception as exc:  # noqa: BLE001
+        return {"failed": len(rows), "created": 0, "skipped": 0, "album_id": album_id, "error": str(exc)[:500]}
+    result = result if isinstance(result, dict) else {}
+    result["album_id"] = str(result.get("album_id") or album_id)
+    return result
+
+
+def publish_due(db: Session, *, limit: int = 30) -> dict[str, Any]:
+    base = _stb_base()
+    secret = _stb_push_secret()
+    if not base or not secret:
+        return {"ok": False, "error": "STB 推送配置缺失", "published": 0, "failed": 0}
+    rows = _due_rows(db, max(1, int(limit or 30)))
+    if not rows:
+        return {"ok": True, "published": 0, "failed": 0, "notes": 0, "selected": 0}
+    groups: dict[tuple[str, str], list[StbIntermediateImage]] = {}
+    for row in rows:
+        groups.setdefault((row.album_id, row.note_id), []).append(row)
+    published = 0
+    failed = 0
+    errors: list[str] = []
+    for group in groups.values():
+        result = _publish_group(db, group, base, secret)
+        group_failed = int(result.get("failed") or 0)
+        created = int(result.get("created") or 0)
+        skipped = int(result.get("skipped") or 0)
+        now = shanghai_now()
+        if group_failed == 0 and (created + skipped) > 0:
+            for row in group:
+                row.status = "published"
+                row.published_at = now
+                row.attempts = int(row.attempts or 0) + 1
+                row.last_error = ""
+                row.stb_image_id = str(result.get("image_id") or "")
+            published += len(group)
+        else:
+            error = str(result.get("error") or "")
+            if not error and group_failed == 0:
+                error = "STB 未接收图片"
+            for row in group:
+                row.status = "failed"
+                row.attempts = int(row.attempts or 0) + 1
+                row.last_error = error[:500]
+            failed += len(group)
+            if error:
+                errors.append(error)
+    db.commit()
+    return {
+        "ok": not errors,
+        "published": published,
+        "failed": failed,
+        "notes": len(groups),
+        "selected": len(rows),
+        "errors": errors[:5],
+    }
+
+
+def _display_url(row: StbIntermediateImage) -> str:
+    return _media_ref({"local_path": row.local_path, "source_url": row.source_url})
+
+
+def serialize(row: StbIntermediateImage, *, absolute: bool = False) -> dict[str, Any]:
+    url = _display_url(row)
+    if absolute and url.startswith("/"):
+        public_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
+        if public_base:
+            url = f"{public_base}{url}"
+    return {
+        "id": row.id,
+        "note_id": row.note_id,
+        "asset_id": row.asset_id,
+        "media_type": row.media_type or "image",
+        "url": url,
+        "thumb": url,
+        "cover_url": row.cover_url,
+        "note_url": row.note_url,
+        "title": row.title,
+        "content": row.content,
+        "author_name": row.author_name,
+        "album_id": row.album_id,
+        "album_name": row.album_name,
+        "status": row.status,
+        "scheduled_day": row.scheduled_day,
+        "attempts": int(row.attempts or 0),
+        "last_error": row.last_error,
+        "published_at": row.published_at.isoformat() if row.published_at else None,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def list_items(db: Session, *, status: str = "", page: int = 1, limit: int = 20) -> dict[str, Any]:
+    from sqlalchemy import func
+
+    stmt = select(StbIntermediateImage)
+    count_stmt = select(func.count(StbIntermediateImage.id))
+    if status:
+        stmt = stmt.where(StbIntermediateImage.status == status)
+        count_stmt = count_stmt.where(StbIntermediateImage.status == status)
+    total = int(db.scalar(count_stmt) or 0)
+    rows = db.scalars(
+        stmt.order_by(StbIntermediateImage.created_at.desc(), StbIntermediateImage.id.desc())
+        .offset((max(1, page) - 1) * max(1, limit))
+        .limit(max(1, limit))
+    ).all()
+    return {"total": total, "items": [serialize(row) for row in rows]}
+
+
+def delete_items(db: Session, ids: list[int]) -> int:
+    if not ids:
+        return 0
+    rows = db.scalars(
+        select(StbIntermediateImage).where(StbIntermediateImage.id.in_(ids))
+    ).all()
+    count = 0
+    for row in rows:
+        db.delete(row)
+        count += 1
+    db.commit()
+    return count
+
+
+def delete_pending(db: Session, *, album_id: str, ids: list[int]) -> int:
+    if not ids:
+        return 0
+    rows = db.scalars(
+        select(StbIntermediateImage).where(
+            StbIntermediateImage.id.in_(ids),
+            StbIntermediateImage.album_id == album_id,
+            StbIntermediateImage.status == "pending",
+        )
+    ).all()
+    for row in rows:
+        db.delete(row)
+    db.commit()
+    return len(rows)
+
+
+def retry_items(db: Session, ids: list[int]) -> int:
+    if not ids:
+        return 0
+    rows = db.scalars(
+        select(StbIntermediateImage).where(
+            StbIntermediateImage.id.in_(ids),
+            StbIntermediateImage.status == "failed",
+        )
+    ).all()
+    for row in rows:
+        row.status = "pending"
+        row.last_error = ""
+    db.commit()
+    return len(rows)
+
+
+def update_schedule(db: Session, *, album_id: str, ids: list[int], day: str) -> int:
+    if not ids:
+        return 0
+    rows = db.scalars(
+        select(StbIntermediateImage).where(
+            StbIntermediateImage.id.in_(ids),
+            StbIntermediateImage.album_id == album_id,
+            StbIntermediateImage.status == "pending",
+        )
+    ).all()
+    value = str(day or "").strip() or None
+    for row in rows:
+        row.scheduled_day = value
+    db.commit()
+    return len(rows)
+
+
+def pending_for_album(db: Session, album_id: str, *, limit: int = 60) -> list[StbIntermediateImage]:
+    return list(
+        db.scalars(
+            _pending_query(album_id).limit(max(1, limit))
+        ).all()
+    )
+
+
+def start_scheduler() -> BackgroundScheduler:
+    scheduler = BackgroundScheduler(timezone="Asia/Shanghai")
+
+    def _job() -> None:
+        db = SessionLocal()
+        try:
+            result = publish_due(db, limit=30)
+            logger.info("STB intermediate daily publish: %s", result)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("STB intermediate daily publish failed: %s", exc)
+        finally:
+            db.close()
+
+    scheduler.add_job(
+        _job,
+        "cron",
+        hour=3,
+        minute=0,
+        id="stb_intermediate_daily",
+        replace_existing=True,
+        max_instances=1,
+    )
+    scheduler.start()
+    return scheduler
+
+
+def shutdown_scheduler(scheduler: Optional[BackgroundScheduler]) -> None:
+    if scheduler is not None and scheduler.running:
+        scheduler.shutdown(wait=False)

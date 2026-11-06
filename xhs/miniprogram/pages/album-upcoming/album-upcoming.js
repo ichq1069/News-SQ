@@ -47,6 +47,7 @@ Page({
     today: '',
     days: [],
     activeIndex: 0,
+    activeDay: '',
     activeLabel: '',
     activeCount: 0,
     activeItems: [],
@@ -58,6 +59,7 @@ Page({
     scheduleOpen: false,
     scheduleOptions: [],
     scheduleBusy: false,
+    maxDay: '',
     snackbarVisible: false,
     snackbarMessage: ''
   },
@@ -114,6 +116,33 @@ Page({
             selected: false
           }))
         }))
+        const intermediate = data.intermediate || {}
+        const midItems = (intermediate.items || []).map((item) => {
+          const scheduledDay = item.scheduled_day || ''
+          const parts = scheduledDay.split('-')
+          return {
+            id: item.id,
+            db_id: item.db_id,
+            mid: true,
+            thumb: item.thumb || item.url,
+            url: item.url,
+            media_type: item.media_type,
+            filename: '',
+            created_text: stampText(item.created_at),
+            scheduled: !!scheduledDay,
+            scheduled_text: parts.length === 3 ? `${Number(parts[1])}月${Number(parts[2])}日` : '已排期',
+            selected: false
+          }
+        })
+        if (midItems.length) {
+          days.push({
+            day: '__intermediate__',
+            label: '中间库',
+            full: '中间库',
+            count: midItems.length,
+            items: midItems
+          })
+        }
         let activeIndex = this.data.activeIndex
         if (activeIndex >= days.length) activeIndex = 0
         const active = days[activeIndex] || { day: '', label: '', count: 0, items: [] }
@@ -121,6 +150,7 @@ Page({
           today,
           days,
           activeIndex,
+          activeDay: active.day || '',
           activeLabel: active.full || active.label || '',
           activeCount: active.count,
           activeItems: active.items,
@@ -148,6 +178,7 @@ Page({
     }))
     this.setData({
       activeIndex: index,
+      activeDay: active.day || '',
       activeLabel: active.full || active.label || '',
       activeCount: active.count,
       activeItems,
@@ -215,25 +246,39 @@ Page({
     return Object.keys(selection).filter((id) => /^[0-9a-fA-F]{24}$/.test(id))
   },
 
+  selectedIntermediateIds() {
+    const selection = this.data.selection
+    return Object.keys(selection)
+      .filter((id) => /^mid:[0-9]+$/.test(id))
+      .map((id) => Number(id.slice(4)))
+  },
+
   deleteSelected() {
     const ids = this.selectedIds()
-    const total = Object.keys(this.data.selection).length
+    const midIds = this.selectedIntermediateIds()
+    const total = ids.length + midIds.length
     if (!total) {
-      wx.showToast({ title: '请先选择图片', icon: 'none' })
-      return
-    }
-    if (!ids.length) {
       wx.showToast({ title: '这些图片请在审核页处理', icon: 'none' })
       return
     }
     wx.showModal({
       title: '删除图片',
-      content: `确认删除选中的 ${ids.length} 项？删除后不可恢复`,
+      content: `确认删除选中的 ${total} 项？删除后不可恢复`,
       confirmText: '删除',
       confirmColor: '#ff444f',
       success: (res) => {
         if (!res.confirm) return
-        this.runDelete(ids)
+        const tasks = []
+        if (ids.length) tasks.push(this.runDelete(ids))
+        if (midIds.length) tasks.push(this.runDeleteIntermediate(midIds))
+        Promise.all(tasks).then(() => {
+          this.setData({
+            selection: {},
+            selectedCount: 0,
+            allSelected: false
+          })
+          this.load()
+        })
       }
     })
   },
@@ -256,18 +301,34 @@ Page({
     }
     const workers = []
     for (let i = 0; i < 3; i += 1) workers.push(worker())
-    Promise.all(workers).then(() => {
+    return Promise.all(workers).then(() => {
       wx.hideLoading()
       const done = ids.length - failed
       this.setData({
-        selection: {},
-        selectedCount: 0,
-        allSelected: false,
         snackbarVisible: true,
         snackbarMessage: failed ? `已删除 ${done} 项，${failed} 项失败` : `已删除 ${done} 项`
       })
-      this.load()
     })
+  },
+
+  runDeleteIntermediate(ids) {
+    wx.showLoading({ title: '删除中', mask: true })
+    return request(`/admin/bindings/${this.data.bindingId}/intermediate/delete`, {
+      method: 'POST',
+      data: { ids }
+    })
+      .then((data) => {
+        wx.hideLoading()
+        const deleted = Number((data && data.deleted) || 0)
+        this.setData({
+          snackbarVisible: true,
+          snackbarMessage: `已删除中间库 ${deleted} 项`
+        })
+      })
+      .catch((error) => {
+        wx.hideLoading()
+        wx.showToast({ title: (error && error.message) || '删除失败', icon: 'none' })
+      })
   },
 
   closeSnackbar() {
@@ -289,7 +350,8 @@ Page({
       const day = dayKeyOf(date)
       options.push({ day, label: labelOf(day, today), short: `${date.getMonth() + 1}/${date.getDate()}` })
     }
-    this.setData({ scheduleOpen: true, scheduleOptions: options })
+    const maxDay = dayKeyOf(new Date(base.getTime() + 60 * 86400000))
+    this.setData({ scheduleOpen: true, scheduleOptions: options, maxDay })
   },
 
   closeSchedule() {
@@ -302,24 +364,44 @@ Page({
   chooseSchedule(event) {
     const day = event.currentTarget.dataset.day || ''
     if (!day || this.data.scheduleBusy) return
+    this.scheduleTo(day)
+  },
+
+  chooseCustomDate(event) {
+    const day = (event.detail && event.detail.value) || ''
+    if (!day || this.data.scheduleBusy) return
+    this.scheduleTo(day)
+  },
+
+  scheduleTo(day) {
     const ids = this.selectedIds()
-    const total = Object.keys(this.data.selection).length
-    if (!total) {
+    const midIds = this.selectedIntermediateIds()
+    if (!ids.length && !midIds.length) {
       this.setData({ scheduleOpen: false })
-      return
-    }
-    if (!ids.length) {
       wx.showToast({ title: '这些图片请在审核页处理', icon: 'none' })
       return
     }
     this.setData({ scheduleBusy: true })
-    request(`/admin/bindings/${this.data.bindingId}/images/schedule`, {
-      method: 'POST',
-      data: { image_ids: ids, day }
-    })
-      .then((data) => {
+    const tasks = []
+    if (ids.length) {
+      tasks.push(request(`/admin/bindings/${this.data.bindingId}/images/schedule`, {
+        method: 'POST',
+        data: { image_ids: ids, day }
+      }))
+    }
+    if (midIds.length) {
+      tasks.push(request(`/admin/bindings/${this.data.bindingId}/intermediate/schedule`, {
+        method: 'POST',
+        data: { ids: midIds, day }
+      }))
+    }
+    Promise.all(tasks)
+      .then((results) => {
+        let affected = 0
+        results.forEach((data) => {
+          affected += Number((data && data.affected) || 0)
+        })
         this.setData({ scheduleBusy: false, scheduleOpen: false, selection: {}, selectedCount: 0, allSelected: false })
-        const affected = Number((data && data.affected) || 0)
         wx.showToast({
           title: affected ? `已调整 ${affected} 项` : '已提交调整',
           icon: 'none'
@@ -335,15 +417,26 @@ Page({
   resetSchedule() {
     if (this.data.scheduleBusy) return
     const ids = this.selectedIds()
-    if (!ids.length) {
+    const midIds = this.selectedIntermediateIds()
+    if (!ids.length && !midIds.length) {
       wx.showToast({ title: '请先选择图片', icon: 'none' })
       return
     }
     this.setData({ scheduleBusy: true })
-    request(`/admin/bindings/${this.data.bindingId}/images/schedule`, {
-      method: 'POST',
-      data: { image_ids: ids, day: '' }
-    })
+    const tasks = []
+    if (ids.length) {
+      tasks.push(request(`/admin/bindings/${this.data.bindingId}/images/schedule`, {
+        method: 'POST',
+        data: { image_ids: ids, day: '' }
+      }))
+    }
+    if (midIds.length) {
+      tasks.push(request(`/admin/bindings/${this.data.bindingId}/intermediate/schedule`, {
+        method: 'POST',
+        data: { ids: midIds, day: '' }
+      }))
+    }
+    Promise.all(tasks)
       .then(() => {
         this.setData({ scheduleBusy: false, scheduleOpen: false, selection: {}, selectedCount: 0, allSelected: false })
         wx.showToast({ title: '已恢复按上传时间', icon: 'none' })
