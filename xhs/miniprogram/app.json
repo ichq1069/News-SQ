@@ -39,6 +39,13 @@
       "pages": [
         "mockup"
       ]
+    },
+    {
+      "root": "subpackages/avatar",
+      "name": "avatar",
+      "pages": [
+        "avatar"
+      ]
     }
   ],
   "window": {

@@ -874,6 +874,10 @@ Page({
     wx.navigateTo({ url: '/subpackages/mockup/mockup' })
   },
 
+  goAvatar() {
+    wx.navigateTo({ url: '/subpackages/avatar/avatar' })
+  },
+
   goAbout() {
     wx.navigateTo({ url: '/pages/about/about' })
   },

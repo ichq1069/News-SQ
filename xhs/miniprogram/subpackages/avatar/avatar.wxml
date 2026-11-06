@@ -1,0 +1,76 @@
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="3D 捏脸" />
+  <scroll-view class="avatar-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+    <view class="avatar-page">
+      <view class="stage-card">
+        <canvas
+          type="webgl"
+          id="avatar-canvas"
+          class="avatar-canvas"
+          catchtouchstart="onTouchStart"
+          catchtouchmove="onTouchMove"
+          catchtouchend="onTouchEnd"
+          catchtouchcancel="onTouchEnd"
+        ></canvas>
+        <view wx:if="{{loading}}" class="stage-mask">
+          <view class="stage-loading">模型加载中...</view>
+        </view>
+        <view wx:if="{{error}}" class="stage-mask">
+          <view class="stage-error">{{error}}</view>
+        </view>
+        <view wx:if="{{!loading && !error}}" class="stage-hint">拖动旋转，双指缩放</view>
+        <view wx:if="{{!loading && !error}}" class="stage-fps">{{fpsText}}</view>
+      </view>
+
+      <view class="panel">
+        <view class="panel-title">换装</view>
+        <view class="chips">
+          <view
+            wx:for="{{coats}}"
+            wx:key="key"
+            class="chip {{activeCoat == item.key ? 'on' : ''}}"
+            data-key="{{item.key}}"
+            bindtap="pickCoat"
+          >{{item.label}}</view>
+          <view
+            class="chip {{activeCoat == '' ? 'on' : ''}}"
+            data-key=""
+            bindtap="pickCoat"
+          >不穿外套</view>
+        </view>
+        <view class="panel-hint">切换时旧服饰会立即释放显存</view>
+      </view>
+
+      <view class="panel">
+        <view class="panel-title">捏脸</view>
+        <view wx:for="{{morphs}}" wx:key="key" class="row">
+          <view class="row-label">{{item.label}}</view>
+          <slider
+            class="row-slider"
+            min="0"
+            max="100"
+            step="1"
+            value="{{item.value}}"
+            activeColor="#1878f3"
+            block-size="18"
+            data-key="{{item.key}}"
+            bindchanging="onMorphChanging"
+            bindchange="onMorphChange"
+          />
+          <view class="row-value">{{item.value}}</view>
+        </view>
+        <view class="btn-row">
+          <button class="mini-btn ghost" bindtap="resetFace">恢复默认</button>
+        </view>
+      </view>
+
+      <view class="panel">
+        <view class="panel-title">调试信息</view>
+        <view class="debug-line">骨骼：{{boneSummary}}</view>
+        <view class="debug-line">Morph：{{morphSummary}}</view>
+        <view class="debug-line">三角面：{{triangleText}}</view>
+        <view class="debug-line">当前服饰：{{activeCoatLabel}}</view>
+      </view>
+    </view>
+  </scroll-view>
+</view>

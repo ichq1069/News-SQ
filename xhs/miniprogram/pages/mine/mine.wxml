@@ -177,6 +177,10 @@
           <view class="quick-icon-wrap"><text class="cuIcon-magic quick-glyph"></text></view>
           <view class="quick-title">样机工坊</view>
         </view>
+        <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goAvatar">
+          <view class="quick-icon-wrap"><text class="cuIcon-skin quick-glyph"></text></view>
+          <view class="quick-title">3D 捏脸</view>
+        </view>
         </view>
       </scroll-view>
     </view>
