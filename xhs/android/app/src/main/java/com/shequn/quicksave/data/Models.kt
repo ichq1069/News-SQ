@@ -334,6 +334,35 @@ data class WallAsset(
     @SerializedName("created_at") val createdAt: String = "",
 )
 
+data class ExpiredAssetItem(
+    @SerializedName("asset_id") val assetId: Long = 0,
+    @SerializedName("note_id") val noteId: Long = 0,
+    @SerializedName("note_title") val noteTitle: String = "",
+    val url: String = "",
+    val status: Int? = null,
+    val reason: String = "",
+)
+
+data class ExpiredScanResult(
+    val scanned: Int = 0,
+    val broken: Int = 0,
+    val notes: Int = 0,
+    @SerializedName("elapsed_ms") val elapsedMs: Int = 0,
+    @SerializedName("note_ids") val noteIds: List<Long> = emptyList(),
+    val items: List<ExpiredAssetItem> = emptyList(),
+)
+
+data class RepairExpiredRequest(
+    @SerializedName("note_ids") val noteIds: List<Long> = emptyList(),
+)
+
+data class RepairExpiredResult(
+    val notes: Int = 0,
+    val updated: Int = 0,
+    @SerializedName("failed_notes") val failedNotes: List<Long> = emptyList(),
+    val remaining: Int = 0,
+)
+
 data class BatchDeleteAssetsRequest(
     @SerializedName("asset_ids") val assetIds: List<Long>,
 )

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Literal, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from loguru import logger
 from pydantic import BaseModel, Field
@@ -2553,8 +2553,137 @@ def _fresh_note_image_urls(db: Session, note: Note) -> tuple[list[str], dict[str
         return [], raw
 
 
+_PROBE_HOST_SUFFIXES = (
+    ".xhscdn.com",
+    ".xiaohongshu.com",
+    ".douyinpic.com",
+    ".douyincdn.com",
+    ".sinaimg.cn",
+    ".sinaimg.com",
+    ".weibocdn.com",
+    ".twimg.com",
+    ".cdninstagram.com",
+    ".fbcdn.net",
+)
+
+
+def _probe_media_url(url: str) -> tuple[bool, int | None, str]:
+    """以流式 GET 首字节判断远程图片是否可用，避免整图下载。"""
+    import requests
+
+    try:
+        response = requests.get(
+            url,
+            stream=True,
+            timeout=(3, 8),
+            headers={
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/122.0 Safari/537.36",
+                "Accept": "image/avif,image/webp,image/*,*/*;q=0.8",
+            },
+        )
+    except Exception as exc:
+        return False, None, str(exc)[:120]
+    try:
+        status_code = response.status_code
+        content_type = (response.headers.get("content-type") or "").lower()
+        if status_code >= 400:
+            return False, status_code, ""
+        if content_type and not (
+            content_type.startswith("image/")
+            or content_type.startswith("video/")
+            or content_type.startswith("application/octet-stream")
+        ):
+            return False, status_code, content_type[:60]
+        next(response.iter_content(64), b"")
+        return True, status_code, ""
+    except Exception as exc:
+        return False, None, str(exc)[:120]
+    finally:
+        response.close()
+
+
+class RepairExpiredRequest(BaseModel):
+    note_ids: list[int] = Field(default_factory=list)
+
+
+@router.get("/assets/expired-scan")
+def scan_expired_assets(
+    limit: int = Query(300, ge=1, le=1000),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """检测远程图片是否失效：并发探活，返回失效图片及所属笔记。"""
+    from concurrent.futures import ThreadPoolExecutor
+    from urllib.parse import urlsplit
+
+    host_filters = [NoteAsset.url.like(f"%{suffix}%") for suffix in _PROBE_HOST_SUFFIXES]
+    assets = db.scalars(
+        select(NoteAsset)
+        .join(Note, Note.id == NoteAsset.note_id)
+        .where(
+            Note.user_id == current_user.id,
+            Note.deleted_at.is_(None),
+            NoteAsset.deleted_at.is_(None),
+            NoteAsset.asset_type == "image",
+            NoteAsset.private_at.is_(None),
+            NoteAsset.cloud_marked_at.is_(None),
+            func.coalesce(NoteAsset.local_path, "") == "",
+            NoteAsset.url.like("http%"),
+            or_(*host_filters),
+        )
+        .order_by(NoteAsset.id.asc())
+        .limit(limit)
+    ).all()
+    candidates = []
+    for asset in assets:
+        url = _recover_xhs_cdn_url(asset.url or "")
+        host = (urlsplit(url).hostname or "").lower()
+        if any(host.endswith(suffix) for suffix in _PROBE_HOST_SUFFIXES):
+            candidates.append((asset, url))
+
+    started = time.monotonic()
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        probe_results = list(pool.map(lambda item: _probe_media_url(item[1]), candidates))
+
+    titles = {
+        note.id: (note.title or note.note_id or "")
+        for note in db.scalars(
+            select(Note).where(Note.id.in_([asset.note_id for asset, _ in candidates]))
+        ).all()
+    } if candidates else {}
+
+    broken_items: list[dict[str, Any]] = []
+    broken_note_ids: set[int] = set()
+    for (asset, url), (ok, status_code, reason) in zip(candidates, probe_results):
+        if ok:
+            continue
+        broken_note_ids.add(asset.note_id)
+        if len(broken_items) < 50:
+            broken_items.append(
+                {
+                    "asset_id": asset.id,
+                    "note_id": asset.note_id,
+                    "note_title": titles.get(asset.note_id, ""),
+                    "url": url,
+                    "status": status_code,
+                    "reason": reason,
+                }
+            )
+
+    return {
+        "scanned": len(candidates),
+        "broken": sum(1 for ok, _, _ in probe_results if not ok),
+        "notes": len(broken_note_ids),
+        "elapsed_ms": int((time.monotonic() - started) * 1000),
+        "note_ids": sorted(broken_note_ids),
+        "items": broken_items,
+    }
+
+
 @router.post("/assets/repair-expired")
 def repair_expired_assets(
+    payload: RepairExpiredRequest | None = Body(default=None),
     limit: int = Query(50, ge=1, le=500),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -2565,22 +2694,37 @@ def repair_expired_assets(
         NoteAsset.url.like("https://sns-webpic%"),
         NoteAsset.url.like("https://ci.xiaohongshu.com/%"),
     )
-    note_ids = db.scalars(
-        select(NoteAsset.note_id)
-        .join(Note, Note.id == NoteAsset.note_id)
-        .where(
-            Note.user_id == current_user.id,
-            Note.deleted_at.is_(None),
-            NoteAsset.deleted_at.is_(None),
-            NoteAsset.asset_type == "image",
-            NoteAsset.private_at.is_(None),
-            NoteAsset.cloud_marked_at.is_(None),
-            func.coalesce(NoteAsset.local_path, "") == "",
-            stale,
-        )
-        .distinct()
-        .limit(limit)
-    ).all()
+    requested_ids = []
+    if payload is not None:
+        requested_ids = [int(item) for item in payload.note_ids][:500]
+    if requested_ids:
+        note_ids = db.scalars(
+            select(Note.id)
+            .where(
+                Note.user_id == current_user.id,
+                Note.deleted_at.is_(None),
+                Note.id.in_(requested_ids),
+            )
+            .order_by(Note.id.desc())
+        ).all()
+    else:
+        note_ids = db.scalars(
+            select(NoteAsset.note_id)
+            .join(Note, Note.id == NoteAsset.note_id)
+            .where(
+                Note.user_id == current_user.id,
+                Note.deleted_at.is_(None),
+                NoteAsset.deleted_at.is_(None),
+                NoteAsset.asset_type == "image",
+                NoteAsset.private_at.is_(None),
+                NoteAsset.cloud_marked_at.is_(None),
+                func.coalesce(NoteAsset.local_path, "") == "",
+                stale,
+            )
+            .distinct()
+            .limit(limit)
+        ).all()
+    total_notes = len(note_ids)
     repaired_notes = 0
     updated = 0
     failed: list[int] = []
@@ -2635,7 +2779,7 @@ def repair_expired_assets(
         "notes": repaired_notes,
         "updated": updated,
         "failed_notes": failed,
-        "remaining": max(0, len(note_ids) - repaired_notes),
+        "remaining": max(0, total_notes - repaired_notes),
     }
 
 

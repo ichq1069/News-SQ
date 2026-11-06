@@ -58,6 +58,15 @@ class QuickSaveRepository(
         order = order,
     )
 
+    suspend fun scanExpiredAssets(limit: Int = 300): ExpiredScanResult =
+        api.scanExpiredAssets(limit)
+
+    suspend fun repairExpiredAssets(noteIds: List<Long>): RepairExpiredResult {
+        val response = api.repairExpiredAssets(RepairExpiredRequest(noteIds))
+        notesRevision.update { it + 1 }
+        return response
+    }
+
     suspend fun deleteAssets(assetIds: List<Long>): BatchDeleteAssetsResponse {
         val response = api.batchDeleteAssets(BatchDeleteAssetsRequest(assetIds))
         notesRevision.update { it + 1 }

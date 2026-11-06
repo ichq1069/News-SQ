@@ -74,6 +74,14 @@ interface ApiService {
         @Body body: AssetPrivateRequest,
     ): AssetPrivateResponse
 
+    @GET("api/notes/assets/expired-scan")
+    suspend fun scanExpiredAssets(
+        @Query("limit") limit: Int = 300,
+    ): ExpiredScanResult
+
+    @POST("api/notes/assets/repair-expired")
+    suspend fun repairExpiredAssets(@Body body: RepairExpiredRequest): RepairExpiredResult
+
     @POST("api/notes/assets/batch-delete")
     suspend fun batchDeleteAssets(@Body body: BatchDeleteAssetsRequest): BatchDeleteAssetsResponse
 

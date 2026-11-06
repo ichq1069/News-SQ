@@ -2,7 +2,9 @@ package com.shequn.quicksave.ui.library
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.shequn.quicksave.data.ExpiredScanResult
 import com.shequn.quicksave.data.QuickSaveRepository
+import com.shequn.quicksave.data.RepairExpiredResult
 import com.shequn.quicksave.data.StbAlbum
 import com.shequn.quicksave.data.StbPreferences
 import com.shequn.quicksave.data.WallAsset
@@ -36,6 +38,12 @@ data class ImageWallUiState(
     val busy: Boolean = false,
     val error: String? = null,
     val message: String? = null,
+    val expiredOpen: Boolean = false,
+    val expiredScanning: Boolean = false,
+    val expiredRepairing: Boolean = false,
+    val expiredResult: ExpiredScanResult? = null,
+    val expiredRepair: RepairExpiredResult? = null,
+    val expiredError: String? = null,
 ) {
     val selectionMode: Boolean get() = selected.isNotEmpty() || selectionForced
 }
@@ -346,6 +354,79 @@ class ImageWallViewModel(
                 _state.value = _state.value.copy(busy = false, error = error.userMessage())
             }
         }
+    }
+
+    fun openExpiredScan() {
+        val current = _state.value
+        if (current.expiredScanning || current.expiredRepairing) return
+        _state.value = current.copy(
+            expiredOpen = true,
+            expiredResult = null,
+            expiredRepair = null,
+            expiredError = null,
+        )
+        scanExpired()
+    }
+
+    fun scanExpired() {
+        if (_state.value.expiredScanning || _state.value.expiredRepairing) return
+        _state.value = _state.value.copy(
+            expiredScanning = true,
+            expiredResult = null,
+            expiredRepair = null,
+            expiredError = null,
+        )
+        viewModelScope.launch {
+            try {
+                val result = repository.scanExpiredAssets()
+                _state.value = _state.value.copy(
+                    expiredScanning = false,
+                    expiredResult = result,
+                    expiredError = null,
+                )
+            } catch (error: Throwable) {
+                _state.value = _state.value.copy(
+                    expiredScanning = false,
+                    expiredError = error.userMessage(),
+                )
+            }
+        }
+    }
+
+    fun repairExpired() {
+        val current = _state.value
+        val result = current.expiredResult ?: return
+        if (current.expiredScanning || current.expiredRepairing) return
+        val noteIds = result.noteIds.ifEmpty { result.items.map { it.noteId }.distinct() }
+        if (noteIds.isEmpty()) return
+        _state.value = current.copy(expiredRepairing = true, expiredError = null)
+        viewModelScope.launch {
+            try {
+                val repaired = repository.repairExpiredAssets(noteIds)
+                val failed = repaired.failedNotes.size
+                _state.value = _state.value.copy(
+                    expiredRepairing = false,
+                    expiredRepair = repaired,
+                    message = if (failed > 0) {
+                        "修复 ${repaired.notes} 篇，更新 ${repaired.updated} 张，${failed} 篇失败"
+                    } else {
+                        "修复 ${repaired.notes} 篇，更新 ${repaired.updated} 张"
+                    },
+                )
+                load(reset = true)
+            } catch (error: Throwable) {
+                _state.value = _state.value.copy(
+                    expiredRepairing = false,
+                    expiredError = error.userMessage(),
+                )
+            }
+        }
+    }
+
+    fun closeExpiredScan() {
+        val current = _state.value
+        if (current.expiredScanning || current.expiredRepairing) return
+        _state.value = current.copy(expiredOpen = false, expiredError = null)
     }
 
     fun consumeMessage() {

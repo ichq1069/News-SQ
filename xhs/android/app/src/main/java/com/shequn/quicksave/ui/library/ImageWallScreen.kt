@@ -134,6 +134,10 @@ fun ImageWallRoute(
         onRefreshDefaultAlbum = viewModel::refreshDefaultAlbum,
         onLoadMore = viewModel::loadMore,
         onRetry = viewModel::retry,
+        onOpenExpiredScan = viewModel::openExpiredScan,
+        onScanExpired = viewModel::scanExpired,
+        onRepairExpired = viewModel::repairExpired,
+        onCloseExpiredScan = viewModel::closeExpiredScan,
         onConsumeMessage = viewModel::consumeMessage,
         onConsumeError = viewModel::consumeError,
     )
@@ -168,6 +172,10 @@ private fun ImageWallScreen(
     onRefreshDefaultAlbum: () -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
+    onOpenExpiredScan: () -> Unit,
+    onScanExpired: () -> Unit,
+    onRepairExpired: () -> Unit,
+    onCloseExpiredScan: () -> Unit,
     onConsumeMessage: () -> Unit,
     onConsumeError: () -> Unit,
 ) {
@@ -269,6 +277,7 @@ private fun ImageWallScreen(
                 WallChip("最早", state.sortOrder == "oldest") { onSortChange("oldest") }
                 WallChip(label = "网格", selected = gridMode, onClick = { gridMode = true })
                 WallChip(label = "瀑布流", selected = !gridMode, onClick = { gridMode = false })
+                WallChip(label = "失效检测", selected = state.expiredOpen, onClick = onOpenExpiredScan)
             }
 
             AnimatedVisibility(visible = filtersExpanded) {
@@ -626,6 +635,85 @@ private fun ImageWallScreen(
             dismissButton = {
                 TextButton(onClick = { deleteIds = emptySet() }, enabled = !state.busy) {
                     Text("取消", color = TextMuted)
+                }
+            },
+        )
+    }
+
+    if (state.expiredOpen) {
+        val result = state.expiredResult
+        val repaired = state.expiredRepair
+        val busy = state.expiredScanning || state.expiredRepairing
+        AlertDialog(
+            onDismissRequest = { if (!busy) onCloseExpiredScan() },
+            containerColor = Panel,
+            titleContentColor = TextPrimary,
+            textContentColor = TextSecondary,
+            title = { Text("图片失效检测") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    when {
+                        state.expiredScanning -> Text("正在检测远程图片，请稍候…")
+                        state.expiredRepairing -> Text("正在修复失效图链，可能需要几十秒…")
+                        !state.expiredError.isNullOrBlank() -> Text(
+                            text = state.expiredError.orEmpty(),
+                            color = Danger,
+                        )
+                        repaired != null -> {
+                            Text("修复完成：${repaired.notes} 篇笔记，更新 ${repaired.updated} 张图片。")
+                            if (repaired.failedNotes.isNotEmpty()) {
+                                Text(
+                                    text = "${repaired.failedNotes.size} 篇失败，可能需要在 APP 重新登录小红书后再试。",
+                                    color = Danger,
+                                )
+                            }
+                        }
+                        result != null -> {
+                            Text(
+                                "已检测 ${result.scanned} 张，发现 ${result.broken} 张失效，涉及 ${result.notes} 篇笔记。",
+                            )
+                            if (result.broken > 0) {
+                                result.items.take(5).forEach { item ->
+                                    Text(
+                                        text = "· " + item.noteTitle.ifBlank { "笔记 #${item.noteId}" },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            } else {
+                                Text("未发现失效图片。", color = AccentMint)
+                            }
+                        }
+                        else -> Text("检测小红书等 CDN 图片能否正常访问。")
+                    }
+                }
+            },
+            confirmButton = {
+                when {
+                    result != null && result.broken > 0 && repaired == null -> {
+                        TextButton(onClick = onRepairExpired, enabled = !busy) {
+                            Text(if (state.expiredRepairing) "修复中…" else "一键修复", color = AccentMint)
+                        }
+                    }
+                    !busy && (state.expiredError != null || repaired != null) -> {
+                        TextButton(onClick = onScanExpired) {
+                            Text("重新检测", color = PrimaryBlue)
+                        }
+                    }
+                    !busy -> {
+                        TextButton(onClick = onCloseExpiredScan) {
+                            Text("关闭", color = TextMuted)
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                if (!busy) {
+                    TextButton(onClick = onCloseExpiredScan) {
+                        Text(if (repaired != null) "完成" else "取消", color = TextMuted)
+                    }
                 }
             },
         )
