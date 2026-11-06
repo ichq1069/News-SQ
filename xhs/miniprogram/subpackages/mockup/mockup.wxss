@@ -331,16 +331,16 @@
 }
 
 .src-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 10rpx;
   margin-top: 10rpx;
 }
 
 .src-cell {
   position: relative;
-  width: 100%;
-  padding-top: 100%;
+  width: calc((100% - 20rpx) / 3);
+  padding-top: calc((100% - 20rpx) / 3);
   border-radius: 16rpx;
   overflow: hidden;
   background: rgba(15, 28, 51, 0.06);

@@ -1,7 +1,7 @@
 <import src="/templates/diy-blocks.wxml" />
 <view
   class="diy-page {{diyThemeClass}}"
-  style="background: {{theme.background}}; --bg: {{theme.background}}; --surface: {{theme.card}}; --surface-2: {{theme.card}}; --ink: {{theme.ink}}; --ink-2: {{theme.text}}; --muted: {{theme.muted}}; --line: {{theme.line}}; --accent: {{theme.primary}}; --primary: {{theme.primary}};"
+  style="background-color: {{theme.background}}; --bg: {{theme.background}}; --surface: {{theme.card}}; --surface-2: {{theme.card}}; --ink: {{theme.ink}}; --ink-2: {{theme.text}}; --muted: {{theme.muted}}; --line: {{theme.line}}; --accent: {{theme.primary}}; --primary: {{theme.primary}};"
 >
   <view class="diy-nav" style="padding-top: {{statusBarHeight}}px;">
     <view class="diy-nav-bar">

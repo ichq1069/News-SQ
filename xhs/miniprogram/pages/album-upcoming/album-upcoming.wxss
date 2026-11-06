@@ -134,15 +134,15 @@
 }
 
 .up-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 10rpx;
 }
 
 .up-cell {
   position: relative;
-  width: 100%;
-  padding-top: 100%;
+  width: calc((100% - 30rpx) / 4);
+  padding-top: calc((100% - 30rpx) / 4);
   border-radius: 16rpx;
   overflow: hidden;
   background: var(--surface-2);

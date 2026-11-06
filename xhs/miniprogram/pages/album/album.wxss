@@ -255,12 +255,13 @@
 }
 
 .note-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 6rpx;
 }
 
 .note-card {
+  width: calc((100% - 12rpx) / 3);
   min-width: 0;
   background: var(--surface);
   border-radius: 16rpx;
@@ -326,9 +327,7 @@
   font-weight: 500;
   line-height: 1.35;
   color: var(--ink);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  max-height: 66rpx;
   overflow: hidden;
 }
 
@@ -337,9 +336,7 @@
   font-size: 22rpx;
   line-height: 1.45;
   color: var(--ink);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  max-height: 76rpx;
   overflow: hidden;
   word-break: break-all;
 }

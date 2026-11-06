@@ -251,11 +251,9 @@
 .parse-note-title {
   font-size: 27rpx;
   color: var(--ink);
+  max-height: 76rpx;
   overflow: hidden;
   text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
 }
 
 .parse-note-sub {

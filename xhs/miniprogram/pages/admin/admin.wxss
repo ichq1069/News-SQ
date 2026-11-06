@@ -57,13 +57,13 @@
 }
 
 .stat-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 16rpx;
 }
 
 .stat-card {
-  width: auto;
+  width: calc((100% - 16rpx) / 2);
   padding: 24rpx;
   box-sizing: border-box;
   border-radius: 18rpx;
@@ -612,14 +612,16 @@
 }
 
 .profile-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 12rpx;
   margin-top: 20rpx;
 }
 
 .profile-cell {
+  width: calc((100% - 24rpx) / 3);
   padding: 18rpx 12rpx;
+  box-sizing: border-box;
   border-radius: 18rpx;
   text-align: center;
   background: rgba(64, 123, 255, 0.06);
