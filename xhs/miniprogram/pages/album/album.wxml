@@ -53,9 +53,8 @@
               bindtap="toggleFavorite"
               hover-class="nav-hover"
             >{{favorite ? '已收藏' : '收藏'}}</view>
-            <view class="hero-btn" bindtap="goMockup" hover-class="nav-hover">样机</view>
-          <view wx:if="{{canManage}}" class="hero-btn" bindtap="toggleManage" hover-class="nav-hover">{{manageMode ? '完成' : '管理'}}</view>
-          <view class="hero-btn solid" bindtap="goUpload" hover-class="nav-hover">上传</view>
+            <view wx:if="{{canManage}}" class="hero-btn" bindtap="openMoreActions" hover-class="nav-hover">更多</view>
+            <view class="hero-btn solid" bindtap="goUpload" hover-class="nav-hover">上传</view>
           </view>
         </view>
       </view>

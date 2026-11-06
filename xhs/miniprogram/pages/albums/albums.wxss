@@ -1,8 +1,15 @@
+.albums-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background-color: var(--bg);
+}
+
 .albums-page {
   min-height: 100%;
   padding: 24rpx 24rpx 160rpx;
   box-sizing: border-box;
-  background: #f6f7f9;
+  background: var(--bg);
 }
 
 .album-list {
@@ -58,66 +65,6 @@
 .album-action {
   font-size: 24rpx;
   color: #1878f3;
-}
-
-/* ===== 自定义导航（Skyline 不渲染原生导航栏） ===== */
-.albums-shell {
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  background-color: var(--bg);
-}
-
-.albums-nav {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 88rpx;
-  padding: 0 24rpx;
-  box-sizing: content-box;
-  background-color: #2c3e50;
-}
-
-.theme-dark .albums-nav {
-  background-color: #000000;
-}
-
-.nav-back {
-  width: 64rpx;
-  height: 64rpx;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.14);
-}
-
-.nav-back-icon {
-  width: 18rpx;
-  height: 18rpx;
-  margin-left: -4rpx;
-  border-left: 4rpx solid #ffffff;
-  border-bottom: 4rpx solid #ffffff;
-  transform: rotate(45deg);
-}
-
-.nav-title {
-  flex: 1;
-  text-align: center;
-  font-size: 32rpx;
-  font-weight: 600;
-  color: #ffffff;
-}
-
-.nav-side {
-  width: 64rpx;
-  flex: 0 0 auto;
-}
-
-.nav-hover {
-  opacity: 0.72;
 }
 
 .albums-scroll {

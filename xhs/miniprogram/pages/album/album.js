@@ -1496,6 +1496,18 @@ Page({
     wx.switchTab({ url: '/pages/index/index' })
   },
 
+  openMoreActions() {
+    if (!this.data.canManage) return
+    const label = this.data.manageMode ? '退出管理模式' : '管理模式'
+    wx.showActionSheet({
+      itemList: [label, '生成样机'],
+      success: (res) => {
+        if (res.tapIndex === 0) this.toggleManage()
+        if (res.tapIndex === 1) this.goMockup()
+      }
+    })
+  },
+
   toggleManage() {
     if (!this.data.canManage) return
     const next = !this.data.manageMode
