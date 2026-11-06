@@ -3,6 +3,7 @@
     "pages/index/index",
     "pages/albums/albums",
     "pages/redeem/redeem",
+    "pages/hero-background/hero-background",
     "pages/mine/mine",
     "pages/profile/profile",
     "pages/image-crop/image-crop",

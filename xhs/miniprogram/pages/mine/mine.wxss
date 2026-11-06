@@ -2350,3 +2350,8 @@
   position: relative;
   z-index: 2;
 }
+
+/* ===== 用户自选渐变背景 ===== */
+.mine-page .hero.has-gradient {
+  background: var(--hero-gradient) !important;
+}

@@ -16,7 +16,7 @@
   </view>
 
   <block wx:else>
-    <view wx:if="{{sections.hero !== false}}" class="hero {{backgroundUrl ? 'has-bg' : ''}}">
+    <view wx:if="{{sections.hero !== false}}" class="hero {{backgroundUrl ? 'has-bg' : ''}} {{heroGradientStyle ? 'has-gradient' : ''}}" style="{{heroGradientStyle}}">
       <image wx:if="{{backgroundUrl}}" class="hero-bg-img" src="{{backgroundUrl}}" mode="aspectFill" />
       <view wx:if="{{backgroundUrl}}" class="hero-bg-mask"></view>
       <view class="hero-inner">

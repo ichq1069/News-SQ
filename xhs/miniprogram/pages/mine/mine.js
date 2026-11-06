@@ -1,4 +1,5 @@
-const { request, subscribe, resetSubscribe, uploadProfileBackground, clearProfileBackground } = require('../../utils/api')
+const { request, subscribe, resetSubscribe } = require('../../utils/api')
+const heroBackground = require('../../utils/hero-background')
 const { appId, version } = require('../../config')
 const theme = require('../../utils/theme')
 const prefetch = require('../../utils/prefetch')
@@ -87,6 +88,7 @@ Page({
     nickname: '',
     avatarUrl: '',
     backgroundUrl: '',
+    heroGradientStyle: '',
     avatarText: '微',
     birthOpen: false,
     points: 0,
@@ -237,10 +239,12 @@ Page({
   applyTheme() {
     const mode = theme.readMode()
     const resolved = theme.apply(mode)
+    const dark = resolved === 'dark'
     this.setData({
       themeMode: mode,
       themeLabel: theme.label(mode),
-      themeClass: resolved === 'dark' ? 'theme-dark' : 'theme-light'
+      themeClass: dark ? 'theme-dark' : 'theme-light',
+      heroGradientStyle: heroBackground.styleFor(dark)
     })
   },
 
@@ -301,6 +305,9 @@ Page({
     }
     if (profile.avatar_url !== undefined && profile.avatar_url !== this.data.avatarUrl) {
       patch.avatarUrl = profile.avatar_url
+    }
+    if (profile.background_url !== undefined && profile.background_url !== this.data.backgroundUrl) {
+      patch.backgroundUrl = profile.background_url
     }
     if (Object.keys(patch).length) this.setData(patch)
   },
@@ -369,86 +376,7 @@ Page({
   },
 
   chooseHeroBackground() {
-    if (this.data.backgroundUrl) {
-      wx.showActionSheet({
-        itemList: ['更换背景', '恢复默认渐变'],
-        success: (res) => {
-          if (res.tapIndex === 0) this.pickHeroBackground()
-          if (res.tapIndex === 1) this.resetHeroBackground()
-        }
-      })
-      return
-    }
-    this.pickHeroBackground()
-  },
-
-  pickHeroBackground() {
-    const upload = (filePath) => {
-      wx.showLoading({ title: '上传中', mask: true })
-      uploadProfileBackground(filePath)
-        .then((res) => {
-          wx.hideLoading()
-          const url = (res && res.background_url) || ''
-          if (!url) {
-            wx.showToast({ title: '上传失败', icon: 'none' })
-            return
-          }
-          this.setData({ backgroundUrl: url })
-          wx.showToast({ title: '背景已更新', icon: 'success' })
-        })
-        .catch((error) => {
-          wx.hideLoading()
-          wx.showToast({ title: (error && error.message) || '上传失败', icon: 'none' })
-        })
-    }
-    const cropThenUpload = (filePath) => {
-      this.openImageCrop('background', filePath, upload)
-    }
-    if (wx.chooseMedia) {
-      wx.chooseMedia({
-        count: 1,
-        mediaType: ['image'],
-        sizeType: ['compressed'],
-        success: (res) => {
-          const file = res.tempFiles && res.tempFiles[0]
-          if (file && file.tempFilePath) cropThenUpload(file.tempFilePath)
-        }
-      })
-      return
-    }
-    wx.chooseImage({
-      count: 1,
-      sizeType: ['compressed'],
-      success: (res) => {
-        const filePath = res.tempFilePaths && res.tempFilePaths[0]
-        if (filePath) cropThenUpload(filePath)
-      }
-    })
-  },
-
-  openImageCrop(type, path, done) {
-    wx.navigateTo({
-      url: `/pages/image-crop/image-crop?type=${type}&path=${encodeURIComponent(path)}`,
-      events: {
-        done: (cropped) => {
-          if (cropped && typeof done === 'function') done(cropped)
-        }
-      }
-    })
-  },
-
-  resetHeroBackground() {
-    wx.showLoading({ title: '恢复中', mask: true })
-    clearProfileBackground()
-      .then(() => {
-        wx.hideLoading()
-        this.setData({ backgroundUrl: '' })
-        wx.showToast({ title: '已恢复渐变', icon: 'success' })
-      })
-      .catch((error) => {
-        wx.hideLoading()
-        wx.showToast({ title: (error && error.message) || '操作失败', icon: 'none' })
-      })
+    wx.navigateTo({ url: '/pages/hero-background/hero-background' })
   },
 
   openOfficialRebind() {

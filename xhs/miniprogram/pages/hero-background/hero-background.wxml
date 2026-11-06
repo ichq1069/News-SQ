@@ -1,0 +1,42 @@
+<page-meta page-style="{{uiStyle}}" />
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="选择背景" />
+  <scroll-view class="sky-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+    <view class="bg-page {{themeClass}}">
+      <view class="bg-preview" style="{{previewStyle}}">
+        <view class="bg-preview-avatar"></view>
+        <view class="bg-preview-copy">
+          <view class="bg-preview-name">背景预览</view>
+          <view class="bg-preview-hint">选择后立即应用到「我的」页顶部</view>
+        </view>
+      </view>
+
+      <view class="bg-section">
+        <view class="bg-section-title">自带渐变</view>
+        <view class="bg-grid">
+          <view
+            wx:for="{{gradients}}"
+            wx:key="id"
+            class="bg-cell {{selectedId === item.id ? 'is-active' : ''}}"
+            hover-class="bg-cell-hover"
+            hover-stay-time="60"
+            data-id="{{item.id}}"
+            bindtap="selectGradient"
+          >
+            <view class="bg-swatch" style="background: {{item.swatch}};">
+              <view wx:if="{{selectedId === item.id}}" class="bg-check"></view>
+            </view>
+            <view class="bg-cell-name">{{item.name}}</view>
+          </view>
+        </view>
+      </view>
+
+      <view class="bg-section">
+        <view class="bg-section-title">自定义</view>
+        <view class="bg-btn" hover-class="bg-btn-hover" bindtap="pickImage">从相册选择图片</view>
+        <view class="bg-btn ghost" hover-class="bg-btn-hover" bindtap="resetAll">恢复默认背景</view>
+        <view class="bg-note">自定义图片会覆盖渐变背景。</view>
+      </view>
+    </view>
+  </scroll-view>
+</view>
