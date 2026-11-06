@@ -117,9 +117,13 @@
 
 .hero-meta {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
+  flex-direction: column;
   margin-top: 24rpx;
+}
+
+.meta-stats {
+  display: flex;
+  align-items: flex-end;
 }
 
 .meta-item {
@@ -154,14 +158,11 @@
 
 .hero-actions {
   display: flex;
-  flex: 0 0 auto;
   flex-wrap: nowrap;
   align-items: center;
-  justify-content: flex-end;
-  width: 100%;
+  justify-content: flex-start;
   gap: 12rpx;
-  margin-top: 16rpx;
-  margin-left: 0;
+  margin-top: 18rpx;
 }
 
 .hero-btn {

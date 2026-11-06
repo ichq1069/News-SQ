@@ -84,7 +84,7 @@
                 <view class="list-meta">{{album.account_name}} · {{album.unlock_label || (album.unlocked ? '今日已解锁' : '观看广告解锁')}}</view>
               </view>
               <view class="list-action pill">
-                {{album.unlocked ? '打开' : '解锁'}}
+                <text class="list-action-label">{{album.unlocked ? '打开' : '解锁'}}</text>
                 <text class="arrow">›</text>
               </view>
             </view>
