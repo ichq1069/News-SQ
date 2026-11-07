@@ -374,6 +374,7 @@ Page({
     loadingMore: false,
     hasMore: false,
     error: '',
+    locked: false,
     favorite: false,
     statusBarHeight: 20,
     filmOpen: false,
@@ -859,7 +860,7 @@ Page({
     const key = LIST_KEY[tab] || 'images'
     const page = reset ? 1 : (this._page[key] || 0) + 1
     const params = this.loadParams(tab, page)
-    this.setData(reset ? { loading: true, error: '' } : { loadingMore: true, error: '' })
+    this.setData(reset ? { loading: true, error: '', locked: false } : { loadingMore: true, error: '', locked: false })
     const path = `/albums/${this.data.bindingId}/images`
     const defaultSort = this.data.sortField === 'capturedAt' && this.data.sortDir === 'desc'
     const extra = { lt: this._lt, qid: this._qid }
@@ -886,12 +887,18 @@ Page({
         this.prefetchNextPage(tab)
       })
       .catch((error) => {
+        const message = error.message || '相册加载失败'
         this.setData({
           loading: false,
           loadingMore: false,
-          error: error.message || '相册加载失败'
+          error: message,
+          locked: message.indexOf('解锁') >= 0
         })
       })
+  },
+
+  retryLoad() {
+    this.load(this.data.tab, true)
   },
 
   applyList(tab, reset, data) {
@@ -1713,8 +1720,10 @@ Page({
 
   goUnlock() {
     const sceneQuery = this._scene ? `&scene=${encodeURIComponent(this._scene)}` : ''
+    const ltQuery = this._lt ? `&lt=${encodeURIComponent(this._lt)}` : ''
+    const qidQuery = this._qid ? `&qid=${this._qid}` : ''
     wx.navigateTo({
-      url: `/pages/unlock/unlock?bindingId=${this.data.bindingId}&name=${encodeURIComponent(this.data.albumName || '')}${sceneQuery}`
+      url: `/pages/unlock/unlock?bindingId=${this.data.bindingId}&name=${encodeURIComponent(this.data.albumName || '')}${sceneQuery}${ltQuery}${qidQuery}`
     })
   },
 

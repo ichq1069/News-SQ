@@ -89,21 +89,23 @@ def _mini_entry_block(mini_url: str, qr_url: str, label: str) -> str:
     return "".join(parts)
 
 
-def guide_page(target_url: str, *, in_wechat: bool, mini_url: str = "", qr_url: str = "") -> tuple[str, int]:
+def guide_page(target_url: str, *, in_wechat: bool, mini_url: str = "", qr_url: str = "", token: str = "") -> tuple[str, int]:
     safe_url = html.escape(target_url, quote=True)
     mini_html = _mini_entry_block(mini_url, qr_url, "打开小程序解锁（推荐）")
     if mini_html:
         mini_html += '<p class="muted" style="margin-top:-4px">小程序内观看激励视频后即可查看相册。</p>'
+    wait_script, wait_html = _unlock_polling(token)
     script = """
 <script>
 (function () {
-  var text = %s;
+  window.__albumUrl = %s;
   var btn = document.getElementById('copy');
   function done(ok) {
     btn.textContent = ok ? '链接已复制，请到浏览器粘贴打开' : '请长按上方链接手动复制';
     setTimeout(function () { btn.textContent = '复制访问链接'; }, 2500);
   }
   btn.addEventListener('click', function () {
+    var text = window.__albumUrl;
     if (navigator.clipboard && window.isSecureContext) {
       navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
       return;
@@ -126,13 +128,14 @@ def guide_page(target_url: str, *, in_wechat: bool, mini_url: str = "", qr_url: 
     body = (
         "<h1>选择查看方式</h1>"
         f"{mini_html}"
+        f"{wait_html}"
         f"<p>{html.escape(note)}</p>"
         '<p class="tip"><span class="muted">访问链接</span><br /><span id="url" style="word-break:break-all">'
         f"{safe_url}</span></p>"
         '<button id="copy">复制访问链接</button>'
         '<p class="muted" style="margin-top:16px">链接仅限本人使用，请勿转发。</p>'
     )
-    return _shell("请在浏览器中打开", body + script)
+    return _shell("请在浏览器中打开", body + script + wait_script)
 
 
 def _unlock_polling(token: str) -> tuple[str, str]:
@@ -148,6 +151,7 @@ def _unlock_polling(token: str) -> tuple[str, str]:
   var btn = document.getElementById('recheck');
   var busy = false;
   var tries = 0;
+  var inWechat = /MicroMessenger/i.test(navigator.userAgent || '');
   function check() {
     if (busy) return;
     if (tries++ > 400) {
@@ -160,6 +164,16 @@ def _unlock_polling(token: str) -> tuple[str, str]:
     }).then(function (data) {
       busy = false;
       if (data && data.unlocked && data.url) {
+        if (inWechat) {
+          window.__albumUrl = data.url;
+          var urlEl = document.getElementById('url');
+          if (urlEl) urlEl.textContent = data.url;
+          var copyBtn = document.getElementById('copy');
+          if (copyBtn) copyBtn.textContent = '复制解锁链接';
+          if (btn) btn.style.display = 'none';
+          statusEl.textContent = '已检测到解锁，请复制链接到手机浏览器打开。';
+          return;
+        }
         statusEl.textContent = '已检测到解锁，正在进入相册…';
         window.location.replace(data.url);
         return;

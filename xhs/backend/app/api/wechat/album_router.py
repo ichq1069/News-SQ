@@ -619,6 +619,7 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
                     in_wechat=True,
                     mini_url=_mini_unlock_url(db, binding, link, token),
                     qr_url=qr_url,
+                    token=token,
                 )
             )
         if not ticket_value and not access_ok:
@@ -628,6 +629,7 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
                     in_wechat=False,
                     mini_url=_mini_unlock_url(db, binding, link, token),
                     qr_url=qr_url,
+                    token=token,
                 )
             )
 
@@ -656,7 +658,7 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
         if bool(binding.ad_enabled):
             mini_url = _mini_unlock_url(db, binding, link, token)
             if in_wechat:
-                return _html(entry_service.guide_page(target_url, in_wechat=True, mini_url=mini_url, qr_url=qr_url))
+                return _html(entry_service.guide_page(target_url, in_wechat=True, mini_url=mini_url, qr_url=qr_url, token=token))
             return _html(entry_service.ad_page(mini_url=mini_url, token=token, qr_url=qr_url))
         new_cookie = ""
         if not cookie_value:
@@ -678,6 +680,7 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
                     in_wechat=True,
                     mini_url=_mini_unlock_url(db, binding, link, token),
                     qr_url=qr_url,
+                    token=token,
                 )
             )
         if account.account_type == "service" and link_service.oauth_enabled(account):
@@ -695,6 +698,7 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
                 target_url,
                 in_wechat=True,
                 mini_url=_mini_unlock_url(db, binding, link, token),
+                token=token,
             )
         )
 
