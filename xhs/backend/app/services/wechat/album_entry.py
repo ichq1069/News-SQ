@@ -117,7 +117,12 @@ def guide_page(target_url: str, *, in_wechat: bool, mini_url: str = "", qr_url: 
   });
 })();
 </script>""" % json.dumps(target_url)
-    note = "请点击右上角「···」，选择「在浏览器打开」。" if in_wechat else "请复制链接到浏览器打开。"
+    if in_wechat:
+        note = "请点击右上角「···」，选择「在浏览器打开」。"
+    elif qr_url:
+        note = "请用手机微信扫码解锁，完成后本页会自动进入相册。"
+    else:
+        note = "请复制链接到浏览器打开。"
     body = (
         "<h1>选择查看方式</h1>"
         f"{mini_html}"

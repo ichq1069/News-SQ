@@ -533,6 +533,11 @@ def _mini_unlock_url(
         return ""
 
 
+def _is_mobile_ua(user_agent: str) -> bool:
+    value = (user_agent or "").lower()
+    return any(marker in value for marker in ("mobile", "android", "iphone", "ipad", "ipod"))
+
+
 def _mini_qr_url(binding: WechatAlbumBinding, token: str, request: Request) -> str:
     """生成指向小程序解锁页的二维码地址，scene 携带绑定 id 与访问 token。"""
     clean = (token or "").strip()
@@ -600,7 +605,7 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
     if request.query_params.get("bt"):
         target_url = f"{target_url}?{urlencode({'bt': request.query_params['bt'], 'guide': '1'})}"
 
-    qr_url = "" if in_wechat else _mini_qr_url(binding, token, request)
+    qr_url = "" if in_wechat or _is_mobile_ua(ua) else _mini_qr_url(binding, token, request)
 
     ticket_value = request.query_params.get("bt", "")
     access_value = request.cookies.get(entry_service.ACCESS_COOKIE, "")
