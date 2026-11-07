@@ -853,8 +853,6 @@ def grant_medal_to_user(
     user = db.get(WechatMiniUser, int(user_id or 0))
     if user is None:
         _fail("用户不存在")
-    if int(user.account_id or 0) not in (0, int(account_id or 0)):
-        _fail("用户不属于当前小程序")
     row = _grant(db, user.id, medal.id, "manual")
     db.commit()
     return {"ok": True, "medal_id": medal.id, "granted": row is not None}
