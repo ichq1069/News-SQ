@@ -375,7 +375,6 @@ Page({
       avatarText: nickname ? nickname.slice(0, 1) : '微',
       avatarFrameClass: frame.css,
       avatarFrameImage: frame.image,
-      avatarBadgeText: Number(profile.medal_count || 0) > 0 ? String(profile.medal_count) : '',
       officialUnsubscribed: unsubscribed.length > 0,
       officialFollowName: (followNameSource && followNameSource.name) || '',
       profileUid: profile.uid || this.data.profileUid,
