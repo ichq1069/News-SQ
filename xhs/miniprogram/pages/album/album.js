@@ -436,7 +436,7 @@ Page({
       this._browserUrl = browserUrl
       ready.then(
         () => this.promptBrowser(),
-        () => this.promptBrowser()
+        () => { this._browserUrl = '' }
       )
     }
   },
@@ -445,21 +445,21 @@ Page({
     const url = this._browserUrl
     if (!url) return
     this._browserUrl = ''
-    wx.setClipboardData({
-      data: url,
-      success: () => {
-        wx.showModal({
-          title: '已解锁',
-          content: '相册链接已复制，请粘贴到手机浏览器打开。',
-          showCancel: false,
-          confirmText: '知道了'
-        })
-      },
-      fail: () => {
-        wx.showModal({
-          title: '已解锁',
-          content: '请点击右上角在浏览器中打开。',
-          showCancel: false
+    wx.showModal({
+      title: '网页版已解锁',
+      content: '本页可直接浏览相册；如需在手机浏览器打开，可复制网页链接。',
+      confirmText: '复制链接',
+      cancelText: '取消',
+      success: (res) => {
+        if (!res.confirm) return
+        wx.setClipboardData({
+          data: url,
+          success: () => {
+            wx.showToast({ title: '链接已复制', icon: 'success' })
+          },
+          fail: () => {
+            wx.showToast({ title: '复制失败，请重试', icon: 'none' })
+          }
         })
       }
     })

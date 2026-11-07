@@ -47,6 +47,19 @@ Page({
   },
 
   onLoad(query) {
+    const rawScene = String(query.scene || '')
+    const direct = /^(\d+)\.([A-Za-z0-9_-]{16,})$/.exec(rawScene)
+    if (direct) {
+      this._scene = 'link'
+      this._lt = direct[2]
+      this._qid = 0
+      this.setData({
+        bindingId: Number(direct[1] || 0),
+        albumName: decodeURIComponent(query.name || '')
+      })
+      this.prepare()
+      return
+    }
     this._scene = String(query.scene || getApp().globalData.entryScene || '')
     this._lt = String(query.lt || '')
     this._qid = Number(query.qid || 0) || 0

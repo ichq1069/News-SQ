@@ -533,6 +533,21 @@ def _mini_unlock_url(
         return ""
 
 
+def _mini_qr_url(binding: WechatAlbumBinding, token: str, request: Request) -> str:
+    """生成指向小程序解锁页的二维码地址，scene 携带绑定 id 与访问 token。"""
+    clean = (token or "").strip()
+    if not clean or binding is None:
+        return ""
+    scene = f"{binding.id}.{clean}"
+    if len(scene) > 32:
+        return ""
+    base = link_service.public_base(request)
+    if not base:
+        return ""
+    query = urlencode({"scene": scene, "page": "pages/unlock/unlock", "width": 430})
+    return f"{base}/api/wechat/mini/brandcode?{query}"
+
+
 _GUIDE_META_CACHE: dict[str, Any] = {}
 
 
@@ -585,6 +600,8 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
     if request.query_params.get("bt"):
         target_url = f"{target_url}?{urlencode({'bt': request.query_params['bt'], 'guide': '1'})}"
 
+    qr_url = "" if in_wechat else _mini_qr_url(binding, token, request)
+
     ticket_value = request.query_params.get("bt", "")
     access_value = request.cookies.get(entry_service.ACCESS_COOKIE, "")
     access_ok = bool(access_value) and link_service.verify_access_token(link, access_value)
@@ -596,6 +613,7 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
                     target_url,
                     in_wechat=True,
                     mini_url=_mini_unlock_url(db, binding, link, token),
+                    qr_url=qr_url,
                 )
             )
         if not ticket_value and not access_ok:
@@ -604,6 +622,7 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
                     target_url,
                     in_wechat=False,
                     mini_url=_mini_unlock_url(db, binding, link, token),
+                    qr_url=qr_url,
                 )
             )
 
@@ -632,8 +651,8 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
         if bool(binding.ad_enabled):
             mini_url = _mini_unlock_url(db, binding, link, token)
             if in_wechat:
-                return _html(entry_service.guide_page(target_url, in_wechat=True, mini_url=mini_url))
-            return _html(entry_service.ad_page(mini_url=mini_url, token=token))
+                return _html(entry_service.guide_page(target_url, in_wechat=True, mini_url=mini_url, qr_url=qr_url))
+            return _html(entry_service.ad_page(mini_url=mini_url, token=token, qr_url=qr_url))
         new_cookie = ""
         if not cookie_value:
             cookie_value = entry_service.new_viewer_cookie()
@@ -653,6 +672,7 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
                     target_url,
                     in_wechat=True,
                     mini_url=_mini_unlock_url(db, binding, link, token),
+                    qr_url=qr_url,
                 )
             )
         if account.account_type == "service" and link_service.oauth_enabled(account):
@@ -692,12 +712,12 @@ def album_entry(token: str, request: Request, db: Session = Depends(get_db)):
             state = link_service.sign_state({"t": token, "mode": "enter", "exp": _state_exp()})
             return RedirectResponse(link_service.oauth_authorize_url(account, redirect_uri, state), status_code=302)
         return _html(
-            entry_service.code_page(token, mini_url=_mini_unlock_url(db, binding, link, token)),
+            entry_service.code_page(token, mini_url=_mini_unlock_url(db, binding, link, token), qr_url=qr_url),
             headers=_viewer_cookie_headers(request, link),
         )
 
     return _html(
-        entry_service.code_page(token, mini_url="" if in_wechat else _mini_unlock_url(db, binding, link, token)),
+        entry_service.code_page(token, mini_url="" if in_wechat else _mini_unlock_url(db, binding, link, token), qr_url=qr_url),
         headers=_viewer_cookie_headers(request, link),
     )
 

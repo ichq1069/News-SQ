@@ -14,7 +14,8 @@ App({
   onLaunch(options) {
     this.setupUpdateManager()
     const query = (options && options.query) || {}
-    this.globalData.entryScene = String(query.scene || (options && options.scene) || '')
+    const scene = String(query.scene || (options && options.scene) || '')
+    this.globalData.entryScene = /^\d+\.[A-Za-z0-9_-]{16,}$/.test(scene) ? '' : scene
     const inviter = String(query.inviter || '').trim()
     if (inviter) wx.setStorageSync('pending_inviter', inviter)
     theme.apply(theme.readMode())

@@ -52,6 +52,9 @@ button:disabled {{ opacity: .6; }}
 input {{ width: 100%; border: 1px solid #d9dde5; border-radius: 12px; padding: 13px 14px; font-size: 20px; letter-spacing: .35em; text-align: center; margin: 4px 0 14px; background: transparent; color: inherit; }}
 .tip {{ border-radius: 12px; background: #f3f6fb; padding: 12px 14px; margin: 0 0 18px; font-size: 13px; color: #4b5563; line-height: 1.7; }}
 .error {{ color: #d92d20; font-size: 13px; min-height: 20px; margin-bottom: 10px; }}
+.qr-wrap {{ text-align: center; margin: 0 0 18px; }}
+.qr {{ display: block; width: 200px; height: 200px; margin: 0 auto 10px; border-radius: 12px; background: #fff; }}
+.qr-hint {{ margin: 0; color: #4b5563; font-size: 13px; line-height: 1.7; }}
 .steps {{ margin: 0 0 18px; padding-left: 20px; color: #4b5563; font-size: 14px; line-height: 1.9; }}
 @media (prefers-color-scheme: dark) {{ body {{ background: #111318; color: #f3f4f6; }} .card {{ background: #1b1e25; }} p, .steps {{ color: #b8bdc7; }} .tip {{ background: #232833; color: #c3c8d1; }} }}
 </style>
@@ -67,15 +70,30 @@ def error_page(title: str, message: str, *, status: int = 410) -> tuple[str, int
     return _shell(title, body, status=status)
 
 
-def guide_page(target_url: str, *, in_wechat: bool, mini_url: str = "") -> tuple[str, int]:
-    safe_url = html.escape(target_url, quote=True)
-    mini_html = ""
-    if mini_url:
-        mini_html = (
-            f'<a class="button" href="{html.escape(mini_url, quote=True)}" '
-            'style="margin-bottom:16px;background:#07c160">打开小程序解锁（推荐）</a>'
-            '<p class="muted" style="margin-top:-4px">小程序内观看激励视频后即可查看相册。</p>'
+def _mini_entry_block(mini_url: str, qr_url: str, label: str) -> str:
+    parts = []
+    if qr_url:
+        parts.append(
+            '<div class="qr-wrap">'
+            f'<img class="qr" src="{html.escape(qr_url, quote=True)}" '
+            'alt="小程序解锁二维码" width="200" height="200" '
+            'onerror="this.parentNode.style.display=\'none\'" />'
+            '<p class="qr-hint">手机微信扫码，观看激励视频后返回本页自动进入相册</p>'
+            '</div>'
         )
+    if mini_url:
+        parts.append(
+            f'<a class="button" href="{html.escape(mini_url, quote=True)}" '
+            f'style="margin-bottom:16px;background:#07c160">{html.escape(label)}</a>'
+        )
+    return "".join(parts)
+
+
+def guide_page(target_url: str, *, in_wechat: bool, mini_url: str = "", qr_url: str = "") -> tuple[str, int]:
+    safe_url = html.escape(target_url, quote=True)
+    mini_html = _mini_entry_block(mini_url, qr_url, "打开小程序解锁（推荐）")
+    if mini_html:
+        mini_html += '<p class="muted" style="margin-top:-4px">小程序内观看激励视频后即可查看相册。</p>'
     script = """
 <script>
 (function () {
@@ -112,14 +130,10 @@ def guide_page(target_url: str, *, in_wechat: bool, mini_url: str = "") -> tuple
     return _shell("请在浏览器中打开", body + script)
 
 
-def ad_page(*, mini_url: str = "", token: str = "") -> tuple[str, int]:
-    mini_html = ""
-    if mini_url:
-        mini_html = (
-            f'<a class="button" href="{html.escape(mini_url, quote=True)}" '
-            'style="margin-bottom:16px;background:#07c160">打开小程序观看广告解锁</a>'
-            '<p class="muted" style="margin-top:-4px">在小程序内看完激励视频后即可查看相册。</p>'
-        )
+def ad_page(*, mini_url: str = "", token: str = "", qr_url: str = "") -> tuple[str, int]:
+    mini_html = _mini_entry_block(mini_url, qr_url, "打开小程序观看广告解锁")
+    if mini_html:
+        mini_html += '<p class="muted" style="margin-top:-4px">在小程序内看完激励视频后即可查看相册。</p>'
     fallback = '<p class="tip">暂未生成小程序入口，请回公众号重新获取链接。</p>'
     script = ""
     status_html = ""
@@ -174,14 +188,14 @@ def ad_page(*, mini_url: str = "", token: str = "") -> tuple[str, int]:
     return _shell("观看广告解锁", body + script)
 
 
-def code_page(token: str, *, mini_url: str = "") -> tuple[str, int]:
+def code_page(token: str, *, mini_url: str = "", qr_url: str = "") -> tuple[str, int]:
     mini_html = ""
-    if mini_url:
+    block = _mini_entry_block(mini_url, qr_url, "打开小程序解锁（推荐）")
+    if block:
         mini_html = (
-            f'<a class="button" href="{html.escape(mini_url, quote=True)}" '
-            'style="margin-bottom:14px;background:#07c160">打开小程序解锁（推荐）</a>'
-            '<p class="muted" style="margin-top:-4px">小程序内观看激励视频后即可查看相册。</p>'
-            '<div style="height:1px;background:rgba(127,127,127,.18);margin:18px 0"></div>'
+            block
+            + '<p class="muted" style="margin-top:-4px">小程序内观看激励视频后即可查看相册。</p>'
+            + '<div style="height:1px;background:rgba(127,127,127,.18);margin:18px 0"></div>'
         )
     body = """
 __MINI_HTML__
