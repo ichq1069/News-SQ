@@ -263,10 +263,25 @@ function reportTask(taskId, payload) {
   return request('/tasks/report', { method: 'POST', data: { task_id: taskId, payload: payload || {} } })
 }
 
+function fetchMedalWall() {
+  return request('/medals')
+}
+
+function fetchFrameList() {
+  return request('/frames')
+}
+
+function unlockFrame(frameId) {
+  return request('/frames/' + Number(frameId || 0) + '/unlock', { method: 'POST' })
+}
+
+function equipFrame(frameId) {
+  return request('/frames/equip', { method: 'POST', data: { frame_id: Number(frameId || 0) } })
+}
+
 function fetchNotices(params) {
   return request('/notices', { data: params || {} })
 }
-
 function fetchNoticeUnread() {
   return request('/notices/unread-count')
 }
@@ -308,6 +323,10 @@ module.exports = {
   makeupCheckin,
   reportTask,
   fetchNotices,
+  fetchMedalWall,
+  fetchFrameList,
+  unlockFrame,
+  equipFrame,
   fetchNoticeUnread,
   fetchNoticePopup,
   fetchAlbumNotices,

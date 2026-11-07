@@ -64,6 +64,12 @@ from backend.app.models.wechat_mini_growth import (
     WechatMiniUserGroup,
     WechatMiniUserGroupMember,
 )
+from backend.app.models.wechat_mini_style import (
+    WechatMiniFrame,
+    WechatMiniMedal,
+    WechatMiniUserFrame,
+    WechatMiniUserMedal,
+)
 from backend.app.models.wechat_mini_notice import (
     WechatMiniNotice,
     WechatMiniNoticeRead,
@@ -165,6 +171,10 @@ __all__ = [
     "WechatMiniPointAccount",
     "WechatMiniPointLog",
     "WechatMiniTaskProgress",
+    "WechatMiniMedal",
+    "WechatMiniUserMedal",
+    "WechatMiniFrame",
+    "WechatMiniUserFrame",
     "WechatMiniProfileField",
     "WechatMiniProfileValue",
     "WechatMiniCheckin",

@@ -2422,6 +2422,73 @@ export type WechatMiniGrowthConfig = {
   custom_tasks?: WechatMiniCustomTask[];
 };
 
+export type WechatMiniMedalRuleType =
+  | "manual"
+  | "birth_days"
+  | "checkin_streak"
+  | "checkin_total"
+  | "points_earned"
+  | "invite_count"
+  | "task_count";
+
+export type WechatMiniMedalAdmin = {
+  id: number;
+  code: string;
+  name: string;
+  description: string;
+  icon: string;
+  color: string;
+  rule_type: WechatMiniMedalRuleType;
+  rule_value: number;
+  enabled: boolean;
+  sort_order: number;
+  granted_count: number;
+};
+
+export type WechatMiniMedalInput = {
+  code?: string;
+  name: string;
+  description?: string;
+  icon?: string;
+  color?: string;
+  rule_type: WechatMiniMedalRuleType;
+  rule_value?: number;
+  enabled?: boolean;
+  sort_order?: number;
+};
+
+export type WechatMiniFrameKind = "css" | "image";
+export type WechatMiniFrameUnlockType = "free" | "points" | "medal";
+
+export type WechatMiniFrameAdmin = {
+  id: number;
+  code: string;
+  name: string;
+  kind: WechatMiniFrameKind;
+  css_class: string;
+  image_url: string;
+  price_points: number;
+  unlock_type: WechatMiniFrameUnlockType;
+  unlock_medal_id: number;
+  unlock_medal_name: string;
+  enabled: boolean;
+  sort_order: number;
+  owned_count: number;
+};
+
+export type WechatMiniFrameInput = {
+  code?: string;
+  name: string;
+  kind: WechatMiniFrameKind;
+  css_class?: string;
+  image_url?: string;
+  price_points?: number;
+  unlock_type: WechatMiniFrameUnlockType;
+  unlock_medal_id?: number;
+  enabled?: boolean;
+  sort_order?: number;
+};
+
 export type MiniNotice = {
   id: number;
   title: string;

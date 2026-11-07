@@ -18,6 +18,13 @@ const {
   readFavorites
 } = require('../../utils/library')
 
+function frameParts(frame) {
+  if (!frame) return { css: '', image: '' }
+  if (frame.kind === 'image') return { css: '', image: String(frame.image_url || '') }
+  const cls = String(frame.css_class || '')
+  return { css: /^frame-[a-z0-9-]+$/.test(cls) ? cls : '', image: '' }
+}
+
 function selectNotifyTemplate(result) {
   const templates = (result && result.notification_templates) || {}
   const order = [templates.album, templates.access, templates.review]
@@ -90,6 +97,9 @@ Page({
     backgroundUrl: '',
     heroGradientStyle: '',
     avatarText: '微',
+    avatarFrameClass: '',
+    avatarFrameImage: '',
+    avatarBadgeText: '',
     birthOpen: false,
     points: 0,
     pointStreak: 0,
@@ -311,6 +321,11 @@ Page({
     if (profile.background_url !== undefined && profile.background_url !== this.data.backgroundUrl) {
       patch.backgroundUrl = profile.background_url
     }
+    if (profile.avatar_frame !== undefined) {
+      const parts = frameParts(profile.avatar_frame)
+      if (parts.css !== this.data.avatarFrameClass) patch.avatarFrameClass = parts.css
+      if (parts.image !== this.data.avatarFrameImage) patch.avatarFrameImage = parts.image
+    }
     if (Object.keys(patch).length) this.setData(patch)
   },
 
@@ -319,7 +334,16 @@ Page({
     const nickname = profile.nickname || ''
     const avatarUrl = profile.avatar_url || ''
     const backgroundUrl = profile.background_url || ''
-    getApp().globalData.profile = { nickname, avatar_url: avatarUrl, background_url: backgroundUrl, uid: profile.uid || '' }
+    const avatarFrame = profile.avatar_frame || null
+    const frame = frameParts(avatarFrame)
+    getApp().globalData.profile = {
+      nickname,
+      avatar_url: avatarUrl,
+      background_url: backgroundUrl,
+      uid: profile.uid || '',
+      avatar_frame: avatarFrame,
+      medal_count: Number(profile.medal_count || 0)
+    }
     const groups = Array.isArray(profile.groups) ? profile.groups : []
     const privileges = profile.privileges || {}
     const parts = []
@@ -349,6 +373,9 @@ Page({
       avatarUrl,
       backgroundUrl,
       avatarText: nickname ? nickname.slice(0, 1) : '微',
+      avatarFrameClass: frame.css,
+      avatarFrameImage: frame.image,
+      avatarBadgeText: Number(profile.medal_count || 0) > 0 ? String(profile.medal_count) : '',
       officialUnsubscribed: unsubscribed.length > 0,
       officialFollowName: (followNameSource && followNameSource.name) || '',
       profileUid: profile.uid || this.data.profileUid,
@@ -679,6 +706,10 @@ Page({
     wx.navigateTo({ url: '/pages/privileges/privileges' })
   },
 
+  goMedals() {
+    wx.navigateTo({ url: '/pages/medals/medals' })
+  },
+
   goFavorites() {
     wx.navigateTo({ url: '/pages/favorites/favorites' })
   },
@@ -872,10 +903,6 @@ Page({
 
   goMockup() {
     wx.navigateTo({ url: '/subpackages/mockup/mockup' })
-  },
-
-  goAvatar() {
-    wx.navigateTo({ url: '/subpackages/avatar/avatar' })
   },
 
   goAbout() {

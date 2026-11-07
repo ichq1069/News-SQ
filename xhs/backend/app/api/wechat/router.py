@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, update
@@ -31,6 +31,7 @@ from backend.app.services.wechat import messages as message_service
 from backend.app.services.wechat import mini_assets
 from backend.app.services.wechat import mini_growth
 from backend.app.services.wechat import mini_pages as mini_page_service
+from backend.app.services.wechat import mini_style
 from backend.app.services.wechat import mini_tabbar as mini_tabbar_service
 from backend.app.services.wechat import mini_ui as mini_ui_service
 from backend.app.services.wechat import miniprogram_ci
@@ -2225,3 +2226,135 @@ def update_mini_growth_config(
 ) -> dict[str, Any]:
     _mini_account(db, user, account_id)
     return mini_growth.update_config(db, account_id, payload.model_dump(exclude_none=True))
+
+
+@router.get("/accounts/{account_id}/miniprogram/medals")
+def list_mini_medals(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return mini_style.list_medals(db, account_id)
+
+
+@router.post("/accounts/{account_id}/miniprogram/medals")
+def create_mini_medal(
+    account_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_style.create_medal(db, account_id, payload)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/accounts/{account_id}/miniprogram/medals/{medal_id}")
+def update_mini_medal(
+    account_id: int,
+    medal_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_style.update_medal(db, account_id, medal_id, payload)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/accounts/{account_id}/miniprogram/medals/{medal_id}")
+def delete_mini_medal(
+    account_id: int,
+    medal_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        mini_style.delete_medal(db, account_id, medal_id)
+        return {"ok": True}
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/accounts/{account_id}/miniprogram/medals/{medal_id}/grant")
+def grant_mini_medal(
+    account_id: int,
+    medal_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_style.grant_medal_to_user(
+            db, account_id, medal_id, int(payload.get("user_id") or 0)
+        )
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/accounts/{account_id}/miniprogram/frames")
+def list_mini_frames(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return mini_style.list_frames(db, account_id)
+
+
+@router.post("/accounts/{account_id}/miniprogram/frames")
+def create_mini_frame(
+    account_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_style.create_frame(db, account_id, payload)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/accounts/{account_id}/miniprogram/frames/{frame_id}")
+def update_mini_frame(
+    account_id: int,
+    frame_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_style.update_frame(db, account_id, frame_id, payload)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/accounts/{account_id}/miniprogram/frames/{frame_id}")
+def delete_mini_frame(
+    account_id: int,
+    frame_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        mini_style.delete_frame(db, account_id, frame_id)
+        return {"ok": True}
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

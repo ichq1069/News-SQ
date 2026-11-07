@@ -15,6 +15,7 @@
     "pages/settings/settings",
     "pages/favorites/favorites",
     "pages/privileges/privileges",
+    "pages/medals/medals",
     "pages/upload/upload",
     "pages/review/review",
     "pages/album-admin/album-admin",
@@ -38,13 +39,6 @@
       "name": "mockup",
       "pages": [
         "mockup"
-      ]
-    },
-    {
-      "root": "subpackages/avatar",
-      "name": "avatar",
-      "pages": [
-        "avatar"
       ]
     }
   ],

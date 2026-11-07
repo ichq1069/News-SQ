@@ -2114,6 +2114,37 @@
   box-sizing: border-box;
 }
 
+.mine-page .avatar-wrap.frame-classic { border-color: #e2e8f0; }
+.mine-page .avatar-wrap.frame-gold {
+  border-color: #f6b23f;
+  box-shadow: 0 0 24rpx rgba(246, 178, 63, 0.55);
+}
+.mine-page .avatar-wrap.frame-neon {
+  border-color: #8b5cf6;
+  box-shadow: 0 0 26rpx rgba(139, 92, 246, 0.55);
+}
+.mine-page .avatar-wrap.frame-sakura {
+  border-color: #f472b6;
+  box-shadow: 0 0 26rpx rgba(244, 114, 182, 0.55);
+}
+.mine-page .avatar-wrap.frame-ocean {
+  border-color: #22d3ee;
+  box-shadow: 0 0 26rpx rgba(34, 211, 238, 0.55);
+}
+.mine-page .avatar-wrap.frame-star {
+  border-color: #facc15;
+  box-shadow: 0 0 28rpx rgba(250, 204, 21, 0.6);
+}
+
+.avatar-frame-img {
+  position: absolute;
+  left: -8rpx;
+  top: -8rpx;
+  width: 168rpx;
+  height: 168rpx;
+  pointer-events: none;
+}
+
 .mine-page .hero-body {
   width: 100%;
   padding-top: 0;

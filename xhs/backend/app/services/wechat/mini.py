@@ -1999,6 +1999,8 @@ def _profile_payload(db: Session, user: Optional[WechatMiniUser]) -> dict[str, A
                 "badge": "",
                 "badges": [],
             },
+            "avatar_frame": None,
+            "medal_count": 0,
         }
     created_at = user.created_at
     birth_days = 0
@@ -2008,11 +2010,18 @@ def _profile_payload(db: Session, user: Optional[WechatMiniUser]) -> dict[str, A
             created_at = created_at.astimezone(SHANGHAI_TZ).replace(tzinfo=None)
         created_label = created_at.strftime("%Y-%m-%d %H:%M")
         birth_days = max(0, (shanghai_now() - created_at).days)
-    from backend.app.services.wechat import mini_growth, mini_profile
+    from backend.app.services.wechat import mini_growth, mini_profile, mini_style
 
     privileges = mini_growth.user_privileges(db, user.id)
     groups = privileges.pop("groups", [])
     active_group = next((group for group in groups if group.get("active")), None)
+    try:
+        avatar_frame = mini_style.frame_for_profile(db, user)
+        medal_count = len(mini_style.evaluate_medals(db, user))
+    except Exception:
+        db.rollback()
+        avatar_frame = None
+        medal_count = 0
     return {
         "nickname": user.nickname or _default_nickname(db, user),
         "avatar_url": user.avatar_url or "",
@@ -2026,6 +2035,8 @@ def _profile_payload(db: Session, user: Optional[WechatMiniUser]) -> dict[str, A
         "custom_fields": mini_profile.user_custom_fields(db, user),
         "profile_complete": mini_profile.profile_complete(db, user.id),
         "privileges": privileges,
+        "avatar_frame": avatar_frame,
+        "medal_count": medal_count,
     }
 
 

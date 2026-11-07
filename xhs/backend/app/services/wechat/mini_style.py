@@ -1,0 +1,860 @@
+from __future__ import annotations
+
+import re
+import secrets
+from typing import Any, Optional
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from backend.app.core.time import shanghai_now
+from backend.app.models import (
+    WechatMiniCheckin,
+    WechatMiniFrame,
+    WechatMiniGrowthConfig,
+    WechatMiniInvite,
+    WechatMiniMedal,
+    WechatMiniPointAccount,
+    WechatMiniPointLog,
+    WechatMiniTaskProgress,
+    WechatMiniUser,
+    WechatMiniUserFrame,
+    WechatMiniUserMedal,
+)
+
+RULE_LABELS = {
+    "manual": "手动/任务/商城获得",
+    "birth_days": "注册天数达到",
+    "checkin_streak": "连续签到达到",
+    "checkin_total": "累计签到达到",
+    "points_earned": "累计获得积分达到",
+    "invite_count": "邀请好友达到",
+    "task_count": "完成任务达到",
+}
+RULE_TYPES = set(RULE_LABELS)
+UNLOCK_LABELS = {
+    "free": "免费领取",
+    "points": "积分兑换",
+    "medal": "勋章解锁",
+}
+FRAME_KINDS = {"css", "image"}
+CSS_CLASS_PATTERN = re.compile(r"^[a-z0-9-]{1,32}$")
+
+DEFAULT_MEDALS = [
+    {
+        "code": "newcomer",
+        "name": "初来乍到",
+        "description": "首次打开小程序即可获得",
+        "icon": "medalfill",
+        "color": "#1878f3",
+        "rule_type": "birth_days",
+        "rule_value": 0,
+        "sort_order": 10,
+    },
+    {
+        "code": "checkin7",
+        "name": "签到新星",
+        "description": "连续签到 7 天",
+        "icon": "calendarfill",
+        "color": "#2bb673",
+        "rule_type": "checkin_streak",
+        "rule_value": 7,
+        "sort_order": 20,
+    },
+    {
+        "code": "checkin30",
+        "name": "签到达人",
+        "description": "连续签到 30 天",
+        "icon": "crownfill",
+        "color": "#f6a623",
+        "rule_type": "checkin_streak",
+        "rule_value": 30,
+        "sort_order": 30,
+    },
+    {
+        "code": "points500",
+        "name": "积分能手",
+        "description": "累计获得 500 积分",
+        "icon": "presentfill",
+        "color": "#7c5cff",
+        "rule_type": "points_earned",
+        "rule_value": 500,
+        "sort_order": 40,
+    },
+    {
+        "code": "points2000",
+        "name": "积分大亨",
+        "description": "累计获得 2000 积分",
+        "icon": "vipcard",
+        "color": "#e8478b",
+        "rule_type": "points_earned",
+        "rule_value": 2000,
+        "sort_order": 50,
+    },
+    {
+        "code": "invite3",
+        "name": "邀请达人",
+        "description": "成功邀请 3 位好友",
+        "icon": "communityfill",
+        "color": "#12b7f5",
+        "rule_type": "invite_count",
+        "rule_value": 3,
+        "sort_order": 60,
+    },
+]
+
+DEFAULT_FRAMES = [
+    {
+        "code": "classic",
+        "name": "经典白",
+        "kind": "css",
+        "css_class": "frame-classic",
+        "price_points": 0,
+        "unlock_type": "free",
+        "sort_order": 10,
+    },
+    {
+        "code": "gold",
+        "name": "鎏金",
+        "kind": "css",
+        "css_class": "frame-gold",
+        "price_points": 200,
+        "unlock_type": "points",
+        "sort_order": 20,
+    },
+    {
+        "code": "neon",
+        "name": "霓虹",
+        "kind": "css",
+        "css_class": "frame-neon",
+        "price_points": 300,
+        "unlock_type": "points",
+        "sort_order": 30,
+    },
+    {
+        "code": "sakura",
+        "name": "樱花",
+        "kind": "css",
+        "css_class": "frame-sakura",
+        "price_points": 400,
+        "unlock_type": "points",
+        "sort_order": 40,
+    },
+    {
+        "code": "ocean",
+        "name": "海洋",
+        "kind": "css",
+        "css_class": "frame-ocean",
+        "price_points": 500,
+        "unlock_type": "points",
+        "sort_order": 50,
+    },
+    {
+        "code": "star",
+        "name": "星耀",
+        "kind": "css",
+        "css_class": "frame-star",
+        "price_points": 0,
+        "unlock_type": "medal",
+        "unlock_medal_code": "checkin7",
+        "sort_order": 60,
+    },
+]
+
+
+def _fail(message: str) -> None:
+    raise ValueError(message)
+
+
+def _clean_text(value: Any, limit: int, default: str = "") -> str:
+    return str(value or default).strip()[:limit]
+
+
+def _clean_color(value: Any, default: str = "#1878f3") -> str:
+    raw = str(value or "").strip()
+    if re.fullmatch(r"#[0-9a-fA-F]{3,8}", raw):
+        return raw.lower()
+    return default
+
+
+def _clean_code(value: Any, prefix: str) -> str:
+    raw = str(value or "").strip().lower()
+    raw = re.sub(r"[^a-z0-9_-]", "", raw)[:32]
+    if not raw:
+        raw = prefix + secrets.token_hex(3)
+    return raw
+
+
+def _clean_css_class(value: Any) -> str:
+    raw = str(value or "").strip().lower()
+    if not raw:
+        return ""
+    if not raw.startswith("frame-"):
+        raw = "frame-" + raw
+    if not CSS_CLASS_PATTERN.fullmatch(raw):
+        _fail("样式类名只能包含小写字母、数字和连字符")
+    return raw
+
+
+def _account_id_for_user(db: Session, user: WechatMiniUser) -> int:
+    from backend.app.services.wechat.mini_growth import _mini_account_id
+
+    return int(_mini_account_id(db, user.account_id or 0))
+
+
+def _get_growth_config_row(db: Session, account_id: int) -> WechatMiniGrowthConfig:
+    row = db.scalar(
+        select(WechatMiniGrowthConfig).where(WechatMiniGrowthConfig.account_id == account_id)
+    )
+    if row is None:
+        row = WechatMiniGrowthConfig(account_id=account_id, config={})
+        db.add(row)
+        db.flush()
+    return row
+
+
+def ensure_defaults(db: Session, account_id: int) -> None:
+    account_id = int(account_id or 0)
+    row = _get_growth_config_row(db, account_id)
+    config = dict(row.config or {})
+    if config.get("style_seeded"):
+        return
+    for item in DEFAULT_MEDALS:
+        db.add(WechatMiniMedal(account_id=account_id, enabled=True, **item))
+    db.flush()
+    medal_ids = {
+        medal.code: medal.id
+        for medal in db.scalars(
+            select(WechatMiniMedal).where(WechatMiniMedal.account_id == account_id)
+        ).all()
+    }
+    for item in DEFAULT_FRAMES:
+        payload = dict(item)
+        medal_code = payload.pop("unlock_medal_code", "")
+        payload["unlock_medal_id"] = medal_ids.get(medal_code, 0)
+        db.add(WechatMiniFrame(account_id=account_id, enabled=True, **payload))
+    config["style_seeded"] = True
+    row.config = config
+    db.commit()
+
+
+def _stats(db: Session, user: WechatMiniUser) -> dict[str, int]:
+    created_at = user.created_at
+    birth_days = 0
+    if created_at is not None:
+        try:
+            birth_days = max(0, (shanghai_now() - created_at).days)
+        except TypeError:
+            birth_days = 0
+    account = db.scalar(
+        select(WechatMiniPointAccount).where(WechatMiniPointAccount.user_id == user.id)
+    )
+    streak = 0
+    checkin_total = 0
+    try:
+        from backend.app.services.wechat.mini_growth import _streak
+
+        streak = int(_streak(db, user.id))
+    except Exception:
+        streak = 0
+    checkin_total = int(
+        db.scalar(
+            select(func.count(WechatMiniCheckin.id)).where(WechatMiniCheckin.user_id == user.id)
+        )
+        or 0
+    )
+    invite_count = int(
+        db.scalar(
+            select(func.count(WechatMiniInvite.id)).where(WechatMiniInvite.inviter_id == user.id)
+        )
+        or 0
+    )
+    task_count = int(
+        db.scalar(
+            select(func.count(WechatMiniTaskProgress.id)).where(
+                WechatMiniTaskProgress.user_id == user.id,
+                WechatMiniTaskProgress.claimed.is_(True),
+            )
+        )
+        or 0
+    )
+    return {
+        "birth_days": birth_days,
+        "checkin_streak": streak,
+        "checkin_total": checkin_total,
+        "points_earned": int(account.total_earned or 0) if account else 0,
+        "invite_count": invite_count,
+        "task_count": task_count,
+    }
+
+
+def _grant(db: Session, user_id: int, medal_id: int, source: str) -> Optional[WechatMiniUserMedal]:
+    if medal_id <= 0:
+        return None
+    exists = db.scalar(
+        select(WechatMiniUserMedal).where(
+            WechatMiniUserMedal.user_id == user_id,
+            WechatMiniUserMedal.medal_id == medal_id,
+        )
+    )
+    if exists is not None:
+        return exists
+    row = WechatMiniUserMedal(user_id=user_id, medal_id=medal_id, source=source[:16] or "manual")
+    db.add(row)
+    db.flush()
+    return row
+
+
+def grant_medal(db: Session, user_id: int, medal_id: int, source: str = "manual") -> bool:
+    user = db.get(WechatMiniUser, user_id)
+    medal = db.get(WechatMiniMedal, medal_id)
+    if user is None or medal is None:
+        return False
+    if int(medal.account_id or 0) != _account_id_for_user(db, user):
+        return False
+    row = _grant(db, user_id, medal_id, source)
+    return row is not None
+
+
+def evaluate_medals(db: Session, user: WechatMiniUser) -> dict[int, WechatMiniUserMedal]:
+    account_id = _account_id_for_user(db, user)
+    ensure_defaults(db, account_id)
+    stats = _stats(db, user)
+    medals = db.scalars(
+        select(WechatMiniMedal).where(
+            WechatMiniMedal.account_id == account_id,
+            WechatMiniMedal.enabled.is_(True),
+        )
+    ).all()
+    granted = {
+        row.medal_id: row
+        for row in db.scalars(
+            select(WechatMiniUserMedal).where(WechatMiniUserMedal.user_id == user.id)
+        ).all()
+    }
+    changed = False
+    for medal in medals:
+        rule = medal.rule_type if medal.rule_type in RULE_TYPES else "manual"
+        if rule == "manual":
+            continue
+        current = int(stats.get(rule, 0))
+        if current >= int(medal.rule_value or 0) and medal.id not in granted:
+            row = _grant(db, user.id, medal.id, "auto")
+            if row is not None:
+                granted[medal.id] = row
+                changed = True
+    if changed:
+        db.commit()
+    return granted
+
+
+def _granted_medal_ids(db: Session, user_id: int) -> set[int]:
+    return set(
+        db.scalars(
+            select(WechatMiniUserMedal.medal_id).where(WechatMiniUserMedal.user_id == user_id)
+        ).all()
+    )
+
+
+def _owned_frame_ids(db: Session, user_id: int) -> set[int]:
+    return set(
+        db.scalars(
+            select(WechatMiniUserFrame.frame_id).where(WechatMiniUserFrame.user_id == user_id)
+        ).all()
+    )
+
+
+def _frame_owned(
+    frame: WechatMiniFrame,
+    owned_ids: set[int],
+    medal_ids: set[int],
+) -> bool:
+    if frame.unlock_type == "free":
+        return True
+    if frame.unlock_type == "points":
+        return frame.id in owned_ids or int(frame.price_points or 0) <= 0
+    if frame.unlock_type == "medal":
+        return int(frame.unlock_medal_id or 0) in medal_ids
+    return False
+
+
+def _medal_payload(
+    medal: WechatMiniMedal,
+    granted: Optional[WechatMiniUserMedal],
+    stats: dict[str, int],
+) -> dict[str, Any]:
+    rule = medal.rule_type if medal.rule_type in RULE_TYPES else "manual"
+    target = int(medal.rule_value or 0)
+    progress = int(stats.get(rule, 0)) if rule in stats else 0
+    return {
+        "id": medal.id,
+        "code": medal.code,
+        "name": medal.name,
+        "description": medal.description or "",
+        "icon": medal.icon or "medalfill",
+        "color": medal.color or "#1878f3",
+        "rule_type": rule,
+        "rule_value": target,
+        "rule_label": RULE_LABELS.get(rule, RULE_LABELS["manual"]),
+        "progress": min(progress, target) if target > 0 else progress,
+        "percent": int(round(min(progress, target) * 100 / target)) if target > 0 else (100 if granted else 0),
+        "unlocked": granted is not None,
+        "granted_at": granted.created_at.strftime("%Y-%m-%d %H:%M") if granted and granted.created_at else "",
+    }
+
+
+def _frame_payload(
+    frame: WechatMiniFrame,
+    owned: bool,
+    equipped: bool,
+    medal_name: str = "",
+) -> dict[str, Any]:
+    return {
+        "id": frame.id,
+        "code": frame.code,
+        "name": frame.name,
+        "kind": frame.kind or "css",
+        "css_class": frame.css_class or "",
+        "image_url": frame.image_url or "",
+        "price_points": int(frame.price_points or 0),
+        "unlock_type": frame.unlock_type or "free",
+        "unlock_label": UNLOCK_LABELS.get(frame.unlock_type or "free", "免费领取"),
+        "unlock_medal_id": int(frame.unlock_medal_id or 0),
+        "unlock_medal_name": medal_name,
+        "owned": owned,
+        "equipped": equipped,
+    }
+
+
+def style_payload(db: Session, user: WechatMiniUser) -> dict[str, Any]:
+    account_id = _account_id_for_user(db, user)
+    ensure_defaults(db, account_id)
+    granted = evaluate_medals(db, user)
+    stats = _stats(db, user)
+    medals = db.scalars(
+        select(WechatMiniMedal)
+        .where(
+            WechatMiniMedal.account_id == account_id,
+            WechatMiniMedal.enabled.is_(True),
+        )
+        .order_by(WechatMiniMedal.sort_order, WechatMiniMedal.id)
+    ).all()
+    medal_map = {medal.id: medal for medal in medals}
+    frames = db.scalars(
+        select(WechatMiniFrame)
+        .where(
+            WechatMiniFrame.account_id == account_id,
+            WechatMiniFrame.enabled.is_(True),
+        )
+        .order_by(WechatMiniFrame.sort_order, WechatMiniFrame.id)
+    ).all()
+    medal_ids = _granted_medal_ids(db, user.id)
+    owned_ids = _owned_frame_ids(db, user.id)
+    equipped_id = int(user.avatar_frame_id or 0)
+    frame_rows = []
+    for frame in frames:
+        medal_name = ""
+        if frame.unlock_medal_id:
+            medal = medal_map.get(int(frame.unlock_medal_id))
+            medal_name = medal.name if medal else ""
+        frame_rows.append(
+            _frame_payload(
+                frame,
+                _frame_owned(frame, owned_ids, medal_ids),
+                frame.id == equipped_id,
+                medal_name,
+            )
+        )
+    equipped = next((row for row in frame_rows if row["equipped"]), None)
+    account = db.scalar(
+        select(WechatMiniPointAccount).where(WechatMiniPointAccount.user_id == user.id)
+    )
+    unlocked_medals = sum(1 for row in medals if row.id in granted)
+    return {
+        "balance": int(account.balance or 0) if account else 0,
+        "medals": [_medal_payload(medal, granted.get(medal.id), stats) for medal in medals],
+        "medal_total": len(medals),
+        "medal_unlocked": unlocked_medals,
+        "frames": frame_rows,
+        "equipped_frame": equipped,
+    }
+
+
+def equip_frame(db: Session, user: WechatMiniUser, frame_id: int) -> dict[str, Any]:
+    account_id = _account_id_for_user(db, user)
+    ensure_defaults(db, account_id)
+    frame = db.scalar(
+        select(WechatMiniFrame).where(
+            WechatMiniFrame.id == int(frame_id or 0),
+            WechatMiniFrame.account_id == account_id,
+            WechatMiniFrame.enabled.is_(True),
+        )
+    )
+    if frame is None:
+        _fail("头像框不存在或已下架")
+    if not _frame_owned(frame, _owned_frame_ids(db, user.id), _granted_medal_ids(db, user.id)):
+        _fail("尚未解锁该头像框")
+    user.avatar_frame_id = frame.id
+    db.commit()
+    return style_payload(db, user)
+
+
+def buy_frame(db: Session, user: WechatMiniUser, frame_id: int) -> dict[str, Any]:
+    account_id = _account_id_for_user(db, user)
+    ensure_defaults(db, account_id)
+    frame = db.scalar(
+        select(WechatMiniFrame).where(
+            WechatMiniFrame.id == int(frame_id or 0),
+            WechatMiniFrame.account_id == account_id,
+            WechatMiniFrame.enabled.is_(True),
+        )
+    )
+    if frame is None:
+        _fail("头像框不存在或已下架")
+    if frame.unlock_type != "points":
+        _fail("该头像框不支持积分兑换")
+    if _frame_owned(frame, _owned_frame_ids(db, user.id), _granted_medal_ids(db, user.id)):
+        _fail("你已拥有该头像框")
+    price = max(0, int(frame.price_points or 0))
+    account = db.scalar(
+        select(WechatMiniPointAccount).where(WechatMiniPointAccount.user_id == user.id)
+    )
+    if account is None:
+        account = WechatMiniPointAccount(user_id=user.id)
+        db.add(account)
+        db.flush()
+    if int(account.balance or 0) < price:
+        _fail(f"积分不足，需要 {price} 积分，当前 {int(account.balance or 0)}")
+    account.balance = int(account.balance or 0) - price
+    db.add(
+        WechatMiniPointLog(
+            user_id=user.id,
+            delta=-price,
+            balance_after=account.balance,
+            reason=f"兑换头像框「{frame.name}」"[:64],
+        )
+    )
+    db.add(WechatMiniUserFrame(user_id=user.id, frame_id=frame.id, source="points"))
+    user.avatar_frame_id = frame.id
+    db.commit()
+    return style_payload(db, user)
+
+
+def frame_for_profile(db: Session, user: WechatMiniUser) -> Optional[dict[str, Any]]:
+    if not user.avatar_frame_id:
+        return None
+    frame = db.get(WechatMiniFrame, int(user.avatar_frame_id))
+    if frame is None or not frame.enabled:
+        return None
+    medal_name = ""
+    if frame.unlock_medal_id:
+        medal = db.get(WechatMiniMedal, int(frame.unlock_medal_id))
+        medal_name = medal.name if medal else ""
+    return _frame_payload(frame, True, True, medal_name)
+
+
+def _medal_row(db: Session, account_id: int, medal_id: int) -> WechatMiniMedal:
+    row = db.scalar(
+        select(WechatMiniMedal).where(
+            WechatMiniMedal.id == int(medal_id or 0),
+            WechatMiniMedal.account_id == int(account_id or 0),
+        )
+    )
+    if row is None:
+        _fail("勋章不存在")
+    return row
+
+
+def list_medals(db: Session, account_id: int) -> dict[str, Any]:
+    ensure_defaults(db, account_id)
+    rows = db.scalars(
+        select(WechatMiniMedal)
+        .where(WechatMiniMedal.account_id == int(account_id or 0))
+        .order_by(WechatMiniMedal.sort_order, WechatMiniMedal.id)
+    ).all()
+    grant_counts = {
+        medal_id: count
+        for medal_id, count in db.execute(
+            select(WechatMiniUserMedal.medal_id, func.count(WechatMiniUserMedal.id))
+            .where(WechatMiniUserMedal.medal_id.in_([row.id for row in rows] or [0]))
+            .group_by(WechatMiniUserMedal.medal_id)
+        ).all()
+    }
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "code": row.code,
+                "name": row.name,
+                "description": row.description or "",
+                "icon": row.icon or "medalfill",
+                "color": row.color or "#1878f3",
+                "rule_type": row.rule_type,
+                "rule_value": int(row.rule_value or 0),
+                "enabled": bool(row.enabled),
+                "sort_order": int(row.sort_order or 0),
+                "granted_count": int(grant_counts.get(row.id, 0)),
+            }
+            for row in rows
+        ]
+    }
+
+
+def create_medal(db: Session, account_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    ensure_defaults(db, account_id)
+    name = _clean_text(payload.get("name"), 32)
+    if not name:
+        _fail("请填写勋章名称")
+    code = _clean_code(payload.get("code"), "m_")
+    if db.scalar(
+        select(WechatMiniMedal.id).where(
+            WechatMiniMedal.account_id == int(account_id or 0),
+            WechatMiniMedal.code == code,
+        )
+    ):
+        _fail("勋章标识已存在")
+    rule_type = str(payload.get("rule_type") or "manual")
+    if rule_type not in RULE_TYPES:
+        _fail("解锁规则不合法")
+    row = WechatMiniMedal(
+        account_id=int(account_id or 0),
+        code=code,
+        name=name,
+        description=_clean_text(payload.get("description"), 128),
+        icon=_clean_text(payload.get("icon"), 32, "medalfill") or "medalfill",
+        color=_clean_color(payload.get("color")),
+        rule_type=rule_type,
+        rule_value=max(0, int(payload.get("rule_value") or 0)),
+        enabled=bool(payload.get("enabled", True)),
+        sort_order=int(payload.get("sort_order") or 0),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return list_medals(db, account_id)
+
+
+def update_medal(db: Session, account_id: int, medal_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    row = _medal_row(db, account_id, medal_id)
+    if "name" in payload:
+        name = _clean_text(payload.get("name"), 32)
+        if not name:
+            _fail("请填写勋章名称")
+        row.name = name
+    if "description" in payload:
+        row.description = _clean_text(payload.get("description"), 128)
+    if "icon" in payload:
+        row.icon = _clean_text(payload.get("icon"), 32, "medalfill") or "medalfill"
+    if "color" in payload:
+        row.color = _clean_color(payload.get("color"))
+    if "rule_type" in payload:
+        rule_type = str(payload.get("rule_type") or "manual")
+        if rule_type not in RULE_TYPES:
+            _fail("解锁规则不合法")
+        row.rule_type = rule_type
+    if "rule_value" in payload:
+        row.rule_value = max(0, int(payload.get("rule_value") or 0))
+    if "enabled" in payload:
+        row.enabled = bool(payload.get("enabled"))
+    if "sort_order" in payload:
+        row.sort_order = int(payload.get("sort_order") or 0)
+    db.commit()
+    return list_medals(db, account_id)
+
+
+def delete_medal(db: Session, account_id: int, medal_id: int) -> None:
+    row = _medal_row(db, account_id, medal_id)
+    frames = db.scalars(
+        select(WechatMiniFrame).where(WechatMiniFrame.unlock_medal_id == row.id)
+    ).all()
+    for frame in frames:
+        frame.unlock_medal_id = 0
+        if frame.unlock_type == "medal":
+            frame.unlock_type = "free"
+    for grant in db.scalars(
+        select(WechatMiniUserMedal).where(WechatMiniUserMedal.medal_id == row.id)
+    ).all():
+        db.delete(grant)
+    db.delete(row)
+    db.commit()
+
+
+def list_frames(db: Session, account_id: int) -> dict[str, Any]:
+    ensure_defaults(db, account_id)
+    rows = db.scalars(
+        select(WechatMiniFrame)
+        .where(WechatMiniFrame.account_id == int(account_id or 0))
+        .order_by(WechatMiniFrame.sort_order, WechatMiniFrame.id)
+    ).all()
+    medals = {
+        medal.id: medal.name
+        for medal in db.scalars(
+            select(WechatMiniMedal).where(WechatMiniMedal.account_id == int(account_id or 0))
+        ).all()
+    }
+    owned_counts = {
+        frame_id: count
+        for frame_id, count in db.execute(
+            select(WechatMiniUserFrame.frame_id, func.count(WechatMiniUserFrame.id))
+            .where(WechatMiniUserFrame.frame_id.in_([row.id for row in rows] or [0]))
+            .group_by(WechatMiniUserFrame.frame_id)
+        ).all()
+    }
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "code": row.code,
+                "name": row.name,
+                "kind": row.kind,
+                "css_class": row.css_class or "",
+                "image_url": row.image_url or "",
+                "price_points": int(row.price_points or 0),
+                "unlock_type": row.unlock_type,
+                "unlock_medal_id": int(row.unlock_medal_id or 0),
+                "unlock_medal_name": medals.get(int(row.unlock_medal_id or 0), ""),
+                "enabled": bool(row.enabled),
+                "sort_order": int(row.sort_order or 0),
+                "owned_count": int(owned_counts.get(row.id, 0)),
+            }
+            for row in rows
+        ]
+    }
+
+
+def _validate_frame_payload(db: Session, account_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    kind = str(payload.get("kind") or "css")
+    if kind not in FRAME_KINDS:
+        _fail("头像框类型不合法")
+    unlock_type = str(payload.get("unlock_type") or "free")
+    if unlock_type not in UNLOCK_LABELS:
+        _fail("解锁方式不合法")
+    unlock_medal_id = int(payload.get("unlock_medal_id") or 0)
+    if unlock_type == "medal":
+        if unlock_medal_id <= 0:
+            _fail("请选择解锁所需勋章")
+        medal = db.scalar(
+            select(WechatMiniMedal).where(
+                WechatMiniMedal.id == unlock_medal_id,
+                WechatMiniMedal.account_id == int(account_id or 0),
+            )
+        )
+        if medal is None:
+            _fail("解锁勋章不存在")
+    else:
+        unlock_medal_id = 0
+    css_class = _clean_css_class(payload.get("css_class")) if kind == "css" else ""
+    image_url = _clean_text(payload.get("image_url"), 512) if kind == "image" else ""
+    if kind == "css" and not css_class:
+        _fail("请填写 CSS 样式类名")
+    if kind == "image" and not image_url:
+        _fail("请上传头像框图片")
+    return {
+        "kind": kind,
+        "css_class": css_class,
+        "image_url": image_url,
+        "unlock_type": unlock_type,
+        "unlock_medal_id": unlock_medal_id,
+        "price_points": max(0, int(payload.get("price_points") or 0)),
+    }
+
+
+def create_frame(db: Session, account_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    ensure_defaults(db, account_id)
+    name = _clean_text(payload.get("name"), 32)
+    if not name:
+        _fail("请填写头像框名称")
+    code = _clean_code(payload.get("code"), "f_")
+    if db.scalar(
+        select(WechatMiniFrame.id).where(
+            WechatMiniFrame.account_id == int(account_id or 0),
+            WechatMiniFrame.code == code,
+        )
+    ):
+        _fail("头像框标识已存在")
+    data = _validate_frame_payload(db, account_id, payload)
+    row = WechatMiniFrame(
+        account_id=int(account_id or 0),
+        code=code,
+        name=name,
+        enabled=bool(payload.get("enabled", True)),
+        sort_order=int(payload.get("sort_order") or 0),
+        **data,
+    )
+    db.add(row)
+    db.commit()
+    return list_frames(db, account_id)
+
+
+def update_frame(db: Session, account_id: int, frame_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    row = db.scalar(
+        select(WechatMiniFrame).where(
+            WechatMiniFrame.id == int(frame_id or 0),
+            WechatMiniFrame.account_id == int(account_id or 0),
+        )
+    )
+    if row is None:
+        _fail("头像框不存在")
+    data = _validate_frame_payload(
+        db,
+        account_id,
+        {
+            "kind": payload.get("kind", row.kind),
+            "css_class": payload.get("css_class", row.css_class),
+            "image_url": payload.get("image_url", row.image_url),
+            "unlock_type": payload.get("unlock_type", row.unlock_type),
+            "unlock_medal_id": payload.get("unlock_medal_id", row.unlock_medal_id),
+            "price_points": payload.get("price_points", row.price_points),
+        },
+    )
+    if "name" in payload:
+        name = _clean_text(payload.get("name"), 32)
+        if not name:
+            _fail("请填写头像框名称")
+        row.name = name
+    if "enabled" in payload:
+        row.enabled = bool(payload.get("enabled"))
+    if "sort_order" in payload:
+        row.sort_order = int(payload.get("sort_order") or 0)
+    for key, value in data.items():
+        setattr(row, key, value)
+    db.commit()
+    return list_frames(db, account_id)
+
+
+def delete_frame(db: Session, account_id: int, frame_id: int) -> None:
+    row = db.scalar(
+        select(WechatMiniFrame).where(
+            WechatMiniFrame.id == int(frame_id or 0),
+            WechatMiniFrame.account_id == int(account_id or 0),
+        )
+    )
+    if row is None:
+        _fail("头像框不存在")
+    for grant in db.scalars(
+        select(WechatMiniUserFrame).where(WechatMiniUserFrame.frame_id == row.id)
+    ).all():
+        db.delete(grant)
+    for user in db.scalars(
+        select(WechatMiniUser).where(WechatMiniUser.avatar_frame_id == row.id)
+    ).all():
+        user.avatar_frame_id = 0
+    db.delete(row)
+    db.commit()
+
+
+def grant_medal_to_user(
+    db: Session,
+    account_id: int,
+    medal_id: int,
+    user_id: int,
+) -> dict[str, Any]:
+    medal = _medal_row(db, account_id, medal_id)
+    user = db.get(WechatMiniUser, int(user_id or 0))
+    if user is None:
+        _fail("用户不存在")
+    if int(user.account_id or 0) not in (0, int(account_id or 0)):
+        _fail("用户不属于当前小程序")
+    row = _grant(db, user.id, medal.id, "manual")
+    db.commit()
+    return {"ok": True, "medal_id": medal.id, "granted": row is not None}

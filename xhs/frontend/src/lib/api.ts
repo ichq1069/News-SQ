@@ -111,6 +111,10 @@ import type {
   WechatMiniTabConfig,
   WechatMiniTabItem,
   WechatMiniGrowthConfig,
+  WechatMiniMedalAdmin,
+  WechatMiniMedalInput,
+  WechatMiniFrameAdmin,
+  WechatMiniFrameInput,
   WechatMiniProfileField,
   WechatMiniProfileFieldInput,
   WechatMiniAd,
@@ -3167,8 +3171,85 @@ export async function saveWechatMiniGrowthConfig(
   return response.data;
 }
 
-export async function fetchWechatMiniUserDetail(accountId: number, userId: number) {
-  const response = await http.get<import("../types").WechatMiniUserDetail>(
+export async function fetchWechatMiniMedals(accountId: number): Promise<WechatMiniMedalAdmin[]> {
+  const response = await http.get<{ items: WechatMiniMedalAdmin[] }>(
+    `/wechat/accounts/${accountId}/miniprogram/medals`
+  );
+  return response.data.items;
+}
+
+export async function createWechatMiniMedal(
+  accountId: number,
+  payload: WechatMiniMedalInput
+): Promise<WechatMiniMedalAdmin[]> {
+  const response = await http.post<{ items: WechatMiniMedalAdmin[] }>(
+    `/wechat/accounts/${accountId}/miniprogram/medals`,
+    payload
+  );
+  return response.data.items;
+}
+
+export async function updateWechatMiniMedal(
+  accountId: number,
+  medalId: number,
+  payload: Partial<WechatMiniMedalInput>
+): Promise<WechatMiniMedalAdmin[]> {
+  const response = await http.put<{ items: WechatMiniMedalAdmin[] }>(
+    `/wechat/accounts/${accountId}/miniprogram/medals/${medalId}`,
+    payload
+  );
+  return response.data.items;
+}
+
+export async function deleteWechatMiniMedal(accountId: number, medalId: number): Promise<void> {
+  await http.delete(`/wechat/accounts/${accountId}/miniprogram/medals/${medalId}`);
+}
+
+export async function grantWechatMiniMedal(
+  accountId: number,
+  medalId: number,
+  userId: number
+): Promise<void> {
+  await http.post(`/wechat/accounts/${accountId}/miniprogram/medals/${medalId}/grant`, {
+    user_id: userId,
+  });
+}
+
+export async function fetchWechatMiniFrames(accountId: number): Promise<WechatMiniFrameAdmin[]> {
+  const response = await http.get<{ items: WechatMiniFrameAdmin[] }>(
+    `/wechat/accounts/${accountId}/miniprogram/frames`
+  );
+  return response.data.items;
+}
+
+export async function createWechatMiniFrame(
+  accountId: number,
+  payload: WechatMiniFrameInput
+): Promise<WechatMiniFrameAdmin[]> {
+  const response = await http.post<{ items: WechatMiniFrameAdmin[] }>(
+    `/wechat/accounts/${accountId}/miniprogram/frames`,
+    payload
+  );
+  return response.data.items;
+}
+
+export async function updateWechatMiniFrame(
+  accountId: number,
+  frameId: number,
+  payload: Partial<WechatMiniFrameInput>
+): Promise<WechatMiniFrameAdmin[]> {
+  const response = await http.put<{ items: WechatMiniFrameAdmin[] }>(
+    `/wechat/accounts/${accountId}/miniprogram/frames/${frameId}`,
+    payload
+  );
+  return response.data.items;
+}
+
+export async function deleteWechatMiniFrame(accountId: number, frameId: number): Promise<void> {
+  await http.delete(`/wechat/accounts/${accountId}/miniprogram/frames/${frameId}`);
+}
+
+export async function fetchWechatMiniUserDetail(accountId: number, userId: number) {  const response = await http.get<import("../types").WechatMiniUserDetail>(
     `/wechat/accounts/${accountId}/miniprogram/users/${userId}`
   );
   return response.data;

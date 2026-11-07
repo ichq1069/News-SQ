@@ -14,13 +14,14 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_admin, get_current_user
-from backend.app.models import User, WechatMiniAd
+from backend.app.models import User, WechatMiniAd, WechatMiniUser
 from backend.app.services.wechat import mini as mini_service
 from backend.app.services.wechat import mini_ads
 from backend.app.services.wechat import mini_assets
 from backend.app.services.wechat import mini_growth
 from backend.app.services.wechat import mini_pages as mini_page_service
 from backend.app.services.wechat import mini_profile
+from backend.app.services.wechat import mini_style
 from backend.app.services.wechat import mini_tabbar as mini_tabbar_service
 from backend.app.services.wechat import mini_ui as mini_ui_service
 from backend.app.services.wechat import mini_qr
@@ -525,6 +526,102 @@ def point_spend(
             str(payload.get("item_id") or ""),
             int(payload.get("quantity") or 1),
         )
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/medals")
+def medal_wall(
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        raise HTTPException(status_code=401, detail="请先登录")
+    user = db.get(WechatMiniUser, uid)
+    if user is None:
+        raise HTTPException(status_code=401, detail="请先登录")
+    return mini_style.style_payload(db, user)
+
+
+@router.post("/medals/refresh")
+def medal_refresh(
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        raise HTTPException(status_code=401, detail="请先登录")
+    user = db.get(WechatMiniUser, uid)
+    if user is None:
+        raise HTTPException(status_code=401, detail="请先登录")
+    return mini_style.style_payload(db, user)
+
+
+@router.get("/frames")
+def frame_list(
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        raise HTTPException(status_code=401, detail="请先登录")
+    user = db.get(WechatMiniUser, uid)
+    if user is None:
+        raise HTTPException(status_code=401, detail="请先登录")
+    payload = mini_style.style_payload(db, user)
+    return {
+        "balance": payload.get("balance", 0),
+        "items": payload.get("frames", []),
+        "equipped_frame": payload.get("equipped_frame"),
+    }
+
+
+@router.post("/frames/{frame_id}/unlock")
+def frame_unlock(
+    frame_id: int,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        raise HTTPException(status_code=401, detail="请先登录")
+    user = db.get(WechatMiniUser, uid)
+    if user is None:
+        raise HTTPException(status_code=401, detail="请先登录")
+    try:
+        return mini_style.buy_frame(db, user, frame_id)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/frames/equip")
+def frame_equip(
+    payload: dict[str, Any] = Body(default={}),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        raise HTTPException(status_code=401, detail="请先登录")
+    user = db.get(WechatMiniUser, uid)
+    if user is None:
+        raise HTTPException(status_code=401, detail="请先登录")
+    frame_id = int(payload.get("frame_id") or 0)
+    try:
+        if frame_id <= 0:
+            if user.avatar_frame_id:
+                user.avatar_frame_id = 0
+                db.commit()
+            return mini_style.style_payload(db, user)
+        return mini_style.equip_frame(db, user, frame_id)
     except ValueError as exc:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
