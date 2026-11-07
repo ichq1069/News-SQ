@@ -2224,6 +2224,17 @@ export async function uploadWechatMiniAsset(accountId: number, file: File): Prom
   return response.data;
 }
 
+export async function uploadWechatMiniStyleAsset(accountId: number, file: File): Promise<{ url: string; file_name: string; size: number; width: number; height: number }> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("purpose", "style");
+  const response = await http.post<{ url: string; file_name: string; size: number; width: number; height: number }>(
+    `/wechat/accounts/${accountId}/miniprogram/assets`,
+    form
+  );
+  return response.data;
+}
+
 export async function fetchWechatMiniPage(accountId: number, pageKey = "home"): Promise<WechatMiniPageDoc> {
   const response = await http.get<WechatMiniPageDoc>(`/wechat/accounts/${accountId}/miniprogram/pages/${pageKey}`);
   return response.data;

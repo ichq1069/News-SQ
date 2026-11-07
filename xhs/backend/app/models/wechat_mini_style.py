@@ -21,6 +21,7 @@ class WechatMiniMedal(Base):
     name: Mapped[str] = mapped_column(String(32))
     description: Mapped[str] = mapped_column(String(128), default="")
     icon: Mapped[str] = mapped_column(String(32), default="medalfill")
+    image_url: Mapped[str] = mapped_column(String(512), default="")
     color: Mapped[str] = mapped_column(String(16), default="#1878f3")
     rule_type: Mapped[str] = mapped_column(String(24), default="manual")
     rule_value: Mapped[int] = mapped_column(Integer, default=0)

@@ -392,6 +392,7 @@ def _medal_payload(
         "name": medal.name,
         "description": medal.description or "",
         "icon": medal.icon or "medalfill",
+        "image_url": medal.image_url or "",
         "color": medal.color or "#1878f3",
         "rule_type": rule,
         "rule_value": target,
@@ -588,6 +589,7 @@ def list_medals(db: Session, account_id: int) -> dict[str, Any]:
                 "name": row.name,
                 "description": row.description or "",
                 "icon": row.icon or "medalfill",
+                "image_url": row.image_url or "",
                 "color": row.color or "#1878f3",
                 "rule_type": row.rule_type,
                 "rule_value": int(row.rule_value or 0),
@@ -622,6 +624,7 @@ def create_medal(db: Session, account_id: int, payload: dict[str, Any]) -> dict[
         name=name,
         description=_clean_text(payload.get("description"), 128),
         icon=_clean_text(payload.get("icon"), 32, "medalfill") or "medalfill",
+        image_url=_clean_text(payload.get("image_url"), 512),
         color=_clean_color(payload.get("color")),
         rule_type=rule_type,
         rule_value=max(0, int(payload.get("rule_value") or 0)),
@@ -645,6 +648,8 @@ def update_medal(db: Session, account_id: int, medal_id: int, payload: dict[str,
         row.description = _clean_text(payload.get("description"), 128)
     if "icon" in payload:
         row.icon = _clean_text(payload.get("icon"), 32, "medalfill") or "medalfill"
+    if "image_url" in payload:
+        row.image_url = _clean_text(payload.get("image_url"), 512)
     if "color" in payload:
         row.color = _clean_color(payload.get("color"))
     if "rule_type" in payload:

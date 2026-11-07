@@ -644,15 +644,23 @@ async def upload_mini_asset(
     account_id: int,
     request: Request,
     file: UploadFile = File(...),
+    purpose: str = Form("general"),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     _mini_account(db, user, account_id)
-    content = await file.read(mini_assets.MAX_ASSET_BYTES + 1)
-    try:
-        result = mini_assets.save_image(account_id, content)
-    except mini_assets.AssetError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if purpose == "style":
+        content = await file.read(mini_assets.STYLE_MAX_BYTES + 1)
+        try:
+            result = mini_assets.save_style_image(account_id, content)
+        except mini_assets.AssetError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    else:
+        content = await file.read(mini_assets.MAX_ASSET_BYTES + 1)
+        try:
+            result = mini_assets.save_image(account_id, content)
+        except mini_assets.AssetError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     base = link_service.public_base(request)
     path = f"/api/wechat/mini/assets/{account_id}/{result['file_name']}"
     return {

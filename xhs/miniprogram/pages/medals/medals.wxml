@@ -31,7 +31,10 @@
         </view>
         <view class="medal-grid">
           <view wx:for="{{medals}}" wx:key="id" class="medal-cell {{item.unlocked ? 'unlocked' : 'locked'}}">
-            <view class="medal-badge" style="background: {{item.unlocked ? item.color + '22' : 'rgba(148,163,184,0.12)'}}; color: {{item.unlocked ? item.color : '#94a3b8'}};">
+            <view wx:if="{{item.image_url}}" class="medal-badge medal-badge-image">
+              <image class="medal-img" src="{{item.image_url}}" mode="aspectFit" />
+            </view>
+            <view wx:else class="medal-badge" style="background: {{item.unlocked ? item.color + '22' : 'rgba(148,163,184,0.12)'}}; color: {{item.unlocked ? item.color : '#94a3b8'}};">
               <text class="cuIcon-{{item.icon}} medal-glyph"></text>
             </view>
             <text class="medal-name">{{item.name}}</text>

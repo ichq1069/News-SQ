@@ -2437,6 +2437,7 @@ export type WechatMiniMedalAdmin = {
   name: string;
   description: string;
   icon: string;
+  image_url: string;
   color: string;
   rule_type: WechatMiniMedalRuleType;
   rule_value: number;
@@ -2450,6 +2451,7 @@ export type WechatMiniMedalInput = {
   name: string;
   description?: string;
   icon?: string;
+  image_url?: string;
   color?: string;
   rule_type: WechatMiniMedalRuleType;
   rule_value?: number;

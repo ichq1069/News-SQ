@@ -53,6 +53,8 @@
   margin-bottom: 14rpx;
 }
 .medal-glyph { font-size: 52rpx; }
+.medal-badge-image { background: transparent; }
+.medal-img { width: 96rpx; height: 96rpx; }
 .medal-name { font-size: 26rpx; font-weight: 600; color: var(--ink); }
 .medal-state { font-size: 22rpx; color: var(--primary); margin-top: 6rpx; }
 .medal-rule { font-size: 22rpx; color: var(--ink-muted); margin-top: 6rpx; }

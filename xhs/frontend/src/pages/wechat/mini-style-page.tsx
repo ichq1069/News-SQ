@@ -1,4 +1,5 @@
 import {
+  AutoComplete,
   Button,
   Card,
   Empty,
@@ -39,7 +40,7 @@ import {
   grantWechatMiniMedal,
   updateWechatMiniFrame,
   updateWechatMiniMedal,
-  uploadWechatMiniAsset,
+  uploadWechatMiniStyleAsset,
 } from "../../lib/api";
 import type {
   WechatAccount,
@@ -98,6 +99,7 @@ const EMPTY_MEDAL: WechatMiniMedalInput = {
   name: "",
   description: "",
   icon: "medalfill",
+  image_url: "",
   color: "#1878f3",
   rule_type: "manual",
   rule_value: 0,
@@ -214,6 +216,7 @@ export function WechatMiniStylePage() {
       name: medal.name,
       description: medal.description,
       icon: medal.icon,
+      image_url: medal.image_url,
       color: medal.color,
       rule_type: medal.rule_type,
       rule_value: medal.rule_value,
@@ -340,16 +343,16 @@ export function WechatMiniStylePage() {
     setFrameModal(true);
   };
 
-  const uploadProps: UploadProps = {
-    accept: "image/png,image/jpeg,image/webp,image/gif",
+  const styleUpload = (apply: (url: string) => void, label: string): UploadProps => ({
+    accept: "image/png,image/webp",
     showUploadList: false,
     beforeUpload: async (file) => {
       if (!accountId) return false;
       setUploading(true);
       try {
-        const result = await uploadWechatMiniAsset(accountId, file as File);
-        setFrameDraft((prev) => ({ ...prev, image_url: result.url }));
-        message.success("头像框图片已上传");
+        const result = await uploadWechatMiniStyleAsset(accountId, file as File);
+        apply(result.url);
+        message.success(`${label}图片已上传`);
       } catch (error) {
         message.error(error instanceof Error ? error.message : "上传失败");
       } finally {
@@ -357,7 +360,7 @@ export function WechatMiniStylePage() {
       }
       return false;
     },
-  };
+  });
 
   const submitFrame = async () => {
     if (!accountId) return;
@@ -443,21 +446,29 @@ export function WechatMiniStylePage() {
           dataIndex: "name",
           render: (_: string, row) => (
             <Space size={10}>
-              <span
-                style={{
-                  display: "inline-flex",
-                  width: 34,
-                  height: 34,
-                  borderRadius: "50%",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  background: `${row.color}22`,
-                  color: row.color,
-                  fontWeight: 600,
-                }}
-              >
-                {row.icon.slice(0, 2)}
-              </span>
+              {row.image_url ? (
+                <img
+                  src={row.image_url}
+                  alt={row.name}
+                  style={{ width: 36, height: 36, objectFit: "contain" }}
+                />
+              ) : (
+                <span
+                  style={{
+                    display: "inline-flex",
+                    width: 34,
+                    height: 34,
+                    borderRadius: "50%",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    background: `${row.color}22`,
+                    color: row.color,
+                    fontWeight: 600,
+                  }}
+                >
+                  {row.name.slice(0, 1)}
+                </span>
+              )}
               <Space direction="vertical" size={0}>
                 <Space size={6}>
                   <Text strong>{row.name}</Text>
@@ -660,6 +671,31 @@ export function WechatMiniStylePage() {
               onChange={(event) => patchMedal("description", event.target.value)}
             />
           </div>
+          <div>
+            <Text type="secondary">勋章图片（可选，PNG/WebP，最长边≤512，≤2MB）</Text>
+            <Space size={12} align="center">
+              <Upload {...styleUpload((url) => patchMedal("image_url", url), "勋章")}>
+                <Button icon={<UploadOutlined />} loading={uploading}>
+                  上传图片
+                </Button>
+              </Upload>
+              {medalDraft.image_url && (
+                <img
+                  src={medalDraft.image_url}
+                  alt="勋章"
+                  style={{ width: 48, height: 48, objectFit: "contain" }}
+                />
+              )}
+              {medalDraft.image_url && (
+                <Button size="small" onClick={() => patchMedal("image_url", "")}>
+                  移除
+                </Button>
+              )}
+            </Space>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              上传后勋章墙展示整枚图片，留空则使用图标 + 主题色
+            </Text>
+          </div>
           <Space size={12} style={{ width: "100%" }}>
             <div style={{ flex: 1 }}>
               <Text type="secondary">图标</Text>
@@ -810,21 +846,22 @@ export function WechatMiniStylePage() {
           {frameDraft.kind === "css" ? (
             <div>
               <Text type="secondary">内置样式</Text>
-              <Select
+              <AutoComplete
                 style={{ width: "100%" }}
                 value={frameDraft.css_class}
-                options={CSS_PRESET.map((item) => ({ value: item.value, label: item.label }))}
+                options={CSS_PRESET.map((item) => ({ value: item.value }))}
                 onChange={(value) => patchFrame("css_class", value)}
+                placeholder="frame-xxx"
               />
               <Text type="secondary" style={{ fontSize: 12 }}>
-                样式类名：{frameDraft.css_class}
+                可填任意 frame-* 类名，需在小程序 wxss 中已存在，随版本发布生效
               </Text>
             </div>
           ) : (
             <div>
               <Text type="secondary">头像框图片（建议正方形透明 PNG）</Text>
               <Space size={12} align="center">
-                <Upload {...uploadProps}>
+                <Upload {...styleUpload((url) => patchFrame("image_url", url), "头像框")}>
                   <Button icon={<UploadOutlined />} loading={uploading}>
                     上传图片
                   </Button>
