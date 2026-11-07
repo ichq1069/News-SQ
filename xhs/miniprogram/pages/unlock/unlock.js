@@ -184,7 +184,9 @@ Page({
         const quota = (result.nonce && result.nonce.quota) || {}
         const bonus = Number(quota.bonus || 0)
         const noChannel = !result.adUnitId && bonus <= 0
+        const sceneName = (result.nonce && result.nonce.album_name) || ''
         this.setData({
+          albumName: this.data.albumName || sceneName,
           adUnitId: result.adUnitId,
           adUnits: result.units || [],
           adIndex: 0,

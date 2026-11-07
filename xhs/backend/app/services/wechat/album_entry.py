@@ -135,16 +135,12 @@ def guide_page(target_url: str, *, in_wechat: bool, mini_url: str = "", qr_url: 
     return _shell("请在浏览器中打开", body + script)
 
 
-def ad_page(*, mini_url: str = "", token: str = "", qr_url: str = "") -> tuple[str, int]:
-    mini_html = _mini_entry_block(mini_url, qr_url, "打开小程序观看广告解锁")
-    if mini_html:
-        mini_html += '<p class="muted" style="margin-top:-4px">在小程序内看完激励视频后即可查看相册。</p>'
-    fallback = '<p class="tip">暂未生成小程序入口，请回公众号重新获取链接。</p>'
-    script = ""
-    status_html = ""
-    if token:
-        api = f"/api/wechat/album-entry/{quote(token, safe='')}/unlock-status"
-        script = """
+def _unlock_polling(token: str) -> tuple[str, str]:
+    """返回轮询小程序解锁状态的脚本与状态块，未提供 token 时返回空。"""
+    if not token:
+        return "", ""
+    api = f"/api/wechat/album-entry/{quote(token, safe='')}/unlock-status"
+    script = """
 <script>
 (function () {
   var api = %s;
@@ -178,11 +174,20 @@ def ad_page(*, mini_url: str = "", token: str = "", qr_url: str = "") -> tuple[s
   check();
 })();
 </script>""" % json.dumps(api)
-        status_html = (
-            '<p id="unlock-status" class="muted" style="margin-top:16px">'
-            '完成后返回本页，会自动检测解锁并进入相册。</p>'
-            '<button id="recheck" type="button" style="margin-top:8px">已完成解锁，进入相册</button>'
-        )
+    status_html = (
+        '<p id="unlock-status" class="muted" style="margin-top:16px">'
+        '完成后返回本页，会自动检测解锁并进入相册。</p>'
+        '<button id="recheck" type="button" style="margin-top:8px">已完成解锁，进入相册</button>'
+    )
+    return script, status_html
+
+
+def ad_page(*, mini_url: str = "", token: str = "", qr_url: str = "") -> tuple[str, int]:
+    mini_html = _mini_entry_block(mini_url, qr_url, "打开小程序观看广告解锁")
+    if mini_html:
+        mini_html += '<p class="muted" style="margin-top:-4px">在小程序内看完激励视频后即可查看相册。</p>'
+    fallback = '<p class="tip">暂未生成小程序入口，请回公众号重新获取链接。</p>'
+    script, status_html = _unlock_polling(token)
     body = (
         "<h1>观看广告解锁</h1>"
         "<p>该相册当前仅支持通过小程序观看激励视频解锁。</p>"
@@ -202,6 +207,7 @@ def code_page(token: str, *, mini_url: str = "", qr_url: str = "") -> tuple[str,
             + '<p class="muted" style="margin-top:-4px">小程序内观看激励视频后即可查看相册。</p>'
             + '<div style="height:1px;background:rgba(127,127,127,.18);margin:18px 0"></div>'
         )
+    wait_script, wait_html = _unlock_polling(token) if block else ("", "")
     body = """
 __MINI_HTML__
 <h1>输入验证码</h1>
@@ -210,6 +216,7 @@ __MINI_HTML__
 <div class="error" id="error"></div>
 <button id="submit">验证并进入</button>
 <p class="muted" style="margin-top:16px">验证码仅可使用一次。若已过期，请回公众号重新发送关键词。</p>
+__WAIT_HTML__
 <script>
 (function () {
   var input = document.getElementById('code');
@@ -239,8 +246,8 @@ __MINI_HTML__
   input.focus();
 })();
 </script>"""
-    body = body.replace("__MINI_HTML__", mini_html)
-    return _shell("输入验证码", body)
+    body = body.replace("__MINI_HTML__", mini_html).replace("__WAIT_HTML__", wait_html)
+    return _shell("输入验证码", body + wait_script)
 
 
 def resolve_link(db: Session, token: str) -> Optional[tuple[WechatAlbumLink, WechatAlbumBinding, WechatAccount]]:

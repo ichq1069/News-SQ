@@ -832,6 +832,7 @@ def create_nonce(
         "nonce": nonce,
         "expires_in": NONCE_TTL_SECONDS,
         "binding_id": binding.id,
+        "album_name": binding.album_name or "",
         "rules": _unlock_rules(
             binding,
             has_channel=bool(primary_ad_unit(db)),
