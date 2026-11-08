@@ -3358,3 +3358,82 @@ export async function deleteMiniNotice(noticeId: number): Promise<{ id: number; 
   const response = await http.delete<{ id: number; deleted: boolean }>(`/wechat/mini-admin/notices/${noticeId}`);
   return response.data;
 }
+
+export type PublicRandomImageField = {
+  source: string;
+  target: string;
+  enabled: boolean;
+};
+
+export type PublicRandomImageConfig = {
+  enabled: boolean;
+  album_id: string;
+  album_name: string;
+  default_format: "json" | "image";
+  fields: PublicRandomImageField[];
+  updated_at?: string | null;
+  field_options?: Record<string, string>;
+};
+
+export type PublicApiKeyRecord = {
+  id: number;
+  name: string;
+  key: string;
+  masked: string;
+  note: string;
+  enabled: boolean;
+  request_count: number;
+  last_used_at?: string | null;
+  created_at?: string | null;
+};
+
+export async function fetchPublicRandomImageConfig(): Promise<PublicRandomImageConfig> {
+  const response = await http.get<PublicRandomImageConfig>("/admin/random-image/config");
+  return response.data;
+}
+
+export async function updatePublicRandomImageConfig(
+  payload: Partial<PublicRandomImageConfig>
+): Promise<PublicRandomImageConfig> {
+  const response = await http.put<PublicRandomImageConfig>("/admin/random-image/config", payload);
+  return response.data;
+}
+
+export async function fetchPublicRandomImageAlbums(): Promise<{ items: Array<{ id: string; name: string }> }> {
+  const response = await http.get<{ items: Array<{ id: string; name: string }> }>("/admin/random-image/albums");
+  return response.data;
+}
+
+export async function testPublicRandomImage(payload: {
+  album_id?: string;
+  fields?: PublicRandomImageField[];
+}): Promise<{ payload: Record<string, unknown>; image: string; thumb: string; album_id: string }> {
+  const response = await http.post<{ payload: Record<string, unknown>; image: string; thumb: string; album_id: string }>(
+    "/admin/random-image/test",
+    payload
+  );
+  return response.data;
+}
+
+export async function fetchPublicApiKeys(): Promise<{ items: PublicApiKeyRecord[] }> {
+  const response = await http.get<{ items: PublicApiKeyRecord[] }>("/admin/random-image/keys");
+  return response.data;
+}
+
+export async function createPublicApiKey(payload: { name?: string; note?: string }): Promise<PublicApiKeyRecord> {
+  const response = await http.post<PublicApiKeyRecord>("/admin/random-image/keys", payload);
+  return response.data;
+}
+
+export async function updatePublicApiKey(
+  keyId: number,
+  payload: { name?: string; note?: string; enabled?: boolean; rotate?: boolean }
+): Promise<PublicApiKeyRecord> {
+  const response = await http.put<PublicApiKeyRecord>(`/admin/random-image/keys/${keyId}`, payload);
+  return response.data;
+}
+
+export async function deletePublicApiKey(keyId: number): Promise<{ ok: boolean }> {
+  const response = await http.delete<{ ok: boolean }>(`/admin/random-image/keys/${keyId}`);
+  return response.data;
+}

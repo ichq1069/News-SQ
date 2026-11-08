@@ -90,6 +90,7 @@ from backend.app.models.wechat_notify import (
 )
 from backend.app.models.unified import UnifiedUser, UnifiedUserAction, UnifiedUserLink
 from backend.app.models.stb_intermediate import StbIntermediateImage, StbIntermediateSetting
+from backend.app.models.public_api import PublicApiKey, PublicRandomImageConfig
 
 __all__ = [
     "AccountCookieVersion",
@@ -189,5 +190,7 @@ __all__ = [
     "UnifiedUserLink",
     "StbIntermediateImage",
     "StbIntermediateSetting",
+    "PublicApiKey",
+    "PublicRandomImageConfig",
     "note_tags",
 ]

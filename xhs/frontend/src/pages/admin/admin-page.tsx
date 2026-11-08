@@ -36,6 +36,7 @@ import {
 import { useAuth } from "../../hooks/use-auth";
 import { StbAlbumsPage } from "./stb-albums-page";
 import { IntermediatePage } from "./intermediate-page";
+import { RandomImagePage } from "./random-image-page";
 import { ThumbSettingsPanel } from "./thumb-settings-panel";
 import {
   deleteAdminAsset,
@@ -91,7 +92,7 @@ export function AdminPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const rawTab = searchParams.get("tab") || "overview";
-  const tab = ["overview", "users", "notes", "assets", "albums", "intermediate", "logs", "settings"].includes(rawTab) ? rawTab : "overview";
+  const tab = ["overview", "users", "notes", "assets", "albums", "intermediate", "random-image", "logs", "settings"].includes(rawTab) ? rawTab : "overview";
   useEffect(() => {
     if (rawTab === "notices") navigate("/wechat/mini-notices", { replace: true });
   }, [navigate, rawTab]);
@@ -836,6 +837,7 @@ export function AdminPage() {
       {tab === "assets" && assetsTab}
       {tab === "albums" && <StbAlbumsPage />}
       {tab === "intermediate" && <IntermediatePage />}
+      {tab === "random-image" && <RandomImagePage />}
       {tab === "logs" && logsTab}
       {tab === "settings" && <ThumbSettingsPanel />}
 
