@@ -747,6 +747,27 @@ def _review_placeholder_config(page_key: str) -> dict[str, Any]:
     }
 
 
+_REVIEW_MINE_SECTIONS = {
+    "hero": True,
+    "stats": False,
+    "points": False,
+    "diy": False,
+    "functions": False,
+    "notify": False,
+    "settings": True,
+}
+
+
+def _review_mine_config(config: dict[str, Any]) -> dict[str, Any]:
+    """审核模式下「我的」页面只保留资料卡与设置入口。"""
+    clean = deepcopy(config)
+    sections = dict(clean.get("sections") or {})
+    sections.update(_REVIEW_MINE_SECTIONS)
+    clean["sections"] = sections
+    clean["components"] = []
+    return clean
+
+
 def _user_group_ids(db: Session, account_id: int, user_id: int) -> set[int]:
     if not user_id:
         return set()
@@ -917,6 +938,8 @@ def public_config(
     page = _get(db, account.id, key)
     if page is None or not page.published_config:
         config = default_config(key if is_review else requested_key)
+        if is_review and key == "mine":
+            config = _review_mine_config(config)
         return {
             "page_key": requested_key,
             "title": config["title"],
@@ -930,6 +953,8 @@ def public_config(
         config = validate_config(page.published_config)
     except ValueError:
         config = default_config(key if is_review else requested_key)
+        if is_review and key == "mine":
+            config = _review_mine_config(config)
         return {
             "page_key": requested_key,
             "title": config["title"],
@@ -940,6 +965,8 @@ def public_config(
             "viewer": viewer,
         }
     config = _apply_permissions(config, db, account.id, session)
+    if is_review and key == "mine":
+        config = _review_mine_config(config)
     return {
         "page_key": requested_key,
         "title": page.title or config["title"],

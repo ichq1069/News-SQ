@@ -25,6 +25,17 @@ function frameParts(frame) {
   return { css: /^frame-[a-z0-9-]+$/.test(cls) ? cls : '', image: '' }
 }
 
+function applyReviewMinimalSections(sections) {
+  sections.hero = true
+  sections.stats = false
+  sections.points = false
+  sections.diy = false
+  sections.functions = false
+  sections.notify = false
+  sections.settings = true
+  return sections
+}
+
 function selectNotifyTemplate(result) {
   const templates = (result && result.notification_templates) || {}
   const order = [templates.album, templates.access, templates.review]
@@ -424,8 +435,7 @@ Page({
       const albums = decorateAlbums(this.data.albums || [])
       const sections = Object.assign({}, cached.config.sections || {})
       if (cached.isReview) {
-        sections.points = false
-        sections.functions = false
+        applyReviewMinimalSections(sections)
       }
       const patch = { sections, diyPageVersion: Number(cached.version || 0) }
       if (components.length && !(this.data.diyComponents && this.data.diyComponents.length)) {
@@ -458,8 +468,7 @@ Page({
         const albums = decorateAlbums(this.data.albums || [])
         const sections = Object.assign({}, config.sections || {})
         if (page && page.is_review) {
-          sections.points = false
-          sections.functions = false
+          applyReviewMinimalSections(sections)
         }
         const hasContent = !!(this.data.diyComponents && this.data.diyComponents.length)
         const versionChanged = hasContent && remoteVersion !== renderedVersion
