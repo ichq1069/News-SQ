@@ -11,12 +11,17 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1295,12 +1300,14 @@ private fun IntermediatePane(state: AdminUiState, viewModel: AdminViewModel) {
         )
     }
 
-    LazyColumn(
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 152.dp),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp, top = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             SectionCard(
                 "中间库",
                 "推送到「公共分享」的图片会先进入中间库，按设置的时间与数量随机补入相册；同一笔记的图片会优先一起补入。",
@@ -1310,7 +1317,7 @@ private fun IntermediatePane(state: AdminUiState, viewModel: AdminViewModel) {
             }
         }
 
-        item {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             SectionCard("抽取设置", "每天到点自动执行一次") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1364,7 +1371,7 @@ private fun IntermediatePane(state: AdminUiState, viewModel: AdminViewModel) {
             }
         }
 
-        item {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             SectionCard("中间库内容", "当前筛选下共 ${state.intermediateTotal} 条") {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1403,7 +1410,7 @@ private fun IntermediatePane(state: AdminUiState, viewModel: AdminViewModel) {
         }
 
         items(state.intermediate, key = { it.id }) { item ->
-            IntermediateRow(
+            IntermediateGridCell(
                 item = item,
                 busy = state.intermediateBusy,
                 onRetry = { viewModel.retryIntermediate(item) },
@@ -1411,7 +1418,7 @@ private fun IntermediatePane(state: AdminUiState, viewModel: AdminViewModel) {
             )
         }
 
-        item {
+        item(span = { GridItemSpan(maxLineSpan) }) {
             LoadingHint(
                 loading = state.intermediateLoading,
                 empty = state.intermediate.isEmpty(),
@@ -1457,7 +1464,7 @@ private fun StepperControl(
 }
 
 @Composable
-private fun IntermediateRow(
+private fun IntermediateGridCell(
     item: AdminIntermediateItem,
     busy: Boolean,
     onRetry: () -> Unit,
@@ -1468,62 +1475,74 @@ private fun IntermediateRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(PanelRaised)
-            .padding(12.dp),
+            .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(10.dp)),
+        ) {
             NetworkImage(
                 url = item.thumb.ifBlank { item.url },
                 contentDescription = item.title,
                 kind = ThumbKind.Small,
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(10.dp)),
+                modifier = Modifier.fillMaxSize(),
             )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .background(
+                        intermediateStatusColor(item.status).copy(alpha = 0.88f),
+                        RoundedCornerShape(6.dp),
+                    )
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
                 Text(
-                    text = item.title.ifBlank { item.noteId.ifBlank { "-" } },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${item.authorName.ifBlank { "未知作者" }} · ${item.noteId.ifBlank { "-" }}",
+                    text = intermediateStatusLabel(item.status),
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    color = Color.White,
                 )
-                Text(
-                    text = item.albumName.ifBlank { "未指定相册" },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            }
+            if (item.mediaType == "video") {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
-                        text = if (item.mediaType == "video") "视频" else "图片",
+                        text = "视频",
                         style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted,
-                    )
-                    Text(
-                        text = intermediateStatusLabel(item.status),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = intermediateStatusColor(item.status),
-                    )
-                    Text(
-                        text = item.scheduledDay?.takeIf { it.isNotBlank() } ?: "按入队顺序",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted,
+                        color = Color.White,
                     )
                 }
             }
         }
+        Text(
+            text = item.title.ifBlank { item.noteId.ifBlank { "-" } },
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = "${item.authorName.ifBlank { "未知作者" }} · ${item.noteId.ifBlank { "-" } }",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = item.albumName.ifBlank { "未指定相册" },
+            style = MaterialTheme.typography.labelSmall,
+            color = TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (item.status == "failed" && item.lastError.isNotBlank()) {
             Text(
                 text = item.lastError,
@@ -1533,31 +1552,39 @@ private fun IntermediateRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "入队 ${item.createdAt.orEmpty().replace("T", " ").take(16).ifBlank { "-" }}",
-                style = MaterialTheme.typography.labelSmall,
-                color = TextMuted,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = "补入 ${item.publishedAt?.replace("T", " ")?.take(16) ?: "-"}",
-                style = MaterialTheme.typography.labelSmall,
-                color = TextMuted,
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "入队 ${item.createdAt.orEmpty().replace("T", " ").take(16).ifBlank { "-" }}",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = item.scheduledDay?.takeIf { it.isNotBlank() }?.let { "排期 $it" } ?: "按入队顺序补入",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (item.status == "failed") {
-                OutlinedButton(onClick = onRetry, enabled = !busy) { Text("重试") }
+                OutlinedButton(
+                    onClick = onRetry,
+                    enabled = !busy,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) { Text("重试") }
             }
-            OutlinedButton(onClick = onDelete, enabled = !busy) {
-                Text("删除", color = Danger)
-            }
+            OutlinedButton(
+                onClick = onDelete,
+                enabled = !busy,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            ) { Text("删除", color = Danger) }
             if (busy) {
                 CircularProgressIndicator(
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .size(16.dp),
+                    modifier = Modifier.size(14.dp),
                     color = PrimaryBlue,
                     strokeWidth = 2.dp,
                 )
