@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_user
+from backend.app.core.net import build_openai_headers
 from backend.app.core.security import encrypt_text
 from backend.app.models import DEFAULT_TEXT_MODEL_NAME, ModelConfig, User
 from backend.app.schemas.common import paginated
@@ -137,14 +138,14 @@ def test_model_config(
         if config.model_type == "image":
             resp = http_requests.post(
                 f"{base_url}/images/generations",
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                headers=build_openai_headers(base_url, api_key),
                 json={"model": config.model_name, "prompt": "test", "n": 1, "size": "256x256"},
                 timeout=15,
             )
         else:
             resp = http_requests.post(
                 f"{base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                headers=build_openai_headers(base_url, api_key),
                 json={"model": config.model_name, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 5},
                 timeout=15,
             )

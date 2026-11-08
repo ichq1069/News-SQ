@@ -5,6 +5,7 @@ from typing import Any, Protocol
 
 import requests
 
+from backend.app.core.net import build_openai_headers
 from backend.app.models import ModelConfig
 
 
@@ -153,7 +154,7 @@ class OpenAICompatibleTextClient:
         endpoint = f"{model_config.base_url.rstrip('/')}/chat/completions"
         response = requests.post(
             endpoint,
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            headers=build_openai_headers(model_config.base_url, api_key),
             json={
                 "model": model_config.model_name,
                 "messages": [
@@ -289,7 +290,7 @@ class OpenAICompatibleTextClient:
         endpoint = f"{model_config.base_url.rstrip('/')}/chat/completions"
         response = requests.post(
             endpoint,
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            headers=build_openai_headers(model_config.base_url, api_key),
             json={
                 "model": model_config.model_name,
                 "messages": [
@@ -364,7 +365,7 @@ class OpenAICompatibleImageClient:
         try:
             response = requests.post(
                 endpoint,
-                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                headers=build_openai_headers(model_config.base_url, api_key),
                 json=body,
                 timeout=180,
             )
@@ -428,7 +429,7 @@ class OpenAICompatibleImageClient:
         endpoint = f"{model_config.base_url.rstrip('/')}/chat/completions"
         response = requests.post(
             endpoint,
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            headers=build_openai_headers(model_config.base_url, api_key),
             json={
                 "model": model_config.model_name,
                 "messages": [

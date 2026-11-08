@@ -1,6 +1,17 @@
 from __future__ import annotations
 
 import socket
+import uuid
+
+_OPENSESSION_NS = uuid.UUID("6f9619ff-8b86-d011-b42d-00c04fc964ff")
+
+
+def build_openai_headers(base_url: str, api_key: str) -> dict[str, str]:
+    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    if "opencode.ai" in (base_url or ""):
+        headers["x-opencode-session"] = str(uuid.uuid5(_OPENSESSION_NS, f"opencode:{api_key}"))
+        headers["User-Agent"] = "monkeyCode-xhs/1.0"
+    return headers
 
 
 def prefer_ipv4() -> None:
