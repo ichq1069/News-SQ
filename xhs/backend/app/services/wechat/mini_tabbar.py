@@ -149,12 +149,13 @@ def public_tab_config(
     db: Session,
     app_id: str = "",
     client_version: str = "",
+    session: dict | None = None,
 ) -> dict[str, Any]:
     account = mini_service.resolve_account(db, app_id)
     if account is None:
         tabs = _to_public_tabs(validate_tab_config({"tabs": DEFAULT_TABS}), db, 0)
         return {"tabs": tabs}
-    if mini_page_service._is_review_version(db, account.id, client_version):
+    if mini_page_service.effective_is_review(db, account.id, client_version, session):
         tabs = _to_public_tabs(validate_tab_config({"tabs": DEFAULT_TABS}), db, account.id)
         return {"tabs": tabs}
     config = get_tab_config(db, account.id)

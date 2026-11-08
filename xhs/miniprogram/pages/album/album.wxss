@@ -1910,6 +1910,10 @@
   background: linear-gradient(135deg, #6d5cf6 0%, #3b82f6 52%, #22d3ee 100%);
 }
 
+.pv-btn-del {
+  background: linear-gradient(135deg, #f5576c 0%, #ff444f 100%);
+}
+
 /* ---------- 失效图片 ---------- */
 
 .manage-all {

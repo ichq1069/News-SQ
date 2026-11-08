@@ -27,6 +27,7 @@ App({
         this.claimPendingInvite()
         prefetch.prefetchAlbums()
         this.fetchTabBarConfig()
+        this.fetchReviewPopup()
         this.setBackgroundFetchToken()
         return result
       })
@@ -34,6 +35,25 @@ App({
         this.globalData.loginError = error.message || '登录失败'
         return null
       })
+  },
+
+  fetchReviewPopup() {
+    if (this._reviewPopupShown) return
+    this._reviewPopupShown = true
+    request('/page', {
+      data: { page_key: 'home', app_id: appId, client_version: version }
+    })
+      .then((data) => {
+        const popup = data && data.review_popup
+        if (!popup || !popup.title) return
+        wx.showModal({
+          title: popup.title,
+          content: popup.content || '',
+          showCancel: false,
+          confirmText: '我知道了'
+        })
+      })
+      .catch(() => {})
   },
 
   setupDataPrefetch() {

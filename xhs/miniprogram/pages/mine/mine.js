@@ -905,6 +905,44 @@ Page({
     wx.navigateTo({ url: '/pages/admin/admin' })
   },
 
+  toggleReviewMode() {
+    request('/admin/review-mode')
+      .then((data) => {
+        const active = Boolean(data && data.active)
+        const current = (data && data.review_version) || ''
+        wx.showModal({
+          title: '审核模式',
+          content: active
+            ? '当前审核模式已开启（版本 ' + current + '），关闭后恢复线上模式。'
+            : '当前审核模式已关闭，开启后普通用户将进入审核模式。',
+          confirmText: active ? '关闭' : '开启',
+          cancelText: '取消',
+          success: (res) => {
+            if (!res.confirm) return
+            request('/admin/review-mode', {
+              method: 'PUT',
+              data: { review_version: active ? '' : version }
+            })
+              .then(() => {
+                wx.showToast({
+                  title: active ? '已关闭审核模式' : '已开启审核模式',
+                  icon: 'success'
+                })
+              })
+              .catch((err) => {
+                wx.showToast({
+                  title: (err && err.message) || '操作失败',
+                  icon: 'none'
+                })
+              })
+          }
+        })
+      })
+      .catch((err) => {
+        wx.showToast({ title: (err && err.message) || '查询失败', icon: 'none' })
+      })
+  },
+
   goSearch() {
     wx.navigateTo({ url: '/pages/search/search' })
   },

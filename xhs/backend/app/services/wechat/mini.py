@@ -2428,6 +2428,43 @@ def admin_guard(db: Session, session: dict[str, Any]) -> Optional[WechatMiniUser
     return user
 
 
+def admin_review_mode_info(
+    db: Session, session: dict[str, Any], *, app_id: str = ""
+) -> dict[str, Any]:
+    """查询审核模式状态（仅管理员）。"""
+    admin_guard(db, session)
+    account = resolve_account(db, app_id)
+    if account is None:
+        raise WechatError(-1, "小程序账号不存在")
+    review_version = str(account.review_version or "")
+    return {
+        "review_version": review_version,
+        "active": bool(review_version),
+        "account_name": account.name or "",
+    }
+
+
+def admin_review_mode_set(
+    db: Session, session: dict[str, Any], *, app_id: str = "", review_version: str = ""
+) -> dict[str, Any]:
+    """开启/关闭审核模式（仅管理员）：写入当前客户端版本或清空。"""
+    admin_guard(db, session)
+    account = resolve_account(db, app_id)
+    if account is None:
+        raise WechatError(-1, "小程序账号不存在")
+    value = str(review_version or "").strip()[:32]
+    if value and not re.fullmatch(r"[0-9A-Za-z._-]{1,32}", value):
+        raise WechatError(-1, "版本号格式不正确")
+    account.review_version = value
+    db.commit()
+    db.refresh(account)
+    return {
+        "review_version": value,
+        "active": bool(value),
+        "account_name": account.name or "",
+    }
+
+
 def _local_r2_review_items(db: Session, status: str, limit: int) -> list[dict[str, Any]]:
     """直传 R2 的上传记录不进 STB 审核队列，从本地表读取。"""
     rows = db.scalars(
@@ -2880,31 +2917,6 @@ def admin_album_update(
     return {"album": _stb_album_info(binding)}
 
 
-def _album_image_ids(binding: WechatAlbumBinding, *, pages: int = 3) -> set[str]:
-    from backend.app.api.stb_admin import _call
-
-    found: set[str] = set()
-    for page in range(1, max(1, pages) + 1):
-        try:
-            data = _call(
-                "POST",
-                "/api/admin/images",
-                json={"page": page, "limit": 100, "albumId": binding.album_id},
-            )
-        except Exception:  # noqa: BLE001
-            break
-        images = data.get("images") if isinstance(data, dict) else []
-        if not images:
-            break
-        for image in images:
-            if isinstance(image, dict) and image.get("_id"):
-                found.add(str(image["_id"]))
-        total = int(data.get("total") or 0) if isinstance(data, dict) else 0
-        if page * 100 >= total:
-            break
-    return found
-
-
 def admin_album_note_merge(
     db: Session,
     session: dict[str, Any],
@@ -2919,14 +2931,20 @@ def admin_album_note_merge(
     merged = str(text or "").strip()
     if len(merged) > 2000:
         raise WechatError(-1, "手记不能超过 2000 个字符")
-    allowed = _album_image_ids(binding)
-    ids: list[str] = []
+    candidates: list[str] = []
     for raw in image_ids or []:
         value = str(raw or "").strip()
-        if not _ALBUM_OBJECT_ID.match(value):
-            continue
-        if value in allowed and value not in ids:
-            ids.append(value)
+        if _ALBUM_OBJECT_ID.match(value) and value not in candidates:
+            candidates.append(value)
+    if not candidates:
+        raise WechatError(-1, "该事件暂不支持编辑手记")
+    data = _call(
+        "POST",
+        "/api/admin/images/album-check",
+        json={"albumId": binding.album_id, "ids": candidates},
+    )
+    allowed = {str(value) for value in (data.get("ids") or [])} if isinstance(data, dict) else set()
+    ids = [value for value in candidates if value in allowed]
     if not ids:
         raise WechatError(-1, "该事件暂不支持编辑手记")
     replica = ids[0]
@@ -2952,9 +2970,13 @@ def admin_album_delete_image(
     target = str(image_id or "").strip()
     if not _ALBUM_OBJECT_ID.match(target):
         raise WechatError(-1, "本地直传图片请在审核页处理")
-    if target not in _album_image_ids(binding):
-        raise WechatError(-1, "图片不属于该相册")
-    _call("DELETE", f"/api/admin/images/{target}")
+    # 归属校验下推到 STB 单图查询：分页拉取整相册 ID 集合在大相册（数千张）会截断，
+    # 导致老图/未来内容被误判为「图片不属于该相册」
+    _call(
+        "DELETE",
+        f"/api/admin/images/{target}",
+        params={"albumId": binding.album_id},
+    )
     return {"ok": True, "image_id": target}
 
 

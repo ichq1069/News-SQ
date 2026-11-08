@@ -686,6 +686,7 @@ def published_version(
     app_id: str = "",
     page_key: str = "home",
     client_version: str = "",
+    session: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     try:
         key = _page_key(page_key)
@@ -697,7 +698,7 @@ def published_version(
     # When requesting home page, resolve if a custom page has is_home flag or review version
     requested_key = key
     if key == "home":
-        resolved_key = _resolve_home_page_key(db, account.id, client_version)
+        resolved_key = _resolve_home_page_key(db, account.id, client_version, session)
         if resolved_key != "home":
             key = resolved_key
     page = _get(db, account.id, key)
@@ -713,10 +714,60 @@ def _is_review_version(db: Session, account_id: int, client_version: str = "") -
     return bool(account and account.review_version and account.review_version == client_version)
 
 
-def _resolve_home_page_key(db: Session, account_id: int, client_version: str = "") -> str:
+def session_is_admin(db: Session, session: Optional[dict[str, Any]]) -> bool:
+    """小程序端管理员（审核员）判定；无 session 按普通用户处理。"""
+    if not session:
+        return False
+    if session.get("app_admin"):
+        return True
+    try:
+        uid = int(session.get("uid") or 0)
+    except (TypeError, ValueError):
+        return False
+    if uid <= 0:
+        return False
+    user = db.get(WechatMiniUser, uid)
+    return bool(user and user.is_reviewer)
+
+
+def effective_is_review(
+    db: Session,
+    account_id: int,
+    client_version: str = "",
+    session: Optional[dict[str, Any]] = None,
+) -> bool:
+    """审核模式判定：版本匹配且当前登录者不是小程序管理员。"""
+    if not _is_review_version(db, account_id, client_version):
+        return False
+    return not session_is_admin(db, session)
+
+
+def review_popup_payload(db: Session, account_id: int) -> dict[str, str]:
+    """审核模式弹窗：向微信审核员展示小程序名称与简介。"""
+    import os
+
+    account = db.get(WechatAccount, account_id)
+    title = (os.getenv("MINI_REVIEW_POPUP_TITLE") or "").strip()
+    content = (os.getenv("MINI_REVIEW_POPUP_CONTENT") or "").strip()
+    if not title:
+        title = (account.name if account else "").strip() or "小程序介绍"
+    if not content:
+        content = (
+            "本小程序提供相册浏览与图片收藏、每日签到与任务积分、"
+            "勋章成就与个人主页装扮等内容，欢迎体验。"
+        )
+    return {"title": title, "content": content}
+
+
+def _resolve_home_page_key(
+    db: Session,
+    account_id: int,
+    client_version: str = "",
+    session: Optional[dict[str, Any]] = None,
+) -> str:
     """Resolve which page should be shown as home, based on review version and is_home flag."""
     # Review version: show review page
-    if _is_review_version(db, account_id, client_version):
+    if effective_is_review(db, account_id, client_version, session):
         return "review"
     rows = db.scalars(
         select(WechatMiniPage)
@@ -915,9 +966,10 @@ def public_config(
         }
     # When requesting home page, resolve if a custom page has is_home flag or review version
     requested_key = key
-    is_review = _is_review_version(db, account.id, client_version)
+    is_review = effective_is_review(db, account.id, client_version, session)
+    review_popup = review_popup_payload(db, account.id) if is_review else None
     if key == "home":
-        resolved_key = _resolve_home_page_key(db, account.id, client_version)
+        resolved_key = _resolve_home_page_key(db, account.id, client_version, session)
         if resolved_key != "home":
             key = resolved_key
     # 审核模式：仅允许 review / mine 页面，其余返回占位配置
@@ -929,6 +981,7 @@ def public_config(
             "version": 0,
             "config": config,
             "is_review": True,
+            "review_popup": review_popup,
             "config_hash": _config_hash(config),
             "viewer": viewer,
         }
@@ -946,6 +999,7 @@ def public_config(
             "version": 0,
             "config": config,
             "is_review": is_review,
+            "review_popup": review_popup,
             "config_hash": _config_hash(config),
             "viewer": viewer,
         }
@@ -961,6 +1015,7 @@ def public_config(
             "version": 0,
             "config": config,
             "is_review": is_review,
+            "review_popup": review_popup,
             "config_hash": _config_hash(config),
             "viewer": viewer,
         }
@@ -974,6 +1029,7 @@ def public_config(
         "access_mode": page.access_mode or "public",
         "config": config,
         "is_review": is_review,
+        "review_popup": review_popup,
         "config_hash": _config_hash(config),
         "viewer": viewer,
     }

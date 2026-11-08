@@ -178,6 +178,10 @@
           <view class="quick-icon-wrap"><text class="cuIcon-settings quick-glyph"></text></view>
           <view class="quick-title">管理后台</view>
         </view>
+        <view wx:if="{{isReviewer}}" class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="toggleReviewMode">
+          <view class="quick-icon-wrap"><text class="cuIcon-goods quick-glyph"></text></view>
+          <view class="quick-title">审核模式</view>
+        </view>
         <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goMockup">
           <view class="quick-icon-wrap"><text class="cuIcon-magic quick-glyph"></text></view>
           <view class="quick-title">样机工坊</view>

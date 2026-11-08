@@ -131,6 +131,11 @@ class AdminIntermediatePayload(BaseModel):
     day: str = Field(default="", max_length=10)
 
 
+class AdminReviewModePayload(BaseModel):
+    app_id: str = ""
+    review_version: str = Field(default="", max_length=32)
+
+
 class ProfilePayload(BaseModel):
     nickname: Optional[str] = Field(default=None, max_length=32)
     custom_fields: Optional[dict[str, Any]] = None
@@ -272,9 +277,17 @@ def page_version(
     page_key: str = "home",
     app_id: str = "",
     client_version: str = "",
+    token: str = Depends(_mini_token),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    return mini_page_service.published_version(db, app_id=app_id, page_key=page_key, client_version=client_version)
+    session = mini_service.read_session(token) if token else None
+    return mini_page_service.published_version(
+        db,
+        app_id=app_id,
+        page_key=page_key,
+        client_version=client_version,
+        session=session,
+    )
 
 
 @router.get("/ui")
@@ -289,9 +302,13 @@ def ui_config(
 def tabbar_config(
     app_id: str = "",
     client_version: str = "",
+    token: str = Depends(_mini_token),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    return mini_tabbar_service.public_tab_config(db, app_id=app_id, client_version=client_version)
+    session = mini_service.read_session(token) if token else None
+    return mini_tabbar_service.public_tab_config(
+        db, app_id=app_id, client_version=client_version, session=session
+    )
 
 
 @router.get("/page")
@@ -328,7 +345,7 @@ def page_access(
     account = mini_service.resolve_account(db, app_id)
     if account is None:
         return {"page_key": key, "allowed": True, "mode": "public", "reason": ""}
-    is_review = mini_page_service._is_review_version(db, account.id, client_version)
+    is_review = mini_page_service.effective_is_review(db, account.id, client_version, session)
     # 审核版本：仅放行 review 和 mine 页面，其余拒绝
     if is_review:
         if key == "home":
@@ -338,7 +355,7 @@ def page_access(
         return {"page_key": key, "allowed": False, "mode": "review_locked", "reason": "审核模式下仅开放部分页面", "is_review": True}
     # 审核版本对首页直接放行，避免被线上首页的授权模式拦截
     if key == "home":
-        resolved = mini_page_service._resolve_home_page_key(db, account.id, client_version)
+        resolved = mini_page_service._resolve_home_page_key(db, account.id, client_version, session)
         if resolved != "home":
             return {"page_key": key, "allowed": True, "mode": "public", "reason": "", "is_review": True}
     return {"page_key": key, **mini_page_service.access_state(db, account.id, key, session)}
@@ -1111,6 +1128,33 @@ def admin_overview(
     session = _session(token, db)
     try:
         return mini_service.admin_overview(db, session)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/admin/review-mode")
+def admin_review_mode(
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_review_mode_info(db, session)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.put("/admin/review-mode")
+def admin_review_mode_set(
+    payload: AdminReviewModePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_review_mode_set(
+            db, session, app_id=payload.app_id, review_version=payload.review_version
+        )
     except WechatError as exc:
         raise _fail(exc)
 

@@ -602,6 +602,7 @@
         <text class="pv-info-btn-text">详情</text>
       </view>
       <view class="pv-hint">{{previewMockup ? '样机展示效果，可前往样机工坊导出' : '上下滑动切换图片'}}</view>
+      <view wx:if="{{canManage && previewCellId}}" class="pv-btn pv-btn-del" catchtap="previewDelete">删除</view>
       <view class="pv-btn" bindtap="previewToMockup">去样机工坊</view>
     </view>
     <view wx:if="{{!previewInfoOpen}}" class="pv-fab" catchtap="togglePreviewMockup">

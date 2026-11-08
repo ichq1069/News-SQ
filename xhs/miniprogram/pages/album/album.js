@@ -1278,6 +1278,66 @@ Page({
     this.syncListPosition(cellId)
   },
 
+  // 大图预览中删除当前图片（仅管理员）
+  previewDelete() {
+    if (!this.data.canManage) return
+    const imageId = String(this.data.previewCellId || '')
+    if (!/^[0-9a-fA-F]{24}$/.test(imageId)) {
+      wx.showToast({ title: '该图片无法删除', icon: 'none' })
+      return
+    }
+    wx.showModal({
+      title: '删除图片',
+      content: '删除后不可恢复，确认删除这张图片？',
+      confirmText: '删除',
+      confirmColor: '#ff444f',
+      success: (res) => {
+        if (!res.confirm) return
+        wx.showLoading({ title: '删除中', mask: true })
+        request(`/admin/bindings/${this.data.bindingId}/images/${imageId}`, { method: 'DELETE' })
+          .then(() => {
+            wx.hideLoading()
+            wx.showToast({ title: '已删除', icon: 'success' })
+            const list = (this.data.previewList || []).slice()
+            let index = Number(this.data.previewIndex) || 0
+            list.splice(index, 1)
+            this.load(this.data.tab, true)
+            if (!list.length) {
+              this.setData({
+                previewOpen: false,
+                previewMockup: false,
+                previewInfoOpen: false,
+                previewList: [],
+                previewIndex: 0,
+                previewCellId: ''
+              })
+              return
+            }
+            if (index >= list.length) index = list.length - 1
+            const current = list[index]
+            const clock = lockClock()
+            this.setData({
+              previewList: list,
+              previewIndex: index,
+              previewCellId: current.id || '',
+              previewUrl: current.url,
+              previewLoaded: false,
+              previewMockup: false,
+              previewInfoOpen: false,
+              previewInfo: this.buildPreviewInfo(current),
+              previewClockTime: clock.time,
+              previewClockDate: clock.date
+            })
+            this.fillPreviewDims(current)
+          })
+          .catch((error) => {
+            wx.hideLoading()
+            wx.showToast({ title: error.message || '删除失败', icon: 'none' })
+          })
+      }
+    })
+  },
+
   syncListPosition(cellId) {
     if (!cellId) return
     const query = wx.createSelectorQuery()
