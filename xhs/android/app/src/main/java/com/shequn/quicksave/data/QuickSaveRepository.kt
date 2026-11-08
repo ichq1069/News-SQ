@@ -310,6 +310,33 @@ class QuickSaveRepository(
     suspend fun adminDuplicateDecision(requestId: String, action: String): StatusResponse =
         api.adminDuplicateDecision(requestId, mapOf("action" to action))
 
+    suspend fun adminIntermediate(status: String = "", page: Int = 1): AdminIntermediatePage =
+        api.adminIntermediate(status = status, page = page)
+
+    suspend fun adminIntermediateSettings(): AdminIntermediateSettings =
+        api.adminIntermediateSettings()
+
+    suspend fun saveAdminIntermediateSettings(
+        publishHour: Int,
+        publishMinute: Int,
+        batchSize: Int,
+    ): AdminIntermediateSettings = api.updateAdminIntermediateSettings(
+        AdminIntermediateSettingsRequest(
+            publishHour = publishHour,
+            publishMinute = publishMinute,
+            batchSize = batchSize,
+        ),
+    )
+
+    suspend fun deleteAdminIntermediate(itemId: Int): AdminIntermediateDeleteResult =
+        api.deleteAdminIntermediate(itemId)
+
+    suspend fun supplementAdminIntermediate(): AdminIntermediateSupplementResult =
+        api.supplementAdminIntermediate()
+
+    suspend fun retryAdminIntermediate(ids: List<Int>): AdminIntermediateRetryResult =
+        api.retryAdminIntermediate(mapOf("ids" to ids))
+
     suspend fun albumBindings(keyword: String = ""): List<AlbumBindingItem> =
         api.albumBindings(keyword).items
 

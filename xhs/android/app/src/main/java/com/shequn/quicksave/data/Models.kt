@@ -805,6 +805,64 @@ data class AdminDuplicatePage(
     val total: Int = 0,
 )
 
+data class AdminIntermediateItem(
+    val id: Int = 0,
+    @SerializedName("note_id") val noteId: String = "",
+    @SerializedName("asset_id") val assetId: Int? = null,
+    @SerializedName("media_type") val mediaType: String = "image",
+    val url: String = "",
+    val thumb: String = "",
+    @SerializedName("cover_url") val coverUrl: String = "",
+    @SerializedName("note_url") val noteUrl: String = "",
+    val title: String = "",
+    val content: String = "",
+    @SerializedName("author_name") val authorName: String = "",
+    @SerializedName("album_id") val albumId: String = "",
+    @SerializedName("album_name") val albumName: String = "",
+    val status: String = "pending",
+    @SerializedName("scheduled_day") val scheduledDay: String? = null,
+    val attempts: Int = 0,
+    @SerializedName("last_error") val lastError: String = "",
+    @SerializedName("published_at") val publishedAt: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("updated_at") val updatedAt: String? = null,
+)
+
+data class AdminIntermediatePage(
+    val items: List<AdminIntermediateItem> = emptyList(),
+    val total: Int = 0,
+)
+
+data class AdminIntermediateSettings(
+    @SerializedName("publish_hour") val publishHour: Int = 3,
+    @SerializedName("publish_minute") val publishMinute: Int = 0,
+    @SerializedName("batch_size") val batchSize: Int = 30,
+    @SerializedName("updated_at") val updatedAt: String? = null,
+)
+
+data class AdminIntermediateSettingsRequest(
+    @SerializedName("publish_hour") val publishHour: Int,
+    @SerializedName("publish_minute") val publishMinute: Int,
+    @SerializedName("batch_size") val batchSize: Int,
+)
+
+data class AdminIntermediateSupplementResult(
+    val ok: Boolean = false,
+    val error: String = "",
+    val published: Int = 0,
+    val failed: Int = 0,
+    val selected: Int = 0,
+    val errors: List<String> = emptyList(),
+)
+
+data class AdminIntermediateDeleteResult(
+    val deleted: Int = 0,
+)
+
+data class AdminIntermediateRetryResult(
+    val retried: Int = 0,
+)
+
 data class AlbumBindingItem(
     val id: Long = 0,
     @SerializedName("album_id") val albumId: String = "",

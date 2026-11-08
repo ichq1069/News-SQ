@@ -3,6 +3,8 @@ package com.shequn.quicksave.ui.admin
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.shequn.quicksave.data.AdminDuplicateItem
+import com.shequn.quicksave.data.AdminIntermediateItem
+import com.shequn.quicksave.data.AdminIntermediateSettings
 import com.shequn.quicksave.data.AdminInviteCodeItem
 import com.shequn.quicksave.data.AdminLogItem
 import com.shequn.quicksave.data.AdminReviewAlbumOption
@@ -85,6 +87,17 @@ data class AdminUiState(
     val duplicateLoading: Boolean = false,
     val duplicateError: String? = null,
     val duplicateBusy: String = "",
+    val intermediate: List<AdminIntermediateItem> = emptyList(),
+    val intermediateTotal: Int = 0,
+    val intermediatePage: Int = 1,
+    val intermediateStatus: String = "",
+    val intermediateLoading: Boolean = false,
+    val intermediateError: String? = null,
+    val intermediateBusy: Boolean = false,
+    val intermediateSettings: AdminIntermediateSettings? = null,
+    val intermediateSettingsSaving: Boolean = false,
+    val intermediateSupplementing: Boolean = false,
+    val intermediateMessage: String? = null,
 )
 
 class AdminViewModel(
@@ -509,6 +522,155 @@ class AdminViewModel(
                 }
                 .onFailure { error ->
                     _state.update { it.copy(bindingSaving = false, bindingError = error.userMessage()) }
+                }
+        }
+    }
+
+    fun loadIntermediate(reset: Boolean = true) {
+        val current = _state.value
+        if (current.intermediateLoading) return
+        if (!reset && current.intermediate.size >= current.intermediateTotal) return
+        val page = if (reset) 1 else current.intermediatePage + 1
+        _state.update {
+            it.copy(intermediateLoading = true, intermediateError = null)
+        }
+        viewModelScope.launch {
+            runCatching {
+                repository.adminIntermediate(status = current.intermediateStatus, page = page)
+            }
+                .onSuccess { data ->
+                    _state.update { state ->
+                        state.copy(
+                            intermediate = if (reset) {
+                                data.items
+                            } else {
+                                state.intermediate + data.items
+                            },
+                            intermediateTotal = data.total,
+                            intermediatePage = page,
+                            intermediateLoading = false,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(intermediateLoading = false, intermediateError = error.userMessage())
+                    }
+                }
+        }
+    }
+
+    fun setIntermediateStatus(status: String) {
+        if (status == _state.value.intermediateStatus) return
+        _state.update { it.copy(intermediateStatus = status) }
+        loadIntermediate(reset = true)
+    }
+
+    fun loadIntermediateSettings() {
+        viewModelScope.launch {
+            runCatching { repository.adminIntermediateSettings() }
+                .onSuccess { settings ->
+                    _state.update { it.copy(intermediateSettings = settings) }
+                }
+                .onFailure { error ->
+                    _state.update { it.copy(intermediateError = error.userMessage()) }
+                }
+        }
+    }
+
+    fun saveIntermediateSettings(publishHour: Int, publishMinute: Int, batchSize: Int) {
+        if (_state.value.intermediateSettingsSaving) return
+        _state.update {
+            it.copy(intermediateSettingsSaving = true, intermediateError = null, intermediateMessage = null)
+        }
+        viewModelScope.launch {
+            runCatching {
+                repository.saveAdminIntermediateSettings(publishHour, publishMinute, batchSize)
+            }
+                .onSuccess { settings ->
+                    _state.update {
+                        it.copy(
+                            intermediateSettings = settings,
+                            intermediateSettingsSaving = false,
+                            intermediateMessage = "中间库抽取设置已保存",
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(intermediateSettingsSaving = false, intermediateError = error.userMessage())
+                    }
+                }
+        }
+    }
+
+    fun supplementIntermediate() {
+        if (_state.value.intermediateSupplementing) return
+        _state.update {
+            it.copy(intermediateSupplementing = true, intermediateError = null, intermediateMessage = null)
+        }
+        viewModelScope.launch {
+            runCatching { repository.supplementAdminIntermediate() }
+                .onSuccess { result ->
+                    val message = when {
+                        result.errors.isNotEmpty() ->
+                            "已补入 ${result.published} 张，失败 ${result.failed} 张：${result.errors[0]}"
+                        !result.ok && result.error.isNotBlank() -> result.error
+                        else -> "已补入 ${result.published} 张，失败 ${result.failed} 张"
+                    }
+                    _state.update {
+                        it.copy(intermediateSupplementing = false, intermediateMessage = message)
+                    }
+                    loadIntermediate(reset = true)
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(intermediateSupplementing = false, intermediateError = error.userMessage())
+                    }
+                }
+        }
+    }
+
+    fun deleteIntermediate(item: AdminIntermediateItem) {
+        if (_state.value.intermediateBusy) return
+        _state.update {
+            it.copy(intermediateBusy = true, intermediateError = null, intermediateMessage = null)
+        }
+        viewModelScope.launch {
+            runCatching { repository.deleteAdminIntermediate(item.id) }
+                .onSuccess {
+                    _state.update { state ->
+                        state.copy(
+                            intermediateBusy = false,
+                            intermediateMessage = "已删除",
+                            intermediate = state.intermediate.filterNot { row -> row.id == item.id },
+                            intermediateTotal = (state.intermediateTotal - 1).coerceAtLeast(0),
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(intermediateBusy = false, intermediateError = error.userMessage())
+                    }
+                }
+        }
+    }
+
+    fun retryIntermediate(item: AdminIntermediateItem) {
+        if (_state.value.intermediateBusy) return
+        _state.update {
+            it.copy(intermediateBusy = true, intermediateError = null, intermediateMessage = null)
+        }
+        viewModelScope.launch {
+            runCatching { repository.retryAdminIntermediate(listOf(item.id)) }
+                .onSuccess {
+                    _state.update { it.copy(intermediateBusy = false, intermediateMessage = "已重新加入待补入") }
+                    loadIntermediate(reset = true)
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(intermediateBusy = false, intermediateError = error.userMessage())
+                    }
                 }
         }
     }

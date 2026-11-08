@@ -283,6 +283,34 @@ interface ApiService {
         @Body body: Map<String, String>,
     ): StatusResponse
 
+    @GET("api/stb-admin/intermediate")
+    suspend fun adminIntermediate(
+        @Query("status") status: String = "",
+        @Query("page") page: Int = 1,
+        @Query("limit") limit: Int = 20,
+    ): AdminIntermediatePage
+
+    @GET("api/stb-admin/intermediate/settings")
+    suspend fun adminIntermediateSettings(): AdminIntermediateSettings
+
+    @PUT("api/stb-admin/intermediate/settings")
+    suspend fun updateAdminIntermediateSettings(
+        @Body body: AdminIntermediateSettingsRequest,
+    ): AdminIntermediateSettings
+
+    @DELETE("api/stb-admin/intermediate/{itemId}")
+    suspend fun deleteAdminIntermediate(@Path("itemId") itemId: Int): AdminIntermediateDeleteResult
+
+    @POST("api/stb-admin/intermediate/supplement")
+    suspend fun supplementAdminIntermediate(
+        @Body body: Map<String, Int> = emptyMap(),
+    ): AdminIntermediateSupplementResult
+
+    @POST("api/stb-admin/intermediate/retry")
+    suspend fun retryAdminIntermediate(
+        @Body body: Map<String, List<Int>>,
+    ): AdminIntermediateRetryResult
+
     @GET("api/stb-admin/album-bindings")
     suspend fun albumBindings(@Query("keyword") keyword: String = ""): AlbumBindingList
 

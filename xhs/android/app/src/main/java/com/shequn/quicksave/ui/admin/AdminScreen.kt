@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -40,12 +42,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shequn.quicksave.AppContainer
 import com.shequn.quicksave.data.AdminDuplicateItem
+import com.shequn.quicksave.data.AdminIntermediateItem
 import com.shequn.quicksave.data.AdminInviteCodeItem
 import com.shequn.quicksave.data.AdminLogItem
 import com.shequn.quicksave.data.AdminReviewItem
@@ -55,7 +59,9 @@ import com.shequn.quicksave.data.AlbumBindingDetail
 import com.shequn.quicksave.data.AlbumBindingItem
 import com.shequn.quicksave.data.AlbumBindingUpdateRequest
 import com.shequn.quicksave.data.AlbumSettingsUpdateRequest
+import com.shequn.quicksave.data.ThumbKind
 import com.shequn.quicksave.ui.components.AppBackground
+import com.shequn.quicksave.ui.components.NetworkImage
 import com.shequn.quicksave.ui.containerFactory
 import com.shequn.quicksave.ui.stats.StatsBody
 import com.shequn.quicksave.ui.stats.StatsViewModel
@@ -70,7 +76,7 @@ import com.shequn.quicksave.ui.theme.TextPrimary
 import com.shequn.quicksave.ui.theme.TextSecondary
 import com.shequn.quicksave.ui.theme.Warning
 
-private val TAB_LABELS = listOf("数据", "概览", "审核", "用户", "邀请码", "日志", "相册")
+private val TAB_LABELS = listOf("数据", "概览", "审核", "用户", "邀请码", "日志", "相册", "中间库")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -98,6 +104,10 @@ fun ManagementRoute(container: AppContainer) {
             4 -> adminViewModel.loadCodes()
             5 -> adminViewModel.loadLogs()
             6 -> adminViewModel.loadBindings()
+            7 -> {
+                adminViewModel.loadIntermediate()
+                adminViewModel.loadIntermediateSettings()
+            }
         }
     }
 
@@ -132,6 +142,10 @@ fun ManagementRoute(container: AppContainer) {
                                 4 -> adminViewModel.loadCodes()
                                 5 -> adminViewModel.loadLogs()
                                 6 -> adminViewModel.loadBindings()
+                                7 -> {
+                                    adminViewModel.loadIntermediate()
+                                    adminViewModel.loadIntermediateSettings()
+                                }
                             }
                         },
                     ) {
@@ -164,6 +178,7 @@ fun ManagementRoute(container: AppContainer) {
                 3 -> UsersPane(state, adminViewModel)
                 4 -> CodesPane(state, adminViewModel)
                 5 -> LogsPane(state, adminViewModel)
+                7 -> IntermediatePane(state, adminViewModel)
                 else -> BindingPane(state, adminViewModel)
             }
         }
@@ -1209,6 +1224,332 @@ private fun AlbumImageRow(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onNote, enabled = !busy) { Text("编辑手记") }
+            OutlinedButton(onClick = onDelete, enabled = !busy) {
+                Text("删除", color = Danger)
+            }
+            if (busy) {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .size(16.dp),
+                    color = PrimaryBlue,
+                    strokeWidth = 2.dp,
+                )
+            }
+        }
+    }
+}
+
+private val INTERMEDIATE_STATUS_OPTIONS = listOf(
+    "" to "全部",
+    "pending" to "待补入",
+    "published" to "已补入",
+    "failed" to "失败",
+)
+
+private fun intermediateStatusLabel(status: String): String = when (status) {
+    "pending" -> "待补入"
+    "published" -> "已补入"
+    "failed" -> "失败"
+    else -> status.ifBlank { "-" }
+}
+
+private fun intermediateStatusColor(status: String): Color = when (status) {
+    "pending" -> Warning
+    "published" -> AccentMint
+    "failed" -> Danger
+    else -> TextMuted
+}
+
+@Composable
+private fun IntermediatePane(state: AdminUiState, viewModel: AdminViewModel) {
+    var pendingDelete by remember { mutableStateOf<AdminIntermediateItem?>(null) }
+    val settings = state.intermediateSettings
+    var publishHour by remember(settings) { mutableStateOf(settings?.publishHour ?: 3) }
+    var publishMinute by remember(settings) { mutableStateOf(settings?.publishMinute ?: 0) }
+    var batchSize by remember(settings) { mutableStateOf(settings?.batchSize ?: 30) }
+
+    if (pendingDelete != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除中间库记录", style = MaterialTheme.typography.titleMedium, color = TextPrimary) },
+            text = {
+                Text(
+                    "删除后不会再自动补入公共分享。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val target = pendingDelete
+                        pendingDelete = null
+                        if (target != null) viewModel.deleteIntermediate(target)
+                    },
+                ) { Text("删除", color = Danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("取消", color = TextMuted) }
+            },
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp, top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            SectionCard(
+                "中间库",
+                "推送到「公共分享」的图片会先进入中间库，按设置的时间与数量随机补入相册；同一笔记的图片会优先一起补入。",
+            ) {
+                HintRow(state.intermediateMessage.orEmpty())
+                HintRow(state.intermediateError.orEmpty(), error = true)
+            }
+        }
+
+        item {
+            SectionCard("抽取设置", "每天到点自动执行一次") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "补入时间",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StepperControl(
+                        publishHour, 0, 23, "时", !state.intermediateSettingsSaving,
+                    ) { publishHour = it }
+                    StepperControl(
+                        publishMinute, 0, 59, "分", !state.intermediateSettingsSaving,
+                    ) { publishMinute = it }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "每次随机抽取",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    StepperControl(
+                        batchSize, 1, 200, "张", !state.intermediateSettingsSaving,
+                    ) { batchSize = it }
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(
+                        onClick = { viewModel.saveIntermediateSettings(publishHour, publishMinute, batchSize) },
+                        enabled = !state.intermediateSettingsSaving,
+                    ) {
+                        Text(if (state.intermediateSettingsSaving) "保存中…" else "保存设置")
+                    }
+                    Text(
+                        "同一笔记的图片会优先成组补入",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                    )
+                }
+            }
+        }
+
+        item {
+            SectionCard("中间库内容", "当前筛选下共 ${state.intermediateTotal} 条") {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    INTERMEDIATE_STATUS_OPTIONS.forEach { (value, label) ->
+                        ChoiceChip(label, state.intermediateStatus == value) {
+                            viewModel.setIntermediateStatus(value)
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Spacer(modifier = Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = { viewModel.loadIntermediate(reset = true) },
+                        enabled = !state.intermediateLoading,
+                    ) { Text("刷新") }
+                    Button(
+                        onClick = viewModel::supplementIntermediate,
+                        enabled = !state.intermediateSupplementing,
+                    ) {
+                        Text(
+                            if (state.intermediateSupplementing) {
+                                "补入中…"
+                            } else {
+                                "立即补充 ${settings?.batchSize ?: 30} 张"
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        items(state.intermediate, key = { it.id }) { item ->
+            IntermediateRow(
+                item = item,
+                busy = state.intermediateBusy,
+                onRetry = { viewModel.retryIntermediate(item) },
+                onDelete = { pendingDelete = item },
+            )
+        }
+
+        item {
+            LoadingHint(
+                loading = state.intermediateLoading,
+                empty = state.intermediate.isEmpty(),
+                emptyText = "中间库暂无记录",
+            )
+            MoreButton(
+                loading = state.intermediateLoading,
+                count = state.intermediate.size,
+                total = state.intermediateTotal,
+            ) { viewModel.loadIntermediate(reset = false) }
+        }
+    }
+}
+
+@Composable
+private fun StepperControl(
+    value: Int,
+    min: Int,
+    max: Int,
+    unit: String,
+    enabled: Boolean,
+    onChange: (Int) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedButton(
+            onClick = { onChange((value - 1).coerceAtLeast(min)) },
+            enabled = enabled && value > min,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        ) { Text("−") }
+        Text(
+            text = "$value $unit",
+            style = MaterialTheme.typography.titleSmall,
+            color = TextPrimary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(56.dp),
+        )
+        OutlinedButton(
+            onClick = { onChange((value + 1).coerceAtMost(max)) },
+            enabled = enabled && value < max,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        ) { Text("+") }
+    }
+}
+
+@Composable
+private fun IntermediateRow(
+    item: AdminIntermediateItem,
+    busy: Boolean,
+    onRetry: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(PanelRaised)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            NetworkImage(
+                url = item.thumb.ifBlank { item.url },
+                contentDescription = item.title,
+                kind = ThumbKind.Small,
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(10.dp)),
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = item.title.ifBlank { item.noteId.ifBlank { "-" } },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${item.authorName.ifBlank { "未知作者" }} · ${item.noteId.ifBlank { "-" }}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = item.albumName.ifBlank { "未指定相册" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (item.mediaType == "video") "视频" else "图片",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                    )
+                    Text(
+                        text = intermediateStatusLabel(item.status),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = intermediateStatusColor(item.status),
+                    )
+                    Text(
+                        text = item.scheduledDay?.takeIf { it.isNotBlank() } ?: "按入队顺序",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                    )
+                }
+            }
+        }
+        if (item.status == "failed" && item.lastError.isNotBlank()) {
+            Text(
+                text = item.lastError,
+                style = MaterialTheme.typography.labelSmall,
+                color = Danger,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "入队 ${item.createdAt.orEmpty().replace("T", " ").take(16).ifBlank { "-" }}",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "补入 ${item.publishedAt?.replace("T", " ")?.take(16) ?: "-"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (item.status == "failed") {
+                OutlinedButton(onClick = onRetry, enabled = !busy) { Text("重试") }
+            }
             OutlinedButton(onClick = onDelete, enabled = !busy) {
                 Text("删除", color = Danger)
             }
