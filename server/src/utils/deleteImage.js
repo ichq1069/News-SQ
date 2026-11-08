@@ -100,32 +100,50 @@ const deleteOriginalCopy = async (imageInfo, storage) => {
 }
 
 export const deleteImage = async (imageInfo, id) => {
+  const { _id, type, url, filename, filePath, thumb } = imageInfo
+  const warn = (label, error) => {
+    console.warn(`图片清理-${label}失败（${filename || _id}）:`, error && error.message ? error.message : error)
+  }
+  // 存储侧清理全部尽力而为：单步失败不阻断数据库记录删除，
+  // 否则缩略图缺失 / thumb 为 URL / R2 键已删等场景会让删除接口 500 且记录残留
+  let storage = null
   try {
-    const { _id, type, url, filename, filePath, thumb } = imageInfo
-    // 按图片记录上的存储源删除，源已删除时回退全局配置
-    const storage = await resolveStorageForImage(imageInfo)
-    // 根据存储类型删除文件
-    if (type === 'local') {
-      await Image.findByIdAndDelete(id)
+    storage = await resolveStorageForImage(imageInfo)
+  } catch (error) {
+    warn('存储配置', error)
+  }
+  if (storage) {
+    try {
+      if (type === 'local') {
+        await fs.unlink(path.join(process.cwd(), url))
+      } else {
+        await deleteStorageFile(type, { url, filename, filePath }, storage)
+      }
+    } catch (error) {
+      warn('主文件', error)
     }
-    await deleteStorageFile(type, { url, filename, filePath }, storage)
-    if (type === 'notion') {
-      // Notion 文件存储已下线：仅清理元数据同步记录
+  }
+  if (type === 'notion') {
+    try {
       await NotionSync.deleteOne({ image: _id })
+    } catch (error) {
+      warn('Notion同步', error)
     }
-    if (thumb) {
-      // 删除本地缩略图
-      const thumbFilePath = path.join(process.cwd(), thumb)
-      await fs.unlink(thumbFilePath)
+  }
+  // 缩略图：仅本地路径才清理；URL 形态的 thumb 直接跳过
+  if (thumb && !/^https?:\/\//i.test(String(thumb))) {
+    try {
+      await fs.unlink(path.join(process.cwd(), thumb))
+    } catch (error) {
+      warn('缩略图', error)
     }
-    // 清理原图副本与多副本镜像（R2 / Telegram）
+  }
+  if (storage) {
     await deleteOriginalCopy(imageInfo, storage)
     await deleteMirrors(imageInfo, storage)
-    // 删除数据库记录
-    await Image.deleteOne({ _id })
-    // 删除相关的上传日志
-    await UploadLog.deleteMany({ image: _id })
-  } catch (error) {
-    throw new Error(error)
   }
+  // 删除数据库记录
+  await Image.deleteOne({ _id })
+  // 删除相关的上传日志
+  await UploadLog.deleteMany({ image: _id })
 }

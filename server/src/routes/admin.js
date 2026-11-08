@@ -916,17 +916,37 @@ router.post('/images/publish', auth, checkRole(['admin']), async (req, res) => {
   }
 })
 
-// 删除任意图片
+// 删除任意图片（albumId 可选：传入时校验图片属于该相册，供小程序端越权/越界防护）
 router.delete('/images/:id', auth, checkRole(['admin']), async (req, res) => {
   try {
     const { id } = req.params
+    const { albumId } = req.query
     // 查询当前图片信息
     const imageInfo = await Image.findById(id)
     if (!imageInfo) {
       return res.status(404).json({ error: '图片不存在' })
     }
+    if (albumId && String(imageInfo.album || '') !== String(albumId)) {
+      return res.status(400).json({ error: '图片不属于该相册' })
+    }
     await deleteImage(imageInfo, id)
     res.json({ message: '删除成功' })
+  } catch ({ message }) {
+    res.status(500).json({ error: message })
+  }
+})
+
+// 批量校验图片归属相册（小程序端删除/编辑前的所有权检查，替代分页拉取）
+router.post('/images/album-check', auth, checkRole(['admin']), async (req, res) => {
+  try {
+    const { albumId, ids } = req.body || {}
+    if (!mongoose.isValidObjectId(albumId) || !Array.isArray(ids)) {
+      return res.status(400).json({ error: '参数错误' })
+    }
+    const validIds = ids.filter((id) => mongoose.isValidObjectId(id)).slice(0, 500)
+    if (!validIds.length) return res.json({ ids: [] })
+    const found = await Image.find({ _id: { $in: validIds }, album: albumId }).select('_id')
+    res.json({ ids: found.map((doc) => String(doc._id)) })
   } catch ({ message }) {
     res.status(500).json({ error: message })
   }
