@@ -2,33 +2,66 @@ const { apiBase, appId } = require('../config')
 
 const TOKEN_KEY = 'mini_token'
 
+let authLoginPromise = null
+
+// 单飞登录：并发 401 / 无凭证请求共享同一次重新登录
+function ensureAuthLogin() {
+  if (!authLoginPromise) {
+    authLoginPromise = login().then(
+      (result) => {
+        authLoginPromise = null
+        return result
+      },
+      (error) => {
+        authLoginPromise = null
+        throw error
+      }
+    )
+  }
+  return authLoginPromise
+}
+
 function request(path, options = {}) {
   const { method = 'GET', data = {}, auth = true, timeout = 15000 } = options
-  return new Promise((resolve, reject) => {
-    const header = { 'content-type': 'application/json' }
-    const token = wx.getStorageSync(TOKEN_KEY)
-    if (auth && token) header['X-Mini-Token'] = token
-    wx.request({
-      url: `${apiBase}/api/wechat/mini${path}`,
-      method,
-      data,
-      header,
-      timeout,
-      success(res) {
-        if (res.statusCode >= 200 && res.statusCode < 300) return resolve(res.data)
-        if (res.statusCode === 401) wx.removeStorageSync(TOKEN_KEY)
-        const detail = res.data && res.data.detail
-        const message = (detail && (detail.message || detail)) || '请求失败'
-        const error = new Error(typeof message === 'string' ? message : '请求失败')
-        error.statusCode = res.statusCode
-        reject(error)
-      },
-      fail(error) {
-        const message = (error && (error.errMsg || error.message)) || '网络请求失败'
-        reject(new Error(message))
-      }
+  const send = (retried) =>
+    new Promise((resolve, reject) => {
+      const header = { 'content-type': 'application/json' }
+      const token = wx.getStorageSync(TOKEN_KEY)
+      if (auth && token) header['X-Mini-Token'] = token
+      wx.request({
+        url: `${apiBase}/api/wechat/mini${path}`,
+        method,
+        data,
+        header,
+        timeout,
+        success(res) {
+          if (res.statusCode >= 200 && res.statusCode < 300) return resolve(res.data)
+          if (res.statusCode === 401) {
+            wx.removeStorageSync(TOKEN_KEY)
+            if (auth && !retried) {
+              ensureAuthLogin()
+                .then(() => resolve(send(true)))
+                .catch((error) => reject(error))
+              return
+            }
+          }
+          const detail = res.data && res.data.detail
+          const message = (detail && (detail.message || detail)) || '请求失败'
+          const error = new Error(typeof message === 'string' ? message : '请求失败')
+          error.statusCode = res.statusCode
+          reject(error)
+        },
+        fail(error) {
+          const message = (error && (error.errMsg || error.message)) || '网络请求失败'
+          reject(new Error(message))
+        }
+      })
     })
-  })
+  // 本地无凭证（首启竞态或被 401 清空）：先完成登录再发请求，避免「缺少小程序登录凭证」
+  if (auth && !wx.getStorageSync(TOKEN_KEY)) {
+    return ensureAuthLogin().then(() => send(false))
+  }
+  return send(false)
 }
 
 let uploadFileDisabled = false
@@ -96,9 +129,12 @@ function uploadAlbumImageBase64(bindingId, filePath, qq) {
   })
 }
 
-function uploadAlbumImage(bindingId, filePath, qq) {
+function uploadAlbumImage(bindingId, filePath, qq, retried) {
   if (uploadFileDisabled) {
     return uploadAlbumImageBase64(bindingId, filePath, qq)
+  }
+  if (!wx.getStorageSync(TOKEN_KEY) && !retried) {
+    return ensureAuthLogin().then(() => uploadAlbumImage(bindingId, filePath, qq, true))
   }
   return new Promise((resolve, reject) => {
     const token = wx.getStorageSync(TOKEN_KEY)
@@ -121,7 +157,15 @@ function uploadAlbumImage(bindingId, filePath, qq) {
           data = {}
         }
         if (res.statusCode >= 200 && res.statusCode < 300) return resolve(data)
-        if (res.statusCode === 401) wx.removeStorageSync(TOKEN_KEY)
+        if (res.statusCode === 401) {
+          wx.removeStorageSync(TOKEN_KEY)
+          if (!retried) {
+            ensureAuthLogin()
+              .then(() => resolve(uploadAlbumImage(bindingId, filePath, qq, true)))
+              .catch((error) => reject(error))
+            return
+          }
+        }
         const detail = data && data.detail
         const message = (detail && (detail.message || detail)) || '上传失败'
         const error = new Error(typeof message === 'string' ? message : '上传失败')
@@ -312,6 +356,7 @@ function readAllNotices() {
 module.exports = {
   request,
   login,
+  ensureAuthLogin,
   subscribe,
   resetSubscribe,
   claimInvite,

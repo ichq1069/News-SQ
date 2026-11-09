@@ -1,4 +1,4 @@
-const { login, claimInvite, request, reportTask } = require('./utils/api')
+const { ensureAuthLogin, claimInvite, request, reportTask } = require('./utils/api')
 const prefetch = require('./utils/prefetch')
 const theme = require('./utils/theme')
 const { appId, version } = require('./config')
@@ -20,7 +20,7 @@ App({
     if (inviter) wx.setStorageSync('pending_inviter', inviter)
     theme.apply(theme.readMode())
     this.setupDataPrefetch()
-    this.ready = login()
+    this.ready = ensureAuthLogin()
       .then((result) => {
         this.globalData.loginResult = result
         if (result && result.profile) this.globalData.profile = result.profile
