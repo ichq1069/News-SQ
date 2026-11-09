@@ -11,8 +11,9 @@ from backend.app.core.database import Base, get_db
 from backend.app.models import (
     WechatAccount,
     WechatAlbumBinding,
-    WechatMiniUser,
     WechatMiniUnlock,
+    WechatMiniUpload,
+    WechatMiniUser,
 )
 from backend.app.services.wechat import album_links, mini
 from backend.app.services.wechat.errors import WechatError
@@ -894,6 +895,47 @@ def test_admin_cannot_review_own_upload(db, binding, wx, monkeypatch):
             action="approve",
         )
     assert "自己上传" in exc.value.message
+
+
+def test_admin_delete_r2_upload_marks_rejected(db, binding, monkeypatch):
+    monkeypatch.setattr(
+        "backend.app.services.r2_direct.delete_object",
+        lambda key: True,
+    )
+    record = WechatMiniUpload(
+        subject_hash="subject-x",
+        mini_user_id=0,
+        binding_id=binding.id,
+        album_id=str(binding.album_id),
+        album_name=binding.album_name,
+        image_id="r2-" + "a" * 32,
+        filename="photo.jpg",
+        thumb="https://example.com/photo.jpg",
+        status="approved",
+        content_hash="hash-x",
+    )
+    db.add(record)
+    db.commit()
+    db.refresh(record)
+
+    result = mini.admin_album_delete_image(
+        db, dict(mini.APP_ADMIN_SESSION), binding.id, record.image_id
+    )
+    assert result["ok"] is True
+    db.refresh(record)
+    assert record.status == "rejected"
+    assert record.reason == "管理员在相册中删除"
+    assert record.reviewed_at is not None
+
+    with pytest.raises(WechatError):
+        mini.admin_album_delete_image(
+            db, dict(mini.APP_ADMIN_SESSION), binding.id, "r2-" + "b" * 32
+        )
+
+    with pytest.raises(WechatError):
+        mini.admin_album_delete_image(
+            db, dict(mini.APP_ADMIN_SESSION), binding.id, "not-an-id"
+        )
 
 
 def _qr_only_binding(db, account):

@@ -2961,6 +2961,23 @@ def admin_album_note_merge(
     }
 
 
+def _delete_r2_upload_object(binding: Any, record: WechatMiniUpload) -> None:
+    """尽力清理直传 R2 的对象存储文件，失败不影响删除结果。"""
+    try:
+        from backend.app.services.r2_direct import delete_object
+
+        filename = str(record.filename or "")
+        ext = os.path.splitext(filename)[1].lower() or ".jpg"
+        object_key = f"mini/upload/{binding.album_id or binding.id}/{record.image_id}{ext}"
+        delete_object(object_key)
+    except Exception:
+        logger.exception(
+            "r2 upload object cleanup failed binding={} image={}",
+            binding.id,
+            record.image_id,
+        )
+
+
 def admin_album_delete_image(
     db: Session, session: dict[str, Any], binding_id: int, image_id: str
 ) -> dict[str, Any]:
@@ -2968,8 +2985,24 @@ def admin_album_delete_image(
 
     binding = _admin_binding(db, session, binding_id)
     target = str(image_id or "").strip()
+    if target.startswith("r2-"):
+        # 小程序直传 R2 的记录不进 STB：标记为已拒绝后从相册隐藏，并尽力清理对象存储
+        record = db.scalar(
+            select(WechatMiniUpload).where(
+                WechatMiniUpload.binding_id == binding.id,
+                WechatMiniUpload.image_id == target,
+            )
+        )
+        if record is None:
+            raise WechatError(-1, "未找到该上传记录")
+        record.status = "rejected"
+        record.reason = "管理员在相册中删除"
+        record.reviewed_at = shanghai_now()
+        db.commit()
+        _delete_r2_upload_object(binding, record)
+        return {"ok": True, "image_id": target}
     if not _ALBUM_OBJECT_ID.match(target):
-        raise WechatError(-1, "本地直传图片请在审核页处理")
+        raise WechatError(-1, "图片ID无效")
     # 归属校验下推到 STB 单图查询：分页拉取整相册 ID 集合在大相册（数千张）会截断，
     # 导致老图/未来内容被误判为「图片不属于该相册」
     _call(

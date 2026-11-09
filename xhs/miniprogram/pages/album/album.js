@@ -177,11 +177,12 @@ const MODE_OPTIONS = [
 ]
 
 const SORT_OPTIONS = [
-  { key: 'captured-desc', field: 'capturedAt', dir: 'desc', label: '按拍摄时间倒序' },
-  { key: 'captured-asc', field: 'capturedAt', dir: 'asc', label: '按拍摄时间正序' },
   { key: 'created-desc', field: 'createdAt', dir: 'desc', label: '按上传时间倒序' },
   { key: 'created-asc', field: 'createdAt', dir: 'asc', label: '按上传时间正序' }
 ]
+
+// 相册内可删除的图片 ID：STB Mongo ObjectId 或小程序直传 R2 记录
+const isDeletableImageId = (id) => /^[0-9a-fA-F]{24}$/.test(id) || /^r2-[0-9a-fA-F]+$/i.test(id)
 
 const durationLabel = (value) => {
   const total = Math.round(Number(value) || 0)
@@ -338,7 +339,7 @@ Page({
     albumNotices: [],
     tab: 'photos',
     mode: 'grid',
-    sortField: 'capturedAt',
+    sortField: 'createdAt',
     sortDir: 'desc',
     filterOpen: false,
     modeOptions: MODE_OPTIONS,
@@ -862,7 +863,7 @@ Page({
     const params = this.loadParams(tab, page)
     this.setData(reset ? { loading: true, error: '', locked: false } : { loadingMore: true, error: '', locked: false })
     const path = `/albums/${this.data.bindingId}/images`
-    const defaultSort = this.data.sortField === 'capturedAt' && this.data.sortDir === 'desc'
+    const defaultSort = this.data.sortField === 'createdAt' && this.data.sortDir === 'desc'
     const extra = { lt: this._lt, qid: this._qid }
     // 刷新/切排序后已有分页缓存可能过期，先丢掉再按需重新预取
     if (reset) prefetch.clearAlbumPages()
@@ -1282,7 +1283,7 @@ Page({
   previewDelete() {
     if (!this.data.canManage) return
     const imageId = String(this.data.previewCellId || '')
-    if (!/^[0-9a-fA-F]{24}$/.test(imageId)) {
+    if (!isDeletableImageId(imageId)) {
       wx.showToast({ title: '该图片无法删除', icon: 'none' })
       return
     }
@@ -1662,15 +1663,15 @@ Page({
     let skipped = 0
     picked.forEach((item) => {
       const imageId = String(item.id || item.image_id || '')
-      if (/^[0-9a-fA-F]{24}$/.test(imageId)) ids.push(imageId)
+      if (isDeletableImageId(imageId)) ids.push(imageId)
       else skipped += 1
     })
     if (!ids.length) {
-      wx.showToast({ title: '本地直传图片请在审核页处理', icon: 'none' })
+      wx.showToast({ title: '存在无法识别的图片，不能删除', icon: 'none' })
       return
     }
     const content = skipped
-      ? `已选 ${picked.length} 项，其中 ${skipped} 项需在审核页处理，确认删除其余 ${ids.length} 项？删除后不可恢复`
+      ? `已选 ${picked.length} 项，其中 ${skipped} 项无法识别将被跳过，确认删除其余 ${ids.length} 项？删除后不可恢复`
       : `确认删除选中的 ${ids.length} 项？删除后不可恢复`
     wx.showModal({
       title: '删除图片',

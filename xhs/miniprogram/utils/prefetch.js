@@ -97,7 +97,7 @@ function prefetchAlbumFirstPage(bindingId, scene, extra) {
   const qid = extra && extra.qid ? Number(extra.qid) : 0
   const key = albumSourceKey(id, scene, { lt, qid })
   if (fresh(detailCache[key], DETAIL_TTL)) return detailCache[key].promise
-  const params = { page: 1, page_size: 30, type: 'image' }
+  const params = { page: 1, page_size: 30, type: 'image', sort: 'desc', sort_field: 'createdAt' }
   if (scene) params.scene = scene
   if (lt) params.lt = lt
   if (qid) params.qid = qid
@@ -137,7 +137,7 @@ function pageKey(bindingId, scene, extra, params) {
     qid,
     p.type || 'image',
     p.sort || 'desc',
-    p.sort_field || p.sortField || 'capturedAt',
+    p.sort_field || p.sortField || 'createdAt',
     p.day || '',
     Number(p.page || 1),
     Number(p.page_size || 30)
