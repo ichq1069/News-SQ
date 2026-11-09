@@ -439,5 +439,6 @@ Entries discovered by the Agent during task execution should follow this format:
 - Category: Operations & Deployment
 - Instructions:
   - 服务器 `/opt/xhs` 的 git 仓库停留在旧提交且含多处本地改动，不要用 `git pull/reset` 部署；后端改动按文件 rsync 到 `/opt/xhs/backend/...` 后 `systemctl restart xhs-all-in-one.service`
+  - 服务器上存在同名陈旧目录 `/opt/xhs/app/...`，scp 目标必须写全 `/opt/xhs/backend/app/...`（api 在 `backend/app/api/wechat/`，service 在 `backend/app/services/wechat/`）；误拷到 `/opt/xhs/app/` 不会报错但完全不生效（2026-11-08 实测）
   - 前端先 rsync 改动的 `xhs/frontend/src/**` 文件到 `/opt/xhs/frontend/`，再 `cd /opt/xhs/frontend && npm run build`（含 tsc），成功后重启同一服务
   - 直接 `git status` 服务器仓库会看到大量历史本地改动，属正常现象，避免整体覆盖
