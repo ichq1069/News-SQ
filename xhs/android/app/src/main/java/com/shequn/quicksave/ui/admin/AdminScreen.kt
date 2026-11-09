@@ -24,10 +24,13 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -1301,7 +1304,7 @@ private fun IntermediatePane(state: AdminUiState, viewModel: AdminViewModel) {
     }
 
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 152.dp),
+        columns = GridCells.Fixed(3),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp, top = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1470,19 +1473,15 @@ private fun IntermediateGridCell(
     onRetry: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(PanelRaised)
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(10.dp)),
+                .clip(RoundedCornerShape(12.dp))
+                .background(PanelRaised)
+                .clickable { menuOpen = true },
         ) {
             NetworkImage(
                 url = item.thumb.ifBlank { item.url },
@@ -1492,103 +1491,73 @@ private fun IntermediateGridCell(
             )
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopStart)
+                    .align(Alignment.TopEnd)
                     .padding(6.dp)
-                    .background(
-                        intermediateStatusColor(item.status).copy(alpha = 0.88f),
-                        RoundedCornerShape(6.dp),
-                    )
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            ) {
-                Text(
-                    text = intermediateStatusLabel(item.status),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                )
-            }
+                    .size(10.dp)
+                    .background(intermediateStatusColor(item.status), CircleShape),
+            )
             if (item.mediaType == "video") {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
+                        .align(Alignment.BottomStart)
                         .padding(6.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .size(18.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "视频",
+                        text = "▶",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                     )
                 }
             }
         }
-        Text(
-            text = item.title.ifBlank { item.noteId.ifBlank { "-" } },
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = "${item.authorName.ifBlank { "未知作者" }} · ${item.noteId.ifBlank { "-" } }",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = item.albumName.ifBlank { "未指定相册" },
-            style = MaterialTheme.typography.labelSmall,
-            color = TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (item.status == "failed" && item.lastError.isNotBlank()) {
-            Text(
-                text = item.lastError,
-                style = MaterialTheme.typography.labelSmall,
-                color = Danger,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = intermediateStatusLabel(item.status),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = intermediateStatusColor(item.status),
+                    )
+                },
+                enabled = false,
+                onClick = {},
             )
-        }
-        Text(
-            text = "入队 ${item.createdAt.orEmpty().replace("T", " ").take(16).ifBlank { "-" }}",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = item.scheduledDay?.takeIf { it.isNotBlank() }?.let { "排期 $it" } ?: "按入队顺序补入",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (item.status == "failed") {
-                OutlinedButton(
-                    onClick = onRetry,
-                    enabled = !busy,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) { Text("重试") }
-            }
-            OutlinedButton(
-                onClick = onDelete,
-                enabled = !busy,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            ) { Text("删除", color = Danger) }
-            if (busy) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(14.dp),
-                    color = PrimaryBlue,
-                    strokeWidth = 2.dp,
+            if (item.status == "failed" && item.lastError.isNotBlank()) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = item.lastError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Danger,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    enabled = false,
+                    onClick = {},
                 )
             }
+            if (item.status == "failed") {
+                DropdownMenuItem(
+                    text = { Text("重试") },
+                    onClick = {
+                        menuOpen = false
+                        onRetry()
+                    },
+                    enabled = !busy,
+                )
+            }
+            DropdownMenuItem(
+                text = { Text("删除", color = Danger) },
+                onClick = {
+                    menuOpen = false
+                    onDelete()
+                },
+                enabled = !busy,
+            )
         }
     }
 }
