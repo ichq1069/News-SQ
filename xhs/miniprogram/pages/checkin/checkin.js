@@ -149,6 +149,7 @@ Page({
       isCurrentMonth: monthKey === todayMonth,
       monthLoading: false
     })
+    if (data.ad_double) rewarded.preload(this.adUnits())
     const anim = this._pendingMonthAnim
     this._pendingMonthAnim = ''
     if (anim) {
@@ -330,6 +331,7 @@ Page({
       this.submitCheckin(false)
       return
     }
+    rewarded.preload(this.adUnits())
     this.openSheet({
       sheetMode: 'checkin',
       sheetTitle: '选择签到方式',
@@ -431,6 +433,7 @@ Page({
         badge: '去兑换'
       })
     }
+    if (hasAd) rewarded.preload(this.adUnits())
     this.openSheet({
       sheetMode: 'makeup',
       sheetTitle: '补签 ' + target.label,
@@ -476,11 +479,14 @@ Page({
       })
   },
 
-  showRewardedAd() {
-    const units = (this.data.adUnits.length ? this.data.adUnits : [this.data.adUnitId])
+  adUnits() {
+    return (this.data.adUnits.length ? this.data.adUnits : [this.data.adUnitId])
       .map((item) => String(item || '').trim())
       .filter(Boolean)
-    return rewarded.show(units)
+  },
+
+  showRewardedAd() {
+    return rewarded.show(this.adUnits())
   },
 
   goPointShop() {
