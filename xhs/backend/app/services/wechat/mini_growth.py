@@ -1196,6 +1196,8 @@ def point_calendar(db: Session, user_id: int, month: str = "") -> dict[str, Any]
 
 
 def point_state(db: Session, user_id: int) -> dict[str, Any]:
+    from backend.app.services.wechat import mini_ads
+
     user = db.get(WechatMiniUser, user_id)
     config = get_config(db, user.account_id if user else 0)
     streak = _streak(db, user_id)
@@ -1224,12 +1226,22 @@ def point_state(db: Session, user_id: int) -> dict[str, Any]:
             WechatMiniUnlockBonus.day_key == today,
         )
     )
+    units = [
+        str(item.get("ad_unit_id") or "").strip()
+        for item in mini_ads.ad_units(db, "rewarded")
+    ]
+    units = [unit for unit in units if unit]
+    ad_unit = str(config.get("ad_unit_id") or "").strip() or (units[0] if units else "")
     return {
         "balance": account.balance,
         "total_earned": account.total_earned,
         "today_checked": checked is not None,
         "streak": streak,
         "checkin_points": today_points,
+        "ad_double": int(config.get("ad_double") or 0) > 0,
+        "ad_unit_id": ad_unit,
+        "ad_units": units,
+        "ad_nonce": _ad_token(user_id),
         "makeup_cards": int(account.makeup_cards or 0),
         "makeup_days": int(config.get("makeup_days") or 7),
         "extra_unlock_today": int(bonus.count or 0) if bonus is not None else 0,
