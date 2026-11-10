@@ -441,6 +441,13 @@
   color: var(--muted);
 }
 
+.list-refresh {
+  padding: 14rpx 0 6rpx;
+  text-align: center;
+  font-size: 22rpx;
+  color: var(--muted);
+}
+
 .footer-more {
   color: var(--primary);
 }

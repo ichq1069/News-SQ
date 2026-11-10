@@ -91,6 +91,8 @@
       </view>
     </view>
 
+    <view wx:if="{{listRefreshing}}" class="list-refresh">刷新中…</view>
+
     <block wx:if="{{tab !== 'notes'}}">
       <block wx:if="{{manageMode}}">
         <view class="manage-head">

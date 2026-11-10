@@ -341,6 +341,7 @@ Page({
     mode: 'grid',
     sortField: 'createdAt',
     sortDir: 'desc',
+    listRefreshing: false,
     filterOpen: false,
     modeOptions: MODE_OPTIONS,
     sortOptions: SORT_OPTIONS,
@@ -633,23 +634,24 @@ Page({
     if (!field || field === this.data.sortField) return
     this.setData({ sortField: field })
     this.loadCalendar(this.data.calendarMonth || currentMonthKey())
-    this.reloadList()
+    this.reloadList(true)
   },
 
   chooseCalendarDir(event) {
     const dir = String(event.currentTarget.dataset.dir || '')
     if (!dir || dir === this.data.sortDir) return
     this.setData({ sortDir: dir })
-    this.reloadList()
+    this.reloadList(true)
   },
 
-  reloadList() {
+  // areaOnly：仅图片区域刷新（保留页面头部与旧列表），用于切换排序等原地重载
+  reloadList(areaOnly) {
     const tab = this.data.tab
     if (tab !== 'photos' && tab !== 'videos') return
     const key = LIST_KEY[tab]
     this._page[key] = 0
     this._more[key] = true
-    this.load(tab, true)
+    this.load(tab, true, areaOnly ? { areaOnly: true } : undefined)
   },
 
   closeFilter() {
@@ -745,7 +747,7 @@ Page({
     const tab = this.data.tab
     if (tab === 'photos' || tab === 'videos') {
       this._more[LIST_KEY[tab]] = true
-      this.load(tab, true)
+      this.load(tab, true, { areaOnly: true })
     }
   },
 
@@ -761,6 +763,7 @@ Page({
     const patch = {
       tab,
       error: '',
+      listRefreshing: false,
       hasMore: !!this._more[key],
       filmOpen: false,
       activeList: list,
@@ -857,11 +860,16 @@ Page({
       .catch(() => null)
   },
 
-  load(tab, reset) {
+  load(tab, reset, options) {
+    const areaOnly = !!(options && options.areaOnly) && !!reset
     const key = LIST_KEY[tab] || 'images'
     const page = reset ? 1 : (this._page[key] || 0) + 1
     const params = this.loadParams(tab, page)
-    this.setData(reset ? { loading: true, error: '', locked: false } : { loadingMore: true, error: '', locked: false })
+    if (areaOnly) {
+      this.setData({ listRefreshing: true, error: '' })
+    } else {
+      this.setData(reset ? { loading: true, error: '', locked: false } : { loadingMore: true, error: '', locked: false })
+    }
     const path = `/albums/${this.data.bindingId}/images`
     const defaultSort = this.data.sortField === 'createdAt' && this.data.sortDir === 'desc'
     const extra = { lt: this._lt, qid: this._qid }
@@ -889,6 +897,12 @@ Page({
       })
       .catch((error) => {
         const message = error.message || '相册加载失败'
+        if (areaOnly) {
+          // 区域刷新失败：保留旧列表，仅提示错误
+          this.setData({ listRefreshing: false })
+          wx.showToast({ title: message, icon: 'none' })
+          return
+        }
         this.setData({
           loading: false,
           loadingMore: false,
@@ -912,7 +926,7 @@ Page({
     const total = Number(data.total || len)
     this._page[key] = page
     this._more[key] = len < total && items.length > 0
-    const patch = { loading: false, loadingMore: false, hasMore: !!this._more[key] }
+    const patch = { loading: false, loadingMore: false, listRefreshing: false, hasMore: !!this._more[key] }
     // 翻页只下发新增的那几条（数组下标路径），避免把整份列表重新序列化给渲染层
     if (reset) {
       patch[key] = items
