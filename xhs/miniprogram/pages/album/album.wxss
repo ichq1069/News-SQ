@@ -966,9 +966,7 @@
 }
 
 .fd-scroll {
-  flex: 1;
-  min-height: 0;
-  max-height: calc(78vh - 140rpx);
+  height: 36vh;
 }
 
 .fd-safe {
@@ -2026,8 +2024,7 @@
 }
 
 .cal-scroll {
-  flex: 1;
-  min-height: 0;
+  height: 44vh;
 }
 
 .broken-gap {
