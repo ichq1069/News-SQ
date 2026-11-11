@@ -1,4 +1,4 @@
-const { request } = require('../../utils/api')
+const { request, spendPoints } = require('../../utils/api')
 const prefetch = require('../../utils/prefetch')
 const rewarded = require('../../utils/rewarded-ad')
 const config = require('../../config')
@@ -34,6 +34,12 @@ Page({
     noChannel: false,
     bonus: 0,
     quotaRemaining: 0,
+    adReached: false,
+    albumKeyword: '',
+    canPointsUnlock: false,
+    unlockCost: 0,
+    unlockBalance: 0,
+    pointsUnlockLabel: '',
     statusTitle: '相册内容需要解锁查看',
     statusHint: '',
     noticeText: '',
@@ -130,6 +136,12 @@ Page({
       noChannel: false,
       bonus: 0,
       quotaRemaining: 0,
+      adReached: false,
+      albumKeyword: '',
+      canPointsUnlock: false,
+      unlockCost: 0,
+      unlockBalance: 0,
+      pointsUnlockLabel: '',
       noticeText: '',
       noticeType: '',
       statusTitle: '相册内容需要解锁查看',
@@ -183,8 +195,10 @@ Page({
         this.adFailed = {}
         const quota = (result.nonce && result.nonce.quota) || {}
         const bonus = Number(quota.bonus || 0)
-        const noChannel = !result.adUnitId && bonus <= 0
+        const adReached = Boolean(quota.ad_reached)
+        const noChannel = !result.adUnitId && bonus <= 0 && !adReached
         const sceneName = (result.nonce && result.nonce.album_name) || ''
+        const viewLimit = Number(quota.ad_view_limit || 5)
         this.setData({
           albumName: this.data.albumName || sceneName,
           adUnitId: result.adUnitId,
@@ -194,14 +208,24 @@ Page({
           loading: false,
           noChannel,
           bonus,
+          adReached,
+          albumKeyword: String(result.album_keyword || ''),
           quotaRemaining: Number(quota.remaining || 0),
-          statusTitle: noChannel ? '当前暂无解锁渠道' : '相册内容需要解锁查看',
-          statusHint: noChannel ? '暂无可用广告，请稍后重试' : '',
+          statusTitle: adReached
+            ? '今日看广告次数已用完'
+            : (noChannel ? '当前暂无解锁渠道' : '相册内容需要解锁查看'),
+          statusHint: adReached
+            ? `每日可看激励广告 ${viewLimit} 次，明天可继续观看`
+            : (noChannel ? '暂无可用广告，请稍后重试' : ''),
           validUntil: untilShanghaiMidnightLabel(),
           rules: (result.nonce && result.nonce.rules && result.nonce.rules.length)
             ? result.nonce.rules
             : this.data.rules.concat(`解锁有效至今日 ${untilShanghaiMidnightLabel()}`)
         })
+        if (adReached) {
+          this.loadPointsUnlockInfo()
+          return
+        }
         if (result.adUnitId) {
           this.initAd(result.adUnitId, 0)
         }
@@ -376,6 +400,60 @@ Page({
       .catch((error) => {
         this.setProblem((error && error.message) || '解锁失败')
       })
+  },
+
+  loadPointsUnlockInfo() {
+    request('/points/spend-items')
+      .then((data) => {
+        const items = (data && data.items) || []
+        let item = null
+        for (let i = 0; i < items.length; i += 1) {
+          if (items[i] && items[i].id === 'extra_unlock') {
+            item = items[i]
+            break
+          }
+        }
+        const available = Boolean(item)
+        const cost = item ? Number(item.cost || 0) : 0
+        const balance = Number((data && data.balance) || 0)
+        this.setData({
+          unlockCost: cost,
+          unlockBalance: balance,
+          canPointsUnlock: available,
+          pointsUnlockLabel: available ? `积分兑换解锁（${cost} 积分）` : '暂无可兑换的解锁次数'
+        })
+      })
+      .catch(() => {
+        this.setData({
+          canPointsUnlock: false,
+          pointsUnlockLabel: '积分信息加载失败，请稍后重试'
+        })
+      })
+  },
+
+  pointsUnlock() {
+    if (this.data.unlocking || !this.data.canPointsUnlock) return
+    const cost = Number(this.data.unlockCost || 0)
+    const balance = Number(this.data.unlockBalance || 0)
+    if (balance < cost) {
+      wx.showToast({ title: `积分不足，需要 ${cost} 积分`, icon: 'none' })
+      return
+    }
+    wx.showModal({
+      title: '积分兑换解锁',
+      content: `使用 ${cost} 积分兑换 1 次解锁次数并进入相册？当前积分 ${balance}`,
+      confirmText: '兑换并进入',
+      success: (res) => {
+        if (!res.confirm) return
+        this.setData({ unlocking: true, error: '' })
+        spendPoints('extra_unlock', 1)
+          .then(() => this.privilegeUnlock())
+          .catch((error) => {
+            this.setData({ unlocking: false })
+            this.setProblem((error && error.message) || '兑换解锁失败，请稍后重试')
+          })
+      }
+    })
   },
 
   watchAd() {

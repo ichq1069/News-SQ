@@ -1242,6 +1242,7 @@ def point_state(db: Session, user_id: int) -> dict[str, Any]:
         "ad_unit_id": ad_unit,
         "ad_units": units,
         "ad_nonce": _ad_token(user_id),
+        **mini_ads.ad_view_state(db, user_id),
         "makeup_cards": int(account.makeup_cards or 0),
         "makeup_days": int(config.get("makeup_days") or 7),
         "extra_unlock_today": int(bonus.count or 0) if bonus is not None else 0,
@@ -1276,6 +1277,11 @@ def checkin(db: Session, user_id: int, double: bool = False) -> dict[str, Any]:
         _fail("今天已经签到过了")
     doubled = bool(double) and int(config.get("ad_double") or 0) > 0
     if doubled:
+        from backend.app.services.wechat import mini_ads
+
+        if mini_ads.ad_views_remaining(db, user_id) <= 0:
+            doubled = False
+    if doubled:
         points *= 2
     points = apply_point_multiplier(db, user_id, points)
     account = _point_account(db, user_id)
@@ -1291,6 +1297,8 @@ def checkin(db: Session, user_id: int, double: bool = False) -> dict[str, Any]:
         )
     )
     db.commit()
+    if doubled:
+        mini_ads.record_ad_view(db, user_id)
     state = point_state(db, user_id)
     state["checkin_awarded"] = points
     state["doubled"] = doubled
@@ -1333,6 +1341,10 @@ def makeup_checkin(
     mode = str(source or "card").strip().lower()
     if mode == "ad":
         verify_makeup_ad_token(user_id, key, ad_token)
+        from backend.app.services.wechat import mini_ads
+
+        if mini_ads.ad_views_remaining(db, user_id) <= 0:
+            _fail("今日看激励广告次数已达上限，请使用补签卡补签")
     else:
         mode = "card"
         if int(account.makeup_cards or 0) < 1:
@@ -1352,6 +1364,8 @@ def makeup_checkin(
         )
     )
     db.commit()
+    if mode == "ad":
+        mini_ads.record_ad_view(db, user_id)
     state = point_state(db, user_id)
     state["makeup_awarded"] = points
     return state
@@ -1543,6 +1557,8 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
         )
     db.commit()
     makeup_days = int(config.get("makeup_days") or 7)
+    from backend.app.services.wechat import mini_ads
+
     return {
         "balance": account.balance,
         "total_earned": account.total_earned,
@@ -1551,6 +1567,7 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
         "ad_double": int(config.get("ad_double") or 0) > 0,
         "ad_unit_id": ad_unit,
         "ad_nonce": _ad_token(user_id),
+        **mini_ads.ad_view_state(db, user_id),
         "makeup_cards": int(account.makeup_cards or 0),
         "makeup_days": makeup_days,
         "makeup_dates": _makeup_dates(db, user_id, makeup_days),

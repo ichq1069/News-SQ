@@ -754,6 +754,9 @@ def _unlock_rules(
     has_channel: bool,
     base_limit: int = 0,
     bonus: int = 0,
+    ad_view_limit: int = 0,
+    ad_reached: bool = False,
+    keyword: str = "",
 ) -> list[str]:
     if binding.date_mode == "same_day_only":
         cutoff_rule = "仅可查看当天上传的内容"
@@ -762,13 +765,24 @@ def _unlock_rules(
     else:
         cutoff_rule = "仅可查看今天之前上传的内容"
     base = max(1, int(base_limit or _daily_limit()))
-    rules = [cutoff_rule, f"每日可看广告解锁 {base} 次，解锁后当日可反复访问"]
+    rules = [cutoff_rule]
+    if ad_view_limit > 0:
+        rules.append(f"每日可看激励广告 {ad_view_limit} 次（相册解锁、签到双倍、补签共用）")
+    else:
+        rules.append(f"每日可看广告解锁 {base} 次，解锁后当日可反复访问")
+    if ad_reached:
+        if keyword:
+            rules.append(f"今日看广告次数已用完，到公众号回复关键词「{keyword}」可获取相册访问链接")
+        else:
+            rules.append("今日看广告次数已用完，明天可继续观看")
+        rules.append("也可用积分兑换解锁次数，兑换后直接进入相册")
     if bonus > 0:
         rules.append(f"已兑换的 {bonus} 次可直接解锁，不占用广告次数")
-    if has_channel:
-        rules.append("观看完整激励视频即可解锁全部相册内容")
-    else:
-        rules.append("当前暂无可用解锁渠道，请联系相册管理员")
+    if not ad_reached:
+        if has_channel:
+            rules.append("观看完整激励视频即可解锁全部相册内容")
+        else:
+            rules.append("当前暂无可用解锁渠道，请联系相册管理员")
     rules.append("次日访问需要重新解锁")
     return rules
 
@@ -812,7 +826,7 @@ def create_nonce(
     )
     db.commit()
 
-    from backend.app.services.wechat import mini_growth
+    from backend.app.services.wechat import mini_ads, mini_growth
 
     uid = int(session.get("uid") or 0)
     bonus = mini_growth.unlock_bonus_today(db, uid)
@@ -828,16 +842,22 @@ def create_nonce(
     )
     ad_used = int(ad_used or 0)
     ad_remaining = max(0, base_limit - ad_used)
+    ad_state = mini_ads.ad_view_state(db, uid)
+    keyword = str(binding.keyword or "")
     return {
         "nonce": nonce,
         "expires_in": NONCE_TTL_SECONDS,
         "binding_id": binding.id,
         "album_name": binding.album_name or "",
+        "album_keyword": keyword,
         "rules": _unlock_rules(
             binding,
             has_channel=bool(primary_ad_unit(db)),
             base_limit=base_limit,
             bonus=bonus,
+            ad_view_limit=int(ad_state["ad_view_limit"]),
+            ad_reached=bool(ad_state["ad_reached"]),
+            keyword=keyword,
         ),
         "quota": {
             "base_limit": base_limit,
@@ -845,6 +865,10 @@ def create_nonce(
             "ad_used": ad_used,
             "ad_remaining": ad_remaining,
             "remaining": ad_remaining + bonus,
+            "ad_view_limit": ad_state["ad_view_limit"],
+            "ad_views_used": ad_state["ad_views_used"],
+            "ad_views_remaining": ad_state["ad_views_remaining"],
+            "ad_reached": ad_state["ad_reached"],
         },
     }
 
@@ -1665,6 +1689,12 @@ def unlock(
         raise WechatError(-1, "解锁凭证无效或已过期，请重新观看广告")
     if _require_ad_click() and nonce_row.clicked_at is None:
         raise WechatError(-1, "请先点击并看完激励视频后再解锁")
+
+    from backend.app.services.wechat import mini_ads
+
+    uid = int(session.get("uid") or 0)
+    if uid and mini_ads.ad_views_remaining(db, uid) <= 0:
+        raise WechatError(45009, "今日看激励广告次数已达上限，可用积分兑换解锁次数或到公众号获取访问链接")
     consumed = db.execute(
         update(WechatMiniNonce)
         .where(WechatMiniNonce.id == nonce_row.id, WechatMiniNonce.used_at.is_(None))
@@ -1703,8 +1733,6 @@ def unlock(
         db.commit()
         raise WechatError(45009, "今日解锁次数已达上限，请明天再来")
 
-    from backend.app.services.wechat import mini_ads
-
     allowed = mini_ads.allowed_unit_ids(db, "rewarded")
     selected_ad = (ad_unit_id_value or "").strip()
     if selected_ad and allowed and selected_ad not in allowed:
@@ -1725,10 +1753,14 @@ def unlock(
             channel=source_channel or "",
         )
     )
+    recorded = True
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
+        recorded = False
+    if recorded and uid:
+        mini_ads.record_ad_view(db, uid)
     return {
         "already": False,
         **access(

@@ -6,7 +6,8 @@ from typing import Any, Optional
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from backend.app.models import WechatMiniAd
+from backend.app.core.time import shanghai_now
+from backend.app.models import WechatMiniAd, WechatMiniAdView
 from backend.app.services.wechat.errors import WechatError
 
 KINDS = ("rewarded", "banner", "grid", "video")
@@ -93,6 +94,64 @@ def ad_units(db: Session, kind: str = "rewarded") -> list[dict[str, Any]]:
 
 def allowed_unit_ids(db: Session, kind: str = "rewarded") -> set[str]:
     return {str(item["ad_unit_id"]) for item in ad_units(db, kind) if item.get("ad_unit_id")}
+
+
+def daily_ad_view_limit() -> int:
+    try:
+        value = int(os.getenv("WECHAT_MINI_DAILY_AD_VIEWS", "5") or 5)
+    except (TypeError, ValueError):
+        value = 5
+    return max(1, value)
+
+
+def _ad_view_day_key() -> str:
+    return shanghai_now().strftime("%Y-%m-%d")
+
+
+def ad_view_state(db: Session, user_id: int) -> dict[str, Any]:
+    limit = daily_ad_view_limit()
+    used = 0
+    if user_id:
+        used = int(
+            db.scalar(
+                select(WechatMiniAdView.count).where(
+                    WechatMiniAdView.user_id == user_id,
+                    WechatMiniAdView.day_key == _ad_view_day_key(),
+                )
+            )
+            or 0
+        )
+    remaining = max(0, limit - used)
+    return {
+        "ad_view_limit": limit,
+        "ad_views_used": used,
+        "ad_views_remaining": remaining,
+        "ad_reached": remaining <= 0,
+    }
+
+
+def ad_views_remaining(db: Session, user_id: int) -> int:
+    return int(ad_view_state(db, user_id)["ad_views_remaining"])
+
+
+def record_ad_view(db: Session, user_id: int) -> None:
+    if not user_id:
+        return
+    day = _ad_view_day_key()
+    row = db.scalar(
+        select(WechatMiniAdView).where(
+            WechatMiniAdView.user_id == user_id,
+            WechatMiniAdView.day_key == day,
+        )
+    )
+    if row is None:
+        db.add(WechatMiniAdView(user_id=user_id, day_key=day, count=1))
+    else:
+        row.count = int(row.count or 0) + 1
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
 
 
 def _validate_kind(kind: str) -> str:

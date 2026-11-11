@@ -35,6 +35,9 @@
       <view wx:if="{{bonus > 0}}" class="quota-tip">
         今日剩余 {{quotaRemaining}} 次，其中兑换次数 {{bonus}} 次
       </view>
+      <view wx:elif="{{adReached}}" class="quota-tip">
+        今日看广告次数已用完，明天可继续观看
+      </view>
       <button
         wx:if="{{bonus > 0}}"
         class="btn-primary unlock-btn"
@@ -45,7 +48,16 @@
         {{unlocking ? '解锁中' : '使用兑换次数解锁'}}
       </button>
       <button
-        wx:if="{{!noChannel}}"
+        wx:if="{{adReached && bonus <= 0}}"
+        class="btn-primary unlock-btn"
+        loading="{{unlocking}}"
+        disabled="{{unlocking || !canPointsUnlock}}"
+        bindtap="pointsUnlock"
+      >
+        {{unlocking ? '解锁中' : (pointsUnlockLabel || '积分兑换解锁')}}
+      </button>
+      <button
+        wx:if="{{!noChannel && !adReached}}"
         class="unlock-btn unlock-btn-ghost"
         loading="{{unlocking && bonus <= 0}}"
         disabled="{{unlocking}}"

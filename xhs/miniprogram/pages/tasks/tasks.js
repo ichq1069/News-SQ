@@ -17,6 +17,7 @@ Page({
     adUnitId: '',
     adUnits: [],
     adNonce: '',
+    adReached: false,
     makeupCards: 0,
     makeupDays: 7,
     makeupDates: [],
@@ -56,12 +57,13 @@ Page({
           adUnitId: String(data.ad_unit_id || ''),
           adUnits: units,
           adNonce: String(data.ad_nonce || ''),
+          adReached: !!data.ad_reached,
           makeupCards: Number(data.makeup_cards || 0),
           makeupDays: Number(data.makeup_days || 7),
           makeupDates: data.makeup_dates || [],
           tasks: data.tasks || []
         })
-        if (data.ad_double) rewarded.preload(this.adUnits())
+        if (data.ad_double && !data.ad_reached) rewarded.preload(this.adUnits())
       })
       .catch((error) => {
         if (silent) return
@@ -121,7 +123,7 @@ Page({
     if (this.data.busyId) return
     const task = this.findTask('checkin')
     const base = Number((task && task.points) || 0)
-    const needAd = this.data.adDouble && !!this.data.adUnitId
+    const needAd = this.data.adDouble && !!this.data.adUnitId && !this.data.adReached
     if (!needAd) {
       this.submitCheckin(false)
       return
@@ -172,7 +174,7 @@ Page({
 
   chooseMakeupSource(target) {
     const cards = Number(this.data.makeupCards || 0)
-    const hasAd = this.data.adDouble && !!this.data.adUnitId
+    const hasAd = this.data.adDouble && !!this.data.adUnitId && !this.data.adReached
     const choices = []
     if (cards > 0) choices.push('使用补签卡（剩余 ' + cards + ' 张）')
     if (hasAd) choices.push('看激励视频补签')
@@ -285,7 +287,7 @@ Page({
   applyState(state) {
     if (!state) return
     const units = (state.ad_units || []).filter(Boolean)
-    this.setData({
+    const patch = {
       balance: state.balance || 0,
       totalEarned: state.total_earned || 0,
       streak: state.streak || 0,
@@ -294,7 +296,9 @@ Page({
       adUnits: units,
       adNonce: String(state.ad_nonce || ''),
       tasks: state.tasks || []
-    })
+    }
+    if (state.ad_reached !== undefined) patch.adReached = !!state.ad_reached
+    this.setData(patch)
   },
 
   goPointLogs() {

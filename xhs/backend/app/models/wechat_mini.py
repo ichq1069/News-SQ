@@ -114,6 +114,19 @@ class WechatMiniUnlockBonus(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
 
 
+class WechatMiniAdView(Base):
+    __tablename__ = "wechat_mini_ad_views"
+    __table_args__ = (
+        UniqueConstraint("user_id", "day_key", name="uq_wechat_mini_ad_view_day"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    day_key: Mapped[str] = mapped_column(String(10), default="")
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+
 class WechatMiniAlbumStay(Base):
     __tablename__ = "wechat_mini_album_stays"
     __table_args__ = (

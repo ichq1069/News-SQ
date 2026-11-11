@@ -165,6 +165,55 @@ def test_unlock_daily_limit(db, account, binding, wx, monkeypatch):
     assert exc.value.code == 45009
 
 
+def test_daily_ad_view_limit(db, account, binding, wx, monkeypatch):
+    monkeypatch.setenv("WECHAT_MINI_DAILY_AD_VIEWS", "2")
+    from backend.app.services.wechat import mini_ads, mini_growth
+
+    others = []
+    for index in range(2):
+        row = WechatAlbumBinding(
+            account_id=account.id,
+            album_id=f"67{'2' * 23}"[:24] if index == 0 else f"67{'3' * 23}"[:24],
+            album_name=f"广告限额相册{index}",
+            keyword="相册",
+            link_mode="per_user_daily",
+            date_mode="before_today_keep",
+        )
+        db.add(row)
+        others.append(row)
+    db.commit()
+    for row in others:
+        db.refresh(row)
+
+    session = mini.read_session(_login(db)["token"])
+    uid = int(session.get("uid") or 0)
+    assert mini_ads.ad_view_state(db, uid)["ad_reached"] is False
+
+    _unlock(db, session, binding.id)
+    _unlock(db, session, others[0].id)
+    state = mini_ads.ad_view_state(db, uid)
+    assert state["ad_views_used"] == 2
+    assert state["ad_views_remaining"] == 0
+    assert state["ad_reached"] is True
+
+    payload = mini.create_nonce(db, session, others[1].id)
+    assert payload["quota"]["ad_reached"] is True
+    assert payload["album_keyword"] == "相册"
+
+    nonce = payload["nonce"]
+    mini.mark_ad_click(db, session, others[1].id, nonce, ip="1.2.3.4", user_agent="MicroMessenger")
+    with pytest.raises(WechatError) as exc:
+        mini.unlock(db, session, others[1].id, nonce)
+    assert exc.value.code == 45009
+    assert db.scalar(select(func.count()).select_from(WechatMiniUnlock)) == 2
+
+    growth_state = mini_growth.point_state(db, uid)
+    assert growth_state["ad_reached"] is True
+    assert growth_state["ad_view_limit"] == 2
+    checked = mini_growth.checkin(db, uid, double=True)
+    assert checked["doubled"] is False
+
+
 def test_unionid_binding_filters_albums(db, account, binding, wx):
     other_account = WechatAccount(
         user_id=1,

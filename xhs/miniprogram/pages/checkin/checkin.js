@@ -23,6 +23,7 @@ Page({
     adUnitId: '',
     adUnits: [],
     adNonce: '',
+    adReached: false,
     makeupCards: 0,
     makeupDays: 7,
     year: 0,
@@ -138,6 +139,7 @@ Page({
       adUnitId: String(data.ad_unit_id || ''),
       adUnits: (data.ad_units || []).filter(Boolean),
       adNonce: String(data.ad_nonce || ''),
+      adReached: Boolean(data.ad_reached),
       makeupCards: Number(data.makeup_cards || 0),
       makeupDays: Number(data.makeup_days || 7),
       year: year,
@@ -149,7 +151,7 @@ Page({
       isCurrentMonth: monthKey === todayMonth,
       monthLoading: false
     })
-    if (data.ad_double) rewarded.preload(this.adUnits())
+    if (data.ad_double && !data.ad_reached) rewarded.preload(this.adUnits())
     const anim = this._pendingMonthAnim
     this._pendingMonthAnim = ''
     if (anim) {
@@ -326,7 +328,7 @@ Page({
       return
     }
     const base = Number(this.data.checkinPoints || 0)
-    const needAd = this.data.adDouble && !!this.data.adUnitId
+    const needAd = this.data.adDouble && !!this.data.adUnitId && !this.data.adReached
     if (!needAd) {
       this.submitCheckin(false)
       return
@@ -404,7 +406,7 @@ Page({
   chooseMakeupSource(target) {
     if (!target || this.data.busy) return
     const cards = Number(this.data.makeupCards || 0)
-    const hasAd = this.data.adDouble && !!this.data.adUnitId
+    const hasAd = this.data.adDouble && !!this.data.adUnitId && !this.data.adReached
     const options = []
     if (cards > 0) {
       options.push({
