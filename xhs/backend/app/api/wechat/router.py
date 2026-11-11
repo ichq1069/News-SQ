@@ -996,7 +996,7 @@ def create_auto_draft(
     placeholder = WechatDraft(
         account_id=account.id,
         user_id=current_user.id,
-        article_type="single_multi",
+        article_type="news",
         title="生成中...",
         status="generating",
     )
@@ -1108,7 +1108,7 @@ def batch_generate_draft(
     if not payload.items:
         raise HTTPException(status_code=400, detail="请至少选择一张图片")
     config = draft_service.get_draft_config(db, account)
-    article_type = "newspic" if payload.layout == "newspic" else "single_multi" if payload.layout == "single_multi" else "news"
+    article_type = "single_multi" if payload.layout == "single_multi" else "news"
     placeholder = WechatDraft(
         account_id=account.id,
         user_id=current_user.id,

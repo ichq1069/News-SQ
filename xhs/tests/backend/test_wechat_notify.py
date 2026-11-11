@@ -624,7 +624,7 @@ def test_single_multi_mode_builds_news_with_hidden_images():
     assert article["thumb_media_id"] == "media-1"
     assert "说明文字" in article["content"]
     assert "https://example.com/1.jpg" in article["content"]
-    assert article["content"].count("display:none!important") >= 2
+    assert "height:1px" in article["content"]
     assert "https://example.com/2.jpg" in article["content"]
 
     local = drafts.build_wechat_articles(
@@ -712,7 +712,92 @@ def test_create_from_notes_single_multi_collects_images(db, user, account, monke
     assert len(article["image_media_ids"]) == 2
     built = drafts.build_wechat_articles("single_multi", [article])
     assert built[0]["thumb_media_id"] == article["image_media_ids"][0]
-    assert "display:none!important" in built[0]["content"]
+    assert "height:1px" in built[0]["content"]
+
+
+def test_create_from_notes_newspic_builds_news_big_multi(db, user, account, monkeypatch):
+    from types import SimpleNamespace
+
+    note = Note(
+        user_id=user.id,
+        platform_account_id=1,
+        platform="xhs",
+        note_id="note-newspic-to-news",
+        title="图文合并",
+        content="正文说明",
+        author_name="作者",
+    )
+    db.add(note)
+    db.commit()
+    db.refresh(note)
+    for index in range(4):
+        db.add(
+            NoteAsset(
+                note_id=note.id,
+                asset_type="image",
+                url=f"https://example.com/n{index}.jpg",
+                local_path=f"/tmp/n{index}.jpg",
+                sort_order=index,
+            )
+        )
+    db.commit()
+
+    monkeypatch.setattr(
+        drafts,
+        "_asset_material",
+        lambda db, account, user, asset, usage: SimpleNamespace(
+            media_id=f"media-{asset.id}", wx_url=f"https://cdn.example.com/{asset.id}.jpg"
+        ),
+    )
+    draft = drafts.create_from_notes(
+        db,
+        account,
+        user,
+        note_ids=[note.id],
+        article_type="newspic",
+        limit=9,
+    )
+    assert draft.article_type == "news"
+    article = drafts.draft_detail(db, draft)["articles"][0]
+    assert article["title"] == "图文合并"
+    assert article["thumb_media_id"].startswith("media-")
+    assert len(article.get("image_urls") or []) == 4
+    assert "height:1px" in article["content_html"]
+    assert article["content_html"].count('<img') >= 4
+    built = drafts.build_wechat_articles("news", [article])
+    assert built[0]["article_type"] == "news"
+    assert built[0]["thumb_media_id"] == article["thumb_media_id"]
+
+
+def test_create_from_image_items_newspic_layout_builds_news(db, user, account, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        drafts,
+        "_resolve_item_material",
+        lambda db, account, user, item, usage: (
+            SimpleNamespace(media_id=f"m-{item.get('url')}", wx_url=item.get("url")),
+            None,
+            item.get("url"),
+        ),
+    )
+    items = [{"url": f"https://example.com/{i}.jpg", "filename": f"{i}.jpg"} for i in range(5)]
+    draft = drafts.create_from_image_items(
+        db,
+        account,
+        user,
+        items=items,
+        layout="newspic",
+        title="定时图文",
+        description="",
+    )
+    assert draft.article_type == "news"
+    article = drafts.draft_detail(db, draft)["articles"][0]
+    assert article["title"] == "定时图文"
+    assert article["thumb_media_id"]
+    assert "height:1px" in article["content_html"]
+    built = drafts.build_wechat_articles("news", [article])
+    assert built[0]["article_type"] == "news"
 
 
 def _mini_page_account(db, user, app_id="wx-mini-page", name="装修小程序"):

@@ -47,7 +47,7 @@ const LAYOUT_OPTIONS = [
   { value: "concatenated", label: "连体图" },
   { value: "big_multi", label: "大多图" },
   { value: "single", label: "单图" },
-  { value: "newspic", label: "小多图" },
+  { value: "newspic", label: "文章（一大图+多小图）" },
   { value: "single_multi", label: "单（多图）" },
 ];
 
