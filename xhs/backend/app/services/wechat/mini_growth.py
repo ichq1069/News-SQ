@@ -180,6 +180,8 @@ DAILY_TASKS = [
      "desc": "使用小程序", "limit_key": "app_duration_target", "points_key": "app_duration_points",
      "route": "", "cta": "去使用", "icon": "📱"},
 ]
+# 相册停留任务：当天首次进入相册（参与）立即记入的基数秒数
+ALBUM_PARTICIPATE_SECONDS = 5
 TASK_REASON_PREFIX = {
     "browse": "浏览相册奖励",
     "share": "分享好友奖励",
@@ -1610,8 +1612,12 @@ def report_task(db: Session, user_id: int, task_id: str, payload: Optional[dict[
             amount = max(1, min(int(data.get("value") or 1), 3600))
         except (TypeError, ValueError):
             amount = 1
-        if int(row.progress or 0) < limit:
-            row.progress = min(limit, int(row.progress or 0) + amount)
+        current = int(row.progress or 0)
+        if task_id == "album_seconds" and data.get("participate"):
+            # 参与事件：当天首次参与记入基数，已有进度后不再重复记
+            amount = max(amount, ALBUM_PARTICIPATE_SECONDS) if current <= 0 else 0
+        if amount > 0 and current < limit:
+            row.progress = min(limit, current + amount)
     else:
         if int(row.progress or 0) < limit:
             row.progress = int(row.progress or 0) + 1

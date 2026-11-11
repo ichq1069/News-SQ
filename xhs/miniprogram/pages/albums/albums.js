@@ -1,7 +1,10 @@
 const prefetch = require('../../utils/prefetch')
 const theme = require('../../utils/theme')
+const { fetchTasks } = require('../../utils/api')
 
 const uiThemeBehavior = require('../../utils/ui-theme-behavior')
+
+const TASK_PROGRESS_IDS = ['browse', 'view_images', 'album_seconds']
 
 Page({
   behaviors: [uiThemeBehavior],
@@ -9,6 +12,7 @@ Page({
     loading: true,
     error: '',
     albums: [],
+    taskItems: [],
     statusBarHeight: 20,
     themeClass: theme.initialClass()
   },
@@ -27,6 +31,7 @@ Page({
   onShow() {
     this.setData({ themeClass: theme.apply(theme.readMode()) === 'dark' ? 'theme-dark' : 'theme-light' })
     this.load({ silent: this.data.albums.length > 0 })
+    this.loadTaskProgress()
   },
 
   onPullDownRefresh() {
@@ -66,6 +71,33 @@ Page({
 
   retry() {
     this.load()
+  },
+
+  // 拉取任务中心进度，展示浏览/图片/停留三类任务的完成情况
+  loadTaskProgress() {
+    fetchTasks()
+      .then((data) => {
+        const tasks = (data && data.tasks) || []
+        const items = []
+        for (let i = 0; i < tasks.length; i += 1) {
+          const task = tasks[i]
+          if (TASK_PROGRESS_IDS.indexOf(task.id) < 0) continue
+          items.push({
+            id: task.id,
+            title: task.title,
+            progress: Number(task.progress || 0),
+            limit: Number(task.limit || 0),
+            percent: Number(task.percent || 0),
+            done: Boolean(task.done)
+          })
+        }
+        this.setData({ taskItems: items })
+      })
+      .catch(() => null)
+  },
+
+  goTasks() {
+    wx.navigateTo({ url: '/pages/tasks/tasks' })
   },
 
   goBack() {

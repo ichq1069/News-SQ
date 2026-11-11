@@ -4,6 +4,28 @@
 
   <scroll-view class="albums-scroll" scroll-y enhanced show-scrollbar="{{false}}">
     <view class="albums-page {{themeClass}}">
+      <view
+        wx:if="{{taskItems.length}}"
+        class="task-card"
+        hover-class="card-hover"
+        hover-stay-time="60"
+        bindtap="goTasks"
+      >
+        <view class="task-card-head">
+          <view class="task-card-title">今日任务进度</view>
+          <view class="task-card-more">任务中心 ›</view>
+        </view>
+        <view wx:for="{{taskItems}}" wx:key="id" class="task-card-row">
+          <view class="task-card-name">{{item.title}}</view>
+          <view class="task-card-bar">
+            <view class="task-card-bar-inner" style="width: {{item.percent}}%;"></view>
+          </view>
+          <view class="task-card-count {{item.done ? 'is-done' : ''}}">
+            {{item.done ? '已完成' : item.progress + '/' + item.limit}}
+          </view>
+        </view>
+      </view>
+
       <view wx:if="{{loading}}" class="loading-block">
         <ui-loading />
       </view>

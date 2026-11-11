@@ -474,10 +474,64 @@ Page({
       this.setData({ favorite: isFavorite(this.data.bindingId) })
     }
     this._albumStartedAt = Date.now()
+    this.startAlbumSecondsTick()
+    this.reportAlbumParticipate()
   },
 
   onHide() {
+    this.stopAlbumSecondsTick()
     this.flushAlbumSeconds()
+  },
+
+  // 当天首次进入相册即记参与进度，任务中心/相册列表页可立即看到进度
+  reportAlbumParticipate() {
+    if (this._participateReported || !this.data.bindingId) return
+    const now = new Date()
+    const utc = now.getTime() + now.getTimezoneOffset() * 60000
+    const sh = new Date(utc + 8 * 3600000)
+    const pad = (value) => (value < 10 ? `0${value}` : String(value))
+    const today = `${sh.getFullYear()}-${pad(sh.getMonth() + 1)}-${pad(sh.getDate())}`
+    let stored = ''
+    try {
+      stored = wx.getStorageSync('album_participate_date') || ''
+    } catch (error) {
+      stored = ''
+    }
+    if (stored === today) return
+    this._participateReported = true
+    reportTask('album_seconds', { participate: true })
+      .then(() => {
+        try {
+          wx.setStorageSync('album_participate_date', today)
+        } catch (error) { /* noop */ }
+      })
+      .catch(() => {
+        this._participateReported = false
+      })
+  },
+
+  // 停留中心跳上报：每满 15 秒上报一次增量，进度实时推进
+  startAlbumSecondsTick() {
+    this.stopAlbumSecondsTick()
+    this._albumTick = setInterval(() => {
+      if (!this._albumStartedAt || !this.data.bindingId) return
+      const seconds = Math.floor((Date.now() - this._albumStartedAt) / 1000)
+      if (seconds < 15) return
+      this._albumStartedAt = Date.now()
+      const value = Math.min(seconds, 3600)
+      reportTask('album_seconds', { value }).catch(() => null)
+      request('/album-stay', {
+        method: 'POST',
+        data: { binding_id: this.data.bindingId, seconds: value, channel: 'miniapp' }
+      }).catch(() => null)
+    }, 5000)
+  },
+
+  stopAlbumSecondsTick() {
+    if (this._albumTick) {
+      clearInterval(this._albumTick)
+      this._albumTick = null
+    }
   },
 
   flushAlbumSeconds() {
@@ -509,6 +563,7 @@ Page({
   },
 
   onUnload() {
+    this.stopAlbumSecondsTick()
     this.flushAlbumSeconds()
     if (this._autoLoad) {
       try {

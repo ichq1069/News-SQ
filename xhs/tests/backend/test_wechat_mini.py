@@ -214,6 +214,46 @@ def test_daily_ad_view_limit(db, account, binding, wx, monkeypatch):
     assert checked["doubled"] is False
 
 
+def test_album_seconds_participate_completes(db, wx):
+    from backend.app.models import WechatMiniTaskProgress
+    from backend.app.services.wechat import mini_growth
+
+    session = mini.read_session(_login(db)["token"])
+    uid = int(session.get("uid") or 0)
+
+    # 参与：当天首次进入相册立即记入基数秒数
+    state = mini_growth.report_task(db, uid, "album_seconds", {"participate": True})
+    row = db.scalar(
+        select(WechatMiniTaskProgress).where(
+            WechatMiniTaskProgress.user_id == uid,
+            WechatMiniTaskProgress.task_id == "album_seconds",
+        )
+    )
+    assert row is not None
+    assert row.progress == mini_growth.ALBUM_PARTICIPATE_SECONDS
+    assert row.claimed is False
+
+    # 重复参与不重复记基数
+    mini_growth.report_task(db, uid, "album_seconds", {"participate": True})
+    db.refresh(row)
+    assert row.progress == mini_growth.ALBUM_PARTICIPATE_SECONDS
+
+    # 停留心跳按增量累计
+    mini_growth.report_task(db, uid, "album_seconds", {"value": 20})
+    db.refresh(row)
+    assert row.progress == mini_growth.ALBUM_PARTICIPATE_SECONDS + 20
+
+    # 累计达到目标自动完成并发放积分
+    state = mini_growth.report_task(db, uid, "album_seconds", {"value": 35})
+    db.refresh(row)
+    assert row.progress == 60
+    assert row.claimed is True
+    task = next(item for item in state["tasks"] if item["id"] == "album_seconds")
+    assert task["done"] is True
+    assert task["progress"] == task["limit"]
+    assert state["balance"] > 0
+
+
 def test_unionid_binding_filters_albums(db, account, binding, wx):
     other_account = WechatAccount(
         user_id=1,
