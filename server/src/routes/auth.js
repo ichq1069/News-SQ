@@ -1,9 +1,9 @@
 import express from 'express'
-import jwt from 'jsonwebtoken'
 import mongoose from 'mongoose'
 import bcrypt from 'bcryptjs'
 import { User } from '../models/User.js'
 import { auth } from '../middleware/auth.js'
+import { signAccessToken, verifyAccessToken } from '../utils/jwt.js'
 import { Config } from '../models/Config.js'
 import { Image } from '../models/Image.js'
 import { deleteImage } from '../utils/deleteImage.js'
@@ -292,7 +292,7 @@ router.post('/register', async (req, res) => {
     }
     res.status(201).json({
       message: '注册成功',
-      token: jwt.sign({ userId: user._id, role: user.role }, process.env.JWT_SECRET),
+      token: signAccessToken({ userId: user._id, role: user.role }),
       user: {
         _id: user._id,
         username: user.username,
@@ -326,7 +326,7 @@ router.post('/login', async (req, res) => {
     await user.save()
     // 关联该邮箱的历史游客上传图片（幂等）
     await linkTouristImages(user)
-    const token = jwt.sign({ userId: _id, role }, process.env.JWT_SECRET)
+    const token = signAccessToken({ userId: _id, role })
     res.json({
       token,
       user: {
@@ -401,10 +401,9 @@ router.post('/verify-code', async (req, res) => {
     // 验证成功后删除记录
     await VerificationCode.deleteOne({ _id: verificationCodeRecord._id })
     // 生成临时令牌
-    const token = jwt.sign(
+    const token = signAccessToken(
       { userId: user._id, type: 'reset' },
-      process.env.JWT_SECRET,
-      { expiresIn: '15m' }
+      '15m'
     )
     res.json({ token })
   } catch ({ message }) {
@@ -416,7 +415,7 @@ router.post('/verify-code', async (req, res) => {
 router.post('/reset-password', async (req, res) => {
   try {
     const { token, password } = req.body
-    const decoded = jwt.verify(token, process.env.JWT_SECRET)
+    const decoded = verifyAccessToken(token)
     if (decoded.type !== 'reset') {
       return res.status(400).json({ error: '无效的令牌' })
     }

@@ -1693,8 +1693,12 @@ def unlock(
     from backend.app.services.wechat import mini_ads
 
     uid = int(session.get("uid") or 0)
-    if uid and mini_ads.ad_views_remaining(db, uid) <= 0:
-        raise WechatError(45009, "今日看激励广告次数已达上限，可用积分兑换解锁次数或到公众号获取访问链接")
+    # 先原子占用当日激励广告额度，避免「先查后记」并发超限
+    ad_consumed = False
+    if uid:
+        if not mini_ads.record_ad_view(db, uid):
+            raise WechatError(45009, "今日看激励广告次数已达上限，可用积分兑换解锁次数或到公众号获取访问链接")
+        ad_consumed = True
     consumed = db.execute(
         update(WechatMiniNonce)
         .where(WechatMiniNonce.id == nonce_row.id, WechatMiniNonce.used_at.is_(None))
@@ -1702,6 +1706,8 @@ def unlock(
     )
     if consumed.rowcount != 1:
         db.rollback()
+        if ad_consumed:
+            mini_ads.release_ad_view(db, uid)
         raise WechatError(-1, "解锁凭证已使用，请重新观看广告")
 
     existing = _today_unlock(db, subject, binding.id)
@@ -1709,6 +1715,8 @@ def unlock(
         if source_link is not None and not existing.link_id:
             existing.link_id = source_link.id
         db.commit()
+        if ad_consumed:
+            mini_ads.release_ad_view(db, uid)
         return {
             "already": True,
             **access(
@@ -1731,12 +1739,16 @@ def unlock(
     )
     if int(total or 0) >= _daily_limit():
         db.commit()
+        if ad_consumed:
+            mini_ads.release_ad_view(db, uid)
         raise WechatError(45009, "今日解锁次数已达上限，请明天再来")
 
     allowed = mini_ads.allowed_unit_ids(db, "rewarded")
     selected_ad = (ad_unit_id_value or "").strip()
     if selected_ad and allowed and selected_ad not in allowed:
         db.commit()
+        if ad_consumed:
+            mini_ads.release_ad_view(db, uid)
         raise WechatError(-1, "广告位配置不匹配")
     configured_ad = primary_ad_unit(db)
 
@@ -1753,14 +1765,13 @@ def unlock(
             channel=source_channel or "",
         )
     )
-    recorded = True
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        recorded = False
-    if recorded and uid:
-        mini_ads.record_ad_view(db, uid)
+        if ad_consumed:
+            mini_ads.release_ad_view(db, uid)
+        raise WechatError(-1, "解锁记录冲突，请重试")
     return {
         "already": False,
         **access(

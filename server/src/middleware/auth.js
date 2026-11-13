@@ -1,6 +1,6 @@
-import jwt from 'jsonwebtoken'
 import crypto from 'crypto'
 import { User } from '../models/User.js'
+import { verifyAccessToken } from '../utils/jwt.js'
 
 const isServicePath = (url = '') => {
   if (url.startsWith('/api/admin/')) return true
@@ -34,7 +34,7 @@ export const auth = async (req, res, next) => {
     }
     const token = req.header('Authorization')?.replace('Bearer ', '')
     if (!token) throw new Error()
-    const decoded = jwt.verify(token, process.env.JWT_SECRET)
+    const decoded = verifyAccessToken(token)
     const user = await User.findById(decoded.userId)
     if (!user) throw new Error()
     req.user = user

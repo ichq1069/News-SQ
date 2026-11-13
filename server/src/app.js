@@ -36,8 +36,29 @@ const app = express()
 
 app.set('trust proxy', false) // default is false
 app.use(requestIP.mw({ attributeName: 'clientIP' }))
-// 中间件
-app.use(cors())
+// 中间件：仅允许本站与显式配置的跨域来源（逗号分隔 CORS_ORIGINS）
+const allowedOrigins = new Set(
+  String(process.env.CORS_ORIGINS || 'https://stb.wo58.cn')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+)
+const isAllowedOrigin = (origin) => {
+  if (!origin) return true
+  if (allowedOrigins.has(origin)) return true
+  try {
+    const host = new URL(origin).hostname
+    return host === 'localhost' || host === '127.0.0.1'
+  } catch {
+    return false
+  }
+}
+app.use(cors({
+  origin (origin, callback) {
+    callback(null, isAllowedOrigin(origin))
+  },
+  credentials: true
+}))
 // 4mb：网页导入单次可提交约 1000 条 Google 图片 URL（单条约 2.5KB）
 app.use(express.json({ limit: '4mb' }))
 app.use(bodyParser.urlencoded({ extended: true }))

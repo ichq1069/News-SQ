@@ -2,15 +2,15 @@ import express from 'express'
 import multer from 'multer'
 import path from 'path'
 import sharp from 'sharp'
-import jwt from 'jsonwebtoken'
 import { User } from '../models/User.js'
 import { auth } from '../middleware/auth.js'
+import { verifyAccessToken } from '../utils/jwt.js'
 import { Image } from '../models/Image.js'
 import { DuplicateUpload } from '../models/DuplicateUpload.js'
 import { Album } from '../models/Album.js'
 import { Config } from '../models/Config.js'
 import { UploadLog } from '../models/UploadLog.js'
-import { checkDailyLimit } from '../middleware/checkDailyLimit.js'
+import { checkDailyLimit, enforceDailyUploadAfterLog } from '../middleware/checkDailyLimit.js'
 import { checkIpWhitelist } from '../middleware/checkIpWhitelist.js'
 import {
   uploadToOSS, uploadToCOS, uploadToS3,
@@ -468,6 +468,14 @@ const uploadVideoToStorage = async ({ file, req, isuser, md5, storage, sourceId,
     filename: processedFilename
   })
   await log.save()
+  if (req.dailyUploadGuard) {
+    const enforced = await enforceDailyUploadAfterLog(log, req.dailyUploadGuard)
+    if (!enforced.ok) {
+      const { deleteImage } = await import('../utils/deleteImage.js')
+      await deleteImage(image, image._id).catch(() => {})
+      throw new Error(enforced.error)
+    }
+  }
   return image
 }
 
@@ -1041,6 +1049,14 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
       filename: processedFilename,
     })
     await log.save()
+    if (req.dailyUploadGuard) {
+      const enforced = await enforceDailyUploadAfterLog(log, req.dailyUploadGuard)
+      if (!enforced.ok) {
+        const { deleteImage } = await import('../utils/deleteImage.js')
+        await deleteImage(image, image._id).catch(() => {})
+        throw new Error(enforced.error)
+      }
+    }
     return image
   } catch ({ message }) {
     try {
@@ -1257,7 +1273,7 @@ const attachUserIfPresent = async (req, res, next) => {
   try {
     const raw = req.header('Authorization')?.replace('Bearer ', '')
     if (raw) {
-      const decoded = jwt.verify(raw, process.env.JWT_SECRET)
+      const decoded = verifyAccessToken(raw)
       const user = await User.findById(decoded.userId)
       if (user) req.user = user
     }

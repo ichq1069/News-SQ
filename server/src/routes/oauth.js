@@ -4,6 +4,7 @@ import { Strategy as GitHubStrategy } from 'passport-github2'
 import { User } from '../models/User.js'
 import { Config } from '../models/Config.js'
 import jwt from 'jsonwebtoken'
+import { signAccessToken, verifyAccessToken } from '../utils/jwt.js'
 import { OAuth2Client } from 'google-auth-library'
 
 const router = express.Router()
@@ -191,7 +192,7 @@ router.get('/:type/callback', async (req, res, next) => {
           // 处理登录操作
           try {
             // 直接使用 result 中的用户信息，不需要再次调用 handleLogin
-            const loginToken = jwt.sign({ userId: result.user._id, role: result.user.role }, process.env.JWT_SECRET)
+            const loginToken = signAccessToken({ userId: result.user._id, role: result.user.role })
             const redirectUrl = req.query.state || '/'
             const redirectParams = new URLSearchParams({
               token: loginToken
@@ -255,7 +256,7 @@ router.get('/:type/callback', async (req, res, next) => {
           }
           const redirectUrl = req.query.state || '/'
           const redirectParams = new URLSearchParams({
-            token: jwt.sign({ userId: result.user._id, role: result.user.role }, process.env.JWT_SECRET)
+            token: signAccessToken({ userId: result.user._id, role: result.user.role })
           }).toString()
           return res.redirect(`${redirectUrl}${redirectUrl.includes('?') ? '&' : '?'}${redirectParams}`)
         } catch ({ message }) {
@@ -337,7 +338,7 @@ router.get('/:type/callback', async (req, res, next) => {
           if (result.needRegister) {
             return res.redirect('/register?oauth=true')
           }
-          const loginToken = jwt.sign({ userId: result.user._id, role: result.user.role }, process.env.JWT_SECRET)
+          const loginToken = signAccessToken({ userId: result.user._id, role: result.user.role })
           const redirectUrl = req.query.state || '/'
           const redirectParams = new URLSearchParams({
             token: loginToken

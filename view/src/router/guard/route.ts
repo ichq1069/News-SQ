@@ -46,12 +46,12 @@ export function createRouteGuard(router: Router) {
 
     const { config, token, user } = userStore;
 
-    // 未登录访问后台先登录；已登录但非管理员仍按 404 隐藏后台
+    // 未登录访问后台先登录；已登录但非管理员/founder 仍按 404 隐藏后台
     if (to.path.startsWith('/admin')) {
       if (!token) {
         return { path: '/login', query: { redirect: to.fullPath } };
       }
-      if (user?.role !== 'admin') {
+      if (user?.role !== 'admin' && !user?.founder) {
         return '/404';
       }
     }

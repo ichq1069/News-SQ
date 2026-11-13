@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from typing import Any, Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from backend.app.core.time import shanghai_now
@@ -134,10 +134,12 @@ def ad_views_remaining(db: Session, user_id: int) -> int:
     return int(ad_view_state(db, user_id)["ad_views_remaining"])
 
 
-def record_ad_view(db: Session, user_id: int) -> None:
+def record_ad_view(db: Session, user_id: int) -> bool:
+    """原子占用一次当日激励广告额度；已达上限返回 False。"""
     if not user_id:
-        return
+        return True
     day = _ad_view_day_key()
+    limit = daily_ad_view_limit()
     row = db.scalar(
         select(WechatMiniAdView).where(
             WechatMiniAdView.user_id == user_id,
@@ -145,10 +147,55 @@ def record_ad_view(db: Session, user_id: int) -> None:
         )
     )
     if row is None:
-        db.add(WechatMiniAdView(user_id=user_id, day_key=day, count=1))
-    else:
-        row.count = int(row.count or 0) + 1
+        try:
+            db.add(WechatMiniAdView(user_id=user_id, day_key=day, count=1))
+            db.commit()
+            return True
+        except Exception:
+            db.rollback()
+            row = db.scalar(
+                select(WechatMiniAdView).where(
+                    WechatMiniAdView.user_id == user_id,
+                    WechatMiniAdView.day_key == day,
+                )
+            )
+            if row is None:
+                return False
+    result = db.execute(
+        update(WechatMiniAdView)
+        .where(
+            WechatMiniAdView.user_id == user_id,
+            WechatMiniAdView.day_key == day,
+            WechatMiniAdView.count < limit,
+        )
+        .values(count=WechatMiniAdView.count + 1)
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        return False
     try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        return False
+    return True
+
+
+def release_ad_view(db: Session, user_id: int) -> None:
+    """失败回滚时归还一次当日额度（不低于 0）。"""
+    if not user_id:
+        return
+    day = _ad_view_day_key()
+    try:
+        db.execute(
+            update(WechatMiniAdView)
+            .where(
+                WechatMiniAdView.user_id == user_id,
+                WechatMiniAdView.day_key == day,
+                WechatMiniAdView.count > 0,
+            )
+            .values(count=WechatMiniAdView.count - 1)
+        )
         db.commit()
     except Exception:
         db.rollback()

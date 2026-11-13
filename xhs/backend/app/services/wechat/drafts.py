@@ -895,7 +895,8 @@ def create_auto_from_albums(
     for binding in bindings:
         try:
             data = list_stb_images(album_id=binding.album_id, page=1, page_size=100, media_type="image")
-        except Exception:
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("wechat draft list_stb_images failed album_id={}: {}", binding.album_id, exc)
             continue
         album_items: list[dict[str, Any]] = []
         for item in data.get("items") or []:
@@ -1565,7 +1566,8 @@ def _schedule_items(db: Session, user: User, row: "WechatDraftSchedule") -> list
     for binding in bindings:
         try:
             data = source_service.list_stb_images(album_id=binding.album_id, page=1, page_size=100)
-        except Exception:
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("wechat draft schedule list_stb_images failed album_id={}: {}", binding.album_id, exc)
             continue
         for item in data.get("items") or []:
             url = str(item.get("url") or "")

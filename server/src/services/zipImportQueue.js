@@ -238,6 +238,7 @@ const runJob = async (token) => {
         return
       } else if (dailyLimit) {
         // 每日上传限额逐条应用：耗尽即中止任务
+        // 写入后再复核一次，关闭与并发单张上传的 count-then-act 窗口
         const startOfDay = startOfShanghaiDay()
         const used = await UploadLog.countDocuments({
           user: site.anonymousUpload ? null : (job.user || null),
@@ -248,6 +249,14 @@ const runJob = async (token) => {
           return
         }
         await importEntry(baseName, entry)
+        const usedAfter = await UploadLog.countDocuments({
+          user: site.anonymousUpload ? null : (job.user || null),
+          createdAt: { $gte: startOfDay }
+        })
+        if (usedAfter > dailyLimit) {
+          await failJob(job, '已达到每日上传限制，任务已中止')
+          return
+        }
       } else {
         await importEntry(baseName, entry)
       }

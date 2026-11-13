@@ -1,9 +1,9 @@
 import express from 'express'
-import jwt from 'jsonwebtoken'
 import bcrypt from 'bcryptjs'
 import crypto from 'crypto'
 import mongoose from 'mongoose'
 import { User } from '../models/User.js'
+import { signAccessToken, verifyAccessToken } from '../utils/jwt.js'
 import { Album, AlbumVisit } from '../models/Album.js'
 import { Image } from '../models/Image.js'
 import { AlbumAccessRequest } from '../models/AlbumAccessRequest.js'
@@ -78,7 +78,7 @@ const authorizeAlbumAccess = async (album, req) => {
   const token = accessToken
   if (token) {
     try {
-      const payload = jwt.verify(token, process.env.JWT_SECRET)
+      const payload = verifyAccessToken(token)
       if (payload.sub === 'album-access' && String(payload.albumId) === String(album._id)) {
         return { ok: true }
       }
@@ -353,10 +353,9 @@ router.post('/albums/:albumId/unlock', async (req, res) => {
     }
     unlockAttempts.delete(key)
     // 会话级凭证：配合前端 sessionStorage，关闭页面后再次打开链接需重新验证
-    const token = jwt.sign(
+    const token = signAccessToken(
       { sub: 'album-access', albumId: String(album._id) },
-      process.env.JWT_SECRET,
-      { expiresIn: '12h' }
+      '12h'
     )
     res.json({ token, message: '解锁成功' })
   } catch (error) {
@@ -427,7 +426,7 @@ router.post('/albums/:albumId/images', async (req, res) => {
     const authHeader = req.header('Authorization')
     if (authHeader?.startsWith('Bearer ')) {
       try {
-        const decoded = jwt.verify(authHeader.replace('Bearer ', ''), process.env.JWT_SECRET)
+        const decoded = verifyAccessToken(authHeader.replace('Bearer ', ''))
         const user = await User.findById(decoded.userId)
         if (user) req.user = user
       } catch { /* 非法 token 按游客处理 */ }
@@ -541,7 +540,7 @@ router.post('/albums/:albumId/daily-counts', async (req, res) => {
     const authHeader = req.header('Authorization')
     if (authHeader?.startsWith('Bearer ')) {
       try {
-        const decoded = jwt.verify(authHeader.replace('Bearer ', ''), process.env.JWT_SECRET)
+        const decoded = verifyAccessToken(authHeader.replace('Bearer ', ''))
         const user = await User.findById(decoded.userId)
         if (user) req.user = user
       } catch { /* 非法 token 按游客处理 */ }
@@ -600,7 +599,7 @@ router.post('/albums/:albumId/images/:imageId/broken', async (req, res) => {
     const authHeader = req.header('Authorization')
     if (authHeader?.startsWith('Bearer ')) {
       try {
-        const decoded = jwt.verify(authHeader.replace('Bearer ', ''), process.env.JWT_SECRET)
+        const decoded = verifyAccessToken(authHeader.replace('Bearer ', ''))
         const user = await User.findById(decoded.userId)
         if (user) req.user = user
       } catch { /* 非法 token 按游客处理 */ }
@@ -638,7 +637,7 @@ router.post('/albums/:albumId/broken-images', async (req, res) => {
     const authHeader = req.header('Authorization')
     if (authHeader?.startsWith('Bearer ')) {
       try {
-        const decoded = jwt.verify(authHeader.replace('Bearer ', ''), process.env.JWT_SECRET)
+        const decoded = verifyAccessToken(authHeader.replace('Bearer ', ''))
         const user = await User.findById(decoded.userId)
         if (user) req.user = user
       } catch { /* 非法 token 按游客处理 */ }
@@ -677,7 +676,7 @@ router.post('/albums/:albumId/notes', async (req, res) => {
     const authHeader = req.header('Authorization')
     if (authHeader?.startsWith('Bearer ')) {
       try {
-        const decoded = jwt.verify(authHeader.replace('Bearer ', ''), process.env.JWT_SECRET)
+        const decoded = verifyAccessToken(authHeader.replace('Bearer ', ''))
         const user = await User.findById(decoded.userId)
         if (user) req.user = user
       } catch { /* 非法 token 按游客处理 */ }

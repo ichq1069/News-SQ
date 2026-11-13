@@ -9,7 +9,7 @@ import time as _time
 from datetime import date, timedelta
 from typing import Any, Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import get_settings
@@ -596,17 +596,7 @@ def update_config(db: Session, account_id: int, payload: dict[str, Any]) -> dict
 def add_points(db: Session, user_id: int, delta: int, reason: str) -> None:
     if user_id <= 0 or delta <= 0:
         return
-    account = _point_account(db, user_id)
-    account.balance += delta
-    account.total_earned += delta
-    db.add(
-        WechatMiniPointLog(
-            user_id=user_id,
-            delta=delta,
-            balance_after=account.balance,
-            reason=reason[:64],
-        )
-    )
+    _apply_point_delta(db, user_id, delta, reason)
 
 
 def _uid(session: Optional[dict[str, Any]]) -> int:
@@ -1095,6 +1085,59 @@ def _point_account(db: Session, user_id: int) -> WechatMiniPointAccount:
     return row
 
 
+def _apply_point_delta(
+    db: Session,
+    user_id: int,
+    delta: int,
+    reason: str,
+    *,
+    require_non_negative: bool = False,
+) -> int:
+    """原子增减积分并写流水，返回变更后余额。
+
+    使用 UPDATE ... SET balance = balance + :delta 条件更新，避免读-改-写竞态。
+    require_non_negative=True 时仅在余额足够时扣减，否则抛错。
+    """
+    if user_id <= 0 or delta == 0:
+        account = _point_account(db, user_id)
+        return int(account.balance or 0)
+    _point_account(db, user_id)
+    db.flush()
+    stmt = (
+        update(WechatMiniPointAccount)
+        .where(WechatMiniPointAccount.user_id == user_id)
+        .values(updated_at=shanghai_now())
+    )
+    if delta > 0:
+        stmt = stmt.values(
+            balance=WechatMiniPointAccount.balance + delta,
+            total_earned=WechatMiniPointAccount.total_earned + delta,
+        )
+    else:
+        stmt = stmt.values(balance=WechatMiniPointAccount.balance + delta)
+        if require_non_negative:
+            stmt = stmt.where(WechatMiniPointAccount.balance >= -delta)
+    result = db.execute(stmt)
+    if result.rowcount != 1:
+        account = _point_account(db, user_id)
+        if delta < 0:
+            _fail(f"积分余额不足，当前余额 {account.balance}")
+        raise RuntimeError("积分账户更新失败")
+    account = db.scalar(
+        select(WechatMiniPointAccount).where(WechatMiniPointAccount.user_id == user_id)
+    )
+    balance = int(account.balance if account else 0)
+    db.add(
+        WechatMiniPointLog(
+            user_id=user_id,
+            delta=delta,
+            balance_after=balance,
+            reason=reason[:64],
+        )
+    )
+    return balance
+
+
 def _streak(db: Session, user_id: int) -> int:
     rows = db.scalars(
         select(WechatMiniCheckin.checkin_date)
@@ -1281,26 +1324,20 @@ def checkin(db: Session, user_id: int, double: bool = False) -> dict[str, Any]:
     if doubled:
         from backend.app.services.wechat import mini_ads
 
-        if mini_ads.ad_views_remaining(db, user_id) <= 0:
+        # 原子占用额度；失败则本次不双倍
+        if not mini_ads.record_ad_view(db, user_id):
             doubled = False
     if doubled:
         points *= 2
     points = apply_point_multiplier(db, user_id, points)
-    account = _point_account(db, user_id)
-    account.balance += points
-    account.total_earned += points
-    db.add(WechatMiniCheckin(user_id=user_id, checkin_date=today, points=points))
-    db.add(
-        WechatMiniPointLog(
-            user_id=user_id,
-            delta=points,
-            balance_after=account.balance,
-            reason=("每日签到(看视频双倍)" if doubled else "每日签到"),
-        )
+    _apply_point_delta(
+        db,
+        user_id,
+        points,
+        ("每日签到(看视频双倍)" if doubled else "每日签到"),
     )
+    db.add(WechatMiniCheckin(user_id=user_id, checkin_date=today, points=points))
     db.commit()
-    if doubled:
-        mini_ads.record_ad_view(db, user_id)
     state = point_state(db, user_id)
     state["checkin_awarded"] = points
     state["doubled"] = doubled
@@ -1339,35 +1376,41 @@ def makeup_checkin(
     )
     if exists:
         _fail("该日期已经签到")
-    account = _point_account(db, user_id)
     mode = str(source or "card").strip().lower()
     if mode == "ad":
         verify_makeup_ad_token(user_id, key, ad_token)
         from backend.app.services.wechat import mini_ads
 
-        if mini_ads.ad_views_remaining(db, user_id) <= 0:
+        # 原子占用额度，失败直接拒绝补签
+        if not mini_ads.record_ad_view(db, user_id):
             _fail("今日看激励广告次数已达上限，请使用补签卡补签")
     else:
         mode = "card"
-        if int(account.makeup_cards or 0) < 1:
-            _fail("补签卡不足，可看激励视频补签或到积分兑换购买")
-        account.makeup_cards = int(account.makeup_cards or 0) - 1
     base = int(config["checkin_points"] or 0)
     points = apply_point_multiplier(db, user_id, base)
-    account.balance += points
-    account.total_earned += points
-    db.add(WechatMiniCheckin(user_id=user_id, checkin_date=key, points=points, makeup=True))
-    db.add(
-        WechatMiniPointLog(
-            user_id=user_id,
-            delta=points,
-            balance_after=account.balance,
-            reason=("补签(看视频)" if mode == "ad" else "补签"),
+    if mode == "card":
+        # 补签卡原子扣减，避免并发双扣/双发
+        card_result = db.execute(
+            update(WechatMiniPointAccount)
+            .where(
+                WechatMiniPointAccount.user_id == user_id,
+                WechatMiniPointAccount.makeup_cards >= 1,
+            )
+            .values(
+                makeup_cards=WechatMiniPointAccount.makeup_cards - 1,
+                updated_at=shanghai_now(),
+            )
         )
+        if card_result.rowcount != 1:
+            _fail("补签卡不足，可看激励视频补签或到积分兑换购买")
+    _apply_point_delta(
+        db,
+        user_id,
+        points,
+        ("补签(看视频)" if mode == "ad" else "补签"),
     )
+    db.add(WechatMiniCheckin(user_id=user_id, checkin_date=key, points=points, makeup=True))
     db.commit()
-    if mode == "ad":
-        mini_ads.record_ad_view(db, user_id)
     state = point_state(db, user_id)
     state["makeup_awarded"] = points
     return state
@@ -1626,16 +1669,11 @@ def report_task(db: Session, user_id: int, task_id: str, payload: Optional[dict[
         row.claimed = True
         points = apply_point_multiplier(db, user_id, int(config.get(task["points_key"]) or 0))
         if points > 0:
-            account = _point_account(db, user_id)
-            account.balance += points
-            account.total_earned += points
-            db.add(
-                WechatMiniPointLog(
-                    user_id=user_id,
-                    delta=points,
-                    balance_after=account.balance,
-                    reason=(TASK_REASON_PREFIX.get(task_id, task["title"]) + f" +{points}")[:64],
-                )
+            _apply_point_delta(
+                db,
+                user_id,
+                points,
+                (TASK_REASON_PREFIX.get(task_id, task["title"]) + f" +{points}")[:64],
             )
     _advance_custom_tasks(db, user_id, task_id, data)
     db.commit()
@@ -1790,16 +1828,11 @@ def _claim_custom_task(db: Session, user_id: int, task_id: str) -> dict[str, Any
     row.claimed = True
     points = apply_point_multiplier(db, user_id, int(task.get("points") or 0))
     if points > 0:
-        account = _point_account(db, user_id)
-        account.balance += points
-        account.total_earned += points
-        db.add(
-            WechatMiniPointLog(
-                user_id=user_id,
-                delta=points,
-                balance_after=account.balance,
-                reason=(str(task.get("title") or "任务奖励") + f" +{points}")[:64],
-            )
+        _apply_point_delta(
+            db,
+            user_id,
+            points,
+            (str(task.get("title") or "任务奖励") + f" +{points}"),
         )
     db.commit()
     return list_tasks(db, user_id)
@@ -1809,22 +1842,15 @@ def adjust_points(db: Session, user_id: int, delta: int, reason: str = "") -> di
     user = db.get(WechatMiniUser, user_id)
     if user is None:
         _fail("用户不存在")
-    account = _point_account(db, user_id)
     change = int(delta)
     if change == 0:
         _fail("调整数量不能为 0")
-    if change < 0 and account.balance + change < 0:
-        _fail(f"积分余额不足，当前余额 {account.balance}")
-    account.balance = account.balance + change
-    if change > 0:
-        account.total_earned += change
-    db.add(
-        WechatMiniPointLog(
-            user_id=user_id,
-            delta=change,
-            balance_after=account.balance,
-            reason=(reason or "后台调整")[:64],
-        )
+    _apply_point_delta(
+        db,
+        user_id,
+        change,
+        (reason or "后台调整"),
+        require_non_negative=change < 0,
     )
     db.commit()
     return point_state(db, user_id)
@@ -1917,24 +1943,29 @@ def spend_points(db: Session, user_id: int, item_id: str, quantity: int = 1) -> 
             _fail("你已永久拥有该用户组，无需兑换")
     qty = max(1, min(int(quantity or 1), 10))
     cost = item["cost"] * qty
+    _apply_point_delta(
+        db,
+        user_id,
+        -cost,
+        (f"兑换{item.get('name') or '积分商品'}" + f" x{qty}"),
+        require_non_negative=True,
+    )
     account = _point_account(db, user_id)
-    if account.balance < cost:
-        _fail(f"积分不足，需要 {cost} 积分，当前 {account.balance}")
-    account.balance -= cost
     if category == "unlock":
         grant_unlock_bonus(db, user_id, qty)
     elif category == "checkin":
-        account.makeup_cards = int(account.makeup_cards or 0) + qty
+        card_result = db.execute(
+            update(WechatMiniPointAccount)
+            .where(WechatMiniPointAccount.user_id == user_id)
+            .values(
+                makeup_cards=WechatMiniPointAccount.makeup_cards + qty,
+                updated_at=shanghai_now(),
+            )
+        )
+        if card_result.rowcount != 1:
+            _fail("补签卡发放失败")
     elif category == "group":
         trial = grant_trial_group(db, user_id, int(item.get("group_id") or 0), days=int(item.get("days") or 7))
-    db.add(
-        WechatMiniPointLog(
-            user_id=user_id,
-            delta=-cost,
-            balance_after=account.balance,
-            reason=(f"兑换{item.get('name') or '积分商品'}" + f" x{qty}")[:64],
-        )
-    )
     db.commit()
     result = point_state(db, user_id)
     result["redeemed"] = {"item_id": item_id, "quantity": qty, "cost": cost}
