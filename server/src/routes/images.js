@@ -361,6 +361,27 @@ export const pushImageMirrors = async (image, storage, user) => {
   }
 }
 
+// 云端入库图片（无本地文件）：按公网 URL 直推 Telegram 群；配置缺失或失败时不阻断导入
+export const pushCloudImageMirrors = async (image, storage, user) => {
+  if (!image || !storage || !image.url) return
+  const telecfg = storage.telegram || {}
+  if (storage.type === 'telegram') {
+    image.telegramUrl = image.url
+    image.telegramFileId = null
+    await image.save().catch(() => {})
+    return
+  }
+  if (!telecfg.botToken || !telecfg.chatId) return
+  try {
+    const result = await uploadToTelegram(image.url, image.filename, user, storage)
+    image.telegramUrl = result.url
+    image.telegramFileId = result.fileId
+    await image.save().catch(() => {})
+  } catch (error) {
+    console.warn(`云端导入 Telegram 推送失败（${image.filename}）:`, error.message)
+  }
+}
+
 // 待审上传提交回执：告知上传者图片已进入审核（fire-and-forget）
 const notifyPendingUploader = async ({ email, albumId, filename }) => {
   if (!email || !albumId) return

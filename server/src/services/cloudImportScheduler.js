@@ -12,8 +12,11 @@ export const runCloudImportWaitingOnce = async ({ background = false } = {}) => 
   const [waitingTasks, recheckTasks] = await Promise.all([
     ImportTask.find({
       type: 'cloud',
-      status: 'waiting_cloud',
-      'meta.cloudBatchId': { $exists: true }
+      status: { $in: ['waiting_cloud', 'pending'] },
+      $or: [
+        { 'meta.cloudBatchId': { $exists: true } },
+        { 'meta.cloudDone': true }
+      ]
     }).select('_id').limit(15).lean(),
     ImportTask.find({
       type: 'cloud',

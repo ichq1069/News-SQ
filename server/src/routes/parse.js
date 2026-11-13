@@ -17,7 +17,7 @@ import { LinkEntry } from '../models/LinkEntry.js'
 import { resolveStorage } from '../utils/storage.js'
 import { calculateMD5, calculateSHA1 } from '../utils/hash.js'
 import { getVideoMeta } from '../utils/videoMeta.js'
-import { uploadImageToStorage, pushFileToStorage, generateFileName, pushImageMirrors } from './images.js'
+import { uploadImageToStorage, pushFileToStorage, generateFileName, pushImageMirrors, pushCloudImageMirrors } from './images.js'
 import { cookieHeaderForUrl } from '../services/googleAuth.js'
 import { cloudEnabled, cloudQuery, cloudStatus } from '../services/cloudApi.js'
 import { xhsConfigured, resolveNote, resolveUserPage, getXhsAccountId, triggerPush, expandIfNeeded } from '../services/xhsClient.js'
@@ -1062,22 +1062,7 @@ export const runWebImportTask = async (taskId) => {
       task.status = task.progress.succeeded > 0 || task.progress.failed === 0 ? 'completed' : 'failed'
     }
     await task.save()
-    // 来源页在链接库中时，按成功/失败数量回写已创建/已导入/已部分导入
-    if (meta.sourceUrl) {
-      const succeeded = task.progress.succeeded || 0
-      const failed = task.progress.failed || 0
-      const skipped = task.results.filter((r) => r.status === 'skipped').length
-      const ignored = task.results.filter((r) => r.status === 'ignored').length
-      const total = task.results.length || 0
-      // 空内容/非图片的条目不计入导入数量，避免误报「已部分导入」
-      const effectiveTotal = Math.max(total - ignored, 0)
-      const imported = succeeded + skipped
-      const status = imported <= 0 ? 'unimported' : (failed > 0 || imported < effectiveTotal) ? 'partial' : 'imported'
-      await LinkEntry.updateOne(
-        { url: meta.sourceUrl },
-        { $set: { status, importedCount: imported, failedCount: failed, importedAt: imported > 0 ? new Date() : null } }
-      ).catch(() => {})
-    }
+    await writebackLinkEntry(meta, task)
   } catch ({ message }) {
     console.error('网页导入任务失败:', message)
     task.status = 'failed'
@@ -1165,13 +1150,31 @@ router.post('/web-import/:taskId/force/:index', auth, checkRole(['admin']), asyn
   }
 })
 
+// 来源页在链接库中时，按成功/失败数量回写已创建/已导入/已部分导入（网页/云端导入共用）
+const writebackLinkEntry = async (meta, task) => {
+  const linkUrl = String(meta?.linkUrl || meta?.sourceUrl || '').trim()
+  if (!linkUrl) return
+  const succeeded = task.progress?.succeeded || 0
+  const failed = task.progress?.failed || 0
+  const skipped = task.results.filter((r) => r.status === 'skipped').length
+  const ignored = task.results.filter((r) => r.status === 'ignored').length
+  const total = task.results.length || 0
+  const effectiveTotal = Math.max(total - ignored, 0)
+  const imported = succeeded + skipped
+  const status = imported <= 0 ? 'unimported' : (failed > 0 || imported < effectiveTotal) ? 'partial' : 'imported'
+  await LinkEntry.updateOne(
+    { url: linkUrl },
+    { $set: { status, importedCount: imported, failedCount: failed, importedAt: imported > 0 ? new Date() : null } }
+  ).catch(() => {})
+}
+
 // 云端链接入库单张处理：批内去重 → 来源查重 → 探测下载（只算元数据不入自有存储）→ 直建记录
 // 直存建档：把云端返回的 R2 链接直接写入图片记录（不下载文件、不本地算内容哈希）。
 // md5/sha1 以链接字符串内容作占位（md5 兼作唯一键兜重），宽高记 0，文件大小取云端 file_size。
 export const storeCloudLink = async ({
   r2Url, originUrl = '', alt = '', index, sourceUrl, pageSourceTitle = null,
   album, publicFlag, clientIp, req, seenInBatch, fileSize = 0,
-  cloudMd5 = '', cloudSha1 = '', cloudSha256 = ''
+  cloudMd5 = '', cloudSha1 = '', cloudSha256 = '', mirrorStorage = null
 }) => {
   if (seenInBatch.has(r2Url)) {
     return { status: 'skipped', item: { index, url: r2Url, reason: '本批次内重复' } }
@@ -1224,6 +1227,14 @@ export const storeCloudLink = async ({
       mediaType: 'image'
     })
     await image.save()
+    // 云端图片无本地文件：按 R2 公网 URL 直推 Telegram 镜像（失败仅记录不阻断）
+    if (mirrorStorage) {
+      if (mirrorStorage.type === 'r2') {
+        image.r2Url = image.url
+        image.r2Key = null
+      }
+      await pushCloudImageMirrors(image, mirrorStorage, req.user)
+    }
     return { status: 'success', item: { index, url: r2Url, id: image._id, name: image.name } }
   } catch (error) {
     // 重复键（md5 已存在）判为跳过而非失败：并发导入时 findOne 与 save 之间可能竞态，
@@ -1264,7 +1275,14 @@ const prepareCloudStoreContext = async (task) => {
   try { sourceUrl = new URL(meta.sourceUrl) } catch { throw new Error('来源网页地址无效') }
   const creator = await User.findById(task.createdBy)
   if (!creator) throw new Error('未找到执行用户')
-  return { album, sourceUrl, taskReq: { user: creator, body: {}, ip: meta.clientIp || '127.0.0.1' } }
+  const config = await Config.findOne()
+  const { storage: mirrorStorage } = await resolveStorage(creator, config)
+  return {
+    album,
+    sourceUrl,
+    mirrorStorage,
+    taskReq: { user: creator, body: {}, ip: meta.clientIp || '127.0.0.1' }
+  }
 }
 
 const buildCloudTaskMaps = (tasks) => {
@@ -1305,16 +1323,25 @@ const CLOUD_WAIT_MAX_MS = 48 * 60 * 60 * 1000
 const CLOUD_EMPTY_MAX_CHECKS = 5
 const CLOUD_RECHECK_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 const cloudImportInFlight = new Set()
+// 执行期间再次触发（cloud-done/看门狗）时排队，当前轮结束后立刻补跑，避免任务停在 pending
+const cloudImportRerun = new Set()
 
 // 后台执行云端链接入库任务：逐张探测建档并持久化进度，支持取消；并发去重 + 云端等待态
 export const runCloudImportTask = async (taskId) => {
   const key = String(taskId)
-  if (cloudImportInFlight.has(key)) return
+  if (cloudImportInFlight.has(key)) {
+    cloudImportRerun.add(key)
+    return
+  }
   cloudImportInFlight.add(key)
   try {
-    await executeCloudImportTask(taskId)
+    do {
+      cloudImportRerun.delete(key)
+      await executeCloudImportTask(taskId)
+    } while (cloudImportRerun.has(key))
   } finally {
     cloudImportInFlight.delete(key)
+    cloudImportRerun.delete(key)
   }
 }
 
@@ -1359,7 +1386,8 @@ const recheckFailedCloudTask = async (task) => {
       fileSize: query.file_size,
       cloudMd5: query.md5 || '',
       cloudSha1: query.sha1 || '',
-      cloudSha256: query.sha256 || ''
+      cloudSha256: query.sha256 || '',
+      mirrorStorage: ctx.mirrorStorage
     })
     if (outcome.status === 'failed') continue
     applyCloudEntryOutcome(entry, outcome)
@@ -1368,12 +1396,7 @@ const recheckFailedCloudTask = async (task) => {
   if (!task.results.some((entry) => entry.status === 'failed')) {
     task.status = 'completed'
     task.meta = { ...meta, recheckOnTick: false }
-    if (task.progress.succeeded >= 1 && meta.sourceUrl) {
-      await LinkEntry.updateOne(
-        { url: meta.sourceUrl },
-        { $set: { status: 'imported', importedAt: new Date() } }
-      ).catch(() => {})
-    }
+    await writebackLinkEntry(task.meta, task)
   }
   await task.save()
 }
@@ -1459,7 +1482,8 @@ const executeCloudImportTask = async (taskId) => {
         fileSize: cloudTask.file_size,
         cloudMd5: cloudTask.md5 || '',
         cloudSha1: cloudTask.sha1 || '',
-        cloudSha256: cloudTask.sha256 || ''
+        cloudSha256: cloudTask.sha256 || '',
+        mirrorStorage: ctx.mirrorStorage
       })
       applyCloudEntryOutcome(entry, outcome)
       recomputeProgress(task)
@@ -1524,7 +1548,8 @@ const executeCloudImportTask = async (taskId) => {
         fileSize: cloudTask?.file_size || 0,
         cloudMd5: cloudTask?.md5 || '',
         cloudSha1: cloudTask?.sha1 || '',
-        cloudSha256: cloudTask?.sha256 || ''
+        cloudSha256: cloudTask?.sha256 || '',
+        mirrorStorage: ctx.mirrorStorage
       })
       applyCloudEntryOutcome(entry, outcome)
       recomputeProgress(task)
@@ -1545,12 +1570,7 @@ const executeCloudImportTask = async (taskId) => {
       }
     }
     await task.save()
-    if (task.progress.succeeded >= 1 && meta.sourceUrl) {
-      await LinkEntry.updateOne(
-        { url: meta.sourceUrl },
-        { $set: { status: 'imported', importedAt: new Date() } }
-      ).catch(() => {})
-    }
+    await writebackLinkEntry(task.meta, task)
   } catch ({ message }) {
     console.error('云端导入任务失败:', message)
     await failCloudTask(task, message)
@@ -1560,7 +1580,7 @@ const executeCloudImportTask = async (taskId) => {
 // 云端链接入库：把云端返回的 r2 链接清单直接存成图片记录（零自有存储副本、不重复下载，管理员）。
 // 携带 cloudBatchId 时建为等待态，由服务端调度器/HTTP 触发或浏览器 nudge 增量直存
 router.post('/cloud-import', auth, checkRole(['admin']), async (req, res) => {
-  const { url, imageUrls, albumId, isPublic, pageTitle, cloudBatchId } = req.body || {}
+  const { url, imageUrls, albumId, isPublic, pageTitle, cloudBatchId, linkUrl } = req.body || {}
   try {
     const rawCloudBatchId = cloudBatchId ? String(cloudBatchId).trim() : ''
     if (rawCloudBatchId && !/^[A-Za-z0-9_-]{1,64}$/.test(rawCloudBatchId)) {
@@ -1575,6 +1595,15 @@ router.post('/cloud-import', auth, checkRole(['admin']), async (req, res) => {
     }
     if (!['http:', 'https:'].includes(sourceUrl.protocol)) {
       return res.status(400).json({ error: '仅支持 http/https 网页地址' })
+    }
+    // 链接库原始地址：优先用于 LinkEntry 回写（sourceUrl 可能是云端 batch 兜底地址）
+    let linkUrlValue = ''
+    const rawLinkUrl = linkUrl ? String(linkUrl).trim() : ''
+    if (rawLinkUrl) {
+      try {
+        const lu = new URL(rawLinkUrl)
+        if (['http:', 'https:'].includes(lu.protocol)) linkUrlValue = lu.href
+      } catch { /* 非法 linkUrl 忽略，回写时退回 sourceUrl */ }
     }
     const rawList = Array.isArray(imageUrls) ? imageUrls : []
     if (rawList.length > 1000) {
@@ -1631,6 +1660,7 @@ router.post('/cloud-import', auth, checkRole(['admin']), async (req, res) => {
       links: list.map((item) => item.url),
       meta: {
         sourceUrl: pageSourceUrl,
+        ...(linkUrlValue ? { linkUrl: linkUrlValue } : {}),
         pageTitle: pageSourceTitle,
         albumId: String(album._id),
         albumName: album.name,
@@ -1668,14 +1698,15 @@ router.post('/cloud-import/:taskId/cloud-done', auth, checkRole(['admin']), asyn
     if (['completed', 'failed', 'cancelled'].includes(task.status)) {
       return res.status(200).json({ taskId: task._id, status: task.status })
     }
-    if (task.status === 'running') {
-      return res.status(200).json({ taskId: task._id, status: 'running' })
-    }
+    // 无论当前是否 running，都落下 cloudDone 并触发/排队续跑：
+    // 竞态下 inFlight 执行可能持有旧 meta，直接 return 会让任务永远停在 pending
     task.meta = { ...(task.meta || {}), cloudDone: true }
-    task.status = 'pending'
+    if (task.status !== 'running') {
+      task.status = 'pending'
+    }
     await task.save()
     runCloudImportTask(task._id).catch(({ message }) => console.error('云端导入任务执行失败:', message))
-    res.status(200).json({ taskId: task._id, status: 'running' })
+    res.status(200).json({ taskId: task._id, status: task.status === 'running' ? 'running' : 'pending' })
   } catch ({ message }) {
     res.status(500).json({ error: message })
   }

@@ -12,6 +12,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AdminPageHeader: typeof import('./../components/common/admin-page-header.vue')['default']
     AlbumWebImport: typeof import('./../components/AlbumWebImport.vue')['default']
     AppProvider: typeof import('./../components/common/app-provider.vue')['default']
     BetterScroll: typeof import('./../components/custom/better-scroll.vue')['default']
@@ -108,6 +109,7 @@ declare module 'vue' {
 
 // For TSX support
 declare global {
+  const AdminPageHeader: typeof import('./../components/common/admin-page-header.vue')['default']
   const AlbumWebImport: typeof import('./../components/AlbumWebImport.vue')['default']
   const AppProvider: typeof import('./../components/common/app-provider.vue')['default']
   const BetterScroll: typeof import('./../components/custom/better-scroll.vue')['default']

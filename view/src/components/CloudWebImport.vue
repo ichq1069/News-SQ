@@ -184,7 +184,9 @@ const props = defineProps({
   albumId: { type: String, default: '' },
   albumName: { type: String, default: '' },
   prefillUrls: { type: Array, default: () => [] },
-  pageTitle: { type: String, default: '' }
+  pageTitle: { type: String, default: '' },
+  // 链接库/相册原始页面地址：用于 LinkEntry 状态回写（sourceUrl 可能被 batch 兜底覆盖）
+  sourceUrl: { type: String, default: '' }
 })
 const emit = defineEmits(['imported', 'close', 'busy'])
 
@@ -458,6 +460,8 @@ const finishImport = (taskData) => {
 
 const startImportPoll = () => {
   stopImportPoll()
+  let fullProgressTicks = 0
+  let reNudged = false
   importTimer = setInterval(async () => {
     if (!importTaskId) return
     try {
@@ -475,6 +479,27 @@ const startImportPoll = () => {
       }
       if (['completed', 'failed', 'cancelled'].includes(data.status)) {
         finishImport(data)
+        return
+      }
+      // 卡死兜底：进度已满但任务未终结 → 再踢一次 cloud-done；仍不终结则按完成展示
+      const total = data.progress?.total || 0
+      const processed = data.progress?.processed || 0
+      if (total > 0 && processed >= total) {
+        fullProgressTicks += 1
+        if (fullProgressTicks === 4 && !reNudged) {
+          reNudged = true
+          fetch(`/api/parse/cloud-import/${importTaskId}/cloud-done`, {
+            method: 'POST',
+            headers: authHeaders()
+          }).catch(() => {})
+          return
+        }
+        if (fullProgressTicks >= 12) {
+          message.warning('任务进度已满但状态未更新，按已完成展示；可在任务列表核对')
+          finishImport(data)
+        }
+      } else {
+        fullProgressTicks = 0
       }
     } catch {
       // 网络抖动继续轮询
@@ -542,11 +567,15 @@ const readPending = () => {
 // 登记服务端入库任务：解析真实 R2 链接后立即创建，携带批次 ID 时服务端等待云端完成
 const registerImport = async (extra = {}) => {
   const resolved = await resolvePairs()
+  // 优先级：父组件传入的原始页面地址 > 本地已解析的 sourceUrl > 批次兜底
+  const pageUrl = (props.sourceUrl || '').trim() || sourceUrl.value
+  if (pageUrl) sourceUrl.value = pageUrl
   const resp = await fetch('/api/parse/cloud-import', {
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify({
-      url: sourceUrl.value,
+      url: pageUrl,
+      linkUrl: (props.sourceUrl || '').trim(),
       imageUrls: resolved.map((p) => ({ url: p.r2, originUrl: p.origin, alt: '' })),
       albumId: props.albumId,
       isPublic: publicFlag.value,
@@ -745,7 +774,7 @@ const importByBatchId = async () => {
       message.warning(tasks.length ? '批次存在，但没有已下载且带 R2 地址的任务' : '批次不存在或云端尚未创建任务')
       return
     }
-    if (!sourceUrl.value) sourceUrl.value = `${cloudBase()}/batch/${bid}`
+    if (!sourceUrl.value) sourceUrl.value = (props.sourceUrl || '').trim() || `${cloudBase()}/batch/${bid}`
     batchId = bid
     batchIdDisplay.value = bid
     pairs = usable.map((t) => ({ origin: String(t.original_url || ''), r2: t.r2_url }))
@@ -856,7 +885,7 @@ const submitCloud = async () => {
     message.warning('请选择要提交的图片')
     return
   }
-  if (!sourceUrl.value) sourceUrl.value = singleLineUrl.value || urls[0]
+  if (!sourceUrl.value) sourceUrl.value = (props.sourceUrl || '').trim() || singleLineUrl.value || urls[0]
   submitting.value = true
   try {
     const data = await cloudFetch('/api/submit', { method: 'POST', body: { urls }, timeout: 300000 })
