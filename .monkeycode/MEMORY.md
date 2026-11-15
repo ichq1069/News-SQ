@@ -442,3 +442,13 @@ Entries discovered by the Agent during task execution should follow this format:
   - 服务器上存在同名陈旧目录 `/opt/xhs/app/...`，scp 目标必须写全 `/opt/xhs/backend/app/...`（api 在 `backend/app/api/wechat/`，service 在 `backend/app/services/wechat/`）；误拷到 `/opt/xhs/app/` 不会报错但完全不生效（2026-11-08 实测）
   - 前端先 rsync 改动的 `xhs/frontend/src/**` 文件到 `/opt/xhs/frontend/`，再 `cd /opt/xhs/frontend && npm run build`（含 tsc），成功后重启同一服务
   - 直接 `git status` 服务器仓库会看到大量历史本地改动，属正常现象，避免整体覆盖
+
+[Project Knowledge Summary]
+- Date: 2026-11-13
+- Context: Discovered by Agent while pushing STB commits to Gitee after OAuth token expiry
+- Category: Operations & Deployment
+- Instructions:
+  - Gitee remote `https://gitee.com/tz520/stb.git`：写权限用私人令牌，平台 `agent git-credential-helper` 返回的旧 token 会报 `Oauth: Access token is expired`
+  - 本仓库已设 `git config --local credential.helper store`，令牌写入 `/root/.git-credentials`（勿把令牌明文写入 MEMORY 或代码）
+  - push 前确认 `git config --local --get credential.helper` 为 `store`；若仍 403，检查是否又被全局 agent helper 顶掉
+  - 公开仓库读操作不校验凭据，`ls-remote` 成功不代表 push 可用

@@ -2968,6 +2968,8 @@ export const runImportTask = async (taskId) => {
 
 const REFRESH_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
 
+const DIRECT_MEDIA_EXT_RE = /\.(jpe?g|png|gif|webp|bmp|avif|mp4|mov|webm|m4v|mkv)(\?|#|$)/i
+
 const canonicalMediaUrl = (value) => {
   try {
     const parsed = new URL(String(value || '').trim())
@@ -2975,6 +2977,38 @@ const canonicalMediaUrl = (value) => {
   } catch {
     return String(value || '').trim()
   }
+}
+
+const isHttpUrl = (value) => /^https?:\/\//i.test(String(value || '').trim())
+
+// 直链媒体 URL：扩展名命中，或路径落在本站文件域名上（无法当分享页解析）
+const isDirectMediaUrl = (value, fileHosts) => {
+  const raw = String(value || '').trim()
+  if (!/^https?:\/\//i.test(raw)) return false
+  try {
+    const parsed = new URL(raw)
+    if (DIRECT_MEDIA_EXT_RE.test(parsed.pathname)) return true
+    const host = parsed.hostname.toLowerCase()
+    return fileHosts.has(host) || [...fileHosts].some(h => host.endsWith(`.${h}`))
+  } catch {
+    return false
+  }
+}
+
+const collectFileHosts = (config) => {
+  const hosts = new Set()
+  const siteUrl = config?.site?.url
+  if (siteUrl) {
+    try { hosts.add(new URL(siteUrl).hostname.toLowerCase()) } catch { /* skip */ }
+  }
+  const storage = config?.storage || {}
+  for (const key of ['r2', 'oss', 'cos', 's3', 'qiniu', 'upyun', 'webdav', 'sftp', 'ftp']) {
+    const d = storage[key]?.domain || storage[key]?.publicUrl || storage[key]?.endpoint
+    if (typeof d === 'string' && d.includes('.')) {
+      try { hosts.add(new URL(d.includes('://') ? d : `https://${d}`).hostname.toLowerCase()) } catch { /* skip */ }
+    }
+  }
+  return hosts
 }
 
 const mediaReachable = async (url, referer) => {
@@ -2996,7 +3030,10 @@ const mediaReachable = async (url, referer) => {
   }
 }
 
-// 失效图片重新拉取：回到来源链接解析，按原始外链匹配媒体并写回新地址
+// 失效图片重新拉取：
+// - 有分享页 sourcePageUrl → 回到来源链接解析
+// - 仅有直链/镜像 → 逐个探测，可达则清 broken
+// - 既无分享页、镜像也全挂 → 明确报「没有可重新拉取的来源页面」
 router.post('/albums/:albumId/images/:imageId/refresh-source', auth, async (req, res) => {
   try {
     if (!req.isService && req.user?.role !== 'admin') {
@@ -3007,44 +3044,100 @@ router.post('/albums/:albumId/images/:imageId/refresh-source', auth, async (req,
       return res.status(400).json({ error: '参数格式错误' })
     }
     const image = await Image.findOne({ _id: imageId, album: albumId })
-      .select('name filename url thumb originUrl sourcePageUrl mediaType platform')
+      .select('name filename url thumb originUrl sourcePageUrl sourcePageTitle originalUrl r2Url telegramUrl filePath mediaType platform broken brokenAt brokenReason')
       .exec()
     if (!image) return res.status(404).json({ error: '图片不存在' })
-    const sourceUrl = String(image.sourcePageUrl || image.originUrl || '').trim()
-    if (!/^https?:\/\//i.test(sourceUrl)) {
-      return res.status(400).json({ error: '该图片没有可用的来源链接，只能删除' })
-    }
+
     const { config, base } = await getParseBase()
-    const hasRules = (config?.parse?.rules || []).some(r => r && r.enabled !== false)
-    if (!base && !hasRules) {
-      return res.status(501).json({ error: '解析服务未配置' })
+    const fileHosts = collectFileHosts(config)
+    const pageUrl = String(image.sourcePageUrl || '').trim()
+    const originUrl = String(image.originUrl || '').trim()
+    const pageIsMedia = isDirectMediaUrl(pageUrl, fileHosts)
+    const originIsMedia = isDirectMediaUrl(originUrl, fileHosts)
+    const pageUsable = isHttpUrl(pageUrl) && !pageIsMedia
+    const originIsShare = isHttpUrl(originUrl) && !originIsMedia
+
+    // 优先分享页解析；origin 本身是分享链接且无 page 时也可解析
+    const parseUrl = pageUsable ? pageUrl : (originIsShare ? originUrl : '')
+
+    if (parseUrl) {
+      const hasRules = (config?.parse?.rules || []).some(r => r && r.enabled !== false)
+      if (!base && !hasRules) {
+        return res.status(501).json({ error: '解析服务未配置' })
+      }
+      const result = await parseShareUrl(parseUrl, config, base)
+      const candidates = []
+      ;(result.images || []).forEach((url, index) => {
+        candidates.push({ url, origin: (result.origins || [])[index] || url })
+      })
+      if (result.videoUrl) candidates.push({ url: result.videoUrl, origin: result.videoUrl })
+      if (!candidates.length) {
+        return res.status(404).json({ error: '来源链接未解析到可用的图片或视频' })
+      }
+      const wanted = canonicalMediaUrl(originUrl || image.url)
+      const matched = candidates.find(item => canonicalMediaUrl(item.origin) === wanted || canonicalMediaUrl(item.url) === wanted)
+        || (candidates.length === 1 ? candidates[0] : null)
+      if (!matched) {
+        return res.status(404).json({ error: '来源链接已找不到这张图片' })
+      }
+      if (!(await mediaReachable(matched.url, parseUrl))) {
+        return res.status(502).json({ error: '新地址仍无法访问，请稍后重试或删除' })
+      }
+      image.url = matched.url
+      image.thumb = matched.url
+      image.originUrl = matched.origin || matched.url
+      image.broken = false
+      image.brokenAt = null
+      image.brokenReason = null
+      await image.save()
+      return res.json({ ok: true, imageId: String(image._id), url: matched.url, sourcePageUrl: parseUrl })
     }
-    const result = await parseShareUrl(sourceUrl, config, base)
-    const candidates = []
-    ;(result.images || []).forEach((url, index) => {
-      candidates.push({ url, origin: (result.origins || [])[index] || url })
-    })
-    if (result.videoUrl) candidates.push({ url: result.videoUrl, origin: result.videoUrl })
-    if (!candidates.length) {
-      return res.status(404).json({ error: '来源链接未解析到可用的图片或视频' })
+
+    // 无分享页：探测现有直链与镜像，任一可达即恢复
+    const probeList = []
+    const seen = new Set()
+    for (const raw of [image.url, image.thumb, originUrl, image.r2Url, image.originalUrl, image.telegramUrl, image.filePath]) {
+      const candidate = String(raw || '').trim()
+      if (!isHttpUrl(candidate)) continue
+      const key = canonicalMediaUrl(candidate)
+      if (seen.has(key)) continue
+      seen.add(key)
+      probeList.push(candidate)
     }
-    const wanted = canonicalMediaUrl(image.originUrl || image.url)
-    const matched = candidates.find(item => canonicalMediaUrl(item.origin) === wanted || canonicalMediaUrl(item.url) === wanted)
-      || (candidates.length === 1 ? candidates[0] : null)
-    if (!matched) {
-      return res.status(404).json({ error: '来源链接已找不到这张图片' })
+    if (!probeList.length) {
+      return res.status(400).json({ error: '该图片没有可重新拉取的来源页面，只能删除' })
     }
-    if (!(await mediaReachable(matched.url, sourceUrl))) {
-      return res.status(502).json({ error: '新地址仍无法访问，请稍后重试或删除' })
+
+    const referer = pageUsable ? pageUrl : undefined
+    let healthy = null
+    for (const candidate of probeList) {
+      if (await mediaReachable(candidate, referer)) {
+        healthy = candidate
+        break
+      }
     }
-    image.url = matched.url
-    image.thumb = matched.url
-    image.originUrl = matched.origin || matched.url
+    if (!healthy) {
+      return res.status(404).json({ error: '该图片没有可重新拉取的来源页面，媒体文件已失效，只能删除' })
+    }
+
+    const prevUrl = String(image.url || '')
+    image.url = healthy
+    if (!image.thumb || image.thumb === prevUrl || image.thumb === image.url) {
+      image.thumb = healthy
+    } else if (!(await mediaReachable(image.thumb, referer))) {
+      image.thumb = healthy
+    }
     image.broken = false
     image.brokenAt = null
     image.brokenReason = null
     await image.save()
-    res.json({ ok: true, imageId: String(image._id), url: matched.url, sourcePageUrl: sourceUrl })
+    return res.json({
+      ok: true,
+      imageId: String(image._id),
+      url: image.url,
+      sourcePageUrl: pageUrl || image.url,
+      restoredFrom: healthy === prevUrl ? 'primary' : 'mirror'
+    })
   } catch (error) {
     res.status(error.status || 500).json({ error: error.message })
   }
