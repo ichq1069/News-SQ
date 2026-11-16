@@ -150,6 +150,15 @@ const imageSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  // Telegram 镜像补推：上次尝试时间与连续失败次数（失败冷却，避免死链每轮重试）
+  mirrorAttemptAt: {
+    type: Date,
+    default: null
+  },
+  mirrorFailCount: {
+    type: Number,
+    default: 0
+  },
   // 上传时使用的存储源 id，删除时按该源处理；旧数据为空
   storageSourceId: {
     type: String,

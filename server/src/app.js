@@ -26,6 +26,7 @@ import { startLinkScheduler } from './services/linkScheduler.js'
 import { startCloudImportScheduler } from './services/cloudImportScheduler.js'
 import { startImportTaskWatchdog } from './services/importTaskWatchdog.js'
 import { recoverZipJobs } from './services/zipImportQueue.js'
+import { startTelegramMirrorScheduler } from './services/telegramMirrorScheduler.js'
 
 dotenv.config()
 
@@ -166,6 +167,7 @@ const startServer = async () => {
       startLinkScheduler()
       startCloudImportScheduler()
       startImportTaskWatchdog()
+      startTelegramMirrorScheduler()
     })
   } catch (error) {
     console.error('启动后端服务失败：', error)

@@ -44,6 +44,7 @@ from backend.app.services.unified.sync import shutdown_unified_sync_scheduler, s
 from backend.app.api.quick_save import shutdown_quick_save_worker, start_quick_save_worker
 from backend.app.services.x_crawl_service import shutdown_x_job_watchdog, start_x_job_watchdog
 from backend.app.services.ins_crawl_service import shutdown_ins_job_watchdog, start_ins_job_watchdog
+from backend.app.services.telegram_sync import shutdown_telegram_backlog_scheduler, start_telegram_backlog_scheduler
 
 
 @asynccontextmanager
@@ -76,6 +77,7 @@ async def lifespan(app: FastAPI):
     api_log_stop = start_api_log_pruner()
     draft_schedule_stop = start_draft_schedule_scheduler(60)
     stb_intermediate_scheduler = start_stb_intermediate_scheduler()
+    telegram_backlog_scheduler = start_telegram_backlog_scheduler()
     app.state.scheduler = scheduler
     app.state.cloud_poller = cloud_poller
     app.state.keyword_poller = keyword_poller
@@ -87,6 +89,7 @@ async def lifespan(app: FastAPI):
     app.state.api_log_stop = api_log_stop
     app.state.draft_schedule_stop = draft_schedule_stop
     app.state.stb_intermediate_scheduler = stb_intermediate_scheduler
+    app.state.telegram_backlog_scheduler = telegram_backlog_scheduler
     try:
         yield
     finally:
@@ -100,6 +103,7 @@ async def lifespan(app: FastAPI):
         shutdown_quick_save_worker()
         shutdown_draft_schedule_scheduler(draft_schedule_stop)
         shutdown_stb_intermediate_scheduler(stb_intermediate_scheduler)
+        shutdown_telegram_backlog_scheduler(telegram_backlog_scheduler)
         if api_log_stop is not None:
             api_log_stop.set()
         if keyword_poller is not None and keyword_poller.running:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import time
+from datetime import timedelta
 from pathlib import Path
 from threading import Lock
 from typing import Any, Optional
@@ -1461,3 +1462,179 @@ def delete_telegram_messages(db: Session, asset_id: int) -> int:
     if removed:
         logger.info(f"telegram delete: asset={asset_id} removed={removed}")
     return removed
+
+
+# ---- 持续补推：已云存但未同步的积压素材 ----
+
+_BACKLOG_LOCK = Lock()
+_BACKLOG_LIMIT = int(os.environ.get("TELEGRAM_BACKLOG_LIMIT", "50") or "50")
+_BACKLOG_INTERVAL = int(os.environ.get("TELEGRAM_BACKLOG_INTERVAL_SECONDS", "180") or "180")
+
+
+def _reap_stale_running(db: Session, hours: int = 2) -> int:
+    cutoff = shanghai_now() - timedelta(hours=hours)
+    stale = db.scalars(
+        select(TelegramSyncBatch).where(
+            TelegramSyncBatch.status == "running",
+            TelegramSyncBatch.started_at < cutoff,
+        )
+    ).all()
+    for b in stale:
+        b.status = "failed"
+        b.error = "stale_running_reaped"
+        b.finished_at = shanghai_now()
+    if stale:
+        db.commit()
+        logger.warning(f"telegram reaped stale running batches: {len(stale)}")
+    return len(stale)
+
+
+def _reap_interrupted_running(db: Session) -> int:
+    """服务重启后无存活 worker，把遗留 running 批次标失败，避免调度被永久卡住。"""
+    stale = db.scalars(
+        select(TelegramSyncBatch).where(TelegramSyncBatch.status == "running")
+    ).all()
+    for b in stale:
+        b.status = "failed"
+        b.error = "interrupted_by_restart"
+        b.finished_at = shanghai_now()
+    if stale:
+        db.commit()
+        logger.warning(f"telegram reaped interrupted running batches: {len(stale)}")
+    return len(stale)
+
+
+def drain_telegram_backlog(limit: Optional[int] = None) -> dict[str, Any]:
+    """每轮从积压里取一批已云存、未同步素材开跑（trigger=backlog）。"""
+    if not _BACKLOG_LOCK.acquire(blocking=False):
+        return {"ok": True, "skipped": True, "reason": "already_running"}
+    try:
+        limit = int(limit or _BACKLOG_LIMIT)
+        db = SessionLocal()
+        try:
+            _reap_stale_running(db)
+            row = db.scalars(
+                select(TelegramSetting).where(TelegramSetting.enabled.is_(True))
+            ).first()
+            if row is None:
+                return {"ok": True, "queued": 0, "reason": "disabled"}
+            user_id = row.user_id
+
+            # 已有 running/pending 批次时跳过，避免叠跑
+            active = int(
+                db.scalar(
+                    select(TelegramSyncBatch.id).where(
+                        TelegramSyncBatch.status.in_(("running", "pending")),
+                        TelegramSyncBatch.trigger.in_(("backlog", "auto", "auto_direct", "manual", "retry")),
+                    ).limit(1)
+                )
+                or 0
+            )
+            # 只认近期 running（刚 reap 过；>2h 已标 failed）
+            recent_running = db.scalars(
+                select(TelegramSyncBatch).where(
+                    TelegramSyncBatch.status == "running",
+                    TelegramSyncBatch.started_at >= shanghai_now().replace(
+                        hour=0, minute=0, second=0, microsecond=0
+                    ),
+                ).limit(5)
+            ).all()
+            # 当天 backlog 已在跑则跳过；其它 trigger 的 running 也跳过防止抢带宽
+            if any(b.trigger in ("backlog", "auto", "auto_direct", "manual", "retry") for b in recent_running):
+                return {"ok": True, "skipped": True, "reason": "active_batch"}
+
+            # 近期已判定 source_unavailable 的素材跳过，避免每轮空转同一批死链
+            dead_cutoff = shanghai_now().replace(
+                hour=0, minute=0, second=0, microsecond=0
+            ) - timedelta(days=7)
+            dead_ids = {
+                int(x)
+                for x in db.scalars(
+                    select(TelegramSyncItem.asset_id)
+                    .join(TelegramSyncBatch, TelegramSyncBatch.id == TelegramSyncItem.batch_id)
+                    .where(
+                        TelegramSyncItem.status == "failed",
+                        TelegramSyncItem.error.like("source_unavailable%"),
+                        TelegramSyncBatch.started_at >= dead_cutoff,
+                    )
+                    .distinct()
+                ).all()
+                if x is not None
+            }
+            q = (
+                select(NoteAsset.id)
+                .join(Note, Note.id == NoteAsset.note_id)
+                .where(
+                    Note.user_id == user_id,
+                    NoteAsset.deleted_at.is_(None),
+                    NoteAsset.cloud_marked_at.is_not(None),
+                    NoteAsset.telegram_synced_at.is_(None),
+                    NoteAsset.asset_type.in_(("image", "video")),
+                )
+                .order_by(NoteAsset.id.asc())
+            )
+            if dead_ids:
+                q = q.where(NoteAsset.id.not_in(dead_ids))
+            asset_ids = [int(x) for x in db.scalars(q.limit(limit)).all()]
+            if not asset_ids:
+                return {
+                    "ok": True,
+                    "queued": 0,
+                    "reason": "all_dead_sources" if dead_ids else "empty",
+                }
+        finally:
+            db.close()
+
+        result = run_sync_background(
+            user_id,
+            asset_ids=asset_ids,
+            trigger="backlog",
+            limit=limit,
+            require_cloud_marked=True,
+        )
+        if isinstance(result, dict):
+            result.setdefault("ok", True)
+        return result if isinstance(result, dict) else {"ok": True}
+    except Exception as exc:
+        logger.warning(f"telegram backlog drain failed: {exc}")
+        return {"ok": False, "error": str(exc)}
+    finally:
+        _BACKLOG_LOCK.release()
+
+
+def start_telegram_backlog_scheduler(interval_seconds: Optional[int] = None) -> Any:
+    from apscheduler.schedulers.background import BackgroundScheduler
+
+    # 重启会打断 worker，先清掉遗留 running，否则 recent_running 会一直跳过
+    try:
+        db = SessionLocal()
+        try:
+            _reap_interrupted_running(db)
+        finally:
+            db.close()
+    except Exception as exc:
+        logger.warning(f"telegram reap on start failed: {exc}")
+
+    seconds = int(interval_seconds or _BACKLOG_INTERVAL)
+    scheduler = BackgroundScheduler(timezone="Asia/Shanghai")
+    scheduler.add_job(
+        drain_telegram_backlog,
+        "interval",
+        seconds=seconds,
+        id="telegram_backlog_drain",
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.start()
+    # 启动后立刻补一轮
+    try:
+        scheduler.add_job(drain_telegram_backlog, "date", id="telegram_backlog_bootstrap")
+    except Exception:
+        pass
+    logger.info(f"telegram backlog scheduler started (every {seconds}s, limit={_BACKLOG_LIMIT})")
+    return scheduler
+
+
+def shutdown_telegram_backlog_scheduler(scheduler: Any) -> None:
+    if scheduler is not None and getattr(scheduler, "running", False):
+        scheduler.shutdown(wait=False)
