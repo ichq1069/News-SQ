@@ -20,21 +20,32 @@ _ACTIONS = {
 
 
 class WechatError(RuntimeError):
-    def __init__(self, code: int, message: str, *, action: str = "", retryable: bool = False):
+    def __init__(
+        self,
+        code: int,
+        message: str,
+        *,
+        action: str = "",
+        retryable: bool = False,
+        extra: dict[str, Any] | None = None,
+    ):
         super().__init__(message or f"微信接口错误 {code}")
         self.code = code
         self.message = message or f"微信接口错误 {code}"
         default_action, default_retryable = _ACTIONS.get(code, ("", False))
         self.action = action or default_action
         self.retryable = retryable or default_retryable
+        self.extra = dict(extra or {})
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        data = {
             "code": self.code,
             "message": self.message,
             "action": self.action,
             "retryable": self.retryable,
         }
+        data.update(self.extra)
+        return data
 
 
 def raise_for_payload(payload: dict[str, Any]) -> dict[str, Any]:

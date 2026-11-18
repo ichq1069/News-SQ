@@ -958,6 +958,12 @@ Page({
           wx.showToast({ title: message, icon: 'none' })
           return
         }
+        const openMode = error.detail && error.detail.open_mode
+        if (message.indexOf('解锁') >= 0 && openMode === 'browser') {
+          // browser 模式未解锁：直接进解锁页（广告），避免先出锁态相册页
+          this.redirectToUnlock()
+          return
+        }
         this.setData({
           loading: false,
           loadingMore: false,
@@ -1853,6 +1859,16 @@ Page({
     const ltQuery = this._lt ? `&lt=${encodeURIComponent(this._lt)}` : ''
     const qidQuery = this._qid ? `&qid=${this._qid}` : ''
     wx.navigateTo({
+      url: `/pages/unlock/unlock?bindingId=${this.data.bindingId}&name=${encodeURIComponent(this.data.albumName || '')}${sceneQuery}${ltQuery}${qidQuery}`
+    })
+  },
+
+  // onLoad 未解锁且 browser：替换当前页，返回键不再回到锁态相册
+  redirectToUnlock() {
+    const sceneQuery = this._scene ? `&scene=${encodeURIComponent(this._scene)}` : ''
+    const ltQuery = this._lt ? `&lt=${encodeURIComponent(this._lt)}` : ''
+    const qidQuery = this._qid ? `&qid=${this._qid}` : ''
+    wx.redirectTo({
       url: `/pages/unlock/unlock?bindingId=${this.data.bindingId}&name=${encodeURIComponent(this.data.albumName || '')}${sceneQuery}${ltQuery}${qidQuery}`
     })
   },

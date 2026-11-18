@@ -452,3 +452,4 @@ Entries discovered by the Agent during task execution should follow this format:
   - 本仓库已设 `git config --local credential.helper store`，令牌写入 `/root/.git-credentials`（勿把令牌明文写入 MEMORY 或代码）
   - push 前确认 `git config --local --get credential.helper` 为 `store`；若仍 403，检查是否又被全局 agent helper 顶掉
   - 公开仓库读操作不校验凭据，`ls-remote` 成功不代表 push 可用
+  - agent helper 与 `store` 并存时 push 仍可能 403；可靠做法：`GIT_ASKPASS` 脚本读 `GITEE_TOKEN`/`GITEE_USER`，并 `git -c credential.helper= push`（令牌只进环境变量与 askpass，不写入 MEMORY/代码）

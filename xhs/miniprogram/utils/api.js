@@ -49,6 +49,7 @@ function request(path, options = {}) {
           const message = (detail && (detail.message || detail)) || '请求失败'
           const error = new Error(typeof message === 'string' ? message : '请求失败')
           error.statusCode = res.statusCode
+          error.detail = detail
           reject(error)
         },
         fail(error) {

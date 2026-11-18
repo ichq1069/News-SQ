@@ -1420,7 +1420,11 @@ def list_album_images(
             db.rollback()
         unlock = _today_unlock(db, subject, binding.id)
     if unlock is None:
-        raise WechatError(-1, "今日尚未解锁该相册")
+        raise WechatError(
+            -1,
+            "今日尚未解锁该相册",
+            extra={"open_mode": binding.unlock_open_mode or "miniapp"},
+        )
     kind = media_type if media_type in ("image", "video", "all") else "image"
     day_key = str(day or "").strip()
     if day_key and len(day_key) != 10:
@@ -1532,7 +1536,11 @@ def album_daily_counts(
             db.rollback()
         unlock = _today_unlock(db, subject, binding.id)
     if unlock is None:
-        raise WechatError(-1, "今日尚未解锁该相册")
+        raise WechatError(
+            -1,
+            "今日尚未解锁该相册",
+            extra={"open_mode": binding.unlock_open_mode or "miniapp"},
+        )
     kind = media_type if media_type in ("image", "video", "all") else "image"
     access_token = _album_access_token(db, binding, unlock, subject)
     field = "createdAt" if sort_field == "createdAt" else "capturedAt"
@@ -1626,7 +1634,11 @@ def list_album_notes(
             db.rollback()
         unlock = _today_unlock(db, subject, binding.id)
     if unlock is None:
-        raise WechatError(-1, "今日尚未解锁该相册")
+        raise WechatError(
+            -1,
+            "今日尚未解锁该相册",
+            extra={"open_mode": binding.unlock_open_mode or "miniapp"},
+        )
     access_token = _album_access_token(db, binding, unlock, subject)
     data = list_stb_notes(
         album_id=binding.album_id,
