@@ -1032,6 +1032,7 @@ _THUMB_HOST_SUFFIXES = (
     "wo58.cn",
     "dhso.top",
     "xhscdn.com",
+    "xiaohongshu.com",
     "weibocdn.com",
     "sinaimg.cn",
     "douyinpic.com",
@@ -1057,7 +1058,7 @@ def _thumb_allowed(url: str) -> bool:
 
 
 def _thumb_referer(host: str) -> str:
-    if host.endswith("xhscdn.com"):
+    if host.endswith("xhscdn.com") or host.endswith("xiaohongshu.com"):
         return "https://www.xiaohongshu.com/"
     if host.endswith("weibocdn.com") or host.endswith("sinaimg.cn"):
         return "https://weibo.com/"
