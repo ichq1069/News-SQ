@@ -58,8 +58,11 @@ class QuickSaveRepository(
         order = order,
     )
 
-    suspend fun scanExpiredAssets(limit: Int = 300): ExpiredScanResult =
-        api.scanExpiredAssets(limit)
+    suspend fun startExpiredScan(limit: Int = 300): ExpiredScanResult =
+        api.startExpiredScan(limit)
+
+    suspend fun expiredScanStatus(taskId: String): ExpiredScanResult =
+        api.expiredScanStatus(taskId)
 
     suspend fun repairExpiredAssets(noteIds: List<Long>): RepairExpiredResult {
         val response = api.repairExpiredAssets(RepairExpiredRequest(noteIds))

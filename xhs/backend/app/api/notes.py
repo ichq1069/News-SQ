@@ -374,6 +374,7 @@ def get_note_ids(
 
 @router.get("")
 def get_notes(
+    background_tasks: BackgroundTasks,
     platform: Optional[str] = None,
     platforms: Optional[str] = None,
     q: Optional[str] = None,
@@ -445,6 +446,14 @@ def get_notes(
         )
         for note in notes
     ]
+    cover_urls = [
+        url
+        for item in items
+        for url in (item.get("asset_urls") or [])[:2]
+        if url and not url.endswith((".mp4", ".mov", ".m4v", ".webm"))
+    ]
+    if cover_urls:
+        background_tasks.add_task(warm_thumbs, cover_urls, None, "x", 4)
     return {"total": total, "page": page, "page_size": page_size, "items": items}
 
 
@@ -1177,15 +1186,26 @@ def _thumb_lock(key: str) -> threading.Lock:
         return lock
 
 
+def _thumb_cache_path(url: str, width: int, quality: int) -> Path:
+    key = hashlib.sha256(f"{url}|{width}|q{quality}|v3".encode("utf-8")).hexdigest()
+    return _thumb_dir() / f"{key}.jpg"
+
+
+def _warm_thumb_quietly(url: str, width: int, quality: int, platform: str) -> None:
+    try:
+        _ensure_thumb(url, width, quality, platform)
+    except Exception as exc:
+        logger.debug(f"thumb warm skipped: {exc}")
+
+
 def _ensure_thumb(url: str, width: int, quality: int, platform: str) -> Path:
     local = _read_local_media(url)
     if local is None and not _thumb_allowed(url):
         raise HTTPException(status_code=400, detail="unsupported thumb host")
-    cache_dir = _thumb_dir()
-    key = hashlib.sha256(f"{url}|{width}|q{quality}|v3".encode("utf-8")).hexdigest()
-    target = cache_dir / f"{key}.jpg"
+    target = _thumb_cache_path(url, width, quality)
     if target.exists() and target.stat().st_size > 0:
         return target
+    key = target.stem
 
     from PIL import Image, ImageOps
 
@@ -1240,11 +1260,12 @@ def warm_thumbs(urls: list[str], width: int | None = None, platform: str = "x", 
 
 @router.get("/assets/thumb")
 def asset_thumb(
+    background_tasks: BackgroundTasks,
     url: str = Query(..., max_length=4096),
     w: int | None = Query(None, ge=96, le=1600),
     platform: str = Query("", max_length=16),
 ):
-    """按展示位宽度生成并缓存缩略图，原图与数据库记录保持不变。"""
+    """按展示位宽度生成并缓存缩略图；未命中缓存时先回原图并后台预热。"""
     from backend.app.services.thumb_settings import load_thumb_settings
 
     settings = load_thumb_settings()
@@ -1254,12 +1275,12 @@ def asset_thumb(
     width = max(96, min(1600, width))
     quality = int(settings.get("quality") or 80)
     quality = max(50, min(85, quality))
-    try:
-        target = _ensure_thumb(url, width, quality, platform)
-    except HTTPException:
-        # 超大图/上游临时异常时退回原图直连，避免列表出现空白占位
-        return RedirectResponse(url=url, status_code=302)
-    return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+    target = _thumb_cache_path(url, width, quality)
+    if target.exists() and target.stat().st_size > 0:
+        return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+    # 冷缓存：立即回原图（与直开同速），后台生成缩略图供下次命中
+    background_tasks.add_task(_warm_thumb_quietly, url, width, quality, platform)
+    return RedirectResponse(url=url, status_code=302)
 
 
 @router.get("/assets/video-thumb")
@@ -1333,6 +1354,7 @@ def asset_video_thumb(url: str = Query(..., max_length=2048), w: int = Query(480
 
 @router.get("/assets/wall")
 def get_asset_wall(
+    background_tasks: BackgroundTasks,
     platform: Optional[str] = None,
     platforms: Optional[str] = None,
     q: Optional[str] = None,
@@ -1439,6 +1461,13 @@ def get_asset_wall(
         }
         for asset, note in rows
     ]
+    wall_urls = [
+        item["url"]
+        for item in items
+        if item.get("url") and not item["url"].endswith((".mp4", ".mov", ".m4v", ".webm"))
+    ]
+    if wall_urls:
+        background_tasks.add_task(warm_thumbs, wall_urls, None, "x", 6)
     return {"total": total, "page": page, "page_size": page_size, "items": items}
 
 
@@ -2607,78 +2636,162 @@ class RepairExpiredRequest(BaseModel):
     note_ids: list[int] = Field(default_factory=list)
 
 
-@router.get("/assets/expired-scan")
-def scan_expired_assets(
-    limit: int = Query(300, ge=1, le=1000),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    """检测远程图片是否失效：并发探活，返回失效图片及所属笔记。"""
+_EXPIRED_SCAN_JOBS: dict[str, dict[str, Any]] = {}
+_expired_scan_lock = threading.Lock()
+_EXPIRED_SCAN_TTL_SECONDS = 600
+
+
+def _expired_scan_cleanup_locked(now: float) -> None:
+    stale = [
+        key
+        for key, job in _EXPIRED_SCAN_JOBS.items()
+        if now - float(job.get("started_at") or 0) > _EXPIRED_SCAN_TTL_SECONDS
+    ]
+    for key in stale:
+        _EXPIRED_SCAN_JOBS.pop(key, None)
+
+
+def _run_expired_scan_job(task_id: str, user_id: int, limit: int) -> None:
+    """后台执行失效探测，避免网关超时把 5xx 抛给客户端。"""
     from concurrent.futures import ThreadPoolExecutor
     from urllib.parse import urlsplit
 
-    host_filters = [NoteAsset.url.like(f"%{suffix}%") for suffix in _PROBE_HOST_SUFFIXES]
-    assets = db.scalars(
-        select(NoteAsset)
-        .join(Note, Note.id == NoteAsset.note_id)
-        .where(
-            Note.user_id == current_user.id,
-            Note.deleted_at.is_(None),
-            NoteAsset.deleted_at.is_(None),
-            NoteAsset.asset_type == "image",
-            NoteAsset.private_at.is_(None),
-            NoteAsset.cloud_marked_at.is_(None),
-            func.coalesce(NoteAsset.local_path, "") == "",
-            NoteAsset.url.like("http%"),
-            or_(*host_filters),
-        )
-        .order_by(NoteAsset.id.asc())
-        .limit(limit)
-    ).all()
-    candidates = []
-    for asset in assets:
-        url = _recover_xhs_cdn_url(asset.url or "")
-        host = (urlsplit(url).hostname or "").lower()
-        if any(host.endswith(suffix) for suffix in _PROBE_HOST_SUFFIXES):
-            candidates.append((asset, url))
+    from backend.app.core.database import SessionLocal
 
-    started = time.monotonic()
-    with ThreadPoolExecutor(max_workers=12) as pool:
-        probe_results = list(pool.map(lambda item: _probe_media_url(item[1]), candidates))
-
-    titles = {
-        note.id: (note.title or note.note_id or "")
-        for note in db.scalars(
-            select(Note).where(Note.id.in_([asset.note_id for asset, _ in candidates]))
-        ).all()
-    } if candidates else {}
-
-    broken_items: list[dict[str, Any]] = []
-    broken_note_ids: set[int] = set()
-    for (asset, url), (ok, status_code, reason) in zip(candidates, probe_results):
-        if ok:
-            continue
-        broken_note_ids.add(asset.note_id)
-        if len(broken_items) < 50:
-            broken_items.append(
-                {
-                    "asset_id": asset.id,
-                    "note_id": asset.note_id,
-                    "note_title": titles.get(asset.note_id, ""),
-                    "url": url,
-                    "status": status_code,
-                    "reason": reason,
-                }
+    db = SessionLocal()
+    try:
+        host_filters = [NoteAsset.url.like(f"%{suffix}%") for suffix in _PROBE_HOST_SUFFIXES]
+        assets = db.scalars(
+            select(NoteAsset)
+            .join(Note, Note.id == NoteAsset.note_id)
+            .where(
+                Note.user_id == user_id,
+                Note.deleted_at.is_(None),
+                NoteAsset.deleted_at.is_(None),
+                NoteAsset.asset_type == "image",
+                NoteAsset.private_at.is_(None),
+                NoteAsset.cloud_marked_at.is_(None),
+                func.coalesce(NoteAsset.local_path, "") == "",
+                NoteAsset.url.like("http%"),
+                or_(*host_filters),
             )
+            .order_by(NoteAsset.id.asc())
+            .limit(limit)
+        ).all()
+        candidates = []
+        for asset in assets:
+            url = _recover_xhs_cdn_url(asset.url or "")
+            host = (urlsplit(url).hostname or "").lower()
+            if any(host.endswith(suffix) for suffix in _PROBE_HOST_SUFFIXES):
+                candidates.append((asset, url))
 
+        started = time.monotonic()
+        with ThreadPoolExecutor(max_workers=12) as pool:
+            probe_results = list(pool.map(lambda item: _probe_media_url(item[1]), candidates))
+
+        titles = {
+            note.id: (note.title or note.note_id or "")
+            for note in db.scalars(
+                select(Note).where(Note.id.in_([asset.note_id for asset, _ in candidates]))
+            ).all()
+        } if candidates else {}
+
+        broken_items: list[dict[str, Any]] = []
+        broken_note_ids: set[int] = set()
+        for (asset, url), (ok, status_code, reason) in zip(candidates, probe_results):
+            if ok:
+                continue
+            broken_note_ids.add(asset.note_id)
+            if len(broken_items) < 50:
+                broken_items.append(
+                    {
+                        "asset_id": asset.id,
+                        "note_id": asset.note_id,
+                        "note_title": titles.get(asset.note_id, ""),
+                        "url": url,
+                        "status": status_code,
+                        "reason": reason,
+                    }
+                )
+
+        payload = {
+            "status": "done",
+            "task_id": task_id,
+            "scanned": len(candidates),
+            "broken": sum(1 for ok, _, _ in probe_results if not ok),
+            "notes": len(broken_note_ids),
+            "elapsed_ms": int((time.monotonic() - started) * 1000),
+            "note_ids": sorted(broken_note_ids),
+            "items": broken_items,
+        }
+    except Exception as exc:
+        logger.warning(f"expired scan background failed task={task_id}: {exc}")
+        payload = {
+            "status": "failed",
+            "task_id": task_id,
+            "error": "检测任务失败，请稍后重试",
+            "scanned": 0,
+            "broken": 0,
+            "notes": 0,
+            "elapsed_ms": 0,
+            "note_ids": [],
+            "items": [],
+        }
+    finally:
+        db.close()
+    with _expired_scan_lock:
+        job = _EXPIRED_SCAN_JOBS.get(task_id)
+        if job is not None:
+            job.update(payload)
+            job["finished_at"] = time.time()
+
+
+@router.get("/assets/expired-scan")
+def scan_expired_assets(
+    background_tasks: BackgroundTasks,
+    limit: int = Query(300, ge=1, le=1000),
+    current_user: User = Depends(get_current_user),
+):
+    """启动后台失效检测，立即返回 task_id，客户端轮询结果。"""
+    task_id = uuid4().hex
+    now = time.time()
+    with _expired_scan_lock:
+        _expired_scan_cleanup_locked(now)
+        _EXPIRED_SCAN_JOBS[task_id] = {
+            "status": "running",
+            "task_id": task_id,
+            "user_id": current_user.id,
+            "started_at": now,
+            "scanned": 0,
+            "broken": 0,
+            "notes": 0,
+            "elapsed_ms": 0,
+            "note_ids": [],
+            "items": [],
+        }
+    background_tasks.add_task(_run_expired_scan_job, task_id, current_user.id, limit)
     return {
-        "scanned": len(candidates),
-        "broken": sum(1 for ok, _, _ in probe_results if not ok),
-        "notes": len(broken_note_ids),
-        "elapsed_ms": int((time.monotonic() - started) * 1000),
-        "note_ids": sorted(broken_note_ids),
-        "items": broken_items,
+        "status": "running",
+        "task_id": task_id,
+        "scanned": 0,
+        "broken": 0,
+        "notes": 0,
+        "elapsed_ms": 0,
+        "note_ids": [],
+        "items": [],
     }
+
+
+@router.get("/assets/expired-scan/{task_id}")
+def expired_scan_status(
+    task_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    with _expired_scan_lock:
+        job = _EXPIRED_SCAN_JOBS.get(task_id)
+        if job is None or job.get("user_id") != current_user.id:
+            raise HTTPException(status_code=404, detail="检测任务不存在或已过期")
+        return dict(job)
 
 
 @router.post("/assets/repair-expired")

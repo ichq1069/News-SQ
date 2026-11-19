@@ -344,6 +344,9 @@ data class ExpiredAssetItem(
 )
 
 data class ExpiredScanResult(
+    val status: String = "",
+    @SerializedName("task_id") val taskId: String = "",
+    val error: String = "",
     val scanned: Int = 0,
     val broken: Int = 0,
     val notes: Int = 0,

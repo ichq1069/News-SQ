@@ -75,8 +75,13 @@ interface ApiService {
     ): AssetPrivateResponse
 
     @GET("api/notes/assets/expired-scan")
-    suspend fun scanExpiredAssets(
+    suspend fun startExpiredScan(
         @Query("limit") limit: Int = 300,
+    ): ExpiredScanResult
+
+    @GET("api/notes/assets/expired-scan/{taskId}")
+    suspend fun expiredScanStatus(
+        @Path("taskId") taskId: String,
     ): ExpiredScanResult
 
     @POST("api/notes/assets/repair-expired")

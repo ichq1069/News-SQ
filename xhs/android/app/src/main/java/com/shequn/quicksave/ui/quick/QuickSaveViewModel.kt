@@ -71,16 +71,18 @@ class QuickSaveViewModel(
         return true
     }
 
+    /** 浮窗点击：剪贴板有链接则直接保存，不再弹二次确认 */
     fun onFloatingLink(value: String) {
         val text = value.trim()
-        if (!containsLink(text)) return
+        if (!isSupportedShareLink(text)) return
         lastClipboard = text
         _state.value = _state.value.copy(
             text = formatLinks(text),
-            promptOpen = true,
-            promptText = formatLinks(text),
+            promptOpen = false,
+            promptText = "",
             error = null,
-        ).freshPrompt()
+        )
+        save()
     }
 
     /** 系统分享进入：直接解析并保存，无需再确认 */
@@ -205,7 +207,12 @@ class QuickSaveViewModel(
                     saved = response.saved,
                     skipped = response.skipped,
                     failed = response.failed,
-                    error = response.message.takeIf { it.isNotBlank() && results.isEmpty() },
+                    error = when {
+                        results.isEmpty() && response.message.isNotBlank() -> response.message
+                        results.isNotEmpty() && response.saved == 0 && response.skipped > 0 &&
+                            response.failed == 0 -> "内容库已有该作品，未重复提交"
+                        else -> null
+                    },
                 )
                 pollQueuedResults()
             } catch (error: Throwable) {

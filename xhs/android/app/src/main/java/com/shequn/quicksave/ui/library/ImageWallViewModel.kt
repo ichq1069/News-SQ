@@ -9,6 +9,7 @@ import com.shequn.quicksave.data.StbAlbum
 import com.shequn.quicksave.data.StbPreferences
 import com.shequn.quicksave.data.WallAsset
 import com.shequn.quicksave.data.userMessage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -378,12 +379,45 @@ class ImageWallViewModel(
         )
         viewModelScope.launch {
             try {
-                val result = repository.scanExpiredAssets()
-                _state.value = _state.value.copy(
-                    expiredScanning = false,
-                    expiredResult = result,
-                    expiredError = null,
-                )
+                val started = repository.startExpiredScan()
+                val taskId = started.taskId
+                if (started.status == "done" || taskId.isBlank()) {
+                    _state.value = _state.value.copy(
+                        expiredScanning = false,
+                        expiredResult = started,
+                        expiredError = null,
+                    )
+                    return@launch
+                }
+                var finished: ExpiredScanResult? = null
+                for (attempt in 0 until 90) {
+                    delay(2000)
+                    val status = repository.expiredScanStatus(taskId)
+                    if (status.status == "done") {
+                        finished = status
+                        break
+                    }
+                    if (status.status == "failed") {
+                        _state.value = _state.value.copy(
+                            expiredScanning = false,
+                            expiredError = status.error.ifBlank { "检测任务失败，请稍后重试" },
+                        )
+                        return@launch
+                    }
+                }
+                val result = finished
+                if (result != null) {
+                    _state.value = _state.value.copy(
+                        expiredScanning = false,
+                        expiredResult = result,
+                        expiredError = null,
+                    )
+                } else {
+                    _state.value = _state.value.copy(
+                        expiredScanning = false,
+                        expiredError = "检测超时，请稍后重试",
+                    )
+                }
             } catch (error: Throwable) {
                 _state.value = _state.value.copy(
                     expiredScanning = false,

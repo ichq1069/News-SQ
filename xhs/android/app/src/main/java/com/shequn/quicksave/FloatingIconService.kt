@@ -3,6 +3,7 @@ package com.shequn.quicksave
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -18,8 +19,16 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.shequn.quicksave.data.isSupportedShareLink
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import retrofit2.HttpException
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -28,6 +37,7 @@ class FloatingIconService : Service() {
     private lateinit var windowManager: WindowManager
     private lateinit var params: WindowManager.LayoutParams
     private var iconView: View? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -52,6 +62,7 @@ class FloatingIconService : Service() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         iconView?.let { view ->
             runCatching { windowManager.removeView(view) }
         }
@@ -121,7 +132,7 @@ class FloatingIconService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) openApp()
+                    if (!moved) submitClipboard()
                     true
                 }
                 else -> false
@@ -130,6 +141,65 @@ class FloatingIconService : Service() {
         container.visibility = if (appVisible) View.GONE else View.VISIBLE
         iconView = container
         runCatching { windowManager.addView(container, params) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readClipboard(): String {
+        val manager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        return manager.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+    }
+
+    /** 点浮窗：剪贴板有支持链接则后台直接入库并下载，无需进 App 二次确认 */
+    private fun submitClipboard() {
+        val clip = readClipboard()
+        if (clip.isBlank() || !isSupportedShareLink(clip)) {
+            Toast.makeText(this, "剪贴板里没有可保存的链接", Toast.LENGTH_SHORT).show()
+            openApp()
+            return
+        }
+        val app = application as? QuickSaveApplication
+        val repository = app?.container?.repository
+        if (repository == null) {
+            openApp()
+            return
+        }
+        Toast.makeText(this, "正在保存到内容库…", Toast.LENGTH_SHORT).show()
+        serviceScope.launch {
+            try {
+                val response = repository.quickSave(clip)
+                val message = when {
+                    response.failed > 0 && response.saved == 0 && response.skipped == 0 ->
+                        "保存失败，请打开应用查看"
+                    response.skipped > 0 && response.saved == 0 && response.failed == 0 ->
+                        "内容库已有该作品，未重复提交"
+                    response.saved > 0 && response.skipped > 0 ->
+                        "已保存 ${response.saved} 条，${response.skipped} 条已存在"
+                    response.saved > 0 ->
+                        "已保存到内容库"
+                    else ->
+                        response.message.ifBlank { "未识别到可保存的链接" }
+                }
+                Toast.makeText(this@FloatingIconService, message, Toast.LENGTH_LONG).show()
+            } catch (error: HttpException) {
+                if (error.code() == 401) {
+                    Toast.makeText(this@FloatingIconService, "登录已过期，请重新登录", Toast.LENGTH_LONG).show()
+                    openApp()
+                } else {
+                    val detail = runCatching {
+                        error.response()?.errorBody()?.string()?.let { body ->
+                            com.google.gson.JsonParser.parseString(body).asJsonObject.get("detail")?.asString
+                        }
+                    }.getOrNull()
+                    Toast.makeText(
+                        this@FloatingIconService,
+                        detail?.takeIf { it.isNotBlank() } ?: "保存失败，请稍后重试",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            } catch (_: Exception) {
+                Toast.makeText(this@FloatingIconService, "网络连接失败，请检查网络后重试", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun openApp() {

@@ -17,9 +17,15 @@ fun Throwable.userMessage(): String {
             403 -> "没有权限执行该操作"
             404 -> "内容不存在或已删除"
             422 -> "提交的内容格式不正确"
-            in 500..599 -> "服务器繁忙，请稍后再试"
+            in 500..599 -> when (code()) {
+                502, 504 -> "服务暂时不可用，请稍后重试"
+                else -> "服务器繁忙，请稍后再试"
+            }
             else -> "请求失败（${code()}）"
         }
+    }
+    if (this is java.net.SocketTimeoutException) {
+        return "请求超时，请稍后重试"
     }
     if (this is IOException) {
         return "网络连接失败，请检查网络后重试"
