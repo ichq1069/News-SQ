@@ -589,7 +589,32 @@ router.post('/albums/:albumId/daily-counts', async (req, res) => {
   }
 })
 
-// 标记原图失效：小程序预览加载失败时上报，失效图片从列表与统计中隐藏
+// 标记原图失效：小程序预览加载失败时上报；先探测直链，仍可达则跳过，避免瞬时网络抖动误标
+const BROKEN_PROBE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
+
+const mediaStillReachable = async (url) => {
+  const target = String(url || '').trim()
+  if (!/^https?:\/\//i.test(target)) return false
+  try {
+    const resp = await fetch(target, {
+      method: 'GET',
+      headers: {
+        'User-Agent': BROKEN_PROBE_UA,
+        Range: 'bytes=0-1023'
+      },
+      signal: AbortSignal.timeout(8000),
+      redirect: 'follow'
+    })
+    if (!resp.ok) return false
+    const type = String(resp.headers.get('content-type') || '').toLowerCase()
+    if (type.startsWith('image/') || type.startsWith('video/') || type === 'application/octet-stream') return true
+    // 部分 CDN 不回 content-type，有 body 且非 HTML 错误页也视为可达
+    return !type.includes('text/html')
+  } catch {
+    return false
+  }
+}
+
 router.post('/albums/:albumId/images/:imageId/broken', async (req, res) => {
   try {
     const { albumId, imageId } = req.params
@@ -613,6 +638,23 @@ router.post('/albums/:albumId/images/:imageId/broken', async (req, res) => {
       return res.status(access.status).json(access.payload)
     }
     const reason = String(req.body?.reason || 'preview').slice(0, 40)
+    const existing = await Image.findOne({ _id: imageId, album: albumId })
+      .select('_id url thumb originUrl originalUrl r2Url telegramUrl broken')
+      .exec()
+    if (!existing) {
+      return res.status(404).json({ error: '图片不存在' })
+    }
+    // 任一镜像仍可达 → 不标失效（客户端预览失败常为瞬时抖动）
+    const candidates = [existing.url, existing.thumb, existing.originUrl, existing.originalUrl, existing.r2Url, existing.telegramUrl]
+    const seen = new Set()
+    for (const raw of candidates) {
+      const candidate = String(raw || '').trim()
+      if (!candidate || seen.has(candidate)) continue
+      seen.add(candidate)
+      if (await mediaStillReachable(candidate)) {
+        return res.json({ ok: true, skipped: true, imageId: String(existing._id), reason: 'still_accessible' })
+      }
+    }
     const image = await Image.findOneAndUpdate(
       { _id: imageId, album: albumId },
       { $set: { broken: true, brokenAt: new Date(), brokenReason: reason } },

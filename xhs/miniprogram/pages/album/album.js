@@ -415,6 +415,7 @@ Page({
     this._qid = Number(query.qid || 0) || 0
     this._browseReported = false
     this._brokenReported = {}
+    this._triedThumbFallback = false
     this.setData({
       bindingId,
       albumName,
@@ -1203,6 +1204,7 @@ Page({
     }
     const clock = lockClock()
     const current = list[index]
+    this._triedThumbFallback = false
     this.setData({
       previewOpen: true,
       previewLoaded: false,
@@ -1242,14 +1244,17 @@ Page({
     if (!this.data.previewLoaded) this.setData({ previewLoaded: true })
   },
 
-  // 原图过期/无法访问时回退到缩略图，避免大图空白
+  // 原图失败先回退缩略图；仅当原图与缩略图都打不开（或无独立缩略图）才上报失效
   onPreviewImageError() {
     const item = (this.data.previewList || [])[this.data.previewIndex] || {}
-    this.reportBrokenImage(item)
-    const fallback = item.thumb || ''
-    if (fallback && fallback !== this.data.previewUrl) {
+    const current = String(this.data.previewUrl || '')
+    const fallback = String(item.thumb || '')
+    if (fallback && fallback !== current && !this._triedThumbFallback) {
+      this._triedThumbFallback = true
       this.setData({ previewUrl: fallback, previewLoaded: false })
+      return
     }
+    this.reportBrokenImage(item)
   },
 
   // 原图与缩略图都打不开时上报失效，管理员可在「失效图片」里重新拉取或删除
@@ -1350,6 +1355,7 @@ Page({
 
   closePreview() {
     const cellId = this.data.previewCellId
+    this._triedThumbFallback = false
     this.setData({ previewOpen: false, previewMockup: false, previewInfoOpen: false })
     this.syncListPosition(cellId)
   },
@@ -1473,6 +1479,7 @@ Page({
       return
     }
     const item = list[next] || {}
+    this._triedThumbFallback = false
     this.setData({
       previewIndex: next,
       previewLoaded: false,
