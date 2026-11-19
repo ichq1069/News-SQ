@@ -2525,8 +2525,14 @@ export async function updateWechatDraftSchedule(
 
 export async function runWechatDraftSchedule(
   accountId: number
-): Promise<{ status: string; message: string; draft_id?: number | null; duration_ms: number }> {
-  const response = await http.post<{ status: string; message: string; draft_id?: number | null; duration_ms: number }>(
+): Promise<{ status: string; message: string; draft_id?: number | null; duration_ms?: number; schedule_id?: number }> {
+  const response = await http.post<{
+    status: string;
+    message: string;
+    draft_id?: number | null;
+    duration_ms?: number;
+    schedule_id?: number;
+  }>(
     "/wechat/drafts/schedule/run",
     undefined,
     { params: { account_id: accountId } }

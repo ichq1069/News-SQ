@@ -183,10 +183,36 @@ export function WechatDraftSchedulePanel() {
   const handleRun = async () => {
     if (!accountId) return;
     setRunning(true);
+    const startedAt = Date.now();
     try {
       const result = await runWechatDraftSchedule(accountId);
-      if (result.status === "success") message.success(result.message);
-      else message.error(result.message);
+      if (result.status === "started") {
+        message.loading(result.message || "任务已在后台执行...", 0);
+        let finished = false;
+        for (let i = 0; i < 30 && !finished; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 4000));
+          const data = await fetchWechatDraftTaskLogs({ account_id: accountId, page_size: 10 });
+          const hit = (data.items || []).find((item) => {
+            if (item.task_name !== "manual_draft" && item.task_name !== "http_trigger") return false;
+            if (!item.execution_time) return false;
+            return new Date(item.execution_time).getTime() >= startedAt - 1000;
+          });
+          if (hit) {
+            message.destroy();
+            if (hit.status === "success") message.success(hit.message || "草稿已生成");
+            else message.error(hit.message || "生成失败");
+            finished = true;
+          }
+        }
+        if (!finished) {
+          message.destroy();
+          message.info("后台仍在生成，可稍后点击「刷新记录」查看结果");
+        }
+      } else if (result.status === "success") {
+        message.success(result.message);
+      } else {
+        message.error(result.message);
+      }
       const data = await fetchWechatDraftSchedule(accountId);
       setSchedule(data);
       await loadLogs();

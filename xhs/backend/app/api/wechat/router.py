@@ -4,6 +4,7 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import PlainTextResponse, Response
+from loguru import logger
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
@@ -1319,9 +1320,26 @@ def update_draft_schedule(
     return draft_service.save_schedule(db, account, current_user, payload.model_dump())
 
 
+def _run_schedule_background(schedule_id: int, task_name: str) -> None:
+    from backend.app.core.database import SessionLocal
+    from backend.app.models import WechatDraftSchedule
+
+    db = SessionLocal()
+    try:
+        row = db.get(WechatDraftSchedule, schedule_id)
+        if row is None:
+            return
+        draft_service.run_schedule(db, row, task_name=task_name)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"draft schedule background run failed id={schedule_id}: {exc}")
+    finally:
+        db.close()
+
+
 @router.post("/drafts/schedule/run")
 def run_draft_schedule(
     account_id: int,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -1329,11 +1347,22 @@ def run_draft_schedule(
     row = draft_service._schedule_row(db, account)
     if row is None:
         raise HTTPException(status_code=404, detail="尚未配置定时任务")
-    return draft_service.run_schedule(db, row, task_name="manual_draft")
+    # 生成需上传多张图，同步执行会触发 CDN 524；改为后台跑，前端轮询任务记录
+    background_tasks.add_task(_run_schedule_background, row.id, "manual_draft")
+    return {
+        "status": "started",
+        "message": "任务已在后台执行，请稍后刷新任务记录",
+        "schedule_id": row.id,
+        "account_id": account.id,
+    }
 
 
 @router.get("/drafts/schedule/trigger")
-def trigger_draft_schedule(token: str = "", db: Session = Depends(get_db)):
+def trigger_draft_schedule(
+    background_tasks: BackgroundTasks,
+    token: str = "",
+    db: Session = Depends(get_db),
+):
     from backend.app.models import WechatDraftSchedule
 
     if not token:
@@ -1341,7 +1370,8 @@ def trigger_draft_schedule(token: str = "", db: Session = Depends(get_db)):
     row = db.scalar(select(WechatDraftSchedule).where(WechatDraftSchedule.token == token))
     if row is None:
         raise HTTPException(status_code=404, detail="任务不存在")
-    return draft_service.run_schedule(db, row, task_name="http_trigger")
+    background_tasks.add_task(_run_schedule_background, row.id, "http_trigger")
+    return {"status": "started", "message": "任务已接收，后台执行中", "schedule_id": row.id}
 
 
 @router.get("/drafts/task-logs")
