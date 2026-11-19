@@ -7,6 +7,7 @@ import {
   Form,
   Input,
   InputNumber,
+  Modal,
   Row,
   Select,
   Space,
@@ -16,20 +17,26 @@ import {
   Typography,
   message,
 } from "antd";
-import { CopyOutlined, PlayCircleOutlined, ReloadOutlined, SaveOutlined } from "@ant-design/icons";
+import { CopyOutlined, EyeOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined, SaveOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useState } from "react";
 
 import {
+  createWechatDraftTemplate,
+  deleteWechatDraftTemplate,
   fetchWechatAccounts,
+  fetchWechatDraft,
   fetchWechatDraftSchedule,
   fetchWechatDraftTaskLogs,
+  fetchWechatDraftTemplates,
   fetchWechatImagePlatforms,
+  fetchWechatQrcodes,
   fetchWechatStbAlbums,
   runWechatDraftSchedule,
   updateWechatDraftSchedule,
 } from "../../lib/api";
 import { formatDateTime } from "../../lib/datetime";
-import type { WechatAccount, WechatDraftSchedule, WechatDraftTaskLog } from "../../types";
+import type { WechatAccount, WechatDraftSchedule, WechatDraftTaskLog, WechatDraftTemplate, WechatQrcode } from "../../types";
+import { DraftPreviewDrawer, type DraftPreviewArticle } from "./draft-preview";
 
 const { Text, Title } = Typography;
 
@@ -58,6 +65,12 @@ type ScheduleForm = Omit<
   "account_id" | "token" | "last_run_date" | "last_status" | "last_message" | "next_run_at" | "updated_at"
 >;
 
+const MODE_LABELS: Record<string, string> = {
+  news: "文章模式",
+  newspic: "图集模式",
+  single_multi: "单（多图）模式",
+};
+
 export function WechatDraftSchedulePanel() {
   const [accounts, setAccounts] = useState<WechatAccount[]>([]);
   const [accountId, setAccountId] = useState<number>();
@@ -70,6 +83,34 @@ export function WechatDraftSchedulePanel() {
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
   const [source, setSource] = useState("auto");
+  const [qrcodes, setQrcodes] = useState<WechatQrcode[]>([]);
+  const [templates, setTemplates] = useState<WechatDraftTemplate[]>([]);
+  const [templateOpen, setTemplateOpen] = useState(false);
+  const [templateSaving, setTemplateSaving] = useState(false);
+  const [templateForm] = Form.useForm<{ name: string; title_template: string; layout: string; columns: number }>();
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewArticles, setPreviewArticles] = useState<DraftPreviewArticle[]>([]);
+  const [previewMode, setPreviewMode] = useState("文章模式");
+
+  const loadTemplates = useCallback(async () => {
+    if (!accountId) return;
+    try {
+      const data = await fetchWechatDraftTemplates({ account_id: accountId });
+      setTemplates(data.items || []);
+    } catch {
+      /* interceptor shows the error */
+    }
+  }, [accountId]);
+
+  const loadQrcodes = useCallback(async () => {
+    if (!accountId) return;
+    try {
+      const data = await fetchWechatQrcodes({ account_id: accountId });
+      setQrcodes((data.items || []).filter((item) => item.enabled !== false));
+    } catch {
+      setQrcodes([]);
+    }
+  }, [accountId]);
 
   useEffect(() => {
     void fetchWechatAccounts().then((data) => {
@@ -110,10 +151,14 @@ export function WechatDraftSchedulePanel() {
         album_id: data.album_id,
         title_template: data.title_template,
         submit: data.submit,
+        qrcode_id: data.qrcode_id ?? undefined,
+        template_id: data.template_id ?? undefined,
       });
     });
     void loadLogs();
-  }, [accountId, form, loadLogs]);
+    void loadTemplates();
+    void loadQrcodes();
+  }, [accountId, form, loadLogs, loadTemplates, loadQrcodes]);
 
   const handleSave = async () => {
     if (!accountId) {
@@ -123,7 +168,11 @@ export function WechatDraftSchedulePanel() {
     const values = await form.validateFields();
     setSaving(true);
     try {
-      const data = await updateWechatDraftSchedule(accountId, values);
+      const data = await updateWechatDraftSchedule(accountId, {
+        ...values,
+        qrcode_id: values.qrcode_id ?? null,
+        template_id: values.template_id ?? null,
+      });
       setSchedule(data);
       message.success("定时任务已保存");
     } finally {
@@ -145,6 +194,68 @@ export function WechatDraftSchedulePanel() {
       message.error("触发失败");
     } finally {
       setRunning(false);
+    }
+  };
+
+  const openPreview = async (draftId: number) => {
+    try {
+      const draft = await fetchWechatDraft(draftId);
+      setPreviewMode(MODE_LABELS[draft.article_type] || draft.article_type);
+      setPreviewArticles(
+        (draft.articles || []).map((article) => ({
+          title: article.title,
+          author: article.author,
+          digest: article.digest,
+          html: article.content_html || "",
+          imageCount: (article.image_media_ids || []).length,
+        }))
+      );
+      setPreviewOpen(true);
+    } catch {
+      message.error("加载草稿失败");
+    }
+  };
+
+  const handleCreateTemplate = async () => {
+    if (!accountId) return;
+    const values = await templateForm.validateFields();
+    setTemplateSaving(true);
+    try {
+      const blocks = [
+        { id: "block_text_1", type: "text", text: values.title_template || "每日精选" },
+        { id: "block_grid_1", type: "grid", images: [], columns: values.columns || 3 },
+        { id: "block_divider_1", type: "divider" },
+        { id: "block_text_2", type: "text", text: "长按识别二维码关注" },
+      ];
+      const created = await createWechatDraftTemplate(accountId, {
+        name: values.name,
+        layout: values.layout || "big_multi",
+        columns: values.columns || 3,
+        title_template: values.title_template || "",
+        blocks,
+      });
+      setTemplates((current) => [created, ...current]);
+      form.setFieldsValue({ template_id: created.id });
+      setTemplateOpen(false);
+      templateForm.resetFields();
+      message.success("模板已创建，生成时将自动填入图片");
+    } catch {
+      /* interceptor shows the error */
+    } finally {
+      setTemplateSaving(false);
+    }
+  };
+
+  const handleDeleteTemplate = async (templateId: number) => {
+    try {
+      await deleteWechatDraftTemplate(templateId);
+      setTemplates((current) => current.filter((item) => item.id !== templateId));
+      if (form.getFieldValue("template_id") === templateId) {
+        form.setFieldsValue({ template_id: undefined });
+      }
+      message.success("模板已删除");
+    } catch {
+      /* interceptor shows the error */
     }
   };
 
@@ -237,8 +348,15 @@ export function WechatDraftSchedulePanel() {
               </Form.Item>
             </Col>
             <Col xs={24} md={12}>
-              <Form.Item name="title_template" label="标题（可为空）">
-                <Input maxLength={64} placeholder="例如：每日精选图集" />
+              <Form.Item
+                name="title_template"
+                label="标题模板"
+                tooltip="支持日期变数：{date}=1120、{date_dash}=11-20、{YYYY-MM-DD}=2026-11-20"
+              >
+                <Input
+                  maxLength={64}
+                  placeholder="例如：每日精选 {date} 或 每日图集 {date_dash}"
+                />
               </Form.Item>
             </Col>
             <Col xs={24} md={12}>
@@ -279,12 +397,65 @@ export function WechatDraftSchedulePanel() {
               </Col>
             ) : null}
             <Col xs={24} md={12}>
+              <Form.Item name="qrcode_id" label="文末渠道二维码（可选）">
+                <Select
+                  allowClear
+                  placeholder="不绑定"
+                  options={qrcodes.map((item) => ({
+                    value: item.id,
+                    label: item.name || item.channel || `二维码 #${item.id}`,
+                  }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item
+                name="template_id"
+                label="草稿模板（可选）"
+                tooltip="绑定模板后，生成时只自动填入图片，文字/分割线等组件按模板结构保留"
+              >
+                <Select
+                  allowClear
+                  placeholder="使用默认布局"
+                  options={templates.map((item) => ({
+                    value: item.id,
+                    label: item.name || `模板 #${item.id}`,
+                  }))}
+                  dropdownRender={(menu) => (
+                    <>
+                      {menu}
+                      <div style={{ padding: 8, borderTop: "1px solid #f0f0f0" }}>
+                        <Button
+                          type="dashed"
+                          block
+                          icon={<PlusOutlined />}
+                          onClick={() => setTemplateOpen(true)}
+                        >
+                          新建模板
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
               <Form.Item name="submit" label="生成后自动提交到微信草稿箱" valuePropName="checked">
                 <Switch />
               </Form.Item>
             </Col>
           </Row>
         </Form>
+        {templates.length > 0 ? (
+          <Space wrap size={8}>
+            <Text type="secondary">已保存模板：</Text>
+            {templates.map((item) => (
+              <Tag key={item.id} closable onClose={() => void handleDeleteTemplate(item.id)}>
+                {item.name || `模板 #${item.id}`}
+              </Tag>
+            ))}
+          </Space>
+        ) : null}
       </Card>
 
       <Card title={<Title level={5} style={{ margin: 0 }}>运行状态</Title>}>
@@ -336,6 +507,23 @@ export function WechatDraftSchedulePanel() {
             },
             { title: "耗时", dataIndex: "duration_ms", render: (value: number) => `${value} ms` },
             { title: "信息", dataIndex: "message" },
+            {
+              title: "草稿",
+              key: "draft",
+              render: (_value, row) =>
+                row.draft_id ? (
+                  <Button
+                    size="small"
+                    type="link"
+                    icon={<EyeOutlined />}
+                    onClick={() => void openPreview(row.draft_id!)}
+                  >
+                    预览 #{row.draft_id}
+                  </Button>
+                ) : (
+                  "-"
+                ),
+            },
           ]}
         />
       </Card>
@@ -343,6 +531,46 @@ export function WechatDraftSchedulePanel() {
       {!schedule?.enabled ? (
         <Alert type="info" showIcon message="启用并保存后，系统会在每天指定时间自动生成草稿。" />
       ) : null}
+
+      <Modal
+        title="新建草稿模板"
+        open={templateOpen}
+        onOk={() => void handleCreateTemplate()}
+        onCancel={() => setTemplateOpen(false)}
+        confirmLoading={templateSaving}
+        destroyOnClose
+      >
+        <Form
+          form={templateForm}
+          layout="vertical"
+          initialValues={{ name: "", title_template: "", layout: "big_multi", columns: 3 }}
+        >
+          <Form.Item name="name" label="模板名称" rules={[{ required: true, message: "请输入模板名称" }]}>
+            <Input maxLength={64} placeholder="例如：每日图集模板" />
+          </Form.Item>
+          <Form.Item name="title_template" label="默认标题（可含日期变数）">
+            <Input maxLength={64} placeholder="每日精选 {date}" />
+          </Form.Item>
+          <Form.Item name="layout" label="图片布局">
+            <Select options={LAYOUT_OPTIONS.filter((item) => item.value !== "single_multi")} />
+          </Form.Item>
+          <Form.Item name="columns" label="宫格列数">
+            <InputNumber min={2} max={4} style={{ width: "100%" }} />
+          </Form.Item>
+          <Alert
+            type="info"
+            showIcon
+            message="模板包含标题文字、图片区、分割线与二维码提示文案；定时生成时自动把抽到的图片填入图片区。"
+          />
+        </Form>
+      </Modal>
+
+      <DraftPreviewDrawer
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        articles={previewArticles}
+        modeLabel={previewMode}
+      />
     </Space>
   );
 }

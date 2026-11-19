@@ -1218,6 +1218,186 @@ def _resolve_item_material(
     return material, None, url
 
 
+def render_title_template(template: str, *, now=None) -> str:
+    """渲染标题日期变数：{date}=1120、{date_dash}=11-20、{YYYY-MM-DD}=2026-11-20 等。"""
+    current = now or shanghai_now()
+    value = str(template or "")
+    replacements = {
+        "{date}": current.strftime("%m%d"),
+        "{MMDD}": current.strftime("%m%d"),
+        "{date_dash}": current.strftime("%m-%d"),
+        "{MM-DD}": current.strftime("%m-%d"),
+        "{YYYY-MM-DD}": current.strftime("%Y-%m-%d"),
+        "{YYYYMMDD}": current.strftime("%Y%m%d"),
+        "{YYYY}": current.strftime("%Y"),
+        "{MM}": current.strftime("%m"),
+        "{DD}": current.strftime("%d"),
+    }
+    for key, repl in replacements.items():
+        value = value.replace(key, repl)
+    return value.strip()
+
+
+def _blocks_to_html(blocks: list[dict[str, Any]]) -> str:
+    """后端渲染 blocks JSON 为 HTML，对齐前端 draft-blocks.ts blocksToHtml。"""
+    parts: list[str] = []
+    for block in blocks or []:
+        btype = str(block.get("type") or "")
+        images = [img for img in (block.get("images") or []) if str(img.get("url") or "").strip()]
+        if btype == "text":
+            text = str(block.get("text") or "").strip()
+            if text:
+                parts.append(
+                    f'<p style="line-height:1.8;margin:0 0 16px;">{escape(text).replace(chr(10), "<br/>")}</p>'
+                )
+        elif btype == "image":
+            if not images:
+                continue
+            image = images[0]
+            parts.append(
+                f'<p style="text-align:center;margin:0;">'
+                f'{_layout_image_tag(str(image.get("url") or ""))}</p>'
+            )
+        elif btype == "concatenated":
+            if not images:
+                continue
+            width = 100 // len(images)
+            cells = "".join(
+                f'<td style="padding:0;width:{width}%;vertical-align:top;">'
+                f'{_layout_image_tag(str(img.get("url") or ""), "width:100%;display:block;")}</td>'
+                for img in images
+            )
+            parts.append(
+                f'<table style="width:100%;border-collapse:collapse;table-layout:fixed;"><tr>{cells}</tr></table>'
+            )
+        elif btype == "sliding":
+            if not images:
+                continue
+            cells = "".join(
+                f'{_layout_image_tag(str(img.get("url") or ""), "display:inline-block;width:72%;margin-right:8px;vertical-align:top;")}'
+                for img in images
+            )
+            parts.append(
+                f'<section style="white-space:nowrap;overflow-x:auto;margin:0 0 16px;">{cells}</section>'
+            )
+        elif btype in {"grid", "big_multi", "single", "newspic"}:
+            if not images:
+                continue
+            layout = "big_multi" if btype in {"big_multi", "newspic"} else btype
+            if layout == "single":
+                layout = "single"
+            columns = int(block.get("columns") or 3)
+            urls = [str(img.get("url") or "") for img in images]
+            parts.append(render_layout_html(layout if layout in {"single", "concatenated", "sliding", "grid", "big_multi"} else "grid", urls, columns=columns))
+        elif btype == "divider":
+            parts.append('<hr style="border:none;border-top:1px solid #e5e7eb;margin:24px 0;" />')
+        elif btype == "spacer":
+            height = max(4, min(200, int(block.get("height") or 24)))
+            parts.append(f'<p style="height:{height}px;margin:0;"></p>')
+        elif btype == "raw_html":
+            html = str(block.get("html") or "")
+            if html:
+                parts.append(sanitize_html(html))
+    return "".join(parts)
+
+
+def _fill_template_images(
+    blocks: list[dict[str, Any]],
+    media_pairs: list[tuple[str, str]],
+) -> list[dict[str, Any]]:
+    """把已上传的 (media_id, url) 按顺序填入模板中的图片类 block。"""
+    filled: list[dict[str, Any]] = []
+    cursor = 0
+    for block in blocks or []:
+        item = dict(block)
+        btype = str(item.get("type") or "")
+        if btype in {"image", "concatenated", "sliding", "grid", "big_multi", "single", "newspic"}:
+            existing = item.get("images") or []
+            if existing and any(str(img.get("mediaId") or img.get("url") or "").strip() for img in existing):
+                filled.append(item)
+                continue
+            take = 1 if btype == "image" else len(media_pairs) - cursor
+            if btype == "image":
+                take = min(1, max(0, len(media_pairs) - cursor))
+            else:
+                take = max(0, len(media_pairs) - cursor)
+            picked = media_pairs[cursor : cursor + take]
+            cursor += len(picked)
+            item["images"] = [
+                {"mediaId": media_id, "url": url} for media_id, url in picked
+            ]
+            if "columns" not in item:
+                item["columns"] = 3
+        filled.append(item)
+    # 剩余图片追加到第一个可扩展图片 block 或末尾
+    remaining = media_pairs[cursor:]
+    if remaining:
+        target_idx = next(
+            (
+                i
+                for i, b in enumerate(filled)
+                if str(b.get("type") or "") in {"grid", "big_multi", "sliding", "concatenated"}
+            ),
+            None,
+        )
+        if target_idx is not None:
+            block = dict(filled[target_idx])
+            images = list(block.get("images") or [])
+            images.extend({"mediaId": mid, "url": url} for mid, url in remaining)
+            block["images"] = images
+            filled[target_idx] = block
+        else:
+            filled.append(
+                {
+                    "id": f"block_{shanghai_now().timestamp():.0f}",
+                    "type": "grid",
+                    "columns": 3,
+                    "images": [{"mediaId": mid, "url": url} for mid, url in remaining],
+                }
+            )
+    return filled
+
+
+def _append_qrcode_block(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    blocks: list[dict[str, Any]],
+    qrcode_id: Optional[int],
+) -> list[dict[str, Any]]:
+    if not qrcode_id:
+        return blocks
+    from backend.app.models import WechatQrcode
+
+    qr = db.get(WechatQrcode, int(qrcode_id))
+    if qr is None or not str(qr.qr_url or "").strip():
+        return blocks
+    try:
+        material = upload_material_from_url(
+            db, account, user, url=str(qr.qr_url), usage="cover", filename=f"qrcode_{qr.id}.jpg"
+        )
+    except WechatError as exc:
+        logger.warning("wechat schedule qrcode upload failed id={}: {}", qr.id, exc)
+        return blocks
+    if not material.media_id:
+        return blocks
+    result = list(blocks or [])
+    result.append(
+        {
+            "id": f"block_qr_{shanghai_now().timestamp():.0f}",
+            "type": "image",
+            "images": [
+                {
+                    "mediaId": material.media_id,
+                    "url": material.wx_url or str(qr.qr_url),
+                    "caption": qr.name or "扫码关注",
+                }
+            ],
+        }
+    )
+    return result
+
+
 def create_from_image_items(
     db: Session,
     account: WechatAccount,
@@ -1232,6 +1412,8 @@ def create_from_image_items(
     submit: bool = False,
     progress: Optional[Any] = None,
     source_note_ids: Optional[list[int]] = None,
+    template_blocks: Optional[list[dict[str, Any]]] = None,
+    qrcode_id: Optional[int] = None,
 ) -> WechatDraft:
     """按选中的图片和布局生成草稿，逐张上传并记录进度。"""
     layout = layout if layout in IMAGE_LAYOUTS else "grid"
@@ -1266,12 +1448,17 @@ def create_from_image_items(
 
     if layout == "single_multi":
         article_type = "single_multi"
+        content_html = description or ""
+        if qrcode_id:
+            qr_blocks = _append_qrcode_block(db, account, user, [], qrcode_id)
+            if qr_blocks:
+                content_html = (content_html + _blocks_to_html(qr_blocks)).strip()
         articles = [
             {
                 "title": final_title,
                 "author": "",
                 "digest": digest,
-                "content_html": description or "",
+                "content_html": content_html,
                 "image_media_ids": media_ids,
                 "image_urls": urls,
                 "need_open_comment": True,
@@ -1279,18 +1466,27 @@ def create_from_image_items(
         ]
     else:
         article_type = "news"
-        content_html = render_layout_html(layout, final_urls, columns=columns, description=description)
-        blocks = [
-            {
-                "id": f"block_{shanghai_now().timestamp():.0f}",
-                "type": layout,
-                "images": [
-                    {"mediaId": media_id, "url": url}
-                    for media_id, url in zip(media_ids, urls)
-                ],
-                "columns": columns,
-            }
-        ]
+        media_pairs = list(zip(media_ids, urls))
+        if template_blocks:
+            blocks = _fill_template_images(template_blocks, media_pairs)
+            blocks = _append_qrcode_block(db, account, user, blocks, qrcode_id)
+            content_html = _blocks_to_html(blocks) or render_layout_html(layout, final_urls, columns=columns, description=description)
+        else:
+            content_html = render_layout_html(layout, final_urls, columns=columns, description=description)
+            blocks = [
+                {
+                    "id": f"block_{shanghai_now().timestamp():.0f}",
+                    "type": layout,
+                    "images": [
+                        {"mediaId": media_id, "url": url}
+                        for media_id, url in zip(media_ids, urls)
+                    ],
+                    "columns": columns,
+                }
+            ]
+            if qrcode_id:
+                blocks = _append_qrcode_block(db, account, user, blocks, qrcode_id)
+                content_html = _blocks_to_html(blocks) or content_html
         articles = [
             {
                 "title": final_title,
@@ -1469,6 +1665,8 @@ def schedule_to_dict(row: Optional["WechatDraftSchedule"], account: WechatAccoun
             "album_id": "",
             "title_template": "",
             "submit": False,
+            "qrcode_id": None,
+            "template_id": None,
             "token": "",
             "last_run_date": "",
             "last_status": "",
@@ -1488,6 +1686,8 @@ def schedule_to_dict(row: Optional["WechatDraftSchedule"], account: WechatAccoun
         "album_id": row.album_id or "",
         "title_template": row.title_template or "",
         "submit": bool(row.submit),
+        "qrcode_id": row.qrcode_id,
+        "template_id": row.template_id,
         "token": row.token or "",
         "last_run_date": row.last_run_date or "",
         "last_status": row.last_status or "",
@@ -1525,6 +1725,10 @@ def save_schedule(
     row.album_id = str(payload.get("album_id") or "")[:64]
     row.title_template = str(payload.get("title_template") or "")[:128]
     row.submit = bool(payload.get("submit", False))
+    qrcode_id = payload.get("qrcode_id")
+    row.qrcode_id = int(qrcode_id) if qrcode_id else None
+    template_id = payload.get("template_id")
+    row.template_id = int(template_id) if template_id else None
     if not row.token:
         row.token = secrets.token_hex(16)
     db.commit()
@@ -1585,7 +1789,7 @@ def run_schedule(db: Session, row: "WechatDraftSchedule", *, task_name: str = "s
     """执行一次定时草稿生成并写任务日志。"""
     import time as _time
 
-    from backend.app.models import WechatDraftTaskLog
+    from backend.app.models import WechatDraftTaskLog, WechatDraftTemplate
 
     started = _time.monotonic()
     account = db.get(WechatAccount, row.account_id)
@@ -1599,17 +1803,32 @@ def run_schedule(db: Session, row: "WechatDraftSchedule", *, task_name: str = "s
             if not items:
                 raise WechatError(-1, "没有可用的图片素材")
             config = get_draft_config(db, account)
+            template = db.get(WechatDraftTemplate, row.template_id) if row.template_id else None
+            title_source = row.title_template or (template.title_template if template else "") or "精选图集"
+            final_title = render_title_template(title_source)
+            template_blocks = None
+            layout = row.layout
+            columns = row.columns
+            if template is not None:
+                if template.blocks:
+                    template_blocks = list(template.blocks)
+                if template.layout:
+                    layout = template.layout
+                if template.columns:
+                    columns = int(template.columns)
             draft = create_from_image_items(
                 db,
                 account,
                 user,
                 items=items,
-                layout=row.layout,
-                columns=row.columns,
-                title=row.title_template or "精选图集",
+                layout=layout,
+                columns=columns,
+                title=final_title,
                 description="",
                 strategy=config.get("strategy") if isinstance(config.get("strategy"), dict) else None,
                 submit=bool(row.submit),
+                template_blocks=template_blocks,
+                qrcode_id=row.qrcode_id,
             )
             draft_id = draft.id
             status = "success"
@@ -1631,6 +1850,7 @@ def run_schedule(db: Session, row: "WechatDraftSchedule", *, task_name: str = "s
             status=status,
             message=message[:1000],
             duration_ms=duration_ms,
+            draft_id=draft_id,
         )
     )
     db.commit()
@@ -1698,11 +1918,86 @@ def list_task_logs(
                 "status": log.status,
                 "message": log.message,
                 "duration_ms": log.duration_ms,
+                "draft_id": log.draft_id,
                 "execution_time": log.execution_time.isoformat() if log.execution_time else None,
             }
             for log, account in rows
         ],
     }
+
+
+def template_to_dict(row: "WechatDraftTemplate") -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "account_id": row.account_id,
+        "user_id": row.user_id,
+        "name": row.name or "",
+        "layout": row.layout or "big_multi",
+        "columns": row.columns or 3,
+        "title_template": row.title_template or "",
+        "blocks": row.blocks or [],
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def list_templates(
+    db: Session,
+    user: User,
+    *,
+    account_id: Optional[int] = None,
+) -> dict[str, Any]:
+    from backend.app.models import WechatDraftTemplate
+
+    statement = select(WechatDraftTemplate)
+    if user.role != "admin":
+        statement = statement.where(WechatDraftTemplate.user_id == user.id)
+    if account_id:
+        statement = statement.where(WechatDraftTemplate.account_id == account_id)
+    rows = db.scalars(statement.order_by(WechatDraftTemplate.id.desc())).all()
+    return {"items": [template_to_dict(row) for row in rows]}
+
+
+def save_template(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    payload: dict[str, Any],
+    *,
+    template_id: Optional[int] = None,
+) -> dict[str, Any]:
+    from backend.app.models import WechatDraftTemplate
+
+    row = db.get(WechatDraftTemplate, template_id) if template_id else None
+    if row is not None and row.account_id != account.id:
+        raise WechatError(-1, "模板不存在")
+    if row is None:
+        row = WechatDraftTemplate(account_id=account.id, user_id=user.id)
+        db.add(row)
+    row.name = str(payload.get("name") or "未命名模板")[:128]
+    row.layout = str(payload.get("layout") or "big_multi")[:16]
+    row.columns = max(2, min(4, int(payload.get("columns") or 3)))
+    row.title_template = str(payload.get("title_template") or "")[:128]
+    blocks = payload.get("blocks")
+    row.blocks = blocks if isinstance(blocks, list) else []
+    db.commit()
+    db.refresh(row)
+    return template_to_dict(row)
+
+
+def delete_template(db: Session, user: User, template_id: int) -> None:
+    from backend.app.models import WechatDraftSchedule, WechatDraftTemplate
+
+    row = db.get(WechatDraftTemplate, template_id)
+    if row is None or (user.role != "admin" and row.user_id != user.id):
+        raise WechatError(-1, "模板不存在")
+    schedules = db.scalars(
+        select(WechatDraftSchedule).where(WechatDraftSchedule.template_id == template_id)
+    ).all()
+    for schedule in schedules:
+        schedule.template_id = None
+    db.delete(row)
+    db.commit()
 
 
 def start_draft_schedule_scheduler(interval_seconds: int = 60):

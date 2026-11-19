@@ -128,6 +128,7 @@ import type {
   WechatDraftConfig,
   WechatDraftSchedule,
   WechatDraftTaskLog,
+  WechatDraftTemplate,
   WechatUsedImage,
   WechatKeyword,
   WechatMaterial,
@@ -2543,6 +2544,52 @@ export async function fetchWechatDraftTaskLogs(params: {
     { params }
   );
   return response.data;
+}
+
+export async function fetchWechatDraftTemplates(params: {
+  account_id?: number;
+} = {}): Promise<{ items: WechatDraftTemplate[] }> {
+  const response = await http.get<{ items: WechatDraftTemplate[] }>("/wechat/drafts/templates", {
+    params,
+  });
+  return response.data;
+}
+
+export async function createWechatDraftTemplate(
+  accountId: number,
+  payload: {
+    name: string;
+    layout?: string;
+    columns?: number;
+    title_template?: string;
+    blocks?: unknown[];
+  }
+): Promise<WechatDraftTemplate> {
+  const response = await http.post<WechatDraftTemplate>("/wechat/drafts/templates", payload, {
+    params: { account_id: accountId },
+  });
+  return response.data;
+}
+
+export async function updateWechatDraftTemplate(
+  templateId: number,
+  payload: {
+    name: string;
+    layout?: string;
+    columns?: number;
+    title_template?: string;
+    blocks?: unknown[];
+  }
+): Promise<WechatDraftTemplate> {
+  const response = await http.put<WechatDraftTemplate>(
+    `/wechat/drafts/templates/${templateId}`,
+    payload
+  );
+  return response.data;
+}
+
+export async function deleteWechatDraftTemplate(templateId: number): Promise<void> {
+  await http.delete(`/wechat/drafts/templates/${templateId}`);
 }
 
 export async function updateWechatDraft(

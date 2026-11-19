@@ -37,7 +37,7 @@ type CreateForm = {
 
 const TYPE_LABELS: Record<string, string> = {
   news: "文章模式",
-  newspic: "文章模式",
+  newspic: "图集模式",
   single_multi: "单（多图）模式",
 };
 
@@ -129,7 +129,15 @@ export function WechatDraftsPage() {
     const values = await createForm.validateFields();
     const title = values.title?.trim() || "未命名草稿";
     const article = values.article_type === "news"
-      ? { title, content_html: "", thumb_media_id: "", blocks: [] }
+      ? {
+          title,
+          content_html: "",
+          thumb_media_id: "",
+          blocks: [
+            { id: "block_text_1", type: "text", text: "" },
+            { id: "block_grid_1", type: "grid", images: [], columns: 3 },
+          ],
+        }
       : { title, content_html: "", image_media_ids: [], image_urls: [] };
     const draft = await createWechatDraft({
       account_id: values.account_id,
@@ -441,8 +449,8 @@ export function WechatDraftsPage() {
           <Form.Item name="article_type" label="草稿类型">
             <Select
               options={[
-                { value: "news", label: "文章模式（合并为一篇，一大图+多小图）" },
-                { value: "newspic", label: "文章模式（合并为一篇，一大图+多小图）" },
+                { value: "news", label: "文章模式（合并为一篇，可用组件排版）" },
+                { value: "newspic", label: "图集模式（一大图+多小图）" },
                 { value: "single_multi", label: "单（多图）模式（首图可见，其余隐藏）" },
               ]}
             />
@@ -461,8 +469,8 @@ export function WechatDraftsPage() {
           <Form.Item name="article_type" label="草稿类型">
             <Select
               options={[
-                { value: "news", label: "文章模式（合并为一篇，一大图+多小图）" },
-                { value: "newspic", label: "文章模式（合并为一篇，一大图+多小图）" },
+                { value: "news", label: "文章模式（合并为一篇，可用组件排版）" },
+                { value: "newspic", label: "图集模式（一大图+多小图）" },
                 { value: "single_multi", label: "单（多图）模式（首图可见，其余隐藏）" },
               ]}
             />

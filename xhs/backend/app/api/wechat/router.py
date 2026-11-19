@@ -1229,6 +1229,73 @@ class DraftSchedulePayload(BaseModel):
     album_id: str = ""
     title_template: str = ""
     submit: bool = False
+    qrcode_id: Optional[int] = None
+    template_id: Optional[int] = None
+
+
+class DraftTemplatePayload(BaseModel):
+    name: str = ""
+    layout: str = "big_multi"
+    columns: int = 3
+    title_template: str = ""
+    blocks: Optional[list] = None
+
+
+@router.get("/drafts/templates")
+def list_draft_templates(
+    account_id: Optional[int] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return draft_service.list_templates(db, current_user, account_id=account_id)
+
+
+@router.post("/drafts/templates")
+def create_draft_template(
+    payload: DraftTemplatePayload,
+    account_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, account_id)
+    try:
+        return draft_service.save_template(db, account, current_user, payload.model_dump())
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.put("/drafts/templates/{template_id}")
+def update_draft_template(
+    template_id: int,
+    payload: DraftTemplatePayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from backend.app.models import WechatDraftTemplate
+
+    row = db.get(WechatDraftTemplate, template_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="模板不存在")
+    account = _account(db, current_user, row.account_id)
+    try:
+        return draft_service.save_template(
+            db, account, current_user, payload.model_dump(), template_id=template_id
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.delete("/drafts/templates/{template_id}")
+def remove_draft_template(
+    template_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        draft_service.delete_template(db, current_user, template_id)
+    except WechatError as exc:
+        raise _fail(exc)
+    return {"ok": True}
 
 
 @router.get("/drafts/schedule")

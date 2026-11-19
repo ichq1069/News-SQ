@@ -221,6 +221,21 @@ class WechatDraftImage(Base):
     used_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
 
 
+class WechatDraftTemplate(Base):
+    __tablename__ = "wechat_draft_templates"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("wechat_accounts.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(128), default="")
+    layout: Mapped[str] = mapped_column(String(16), default="big_multi")
+    columns: Mapped[int] = mapped_column(Integer, default=3)
+    title_template: Mapped[str] = mapped_column(String(128), default="")
+    blocks: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
+
+
 class WechatDraftSchedule(Base):
     __tablename__ = "wechat_draft_schedules"
 
@@ -238,6 +253,12 @@ class WechatDraftSchedule(Base):
     album_id: Mapped[str] = mapped_column(String(64), default="")
     title_template: Mapped[str] = mapped_column(String(128), default="")
     submit: Mapped[bool] = mapped_column(Boolean, default=False)
+    qrcode_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("wechat_qrcodes.id"), nullable=True, index=True
+    )
+    template_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("wechat_draft_templates.id"), nullable=True, index=True
+    )
     token: Mapped[str] = mapped_column(String(64), default="", unique=True, index=True)
     last_run_date: Mapped[str] = mapped_column(String(10), default="")
     last_status: Mapped[str] = mapped_column(String(16), default="")
@@ -255,4 +276,7 @@ class WechatDraftTaskLog(Base):
     status: Mapped[str] = mapped_column(String(16), default="success")
     message: Mapped[str] = mapped_column(Text, default="")
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    draft_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("wechat_drafts.id"), nullable=True, index=True
+    )
     execution_time: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, index=True)

@@ -1580,6 +1580,19 @@ export type WechatUsedImage = {
   used_at?: string | null;
 };
 
+export type WechatDraftTemplate = {
+  id: number;
+  account_id: number;
+  user_id: number;
+  name: string;
+  layout: string;
+  columns: number;
+  title_template: string;
+  blocks: unknown[];
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
 export type WechatDraftSchedule = {
   account_id: number;
   enabled: boolean;
@@ -1593,6 +1606,8 @@ export type WechatDraftSchedule = {
   album_id: string;
   title_template: string;
   submit: boolean;
+  qrcode_id?: number | null;
+  template_id?: number | null;
   token: string;
   last_run_date: string;
   last_status: string;
@@ -1609,6 +1624,7 @@ export type WechatDraftTaskLog = {
   status: string;
   message: string;
   duration_ms: number;
+  draft_id?: number | null;
   execution_time?: string | null;
 };
 

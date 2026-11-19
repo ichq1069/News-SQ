@@ -3,9 +3,13 @@ import {
   Alert,
   Button,
   Card,
+  Col,
   Image,
   InputNumber,
+  Pagination,
   Popconfirm,
+  Row,
+  Segmented,
   Select,
   Space,
   Table,
@@ -55,6 +59,7 @@ export function IntermediatePage() {
   const [running, setRunning] = useState(false);
   const [settings, setSettings] = useState<StbIntermediateSettings | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [viewMode, setViewMode] = useState<string>("grid");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -277,7 +282,7 @@ export function IntermediatePage() {
               min={1}
               max={200}
               value={settings?.batch_size ?? 30}
-              onChange={(value) => setSettings((current) => (current ? { ...current, batch_size: Number(value || 1) } : current))}
+              onChange={(value) => setSettings((current) => (current ? { ...current, batch_size: Number(value || 30) } : current))}
             />
             <Text>张</Text>
           </Space>
@@ -293,6 +298,14 @@ export function IntermediatePage() {
         title="中间库内容"
         extra={
           <Space wrap>
+            <Segmented
+              value={viewMode}
+              onChange={(value) => setViewMode(String(value))}
+              options={[
+                { label: "网格", value: "grid" },
+                { label: "表格", value: "table" },
+              ]}
+            />
             <Select
               style={{ width: 140 }}
               value={status}
@@ -316,24 +329,123 @@ export function IntermediatePage() {
           </Space>
         }
       >
-        <Table<StbIntermediateItem>
-          rowKey="id"
-          loading={loading}
-          columns={columns}
-          dataSource={rows}
-          scroll={{ x: 1100 }}
-          pagination={{
-            current: page,
-            pageSize: limit,
-            total,
-            showSizeChanger: true,
-            showTotal: (value) => `共 ${value} 条`,
-            onChange: (nextPage, nextSize) => {
-              setPage(nextPage);
-              setLimit(nextSize);
-            },
-          }}
-        />
+        {viewMode === "grid" ? (
+          <>
+            <Row gutter={[12, 12]}>
+              {rows.map((row) => {
+                const meta = statusMeta[row.status] ?? { label: row.status || "-", color: "default" };
+                return (
+                  <Col xs={12} sm={8} md={6} lg={4} key={row.id}>
+                    <Card
+                      size="small"
+                      style={{ overflow: "hidden" }}
+                      cover={
+                        <div style={{ position: "relative", background: "#262626" }}>
+                          <Image
+                            src={thumbMediaUrl(row.thumb || row.url, null, 320)}
+                            fallback={row.url}
+                            width="100%"
+                            height={160}
+                            style={{ objectFit: "cover", display: "block" }}
+                            preview={{ src: row.url }}
+                          />
+                          <Tag
+                            color={meta.color}
+                            style={{ position: "absolute", top: 8, right: 8, margin: 0 }}
+                          >
+                            {meta.label}
+                          </Tag>
+                        </div>
+                      }
+                      actions={[
+                        row.status === "failed" ? (
+                          <Button key="retry" type="link" size="small" onClick={() => void retry(row)}>
+                            重试
+                          </Button>
+                        ) : null,
+                        <Popconfirm
+                          key="del"
+                          title="删除这条中间库记录？"
+                          okText="删除"
+                          cancelText="取消"
+                          okButtonProps={{ danger: true }}
+                          onConfirm={() => void remove(row)}
+                        >
+                          <Button type="link" size="small" danger>
+                            删除
+                          </Button>
+                        </Popconfirm>,
+                      ]}
+                    >
+                      <Card.Meta
+                        title={
+                          <Text ellipsis style={{ fontSize: 13 }} title={row.title || row.note_id}>
+                            {row.title || row.note_id || "未命名"}
+                          </Text>
+                        }
+                        description={
+                          <Space direction="vertical" size={2} style={{ width: "100%" }}>
+                            <Text type="secondary" style={{ fontSize: 12 }}>
+                              {row.author_name || "未知作者"}
+                            </Text>
+                            <Space size={4} wrap>
+                              <Tag style={{ margin: 0 }}>
+                                {row.media_type === "video" ? "视频" : "图片"}
+                              </Tag>
+                              <Text type="secondary" style={{ fontSize: 12 }}>
+                                {row.album_name || "-"}
+                              </Text>
+                            </Space>
+                            <Text type="secondary" style={{ fontSize: 11 }}>
+                              入队 {formatTime(row.created_at)}
+                            </Text>
+                            {row.status === "failed" && row.last_error ? (
+                              <Text type="danger" style={{ fontSize: 11 }} ellipsis={{ tooltip: row.last_error }}>
+                                {row.last_error}
+                              </Text>
+                            ) : null}
+                          </Space>
+                        }
+                      />
+                    </Card>
+                  </Col>
+                );
+              })}
+            </Row>
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 16 }}>
+              <Pagination
+                current={page}
+                pageSize={limit}
+                total={total}
+                showSizeChanger
+                showTotal={(value) => `共 ${value} 条`}
+                onChange={(nextPage, nextSize) => {
+                  setPage(nextPage);
+                  setLimit(nextSize);
+                }}
+              />
+            </div>
+          </>
+        ) : (
+          <Table<StbIntermediateItem>
+            rowKey="id"
+            loading={loading}
+            columns={columns}
+            dataSource={rows}
+            scroll={{ x: 1100 }}
+            pagination={{
+              current: page,
+              pageSize: limit,
+              total,
+              showSizeChanger: true,
+              showTotal: (value) => `共 ${value} 条`,
+              onChange: (nextPage, nextSize) => {
+                setPage(nextPage);
+                setLimit(nextSize);
+              },
+            }}
+          />
+        )}
       </Card>
     </Space>
   );

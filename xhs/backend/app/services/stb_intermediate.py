@@ -105,6 +105,31 @@ def _dedupe_key(item: dict[str, Any]) -> tuple[str, str, str]:
     return (album_id, f"asset:{asset_id}" if asset_id else f"note:{note_id}:{source}")
 
 
+def mark_notes_pushed(db: Session, *, user_id: Optional[int], note_ids: Iterable[str]) -> int:
+    """中间库入队后把对应笔记标为已推 STB，避免「已推STB=否」仍命中。"""
+    if user_id is None:
+        return 0
+    ids = sorted({str(n or "").strip() for n in note_ids if str(n or "").strip()})
+    if not ids:
+        return 0
+    from backend.app.models import Note
+
+    rows = db.scalars(
+        select(Note).where(
+            Note.user_id == user_id,
+            Note.note_id.in_(ids),
+            Note.stb_pushed_at.is_(None),
+            Note.deleted_at.is_(None),
+        )
+    ).all()
+    now = shanghai_now()
+    for note in rows:
+        note.stb_pushed_at = now
+    if rows:
+        db.commit()
+    return len(rows)
+
+
 def queue_items(
     db: Session,
     *,
@@ -113,10 +138,10 @@ def queue_items(
     album_id: str,
     album_name: str,
 ) -> int:
+    materialized = [dict(raw) for raw in items]
     queued = 0
     seen: set[tuple[str, str, str]] = set()
-    for raw in items:
-        item = dict(raw)
+    for item in materialized:
         item["album_id"] = album_id or item.get("album_id") or ""
         item["album_name"] = album_name or item.get("album_name") or PUBLIC_ALBUM_NAME
         key = _dedupe_key(item)
@@ -165,6 +190,11 @@ def queue_items(
         queued += 1
     if queued:
         db.commit()
+    mark_notes_pushed(
+        db,
+        user_id=user_id,
+        note_ids=[str(item.get("note_id") or "") for item in materialized],
+    )
     return queued
 
 
