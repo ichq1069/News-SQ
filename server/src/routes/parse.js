@@ -2078,7 +2078,7 @@ const selfHostedUrlCheck = async (imageUrl) => {
   }
 }
 
-const storeXhsBackup = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, index, backupSourceId }) => {
+const storeXhsBackup = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, index, backupSourceId, remarks }) => {
   const config = await Config.findOne()
   let storage, sourceId
   const sources = config?.storage?.sources || []
@@ -2151,6 +2151,8 @@ const storeXhsBackup = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, 
       sourcePageTitle: noteTitle || null,
       originAlt: noteTitle ? String(noteTitle).slice(0, 300) : null,
       tags: tags || [],
+      remarks: remarks || '',
+      capturedAt: new Date(),
       mediaType: 'image',
       storageSourceId: sourceId || null
     })
@@ -2162,7 +2164,7 @@ const storeXhsBackup = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, 
 }
 
 // 直链模式：清洗后 URL 直接入库（语义对齐 storeCloudLink）
-const storeXhsLink = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, index }) => {
+const storeXhsLink = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, index, remarks }) => {
   const md5 = createHash('md5').update(imageUrl).digest('hex')
   const existing = await Image.findOne({ md5 })
   if (existing) {
@@ -2205,6 +2207,8 @@ const storeXhsLink = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, in
       sourcePageTitle: noteTitle || null,
       originAlt: noteTitle ? String(noteTitle).slice(0, 300) : null,
       tags: tags || [],
+      remarks: remarks || '',
+      capturedAt: new Date(),
       mediaType: 'image'
     })
     await image.save()
@@ -2362,12 +2366,14 @@ router.post('/xhs-import/commit', auth, checkRole(['admin']), async (req, res) =
             outcome = await storeXhsBackup({
               imageUrl, album, req, tags: noteTags,
               noteTitle: note.title, noteUrl: note.note_url, index,
-              backupSourceId
+              backupSourceId,
+              remarks: String(note.content || note.title || '').slice(0, 2000)
             })
           } else {
             outcome = await storeXhsLink({
               imageUrl, album, req, tags: noteTags,
-              noteTitle: note.title, noteUrl: note.note_url, index
+              noteTitle: note.title, noteUrl: note.note_url, index,
+              remarks: String(note.content || note.title || '').slice(0, 2000)
             })
           }
         } catch (e) {
@@ -2609,13 +2615,15 @@ router.post('/xhs-import/receive', async (req, res) => {
           if (isSelf) {
             outcome = await storeXhsLink({
               imageUrl, album, req: pseudoReq, tags: noteTags,
-              noteTitle: note.title, noteUrl: note.note_url, index
+              noteTitle: note.title, noteUrl: note.note_url, index,
+              remarks: String(note.content || note.title || '').slice(0, 2000)
             })
             if (outcome.status === 'success') linked += 1
           } else {
             outcome = await storeXhsBackup({
               imageUrl, album, req: pseudoReq, tags: noteTags,
-              noteTitle: note.title, noteUrl: note.note_url, index
+              noteTitle: note.title, noteUrl: note.note_url, index,
+              remarks: String(note.content || note.title || '').slice(0, 2000)
             })
           }
         } catch (e) {

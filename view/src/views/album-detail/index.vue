@@ -1067,7 +1067,7 @@ const noteEvents = computed(() => {
     const timeText = isSameShanghaiDay(head.createdAt, Date.now())
       ? formatTime(head.createdAt)
       : formatMonthDayTime(head.createdAt)
-    const noteParts = b.items.map(x => (x.item.remarks || '').trim()).filter(Boolean)
+    const noteParts = [...new Set(b.items.map(x => (x.item.remarks || '').trim()).filter(Boolean))]
     const videoCount = b.items.filter(x => x.item.mediaType === 'video').length
     return {
       key: `${i}-${head._id}`,
