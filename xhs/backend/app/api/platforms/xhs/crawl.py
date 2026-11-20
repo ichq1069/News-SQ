@@ -1039,8 +1039,6 @@ def push_to_stb(
         norm = _normalize_detail_payload(raw_payload or {}, source_url=payload.url)
         if norm.get("note_id") and norm.get("image_urls"):
             notes.append(norm)
-        if not album_name:
-            album_name = norm.get("author_name") or ""
 
     if not notes:
         raise HTTPException(
@@ -1048,7 +1046,10 @@ def push_to_stb(
             detail="No notes with images found to push",
         )
 
-    from backend.app.services.stb_intermediate import queue_items, resolve_public_target
+    from backend.app.services.stb_intermediate import PUBLIC_ALBUM_NAME, queue_items, resolve_public_target
+
+    if not album_name:
+        album_name = PUBLIC_ALBUM_NAME
 
     public_target = resolve_public_target(album_name=album_name)
     if public_target is not None:
@@ -1273,13 +1274,14 @@ def push_notes_by_ids(
             "video_urls": video_urls,
             "cover_url": raw_cover,
         })
-        if not album_name:
-            album_name = note.author_name or ""
 
     if not push_notes:
         raise HTTPException(status_code=404, detail="No notes with media to push")
 
-    from backend.app.services.stb_intermediate import queue_items, resolve_public_target
+    from backend.app.services.stb_intermediate import PUBLIC_ALBUM_NAME, queue_items, resolve_public_target
+
+    if not album_name:
+        album_name = PUBLIC_ALBUM_NAME
 
     public_target = resolve_public_target(
         album_id=str(getattr(payload, "album_id", "") or ""),

@@ -242,7 +242,39 @@ function assetSourceLabel(a: { url?: string; local_path?: string; cloud_marked?:
   }
 }
 
-function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDeleted?: () => void }) {
+type AssetMutation = {
+  noteId: number;
+  assetId?: number;
+  removed?: boolean;
+  noteTrashed?: boolean;
+};
+
+function applyAssetMutations(prev: SavedNote[], changes: AssetMutation[]): SavedNote[] {
+  if (!changes.length) return prev;
+  const trashedNotes = new Set<number>();
+  const removedByNote = new Map<number, Set<number>>();
+  for (const c of changes) {
+    if (c.noteTrashed) {
+      trashedNotes.add(c.noteId);
+      continue;
+    }
+    if (c.removed === false || !c.assetId) continue;
+    if (!removedByNote.has(c.noteId)) removedByNote.set(c.noteId, new Set());
+    removedByNote.get(c.noteId)!.add(c.assetId);
+  }
+  let next = prev;
+  if (trashedNotes.size) next = next.filter((n) => !trashedNotes.has(n.id));
+  if (removedByNote.size) {
+    next = next.map((n) => {
+      const ids = removedByNote.get(n.id);
+      if (!ids || !n.assets?.length) return n;
+      return { ...n, assets: n.assets.filter((a) => !ids.has(a.id)) };
+    });
+  }
+  return next;
+}
+
+function GalleryView({ notes, onAssetsMutated }: { notes: SavedNote[]; onAssetsMutated?: (changes: AssetMutation[]) => void }) {
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [isPushing, setIsPushing] = useState(false);
   const [isCloudWorking, setIsCloudWorking] = useState(false);
@@ -321,7 +353,13 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
     let cancelled = false;
     setIsAlbumLoading(true);
     fetchStbAlbums()
-      .then((list) => { if (!cancelled) setAlbumOptions(list || []); })
+      .then((list) => {
+        if (cancelled) return;
+        const albums = list || [];
+        setAlbumOptions(albums);
+        const pub = albums.find((a) => (a.name || "").trim() === "公共分享");
+        if (pub) setSelectedAlbumId((cur) => cur ?? pub.id);
+      })
       .catch(() => { if (!cancelled) setAlbumOptions([]); })
       .finally(() => { if (!cancelled) setIsAlbumLoading(false); });
     return () => { cancelled = true; };
@@ -370,9 +408,9 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
     if (!img.assetId) { message.info("该图没有资产记录，无法删除"); return; }
     setDeletingAssetId(img.assetId);
     try {
-      await deleteNoteAsset(img.noteId, img.assetId);
+      const r = await deleteNoteAsset(img.noteId, img.assetId);
       message.success("已移入回收站");
-      onAssetDeleted?.();
+      onAssetsMutated?.([{ noteId: img.noteId, assetId: img.assetId, removed: true, noteTrashed: (r.notes_deleted || 0) > 0 }]);
     } catch (e) {
       message.error(e instanceof Error ? e.message : "删除失败");
     } finally {
@@ -385,10 +423,12 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
     setIsDeletingSelected(true);
     let ok = 0;
     let failed = 0;
+    const changes: AssetMutation[] = [];
     for (const img of targets) {
       try {
-        await deleteNoteAsset(img.noteId, img.assetId as number);
+        const r = await deleteNoteAsset(img.noteId, img.assetId as number);
         ok += 1;
+        changes.push({ noteId: img.noteId, assetId: img.assetId, removed: true, noteTrashed: (r.notes_deleted || 0) > 0 });
       } catch {
         failed += 1;
       }
@@ -397,7 +437,7 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
     setSelectedKeys(new Set());
     if (failed) message.warning(`已删除 ${ok} 张，${failed} 张删除失败`);
     else message.success(`已删除 ${ok} 张图片`);
-    onAssetDeleted?.();
+    if (changes.length) onAssetsMutated?.(changes);
   };
   const privateSelected = async () => {
     const targets = images.filter((i) => selectedKeys.has(i.key) && i.assetId);
@@ -405,10 +445,12 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
     setIsPrivatingSelected(true);
     let ok = 0;
     let failed = 0;
+    const changes: AssetMutation[] = [];
     for (const img of targets) {
       try {
         await setAssetPrivate(img.assetId as number, true);
         ok += 1;
+        changes.push({ noteId: img.noteId, assetId: img.assetId, removed: true });
       } catch {
         failed += 1;
       }
@@ -417,7 +459,7 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
     setSelectedKeys(new Set());
     if (failed) message.warning(`已移入 ${ok} 张，${failed} 张失败`);
     else message.success(`已移入私密库 ${ok} 张`);
-    onAssetDeleted?.();
+    if (changes.length) onAssetsMutated?.(changes);
   };
   const exportLinks = (format: "txt" | "csv") => {
     const picked = selectedKeys.size ? images.filter((i) => selectedKeys.has(i.key)) : images;
@@ -457,12 +499,13 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
         byNote.set(img.noteId, list);
       }
       const picked = albumOptions.find((a) => a.id === selectedAlbumId);
+      const albumName = picked ? picked.name : customAlbumName.trim() || "公共分享";
       const result = await pushNotesToStb({
         images: [...byNote].map(([noteId, urls]) => ({ note_id: noteId, urls })),
         album_id: selectedAlbumId || "",
-        album_name: picked ? picked.name : customAlbumName.trim(),
+        album_name: albumName,
       });
-      const albumLabel = picked ? picked.name : customAlbumName.trim();
+      const albumLabel = albumName;
       setPushMsg(result.intermediate
         ? `已加入中间库：${result.queued || 0} 张，将自动补入公共分享相册`
         : `已推送至相册【${albumLabel || result.album_id}】：新增 ${result.pushed}，跳过 ${result.skipped}，失败 ${result.failed}`);
@@ -500,7 +543,7 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
         <Select
           size="small"
           style={{ width: 180 }}
-          placeholder="选择 STB 相册（同名进入）"
+          placeholder="选择 STB 相册（默认公共分享）"
           allowClear
           showSearch
           loading={isAlbumLoading}
@@ -517,7 +560,7 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
           onChange={(e) => { setCustomAlbumName(e.target.value); if (e.target.value) setSelectedAlbumId(undefined); }}
           disabled={!!selectedAlbumId}
         />
-        <Button type="primary" size="small" icon={<DatabaseOutlined />} disabled={!selectedKeys.size || isPushing || (!selectedAlbumId && !customAlbumName.trim())} loading={isPushing} onClick={() => void pushToStb()}>
+        <Button type="primary" size="small" icon={<DatabaseOutlined />} disabled={!selectedKeys.size || isPushing} loading={isPushing} onClick={() => void pushToStb()}>
           导入 STB 相册
         </Button>
         {pushMsg && <Alert message={pushMsg} type="info" showIcon closable onClose={() => setPushMsg(null)} />}
@@ -596,7 +639,7 @@ function GalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDel
   );
 }
 
-function VideoGalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAssetDeleted?: () => void }) {
+function VideoGalleryView({ notes, onAssetsMutated }: { notes: SavedNote[]; onAssetsMutated?: (changes: AssetMutation[]) => void }) {
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [isWorking, setIsWorking] = useState(false);
   const [tgBusy, setTgBusy] = useState<"server" | "direct" | null>(null);
@@ -680,11 +723,13 @@ function VideoGalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAss
     setWorkMsg(null);
     let ok = 0;
     let fail = 0;
+    const changes: AssetMutation[] = [];
     for (const v of items) {
       if (!v.assetId) continue;
       try {
-        await deleteNoteAsset(v.noteId, v.assetId);
+        const r = await deleteNoteAsset(v.noteId, v.assetId);
         ok++;
+        changes.push({ noteId: v.noteId, assetId: v.assetId, removed: true, noteTrashed: (r.notes_deleted || 0) > 0 });
       } catch {
         fail++;
       }
@@ -692,7 +737,7 @@ function VideoGalleryView({ notes, onAssetDeleted }: { notes: SavedNote[]; onAss
     setIsWorking(false);
     setWorkMsg(`已移入回收站：成功 ${ok}，失败 ${fail}`);
     setSelectedKeys(new Set());
-    onAssetDeleted?.();
+    if (changes.length) onAssetsMutated?.(changes);
   };
   const cloudSelected = async () => {
     const t = targets();
@@ -858,6 +903,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
   const [hasCommentsFilter, setHasCommentsFilter] = useState(false);
   const [cloudMarkedFilter, setCloudMarkedFilter] = useState<string | undefined>(undefined);
   const [stbPushedFilter, setStbPushedFilter] = useState<string | undefined>(undefined);
+  const [orderFilter, setOrderFilter] = useState<"newest" | "oldest">("newest");
   const [viewMode, setViewMode] = useState<string>("card");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(24);
@@ -875,7 +921,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
 
   const selectedNoteIdSet = new Set(selectedNoteIds);
 
-  async function loadNotes(override?: { q?: string; tag_id?: number; has_assets?: boolean; has_comments?: boolean; cloud_marked?: boolean; stb_pushed?: boolean; page?: number; page_size?: number; resetFilters?: boolean }) {
+  async function loadNotes(override?: { q?: string; tag_id?: number; has_assets?: boolean; has_comments?: boolean; cloud_marked?: boolean; stb_pushed?: boolean; order?: "newest" | "oldest"; page?: number; page_size?: number; resetFilters?: boolean }) {
     setIsLoading(true); setError(null);
     const base = override?.resetFilters
       ? {
@@ -885,6 +931,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
           has_comments: undefined,
           cloud_marked: undefined,
           stb_pushed: undefined,
+          order: "newest" as const,
         }
       : {
           q: keywordFilter.trim() || authorFilter || undefined,
@@ -893,6 +940,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
           has_comments: hasCommentsFilter || undefined,
           cloud_marked: cloudMarkedFilter === "1" ? true : cloudMarkedFilter === "0" ? false : undefined,
           stb_pushed: stbPushedFilter === "1" ? true : stbPushedFilter === "0" ? false : undefined,
+          order: override?.order ?? orderFilter,
         };
     const reqPage = override?.page ?? page;
     const reqSize = override?.page_size ?? pageSize;
@@ -904,7 +952,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
     } catch { setError("内容库加载失败。"); } finally { setIsLoading(false); }
   }
 
-  useEffect(() => { void loadNotes({ page: 1, page_size: pageSize }); void loadTags(); void loadAlbums(); }, [authorFilter, pageSize]);
+  useEffect(() => { void loadNotes({ page: 1, page_size: pageSize }); void loadTags(); void loadAlbums(); }, [authorFilter, pageSize, orderFilter]);
 
   const focusNoteId = Number(searchParams.get("note_id") || 0);
   const noteFocusHandled = useRef(false);
@@ -919,7 +967,15 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
   }, [notes, isLoading, focusNoteId]);
 
   async function loadAlbums() {
-    try { const list = await fetchStbAlbums(); setBatchAlbumOptions(list || []); } catch { setBatchAlbumOptions([]); }
+    try {
+      const list = await fetchStbAlbums();
+      const albums = list || [];
+      setBatchAlbumOptions(albums);
+      const pub = albums.find((a) => (a.name || "").trim() === "公共分享");
+      if (pub) setBatchAlbumId((cur) => cur ?? pub.id);
+    } catch {
+      setBatchAlbumOptions([]);
+    }
   }
 
   async function cloudMarkSelectedNotes() {
@@ -948,8 +1004,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
   async function pushSelectedNotesToStb() {
     if (!selectedNoteIds.length) { setBatchActionMessage("请先选择笔记。"); return; }
     const picked = batchAlbumOptions.find((a) => a.id === batchAlbumId);
-    const albumLabel = picked ? picked.name : batchAlbumName.trim();
-    if (!albumLabel) { setBatchActionMessage("请选择或填写 STB 相册。"); return; }
+    const albumLabel = picked ? picked.name : batchAlbumName.trim() || "公共分享";
     setIsBatchWorking(true); setBatchActionMessage(null);
     try {
       const r = await pushNotesToStb({
@@ -968,7 +1023,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
 
   function clearFilters() {
     setKeywordFilter(""); setSelectedTagFilter(""); setHasAssetsFilter(false); setHasCommentsFilter(false);
-    setCloudMarkedFilter(undefined); setStbPushedFilter(undefined);
+    setCloudMarkedFilter(undefined); setStbPushedFilter(undefined); setOrderFilter("newest");
     setPage(1);
     void loadNotes({ resetFilters: true, page: 1, page_size: pageSize });
   }
@@ -1030,9 +1085,12 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
   async function removeAssetFromNote(asset: NoteAsset) {
     if (!selectedNote) return;
     try {
-      await deleteNoteAsset(selectedNote.id, asset.id);
+      const r = await deleteNoteAsset(selectedNote.id, asset.id);
+      const noteTrashed = (r.notes_deleted || 0) > 0;
       setSelectedAssets((c) => c.filter((x) => x.id !== asset.id));
-      setDetailActionMessage("该素材已移入回收站，可在回收站恢复或彻底删除。");
+      setNotes((c) => applyAssetMutations(c, [{ noteId: selectedNote.id, assetId: asset.id, removed: true, noteTrashed }]));
+      if (noteTrashed) closeDetail();
+      setDetailActionMessage(noteTrashed ? "图片已删光，笔记已移入回收站。" : "该素材已移入回收站，可在回收站恢复或彻底删除。");
     } catch {
       setDetailActionMessage("素材删除失败。");
     }
@@ -1182,6 +1240,16 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
               options={[{ value: "1", label: "是" }, { value: "0", label: "否" }]}
             />
           </Col>
+          <Col>
+            <Text type="secondary" style={{ marginRight: 6 }}>排序</Text>
+            <Select
+              size="small"
+              style={{ width: 100 }}
+              value={orderFilter}
+              onChange={(v) => setOrderFilter(v as "newest" | "oldest")}
+              options={[{ value: "newest", label: "最新在前" }, { value: "oldest", label: "最早在前" }]}
+            />
+          </Col>
           <Col><Segmented value={viewMode} onChange={(v) => setViewMode(v as string)} options={[{ label: "卡片", value: "card" }, { label: "表格", value: "table" }, { label: "图片库", value: "gallery" }, { label: "视频库", value: "video-gallery" }]} /></Col>
           <Col><Button onClick={clearFilters}>重置</Button></Col>
           <Col><Button type="primary" onClick={() => { setPage(1); void loadNotes({ page: 1, page_size: pageSize }); }} loading={isLoading}>筛选</Button></Col>
@@ -1205,7 +1273,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
             <Select
               size="small"
               style={{ width: 160 }}
-              placeholder="STB 相册"
+              placeholder="STB 相册（默认公共分享）"
               allowClear
               showSearch
               value={batchAlbumId}
@@ -1238,9 +1306,9 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
       {isLoading ? <Spin size="large" style={{ display: "block", textAlign: "center", margin: "48px 0" }} /> : notes.length === 0 ? (
         <Empty description="内容库还是空的"><Link to={isXhs ? "/platforms/xhs/discovery" : platform === "ins" ? "/platforms/ins/crawl" : "/platforms/douyin/search"}><Button type="primary" icon={<BookOutlined />}>去发现笔记</Button></Link></Empty>
       ) : viewMode === "gallery" ? (
-        <GalleryView notes={notes} onAssetDeleted={() => { setPage(1); void loadNotes({ page: 1, page_size: pageSize }); }} />
+        <GalleryView notes={notes} onAssetsMutated={(changes) => setNotes((c) => applyAssetMutations(c, changes))} />
       ) : viewMode === "video-gallery" ? (
-        <VideoGalleryView notes={notes} onAssetDeleted={() => { setPage(1); void loadNotes({ page: 1, page_size: pageSize }); }} />
+        <VideoGalleryView notes={notes} onAssetsMutated={(changes) => setNotes((c) => applyAssetMutations(c, changes))} />
       ) : viewMode === "table" ? (
         <Card size="small">
           <Table<SavedNote> columns={tableColumns} dataSource={notes} rowKey="id" size="small"

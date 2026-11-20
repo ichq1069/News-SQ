@@ -9,7 +9,7 @@
   align-items: center;
   justify-content: center;
   padding: 48rpx;
-  background: rgba(12, 16, 28, 0.55);
+  background: rgba(12, 14, 26, 0.34);
 }
 
 .np-card {
@@ -17,7 +17,7 @@
   max-width: 620rpx;
   padding: 36rpx;
   border-radius: 28rpx;
-  background: var(--surface, #ffffff);
+  background: var(--panel, #ffffff);
   box-shadow: 0 24rpx 80rpx rgba(0, 0, 0, 0.28);
   box-sizing: border-box;
 }
@@ -65,7 +65,8 @@
 }
 
 .np-body-wrap {
-  max-height: 46vh;
+  height: 40vh;
+  max-height: 40vh;
   margin-top: 16rpx;
 }
 

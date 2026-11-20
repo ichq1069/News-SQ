@@ -375,6 +375,7 @@ export type SavedNoteFilters = {
   has_comments?: boolean;
   cloud_marked?: boolean;
   stb_pushed?: boolean;
+  order?: "newest" | "oldest";
   page?: number;
   page_size?: number;
 };
@@ -396,6 +397,7 @@ export async function fetchSavedNotes(platformOrFilters: string | SavedNoteFilte
           has_comments: platformOrFilters.has_comments,
           cloud_marked: platformOrFilters.cloud_marked,
           stb_pushed: platformOrFilters.stb_pushed,
+          order: platformOrFilters.order,
           page: platformOrFilters.page,
           page_size: platformOrFilters.page_size,
         };
@@ -418,8 +420,9 @@ export async function addNoteAsset(noteId: number, payload: { asset_type: string
   return response.data;
 }
 
-export async function deleteNoteAsset(noteId: number, assetId: number): Promise<void> {
-  await http.delete(`/notes/${noteId}/assets/${assetId}`);
+export async function deleteNoteAsset(noteId: number, assetId: number): Promise<{ id: number; notes_deleted?: number; status?: string }> {
+  const response = await http.delete<{ id: number; notes_deleted?: number; status?: string }>(`/notes/${noteId}/assets/${assetId}`);
+  return response.data;
 }
 
 export async function setAssetPrivate(assetId: number, isPrivate: boolean): Promise<void> {

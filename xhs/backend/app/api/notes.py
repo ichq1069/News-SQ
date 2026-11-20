@@ -383,6 +383,7 @@ def get_notes(
     has_comments: Optional[bool] = None,
     cloud_marked: Optional[bool] = None,
     stb_pushed: Optional[bool] = None,
+    order: Optional[str] = Query(None, pattern="^(newest|oldest)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
@@ -431,9 +432,11 @@ def get_notes(
         statement = statement.where(Note.stb_pushed_at.is_(None))
     total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
     offset = (page - 1) * page_size
-    notes = db.scalars(
-        statement.order_by(Note.created_at.desc(), Note.id.desc()).offset(offset).limit(page_size)
-    ).all()
+    if order == "oldest":
+        statement = statement.order_by(Note.created_at.asc(), Note.id.asc())
+    else:
+        statement = statement.order_by(Note.created_at.desc(), Note.id.desc())
+    notes = db.scalars(statement.offset(offset).limit(page_size)).all()
     note_ids = [note.id for note in notes]
     assets_by_note = _preload_note_assets(db, note_ids)
     tags_by_note = _preload_note_tags(db, note_ids)
