@@ -2586,4 +2586,6 @@ export type R2StatsResult = {
   truncated: boolean;
   elapsed_ms: number;
   cached?: boolean;
+  stale?: boolean;
+  refreshing?: boolean;
 };

@@ -452,11 +452,11 @@ def get_notes(
     cover_urls = [
         url
         for item in items
-        for url in (item.get("asset_urls") or [])[:2]
+        for url in (item.get("asset_urls") or [])
         if url and not url.endswith((".mp4", ".mov", ".m4v", ".webm"))
     ]
     if cover_urls:
-        background_tasks.add_task(warm_thumbs, cover_urls, None, "x", 4)
+        background_tasks.add_task(warm_thumbs, cover_urls, None, "x", 8)
     return {"total": total, "page": page, "page_size": page_size, "items": items}
 
 
@@ -1282,9 +1282,14 @@ def asset_thumb(
     target = _thumb_cache_path(url, width, quality)
     if target.exists() and target.stat().st_size > 0:
         return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
-    # 冷缓存：立即回原图（与直开同速），后台生成缩略图供下次命中
+    # 冷缓存：立即回原图（与直开同速），后台生成缩略图供下次命中；
+    # 给 302 短缓存，避免预热完成前浏览器反复打到本服务
     background_tasks.add_task(_warm_thumb_quietly, url, width, quality, platform)
-    return RedirectResponse(url=url, status_code=302)
+    return RedirectResponse(
+        url=url,
+        status_code=302,
+        headers={"Cache-Control": "public, max-age=120"},
+    )
 
 
 @router.get("/assets/video-thumb")

@@ -1,0 +1,46 @@
+# Gitee Go 流水线：编译 Android APK 并保留最近 3 个产物
+# 需在 Gitee 仓库设置中启用流水线；服务器凭据用平台密钥，勿写入本文件。
+image: openjdk:17-jdk
+
+stages:
+  - build
+  - publish
+
+variables:
+  ANDROID_HOME: /opt/android-sdk
+  GRADLE_OPTS: "-Dorg.gradle.daemon=false"
+
+build_apk:
+  stage: build
+  script:
+    - cd xhs/android
+    - ./gradlew :app:assembleDebug --no-daemon --console=plain
+    - mkdir -p dist
+    - cp app/build/outputs/apk/debug/app-debug.apk "dist/quicksave-$(grep '^versionName=' version.properties | cut -d= -f2).apk"
+  artifacts:
+    paths:
+      - xhs/android/dist/
+    expire_in: 7 days
+
+# 上传到下载站并只保留最近 3 个 APK（需配置 SSH 密钥类环境变量）
+publish_apk:
+  stage: publish
+  needs:
+    - build_apk
+  script:
+    - |
+      if [ -z "${DOWNLOAD_SSH_KEY:-}" ] || [ -z "${DOWNLOAD_HOST:-}" ]; then
+        echo "未配置 DOWNLOAD_SSH_KEY / DOWNLOAD_HOST，跳过上传"
+        exit 0
+      fi
+      mkdir -p ~/.ssh
+      printf '%s\n' "$DOWNLOAD_SSH_KEY" > ~/.ssh/id_download
+      chmod 600 ~/.ssh/id_download
+      REMOTE_DIR="${DOWNLOAD_REMOTE_DIR:-/www/wwwroot/xhs-down.wo58.cn/dl}"
+      scp -i ~/.ssh/id_download -P "${DOWNLOAD_SSH_PORT:-22590}" -o StrictHostKeyChecking=no \
+        xhs/android/dist/*.apk "${DOWNLOAD_HOST}:${REMOTE_DIR}/"
+      # 保留最近 3 个 quicksave-*.apk，其余删除
+      ssh -i ~/.ssh/id_download -p "${DOWNLOAD_SSH_PORT:-22590}" -o StrictHostKeyChecking=no "${DOWNLOAD_HOST}" \
+        "cd '$REMOTE_DIR' && ls -1t quicksave-*.apk 2>/dev/null | tail -n +4 | xargs -r rm -f"
+  only:
+    - main

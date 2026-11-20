@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -47,6 +48,14 @@ object AppUpdater {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    // APK 体积大，单线读超时放宽；断流由外层换 host 重试
+    private val downloadClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
 
     private val _state = MutableStateFlow(UiState())
@@ -112,45 +121,70 @@ object AppUpdater {
         _state.value = current.copy(downloading = true, progress = 0f, error = null)
         val appContext = context.applicationContext
         scope.launch {
-            try {
-                val dir = File(appContext.cacheDir, "update").apply { mkdirs() }
-                val name = current.url.substringAfterLast('/')
-                    .ifBlank { "quicksave-${current.versionName}.apk" }
-                val target = File(dir, name)
-                val request = Request.Builder().url(current.url).build()
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-                    val body = response.body ?: throw IOException("响应为空")
-                    val total = body.contentLength()
-                    body.byteStream().use { input ->
-                        target.outputStream().use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            var read = 0L
-                            while (true) {
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                output.write(buffer, 0, count)
-                                read += count
-                                if (total > 0) {
-                                    _state.value = _state.value.copy(
-                                        progress = (read.toFloat() / total).coerceIn(0f, 1f),
-                                    )
-                                }
-                            }
+            val dir = File(appContext.cacheDir, "update").apply { mkdirs() }
+            val name = current.url.substringAfterLast('/')
+                .ifBlank { "quicksave-${current.versionName}.apk" }
+            val target = File(dir, name)
+            var lastError: Throwable? = null
+            for (host in downloadHosts(current.url)) {
+                try {
+                    val resolved = rewriteHost(current.url, host)
+                    downloadTo(resolved, target)
+                    if (target.length() <= 0L) throw IOException("下载文件为空")
+                    ApiHost.select(host)
+                    _state.value = _state.value.copy(
+                        downloading = false,
+                        progress = 1f,
+                        ready = target,
+                    )
+                    return@launch
+                } catch (error: Throwable) {
+                    lastError = error
+                    runCatching { target.delete() }
+                    _state.value = _state.value.copy(progress = 0f)
+                }
+            }
+            _state.value = _state.value.copy(
+                downloading = false,
+                error = "下载失败：${lastError?.message ?: "网络异常"}",
+            )
+        }
+    }
+
+    private fun downloadHosts(url: String): List<String> {
+        val hosts = linkedSetOf<String>()
+        ApiHost.candidates().forEach(hosts::add)
+        runCatching { url.toHttpUrlOrNull()?.host }.getOrNull()?.let(hosts::add)
+        return hosts.toList()
+    }
+
+    private fun rewriteHost(url: String, host: String): String {
+        val parsed = url.toHttpUrlOrNull() ?: return url
+        return parsed.newBuilder().host(host).build().toString()
+    }
+
+    private fun downloadTo(url: String, target: File) {
+        val request = Request.Builder().url(url).header("Cache-Control", "no-cache").build()
+        downloadClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            val body = response.body ?: throw IOException("响应为空")
+            val total = body.contentLength()
+            body.byteStream().use { input ->
+                target.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var read = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                        read += count
+                        if (total > 0) {
+                            _state.value = _state.value.copy(
+                                progress = (read.toFloat() / total).coerceIn(0f, 1f),
+                            )
                         }
                     }
                 }
-                if (target.length() <= 0L) throw IOException("下载文件为空")
-                _state.value = _state.value.copy(
-                    downloading = false,
-                    progress = 1f,
-                    ready = target,
-                )
-            } catch (error: Throwable) {
-                _state.value = _state.value.copy(
-                    downloading = false,
-                    error = "下载失败：${error.message ?: "网络异常"}",
-                )
             }
         }
     }

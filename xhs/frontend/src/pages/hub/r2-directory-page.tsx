@@ -67,7 +67,14 @@ export function R2DirectoryPage() {
   const loadStats = useCallback(async (p: string) => {
     setLoadingStats(true);
     try {
-      setStats(await fetchR2Stats({ prefix: p }));
+      let attempts = 0;
+      for (;;) {
+        const data = await fetchR2Stats({ prefix: p });
+        setStats(data);
+        if (!data.refreshing || attempts >= 40) break;
+        attempts += 1;
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
     } catch (e) {
       message.error(e instanceof Error ? e.message : "统计加载失败");
       setStats(null);
@@ -252,7 +259,7 @@ export function R2DirectoryPage() {
           </div>
           <Text type="secondary" style={{ fontSize: 12 }}>
             {dir?.is_truncated ? "文件列表可继续加载" : "本级已列完"}
-            {stats?.cached ? " · 统计缓存" : ""}
+            {stats?.refreshing ? " · 统计计算中" : stats?.stale ? " · 旧数据后台刷新" : stats?.cached ? " · 统计缓存" : ""}
           </Text>
         </Card>
       </div>

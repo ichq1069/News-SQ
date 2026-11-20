@@ -50,6 +50,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Android 10+ 后台读剪贴板受限：浮窗单击经此透明页短暂获焦读取 -->
+        <activity
+            android:name=".ClipboardReadActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.QuickSave.Clipboard" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
