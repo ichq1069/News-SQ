@@ -185,6 +185,32 @@ def get_bot_token(row: TelegramSetting | None) -> str:
         return ""
 
 
+def parse_ingest_chat_ids(raw: str | None) -> list[str]:
+    """Accept JSON array or newline/comma separated chat ids."""
+    import json
+    import re
+
+    text = (raw or "").strip()
+    if not text:
+        return []
+    if text.startswith("["):
+        try:
+            data = json.loads(text)
+            if isinstance(data, list):
+                return [str(x).strip() for x in data if str(x).strip()]
+        except Exception:
+            pass
+    parts = re.split(r"[\s,，;；]+", text)
+    return [p.strip() for p in parts if p.strip()]
+
+
+def serialize_ingest_chat_ids(ids: list[str] | None) -> str:
+    import json
+
+    cleaned = [str(x).strip() for x in (ids or []) if str(x).strip()]
+    return json.dumps(cleaned, ensure_ascii=False)
+
+
 def serialize_setting(row: TelegramSetting | None) -> dict[str, Any]:
     if row is None:
         return {
@@ -202,6 +228,8 @@ def serialize_setting(row: TelegramSetting | None) -> dict[str, Any]:
             "timeout": 30,
             "base_api_url": "https://api.telegram.org",
             "file_proxy_url": "",
+            "ingest_enabled": False,
+            "ingest_chat_ids": [],
             "updated_at": None,
         }
     token = get_bot_token(row)
@@ -223,6 +251,8 @@ def serialize_setting(row: TelegramSetting | None) -> dict[str, Any]:
         "timeout": int(row.timeout or 30),
         "base_api_url": row.base_api_url or "https://api.telegram.org",
         "file_proxy_url": row.file_proxy_url or "",
+        "ingest_enabled": bool(getattr(row, "ingest_enabled", False)),
+        "ingest_chat_ids": parse_ingest_chat_ids(getattr(row, "ingest_chat_ids", "") or ""),
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
 
@@ -243,6 +273,8 @@ def save_setting(
     timeout: Optional[int] = None,
     base_api_url: Optional[str] = None,
     file_proxy_url: Optional[str] = None,
+    ingest_enabled: Optional[bool] = None,
+    ingest_chat_ids: Optional[list[str] | str] = None,
 ) -> TelegramSetting:
     row = get_setting_row(db, user_id=user_id, create=True)
     assert row is not None
@@ -274,12 +306,27 @@ def save_setting(
         row.base_api_url = base_api_url.strip().rstrip("/")
     if file_proxy_url is not None:
         row.file_proxy_url = file_proxy_url.strip()
+    if ingest_enabled is not None:
+        row.ingest_enabled = bool(ingest_enabled)
+    if ingest_chat_ids is not None:
+        if isinstance(ingest_chat_ids, str):
+            ids = parse_ingest_chat_ids(ingest_chat_ids)
+        else:
+            ids = [str(x).strip() for x in ingest_chat_ids if str(x).strip()]
+        row.ingest_chat_ids = serialize_ingest_chat_ids(ids)
     token = get_bot_token(row)
     if row.enabled and (
         not token or not (row.chat_id or any(getattr(row, field) for field in PLATFORM_CHAT_FIELDS.values()))
     ):
         db.rollback()
         raise ValueError("enabled 时 botToken 与 chatId 不能为空")
+    if getattr(row, "ingest_enabled", False):
+        if not token:
+            db.rollback()
+            raise ValueError("开启群消息入库需要 botToken")
+        if not parse_ingest_chat_ids(getattr(row, "ingest_chat_ids", "") or ""):
+            db.rollback()
+            raise ValueError("开启群消息入库需要至少一个 ingestChatIds")
     db.commit()
     db.refresh(row)
     return row

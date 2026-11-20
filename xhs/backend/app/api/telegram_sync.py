@@ -28,6 +28,8 @@ class TelegramConfigUpdate(BaseModel):
     timeout: Optional[int] = Field(default=None, ge=5, le=120)
     base_api_url: Optional[str] = Field(default=None, max_length=256)
     file_proxy_url: Optional[str] = Field(default=None, max_length=512)
+    ingest_enabled: Optional[bool] = None
+    ingest_chat_ids: Optional[list[str]] = Field(default=None, max_length=50)
 
 
 class RunSyncRequest(BaseModel):
@@ -65,10 +67,19 @@ def update_telegram_config(
             timeout=payload.timeout,
             base_api_url=payload.base_api_url,
             file_proxy_url=payload.file_proxy_url,
+            ingest_enabled=payload.ingest_enabled,
+            ingest_chat_ids=payload.ingest_chat_ids,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return tg.serialize_setting(row)
+
+
+@settings_router.get("/telegram/ingest-status")
+def telegram_ingest_status(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from backend.app.services.telegram_ingest import ingest_status
+
+    return ingest_status(db)
 
 
 @settings_router.post("/telegram/test")

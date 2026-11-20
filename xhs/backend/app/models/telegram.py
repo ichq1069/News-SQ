@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.database import Base
@@ -32,6 +32,11 @@ class TelegramSetting(Base):
     timeout: Mapped[int] = mapped_column(Integer, default=30)
     base_api_url: Mapped[str] = mapped_column(String(256), default="https://api.telegram.org")
     file_proxy_url: Mapped[str] = mapped_column(Text, default="")
+    # 机器人群消息入库（getUpdates 轮询，链接提取后走 quick_save）
+    ingest_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # MySQL TEXT 无 DEFAULT；读写侧对 None 按空串处理
+    ingest_chat_ids: Mapped[Optional[str]] = mapped_column(Text, nullable=True, default="")
+    ingest_offset: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
 
 

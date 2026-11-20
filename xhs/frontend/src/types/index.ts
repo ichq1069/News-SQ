@@ -940,6 +940,8 @@ export type TelegramConfig = {
   timeout: number;
   base_api_url: string;
   file_proxy_url: string;
+  ingest_enabled?: boolean;
+  ingest_chat_ids?: string[];
   updated_at: string | null;
 };
 

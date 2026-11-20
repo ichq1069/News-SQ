@@ -113,6 +113,8 @@ export function TelegramSyncPage() {
         timeout: c.timeout,
         base_api_url: c.base_api_url,
         file_proxy_url: c.file_proxy_url,
+        ingest_enabled: c.ingest_enabled ?? false,
+        ingest_chat_ids: (c.ingest_chat_ids || []).join("\n"),
         bot_token: "",
       });
     } catch (e) {
@@ -156,6 +158,11 @@ export function TelegramSyncPage() {
         timeout: values.timeout,
         base_api_url: values.base_api_url,
         file_proxy_url: values.file_proxy_url,
+        ingest_enabled: !!values.ingest_enabled,
+        ingest_chat_ids: String(values.ingest_chat_ids || "")
+          .split(/[\s,，;；]+/)
+          .map((s) => s.trim())
+          .filter(Boolean),
       };
       if (values.bot_token && String(values.bot_token).trim()) {
         payload.bot_token = String(values.bot_token).trim();
@@ -395,6 +402,29 @@ export function TelegramSyncPage() {
                 extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>图片与视频均自动同步到 Telegram</Typography.Text>}
               >
                 <Switch />
+              </Form.Item>
+            </Col>
+            <Col span={6}>
+              <Form.Item
+                name="ingest_enabled"
+                label="群消息入库"
+                valuePropName="checked"
+                extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>轮询 Bot 所在群/频道，识别分享链接后自动存入内容库</Typography.Text>}
+              >
+                <Switch />
+              </Form.Item>
+            </Col>
+            <Col span={18}>
+              <Form.Item
+                name="ingest_chat_ids"
+                label="入库群/频道 ID（每行一个）"
+                extra={
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    需将 Bot 加入目标群；群聊需关闭隐私模式（/setprivacy Disable）才能收到全部消息
+                  </Typography.Text>
+                }
+              >
+                <Input.TextArea rows={2} placeholder={"-1001234567890\n-1009876543210"} />
               </Form.Item>
             </Col>
             <Col span={6}>

@@ -106,6 +106,16 @@ def _ensure_optional_columns(bind) -> None:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE note_assets ADD COLUMN private_at DATETIME NULL"))
 
+    if "telegram_settings" in tables:
+        columns = {column["name"] for column in inspector.get_columns("telegram_settings")}
+        with bind.begin() as conn:
+            if "ingest_enabled" not in columns:
+                conn.execute(text("ALTER TABLE telegram_settings ADD COLUMN ingest_enabled BOOLEAN NOT NULL DEFAULT 0"))
+            if "ingest_chat_ids" not in columns:
+                conn.execute(text("ALTER TABLE telegram_settings ADD COLUMN ingest_chat_ids TEXT NULL"))
+            if "ingest_offset" not in columns:
+                conn.execute(text("ALTER TABLE telegram_settings ADD COLUMN ingest_offset BIGINT NOT NULL DEFAULT 0"))
+
     if "wechat_accounts" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_accounts")}
         if "mini_private_key_path" not in columns:
