@@ -21,7 +21,7 @@ import {
   ShareAltOutlined,
   StarOutlined,
   TagsOutlined} from "@ant-design/icons";
-import { pushNotesToStb, cloudMarkAssets, browserTransferAssets, browserFetchAssets, ingestAssetFile, refreshAssetUrl, runTelegramVideoSync, setAssetPrivate } from "../../../lib/api";
+import { pushNotesToStb, cloudMarkAssets, browserTransferAssets, browserFetchAssets, ingestAssetFile, refreshAssetUrl, runTelegramVideoSync } from "../../../lib/api";
 import {
   Alert,
   Button,
@@ -57,6 +57,9 @@ import { PrivateVault } from "./private-vault";
 
 import {
   batchCreateDraftsFromNotes,
+  batchDeleteNoteAssets,
+  batchDeleteSavedNotes,
+  batchPrivateNoteAssets,
   batchTagNotes,
   createDraftFromNote,
   createTag,
@@ -274,7 +277,7 @@ function applyAssetMutations(prev: SavedNote[], changes: AssetMutation[]): Saved
   return next;
 }
 
-function GalleryView({ notes, onAssetsMutated }: { notes: SavedNote[]; onAssetsMutated?: (changes: AssetMutation[]) => void }) {
+function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote[]; onAssetsMutated?: (changes: AssetMutation[]) => void; onRefreshed?: () => void }) {
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [isPushing, setIsPushing] = useState(false);
   const [isCloudWorking, setIsCloudWorking] = useState(false);
@@ -421,45 +424,47 @@ function GalleryView({ notes, onAssetsMutated }: { notes: SavedNote[]; onAssetsM
     const targets = images.filter((i) => selectedKeys.has(i.key) && i.assetId);
     if (!targets.length) { message.info("选中的图片没有资产记录，无法删除"); return; }
     setIsDeletingSelected(true);
-    let ok = 0;
-    let failed = 0;
-    const changes: AssetMutation[] = [];
-    for (const img of targets) {
-      try {
-        const r = await deleteNoteAsset(img.noteId, img.assetId as number);
-        ok += 1;
-        changes.push({ noteId: img.noteId, assetId: img.assetId, removed: true, noteTrashed: (r.notes_deleted || 0) > 0 });
-      } catch {
-        failed += 1;
-      }
+    try {
+      const assetIds = targets.map((t) => t.assetId as number);
+      const noteByAsset = new Map(targets.map((t) => [t.assetId as number, t.noteId]));
+      const r = await batchDeleteNoteAssets(assetIds);
+      const trashed = new Set(r.trashed_note_ids || []);
+      const changes: AssetMutation[] = assetIds.map((id) => ({
+        noteId: noteByAsset.get(id) as number,
+        assetId: id,
+        removed: true,
+        noteTrashed: trashed.has(noteByAsset.get(id) as number),
+      }));
+      setSelectedKeys(new Set());
+      if (changes.length) onAssetsMutated?.(changes);
+      message.success(`已删除 ${r.deleted ?? assetIds.length} 张图片`);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "删除失败");
+    } finally {
+      setIsDeletingSelected(false);
     }
-    setIsDeletingSelected(false);
-    setSelectedKeys(new Set());
-    if (failed) message.warning(`已删除 ${ok} 张，${failed} 张删除失败`);
-    else message.success(`已删除 ${ok} 张图片`);
-    if (changes.length) onAssetsMutated?.(changes);
   };
   const privateSelected = async () => {
     const targets = images.filter((i) => selectedKeys.has(i.key) && i.assetId);
     if (!targets.length) { message.info("选中的图片没有资产记录，无法移入私密库"); return; }
     setIsPrivatingSelected(true);
-    let ok = 0;
-    let failed = 0;
-    const changes: AssetMutation[] = [];
-    for (const img of targets) {
-      try {
-        await setAssetPrivate(img.assetId as number, true);
-        ok += 1;
-        changes.push({ noteId: img.noteId, assetId: img.assetId, removed: true });
-      } catch {
-        failed += 1;
-      }
+    try {
+      const assetIds = targets.map((t) => t.assetId as number);
+      const noteByAsset = new Map(targets.map((t) => [t.assetId as number, t.noteId]));
+      await batchPrivateNoteAssets(assetIds, true);
+      const changes: AssetMutation[] = assetIds.map((id) => ({
+        noteId: noteByAsset.get(id) as number,
+        assetId: id,
+        removed: true,
+      }));
+      setSelectedKeys(new Set());
+      if (changes.length) onAssetsMutated?.(changes);
+      message.success(`已移入私密库 ${assetIds.length} 张`);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "移入私密库失败");
+    } finally {
+      setIsPrivatingSelected(false);
     }
-    setIsPrivatingSelected(false);
-    setSelectedKeys(new Set());
-    if (failed) message.warning(`已移入 ${ok} 张，${failed} 张失败`);
-    else message.success(`已移入私密库 ${ok} 张`);
-    if (changes.length) onAssetsMutated?.(changes);
   };
   const exportLinks = (format: "txt" | "csv") => {
     const picked = selectedKeys.size ? images.filter((i) => selectedKeys.has(i.key)) : images;
@@ -510,6 +515,7 @@ function GalleryView({ notes, onAssetsMutated }: { notes: SavedNote[]; onAssetsM
         ? `已加入中间库：${result.queued || 0} 张，将自动补入公共分享相册`
         : `已推送至相册【${albumLabel || result.album_id}】：新增 ${result.pushed}，跳过 ${result.skipped}，失败 ${result.failed}`);
       setSelectedKeys(new Set());
+      onRefreshed?.();
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       setPushMsg(`推送失败：${msg}`);
@@ -718,26 +724,29 @@ function VideoGalleryView({ notes, onAssetsMutated }: { notes: SavedNote[]; onAs
     URL.revokeObjectURL(a.href);
   };
   const deleteVideos = async (items: { noteId: number; assetId?: number }[]) => {
-    if (!items.length) return;
+    const targets = items.filter((v) => v.assetId);
+    if (!targets.length) return;
     setIsWorking(true);
     setWorkMsg(null);
-    let ok = 0;
-    let fail = 0;
-    const changes: AssetMutation[] = [];
-    for (const v of items) {
-      if (!v.assetId) continue;
-      try {
-        const r = await deleteNoteAsset(v.noteId, v.assetId);
-        ok++;
-        changes.push({ noteId: v.noteId, assetId: v.assetId, removed: true, noteTrashed: (r.notes_deleted || 0) > 0 });
-      } catch {
-        fail++;
-      }
+    try {
+      const assetIds = targets.map((v) => v.assetId as number);
+      const noteByAsset = new Map(targets.map((v) => [v.assetId as number, v.noteId]));
+      const r = await batchDeleteNoteAssets(assetIds);
+      const trashed = new Set(r.trashed_note_ids || []);
+      const changes: AssetMutation[] = assetIds.map((id) => ({
+        noteId: noteByAsset.get(id) as number,
+        assetId: id,
+        removed: true,
+        noteTrashed: trashed.has(noteByAsset.get(id) as number),
+      }));
+      setWorkMsg(`已移入回收站：成功 ${r.deleted ?? assetIds.length}，失败 0`);
+      setSelectedKeys(new Set());
+      if (changes.length) onAssetsMutated?.(changes);
+    } catch (e) {
+      setWorkMsg(`删除失败：${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setIsWorking(false);
     }
-    setIsWorking(false);
-    setWorkMsg(`已移入回收站：成功 ${ok}，失败 ${fail}`);
-    setSelectedKeys(new Set());
-    if (changes.length) onAssetsMutated?.(changes);
   };
   const cloudSelected = async () => {
     const t = targets();
@@ -1126,12 +1135,11 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
     if (!selectedNoteIds.length) return;
     setIsBatchWorking(true); setBatchActionMessage(null);
     try {
-      for (const id of selectedNoteIds) {
-        await deleteSavedNote(id);
-      }
-      setNotes((c) => c.filter((n) => !selectedNoteIds.includes(n.id)));
-      setTotal((c) => Math.max(0, c - selectedNoteIds.length));
-      setBatchActionMessage(`已将 ${selectedNoteIds.length} 条笔记移入回收站。`);
+      const ids = [...selectedNoteIds];
+      const r = await batchDeleteSavedNotes(ids);
+      setNotes((c) => c.filter((n) => !ids.includes(n.id)));
+      setTotal((c) => Math.max(0, c - ids.length));
+      setBatchActionMessage(`已将 ${r.deleted ?? ids.length} 条笔记移入回收站。`);
       setSelectedNoteIds([]);
     } catch { setBatchActionMessage("批量操作失败。"); }
     finally { setIsBatchWorking(false); }
@@ -1306,7 +1314,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
       {isLoading ? <Spin size="large" style={{ display: "block", textAlign: "center", margin: "48px 0" }} /> : notes.length === 0 ? (
         <Empty description="内容库还是空的"><Link to={isXhs ? "/platforms/xhs/discovery" : platform === "ins" ? "/platforms/ins/crawl" : "/platforms/douyin/search"}><Button type="primary" icon={<BookOutlined />}>去发现笔记</Button></Link></Empty>
       ) : viewMode === "gallery" ? (
-        <GalleryView notes={notes} onAssetsMutated={(changes) => setNotes((c) => applyAssetMutations(c, changes))} />
+        <GalleryView notes={notes} onAssetsMutated={(changes) => setNotes((c) => applyAssetMutations(c, changes))} onRefreshed={() => void loadNotes({ page, page_size: pageSize })} />
       ) : viewMode === "video-gallery" ? (
         <VideoGalleryView notes={notes} onAssetsMutated={(changes) => setNotes((c) => applyAssetMutations(c, changes))} />
       ) : viewMode === "table" ? (

@@ -1475,12 +1475,12 @@ def get_asset_wall(
     return {"total": total, "page": page, "page_size": page_size, "items": items}
 
 
-def _trash_notes_without_images(db: Session, note_ids: set[int]) -> int:
-    """图片被删光后，把笔记与剩余资产一并移入回收站。"""
+def _trash_notes_without_images(db: Session, note_ids: set[int]) -> set[int]:
+    """图片被删光后，把笔记与剩余资产一并移入回收站，返回被清空的笔记 ID。"""
     if not note_ids:
-        return 0
+        return set()
     now = shanghai_now()
-    trashed = 0
+    trashed: set[int] = set()
     for note_id in note_ids:
         note = db.get(Note, note_id)
         if note is None or note.deleted_at is not None:
@@ -1508,7 +1508,7 @@ def _trash_notes_without_images(db: Session, note_ids: set[int]) -> int:
             reason="assets_deleted",
         )
         db.query(AiDraft).filter(AiDraft.source_note_id == note_id).update({"source_note_id": None})
-        trashed += 1
+        trashed.add(note_id)
     return trashed
 
 
@@ -1534,9 +1534,15 @@ def batch_delete_assets(
     for asset in rows:
         asset.deleted_at = now
     db.flush()
-    notes_trashed = _trash_notes_without_images(db, image_note_ids)
+    trashed_ids = _trash_notes_without_images(db, image_note_ids)
     db.commit()
-    return {"deleted": len(rows), "notes_deleted": notes_trashed, "status": "trashed"}
+    return {
+        "deleted": len(rows),
+        "notes_deleted": len(trashed_ids),
+        "trashed_note_ids": sorted(trashed_ids),
+        "asset_ids": [asset.id for asset in rows],
+        "status": "trashed",
+    }
 
 
 @router.post("/assets/batch-private")
@@ -1674,6 +1680,47 @@ def get_note(
     return _serialize_note_with_tags(db, _get_owned_note(db, current_user, note_id))
 
 
+class BatchDeleteNotesRequest(BaseModel):
+    note_ids: list[int] = Field(min_length=1, max_length=500)
+
+
+@router.post("/batch-delete")
+def batch_delete_notes(
+    payload: BatchDeleteNotesRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """批量软删除笔记及其资产，一次事务完成。"""
+    notes = db.scalars(
+        select(Note).where(
+            Note.id.in_(payload.note_ids),
+            Note.user_id == current_user.id,
+            Note.deleted_at.is_(None),
+        )
+    ).all()
+    if not notes:
+        raise HTTPException(status_code=404, detail="No matching notes found")
+    now = shanghai_now()
+    ids = [note.id for note in notes]
+    for note in notes:
+        note.deleted_at = now
+        record_note_exclusion(
+            db,
+            user_id=note.user_id,
+            platform=note.platform,
+            note_id=note.note_id,
+            reason="deleted",
+        )
+    db.execute(
+        update(NoteAsset)
+        .where(NoteAsset.note_id.in_(ids), NoteAsset.deleted_at.is_(None))
+        .values(deleted_at=now)
+    )
+    db.query(AiDraft).filter(AiDraft.source_note_id.in_(ids)).update({"source_note_id": None})
+    db.commit()
+    return {"deleted": len(ids), "ids": ids, "status": "trashed"}
+
+
 @router.delete("/{note_id}")
 def delete_note(
     note_id: int,
@@ -1782,9 +1829,9 @@ def delete_note_asset(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset not found")
     asset.deleted_at = shanghai_now()
     db.flush()
-    notes_trashed = _trash_notes_without_images(db, {note.id} if asset.asset_type == "image" else set())
+    trashed_ids = _trash_notes_without_images(db, {note.id} if asset.asset_type == "image" else set())
     db.commit()
-    return {"id": asset_id, "notes_deleted": notes_trashed, "status": "trashed"}
+    return {"id": asset_id, "notes_deleted": len(trashed_ids), "status": "trashed"}
 
 
 class ReorderAssetsRequest(BaseModel):

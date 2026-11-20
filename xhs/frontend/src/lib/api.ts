@@ -425,6 +425,16 @@ export async function deleteNoteAsset(noteId: number, assetId: number): Promise<
   return response.data;
 }
 
+export async function batchDeleteNoteAssets(assetIds: number[]): Promise<{ deleted: number; notes_deleted?: number; trashed_note_ids?: number[]; asset_ids?: number[]; status?: string }> {
+  const response = await http.post<{ deleted: number; notes_deleted?: number; trashed_note_ids?: number[]; asset_ids?: number[]; status?: string }>("/notes/assets/batch-delete", { asset_ids: assetIds });
+  return response.data;
+}
+
+export async function batchPrivateNoteAssets(assetIds: number[], isPrivate = true): Promise<{ updated: number; matched: number; private: boolean }> {
+  const response = await http.post<{ updated: number; matched: number; private: boolean }>("/notes/assets/batch-private", { asset_ids: assetIds, private: isPrivate });
+  return response.data;
+}
+
 export async function setAssetPrivate(assetId: number, isPrivate: boolean): Promise<void> {
   await http.post(`/notes/assets/${assetId}/private`, { private: isPrivate });
 }
@@ -449,6 +459,11 @@ export async function fetchSavedNoteComments(noteId: number, page = 1): Promise<
 
 export async function deleteSavedNote(noteId: number): Promise<{ id: number; status: string }> {
   const response = await http.delete<{ id: number; status: string }>(`/notes/${noteId}`);
+  return response.data;
+}
+
+export async function batchDeleteSavedNotes(noteIds: number[]): Promise<{ deleted: number; ids: number[]; status: string }> {
+  const response = await http.post<{ deleted: number; ids: number[]; status: string }>("/notes/batch-delete", { note_ids: noteIds });
   return response.data;
 }
 

@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { Alert, Button, Card, Checkbox, Empty, Input, message, Modal, Popconfirm, Select, Space, Spin, Table, Tabs, Tag, Typography } from "antd";
 import { CloudUploadOutlined, DatabaseOutlined, DeleteOutlined, ExportOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
-import { cloudMarkAssets, deleteNoteAsset, deleteSavedNote, fetchHubAssets, fetchHubNotes, fetchStbAlbums, pushNotesToStb } from "../../../lib/api";
+import { cloudMarkAssets, batchDeleteNoteAssets, deleteNoteAsset, deleteSavedNote, fetchHubAssets, fetchHubNotes, fetchStbAlbums, pushNotesToStb } from "../../../lib/api";
 import { useDragSelect, rangeKeys, DragSelectOverlay } from "../../../hooks/use-drag-select";
 import { readPreferredPlatform } from "../../settings/settings-page";
 import type { HubAsset, HubNote } from "../../../types";
@@ -217,22 +217,17 @@ function AssetCollection({
       onOk: async () => {
         setBatching(true);
         setBatchMsg(null);
-        let ok = 0;
-        let fail = 0;
-        for (const id of selectedIds) {
-          const a = assets.find((x) => x.id === id);
-          if (!a) continue;
-          try {
-            await deleteNoteAsset(a.note_id, a.id);
-            ok++;
-          } catch {
-            fail++;
-          }
+        try {
+          const ids = [...selectedIds];
+          const r = await batchDeleteNoteAssets(ids);
+          setBatchMsg(`批量删除完成：成功 ${r.deleted ?? ids.length}，失败 ${Math.max(0, ids.length - (r.deleted ?? 0))}`);
+          setSelectedIds(new Set());
+          await load(page);
+        } catch (e) {
+          message.error(e instanceof Error ? e.message : "批量删除失败");
+        } finally {
+          setBatching(false);
         }
-        setBatching(false);
-        setBatchMsg(`批量删除完成：成功 ${ok}，失败 ${fail}`);
-        setSelectedIds(new Set());
-        await load(page);
       },
     });
   };
