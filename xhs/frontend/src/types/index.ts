@@ -2555,3 +2555,35 @@ export type MiniNoticePayload = {
   start_at?: string | null;
   end_at?: string | null;
 };
+
+export type R2FolderStat = {
+  name: string;
+  prefix: string;
+  objects: number;
+  size: number;
+};
+
+export type R2DirectoryResult = {
+  enabled: boolean;
+  bucket: string;
+  prefix: string;
+  folders: { name: string; prefix: string }[];
+  files: { key: string; name: string; size: number; last_modified: string; url: string }[];
+  is_truncated: boolean;
+  next_token: string | null;
+  pages_scanned?: number;
+};
+
+export type R2StatsResult = {
+  enabled: boolean;
+  bucket: string;
+  prefix: string;
+  total_objects: number;
+  total_size: number;
+  direct_objects: number;
+  direct_size: number;
+  folders: R2FolderStat[];
+  truncated: boolean;
+  elapsed_ms: number;
+  cached?: boolean;
+};

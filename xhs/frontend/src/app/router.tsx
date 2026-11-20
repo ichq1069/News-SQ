@@ -29,6 +29,7 @@ import { XhsKeywordsPage } from "../pages/platforms/xhs/keywords-page";
 import { XhsLibraryPage } from "../pages/platforms/xhs/library-page";
 import { HubPage } from "../pages/platforms/hub/hub-page";
 import { HubTasksPage } from "../pages/platforms/hub/hub-tasks-page";
+import { R2DirectoryPage } from "../pages/hub/r2-directory-page";
 import { XhsDownloadQueuePage } from "../pages/platforms/xhs/download-queue-page";
 import { AuthorHubPage } from "../pages/platforms/xhs/author-hub-page";
 import { AuthorNotesPage } from "../pages/platforms/xhs/author-notes-page";
@@ -124,6 +125,7 @@ export function AppRouter() {
         >
           <Route path="/hub" element={<HubPage />} />
           <Route path="/hub/tasks" element={<HubTasksPage />} />
+          <Route path="/hub/r2" element={<R2DirectoryPage />} />
           <Route path="/hub/trash" element={<TrashPage />} />
           <Route path="/hub/models" element={<ModelConfigPage />} />
           <Route path="/hub/logs" element={<ApiLogsPage />} />

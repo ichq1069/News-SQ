@@ -114,6 +114,7 @@ export const MODULE_MENUS: Record<MenuModule, MenuEntry[]> = {
   hub: [
     { key: "/hub", label: "统管平台" },
     { key: "/hub/tasks", label: "任务中心（聚合）" },
+    { key: "/hub/r2", label: "R2 文件目录" },
     { key: "/hub/trash", label: "回收站" },
     { key: "/hub/models", label: "模型配置" },
     { key: "/hub/logs", label: "操作日志" },

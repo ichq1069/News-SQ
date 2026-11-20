@@ -3508,3 +3508,23 @@ export async function deletePublicApiKey(keyId: number): Promise<{ ok: boolean }
   const response = await http.delete<{ ok: boolean }>(`/admin/random-image/keys/${keyId}`);
   return response.data;
 }
+
+export async function fetchR2Directory(params?: { prefix?: string; continuation_token?: string; max_keys?: number }): Promise<import("../types").R2DirectoryResult> {
+  const response = await http.get<import("../types").R2DirectoryResult>("/r2/directory", {
+    params: {
+      prefix: params?.prefix || "",
+      ...(params?.continuation_token ? { continuation_token: params.continuation_token } : {}),
+      max_keys: params?.max_keys ?? 200,
+    },
+    timeout: 60000,
+  });
+  return response.data;
+}
+
+export async function fetchR2Stats(params?: { prefix?: string }): Promise<import("../types").R2StatsResult> {
+  const response = await http.get<import("../types").R2StatsResult>("/r2/stats", {
+    params: { prefix: params?.prefix || "" },
+    timeout: 180000,
+  });
+  return response.data;
+}

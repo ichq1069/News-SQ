@@ -5,6 +5,7 @@ import {
   DatabaseOutlined,
   DeleteOutlined,
   FileTextOutlined,
+  FolderOutlined,
   HomeOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -23,6 +24,7 @@ const { Text } = Typography;
 const baseNavItems: MenuProps["items"] = [
   { key: "/hub", icon: <DatabaseOutlined />, label: "统管平台" },
   { key: "/hub/tasks", icon: <ScheduleOutlined />, label: "任务中心（聚合）" },
+  { key: "/hub/r2", icon: <FolderOutlined />, label: "R2 文件目录" },
   { key: "/hub/trash", icon: <DeleteOutlined />, label: "回收站" },
   { key: "/hub/models", icon: <RobotOutlined />, label: "模型配置" },
   { key: "/hub/logs", icon: <FileTextOutlined />, label: "操作日志" },
