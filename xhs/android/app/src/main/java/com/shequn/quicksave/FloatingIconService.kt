@@ -207,10 +207,15 @@ class FloatingIconService : Service() {
             runCatching {
                 startActivity(
                     Intent(this, ClipboardReadActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                        )
                     },
                 )
             }.onFailure {
+                AppLogService.collectOperation("operation", "浮窗启动 ClipboardReadActivity 失败: $it")
                 notifyResult("无法读取剪贴板，请长按浮窗打开应用后重试")
                 flashBadge("!", BADGE_WARN_FG)
             }
@@ -441,6 +446,14 @@ class FloatingIconService : Service() {
         /** ClipboardReadActivity 读到剪贴板后回调；服务已销毁则忽略。 */
         fun deliverClipboard(clip: String) {
             instance?.handleClipboard(clip)
+        }
+
+        /** 透明页始终未获焦（卓易通等）：明确提示失败。 */
+        fun deliverClipboardUnavailable() {
+            val inst = instance ?: return
+            AppLogService.collectOperation("operation", "浮窗剪贴板读取未获焦，放弃")
+            inst.flashBadge("!", BADGE_WARN_FG)
+            inst.notifyResult("无法读取剪贴板，请长按浮窗打开应用后重试")
         }
 
         fun isEnabled(context: Context): Boolean =
