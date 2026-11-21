@@ -51,11 +51,13 @@ import com.shequn.quicksave.BuildConfig
 import com.shequn.quicksave.FloatingIconService
 import com.shequn.quicksave.data.ApiHost
 import com.shequn.quicksave.data.AppUpdater
+import com.shequn.quicksave.data.FeaturePermissionAuditor
 import com.shequn.quicksave.data.StbAlbum
 import com.shequn.quicksave.ui.components.AppBackground
 import com.shequn.quicksave.ui.components.StbAlbumPickerDialog
 import com.shequn.quicksave.ui.containerFactory
 import com.shequn.quicksave.ui.theme.AccentMint
+import com.shequn.quicksave.ui.theme.Danger
 import com.shequn.quicksave.ui.theme.Line
 import com.shequn.quicksave.ui.theme.Panel
 import com.shequn.quicksave.ui.theme.PrimaryBlue
@@ -97,6 +99,15 @@ private fun ConfigScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     var overlayGranted by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var floatingEnabled by remember { mutableStateOf(FloatingIconService.isEnabled(context)) }
+    var notifyGranted by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
     var pendingEnable by remember { mutableStateOf(false) }
     var cacheBytes by remember { mutableStateOf(configCacheSize(context)) }
     var confirmClearCache by remember { mutableStateOf(false) }
@@ -116,6 +127,13 @@ private fun ConfigScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 overlayGranted = Settings.canDrawOverlays(context)
+                floatingEnabled = FloatingIconService.isEnabled(context)
+                notifyGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                    ) == PackageManager.PERMISSION_GRANTED
+                FeaturePermissionAuditor.runCheck(context)
                 if (pendingEnable && overlayGranted) {
                     pendingEnable = false
                     FloatingIconService.setEnabled(context, true)
@@ -263,53 +281,89 @@ private fun ConfigScreen(
                                 color = TextPrimary,
                             )
                             Text(
-                                text = if (floatingEnabled) {
-                                    "浮窗已开启，点击小图标可直接回到速存页"
-                                } else if (!overlayGranted) {
-                                    "需要授予悬浮窗权限后开启"
-                                } else {
-                                    "在任意应用上显示“存”小图标，一键回到速存页"
+                                text = when {
+                                    floatingEnabled && !overlayGranted ->
+                                        "悬浮窗权限已丢失，小图标无法显示。点右侧重新授权"
+                                    floatingEnabled && !notifyGranted ->
+                                        "浮窗已开启，但通知权限被关闭，结果可能看不到"
+                                    floatingEnabled ->
+                                        "浮窗已开启，点击小图标可直接回到速存页"
+                                    !overlayGranted ->
+                                        "需要授予悬浮窗权限后开启"
+                                    else ->
+                                        "在任意应用上显示“存”小图标，一键回到速存页"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
-                                color = TextMuted,
+                                color = if (floatingEnabled && (!overlayGranted || !notifyGranted)) {
+                                    Danger
+                                } else {
+                                    TextMuted
+                                },
                                 modifier = Modifier.padding(top = 4.dp),
                             )
                         }
                         OutlinedButton(
                             onClick = {
-                                if (floatingEnabled) {
-                                    FloatingIconService.stop(context)
-                                    FloatingIconService.setEnabled(context, false)
-                                    floatingEnabled = false
-                                } else if (!Settings.canDrawOverlays(context)) {
-                                    pendingEnable = true
-                                    overlayLauncher.launch(FloatingIconService.overlaySettingsIntent(context))
-                                } else {
-                                    if (
-                                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                        ContextCompat.checkSelfPermission(
-                                            context,
-                                            Manifest.permission.POST_NOTIFICATIONS,
-                                        ) != PackageManager.PERMISSION_GRANTED
-                                    ) {
-                                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                when {
+                                    floatingEnabled && !overlayGranted -> {
+                                        // 权限被收回：先去授权，开关保持开启，回前台后自动恢复
+                                        pendingEnable = true
+                                        overlayLauncher.launch(
+                                            FloatingIconService.overlaySettingsIntent(context),
+                                        )
                                     }
-                                    FloatingIconService.setEnabled(context, true)
-                                    FloatingIconService.startIfPermitted(context)
-                                    floatingEnabled = true
+                                    floatingEnabled -> {
+                                        FloatingIconService.stop(context)
+                                        FloatingIconService.setEnabled(context, false)
+                                        floatingEnabled = false
+                                    }
+                                    !Settings.canDrawOverlays(context) -> {
+                                        pendingEnable = true
+                                        overlayLauncher.launch(
+                                            FloatingIconService.overlaySettingsIntent(context),
+                                        )
+                                    }
+                                    else -> {
+                                        if (
+                                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                            ContextCompat.checkSelfPermission(
+                                                context,
+                                                Manifest.permission.POST_NOTIFICATIONS,
+                                            ) != PackageManager.PERMISSION_GRANTED
+                                        ) {
+                                            notificationLauncher.launch(
+                                                Manifest.permission.POST_NOTIFICATIONS,
+                                            )
+                                        }
+                                        FloatingIconService.setEnabled(context, true)
+                                        FloatingIconService.startIfPermitted(context)
+                                        floatingEnabled = true
+                                    }
                                 }
                             },
                             shape = RoundedCornerShape(12.dp),
                             border = androidx.compose.foundation.BorderStroke(
                                 1.dp,
-                                if (floatingEnabled) AccentMint.copy(alpha = 0.5f) else Line,
+                                if (floatingEnabled && overlayGranted) {
+                                    AccentMint.copy(alpha = 0.5f)
+                                } else {
+                                    Line
+                                },
                             ),
                             colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = if (floatingEnabled) AccentMint else TextPrimary,
+                                contentColor = when {
+                                    floatingEnabled && !overlayGranted -> Danger
+                                    floatingEnabled -> AccentMint
+                                    else -> TextPrimary
+                                },
                             ),
                         ) {
                             Text(
-                                text = if (floatingEnabled) "关闭" else "开启",
+                                text = when {
+                                    floatingEnabled && !overlayGranted -> "去授权"
+                                    floatingEnabled -> "关闭"
+                                    else -> "开启"
+                                },
                                 style = MaterialTheme.typography.labelLarge,
                             )
                         }

@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shequn.quicksave.AppContainer
 import com.shequn.quicksave.data.AppUpdater
+import com.shequn.quicksave.data.FeaturePermissionAuditor
 import com.shequn.quicksave.data.SessionState
 import com.shequn.quicksave.data.isSupportedShareLink
 import com.shequn.quicksave.ui.QuickLaunchBus
@@ -169,6 +170,10 @@ private fun MainShell(container: AppContainer, session: SessionState.LoggedIn) {
     }
 
     LaunchedEffect(clipboardTick) {
+        // 回前台后周期核实已开启功能的权限，防止被系统静默收回后无人知晓
+        if (clipboardTick > 0 && clipboardTick % 15 == 0) {
+            FeaturePermissionAuditor.runCheck(context)
+        }
         delay(450)
         if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
         val clip = runCatching { clipboard.getText()?.text }.getOrNull().orEmpty().trim()
@@ -185,6 +190,7 @@ private fun MainShell(container: AppContainer, session: SessionState.LoggedIn) {
 
     LaunchedEffect(Unit) {
         AppUpdater.check(context)
+        FeaturePermissionAuditor.runCheck(context)
     }
 
     LaunchedEffect(floatingLaunch) {

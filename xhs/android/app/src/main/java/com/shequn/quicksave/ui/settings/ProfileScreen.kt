@@ -60,6 +60,7 @@ import com.shequn.quicksave.AppContainer
 import com.shequn.quicksave.BuildConfig
 import com.shequn.quicksave.FloatingIconService
 import com.shequn.quicksave.data.AccountPreferences
+import com.shequn.quicksave.data.FeaturePermissionAuditor
 import com.shequn.quicksave.data.QuickAccount
 import com.shequn.quicksave.data.User
 import com.shequn.quicksave.data.platformLabel
@@ -136,6 +137,8 @@ private fun ProfileScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 overlayGranted = Settings.canDrawOverlays(context)
+                floatingEnabled = FloatingIconService.isEnabled(context)
+                FeaturePermissionAuditor.runCheck(context)
                 if (pendingEnable && overlayGranted) {
                     pendingEnable = false
                     FloatingIconService.setEnabled(context, true)

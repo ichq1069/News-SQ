@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import com.shequn.quicksave.data.FeaturePermissionAuditor
 import com.shequn.quicksave.data.isSupportedShareLink
 import com.shequn.quicksave.ui.QuickLaunchBus
 import com.shequn.quicksave.ui.QuickSaveApp
@@ -29,6 +30,7 @@ class MainActivity : ComponentActivity() {
         if (FloatingIconService.isEnabled(this)) {
             FloatingIconService.startIfPermitted(this)
         }
+        FeaturePermissionAuditor.runCheck(this)
         handleLaunchIntent(intent, savedInstanceState == null)
         setContent {
             QuickSaveTheme {
@@ -46,6 +48,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         FloatingIconService.setAppVisible(true)
+        FeaturePermissionAuditor.runCheck(this)
     }
 
     override fun onPause() {

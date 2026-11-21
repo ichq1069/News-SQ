@@ -88,7 +88,18 @@ class FloatingIconService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (iconView == null && Settings.canDrawOverlays(this)) {
+        if (!Settings.canDrawOverlays(this)) {
+            // 权限被收回：关掉服务，开关状态仍保留，核实逻辑会在恢复后拉起
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (iconView == null) {
+            addIcon()
+        } else if (iconView?.isAttachedToWindow != true) {
+            // 权限曾丢失导致窗口被系统摘除，恢复后重建
+            runCatching { windowManager.removeView(iconView) }
+            iconView = null
+            badgeView = null
             addIcon()
         }
         return START_STICKY
@@ -455,6 +466,8 @@ class FloatingIconService : Service() {
 
         fun isEnabled(context: Context): Boolean =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
+
+        fun isRunning(): Boolean = instance != null
 
         fun setEnabled(context: Context, enabled: Boolean) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
