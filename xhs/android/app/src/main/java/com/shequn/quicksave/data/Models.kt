@@ -374,8 +374,10 @@ data class RepairExpiredResult(
     @SerializedName("failed_notes") val failedNotes: List<Long> = emptyList(),
     val remaining: Int = 0,
 ) {
-    val done: Boolean get() = status == "done" || status == "failed"
-    val running: Boolean get() = status == "running"
+    val progressComplete: Boolean get() = total > 0 && processed >= total
+    val done: Boolean get() =
+        status == "done" || status == "failed" || (status == "running" && progressComplete)
+    val running: Boolean get() = status == "running" && !done
 }
 
 data class BatchDeleteAssetsRequest(

@@ -77,10 +77,21 @@ class QuickSaveRepository(
             return started
         }
         var latest = started
+        var completed = latest.done
         for (attempt in 0 until 180) {
-            kotlinx.coroutines.delay(1500)
+            kotlinx.coroutines.delay(if (latest.progressComplete) 400 else 1500)
             latest = api.repairExpiredStatus(started.taskId)
-            if (latest.done) break
+            if (latest.status == "done" || latest.status == "failed") {
+                completed = true
+                break
+            }
+            if (latest.progressComplete) {
+                completed = true
+                break
+            }
+        }
+        if (!completed && latest.progressComplete && latest.status == "running") {
+            latest = latest.copy(status = "done")
         }
         notesRevision.update { it + 1 }
         return latest

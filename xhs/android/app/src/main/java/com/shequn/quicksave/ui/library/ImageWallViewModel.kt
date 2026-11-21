@@ -450,13 +450,21 @@ class ImageWallViewModel(
         viewModelScope.launch {
             try {
                 val started = repository.startRepairExpiredAssets(noteIds)
-                if (started.taskId.isBlank() || started.status == "done" || started.status == "failed") {
-                    finishRepair(started)
+                if (
+                    started.taskId.isBlank() ||
+                    started.status == "done" ||
+                    started.status == "failed" ||
+                    started.progressComplete
+                ) {
+                    finishRepair(
+                        if (started.status == "running") started.copy(status = "done") else started,
+                    )
                     return@launch
                 }
                 var latest = started
+                var completedAt: RepairExpiredResult? = null
                 for (attempt in 0 until 180) {
-                    delay(1500)
+                    delay(if (latest.progressComplete) 400 else 1500)
                     latest = repository.repairExpiredStatus(started.taskId)
                     val progress = if (latest.total > 0) {
                         latest.processed.toFloat() / latest.total
@@ -466,16 +474,35 @@ class ImageWallViewModel(
                     _state.value = _state.value.copy(
                         expiredRepairProgress = progress.coerceIn(0f, 1f),
                     )
-                    if (latest.done) break
+                    if (latest.status == "failed") {
+                        completedAt = latest
+                        break
+                    }
+                    if (latest.status == "done") {
+                        completedAt = latest
+                        break
+                    }
+                    if (latest.progressComplete) {
+                        // 进度已到顶：再等一拍拿终态，仍 running 则按完成收尾
+                        if (completedAt == null) {
+                            completedAt = latest
+                            continue
+                        }
+                        completedAt = latest.copy(status = "done")
+                        break
+                    }
                 }
-                if (!latest.done) {
+                val finished = completedAt
+                if (finished == null) {
                     _state.value = _state.value.copy(
                         expiredRepairing = false,
                         expiredError = "修复超时，请稍后重试",
                     )
                     return@launch
                 }
-                finishRepair(latest)
+                finishRepair(
+                    if (finished.status == "running") finished.copy(status = "done") else finished,
+                )
             } catch (error: Throwable) {
                 _state.value = _state.value.copy(
                     expiredRepairing = false,

@@ -2805,6 +2805,18 @@ def _run_repair_job(task_id: str, user_id: int, note_ids: list[int]) -> None:
     repaired_notes = 0
     updated = 0
     failed: list[int] = []
+    payload: dict[str, Any] = {
+        "status": "failed",
+        "task_id": task_id,
+        "error": "修复任务失败，请稍后重试",
+        "notes": 0,
+        "updated": 0,
+        "failed_notes": [],
+        "remaining": total,
+        "total": total,
+        "processed": 0,
+        "progress": 0,
+    }
     _update_repair_job(
         task_id,
         status="running",
@@ -2814,6 +2826,8 @@ def _run_repair_job(task_id: str, user_id: int, note_ids: list[int]) -> None:
         updated=0,
         failed_notes=[],
         remaining=total,
+        progress=0,
+        error="",
     )
     try:
         for index, note_id in enumerate(note_ids):
@@ -2825,6 +2839,7 @@ def _run_repair_job(task_id: str, user_id: int, note_ids: list[int]) -> None:
                     processed=index + 1,
                     remaining=max(0, total - index - 1),
                     failed_notes=list(failed),
+                    progress=int(((index + 1) / total) * 100) if total else 100,
                 )
                 continue
             siblings = db.scalars(
@@ -2847,18 +2862,23 @@ def _run_repair_job(task_id: str, user_id: int, note_ids: list[int]) -> None:
                 updated += recovered
             else:
                 failed.append(note_id)
-            _update_repair_job(
-                task_id,
-                processed=index + 1,
-                notes=repaired_notes,
-                updated=updated,
-                failed_notes=list(failed),
-                remaining=max(0, total - index - 1),
-                progress=int(((index + 1) / total) * 100) if total else 100,
-            )
+            fields: dict[str, Any] = {
+                "processed": index + 1,
+                "notes": repaired_notes,
+                "updated": updated,
+                "failed_notes": list(failed),
+                "remaining": max(0, total - index - 1),
+                "progress": int(((index + 1) / total) * 100) if total else 100,
+            }
+            if index + 1 >= total:
+                # 末篇与终态同拍写入，避免客户端停在 100% + running
+                fields["status"] = "done"
+                fields["error"] = ""
+            _update_repair_job(task_id, **fields)
         payload = {
             "status": "done",
             "task_id": task_id,
+            "error": "",
             "notes": repaired_notes,
             "updated": updated,
             "failed_notes": failed,
@@ -2878,11 +2898,16 @@ def _run_repair_job(task_id: str, user_id: int, note_ids: list[int]) -> None:
             "failed_notes": failed,
             "remaining": max(0, total - repaired_notes),
             "total": total,
-            "processed": 0,
-            "progress": 0,
+            "processed": total,
+            "progress": 100 if total else 0,
         }
     finally:
-        db.close()
+        try:
+            db.close()
+        except Exception as close_exc:
+            logger.warning(f"repair db close failed task={task_id}: {close_exc}")
+    # 终态必须写出：即使 close 失败也不能让任务停在 running
+    payload.pop("task_id", None)
     _update_repair_job(task_id, **payload, finished_at=time.time())
 
 
@@ -3105,7 +3130,15 @@ def repair_expired_assets(
     if total_notes:
         background_tasks.add_task(_run_repair_job, task_id, current_user.id, note_ids)
     else:
-        _update_repair_job(task_id, finished_at=now, remaining=0, progress=100)
+        _update_repair_job(
+            task_id,
+            finished_at=now,
+            remaining=0,
+            progress=100,
+            processed=0,
+            status="done",
+            error="",
+        )
     return {
         "status": "running" if total_notes else "done",
         "task_id": task_id,
