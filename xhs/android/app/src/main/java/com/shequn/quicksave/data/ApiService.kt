@@ -87,6 +87,11 @@ interface ApiService {
     @POST("api/notes/assets/repair-expired")
     suspend fun repairExpiredAssets(@Body body: RepairExpiredRequest): RepairExpiredResult
 
+    @GET("api/notes/assets/repair-expired/{taskId}")
+    suspend fun repairExpiredStatus(
+        @Path("taskId") taskId: String,
+    ): RepairExpiredResult
+
     @POST("api/notes/assets/batch-delete")
     suspend fun batchDeleteAssets(@Body body: BatchDeleteAssetsRequest): BatchDeleteAssetsResponse
 

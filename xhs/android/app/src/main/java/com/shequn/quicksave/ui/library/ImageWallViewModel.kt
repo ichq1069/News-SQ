@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class ImageWallUiState(
@@ -42,6 +43,8 @@ data class ImageWallUiState(
     val expiredOpen: Boolean = false,
     val expiredScanning: Boolean = false,
     val expiredRepairing: Boolean = false,
+    val expiredScanProgress: Float = 0f,
+    val expiredRepairProgress: Float = 0f,
     val expiredResult: ExpiredScanResult? = null,
     val expiredRepair: RepairExpiredResult? = null,
     val expiredError: String? = null,
@@ -373,6 +376,7 @@ class ImageWallViewModel(
         if (_state.value.expiredScanning || _state.value.expiredRepairing) return
         _state.value = _state.value.copy(
             expiredScanning = true,
+            expiredScanProgress = 0f,
             expiredResult = null,
             expiredRepair = null,
             expiredError = null,
@@ -384,6 +388,7 @@ class ImageWallViewModel(
                 if (started.status == "done" || taskId.isBlank()) {
                     _state.value = _state.value.copy(
                         expiredScanning = false,
+                        expiredScanProgress = 1f,
                         expiredResult = started,
                         expiredError = null,
                     )
@@ -392,6 +397,9 @@ class ImageWallViewModel(
                 var finished: ExpiredScanResult? = null
                 for (attempt in 0 until 90) {
                     delay(2000)
+                    // 探测是并行批量请求，无逐张进度时用时间近似推进，避免进度条卡在 0
+                    val approx = ((attempt + 1) / 90f).coerceAtMost(0.92f)
+                    _state.value = _state.value.copy(expiredScanProgress = approx)
                     val status = repository.expiredScanStatus(taskId)
                     if (status.status == "done") {
                         finished = status
@@ -409,6 +417,7 @@ class ImageWallViewModel(
                 if (result != null) {
                     _state.value = _state.value.copy(
                         expiredScanning = false,
+                        expiredScanProgress = 1f,
                         expiredResult = result,
                         expiredError = null,
                     )
@@ -433,21 +442,40 @@ class ImageWallViewModel(
         if (current.expiredScanning || current.expiredRepairing) return
         val noteIds = result.noteIds.ifEmpty { result.items.map { it.noteId }.distinct() }
         if (noteIds.isEmpty()) return
-        _state.value = current.copy(expiredRepairing = true, expiredError = null)
+        _state.value = current.copy(
+            expiredRepairing = true,
+            expiredRepairProgress = 0f,
+            expiredError = null,
+        )
         viewModelScope.launch {
             try {
-                val repaired = repository.repairExpiredAssets(noteIds)
-                val failed = repaired.failedNotes.size
-                _state.value = _state.value.copy(
-                    expiredRepairing = false,
-                    expiredRepair = repaired,
-                    message = if (failed > 0) {
-                        "修复 ${repaired.notes} 篇，更新 ${repaired.updated} 张，${failed} 篇失败"
+                val started = repository.startRepairExpiredAssets(noteIds)
+                if (started.taskId.isBlank() || started.status == "done" || started.status == "failed") {
+                    finishRepair(started)
+                    return@launch
+                }
+                var latest = started
+                for (attempt in 0 until 180) {
+                    delay(1500)
+                    latest = repository.repairExpiredStatus(started.taskId)
+                    val progress = if (latest.total > 0) {
+                        latest.processed.toFloat() / latest.total
                     } else {
-                        "修复 ${repaired.notes} 篇，更新 ${repaired.updated} 张"
-                    },
-                )
-                load(reset = true)
+                        latest.progress / 100f
+                    }
+                    _state.value = _state.value.copy(
+                        expiredRepairProgress = progress.coerceIn(0f, 1f),
+                    )
+                    if (latest.done) break
+                }
+                if (!latest.done) {
+                    _state.value = _state.value.copy(
+                        expiredRepairing = false,
+                        expiredError = "修复超时，请稍后重试",
+                    )
+                    return@launch
+                }
+                finishRepair(latest)
             } catch (error: Throwable) {
                 _state.value = _state.value.copy(
                     expiredRepairing = false,
@@ -455,6 +483,28 @@ class ImageWallViewModel(
                 )
             }
         }
+    }
+
+    private fun finishRepair(repaired: RepairExpiredResult) {
+        val failed = repaired.failedNotes.size
+        _state.value = _state.value.copy(
+            expiredRepairing = false,
+            expiredRepairProgress = 1f,
+            expiredRepair = repaired,
+            message = if (repaired.status == "failed") {
+                repaired.error.ifBlank { "修复任务失败，请稍后重试" }
+            } else if (failed > 0) {
+                "修复 ${repaired.notes} 篇，更新 ${repaired.updated} 张，${failed} 篇失败"
+            } else {
+                "修复 ${repaired.notes} 篇，更新 ${repaired.updated} 张"
+            },
+            expiredError = if (repaired.status == "failed") {
+                repaired.error.ifBlank { "修复任务失败，请稍后重试" }
+            } else {
+                null
+            },
+        )
+        repository.notesRevision.update { it + 1 }
     }
 
     fun closeExpiredScan() {

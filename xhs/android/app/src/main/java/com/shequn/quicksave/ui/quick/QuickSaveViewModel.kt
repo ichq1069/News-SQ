@@ -230,8 +230,8 @@ class QuickSaveViewModel(
         }
         pollJob?.cancel()
         pollJob = viewModelScope.launch {
-            repeat(60) {
-                delay(2500)
+            repeat(120) {
+                delay(2000)
                 val current = _state.value
                 val pending = current.results.filter {
                     it.status == "queued" && it.jobPlatform == "quick" && it.jobId != null
@@ -268,7 +268,14 @@ class QuickSaveViewModel(
     }
 
     private fun applyJob(result: QuickSaveResult, job: com.shequn.quicksave.data.CrawlJob): QuickSaveResult {
-        if (job.active) return result
+        if (job.active) {
+            val serverProgress = (job.serverProgress ?: 0).coerceIn(0, 100)
+            return if (serverProgress > result.progress) {
+                result.copy(progress = serverProgress, message = "处理中 ${serverProgress}%")
+            } else {
+                result
+            }
+        }
         val status = when {
             job.status == "cancelled" -> "error"
             job.failed > 0 || job.status == "failed" -> "error"
@@ -278,6 +285,7 @@ class QuickSaveViewModel(
         }
         return result.copy(
             status = status,
+            progress = 100,
             title = job.title.ifBlank { result.title },
             coverUrl = job.coverUrl.ifBlank { result.coverUrl },
             authorName = job.authorName.ifBlank { result.authorName },

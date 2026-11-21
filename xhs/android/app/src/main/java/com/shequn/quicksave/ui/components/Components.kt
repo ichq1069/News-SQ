@@ -17,7 +17,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,8 +94,13 @@ fun NetworkImage(
     val context = LocalContext.current
     val placeholder = remember { ColorPainter(PanelRaised) }
     val revision = ThumbSettings.revision
-    val requestUrl = remember(url, kind, widthOverride, revision) {
-        thumbnailUrl(url, kind, widthOverride)
+    var proxyFallback by remember(url) { mutableStateOf(false) }
+    val requestUrl = remember(url, kind, widthOverride, revision, proxyFallback) {
+        if (proxyFallback && url.isNotBlank() && (url.startsWith("http://") || url.startsWith("https://"))) {
+            mediaProxyUrl(url)
+        } else {
+            thumbnailUrl(url, kind, widthOverride)
+        }
     }
     val resolved = remember(requestUrl) { resolveMediaUrl(requestUrl) }
     val cacheKey = remember(resolved) { mediaCacheKey(resolved) }
@@ -121,6 +129,12 @@ fun NetworkImage(
                 if (size.width > 1f && size.height > 1f) {
                     onSize(size.width.toInt(), size.height.toInt())
                 }
+            }
+        },
+        onError = {
+            // 冷缩略图/防盗链失败时回退服务端代理（带正确 Referer）
+            if (!proxyFallback) {
+                proxyFallback = true
             }
         },
     )
@@ -217,6 +231,17 @@ fun resolveMediaUrl(url: String): String {
     if (url.startsWith("http://") || url.startsWith("https://")) return url
     if (url.startsWith("/")) return ApiHost.baseUrl().trimEnd('/') + url
     return url
+}
+
+fun mediaProxyUrl(url: String): String {
+    if (url.isBlank()) return url
+    val encoded = URLEncoder.encode(url, "UTF-8")
+    val platform = platformForHost(
+        runCatching { URI(url).host.orEmpty().lowercase() }.getOrDefault(""),
+    )
+    val suffix = platform?.let { "&platform=$it" }.orEmpty()
+    return "${ApiHost.baseUrl().trimEnd('/')}/api/media/proxy?url=$encoded$suffix"
+}
 }
 
 private fun stripVolatileParams(url: String): String =

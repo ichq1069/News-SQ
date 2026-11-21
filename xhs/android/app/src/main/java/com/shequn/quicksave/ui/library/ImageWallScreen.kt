@@ -43,6 +43,7 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -653,10 +654,36 @@ private fun ImageWallScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     when {
-                        state.expiredScanning -> Text("正在检测远程图片，请稍候…")
-                        state.expiredRepairing -> Text("正在修复失效图链，可能需要几十秒…")
+                        state.expiredScanning -> {
+                            Text("正在检测远程图片，请稍候…")
+                            LinearProgressIndicator(
+                                progress = { state.expiredScanProgress },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                text = "进度 ${(state.expiredScanProgress * 100).toInt()}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted,
+                            )
+                        }
+                        state.expiredRepairing -> {
+                            Text("正在修复失效图链，请稍候…")
+                            LinearProgressIndicator(
+                                progress = { state.expiredRepairProgress },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                text = "进度 ${(state.expiredRepairProgress * 100).toInt()}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted,
+                            )
+                        }
                         !state.expiredError.isNullOrBlank() -> Text(
                             text = state.expiredError.orEmpty(),
+                            color = Danger,
+                        )
+                        repaired != null && repaired.status == "failed" -> Text(
+                            text = repaired.error.ifBlank { "修复任务失败，请稍后重试" },
                             color = Danger,
                         )
                         repaired != null -> {

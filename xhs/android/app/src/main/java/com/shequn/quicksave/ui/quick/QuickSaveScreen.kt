@@ -698,12 +698,27 @@ private fun ResultCard(
                 )
             }
             Text(
-                text = if (queuedJob != null) "已入队 · 点击查看采集进度" else result.message.ifBlank { statusText(result.status) },
+                text = if (queuedJob != null) {
+                    if (result.progress in 1..99) "处理中 ${result.progress}%" else "已入队 · 点击查看采集进度"
+                } else {
+                    result.message.ifBlank { statusText(result.status) }
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = color,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (queuedJob != null && result.progress in 1..99) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { result.progress / 100f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape),
+                    color = color,
+                    trackColor = Color(0xFF1B2A42),
+                )
+            }
             if (openUrl.isNotBlank() && queuedJob == null) {
                 Text(
                     text = openUrl,

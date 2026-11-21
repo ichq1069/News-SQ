@@ -64,10 +64,26 @@ class QuickSaveRepository(
     suspend fun expiredScanStatus(taskId: String): ExpiredScanResult =
         api.expiredScanStatus(taskId)
 
+    suspend fun startRepairExpiredAssets(noteIds: List<Long>): RepairExpiredResult =
+        api.repairExpiredAssets(RepairExpiredRequest(noteIds))
+
+    suspend fun repairExpiredStatus(taskId: String): RepairExpiredResult =
+        api.repairExpiredStatus(taskId)
+
     suspend fun repairExpiredAssets(noteIds: List<Long>): RepairExpiredResult {
-        val response = api.repairExpiredAssets(RepairExpiredRequest(noteIds))
+        val started = api.repairExpiredAssets(RepairExpiredRequest(noteIds))
+        if (started.taskId.isBlank() || started.status == "done" || started.status == "failed") {
+            notesRevision.update { it + 1 }
+            return started
+        }
+        var latest = started
+        for (attempt in 0 until 180) {
+            kotlinx.coroutines.delay(1500)
+            latest = api.repairExpiredStatus(started.taskId)
+            if (latest.done) break
+        }
         notesRevision.update { it + 1 }
-        return response
+        return latest
     }
 
     suspend fun deleteAssets(assetIds: List<Long>): BatchDeleteAssetsResponse {

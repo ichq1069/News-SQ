@@ -39,6 +39,24 @@ def _host_allowed(host: str) -> bool:
     return any(host == suffix or host.endswith("." + suffix) for suffix in _ALLOWED_SUFFIXES)
 
 
+def _site_referer(host: str) -> str:
+    """防盗链站点需要站点首页 Referer，裸 host 根路径常被拒。"""
+    host = (host or "").lower()
+    if host.endswith("douyinpic.com") or host.endswith("douyincdn.com") or host.endswith("byteimg.com"):
+        return "https://www.douyin.com/"
+    if host.endswith("xhscdn.com") or host.endswith("xiaohongshu.com"):
+        return "https://www.xiaohongshu.com/"
+    if host.endswith("sinaimg.cn") or host.endswith("sinaimg.com") or host.endswith("weibocdn.com"):
+        return "https://weibo.com/"
+    if host.endswith("twimg.com"):
+        return "https://x.com/"
+    if host.endswith("cdninstagram.com") or host.endswith("fbcdn.net"):
+        return "https://www.instagram.com/"
+    if host.endswith("hdslb.com"):
+        return "https://www.bilibili.com/"
+    return f"https://{host}/"
+
+
 def _proxy_for(platform: str) -> dict[str, str] | None:
     key = (platform or "").strip().lower()
     if key not in ("ins", "x"):
@@ -100,11 +118,12 @@ def proxy_media(
 
     import requests
 
+    host = (parsed.hostname or "").lower()
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
         "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-        "Referer": f"{parsed.scheme}://{parsed.hostname}/",
+        "Referer": _site_referer(host),
     }
     try:
         with requests.get(

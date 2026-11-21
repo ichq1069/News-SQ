@@ -715,6 +715,7 @@ def _serialize_quick_job(task: Task, *, detail: bool = False) -> dict[str, Any]:
         "title": title,
         "status": status,
         "total": 1,
+        "progress": int(task.progress or 0),
         "succeeded": succeeded,
         "failed": failed,
         "skipped": skipped,
@@ -876,6 +877,31 @@ def _recover_pending_tasks() -> None:
         recovered = []
         for task in rows:
             if task.status == "running":
+                # 卡死兜底：running 超过 15 分钟视为失败，避免永久转圈
+                started = task.started_at
+                stuck = False
+                if started is not None:
+                    try:
+                        from backend.app.core.time import shanghai_now
+
+                        stuck = (shanghai_now() - started).total_seconds() > 15 * 60
+                    except Exception:
+                        stuck = True
+                else:
+                    stuck = True
+                if stuck:
+                    payload = dict(task.payload or {})
+                    result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+                    result = dict(result or {})
+                    result.setdefault("status", "error")
+                    result.setdefault("error", "保存超时，请重试")
+                    payload["result"] = result
+                    task.payload = payload
+                    task.status = "failed"
+                    task.error_type = "quick_save_timeout"
+                    task.progress = 100
+                    task.finished_at = shanghai_now()
+                    continue
                 task.status = "pending"
                 task.started_at = None
                 task.progress = 0
@@ -910,7 +936,7 @@ def _process_quick_task(task_id: int) -> None:
             return
         task.status = "running"
         task.started_at = shanghai_now()
-        task.progress = 10
+        task.progress = 15
         db.commit()
         payload = dict(task.payload or {})
         user = db.get(User, task.user_id)
@@ -919,6 +945,8 @@ def _process_quick_task(task_id: int) -> None:
         link = str(payload.get("original_url") or "")
         preferred_id = int(payload.get("account_id") or 0) or None
         resolved_url, platform = _resolve_link(link)
+        task.progress = 35
+        db.commit()
         note_id_hint = ""
         if platform == "xhs":
             resolved_url, note_id_hint = _normalize_xhs_url(resolved_url)
@@ -932,12 +960,20 @@ def _process_quick_task(task_id: int) -> None:
             )
         elif platform == "xhs":
             result = _xhs_save(db, user, resolved_url, note_id_hint, preferred_id=preferred_id)
+            task.progress = 70
+            db.commit()
         elif platform == "douyin":
             result = _douyin_save(db, user, resolved_url, preferred_id=preferred_id)
+            task.progress = 70
+            db.commit()
         elif platform == "weibo":
             result = _weibo_save(db, user, resolved_url, preferred_id=preferred_id)
+            task.progress = 70
+            db.commit()
         else:
             result = _queued_save(db, user, platform, resolved_url, preferred_id=preferred_id)
+            task.progress = 70
+            db.commit()
         result["original_url"] = link
         result["resolved_url"] = resolved_url
         payload["resolved_url"] = resolved_url

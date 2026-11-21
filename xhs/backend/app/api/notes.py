@@ -1282,9 +1282,24 @@ def asset_thumb(
     target = _thumb_cache_path(url, width, quality)
     if target.exists() and target.stat().st_size > 0:
         return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
-    # 冷缓存：立即回原图（与直开同速），后台生成缩略图供下次命中；
-    # 给 302 短缓存，避免预热完成前浏览器反复打到本服务
+    # 冷缓存：后台生成缩略图供下次命中。
+    # 需要站点 Referer 的 CDN（抖音/小红书等）不能 302 回原链——客户端不带 Referer 必 403，
+    # 改走服务端 media/proxy（带正确 Referer 并缓存），保证首屏也能出图。
     background_tasks.add_task(_warm_thumb_quietly, url, width, quality, platform)
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    if _thumb_referer(host):
+        from urllib.parse import quote
+
+        proxy_path = f"/api/media/proxy?url={quote(url, safe='')}"
+        if platform:
+            proxy_path += f"&platform={quote(platform, safe='')}"
+        return RedirectResponse(
+            url=proxy_path,
+            status_code=302,
+            headers={"Cache-Control": "public, max-age=120"},
+        )
+    # 无 Referer 要求的源可直连原图（与直开同速）
     return RedirectResponse(
         url=url,
         status_code=302,
@@ -2656,16 +2671,21 @@ def _probe_media_url(url: str) -> tuple[bool, int | None, str]:
     """以流式 GET 首字节判断远程图片是否可用，避免整图下载。"""
     import requests
 
+    host = (urlsplit(url).hostname or "").lower()
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/122.0 Safari/537.36",
+        "Accept": "image/avif,image/webp,image/*,*/*;q=0.8",
+    }
+    referer = _thumb_referer(host)
+    if referer:
+        headers["Referer"] = referer
     try:
         response = requests.get(
             url,
             stream=True,
             timeout=(3, 8),
-            headers={
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                "(KHTML, like Gecko) Chrome/122.0 Safari/537.36",
-                "Accept": "image/avif,image/webp,image/*,*/*;q=0.8",
-            },
+            headers=headers,
         )
     except Exception as exc:
         return False, None, str(exc)[:120]
@@ -2693,8 +2713,11 @@ class RepairExpiredRequest(BaseModel):
 
 
 _EXPIRED_SCAN_JOBS: dict[str, dict[str, Any]] = {}
+_REPAIR_JOBS: dict[str, dict[str, Any]] = {}
 _expired_scan_lock = threading.Lock()
 _EXPIRED_SCAN_TTL_SECONDS = 600
+_REPAIR_TTL_SECONDS = 1800
+_REPAIR_STUCK_SECONDS = 15 * 60
 
 
 def _expired_scan_cleanup_locked(now: float) -> None:
@@ -2705,6 +2728,162 @@ def _expired_scan_cleanup_locked(now: float) -> None:
     ]
     for key in stale:
         _EXPIRED_SCAN_JOBS.pop(key, None)
+    stale_repair = [
+        key
+        for key, job in _REPAIR_JOBS.items()
+        if now - float(job.get("started_at") or 0) > _REPAIR_TTL_SECONDS
+    ]
+    for key in stale_repair:
+        _REPAIR_JOBS.pop(key, None)
+
+
+def _update_repair_job(task_id: str, **fields: Any) -> None:
+    with _expired_scan_lock:
+        job = _REPAIR_JOBS.get(task_id)
+        if job is not None:
+            job.update(fields)
+
+
+def _repair_note_assets(db: Session, note: Note, siblings: list[NoteAsset]) -> tuple[int, bool]:
+    """按平台回填一篇笔记的失效图链。返回 (更新张数, 是否算修复成功)。"""
+    recovered = 0
+    for sibling in siblings:
+        if sibling.cloud_marked_at is not None or sibling.local_path:
+            continue
+        fixed = _recover_xhs_cdn_url(sibling.url or "")
+        if fixed and fixed != sibling.url:
+            sibling.url = fixed
+            recovered += 1
+    if recovered:
+        db.commit()
+        return recovered, True
+
+    platform = (note.platform or "").lower()
+    if platform == "xhs":
+        fresh_urls, raw_d = _fresh_note_image_urls(db, note)
+        if not fresh_urls:
+            return 0, False
+        note.raw_json = raw_d
+    else:
+        raw = note.raw_json if isinstance(note.raw_json, dict) else {}
+        fresh_urls = _collect_image_candidates(note, raw)
+        if not fresh_urls:
+            return 0, False
+
+    updated_here = 0
+    for index, sibling in enumerate(siblings):
+        if index >= len(fresh_urls):
+            break
+        if sibling.cloud_marked_at is not None or sibling.local_path:
+            continue
+        current_url = sibling.url or ""
+        fresh = fresh_urls[index] if index < len(fresh_urls) else ""
+        if not fresh:
+            continue
+        if platform == "xhs":
+            is_stale = (
+                current_url.startswith("http://sns-webpic")
+                or "xhscdn.com" in current_url
+                or "xiaohongshu.com" in current_url
+                or not current_url
+            )
+        else:
+            is_stale = not current_url or fresh != current_url
+        if is_stale and fresh != current_url:
+            sibling.url = fresh
+            updated_here += 1
+    db.commit()
+    return updated_here, True
+
+
+def _run_repair_job(task_id: str, user_id: int, note_ids: list[int]) -> None:
+    """后台执行图链修复，按篇更新进度，避免同步长请求触发网关 5xx。"""
+    from backend.app.core.database import SessionLocal
+
+    db = SessionLocal()
+    total = len(note_ids)
+    repaired_notes = 0
+    updated = 0
+    failed: list[int] = []
+    _update_repair_job(
+        task_id,
+        status="running",
+        total=total,
+        processed=0,
+        notes=0,
+        updated=0,
+        failed_notes=[],
+        remaining=total,
+    )
+    try:
+        for index, note_id in enumerate(note_ids):
+            note = db.get(Note, note_id)
+            if note is None or note.user_id != user_id or note.deleted_at is not None:
+                failed.append(note_id)
+                _update_repair_job(
+                    task_id,
+                    processed=index + 1,
+                    remaining=max(0, total - index - 1),
+                    failed_notes=list(failed),
+                )
+                continue
+            siblings = db.scalars(
+                select(NoteAsset)
+                .where(
+                    NoteAsset.note_id == note.id,
+                    NoteAsset.asset_type == "image",
+                    NoteAsset.deleted_at.is_(None),
+                )
+                .order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())
+            ).all()
+            try:
+                recovered, ok = _repair_note_assets(db, note, siblings)
+            except Exception as exc:
+                db.rollback()
+                logger.warning(f"repair note {note_id} failed: {exc}")
+                recovered, ok = 0, False
+            if ok:
+                repaired_notes += 1
+                updated += recovered
+            else:
+                failed.append(note_id)
+            _update_repair_job(
+                task_id,
+                processed=index + 1,
+                notes=repaired_notes,
+                updated=updated,
+                failed_notes=list(failed),
+                remaining=max(0, total - index - 1),
+                progress=int(((index + 1) / total) * 100) if total else 100,
+            )
+        payload = {
+            "status": "done",
+            "task_id": task_id,
+            "notes": repaired_notes,
+            "updated": updated,
+            "failed_notes": failed,
+            "remaining": max(0, total - repaired_notes),
+            "total": total,
+            "processed": total,
+            "progress": 100,
+        }
+    except Exception as exc:
+        logger.warning(f"repair background failed task={task_id}: {exc}")
+        payload = {
+            "status": "failed",
+            "task_id": task_id,
+            "error": "修复任务失败，请稍后重试",
+            "notes": repaired_notes,
+            "updated": updated,
+            "failed_notes": failed,
+            "remaining": max(0, total - repaired_notes),
+            "total": total,
+            "processed": 0,
+            "progress": 0,
+        }
+    finally:
+        db.close()
+    _update_repair_job(task_id, **payload, finished_at=time.time())
 
 
 def _run_expired_scan_job(task_id: str, user_id: int, limit: int) -> None:
@@ -2852,104 +3031,114 @@ def expired_scan_status(
 
 @router.post("/assets/repair-expired")
 def repair_expired_assets(
+    background_tasks: BackgroundTasks,
     payload: RepairExpiredRequest | None = Body(default=None),
     limit: int = Query(50, ge=1, le=500),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """批量修复过期图链：按笔记重抓详情，按图片顺序回填缺失/失效的 CDN 地址。"""
+    """启动后台修复任务并立即返回 task_id；客户端轮询进度。覆盖小红书失效链与抖音无本地副本图链。"""
+    # 小红书过期签名链 + 抖音/微博等远链无本地副本（客户端缺 Referer 会 403 空白）
     stale = or_(
         NoteAsset.url.like("http://sns-webpic%"),
         NoteAsset.url.like("https://sns-webpic%"),
         NoteAsset.url.like("https://ci.xiaohongshu.com/%"),
+        NoteAsset.url.like("%.douyinpic.com%"),
+        NoteAsset.url.like("%.douyincdn.com%"),
+        NoteAsset.url.like("%.byteimg.com%"),
+        NoteAsset.url.like("%.weibocdn.com%"),
+        NoteAsset.url.like("%.sinaimg.cn%"),
     )
-    requested_ids = []
+    requested_ids: list[int] = []
     if payload is not None:
         requested_ids = [int(item) for item in payload.note_ids][:500]
     if requested_ids:
-        note_ids = db.scalars(
-            select(Note.id)
-            .where(
-                Note.user_id == current_user.id,
-                Note.deleted_at.is_(None),
-                Note.id.in_(requested_ids),
-            )
-            .order_by(Note.id.desc())
-        ).all()
+        note_ids = list(
+            db.scalars(
+                select(Note.id)
+                .where(
+                    Note.user_id == current_user.id,
+                    Note.deleted_at.is_(None),
+                    Note.id.in_(requested_ids),
+                )
+                .order_by(Note.id.desc())
+            ).all()
+        )
     else:
-        note_ids = db.scalars(
-            select(NoteAsset.note_id)
-            .join(Note, Note.id == NoteAsset.note_id)
-            .where(
-                Note.user_id == current_user.id,
-                Note.deleted_at.is_(None),
-                NoteAsset.deleted_at.is_(None),
-                NoteAsset.asset_type == "image",
-                NoteAsset.private_at.is_(None),
-                NoteAsset.cloud_marked_at.is_(None),
-                func.coalesce(NoteAsset.local_path, "") == "",
-                stale,
-            )
-            .distinct()
-            .limit(limit)
-        ).all()
+        note_ids = list(
+            db.scalars(
+                select(NoteAsset.note_id)
+                .join(Note, Note.id == NoteAsset.note_id)
+                .where(
+                    Note.user_id == current_user.id,
+                    Note.deleted_at.is_(None),
+                    NoteAsset.deleted_at.is_(None),
+                    NoteAsset.asset_type == "image",
+                    NoteAsset.private_at.is_(None),
+                    NoteAsset.cloud_marked_at.is_(None),
+                    func.coalesce(NoteAsset.local_path, "") == "",
+                    stale,
+                )
+                .distinct()
+                .limit(limit)
+            ).all()
+        )
     total_notes = len(note_ids)
-    repaired_notes = 0
-    updated = 0
-    failed: list[int] = []
-    for note_id in note_ids:
-        note = db.get(Note, note_id)
-        if note is None:
-            continue
-        siblings = db.scalars(
-            select(NoteAsset)
-            .where(
-                NoteAsset.note_id == note.id,
-                NoteAsset.asset_type == "image",
-                NoteAsset.deleted_at.is_(None),
-            )
-            .order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())
-        ).all()
-        recovered = 0
-        for sibling in siblings:
-            if sibling.cloud_marked_at is not None or sibling.local_path:
-                continue
-            fixed = _recover_xhs_cdn_url(sibling.url or "")
-            if fixed and fixed != sibling.url:
-                sibling.url = fixed
-                recovered += 1
-        if recovered:
-            db.commit()
-            updated += recovered
-            repaired_notes += 1
-            continue
-        fresh_urls, raw_d = _fresh_note_image_urls(db, note)
-        if not fresh_urls:
-            failed.append(note_id)
-            continue
-        note.raw_json = raw_d
-        for index, sibling in enumerate(siblings):
-            if index >= len(fresh_urls):
-                break
-            if sibling.cloud_marked_at is not None or sibling.local_path:
-                continue
-            current_url = sibling.url or ""
-            is_stale = (
-                current_url.startswith("http://sns-webpic")
-                or "xhscdn.com" in current_url
-                or "xiaohongshu.com" in current_url
-            )
-            if is_stale and fresh_urls[index] and fresh_urls[index] != current_url:
-                sibling.url = fresh_urls[index]
-                updated += 1
-        db.commit()
-        repaired_notes += 1
+    task_id = uuid4().hex
+    now = time.time()
+    with _expired_scan_lock:
+        _expired_scan_cleanup_locked(now)
+        _REPAIR_JOBS[task_id] = {
+            "status": "running" if total_notes else "done",
+            "task_id": task_id,
+            "user_id": current_user.id,
+            "started_at": now,
+            "total": total_notes,
+            "processed": 0,
+            "notes": 0,
+            "updated": 0,
+            "failed_notes": [],
+            "remaining": total_notes,
+            "progress": 0 if total_notes else 100,
+            "error": "",
+        }
+    if total_notes:
+        background_tasks.add_task(_run_repair_job, task_id, current_user.id, note_ids)
+    else:
+        _update_repair_job(task_id, finished_at=now, remaining=0, progress=100)
     return {
-        "notes": repaired_notes,
-        "updated": updated,
-        "failed_notes": failed,
-        "remaining": max(0, total_notes - repaired_notes),
+        "status": "running" if total_notes else "done",
+        "task_id": task_id,
+        "total": total_notes,
+        "processed": 0,
+        "notes": 0,
+        "updated": 0,
+        "failed_notes": [],
+        "remaining": total_notes,
+        "progress": 0 if total_notes else 100,
+        "error": "",
     }
+
+
+@router.get("/assets/repair-expired/{task_id}")
+def repair_expired_status(
+    task_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    with _expired_scan_lock:
+        job = _REPAIR_JOBS.get(task_id)
+        if job is None or job.get("user_id") != current_user.id:
+            raise HTTPException(status_code=404, detail="修复任务不存在或已过期")
+        # 卡死兜底：running 超时直接标失败，避免前端永远转圈
+        if job.get("status") == "running":
+            started = float(job.get("started_at") or 0)
+            if time.time() - started > _REPAIR_STUCK_SECONDS:
+                job.update(
+                    status="failed",
+                    error="修复超时，请缩小范围后重试",
+                    finished_at=time.time(),
+                )
+        return dict(job)
 
 
 @router.post("/assets/{asset_id}/refresh-url")

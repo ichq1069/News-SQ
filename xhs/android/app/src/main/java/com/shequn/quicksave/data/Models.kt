@@ -75,6 +75,7 @@ data class QuickSaveResult(
     @SerializedName("note_db_id") val noteDbId: Long? = null,
     val message: String = "",
     @SerializedName("created_at") val createdAt: String = "",
+    val progress: Int = 0,
 )
 
 data class QuickSaveResponse(
@@ -203,11 +204,13 @@ data class CrawlJob(
     @SerializedName("result_status") val resultStatus: String = "",
     @SerializedName("account_nickname") val accountNickname: String = "",
     val items: List<CrawlJobItem>? = null,
+    @SerializedName("progress") val serverProgress: Int? = null,
 ) {
     val processed: Int get() = succeeded + failed + skipped
     val active: Boolean get() = status == "pending" || status == "running"
     val progress: Float
         get() = when {
+            serverProgress != null -> (serverProgress.coerceIn(0, 100) / 100f)
             total <= 0 -> if (active) 0f else 1f
             else -> (processed.toFloat() / total).coerceIn(0f, 1f)
         }
@@ -360,11 +363,20 @@ data class RepairExpiredRequest(
 )
 
 data class RepairExpiredResult(
+    val status: String = "",
+    @SerializedName("task_id") val taskId: String = "",
+    val error: String = "",
+    val total: Int = 0,
+    val processed: Int = 0,
+    val progress: Int = 0,
     val notes: Int = 0,
     val updated: Int = 0,
     @SerializedName("failed_notes") val failedNotes: List<Long> = emptyList(),
     val remaining: Int = 0,
-)
+) {
+    val done: Boolean get() = status == "done" || status == "failed"
+    val running: Boolean get() = status == "running"
+}
 
 data class BatchDeleteAssetsRequest(
     @SerializedName("asset_ids") val assetIds: List<Long>,
