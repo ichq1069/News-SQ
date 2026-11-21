@@ -242,7 +242,6 @@ fun mediaProxyUrl(url: String): String {
     val suffix = platform?.let { "&platform=$it" }.orEmpty()
     return "${ApiHost.baseUrl().trimEnd('/')}/api/media/proxy?url=$encoded$suffix"
 }
-}
 
 private fun stripVolatileParams(url: String): String =
     url.replace(Regex("([?&])(exp|sig|token)=[^&]*"), "").trimEnd('?', '&')
