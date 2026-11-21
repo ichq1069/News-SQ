@@ -207,11 +207,8 @@ class FloatingIconService : Service() {
             runCatching {
                 startActivity(
                     Intent(this, ClipboardReadActivity::class.java).apply {
-                        addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK or
-                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                Intent.FLAG_ACTIVITY_SINGLE_TOP,
-                        )
+                        // 仅 NEW_TASK：CLEAR_TOP 可能搅动当前社交应用的任务栈
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     },
                 )
             }.onFailure {
