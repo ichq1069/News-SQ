@@ -2,6 +2,7 @@ package com.shequn.quicksave.data
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -10,10 +11,12 @@ import com.google.gson.Gson
 import com.shequn.quicksave.BuildConfig
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,12 +39,16 @@ object AppUpdater {
         val downloading: Boolean = false,
         val progress: Float = 0f,
         val versionName: String = "",
+        val versionCode: Int = 0,
         val notes: String = "",
         val url: String = "",
         val ready: File? = null,
         val error: String? = null,
         val toast: String? = null,
     )
+
+    private const val APP_PACKAGE = "com.shequn.quicksave"
+    private const val MIN_APK_BYTES = 1_000_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val gson = Gson()
@@ -82,6 +89,7 @@ object AppUpdater {
                 _state.value = UiState(
                     visible = true,
                     versionName = info.versionName,
+                    versionCode = info.versionCode,
                     notes = info.notes,
                     url = info.url,
                 )
@@ -118,6 +126,11 @@ object AppUpdater {
     fun download(context: Context) {
         val current = _state.value
         if (current.downloading || current.url.isBlank()) return
+        val expectedCode = current.versionCode
+        if (expectedCode <= 0) {
+            _state.value = current.copy(error = "更新信息异常，请重新检查更新")
+            return
+        }
         _state.value = current.copy(downloading = true, progress = 0f, error = null)
         val appContext = context.applicationContext
         scope.launch {
@@ -130,12 +143,13 @@ object AppUpdater {
                 try {
                     val resolved = rewriteHost(current.url, host)
                     downloadTo(resolved, target)
-                    if (target.length() <= 0L) throw IOException("下载文件为空")
+                    validateApk(appContext, target, expectedCode)
                     ApiHost.select(host)
                     _state.value = _state.value.copy(
                         downloading = false,
                         progress = 1f,
                         ready = target,
+                        error = null,
                     )
                     return@launch
                 } catch (error: Throwable) {
@@ -169,10 +183,10 @@ object AppUpdater {
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             val body = response.body ?: throw IOException("响应为空")
             val total = body.contentLength()
+            var read = 0L
             body.byteStream().use { input ->
                 target.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
-                    var read = 0L
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
@@ -186,11 +200,51 @@ object AppUpdater {
                     }
                 }
             }
+            if (total > 0 && read != total) {
+                throw IOException("安装包不完整 ($read/$total)")
+            }
+            if (total <= 0 && read < MIN_APK_BYTES) {
+                throw IOException("安装包过小，疑似下载异常")
+            }
+        }
+    }
+
+    private fun validateApk(context: Context, file: File, expectedCode: Int) {
+        if (!file.exists() || file.length() < MIN_APK_BYTES) {
+            throw IOException("安装包过小或已丢失")
+        }
+        val magic = RandomAccessFile(file, "r").use { r ->
+            val bytes = ByteArray(4)
+            val n = r.read(bytes)
+            if (n < 4) throw IOException("安装包损坏")
+            bytes.copyOf(n)
+        }
+        if (magic.size < 2 || magic[0] != 'P'.code.toByte() || magic[1] != 'K'.code.toByte()) {
+            throw IOException("不是有效的 APK 文件")
+        }
+        val archive = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+            ?: throw IOException("无法解析安装包")
+        if (archive.packageName != APP_PACKAGE) {
+            throw IOException("安装包包名不匹配")
+        }
+        val archiveCode = packageLongCode(archive)
+        if (archiveCode != expectedCode.toLong()) {
+            throw IOException("安装包版本不符 ($archiveCode，期望 $expectedCode)")
+        }
+    }
+
+    private fun packageLongCode(info: android.content.pm.PackageInfo): Long {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
         }
     }
 
     fun install(context: Context) {
         val file = _state.value.ready ?: return
+        val expectedCode = _state.value.versionCode
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !context.packageManager.canRequestPackageInstalls()
         ) {
@@ -206,6 +260,7 @@ object AppUpdater {
             return
         }
         runCatching {
+            validateApk(context, file, expectedCode)
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
@@ -217,10 +272,56 @@ object AppUpdater {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
+            if (expectedCode > 0) {
+                watchInstallResult(context.applicationContext, expectedCode)
+            }
         }.onFailure { error ->
             _state.value = _state.value.copy(
-                toast = "无法启动安装：${error.message ?: "未知错误"}",
+                toast = "无法安装：${error.message ?: "未知错误"}",
+                error = error.message ?: "无法启动安装",
             )
+        }
+    }
+
+    /**
+     * 安装成功后进程会被替换；若数秒后仍是旧 versionCode，视为取消或安装失败。
+     */
+    private fun watchInstallResult(context: Context, expectedCode: Int) {
+        scope.launch {
+            val pm = context.packageManager
+            val before = runCatching {
+                packageLongCode(pm.getPackageInfo(context.packageName, 0))
+            }.getOrNull() ?: return@launch
+            if (before == expectedCode.toLong()) {
+                _state.value = _state.value.copy(
+                    visible = false,
+                    ready = null,
+                    toast = "已是最新版本",
+                )
+                return@launch
+            }
+            // 60 * 500ms = 30s，覆盖用户在系统安装页确认的时间
+            repeat(60) {
+                delay(500)
+                val now = runCatching {
+                    packageLongCode(pm.getPackageInfo(context.packageName, 0))
+                }.getOrNull() ?: return@repeat
+                if (now == expectedCode.toLong()) {
+                    _state.value = _state.value.copy(
+                        visible = false,
+                        ready = null,
+                        error = null,
+                        toast = "更新成功",
+                    )
+                    return@launch
+                }
+            }
+            // 进程仍在且版本未变：安装器被取消或失败（给用户充足时间在系统安装页确认）
+            if (_state.value.ready != null && _state.value.versionCode == expectedCode) {
+                _state.value = _state.value.copy(
+                    error = "安装未完成或未生效。请重新点安装并在系统页确认；若提示失败，请检查存储空间",
+                )
+            }
         }
     }
 
