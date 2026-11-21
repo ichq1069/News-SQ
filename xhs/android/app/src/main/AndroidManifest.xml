@@ -50,12 +50,13 @@
             </intent-filter>
         </activity>
 
-        <!-- Android 10+ 后台读剪贴板受限：浮窗单击经此透明页短暂获焦读取 -->
+        <!-- Android 10+ 后台读剪贴板受限：浮窗单击经此透明页短暂获焦读取。
+             不用 noHistory：会在 moveTaskToBack 时立刻 finish，空任务被拆掉会落回桌面。 -->
         <activity
             android:name=".ClipboardReadActivity"
             android:exported="false"
             android:excludeFromRecents="true"
-            android:noHistory="true"
+            android:launchMode="singleTask"
             android:taskAffinity=""
             android:theme="@style/Theme.QuickSave.Clipboard" />
 
