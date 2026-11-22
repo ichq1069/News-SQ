@@ -2,6 +2,7 @@ package com.shequn.quicksave.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -338,6 +339,7 @@ private fun NextTabBar(
                         .background(
                             if (selected) PrimaryBlue.copy(alpha = 0.12f) else Color.Transparent,
                         )
+                        .clickable { onSelect(tab) }
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp),

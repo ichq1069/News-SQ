@@ -2,6 +2,8 @@ package com.shequn.quicksave.ui.settings
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
@@ -274,7 +276,7 @@ private fun ProfileScreen(
                                 if (uiVersion != UiVersion.CLASSIC) {
                                     container.uiVersionStore.write(UiVersion.CLASSIC)
                                     uiVersion = UiVersion.CLASSIC
-                                    (context as? Activity)?.recreate()
+                                    context.findActivity()?.recreate()
                                 }
                             },
                         )
@@ -287,7 +289,7 @@ private fun ProfileScreen(
                                 if (uiVersion != UiVersion.NEXT) {
                                     container.uiVersionStore.write(UiVersion.NEXT)
                                     uiVersion = UiVersion.NEXT
-                                    (context as? Activity)?.recreate()
+                                    context.findActivity()?.recreate()
                                 }
                             },
                         )
@@ -715,4 +717,13 @@ private fun formatCacheSize(bytes: Long): String = when {
     bytes >= 1024L * 1024L -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
     bytes >= 1024L -> String.format("%.0f KB", bytes / 1024.0)
     else -> "$bytes B"
+}
+
+private fun Context.findActivity(): Activity? {
+    var current: Context = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
 }
