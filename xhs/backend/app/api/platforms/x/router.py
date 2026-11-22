@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -52,17 +52,25 @@ def update_settings(
 @router.post("/preview")
 def preview(
     payload: PreviewRequest,
-    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    result = x_crawl_service.preview_profile(db, current_user, payload.account_id, payload.username)
-    covers = [str(item.get("cover_url") or "") for item in (result.get("items") or [])]
-    if covers:
-        from backend.app.api.notes import warm_thumbs
+    """立即返回 task_id；get_user_posts 过重会触发 CDN 524，须后台执行。"""
+    x_crawl_service.owned_x_account(db, current_user, payload.account_id)
+    from backend.app.platforms.x.adapter import parse_screen_name
 
-        background_tasks.add_task(warm_thumbs, covers, None, "x")
-    return result
+    if not parse_screen_name(payload.username):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请输入 X 用户名或主页链接")
+    task_id = x_crawl_service.start_preview_task(current_user.id, payload.account_id, payload.username)
+    return {"task_id": task_id, "status": "running"}
+
+
+@router.get("/preview/{task_id}")
+def preview_status(
+    task_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    return x_crawl_service.get_preview_task(task_id, current_user.id)
 
 
 @router.post("/crawl")
@@ -71,13 +79,30 @@ def crawl(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    return x_crawl_service.create_job(
-        db,
-        current_user,
-        account_id=payload.account_id,
-        username=payload.username,
-        urls=payload.urls,
-    )
+    if payload.urls:
+        return x_crawl_service.create_job(
+            db,
+            current_user,
+            account_id=payload.account_id,
+            username=payload.username,
+            urls=payload.urls,
+        )
+    # 整号采集：无 urls 时同步 get_user_posts 同样会 524，改为后台解析。
+    x_crawl_service.owned_x_account(db, current_user, payload.account_id)
+    from backend.app.platforms.x.adapter import parse_screen_name
+
+    if not parse_screen_name(payload.username):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请输入 X 用户名或主页链接")
+    task_id = x_crawl_service.start_crawl_resolve_task(current_user.id, payload.account_id, payload.username)
+    return {"task_id": task_id, "status": "running", "mode": "resolve"}
+
+
+@router.get("/crawl/resolve/{task_id}")
+def crawl_resolve_status(
+    task_id: str,
+    current_user: User = Depends(get_current_user),
+):
+    return x_crawl_service.get_crawl_resolve_task(task_id, current_user.id)
 
 
 @router.get("/jobs")

@@ -193,14 +193,36 @@ def _recover_xhs_cdn_url(url: str) -> str:
     return "https://sns-img-qc.xhscdn.com/" + match.group(1)
 
 
+def _local_media_exists(local_path: str) -> bool:
+    if not local_path:
+        return False
+    name = Path(local_path).name
+    if not name or ".." in name:
+        return False
+    return (Path(get_settings().storage_dir) / "media" / name).is_file()
+
+
 def _asset_display_url(asset: NoteAsset) -> str:
-    if asset.local_path:
+    if asset.local_path and _local_media_exists(asset.local_path):
         return sign_media_url(asset.local_path)
     url = _recover_xhs_cdn_url(asset.url or "")
     if asset.asset_type == "image" and url and _is_hotlink_protected(url):
         from backend.app.core.signed_url import sign_remote_image_url
 
         return sign_remote_image_url(url)
+    if asset.asset_type == "image" and url:
+        from urllib.parse import urlparse
+
+        host = (urlparse(url).hostname or "").lower()
+        proxy_platform = ""
+        if any(host == suffix or host.endswith("." + suffix) for suffix in ("twimg.com",)):
+            proxy_platform = "x"
+        elif any(host == suffix or host.endswith("." + suffix) for suffix in ("cdninstagram.com", "fbcdn.net")):
+            proxy_platform = "ins"
+        if proxy_platform:
+            from urllib.parse import quote
+
+            return f"/api/media/proxy?url={quote(url, safe='')}&platform={proxy_platform}"
     return url
 
 

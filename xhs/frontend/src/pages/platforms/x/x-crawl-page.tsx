@@ -41,10 +41,16 @@ const PREVIEW_PAGE_SIZE = 60;
 
 function errText(caught: unknown): string {
   if (axios.isAxiosError(caught)) {
+    if (caught.response?.status === 524) {
+      return "请求超时（源站 524），请稍后重试";
+    }
     const detail = caught.response?.data?.detail;
     if (typeof detail === "string" && detail) {
       return detail;
     }
+  }
+  if (caught instanceof Error && caught.message) {
+    return caught.message;
   }
   return "请求失败，请稍后重试。";
 }

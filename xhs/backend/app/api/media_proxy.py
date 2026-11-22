@@ -138,6 +138,11 @@ def proxy_media(
             allow_redirects=True,
             stream=True,
         ) as resp:
+            if resp.status_code in (404, 410):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="远程图片已失效",
+                )
             if resp.status_code >= 400:
                 raise HTTPException(
                     status_code=status.HTTP_502_BAD_GATEWAY,

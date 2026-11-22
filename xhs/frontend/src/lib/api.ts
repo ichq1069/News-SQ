@@ -1764,12 +1764,37 @@ export async function saveXSettings(proxy: string): Promise<XSetting> {
   return response.data;
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
 export async function previewXProfile(accountId: number, username: string): Promise<XPreviewResult> {
-  const response = await http.post<XPreviewResult>("/platforms/x/preview", {
+  const start = await http.post<{ task_id: string; status: string }>("/platforms/x/preview", {
     account_id: accountId,
     username,
   });
-  return response.data;
+  const taskId = start.data.task_id;
+  for (let attempt = 0; attempt < 90; attempt += 1) {
+    await sleep(2000);
+    const poll = await http.get<{ status: string; result?: XPreviewResult; error?: string }>(
+      `/platforms/x/preview/${taskId}`,
+    );
+    if (poll.data.status === "done") {
+      return (
+        poll.data.result ?? {
+          username: "",
+          user_id: "",
+          total: 0,
+          urls: [],
+          items: [],
+        }
+      );
+    }
+    if (poll.data.status === "failed") {
+      throw new Error(poll.data.error || "预览失败");
+    }
+  }
+  throw new Error("预览超时，请稍后重试");
 }
 
 export async function createXCrawl(payload: {
@@ -1777,8 +1802,28 @@ export async function createXCrawl(payload: {
   username?: string;
   urls?: string[];
 }): Promise<XCrawlJob> {
-  const response = await http.post<XCrawlJob>("/platforms/x/crawl", payload);
-  return response.data;
+  const response = await http.post<XCrawlJob | { task_id: string; status: string; mode?: string }>(
+    "/platforms/x/crawl",
+    payload,
+  );
+  const data = response.data;
+  if (data && typeof data === "object" && "task_id" in data && !("id" in data)) {
+    const taskId = String((data as { task_id: string }).task_id);
+    for (let attempt = 0; attempt < 90; attempt += 1) {
+      await sleep(2000);
+      const poll = await http.get<{ status: string; result?: XCrawlJob; error?: string }>(
+        `/platforms/x/crawl/resolve/${taskId}`,
+      );
+      if (poll.data.status === "done" && poll.data.result) {
+        return poll.data.result;
+      }
+      if (poll.data.status === "failed") {
+        throw new Error(poll.data.error || "创建采集任务失败");
+      }
+    }
+    throw new Error("创建任务超时，请稍后在任务列表查看");
+  }
+  return data as XCrawlJob;
 }
 
 export async function fetchXJobs(page = 1, pageSize = 20): Promise<Paginated<XCrawlJob>> {

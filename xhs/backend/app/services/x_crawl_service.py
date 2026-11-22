@@ -39,6 +39,136 @@ _STATE_LOCK = threading.Lock()
 _RUN_TOKENS: dict[int, str] = {}
 _RUN_PROGRESS: dict[int, float] = {}
 
+# 预览 / 整号解析：CDN 会 524，必须后台执行后由前端轮询。
+_PREVIEW_TASKS: dict[str, dict[str, Any]] = {}
+_RESOLVE_TASKS: dict[str, dict[str, Any]] = {}
+_TASK_LOCK = threading.Lock()
+_TASK_TTL_SECONDS = 3600
+
+
+def _prune_tasks(store: dict[str, dict[str, Any]]) -> None:
+    now = time.time()
+    expired = [key for key, value in store.items() if now - float(value.get("created_at") or 0) > _TASK_TTL_SECONDS]
+    for key in expired:
+        store.pop(key, None)
+
+
+def _task_snapshot(store: dict[str, dict[str, Any]], task_id: str, user_id: int) -> dict[str, Any]:
+    with _TASK_LOCK:
+        task = store.get(task_id)
+        if task is None or int(task.get("user_id") or 0) != user_id:
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="任务不存在或已过期")
+        return {
+            "task_id": task_id,
+            "status": str(task.get("status") or "running"),
+            "result": task.get("result"),
+            "error": str(task.get("error") or ""),
+        }
+
+
+def start_preview_task(current_user_id: int, account_id: int, username: str) -> str:
+    task_id = uuid.uuid4().hex
+    with _TASK_LOCK:
+        _prune_tasks(_PREVIEW_TASKS)
+        _PREVIEW_TASKS[task_id] = {
+            "task_id": task_id,
+            "user_id": current_user_id,
+            "status": "running",
+            "created_at": time.time(),
+            "result": None,
+            "error": "",
+        }
+    threading.Thread(
+        target=_run_preview_task,
+        args=(task_id, current_user_id, account_id, username),
+        name=f"x-preview-{task_id[:8]}",
+        daemon=True,
+    ).start()
+    return task_id
+
+
+def get_preview_task(task_id: str, user_id: int) -> dict[str, Any]:
+    return _task_snapshot(_PREVIEW_TASKS, task_id, user_id)
+
+
+def _run_preview_task(task_id: str, user_id: int, account_id: int, username: str) -> None:
+    db = SessionLocal()
+    try:
+        user = db.get(User, user_id)
+        if user is None:
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="用户不存在")
+        result = preview_profile(db, user, account_id, username)
+        covers = [str(item.get("cover_url") or "") for item in (result.get("items") or [])]
+        if covers:
+            try:
+                from backend.app.api.notes import warm_thumbs
+
+                warm_thumbs(covers, None, "x")
+            except Exception as exc:
+                logger.warning("x preview warm thumbs skipped: %s", exc)
+        with _TASK_LOCK:
+            if task_id in _PREVIEW_TASKS:
+                _PREVIEW_TASKS[task_id].update(status="done", result=result, error="")
+    except HTTPException as exc:
+        with _TASK_LOCK:
+            if task_id in _PREVIEW_TASKS:
+                _PREVIEW_TASKS[task_id].update(status="failed", error=str(exc.detail or exc))
+    except Exception as exc:
+        logger.exception("x preview task %s failed", task_id)
+        with _TASK_LOCK:
+            if task_id in _PREVIEW_TASKS:
+                _PREVIEW_TASKS[task_id].update(status="failed", error=f"获取作品列表失败: {exc}")
+    finally:
+        db.close()
+
+
+def start_crawl_resolve_task(current_user_id: int, account_id: int, username: str) -> str:
+    task_id = uuid.uuid4().hex
+    with _TASK_LOCK:
+        _prune_tasks(_RESOLVE_TASKS)
+        _RESOLVE_TASKS[task_id] = {
+            "task_id": task_id,
+            "user_id": current_user_id,
+            "status": "running",
+            "created_at": time.time(),
+            "result": None,
+            "error": "",
+        }
+    threading.Thread(
+        target=_run_crawl_resolve_task,
+        args=(task_id, current_user_id, account_id, username),
+        name=f"x-resolve-{task_id[:8]}",
+        daemon=True,
+    ).start()
+    return task_id
+
+
+def get_crawl_resolve_task(task_id: str, user_id: int) -> dict[str, Any]:
+    return _task_snapshot(_RESOLVE_TASKS, task_id, user_id)
+
+
+def _run_crawl_resolve_task(task_id: str, user_id: int, account_id: int, username: str) -> None:
+    db = SessionLocal()
+    try:
+        user = db.get(User, user_id)
+        if user is None:
+            raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="用户不存在")
+        job = create_job(db, user, account_id=account_id, username=username, urls=[])
+        with _TASK_LOCK:
+            if task_id in _RESOLVE_TASKS:
+                _RESOLVE_TASKS[task_id].update(status="done", result=job, error="")
+    except HTTPException as exc:
+        with _TASK_LOCK:
+            if task_id in _RESOLVE_TASKS:
+                _RESOLVE_TASKS[task_id].update(status="failed", error=str(exc.detail or exc))
+    except Exception as exc:
+        logger.exception("x crawl resolve task %s failed", task_id)
+        with _TASK_LOCK:
+            if task_id in _RESOLVE_TASKS:
+                _RESOLVE_TASKS[task_id].update(status="failed", error=f"创建采集任务失败: {exc}")
+    finally:
+        db.close()
+
 
 def get_setting(db: Session, create: bool = True) -> Optional[XSetting]:
     row = db.scalars(select(XSetting).order_by(XSetting.id.asc())).first()
