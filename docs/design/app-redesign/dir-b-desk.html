@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>方向 B · 纸面任务台 · 社群速存</title>
+<style>
+  :root {
+    --bg: #F6F5F3;
+    --paper: #FFFFFF;
+    --ink: #1C1C1E;
+    --sub: #5C5C66;
+    --line: #E5E7E8;
+    --blue: #3E679C;
+    --blue-soft: #4D75AA;
+    --mint: #3D9B7E;
+    --amber: #C48A1A;
+    --danger: #C45C5C;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    min-height: 100%;
+    background: #EDECE9;
+    color: var(--ink);
+    font-family: "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  body { padding: 40px 24px 80px; }
+  .board-head {
+    max-width: 1200px; margin: 0 auto 36px;
+    display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; justify-content: space-between;
+  }
+  .board-head h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+  .board-head p { color: var(--sub); font-size: 14px; margin-top: 8px; max-width: 560px; line-height: 1.55; }
+  .tag {
+    display: inline-block; font-size: 12px; letter-spacing: 0.08em;
+    color: var(--blue); border: 1px solid rgba(62,103,156,.35);
+    padding: 6px 12px; border-radius: 999px; margin-bottom: 12px; background: #fff;
+  }
+  .phones {
+    max-width: 1200px; margin: 0 auto;
+    display: flex; flex-wrap: wrap; gap: 36px; justify-content: center; align-items: flex-start;
+  }
+  .phone-col { width: 300px; }
+  .phone-label {
+    font-size: 13px; color: var(--sub); margin-bottom: 10px; letter-spacing: 0.04em;
+  }
+  .phone {
+    width: 300px; height: 640px;
+    background: var(--bg);
+    border: 1px solid #D9D8D4;
+    border-radius: 36px;
+    overflow: hidden;
+    position: relative;
+    box-shadow: 0 30px 80px rgba(0,0,0,.12);
+    display: flex; flex-direction: column;
+  }
+  .status {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 14px 20px 6px; font-size: 12px; color: var(--sub); flex: none;
+  }
+  .screen { flex: 1; overflow: hidden; display: none; flex-direction: column; min-height: 0; }
+  .screen.active { display: flex; }
+  .scroll { flex: 1; overflow: auto; padding: 8px 16px 12px; min-height: 0; }
+  .scroll::-webkit-scrollbar { width: 0; }
+  .tabbar {
+    flex: none; display: grid; grid-template-columns: repeat(4, 1fr);
+    border-top: 1px solid var(--line); background: rgba(255,255,255,.96);
+    padding: 8px 4px 14px;
+  }
+  .tab {
+    background: none; border: 0; color: #9A9AA3; cursor: pointer;
+    font-size: 11px; padding: 6px 0 2px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+    font-family: inherit;
+  }
+  .tab .mark {
+    width: 28px; height: 28px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 12px; font-weight: 600;
+  }
+  .tab.on { color: var(--blue); font-weight: 600; }
+  .tab.on .mark { background: rgba(62,103,156,.14); color: var(--blue); }
+
+  .screen-title {
+    font-size: 26px; font-weight: 700; letter-spacing: -0.03em; padding: 8px 2px 4px;
+  }
+  .screen-sub { color: var(--sub); font-size: 13px; padding: 0 2px 14px; }
+
+  /* Capsule progress — signature */
+  .capsule {
+    background: var(--paper); border: 1px solid var(--line); border-radius: 18px;
+    padding: 14px 14px 12px; margin-bottom: 14px; box-shadow: 0 1px 2px rgba(0,0,0,.03);
+  }
+  .capsule-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+  .capsule-top h3 { font-size: 14px; font-weight: 600; }
+  .capsule-top b { font-size: 22px; font-weight: 700; color: var(--blue); letter-spacing: -0.03em; }
+  .capsule-track {
+    height: 10px; background: #EEF0F3; border-radius: 999px; overflow: hidden;
+    display: flex; gap: 2px; padding: 0;
+  }
+  .capsule-track i {
+    display: block; height: 100%; background: var(--blue); border-radius: 999px;
+  }
+  .capsule-meta {
+    display: flex; justify-content: space-between; margin-top: 8px;
+    font-size: 11px; color: var(--sub);
+  }
+  .capsule.done .capsule-track i { background: var(--mint); }
+  .capsule.done .capsule-top b { color: var(--mint); }
+
+  /* Task list — Things style */
+  .day-label {
+    font-size: 12px; font-weight: 600; letter-spacing: .08em; color: var(--sub);
+    margin: 16px 2px 8px; text-transform: uppercase;
+  }
+  .task {
+    display: flex; gap: 12px; align-items: flex-start;
+    background: var(--paper); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 14px; margin-bottom: 8px;
+    box-shadow: 0 1px 2px rgba(0,0,0,.03);
+  }
+  .check {
+    width: 22px; height: 22px; border-radius: 50%; border: 2px solid #C8CBD1;
+    flex: none; margin-top: 1px; cursor: pointer; display: grid; place-items: center;
+    font-size: 12px; color: #fff; background: #fff;
+  }
+  .task.ok .check { background: var(--mint); border-color: var(--mint); }
+  .task.ok .t-body h4 { color: #9A9AA3; text-decoration: line-through; }
+  .t-body { flex: 1; min-width: 0; }
+  .t-body h4 { font-size: 15px; font-weight: 600; line-height: 1.35; }
+  .t-body p { font-size: 12px; color: var(--sub); margin-top: 4px; line-height: 1.4; }
+  .t-badge {
+    font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 999px; flex: none;
+  }
+  .t-badge.run { background: rgba(62,103,156,.12); color: var(--blue); }
+  .t-badge.ok { background: rgba(61,155,126,.12); color: var(--mint); }
+  .t-badge.wait { background: rgba(196,138,26,.12); color: var(--amber); }
+  .t-badge.fix { background: rgba(196,92,92,.1); color: var(--danger); }
+
+  /* Inbox paste */
+  .inbox-card {
+    background: var(--paper); border: 1px solid var(--line); border-radius: 18px;
+    padding: 16px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.03);
+  }
+  .inbox-card h3 { font-size: 16px; font-weight: 700; }
+  .inbox-card p { font-size: 13px; color: var(--sub); margin-top: 6px; line-height: 1.5; }
+  .clip {
+    margin-top: 12px; background: #F3F4F6; border-radius: 12px; padding: 12px;
+    font-size: 12px; color: var(--sub); line-height: 1.5;
+  }
+  .clip strong { color: var(--ink); display: block; margin-bottom: 4px; font-size: 13px; }
+  .actions { display: flex; gap: 8px; margin-top: 12px; }
+  .btn {
+    border: 0; border-radius: 999px; padding: 12px 16px; font-size: 14px; font-weight: 600;
+    cursor: pointer; font-family: inherit; flex: 1;
+  }
+  .btn-primary { background: var(--blue); color: #fff; }
+  .btn-primary:active { background: var(--blue-soft); }
+  .btn-ghost { background: #fff; color: var(--sub); border: 1px solid var(--line); }
+  .toast {
+    margin-top: 10px; padding: 10px 12px; border-radius: 12px; font-size: 13px;
+    background: rgba(61,155,126,.1); color: var(--mint); display: none; font-weight: 600;
+  }
+  .toast.show { display: block; }
+
+  /* wall grid inside library */
+  .seg {
+    display: flex; background: #ECEDEF; border-radius: 999px; padding: 3px; margin-bottom: 12px;
+  }
+  .seg button {
+    flex: 1; border: 0; background: transparent; border-radius: 999px; padding: 8px;
+    font-size: 13px; color: var(--sub); cursor: pointer; font-family: inherit; font-weight: 600;
+  }
+  .seg button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .g-card {
+    background: var(--paper); border: 1px solid var(--line); border-radius: 12px;
+    overflow: hidden; cursor: pointer;
+  }
+  .g-thumb {
+    height: 96px; display: flex; align-items: flex-end; padding: 8px;
+    font-size: 11px; color: #fff; position: relative;
+  }
+  .g-thumb .n {
+    position: absolute; top: 6px; right: 6px; background: rgba(0,0,0,.35);
+    padding: 2px 6px; border-radius: 999px; font-size: 10px;
+  }
+  .g-meta { padding: 8px 10px 10px; }
+  .g-meta h4 {
+    font-size: 12px; font-weight: 600; line-height: 1.35;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .g-meta p { font-size: 10px; color: var(--sub); margin-top: 4px; }
+
+  /* repair sheet */
+  .repair-overlay {
+    position: absolute; inset: 0; background: rgba(28,28,30,.35);
+    display: none; align-items: flex-end; z-index: 5;
+  }
+  .repair-overlay.show { display: flex; }
+  .sheet {
+    width: 100%; background: var(--paper); border-radius: 24px 24px 0 0;
+    padding: 20px 18px 28px; border-top: 1px solid var(--line);
+  }
+  .sheet h3 { font-size: 16px; margin-bottom: 6px; }
+  .sheet > p { font-size: 13px; color: var(--sub); line-height: 1.5; }
+  .bar {
+    height: 10px; background: #EEF0F3; border-radius: 999px; overflow: hidden; margin: 14px 0 8px;
+  }
+  .bar > i { display: block; height: 100%; background: var(--blue); width: 0%; border-radius: 999px; transition: width .15s; }
+  .bar.done > i { background: var(--mint); }
+  .bar-label { display: flex; justify-content: space-between; font-size: 12px; color: var(--sub); margin-bottom: 14px; }
+  .bar-label b { color: var(--blue); }
+  .bar.done + .bar-label b, .bar-label b.done { color: var(--mint); }
+
+  .profile-head {
+    background: var(--paper); border: 1px solid var(--line); border-radius: 18px;
+    padding: 18px; margin-bottom: 14px;
+  }
+  .profile-head h2 { font-size: 20px; font-weight: 700; }
+  .profile-head p { color: var(--sub); font-size: 12px; margin-top: 4px; }
+  .stat-row { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; margin-top: 14px; }
+  .stat { background: #F3F4F6; border-radius: 12px; padding: 10px; text-align: center; }
+  .stat b { display: block; font-size: 18px; color: var(--blue); }
+  .stat span { font-size: 11px; color: var(--sub); }
+  .list-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 14px 4px; border-bottom: 1px solid var(--line); font-size: 14px; background: transparent;
+  }
+  .list-item span { color: var(--sub); font-size: 12px; }
+</style>
+</head>
+<body>
+  <div class="board-head">
+    <div>
+      <div class="tag">方向 B · 纸面任务台</div>
+      <h1>像 Things 一样管速存任务</h1>
+      <p>借 Things 3「列表即主界面 + 清爽留白」机制：任务、修复、待入库都是一行行可勾选的纸面条目。签名视觉是胶囊刻度进度条——百分比用蓝色填充到顶变薄荷，到顶即完成态。</p>
+    </div>
+    <div style="color:var(--sub);font-size:12px;line-height:1.6;max-width:320px">
+      参照：Things 3 904280696 · GO Club 胶囊刻度<br />
+      交互：点底部 Tab 切换 · 勾选任务 · 演示修复到 100% 自动完成<br />
+      色板：Things 蓝 #3E679C / 白底
+    </div>
+  </div>
+
+  <div class="phones">
+    <!-- Tasks / Today -->
+    <div class="phone-col">
+      <div class="phone-label">01 · 任务 · 今日</div>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>任务</span></div>
+        <div class="screen active" data-screen="queue">
+          <div class="scroll">
+            <div class="screen-title">今日</div>
+            <div class="screen-sub">采集、入库、修复都排在这里</div>
+
+            <div class="capsule" id="repairCapsule">
+              <div class="capsule-top">
+                <h3>图片失效修复</h3>
+                <b id="capPct">64%</b>
+              </div>
+              <div class="capsule-track"><i id="capFill" style="width:64%"></i></div>
+              <div class="capsule-meta">
+                <span id="capLeft">15 / 24 篇完成</span>
+                <span id="capState">修复中</span>
+              </div>
+            </div>
+
+            <div class="day-label">进行中</div>
+            <div class="task">
+              <div class="check"></div>
+              <div class="t-body">
+                <h4>X · @creator 24 条推文图</h4>
+                <p>采集进度 68% · 约剩 1 分钟</p>
+              </div>
+              <span class="t-badge run">68%</span>
+            </div>
+            <div class="task">
+              <div class="check"></div>
+              <div class="t-body">
+                <h4>抖音合集 · 烘焙日常</h4>
+                <p>8 集 · 已采 3 集</p>
+              </div>
+              <span class="t-badge run">进行中</span>
+            </div>
+
+            <div class="day-label">已完成</div>
+            <div class="task ok">
+              <div class="check">✓</div>
+              <div class="t-body">
+                <h4>收藏夹「家居」批量入库</h4>
+                <p>12 篇 · 48 张图</p>
+              </div>
+              <span class="t-badge ok">完成</span>
+            </div>
+            <div class="task ok">
+              <div class="check">✓</div>
+              <div class="t-body">
+                <h4>微信群「今日草稿」</h4>
+                <p>仅入草稿箱，未自动发布</p>
+              </div>
+              <span class="t-badge ok">草稿</span>
+            </div>
+
+            <button class="btn btn-primary" style="width:100%;margin-top:12px" id="openRepair">演示：修复到 100%</button>
+          </div>
+          <nav class="tabbar" data-nav>
+            <button class="tab" data-go="quick"><span class="mark">存</span>速存</button>
+            <button class="tab on" data-go="queue"><span class="mark">任</span>任务</button>
+            <button class="tab" data-go="wall"><span class="mark">库</span>内容库</button>
+            <button class="tab" data-go="me"><span class="mark">我</span>我的</button>
+          </nav>
+          <div class="repair-overlay" id="repairOverlay">
+            <div class="sheet">
+              <h3>图片失效修复</h3>
+              <p>进度到顶会直接写入完成态，不会卡在 100%。</p>
+              <div class="bar" id="repairBarWrap"><i id="repairBar"></i></div>
+              <div class="bar-label"><span id="repairStatus">准备中…</span><b id="repairPct">0%</b></div>
+              <button class="btn btn-ghost" style="width:100%" id="closeRepair">关闭</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Inbox / Quick save -->
+    <div class="phone-col">
+      <div class="phone-label">02 · 速存 · 收件箱</div>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>剪贴板</span></div>
+        <div class="screen active" data-screen="quick">
+          <div class="scroll">
+            <div class="screen-title">收件箱</div>
+            <div class="screen-sub">复制进来的链接在这里落地</div>
+            <div class="inbox-card">
+              <h3>检测到剪贴板</h3>
+              <p>识别为小红书图文，可直接入库。</p>
+              <div class="clip">
+                <strong>小红书 · 图文笔记</strong>
+                https://www.xiaohongshu.com/explore/66f2…<br />
+                预计 6 张图 · 约 2.4 MB
+              </div>
+              <div class="actions">
+                <button class="btn btn-primary" id="saveBtn">存入内容库</button>
+                <button class="btn btn-ghost" id="clearBtn">忽略</button>
+              </div>
+              <div class="toast" id="saveToast">已加入任务列表 · 内容库 +6</div>
+            </div>
+
+            <div class="day-label">最近</div>
+            <div class="task ok">
+              <div class="check">✓</div>
+              <div class="t-body">
+                <h4>菜市场咖啡探店</h4>
+                <p>小红书 · 6 图已入库</p>
+              </div>
+              <span class="t-badge ok">完成</span>
+            </div>
+            <div class="task">
+              <div class="check"></div>
+              <div class="t-body">
+                <h4>骑行 40 公里记录</h4>
+                <p>等待你确认标签</p>
+              </div>
+              <span class="t-badge wait">待确认</span>
+            </div>
+            <div class="task">
+              <div class="check"></div>
+              <div class="t-body">
+                <h4>城市漫步路线图</h4>
+                <p>图链已刷新 · 可选入私密库</p>
+              </div>
+              <span class="t-badge fix">已修复</span>
+            </div>
+          </div>
+          <nav class="tabbar" data-nav>
+            <button class="tab on" data-go="quick"><span class="mark">存</span>速存</button>
+            <button class="tab" data-go="queue"><span class="mark">任</span>任务</button>
+            <button class="tab" data-go="wall"><span class="mark">库</span>内容库</button>
+            <button class="tab" data-go="me"><span class="mark">我</span>我的</button>
+          </nav>
+        </div>
+      </div>
+    </div>
+
+    <!-- Library -->
+    <div class="phone-col">
+      <div class="phone-label">03 · 内容库</div>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>内容库</span></div>
+        <div class="screen active" data-screen="wall">
+          <div class="scroll">
+            <div class="screen-title">内容库</div>
+            <div class="screen-sub">1,284 篇 · 9,602 张图</div>
+            <div class="seg">
+              <button class="on">全部</button>
+              <button>小红书</button>
+              <button>抖音</button>
+              <button>X</button>
+            </div>
+            <div class="grid2">
+              <div class="g-card">
+                <div class="g-thumb" style="background:linear-gradient(160deg,#3D5A80,#89C2D9)">
+                  <span class="n">6 图</span>照片位
+                </div>
+                <div class="g-meta"><h4>周末去了改造后的菜市场</h4><p>阿柚 · 2 分钟前</p></div>
+              </div>
+              <div class="g-card">
+                <div class="g-thumb" style="background:linear-gradient(145deg,#6B705C,#A5A58D)">照片位</div>
+                <div class="g-meta"><h4>骑行 40 公里记录</h4><p>川子 · 今天</p></div>
+              </div>
+              <div class="g-card">
+                <div class="g-thumb" style="background:linear-gradient(160deg,#7C3AED,#C4B5FD)">
+                  <span class="n">8 图</span>抖音
+                </div>
+                <div class="g-meta"><h4>独立烘焙店的一天</h4><p>豆豆 · 昨天</p></div>
+              </div>
+              <div class="g-card">
+                <div class="g-thumb" style="background:linear-gradient(165deg,#0F4C5C,#5C9EAD)">天文台</div>
+                <div class="g-meta"><h4>天文台开放夜实录</h4><p>星野 · 本周</p></div>
+              </div>
+              <div class="g-card">
+                <div class="g-thumb" style="background:linear-gradient(135deg,#9B2226,#AE2012)">色卡</div>
+                <div class="g-meta"><h4>秋冬穿搭色卡 12 组</h4><p>Momo · 收藏</p></div>
+              </div>
+              <div class="g-card">
+                <div class="g-thumb" style="background:linear-gradient(150deg,#22223B,#4A4E69)">已修复</div>
+                <div class="g-meta"><h4>城市漫步路线图</h4><p>图链已刷新</p></div>
+              </div>
+            </div>
+          </div>
+          <nav class="tabbar" data-nav>
+            <button class="tab" data-go="quick"><span class="mark">存</span>速存</button>
+            <button class="tab" data-go="queue"><span class="mark">任</span>任务</button>
+            <button class="tab on" data-go="wall"><span class="mark">库</span>内容库</button>
+            <button class="tab" data-go="me"><span class="mark">我</span>我的</button>
+          </nav>
+        </div>
+      </div>
+    </div>
+
+    <!-- Me -->
+    <div class="phone-col">
+      <div class="phone-label">04 · 我的</div>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>我的</span></div>
+        <div class="screen active" data-screen="me">
+          <div class="scroll">
+            <div class="screen-title">我的</div>
+            <div class="profile-head" style="margin-top:8px">
+              <h2>运营小号</h2>
+              <p>内容资产库 · 本机 + 云端同步</p>
+              <div class="stat-row">
+                <div class="stat"><b>1,284</b><span>笔记</span></div>
+                <div class="stat"><b>9,602</b><span>图片</span></div>
+                <div class="stat"><b>12</b><span>待修</span></div>
+              </div>
+            </div>
+            <div class="list-item">链接速存 <span>剪贴板自动识别 · 开</span></div>
+            <div class="list-item">浮窗权限 <span>已开启</span></div>
+            <div class="list-item">失效自动检测 <span>每日 1 次</span></div>
+            <div class="list-item">私密库 <span>面容 / 指纹</span></div>
+            <div class="list-item">关于社群速存 <span>2.0.77</span></div>
+          </div>
+          <nav class="tabbar" data-nav>
+            <button class="tab" data-go="quick"><span class="mark">存</span>速存</button>
+            <button class="tab" data-go="queue"><span class="mark">任</span>任务</button>
+            <button class="tab" data-go="wall"><span class="mark">库</span>内容库</button>
+            <button class="tab on" data-go="me"><span class="mark">我</span>我的</button>
+          </nav>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  document.querySelectorAll('.phone').forEach(function (phone) {
+    var screens = {};
+    phone.querySelectorAll('.screen').forEach(function (s) {
+      screens[s.getAttribute('data-screen')] = s;
+    });
+    phone.querySelectorAll('[data-nav] .tab').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        var go = tab.getAttribute('data-go');
+        if (!screens[go]) return;
+        phone.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('active'); });
+        screens[go].classList.add('active');
+        phone.querySelectorAll('[data-nav] .tab').forEach(function (t) {
+          t.classList.toggle('on', t.getAttribute('data-go') === go);
+        });
+      });
+    });
+  });
+
+  // Toggle task checks
+  document.querySelectorAll('.task .check').forEach(function (ck) {
+    ck.addEventListener('click', function () {
+      var task = ck.closest('.task');
+      if (!task) return;
+      task.classList.toggle('ok');
+      ck.textContent = task.classList.contains('ok') ? '✓' : '';
+    });
+  });
+
+  // Segmented control
+  document.querySelectorAll('.seg').forEach(function (seg) {
+    seg.querySelectorAll('button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        seg.querySelectorAll('button').forEach(function (x) { x.classList.remove('on'); });
+        b.classList.add('on');
+      });
+    });
+  });
+
+  var saveBtn = document.getElementById('saveBtn');
+  if (saveBtn) {
+    saveBtn.addEventListener('click', function () {
+      document.getElementById('saveToast').classList.add('show');
+      saveBtn.textContent = '已存入 ✓';
+      setTimeout(function () {
+        document.getElementById('saveToast').classList.remove('show');
+        saveBtn.textContent = '存入内容库';
+      }, 2200);
+    });
+  }
+  var clearBtn = document.getElementById('clearBtn');
+  if (clearBtn) {
+    clearBtn.addEventListener('click', function () {
+      document.querySelector('.inbox-card p').textContent = '剪贴板已忽略。去任意 App 复制分享链接，再回来。';
+      document.querySelector('.clip').innerHTML = '<strong>剪贴板为空</strong>—';
+    });
+  }
+
+  // Repair demo: capsule + sheet, terminal done at 100%
+  var overlay = document.getElementById('repairOverlay');
+  var openBtn = document.getElementById('openRepair');
+  var bar = document.getElementById('repairBar');
+  var barWrap = document.getElementById('repairBarWrap');
+  var pctEl = document.getElementById('repairPct');
+  var stEl = document.getElementById('repairStatus');
+  var closeR = document.getElementById('closeRepair');
+  var capPct = document.getElementById('capPct');
+  var capFill = document.getElementById('capFill');
+  var capLeft = document.getElementById('capLeft');
+  var capState = document.getElementById('capState');
+  var capsule = document.getElementById('repairCapsule');
+  var timer = null;
+
+  function applyDone() {
+    if (timer) { clearInterval(timer); timer = null; }
+    bar.style.width = '100%';
+    barWrap.classList.add('done');
+    pctEl.textContent = '100%';
+    pctEl.classList.add('done');
+    stEl.textContent = '已完成 · 修复 24 篇，更新 57 张';
+    capPct.textContent = '100%';
+    capFill.style.width = '100%';
+    capLeft.textContent = '24 / 24 篇完成 · 57 张已刷新';
+    capState.textContent = '已完成';
+    capsule.classList.add('done');
+    closeR.textContent = '关闭';
+  }
+
+  if (openBtn) {
+    openBtn.addEventListener('click', function () {
+      overlay.classList.add('show');
+      capsule.classList.remove('done');
+      barWrap.classList.remove('done');
+      pctEl.classList.remove('done');
+      closeR.textContent = '关闭';
+      var p = 0;
+      bar.style.width = '0%';
+      pctEl.textContent = '0%';
+      stEl.textContent = '修复中…';
+      capPct.textContent = '0%';
+      capFill.style.width = '0%';
+      capLeft.textContent = '0 / 24 篇完成';
+      capState.textContent = '修复中';
+      if (timer) clearInterval(timer);
+      timer = setInterval(function () {
+        p += 8;
+        if (p >= 100) { applyDone(); return; }
+        bar.style.width = p + '%';
+        pctEl.textContent = p + '%';
+        stEl.textContent = '修复中… ' + Math.floor(p * 24 / 100) + '/24 篇';
+        capPct.textContent = p + '%';
+        capFill.style.width = p + '%';
+        capLeft.textContent = Math.floor(p * 24 / 100) + ' / 24 篇完成';
+      }, 160);
+    });
+  }
+  if (closeR) {
+    closeR.addEventListener('click', function () {
+      if (timer) { clearInterval(timer); timer = null; }
+      overlay.classList.remove('show');
+    });
+  }
+})();
+</script>
+</body>
+</html>

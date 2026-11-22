@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>方向 A · 墙即世界 · 社群速存</title>
+<style>
+  :root {
+    --ink: #0A101C;
+    --panel: #141F31;
+    --line: #26344C;
+    --text: #EDF3FC;
+    --muted: #9DAEC7;
+    --dim: #6E809A;
+    --mint: #5FE3C0;
+    --blue: #72B6FF;
+    --danger: #FF7A8B;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    min-height: 100%;
+    background: #060A12;
+    color: var(--text);
+    font-family: "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  body { padding: 40px 24px 80px; }
+  .board-head {
+    max-width: 1200px; margin: 0 auto 36px;
+    display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; justify-content: space-between;
+  }
+  .board-head h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+  .board-head p { color: var(--muted); font-size: 14px; margin-top: 8px; max-width: 560px; line-height: 1.55; }
+  .tag {
+    display: inline-block; font-size: 12px; letter-spacing: 0.08em;
+    color: var(--mint); border: 1px solid rgba(95,227,192,.35);
+    padding: 6px 12px; border-radius: 999px; margin-bottom: 12px;
+  }
+  .phones {
+    max-width: 1200px; margin: 0 auto;
+    display: flex; flex-wrap: wrap; gap: 36px; justify-content: center; align-items: flex-start;
+  }
+  .phone-col { width: 300px; }
+  .phone-label {
+    font-size: 13px; color: var(--dim); margin-bottom: 10px; letter-spacing: 0.04em;
+  }
+  .phone {
+    width: 300px; height: 640px;
+    background: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 36px;
+    overflow: hidden;
+    position: relative;
+    box-shadow: 0 30px 80px rgba(0,0,0,.45);
+    display: flex; flex-direction: column;
+  }
+  .status {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 14px 20px 6px; font-size: 12px; color: var(--muted); flex: none;
+  }
+  .screen { flex: 1; overflow: hidden; display: none; flex-direction: column; min-height: 0; }
+  .screen.active { display: flex; }
+  .scroll { flex: 1; overflow: auto; padding: 8px 14px 12px; min-height: 0; }
+  .scroll::-webkit-scrollbar { width: 0; }
+  .tabbar {
+    flex: none; display: grid; grid-template-columns: repeat(4, 1fr);
+    border-top: 1px solid var(--line); background: rgba(10,16,28,.96);
+    padding: 8px 4px 14px;
+  }
+  .tab {
+    background: none; border: 0; color: var(--dim); cursor: pointer;
+    font-size: 11px; padding: 6px 0 2px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+    font-family: inherit;
+  }
+  .tab .mark {
+    width: 28px; height: 28px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 12px; font-weight: 600;
+    color: var(--muted); background: transparent;
+  }
+  .tab.on { color: var(--text); }
+  .tab.on .mark { background: rgba(114,182,255,.18); color: var(--mint); }
+
+  /* A: wall chrome */
+  .filter-row {
+    display: flex; gap: 8px; padding: 4px 2px 12px; overflow: auto;
+  }
+  .chip {
+    flex: none; border: 1px solid var(--line); background: transparent;
+    color: var(--muted); border-radius: 999px; padding: 7px 12px; font-size: 12px;
+    cursor: pointer; font-family: inherit;
+  }
+  .chip.on { color: var(--ink); background: var(--mint); border-color: var(--mint); font-weight: 600; }
+  .hairline-progress {
+    height: 2px; background: var(--line); border-radius: 2px; margin: 0 0 12px; overflow: hidden;
+  }
+  .hairline-progress > i {
+    display: block; height: 100%; width: 100%; background: linear-gradient(90deg, var(--mint), var(--blue));
+  }
+  .wall { columns: 2; column-gap: 8px; }
+  .card {
+    break-inside: avoid; margin-bottom: 8px; border-radius: 12px; overflow: hidden;
+    background: var(--panel); border: 1px solid rgba(38,52,76,.6);
+    cursor: pointer;
+  }
+  .card:active { transform: scale(.985); }
+  .thumb {
+    width: 100%; display: flex; align-items: flex-end; padding: 8px;
+    color: rgba(255,255,255,.85); font-size: 11px; min-height: 110px;
+    position: relative;
+  }
+  .thumb.tall { min-height: 160px; }
+  .thumb.short { min-height: 88px; }
+  .thumb .plat {
+    position: absolute; top: 8px; left: 8px; font-size: 10px; letter-spacing: .06em;
+    background: rgba(0,0,0,.35); padding: 3px 7px; border-radius: 999px;
+  }
+  .thumb .fresh {
+    position: absolute; top: 8px; right: 8px; font-size: 10px; color: var(--ink);
+    background: var(--mint); padding: 3px 7px; border-radius: 999px; font-weight: 700;
+  }
+  .meta { padding: 8px 10px 10px; }
+  .meta h3 {
+    font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--text);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .meta p { margin-top: 6px; font-size: 11px; color: var(--dim); }
+
+  /* Quick save screen */
+  .paste-hero { padding: 18px 4px 8px; }
+  .paste-hero h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+  .paste-hero p { margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .paste-box {
+    margin-top: 16px; background: var(--panel); border: 1px dashed var(--line);
+    border-radius: 16px; padding: 16px; min-height: 120px; color: var(--muted); font-size: 13px;
+    line-height: 1.55;
+  }
+  .paste-box strong { color: var(--text); font-weight: 600; }
+  .btn-row { display: flex; gap: 10px; margin-top: 14px; }
+  .btn {
+    flex: 1; border: 0; border-radius: 999px; padding: 14px; font-size: 15px; font-weight: 700;
+    cursor: pointer; font-family: inherit;
+  }
+  .btn-primary { background: var(--mint); color: var(--ink); box-shadow: 0 6px 0 rgba(0,0,0,.25); }
+  .btn-primary:active { transform: translateY(2px); box-shadow: 0 3px 0 rgba(0,0,0,.25); }
+  .btn-ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  .toast {
+    margin-top: 14px; padding: 12px 14px; border-radius: 12px;
+    background: rgba(95,227,192,.12); border: 1px solid rgba(95,227,192,.35);
+    color: var(--mint); font-size: 13px; display: none;
+  }
+  .toast.show { display: block; }
+
+  /* queue */
+  .section-title {
+    font-size: 12px; letter-spacing: .12em; color: var(--dim); margin: 8px 2px 10px; text-transform: uppercase;
+  }
+  .job {
+    display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 14px;
+    background: var(--panel); border: 1px solid rgba(38,52,76,.7); margin-bottom: 8px;
+  }
+  .job .dot { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-size: 12px; font-weight: 700; flex: none; }
+  .job .body { flex: 1; min-width: 0; }
+  .job .body h4 { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .job .body p { font-size: 11px; color: var(--dim); margin-top: 4px; }
+  .pill {
+    font-size: 11px; padding: 4px 8px; border-radius: 999px; flex: none; font-weight: 600;
+  }
+  .pill.run { background: rgba(114,182,255,.15); color: var(--blue); }
+  .pill.ok { background: rgba(95,227,192,.15); color: var(--mint); }
+  .pill.wait { background: rgba(255,196,107,.12); color: #FFC46B; }
+
+  /* profile */
+  .profile-card {
+    background: linear-gradient(145deg, #1A2740, #141F31);
+    border: 1px solid var(--line); border-radius: 20px; padding: 18px; margin-bottom: 14px;
+  }
+  .profile-card .who { font-size: 18px; font-weight: 700; }
+  .profile-card .sub { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+  .stat {
+    background: rgba(10,16,28,.45); border-radius: 12px; padding: 10px; text-align: center;
+  }
+  .stat b { display: block; font-size: 18px; color: var(--mint); }
+  .stat span { font-size: 11px; color: var(--dim); }
+  .list-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 14px 4px; border-bottom: 1px solid rgba(38,52,76,.55); font-size: 14px;
+  }
+  .list-item span { color: var(--dim); font-size: 12px; }
+
+  .repair-overlay {
+    position: absolute; inset: 0; background: rgba(6,10,18,.72);
+    display: none; align-items: flex-end; z-index: 5; backdrop-filter: blur(4px);
+  }
+  .repair-overlay.show { display: flex; }
+  .sheet {
+    width: 100%; background: var(--panel); border-radius: 24px 24px 0 0;
+    padding: 20px 18px 28px; border-top: 1px solid var(--line);
+  }
+  .sheet h3 { font-size: 16px; margin-bottom: 8px; }
+  .sheet p { font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .bar {
+    height: 8px; background: #0C1421; border-radius: 999px; overflow: hidden; margin: 14px 0 8px;
+  }
+  .bar > i { display: block; height: 100%; background: var(--mint); width: 100%; border-radius: 999px; }
+  .bar-label { display: flex; justify-content: space-between; font-size: 12px; color: var(--dim); margin-bottom: 14px; }
+  .bar-label b { color: var(--mint); }
+</style>
+</head>
+<body>
+  <div class="board-head">
+    <div>
+      <div class="tag">方向 A · 墙即世界</div>
+      <h1>内容墙就是主界面</h1>
+      <p>借 Cosmos「内容当主角」机制：界面退到极轻筛选，图片墙满屏错落。薄荷只回答一件事——刚入库 / 已修复。进度是墙顶一条发丝线，到顶即完成态。</p>
+    </div>
+    <div style="color:var(--dim);font-size:12px;line-height:1.6;max-width:320px">
+      参照：Cosmos 1577975475 · 小红书瀑布流机制<br />
+      交互：点底部 Tab 切换 · 速存可点「存入内容库」<br />
+      修复弹层演示 100% → 完成
+    </div>
+  </div>
+
+  <div class="phones">
+    <!-- Phone 1: Wall -->
+    <div class="phone-col">
+      <div class="phone-label">01 · 内容库 / 图片墙</div>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>社群速存</span></div>
+        <div class="screen active" data-screen="wall">
+          <div class="scroll">
+            <div class="filter-row">
+              <button class="chip on">全部</button>
+              <button class="chip">小红书</button>
+              <button class="chip">抖音</button>
+              <button class="chip">X</button>
+              <button class="chip">失效检测</button>
+            </div>
+            <div class="wall">
+              <div class="card">
+                <div class="thumb tall" style="background:linear-gradient(160deg,#3D5A80,#89C2D9)">
+                  <span class="plat">RED</span><span class="fresh">新</span>照片位 · 1/6
+                </div>
+                <div class="meta"><h3>周末去了改造后的菜市场，三楼居然藏着咖啡</h3><p>阿柚 · 2 分钟前</p></div>
+              </div>
+              <div class="card">
+                <div class="thumb short" style="background:linear-gradient(145deg,#6B705C,#A5A58D)">照片位</div>
+                <div class="meta"><h3>骑行 40 公里记录</h3><p>川子 · 今天</p></div>
+              </div>
+              <div class="card">
+                <div class="thumb" style="background:linear-gradient(160deg,#7C3AED,#C4B5FD)">
+                  <span class="plat">DY</span>照片位 · 抖音合集
+                </div>
+                <div class="meta"><h3>独立烘焙店的一天：从五点开始的香味</h3><p>豆豆 · 昨天</p></div>
+              </div>
+              <div class="card">
+                <div class="thumb tall" style="background:linear-gradient(165deg,#0F4C5C,#5C9EAD)">照片位 · 长图</div>
+                <div class="meta"><h3>天文台开放夜实录</h3><p>星野 · 本周</p></div>
+              </div>
+              <div class="card">
+                <div class="thumb short" style="background:linear-gradient(135deg,#9B2226,#AE2012)">照片位</div>
+                <div class="meta"><h3>秋冬穿搭色卡 12 组</h3><p>Momo · 收藏</p></div>
+              </div>
+              <div class="card">
+                <div class="thumb" style="background:linear-gradient(150deg,#22223B,#4A4E69)">
+                  <span class="fresh">已修复</span>照片位
+                </div>
+                <div class="meta"><h3>城市漫步路线图</h3><p>地图组 · 图链已刷新</p></div>
+              </div>
+            </div>
+          </div>
+          <nav class="tabbar" data-nav>
+            <button class="tab" data-go="quick"><span class="mark">存</span>链接速存</button>
+            <button class="tab" data-go="queue"><span class="mark">任</span>任务</button>
+            <button class="tab on" data-go="wall"><span class="mark">库</span>内容库</button>
+            <button class="tab" data-go="me"><span class="mark">我</span>我的</button>
+          </nav>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phone 2: Quick save -->
+    <div class="phone-col">
+      <div class="phone-label">02 · 链接速存</div>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>剪贴板已就绪</span></div>
+        <div class="screen active" data-screen="quick">
+          <div class="scroll">
+            <div class="paste-hero">
+              <h2>粘贴，就存下</h2>
+              <p>分享文本、链接进来后自动识别。存完直接落进内容库，不打断你。</p>
+              <div class="paste-box" id="pasteBox">
+                <strong>检测到剪贴板</strong><br />
+                https://www.xiaohongshu.com/explore/66f2…<br />
+                <span style="color:var(--dim)">小红书 · 图文笔记 · 6 张图</span>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-primary" id="saveBtn">存入内容库</button>
+                <button class="btn btn-ghost" id="clearBtn">清空</button>
+              </div>
+              <div class="toast" id="saveToast">已入库 · 图片墙亮起 6 张</div>
+            </div>
+            <div class="section-title">最近速存</div>
+            <div class="job">
+              <div class="dot" style="background:rgba(95,227,192,.2);color:var(--mint)">红</div>
+              <div class="body"><h4>菜市场咖啡探店</h4><p>小红书 · 已保存到内容库</p></div>
+              <span class="pill ok">完成</span>
+            </div>
+            <div class="job">
+              <div class="dot" style="background:rgba(114,182,255,.2);color:var(--blue)">音</div>
+              <div class="body"><h4>抖音合集 · 烘焙日常</h4><p>抖音 · 采集中 3/8</p></div>
+              <span class="pill run">进行中</span>
+            </div>
+          </div>
+          <nav class="tabbar" data-nav>
+            <button class="tab on" data-go="quick"><span class="mark">存</span>链接速存</button>
+            <button class="tab" data-go="queue"><span class="mark">任</span>任务</button>
+            <button class="tab" data-go="wall"><span class="mark">库</span>内容库</button>
+            <button class="tab" data-go="me"><span class="mark">我</span>我的</button>
+          </nav>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phone 3: Queue + repair 100% -->
+    <div class="phone-col">
+      <div class="phone-label">03 · 任务 · 修复到顶会结束</div>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>任务中心</span></div>
+        <div class="screen active" data-screen="queue">
+          <div class="scroll">
+            <div class="section-title">采集任务</div>
+            <div class="job">
+              <div class="dot" style="background:rgba(114,182,255,.2);color:var(--blue)">X</div>
+              <div class="body"><h4>@creator · 24 条推文图</h4><p>预计剩余 1 分钟</p></div>
+              <span class="pill run">68%</span>
+            </div>
+            <div class="job">
+              <div class="dot" style="background:rgba(95,227,192,.2);color:var(--mint)">红</div>
+              <div class="body"><h4>收藏夹「家居」批量入库</h4><p>12 篇 · 全部完成</p></div>
+              <span class="pill ok">完成</span>
+            </div>
+            <div class="section-title">失效修复</div>
+            <div class="job" id="repairJob">
+              <div class="dot" style="background:rgba(255,196,107,.2);color:#FFC46B">修</div>
+              <div class="body"><h4>图片墙图链修复</h4><p id="repairSub">抖音 / 微博 · 24 篇</p></div>
+              <span class="pill wait" id="repairPill">修复中</span>
+            </div>
+            <button class="btn btn-primary" style="width:100%;margin-top:8px" id="openRepair">演示：修复进度</button>
+          </div>
+          <nav class="tabbar" data-nav>
+            <button class="tab" data-go="quick"><span class="mark">存</span>链接速存</button>
+            <button class="tab on" data-go="queue"><span class="mark">任</span>任务</button>
+            <button class="tab" data-go="wall"><span class="mark">库</span>内容库</button>
+            <button class="tab" data-go="me"><span class="mark">我</span>我的</button>
+          </nav>
+          <div class="repair-overlay" id="repairOverlay">
+            <div class="sheet">
+              <h3>图片失效修复</h3>
+              <p>正在刷新失效图链。进度到顶会直接进入完成态，不会停在 100%。</p>
+              <div class="bar"><i id="repairBar" style="width:0%"></i></div>
+              <div class="bar-label"><span id="repairStatus">准备中…</span><b id="repairPct">0%</b></div>
+              <button class="btn btn-ghost" style="width:100%" id="closeRepair">完成（自动）</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phone 4: Me -->
+    <div class="phone-col">
+      <div class="phone-label">04 · 我的</div>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span>我的</span></div>
+        <div class="screen active" data-screen="me">
+          <div class="scroll">
+            <div class="profile-card">
+              <div class="who">运营小号</div>
+              <div class="sub">内容资产库 · 本机 + 云端同步</div>
+              <div class="stat-row">
+                <div class="stat"><b>1,284</b><span>笔记</span></div>
+                <div class="stat"><b>9,602</b><span>图片</span></div>
+                <div class="stat"><b>12</b><span>待修</span></div>
+              </div>
+            </div>
+            <div class="list-item">链接速存设置 <span>剪贴板自动识别 · 开</span></div>
+            <div class="list-item">浮窗权限 <span>已开启</span></div>
+            <div class="list-item">失效自动检测 <span>每日 1 次</span></div>
+            <div class="list-item">私密库 <span>面容 / 指纹</span></div>
+            <div class="list-item">关于社群速存 <span>2.0.77</span></div>
+          </div>
+          <nav class="tabbar" data-nav>
+            <button class="tab" data-go="quick"><span class="mark">存</span>链接速存</button>
+            <button class="tab" data-go="queue"><span class="mark">任</span>任务</button>
+            <button class="tab" data-go="wall"><span class="mark">库</span>内容库</button>
+            <button class="tab on" data-go="me"><span class="mark">我</span>我的</button>
+          </nav>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function () {
+  // Each phone is independent: map phone root -> screen set
+  document.querySelectorAll('.phone').forEach(function (phone) {
+    var screens = {};
+    phone.querySelectorAll('.screen').forEach(function (s) {
+      screens[s.getAttribute('data-screen')] = s;
+    });
+    phone.querySelectorAll('[data-nav] .tab').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        var go = tab.getAttribute('data-go');
+        if (!screens[go]) {
+          // screen not on this phone — flash label
+          return;
+        }
+        phone.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('active'); });
+        screens[go].classList.add('active');
+        phone.querySelectorAll('[data-nav] .tab').forEach(function (t) {
+          t.classList.toggle('on', t.getAttribute('data-go') === go);
+        });
+      });
+    });
+  });
+
+  // On wall phone, tabs switch among wall-only; provide multi-screen phone by cloning nav targets
+  // Wire quick save demo on any #saveBtn
+  var saveBtn = document.getElementById('saveBtn');
+  if (saveBtn) {
+    saveBtn.addEventListener('click', function () {
+      var t = document.getElementById('saveToast');
+      t.classList.add('show');
+      saveBtn.textContent = '已存入 ✓';
+      setTimeout(function () {
+        t.classList.remove('show');
+        saveBtn.textContent = '存入内容库';
+      }, 2200);
+    });
+  }
+  var clearBtn = document.getElementById('clearBtn');
+  if (clearBtn) {
+    clearBtn.addEventListener('click', function () {
+      document.getElementById('pasteBox').innerHTML = '<strong>剪贴板为空</strong><br /><span style="color:var(--dim)">去任意 App 复制分享链接，再回来</span>';
+    });
+  }
+
+  // Repair progress demo: 100% must finish
+  var openRepair = document.getElementById('openRepair');
+  var overlay = document.getElementById('repairOverlay');
+  var bar = document.getElementById('repairBar');
+  var pct = document.getElementById('repairPct');
+  var st = document.getElementById('repairStatus');
+  var closeR = document.getElementById('closeRepair');
+  var pill = document.getElementById('repairPill');
+  var sub = document.getElementById('repairSub');
+  var timer = null;
+
+  function finishRepair() {
+    if (timer) { clearInterval(timer); timer = null; }
+    bar.style.width = '100%';
+    pct.textContent = '100%';
+    st.textContent = '已完成 · 修复 24 篇，更新 57 张';
+    pill.textContent = '完成';
+    pill.className = 'pill ok';
+    sub.textContent = '24 篇完成 · 57 张已刷新';
+    closeR.textContent = '关闭';
+  }
+
+  if (openRepair) {
+    openRepair.addEventListener('click', function () {
+      overlay.classList.add('show');
+      pill.textContent = '修复中';
+      pill.className = 'pill wait';
+      sub.textContent = '抖音 / 微博 · 24 篇';
+      var p = 0;
+      bar.style.width = '0%';
+      pct.textContent = '0%';
+      st.textContent = '修复中…';
+      closeR.textContent = '完成（自动）';
+      if (timer) clearInterval(timer);
+      timer = setInterval(function () {
+        p += 7;
+        if (p >= 100) {
+          bar.style.width = '100%';
+          pct.textContent = '100%';
+          // terminal state same beat as progress
+          finishRepair();
+          return;
+        }
+        bar.style.width = p + '%';
+        pct.textContent = p + '%';
+        st.textContent = '修复中… ' + Math.floor(p * 24 / 100) + '/24 篇';
+      }, 180);
+    });
+  }
+  if (closeR) {
+    closeR.addEventListener('click', function () {
+      if (timer) { clearInterval(timer); timer = null; }
+      overlay.classList.remove('show');
+    });
+  }
+})();
+</script>
+</body>
+</html>

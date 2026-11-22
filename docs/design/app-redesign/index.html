@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>社群速存 · 改版三方向</title>
+<style>
+  :root {
+    --bg: #0C0E14;
+    --panel: #141A24;
+    --line: #243044;
+    --text: #EDF3FC;
+    --muted: #9DAEC7;
+    --dim: #6E809A;
+    --mint: #5FE3C0;
+    --blue: #72B6FF;
+    --amber: #F5A623;
+    --red: #E8452C;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { min-height: 100%; background: var(--bg); color: var(--text); font-family: "PingFang SC", "Noto Sans SC", sans-serif; }
+  body { padding: 40px 24px 80px; }
+  .wrap { max-width: 1200px; margin: 0 auto; }
+  h1 { font-size: 32px; font-weight: 800; letter-spacing: -0.03em; }
+  .lead { color: var(--muted); font-size: 15px; margin-top: 12px; max-width: 720px; line-height: 1.6; }
+  .grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 28px; margin-top: 36px;
+  }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 20px;
+    padding: 24px; display: flex; flex-direction: column; gap: 14px;
+    box-shadow: 0 12px 40px rgba(0,0,0,.25);
+  }
+  .card h2 { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+  .card p { color: var(--muted); font-size: 14px; line-height: 1.55; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill {
+    font-size: 11px; letter-spacing: .06em; padding: 5px 10px; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--dim);
+  }
+  .pill.a { color: var(--mint); border-color: rgba(95,227,192,.4); }
+  .pill.b { color: var(--blue); border-color: rgba(114,182,255,.4); }
+  .pill.c { color: var(--red); border-color: rgba(232,69,44,.45); }
+  .open {
+    display: inline-flex; align-items: center; justify-content: center;
+    margin-top: auto; padding: 14px; border-radius: 12px;
+    background: #1A2740; color: var(--text); text-decoration: none;
+    font-weight: 700; font-size: 14px; border: 1px solid var(--line);
+  }
+  .open:hover { border-color: var(--mint); color: var(--mint); }
+  .note {
+    margin-top: 40px; padding: 18px 20px; border-radius: 14px;
+    background: rgba(114,182,255,.08); border: 1px solid rgba(114,182,255,.25);
+    color: var(--muted); font-size: 13px; line-height: 1.6;
+  }
+  .note strong { color: var(--text); }
+  ul { margin: 8px 0 0 18px; color: var(--muted); font-size: 13px; line-height: 1.7; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>社群速存 APP 改版 · 三方向</h1>
+    <p class="lead">
+      每个方向一份可交互手机稿（4 屏，底部 Tab 可点，含 100%→完成 的修复进度演示）。
+      选定后再按 huashu-design 铺满 Android 关键屏。
+    </p>
+
+    <div class="grid">
+      <div class="card">
+        <div class="meta"><span class="pill a">方向 A</span><span class="pill">Cosmos / 瀑布流</span></div>
+        <h2>墙即世界</h2>
+        <p>满屏错落内容墙当主界面，筛选压到极轻。薄荷只标刚入库/已修复；进度是墙顶发丝线，到顶即完成。</p>
+        <ul>
+          <li>签名：错落墙天际线</li>
+          <li>主屏：内容库默认落在墙</li>
+          <li>嗓音：安静资产库</li>
+        </ul>
+        <a class="open" href="./dir-a-wall.html">打开方向 A 真稿 →</a>
+      </div>
+
+      <div class="card">
+        <div class="meta"><span class="pill b">方向 B</span><span class="pill">Things 3 / 胶囊刻度</span></div>
+        <h2>纸面任务台</h2>
+        <p>任务与进度是主角，图片是完成后的结果。签名是胶囊刻度——进度到顶即打勾完成。纸白底，运营工具感。</p>
+        <ul>
+          <li>签名：胶囊+细刻度进度</li>
+          <li>主屏：今日任务列表</li>
+          <li>嗓音：纸面效率</li>
+        </ul>
+        <a class="open" href="./dir-b-desk.html">打开方向 B 真稿 →</a>
+      </div>
+
+      <div class="card">
+        <div class="meta"><span class="pill c">方向 C</span><span class="pill">Not Boring / 实体键</span></div>
+        <h2>一键实体机</h2>
+        <p>巨型下压「存」键 + 分段灯带进度 + LCD 计数。剪贴板有内容键面亮起；灯带全亮即完成，玩具机器触感。</p>
+        <ul>
+          <li>签名：下压存键 + 灯带</li>
+          <li>主屏：速存机面板</li>
+          <li>嗓音：玩味触感</li>
+        </ul>
+        <a class="open" href="./dir-c-machine.html">打开方向 C 真稿 →</a>
+      </div>
+    </div>
+
+    <div class="note">
+      <strong>怎么选：</strong>打开三份真稿各点一遍（尤其「修复 100%」演示）。
+      选定一个方向后，我再写 assumptions + 占位结构，铺满 Android 关键屏，不整仓重写。
+      对照表见 <code>directions.md</code>。
+    </div>
+  </div>
+</body>
+</html>
