@@ -140,6 +140,8 @@ val PLATFORM_LABELS = mapOf(
     "twitter" to "X",
     "instagram" to "Instagram",
     "ins" to "Instagram",
+    "wx" to "公众号",
+    "weixin" to "公众号",
 )
 
 fun platformLabel(platform: String): String =
@@ -159,6 +161,8 @@ private val SUPPORTED_SHARE_HOSTS = listOf(
     "twitter.com",
     "instagram.com",
     "instagr.am",
+    "mp.weixin.qq.com",
+    "weixin.qq.com",
 )
 
 private val SHARE_URL_PATTERN = Regex("""https?://([^/\s?#]+)""", RegexOption.IGNORE_CASE)
@@ -177,6 +181,7 @@ fun sourceUrl(platform: String, noteId: String): String = when (platform.lowerca
     "weibo" -> "https://m.weibo.cn/detail/$noteId"
     "x", "twitter" -> "https://x.com/i/status/$noteId"
     "instagram", "ins" -> "https://www.instagram.com/p/$noteId/"
+    "wx", "weixin" -> "https://mp.weixin.qq.com/s/$noteId"
     else -> ""
 }
 

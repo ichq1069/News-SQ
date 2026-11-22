@@ -15,6 +15,7 @@ import com.shequn.quicksave.data.SessionManager
 import com.shequn.quicksave.data.StbPreferences
 import com.shequn.quicksave.data.TidyPreferences
 import com.shequn.quicksave.data.ThumbSettings
+import com.shequn.quicksave.data.UiVersionStore
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
@@ -31,6 +32,7 @@ class AppContainer(application: Application) {
     val accountPreferences = AccountPreferences(application)
     val stbPreferences = StbPreferences(application)
     val tidyPreferences = TidyPreferences(application)
+    val uiVersionStore = UiVersionStore(application)
 
     init {
         AppLogService.init(application, session)
@@ -81,6 +83,8 @@ class QuickSaveApplication : Application(), ImageLoaderFactory {
                     host.contains("xhscdn") || host.contains("xiaohongshu") -> "https://www.xiaohongshu.com/"
                     host.endsWith("twimg.com") || host == "x.com" -> "https://x.com/"
                     host.contains("cdninstagram") || host.contains("instagram") -> "https://www.instagram.com/"
+                    host.endsWith("qpic.cn") || host.endsWith("wx.qq.com") || host.contains("weixin") ->
+                        "https://mp.weixin.qq.com/"
                     else -> null
                 }
                 val builder = request.newBuilder()

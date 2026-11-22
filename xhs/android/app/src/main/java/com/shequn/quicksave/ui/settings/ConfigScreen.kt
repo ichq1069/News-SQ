@@ -188,7 +188,7 @@ private fun ConfigScreen(
                         }
                         androidx.compose.material3.HorizontalDivider(color = Line.copy(alpha = 0.45f))
                         ConfigInfoRow("内容同步", "与网页工作台共用内容库")
-                        ConfigInfoRow("支持平台", "小红书 / 抖音 / 微博 / X / Instagram", last = true)
+                        ConfigInfoRow("支持平台", "小红书 / 抖音 / 微博 / X / Instagram / 公众号", last = true)
                     }
                 }
 

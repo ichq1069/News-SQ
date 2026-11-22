@@ -1,6 +1,7 @@
 package com.shequn.quicksave.ui.settings
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
@@ -62,6 +63,7 @@ import com.shequn.quicksave.FloatingIconService
 import com.shequn.quicksave.data.AccountPreferences
 import com.shequn.quicksave.data.FeaturePermissionAuditor
 import com.shequn.quicksave.data.QuickAccount
+import com.shequn.quicksave.data.UiVersion
 import com.shequn.quicksave.data.User
 import com.shequn.quicksave.data.platformLabel
 import com.shequn.quicksave.ui.components.AppBackground
@@ -91,6 +93,7 @@ fun ProfileRoute(
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     ProfileScreen(
+        container = container,
         user = user,
         accountState = state,
         onLogout = viewModel::logout,
@@ -106,6 +109,7 @@ fun ProfileRoute(
 
 @Composable
 private fun ProfileScreen(
+    container: AppContainer,
     user: User,
     accountState: ProfileUiState,
     onLogout: () -> Unit,
@@ -125,6 +129,7 @@ private fun ProfileScreen(
     var pendingEnable by remember { mutableStateOf(false) }
     var cacheBytes by remember { mutableStateOf(imageCacheSize(context)) }
     var confirmClearCache by remember { mutableStateOf(false) }
+    var uiVersion by remember { mutableStateOf(container.uiVersionStore.read()) }
 
     val overlayLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -231,6 +236,63 @@ private fun ProfileScreen(
                     onRefresh = onRefreshAccounts,
                     onOpenDialog = onOpenAccountDialog,
                 )
+            }
+
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Panel)
+                        .border(1.dp, Line.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column {
+                        Text(
+                            text = "界面版本",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                        )
+                        Text(
+                            text = "经典为现网旧版；新版为方向 A 墙式布局。切换后立即生效并记住选择。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        UiVersionOption(
+                            title = "经典",
+                            subtitle = "旧版四 Tab",
+                            selected = uiVersion == UiVersion.CLASSIC,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                if (uiVersion != UiVersion.CLASSIC) {
+                                    container.uiVersionStore.write(UiVersion.CLASSIC)
+                                    uiVersion = UiVersion.CLASSIC
+                                    (context as? Activity)?.recreate()
+                                }
+                            },
+                        )
+                        UiVersionOption(
+                            title = "新版",
+                            subtitle = "方向 A · 墙即世界",
+                            selected = uiVersion == UiVersion.NEXT,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                if (uiVersion != UiVersion.NEXT) {
+                                    container.uiVersionStore.write(UiVersion.NEXT)
+                                    uiVersion = UiVersion.NEXT
+                                    (context as? Activity)?.recreate()
+                                }
+                            },
+                        )
+                    }
+                }
             }
 
 
@@ -432,6 +494,44 @@ private fun ProfileScreen(
                     Text("取消", color = TextMuted)
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun UiVersionOption(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) PrimaryBlue.copy(alpha = 0.14f) else Color(0xFF101A2A),
+            )
+            .border(
+                1.dp,
+                if (selected) AccentMint.copy(alpha = 0.55f) else Line,
+                RoundedCornerShape(14.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = if (selected) AccentMint else TextPrimary,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) TextPrimary else TextMuted,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }
 }

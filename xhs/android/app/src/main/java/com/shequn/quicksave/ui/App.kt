@@ -49,6 +49,7 @@ import com.shequn.quicksave.AppContainer
 import com.shequn.quicksave.data.AppUpdater
 import com.shequn.quicksave.data.FeaturePermissionAuditor
 import com.shequn.quicksave.data.SessionState
+import com.shequn.quicksave.data.UiVersion
 import com.shequn.quicksave.data.isSupportedShareLink
 import com.shequn.quicksave.ui.QuickLaunchBus
 import com.shequn.quicksave.ui.components.AppBackground
@@ -98,7 +99,14 @@ fun QuickSaveApp(container: AppContainer) {
     when (val state = sessionState) {
         is SessionState.Restoring -> SplashScreen()
         is SessionState.LoggedOut -> LoginRoute(container)
-        is SessionState.LoggedIn -> MainShell(container, state)
+        is SessionState.LoggedIn -> {
+            val uiVersion = remember(container) { container.uiVersionStore.read() }
+            if (uiVersion == UiVersion.NEXT) {
+                MainShellNext(container, state)
+            } else {
+                MainShell(container, state)
+            }
+        }
     }
 }
 

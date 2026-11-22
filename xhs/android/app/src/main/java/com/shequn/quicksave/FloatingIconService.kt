@@ -448,7 +448,7 @@ class FloatingIconService : Service() {
         private const val BADGE_WARN_FG = "#5A1010"
 
         private val SHARE_LIKE_PATTERN = Regex(
-            """(?i)(?:xhslink\.(?:cn|com)|v\.douyin\.com|t\.cn|t\.co|(?:www\.)?(?:xiaohongshu|douyin|weibo)\.com|(?:www\.)?(?:x|twitter|instagram)\.com)/""",
+            """(?i)(?:xhslink\.(?:cn|com)|v\.douyin\.com|t\.cn|t\.co|(?:www\.)?(?:xiaohongshu|douyin|weibo)\.com|(?:www\.)?(?:x|twitter|instagram)\.com|mp\.weixin\.qq\.com)/""",
         )
 
         /** ClipboardReadActivity 读到剪贴板后回调；服务已销毁则忽略。 */
