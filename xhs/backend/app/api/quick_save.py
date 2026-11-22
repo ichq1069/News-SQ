@@ -17,7 +17,7 @@ from backend.app.core.database import SessionLocal, get_db
 from backend.app.core.deps import get_current_user
 from backend.app.core.security import decrypt_text
 from backend.app.core.time import shanghai_now
-from backend.app.models import AccountCookieVersion, Note, PlatformAccount, Task, User
+from backend.app.models import AccountCookieVersion, Note, NoteAsset, PlatformAccount, Task, User
 from backend.app.services.note_exclusions import clear_note_exclusion
 
 router = APIRouter(prefix="/quick-save", tags=["quick-save"])
@@ -26,7 +26,7 @@ MAX_LINKS = 5
 _URL_STOP = "\\s<>\"'，。；！？、）】》\\u3000-\\u303f\\u4e00-\\u9fff\\uff00-\\uffef"
 URL_RE = re.compile(rf"https?://[^{_URL_STOP}]+", re.IGNORECASE)
 BARE_URL_RE = re.compile(
-    rf"(?<![\w.])((?:xhslink\.(?:cn|com)|v\.douyin\.com|t\.cn|t\.co|(?:www\.)?(?:xiaohongshu|douyin|weibo)\.com|(?:www\.)?(?:x|twitter|instagram)\.com)/[^{_URL_STOP}]+)",
+    rf"(?<![\w.])((?:xhslink\.(?:cn|com)|v\.douyin\.com|t\.cn|t\.co|(?:www\.)?(?:xiaohongshu|douyin|weibo)\.com|(?:www\.)?(?:x|twitter|instagram)\.com|mp\.weixin\.qq\.com)/[^{_URL_STOP}]+)",
     re.IGNORECASE,
 )
 
@@ -36,6 +36,7 @@ PLATFORM_LABELS = {
     "weibo": "微博",
     "x": "X",
     "ins": "Instagram",
+    "wx": "公众号",
 }
 
 PLATFORM_DOMAINS = {
@@ -44,6 +45,7 @@ PLATFORM_DOMAINS = {
     "weibo": ("weibo.com", "weibo.cn", "t.cn"),
     "x": ("x.com", "twitter.com", "t.co"),
     "ins": ("instagram.com", "instagr.am"),
+    "wx": ("mp.weixin.qq.com", "weixin.qq.com"),
 }
 
 MOBILE_UA = (
@@ -620,6 +622,313 @@ def _weibo_save(
     return _result(platform="weibo", original_url=url, resolved_url=url, status="error", error=last_error or "所有微博账号均不可用")
 
 
+def _wx_sn(url: str) -> str:
+    path = urlparse(url).path or ""
+    match = re.search(r"/s/([0-9A-Za-z_-]{6,})", path)
+    if match:
+        return match.group(1)
+    return (url.split("?")[0].rstrip("/").split("/")[-1] or "")[:128]
+
+
+_WX_IMAGE_HOSTS = ("mmbiz.qpic.cn", "mmbiz.qpic.com")
+_WX_HTML_MARKERS = ("环境异常", "完成验证", "请输入验证", "操作频繁")
+_WX_UA = (
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+)
+_WX_REFERER = {"Referer": "https://mp.weixin.qq.com/", "User-Agent": _WX_UA}
+
+
+def _wx_is_content_image(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    if not any(host == h or host.endswith("." + h) for h in _WX_IMAGE_HOSTS):
+        return False
+    path = (urlparse(url).path or "").lower()
+    # 仅收正文图（mmbiz_jpg/sz_mmbiz_* 等），排除头像 mmbiz/ 与默认占位
+    return any(key in path for key in ("mmbiz_jpg", "mmbiz_png", "mmbiz_gif", "mmbiz_webp", "sz_mmbiz_"))
+
+
+def _wx_extract_images(html: str) -> list[str]:
+    urls: list[str] = []
+    seen: set[str] = set()
+
+    def _push(raw: str) -> None:
+        url = (raw or "").strip().replace("\\/", "/")
+        if not url.startswith(("http://", "https://")):
+            if url.startswith("//"):
+                url = "https:" + url
+            else:
+                return
+        if not _wx_is_content_image(url):
+            return
+        # 去掉转义实体残片
+        url = url.split("\\x26")[0].split("&amp;")[0]
+        if url in seen:
+            return
+        seen.add(url)
+        urls.append(url)
+
+    # 图集字段 picture_page_info_list / cdn_url
+    for match in re.finditer(r"cdn_url:\s*'([^']+)'", html):
+        _push(match.group(1))
+    # og / twitter 封面
+    for match in re.finditer(
+        r'property="(?:og|twitter):image"\s+content="([^"]+)"',
+        html,
+        flags=re.IGNORECASE,
+    ):
+        _push(match.group(1))
+    # 正文 img
+    for match in re.finditer(
+        r"<img\b[^>]*?\b(?:data-src|src)=[\"'](https?://[^\"']+)[\"']",
+        html,
+        flags=re.IGNORECASE,
+    ):
+        _push(match.group(1))
+    # 裸 mmbiz 链接（脚本内）
+    for match in re.finditer(r"https?://mmbiz\.qpic\.(?:cn|com)/[^'\"\s<>]+", html):
+        _push(match.group(0))
+    return urls
+
+
+def _wx_extract_text(html: str) -> str:
+    import html as html_lib
+
+    block = ""
+    start = re.search(r"id=[\"']js_content[\"'][^>]*>", html, flags=re.IGNORECASE)
+    if start:
+        rest = html[start.end():]
+        end_pos = len(rest)
+        for pattern in (
+            r'<div class="function_mod_area',
+            r"id=[\"']js_tags[\"']",
+            r"</div>\s*<script",
+            r'<div class="rich_media_tool',
+        ):
+            match = re.search(pattern, rest, flags=re.IGNORECASE)
+            if match and match.start() < end_pos:
+                end_pos = match.start()
+        block = rest[:end_pos]
+    else:
+        match = re.search(
+            r"class=[\"']rich_media_content[^\"']*[\"'][^>]*>([\s\S]*?)</div>",
+            html,
+        )
+        if match:
+            block = match.group(1)
+    text = re.sub(r"<[^>]+>", " ", block or "")
+    text = re.sub(r"\s+", " ", text)
+    text = html_lib.unescape(text).strip()
+    if text:
+        return text
+    # 图集文正文常为空，退回 content_noencode / og:description
+    match = re.search(r"content_noencode:\s*'([^']*)'", html)
+    if match and match.group(1).strip():
+        return html_lib.unescape(match.group(1)).strip()
+    match = re.search(r'property="og:description"\s+content="([^"]*)"', html, flags=re.IGNORECASE)
+    if match and match.group(1).strip():
+        return match.group(1).strip()
+    return ""
+
+
+def _wx_parse_article(html: str, url: str) -> dict[str, Any]:
+    title = ""
+    match = re.search(r'property="og:title"\s+content="([^"]*)"', html, flags=re.IGNORECASE)
+    if match:
+        title = match.group(1).strip()
+    if not title:
+        match = re.search(r"title:\s*'([^']*)'", html)
+        if match:
+            title = match.group(1).strip()
+    if not title:
+        match = re.search(r"window\.msg_title\s*=\s*window\.title\s*=\s*'([^']*)'", html)
+        if match:
+            title = match.group(1).strip()
+
+    author = ""
+    match = re.search(r'property="og:article:author"\s+content="([^"]*)"', html, flags=re.IGNORECASE)
+    if match:
+        author = match.group(1).strip()
+    if not author:
+        match = re.search(r"nick_name:\s*'([^']*)'", html)
+        if match:
+            author = match.group(1).strip()
+
+    create_time = ""
+    match = re.search(r"create_time:\s*'([^']*)'", html)
+    if match:
+        create_time = match.group(1).strip()
+
+    content = _wx_extract_text(html)
+    images = _wx_extract_images(html)
+    note_id = _wx_sn(url)
+    return {
+        "note_id": note_id,
+        "title": title[:512],
+        "content": content,
+        "author_name": author[:128],
+        "image_urls": images,
+        "create_time": create_time,
+        "source_url": url,
+    }
+
+
+def _wx_fetch_article(url: str) -> tuple[Optional[dict[str, Any]], str]:
+    try:
+        response = requests.get(
+            url,
+            headers=_WX_REFERER,
+            timeout=(8, 25),
+            allow_redirects=True,
+        )
+    except Exception as exc:
+        return None, f"公众号文章抓取失败：{exc}"
+    if response.status_code >= 400:
+        return None, f"公众号文章抓取失败：HTTP {response.status_code}"
+    html = response.text or ""
+    if any(marker in html for marker in _WX_HTML_MARKERS) and "og:title" not in html:
+        return None, "公众号访问触发验证，请稍后重试或改用应用内分享"
+    if "js_content" not in html and "picture_page_info_list" not in html and "og:title" not in html:
+        return None, "无法解析公众号文章正文"
+    parsed = _wx_parse_article(html, str(response.url or url))
+    if not parsed.get("note_id"):
+        parsed["note_id"] = _wx_sn(url)
+    if not parsed.get("title") and not parsed.get("image_urls"):
+        return None, "公众号文章缺少标题与图片"
+    return parsed, ""
+
+
+def _wx_system_account(db: Session, user: User) -> PlatformAccount:
+    account = db.scalars(
+        select(PlatformAccount).where(
+            PlatformAccount.user_id == user.id,
+            PlatformAccount.platform == "wx",
+        ).order_by(PlatformAccount.id.asc())
+    ).first()
+    if account is not None:
+        if str(account.status or "") == "expired":
+            account.status = "active"
+            account.status_message = ""
+            db.commit()
+        return account
+    account = PlatformAccount(
+        user_id=user.id,
+        platform="wx",
+        sub_type="system",
+        nickname="公众号速存",
+        status="active",
+        status_message="",
+        profile_json="{}",
+    )
+    db.add(account)
+    db.commit()
+    db.refresh(account)
+    return account
+
+
+def _wx_save(
+    db: Session,
+    user: User,
+    url: str,
+    preferred_id: Optional[int] = None,
+) -> dict[str, Any]:
+    article, error = _wx_fetch_article(url)
+    if article is None:
+        return _result(platform="wx", original_url=url, resolved_url=url, status="error", error=error)
+    note_id = str(article.get("note_id") or _wx_sn(url))
+    if not note_id:
+        return _result(platform="wx", original_url=url, resolved_url=url, status="error", error="无法解析文章 ID")
+
+    account = _wx_system_account(db, user)
+    existing = db.scalars(
+        select(Note).where(
+            Note.user_id == user.id,
+            Note.platform == "wx",
+            Note.note_id == note_id,
+            Note.deleted_at.is_(None),
+        )
+    ).first()
+    cover = str((article.get("image_urls") or [""])[0] or "")
+    if existing is not None:
+        return _result(
+            platform="wx",
+            original_url=url,
+            resolved_url=url,
+            status="exists",
+            note_id=note_id,
+            title=existing.title or str(article.get("title") or ""),
+            author_name=existing.author_name or str(article.get("author_name") or ""),
+            cover_url=_existing_cover(db, existing) or cover,
+            account=account,
+            skipped=1,
+            note_db_id=existing.id,
+            message="内容库已有该公众号文章",
+        )
+
+    clear_note_exclusion(db, user_id=user.id, note_id=note_id, platform="wx")
+    note = Note(
+        user_id=user.id,
+        platform_account_id=account.id,
+        platform="wx",
+        note_id=note_id,
+        title=str(article.get("title") or "")[:512],
+        content=str(article.get("content") or ""),
+        author_name=str(article.get("author_name") or "")[:128],
+        source="quick_save",
+        raw_json={
+            "note_url": url,
+            "create_time": str(article.get("create_time") or ""),
+            "image_urls": article.get("image_urls") or [],
+        },
+    )
+    db.add(note)
+    db.flush()
+
+    from backend.app.services.asset_downloader import download_asset_to_local
+
+    image_urls = list(article.get("image_urls") or [])
+    assets_failed = 0
+    for index, image_url in enumerate(image_urls):
+        local_path = download_asset_to_local(
+            image_url,
+            user.id,
+            "image",
+            extra_headers=_WX_REFERER,
+            platform="wx",
+        ) or ""
+        if not local_path:
+            assets_failed += 1
+        db.add(
+            NoteAsset(
+                note_id=note.id,
+                asset_type="image",
+                url=image_url,
+                local_path=local_path,
+                sort_order=index,
+            )
+        )
+    db.commit()
+
+    return _result(
+        platform="wx",
+        original_url=url,
+        resolved_url=url,
+        status="saved",
+        note_id=note_id,
+        title=note.title,
+        author_name=note.author_name,
+        cover_url=_existing_cover(db, note) or cover,
+        account=account,
+        created=1,
+        note_db_id=note.id,
+        message=(
+            "已保存到内容库"
+            if not assets_failed
+            else f"已保存到内容库，{assets_failed} 张图片下载失败"
+        ),
+    )
+
+
 def _queued_save(
     db: Session,
     user: User,
@@ -665,7 +974,7 @@ def _queued_save(
     return _result(platform=platform, original_url=url, resolved_url=url, status="error", error=last_error or "账号不可用")
 
 
-_QUICK_PLATFORM_ORDER = ("xhs", "douyin", "weibo", "x", "ins")
+_QUICK_PLATFORM_ORDER = ("xhs", "douyin", "weibo", "x", "ins", "wx")
 _QUICK_QUEUE: "queue.Queue[Optional[int]]" = queue.Queue()
 _WORKER_LOCK = threading.Lock()
 _WORKER: Optional[threading.Thread] = None
@@ -970,6 +1279,10 @@ def _process_quick_task(task_id: int) -> None:
             result = _weibo_save(db, user, resolved_url, preferred_id=preferred_id)
             task.progress = 70
             db.commit()
+        elif platform == "wx":
+            result = _wx_save(db, user, resolved_url, preferred_id=preferred_id)
+            task.progress = 70
+            db.commit()
         else:
             result = _queued_save(db, user, platform, resolved_url, preferred_id=preferred_id)
             task.progress = 70
@@ -1051,7 +1364,7 @@ def quick_save(
             "saved": 0,
             "skipped": 0,
             "failed": 0,
-            "message": "没有识别到支持平台的链接。支持小红书、抖音、微博、X、Instagram 的分享文本或短链。",
+            "message": "没有识别到支持平台的链接。支持小红书、抖音、微博、X、Instagram、公众号的分享文本或短链。",
         }
 
     results: list[dict[str, Any]] = []
@@ -1083,7 +1396,27 @@ def quick_save(
             accounts = _account_candidates(
                 db, current_user, platform, sub_type=sub_type, preferred_id=preferred_id
             )
-            if not accounts:
+            if platform == "wx":
+                # 公众号文章无需账号矩阵，走后台任务直存
+                account = _wx_system_account(db, current_user)
+                task = _create_quick_task(
+                    db,
+                    current_user,
+                    platform=platform,
+                    original_url=link,
+                    account=account,
+                )
+                result = _result(
+                    platform=platform,
+                    original_url=link,
+                    resolved_url=link,
+                    status="queued",
+                    account=account,
+                    job_id=task.id,
+                    job_platform="quick",
+                    message="已提交，后台抓取公众号文章并保存到内容库",
+                )
+            elif not accounts:
                 label = PLATFORM_LABELS.get(platform, platform)
                 result = _result(
                     platform=platform,

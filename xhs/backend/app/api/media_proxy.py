@@ -26,6 +26,8 @@ _ALLOWED_SUFFIXES = (
     "tiktokcdn.com",
     "tiktokcdn-us.com",
     "stbfile.wo58.cn",
+    "mmbiz.qpic.cn",
+    "mmbiz.qpic.com",
 )
 _CACHE_TTL_SECONDS = 7 * 24 * 3600
 _MAX_BYTES = 30 * 1024 * 1024
@@ -54,6 +56,8 @@ def _site_referer(host: str) -> str:
         return "https://www.instagram.com/"
     if host.endswith("hdslb.com"):
         return "https://www.bilibili.com/"
+    if host.endswith("mmbiz.qpic.cn") or host.endswith("mmbiz.qpic.com"):
+        return "https://mp.weixin.qq.com/"
     return f"https://{host}/"
 
 

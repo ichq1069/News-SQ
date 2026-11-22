@@ -89,6 +89,13 @@ def _stream_download_once(
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
     }
+    host = (url.split("/")[2] if "//" in url else "").lower()
+    if "mmbiz.qpic." in host:
+        headers["Referer"] = "https://mp.weixin.qq.com/"
+        headers["User-Agent"] = (
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
+            "(KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        )
     if extra_headers:
         headers.update(extra_headers)
     # (connect, read)：连接快速失败；读超时是"两次数据块之间"的间隔，非总时长

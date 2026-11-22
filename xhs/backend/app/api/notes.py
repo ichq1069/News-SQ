@@ -1043,6 +1043,8 @@ _THUMB_HOST_SUFFIXES = (
     "twimg.com",
     "cdninstagram.com",
     "hdslb.com",
+    "mmbiz.qpic.cn",
+    "mmbiz.qpic.com",
 )
 
 
@@ -1073,6 +1075,8 @@ def _thumb_referer(host: str) -> str:
         return "https://www.instagram.com/"
     if host.endswith("hdslb.com"):
         return "https://www.bilibili.com/"
+    if host.endswith("mmbiz.qpic.cn") or host.endswith("mmbiz.qpic.com"):
+        return "https://mp.weixin.qq.com/"
     return ""
 
 
