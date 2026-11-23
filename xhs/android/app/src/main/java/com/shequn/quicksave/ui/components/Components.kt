@@ -110,7 +110,7 @@ fun NetworkImage(
                 .data(it)
                 .memoryCacheKey(cacheKey)
                 .diskCacheKey(cacheKey)
-                .crossfade(160)
+                .crossfade(0)
                 .build()
         }
     }

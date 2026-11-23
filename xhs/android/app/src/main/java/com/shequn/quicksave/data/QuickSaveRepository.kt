@@ -288,6 +288,13 @@ class QuickSaveRepository(
     suspend fun job(platform: String, jobId: Long): CrawlJob =
         if (platform == "quick") api.quickJob(jobId) else api.job(platform, jobId)
 
+    suspend fun retryJob(platform: String, jobId: Long, force: Boolean = false): CrawlJob =
+        if (platform == "quick") {
+            api.retryQuickJob(jobId)
+        } else {
+            api.retryFailedJob(platform, jobId, force)
+        }
+
     suspend fun adminStats(): List<AdminStatItem> = api.adminStats().stats
 
     suspend fun adminUsers(page: Int = 1, keyword: String = ""): AdminUserPage =

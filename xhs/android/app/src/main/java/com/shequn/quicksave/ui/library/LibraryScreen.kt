@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +66,7 @@ import com.shequn.quicksave.ui.components.EmptyState
 import com.shequn.quicksave.ui.components.NetworkImage
 import com.shequn.quicksave.data.ThumbKind
 import com.shequn.quicksave.ui.components.PlatformBadge
+import com.shequn.quicksave.ui.components.preloadThumbnail
 import com.shequn.quicksave.ui.containerFactory
 import com.shequn.quicksave.ui.theme.AccentMint
 import com.shequn.quicksave.ui.theme.Danger
@@ -145,6 +147,16 @@ private fun LibraryScreen(
     }
     LaunchedEffect(shouldLoadMore, state.items.size, wallMode) {
         if (shouldLoadMore && state.items.isNotEmpty()) onLoadMore()
+    }
+
+    val context = LocalContext.current
+    LaunchedEffect(state.items) {
+        state.items.take(16).forEach { note ->
+            val url = note.coverUrl.ifBlank { note.assetUrls?.firstOrNull().orEmpty() }
+            if (url.isNotBlank()) {
+                preloadThumbnail(context, url, ThumbKind.List)
+            }
+        }
     }
 
     AppBackground {

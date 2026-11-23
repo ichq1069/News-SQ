@@ -62,12 +62,13 @@ class QuickSaveApplication : Application(), ImageLoaderFactory {
         val client = OkHttpClient.Builder()
             .connectionPool(ApiFactory.connectionPool)
             .pingInterval(60, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .addInterceptor { chain ->
                 var response = chain.proceed(chain.request())
                 var attempt = 0
-                while (attempt < 2 && (response.code == 429 || response.code >= 500)) {
+                while (attempt < 1 && (response.code == 429 || response.code >= 500)) {
                     response.close()
-                    Thread.sleep(250L * (attempt + 1))
+                    Thread.sleep(120L)
                     attempt += 1
                     response = chain.proceed(chain.request())
                 }
@@ -101,17 +102,17 @@ class QuickSaveApplication : Application(), ImageLoaderFactory {
             .build()
         return ImageLoader.Builder(this)
             .okHttpClient(client)
-            .crossfade(160)
+            .crossfade(0)
             .respectCacheHeaders(false)
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.25)
+                    .maxSizePercent(0.35)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(384L * 1024 * 1024)
+                    .maxSizeBytes(512L * 1024 * 1024)
                     .build()
             }
             .build()

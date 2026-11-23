@@ -251,6 +251,16 @@ interface ApiService {
         @Path("jobId") jobId: Long,
     ): CrawlJob
 
+    @POST("api/platforms/{platform}/jobs/{jobId}/retry-failed")
+    suspend fun retryFailedJob(
+        @Path("platform") platform: String,
+        @Path("jobId") jobId: Long,
+        @Query("force") force: Boolean = false,
+    ): CrawlJob
+
+    @POST("api/quick-save/jobs/{jobId}/retry")
+    suspend fun retryQuickJob(@Path("jobId") jobId: Long): CrawlJob
+
     @POST("api/stb-admin/stats")
     suspend fun adminStats(): AdminStatsResponse
 

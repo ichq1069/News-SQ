@@ -21,6 +21,7 @@ data class QueueUiState(
     val restoringId: Long? = null,
     val purgingId: Long? = null,
     val clearing: Boolean = false,
+    val retryingKey: String? = null,
 )
 
 class QueueViewModel(
@@ -60,6 +61,25 @@ class QueueViewModel(
 
     fun consumeError() {
         _state.value = _state.value.copy(error = null)
+    }
+
+    fun retryJob(entry: PlatformJob) {
+        val key = "${entry.platform}-${entry.job.id}"
+        if (_state.value.retryingKey != null) return
+        _state.value = _state.value.copy(retryingKey = key, error = null)
+        val force = entry.job.status == "pending" || entry.job.status == "running"
+        viewModelScope.launch {
+            try {
+                repository.retryJob(entry.platform, entry.job.id, force = force)
+                _state.value = _state.value.copy(retryingKey = null)
+                refresh(silent = true)
+            } catch (error: Throwable) {
+                _state.value = _state.value.copy(
+                    retryingKey = null,
+                    error = error.userMessage(),
+                )
+            }
+        }
     }
 
     fun selectTab(index: Int) {
@@ -162,6 +182,7 @@ data class JobDetailUiState(
     val job: CrawlJob? = null,
     val loading: Boolean = true,
     val error: String? = null,
+    val retrying: Boolean = false,
 )
 
 class JobDetailViewModel(
@@ -192,6 +213,22 @@ class JobDetailViewModel(
                 _state.value = _state.value.copy(loading = false, error = error.userMessage())
             } finally {
                 inFlight = false
+            }
+        }
+    }
+
+    fun retry() {
+        if (_state.value.retrying || _state.value.loading) return
+        val job = _state.value.job ?: return
+        val force = job.status == "pending" || job.status == "running"
+        _state.value = _state.value.copy(retrying = true, error = null)
+        viewModelScope.launch {
+            try {
+                repository.retryJob(platform, jobId, force = force)
+                _state.value = _state.value.copy(retrying = false)
+                refresh()
+            } catch (error: Throwable) {
+                _state.value = _state.value.copy(retrying = false, error = error.userMessage())
             }
         }
     }

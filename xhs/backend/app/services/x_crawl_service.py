@@ -522,9 +522,13 @@ def retry_failed(
         job = db.get(XCrawlJob, job_id)
         if job is None:
             raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="任务不存在")
+    retry_statuses = ["failed", "pending"]
+    if force or job.status not in ("pending", "running"):
+        # watchdog 标 failed 后，进行中的 item 可能仍停在 running，需一并重置
+        retry_statuses.append("running")
     retryable = db.scalars(
         select(XCrawlItem).where(
-            XCrawlItem.job_id == job.id, XCrawlItem.status.in_(["failed", "pending"])
+            XCrawlItem.job_id == job.id, XCrawlItem.status.in_(retry_statuses)
         )
     ).all()
     if not retryable:

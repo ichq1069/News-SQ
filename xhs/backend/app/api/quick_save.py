@@ -1144,6 +1144,40 @@ def get_quick_job_detail(
     return get_quick_job(db, current_user, job_id)
 
 
+@router.post("/jobs/{job_id}/retry")
+def retry_quick_job(
+    job_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    task = db.get(Task, job_id)
+    if (
+        task is None
+        or task.user_id != current_user.id
+        or task.task_type != "quick_save"
+    ):
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if task.status in ("pending", "running"):
+        return _serialize_quick_job(task, detail=True)
+    if task.status not in ("failed", "exhausted", "cancelled"):
+        raise HTTPException(status_code=400, detail="该任务当前不可重试")
+    task.status = "pending"
+    task.progress = 0
+    task.retry_count = (task.retry_count or 0) + 1
+    task.error_type = None
+    task.started_at = None
+    task.finished_at = None
+    payload = dict(task.payload or {})
+    if isinstance(payload.get("result"), dict):
+        payload["result"] = {}
+    task.payload = payload
+    db.commit()
+    db.refresh(task)
+    _ensure_worker()
+    _QUICK_QUEUE.put(task.id)
+    return _serialize_quick_job(task, detail=True)
+
+
 def _create_quick_task(
     db: Session,
     user: User,

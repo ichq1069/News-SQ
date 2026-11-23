@@ -73,12 +73,25 @@ fun QueueRoute(
         factory = containerFactory<QueueViewModel>(container) { QueueViewModel(it.repository) },
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     LaunchedEffect(Unit) {
         while (true) {
             delay(3000)
             if (state.tab == 0) {
                 viewModel.refresh(silent = true)
+            }
+        }
+    }
+
+    LaunchedEffect(state.items) {
+        state.items.take(12).forEach { entry ->
+            if (entry.job.coverUrl.isNotBlank()) {
+                com.shequn.quicksave.ui.components.preloadThumbnail(
+                    context,
+                    entry.job.coverUrl,
+                    ThumbKind.Small,
+                )
             }
         }
     }
@@ -95,6 +108,7 @@ fun QueueRoute(
         onRestore = viewModel::restore,
         onPurge = viewModel::purge,
         onClearTrash = viewModel::clearTrash,
+        onRetryJob = viewModel::retryJob,
     )
 }
 
@@ -109,6 +123,7 @@ private fun QueueScreen(
     onRestore: (TrashItem) -> Unit,
     onPurge: (TrashItem) -> Unit,
     onClearTrash: () -> Unit,
+    onRetryJob: (PlatformJob) -> Unit,
 ) {
     var purgeTarget by remember { mutableStateOf<TrashItem?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -209,14 +224,19 @@ private fun QueueScreen(
                     }
                 } else {
                     items(state.items, key = { "${it.platform}-${it.job.id}" }) { entry ->
-                        JobCard(entry) {
-                            val noteId = entry.job.noteDbId
-                            if (noteId != null && noteId > 0) {
-                                onOpenNote(noteId)
-                            } else {
-                                onOpenJob(entry.platform, entry.job.id)
-                            }
-                        }
+                        JobCard(
+                            entry = entry,
+                            retrying = state.retryingKey == "${entry.platform}-${entry.job.id}",
+                            onClick = {
+                                val noteId = entry.job.noteDbId
+                                if (noteId != null && noteId > 0) {
+                                    onOpenNote(noteId)
+                                } else {
+                                    onOpenJob(entry.platform, entry.job.id)
+                                }
+                            },
+                            onRetry = { onRetryJob(entry) },
+                        )
                     }
                 }
             } else {
@@ -433,9 +453,15 @@ private fun TrashCard(
 }
 
 @Composable
-private fun JobCard(entry: PlatformJob, onClick: () -> Unit) {
+private fun JobCard(
+    entry: PlatformJob,
+    retrying: Boolean,
+    onClick: () -> Unit,
+    onRetry: () -> Unit,
+) {
     val job = entry.job
     val color = jobStatusColor(job.status)
+    val showRetry = canRetryJob(entry.platform, job, allowForce = false)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -533,6 +559,43 @@ private fun JobCard(entry: PlatformJob, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (showRetry) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(
+                    onClick = onRetry,
+                    enabled = !retrying,
+                    contentPadding = PaddingValues(0.dp),
+                ) {
+                    Text(
+                        text = when {
+                            retrying -> "重试中"
+                            job.status == "pending" || job.status == "running" -> "强制重试"
+                            job.failed > 0 -> "重试失败"
+                            else -> "重试"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = PrimaryBlue,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun canRetryJob(platform: String, job: CrawlJob, allowForce: Boolean = false): Boolean {
+    return when (platform) {
+        "quick" -> job.status == "failed" || job.status == "cancelled" || job.status == "exhausted"
+        else -> when {
+            job.status == "completed" -> false
+            job.status == "pending" || job.status == "running" -> allowForce
+            else -> job.status == "failed" ||
+                job.status == "cancelled" ||
+                job.status == "partial" ||
+                job.failed > 0
+        }
     }
 }
 
@@ -591,6 +654,7 @@ fun JobDetailRoute(
         onBack = onBack,
         onRefresh = { viewModel.refresh() },
         onOpenNote = onOpenNote,
+        onRetry = viewModel::retry,
     )
 }
 
@@ -601,6 +665,7 @@ private fun JobDetailScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onOpenNote: (Long) -> Unit,
+    onRetry: () -> Unit,
 ) {
     val job = state.job
     AppBackground {
@@ -615,6 +680,25 @@ private fun JobDetailScreen(
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (job != null && canRetryJob(platform, job, allowForce = true)) {
+                        TextButton(
+                            onClick = onRetry,
+                            enabled = !state.retrying,
+                            contentPadding = PaddingValues(0.dp),
+                        ) {
+                            Text(
+                                text = when {
+                                    state.retrying -> "重试中"
+                                    job.status == "pending" || job.status == "running" -> "强制重试"
+                                    job.failed > 0 -> "重试失败"
+                                    else -> "重试"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = PrimaryBlue,
+                            )
+                        }
+                        Spacer(modifier = Modifier.size(14.dp))
+                    }
                     TextButton(onClick = onRefresh, contentPadding = PaddingValues(0.dp)) {
                         Text("刷新", style = MaterialTheme.typography.labelLarge, color = PrimaryBlue)
                     }

@@ -73,6 +73,7 @@ import com.shequn.quicksave.ui.components.AppBackground
 import com.shequn.quicksave.ui.components.CenterLoading
 import com.shequn.quicksave.ui.components.EmptyState
 import com.shequn.quicksave.ui.components.NetworkImage
+import com.shequn.quicksave.ui.components.preloadThumbnail
 import com.shequn.quicksave.data.ThumbKind
 import com.shequn.quicksave.ui.containerFactory
 import com.shequn.quicksave.ui.theme.AccentMint
@@ -205,6 +206,13 @@ private fun ImageWallScreen(
     }
     LaunchedEffect(shouldLoadMore, state.items.size) {
         if (shouldLoadMore && state.items.isNotEmpty()) onLoadMore()
+    }
+    LaunchedEffect(state.items.size) {
+        state.items.take(state.items.size.coerceAtMost(20)).forEach { asset ->
+            if (asset.url.isNotBlank()) {
+                preloadThumbnail(context, asset.url, ThumbKind.List)
+            }
+        }
     }
     LaunchedEffect(pushIds) {
         if (pushIds.isNotEmpty()) {
