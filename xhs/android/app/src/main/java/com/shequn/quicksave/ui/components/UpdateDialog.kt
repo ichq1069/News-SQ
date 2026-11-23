@@ -11,11 +11,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shequn.quicksave.BuildConfig
 import com.shequn.quicksave.data.AppUpdater
@@ -36,6 +40,25 @@ fun UpdateDialog() {
             Toast.makeText(context, it, Toast.LENGTH_SHORT).show()
             AppUpdater.consumeToast()
         }
+    }
+
+    // 下载完成：直接拉起系统安装页，无需再点弹窗「安装」
+    LaunchedEffect(state.ready) {
+        if (state.ready != null) {
+            AppUpdater.install(context)
+        }
+    }
+
+    // 从「安装未知应用」设置页授权返回后自动续装
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, state.ready) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && state.ready != null) {
+                AppUpdater.resumePendingInstall(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     if (!state.visible) return
@@ -64,7 +87,13 @@ fun UpdateDialog() {
                         color = TextMuted,
                     )
                 } else if (state.ready != null) {
-                    Text("安装包已下载完成，安装后会自动重启为新版本。")
+                    Text(
+                        text = if (state.error != null) {
+                            "安装包已就绪。"
+                        } else {
+                            "安装包已下载完成，正在打开系统安装页…"
+                        },
+                    )
                 } else {
                     Text(
                         text = if (state.notes.isBlank()) {
@@ -90,7 +119,7 @@ fun UpdateDialog() {
                     Text("下载中", color = TextMuted)
                 }
                 state.ready != null -> TextButton(onClick = { AppUpdater.install(context) }) {
-                    Text("安装", color = PrimaryBlue)
+                    Text("打开安装页", color = PrimaryBlue)
                 }
                 else -> TextButton(onClick = { AppUpdater.download(context) }) {
                     Text("立即更新", color = PrimaryBlue)

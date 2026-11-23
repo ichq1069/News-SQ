@@ -69,6 +69,10 @@ object AppUpdater {
     val state: StateFlow<UiState> = _state.asStateFlow()
     private var autoChecked = false
 
+    /** 下载完成/点安装后待拉起系统安装页；未知来源授权返回后由 UI 续调。 */
+    @Volatile
+    private var pendingInstall = false
+
     fun check(context: Context, manual: Boolean = false) {
         val current = _state.value
         if (current.checking || current.downloading) return
@@ -151,6 +155,7 @@ object AppUpdater {
                         ready = target,
                         error = null,
                     )
+                    pendingInstall = true
                     return@launch
                 } catch (error: Throwable) {
                     lastError = error
@@ -243,6 +248,23 @@ object AppUpdater {
     }
 
     fun install(context: Context) {
+        pendingInstall = true
+        openInstaller(context)
+    }
+
+    /** 从「安装未知应用」设置页返回且已授权时，自动续装。 */
+    fun resumePendingInstall(context: Context) {
+        if (!pendingInstall || _state.value.ready == null) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            // 仍未授权：留在设置引导，避免 ON_RESUME 反复弹设置页
+            return
+        }
+        openInstaller(context)
+    }
+
+    private fun openInstaller(context: Context) {
         val file = _state.value.ready ?: return
         val expectedCode = _state.value.versionCode
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
@@ -256,7 +278,9 @@ object AppUpdater {
                     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
-            _state.value = _state.value.copy(toast = "请允许安装未知来源应用后，再点安装")
+            _state.value = _state.value.copy(
+                toast = "请允许安装未知应用，返回后将自动打开安装页",
+            )
             return
         }
         runCatching {
@@ -272,10 +296,12 @@ object AppUpdater {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
+            pendingInstall = false
             if (expectedCode > 0) {
                 watchInstallResult(context.applicationContext, expectedCode)
             }
         }.onFailure { error ->
+            pendingInstall = false
             _state.value = _state.value.copy(
                 toast = "无法安装：${error.message ?: "未知错误"}",
                 error = error.message ?: "无法启动安装",
@@ -328,6 +354,7 @@ object AppUpdater {
     fun dismiss() {
         val current = _state.value
         if (current.downloading) return
+        pendingInstall = false
         _state.value = current.copy(visible = false, error = null, ready = null)
     }
 
