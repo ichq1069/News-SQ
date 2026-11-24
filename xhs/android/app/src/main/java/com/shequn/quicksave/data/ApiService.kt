@@ -331,6 +331,35 @@ interface ApiService {
         @Body body: Map<String, List<Int>>,
     ): AdminIntermediateRetryResult
 
+    @GET("api/stb-admin/intermediate/plan")
+    suspend fun adminIntermediatePlan(): AdminIntermediatePlan
+
+    @GET("api/stb-admin/intermediate/plan/pool")
+    suspend fun adminIntermediatePlanPool(
+        @Query("page") page: Int = 1,
+        @Query("limit") limit: Int = 20,
+    ): AdminIntermediatePage
+
+    @POST("api/stb-admin/intermediate/plan/auto")
+    suspend fun adminIntermediatePlanAuto(
+        @Body body: Map<String, Int> = emptyMap(),
+    ): AdminIntermediatePlanAutoResult
+
+    @POST("api/stb-admin/intermediate/plan/swap")
+    suspend fun adminIntermediatePlanSwap(
+        @Body body: Map<String, Int>,
+    ): AdminIntermediatePlanOpResult
+
+    @POST("api/stb-admin/intermediate/plan/reschedule")
+    suspend fun adminIntermediatePlanReschedule(
+        @Body body: Map<String, String>,
+    ): AdminIntermediatePlanOpResult
+
+    @POST("api/stb-admin/intermediate/plan/unschedule")
+    suspend fun adminIntermediatePlanUnschedule(
+        @Body body: Map<String, Int>,
+    ): AdminIntermediatePlanOpResult
+
     @GET("api/stb-admin/album-bindings")
     suspend fun albumBindings(@Query("keyword") keyword: String = ""): AlbumBindingList
 

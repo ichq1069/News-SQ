@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.shequn.quicksave.data.AdminDuplicateItem
 import com.shequn.quicksave.data.AdminIntermediateItem
+import com.shequn.quicksave.data.AdminIntermediatePlan
 import com.shequn.quicksave.data.AdminIntermediateSettings
 import com.shequn.quicksave.data.AdminInviteCodeItem
 import com.shequn.quicksave.data.AdminLogItem
@@ -98,6 +99,13 @@ data class AdminUiState(
     val intermediateSettingsSaving: Boolean = false,
     val intermediateSupplementing: Boolean = false,
     val intermediateMessage: String? = null,
+    val intermediatePlan: AdminIntermediatePlan? = null,
+    val intermediatePlanLoading: Boolean = false,
+    val intermediatePlanBusy: Boolean = false,
+    val intermediatePlanDay: String = "",
+    val intermediatePlanPool: List<AdminIntermediateItem> = emptyList(),
+    val intermediatePlanPoolTotal: Int = 0,
+    val intermediatePlanSwapTarget: AdminIntermediateItem? = null,
 )
 
 class AdminViewModel(
@@ -578,32 +586,6 @@ class AdminViewModel(
         }
     }
 
-    fun saveIntermediateSettings(publishHour: Int, publishMinute: Int, batchSize: Int) {
-        if (_state.value.intermediateSettingsSaving) return
-        _state.update {
-            it.copy(intermediateSettingsSaving = true, intermediateError = null, intermediateMessage = null)
-        }
-        viewModelScope.launch {
-            runCatching {
-                repository.saveAdminIntermediateSettings(publishHour, publishMinute, batchSize)
-            }
-                .onSuccess { settings ->
-                    _state.update {
-                        it.copy(
-                            intermediateSettings = settings,
-                            intermediateSettingsSaving = false,
-                            intermediateMessage = "中间库抽取设置已保存",
-                        )
-                    }
-                }
-                .onFailure { error ->
-                    _state.update {
-                        it.copy(intermediateSettingsSaving = false, intermediateError = error.userMessage())
-                    }
-                }
-        }
-    }
-
     fun supplementIntermediate() {
         if (_state.value.intermediateSupplementing) return
         _state.update {
@@ -626,6 +608,178 @@ class AdminViewModel(
                 .onFailure { error ->
                     _state.update {
                         it.copy(intermediateSupplementing = false, intermediateError = error.userMessage())
+                    }
+                }
+        }
+    }
+
+    fun loadIntermediatePlan() {
+        if (_state.value.intermediatePlanLoading) return
+        _state.update { it.copy(intermediatePlanLoading = true, intermediateError = null) }
+        viewModelScope.launch {
+            runCatching { repository.adminIntermediatePlan() }
+                .onSuccess { plan ->
+                    val selectedDay = _state.value.intermediatePlanDay
+                        .takeIf { d -> plan.days.any { it.day == d } }
+                        ?: plan.days.firstOrNull()?.day
+                        ?: ""
+                    _state.update {
+                        it.copy(
+                            intermediatePlan = plan,
+                            intermediatePlanLoading = false,
+                            intermediatePlanDay = selectedDay,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(intermediatePlanLoading = false, intermediateError = error.userMessage())
+                    }
+                }
+        }
+    }
+
+    fun setIntermediatePlanDay(day: String) {
+        _state.update { it.copy(intermediatePlanDay = day) }
+    }
+
+    fun autoPlanIntermediate() {
+        if (_state.value.intermediatePlanBusy) return
+        _state.update {
+            it.copy(intermediatePlanBusy = true, intermediateError = null, intermediateMessage = null)
+        }
+        viewModelScope.launch {
+            runCatching { repository.adminIntermediatePlanAuto() }
+                .onSuccess { result ->
+                    _state.update {
+                        it.copy(
+                            intermediatePlanBusy = false,
+                            intermediateMessage = "已规划 ${result.assigned} 张到未来 7 天",
+                        )
+                    }
+                    loadIntermediatePlan()
+                    loadIntermediate(reset = true)
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(intermediatePlanBusy = false, intermediateError = error.userMessage())
+                    }
+                }
+        }
+    }
+
+    fun openIntermediatePlanSwap(item: AdminIntermediateItem) {
+        _state.update {
+            it.copy(
+                intermediatePlanSwapTarget = item,
+                intermediatePlanPool = emptyList(),
+                intermediatePlanPoolTotal = 0,
+                intermediateError = null,
+            )
+        }
+        viewModelScope.launch {
+            runCatching { repository.adminIntermediatePlanPool(page = 1, limit = 40) }
+                .onSuccess { page ->
+                    _state.update {
+                        it.copy(
+                            intermediatePlanPool = page.items,
+                            intermediatePlanPoolTotal = page.total,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(
+                            intermediatePlanSwapTarget = null,
+                            intermediateError = error.userMessage(),
+                        )
+                    }
+                }
+        }
+    }
+
+    fun closeIntermediatePlanSwap() {
+        _state.update {
+            it.copy(
+                intermediatePlanSwapTarget = null,
+                intermediatePlanPool = emptyList(),
+                intermediatePlanPoolTotal = 0,
+            )
+        }
+    }
+
+    fun swapIntermediatePlanItem(replacementId: Int) {
+        val target = _state.value.intermediatePlanSwapTarget ?: return
+        if (_state.value.intermediatePlanBusy) return
+        _state.update { it.copy(intermediatePlanBusy = true, intermediateError = null, intermediateMessage = null) }
+        viewModelScope.launch {
+            runCatching { repository.adminIntermediatePlanSwap(target.id, replacementId) }
+                .onSuccess { result ->
+                    _state.update {
+                        it.copy(
+                            intermediatePlanBusy = false,
+                            intermediatePlanSwapTarget = null,
+                            intermediatePlanPool = emptyList(),
+                            intermediateMessage = "已更换到 ${result.day}",
+                        )
+                    }
+                    loadIntermediatePlan()
+                    loadIntermediate(reset = true)
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(intermediatePlanBusy = false, intermediateError = error.userMessage())
+                    }
+                }
+        }
+    }
+
+    fun unscheduleIntermediatePlanItem(item: AdminIntermediateItem) {
+        if (_state.value.intermediatePlanBusy) return
+        _state.update { it.copy(intermediatePlanBusy = true, intermediateError = null, intermediateMessage = null) }
+        viewModelScope.launch {
+            runCatching { repository.adminIntermediatePlanUnschedule(item.id) }
+                .onSuccess {
+                    _state.update {
+                        it.copy(intermediatePlanBusy = false, intermediateMessage = "已移出规划")
+                    }
+                    loadIntermediatePlan()
+                    loadIntermediate(reset = true)
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(intermediatePlanBusy = false, intermediateError = error.userMessage())
+                    }
+                }
+        }
+    }
+
+    fun saveIntermediateSettings(publishHour: Int, publishMinute: Int, batchSize: Int, autoPlanEnabled: Int? = null) {
+        if (_state.value.intermediateSettingsSaving) return
+        _state.update {
+            it.copy(intermediateSettingsSaving = true, intermediateError = null, intermediateMessage = null)
+        }
+        viewModelScope.launch {
+            runCatching {
+                repository.saveAdminIntermediateSettings(
+                    publishHour,
+                    publishMinute,
+                    batchSize,
+                    autoPlanEnabled,
+                )
+            }
+                .onSuccess { settings ->
+                    _state.update {
+                        it.copy(
+                            intermediateSettings = settings,
+                            intermediateSettingsSaving = false,
+                            intermediateMessage = "中间库抽取设置已保存",
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(intermediateSettingsSaving = false, intermediateError = error.userMessage())
                     }
                 }
         }

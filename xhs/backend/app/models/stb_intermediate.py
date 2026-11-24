@@ -51,4 +51,6 @@ class StbIntermediateSetting(Base):
     publish_hour: Mapped[int] = mapped_column(Integer, default=3)
     publish_minute: Mapped[int] = mapped_column(Integer, default=0)
     batch_size: Mapped[int] = mapped_column(Integer, default=30)
+    # 1=每日补入前自动规划未来7天；0=仅手动规划
+    auto_plan_enabled: Mapped[int] = mapped_column(Integer, default=1, nullable=False, server_default="1")
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)

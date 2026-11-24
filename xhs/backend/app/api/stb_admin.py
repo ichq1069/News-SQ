@@ -574,12 +574,115 @@ def update_intermediate_settings(
         batch_size = int(payload.get("batch_size", current["batch_size"]))
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="参数格式不正确")
+    auto_plan_raw = payload.get("auto_plan_enabled", current.get("auto_plan_enabled", 1))
+    try:
+        auto_plan_enabled = 1 if int(auto_plan_raw) else 0
+    except (TypeError, ValueError):
+        auto_plan_enabled = current.get("auto_plan_enabled", 1)
     return stb_intermediate.save_settings(
         db,
         publish_hour=publish_hour,
         publish_minute=publish_minute,
         batch_size=batch_size,
+        auto_plan_enabled=auto_plan_enabled,
     )
+
+
+@router.get("/intermediate/plan")
+def get_intermediate_plan(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services import stb_intermediate
+
+    return stb_intermediate.plan_view(db)
+
+
+@router.get("/intermediate/plan/pool")
+def list_intermediate_plan_pool(
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services import stb_intermediate
+
+    return stb_intermediate.list_unscheduled_pool(db, page=page, limit=limit)
+
+
+@router.post("/intermediate/plan/auto")
+def auto_plan_intermediate(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services import stb_intermediate
+
+    batch_size = payload.get("batch_size")
+    try:
+        batch = int(batch_size) if batch_size is not None else None
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="batch_size 格式不正确")
+    try:
+        return stb_intermediate.auto_plan(db, batch_size=batch)
+    except stb_intermediate.PlanError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/intermediate/plan/swap")
+def swap_intermediate_plan_item(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services import stb_intermediate
+
+    try:
+        item_id = int(payload.get("item_id"))
+        replacement_id = int(payload.get("replacement_id"))
+    except (TypeError, ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="参数格式不正确")
+    try:
+        return stb_intermediate.swap_item(db, item_id=item_id, replacement_id=replacement_id)
+    except stb_intermediate.PlanError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/intermediate/plan/reschedule")
+def reschedule_intermediate_plan_item(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services import stb_intermediate
+
+    try:
+        item_id = int(payload.get("item_id"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="参数格式不正确")
+    day = str(payload.get("day") or "")
+    try:
+        return stb_intermediate.reschedule_item(db, item_id=item_id, day=day)
+    except stb_intermediate.PlanError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/intermediate/plan/unschedule")
+def unschedule_intermediate_plan_item(
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services import stb_intermediate
+
+    try:
+        item_id = int(payload.get("item_id"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="参数格式不正确")
+    try:
+        return stb_intermediate.unschedule_item(db, item_id=item_id)
+    except stb_intermediate.PlanError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.delete("/intermediate/{item_id}")

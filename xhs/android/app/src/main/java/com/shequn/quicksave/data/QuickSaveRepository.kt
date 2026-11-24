@@ -357,11 +357,13 @@ class QuickSaveRepository(
         publishHour: Int,
         publishMinute: Int,
         batchSize: Int,
+        autoPlanEnabled: Int? = null,
     ): AdminIntermediateSettings = api.updateAdminIntermediateSettings(
         AdminIntermediateSettingsRequest(
             publishHour = publishHour,
             publishMinute = publishMinute,
             batchSize = batchSize,
+            autoPlanEnabled = autoPlanEnabled,
         ),
     )
 
@@ -373,6 +375,24 @@ class QuickSaveRepository(
 
     suspend fun retryAdminIntermediate(ids: List<Int>): AdminIntermediateRetryResult =
         api.retryAdminIntermediate(mapOf("ids" to ids))
+
+    suspend fun adminIntermediatePlan(): AdminIntermediatePlan =
+        api.adminIntermediatePlan()
+
+    suspend fun adminIntermediatePlanPool(page: Int = 1, limit: Int = 20): AdminIntermediatePage =
+        api.adminIntermediatePlanPool(page = page, limit = limit)
+
+    suspend fun adminIntermediatePlanAuto(batchSize: Int? = null): AdminIntermediatePlanAutoResult =
+        api.adminIntermediatePlanAuto(batchSize?.let { mapOf("batch_size" to it) } ?: emptyMap())
+
+    suspend fun adminIntermediatePlanSwap(itemId: Int, replacementId: Int): AdminIntermediatePlanOpResult =
+        api.adminIntermediatePlanSwap(mapOf("item_id" to itemId, "replacement_id" to replacementId))
+
+    suspend fun adminIntermediatePlanReschedule(itemId: Int, day: String): AdminIntermediatePlanOpResult =
+        api.adminIntermediatePlanReschedule(mapOf("item_id" to itemId.toString(), "day" to day))
+
+    suspend fun adminIntermediatePlanUnschedule(itemId: Int): AdminIntermediatePlanOpResult =
+        api.adminIntermediatePlanUnschedule(mapOf("item_id" to itemId))
 
     suspend fun albumBindings(keyword: String = ""): List<AlbumBindingItem> =
         api.albumBindings(keyword).items

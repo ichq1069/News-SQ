@@ -2067,6 +2067,7 @@ export type StbIntermediateSettings = {
   publish_hour: number;
   publish_minute: number;
   batch_size: number;
+  auto_plan_enabled?: number;
   updated_at: string | null;
 };
 
@@ -2076,9 +2077,76 @@ export async function fetchStbIntermediateSettings(): Promise<StbIntermediateSet
 }
 
 export async function saveStbIntermediateSettings(
-  payload: Pick<StbIntermediateSettings, "publish_hour" | "publish_minute" | "batch_size">
+  payload: Pick<StbIntermediateSettings, "publish_hour" | "publish_minute" | "batch_size"> &
+    Partial<Pick<StbIntermediateSettings, "auto_plan_enabled">>
 ): Promise<StbIntermediateSettings> {
   const response = await http.put<StbIntermediateSettings>("/stb-admin/intermediate/settings", payload);
+  return response.data;
+}
+
+export type StbIntermediatePlanDay = {
+  day: string;
+  label: string;
+  count: number;
+  items: StbIntermediateItem[];
+};
+
+export type StbIntermediatePlan = {
+  today: string;
+  days: StbIntermediatePlanDay[];
+  unscheduled_count: number;
+  batch_size: number;
+  auto_plan_enabled?: boolean;
+};
+
+export async function fetchStbIntermediatePlan(): Promise<StbIntermediatePlan> {
+  const response = await http.get<StbIntermediatePlan>("/stb-admin/intermediate/plan");
+  return response.data;
+}
+
+export async function autoPlanStbIntermediate(batchSize?: number): Promise<{
+  assigned: number;
+  skipped: number;
+  failed: number;
+  batch_size: number;
+  days: { day: string; count: number }[];
+}> {
+  const response = await http.post("/stb-admin/intermediate/plan/auto", batchSize == null ? {} : { batch_size: batchSize });
+  return response.data;
+}
+
+export async function swapStbIntermediatePlanItem(payload: {
+  item_id: number;
+  replacement_id: number;
+}): Promise<{ ok: boolean; day: string; affected_days: string[] }> {
+  const response = await http.post("/stb-admin/intermediate/plan/swap", payload);
+  return response.data;
+}
+
+export async function rescheduleStbIntermediatePlanItem(payload: {
+  item_id: number;
+  day: string;
+}): Promise<{ ok: boolean; day: string; affected_days: string[] }> {
+  const response = await http.post("/stb-admin/intermediate/plan/reschedule", payload);
+  return response.data;
+}
+
+export async function unscheduleStbIntermediatePlanItem(itemId: number): Promise<{
+  ok: boolean;
+  affected_days: string[];
+}> {
+  const response = await http.post("/stb-admin/intermediate/plan/unschedule", { item_id: itemId });
+  return response.data;
+}
+
+export async function fetchStbIntermediatePlanPool(params: {
+  page?: number;
+  limit?: number;
+}): Promise<{ total: number; items: StbIntermediateItem[] }> {
+  const response = await http.get<{ total: number; items: StbIntermediateItem[] }>(
+    "/stb-admin/intermediate/plan/pool",
+    { params }
+  );
   return response.data;
 }
 

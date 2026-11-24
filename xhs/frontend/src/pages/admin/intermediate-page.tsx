@@ -6,12 +6,14 @@ import {
   Col,
   Image,
   InputNumber,
+  Modal,
   Pagination,
   Popconfirm,
   Row,
   Segmented,
   Select,
   Space,
+  Switch,
   Table,
   Tag,
   Typography,
@@ -21,14 +23,24 @@ import type { ColumnsType } from "antd/es/table";
 import { CloudUploadOutlined, ReloadOutlined } from "@ant-design/icons";
 
 import {
+  autoPlanStbIntermediate,
   deleteStbIntermediate,
   fetchStbIntermediate,
+  fetchStbIntermediatePlan,
+  fetchStbIntermediatePlanPool,
   fetchStbIntermediateSettings,
+  rescheduleStbIntermediatePlanItem,
   retryStbIntermediate,
   saveStbIntermediateSettings,
   supplementStbIntermediate,
+  swapStbIntermediatePlanItem,
+  unscheduleStbIntermediatePlanItem,
 } from "../../lib/api";
-import type { StbIntermediateItem, StbIntermediateSettings } from "../../lib/api";
+import type {
+  StbIntermediateItem,
+  StbIntermediatePlan,
+  StbIntermediateSettings,
+} from "../../lib/api";
 import { formatDateTime } from "../../lib/datetime";
 import { thumbMediaUrl } from "../../lib/media";
 
@@ -60,6 +72,31 @@ export function IntermediatePage() {
   const [settings, setSettings] = useState<StbIntermediateSettings | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
   const [viewMode, setViewMode] = useState<string>("grid");
+  const [plan, setPlan] = useState<StbIntermediatePlan | null>(null);
+  const [planLoading, setPlanLoading] = useState(false);
+  const [planBusy, setPlanBusy] = useState(false);
+  const [planDay, setPlanDay] = useState("");
+  const [swapTarget, setSwapTarget] = useState<StbIntermediateItem | null>(null);
+  const [pool, setPool] = useState<StbIntermediateItem[]>([]);
+  const [poolLoading, setPoolLoading] = useState(false);
+  const [rescheduleTarget, setRescheduleTarget] = useState<StbIntermediateItem | null>(null);
+  const [rescheduleDay, setRescheduleDay] = useState("");
+
+  const loadPlan = useCallback(async () => {
+    setPlanLoading(true);
+    try {
+      const data = await fetchStbIntermediatePlan();
+      setPlan(data);
+      setPlanDay((current) => {
+        if (current && data.days?.some((d) => d.day === current)) return current;
+        return data.days?.[0]?.day || "";
+      });
+    } catch {
+      /* interceptor shows the error */
+    } finally {
+      setPlanLoading(false);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -85,7 +122,8 @@ export function IntermediatePage() {
   useEffect(() => {
     void load();
     void loadSettings();
-  }, [load, loadSettings]);
+    void loadPlan();
+  }, [load, loadSettings, loadPlan]);
 
   const saveSettings = async () => {
     if (!settings) return;
@@ -96,6 +134,7 @@ export function IntermediatePage() {
           publish_hour: settings.publish_hour,
           publish_minute: settings.publish_minute,
           batch_size: settings.batch_size,
+          auto_plan_enabled: settings.auto_plan_enabled ?? 1,
         })
       );
       message.success("中间库抽取设置已保存");
@@ -103,6 +142,87 @@ export function IntermediatePage() {
       /* interceptor shows the error */
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const runAutoPlan = async () => {
+    setPlanBusy(true);
+    try {
+      const result = await autoPlanStbIntermediate(settings?.batch_size);
+      message.success(`已规划 ${result.assigned} 张到未来 7 天`);
+      await loadPlan();
+      await load();
+    } catch {
+      /* interceptor shows the error */
+    } finally {
+      setPlanBusy(false);
+    }
+  };
+
+  const openSwap = async (item: StbIntermediateItem) => {
+    setSwapTarget(item);
+    setPoolLoading(true);
+    try {
+      const data = await fetchStbIntermediatePlanPool({ page: 1, limit: 48 });
+      setPool(data.items || []);
+    } catch {
+      setSwapTarget(null);
+    } finally {
+      setPoolLoading(false);
+    }
+  };
+
+  const doSwap = async (replacementId: number) => {
+    if (!swapTarget) return;
+    setPlanBusy(true);
+    try {
+      const result = await swapStbIntermediatePlanItem({
+        item_id: swapTarget.id,
+        replacement_id: replacementId,
+      });
+      message.success(`已更换到 ${result.day}`);
+      setSwapTarget(null);
+      setPool([]);
+      await loadPlan();
+      await load();
+    } catch {
+      /* interceptor shows the error */
+    } finally {
+      setPlanBusy(false);
+    }
+  };
+
+  const doUnschedule = async (item: StbIntermediateItem) => {
+    setPlanBusy(true);
+    try {
+      await unscheduleStbIntermediatePlanItem(item.id);
+      message.success("已移出规划");
+      await loadPlan();
+      await load();
+    } catch {
+      /* interceptor shows the error */
+    } finally {
+      setPlanBusy(false);
+    }
+  };
+
+  const doReschedule = async () => {
+    if (!rescheduleTarget || !rescheduleDay) return;
+    setPlanBusy(true);
+    try {
+      await rescheduleStbIntermediatePlanItem({
+        item_id: rescheduleTarget.id,
+        day: rescheduleDay,
+      });
+      message.success(`已改到 ${rescheduleDay}`);
+      setRescheduleTarget(null);
+      setRescheduleDay("");
+      await loadPlan();
+      await load();
+    } catch {
+      /* interceptor shows the error */
+    } finally {
+      setPlanBusy(false);
     }
   };
 
@@ -286,12 +406,133 @@ export function IntermediatePage() {
             />
             <Text>张</Text>
           </Space>
+          <Space>
+            <Text>补入前自动规划</Text>
+            <Switch
+              checked={(settings?.auto_plan_enabled ?? 1) !== 0}
+              onChange={(checked) =>
+                setSettings((current) =>
+                  current ? { ...current, auto_plan_enabled: checked ? 1 : 0 } : current
+                )
+              }
+            />
+          </Space>
           <Button type="primary" loading={savingSettings} disabled={!settings} onClick={() => void saveSettings()}>
             保存设置
           </Button>
           <Text type="secondary" style={{ fontSize: 12 }}>
             同一笔记的图片会优先成组补入；每天到点自动执行一次。
           </Text>
+        </Space>
+      </Card>
+      <Card
+        title="未来 7 天规划"
+        extra={
+          <Space wrap>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              未排期 {plan?.unscheduled_count ?? 0} 张
+            </Text>
+            <Button size="small" loading={planLoading} onClick={() => void loadPlan()}>
+              刷新
+            </Button>
+            <Button
+              type="primary"
+              size="small"
+              loading={planBusy}
+              disabled={planLoading}
+              onClick={() => void runAutoPlan()}
+            >
+              自动规划
+            </Button>
+          </Space>
+        }
+      >
+        <Space direction="vertical" size={12} style={{ width: "100%" }}>
+          <Space wrap>
+            {(plan?.days || []).map((day) => (
+              <Button
+                key={day.day}
+                size="small"
+                type={day.day === planDay ? "primary" : "default"}
+                onClick={() => setPlanDay(day.day)}
+              >
+                {day.label} · {day.count}
+              </Button>
+            ))}
+          </Space>
+          {(() => {
+            const active = plan?.days?.find((d) => d.day === planDay);
+            if (planLoading && !plan) return <Text type="secondary">加载中…</Text>;
+            if (!active) return <Text type="secondary">暂无规划数据</Text>;
+            if (!active.items.length) return <Text type="secondary">{active.label} 暂无计划条目</Text>;
+            return (
+              <Row gutter={[12, 12]}>
+                {active.items.map((item) => (
+                  <Col xs={12} sm={8} md={6} lg={4} key={item.id}>
+                    <Card size="small" style={{ overflow: "hidden" }}>
+                      <div style={{ position: "relative", background: "#262626" }}>
+                        <Image
+                          src={thumbMediaUrl(item.thumb || item.url, null, 320)}
+                          fallback={item.url}
+                          width="100%"
+                          height={140}
+                          style={{ objectFit: "cover", display: "block" }}
+                          preview={{ src: item.url }}
+                        />
+                      </div>
+                      <Card.Meta
+                        title={
+                          <Text ellipsis style={{ fontSize: 13 }} title={item.title || item.note_id}>
+                            {item.title || item.note_id || "未命名"}
+                          </Text>
+                        }
+                        description={
+                          <Space size={4} wrap>
+                            <Tag style={{ margin: 0 }}>
+                              {item.media_type === "video" ? "视频" : "图片"}
+                            </Tag>
+                            <Text type="secondary" style={{ fontSize: 11 }}>
+                              {item.author_name || "-"}
+                            </Text>
+                          </Space>
+                        }
+                      />
+                      <Space size={4} style={{ marginTop: 8 }}>
+                        <Button
+                          type="link"
+                          size="small"
+                          disabled={planBusy}
+                          onClick={() => void openSwap(item)}
+                        >
+                          换图
+                        </Button>
+                        <Button
+                          type="link"
+                          size="small"
+                          disabled={planBusy}
+                          onClick={() => {
+                            setRescheduleTarget(item);
+                            setRescheduleDay(item.scheduled_day || planDay);
+                          }}
+                        >
+                          改期
+                        </Button>
+                        <Button
+                          type="link"
+                          size="small"
+                          danger
+                          disabled={planBusy}
+                          onClick={() => void doUnschedule(item)}
+                        >
+                          移出
+                        </Button>
+                      </Space>
+                    </Card>
+                  </Col>
+                ))}
+              </Row>
+            );
+          })()}
         </Space>
       </Card>
       <Card
@@ -447,6 +688,80 @@ export function IntermediatePage() {
           />
         )}
       </Card>
+
+      <Modal
+        open={!!swapTarget}
+        title="更换图片"
+        footer={null}
+        onCancel={() => {
+          setSwapTarget(null);
+          setPool([]);
+        }}
+        width={720}
+      >
+        <Space direction="vertical" size={12} style={{ width: "100%" }}>
+          <Text type="secondary">
+            选择未排期的待补入图片，顶替「{swapTarget?.title || swapTarget?.note_id || "当前计划条目"}」。
+          </Text>
+          {poolLoading ? (
+            <Text type="secondary">加载候选…</Text>
+          ) : pool.length === 0 ? (
+            <Text type="secondary">未排期池为空</Text>
+          ) : (
+            <Row gutter={[8, 8]}>
+              {pool.map((item) => (
+                <Col span={4} key={item.id}>
+                  <Card
+                    size="small"
+                    hoverable={!planBusy}
+                    onClick={() => {
+                      if (!planBusy) void doSwap(item.id);
+                    }}
+                    cover={
+                      <Image
+                        src={thumbMediaUrl(item.thumb || item.url, null, 240)}
+                        fallback={item.url}
+                        width="100%"
+                        height={96}
+                        style={{ objectFit: "cover" }}
+                        preview={false}
+                      />
+                    }
+                  >
+                    <Text ellipsis style={{ fontSize: 12 }} title={item.title || item.note_id}>
+                      {item.title || item.note_id || "未命名"}
+                    </Text>
+                  </Card>
+                </Col>
+              ))}
+            </Row>
+          )}
+        </Space>
+      </Modal>
+
+      <Modal
+        open={!!rescheduleTarget}
+        title="改期"
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={planBusy}
+        onOk={() => void doReschedule()}
+        onCancel={() => {
+          setRescheduleTarget(null);
+          setRescheduleDay("");
+        }}
+      >
+        <Space direction="vertical" size={8} style={{ width: "100%" }}>
+          <Text type="secondary">目标日期须在今天起 7 天内。</Text>
+          <Select
+            style={{ width: "100%" }}
+            value={rescheduleDay || undefined}
+            placeholder="选择日期"
+            onChange={setRescheduleDay}
+            options={(plan?.days || []).map((d) => ({ value: d.day, label: `${d.label}（${d.day}）` }))}
+          />
+        </Space>
+      </Modal>
     </Space>
   );
 }

@@ -859,6 +859,7 @@ data class AdminIntermediateSettings(
     @SerializedName("publish_hour") val publishHour: Int = 3,
     @SerializedName("publish_minute") val publishMinute: Int = 0,
     @SerializedName("batch_size") val batchSize: Int = 30,
+    @SerializedName("auto_plan_enabled") val autoPlanEnabled: Int = 1,
     @SerializedName("updated_at") val updatedAt: String? = null,
 )
 
@@ -866,6 +867,41 @@ data class AdminIntermediateSettingsRequest(
     @SerializedName("publish_hour") val publishHour: Int,
     @SerializedName("publish_minute") val publishMinute: Int,
     @SerializedName("batch_size") val batchSize: Int,
+    @SerializedName("auto_plan_enabled") val autoPlanEnabled: Int? = null,
+)
+
+data class AdminIntermediatePlanDay(
+    val day: String = "",
+    val label: String = "",
+    val count: Int = 0,
+    val items: List<AdminIntermediateItem> = emptyList(),
+)
+
+data class AdminIntermediatePlan(
+    val today: String = "",
+    val days: List<AdminIntermediatePlanDay> = emptyList(),
+    @SerializedName("unscheduled_count") val unscheduledCount: Int = 0,
+    @SerializedName("batch_size") val batchSize: Int = 30,
+    @SerializedName("auto_plan_enabled") val autoPlanEnabled: Boolean = true,
+)
+
+data class AdminIntermediatePlanAutoResult(
+    val assigned: Int = 0,
+    val skipped: Int = 0,
+    val failed: Int = 0,
+    @SerializedName("batch_size") val batchSize: Int = 30,
+    val days: List<AdminIntermediatePlanCount> = emptyList(),
+)
+
+data class AdminIntermediatePlanCount(
+    val day: String = "",
+    val count: Int = 0,
+)
+
+data class AdminIntermediatePlanOpResult(
+    val ok: Boolean = false,
+    val day: String = "",
+    @SerializedName("affected_days") val affectedDays: List<String> = emptyList(),
 )
 
 data class AdminIntermediateSupplementResult(

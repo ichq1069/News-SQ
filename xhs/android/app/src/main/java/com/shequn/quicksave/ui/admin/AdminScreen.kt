@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -50,11 +53,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import coil.compose.AsyncImage
 import com.shequn.quicksave.AppContainer
 import com.shequn.quicksave.data.AdminDuplicateItem
 import com.shequn.quicksave.data.AdminIntermediateItem
@@ -115,6 +120,7 @@ fun ManagementRoute(container: AppContainer) {
             7 -> {
                 adminViewModel.loadIntermediate()
                 adminViewModel.loadIntermediateSettings()
+                adminViewModel.loadIntermediatePlan()
             }
         }
     }
@@ -153,6 +159,7 @@ fun ManagementRoute(container: AppContainer) {
                                 7 -> {
                                     adminViewModel.loadIntermediate()
                                     adminViewModel.loadIntermediateSettings()
+                                    adminViewModel.loadIntermediatePlan()
                                 }
                             }
                         },
@@ -1276,6 +1283,68 @@ private fun IntermediatePane(state: AdminUiState, viewModel: AdminViewModel) {
     var publishHour by remember(settings) { mutableStateOf(settings?.publishHour ?: 3) }
     var publishMinute by remember(settings) { mutableStateOf(settings?.publishMinute ?: 0) }
     var batchSize by remember(settings) { mutableStateOf(settings?.batchSize ?: 30) }
+    var autoPlanEnabled by remember(settings) { mutableStateOf((settings?.autoPlanEnabled ?: 1) != 0) }
+    val plan = state.intermediatePlan
+    val planDay = plan?.days?.firstOrNull { it.day == state.intermediatePlanDay } ?: plan?.days?.firstOrNull()
+    val swapTarget = state.intermediatePlanSwapTarget
+
+    if (swapTarget != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { viewModel.closeIntermediatePlanSwap() },
+            title = { Text("更换图片", style = MaterialTheme.typography.titleMedium, color = TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "选择未排期的待补入图片，顶替「${swapTarget.title.ifBlank { swapTarget.noteId }}」。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary,
+                    )
+                    if (state.intermediatePlanPool.isEmpty()) {
+                        Text("未排期池为空", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                    } else {
+                        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                            columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3),
+                            modifier = Modifier.heightIn(max = 320.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(state.intermediatePlanPool, key = { "pool-${it.id}" }) { candidate ->
+                                Column(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(enabled = !state.intermediatePlanBusy) {
+                                            viewModel.swapIntermediatePlanItem(candidate.id)
+                                        },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    AsyncImage(
+                                        model = candidate.thumb.ifBlank { candidate.url },
+                                        contentDescription = null,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(88.dp)
+                                            .clip(RoundedCornerShape(8.dp)),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                    Text(
+                                        text = (candidate.title.ifBlank { candidate.noteId }).take(10),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextMuted,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.closeIntermediatePlanSwap() }) {
+                    Text("取消", color = TextMuted)
+                }
+            },
+        )
+    }
 
     if (pendingDelete != null) {
         androidx.compose.material3.AlertDialog(
@@ -1360,16 +1429,120 @@ private fun IntermediatePane(state: AdminUiState, viewModel: AdminViewModel) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Button(
-                        onClick = { viewModel.saveIntermediateSettings(publishHour, publishMinute, batchSize) },
+                        onClick = {
+                            viewModel.saveIntermediateSettings(
+                                publishHour,
+                                publishMinute,
+                                batchSize,
+                                if (autoPlanEnabled) 1 else 0,
+                            )
+                        },
                         enabled = !state.intermediateSettingsSaving,
                     ) {
                         Text(if (state.intermediateSettingsSaving) "保存中…" else "保存设置")
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = autoPlanEnabled,
+                            onCheckedChange = { autoPlanEnabled = it },
+                            enabled = !state.intermediateSettingsSaving,
+                        )
+                        Text(
+                            "补入前自动规划",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextPrimary,
+                        )
+                    }
                     Text(
-                        "同一笔记的图片会优先成组补入",
+                        "同一笔记优先成组",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextMuted,
                     )
+                }
+            }
+        }
+
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            SectionCard(
+                "未来 7 天规划",
+                "未排期内容可一键写入排期；支持换图与移出。当前未排期 ${plan?.unscheduledCount ?: 0} 张",
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    (plan?.days ?: emptyList()).forEach { day ->
+                        ChoiceChip(
+                            label = "${day.label} ${day.count}",
+                            selected = day.day == (planDay?.day ?: ""),
+                        ) {
+                            viewModel.setIntermediatePlanDay(day.day)
+                        }
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = { viewModel.loadIntermediatePlan() },
+                        enabled = !state.intermediatePlanLoading && !state.intermediatePlanBusy,
+                    ) { Text("刷新") }
+                    Button(
+                        onClick = viewModel::autoPlanIntermediate,
+                        enabled = !state.intermediatePlanLoading && !state.intermediatePlanBusy,
+                    ) {
+                        Text(if (state.intermediatePlanBusy) "规划中…" else "自动规划")
+                    }
+                }
+                if (planDay == null) {
+                    Text(
+                        if (state.intermediatePlanLoading) "加载中…" else "暂无规划数据",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                    )
+                } else if (planDay.items.isEmpty()) {
+                    Text("${planDay.label}暂无计划条目", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        planDay.items.forEach { item ->
+                            Column(
+                                modifier = Modifier.width(104.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                AsyncImage(
+                                    model = item.thumb.ifBlank { item.url },
+                                    contentDescription = item.title,
+                                    modifier = Modifier
+                                        .size(96.dp)
+                                        .clip(RoundedCornerShape(8.dp)),
+                                    contentScale = ContentScale.Crop,
+                                )
+                                Text(
+                                    text = (item.title.ifBlank { item.noteId }).take(12),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted,
+                                    maxLines = 1,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    TextButton(
+                                        onClick = { viewModel.openIntermediatePlanSwap(item) },
+                                        enabled = !state.intermediatePlanBusy,
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    ) { Text("换图", style = MaterialTheme.typography.labelSmall, color = PrimaryBlue) }
+                                    TextButton(
+                                        onClick = { viewModel.unscheduleIntermediatePlanItem(item) },
+                                        enabled = !state.intermediatePlanBusy,
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    ) { Text("移出", style = MaterialTheme.typography.labelSmall, color = TextMuted) }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

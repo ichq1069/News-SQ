@@ -4,6 +4,7 @@ import logging
 import os
 import random
 import time
+from datetime import timedelta
 from typing import Any, Iterable, Optional
 
 import requests
@@ -18,9 +19,14 @@ from backend.app.models import StbIntermediateImage, StbIntermediateSetting
 logger = logging.getLogger(__name__)
 
 PUBLIC_ALBUM_NAME = (os.getenv("STB_PUBLIC_ALBUM_NAME") or "公共分享").strip()
+PLAN_DAYS = 7
 _ALBUM_CACHE: dict[str, Any] = {"at": 0.0, "items": []}
 _ALBUM_CACHE_SECONDS = 300
 _LAST_RUN_DAY = ""
+
+
+class PlanError(ValueError):
+    """规划操作业务错误，API 层转 400。"""
 
 
 def _stb_base() -> str:
@@ -452,17 +458,298 @@ def pending_for_album(db: Session, album_id: str, *, limit: int = 60) -> list[St
     )
 
 
+def plan_window_days(*, today: Optional[Any] = None) -> list[str]:
+    base = today or shanghai_now().date()
+    return [(base + timedelta(days=i)).isoformat() for i in range(PLAN_DAYS)]
+
+
+def _day_label(day: str, today: str) -> str:
+    if day == today:
+        return "今天"
+    try:
+        from datetime import date as date_cls
+
+        d = date_cls.fromisoformat(day)
+        t = date_cls.fromisoformat(today)
+        delta = (d - t).days
+        if delta == 1:
+            return "明天"
+        if delta == 2:
+            return "后天"
+        return f"{d.month}月{d.day}日"
+    except ValueError:
+        return day
+
+
+def _unscheduled_pool(db: Session) -> list[StbIntermediateImage]:
+    return list(
+        db.scalars(
+            select(StbIntermediateImage)
+            .where(
+                StbIntermediateImage.status == "pending",
+                StbIntermediateImage.scheduled_day.is_(None),
+            )
+            .order_by(StbIntermediateImage.created_at, StbIntermediateImage.id)
+        ).all()
+    )
+
+
+def plan_view(db: Session) -> dict[str, Any]:
+    today = shanghai_now().date().isoformat()
+    days = plan_window_days(today=shanghai_now().date())
+    window = set(days)
+    rows = db.scalars(
+        select(StbIntermediateImage)
+        .where(
+            StbIntermediateImage.status == "pending",
+            StbIntermediateImage.scheduled_day.in_(days),
+        )
+        .order_by(
+            StbIntermediateImage.scheduled_day,
+            StbIntermediateImage.created_at,
+            StbIntermediateImage.id,
+        )
+    ).all()
+    grouped: dict[str, list[StbIntermediateImage]] = {day: [] for day in days}
+    for row in rows:
+        day = str(row.scheduled_day or "")
+        if day in window:
+            grouped[day].append(row)
+    pool = _unscheduled_pool(db)
+    settings = get_settings(db)
+    return {
+        "today": today,
+        "days": [
+            {
+                "day": day,
+                "label": _day_label(day, today),
+                "count": len(grouped[day]),
+                "items": [serialize(row) for row in grouped[day]],
+            }
+            for day in days
+        ],
+        "unscheduled_count": len(pool),
+        "batch_size": int(settings["batch_size"]),
+        "auto_plan_enabled": bool(int(settings.get("auto_plan_enabled") or 0)),
+    }
+
+
+def auto_plan(
+    db: Session,
+    *,
+    batch_size: Optional[int] = None,
+) -> dict[str, Any]:
+    """未排期 pending → 写入未来 7 天 scheduled_day；同 note 成组、从早到晚填 batch_size。"""
+    settings = get_settings(db)
+    target = int(batch_size if batch_size is not None else settings["batch_size"] or 30)
+    target = max(1, min(target, 200))
+    today = shanghai_now().date()
+    days = plan_window_days(today=today)
+    day_list = days
+
+    existing_rows = db.scalars(
+        select(StbIntermediateImage).where(
+            StbIntermediateImage.status == "pending",
+            StbIntermediateImage.scheduled_day.in_(day_list),
+        )
+    ).all()
+    counts = {day: 0 for day in day_list}
+    for row in existing_rows:
+        day = str(row.scheduled_day or "")
+        if day in counts:
+            counts[day] += 1
+
+    pool = _unscheduled_pool(db)
+    skipped = 0
+    assigned = 0
+    failed = 0
+    if not pool:
+        return {
+            "assigned": 0,
+            "skipped": 0,
+            "failed": 0,
+            "batch_size": target,
+            "days": [{"day": day, "count": counts[day]} for day in day_list],
+        }
+
+    groups: dict[tuple[str, str], list[StbIntermediateImage]] = {}
+    for row in pool:
+        groups.setdefault((row.album_id, row.note_id), []).append(row)
+    group_keys = list(groups.keys())
+
+    for day in day_list:
+        remaining = target - counts[day]
+        if remaining <= 0:
+            continue
+        while remaining > 0 and group_keys:
+            key = group_keys[0]
+            group = groups[key]
+            if not group:
+                group_keys.pop(0)
+                continue
+            take = min(remaining, len(group))
+            taken = group[:take]
+            groups[key] = group[take:]
+            if not groups[key]:
+                group_keys.pop(0)
+            for row in taken:
+                try:
+                    row.scheduled_day = day
+                    assigned += 1
+                    remaining -= 1
+                    counts[day] += 1
+                except Exception:  # noqa: BLE001
+                    failed += 1
+                    skipped += 1
+        if remaining > 0:
+            # 池空
+            break
+
+    try:
+        db.commit()
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        logger.warning("auto_plan commit failed: %s", exc)
+        return {
+            "assigned": 0,
+            "skipped": len(pool),
+            "failed": len(pool),
+            "batch_size": target,
+            "days": [{"day": day, "count": counts[day]} for day in day_list],
+            "error": str(exc)[:500],
+        }
+
+    return {
+        "assigned": assigned,
+        "skipped": skipped,
+        "failed": failed,
+        "batch_size": target,
+        "days": [{"day": day, "count": counts[day]} for day in day_list],
+    }
+
+
+def _load_pending_plan_item(db: Session, item_id: int) -> StbIntermediateImage:
+    row = db.get(StbIntermediateImage, item_id)
+    if row is None or row.status != "pending":
+        raise PlanError("条目不存在或不可调整")
+    return row
+
+
+def _assert_in_window(day: str) -> str:
+    value = str(day or "").strip()
+    if not value:
+        raise PlanError("请选择规划日期")
+    days = plan_window_days(today=shanghai_now().date())
+    if value not in days:
+        raise PlanError("请选择今天起 7 天内的日期")
+    return value
+
+
+def swap_item(db: Session, *, item_id: int, replacement_id: int) -> dict[str, Any]:
+    if int(item_id) == int(replacement_id):
+        raise PlanError("不能与自身更换")
+    item = _load_pending_plan_item(db, item_id)
+    _assert_in_window(str(item.scheduled_day or ""))
+    replacement = db.get(StbIntermediateImage, int(replacement_id))
+    if replacement is None or replacement.status != "pending":
+        raise PlanError("替换条目不存在或不是待补入")
+    if replacement.scheduled_day:
+        raise PlanError("请选择未排期的待补入图片")
+    day = str(item.scheduled_day)
+    try:
+        replacement.scheduled_day = day
+        item.scheduled_day = None
+        db.commit()
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        raise PlanError(f"更换失败：{exc}") from exc
+    return {
+        "ok": True,
+        "item_id": item.id,
+        "replacement_id": replacement.id,
+        "day": day,
+        "affected_days": [day],
+    }
+
+
+def reschedule_item(db: Session, *, item_id: int, day: str) -> dict[str, Any]:
+    item = _load_pending_plan_item(db, item_id)
+    target = _assert_in_window(day)
+    old = str(item.scheduled_day or "") or None
+    try:
+        item.scheduled_day = target
+        db.commit()
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        raise PlanError(f"改期失败：{exc}") from exc
+    affected = [target]
+    if old and old != target:
+        affected.append(old)
+    return {"ok": True, "item_id": item.id, "day": target, "affected_days": affected}
+
+
+def unschedule_item(db: Session, *, item_id: int) -> dict[str, Any]:
+    item = _load_pending_plan_item(db, item_id)
+    old = str(item.scheduled_day or "") or None
+    try:
+        item.scheduled_day = None
+        db.commit()
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        raise PlanError(f"移出失败：{exc}") from exc
+    return {
+        "ok": True,
+        "item_id": item.id,
+        "affected_days": [old] if old else [],
+    }
+
+
+def list_unscheduled_pool(
+    db: Session,
+    *,
+    page: int = 1,
+    limit: int = 20,
+) -> dict[str, Any]:
+    from sqlalchemy import func
+
+    stmt = select(StbIntermediateImage).where(
+        StbIntermediateImage.status == "pending",
+        StbIntermediateImage.scheduled_day.is_(None),
+    )
+    count_stmt = select(func.count(StbIntermediateImage.id)).where(
+        StbIntermediateImage.status == "pending",
+        StbIntermediateImage.scheduled_day.is_(None),
+    )
+    total = int(db.scalar(count_stmt) or 0)
+    rows = db.scalars(
+        stmt.order_by(StbIntermediateImage.created_at, StbIntermediateImage.id)
+        .offset((max(1, page) - 1) * max(1, limit))
+        .limit(max(1, min(limit, 100)))
+    ).all()
+    return {"total": total, "items": [serialize(row) for row in rows]}
+
+
 def get_settings(db: Session) -> dict[str, Any]:
     row = db.get(StbIntermediateSetting, 1)
     if row is None:
-        row = StbIntermediateSetting(id=1, publish_hour=3, publish_minute=0, batch_size=30)
+        row = StbIntermediateSetting(
+            id=1,
+            publish_hour=3,
+            publish_minute=0,
+            batch_size=30,
+            auto_plan_enabled=1,
+        )
         db.add(row)
         db.commit()
         db.refresh(row)
+    auto_plan_enabled = getattr(row, "auto_plan_enabled", 1)
+    if auto_plan_enabled is None:
+        auto_plan_enabled = 1
     return {
         "publish_hour": int(row.publish_hour if row.publish_hour is not None else 3),
         "publish_minute": int(row.publish_minute if row.publish_minute is not None else 0),
         "batch_size": int(row.batch_size if row.batch_size is not None else 30),
+        "auto_plan_enabled": int(auto_plan_enabled or 0),
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
 
@@ -473,6 +760,7 @@ def save_settings(
     publish_hour: int,
     publish_minute: int,
     batch_size: int,
+    auto_plan_enabled: Optional[int] = None,
 ) -> dict[str, Any]:
     row = db.get(StbIntermediateSetting, 1)
     if row is None:
@@ -481,6 +769,10 @@ def save_settings(
     row.publish_hour = max(0, min(23, int(publish_hour)))
     row.publish_minute = max(0, min(59, int(publish_minute)))
     row.batch_size = max(1, min(200, int(batch_size)))
+    if auto_plan_enabled is not None:
+        row.auto_plan_enabled = 1 if int(auto_plan_enabled) else 0
+    elif getattr(row, "auto_plan_enabled", None) is None:
+        row.auto_plan_enabled = 1
     db.commit()
     db.refresh(row)
     return get_settings(db)
@@ -501,6 +793,13 @@ def start_scheduler() -> BackgroundScheduler:
             if _LAST_RUN_DAY == day_key:
                 return
             _LAST_RUN_DAY = day_key
+            if int(config.get("auto_plan_enabled") or 0):
+                try:
+                    plan_result = auto_plan(db)
+                    logger.info("STB intermediate auto plan before publish: %s", plan_result)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("STB intermediate auto plan failed: %s", exc)
+                    db.rollback()
             result = publish_due(db, limit=int(config["batch_size"]))
             logger.info(
                 "STB intermediate daily publish (%02d:%02d, %s): %s",
