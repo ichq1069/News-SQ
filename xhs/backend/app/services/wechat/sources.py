@@ -82,6 +82,7 @@ def list_platform_media(
     page: int = 1,
     page_size: int = 40,
     exclude_used: bool = False,
+    day: str = "",
 ) -> dict[str, Any]:
     asset_type = "video" if media_type == "video" else "image"
     statement = (
@@ -101,6 +102,8 @@ def list_platform_media(
     if keyword.strip():
         pattern = f"%{keyword.strip()}%"
         statement = statement.where((Note.title.ilike(pattern)) | (Note.author_name.ilike(pattern)))
+    if str(day or "").strip():
+        statement = statement.where(func.date(Note.created_at) == day.strip())
     if exclude_used:
         from backend.app.models import WechatDraftImage
 
@@ -471,7 +474,10 @@ def list_stb_media(
         if album_id:
             body["albumId"] = album_id
         if day:
-            body["day"] = day
+            day_text = str(day).strip()
+            if len(day_text) == 10:
+                body["dateFrom"] = day_text
+                body["dateTo"] = day_text
         try:
             data = _call("POST", "/api/admin/images", json=body)
         except Exception:

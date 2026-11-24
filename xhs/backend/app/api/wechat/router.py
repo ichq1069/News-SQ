@@ -207,6 +207,7 @@ class DraftPayload(BaseModel):
     articles: list[ArticlePayload] = Field(default_factory=list)
     source_note_ids: list[int] = Field(default_factory=list)
     submit: bool = True
+    business_day: str = Field(default="", max_length=10)
 
 
 class PreviewPayload(BaseModel):
@@ -219,6 +220,7 @@ class FromNotesPayload(BaseModel):
     asset_ids: list[int] = Field(default_factory=list)
     article_type: str = "news"
     limit: int = Field(default=8, ge=1, le=20)
+    business_day: str = Field(default="", max_length=10)
 
 
 class MaterialFromUrlPayload(BaseModel):
@@ -822,12 +824,15 @@ def list_drafts(
 def create_draft(payload: DraftPayload, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     account = _account(db, current_user, payload.account_id)
     try:
+        day = draft_service.normalize_business_day(payload.business_day)
+        articles = [item.model_dump() for item in payload.articles]
+        articles, _qr = draft_service.attach_date_qr_to_articles(db, account, current_user, articles, day)
         draft = draft_service.create_draft(
             db,
             account,
             current_user,
             article_type=payload.article_type,
-            articles=[item.model_dump() for item in payload.articles],
+            articles=articles,
             source_note_ids=payload.source_note_ids,
             submit=payload.submit,
         )
@@ -845,6 +850,7 @@ def _run_from_notes_draft(
     asset_ids: list[int],
     article_type: str,
     limit: int,
+    business_day: str = "",
 ) -> None:
     from backend.app.core.database import SessionLocal
 
@@ -860,11 +866,13 @@ def _run_from_notes_draft(
                 draft = draft_service.create_from_assets(
                     db, account, user,
                     asset_ids=asset_ids, article_type=article_type, limit=limit,
+                    business_day=business_day,
                 )
             else:
                 draft = draft_service.create_from_notes(
                     db, account, user,
                     note_ids=note_ids, article_type=article_type, limit=limit,
+                    business_day=business_day,
                 )
             placeholder.media_id = draft.media_id
             placeholder.article_type = draft.article_type
@@ -921,6 +929,7 @@ def create_from_notes(
         payload.asset_ids or [],
         payload.article_type,
         payload.limit,
+        payload.business_day or "",
     )
     return {
         "id": placeholder.id,
@@ -933,6 +942,7 @@ class AutoDraftPayload(BaseModel):
     account_id: int
     min_images: int = Field(default=8, ge=1, le=20)
     max_images: int = Field(default=9, ge=1, le=20)
+    business_day: str = Field(default="", max_length=10)
 
 
 def _run_auto_draft(
@@ -941,6 +951,7 @@ def _run_auto_draft(
     user_id: int,
     min_images: int,
     max_images: int,
+    business_day: str = "",
 ) -> None:
     from backend.app.core.database import SessionLocal
 
@@ -955,6 +966,7 @@ def _run_auto_draft(
             draft = draft_service.create_auto_from_albums(
                 db, account, user,
                 min_images=min_images, max_images=max_images,
+                business_day=business_day,
             )
             placeholder.media_id = draft.media_id
             placeholder.article_type = draft.article_type
@@ -1011,6 +1023,7 @@ def create_auto_draft(
         current_user.id,
         min_images,
         max_images,
+        payload.business_day or "",
     )
     return {
         "id": placeholder.id,
@@ -1034,6 +1047,7 @@ class BatchGeneratePayload(BaseModel):
     items: list[BatchGenerateItem] = Field(default_factory=list)
     submit: bool = False
     source_note_ids: list[int] = Field(default_factory=list)
+    business_day: str = Field(default="", max_length=10)
 
 
 def _run_batch_generate(draft_id: int, account_id: int, user_id: int, payload: dict[str, Any]) -> None:
@@ -1067,6 +1081,7 @@ def _run_batch_generate(draft_id: int, account_id: int, user_id: int, payload: d
                 submit=bool(payload.get("submit")),
                 progress=progress,
                 source_note_ids=payload.get("source_note_ids") or [],
+                business_day=str(payload.get("business_day") or ""),
             )
             placeholder.media_id = draft.media_id
             placeholder.article_type = draft.article_type
@@ -1131,6 +1146,7 @@ def batch_generate_draft(
         "submit": payload.submit,
         "strategy": config.get("strategy") if isinstance(config.get("strategy"), dict) else None,
         "source_note_ids": payload.source_note_ids,
+        "business_day": payload.business_day or "",
     }
     background_tasks.add_task(
         _run_batch_generate, placeholder.id, account.id, current_user.id, task_payload

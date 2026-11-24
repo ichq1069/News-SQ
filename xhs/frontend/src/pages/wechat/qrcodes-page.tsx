@@ -53,6 +53,7 @@ export function WechatQrcodesPage() {
 
   const actionMeta = (row: WechatQrcode) => {
     const config = row.action_config || {};
+    const businessDay = String(config.business_day || "");
     if (row.action_type === "points") {
       return { label: "发放积分", color: "gold", detail: `+${Number(config.points || 0)} 积分 · ${config.once === false ? "每次扫码" : "每人一次"}` };
     }
@@ -64,7 +65,12 @@ export function WechatQrcodesPage() {
       return { label: "打开小程序页面", color: "blue", detail: pageMap.get(key) || key || "未选择页面" };
     }
     const binding = row.binding_id ? bindingMap.get(row.binding_id) : undefined;
-    return { label: "打开相册", color: "cyan", detail: binding ? (binding.album_name || binding.album_id) : "未绑定相册" };
+    const base = binding ? (binding.album_name || binding.album_id) : "未绑定相册";
+    return {
+      label: "打开相册",
+      color: "cyan",
+      detail: businessDay ? `${base} · ${businessDay}` : base,
+    };
   };
 
   const load = async (nextAccountId = accountId) => {

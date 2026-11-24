@@ -53,6 +53,7 @@ Page({
   },
 
   onLoad(query) {
+    const { parseScene } = require('../../utils/scene')
     const rawScene = String(query.scene || '')
     const direct = /^(\d+)\.([A-Za-z0-9_-]{16,})$/.exec(rawScene)
     if (direct) {
@@ -66,11 +67,13 @@ Page({
       this.prepare()
       return
     }
-    this._scene = String(query.scene || getApp().globalData.entryScene || '')
+    const parsed = parseScene(rawScene || getApp().globalData.entryScene || '')
+    this._scene = parsed.scene || rawScene || getApp().globalData.entryScene || ''
     this._lt = String(query.lt || '')
     this._qid = Number(query.qid || 0) || 0
+    this._entryDay = parsed.day || ''
     this.setData({
-      bindingId: Number(query.bindingId || 0),
+      bindingId: Number(query.bindingId || 0) || parsed.bindingId || 0,
       albumName: decodeURIComponent(query.name || '')
     })
     this.prepare()

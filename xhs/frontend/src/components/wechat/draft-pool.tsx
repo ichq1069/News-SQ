@@ -2,6 +2,7 @@ import {
   Button,
   Card,
   Col,
+  DatePicker,
   Empty,
   Input,
   InputNumber,
@@ -17,6 +18,7 @@ import {
 } from "antd";
 import { DeleteOutlined, ReloadOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dayjs from "dayjs";
 
 import {
   batchGenerateWechatDraft,
@@ -89,6 +91,7 @@ export function WechatDraftPool({ onCreated }: DraftPoolProps) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [randomCount, setRandomCount] = useState<number>(9);
+  const [businessDay, setBusinessDay] = useState<dayjs.Dayjs>(() => dayjs());
 
   const [generating, setGenerating] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number; step?: string } | null>(null);
@@ -285,6 +288,7 @@ export function WechatDraftPool({ onCreated }: DraftPoolProps) {
         items: selectedList.map((item) =>
           item.assetId ? { asset_id: item.assetId } : { url: item.url, filename: item.filename }
         ),
+        business_day: businessDay ? businessDay.format("YYYY-MM-DD") : "",
       });
       startPoll(result.id);
     } catch {
@@ -316,6 +320,12 @@ export function WechatDraftPool({ onCreated }: DraftPoolProps) {
           </Col>
           <Col>
             <Space>
+              <DatePicker
+                value={businessDay}
+                onChange={(value) => value && setBusinessDay(value)}
+                allowClear={false}
+                style={{ width: 130 }}
+              />
               <InputNumber min={1} max={40} value={randomCount} onChange={(value) => setRandomCount(Number(value) || 1)} style={{ width: 80 }} />
               <Button icon={<ThunderboltOutlined />} onClick={randomPick}>随机选择</Button>
               <Button icon={<DeleteOutlined />} onClick={() => setSelected({})} disabled={!selectedList.length}>清空</Button>

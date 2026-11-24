@@ -1,7 +1,8 @@
-import { Button, Card, Col, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Table, Tabs, Tag, Typography, message } from "antd";
+import { Button, Card, Col, DatePicker, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Table, Tabs, Tag, Typography, message } from "antd";
 import { PlusOutlined, ReloadOutlined, SyncOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import dayjs from "dayjs";
 
 import {
   adoptWechatDraft,
@@ -27,12 +28,16 @@ type FromNotesForm = {
   account_id: number;
   article_type: "news" | "newspic" | "single_multi";
   limit: number;
+  business_day?: dayjs.Dayjs;
 };
+
+const todayDayjs = () => dayjs();
 
 type CreateForm = {
   account_id: number;
   article_type: "news" | "newspic" | "single_multi";
   title: string;
+  business_day?: dayjs.Dayjs;
 };
 
 const TYPE_LABELS: Record<string, string> = {
@@ -121,6 +126,7 @@ export function WechatDraftsPage() {
       account_id: accountFilter ?? accounts.find((item) => item.enabled)?.id,
       article_type: "news",
       title: "",
+      business_day: todayDayjs(),
     });
     setCreateOpen(true);
   };
@@ -144,6 +150,7 @@ export function WechatDraftsPage() {
       article_type: values.article_type,
       articles: [article],
       submit: false,
+      business_day: values.business_day ? values.business_day.format("YYYY-MM-DD") : "",
     });
     message.success("草稿已创建");
     setCreateOpen(false);
@@ -158,6 +165,7 @@ export function WechatDraftsPage() {
       account_id: accountFilter ?? accounts.find((item) => item.enabled)?.id,
       article_type: "news",
       limit: 8,
+      business_day: todayDayjs(),
     });
     setOpen(true);
     void loadLibraryNotes("", "");
@@ -193,6 +201,7 @@ export function WechatDraftsPage() {
         asset_ids: imageMode ? selectedAssetIds : undefined,
         article_type: values.article_type,
         limit: values.limit,
+        business_day: values.business_day ? values.business_day.format("YYYY-MM-DD") : "",
       });
       if ((result as any).status === "generating") {
         message.loading("正在后台生成草稿，请稍候...", 0);
@@ -228,6 +237,8 @@ export function WechatDraftsPage() {
     return enabled.length === 1 ? enabled[0] : undefined;
   };
 
+  const [autoBusinessDay, setAutoBusinessDay] = useState<dayjs.Dayjs | null>(() => todayDayjs());
+
   const handleAutoGenerate = async () => {
     const account = resolveTargetAccount();
     if (!account) {
@@ -240,6 +251,7 @@ export function WechatDraftsPage() {
         account_id: account.id,
         min_images: 8,
         max_images: 9,
+        business_day: autoBusinessDay ? autoBusinessDay.format("YYYY-MM-DD") : "",
       });
       if ((result as any).status === "generating") {
         message.loading(`正在为「${account.name || account.app_id}」从已绑定相册随机取图生成草稿，请稍候...`, 0);
@@ -345,7 +357,15 @@ export function WechatDraftsPage() {
                       <Button icon={<SyncOutlined />} loading={syncing} onClick={() => void handleSync()}>同步草稿箱</Button>
                       <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建草稿</Button>
                       <Button icon={<PlusOutlined />} onClick={openFromNotes}>从内容库生成</Button>
-                      <Button loading={autoGenerating} onClick={() => void handleAutoGenerate()}>自动生成（相册随机取图）</Button>
+                      <Space.Compact>
+                        <DatePicker
+                          value={autoBusinessDay}
+                          onChange={(value) => setAutoBusinessDay(value)}
+                          allowClear={false}
+                          style={{ width: 130 }}
+                        />
+                        <Button loading={autoGenerating} onClick={() => void handleAutoGenerate()}>自动生成</Button>
+                      </Space.Compact>
                     </Space>
                   </Col>
                 </Row>
@@ -458,13 +478,19 @@ export function WechatDraftsPage() {
           <Form.Item name="title" label="标题">
             <Input maxLength={64} placeholder="可稍后填写" />
           </Form.Item>
+          <Form.Item name="business_day" label="业务日（日期小程序码）">
+            <DatePicker allowClear={false} style={{ width: "100%" }} />
+          </Form.Item>
         </Form>
       </Modal>
 
       <Modal title="从内容库生成草稿" open={open} onOk={() => void handleFromNotes()} onCancel={() => setOpen(false)} destroyOnClose>
-        <Form form={form} layout="vertical" initialValues={{ article_type: "news", limit: 8 }}>
+        <Form form={form} layout="vertical" initialValues={{ article_type: "news", limit: 8, business_day: todayDayjs() }}>
           <Form.Item name="account_id" label="公众号" rules={[{ required: true, message: "请选择公众号" }]}>
             <Select options={accounts.filter((item) => item.enabled).map((item) => ({ value: item.id, label: item.name || item.app_id }))} />
+          </Form.Item>
+          <Form.Item name="business_day" label="业务日（按当日图片取内容 + 日期码）">
+            <DatePicker allowClear={false} style={{ width: "100%" }} />
           </Form.Item>
           <Form.Item name="article_type" label="草稿类型">
             <Select

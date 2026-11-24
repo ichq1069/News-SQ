@@ -2,6 +2,7 @@ const { request, reportTask, fetchAlbumNotices } = require('../../utils/api')
 const prefetch = require('../../utils/prefetch')
 const theme = require('../../utils/theme')
 const { recordHistory, isFavorite, toggleFavorite } = require('../../utils/library')
+const { parseScene } = require('../../utils/scene')
 
 const PAGE_SIZE = 30
 const NOTE_PAGE_SIZE = 20
@@ -404,27 +405,36 @@ Page({
   },
 
   onLoad(query) {
-    const bindingId = Number(query.bindingId || 0)
+    const rawScene = String(query.scene || getApp().globalData.entryScene || '')
+    const parsed = parseScene(rawScene)
+    let bindingId = Number(query.bindingId || 0)
+    if (!bindingId && parsed.bindingId) bindingId = parsed.bindingId
     const albumName = decodeURIComponent(query.name || '')
     const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
     this._page = { images: 0, videos: 0, notes: 0 }
     this._more = { images: true, videos: true, notes: true }
     this._collapsed = {}
-    this._scene = String(query.scene || getApp().globalData.entryScene || '')
+    this._scene = parsed.scene || rawScene
     this._lt = String(query.lt || '')
     this._qid = Number(query.qid || 0) || 0
     this._browseReported = false
     this._brokenReported = {}
     this._triedThumbFallback = false
+    const sceneDay = parsed.day || ''
     this.setData({
       bindingId,
       albumName,
       statusBarHeight: info.statusBarHeight || 20,
-      validUntil: decodeURIComponent(query.validUntil || '')
+      validUntil: decodeURIComponent(query.validUntil || ''),
+      filterDay: sceneDay,
+      filterDayLabel: sceneDay ? dayLabel(`${sceneDay}T12:00:00+08:00`) : ''
     })
     recordHistory({ bindingId, albumName })
     this.loadAlbumNotices(bindingId)
     this.setData({ favorite: isFavorite(bindingId) })
+    if (sceneDay) {
+      this.loadCalendar(sceneDay.slice(0, 7))
+    }
     getApp()
       .whenReady()
       .then((result) => {

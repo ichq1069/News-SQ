@@ -2539,6 +2539,7 @@ export async function createWechatDraft(payload: {
   article_type: string;
   articles: Record<string, unknown>[];
   submit?: boolean;
+  business_day?: string;
 }): Promise<WechatDraft> {
   const response = await http.post<WechatDraft>("/wechat/drafts", payload);
   return response.data;
@@ -2550,6 +2551,7 @@ export async function createWechatDraftFromNotes(payload: {
   asset_ids?: number[];
   article_type: string;
   limit?: number;
+  business_day?: string;
 }): Promise<WechatDraft> {
   const response = await http.post<WechatDraft>("/wechat/drafts/from-notes", payload);
   return response.data;
@@ -2559,6 +2561,7 @@ export async function createWechatDraftAutoFromAlbums(payload: {
   account_id: number;
   min_images?: number;
   max_images?: number;
+  business_day?: string;
 }): Promise<WechatDraft> {
   const response = await http.post<WechatDraft>("/wechat/drafts/auto-from-albums", payload);
   return response.data;
@@ -2578,6 +2581,7 @@ export async function batchGenerateWechatDraft(payload: {
   description?: string;
   items: WechatBatchGenerateItem[];
   submit?: boolean;
+  business_day?: string;
 }): Promise<{ id: number; status: string; poll_url: string }> {
   const response = await http.post<{ id: number; status: string; poll_url: string }>(
     "/wechat/drafts/batch-generate",

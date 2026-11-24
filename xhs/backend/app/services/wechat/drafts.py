@@ -15,7 +15,7 @@ from loguru import logger
 
 from backend.app.core.time import shanghai_now
 from backend.app.core.config import get_settings
-from backend.app.models import Note, NoteAsset, User, WechatAccount, WechatAlbumBinding, WechatDraft, WechatDraftArticle, WechatDraftImage, WechatMaterial, WechatPublishRecord
+from backend.app.models import Note, NoteAsset, User, WechatAccount, WechatAlbumBinding, WechatDraft, WechatDraftArticle, WechatDraftImage, WechatMaterial, WechatPublishRecord, WechatQrcode
 from backend.app.services.wechat.client import WechatClient
 from backend.app.services.wechat.errors import WechatError
 from backend.app.services.wechat.materials import upload_material, upload_material_from_url
@@ -660,7 +660,9 @@ def create_from_notes(
     note_ids: list[int],
     article_type: str,
     limit: int,
+    business_day: str = "",
 ) -> WechatDraft:
+    day = normalize_business_day(business_day)
     notes = db.scalars(
         select(Note).where(Note.id.in_(note_ids), Note.user_id == user.id, Note.deleted_at.is_(None))
     ).all()
@@ -752,6 +754,12 @@ def create_from_notes(
         )
     if not articles:
         raise WechatError(-1, "所选笔记的图片均不可用，请先在内容库下载图片或同步到 STB 后重试")
+    subtitle = generate_ai_subtitle(db, user, list(articles[0].get("image_urls") or [])[:3], day)
+    articles[0]["title"] = compose_title(str(articles[0].get("title") or ""), subtitle, day)
+    articles, _qr = attach_date_qr_to_articles(db, account, user, articles, day)
+    if article_type == "single_multi":
+        articles[0]["image_media_ids"] = articles[0].get("image_media_ids") or []
+        articles[0]["image_urls"] = articles[0].get("image_urls") or []
     return create_draft(db, account, user, article_type=article_type, articles=articles, source_note_ids=note_ids, submit=False)
 
 
@@ -763,8 +771,10 @@ def create_from_assets(
     asset_ids: list[int],
     article_type: str,
     limit: int,
+    business_day: str = "",
 ) -> WechatDraft:
     """按用户勾选的具体图片生成草稿，用于图集/单多图模式。"""
+    day = normalize_business_day(business_day)
     if article_type not in {"news", "newspic", "single_multi"}:
         raise WechatError(-1, "不支持的草稿类型")
     rows = db.scalars(
@@ -864,6 +874,12 @@ def create_from_assets(
 
     if not articles:
         raise WechatError(-1, "所选图片均不可用，请先在内容库下载图片或同步到 STB 后重试")
+    subtitle = generate_ai_subtitle(db, user, list(articles[0].get("image_urls") or [])[:3], day)
+    articles[0]["title"] = compose_title(str(articles[0].get("title") or ""), subtitle, day)
+    articles, _qr = attach_date_qr_to_articles(db, account, user, articles, day)
+    if article_type == "single_multi":
+        articles[0]["image_media_ids"] = articles[0].get("image_media_ids") or []
+        articles[0]["image_urls"] = articles[0].get("image_urls") or []
     return create_draft(db, account, user, article_type=article_type, articles=articles, source_note_ids=source_ids, submit=False)
 
 
@@ -874,10 +890,12 @@ def create_auto_from_albums(
     *,
     min_images: int = 8,
     max_images: int = 9,
+    business_day: str = "",
 ) -> WechatDraft:
-    """从已绑定相册随机取图自动生成草稿（文章模式，一大图+多小图，图片不重复，尽量覆盖多个相册）。"""
+    """从已绑定相册按业务日随机取图自动生成草稿。"""
     from backend.app.services.wechat.sources import list_stb_images
 
+    day = normalize_business_day(business_day)
     bindings = db.scalars(
         select(WechatAlbumBinding).where(
             WechatAlbumBinding.account_id == account.id,
@@ -894,7 +912,7 @@ def create_auto_from_albums(
     per_album_limit = max(1, max_images)
     for binding in bindings:
         try:
-            data = list_stb_images(album_id=binding.album_id, page=1, page_size=100, media_type="image")
+            data = list_stb_images(album_id=binding.album_id, page=1, page_size=100, media_type="image", day=day)
         except Exception as exc:  # noqa: BLE001
             logger.warning("wechat draft list_stb_images failed album_id={}: {}", binding.album_id, exc)
             continue
@@ -909,7 +927,7 @@ def create_auto_from_albums(
         candidates.extend(album_items[:per_album_limit])
 
     if not candidates:
-        raise WechatError(-1, "已绑定相册中没有可用图片")
+        raise WechatError(-1, "当日无可用图片")
 
     picked = random.sample(candidates, min(target, len(candidates)))
 
@@ -932,9 +950,10 @@ def create_auto_from_albums(
     if not media_ids:
         raise WechatError(-1, "图片上传失败，请稍后重试")
 
+    subtitle = generate_ai_subtitle(db, user, image_urls[:3], day)
     articles = [
         {
-            "title": "精选图集",
+            "title": compose_title(f"每日精选{_mmdd(day)}", subtitle, day),
             "author": "",
             "digest": "",
             "content_html": render_layout_html("big_multi", image_urls, columns=3, description=""),
@@ -954,6 +973,9 @@ def create_auto_from_albums(
             ],
         }
     ]
+    articles, _qr = attach_date_qr_to_articles(db, account, user, articles, day)
+    articles[0]["thumb_media_id"] = media_ids[0]
+    articles[0]["image_urls"] = image_urls
     return create_draft(db, account, user, article_type="news", articles=articles, source_note_ids=[], submit=False)
 
 
@@ -1218,9 +1240,17 @@ def _resolve_item_material(
     return material, None, url
 
 
-def render_title_template(template: str, *, now=None) -> str:
+def render_title_template(template: str, *, now=None, business_day: str = "") -> str:
     """渲染标题日期变数：{date}=1120、{date_dash}=11-20、{YYYY-MM-DD}=2026-11-20 等。"""
-    current = now or shanghai_now()
+    if business_day:
+        from datetime import datetime as _dt
+
+        try:
+            current = _dt.strptime(business_day, "%Y-%m-%d")
+        except ValueError:
+            current = now or shanghai_now()
+    else:
+        current = now or shanghai_now()
     value = str(template or "")
     replacements = {
         "{date}": current.strftime("%m%d"),
@@ -1236,6 +1266,247 @@ def render_title_template(template: str, *, now=None) -> str:
     for key, repl in replacements.items():
         value = value.replace(key, repl)
     return value.strip()
+
+
+def normalize_business_day(day: Optional[str] = None) -> str:
+    """业务日 YYYY-MM-DD；空则取东八区当日。"""
+    text = str(day or "").strip()
+    if not text:
+        return shanghai_now().strftime("%Y-%m-%d")
+    from datetime import datetime as _dt
+
+    try:
+        return _dt.strptime(text, "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError as exc:
+        raise WechatError(-1, f"业务日格式应为 YYYY-MM-DD：{text}") from exc
+
+
+def _mmdd(business_day: str) -> str:
+    return f"{business_day[5:7]}{business_day[8:10]}"
+
+
+def compose_title(base_title: str, subtitle: Optional[str], business_day: str) -> str:
+    base = (base_title or "").strip()
+    if not base:
+        base = f"每日精选{_mmdd(business_day)}"
+    text = f"{base} {subtitle}".strip() if subtitle else base
+    return text[:MAX_TITLE]
+
+
+def generate_ai_subtitle(
+    db: Session,
+    user: User,
+    image_urls: list[str],
+    business_day: str,
+) -> Optional[str]:
+    """按当日图片生成 ≤7 字中文副标题（允许标点）；失败返回 None。"""
+    urls = [str(u or "").strip() for u in (image_urls or []) if str(u or "").strip()][:3]
+    if not urls:
+        return None
+    try:
+        from backend.app.core.net import build_openai_headers
+        from backend.app.core.security import decrypt_text
+        from backend.app.models import ModelConfig
+
+        config = db.scalar(
+            select(ModelConfig)
+            .where(
+                ModelConfig.user_id == user.id,
+                ModelConfig.model_type == "text",
+                ModelConfig.is_default.is_(True),
+            )
+        )
+        if config is None or not config.base_url or not config.model_name:
+            logger.info("wechat subtitle skip: no default text model user_id={}", user.id)
+            return None
+        api_key = decrypt_text(config.encrypted_api_key) if config.encrypted_api_key else ""
+        if not api_key:
+            return None
+        content: list[dict[str, Any]] = [
+            {
+                "type": "text",
+                "text": (
+                    f"业务日 {business_day}。根据这些图片，写一个不超过7个字的中文副标题"
+                    "（可含标点如？！。，），用于微信文章标题结尾，例如「野外吗？」。"
+                    "只输出副标题本身，不要引号、解释或换行。"
+                ),
+            }
+        ]
+        for url in urls:
+            content.append({"type": "image_url", "image_url": {"url": url}})
+        import requests as _requests
+
+        response = _requests.post(
+            f"{config.base_url.rstrip('/')}/chat/completions",
+            headers=build_openai_headers(config.base_url, api_key),
+            json={
+                "model": config.model_name,
+                "messages": [{"role": "user", "content": content}],
+                "max_tokens": 32,
+                "temperature": 0.4,
+            },
+            timeout=45,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        raw = str(payload["choices"][0]["message"]["content"] or "").strip()
+        line = next((ln.strip() for ln in raw.splitlines() if ln.strip()), "")
+        line = line.strip("\"'「」『』“”‘’").strip()
+        if not line:
+            return None
+        return line[:7]
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("wechat subtitle failed day={}: {}", business_day, exc)
+        return None
+
+
+def ensure_dated_channel_qr(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    business_day: str,
+    preferred_qrcode_id: Optional[int] = None,
+) -> WechatQrcode:
+    """按业务日 upsert 小程序渠道码；scene/channel 含日期，避免跨日缓存串内容。"""
+    from urllib.parse import quote
+
+    from backend.app.services.wechat import mini_qr
+
+    yyyymmdd = business_day.replace("-", "")
+    base: Optional[WechatQrcode] = None
+    if preferred_qrcode_id:
+        base = db.get(WechatQrcode, int(preferred_qrcode_id))
+        if base is not None and base.account_id != account.id:
+            base = None
+    if base is None:
+        rows = db.scalars(
+            select(WechatQrcode)
+            .where(
+                WechatQrcode.account_id == account.id,
+                WechatQrcode.enabled.is_(True),
+            )
+            .order_by(WechatQrcode.id)
+        ).all()
+        for row in rows:
+            cfg = row.action_config if isinstance(row.action_config, dict) else {}
+            if cfg.get("code_type") == "miniprogram" or "brandcode" in str(row.qr_url or ""):
+                base = row
+                break
+        if base is None:
+            base = next((row for row in rows if str(row.channel or "").strip()), None)
+    if base is None:
+        raise WechatError(-1, "未配置小程序渠道码，无法生成日期小程序码")
+
+    cfg = base.action_config if isinstance(base.action_config, dict) else {}
+    binding_id = base.binding_id or (int(cfg["binding_id"]) if cfg.get("binding_id") else None)
+    page = str(cfg.get("page") or "").strip() or "pages/index/index"
+    if binding_id:
+        scene = f"{int(binding_id)}.{yyyymmdd}"
+        channel = f"b{int(binding_id)}_{yyyymmdd}"
+        page = "pages/album/album"
+    else:
+        base_ch = re.sub(r"[^A-Za-z0-9_-]", "", str(base.channel or "home"))[:16] or "home"
+        scene = f"{base_ch}_{yyyymmdd}"
+        channel = scene
+    scene = scene[:32]
+    channel = channel[:64]
+
+    existing = db.scalar(
+        select(WechatQrcode).where(
+            WechatQrcode.account_id == account.id,
+            WechatQrcode.channel == channel,
+        )
+    )
+    from backend.app.services.wechat import album_links as _album_links
+
+    try:
+        link_base = (_album_links.public_base() or "").rstrip("/")
+    except Exception:  # noqa: BLE001
+        link_base = ""
+    if not link_base:
+        link_base = "https://xhs-down.wo58.cn"
+    qr_url = f"{link_base}/api/wechat/mini/brandcode?scene={quote(scene, safe='')}&page={quote(page, safe='')}"
+    try:
+        mini_qr.brand_code(scene=scene, page=page)
+    except WechatError as exc:
+        raise WechatError(-1, f"小程序码生成失败：{exc.message}") from exc
+    except Exception as exc:  # noqa: BLE001
+        raise WechatError(-1, f"小程序码生成失败：{exc}") from exc
+
+    name = f"{str(base.name or base.channel or 'channel')}_{business_day}"[:64]
+    action_config = {
+        **cfg,
+        "code_type": "miniprogram",
+        "page": page,
+        "business_day": business_day,
+        "base_qrcode_id": base.id,
+    }
+    if binding_id:
+        action_config["binding_id"] = int(binding_id)
+    if existing is None:
+        row = WechatQrcode(
+            account_id=account.id,
+            user_id=user.id,
+            name=name,
+            channel=channel,
+            scene_str=scene,
+            ticket="",
+            qr_url=qr_url,
+            binding_id=int(binding_id) if binding_id else None,
+            action_type="album",
+            action_config=action_config,
+            enabled=True,
+        )
+        db.add(row)
+        db.flush()
+        return row
+    existing.name = name
+    existing.scene_str = scene
+    existing.qr_url = qr_url
+    existing.action_config = action_config
+    existing.binding_id = int(binding_id) if binding_id else None
+    existing.enabled = True
+    db.flush()
+    return existing
+
+
+def attach_date_qr_to_articles(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    articles: list[dict[str, Any]],
+    business_day: str,
+    preferred_qrcode_id: Optional[int] = None,
+) -> tuple[list[dict[str, Any]], WechatQrcode]:
+    """所有草稿路径文末强制插入日期小程序码。"""
+    qr = ensure_dated_channel_qr(db, account, user, business_day, preferred_qrcode_id)
+    try:
+        material = upload_material_from_url(
+            db, account, user, url=str(qr.qr_url), usage="cover", filename=f"qrcode_{qr.id}.jpg"
+        )
+    except WechatError as exc:
+        raise WechatError(-1, f"日期小程序码上传失败：{exc.message}") from exc
+    if not material.media_id:
+        raise WechatError(-1, "日期小程序码上传失败")
+    wx_url = material.wx_url or str(qr.qr_url)
+    caption = qr.name or f"扫码看 {_mmdd(business_day)} 内容"
+    img_html = (
+        f'<p style="text-align:center;margin:0;">'
+        f'<img src="{escape(wx_url, quote=True)}" style="max-width:100%;" alt="{escape(caption, quote=True)}" /></p>'
+    )
+    block = {
+        "id": f"block_qr_{int(shanghai_now().timestamp())}",
+        "type": "image",
+        "images": [{"mediaId": material.media_id, "url": wx_url, "caption": caption}],
+    }
+    for art in articles:
+        art["content_html"] = (str(art.get("content_html") or "") + img_html).strip()
+        blocks = art.get("blocks")
+        if isinstance(blocks, list):
+            blocks.append({**block, "id": f"{block['id']}_{len(blocks)}"})
+        else:
+            art["blocks"] = [{**block}]
+    return articles, qr
 
 
 def _blocks_to_html(blocks: list[dict[str, Any]]) -> str:
@@ -1414,17 +1685,21 @@ def create_from_image_items(
     source_note_ids: Optional[list[int]] = None,
     template_blocks: Optional[list[dict[str, Any]]] = None,
     qrcode_id: Optional[int] = None,
+    business_day: str = "",
+    preferred_qrcode_id: Optional[int] = None,
 ) -> WechatDraft:
-    """按选中的图片和布局生成草稿，逐张上传并记录进度。"""
+    """按选中的图片和布局生成草稿，逐张上传并记录进度；文末强制日期小程序码。"""
     layout = layout if layout in IMAGE_LAYOUTS else "grid"
     if not items:
         raise WechatError(-1, "请至少选择一张图片")
+    day = normalize_business_day(business_day)
     usage = "newspic" if layout in {"newspic", "single_multi"} else "cover"
     cap = MAX_NEWSPIC_IMAGES if layout == "newspic" else MAX_SINGLE_MULTI_IMAGES if layout == "single_multi" else MAX_NEWS_ARTICLES * 50
     total = min(len(items), cap)
 
     media_ids: list[str] = []
     urls: list[str] = []
+    origin_urls: list[str] = []
     recorded: list[tuple[WechatMaterial, Optional[int], str]] = []
     for index, item in enumerate(items[:total]):
         if progress is not None:
@@ -1438,21 +1713,21 @@ def create_from_image_items(
         material, asset_id, origin_url = resolved
         media_ids.append(material.media_id)
         urls.append(material.wx_url or origin_url)
+        origin_urls.append(origin_url)
         recorded.append((material, asset_id, origin_url))
     if not media_ids:
         raise WechatError(-1, "所选图片均不可用，请先同步图片或更换素材后重试")
 
     final_urls = apply_layout_strategy(urls, layout, strategy)
-    final_title = (title or "").strip()[:MAX_TITLE] or "未命名草稿"
+    subtitle = generate_ai_subtitle(db, user, origin_urls or urls, day)
+    final_title = compose_title(title, subtitle, day)
     digest = (description or "").strip()[:MAX_DIGEST]
+    preferred = preferred_qrcode_id if preferred_qrcode_id is not None else qrcode_id
+    qr_block_holder: list[dict[str, Any]] = []
 
     if layout == "single_multi":
         article_type = "single_multi"
         content_html = description or ""
-        if qrcode_id:
-            qr_blocks = _append_qrcode_block(db, account, user, [], qrcode_id)
-            if qr_blocks:
-                content_html = (content_html + _blocks_to_html(qr_blocks)).strip()
         articles = [
             {
                 "title": final_title,
@@ -1464,12 +1739,14 @@ def create_from_image_items(
                 "need_open_comment": True,
             }
         ]
+        articles, _qr = attach_date_qr_to_articles(db, account, user, articles, day, preferred)
+        articles[0]["image_media_ids"] = media_ids
+        articles[0]["image_urls"] = urls
     else:
         article_type = "news"
         media_pairs = list(zip(media_ids, urls))
         if template_blocks:
             blocks = _fill_template_images(template_blocks, media_pairs)
-            blocks = _append_qrcode_block(db, account, user, blocks, qrcode_id)
             content_html = _blocks_to_html(blocks) or render_layout_html(layout, final_urls, columns=columns, description=description)
         else:
             content_html = render_layout_html(layout, final_urls, columns=columns, description=description)
@@ -1484,9 +1761,6 @@ def create_from_image_items(
                     "columns": columns,
                 }
             ]
-            if qrcode_id:
-                blocks = _append_qrcode_block(db, account, user, blocks, qrcode_id)
-                content_html = _blocks_to_html(blocks) or content_html
         articles = [
             {
                 "title": final_title,
@@ -1499,6 +1773,9 @@ def create_from_image_items(
                 "blocks": blocks,
             }
         ]
+        articles, _qr = attach_date_qr_to_articles(db, account, user, articles, day, preferred)
+        articles[0]["thumb_media_id"] = media_ids[0]
+        articles[0]["image_urls"] = urls
 
     draft = create_draft(
         db,
@@ -1736,27 +2013,38 @@ def save_schedule(
     return schedule_to_dict(row, account)
 
 
-def _schedule_items(db: Session, user: User, row: "WechatDraftSchedule") -> list[dict[str, Any]]:
-    """按定时任务来源抽选图片，返回 batch 生成所需 items。"""
+def _schedule_items(
+    db: Session,
+    user: User,
+    row: "WechatDraftSchedule",
+    *,
+    business_day: str,
+) -> list[dict[str, Any]]:
+    """按业务日抽选图片，返回 batch 生成所需 items。"""
     import random as _random
 
     from backend.app.services.wechat import sources as source_service
 
+    day = normalize_business_day(business_day)
     target = _random.randint(row.min_images, max(row.min_images, row.max_images))
     items: list[dict[str, Any]] = []
     if row.source == "platform":
         data = source_service.list_platform_media(
-            db, user, media_type="image", platform=row.platform or "", page=1, page_size=100
+            db, user, media_type="image", platform=row.platform or "", page=1, page_size=100, day=day
         )
         candidates = [
             item for item in (data.get("items") or []) if item.get("id") and item.get("url")
         ]
+        if not candidates:
+            raise WechatError(-1, "当日无可用图片")
         picked = _random.sample(candidates, min(target, len(candidates)))
         items = [{"asset_id": int(item["id"])} for item in picked]
         return items
     if row.source == "album" and row.album_id:
-        data = source_service.list_stb_images(album_id=row.album_id, page=1, page_size=100)
+        data = source_service.list_stb_images(album_id=row.album_id, page=1, page_size=100, day=day)
         candidates = [item for item in (data.get("items") or []) if item.get("url")]
+        if not candidates:
+            raise WechatError(-1, "当日无可用图片")
         picked = _random.sample(candidates, min(target, len(candidates)))
         items = [{"url": str(item.get("url")), "filename": str(item.get("title") or "")} for item in picked]
         return items
@@ -1769,7 +2057,7 @@ def _schedule_items(db: Session, user: User, row: "WechatDraftSchedule") -> list
     candidates: list[dict[str, Any]] = []
     for binding in bindings:
         try:
-            data = source_service.list_stb_images(album_id=binding.album_id, page=1, page_size=100)
+            data = source_service.list_stb_images(album_id=binding.album_id, page=1, page_size=100, day=day)
         except Exception as exc:  # noqa: BLE001
             logger.warning("wechat draft schedule list_stb_images failed album_id={}: {}", binding.album_id, exc)
             continue
@@ -1781,6 +2069,8 @@ def _schedule_items(db: Session, user: User, row: "WechatDraftSchedule") -> list
             candidates.append(item)
         if len(candidates) >= target * 3:
             break
+    if not candidates:
+        raise WechatError(-1, "当日无可用图片")
     picked = _random.sample(candidates, min(target, len(candidates)))
     return [{"url": str(item.get("url")), "filename": str(item.get("title") or "")} for item in picked]
 
@@ -1797,15 +2087,32 @@ def run_schedule(db: Session, row: "WechatDraftSchedule", *, task_name: str = "s
     status = "failed"
     message = "公众号或用户不存在"
     draft_id: Optional[int] = None
+    business_day = normalize_business_day()
+    subtitle_note = ""
+    qr_scene = ""
     if account is not None and user is not None:
         try:
-            items = _schedule_items(db, user, row)
+            items = _schedule_items(db, user, row, business_day=business_day)
             if not items:
-                raise WechatError(-1, "没有可用的图片素材")
+                raise WechatError(-1, "当日无可用图片")
             config = get_draft_config(db, account)
             template = db.get(WechatDraftTemplate, row.template_id) if row.template_id else None
-            title_source = row.title_template or (template.title_template if template else "") or "精选图集"
-            final_title = render_title_template(title_source)
+            title_source = row.title_template or (template.title_template if template else "") or "每日精选{date}"
+            base_title = render_title_template(title_source, business_day=business_day)
+            preview_urls: list[str] = []
+            for item in items[:3]:
+                url = str(item.get("url") or "")
+                if url:
+                    preview_urls.append(url)
+                elif item.get("asset_id"):
+                    asset = db.get(NoteAsset, int(item["asset_id"]))
+                    if asset is not None:
+                        from backend.app.services.wechat.sources import _display_url
+
+                        preview_urls.append(_display_url(asset))
+            subtitle = generate_ai_subtitle(db, user, preview_urls, business_day)
+            final_title = compose_title(base_title, subtitle, business_day)
+            subtitle_note = f"subtitle={subtitle or 'none'}"
             template_blocks = None
             layout = row.layout
             columns = row.columns
@@ -1828,11 +2135,15 @@ def run_schedule(db: Session, row: "WechatDraftSchedule", *, task_name: str = "s
                 strategy=config.get("strategy") if isinstance(config.get("strategy"), dict) else None,
                 submit=bool(row.submit),
                 template_blocks=template_blocks,
-                qrcode_id=row.qrcode_id,
+                business_day=business_day,
+                preferred_qrcode_id=row.qrcode_id,
             )
             draft_id = draft.id
             status = "success"
-            message = f"已生成草稿 #{draft.id}，共 {draft.article_count} 篇"
+            message = (
+                f"已生成草稿 #{draft.id}，共 {draft.article_count} 篇；"
+                f"day={business_day} {subtitle_note} qr={qr_scene or 'dated'}"
+            )
         except WechatError as exc:
             db.rollback()
             message = str(exc)
