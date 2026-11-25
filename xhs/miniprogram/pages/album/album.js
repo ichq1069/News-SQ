@@ -1,4 +1,5 @@
 const { request, reportTask, fetchAlbumNotices } = require('../../utils/api')
+const secureCapture = require('../../utils/secure-capture')
 const prefetch = require('../../utils/prefetch')
 const theme = require('../../utils/theme')
 const { recordHistory, isFavorite, toggleFavorite } = require('../../utils/library')
@@ -371,7 +372,7 @@ Page({
     noteEvents: [],
     skeletonCells: [1, 2, 3, 4, 5, 6, 7, 8, 9],
     skeletonMore: [1, 2, 3],
-    stats: { photos: 0, videos: 0, view_count: 0 },
+    stats: { photos: 0, videos: 0, view_count: 0, mini_view_count: 0 },
     totals: { photos: 0, videos: 0, notes: 0 },
     loading: true,
     loadingMore: false,
@@ -487,11 +488,17 @@ Page({
     this._albumStartedAt = Date.now()
     this.startAlbumSecondsTick()
     this.reportAlbumParticipate()
+    secureCapture.enable()
   },
 
   onHide() {
     this.stopAlbumSecondsTick()
     this.flushAlbumSeconds()
+    secureCapture.disable()
+  },
+
+  onUnload() {
+    secureCapture.disable()
   },
 
   // 当天首次进入相册即记参与进度，任务中心/相册列表页可立即看到进度
@@ -1010,10 +1017,12 @@ Page({
     if (tab === 'videos') patch.filmTotal = len
     patch.totals = { ...this.data.totals, [tab]: total }
     if (tab === 'photos' && data.stats && !this.data.filterDay) {
+      const miniViews = Number(data.stats.mini_view_count || 0)
       patch.stats = {
         photos: Number(data.stats.photos || 0),
         videos: Number(data.stats.videos || 0),
-        view_count: Number(data.stats.view_count || 0)
+        view_count: miniViews || Number(data.stats.view_count || 0),
+        mini_view_count: miniViews
       }
     }
     if (tab === 'photos' && !this.data.cover && len && !this.data.filterDay) {

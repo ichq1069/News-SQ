@@ -141,6 +141,7 @@ import type {
   WechatSubscriber,
   WechatNotification,
   WechatMiniOverview,
+  WechatMiniLive,
   WechatMiniUser,
   WechatMiniUnlock,
   WechatStbImage,
@@ -2975,6 +2976,11 @@ export async function syncWechatAudience(): Promise<Record<string, unknown>> {
 
 export async function fetchWechatMiniOverview(): Promise<WechatMiniOverview> {
   const response = await http.get<WechatMiniOverview>("/wechat/mini-admin/overview");
+  return response.data;
+}
+
+export async function fetchWechatMiniLive(): Promise<WechatMiniLive> {
+  const response = await http.get<WechatMiniLive>("/wechat/mini-admin/live");
   return response.data;
 }
 

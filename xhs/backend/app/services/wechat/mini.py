@@ -1467,6 +1467,15 @@ def list_album_images(
             sort_field=sort_field,
         )
     stats = stb_album_stats(album_id=binding.album_id, access_token=access_token) if page == 1 else None
+    if page == 1:
+        try:
+            _touch_album_view(db, session, binding.id)
+        except Exception:  # noqa: BLE001
+            db.rollback()
+        if stats is None:
+            stats = {"photos": 0, "videos": 0, "view_count": 0}
+        stats = dict(stats)
+        stats["mini_view_count"] = _mini_view_count(db, binding.id)
     # 可见范围截止提示：与网页相册口径一致（按解锁时刻 + 相册日期模式计算）
     anchor = unlock.created_at or shanghai_now()
     cutoff, _day_start, _day_end = link_service.compute_cutoff(binding.date_mode, now=anchor)
@@ -1793,6 +1802,138 @@ def unlock(
             link_token=link_token,
             qrcode_id=qrcode_id,
         ),
+    }
+
+
+def _touch_album_view(db: Session, session: dict[str, Any], binding_id: int) -> None:
+    """小程序打开相册记一次浏览（用户×相册×日去重，visits 累加）。"""
+    from backend.app.models import WechatMiniAlbumStay
+
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        return
+    day = link_service.day_key()
+    row = db.scalar(
+        select(WechatMiniAlbumStay).where(
+            WechatMiniAlbumStay.user_id == uid,
+            WechatMiniAlbumStay.binding_id == binding_id,
+            WechatMiniAlbumStay.channel == "miniapp",
+            WechatMiniAlbumStay.day_key == day,
+        )
+    )
+    if row is None:
+        db.add(
+            WechatMiniAlbumStay(
+                user_id=uid,
+                binding_id=binding_id,
+                channel="miniapp",
+                day_key=day,
+                seconds=0,
+                visits=1,
+            )
+        )
+    else:
+        row.visits = int(row.visits or 0) + 1
+    db.commit()
+
+
+def _mini_view_count(db: Session, binding_id: int) -> int:
+    from backend.app.models import WechatMiniAlbumStay
+
+    total = db.scalar(
+        select(func.coalesce(func.sum(WechatMiniAlbumStay.visits), 0)).where(
+            WechatMiniAlbumStay.binding_id == binding_id,
+            WechatMiniAlbumStay.channel == "miniapp",
+        )
+    )
+    return int(total or 0)
+
+
+def heartbeat(db: Session, session: dict[str, Any]) -> dict[str, Any]:
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        return {"ok": True, "online": False}
+    db.execute(
+        update(WechatMiniUser)
+        .where(WechatMiniUser.id == uid)
+        .values(last_seen_at=shanghai_now())
+    )
+    db.commit()
+    return {"ok": True, "online": True, "last_seen_at": shanghai_now().isoformat()}
+
+
+def live_status(db: Session) -> dict[str, Any]:
+    """小程序实时状态与今日累计（在线 5 分钟心跳窗口）。"""
+    from backend.app.models import WechatMiniAdView, WechatMiniAlbumStay
+
+    now = shanghai_now()
+    online_cutoff = now - timedelta(minutes=5)
+    today = link_service.day_key()
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    day_end = day_start + timedelta(days=1)
+
+    online_users = (
+        db.scalar(
+            select(func.count(func.distinct(WechatMiniUser.id))).where(
+                WechatMiniUser.last_seen_at.is_not(None),
+                WechatMiniUser.last_seen_at >= online_cutoff,
+            )
+        )
+        or 0
+    )
+    album_view_users = (
+        db.scalar(
+            select(func.count(func.distinct(WechatMiniAlbumStay.user_id))).where(
+                WechatMiniAlbumStay.day_key == today,
+                WechatMiniAlbumStay.channel == "miniapp",
+            )
+        )
+        or 0
+    )
+    ad_play_users = (
+        db.scalar(
+            select(func.count()).select_from(WechatMiniAdView).where(
+                WechatMiniAdView.day_key == today
+            )
+        )
+        or 0
+    )
+    nonces_created = (
+        db.scalar(
+            select(func.count()).select_from(WechatMiniNonce).where(
+                WechatMiniNonce.created_at >= day_start,
+                WechatMiniNonce.created_at < day_end,
+            )
+        )
+        or 0
+    )
+    nonces_used = (
+        db.scalar(
+            select(func.count()).select_from(WechatMiniNonce).where(
+                WechatMiniNonce.used_at >= day_start,
+                WechatMiniNonce.used_at < day_end,
+            )
+        )
+        or 0
+    )
+    nonces_clicked = (
+        db.scalar(
+            select(func.count()).select_from(WechatMiniNonce).where(
+                WechatMiniNonce.clicked_at >= day_start,
+                WechatMiniNonce.clicked_at < day_end,
+            )
+        )
+        or 0
+    )
+    completion_rate = round(nonces_used / nonces_created * 100, 1) if nonces_created else 0.0
+    ad_ctr = round(nonces_clicked / nonces_created * 100, 1) if nonces_created else 0.0
+    return {
+        "online_users": int(online_users),
+        "today_album_view_users": int(album_view_users),
+        "today_ad_play_users": int(ad_play_users),
+        "today_completion_rate": completion_rate,
+        "today_ad_ctr": ad_ctr,
+        "refreshed_at": now.isoformat(),
     }
 
 

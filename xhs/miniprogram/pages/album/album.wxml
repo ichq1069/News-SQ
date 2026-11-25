@@ -44,7 +44,7 @@
             </view>
             <view class="meta-divider"></view>
             <view class="meta-item">
-              <view class="meta-num">{{stats.view_count}}</view>
+              <view class="meta-num">{{stats.mini_view_count || stats.view_count}}</view>
               <view class="meta-label">浏览</view>
             </view>
           </view>

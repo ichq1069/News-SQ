@@ -1728,6 +1728,31 @@ class AlbumStayPayload(BaseModel):
     channel: str = Field(default="miniapp", pattern="^(miniapp|web)$")
 
 
+@router.post("/heartbeat")
+def heartbeat(
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    session = _session(token, db)
+    try:
+        return mini_service.heartbeat(db, session)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/admin/live")
+def admin_live(
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    session = _session(token, db)
+    try:
+        mini_service.admin_guard(db, session)
+        return mini_service.live_status(db)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
 @router.post("/album-stay")
 def album_stay(
     payload: AlbumStayPayload,

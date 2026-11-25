@@ -3,6 +3,7 @@ const prefetch = require('../../utils/prefetch')
 const rewarded = require('../../utils/rewarded-ad')
 const config = require('../../config')
 const theme = require('../../utils/theme')
+const secureCapture = require('../../utils/secure-capture')
 
 // 解锁按上海时区自然日有效，展示到期时间到次日 00:00
 function untilShanghaiMidnightLabel() {
@@ -54,6 +55,7 @@ Page({
 
   onLoad(query) {
     const { parseScene } = require('../../utils/scene')
+    secureCapture.enable()
     const rawScene = String(query.scene || '')
     const direct = /^(\d+)\.([A-Za-z0-9_-]{16,})$/.exec(rawScene)
     if (direct) {
@@ -79,7 +81,16 @@ Page({
     this.prepare()
   },
 
+  onShow() {
+    secureCapture.enable()
+  },
+
+  onHide() {
+    secureCapture.disable()
+  },
+
   onUnload() {
+    secureCapture.disable()
     if (this.adEntry) rewarded.release(this.adEntry)
     this.adEntry = null
     this.ad = null

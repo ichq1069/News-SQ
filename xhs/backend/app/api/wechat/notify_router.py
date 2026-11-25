@@ -76,6 +76,13 @@ def mini_overview(current_user: User = Depends(get_current_user), db: Session = 
     return notify_service.mini_overview(db)
 
 
+@router.get("/mini-admin/live")
+def mini_live(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from backend.app.services.wechat import mini as mini_service
+
+    return mini_service.live_status(db)
+
+
 @router.get("/mini-admin/users")
 def mini_users(
     keyword: str = "",

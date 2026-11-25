@@ -1790,6 +1790,15 @@ export type WechatMiniOverview = {
   enabled: boolean;
 };
 
+export type WechatMiniLive = {
+  online_users: number;
+  today_album_view_users: number;
+  today_ad_play_users: number;
+  today_completion_rate: number;
+  today_ad_ctr: number;
+  refreshed_at: string;
+};
+
 export type WechatMiniUser = {
   id: number;
   subject: string;

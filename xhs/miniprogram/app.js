@@ -165,10 +165,20 @@ App({
     const inviter = String(query.inviter || '').trim()
     if (inviter) wx.setStorageSync('pending_inviter', inviter)
     this._appStartedAt = Date.now()
+    this.sendHeartbeat()
   },
 
   onHide() {
     this.flushAppDuration()
+  },
+
+  sendHeartbeat() {
+    request('/heartbeat', { method: 'POST', data: {} })
+      .catch(() => null)
+    if (this._heartbeatTimer) return
+    this._heartbeatTimer = setInterval(() => {
+      request('/heartbeat', { method: 'POST', data: {} }).catch(() => null)
+    }, 60000)
   },
 
   flushAppDuration() {

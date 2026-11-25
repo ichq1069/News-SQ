@@ -41,6 +41,7 @@ import { useNavigate } from "react-router-dom";
 import {
   fetchWechatAccounts,
   fetchWechatMiniOverview,
+  fetchWechatMiniLive,
   fetchWechatMiniUnlocks,
   fetchWechatMiniUsers,
   fetchWechatMiniProgramStatus,
@@ -58,6 +59,7 @@ import { formatDateTime } from "../../lib/datetime";
 import type {
   WechatAccount,
   WechatMiniOverview,
+  WechatMiniLive,
   WechatMiniUnlock,
   WechatMiniUser,
   WechatMiniProgramStatus,
@@ -72,6 +74,7 @@ const versionKey = (accountId: number) => `wechat_mini_version_${accountId}`;
 export function WechatMiniPage() {
   const navigate = useNavigate();
   const [overview, setOverview] = useState<WechatMiniOverview | null>(null);
+  const [live, setLive] = useState<WechatMiniLive | null>(null);
   const [users, setUsers] = useState<WechatMiniUser[]>([]);
   const [userTotal, setUserTotal] = useState(0);
   const [userPage, setUserPage] = useState(1);
@@ -193,6 +196,14 @@ export function WechatMiniPage() {
     }
   };
 
+  const loadLive = async () => {
+    try {
+      setLive(await fetchWechatMiniLive());
+    } catch {
+      // 保留上次数据
+    }
+  };
+
   const loadUsers = async (nextPage = userPage, keyword = userKeyword) => {
     setLoading(true);
     try {
@@ -284,10 +295,16 @@ export function WechatMiniPage() {
 
   useEffect(() => {
     void loadOverview();
+    void loadLive();
     void loadUsers(1);
     void loadUnlocks(1);
     void loadTemplates();
     void loadAds();
+    const timer = window.setInterval(() => {
+      void loadLive();
+    }, 30000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const syncTemplates = async () => {
@@ -309,6 +326,42 @@ export function WechatMiniPage() {
         message={overview?.enabled ? "小程序服务已启用" : "小程序服务未启用"}
         description="AppID、AppSecret 与广告位在服务器环境变量中配置；用户登录后自动进入消息订阅名单。"
       />
+      <Card
+        title="实时状态"
+        extra={
+          <Button icon={<ReloadOutlined />} onClick={() => void loadLive()}>
+            刷新
+          </Button>
+        }
+      >
+        <Row gutter={16}>
+          <Col span={4}>
+            <Statistic title="在线人数" value={live?.online_users ?? 0} suffix={<Text type="secondary" style={{ fontSize: 12 }}>近5分钟</Text>} />
+          </Col>
+          <Col span={4}>
+            <Statistic title="今日相册浏览人数" value={live?.today_album_view_users ?? 0} />
+          </Col>
+          <Col span={4}>
+            <Statistic title="今日广告播放人数" value={live?.today_ad_play_users ?? 0} />
+          </Col>
+          <Col span={4}>
+            <Statistic title="今日完播率" value={live?.today_completion_rate ?? 0} suffix="%" />
+          </Col>
+          <Col span={4}>
+            <Statistic title="今日广告点击率" value={live?.today_ad_ctr ?? 0} suffix="%" />
+          </Col>
+          <Col span={4}>
+            <Statistic
+              title="数据时间"
+              value={live?.refreshed_at ? formatDateTime(live.refreshed_at) : "-"}
+              valueStyle={{ fontSize: 14 }}
+            />
+          </Col>
+        </Row>
+        <Text type="secondary" style={{ fontSize: 12, display: "block", marginTop: 8 }}>
+          在线按小程序心跳近 5 分钟去重；完播率/点击率按今日激励视频 nonce 统计，每 30 秒自动刷新。
+        </Text>
+      </Card>
       <Row gutter={16}>
         <Col span={4}><Card><Statistic title="小程序用户" value={overview?.users || 0} /></Card></Col>
         <Col span={4}><Card><Statistic title="订阅名单" value={overview?.subscribers || 0} /></Card></Col>
