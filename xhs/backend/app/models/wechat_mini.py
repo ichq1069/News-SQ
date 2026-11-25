@@ -32,6 +32,22 @@ class WechatMiniUser(Base):
     last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
+class WechatMiniCaptureEvent(Base):
+    """小程序截屏检测事件留痕。"""
+
+    __tablename__ = "wechat_mini_capture_events"
+    __table_args__ = (
+        Index("ix_wechat_mini_capture_uid_time", "uid", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    uid: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    page: Mapped[str] = mapped_column(String(128), default="")
+    user_agent: Mapped[str] = mapped_column(String(255), default="")
+    ip_hash: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+
 class WechatUnionidBinding(Base):
     __tablename__ = "wechat_unionid_bindings"
     __table_args__ = (

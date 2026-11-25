@@ -1,6 +1,7 @@
 const { ensureAuthLogin, claimInvite, request, reportTask } = require('./utils/api')
 const prefetch = require('./utils/prefetch')
 const theme = require('./utils/theme')
+const secureCapture = require('./utils/secure-capture')
 const { appId, version } = require('./config')
 
 App({
@@ -13,6 +14,7 @@ App({
   },
   onLaunch(options) {
     this.setupUpdateManager()
+    secureCapture.enable()
     const query = (options && options.query) || {}
     const scene = String(query.scene || (options && options.scene) || '')
     this.globalData.entryScene = /^\d+\.[A-Za-z0-9_-]{16,}$/.test(scene) ? '' : scene

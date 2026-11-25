@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_admin, get_current_user
-from backend.app.models import User, WechatMiniAd, WechatMiniUser
+from backend.app.models import User, WechatMiniAd, WechatMiniCaptureEvent, WechatMiniUser
 from backend.app.services.wechat import mini as mini_service
 from backend.app.services.wechat import mini_ads
 from backend.app.services.wechat import mini_assets
@@ -38,6 +38,11 @@ class LoginPayload(BaseModel):
 
 class SceneScanPayload(BaseModel):
     scene: str = Field(default="", max_length=64)
+
+
+class CaptureReportPayload(BaseModel):
+    page: str = Field(default="", max_length=128)
+    ts: int = Field(default=0)
 
 
 class NoncePayload(BaseModel):
@@ -726,6 +731,34 @@ def report_scene_scan(payload: SceneScanPayload, db: Session = Depends(get_db)) 
         return {"ok": False, "matched": False}
     ok = qrcode_service.record_mini_scene_scan(db, scene)
     return {"ok": True, "matched": ok}
+
+
+@router.post("/capture-report")
+def report_capture(
+    payload: CaptureReportPayload,
+    request: Request,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """截屏检测留痕：小程序 onUserCaptureScreen 上报。"""
+    session = _session(token, db)
+    uid = int(session.get("uid") or 0)
+    if not uid:
+        return {"ok": False, "reason": "no_login"}
+    import hashlib
+
+    ip = _ip(request)
+    ua = (request.headers.get("user-agent") or "")[:255]
+    db.add(
+        WechatMiniCaptureEvent(
+            uid=uid,
+            page=(payload.page or "")[:128],
+            user_agent=ua,
+            ip_hash=hashlib.sha256(ip.encode("utf-8")).hexdigest()[:64] if ip else "",
+        )
+    )
+    db.commit()
+    return {"ok": True, "uid": uid}
 
 
 @router.get("/albums")

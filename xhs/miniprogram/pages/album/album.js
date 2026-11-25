@@ -494,11 +494,11 @@ Page({
   onHide() {
     this.stopAlbumSecondsTick()
     this.flushAlbumSeconds()
-    secureCapture.disable()
+    /* 截屏可能先触发 onHide，监听保持 App 级常驻，不在此卸载 */
   },
 
   onUnload() {
-    secureCapture.disable()
+    /* secureCapture 由 App 级常驻，页面卸载不 disable */
   },
 
   // 当天首次进入相册即记参与进度，任务中心/相册列表页可立即看到进度

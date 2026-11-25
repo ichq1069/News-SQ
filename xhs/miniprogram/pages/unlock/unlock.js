@@ -86,11 +86,10 @@ Page({
   },
 
   onHide() {
-    secureCapture.disable()
+    /* 截屏可能先触发 onHide，监听保持 App 级常驻 */
   },
 
   onUnload() {
-    secureCapture.disable()
     if (this.adEntry) rewarded.release(this.adEntry)
     this.adEntry = null
     this.ad = null
