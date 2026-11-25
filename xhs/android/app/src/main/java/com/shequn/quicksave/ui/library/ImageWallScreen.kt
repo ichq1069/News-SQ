@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,9 +27,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridLayoutInfo
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -60,7 +63,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -123,6 +131,7 @@ fun ImageWallRoute(
         onTidiedFilterChange = viewModel::setTidiedFilter,
         onSortChange = viewModel::setSortOrder,
         onToggleSelected = viewModel::toggleSelected,
+        onSelectDuringSwipe = viewModel::selectDuringSwipe,
         onSelectNote = viewModel::selectNote,
         onEnterSelectionMode = viewModel::enterSelectionMode,
         onClearSelection = viewModel::clearSelection,
@@ -161,6 +170,7 @@ private fun ImageWallScreen(
     onTidiedFilterChange: (Boolean?) -> Unit,
     onSortChange: (String) -> Unit,
     onToggleSelected: (Long) -> Unit,
+    onSelectDuringSwipe: (Long) -> Unit,
     onSelectNote: (Long, Set<Long>) -> Unit,
     onEnterSelectionMode: () -> Unit,
     onClearSelection: () -> Unit,
@@ -388,7 +398,66 @@ private fun ImageWallScreen(
                 }
             }
 
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(gridMode, fixedGridState, gridState, onSelectDuringSwipe) {
+                        val touchSlop = viewConfiguration.touchSlop
+                        awaitPointerEventScope {
+                            while (true) {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                var dragging = false
+                                var intentLocked = false
+                                var consumedSwipe = false
+                                val start = down.position
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    if (event.changes.size > 1) {
+                                        if (consumedSwipe) {
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                        break
+                                    }
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (change.changedToUpIgnoreConsumed()) {
+                                        if (consumedSwipe) change.consume()
+                                        break
+                                    }
+                                    if (!change.previousPressed && !change.pressed) break
+                                    val delta = change.position - change.previousPosition
+                                    val total = change.position - start
+                                    if (!intentLocked && total.getDistance() > touchSlop) {
+                                        intentLocked = true
+                                        val hit = hitWallAssetId(
+                                            gridMode = gridMode,
+                                            fixedGridState = fixedGridState,
+                                            staggeredGridState = gridState,
+                                            pointer = start,
+                                        )
+                                        if (hit != null) {
+                                            dragging = true
+                                            consumedSwipe = true
+                                            onSelectDuringSwipe(hit)
+                                        }
+                                    }
+                                    if (dragging) {
+                                        change.consume()
+                                        val hit = hitWallAssetId(
+                                            gridMode = gridMode,
+                                            fixedGridState = fixedGridState,
+                                            staggeredGridState = gridState,
+                                            pointer = change.position,
+                                        )
+                                        if (hit != null) onSelectDuringSwipe(hit)
+                                    } else if (intentLocked) {
+                                        break
+                                    }
+                                    if (delta == Offset.Zero && !change.pressed) break
+                                }
+                            }
+                        }
+                    },
+            ) {
                 when {
                     state.loading && state.items.isEmpty() -> CenterLoading(Modifier.padding(top = 70.dp))
                     state.items.isEmpty() && !state.error.isNullOrBlank() -> EmptyState(
@@ -894,4 +963,47 @@ private fun WallBadge(text: String, color: Color) {
             .background(Color(0xCC0A101C))
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )
+}
+
+private fun hitWallAssetId(
+    gridMode: Boolean,
+    fixedGridState: androidx.compose.foundation.lazy.grid.LazyGridState,
+    staggeredGridState: androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState,
+    pointer: Offset,
+): Long? {
+    return if (gridMode) {
+        hitGridAssetId(fixedGridState.layoutInfo, pointer)
+    } else {
+        hitStaggeredAssetId(staggeredGridState.layoutInfo, pointer)
+    }
+}
+
+private fun hitGridAssetId(
+    info: LazyGridLayoutInfo,
+    pointer: Offset,
+): Long? {
+    val contentY = info.viewportStartOffset + pointer.y
+    val contentX = pointer.x
+    info.visibleItemsInfo.firstOrNull { item ->
+        contentX >= item.offset.x &&
+            contentX < item.offset.x + item.size.width &&
+            contentY >= item.offset.y &&
+            contentY < item.offset.y + item.size.height
+    }?.let { item -> return item.key as? Long }
+    return null
+}
+
+private fun hitStaggeredAssetId(
+    info: LazyStaggeredGridLayoutInfo,
+    pointer: Offset,
+): Long? {
+    val contentY = info.viewportStartOffset + pointer.y
+    val contentX = pointer.x
+    info.visibleItemsInfo.firstOrNull { item ->
+        contentX >= item.offset.x &&
+            contentX < item.offset.x + item.size.width &&
+            contentY >= item.offset.y &&
+            contentY < item.offset.y + item.size.height
+    }?.let { item -> return item.key as? Long }
+    return null
 }

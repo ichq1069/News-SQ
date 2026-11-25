@@ -137,6 +137,12 @@ class ImageWallViewModel(
         _state.value = current.copy(selected = next)
     }
 
+    fun selectDuringSwipe(assetId: Long) {
+        val current = _state.value
+        if (assetId in current.selected) return
+        _state.value = current.copy(selected = current.selected + assetId)
+    }
+
     fun selectNote(assetId: Long, noteAssetIds: Set<Long>) {
         val current = _state.value
         _state.value = current.copy(selected = current.selected + noteAssetIds + assetId)
