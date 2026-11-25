@@ -2148,12 +2148,13 @@ def run_schedule(db: Session, row: "WechatDraftSchedule", *, task_name: str = "s
             )
             draft_id = draft.id
             status = "success"
-            final_title = ""
-            try:
-                if draft.articles:
-                    final_title = str(draft.articles[0].title or "")
-            except Exception:  # noqa: BLE001
-                final_title = ""
+            final_title = str(getattr(draft, "title", "") or "")
+            if not final_title:
+                try:
+                    if draft.articles:
+                        final_title = str(draft.articles[0].title or "")
+                except Exception:  # noqa: BLE001
+                    final_title = ""
             message = (
                 f"已生成草稿 #{draft.id}，共 {draft.article_count} 篇；"
                 f"day={business_day} title={final_title} qr={qr_scene or 'dated'}"
