@@ -131,7 +131,8 @@ fun ImageWallRoute(
         onTidiedFilterChange = viewModel::setTidiedFilter,
         onSortChange = viewModel::setSortOrder,
         onToggleSelected = viewModel::toggleSelected,
-        onSelectDuringSwipe = viewModel::selectDuringSwipe,
+        onSwipeSelect = viewModel::applySwipeSelection,
+        isSwipeSelected = viewModel::isSelectedDuringSwipe,
         onSelectNote = viewModel::selectNote,
         onEnterSelectionMode = viewModel::enterSelectionMode,
         onClearSelection = viewModel::clearSelection,
@@ -170,7 +171,8 @@ private fun ImageWallScreen(
     onTidiedFilterChange: (Boolean?) -> Unit,
     onSortChange: (String) -> Unit,
     onToggleSelected: (Long) -> Unit,
-    onSelectDuringSwipe: (Long) -> Unit,
+    onSwipeSelect: (Long, Boolean) -> Unit,
+    isSwipeSelected: (Long) -> Boolean,
     onSelectNote: (Long, Set<Long>) -> Unit,
     onEnterSelectionMode: () -> Unit,
     onClearSelection: () -> Unit,
@@ -401,7 +403,7 @@ private fun ImageWallScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(gridMode, fixedGridState, gridState, onSelectDuringSwipe) {
+                    .pointerInput(gridMode, fixedGridState, gridState, onSwipeSelect, isSwipeSelected) {
                         val touchSlop = viewConfiguration.touchSlop
                         awaitPointerEventScope {
                             while (true) {
@@ -409,6 +411,7 @@ private fun ImageWallScreen(
                                 var dragging = false
                                 var intentLocked = false
                                 var consumedSwipe = false
+                                var selectMode = true
                                 val start = down.position
                                 while (true) {
                                     val event = awaitPointerEvent()
@@ -437,7 +440,8 @@ private fun ImageWallScreen(
                                         if (hit != null) {
                                             dragging = true
                                             consumedSwipe = true
-                                            onSelectDuringSwipe(hit)
+                                            selectMode = !isSwipeSelected(hit)
+                                            onSwipeSelect(hit, selectMode)
                                         }
                                     }
                                     if (dragging) {
@@ -448,7 +452,7 @@ private fun ImageWallScreen(
                                             staggeredGridState = gridState,
                                             pointer = change.position,
                                         )
-                                        if (hit != null) onSelectDuringSwipe(hit)
+                                        if (hit != null) onSwipeSelect(hit, selectMode)
                                     } else if (intentLocked) {
                                         break
                                     }

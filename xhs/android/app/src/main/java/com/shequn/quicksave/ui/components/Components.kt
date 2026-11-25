@@ -262,6 +262,14 @@ private fun mediaCacheKey(url: String): String {
                     part
                 }
             }
+        val path = uri.path.orEmpty()
+        // 本机缩略图/代理：去掉 scheme+host，避免 dhso/wo58 线路切换导致缓存键全部失效
+        if (path.startsWith("/api/notes/assets/thumb") ||
+            path.startsWith("/api/notes/assets/video-thumb") ||
+            path.startsWith("/api/media/proxy")
+        ) {
+            return path + (parts.joinToString("&").takeIf { it.isNotBlank() }?.let { "?$it" } ?: "")
+        }
         URI(uri.scheme, uri.authority, uri.path, parts.joinToString("&").ifBlank { null }, uri.fragment).toString()
     }.getOrDefault(url)
 }

@@ -31,6 +31,7 @@ object ThumbSettings {
         private set
 
     fun update(next: ThumbSettingsPayload) {
+        if (payload == next) return
         payload = next
         revision += 1
     }
