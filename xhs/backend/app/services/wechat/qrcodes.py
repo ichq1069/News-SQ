@@ -378,6 +378,44 @@ def _record_event(
     return True
 
 
+def record_mini_scene_scan(db: Session, scene: str) -> bool:
+    """小程序码 scene 入口：按 scene_str 匹配后递增 scan_count 并记事件。"""
+    clean = (scene or "").strip()
+    if not clean:
+        return False
+    if clean.startswith("qrscene_"):
+        clean = clean[len("qrscene_"):]
+    row = db.scalar(
+        select(WechatQrcode).where(
+            WechatQrcode.scene_str == clean,
+            WechatQrcode.enabled.is_(True),
+        )
+    )
+    if row is None:
+        row = db.scalar(
+            select(WechatQrcode).where(
+                WechatQrcode.channel == clean,
+                WechatQrcode.enabled.is_(True),
+            )
+        )
+    if row is None:
+        return False
+    account = db.get(WechatAccount, row.account_id)
+    if account is None:
+        return False
+    row.scan_count = int(row.scan_count or 0) + 1
+    _record_event(
+        db,
+        account,
+        row,
+        event_type="scan",
+        openid="",
+        source_message_id=None,
+    )
+    db.commit()
+    return True
+
+
 def handle_scan_event(
     db: Session,
     account: WechatAccount,

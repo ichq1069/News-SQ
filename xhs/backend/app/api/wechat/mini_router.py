@@ -36,6 +36,10 @@ class LoginPayload(BaseModel):
     app_id: str = Field(default="", max_length=64)
 
 
+class SceneScanPayload(BaseModel):
+    scene: str = Field(default="", max_length=64)
+
+
 class NoncePayload(BaseModel):
     binding_id: int = Field(ge=1)
     scene: str = Field(default="", max_length=32)
@@ -710,6 +714,18 @@ def login(payload: LoginPayload, request: Request, db: Session = Depends(get_db)
         )
     except WechatError as exc:
         raise _fail(exc)
+
+
+@router.post("/scene-scan")
+def report_scene_scan(payload: SceneScanPayload, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """小程序码 scene 入口计数：匹配 wechat_qrcodes.scene_str 后递增 scan_count。"""
+    from backend.app.services.wechat import qrcodes as qrcode_service
+
+    scene = (payload.scene or "").strip()
+    if not scene or len(scene) > 64:
+        return {"ok": False, "matched": False}
+    ok = qrcode_service.record_mini_scene_scan(db, scene)
+    return {"ok": True, "matched": ok}
 
 
 @router.get("/albums")

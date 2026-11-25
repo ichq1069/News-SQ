@@ -453,3 +453,23 @@ Entries discovered by the Agent during task execution should follow this format:
   - push 前确认 `git config --local --get credential.helper` 为 `store`；若仍 403，检查是否又被全局 agent helper 顶掉
   - 公开仓库读操作不校验凭据，`ls-remote` 成功不代表 push 可用
   - agent helper 与 `store` 并存时 push 仍可能 403；可靠做法：`GIT_ASKPASS` 脚本读 `GITEE_TOKEN`/`GITEE_USER`，并 `git -c credential.helper= push`（令牌只进环境变量与 askpass，不写入 MEMORY/代码）
+
+[Project Knowledge Summary]
+- Date: 2026-11-25
+- Context: Discovered by Agent while 本机直连 161.97.156.14 被出口链路黑洞，改用用户提供的跳板登录
+- Category: Operations & Deployment
+- Instructions:
+  - Agent 出口公网 IP 为 `47.93.229.250`（非历史白名单 `103.156.242.196`）；本机对 `161.97.156.14` 裸 IP 全端口 TCP 假连接约 5s FIN，包不达 sshd（`kex_exchange_identification`），业务域名走 EdgeOne 正常
+  - 目标机 SSH 用跳板：`120.77.79.132:29035`（root，密钥在 `.monkeycode-tmp-files/*top_id_ed25519`，chmod 600）；跳板上 `vm_key_target` 对应目标 `161.97.156.14:22590`
+  - 便捷封装：`/tmp/opencode/jump_run.sh`（stdin 脚本经跳板 `bash -s` 执行）；封装内用 `ssh -J` 时需注意跳板侧也要有目标密钥
+  - 部署验证：openapi `business_day`/`mini-admin/live`/`heartbeat`；带 JWT `GET /api/wechat/mini-admin/live` 应返回 metrics JSON；前端公网 `index-DJGTt_HD.js`
+  - 服务器 alembic `script_location = backend/alembic` 相对路径易炸，用 `Config` + 绝对 `script_location` 或从正确 cwd 执行；DB 版本表 `alembic_version`，`wechat_mini_users.last_seen_at` 迁移 `a7b8c9d0e1f2` 已应用
+
+[Project Knowledge Summary]
+- Date: 2026-11-25
+- Context: Jump host deploy after kex failures
+- Category: Operations & Deployment
+- Instructions:
+  - Jump host key `1d2183ca-bt.dhso-1.top_id_ed25519` is the reliable one; `9b61971d-...` may get kex_exchange_identification closed
+  - Helper: `/tmp/opencode/jump_run.sh` (stdin script → jump → target bash -s)
+  - Upload path on jump must be `/tmp/deploy_*.sh` then nested scp to target `/tmp/`

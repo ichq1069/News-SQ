@@ -1859,17 +1859,20 @@ def update_qrcode(
     if row is None:
         raise HTTPException(status_code=404, detail="渠道二维码不存在")
     _account(db, current_user, row.account_id)
-    row = qrcode_service.update_qrcode(
-        db,
-        row,
-        name=payload.name,
-        subscribe_reply=payload.subscribe_reply,
-        scan_reply=payload.scan_reply,
-        binding_id=payload.binding_id,
-        action_type=payload.action_type,
-        action_config=payload.action_config,
-        enabled=payload.enabled,
-    )
+    try:
+        row = qrcode_service.update_qrcode(
+            db,
+            row,
+            name=payload.name,
+            subscribe_reply=payload.subscribe_reply,
+            scan_reply=payload.scan_reply,
+            binding_id=payload.binding_id,
+            action_type=payload.action_type,
+            action_config=payload.action_config,
+            enabled=payload.enabled,
+        )
+    except WechatError as exc:
+        raise _fail(exc) from exc
     return qrcode_service._detail(row, db.get(WechatAccount, row.account_id))
 
 

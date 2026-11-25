@@ -6,6 +6,9 @@ let guarding = false
 function warn() {
   if (guarding) return
   guarding = true
+  try {
+    console.log('[secure-capture] detected', Date.now())
+  } catch (e) { /* noop */ }
   wx.showModal({
     title: '安全提示',
     content: '检测到截屏。本页内容受保护，请勿外传、截图或分享给他人。',
@@ -26,9 +29,17 @@ function onCapture() {
 
 function enable() {
   if (enabled) return
-  if (typeof wx.onUserCaptureScreen !== 'function') return
+  if (typeof wx.onUserCaptureScreen !== 'function') {
+    try {
+      console.log('[secure-capture] API unsupported', wx.canIUse && wx.canIUse('onUserCaptureScreen'))
+    } catch (e) { /* noop */ }
+    return
+  }
   wx.onUserCaptureScreen(onCapture)
   enabled = true
+  try {
+    console.log('[secure-capture] enabled', Date.now())
+  } catch (e) { /* noop */ }
 }
 
 function disable() {

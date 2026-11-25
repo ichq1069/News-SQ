@@ -29,12 +29,27 @@ App({
         this.fetchTabBarConfig()
         this.fetchReviewPopup()
         this.setBackgroundFetchToken()
+        this.reportEntryScene()
         return result
       })
       .catch((error) => {
         this.globalData.loginError = error.message || '登录失败'
+        this.reportEntryScene()
         return null
       })
+  },
+
+  reportEntryScene() {
+    const scene = String(this.globalData.entryScene || '').trim()
+    if (!scene || this._sceneReported) return
+    this._sceneReported = true
+    request('/scene-scan', { method: 'POST', data: { scene }, auth: false })
+      .then((data) => {
+        try {
+          console.log('[scene-scan]', scene, data)
+        } catch (e) { /* noop */ }
+      })
+      .catch(() => null)
   },
 
   fetchReviewPopup() {

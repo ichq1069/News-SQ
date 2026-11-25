@@ -1427,7 +1427,18 @@ def ensure_dated_channel_qr(
         link_base = "https://xhs-down.wo58.cn"
     qr_url = f"{link_base}/api/wechat/mini/brandcode?scene={quote(scene, safe='')}&page={quote(page, safe='')}"
     try:
-        mini_qr.brand_code(scene=scene, page=page)
+        from backend.app.services.wechat import mini as mini_service
+
+        mini_account = mini_service.runtime_account(db)
+        if mini_account is not None:
+            from backend.app.services.wechat import mini_client
+
+            token = mini_client.get_access_token(account=mini_account)
+            from backend.app.services.wechat.mini_qr import _request_code
+
+            _request_code(scene, page, 430, token)
+        else:
+            mini_qr.brand_code(scene=scene, page=page)
     except WechatError as exc:
         raise WechatError(-1, f"小程序码生成失败：{exc.message}") from exc
     except Exception as exc:  # noqa: BLE001
@@ -1492,7 +1503,7 @@ def attach_date_qr_to_articles(
     caption = qr.name or f"扫码看 {_mmdd(business_day)} 内容"
     img_html = (
         f'<p style="text-align:center;margin:0;">'
-        f'<img src="{escape(wx_url, quote=True)}" style="max-width:100%;" alt="{escape(caption, quote=True)}" /></p>'
+        f'<img src="{escape(wx_url, quote=True)}" style="width:160px;max-width:40%;" alt="{escape(caption, quote=True)}" /></p>'
     )
     block = {
         "id": f"block_qr_{int(shanghai_now().timestamp())}",
@@ -2110,9 +2121,6 @@ def run_schedule(db: Session, row: "WechatDraftSchedule", *, task_name: str = "s
                         from backend.app.services.wechat.sources import _display_url
 
                         preview_urls.append(_display_url(asset))
-            subtitle = generate_ai_subtitle(db, user, preview_urls, business_day)
-            final_title = compose_title(base_title, subtitle, business_day)
-            subtitle_note = f"subtitle={subtitle or 'none'}"
             template_blocks = None
             layout = row.layout
             columns = row.columns
@@ -2130,7 +2138,7 @@ def run_schedule(db: Session, row: "WechatDraftSchedule", *, task_name: str = "s
                 items=items,
                 layout=layout,
                 columns=columns,
-                title=final_title,
+                title=base_title,
                 description="",
                 strategy=config.get("strategy") if isinstance(config.get("strategy"), dict) else None,
                 submit=bool(row.submit),
@@ -2140,9 +2148,15 @@ def run_schedule(db: Session, row: "WechatDraftSchedule", *, task_name: str = "s
             )
             draft_id = draft.id
             status = "success"
+            final_title = ""
+            try:
+                if draft.articles:
+                    final_title = str(draft.articles[0].title or "")
+            except Exception:  # noqa: BLE001
+                final_title = ""
             message = (
                 f"已生成草稿 #{draft.id}，共 {draft.article_count} 篇；"
-                f"day={business_day} {subtitle_note} qr={qr_scene or 'dated'}"
+                f"day={business_day} title={final_title} qr={qr_scene or 'dated'}"
             )
         except WechatError as exc:
             db.rollback()
