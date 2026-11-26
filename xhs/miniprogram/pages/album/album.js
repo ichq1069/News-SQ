@@ -421,6 +421,7 @@ Page({
     this._browseReported = false
     this._brokenReported = {}
     this._triedThumbFallback = false
+    this._bindingFallbackTried = false
     const sceneDay = parsed.day || ''
     this.setData({
       bindingId,
@@ -454,6 +455,35 @@ Page({
         () => { this._browserUrl = '' }
       )
     }
+  },
+
+  // bindingId 为 0 或绑定失效时回落公共分享（或首个可见相册）
+  resolveFallbackBinding() {
+    return getApp()
+      .whenReady()
+      .then(() => request('/albums'))
+      .then((data) => {
+        const albums = (data && data.albums) || []
+        if (!albums.length) return null
+        return (
+          albums.find((item) => item.album_name === '公共分享') ||
+          albums.find((item) => item.direct) ||
+          albums[0] ||
+          null
+        )
+      })
+      .catch(() => null)
+  },
+
+  applyFallbackBinding(album) {
+    if (!album || !Number(album.id)) return false
+    const bindingId = Number(album.id)
+    const albumName = this.data.albumName || album.album_name || '公共分享'
+    this.setData({ bindingId, albumName, error: '' })
+    recordHistory({ bindingId, albumName })
+    this.loadAlbumNotices(bindingId)
+    this.setData({ favorite: isFavorite(bindingId) })
+    return true
   },
 
   promptBrowser() {
@@ -981,6 +1011,24 @@ Page({
           // browser 模式未解锁：直接进解锁页（广告），避免先出锁态相册页
           this.redirectToUnlock()
           return
+        }
+        const bindingMissing =
+          !this.data.bindingId ||
+          message.indexOf('相册绑定不存在') >= 0 ||
+          message.indexOf('已停用') >= 0
+        if (bindingMissing && !this._bindingFallbackTried) {
+          this._bindingFallbackTried = true
+          return this.resolveFallbackBinding().then((album) => {
+            if (this.applyFallbackBinding(album)) {
+              return this.load(tab, reset, options)
+            }
+            this.setData({
+              loading: false,
+              loadingMore: false,
+              error: message,
+              locked: false
+            })
+          })
         }
         this.setData({
           loading: false,

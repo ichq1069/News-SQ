@@ -4342,6 +4342,7 @@ def admin_sq_update_qrcode(
             config.pop("binding_id", None)
         row.action_config = config
     try:
+        # update_qrcode 内部会对日期码调用 _sync_dated_qr_scene
         qrcode_service.update_qrcode(db, row, name=name, enabled=enabled)
     except WechatError:
         db.rollback()

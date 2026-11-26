@@ -52,7 +52,7 @@ def test_generate_ai_subtitle_truncates_to_seven():
 
 
 def test_ensure_dated_channel_qr_builds_binding_scene(monkeypatch):
-    from backend.app.models import WechatAccount, WechatQrcode
+    from backend.app.models import WechatAccount, WechatAlbumBinding, WechatQrcode
 
     monkeypatch.setattr(
         "backend.app.services.wechat.mini_qr.brand_code",
@@ -67,6 +67,14 @@ def test_ensure_dated_channel_qr_builds_binding_scene(monkeypatch):
     db = MagicMock()
     account = WechatAccount(id=1, user_id=1, name="t", app_id="wx", app_secret_enc="x", account_type="service")
     user = MagicMock(id=1)
+    binding = WechatAlbumBinding(
+        id=42,
+        account_id=1,
+        album_id="a42",
+        album_name="测试相册",
+        enabled=True,
+        account_scope="single",
+    )
     base = WechatQrcode(
         id=9,
         account_id=1,
@@ -80,6 +88,7 @@ def test_ensure_dated_channel_qr_builds_binding_scene(monkeypatch):
         action_config={"code_type": "miniprogram", "binding_id": 42, "page": "pages/album/album"},
         enabled=True,
     )
+    db.get.return_value = binding
     db.scalar.return_value = None
     db.scalars.return_value.all.return_value = [base]
     db.flush = MagicMock()
@@ -114,6 +123,8 @@ def test_ensure_dated_channel_qr_channel_scene_without_binding(monkeypatch):
         action_config={"code_type": "miniprogram"},
         enabled=True,
     )
+    # 无绑定且查不到公共分享/任一绑定时，仍走 channel+日期 scene
+    db.get.return_value = None
     db.scalar.return_value = None
     db.scalars.return_value.all.return_value = [base]
     db.flush = MagicMock()
@@ -121,6 +132,97 @@ def test_ensure_dated_channel_qr_channel_scene_without_binding(monkeypatch):
     row = drafts.ensure_dated_channel_qr(db, account, user, "2026-11-27")
     assert row.channel == "home_20261127"
     assert row.scene_str == "home_20261127"
+    assert row.binding_id is None
+
+
+def test_ensure_dated_channel_qr_defaults_public_share(monkeypatch):
+    from backend.app.models import WechatAccount, WechatAlbumBinding, WechatQrcode
+
+    import backend.app.services.wechat.mini_qr as mini_qr
+
+    monkeypatch.setattr(mini_qr, "brand_code", lambda **kwargs: b"png")
+    db = MagicMock()
+    account = WechatAccount(id=1, user_id=1, name="t", app_id="wx", app_secret_enc="x", account_type="service")
+    user = MagicMock(id=1)
+    base = WechatQrcode(
+        id=11,
+        account_id=1,
+        user_id=1,
+        name="home",
+        channel="home",
+        scene_str="home",
+        ticket="",
+        qr_url="",
+        action_type="album",
+        action_config={"code_type": "miniprogram"},
+        enabled=True,
+    )
+    public = WechatAlbumBinding(
+        id=7,
+        account_id=1,
+        album_id="pub",
+        album_name="公共分享",
+        enabled=True,
+        account_scope="single",
+        priority=10,
+    )
+    # db.scalar 调用顺序：_resolve 先查公共分享，再查 existing 渠道码
+    scalar_results = iter([public, None])
+    db.get.return_value = None
+    db.scalar.side_effect = lambda *a, **k: next(scalar_results, None)
+    db.scalars.return_value.all.return_value = [base]
+    db.flush = MagicMock()
+
+    row = drafts.ensure_dated_channel_qr(db, account, user, "2026-11-27")
+    assert row.binding_id == 7
+    assert row.channel == "b7_20261127"
+    assert row.scene_str == "7.20261127"
+    assert row.action_config["page"] == "pages/album/album"
+    assert row.action_config["binding_id"] == 7
+    assert "7.20261127" in row.qr_url
+
+
+def test_ensure_dated_channel_qr_invalid_base_binding_falls_back(monkeypatch):
+    from backend.app.models import WechatAccount, WechatAlbumBinding, WechatQrcode
+
+    import backend.app.services.wechat.mini_qr as mini_qr
+
+    monkeypatch.setattr(mini_qr, "brand_code", lambda **kwargs: b"png")
+    db = MagicMock()
+    account = WechatAccount(id=1, user_id=1, name="t", app_id="wx", app_secret_enc="x", account_type="service")
+    user = MagicMock(id=1)
+    base = WechatQrcode(
+        id=12,
+        account_id=1,
+        user_id=1,
+        name="ch",
+        channel="ch_x",
+        scene_str="ch_x",
+        ticket="",
+        qr_url="",
+        action_type="album",
+        action_config={"code_type": "miniprogram", "binding_id": 99},
+        enabled=True,
+    )
+    public = WechatAlbumBinding(
+        id=3,
+        account_id=1,
+        album_id="pub2",
+        album_name="公共分享",
+        enabled=True,
+        account_scope="single",
+    )
+    # base 绑定 99 不存在 → db.get None，再查公共分享命中，最后查 existing 为 None
+    db.get.return_value = None
+    scalar_results = iter([public, None])
+    db.scalar.side_effect = lambda *a, **k: next(scalar_results, None)
+    db.scalars.return_value.all.return_value = [base]
+    db.flush = MagicMock()
+
+    row = drafts.ensure_dated_channel_qr(db, account, user, "2026-11-27")
+    assert row.binding_id == 3
+    assert row.scene_str == "3.20261127"
+    assert row.channel == "b3_20261127"
 
 
 def test_attach_date_qr_appends_image_block(monkeypatch):

@@ -91,6 +91,107 @@ def test_normalize_action_points_defaults_to_once():
         qrcodes._normalize_action("page", {"page_key": ""})
 
 
+def test_normalize_action_album_keeps_dated_keys():
+    kind, config = qrcodes._normalize_action(
+        "album",
+        {
+            "binding_id": 7,
+            "business_day": "2026-11-27",
+            "page": "pages/album/album",
+            "base_qrcode_id": 9,
+            "code_type": "miniprogram",
+            "base_channel": "home",
+            "noise": "x",
+        },
+        binding_id=7,
+    )
+    assert kind == "album"
+    assert config["binding_id"] == 7
+    assert config["business_day"] == "2026-11-27"
+    assert config["page"] == "pages/album/album"
+    assert config["base_qrcode_id"] == 9
+    assert config["code_type"] == "miniprogram"
+    assert config["base_channel"] == "home"
+    assert "noise" not in config
+
+
+def test_update_dated_qrcode_syncs_scene_on_binding_change(db, account):
+    from backend.app.models import WechatAlbumBinding
+
+    binding = WechatAlbumBinding(
+        account_id=account.id,
+        album_id="pub",
+        album_name="公共分享",
+        enabled=True,
+        account_scope="single",
+    )
+    db.add(binding)
+    db.commit()
+    db.refresh(binding)
+
+    row = _qrcode(
+        db,
+        account,
+        "album",
+        {
+            "code_type": "miniprogram",
+            "business_day": "2026-11-27",
+            "page": "pages/index/index",
+            "base_channel": "home",
+            "base_qrcode_id": 9,
+        },
+        channel="home_20261127",
+    )
+    row.qr_url = (
+        "https://xhs-down.wo58.cn/api/wechat/mini/brandcode"
+        "?scene=home_20261127&page=pages%2Findex%2Findex"
+    )
+    row.scene_str = "home_20261127"
+    db.commit()
+
+    updated = qrcodes.update_qrcode(db, row, binding_id=binding.id, action_type="album", action_config={})
+
+    assert updated.binding_id == binding.id
+    assert updated.scene_str == f"{binding.id}.20261127"
+    assert updated.channel == f"b{binding.id}_20261127"
+    assert updated.action_config["business_day"] == "2026-11-27"
+    assert updated.action_config["page"] == "pages/album/album"
+    assert f"scene={binding.id}.20261127" in updated.qr_url
+    assert "pages%2Falbum%2Falbum" in updated.qr_url or "pages/album/album" in updated.qr_url
+
+
+def test_update_dated_qrcode_clear_binding_keeps_dated_keys(db, account):
+    row = _qrcode(
+        db,
+        account,
+        "album",
+        {
+            "binding_id": 5,
+            "code_type": "miniprogram",
+            "business_day": "2026-11-27",
+            "page": "pages/album/album",
+            "base_channel": "home",
+        },
+        channel="b5_20261127",
+    )
+    row.binding_id = 5
+    row.qr_url = (
+        "https://xhs-down.wo58.cn/api/wechat/mini/brandcode"
+        "?scene=5.20261127&page=pages%2Falbum%2Falbum"
+    )
+    row.scene_str = "5.20261127"
+    db.commit()
+
+    updated = qrcodes.update_qrcode(db, row, binding_id=0, action_type="album", action_config={})
+
+    assert updated.binding_id is None
+    assert updated.scene_str == "home_20261127"
+    assert updated.channel == "home_20261127"
+    assert updated.action_config["business_day"] == "2026-11-27"
+    assert "scene=home_20261127" in updated.qr_url
+    assert "binding_id" not in updated.action_config
+
+
 def test_scan_points_awards_once_per_user(db, account):
     _bind_mini_user(db, account, "openid-1")
     row = _qrcode(db, account, "points", {"points": 5, "once": True}, channel="ch_points")

@@ -65,7 +65,9 @@ export function WechatQrcodesPage() {
       return { label: "打开小程序页面", color: "blue", detail: pageMap.get(key) || key || "未选择页面" };
     }
     const binding = row.binding_id ? bindingMap.get(row.binding_id) : undefined;
-    const base = binding ? (binding.album_name || binding.album_id) : "未绑定相册";
+    const base = binding
+      ? (binding.album_name || binding.album_id)
+      : (businessDay ? "默认公共分享" : "未绑定相册");
     return {
       label: "打开相册",
       color: "cyan",
@@ -154,7 +156,7 @@ export function WechatQrcodesPage() {
         name: values.name,
         subscribe_reply: values.subscribe_reply,
         scan_reply: values.scan_reply,
-        binding_id: values.action_type === "album" ? values.binding_id ?? undefined : undefined,
+        binding_id: values.action_type === "album" ? (values.binding_id ?? 0) : undefined,
         action_type: values.action_type,
         action_config: actionConfig,
       });
@@ -317,10 +319,10 @@ export function WechatQrcodesPage() {
             />
           </Form.Item>
           {actionType === "album" ? (
-            <Form.Item name="binding_id" label="选择相册" extra="粉丝扫码后自动回复该相册的直达链接">
+            <Form.Item name="binding_id" label="选择相册" extra="粉丝扫码后打开该相册；日期码未选时默认公共分享，可随时修改">
               <Select
                 allowClear
-                placeholder="选择相册（可选）"
+                placeholder="选择相册（日期码默认公共分享）"
                 options={bindings.map((item) => ({ value: item.id, label: item.album_name || item.album_id }))}
               />
             </Form.Item>

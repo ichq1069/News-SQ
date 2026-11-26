@@ -1360,6 +1360,56 @@ def generate_ai_subtitle(
         return None
 
 
+def _resolve_dated_binding_id(
+    db: Session,
+    account: WechatAccount,
+    base: WechatQrcode,
+) -> Optional[int]:
+    """日期码绑定解析：原绑定有效则沿用，否则默认公共分享，再回落任一启用绑定。"""
+    from backend.app.services.stb_intermediate import PUBLIC_ALBUM_NAME
+
+    cfg = base.action_config if isinstance(base.action_config, dict) else {}
+    binding_id = base.binding_id or (int(cfg["binding_id"]) if cfg.get("binding_id") else None)
+    if binding_id:
+        binding = db.get(WechatAlbumBinding, int(binding_id))
+        if binding is not None and binding.enabled:
+            if binding.account_id == account.id or (binding.account_scope or "") == "all":
+                return int(binding.id)
+    public = db.scalar(
+        select(WechatAlbumBinding)
+        .where(
+            WechatAlbumBinding.account_id == account.id,
+            WechatAlbumBinding.enabled.is_(True),
+            WechatAlbumBinding.album_name == PUBLIC_ALBUM_NAME,
+        )
+        .order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id)
+    )
+    if public is not None:
+        return int(public.id)
+    public_shared = db.scalar(
+        select(WechatAlbumBinding)
+        .where(
+            WechatAlbumBinding.enabled.is_(True),
+            WechatAlbumBinding.album_name == PUBLIC_ALBUM_NAME,
+            WechatAlbumBinding.account_scope == "all",
+        )
+        .order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id)
+    )
+    if public_shared is not None:
+        return int(public_shared.id)
+    any_binding = db.scalar(
+        select(WechatAlbumBinding)
+        .where(
+            WechatAlbumBinding.account_id == account.id,
+            WechatAlbumBinding.enabled.is_(True),
+        )
+        .order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id)
+    )
+    if any_binding is not None:
+        return int(any_binding.id)
+    return None
+
+
 def ensure_dated_channel_qr(
     db: Session,
     account: WechatAccount,
@@ -1398,16 +1448,17 @@ def ensure_dated_channel_qr(
         raise WechatError(-1, "未配置小程序渠道码，无法生成日期小程序码")
 
     cfg = base.action_config if isinstance(base.action_config, dict) else {}
-    binding_id = base.binding_id or (int(cfg["binding_id"]) if cfg.get("binding_id") else None)
+    binding_id = _resolve_dated_binding_id(db, account, base)
+    base_ch = re.sub(r"[^A-Za-z0-9_-]", "", str(base.channel or "home"))[:16] or "home"
     page = str(cfg.get("page") or "").strip() or "pages/index/index"
     if binding_id:
         scene = f"{int(binding_id)}.{yyyymmdd}"
         channel = f"b{int(binding_id)}_{yyyymmdd}"
         page = "pages/album/album"
     else:
-        base_ch = re.sub(r"[^A-Za-z0-9_-]", "", str(base.channel or "home"))[:16] or "home"
         scene = f"{base_ch}_{yyyymmdd}"
         channel = scene
+        page = "pages/index/index"
     scene = scene[:32]
     channel = channel[:64]
 
@@ -1417,6 +1468,19 @@ def ensure_dated_channel_qr(
             WechatQrcode.channel == channel,
         )
     )
+    if existing is None:
+        # 同业务日已生成过但绑定变化导致 channel 变了：按 business_day 回落更新同一行
+        same_day_rows = db.scalars(
+            select(WechatQrcode).where(
+                WechatQrcode.account_id == account.id,
+                WechatQrcode.enabled.is_(True),
+            )
+        ).all()
+        for candidate in same_day_rows:
+            cfg_candidate = candidate.action_config if isinstance(candidate.action_config, dict) else {}
+            if str(cfg_candidate.get("business_day") or "") == business_day:
+                existing = candidate
+                break
     from backend.app.services.wechat import album_links as _album_links
 
     try:
@@ -1451,9 +1515,12 @@ def ensure_dated_channel_qr(
         "page": page,
         "business_day": business_day,
         "base_qrcode_id": base.id,
+        "base_channel": base_ch,
     }
     if binding_id:
         action_config["binding_id"] = int(binding_id)
+    else:
+        action_config.pop("binding_id", None)
     if existing is None:
         row = WechatQrcode(
             account_id=account.id,
@@ -1472,6 +1539,7 @@ def ensure_dated_channel_qr(
         db.flush()
         return row
     existing.name = name
+    existing.channel = channel
     existing.scene_str = scene
     existing.qr_url = qr_url
     existing.action_config = action_config

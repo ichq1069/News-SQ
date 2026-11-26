@@ -41,6 +41,10 @@ def _normalize_channel(channel: str) -> str:
 ACTION_TYPES = ("album", "group", "page", "points")
 
 
+# 相册动作需保留的业务键：编辑绑定时不能被 _normalize_action 剥掉
+_ALBUM_CONFIG_KEYS = ("business_day", "page", "base_qrcode_id", "code_type", "base_channel")
+
+
 def _normalize_action(action_type: str, config: dict[str, Any], binding_id: Any = None) -> tuple[str, dict[str, Any]]:
     kind = (action_type or "album").strip()
     if kind not in ACTION_TYPES:
@@ -49,7 +53,9 @@ def _normalize_action(action_type: str, config: dict[str, Any], binding_id: Any 
     if binding_id:
         data["binding_id"] = int(binding_id)
     if kind == "album":
-        pass
+        for key in _ALBUM_CONFIG_KEYS:
+            if key in config:
+                data[key] = config[key]
     elif kind == "group":
         try:
             data["group_id"] = int(config.get("group_id") or 0)
@@ -285,6 +291,58 @@ def rebuild_qrcode(db: Session, account: WechatAccount, row: WechatQrcode) -> We
     return row
 
 
+def _base_channel_of(row: WechatQrcode, cfg: dict[str, Any]) -> str:
+    stored = str(cfg.get("base_channel") or "").strip()
+    if stored:
+        return re.sub(r"[^A-Za-z0-9_-]", "", stored)[:16] or "home"
+    ch = str(row.channel or "home")
+    matched = re.match(r"^(?:b\d+_)?([A-Za-z0-9_-]+?)_\d{8}$", ch)
+    if matched:
+        return re.sub(r"[^A-Za-z0-9_-]", "", matched.group(1))[:16] or "home"
+    return re.sub(r"[^A-Za-z0-9_-]", "", ch)[:16] or "home"
+
+
+def _sync_dated_qr_scene(row: WechatQrcode) -> None:
+    """编辑日期码绑定后同步 scene/channel/qr_url，避免扫码 scene 与 binding 不一致。"""
+    from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+
+    cfg = dict(row.action_config or {})
+    business_day = str(cfg.get("business_day") or "").strip()
+    if not business_day:
+        return
+    qr_url = str(row.qr_url or "")
+    if "brandcode" not in qr_url:
+        return
+    yyyymmdd = business_day.replace("-", "")
+    base_ch = _base_channel_of(row, cfg)
+    if row.binding_id:
+        scene = f"{int(row.binding_id)}.{yyyymmdd}"
+        channel = f"b{int(row.binding_id)}_{yyyymmdd}"
+        page = "pages/album/album"
+        row.action_type = "album"
+        cfg["binding_id"] = int(row.binding_id)
+    else:
+        scene = f"{base_ch}_{yyyymmdd}"
+        channel = scene
+        page = "pages/index/index"
+        cfg.pop("binding_id", None)
+    scene = scene[:32]
+    channel = channel[:64]
+    cfg["page"] = page
+    cfg["base_channel"] = base_ch
+    cfg["code_type"] = cfg.get("code_type") or "miniprogram"
+    parsed = urlparse(qr_url)
+    query_pairs = [(key, values[0]) for key, values in parse_qs(parsed.query).items() if values]
+    query_pairs = [(key, value) for key, value in query_pairs if key not in ("scene", "page")]
+    query_pairs.extend([("scene", scene), ("page", page)])
+    row.scene_str = scene
+    row.channel = channel
+    row.qr_url = urlunparse(
+        (parsed.scheme, parsed.netloc, parsed.path, parsed.params, urlencode(query_pairs), parsed.fragment)
+    )
+    row.action_config = cfg
+
+
 def update_qrcode(
     db: Session,
     row: WechatQrcode,
@@ -308,11 +366,16 @@ def update_qrcode(
         merged = dict(row.action_config or {})
         merged.update(action_config or {})
         if binding_id is not None:
-            merged["binding_id"] = binding_id
+            if binding_id:
+                merged["binding_id"] = int(binding_id)
+            else:
+                merged.pop("binding_id", None)
         target_type, config = _normalize_action(target_type, merged, merged.get("binding_id"))
         row.action_type = target_type
         row.action_config = config
-        binding_id = config.get("binding_id")
+        # 仅在未显式传入 binding_id 时从 config 回读；显式 0 表示清空，不能被 None 吞掉
+        if binding_id is None:
+            binding_id = config.get("binding_id")
     if binding_id is not None:
         if binding_id:
             binding = db.get(WechatAlbumBinding, binding_id)
@@ -323,6 +386,7 @@ def update_qrcode(
             row.binding_id = None
     if enabled is not None:
         row.enabled = bool(enabled)
+    _sync_dated_qr_scene(row)
     db.commit()
     db.refresh(row)
     return row
