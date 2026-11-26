@@ -42,6 +42,7 @@ class SceneScanPayload(BaseModel):
 
 class CaptureReportPayload(BaseModel):
     page: str = Field(default="", max_length=128)
+    kind: str = Field(default="", max_length=32)
     ts: int = Field(default=0)
 
 
@@ -749,10 +750,14 @@ def report_capture(
 
     ip = _ip(request)
     ua = (request.headers.get("user-agent") or "")[:255]
+    page = (payload.page or "")[:128]
+    kind = (payload.kind or "").strip()[:32]
+    if kind:
+        page = (f"{kind}:{page}" if page else kind)[:128]
     db.add(
         WechatMiniCaptureEvent(
             uid=uid,
-            page=(payload.page or "")[:128],
+            page=page,
             user_agent=ua,
             ip_hash=hashlib.sha256(ip.encode("utf-8")).hexdigest()[:64] if ip else "",
         )

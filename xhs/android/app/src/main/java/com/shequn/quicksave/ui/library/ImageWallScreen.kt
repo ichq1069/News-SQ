@@ -431,6 +431,12 @@ private fun ImageWallScreen(
                                     val total = change.position - start
                                     if (!intentLocked && total.getDistance() > touchSlop) {
                                         intentLocked = true
+                                        val absX = kotlin.math.abs(total.x)
+                                        val absY = kotlin.math.abs(total.y)
+                                        // 竖向/斜上滑以滚动为主：不进多选、不消费，交给列表滚动
+                                        if (absY >= absX) {
+                                            break
+                                        }
                                         val hit = hitWallAssetId(
                                             gridMode = gridMode,
                                             fixedGridState = fixedGridState,
