@@ -1556,8 +1556,12 @@ def attach_date_qr_to_articles(
     articles: list[dict[str, Any]],
     business_day: str,
     preferred_qrcode_id: Optional[int] = None,
-) -> tuple[list[dict[str, Any]], WechatQrcode]:
-    """所有草稿路径文末强制插入日期小程序码。"""
+    qr_mode: str = "auto",
+    qr_material_id: Optional[int] = None,
+) -> tuple[list[dict[str, Any]], Optional[WechatQrcode]]:
+    """草稿文末插入小程序码：auto=业务日期码，manual=管理员上传替换图。"""
+    if str(qr_mode or "auto") == "manual":
+        return _attach_manual_qr_to_articles(db, account, user, articles, qr_material_id), None
     qr = ensure_dated_channel_qr(db, account, user, business_day, preferred_qrcode_id)
     try:
         material = upload_material_from_url(
@@ -1586,6 +1590,59 @@ def attach_date_qr_to_articles(
         else:
             art["blocks"] = [{**block}]
     return articles, qr
+
+
+def _attach_manual_qr_to_articles(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    articles: list[dict[str, Any]],
+    qr_material_id: Optional[int],
+) -> list[dict[str, Any]]:
+    """文末插入管理员上传的固定小程序码图（微信素材库）。"""
+    from backend.app.models import WechatMaterial
+
+    if not qr_material_id:
+        raise WechatError(-1, "上传替换模式需要先上传小程序码图片")
+    material = db.get(WechatMaterial, int(qr_material_id))
+    if material is None or material.account_id != account.id or material.status != "active":
+        raise WechatError(-1, "上传替换图不存在或已删除")
+    wx_url = str(material.wx_url or "").strip()
+    media_id = str(material.media_id or "").strip()
+    if not media_id or not wx_url:
+        try:
+            uploaded = upload_material_from_url(
+                db,
+                account,
+                user,
+                url=wx_url or str(material.source_url or ""),
+                usage="cover",
+                filename=str(material.filename or f"qrcode_{material.id}.jpg"),
+            )
+        except WechatError as exc:
+            raise WechatError(-1, f"上传替换图不可用：{exc.message}") from exc
+        if not uploaded.media_id:
+            raise WechatError(-1, "上传替换图不可用")
+        media_id = uploaded.media_id
+        wx_url = uploaded.wx_url or wx_url
+    caption = str(material.filename or "小程序码")
+    img_html = (
+        f'<p style="text-align:center;margin:0;">'
+        f'<img src="{escape(wx_url, quote=True)}" style="width:160px;max-width:40%;" alt="{escape(caption, quote=True)}" /></p>'
+    )
+    block = {
+        "id": f"block_qr_{int(shanghai_now().timestamp())}",
+        "type": "image",
+        "images": [{"mediaId": media_id, "url": wx_url, "caption": caption}],
+    }
+    for art in articles:
+        art["content_html"] = (str(art.get("content_html") or "") + img_html).strip()
+        blocks = art.get("blocks")
+        if isinstance(blocks, list):
+            blocks.append({**block, "id": f"{block['id']}_{len(blocks)}"})
+        else:
+            art["blocks"] = [{**block}]
+    return articles
 
 
 def _blocks_to_html(blocks: list[dict[str, Any]]) -> str:
@@ -1766,6 +1823,8 @@ def create_from_image_items(
     qrcode_id: Optional[int] = None,
     business_day: str = "",
     preferred_qrcode_id: Optional[int] = None,
+    qr_mode: str = "auto",
+    qr_material_id: Optional[int] = None,
 ) -> WechatDraft:
     """按选中的图片和布局生成草稿，逐张上传并记录进度；文末强制日期小程序码。"""
     layout = layout if layout in IMAGE_LAYOUTS else "grid"
@@ -1818,7 +1877,9 @@ def create_from_image_items(
                 "need_open_comment": True,
             }
         ]
-        articles, _qr = attach_date_qr_to_articles(db, account, user, articles, day, preferred)
+        articles, _qr = attach_date_qr_to_articles(
+            db, account, user, articles, day, preferred, qr_mode=qr_mode, qr_material_id=qr_material_id
+        )
         articles[0]["image_media_ids"] = media_ids
         articles[0]["image_urls"] = urls
     else:
@@ -1852,7 +1913,9 @@ def create_from_image_items(
                 "blocks": blocks,
             }
         ]
-        articles, _qr = attach_date_qr_to_articles(db, account, user, articles, day, preferred)
+        articles, _qr = attach_date_qr_to_articles(
+            db, account, user, articles, day, preferred, qr_mode=qr_mode, qr_material_id=qr_material_id
+        )
         articles[0]["thumb_media_id"] = media_ids[0]
         articles[0]["image_urls"] = urls
 
@@ -2023,6 +2086,8 @@ def schedule_to_dict(row: Optional["WechatDraftSchedule"], account: WechatAccoun
             "submit": False,
             "qrcode_id": None,
             "template_id": None,
+            "qr_mode": "auto",
+            "qr_material_id": None,
             "token": "",
             "last_run_date": "",
             "last_status": "",
@@ -2044,6 +2109,8 @@ def schedule_to_dict(row: Optional["WechatDraftSchedule"], account: WechatAccoun
         "submit": bool(row.submit),
         "qrcode_id": row.qrcode_id,
         "template_id": row.template_id,
+        "qr_mode": (row.qr_mode or "auto") if row.qr_mode in ("auto", "manual") else "auto",
+        "qr_material_id": row.qr_material_id,
         "token": row.token or "",
         "last_run_date": row.last_run_date or "",
         "last_status": row.last_status or "",
@@ -2085,6 +2152,21 @@ def save_schedule(
     row.qrcode_id = int(qrcode_id) if qrcode_id else None
     template_id = payload.get("template_id")
     row.template_id = int(template_id) if template_id else None
+    qr_mode = str(payload.get("qr_mode") or "auto").strip().lower()
+    if qr_mode not in ("auto", "manual"):
+        qr_mode = "auto"
+    qr_material_id = payload.get("qr_material_id")
+    qr_material_id_int = int(qr_material_id) if qr_material_id else None
+    if qr_mode == "manual":
+        if not qr_material_id_int:
+            raise WechatError(-1, "上传替换模式需要先上传小程序码图片")
+        from backend.app.models import WechatMaterial
+
+        material = db.get(WechatMaterial, qr_material_id_int)
+        if material is None or material.account_id != account.id or material.status != "active":
+            raise WechatError(-1, "上传替换图不存在或已失效")
+    row.qr_mode = qr_mode
+    row.qr_material_id = qr_material_id_int if qr_mode == "manual" else None
     if not row.token:
         row.token = secrets.token_hex(16)
     db.commit()
@@ -2213,6 +2295,8 @@ def run_schedule(db: Session, row: "WechatDraftSchedule", *, task_name: str = "s
                 template_blocks=template_blocks,
                 business_day=business_day,
                 preferred_qrcode_id=row.qrcode_id,
+                qr_mode=row.qr_mode or "auto",
+                qr_material_id=row.qr_material_id,
             )
             draft_id = draft.id
             status = "success"
@@ -2223,9 +2307,12 @@ def run_schedule(db: Session, row: "WechatDraftSchedule", *, task_name: str = "s
                         final_title = str(draft.articles[0].title or "")
                 except Exception:  # noqa: BLE001
                     final_title = ""
+            qr_label = "manual" if (row.qr_mode or "auto") == "manual" else (qr_scene or "dated")
+            if (row.qr_mode or "auto") == "manual" and row.qr_material_id:
+                qr_label = f"manual#{row.qr_material_id}"
             message = (
                 f"已生成草稿 #{draft.id}，共 {draft.article_count} 篇；"
-                f"day={business_day} title={final_title} qr={qr_scene or 'dated'}"
+                f"day={business_day} title={final_title} qr={qr_label}"
             )
         except WechatError as exc:
             db.rollback()

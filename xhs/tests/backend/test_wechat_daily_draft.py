@@ -243,6 +243,194 @@ def test_attach_date_qr_appends_image_block(monkeypatch):
     assert any(b.get("type") == "image" for b in out[0]["blocks"])
 
 
+def test_attach_date_qr_manual_uses_material_and_skips_dated(monkeypatch):
+    from backend.app.models import WechatAccount, WechatMaterial
+
+    db = MagicMock()
+    account = WechatAccount(id=1, user_id=1, name="t", app_id="wx", app_secret_enc="x", account_type="service")
+    user = MagicMock(id=1)
+    material = WechatMaterial(
+        id=7,
+        account_id=1,
+        media_id="m7",
+        media_type="image",
+        usage="cover",
+        wx_url="https://wx/manual.jpg",
+        filename="manual.png",
+        file_size=10,
+        status="active",
+    )
+    db.get.return_value = material
+    monkeypatch.setattr(
+        drafts,
+        "ensure_dated_channel_qr",
+        lambda *a, **k: pytest.fail("manual mode must not call ensure_dated_channel_qr"),
+    )
+
+    articles = [{"title": "t", "content_html": "<p>hi</p>", "blocks": []}]
+    out, used = drafts.attach_date_qr_to_articles(
+        db, account, user, articles, "2026-11-27", qr_mode="manual", qr_material_id=7
+    )
+    assert used is None
+    assert "manual.jpg" in out[0]["content_html"]
+    assert any(b.get("type") == "image" for b in out[0]["blocks"])
+    db.get.assert_called()
+
+
+def test_attach_date_qr_manual_missing_material_raises(monkeypatch):
+    from backend.app.models import WechatAccount
+
+    db = MagicMock()
+    db.get.return_value = None
+    account = WechatAccount(id=1, user_id=1, name="t", app_id="wx", app_secret_enc="x", account_type="service")
+    user = MagicMock(id=1)
+    articles = [{"title": "t", "content_html": "", "blocks": []}]
+    with pytest.raises(WechatError, match="上传替换图"):
+        drafts.attach_date_qr_to_articles(
+            db, account, user, articles, "2026-11-27", qr_mode="manual", qr_material_id=999
+        )
+
+
+def test_schedule_to_dict_defaults_auto():
+    from backend.app.models import WechatAccount, WechatDraftSchedule
+
+    account = WechatAccount(id=1, user_id=1, name="t", app_id="wx", app_secret_enc="x", account_type="service")
+    row = WechatDraftSchedule(
+        account_id=1,
+        user_id=1,
+        enabled=False,
+        generate_time="09:00",
+        layout="big_multi",
+        columns=3,
+        min_images=8,
+        max_images=9,
+        source="auto",
+        platform="",
+        album_id="",
+        title_template="",
+        submit=False,
+        qrcode_id=None,
+        template_id=None,
+        token="tok",
+        last_run_date="",
+        last_status="",
+        last_message="",
+    )
+    data = drafts.schedule_to_dict(row, account)
+    assert data["qr_mode"] == "auto"
+    assert data["qr_material_id"] is None
+
+
+def test_schedule_to_dict_manual_passthrough():
+    from backend.app.models import WechatAccount, WechatDraftSchedule
+
+    account = WechatAccount(id=2, user_id=1, name="t", app_id="wx", app_secret_enc="x", account_type="service")
+    row = WechatDraftSchedule(
+        account_id=2,
+        user_id=1,
+        enabled=True,
+        generate_time="09:00",
+        layout="big_multi",
+        columns=3,
+        min_images=8,
+        max_images=9,
+        source="auto",
+        platform="",
+        album_id="",
+        title_template="",
+        submit=False,
+        qrcode_id=None,
+        template_id=None,
+        qr_mode="manual",
+        qr_material_id=7,
+        token="tok",
+        last_run_date="",
+        last_status="",
+        last_message="",
+    )
+    data = drafts.schedule_to_dict(row, account)
+    assert data["qr_mode"] == "manual"
+    assert data["qr_material_id"] == 7
+
+
+def test_save_schedule_requires_manual_material():
+    from backend.app.models import WechatAccount, WechatMaterial
+
+    db = MagicMock()
+    db.get.return_value = None
+    account = WechatAccount(id=1, user_id=1, name="t", app_id="wx", app_secret_enc="x", account_type="service")
+    user = MagicMock(id=1)
+    with pytest.raises(WechatError, match="上传替换"):
+        drafts.save_schedule(
+            db,
+            account,
+            user,
+            {
+                "enabled": True,
+                "generate_time": "09:00",
+                "qr_mode": "manual",
+                "qr_material_id": 42,
+            },
+        )
+
+
+def test_save_schedule_manual_accepts_valid_material():
+    from backend.app.models import WechatAccount, WechatDraftSchedule, WechatMaterial
+
+    db = MagicMock()
+    material = WechatMaterial(
+        id=7,
+        account_id=1,
+        media_id="m7",
+        media_type="image",
+        usage="cover",
+        wx_url="https://wx/manual.jpg",
+        filename="manual.png",
+        file_size=10,
+        status="active",
+    )
+    db.get.return_value = material
+    # 已有行，避免 insert
+    row = WechatDraftSchedule(
+        account_id=1,
+        user_id=1,
+        enabled=False,
+        generate_time="09:00",
+        layout="big_multi",
+        columns=3,
+        min_images=8,
+        max_images=9,
+        source="auto",
+        platform="",
+        album_id="",
+        title_template="",
+        submit=False,
+        qrcode_id=None,
+        template_id=None,
+        token="tok",
+        last_run_date="",
+        last_status="",
+        last_message="",
+    )
+    drafts._schedule_row = lambda *_a, **_k: row
+    account = WechatAccount(id=1, user_id=1, name="t", app_id="wx", app_secret_enc="x", account_type="service")
+    user = MagicMock(id=1)
+    data = drafts.save_schedule(
+        db,
+        account,
+        user,
+        {
+            "enabled": True,
+            "generate_time": "09:00",
+            "qr_mode": "manual",
+            "qr_material_id": 7,
+        },
+    )
+    assert data["qr_mode"] == "manual"
+    assert data["qr_material_id"] == 7
+    db.commit.assert_called()
+
+
 def test_schedule_items_requires_day_images(monkeypatch):
     import backend.app.services.wechat.sources as sources
 

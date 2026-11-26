@@ -1611,6 +1611,8 @@ export type WechatDraftSchedule = {
   submit: boolean;
   qrcode_id?: number | null;
   template_id?: number | null;
+  qr_mode?: "auto" | "manual" | string;
+  qr_material_id?: number | null;
   token: string;
   last_run_date: string;
   last_status: string;

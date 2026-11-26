@@ -259,6 +259,10 @@ class WechatDraftSchedule(Base):
     template_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("wechat_draft_templates.id"), nullable=True, index=True
     )
+    qr_mode: Mapped[str] = mapped_column(String(16), default="auto")
+    qr_material_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("wechat_materials.id"), nullable=True, index=True
+    )
     token: Mapped[str] = mapped_column(String(64), default="", unique=True, index=True)
     last_run_date: Mapped[str] = mapped_column(String(10), default="")
     last_status: Mapped[str] = mapped_column(String(16), default="")

@@ -86,6 +86,7 @@ import { WechatArchivePage } from "../pages/wechat/archive-page";
 import { WechatBindingsPage } from "../pages/wechat/bindings-page";
 import { WechatGuidePage } from "../pages/wechat-guide-page";
 import { WechatBindingStatsPage } from "../pages/wechat/binding-stats-page";
+import { PathGeneratorPage } from "../pages/wechat/path-generator-page";
 
 export function AppRouter() {
   return (
@@ -185,6 +186,7 @@ export function AppRouter() {
           }
         >
           <Route path="/wechat" element={<WechatHomePage />} />
+          <Route path="/wechat/path-generator" element={<PathGeneratorPage />} />
           <Route path="/wechat/accounts" element={<WechatAccountsPage />} />
           <Route path="/wechat/miniprogram" element={<WechatMiniPage />} />
           <Route path="/wechat/mini-pages" element={<WechatMiniPageEditorPage />} />

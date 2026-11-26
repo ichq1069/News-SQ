@@ -88,6 +88,9 @@ const formatTime = (value: string | null) => (value ? formatDateTime(value) : "-
 
 export function AdminPage() {
   const auth = useAuth();
+  const isAdmin = (auth.user?.role ?? "user") === "admin";
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
 
   const handleImpersonate = async (record: AdminUserSummary) => {
     if (record.role === "admin" && record.id === auth.user?.id) {
@@ -103,9 +106,7 @@ export function AdminPage() {
       message.error(typeof detail === "string" ? detail : "切换进入失败");
     }
   };
-  const isAdmin = (auth.user?.role ?? "user") === "admin";
-  const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
+
   const rawTab = searchParams.get("tab") || "overview";
   const tab = ["overview", "users", "notes", "assets", "albums", "intermediate", "random-image", "logs", "settings"].includes(rawTab) ? rawTab : "overview";
   useEffect(() => {

@@ -290,6 +290,14 @@ def _ensure_optional_columns(bind) -> None:
             if "click_ua_hash" not in columns:
                 conn.execute(text("ALTER TABLE wechat_mini_nonces ADD COLUMN click_ua_hash VARCHAR(64) NOT NULL DEFAULT ''"))
 
+    if "wechat_draft_schedules" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_draft_schedules")}
+        with bind.begin() as conn:
+            if "qr_mode" not in columns:
+                conn.execute(text("ALTER TABLE wechat_draft_schedules ADD COLUMN qr_mode VARCHAR(16) NOT NULL DEFAULT 'auto'"))
+            if "qr_material_id" not in columns:
+                conn.execute(text("ALTER TABLE wechat_draft_schedules ADD COLUMN qr_material_id INTEGER NULL"))
+
 
 def _bootstrap_admin(bind) -> None:
     """把配置指定的用户提升为总管理员（幂等，便于首次部署）。"""

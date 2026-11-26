@@ -15,9 +15,18 @@ import {
   Table,
   Tag,
   Typography,
+  Upload,
   message,
 } from "antd";
-import { CopyOutlined, EyeOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined, SaveOutlined } from "@ant-design/icons";
+import {
+  CopyOutlined,
+  EyeOutlined,
+  PlayCircleOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SaveOutlined,
+  UploadOutlined,
+} from "@ant-design/icons";
 import { useCallback, useEffect, useState } from "react";
 
 import {
@@ -29,13 +38,22 @@ import {
   fetchWechatDraftTaskLogs,
   fetchWechatDraftTemplates,
   fetchWechatImagePlatforms,
+  fetchWechatMaterials,
   fetchWechatQrcodes,
   fetchWechatStbAlbums,
   runWechatDraftSchedule,
   updateWechatDraftSchedule,
+  uploadWechatMaterial,
 } from "../../lib/api";
 import { formatDateTime } from "../../lib/datetime";
-import type { WechatAccount, WechatDraftSchedule, WechatDraftTaskLog, WechatDraftTemplate, WechatQrcode } from "../../types";
+import type {
+  WechatAccount,
+  WechatDraftSchedule,
+  WechatDraftTaskLog,
+  WechatDraftTemplate,
+  WechatMaterial,
+  WechatQrcode,
+} from "../../types";
 import { DraftPreviewDrawer, type DraftPreviewArticle } from "./draft-preview";
 
 const { Text, Title } = Typography;
@@ -85,6 +103,8 @@ export function WechatDraftSchedulePanel() {
   const [source, setSource] = useState("auto");
   const [qrcodes, setQrcodes] = useState<WechatQrcode[]>([]);
   const [templates, setTemplates] = useState<WechatDraftTemplate[]>([]);
+  const [materials, setMaterials] = useState<WechatMaterial[]>([]);
+  const [uploadingQr, setUploadingQr] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [templateSaving, setTemplateSaving] = useState(false);
   const [templateForm] = Form.useForm<{ name: string; title_template: string; layout: string; columns: number }>();
@@ -109,6 +129,16 @@ export function WechatDraftSchedulePanel() {
       setQrcodes((data.items || []).filter((item) => item.enabled !== false));
     } catch {
       setQrcodes([]);
+    }
+  }, [accountId]);
+
+  const loadMaterials = useCallback(async () => {
+    if (!accountId) return;
+    try {
+      const data = await fetchWechatMaterials({ account_id: accountId, media_type: "image", page_size: 100 });
+      setMaterials(data.items || []);
+    } catch {
+      setMaterials([]);
     }
   }, [accountId]);
 
@@ -153,12 +183,15 @@ export function WechatDraftSchedulePanel() {
         submit: data.submit,
         qrcode_id: data.qrcode_id ?? undefined,
         template_id: data.template_id ?? undefined,
+        qr_mode: data.qr_mode || "auto",
+        qr_material_id: data.qr_material_id ?? undefined,
       });
     });
     void loadLogs();
     void loadTemplates();
     void loadQrcodes();
-  }, [accountId, form, loadLogs, loadTemplates, loadQrcodes]);
+    void loadMaterials();
+  }, [accountId, form, loadLogs, loadTemplates, loadQrcodes, loadMaterials]);
 
   const handleSave = async () => {
     if (!accountId) {
@@ -166,18 +199,48 @@ export function WechatDraftSchedulePanel() {
       return;
     }
     const values = await form.validateFields();
+    const qrMode = values.qr_mode === "manual" ? "manual" : "auto";
+    if (qrMode === "manual" && !values.qr_material_id) {
+      message.error("上传替换模式需要先上传小程序码图片");
+      return;
+    }
     setSaving(true);
     try {
       const data = await updateWechatDraftSchedule(accountId, {
         ...values,
         qrcode_id: values.qrcode_id ?? null,
         template_id: values.template_id ?? null,
+        qr_mode: qrMode,
+        qr_material_id: qrMode === "manual" ? values.qr_material_id ?? null : null,
       });
       setSchedule(data);
       message.success("定时任务已保存");
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleUploadQr = async (file: File) => {
+    if (!accountId) {
+      message.warning("请先绑定公众号");
+      return;
+    }
+    setUploadingQr(true);
+    try {
+      const created = await uploadWechatMaterial({
+        account_id: accountId,
+        usage: "cover",
+        media_type: "image",
+        title: "定时任务文末码",
+        file,
+      });
+      await loadMaterials();
+      form.setFieldsValue({ qr_mode: "manual", qr_material_id: created.id });
+      message.success("替换图已上传到微信素材库");
+    } finally {
+      setUploadingQr(false);
+    }
+    return false;
   };
 
   const handleRun = async () => {
@@ -423,7 +486,7 @@ export function WechatDraftSchedulePanel() {
               </Col>
             ) : null}
             <Col xs={24} md={12}>
-              <Form.Item name="qrcode_id" label="文末渠道二维码（可选）">
+              <Form.Item name="qrcode_id" label="文末渠道二维码（可选）" tooltip="仅在文末码来源=自动日期码时生效">
                 <Select
                   allowClear
                   placeholder="不绑定"
@@ -432,6 +495,62 @@ export function WechatDraftSchedulePanel() {
                     label: item.name || item.channel || `二维码 #${item.id}`,
                   }))}
                 />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item
+                name="qr_mode"
+                label="文末码来源"
+                tooltip="自动=按业务日生成日期码；上传替换=使用管理员上传的固定图（微信素材库）"
+              >
+                <Select
+                  options={[
+                    { value: "auto", label: "自动：业务日期码" },
+                    { value: "manual", label: "上传替换：固定图" },
+                  ]}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
+              <Form.Item
+                noStyle
+                shouldUpdate={(prev, next) => prev.qr_mode !== next.qr_mode || prev.qr_material_id !== next.qr_material_id}
+              >
+                {({ getFieldValue }) =>
+                  getFieldValue("qr_mode") === "manual" ? (
+                    <Form.Item
+                      name="qr_material_id"
+                      label="替换图（微信素材库）"
+                      rules={[{ required: true, message: "请选择或上传替换图" }]}
+                    >
+                      <Space.Compact block>
+                        <Select
+                          style={{ width: "calc(100% - 120px)" }}
+                          showSearch
+                          optionFilterProp="label"
+                          placeholder="选择已有素材或上传"
+                          options={materials.map((item) => ({
+                            value: item.id,
+                            label: item.filename || item.media_id || `素材 #${item.id}`,
+                          }))}
+                          notFoundContent="暂无素材，请先上传"
+                        />
+                        <Upload
+                          showUploadList={false}
+                          accept="image/*"
+                          beforeUpload={(file) => {
+                            void handleUploadQr(file);
+                            return false;
+                          }}
+                        >
+                          <Button icon={<UploadOutlined />} loading={uploadingQr} style={{ width: 120 }}>
+                            上传覆盖
+                          </Button>
+                        </Upload>
+                      </Space.Compact>
+                    </Form.Item>
+                  ) : null
+                }
               </Form.Item>
             </Col>
             <Col xs={24} md={12}>

@@ -1248,6 +1248,8 @@ class DraftSchedulePayload(BaseModel):
     submit: bool = False
     qrcode_id: Optional[int] = None
     template_id: Optional[int] = None
+    qr_mode: str = "auto"
+    qr_material_id: Optional[int] = None
 
 
 class DraftTemplatePayload(BaseModel):
