@@ -148,6 +148,26 @@ def list_users(
     return _page([_serialize_user_summary(db, user) for user in users], page, page_size, total)
 
 
+@router.get("/library/users")
+def library_users(
+    _: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    users = db.scalars(select(User).order_by(User.id.asc())).all()
+    items: list[dict] = []
+    for user in users:
+        summary = _serialize_user_summary(db, user)
+        last_note_at = db.scalar(
+            select(func.max(Note.created_at)).where(
+                Note.user_id == user.id,
+                Note.deleted_at.is_(None),
+            )
+        )
+        summary["last_note_at"] = last_note_at.isoformat() if last_note_at else None
+        items.append(summary)
+    return {"items": items, "total": len(items), "page": 1, "page_size": len(items)}
+
+
 @router.get("/users/{user_id}")
 def user_detail(
     user_id: int,

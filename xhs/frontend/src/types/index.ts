@@ -1297,6 +1297,7 @@ export type AdminUserSummary = {
   note_count: number;
   asset_count: number;
   account_count: number;
+  last_note_at?: string | null;
   platform_notes?: { platform: string; count: number }[];
   accounts?: AdminAccount[];
 };

@@ -195,10 +195,27 @@ export function AppShell() {
           <div style={{ flexShrink: 0, borderTop: "1px solid #303030" }}>
             <Menu theme="dark" mode="inline" selectedKeys={selectedKeys} onClick={handleMenuClick} items={filterNavItems(footerNavItems, "xhs")} style={{ borderRight: 0 }} />
             <div style={{ padding: collapsed ? "8px 0" : "8px 16px", borderTop: "1px solid #262626", display: "flex", alignItems: "center", gap: 8, justifyContent: collapsed ? "center" : "flex-start" }}>
-              <Avatar size={22} icon={<UserOutlined />} style={{ background: "#1668dc", flexShrink: 0, fontSize: 11 }}>{(auth.user?.username ?? "U")[0].toUpperCase()}</Avatar>
+              <Avatar size={22} icon={<UserOutlined />} style={{ background: auth.isImpersonating ? "#d48806" : "#1668dc", flexShrink: 0, fontSize: 11 }}>{(auth.user?.username ?? "U")[0].toUpperCase()}</Avatar>
               {!collapsed && (
                 <>
-                  <Text type="secondary" ellipsis style={{ fontSize: 12, flex: 1, lineHeight: "22px" }}>{auth.user?.username ?? "用户"}</Text>
+                  <div style={{ flex: 1, minWidth: 0, lineHeight: "18px" }}>
+                    <Text type="secondary" ellipsis style={{ fontSize: 12, display: "block" }}>{auth.user?.username ?? "用户"}</Text>
+                    {auth.isImpersonating && (
+                      <Text style={{ fontSize: 10, color: "#faad14", display: "block" }}>
+                        切换中{auth.actor?.username ? ` · ${auth.actor.username}` : ""}
+                      </Text>
+                    )}
+                  </div>
+                  {auth.isImpersonating && (
+                    <Button
+                      type="text"
+                      size="small"
+                      onClick={() => void auth.exitImpersonation()}
+                      style={{ color: "#faad14", flexShrink: 0, padding: "0 4px", fontSize: 11 }}
+                    >
+                      返回
+                    </Button>
+                  )}
                   <Button type="text" icon={<LogoutOutlined />} onClick={() => void auth.logout()} size="small" style={{ color: "rgba(255,255,255,0.35)", flexShrink: 0 }} />
                 </>
               )}

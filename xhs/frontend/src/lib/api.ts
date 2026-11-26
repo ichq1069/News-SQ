@@ -158,11 +158,14 @@ const http = axios.create({
 });
 
 const REFRESH_TOKEN_KEY = "spider_xhs_refresh_token";
+const IMP_REFRESH_KEY = "spider_xhs_impersonation_token";
 let accessToken: string | null = null;
+let impAccessToken: string | null = null;
 let refreshInflight: Promise<string> | null = null;
 
 function isRefreshRequest(config: { url?: string } | undefined): boolean {
-  return String(config?.url || "").includes("/auth/refresh");
+  const url = String(config?.url || "");
+  return url.includes("/auth/refresh") || url.includes("/auth/impersonate/refresh");
 }
 
 export type AuthCredentials = {
@@ -171,22 +174,40 @@ export type AuthCredentials = {
 };
 
 export function getAccessToken(): string | null {
-  return accessToken;
+  return impAccessToken || accessToken;
 }
 
 export function hasRefreshToken(): boolean {
   return Boolean(window.localStorage.getItem(REFRESH_TOKEN_KEY));
 }
 
+export function hasImpersonationToken(): boolean {
+  return Boolean(window.localStorage.getItem(IMP_REFRESH_KEY));
+}
+
+export function isImpersonating(): boolean {
+  return Boolean(impAccessToken || window.localStorage.getItem(IMP_REFRESH_KEY));
+}
+
 function getRefreshToken(): string | null {
   return window.localStorage.getItem(REFRESH_TOKEN_KEY);
+}
+
+function getImpRefreshToken(): string | null {
+  return window.localStorage.getItem(IMP_REFRESH_KEY);
 }
 
 function setAccessToken(token: string | null): void {
   accessToken = token;
 }
 
+function setImpAccessToken(token: string | null): void {
+  impAccessToken = token;
+}
+
 function persistAuthPayload(payload: AuthPayload): AuthPayload {
+  setImpAccessToken(null);
+  window.localStorage.removeItem(IMP_REFRESH_KEY);
   setAccessToken(payload.access_token);
   if (payload.refresh_token) {
     window.localStorage.setItem(REFRESH_TOKEN_KEY, payload.refresh_token);
@@ -196,12 +217,27 @@ function persistAuthPayload(payload: AuthPayload): AuthPayload {
 
 export function clearAuthTokens(): void {
   setAccessToken(null);
+  setImpAccessToken(null);
   window.localStorage.removeItem(REFRESH_TOKEN_KEY);
+  window.localStorage.removeItem(IMP_REFRESH_KEY);
+}
+
+export function clearImpersonationTokens(): void {
+  setImpAccessToken(null);
+  window.localStorage.removeItem(IMP_REFRESH_KEY);
+}
+
+function activeAuthorizationToken(): string | null {
+  if (isImpersonating()) {
+    return impAccessToken;
+  }
+  return accessToken;
 }
 
 http.interceptors.request.use((config) => {
-  if (accessToken) {
-    config.headers.Authorization = `Bearer ${accessToken}`;
+  const token = activeAuthorizationToken();
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
@@ -214,7 +250,7 @@ http.interceptors.response.use(
       error.response?.status !== 401 ||
       originalRequest?._authRetry ||
       isRefreshRequest(originalRequest) ||
-      !getRefreshToken()
+      !(isImpersonating() ? getImpRefreshToken() : getRefreshToken())
     ) {
       if (!originalRequest?._silent) {
         const detail = error.response?.data?.detail;
@@ -230,8 +266,13 @@ http.interceptors.response.use(
       originalRequest.headers.Authorization = `Bearer ${token}`;
       return http(originalRequest);
     } catch (refreshError) {
-      clearAuthTokens();
-      message.error("登录已过期，请重新登录");
+      if (isImpersonating()) {
+        clearImpersonationTokens();
+        message.error("切换会话已过期，请重新进入");
+      } else {
+        clearAuthTokens();
+        message.error("登录已过期，请重新登录");
+      }
       return Promise.reject(refreshError);
     }
   }
@@ -258,6 +299,20 @@ export async function refreshAccessToken(): Promise<string> {
 }
 
 async function doRefreshAccessToken(): Promise<string> {
+  if (isImpersonating()) {
+    const refreshToken = getImpRefreshToken();
+    if (!refreshToken) {
+      throw new Error("Missing impersonation refresh token");
+    }
+    const response = await http.post<{ access_token: string; token_type: "bearer" }>(
+      "/auth/impersonate/refresh",
+      { refresh_token: refreshToken },
+      { _silent: true } as Record<string, unknown>
+    );
+    setImpAccessToken(response.data.access_token);
+    return response.data.access_token;
+  }
+
   const refreshToken = getRefreshToken();
   if (!refreshToken) {
     throw new Error("Missing refresh token");
@@ -278,12 +333,50 @@ export async function fetchMe(): Promise<PlatformUser> {
 }
 
 export async function bootstrapAuth(): Promise<PlatformUser | null> {
-  if (!getAccessToken() && hasRefreshToken()) {
+  if (hasImpersonationToken()) {
+    try {
+      if (!impAccessToken) {
+        await refreshAccessToken();
+      }
+      return await fetchMe();
+    } catch {
+      clearImpersonationTokens();
+    }
+  }
+  if (!accessToken && hasRefreshToken()) {
     await refreshAccessToken();
   }
-  if (!getAccessToken()) {
+  if (!accessToken) {
     return null;
   }
+  return fetchMe();
+}
+
+export type ImpersonationPayload = {
+  access_token: string;
+  refresh_token?: string | null;
+  token_type: string;
+  user: PlatformUser;
+  actor?: PlatformUser | null;
+};
+
+export async function enterImpersonation(userId: number): Promise<ImpersonationPayload> {
+  const response = await http.post<ImpersonationPayload>("/auth/impersonate", { user_id: userId });
+  const data = response.data;
+  setImpAccessToken(data.access_token);
+  if (data.refresh_token) {
+    window.localStorage.setItem(IMP_REFRESH_KEY, data.refresh_token);
+  }
+  return data;
+}
+
+export async function exitImpersonation(): Promise<PlatformUser | null> {
+  clearImpersonationTokens();
+  accessToken = null;
+  if (!hasRefreshToken()) {
+    return null;
+  }
+  await refreshAccessToken();
   return fetchMe();
 }
 
@@ -379,6 +472,7 @@ export type SavedNoteFilters = {
   order?: "newest" | "oldest";
   page?: number;
   page_size?: number;
+  user_id?: number;
 };
 
 export async function fetchSavedNoteIds(platform = "xhs"): Promise<string[]> {
@@ -401,6 +495,7 @@ export async function fetchSavedNotes(platformOrFilters: string | SavedNoteFilte
           order: platformOrFilters.order,
           page: platformOrFilters.page,
           page_size: platformOrFilters.page_size,
+          user_id: platformOrFilters.user_id,
         };
   const response = await http.get<Paginated<SavedNote>>("/notes", { params });
   return response.data;
@@ -1899,6 +1994,11 @@ export async function fetchAdminUsers(params: {
   page_size?: number;
 }): Promise<Paginated<AdminUserSummary>> {
   const response = await http.get<Paginated<AdminUserSummary>>("/admin/users", { params });
+  return response.data;
+}
+
+export async function fetchAdminLibraryUsers(): Promise<Paginated<AdminUserSummary>> {
+  const response = await http.get<Paginated<AdminUserSummary>>("/admin/library/users");
   return response.data;
 }
 

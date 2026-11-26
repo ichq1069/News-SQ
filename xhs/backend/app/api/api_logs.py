@@ -10,6 +10,10 @@ from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_user
 from backend.app.models import ApiLog, User
 
+
+def _is_admin(user: User) -> bool:
+    return (user.role or "user") == "admin"
+
 router = APIRouter(prefix="/logs", tags=["logs"])
 
 
@@ -42,6 +46,8 @@ def list_api_logs(
     db: Session = Depends(get_db),
 ):
     q = select(ApiLog)
+    if not _is_admin(current_user):
+        q = q.where(ApiLog.user_id == current_user.id)
     if status:
         q = q.where(ApiLog.status == status)
     if endpoint:

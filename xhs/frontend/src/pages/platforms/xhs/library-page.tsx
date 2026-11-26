@@ -20,7 +20,8 @@ import {
   ReloadOutlined,
   ShareAltOutlined,
   StarOutlined,
-  TagsOutlined} from "@ant-design/icons";
+  TagsOutlined,
+  TeamOutlined} from "@ant-design/icons";
 import { pushNotesToStb, cloudMarkAssets, browserTransferAssets, browserFetchAssets, ingestAssetFile, refreshAssetUrl, runTelegramVideoSync } from "../../../lib/api";
 import {
   Alert,
@@ -67,6 +68,7 @@ import {
   deleteSavedNote,
   downloadExportFile,
   exportSavedNotes,
+  fetchAdminLibraryUsers,
   fetchStbAlbums,
   fetchSavedNote,
   fetchSavedNoteAssets,
@@ -76,7 +78,8 @@ import {
 } from "../../../lib/api";
 import { formatDate, formatDateTime } from "../../../lib/datetime";
 import { useDragSelect, rangeKeys, DragSelectOverlay } from "../../../hooks/use-drag-select";
-import type { NoteAsset, NoteComment, NotesExportResponse, SavedNote, Tag as TagType } from "../../../types";
+import { useAuth } from "../../../hooks/use-auth";
+import type { AdminUserSummary, NoteAsset, NoteComment, NotesExportResponse, SavedNote, Tag as TagType } from "../../../types";
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -883,9 +886,17 @@ function VideoGalleryView({ notes, onAssetsMutated }: { notes: SavedNote[]; onAs
 
 export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
   const navigate = useNavigate();
+  const auth = useAuth();
   const isXhs = platform === "xhs";
+  const isAdmin = (auth.user?.role || "") === "admin";
   const [searchParams, setSearchParams] = useSearchParams();
   const authorFilter = searchParams.get("author") || "";
+  const [filterUserId, setFilterUserId] = useState<number | undefined>(undefined);
+  const [filterUsername, setFilterUsername] = useState<string>("");
+  const [isUsersDrawerOpen, setIsUsersDrawerOpen] = useState(false);
+  const [libraryUsers, setLibraryUsers] = useState<AdminUserSummary[]>([]);
+  const [isUsersLoading, setIsUsersLoading] = useState(false);
+  const [usersError, setUsersError] = useState<string | null>(null);
   const [notes, setNotes] = useState<SavedNote[]>([]);
   const [total, setTotal] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -930,8 +941,9 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
 
   const selectedNoteIdSet = new Set(selectedNoteIds);
 
-  async function loadNotes(override?: { q?: string; tag_id?: number; has_assets?: boolean; has_comments?: boolean; cloud_marked?: boolean; stb_pushed?: boolean; order?: "newest" | "oldest"; page?: number; page_size?: number; resetFilters?: boolean }) {
+  async function loadNotes(override?: { q?: string; tag_id?: number; has_assets?: boolean; has_comments?: boolean; cloud_marked?: boolean; stb_pushed?: boolean; order?: "newest" | "oldest"; page?: number; page_size?: number; resetFilters?: boolean; user_id?: number }) {
     setIsLoading(true); setError(null);
+    const nextUserId = override && "user_id" in override ? override.user_id : filterUserId;
     const base = override?.resetFilters
       ? {
           q: undefined,
@@ -941,6 +953,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
           cloud_marked: undefined,
           stb_pushed: undefined,
           order: "newest" as const,
+          user_id: undefined,
         }
       : {
           q: keywordFilter.trim() || authorFilter || undefined,
@@ -950,6 +963,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
           cloud_marked: cloudMarkedFilter === "1" ? true : cloudMarkedFilter === "0" ? false : undefined,
           stb_pushed: stbPushedFilter === "1" ? true : stbPushedFilter === "0" ? false : undefined,
           order: override?.order ?? orderFilter,
+          user_id: nextUserId,
         };
     const reqPage = override?.page ?? page;
     const reqSize = override?.page_size ?? pageSize;
@@ -1033,8 +1047,33 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
   function clearFilters() {
     setKeywordFilter(""); setSelectedTagFilter(""); setHasAssetsFilter(false); setHasCommentsFilter(false);
     setCloudMarkedFilter(undefined); setStbPushedFilter(undefined); setOrderFilter("newest");
+    setFilterUserId(undefined); setFilterUsername("");
     setPage(1);
-    void loadNotes({ resetFilters: true, page: 1, page_size: pageSize });
+    void loadNotes({ resetFilters: true, page: 1, page_size: pageSize, user_id: undefined });
+  }
+
+  async function loadLibraryUsers() {
+    setIsUsersLoading(true); setUsersError(null);
+    try {
+      const r = await fetchAdminLibraryUsers();
+      setLibraryUsers(r.items);
+    } catch {
+      setUsersError("分用户信息加载失败，请稍后重试。");
+      setLibraryUsers([]);
+    } finally { setIsUsersLoading(false); }
+  }
+
+  function openUsersDrawer() {
+    setIsUsersDrawerOpen(true);
+    void loadLibraryUsers();
+  }
+
+  function applyUserFilter(row: AdminUserSummary) {
+    setFilterUserId(row.id);
+    setFilterUsername(row.username);
+    setIsUsersDrawerOpen(false);
+    setPage(1);
+    void loadNotes({ page: 1, page_size: pageSize, user_id: row.id });
   }
   function toggleNoteSelection(id: number) { setSelectedNoteIds((c) => c.includes(id) ? c.filter((i) => i !== id) : [...c, id]); }
   function toggleVisibleSelection() { if (!notes.length) return; const vis = notes.map((n) => n.id); const allSel = vis.every((id) => selectedNoteIdSet.has(id)); setSelectedNoteIds((c) => allSel ? c.filter((id) => !vis.includes(id)) : Array.from(new Set([...c, ...vis]))); }
@@ -1195,16 +1234,19 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
     <div>
       <Row justify="space-between" align="middle" style={{ marginBottom: 24 }}>
         <Col>
-          <Title level={4} style={{ margin: 0 }}>内容库{authorFilter ? ` · ${authorFilter}` : ""}</Title>
+          <Title level={4} style={{ margin: 0 }}>内容库{authorFilter ? ` · ${authorFilter}` : ""}{filterUsername ? ` · 用户:${filterUsername}` : ""}</Title>
           <Text type="secondary">保存的笔记素材，支持标签、筛选、批量操作和导出</Text>
-          {authorFilter && (
+          {(authorFilter || filterUserId) && (
             <div>
-              <Button size="small" type="link" style={{ padding: 0 }} onClick={() => setSearchParams({})}>清除作者筛选</Button>
+              <Button size="small" type="link" style={{ padding: 0 }} onClick={() => { setSearchParams({}); clearFilters(); }}>清除筛选</Button>
             </div>
           )}
         </Col>
         <Col>
           <Space>
+            {isAdmin && (
+              <Button icon={<TeamOutlined />} onClick={openUsersDrawer}>分用户信息</Button>
+            )}
             <Button icon={<LockOutlined />} onClick={() => setIsVaultOpen(true)}>私密库</Button>
             <Button icon={<ReloadOutlined />} onClick={() => void loadNotes()} loading={isLoading}>刷新</Button>
           </Space>
@@ -1508,6 +1550,46 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
       </Drawer>
 
       <PrivateVault open={isVaultOpen} onClose={() => setIsVaultOpen(false)} onChanged={() => void loadNotes()} />
+
+      <Drawer
+        title="分用户信息"
+        width={720}
+        open={isUsersDrawerOpen}
+        onClose={() => setIsUsersDrawerOpen(false)}
+        destroyOnClose
+      >
+        {usersError && <Alert message={usersError} type="error" showIcon style={{ marginBottom: 12 }} />}
+        <Table<AdminUserSummary>
+          size="small"
+          rowKey="id"
+          loading={isUsersLoading}
+          dataSource={libraryUsers}
+          pagination={false}
+          onRow={(row) => ({
+            onClick: () => applyUserFilter(row),
+            style: { cursor: "pointer" },
+          })}
+          columns={[
+            { title: "ID", dataIndex: "id", width: 70 },
+            { title: "用户名", dataIndex: "username" },
+            {
+              title: "角色",
+              dataIndex: "role",
+              width: 90,
+              render: (role: string) => <Tag color={role === "admin" ? "gold" : "default"}>{role === "admin" ? "管理员" : "用户"}</Tag>,
+            },
+            { title: "笔记数", dataIndex: "note_count", width: 90 },
+            { title: "素材数", dataIndex: "asset_count", width: 90 },
+            {
+              title: "最近入库",
+              dataIndex: "last_note_at",
+              width: 170,
+              render: (v: string | null) => (v ? formatSavedTime(v) : "-"),
+            },
+          ]}
+        />
+        <Text type="secondary" style={{ fontSize: 12 }}>点击行可按该用户过滤内容库列表。</Text>
+      </Drawer>
     </div>
   );
 }

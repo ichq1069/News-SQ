@@ -408,12 +408,16 @@ def get_notes(
     order: Optional[str] = Query(None, pattern="^(newest|oldest)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    user_id: Optional[int] = Query(None, ge=1),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    target_user_id = current_user.id
+    if user_id is not None and (current_user.role or "user") == "admin":
+        target_user_id = user_id
     statement = (
         select(Note)
-        .where(Note.user_id == current_user.id, Note.deleted_at.is_(None))
+        .where(Note.user_id == target_user_id, Note.deleted_at.is_(None))
     )
     if platform:
         statement = statement.where(Note.platform == platform)
@@ -433,7 +437,7 @@ def get_notes(
         )
     if tag_id is not None:
         tag = db.get(Tag, tag_id)
-        if tag is None or tag.user_id != current_user.id:
+        if tag is None or tag.user_id != target_user_id:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tag not found")
         statement = statement.where(Note.id.in_(select(note_tags.c.note_id).where(note_tags.c.tag_id == tag_id)))
     if has_assets is True:

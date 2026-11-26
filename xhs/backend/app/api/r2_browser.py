@@ -42,6 +42,27 @@ def _normalize_prefix(prefix: str) -> str:
     return p
 
 
+def user_r2_prefixes(user_id: int) -> tuple[str, ...]:
+    return (
+        f"xhs-notes-u{user_id}-",
+        f"xhs-asset-u{user_id}-",
+        f"xhs-upload-u{user_id}-",
+        f"xhs-report-u{user_id}-",
+        f"xhs-image-u{user_id}-",
+    )
+
+
+def assert_r2_prefix_allowed(prefix: str, user: User) -> None:
+    if (user.role or "user") == "admin":
+        return
+    p = _normalize_prefix(prefix)
+    if not p:
+        raise HTTPException(status_code=403, detail="无权访问该目录")
+    allowed = user_r2_prefixes(user.id)
+    if not any(p.startswith(a) for a in allowed):
+        raise HTTPException(status_code=403, detail="无权访问该目录")
+
+
 def _folder_name(prefix: str, parent: str) -> str:
     rest = prefix[len(parent):] if parent and prefix.startswith(parent) else prefix
     return rest.rstrip("/").split("/")[-1] if rest else prefix.rstrip("/").split("/")[-1]
@@ -187,6 +208,7 @@ def r2_directory(
     screen still shows subfolders, while file paging stays on the client token.
     """
     client, bucket = _client_and_bucket()
+    assert_r2_prefix_allowed(prefix, current_user)
     p = _normalize_prefix(prefix)
     include_folders = continuation_token is None
 
@@ -269,6 +291,7 @@ def r2_stats(
     takes ~50s). Cold miss returns refreshing=true for the client to poll.
     """
     _client_and_bucket()  # 503 when R2 unconfigured
+    assert_r2_prefix_allowed(prefix, current_user)
     from backend.app.core.config import get_settings
 
     p = _normalize_prefix(prefix)

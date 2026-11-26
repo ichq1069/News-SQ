@@ -57,9 +57,16 @@ def _sign_token(payload: dict) -> str:
     return f"{signing_input}.{_base64url_encode(signature)}"
 
 
-def _create_token(user_id: int, expires_delta: timedelta, token_type: str) -> str:
+def _create_token(
+    user_id: int,
+    expires_delta: timedelta,
+    token_type: str,
+    extra: Optional[dict] = None,
+) -> str:
     expires_at = datetime.now(timezone.utc) + expires_delta
-    payload = {"user_id": user_id, "token_type": token_type, "exp": int(expires_at.timestamp())}
+    payload: dict = {"user_id": user_id, "token_type": token_type, "exp": int(expires_at.timestamp())}
+    if extra:
+        payload.update(extra)
     return _sign_token(payload)
 
 
@@ -69,6 +76,24 @@ def create_access_token(user_id: int) -> str:
 
 def create_refresh_token(user_id: int) -> str:
     return _create_token(user_id, timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS), "refresh")
+
+
+def create_impersonation_access_token(user_id: int, actor_id: int) -> str:
+    return _create_token(
+        user_id,
+        timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES),
+        "access",
+        {"imp": actor_id},
+    )
+
+
+def create_impersonation_refresh_token(user_id: int, actor_id: int) -> str:
+    return _create_token(
+        user_id,
+        timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS),
+        "refresh",
+        {"imp": actor_id},
+    )
 
 
 def decode_token(token: str) -> dict:

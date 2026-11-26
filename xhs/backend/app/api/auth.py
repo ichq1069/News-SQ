@@ -8,8 +8,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
-from backend.app.core.deps import get_current_user
-from backend.app.core.security import create_access_token, create_refresh_token, decode_token, hash_password, verify_password
+from backend.app.core.deps import get_current_admin, get_current_user
+from backend.app.core.security import (
+    create_access_token,
+    create_impersonation_access_token,
+    create_impersonation_refresh_token,
+    create_refresh_token,
+    decode_token,
+    hash_password,
+    verify_password,
+)
 from backend.app.models import User
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -21,6 +29,14 @@ class AuthCredentials(BaseModel):
 
 
 class RefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=1)
+
+
+class ImpersonateRequest(BaseModel):
+    user_id: int = Field(ge=1)
+
+
+class ImpersonateRefreshRequest(BaseModel):
     refresh_token: str = Field(min_length=1)
 
 
@@ -87,6 +103,43 @@ def refresh_token(payload: RefreshRequest, db: Session = Depends(get_db)):
 
 @router.post("/logout")
 def logout():
+    return {"status": "ok"}
+
+
+@router.post("/impersonate")
+def impersonate(
+    payload: ImpersonateRequest,
+    actor: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    target = db.get(User, payload.user_id)
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="用户不存在")
+    return {
+        "access_token": create_impersonation_access_token(target.id, actor.id),
+        "refresh_token": create_impersonation_refresh_token(target.id, actor.id),
+        "token_type": "bearer",
+        "user": _serialize_user(target),
+        "actor": _serialize_user(actor),
+    }
+
+
+@router.post("/impersonate/refresh")
+def impersonate_refresh(payload: ImpersonateRefreshRequest, db: Session = Depends(get_db)):
+    decoded = decode_token(payload.refresh_token)
+    if decoded.get("token_type") != "refresh" or not isinstance(decoded.get("imp"), int):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid impersonation refresh token")
+    target = db.get(User, decoded["user_id"])
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
+    return {
+        "access_token": create_impersonation_access_token(target.id, int(decoded["imp"])),
+        "token_type": "bearer",
+    }
+
+
+@router.post("/impersonate/exit")
+def impersonate_exit(_: User = Depends(get_current_user)):
     return {"status": "ok"}
 
 

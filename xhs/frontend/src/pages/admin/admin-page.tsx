@@ -88,6 +88,21 @@ const formatTime = (value: string | null) => (value ? formatDateTime(value) : "-
 
 export function AdminPage() {
   const auth = useAuth();
+
+  const handleImpersonate = async (record: AdminUserSummary) => {
+    if (record.role === "admin" && record.id === auth.user?.id) {
+      message.info("不能切换进入自己");
+      return;
+    }
+    try {
+      await auth.enterImpersonation(record.id);
+      message.success(`已切换进入 ${record.username}`);
+      navigate("/platforms/xhs/library");
+    } catch (error) {
+      const detail = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      message.error(typeof detail === "string" ? detail : "切换进入失败");
+    }
+  };
   const isAdmin = (auth.user?.role ?? "user") === "admin";
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -349,11 +364,14 @@ export function AdminPage() {
       {
         title: "操作",
         key: "actions",
-        width: 220,
+        width: 280,
         render: (_, record) => (
           <Space>
             <Button size="small" onClick={() => void handleUserDetail(record.id)}>
               详情
+            </Button>
+            <Button size="small" type="primary" ghost onClick={() => void handleImpersonate(record)}>
+              切换进入
             </Button>
             <Select
               size="small"
