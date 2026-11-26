@@ -63,6 +63,10 @@ class QuickSaveApplication : Application(), ImageLoaderFactory {
             .connectionPool(ApiFactory.connectionPool)
             .pingInterval(60, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
+            .addInterceptor(ApiFactory.hostFallback())
             .addInterceptor { chain ->
                 var response = chain.proceed(chain.request())
                 var attempt = 0

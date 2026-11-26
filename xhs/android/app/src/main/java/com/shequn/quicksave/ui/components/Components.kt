@@ -96,10 +96,13 @@ fun NetworkImage(
     val revision = ThumbSettings.revision
     var proxyFallback by remember(url) { mutableStateOf(false) }
     val requestUrl = remember(url, kind, widthOverride, revision, proxyFallback) {
-        if (proxyFallback && url.isNotBlank() && (url.startsWith("http://") || url.startsWith("https://"))) {
-            mediaProxyUrl(url)
-        } else {
-            thumbnailUrl(url, kind, widthOverride)
+        val isRemote = url.startsWith("http://") || url.startsWith("https://")
+        val isLocalMedia = url.contains("/api/files/media/")
+        when {
+            proxyFallback && isRemote -> mediaProxyUrl(url)
+            // 本地签名媒体：缩略图失败后直接用带 exp/sig 的原 URL（proxy 不认本地路径）
+            proxyFallback && isLocalMedia -> resolveMediaUrl(url)
+            else -> thumbnailUrl(url, kind, widthOverride)
         }
     }
     val resolved = remember(requestUrl) { resolveMediaUrl(requestUrl) }
@@ -132,7 +135,7 @@ fun NetworkImage(
             }
         },
         onError = {
-            // 冷缩略图/防盗链失败时回退服务端代理（带正确 Referer）
+            // 冷缩略图/防盗链失败时回退：远端走服务端代理，本地签名媒体直接用原签名 URL
             if (!proxyFallback) {
                 proxyFallback = true
             }
@@ -160,6 +163,7 @@ fun preloadThumbnail(
 
 private val thumbHosts = listOf(
     "wo58.cn",
+    "dhso.top",
     "xhscdn.com",
     "weibocdn.com",
     "sinaimg.cn",

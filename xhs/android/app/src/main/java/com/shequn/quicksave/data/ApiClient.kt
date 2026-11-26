@@ -139,6 +139,8 @@ object ApiFactory {
     // API、鉴权与图片加载共用同一连接池，避免每个模块重复做 TLS 握手
     val connectionPool = ConnectionPool(8, 10, TimeUnit.MINUTES)
 
+    fun hostFallback(): okhttp3.Interceptor = HostFallbackInterceptor()
+
     private fun baseClient(): OkHttpClient.Builder = OkHttpClient.Builder()
         .connectionPool(connectionPool)
         .pingInterval(60, TimeUnit.SECONDS)

@@ -6,7 +6,7 @@ import io
 import json
 import os
 import re
-from urllib.parse import parse_qs, quote, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit, urlunsplit
 from pathlib import Path
 from typing import Any, Literal, Optional
 from uuid import uuid4
@@ -1216,8 +1216,27 @@ def _thumb_lock(key: str) -> threading.Lock:
         return lock
 
 
+def _thumb_cache_source(url: str) -> str:
+    """缓存键归一化：去掉每次签名都会变的 exp/sig，避免本地图永远未命中。"""
+    parsed = urlsplit(url)
+    path = parsed.path or ""
+    if path.startswith("/api/files/media/"):
+        return path
+    if path.startswith("/api/files/remote-image"):
+        from urllib.parse import parse_qs
+
+        inner = (parse_qs(parsed.query).get("url") or [""])[0]
+        return inner or url
+    # 去掉易变 query（exp/sig/token），保留真正区分资源的参数
+    from urllib.parse import parse_qsl, urlencode
+
+    kept = [(k, v) for k, v in parse_qsl(parsed.query) if k not in ("exp", "sig", "token")]
+    base = urlunsplit((parsed.scheme, parsed.netloc, path, urlencode(kept), ""))
+    return base or url
+
+
 def _thumb_cache_path(url: str, width: int, quality: int) -> Path:
-    key = hashlib.sha256(f"{url}|{width}|q{quality}|v3".encode("utf-8")).hexdigest()
+    key = hashlib.sha256(f"{_thumb_cache_source(url)}|{width}|q{quality}|v3".encode("utf-8")).hexdigest()
     return _thumb_dir() / f"{key}.jpg"
 
 
@@ -1295,7 +1314,7 @@ def asset_thumb(
     w: int | None = Query(None, ge=96, le=1600),
     platform: str = Query("", max_length=16),
 ):
-    """按展示位宽度生成并缓存缩略图；未命中缓存时先回原图并后台预热。"""
+    """按展示位宽度生成并缓存缩略图；本地图同步出图，远端未命中先回原图并后台预热。"""
     from backend.app.services.thumb_settings import load_thumb_settings
 
     settings = load_thumb_settings()
@@ -1308,11 +1327,22 @@ def asset_thumb(
     target = _thumb_cache_path(url, width, quality)
     if target.exists() and target.stat().st_size > 0:
         return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+    # 本地媒体：同步生成（无外网下载），首屏直接出小图，避免 302 拉全尺寸原图
+    parsed = urlsplit(url)
+    if not parsed.scheme and (parsed.path or "").startswith("/api/files/media/"):
+        try:
+            target = _ensure_thumb(url, width, quality, platform)
+            return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+        except HTTPException:
+            pass
+        except Exception as exc:
+            logger.debug(f"local thumb sync failed: {exc}")
+
     # 冷缓存：后台生成缩略图供下次命中。
     # 需要站点 Referer 的 CDN（抖音/小红书等）不能 302 回原链——客户端不带 Referer 必 403，
     # 改走服务端 media/proxy（带正确 Referer 并缓存），保证首屏也能出图。
     background_tasks.add_task(_warm_thumb_quietly, url, width, quality, platform)
-    parsed = urlsplit(url)
     host = (parsed.hostname or "").lower()
     if _thumb_referer(host):
         from urllib.parse import quote
