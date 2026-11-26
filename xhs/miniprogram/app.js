@@ -2,6 +2,7 @@ const { ensureAuthLogin, claimInvite, request, reportTask } = require('./utils/a
 const prefetch = require('./utils/prefetch')
 const theme = require('./utils/theme')
 const secureCapture = require('./utils/secure-capture')
+const pageDebug = require('./utils/page-debug')
 const { appId, version } = require('./config')
 
 App({
@@ -10,11 +11,15 @@ App({
     loginError: '',
     profile: { nickname: '', avatar_url: '' },
     entryScene: '',
-    tabBarTabs: null
+    tabBarTabs: null,
+    appVersion: version || '',
+    launchDebug: null
   },
   onLaunch(options) {
     this.setupUpdateManager()
     secureCapture.enable()
+    this.globalData.launchDebug = pageDebug.snapshotLaunch(options)
+    this.globalData.appVersion = version || ''
     const query = (options && options.query) || {}
     const scene = String(query.scene || (options && options.scene) || '')
     this.globalData.entryScene = /^\d+\.[A-Za-z0-9_-]{16,}$/.test(scene) ? '' : scene

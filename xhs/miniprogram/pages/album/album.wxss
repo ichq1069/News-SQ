@@ -415,6 +415,29 @@
   margin: 0;
 }
 
+.state-debug {
+  margin-top: 24rpx;
+  padding: 16rpx 18rpx;
+  border-radius: 16rpx;
+  background: rgba(27, 31, 42, 0.06);
+  text-align: left;
+}
+
+.state-debug-title {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 8rpx;
+}
+
+.state-debug-line {
+  font-size: 20rpx;
+  line-height: 1.55;
+  color: var(--muted);
+  word-break: break-all;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
 /* ---------- states ---------- */
 
 .empty {

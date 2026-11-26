@@ -1,6 +1,7 @@
 const config = require('../../config')
 const { request } = require('../../utils/api')
 const theme = require('../../utils/theme')
+const pageDebug = require('../../utils/page-debug')
 
 const uiThemeBehavior = require('../../utils/ui-theme-behavior')
 
@@ -9,6 +10,7 @@ Page({
   data: {
     themeClass: theme.resolve() === 'dark' ? 'theme-dark' : 'theme-light',
     version: config.version || '',
+    debugLines: [],
     officialBound: false,
     officialAccounts: [],
     officialAccountsLabel: '',
@@ -28,6 +30,7 @@ Page({
   },
 
   onShow() {
+    this.setData({ debugLines: pageDebug.formatDebugLines(getApp()) })
     if (this._autoBind) {
       this._autoBind = false
       this.openOfficialBind()

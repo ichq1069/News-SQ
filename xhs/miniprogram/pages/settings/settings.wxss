@@ -26,6 +26,27 @@
   color: #1f2937;
 }
 
+.block-sub {
+  font-size: 22rpx;
+  color: #9ca3af;
+}
+
+.debug-panel {
+  padding: 20rpx 28rpx;
+}
+
+.debug-line {
+  font-size: 22rpx;
+  line-height: 1.6;
+  color: #374151;
+  word-break: break-all;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.debug-line + .debug-line {
+  margin-top: 8rpx;
+}
+
 .panel {
   background: #ffffff;
   border-radius: 28rpx;

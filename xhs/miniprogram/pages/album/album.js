@@ -4,6 +4,7 @@ const prefetch = require('../../utils/prefetch')
 const theme = require('../../utils/theme')
 const { recordHistory, isFavorite, toggleFavorite } = require('../../utils/library')
 const { parseScene } = require('../../utils/scene')
+const pageDebug = require('../../utils/page-debug')
 
 const PAGE_SIZE = 30
 const NOTE_PAGE_SIZE = 20
@@ -379,6 +380,7 @@ Page({
     hasMore: false,
     error: '',
     locked: false,
+    debugLines: [],
     favorite: false,
     statusBarHeight: 20,
     filmOpen: false,
@@ -447,6 +449,8 @@ Page({
       this._openBrokenOnReady = true
     }
     const browserUrl = decodeURIComponent(query.browserUrl || '')
+    this._onLoadQuery = query || {}
+    this.setData({ debugLines: pageDebug.formatDebugLines(getApp()) })
     const ready = this.load('photos', true)
     if (browserUrl) {
       this._browserUrl = browserUrl
@@ -1026,7 +1030,8 @@ Page({
               loading: false,
               loadingMore: false,
               error: message,
-              locked: false
+              locked: false,
+              debugLines: pageDebug.formatDebugLines(getApp())
             })
           })
         }
@@ -1034,7 +1039,8 @@ Page({
           loading: false,
           loadingMore: false,
           error: message,
-          locked: message.indexOf('解锁') >= 0
+          locked: message.indexOf('解锁') >= 0,
+          debugLines: pageDebug.formatDebugLines(getApp())
         })
       })
   },

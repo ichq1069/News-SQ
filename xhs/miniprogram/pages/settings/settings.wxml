@@ -50,6 +50,17 @@
     </view>
   </view>
 
+  <view class="block">
+    <view class="block-head">
+      <view class="block-title">开发调试</view>
+      <view class="block-sub">当前页面参数</view>
+    </view>
+    <view class="panel debug-panel">
+      <view class="debug-line" wx:for="{{debugLines}}" wx:key="*this">{{item}}</view>
+      <view class="debug-line" wx:if="{{!debugLines.length}}">暂无页面参数</view>
+    </view>
+  </view>
+
   <ui-sheet
     visible="{{bindOpen}}"
     title="{{officialBound ? (bindHasUnsubscribed ? '公众号已部分取关' : '公众号已关联') : (bindUnsubscribed ? '重新关注公众号' : '关联公众号')}}"
