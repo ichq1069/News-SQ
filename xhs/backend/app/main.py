@@ -11,7 +11,7 @@ from backend.app.api_log_middleware import ApiLogMiddleware, start_api_log_prune
 from backend.app.gzip_middleware import SelectiveGZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from backend.app.api import accounts, ai, auth, auto_tasks, drafts, files, keyword_collect, keyword_groups, login_sessions, model_configs, notes, notifications, publish, quick_save, r2_browser, tags, tasks
+from backend.app.api import accounts, ai, app_router, auth, auto_tasks, drafts, files, keyword_collect, keyword_groups, login_sessions, model_configs, notes, notifications, publish, quick_save, r2_browser, tags, tasks
 from backend.app.api.platforms import registry
 from backend.app.api.platforms.xhs import analytics, crawl, creator, monitoring, pc
 from backend.app.api.platforms.douyin import accounts as douyin_accounts
@@ -135,6 +135,7 @@ def create_app() -> FastAPI:
 
     app.include_router(registry.router, prefix="/api")
     app.include_router(auth.router, prefix="/api")
+    app.include_router(app_router.router, prefix="/api")
     app.include_router(public_api.router, prefix="/api")
     app.include_router(public_admin.router, prefix="/api")
     app.include_router(accounts.router, prefix="/api")

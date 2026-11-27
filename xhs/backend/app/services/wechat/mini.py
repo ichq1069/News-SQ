@@ -570,7 +570,7 @@ def _direct_access(db: Session, binding: WechatAlbumBinding, session: dict[str, 
     return _ad_exempt(db, binding, session) or not bool(binding.ad_enabled)
 
 
-def _visible_bindings(db: Session, session: dict[str, Any]) -> list[WechatAlbumBinding]:
+def _visible_bindings(db: Session, session: dict[str, Any], *, client: str = "mini") -> list[WechatAlbumBinding]:
     statement = (
         select(WechatAlbumBinding)
         .join(WechatAccount, WechatAccount.id == WechatAlbumBinding.account_id)
@@ -583,6 +583,13 @@ def _visible_bindings(db: Session, session: dict[str, Any]) -> list[WechatAlbumB
             ),
         )
     )
+    if client == "app":
+        rows = list(
+            db.scalars(
+                statement.order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id)
+            ).all()
+        )
+        return [row for row in rows if _group_allowed(db, row, session)]
     shared = WechatAlbumBinding.account_scope == "all"
     account_ids = unionid_account_ids(db, str(session.get("uh") or ""))
     if account_ids:
@@ -603,10 +610,10 @@ def _visible_bindings(db: Session, session: dict[str, Any]) -> list[WechatAlbumB
     return [row for row in rows if _group_allowed(db, row, session)]
 
 
-def list_albums(db: Session, session: dict[str, Any]) -> list[dict[str, Any]]:
+def list_albums(db: Session, session: dict[str, Any], *, client: str = "mini") -> list[dict[str, Any]]:
     subject = _session_subject(session)
     day = link_service.day_key()
-    bindings = _visible_bindings(db, session)
+    bindings = _visible_bindings(db, session, client=client)
     if not bindings:
         return []
     account_ids = {binding.account_id for binding in bindings}
@@ -1479,15 +1486,19 @@ def list_album_images(
     link_token: str = "",
     qrcode_id: int = 0,
     day: str = "",
+    client: str = "mini",
 ) -> dict[str, Any]:
     from backend.app.services.wechat.sources import list_stb_images, stb_album_stats
 
-    binding = _binding(db, binding_id, scene=scene)
+    binding = _binding(db, binding_id, scene=scene, allow_app_only=(client == "app"))
     _require_group(db, binding, session)
-    _check_entry_scene(binding, scene)
-    source_link, source_qrcode_id, source_channel = _check_access_mode(
-        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
-    )
+    if client != "app":
+        _check_entry_scene(binding, scene)
+        source_link, source_qrcode_id, source_channel = _check_access_mode(
+            db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+        )
+    else:
+        source_link, source_qrcode_id, source_channel = None, 0, ""
     subject = _session_subject(session)
     unlock = _today_unlock(db, subject, binding.id)
     if unlock is None and _direct_access(db, binding, session):

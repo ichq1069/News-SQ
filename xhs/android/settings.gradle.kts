@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "QuickSave"
 include(":app")
+include(":user")
