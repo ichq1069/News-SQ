@@ -804,7 +804,7 @@ def qrcode_stats(
                     "id": event.id,
                     "event_type": event.event_type,
                     "openid_masked": event.openid_masked,
-                    "uid": (event.uid or "") or uid_map.get(event.openid_hash) or "",
+                    "uid": (event.uid or None) or uid_map.get(event.openid_hash) or None,
                     "subject_hash": event.subject_hash or "",
                     "created_at": event.created_at.isoformat() if event.created_at else None,
                 }

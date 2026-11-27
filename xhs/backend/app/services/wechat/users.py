@@ -39,6 +39,8 @@ def list_users(
     binding: str = "",
     page: int = 1,
     page_size: int = 20,
+    sort: str = "last_seen",
+    order: str = "desc",
 ) -> dict[str, Any]:
     accounts = {row.id: row for row in db.scalars(select(WechatAccount)).all()}
     subscribers = list(db.scalars(select(WechatSubscriber)).all())
@@ -192,7 +194,9 @@ def list_users(
                 continue
         filtered.append(item)
 
-    filtered.sort(key=lambda item: item["last_seen_at"] or "", reverse=True)
+    sort_key = "first_seen_at" if sort == "first_seen" else "last_seen_at"
+    reverse = order != "asc"
+    filtered.sort(key=lambda item: item.get(sort_key) or "", reverse=reverse)
     total = len(filtered)
     start = max(0, (page - 1) * page_size)
     return {

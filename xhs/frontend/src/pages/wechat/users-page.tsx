@@ -26,6 +26,8 @@ export function WechatUsersPage() {
   const [searchKey, setSearchKey] = useState("");
   const [channel, setChannel] = useState("");
   const [binding, setBinding] = useState("");
+  const [sort, setSort] = useState<"last_seen" | "first_seen">("last_seen");
+  const [order, setOrder] = useState<"asc" | "desc">("desc");
   const [loading, setLoading] = useState(false);
   const [archiveLoading, setArchiveLoading] = useState(false);
   const [archiveResults, setArchiveResults] = useState<WechatAudienceListItem[] | null>(null);
@@ -42,6 +44,8 @@ export function WechatUsersPage() {
         binding,
         page: nextPage,
         page_size: nextPageSize,
+        sort,
+        order,
       });
       if (seq !== listSeq.current) return;
       setSummary(data.summary);
@@ -60,7 +64,7 @@ export function WechatUsersPage() {
   useEffect(() => {
     void load(1, pageSize);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channel, binding, searchKey]);
+  }, [channel, binding, searchKey, sort, order]);
 
   const searchArchives = async (value: string) => {
     const seq = ++archiveSeq.current;
@@ -72,7 +76,7 @@ export function WechatUsersPage() {
     }
     setArchiveLoading(true);
     try {
-      const data = await fetchWechatAudienceList({ q: query, page_size: 10 });
+      const data = await fetchWechatAudienceList({ q: query, page_size: 10, sort, order });
       if (seq !== archiveSeq.current) return;
       setArchiveResults(data.items);
     } catch {
@@ -165,6 +169,22 @@ export function WechatUsersPage() {
               { value: "", label: "全部绑定" },
               { value: "shared", label: "双端共用" },
               { value: "single", label: "仅单端" },
+            ]}
+          />
+          <Segmented
+            value={sort}
+            onChange={(value) => setSort(value as "last_seen" | "first_seen")}
+            options={[
+              { value: "last_seen", label: "按最近活跃" },
+              { value: "first_seen", label: "按建档时间" },
+            ]}
+          />
+          <Segmented
+            value={order}
+            onChange={(value) => setOrder(value as "asc" | "desc")}
+            options={[
+              { value: "desc", label: "降序" },
+              { value: "asc", label: "升序" },
             ]}
           />
         </Space>
@@ -273,6 +293,12 @@ export function WechatUsersPage() {
             {
               title: "最近活跃",
               dataIndex: "last_seen_at",
+              width: 180,
+              render: (value?: string | null) => formatTime(value),
+            },
+            {
+              title: "建档时间",
+              dataIndex: "first_seen_at",
               width: 180,
               render: (value?: string | null) => formatTime(value),
             },

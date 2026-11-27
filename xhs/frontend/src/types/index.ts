@@ -2168,6 +2168,7 @@ export type WechatAudienceListItem = {
   channels: string[];
   channel_labels: string[];
   subscribed: boolean;
+  first_seen_at?: string | null;
   last_seen_at?: string | null;
   unlock_count: number;
   identities: WechatAudienceIdentity[];

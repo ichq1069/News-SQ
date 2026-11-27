@@ -57,6 +57,8 @@ def users(
     binding: str = Query("", pattern="^(|shared|single)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    sort: str = Query("last_seen", pattern="^(last_seen|first_seen)$"),
+    order: str = Query("desc", pattern="^(asc|desc)$"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -67,6 +69,8 @@ def users(
         binding=binding,
         page=page,
         page_size=page_size,
+        sort=sort,
+        order=order,
     )
     return audience_service.attach_uids_to_users(db, payload)
 

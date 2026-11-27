@@ -135,3 +135,55 @@ def test_mini_only_user_exposes_profile_nickname_and_avatar(db):
     assert source["source"] == "mini_login"
     assert source["nickname"] == "资料昵称"
     assert source["avatar"] == "https://cdn.example/mini-avatar.png"
+
+
+def test_list_users_sorts_by_first_seen_and_order(db):
+    from datetime import datetime, timezone
+
+    from backend.app.models import UnifiedUser, UnifiedUserLink
+    from backend.app.services.unified import links
+
+    mini_old = "s" * 64
+    mini_new = "t" * 64
+    db.add_all(
+        [
+            WechatMiniUser(mini_openid_hash=mini_old, nickname="早用户", login_count=1),
+            WechatMiniUser(mini_openid_hash=mini_new, nickname="晚用户", login_count=1),
+        ]
+    )
+    db.commit()
+
+    profile_old = UnifiedUser(uid="u-sort-old", display_name="早用户")
+    profile_new = UnifiedUser(uid="u-sort-new", display_name="晚用户")
+    db.add_all([profile_old, profile_new])
+    db.commit()
+    db.refresh(profile_old)
+    db.refresh(profile_new)
+    profile_old.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    profile_new.created_at = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    profile_old.last_seen_at = datetime(2026, 7, 1, tzinfo=timezone.utc)
+    profile_new.last_seen_at = datetime(2026, 2, 1, tzinfo=timezone.utc)
+    db.add_all(
+        [
+            UnifiedUserLink(
+                unified_id=profile_old.id,
+                source=links.SOURCE_MINI,
+                external_id=links.channel_external(links.SOURCE_MINI, 0, mini_old),
+            ),
+            UnifiedUserLink(
+                unified_id=profile_new.id,
+                source=links.SOURCE_MINI,
+                external_id=links.channel_external(links.SOURCE_MINI, 0, mini_new),
+            ),
+        ]
+    )
+    db.commit()
+
+    by_first_desc = users_service.list_users(db, sort="first_seen", order="desc")
+    assert by_first_desc["items"][0]["display_name"] == "晚用户"
+
+    by_first_asc = users_service.list_users(db, sort="first_seen", order="asc")
+    assert by_first_asc["items"][0]["display_name"] == "早用户"
+
+    by_last_desc = users_service.list_users(db, sort="last_seen", order="desc")
+    assert by_last_desc["items"][0]["display_name"] == "早用户"

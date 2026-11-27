@@ -521,3 +521,34 @@ def test_attach_uids_keeps_display_name_without_remark(db):
     assert item["uid"] == profile.uid
     assert item["remark"] == ""
     assert item["display_name"] == "昵称"
+
+
+def test_list_audience_sorts_by_created_and_last_seen(db):
+    from datetime import datetime, timezone
+
+    early = UnifiedUser(
+        uid="GZEARLY0",
+        display_name="早建档",
+        status="active",
+        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        last_seen_at=datetime(2026, 7, 1, tzinfo=timezone.utc),
+    )
+    late = UnifiedUser(
+        uid="GZLATE00",
+        display_name="晚建档",
+        status="active",
+        created_at=datetime(2026, 6, 1, tzinfo=timezone.utc),
+        last_seen_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
+    )
+    db.add_all([early, late])
+    db.commit()
+
+    by_first_desc = audience_service.list_audience(db, sort="first_seen", order="desc")
+    assert [item["uid"] for item in by_first_desc["items"]][:2] == ["GZLATE00", "GZEARLY0"]
+
+    by_first_asc = audience_service.list_audience(db, sort="first_seen", order="asc")
+    assert [item["uid"] for item in by_first_asc["items"]][:2] == ["GZEARLY0", "GZLATE00"]
+
+    by_last_desc = audience_service.list_audience(db, sort="last_seen", order="desc")
+    assert [item["uid"] for item in by_last_desc["items"]][:2] == ["GZEARLY0", "GZLATE00"]
+    assert by_last_desc["items"][0]["first_seen_at"]

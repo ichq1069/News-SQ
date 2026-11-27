@@ -323,6 +323,8 @@ def list_audience(
     q: str = "",
     page: int = 1,
     page_size: int = 20,
+    sort: str = "last_seen",
+    order: str = "desc",
 ) -> dict[str, Any]:
     statement = select(UnifiedUser).where(UnifiedUser.status == identity.ACTIVE_STATUS)
     needle = (q or "").strip().lower()
@@ -343,9 +345,18 @@ def list_audience(
         statement = statement.where(or_(*conditions))
 
     total = int(db.scalar(select(func.count()).select_from(statement.subquery())) or 0)
+    if sort == "first_seen":
+        time_col = UnifiedUser.created_at
+    else:
+        time_col = UnifiedUser.last_seen_at
+    desc = order != "asc"
+    order_clauses = [
+        time_col.desc() if desc else time_col.asc(),
+        UnifiedUser.id.desc() if desc else UnifiedUser.id.asc(),
+    ]
     users = list(
         db.scalars(
-            statement.order_by(UnifiedUser.last_seen_at.desc(), UnifiedUser.id.desc())
+            statement.order_by(*order_clauses)
             .offset((page - 1) * page_size)
             .limit(page_size)
         ).all()
@@ -458,6 +469,7 @@ def list_audience(
                 "channels": channels,
                 "channel_labels": [_CHANNEL_LABEL[channel] for channel in channels],
                 "subscribed": any(card["subscribed"] for card in cards),
+                "first_seen_at": _iso(user.created_at),
                 "last_seen_at": _iso(last_seen),
                 "unlock_count": sum(unlock_counts.get(value, 0) for value in context["subject_hashes"]),
                 "identities": cards,

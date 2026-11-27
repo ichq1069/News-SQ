@@ -3021,7 +3021,15 @@ export async function fetchWechatQrcodeStats(
 }
 
 export async function fetchWechatUsers(
-  params: { keyword?: string; channel?: string; binding?: string; page?: number; page_size?: number } = {}
+  params: {
+    keyword?: string;
+    channel?: string;
+    binding?: string;
+    page?: number;
+    page_size?: number;
+    sort?: "last_seen" | "first_seen";
+    order?: "asc" | "desc";
+  } = {}
 ): Promise<WechatUsersResponse> {
   const response = await http.get<WechatUsersResponse>("/wechat/users", { params });
   return response.data;
@@ -3037,7 +3045,13 @@ export async function fetchWechatStatsOverview(
 }
 
 export async function fetchWechatAudienceList(
-  params: { q?: string; page?: number; page_size?: number } = {},
+  params: {
+    q?: string;
+    page?: number;
+    page_size?: number;
+    sort?: "last_seen" | "first_seen";
+    order?: "asc" | "desc";
+  } = {},
 ): Promise<WechatAudienceListResponse> {
   const response = await http.get<WechatAudienceListResponse>("/wechat/audience", { params });
   return response.data;
