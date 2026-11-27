@@ -1051,6 +1051,83 @@ def test_qr_only_binding_hidden_from_album_list(db, account, wx):
     assert albums == []
 
 
+def test_binding_id_from_scene_formats():
+    assert mini._binding_id_from_scene("2.20261127") == 2
+    assert mini._binding_id_from_scene("12.20261127") == 12
+    assert mini._binding_id_from_scene("2.abcdef0123456789") == 2
+    assert mini._binding_id_from_scene("home_20261127") == 0
+    assert mini._binding_id_from_scene("20261127") == 0
+    assert mini._binding_id_from_scene("") == 0
+    assert mini._binding_id_from_scene("link") == 0
+
+
+def test_resolve_binding_id_from_dated_scene(db, binding):
+    assert mini._resolve_binding_id(db, binding.id, "") == binding.id
+    assert mini._resolve_binding_id(db, 0, f"{binding.id}.20261127") == binding.id
+    assert mini._binding_id_from_scene("2.20261127") == 2
+
+
+def test_old_package_album_images_resolves_binding_from_scene(db, binding, wx):
+    """旧包 bindingId=0 + dated scene 应能打开相册列表。"""
+    binding.ad_enabled = False
+    db.commit()
+    session = mini.read_session(_login(db)["token"])
+    scene = f"{binding.id}.20261127"
+    data = mini.list_album_images(db, session, 0, scene=scene, page=1, page_size=5)
+    assert data["binding_id"] == binding.id
+    assert data["album_name"] == binding.album_name
+
+
+def test_old_package_create_nonce_and_unlock_via_scene(db, binding, wx, monkeypatch):
+    monkeypatch.setenv("WECHAT_MINI_REQUIRE_AD_CLICK", "0")
+    session = mini.read_session(_login(db)["token"])
+    scene = f"{binding.id}.20261127"
+    payload = mini.create_nonce(db, session, 0, scene=scene)
+    assert payload["binding_id"] == binding.id
+    nonce = payload["nonce"]
+    clicked = mini.mark_ad_click(db, session, 0, nonce, ip="1.2.3.4", user_agent="MicroMessenger")
+    assert clicked["binding_id"] == binding.id
+    result = mini.unlock(db, session, 0, nonce, scene=scene)
+    assert result["binding_id"] == binding.id
+    assert result["already"] is False
+
+
+def test_old_package_access_resolves_from_recent_nonce(db, binding, wx, monkeypatch):
+    monkeypatch.setenv("WECHAT_MINI_REQUIRE_AD_CLICK", "0")
+    session = mini.read_session(_login(db)["token"])
+    scene = f"{binding.id}.20261127"
+    payload = mini.create_nonce(db, session, 0, scene=scene)
+    mini.mark_ad_click(db, session, 0, payload["nonce"], ip="1.2.3.4", user_agent="MicroMessenger")
+    mini.unlock(db, session, 0, payload["nonce"], scene=scene)
+    # 旧包 access 不带 scene，仅 bindingId=0
+    result = mini.access(db, session, 0)
+    assert result["binding_id"] == binding.id
+
+
+def test_old_package_channel_scene_falls_back_to_public_share(db, account, wx):
+    from backend.app.services.stb_intermediate import PUBLIC_ALBUM_NAME
+
+    public = WechatAlbumBinding(
+        account_id=account.id,
+        album_id="67aaaaaaaaaaaaaaaaaaaaaaaa",
+        album_name=PUBLIC_ALBUM_NAME,
+        keyword="公共",
+        link_mode="per_user_daily",
+        date_mode="before_today_keep",
+        account_scope="all",
+        enabled=True,
+        ad_enabled=False,
+    )
+    db.add(public)
+    db.commit()
+    db.refresh(public)
+    session = mini.read_session(_login(db)["token"])
+    assert mini._resolve_binding_id(db, 0, "home_20261127") == public.id
+    assert mini._resolve_binding_id(db, 0, "20261127") == public.id
+    data = mini.list_album_images(db, session, 0, scene="home_20261127", page=1, page_size=5)
+    assert data["binding_id"] == public.id
+
+
 def test_qr_only_requires_qrcode_entry(db, account, wx):
     binding = _qr_only_binding(db, account)
     session = mini.read_session(_login(db)["token"])

@@ -47,7 +47,7 @@ class CaptureReportPayload(BaseModel):
 
 
 class NoncePayload(BaseModel):
-    binding_id: int = Field(ge=1)
+    binding_id: int = Field(ge=0)
     scene: str = Field(default="", max_length=32)
     lt: str = Field(default="", max_length=64)
     qid: int = Field(default=0, ge=0)
@@ -58,7 +58,7 @@ class GroupSwitchPayload(BaseModel):
 
 
 class UnlockPayload(BaseModel):
-    binding_id: int = Field(ge=1)
+    binding_id: int = Field(ge=0)
     nonce: str = Field(min_length=8, max_length=128)
     ad_unit_id: str = Field(default="", max_length=64)
     scene: str = Field(default="", max_length=32)
@@ -67,8 +67,9 @@ class UnlockPayload(BaseModel):
 
 
 class ClickPayload(BaseModel):
-    binding_id: int = Field(ge=1)
+    binding_id: int = Field(ge=0)
     nonce: str = Field(min_length=8, max_length=128)
+    scene: str = Field(default="", max_length=32)
 
 
 class SubscribeItem(BaseModel):
@@ -1749,6 +1750,7 @@ def mark_click(
             payload.nonce,
             ip=_ip(request),
             user_agent=request.headers.get("user-agent", ""),
+            scene=payload.scene,
         )
     except WechatError as exc:
         raise _fail(exc)
@@ -1777,9 +1779,10 @@ def unlock(
 
 
 class AlbumStayPayload(BaseModel):
-    binding_id: int
+    binding_id: int = Field(ge=0)
     seconds: int = Field(default=0, ge=0, le=3600)
     channel: str = Field(default="miniapp", pattern="^(miniapp|web)$")
+    scene: str = Field(default="", max_length=32)
 
 
 @router.post("/heartbeat")
@@ -1821,6 +1824,7 @@ def album_stay(
             payload.binding_id,
             payload.seconds,
             channel=payload.channel,
+            scene=payload.scene,
         )
     except WechatError as exc:
         raise _fail(exc)
@@ -1851,12 +1855,15 @@ def access(
     binding_id: int,
     lt: str = Query(default="", max_length=64),
     qid: int = Query(default=0, ge=0),
+    scene: str = Query(default="", max_length=32),
     token: str = Depends(_mini_token),
     db: Session = Depends(get_db),
 ):
     session = _session(token, db)
     try:
-        return mini_service.access(db, session, binding_id, link_token=lt, qrcode_id=qid)
+        return mini_service.access(
+            db, session, binding_id, link_token=lt, qrcode_id=qid, scene=scene
+        )
     except WechatError as exc:
         raise _fail(exc)
 

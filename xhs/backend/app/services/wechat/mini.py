@@ -662,7 +662,63 @@ def list_albums(db: Session, session: dict[str, Any]) -> list[dict[str, Any]]:
     return [ranked[key][1] for key in order]
 
 
-def _binding(db: Session, binding_id: int) -> WechatAlbumBinding:
+def _binding_id_from_scene(scene: str) -> int:
+    """从扫码 scene 解析 bindingId：{id}.{YYYYMMDD} / {id}.{nonce}；渠道/纯日期返回 0。"""
+    value = (scene or "").strip()
+    if not value:
+        return 0
+    match = re.match(r"^(\d{1,10})\.(\d{8})$", value)
+    if match:
+        return int(match.group(1))
+    match = re.match(r"^(\d{1,10})\.([A-Za-z0-9_-]{16,})$", value)
+    if match:
+        return int(match.group(1))
+    return 0
+
+
+def _default_public_binding_id(db: Session) -> int:
+    """默认公共分享绑定；兼容旧包 bindingId=0 时的回落。"""
+    from backend.app.services.stb_intermediate import PUBLIC_ALBUM_NAME
+
+    public = db.scalar(
+        select(WechatAlbumBinding)
+        .where(
+            WechatAlbumBinding.enabled.is_(True),
+            WechatAlbumBinding.album_name == PUBLIC_ALBUM_NAME,
+            WechatAlbumBinding.account_scope == "all",
+        )
+        .order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id)
+    )
+    if public is not None:
+        return int(public.id)
+    public = db.scalar(
+        select(WechatAlbumBinding)
+        .where(
+            WechatAlbumBinding.enabled.is_(True),
+            WechatAlbumBinding.album_name == PUBLIC_ALBUM_NAME,
+        )
+        .order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id)
+    )
+    return int(public.id) if public is not None else 0
+
+
+def _resolve_binding_id(db: Session, binding_id: int, scene: str = "") -> int:
+    """旧包 bindingId=0 时用 scene 回填；渠道/纯日期 scene 回落公共分享。"""
+    try:
+        bid = int(binding_id or 0)
+    except (TypeError, ValueError):
+        bid = 0
+    if bid > 0:
+        return bid
+    from_scene = _binding_id_from_scene(scene)
+    if from_scene > 0:
+        return from_scene
+    return _default_public_binding_id(db)
+
+
+def _binding(db: Session, binding_id: int, *, scene: str = "") -> WechatAlbumBinding:
+    if int(binding_id or 0) <= 0:
+        binding_id = _resolve_binding_id(db, 0, scene)
     binding = db.get(WechatAlbumBinding, binding_id)
     if binding is None or not binding.enabled:
         raise WechatError(-1, "相册绑定不存在或已停用")
@@ -796,7 +852,7 @@ def create_nonce(
     link_token: str = "",
     qrcode_id: int = 0,
 ) -> dict[str, Any]:
-    binding = _binding(db, binding_id)
+    binding = _binding(db, binding_id, scene=scene)
     _check_entry_scene(binding, scene)
     _require_group(db, binding, session)
     source_link, source_qrcode_id, source_channel = _check_access_mode(
@@ -881,16 +937,31 @@ def mark_ad_click(
     *,
     ip: str = "",
     user_agent: str = "",
+    scene: str = "",
 ) -> dict[str, Any]:
-    binding = _binding(db, binding_id)
-    _require_group(db, binding, session)
     subject = _session_subject(session)
     now = shanghai_now()
+    nonce_hash = link_service.hmac_hex(nonce, "mini_nonce")
+    if int(binding_id or 0) <= 0:
+        # 旧包不解析 scene 时 bindingId=0：用 nonce 反查真实绑定
+        nonce_row = db.scalar(
+            select(WechatMiniNonce).where(
+                WechatMiniNonce.subject_hash == subject,
+                WechatMiniNonce.nonce_hash == nonce_hash,
+                WechatMiniNonce.used_at.is_(None),
+                WechatMiniNonce.expires_at > now,
+            )
+        )
+        if nonce_row is None:
+            raise WechatError(-1, "解锁凭证无效或已过期，请重新进入")
+        binding_id = int(nonce_row.binding_id or 0)
+    binding = _binding(db, binding_id, scene=scene)
+    _require_group(db, binding, session)
     nonce_row = db.scalar(
         select(WechatMiniNonce).where(
             WechatMiniNonce.subject_hash == subject,
             WechatMiniNonce.binding_id == binding.id,
-            WechatMiniNonce.nonce_hash == link_service.hmac_hex(nonce, "mini_nonce"),
+            WechatMiniNonce.nonce_hash == nonce_hash,
             WechatMiniNonce.used_at.is_(None),
             WechatMiniNonce.expires_at > now,
         )
@@ -1005,8 +1076,19 @@ def access(
     *,
     link_token: str = "",
     qrcode_id: int = 0,
+    scene: str = "",
 ) -> dict[str, Any]:
-    binding = _binding(db, binding_id)
+    if int(binding_id or 0) <= 0 and not (scene or "").strip():
+        # 旧包 access 不带 scene：用最近 nonce 反查真实绑定，避免误落到公共分享
+        subject = _session_subject(session)
+        nonce_row = db.scalar(
+            select(WechatMiniNonce)
+            .where(WechatMiniNonce.subject_hash == subject)
+            .order_by(WechatMiniNonce.id.desc())
+        )
+        if nonce_row is not None and int(nonce_row.binding_id or 0) > 0:
+            binding_id = int(nonce_row.binding_id)
+    binding = _binding(db, binding_id, scene=scene)
     _require_group(db, binding, session)
     source_link, source_qrcode_id, source_channel = _check_access_mode(
         db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
@@ -1392,7 +1474,7 @@ def list_album_images(
 ) -> dict[str, Any]:
     from backend.app.services.wechat.sources import list_stb_images, stb_album_stats
 
-    binding = _binding(db, binding_id)
+    binding = _binding(db, binding_id, scene=scene)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
     source_link, source_qrcode_id, source_channel = _check_access_mode(
@@ -1517,7 +1599,7 @@ def album_daily_counts(
     """日期视图日历：返回可见内容按自然日的数量统计（含本地直传图片）。"""
     from backend.app.services.wechat.sources import stb_daily_counts
 
-    binding = _binding(db, binding_id)
+    binding = _binding(db, binding_id, scene=scene)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
     source_link, source_qrcode_id, source_channel = _check_access_mode(
@@ -1615,7 +1697,7 @@ def list_album_notes(
 ) -> dict[str, Any]:
     from backend.app.services.wechat.sources import list_stb_notes
 
-    binding = _binding(db, binding_id)
+    binding = _binding(db, binding_id, scene=scene)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
     source_link, source_qrcode_id, source_channel = _check_access_mode(
@@ -1687,7 +1769,7 @@ def unlock(
     link_token: str = "",
     qrcode_id: int = 0,
 ) -> dict[str, Any]:
-    binding = _binding(db, binding_id)
+    binding = _binding(db, binding_id, scene=scene)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
     source_link, source_qrcode_id, source_channel = _check_access_mode(
@@ -1944,10 +2026,11 @@ def record_album_stay(
     seconds: int,
     *,
     channel: str = "miniapp",
+    scene: str = "",
 ) -> dict[str, Any]:
     from backend.app.models import WechatMiniAlbumStay
 
-    binding = _binding(db, binding_id)
+    binding = _binding(db, binding_id, scene=scene)
     _require_group(db, binding, session)
     uid = int(session.get("uid") or 0)
     if not uid:
@@ -1994,7 +2077,7 @@ def privileged_unlock(
     """用户组特权免广告解锁：按天限制次数，免观看激励视频。"""
     from backend.app.services.wechat import mini_growth
 
-    binding = _binding(db, binding_id)
+    binding = _binding(db, binding_id, scene=scene)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
     source_link, source_qrcode_id, source_channel = _check_access_mode(
@@ -4380,7 +4463,7 @@ def mark_album_image_broken(
     """浏览端预览加载失败时上报原图失效，服务端随后从列表与统计中隐藏。"""
     from backend.app.services.wechat import sources as stb_sources
 
-    binding = _binding(db, binding_id)
+    binding = _binding(db, binding_id, scene=scene)
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
     source_link, source_qrcode_id, source_channel = _check_access_mode(
