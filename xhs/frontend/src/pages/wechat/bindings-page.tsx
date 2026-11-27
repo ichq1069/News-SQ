@@ -67,6 +67,8 @@ type BindingForm = {
   entry_scenes: string[];
   access_mode: "any" | "qr_only";
   app_only: boolean;
+  photo_api_base: string;
+  photo_api_mode: "off" | "proxy" | "album";
   miniapp_reply: boolean;
   group_ids: number[];
   ad_exempt_group_ids: number[];
@@ -216,6 +218,8 @@ export function WechatBindingsPage() {
       entry_scenes: [],
       access_mode: "any",
       app_only: false,
+      photo_api_base: "",
+      photo_api_mode: "off",
       miniapp_reply: false,
       group_ids: [],
       ad_exempt_group_ids: [],
@@ -246,6 +250,8 @@ export function WechatBindingsPage() {
       entry_scenes: (record.entry_scenes || "").split(",").filter(Boolean),
       access_mode: record.access_mode === "qr_only" ? "qr_only" : "any",
       app_only: record.app_only === true,
+      photo_api_base: record.photo_api_base || "",
+      photo_api_mode: (record.photo_api_mode as "off" | "proxy" | "album") || "off",
       miniapp_reply: record.miniapp_reply === true,
       group_ids: record.group_ids || [],
       ad_exempt_group_ids: record.ad_exempt_group_ids || [],
@@ -646,6 +652,26 @@ export function WechatBindingsPage() {
               extra="开启后小程序列表提示「请用 App 打开」，小程序内不展示图片；解锁配置由后台管理定义。"
             >
               <Switch checkedChildren="开启" unCheckedChildren="关闭" />
+            </Form.Item>
+            <Form.Item
+              name="photo_api_mode"
+              label="图片接口模式"
+              extra="off=沿用 STB 地址；proxy=前缀+完整URL；album=前缀+albumId+img路径。"
+            >
+              <Select
+                options={[
+                  { value: "off", label: "关闭（原始地址）" },
+                  { value: "proxy", label: "代理 ?url=" },
+                  { value: "album", label: "图集 ?albumId=" },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item
+              name="photo_api_base"
+              label="图片接口前缀"
+              extra="例如 https://zomphoto.wo58.cn/?url= 或 https://zomphoto.wo58.cn/album?albumId="
+            >
+              <Input placeholder="留空不启用" allowClear />
             </Form.Item>
             <Form.Item
               name="ad_enabled"

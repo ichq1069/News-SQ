@@ -1550,6 +1550,16 @@ def list_album_images(
             if value.startswith("/") and base:
                 record[key] = f"{base}{value}"
         items.append(record)
+    photo_mode = str(getattr(binding, "photo_api_mode", "off") or "off").lower()
+    if photo_mode not in ("", "off"):
+        from backend.app.services.wechat.sources import rewrite_items_photo_api
+
+        items = rewrite_items_photo_api(
+            items,
+            photo_api_base=str(getattr(binding, "photo_api_base", "") or ""),
+            photo_api_mode=photo_mode,
+            album_id=str(binding.album_id or ""),
+        )
     # 本地直传图片不进 STB 分页，只在首页合并一次，避免翻页时重复出现
     local_count = 0
     if page == 1 and kind != "video":
@@ -3046,6 +3056,8 @@ def _binding_admin_item(binding: WechatAlbumBinding) -> dict[str, Any]:
         "entry_scenes": binding.entry_scenes or "",
         "access_mode": binding.access_mode or "any",
         "app_only": bool(binding.app_only),
+        "photo_api_base": getattr(binding, "photo_api_base", "") or "",
+        "photo_api_mode": getattr(binding, "photo_api_mode", "off") or "off",
         "share_url": link_service.album_base(binding),
     }
 
@@ -3134,6 +3146,10 @@ def admin_binding_update(
     for field in ("enabled", "searchable", "search_visible", "in_wechat_browsing", "ad_enabled", "code_enabled", "app_only"):
         if data.get(field) is not None:
             setattr(binding, field, bool(data[field]))
+    if data.get("photo_api_base") is not None:
+        binding.photo_api_base = str(data["photo_api_base"]).strip()[:255]
+    if data.get("photo_api_mode") in ("off", "proxy", "album"):
+        binding.photo_api_mode = data["photo_api_mode"]
     if data.get("unlock_open_mode") in ("miniapp", "browser", "both"):
         binding.unlock_open_mode = data["unlock_open_mode"]
     if data.get("account_scope") in ("single", "all"):

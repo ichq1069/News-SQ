@@ -502,3 +502,84 @@ def list_stb_media(
         "items": items,
         "stats": stats,
     }
+
+
+def apply_photo_api(
+    url: str,
+    *,
+    photo_api_base: str = "",
+    photo_api_mode: str = "off",
+    album_id: str = "",
+) -> str:
+    """按绑定配置改写图片地址。
+
+    off：原样返回。
+    proxy：base + urlencode(url)，base 形如 https://proxy.example/?url=
+    album：base + album_id + &img=/path，base 形如 https://proxy.example/album?albumId=
+    """
+    base = str(photo_api_base or "").strip()
+    mode = str(photo_api_mode or "off").strip().lower()
+    source = str(url or "").strip()
+    if not source or mode in ("", "off") or not base:
+        return source
+    if not base.startswith(("http://", "https://")):
+        return source
+    if mode == "proxy":
+        sep = "" if base.endswith(("=", "?", "&", "/")) else ("&" if "?" in base else "?")
+        if base.endswith("=") or base.endswith("?") or base.endswith("&"):
+            return f"{base}{quote(source, safe='')}"
+        return f"{base}{sep}{quote(source, safe='')}"
+    if mode == "album":
+        parsed = urlsplit(source)
+        path = parsed.path or ""
+        query = f"?{parsed.query}" if parsed.query else ""
+        img_path = f"{path}{query}" if path else source
+        if not img_path.startswith("/"):
+            img_path = "/" + img_path
+        if not album_id:
+            return source
+        if base.endswith("="):
+            return f"{base}{album_id}&img={quote(img_path, safe='/')}"
+        sep = "&" if "?" in base else "?"
+        return f"{base}{sep}albumId={album_id}&img={quote(img_path, safe='/')}"
+    return source
+
+
+def rewrite_items_photo_api(
+    items: list[dict[str, Any]],
+    *,
+    photo_api_base: str = "",
+    photo_api_mode: str = "off",
+    album_id: str = "",
+) -> list[dict[str, Any]]:
+    mode = str(photo_api_mode or "off").strip().lower()
+    base = str(photo_api_base or "").strip()
+    if mode in ("", "off") or not base:
+        return items
+    rewritten: list[dict[str, Any]] = []
+    for item in items:
+        record = dict(item)
+        raw = str(record.get("raw_url") or record.get("url") or "")
+        display = str(record.get("url") or "")
+        thumb_src = str(record.get("thumb") or display or raw)
+        next_url = apply_photo_api(
+            display or raw,
+            photo_api_base=base,
+            photo_api_mode=mode,
+            album_id=album_id,
+        )
+        next_thumb = apply_photo_api(
+            thumb_src,
+            photo_api_base=base,
+            photo_api_mode=mode,
+            album_id=album_id,
+        )
+        if next_url:
+            record["url"] = next_url
+        if next_thumb:
+            record["thumb"] = next_thumb
+        if raw and not record.get("raw_url"):
+            record["raw_url"] = raw
+        record["photo_api_mode"] = mode
+        rewritten.append(record)
+    return rewritten

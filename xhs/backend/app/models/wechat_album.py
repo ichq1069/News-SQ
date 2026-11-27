@@ -44,6 +44,9 @@ class WechatAlbumBinding(Base):
     access_mode: Mapped[str] = mapped_column(String(16), default="any")
     # 仅 App 可见/可看图；小程序列表可提示「请用 App 打开」
     app_only: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 图片源接口：空表示沿用 STB 原始地址；proxy=?url= 前缀；album=?albumId=+&img=
+    photo_api_base: Mapped[str] = mapped_column(String(255), default="")
+    photo_api_mode: Mapped[str] = mapped_column(String(16), default="off")
     # 公众号关键词回复是否改为发送小程序卡片
     miniapp_reply: Mapped[bool] = mapped_column(Boolean, default=False)
     reply_thumb_media_id: Mapped[str] = mapped_column(String(128), default="")

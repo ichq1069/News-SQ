@@ -135,3 +135,66 @@ def test_app_unlock_creates_same_day_record(db):
     unlock = _today_unlock(db, subject, public_binding.id)
     assert unlock is not None
     assert unlock.ad_unit_id == "app"
+
+
+def test_apply_photo_api_modes():
+    from backend.app.services.wechat.sources import apply_photo_api, rewrite_items_photo_api
+
+    raw = "https://us.zonerama.com/photos/101_2000x2000_0.jpg"
+    assert apply_photo_api(raw) == raw
+    assert apply_photo_api(raw, photo_api_base="", photo_api_mode="proxy") == raw
+
+    proxied = apply_photo_api(
+        raw,
+        photo_api_base="https://zomphoto.wo58.cn/?url=",
+        photo_api_mode="proxy",
+    )
+    assert proxied.startswith("https://zomphoto.wo58.cn/?url=")
+    assert "us.zonerama.com" in proxied
+
+    album = apply_photo_api(
+        raw,
+        photo_api_base="https://zomphoto.wo58.cn/album?albumId=",
+        photo_api_mode="album",
+        album_id="12345",
+    )
+    assert album == (
+        "https://zomphoto.wo58.cn/album?albumId=12345"
+        "&img=/photos/101_2000x2000_0.jpg"
+    )
+
+    items = rewrite_items_photo_api(
+        [{"url": raw, "thumb": raw, "raw_url": raw}],
+        photo_api_base="https://zomphoto.wo58.cn/album?albumId=",
+        photo_api_mode="album",
+        album_id="abc",
+    )
+    assert items[0]["url"].startswith("https://zomphoto.wo58.cn/album?albumId=abc&img=")
+    assert items[0]["raw_url"] == raw
+    assert items[0]["photo_api_mode"] == "album"
+
+
+def test_binding_photo_api_fields_roundtrip(db):
+    from backend.app.api.wechat.album_router import BindingPayload, BindingUpdatePayload, create_binding, update_binding
+
+    user, account, public_binding, _ = _seed(db)
+    payload = BindingPayload(
+        account_id=account.id,
+        album_id="b" * 24,
+        album_name="接口相册",
+        photo_api_base="https://zomphoto.wo58.cn/album?albumId=",
+        photo_api_mode="album",
+        enabled=True,
+    )
+    created = create_binding(payload, current_user=user, db=db)
+    assert created["photo_api_mode"] == "album"
+    assert created["photo_api_base"].endswith("albumId=")
+
+    updated = update_binding(
+        created["id"],
+        BindingUpdatePayload(photo_api_mode="proxy", photo_api_base="https://zomphoto.wo58.cn/?url="),
+        current_user=user,
+        db=db,
+    )
+    assert updated["photo_api_mode"] == "proxy"
+    assert updated["photo_api_base"].endswith("?url=")

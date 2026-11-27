@@ -1999,6 +1999,8 @@ export type WechatAlbumBinding = {
   entry_scenes?: string;
   access_mode?: "any" | "qr_only";
   app_only?: boolean;
+  photo_api_base?: string;
+  photo_api_mode?: "off" | "proxy" | "album" | string;
   miniapp_reply?: boolean;
   group_ids?: number[];
   ad_exempt_group_ids?: number[];
