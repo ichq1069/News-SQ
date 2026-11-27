@@ -36,6 +36,7 @@ from backend.app.services.wechat import mini_style
 from backend.app.services.wechat import mini_tabbar as mini_tabbar_service
 from backend.app.services.wechat import mini_ui as mini_ui_service
 from backend.app.services.wechat import miniprogram_ci
+from backend.app.services.wechat import path_maps as path_map_service
 from backend.app.services.wechat import qrcodes as qrcode_service
 from backend.app.services.wechat import sources as source_service
 from backend.app.services.wechat.client import WechatClient
@@ -269,6 +270,18 @@ class QrcodeUpdatePayload(BaseModel):
     action_type: Optional[str] = None
     action_config: Optional[dict[str, Any]] = None
     enabled: Optional[bool] = None
+
+
+class PathMapPayload(BaseModel):
+    account_id: int
+    path: str = Field(min_length=1, max_length=512)
+    kind: str = Field(default="custom", max_length=24)
+    binding_id: Optional[int] = None
+
+
+class PathMapSaveQrcodePayload(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=64)
+    channel: Optional[str] = Field(default=None, max_length=64)
 
 
 class KeywordUpdatePayload(BaseModel):
@@ -1907,6 +1920,63 @@ def delete_qrcode(
     _account(db, current_user, row.account_id)
     qrcode_service.remove_qrcode(db, row)
     return {"id": qrcode_id, "status": "disabled"}
+
+
+@router.get("/path-maps")
+def list_path_maps(
+    account_id: int = Query(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, account_id)
+    return {"items": path_map_service.list_path_maps(db, account)}
+
+
+@router.post("/path-maps")
+def create_path_map(
+    payload: PathMapPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, payload.account_id)
+    try:
+        return path_map_service.create_path_map_with_qr(
+            db,
+            account,
+            current_user,
+            path=payload.path,
+            kind=payload.kind,
+            binding_id=payload.binding_id,
+        )
+    except WechatError as exc:
+        raise _fail(exc) from exc
+
+
+@router.post("/path-maps/{path_map_id}/save-qrcode")
+def save_path_map_qrcode(
+    path_map_id: int,
+    payload: PathMapSaveQrcodePayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from backend.app.models import WechatPathMap
+
+    row = db.get(WechatPathMap, path_map_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="路径映射不存在")
+    account = _account(db, current_user, row.account_id)
+    try:
+        qr = path_map_service.save_path_map_as_qrcode(
+            db,
+            account,
+            current_user,
+            row,
+            name=payload.name,
+            channel=payload.channel,
+        )
+    except WechatError as exc:
+        raise _fail(exc) from exc
+    return path_map_service.path_map_to_dict(row, qrcode=qr)
 
 
 @router.get("/keywords")

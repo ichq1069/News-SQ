@@ -1,14 +1,16 @@
 import { Button, Card, Col, Form, Input, Row, Select, Space, Typography, message } from "antd";
-import { CopyOutlined, LinkOutlined } from "@ant-design/icons";
+import { CopyOutlined, LinkOutlined, QrcodeOutlined, SaveOutlined } from "@ant-design/icons";
 import { useEffect, useMemo, useState } from "react";
 
 import {
+  createWechatPathMap,
   fetchSavedNotes,
   fetchWechatAccounts,
   fetchWechatAlbumBindings,
   fetchWechatMiniPages,
+  saveWechatPathMapQrcode,
 } from "../../lib/api";
-import type { SavedNote, WechatAlbumBinding, WechatMiniPageDoc } from "../../types";
+import type { SavedNote, WechatAlbumBinding, WechatMiniPageDoc, WechatPathMap } from "../../types";
 
 const { Title, Text } = Typography;
 
@@ -44,6 +46,9 @@ export function PathGeneratorPage() {
   const [pages, setPages] = useState<WechatMiniPageDoc[]>([]);
   const [notes, setNotes] = useState<SavedNote[]>([]);
   const [notesLoading, setNotesLoading] = useState(false);
+  const [pathMap, setPathMap] = useState<WechatPathMap | null>(null);
+  const [qrLoading, setQrLoading] = useState(false);
+  const [saveLoading, setSaveLoading] = useState(false);
   const [form] = Form.useForm<{
     kind: TargetKind;
     bindingId?: number;
@@ -158,6 +163,71 @@ export function PathGeneratorPage() {
       message.success("路径已复制");
     } catch {
       message.warning("复制失败，请手动选择路径");
+    }
+  };
+
+  const kindLabel: Record<TargetKind, string> = {
+    index: "index",
+    album: "album",
+    unlock: "unlock",
+    webview: "webview",
+    diy: "diy",
+    note: "note",
+    custom: "custom",
+  };
+
+  const generatePathQr = async () => {
+    if (!finalPath || missingParam || !accountId) {
+      message.info(missingParam || "路径未就绪");
+      return;
+    }
+    setQrLoading(true);
+    try {
+      const data = await createWechatPathMap({
+        account_id: accountId,
+        path: finalPath,
+        kind: kindLabel[kind],
+        binding_id: bindingId,
+      });
+      setPathMap(data);
+      message.success("小程序码已生成");
+    } catch (error) {
+      const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+      const text =
+        typeof detail === "string"
+          ? detail
+          : detail && typeof detail === "object" && "message" in detail
+            ? String((detail as { message?: string }).message || "")
+            : (error as Error).message || "生成失败";
+      message.error(text);
+    } finally {
+      setQrLoading(false);
+    }
+  };
+
+  const savePathQr = async () => {
+    if (!pathMap?.id) {
+      message.info("请先生成小程序码");
+      return;
+    }
+    setSaveLoading(true);
+    try {
+      const data = await saveWechatPathMapQrcode(pathMap.id, {
+        name: `路径码_${kind}_${pathMap.scene_key}`.slice(0, 64),
+      });
+      setPathMap((prev) => ({ ...(prev || pathMap), ...data, image_base64: prev?.image_base64 }));
+      message.success("已保存到渠道二维码，可在渠道码列表查看扫码统计");
+    } catch (error) {
+      const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+      const text =
+        typeof detail === "string"
+          ? detail
+          : detail && typeof detail === "object" && "message" in detail
+            ? String((detail as { message?: string }).message || "")
+            : (error as Error).message || "保存失败";
+      message.error(text);
+    } finally {
+      setSaveLoading(false);
     }
   };
 
@@ -340,8 +410,52 @@ export function PathGeneratorPage() {
               >
                 复制路径
               </Button>
+              <Space.Compact block>
+                <Button
+                  icon={<QrcodeOutlined />}
+                  block
+                  loading={qrLoading}
+                  disabled={!finalPath || Boolean(missingParam)}
+                  onClick={() => void generatePathQr()}
+                >
+                  生成小程序码
+                </Button>
+                <Button
+                  icon={<SaveOutlined />}
+                  block
+                  type="primary"
+                  loading={saveLoading}
+                  disabled={!pathMap?.id}
+                  onClick={() => void savePathQr()}
+                >
+                  保存到渠道码
+                </Button>
+              </Space.Compact>
+              {pathMap ? (
+                <Space direction="vertical" size={8} style={{ width: "100%" }}>
+                  {pathMap.image_base64 ? (
+                    <img
+                      src={pathMap.image_base64}
+                      alt="小程序码"
+                      style={{ width: 180, display: "block", margin: "0 auto" }}
+                    />
+                  ) : null}
+                  <div style={{ fontFamily: "monospace", fontSize: 12, wordBreak: "break-all" }}>
+                    scene={pathMap.scene_key}
+                  </div>
+                  {pathMap.qrcode ? (
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      渠道码 #{pathMap.qrcode.id}「{pathMap.qrcode.name}」scene_str={pathMap.qrcode.scene_str}
+                    </Text>
+                  ) : (
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      尚未保存渠道码；保存后扫码可计统计
+                    </Text>
+                  )}
+                </Space>
+              ) : null}
               <Text type="secondary" style={{ fontSize: 12 }}>
-                相册/解锁/万能页依赖当前公众号的绑定与页面配置；笔记列表来自素材库。
+                相册/解锁/万能页依赖当前公众号的绑定与页面配置；笔记列表来自素材库。小程序码经 scene 映射库打开 path。
               </Text>
             </Space>
           </Card>

@@ -135,6 +135,7 @@ import type {
   WechatMessage,
   WechatQrcode,
   WechatQrcodeStats,
+  WechatPathMap,
   WechatPlatformImage,
   WechatPublishRecord,
   WechatSubscribeTemplate,
@@ -2990,6 +2991,24 @@ export async function deleteWechatQrcode(qrcodeId: number): Promise<void> {
 
 export async function rebuildWechatQrcode(qrcodeId: number): Promise<WechatQrcode> {
   const response = await http.post<WechatQrcode>(`/wechat/qrcodes/${qrcodeId}/rebuild`);
+  return response.data;
+}
+
+export async function createWechatPathMap(payload: {
+  account_id: number;
+  path: string;
+  kind?: string;
+  binding_id?: number;
+}): Promise<WechatPathMap> {
+  const response = await http.post<WechatPathMap>("/wechat/path-maps", payload);
+  return response.data;
+}
+
+export async function saveWechatPathMapQrcode(
+  pathMapId: number,
+  payload: { name?: string; channel?: string } = {},
+): Promise<WechatPathMap> {
+  const response = await http.post<WechatPathMap>(`/wechat/path-maps/${pathMapId}/save-qrcode`, payload);
   return response.data;
 }
 

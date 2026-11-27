@@ -1694,6 +1694,29 @@ export type WechatQrcodeEvent = {
   created_at?: string | null;
 };
 
+export type WechatPathMap = {
+  id: number;
+  account_id: number;
+  scene_key: string;
+  path: string;
+  kind: string;
+  binding_id?: number | null;
+  qrcode_id?: number | null;
+  entry_page?: string;
+  image_base64?: string;
+  qrcode?: {
+    id: number;
+    name: string;
+    channel: string;
+    scene_str: string;
+    qr_url: string;
+    scan_count: number;
+    enabled: boolean;
+  };
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
 export type WechatQrcodeStats = {
   qrcode: WechatQrcode;
   range: { date_from: string; date_to: string };

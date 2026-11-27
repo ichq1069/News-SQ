@@ -735,6 +735,23 @@ def report_scene_scan(payload: SceneScanPayload, db: Session = Depends(get_db)) 
     return {"ok": True, "matched": ok}
 
 
+@router.get("/path-map")
+def resolve_path_map(
+    scene: str = Query(default="", max_length=64),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """路径码 scene 分流：pm* → path，供入口页跳转。免登录。"""
+    from backend.app.services.wechat import path_maps as path_map_service
+
+    clean = (scene or "").strip()
+    if not clean or not path_map_service.is_path_map_scene(clean):
+        return {"ok": False, "path": ""}
+    row = path_map_service.resolve_scene(db, clean)
+    if row is None:
+        return {"ok": False, "path": ""}
+    return {"ok": True, "path": row.path, "kind": row.kind, "binding_id": row.binding_id}
+
+
 @router.post("/capture-report")
 def report_capture(
     payload: CaptureReportPayload,

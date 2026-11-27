@@ -23,6 +23,7 @@ App({
     const query = (options && options.query) || {}
     const scene = String(query.scene || (options && options.scene) || '')
     this.globalData.entryScene = /^\d+\.[A-Za-z0-9_-]{16,}$/.test(scene) ? '' : scene
+    if (scene) this.redirectPathMapScene(scene)
     const inviter = String(query.inviter || '').trim()
     if (inviter) wx.setStorageSync('pending_inviter', inviter)
     theme.apply(theme.readMode())
@@ -55,8 +56,72 @@ App({
         try {
           console.log('[scene-scan]', scene, data)
         } catch (e) { /* noop */ }
+        this.redirectPathMapScene(scene)
+      })
+      .catch(() => {
+        this.redirectPathMapScene(scene)
+      })
+  },
+
+  redirectPathMapScene(scene) {
+    const value = String(scene || '').trim()
+    if (!value || this._pathMapRedirected) return
+    const normalized = value.toLowerCase().indexOf('qrscene_') === 0 ? value.slice(8) : value
+    if (!/^pm[0-9a-f]{6,24}$/i.test(normalized)) return
+    this._pathMapRedirected = true
+    request('/path-map', { data: { scene: normalized }, auth: false })
+      .then((data) => {
+        if (!data || !data.ok || !data.path) return
+        this.navigateToMappedPath(data.path)
       })
       .catch(() => null)
+  },
+
+  navigateToMappedPath(path) {
+    const raw = String(path || '').trim()
+    if (!raw) return
+    const withSlash = raw.charAt(0) === '/' ? raw : `/${raw}`
+    const qIndex = withSlash.indexOf('?')
+    const pathOnly = qIndex >= 0 ? withSlash.slice(0, qIndex) : withSlash
+    const queryStr = qIndex >= 0 ? withSlash.slice(qIndex + 1) : ''
+    const query = {}
+    if (queryStr) {
+      queryStr.split('&').forEach((pair) => {
+        if (!pair) return
+        const eq = pair.indexOf('=')
+        const key = eq >= 0 ? pair.slice(0, eq) : pair
+        const value = eq >= 0 ? pair.slice(eq + 1) : ''
+        try {
+          query[decodeURIComponent(key)] = decodeURIComponent(value)
+        } catch (e) {
+          query[key] = value
+        }
+      })
+    }
+    const tabPaths = [
+      '/pages/index/index',
+      '/pages/tab-slot/tab-slot',
+      '/pages/tab-slot/tab-slot2',
+      '/pages/tab-slot/tab-slot3',
+      '/pages/mine/mine'
+    ]
+    try {
+      if (tabPaths.indexOf(pathOnly) >= 0) {
+        wx.switchTab({ url: pathOnly })
+        return
+      }
+      const current = getCurrentPages()
+      const top = current && current.length ? current[current.length - 1] : null
+      if (top && top.route === pathOnly.replace(/^\//, '')) {
+        wx.redirectTo({ url: withSlash })
+        return
+      }
+      wx.redirectTo({ url: withSlash })
+    } catch (error) {
+      try {
+        wx.navigateTo({ url: withSlash })
+      } catch (e) { /* noop */ }
+    }
   },
 
   fetchReviewPopup() {

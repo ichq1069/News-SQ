@@ -181,6 +181,27 @@ class WechatQrcode(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
 
 
+class WechatPathMap(Base):
+    """路径生成器 path↔scene 映射库：小程序码 scene 只带 scene_key。"""
+
+    __tablename__ = "wechat_path_maps"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("wechat_accounts.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    scene_key: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    path: Mapped[str] = mapped_column(String(512), index=True)
+    kind: Mapped[str] = mapped_column(String(24), default="custom")
+    binding_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("wechat_album_bindings.id"), nullable=True, index=True
+    )
+    qrcode_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("wechat_qrcodes.id"), nullable=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
+
+
 class WechatQrcodeEvent(Base):
     __tablename__ = "wechat_qrcode_events"
 
