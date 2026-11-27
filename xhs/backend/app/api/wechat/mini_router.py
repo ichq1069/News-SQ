@@ -250,6 +250,32 @@ def _session(token: str, db: Session) -> dict[str, Any]:
     return payload
 
 
+def _optional_identity(token: str, db: Session) -> tuple[str, str]:
+    """扫码上报用：有效登录返回 (uid展示串, subject_hash)，否则空串。"""
+    if not token:
+        return "", ""
+    try:
+        payload = mini_service.read_session(token)
+    except Exception:
+        return "", ""
+    if not payload:
+        return "", ""
+    subject = str(payload.get("sh") or "")
+    raw_uid = payload.get("uid")
+    display_uid = ""
+    try:
+        from backend.app.models import WechatMiniUser
+
+        user = db.get(WechatMiniUser, int(raw_uid)) if raw_uid else None
+        if user is not None and user.uid:
+            display_uid = str(user.uid)
+    except Exception:
+        display_uid = ""
+    if not display_uid and raw_uid:
+        display_uid = str(raw_uid)
+    return display_uid, subject
+
+
 def _review_callback_token() -> str:
     token = (os.getenv("STB_SERVICE_TOKEN") or "").strip()
     if token:
@@ -724,14 +750,21 @@ def login(payload: LoginPayload, request: Request, db: Session = Depends(get_db)
 
 
 @router.post("/scene-scan")
-def report_scene_scan(payload: SceneScanPayload, db: Session = Depends(get_db)) -> dict[str, Any]:
-    """小程序码 scene 入口计数：匹配 wechat_qrcodes.scene_str 后递增 scan_count。"""
+def report_scene_scan(
+    payload: SceneScanPayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """小程序码 scene 入口计数：匹配 wechat_qrcodes.scene_str 后递增 scan_count。带 token 时写入 uid/subject。"""
     from backend.app.services.wechat import qrcodes as qrcode_service
 
     scene = (payload.scene or "").strip()
     if not scene or len(scene) > 64:
         return {"ok": False, "matched": False}
-    ok = qrcode_service.record_mini_scene_scan(db, scene)
+    uid, subject_hash = _optional_identity(token, db)
+    ok = qrcode_service.record_mini_scene_scan(
+        db, scene, uid=uid, subject_hash=subject_hash
+    )
     return {"ok": True, "matched": ok}
 
 

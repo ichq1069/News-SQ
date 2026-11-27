@@ -140,6 +140,26 @@ def _ensure_optional_columns(bind) -> None:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_qrcodes ADD COLUMN binding_id INTEGER"))
 
+    if "wechat_qrcode_events" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_qrcode_events")}
+        with bind.begin() as conn:
+            if "uid" not in columns:
+                conn.execute(text("ALTER TABLE wechat_qrcode_events ADD COLUMN uid VARCHAR(32) NOT NULL DEFAULT ''"))
+            if "subject_hash" not in columns:
+                conn.execute(text("ALTER TABLE wechat_qrcode_events ADD COLUMN subject_hash VARCHAR(64) NOT NULL DEFAULT ''"))
+        columns = {column["name"] for column in inspector.get_columns("wechat_qrcode_events")}
+        with bind.begin() as conn:
+            if "uid" in columns:
+                try:
+                    conn.execute(text("CREATE INDEX ix_wechat_qrcode_events_uid ON wechat_qrcode_events (uid)"))
+                except Exception:
+                    pass
+            if "subject_hash" in columns:
+                try:
+                    conn.execute(text("CREATE INDEX ix_wechat_qrcode_events_subject_hash ON wechat_qrcode_events (subject_hash)"))
+                except Exception:
+                    pass
+
     if "wechat_album_links" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_album_links")}
         with bind.begin() as conn:

@@ -420,6 +420,8 @@ def _record_event(
     openid: str,
     source_message_id: Optional[int] = None,
     created_at: Optional[datetime] = None,
+    uid: str = "",
+    subject_hash: str = "",
 ) -> bool:
     if source_message_id is not None:
         existing = db.scalar(
@@ -434,6 +436,8 @@ def _record_event(
         qrcode_id=row.id,
         openid_hash=_openid_hash(account, openid),
         openid_masked=_mask_openid(openid),
+        uid=str(uid or ""),
+        subject_hash=str(subject_hash or ""),
         event_type="subscribe" if event_type == "subscribe" else "scan",
         source_message_id=source_message_id,
         created_at=created_at or shanghai_now(),
@@ -442,7 +446,13 @@ def _record_event(
     return True
 
 
-def record_mini_scene_scan(db: Session, scene: str) -> bool:
+def record_mini_scene_scan(
+    db: Session,
+    scene: str,
+    *,
+    uid: str = "",
+    subject_hash: str = "",
+) -> bool:
     """小程序码 scene 入口：按 scene_str 匹配后递增 scan_count 并记事件。"""
     clean = (scene or "").strip()
     if not clean:
@@ -475,6 +485,8 @@ def record_mini_scene_scan(db: Session, scene: str) -> bool:
         event_type="scan",
         openid="",
         source_message_id=None,
+        uid=uid,
+        subject_hash=subject_hash,
     )
     db.commit()
     return True
@@ -792,7 +804,8 @@ def qrcode_stats(
                     "id": event.id,
                     "event_type": event.event_type,
                     "openid_masked": event.openid_masked,
-                    "uid": uid_map.get(event.openid_hash),
+                    "uid": (event.uid or "") or uid_map.get(event.openid_hash) or "",
+                    "subject_hash": event.subject_hash or "",
                     "created_at": event.created_at.isoformat() if event.created_at else None,
                 }
                 for event in event_rows

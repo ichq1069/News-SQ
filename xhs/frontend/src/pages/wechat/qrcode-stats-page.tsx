@@ -141,7 +141,15 @@ export function WechatQrcodeStatsPage() {
                 <Tag color={EVENT_COLORS[value] || "default"}>{EVENT_LABELS[value] || value}</Tag>
               ),
             },
-            { title: "扫码人", dataIndex: "openid_masked", width: 200, render: (value: string) => value || <Text type="secondary">未知</Text> },
+            {
+              title: "扫码人",
+              dataIndex: "openid_masked",
+              width: 200,
+              render: (value: string, row) => {
+                const label = row.uid || value || "";
+                return label || <Text type="secondary">未知</Text>;
+              },
+            },
             {
               title: "时间",
               dataIndex: "created_at",

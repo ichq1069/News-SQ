@@ -210,6 +210,8 @@ class WechatQrcodeEvent(Base):
     qrcode_id: Mapped[int] = mapped_column(ForeignKey("wechat_qrcodes.id"), index=True)
     openid_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
     openid_masked: Mapped[str] = mapped_column(String(32), default="")
+    uid: Mapped[str] = mapped_column(String(32), default="", index=True)
+    subject_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
     event_type: Mapped[str] = mapped_column(String(16), default="scan", index=True)
     source_message_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, unique=True, index=True)
     raw_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)

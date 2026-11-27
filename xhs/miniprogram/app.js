@@ -51,7 +51,7 @@ App({
     const scene = String(this.globalData.entryScene || '').trim()
     if (!scene || this._sceneReported) return
     this._sceneReported = true
-    request('/scene-scan', { method: 'POST', data: { scene }, auth: false })
+    request('/scene-scan', { method: 'POST', data: { scene }, auth: true })
       .then((data) => {
         try {
           console.log('[scene-scan]', scene, data)
