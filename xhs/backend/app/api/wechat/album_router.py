@@ -89,6 +89,7 @@ def _detail(binding: WechatAlbumBinding) -> dict[str, Any]:
         "account_scope": binding.account_scope or "single",
         "entry_scenes": binding.entry_scenes or "",
         "access_mode": binding.access_mode or "any",
+        "app_only": bool(binding.app_only),
         "miniapp_reply": bool(binding.miniapp_reply),
         "group_ids": list(binding.group_ids or []),
         "ad_exempt_group_ids": list(binding.ad_exempt_group_ids or []),
@@ -148,6 +149,7 @@ class BindingPayload(BaseModel):
     account_scope: str = Field(default="single", pattern="^(single|all)$")
     entry_scenes: str = Field(default="", max_length=255)
     access_mode: str = Field(default="any", pattern="^(any|qr_only)$")
+    app_only: bool = False
     miniapp_reply: bool = False
     group_ids: list[int] = Field(default_factory=list)
     ad_exempt_group_ids: list[int] = Field(default_factory=list)
@@ -178,6 +180,7 @@ class BindingUpdatePayload(BaseModel):
     account_scope: Optional[str] = Field(default=None, pattern="^(single|all)$")
     entry_scenes: Optional[str] = Field(default=None, max_length=255)
     access_mode: Optional[str] = Field(default=None, pattern="^(any|qr_only)$")
+    app_only: Optional[bool] = None
     miniapp_reply: Optional[bool] = None
     group_ids: Optional[list[int]] = None
     ad_exempt_group_ids: Optional[list[int]] = None

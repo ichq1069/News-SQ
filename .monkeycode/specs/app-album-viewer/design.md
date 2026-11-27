@@ -2,86 +2,84 @@
 
 Feature: app-album-viewer  
 Updated: 2026-11-27  
-Status: **Draft — 依赖 requirements 三问确认**
+Status: **已确认三问，进入实现拆分**
+
+## Confirmed Decisions
+
+1. **仅 APP 与解锁**：由后台管理配置定义（`app_only` 可见性 + 可配置解锁方式，优先复用 `wechat_mini_unlocks` 同 subject）
+2. **联动**：小程序为主 + APP 入口；扫码进小程序；仅 APP 相册在小程序提示「请用 App 打开」
+3. **范围**：完整 PRD 运营模型（权限点、等级、每日图集密码、下载积分、审核态）+ 媒体层直连/代理/配置化 API
 
 ## Overview
 
-在 Android QuickSave 增加普通用户相册浏览能力；服务端复用/扩展微信相册绑定与解锁；小程序与路径生成器按配置联动。媒体层可按 ZONERAMA 文档做直连→代理与可配置 photo API。
+分层实现：**L1 数据与后台配置 → L2 服务端权限/相册 API → L3 小程序引导 → L4 APP 浏览端 → L5 PRD 运营能力与媒体代理**。
 
-## Current Building Blocks
+## Data Model（预期）
 
-| 能力 | 现状 | APP 复用候选 |
-|------|------|----------------|
-| 相册绑定 | `wechat_album_bindings`（`album_name`、`access_mode`、`entry_scenes`、`ad_enabled`、`privilege`） | 权限源 |
-| 小程序列表 | `list_albums` 过滤 `access_mode!='qr_only'` | APP 列表同源 |
-| 解锁 | `wechat_mini_unlocks` + `_today_unlock` / `privileged_unlock` | 同 subject 联动 |
-| 路径码 | `wechat_path_maps`、`GET /path-map`、`pm*` scene | 扫码入口 |
-| 渠道/日期码 | `scene-scan`、`binding_id` 回填 | 归因 |
-| 后台素材 | `/wechat/materials`、`qrcode` save | 运营配图 |
+| 对象 | 变更 |
+|------|------|
+| `wechat_album_bindings` | 可选 `app_only` bool；可选 `photo_api_base` / `photo_api_mode`；权限/积分/审核相关列按 PRD 最小集 |
+| 解锁 | 优先复用 `wechat_mini_unlocks`（subject + day_key） |
+| 每日密码 | 相册绑定级配置 + 当日校验表或 meta |
+| 积分 | 用户积分账户 + 下载流水（最小表） |
+| 审核态 | 绑定/相册 `review_status`（pending/approved/rejected） |
+| path-map / qrcode | 不改 scene 兼容；目标仍小程序 page |
 
-## Target Architecture（待确认后细化）
+## API（预期）
 
-```
-APP Gallery UI
-  → GET /api/albums (app session / token)
-  → permission check (binding + unlock / app_only)
-  → image list (configured photo_api or local assets CDN)
-  → viewer (cache, swipe, download rules)
-```
+### 服务端
 
-```
-Admin / Path Generator
-  → binding flags (app_only?)
-  → mini QR / path map target (mini page | app deep link)
-  → scene-scan stats
-```
+- `GET /api/albums`（APP session）— 含 `app_only`；小程序 `list_albums` 过滤 `app_only`
+- `GET /api/albums/{id}/images` — 权限矩阵 + 可配置 photo API
+- `POST /api/albums/{id}/unlock` — 广告/扫码/特权（复用）
+- `POST /api/albums/{id}/daily-password` — 每日密码
+- `POST /api/downloads/{asset}` — 积分校验/扣减
+- 管理端 binding 配置 CRUD 扩展 `app_only` / photo API / PRD 字段
 
-## Media Loading (from ZONERAMA docs)
+### 小程序
 
-1. **Primary**: direct CDN / configured base URL + albumId path
-2. **Fallback**: server proxy when direct fails or requires auth headers
-3. **Status**: optional `/zonerama-status` style health for ops
-4. **Batch**: avoid N+1 per image when API supports list/pagination
+- 仅 APP 相册：列表隐藏或显示「请用 App 打开」
+- 扫码 scene 流程不变
 
-## Permission Model (aligned, not full PRD yet)
+### Android
 
-- Existing: `any` / `qr_only` + `entry_scenes` + daily unlock + `skip_ad` privilege
-- Candidate: `app_only` visibility flag on binding (pending Q1)
-- PRD extras (permission matrix, daily album password, credits, review): **deferred unless Q3 requires**
+- Gallery：相册列表 → 详情 → 查看器
+- 解锁引导：扫码进小程序 / 广告 / 密码 / 积分
+- 图片源：直连 base+albumId，失败代理
 
-## Mini Linkage Options (pending Q2)
+## Media Loading (ZONERAMA)
 
-| Option | Flow |
-|--------|------|
-| A | Scan → mini album page (status quo) + APP separate entry |
-| B | Scan → open APP via deep link when app_only |
-| C | Mini shows「请用 App 打开」+ download/QR to APP |
+1. Primary direct CDN / configured base + albumId
+2. Fallback server proxy
+3. Optional status probe
+4. Batch list/pagination when API supports
 
-## Backend Touchpoints (expected)
+## Permission Matrix (PRD aligned)
 
-- `wechat_album_bindings` — optional `app_only` / target config (migration via inspector+ALTER if needed)
-- `mini.py` `list_albums` — filter app_only for mini
-- New or extended album images API for APP session
-- Reuse `record_mini_scene_scan` / unlocks
+- 权限点 × 图集等级 × 审核态 × 是否 `app_only` × 解锁态（当日 unlock / password / credit）
+- 管理员豁免审核过滤（与既有 review_version 思路一致）
 
-## Android Touchpoints (expected)
+## Implementation Phases
 
-- New Gallery feature package (list/detail/viewer)
-- Auth: reuse existing token/login if any; else subject-based binding
-- Config for photo API base URL (BuildConfig / remote config)
+1. **P1 绑定配置与过滤**：`app_only` 列 + admin UI + `list_albums` 过滤 + 小程序「请用 App 打开」
+2. **P2 APP 骨架**：登录态、相册列表/详情、复用 unlock API
+3. **P3 图片源**：photo_api 配置、直连/代理、查看器
+4. **P4 PRD 运营**：权限点/等级、每日密码、下载积分、审核态
+5. **P5 联调**：扫码归因、path-map、真机
 
 ## Testing
 
-- Unit: permission matrix (app_only × unlock × scene)
-- API: list filters, image list auth
-- Manual: scan unlock parity mini↔APP; path map target
+- Unit：权限矩阵、app_only 过滤、password/credit、review
+- API：list filter、images auth、unlock parity
+- Manual：扫码仍进小程序；仅 APP 提示；APP 浏览与解锁
 
 ## Non-Goals
 
-- Full PRD daily password/credits unless confirmed
-- STB admin rewrite
-- Changing mini 2.9.40 scene compatibility
+- 不改 2.9.40 scene 兼容语义
+- 不重写 STB 相册管理主流程（只扩展配置）
+- 不在本设计强制 APP 独立解锁表（默认复用 unlocks，管理员可配）
 
 ## Open Questions
 
-See `requirements.md` Open Questions 1–3.
+无（三问已确认）。实现顺序按 P1→P5，若工期紧可先交付 P1–P3 再迭代 P4。
+

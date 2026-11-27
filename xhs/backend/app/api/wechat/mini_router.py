@@ -116,6 +116,7 @@ class AdminBindingUpdatePayload(BaseModel):
     code_enabled: Optional[bool] = None
     entry_scenes: Optional[str] = Field(default=None, max_length=255)
     access_mode: Optional[str] = Field(default=None, pattern="^(any|qr_only)$")
+    app_only: Optional[bool] = None
 
 
 class AdminAlbumUpdatePayload(BaseModel):

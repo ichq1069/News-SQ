@@ -42,6 +42,8 @@ class WechatAlbumBinding(Base):
     entry_scenes: Mapped[str] = mapped_column(String(255), default="")
     # 访问模式：any 全部入口；qr_only 仅渠道二维码/带参小程序码（需有效扫码凭证）
     access_mode: Mapped[str] = mapped_column(String(16), default="any")
+    # 仅 App 可见/可看图；小程序列表可提示「请用 App 打开」
+    app_only: Mapped[bool] = mapped_column(Boolean, default=False)
     # 公众号关键词回复是否改为发送小程序卡片
     miniapp_reply: Mapped[bool] = mapped_column(Boolean, default=False)
     reply_thumb_media_id: Mapped[str] = mapped_column(String(128), default="")

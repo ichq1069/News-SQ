@@ -28,62 +28,70 @@ Status: **Draft — 待 ≤3 问确认后改码**
 
 | 议题 | 结论 |
 |------|------|
-| 观众档案时间排序 | **已实现**（见 `audience-archive-time-sort`） |
-| APP 相册范围 | **待问** |
-| 解锁与权益 | **待问** |
-| 小程序联动方式 | **待问** |
-
-## Requirements（草案）
-
-### Requirement 1: APP 相册列表与详情
-
-**User Story:** AS 普通用户, I want 在 APP 内浏览相册与图片, so that 不打开小程序也能看内容。
-
-#### Acceptance Criteria
-
-1. WHEN APP 用户打开相册入口，THE system SHALL 展示有权限的相册列表
-2. WHEN 用户进入相册，THE system SHALL 加载图片列表（优先直连/缓存，失败可代理）
-3. WHEN 相册标记为仅 APP，THE system SHALL 在 APP 可见、小程序默认不可见（待确认策略）
-4. WHEN 用户无权限，THE system SHALL 展示引导（扫码/解锁/提示），不暴露受保护原图 URL
-
-### Requirement 2: 解锁与扫码
-
-**User Story:** AS 用户, I want 扫码或完成既有解锁后能在 APP 继续查看, so that 权限与小程序一致。
-
-#### Acceptance Criteria
-
-1. WHEN 用户已通过小程序/广告/特权解锁，THE system SHALL 允许 APP 查看对应相册（待确认是否同一天额度）
-2. WHEN 用户扫渠道码/路径码/日期码，THE system SHALL 可唤起 APP 或小程序（待确认）
-3. WHEN 仅 APP 相册被扫入，THE system SHALL 写入可归因的进入记录（优先复用 scene-scan / unlocks）
-
-### Requirement 3: 与小程序联动
-
-**User Story:** AS 运营, I want 从后台生成小程序码/路径码并引导到 APP 相册, so that 获客链路完整。
-
-#### Acceptance Criteria
-
-1. WHEN 路径生成器/渠道码关联仅 APP 相册，THE system SHALL 能配置跳转目标（小程序 page 或 APP 深链）
-2. WHEN 小程序侧对仅 APP 相册展示入口，THE system SHALL 按配置隐藏或显示「请用 App 查看」
-3. WHEN scene 上报，THE system SHALL 与现有 `scene-scan` 统计兼容
-
-### Requirement 4: 加载与权限（借鉴文档，范围待确认）
-
-**User Story:** AS 系统, I want 图片加载可配置且权限可运营, so that 性能与合规可控。
-
-#### Acceptance Criteria
-
-1. WHEN 相册配置了图片 API 地址，THE system SHALL 按配置拼接/请求（可借鉴 `album_photo_api`+`albumId`）
-2. WHEN 直连失败，THE system SHALL 按策略降级代理或重试
-3. WHEN 权限点/等级/审核配置启用，THE system SHALL 按 PRD 语义过滤不可见内容（待确认是否本迭代纳入）
-
-## Non-Goals（初稿）
-
-- 不重写 STB 管理后台相册 CRUD
-- 不在未确认前引入每日密码/下载积分全量 PRD
-- 不改小程序已发布 2.9.40 的 scene 兼容语义
+| 观众档案时间排序 | **已实现**（见 `audience-archive-time-sort`，commit `1b50237`） |
+| APP 相册范围与解锁 | **由 APP/后台管理侧配置定义**（管理员配置哪些相册仅 APP、如何解锁/权益） |
+| 小程序联动 | **小程序为主 + APP 入口**：扫码仍进小程序；APP 自带相册页；仅 APP 相册在小程序提示「请用 App 打开」 |
+| 借鉴文档范围 | **完整 PRD 运营模型**：权限点、图集等级、每日图集/密码、下载积分、审核态 + 媒体层直连/代理/配置化图片 API |
 
 ## Open Questions（≤3）
 
-1. **APP 相册范围与解锁**：仅 APP 用新字段（如 `app_only`）还是复用 `entry_scenes`/`access_mode`？解锁是否复用 `wechat_mini_unlocks`（同 subject 同日免广告），还是 APP 独立权益？
-2. **小程序联动**：扫码进小程序、扫码直开 APP、还是小程序内提示「用 App 打开」三选一/组合？路径生成器目标是小程序 page 还是 APP 深链？
-3. **借鉴文档范围**：本迭代只做「相册浏览 + 配置化图片源 + 既有解锁」，还是必须纳入 PRD 权限点/每日图集/审核态？
+1. ~~APP 相册范围与解锁~~ → **由后台管理配置**
+2. ~~小程序联动~~ → **小程序为主 + APP 入口**
+3. ~~借鉴文档范围~~ → **完整 PRD 运营模型**
+
+## Requirements（确认后）
+
+### Requirement 1: 后台配置仅 APP 相册与权益
+
+**User Story:** AS 管理员, I want 在后台定义哪些相册仅 APP、如何解锁, so that 运营可控。
+
+#### Acceptance Criteria
+
+1. WHEN 管理员配置相册为仅 APP，THE system SHALL 标记该绑定/相册仅在 APP 列表可见
+2. WHEN 管理员配置解锁方式（扫码/广告/特权/每日密码/积分等 PRD 能力），THE system SHALL 按配置执行
+3. WHEN 配置变更，THE system SHALL 对 APP/小程序列表即时或缓存 TTL 内生效
+4. WHEN 未配置仅 APP，THE system SHALL 默认双端可见（与现状一致）
+
+### Requirement 2: APP 相册浏览
+
+**User Story:** AS 普通用户, I want 在 APP 内浏览有权限的相册与图片, so that 不打开小程序也能看内容。
+
+#### Acceptance Criteria
+
+1. WHEN APP 用户打开相册入口，THE system SHALL 展示其有权限的相册（含仅 APP）
+2. WHEN 用户进入相册，THE system SHALL 按配置加载图片（直连优先、失败代理）
+3. WHEN 用户无权限，THE system SHALL 展示引导（扫码/解锁/密码/积分），不暴露受保护原图
+4. WHEN 相册为仅 APP，THE system SHALL 在小程序列表默认不展示原图入口，可显示「请用 App 打开」
+
+### Requirement 3: 小程序为主扫码联动
+
+**User Story:** AS 用户, I want 扫码仍能进小程序看公开/已解锁内容, so that 链路不被打断。
+
+#### Acceptance Criteria
+
+1. WHEN 用户扫渠道码/路径码/日期码，THE system SHALL 仍打开小程序对应页
+2. WHEN 相册仅 APP，THE system SHALL 在小程序展示引导文案/按钮指向 APP
+3. WHEN scene 上报，THE system SHALL 与 `scene-scan` 统计兼容
+4. WHEN 用户已在 APP 解锁且 subject 可关联，THE system SHALL 按配置决定小程序是否同步可见（默认同 subject 同日）
+
+### Requirement 4: 完整 PRD 运营模型（本迭代范围）
+
+**User Story:** AS 运营, I want 权限点、等级、每日图集、积分与审核可用, so that 内容分发可控。
+
+#### Acceptance Criteria
+
+1. WHEN 后台配置权限点/图集等级，THE system SHALL 按矩阵过滤 APP/小程序可见性
+2. WHEN 启用每日图集密码，THE system SHALL 校验密码后授权当日访问
+3. WHEN 启用下载积分，THE system SHALL 在下载动作扣减/校验积分
+4. WHEN 相册处于审核态，THE system SHALL 仅授权账号/管理员可见，普通用户不可见
+5. WHEN 图片 API 可配置，THE system SHALL 支持 base + albumId 拼接与分页
+
+### Requirement 5: 媒体加载
+
+**User Story:** AS 系统, I want 图片加载稳定且可运维, so that 弱网/源站故障可降级。
+
+#### Acceptance Criteria
+
+1. WHEN 直连成功，THE system SHALL 优先直连 CDN/源站
+2. WHEN 直连失败或需鉴权头，THE system SHALL 降级服务端代理
+3. WHEN 运营需要，THE system SHALL 暴露源站状态探针（可选）

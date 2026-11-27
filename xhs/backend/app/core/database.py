@@ -269,6 +269,9 @@ def _ensure_optional_columns(bind) -> None:
         if "code_enabled" not in columns:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN code_enabled TINYINT(1) NOT NULL DEFAULT 1"))
+        if "app_only" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN app_only TINYINT(1) NOT NULL DEFAULT 0"))
 
     if "wechat_mini_pages" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_mini_pages")}

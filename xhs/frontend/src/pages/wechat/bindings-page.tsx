@@ -66,6 +66,7 @@ type BindingForm = {
   account_scope: "single" | "all";
   entry_scenes: string[];
   access_mode: "any" | "qr_only";
+  app_only: boolean;
   miniapp_reply: boolean;
   group_ids: number[];
   ad_exempt_group_ids: number[];
@@ -214,6 +215,7 @@ export function WechatBindingsPage() {
       account_scope: "single",
       entry_scenes: [],
       access_mode: "any",
+      app_only: false,
       miniapp_reply: false,
       group_ids: [],
       ad_exempt_group_ids: [],
@@ -243,6 +245,7 @@ export function WechatBindingsPage() {
       account_scope: record.account_scope === "all" ? "all" : "single",
       entry_scenes: (record.entry_scenes || "").split(",").filter(Boolean),
       access_mode: record.access_mode === "qr_only" ? "qr_only" : "any",
+      app_only: record.app_only === true,
       miniapp_reply: record.miniapp_reply === true,
       group_ids: record.group_ids || [],
       ad_exempt_group_ids: record.ad_exempt_group_ids || [],
@@ -485,6 +488,7 @@ export function WechatBindingsPage() {
                         : "全部入口"}
                   </Text>
                   {row.access_mode === "qr_only" ? <Tag color="purple">仅扫码进入</Tag> : null}
+                  {row.app_only ? <Tag color="orange">仅 App</Tag> : null}
                   {row.ad_enabled === false ? <Tag>关闭广告</Tag> : null}
                   {row.code_enabled === false ? <Tag>关闭验证码</Tag> : null}
                   {row.miniapp_reply ? <Tag color="green">小程序卡片回复</Tag> : null}
@@ -634,6 +638,14 @@ export function WechatBindingsPage() {
                   { value: "qr_only", label: "仅渠道二维码 / 带参小程序码" },
                 ]}
               />
+            </Form.Item>
+            <Form.Item
+              name="app_only"
+              label="仅 App 查看"
+              valuePropName="checked"
+              extra="开启后小程序列表提示「请用 App 打开」，小程序内不展示图片；解锁配置由后台管理定义。"
+            >
+              <Switch checkedChildren="开启" unCheckedChildren="关闭" />
             </Form.Item>
             <Form.Item
               name="ad_enabled"

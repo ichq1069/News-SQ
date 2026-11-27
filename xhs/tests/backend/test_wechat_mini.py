@@ -1149,3 +1149,48 @@ def test_qr_only_requires_qrcode_entry(db, account, wx):
     assert row.channel == "wx-a"
 
     assert mini.create_nonce(db, session, binding.id)["nonce"]
+
+
+def test_app_only_binding_listed_with_notice_and_blocked_for_mini(db, monkeypatch):
+    from backend.app.models import WechatAccount, WechatAlbumBinding
+    from backend.app.services.wechat import mini
+
+    account = WechatAccount(
+        user_id=1,
+        name="测试号",
+        app_id="wx-app-only",
+        app_secret_enc="x",
+        account_type="service",
+        enabled=True,
+    )
+    db.add(account)
+    db.commit()
+    db.refresh(account)
+    binding = WechatAlbumBinding(
+        account_id=account.id,
+        album_id="a" * 24,
+        album_name="仅App相册",
+        app_only=True,
+        enabled=True,
+        access_mode="any",
+    )
+    db.add(binding)
+    db.commit()
+    db.refresh(binding)
+
+    items = mini.list_albums(db, {"uh": "", "sh": "s" * 64, "uid": 0})
+    matched = [item for item in items if item["id"] == binding.id]
+    assert matched, "app_only 相册应仍在列表中展示提示"
+    assert matched[0]["app_only"] is True
+    assert matched[0]["app_notice"] == "请用 App 打开"
+    assert matched[0]["unlock_label"] == "请用 App 打开"
+
+    try:
+        mini._binding(db, binding.id)
+    except Exception as exc:  # noqa: BLE001
+        assert "App" in str(exc)
+    else:
+        raise AssertionError("小程序侧 _binding 应拒绝 app_only")
+
+    allowed = mini._binding(db, binding.id, allow_app_only=True)
+    assert allowed.id == binding.id

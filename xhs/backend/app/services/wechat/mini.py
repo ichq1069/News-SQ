@@ -645,11 +645,17 @@ def list_albums(db: Session, session: dict[str, Any]) -> list[dict[str, Any]]:
             "search_visible": bool(binding.search_visible),
             "account_scope": binding.account_scope or "single",
             "entry_scenes": binding.entry_scenes or "",
+            "app_only": bool(binding.app_only),
+            "app_notice": "请用 App 打开" if binding.app_only else "",
             "unlocked": binding.id in unlocks,
             "unlock_label": (
-                "今日已解锁"
-                if binding.id in unlocks
-                else ("直接进入" if _direct_access(db, binding, session) else ("观看广告解锁" if has_channel else "暂未配置解锁渠道"))
+                "请用 App 打开"
+                if binding.app_only
+                else (
+                    "今日已解锁"
+                    if binding.id in unlocks
+                    else ("直接进入" if _direct_access(db, binding, session) else ("观看广告解锁" if has_channel else "暂未配置解锁渠道"))
+                )
             ),
         }
         key = binding.album_id or f"binding:{binding.id}"
@@ -716,12 +722,14 @@ def _resolve_binding_id(db: Session, binding_id: int, scene: str = "") -> int:
     return _default_public_binding_id(db)
 
 
-def _binding(db: Session, binding_id: int, *, scene: str = "") -> WechatAlbumBinding:
+def _binding(db: Session, binding_id: int, *, scene: str = "", allow_app_only: bool = False) -> WechatAlbumBinding:
     if int(binding_id or 0) <= 0:
         binding_id = _resolve_binding_id(db, 0, scene)
     binding = db.get(WechatAlbumBinding, binding_id)
     if binding is None or not binding.enabled:
         raise WechatError(-1, "相册绑定不存在或已停用")
+    if binding.app_only and not allow_app_only:
+        raise WechatError(-1, "该相册仅限 App 查看，请打开 App")
     account = db.get(WechatAccount, binding.account_id)
     if account is None or not account.enabled:
         raise WechatError(-1, "公众号账号已停用")
@@ -3026,6 +3034,7 @@ def _binding_admin_item(binding: WechatAlbumBinding) -> dict[str, Any]:
         "code_enabled": bool(binding.code_enabled),
         "entry_scenes": binding.entry_scenes or "",
         "access_mode": binding.access_mode or "any",
+        "app_only": bool(binding.app_only),
         "share_url": link_service.album_base(binding),
     }
 
@@ -3111,7 +3120,7 @@ def admin_binding_update(
             binding.priority = int(data["priority"])
         except (TypeError, ValueError):
             pass
-    for field in ("enabled", "searchable", "search_visible", "in_wechat_browsing", "ad_enabled", "code_enabled"):
+    for field in ("enabled", "searchable", "search_visible", "in_wechat_browsing", "ad_enabled", "code_enabled", "app_only"):
         if data.get(field) is not None:
             setattr(binding, field, bool(data[field]))
     if data.get("unlock_open_mode") in ("miniapp", "browser", "both"):
