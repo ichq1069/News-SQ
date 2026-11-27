@@ -153,6 +153,9 @@ class AdminReviewModePayload(BaseModel):
 class ProfilePayload(BaseModel):
     nickname: Optional[str] = Field(default=None, max_length=32)
     custom_fields: Optional[dict[str, Any]] = None
+    qq: Optional[str] = Field(default=None, max_length=32)
+    password: Optional[str] = Field(default=None, max_length=128)
+    old_password: Optional[str] = Field(default=None, max_length=128)
 
 
 class ProfileFieldPayload(BaseModel):
@@ -1579,8 +1582,11 @@ def update_profile(
         return mini_service.update_profile(
             db,
             session,
-            payload.nickname,
-            payload.custom_fields,
+            nickname=payload.nickname,
+            custom_fields=payload.custom_fields,
+            qq=payload.qq,
+            password=payload.password,
+            old_password=payload.old_password,
         )
     except WechatError as exc:
         raise _fail(exc)

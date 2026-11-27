@@ -57,9 +57,20 @@ function formatDebugLines(app) {
   return lines
 }
 
+function logDebug(app) {
+  const lines = formatDebugLines(app)
+  try {
+    console.log('[page-debug]', lines.join(' | '))
+  } catch (e) {
+    // noop
+  }
+  return lines
+}
+
 module.exports = {
   snapshotLaunch,
   snapshotCurrentPage,
   formatDebugLines,
+  logDebug,
   safeStringify
 }

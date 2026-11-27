@@ -42,13 +42,14 @@ fun LoginScreen(
     ) {
         Text("社群相册", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(8.dp))
-        Text("登录后浏览已授权相册", style = MaterialTheme.typography.bodyMedium)
+        Text("使用 QQ 号登录", style = MaterialTheme.typography.bodyMedium)
         Spacer(Modifier.height(24.dp))
         OutlinedTextField(
             value = username,
             onValueChange = { username = it },
-            label = { Text("账号") },
+            label = { Text("QQ 号") },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(12.dp))

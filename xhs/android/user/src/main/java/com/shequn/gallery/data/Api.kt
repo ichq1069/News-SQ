@@ -23,6 +23,7 @@ data class UserDto(
     val id: Int,
     val username: String,
     val role: String? = null,
+    val qq: String? = null,
 )
 
 data class AlbumItem(
@@ -81,7 +82,7 @@ data class UnlockStatusResponse(
 )
 
 interface GalleryApi {
-    @POST("api/auth/login")
+    @POST("api/app/login")
     suspend fun login(@Body body: LoginRequest): LoginResponse
 
     @GET("api/app/me")

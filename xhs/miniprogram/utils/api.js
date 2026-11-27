@@ -235,12 +235,17 @@ function clearProfileBackground() {
   return request('/profile/background', { method: 'DELETE' })
 }
 
-function updateProfile(nickname) {
-  return request('/profile', { method: 'PATCH', data: { nickname } })
+function updateProfile(nickname, extra) {
+  const data = Object.assign({ nickname }, extra || {})
+  return request('/profile', { method: 'PATCH', data })
 }
 
 function updateProfileFields(customFields) {
   return request('/profile', { method: 'PATCH', data: { custom_fields: customFields } })
+}
+
+function updateProfileCredentials(payload) {
+  return request('/profile', { method: 'PATCH', data: payload })
 }
 
 function login() {
@@ -386,5 +391,6 @@ module.exports = {
   clearProfileBackground,
   updateProfile,
   updateProfileFields,
+  updateProfileCredentials,
   TOKEN_KEY
 }

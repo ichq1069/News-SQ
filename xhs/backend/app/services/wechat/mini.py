@@ -2336,6 +2336,8 @@ def _profile_payload(db: Session, user: Optional[WechatMiniUser]) -> dict[str, A
         "avatar_url": user.avatar_url or "",
         "background_url": user.background_url or "",
         "uid": user.uid or "",
+        "qq": user.qq or "",
+        "has_password": bool(user.password_hash),
         "created_at": created_label,
         "birth_days": birth_days,
         "groups": groups,
@@ -2436,13 +2438,44 @@ def update_profile(
     session: dict[str, Any],
     nickname: Optional[str] = None,
     custom_fields: Optional[dict[str, Any]] = None,
+    qq: Optional[str] = None,
+    password: Optional[str] = None,
+    old_password: Optional[str] = None,
 ) -> dict[str, Any]:
+    from backend.app.core.security import hash_password, verify_password
     from backend.app.services.wechat import mini_profile
 
     user = _require_mini_user(db, session)
     if nickname is not None:
         user.nickname = (nickname or "").strip()[:PROFILE_NICKNAME_MAX]
         _sync_subscriber_profile(db, user)
+    if qq is not None:
+        qq_value = re.sub(r"\s+", "", qq or "").strip()[:32]
+        if qq_value and not re.fullmatch(r"\d{5,20}", qq_value):
+            raise WechatError(-1, "QQ 号须为 5-20 位数字")
+        if qq_value:
+            taken = db.scalar(
+                select(WechatMiniUser.id).where(
+                    WechatMiniUser.qq == qq_value,
+                    WechatMiniUser.id != user.id,
+                )
+            )
+            if taken is not None:
+                raise WechatError(-1, "该 QQ 号已被其他账号使用")
+        user.qq = qq_value or None
+    if password is not None:
+        password_value = password or ""
+        if password_value and len(password_value) < 6:
+            raise WechatError(-1, "密码至少 6 位")
+        if password_value:
+            if user.password_hash:
+                if not old_password or not verify_password(old_password, user.password_hash):
+                    raise WechatError(-1, "原密码不正确")
+            user.password_hash = hash_password(password_value)
+        elif old_password is not None:
+            if user.password_hash and not verify_password(old_password, user.password_hash):
+                raise WechatError(-1, "原密码不正确")
+            user.password_hash = ""
     if custom_fields is not None:
         try:
             mini_profile.save_values(db, user, custom_fields)

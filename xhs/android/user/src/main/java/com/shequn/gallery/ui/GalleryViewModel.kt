@@ -58,7 +58,9 @@ class GalleryViewModel : ViewModel() {
             error = null
             try {
                 val resp = ApiClient.api.login(LoginRequest(loginUser.trim(), password))
-                val name = resp.user?.username ?: loginUser.trim()
+                val name = resp.user?.qq?.takeIf { it.isNotBlank() }
+                    ?: resp.user?.username
+                    ?: loginUser.trim()
                 session?.save(resp.accessToken, name)
                 loggedIn = true
                 username = name

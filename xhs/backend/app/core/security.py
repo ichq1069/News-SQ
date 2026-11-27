@@ -70,12 +70,12 @@ def _create_token(
     return _sign_token(payload)
 
 
-def create_access_token(user_id: int) -> str:
-    return _create_token(user_id, timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES), "access")
+def create_access_token(user_id: int, extra: Optional[dict] = None) -> str:
+    return _create_token(user_id, timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES), "access", extra)
 
 
-def create_refresh_token(user_id: int) -> str:
-    return _create_token(user_id, timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS), "refresh")
+def create_refresh_token(user_id: int, extra: Optional[dict] = None) -> str:
+    return _create_token(user_id, timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS), "refresh", extra)
 
 
 def create_impersonation_access_token(user_id: int, actor_id: int) -> str:

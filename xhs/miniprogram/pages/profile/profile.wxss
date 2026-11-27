@@ -320,3 +320,10 @@
   background: var(--surface-2, rgba(150, 150, 150, 0.14)) !important;
   box-shadow: none;
 }
+
+.profile-field-tip {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  line-height: 1.5;
+  color: var(--muted);
+}

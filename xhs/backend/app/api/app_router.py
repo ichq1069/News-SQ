@@ -4,11 +4,18 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
-from backend.app.core.deps import get_current_user
-from backend.app.models import User, WechatMiniUnlock
+from backend.app.core.deps import get_current_gallery_user
+from backend.app.core.security import (
+    create_access_token,
+    create_refresh_token,
+    decode_token,
+    verify_password,
+)
+from backend.app.models import WechatMiniUnlock, WechatMiniUser
 from backend.app.services.wechat import album_links as link_service
 from backend.app.services.wechat import mini as mini_service
 from backend.app.services.wechat.errors import WechatError
@@ -21,32 +28,96 @@ def _fail(exc: WechatError) -> HTTPException:
     return HTTPException(status_code=400, detail=exc.as_dict())
 
 
-def app_session(user: User) -> dict[str, Any]:
-    subject = link_service.hmac_hex(f"app:{user.id}", "app_subject")
+def gallery_session(user: WechatMiniUser) -> dict[str, Any]:
+    """与小程序同一 subject，解锁记录跨端共用。"""
+    subject = user.unionid_hash or user.mini_openid_hash
+    if not subject:
+        subject = link_service.hmac_hex(f"gallery:{user.id}", "app_subject")
     return {
         "uid": int(user.id),
-        "uh": "",
-        "moh": "",
+        "uh": user.unionid_hash or "",
+        "moh": user.mini_openid_hash or "",
         "sh": subject,
         "sub": "app",
     }
 
 
-@router.get("/me")
-def me(current_user: User = Depends(get_current_user)):
+class AppLoginPayload(BaseModel):
+    qq: str = Field(min_length=5, max_length=32)
+    password: str = Field(min_length=6, max_length=128)
+
+
+class AppRefreshPayload(BaseModel):
+    refresh_token: str = Field(min_length=1)
+
+
+class UserResponse(BaseModel):
+    id: int
+    username: str
+    role: str = "user"
+    qq: str = ""
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: Optional[str] = None
+    token_type: str = "bearer"
+    user: Optional[UserResponse] = None
+
+
+def _serialize_user(user: WechatMiniUser) -> dict:
     return {
-        "id": current_user.id,
-        "username": current_user.username,
-        "role": current_user.role or "user",
+        "id": user.id,
+        "username": user.qq or user.uid or str(user.id),
+        "role": "user",
+        "qq": user.qq or "",
     }
+
+
+def _token_response(user: WechatMiniUser) -> dict:
+    extra = {"kind": "gallery"}
+    return {
+        "access_token": create_access_token(user.id, extra),
+        "refresh_token": create_refresh_token(user.id, extra),
+        "token_type": "bearer",
+        "user": _serialize_user(user),
+    }
+
+
+@router.post("/login")
+def login(payload: AppLoginPayload, db: Session = Depends(get_db)):
+    qq = payload.qq.strip()
+    user = db.scalar(select(WechatMiniUser).where(WechatMiniUser.qq == qq))
+    if user is None or not user.password_hash or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="QQ 号或密码不正确")
+    return _token_response(user)
+
+
+@router.post("/refresh")
+def refresh(payload: AppRefreshPayload, db: Session = Depends(get_db)):
+    decoded = decode_token(payload.refresh_token)
+    if decoded.get("token_type") != "refresh" or decoded.get("kind") != "gallery":
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
+    user = db.get(WechatMiniUser, decoded["user_id"])
+    if user is None:
+        raise HTTPException(status_code=401, detail="User not found")
+    return {
+        "access_token": create_access_token(user.id, {"kind": "gallery"}),
+        "token_type": "bearer",
+    }
+
+
+@router.get("/me")
+def me(current_user: WechatMiniUser = Depends(get_current_gallery_user)):
+    return _serialize_user(current_user)
 
 
 @router.get("/albums")
 def albums(
-    current_user: User = Depends(get_current_user),
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
     db: Session = Depends(get_db),
 ):
-    session = app_session(current_user)
+    session = gallery_session(current_user)
     items = mini_service.list_albums(db, session, client="app")
     return {"albums": items}
 
@@ -60,10 +131,10 @@ def album_images(
     sort: str = Query("desc", pattern="^(asc|desc)$"),
     sort_field: str = Query("capturedAt", pattern="^(capturedAt|createdAt)$"),
     day: str = Query(default="", max_length=10),
-    current_user: User = Depends(get_current_user),
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
     db: Session = Depends(get_db),
 ):
-    session = app_session(current_user)
+    session = gallery_session(current_user)
     try:
         return mini_service.list_album_images(
             db,
@@ -88,11 +159,11 @@ class AppUnlockPayload(BaseModel):
 @router.post("/albums/{binding_id}/unlock")
 def unlock_album(
     binding_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
     db: Session = Depends(get_db),
 ):
     """用户端当日解锁：P2 无微信激励广告，直接写入同 subject 当日 unlock。"""
-    session = app_session(current_user)
+    session = gallery_session(current_user)
     try:
         binding = mini_service._binding(
             db, binding_id, allow_app_only=True
@@ -117,6 +188,8 @@ def unlock_album(
             binding_id=binding.id,
             day_key=link_service.day_key(),
             ad_unit_id="app",
+            unionid_hash=user_unionid(current_user),
+            mini_openid_hash=current_user.mini_openid_hash or "",
         )
     )
     try:
@@ -140,13 +213,17 @@ def unlock_album(
     }
 
 
+def user_unionid(user: WechatMiniUser) -> str:
+    return user.unionid_hash or ""
+
+
 @router.get("/albums/{binding_id}/unlock-status")
 def unlock_status(
     binding_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
     db: Session = Depends(get_db),
 ):
-    session = app_session(current_user)
+    session = gallery_session(current_user)
     try:
         binding = mini_service._binding(db, binding_id, allow_app_only=True)
     except WechatError as exc:

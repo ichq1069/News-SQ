@@ -1,4 +1,4 @@
-const { request, updateProfile, updateProfileFields, uploadProfileAvatar } = require('../../utils/api')
+const { request, updateProfile, updateProfileFields, updateProfileCredentials, uploadProfileAvatar } = require('../../utils/api')
 const theme = require('../../utils/theme')
 const uiThemeBehavior = require('../../utils/ui-theme-behavior')
 
@@ -34,7 +34,11 @@ Page({
     loginTone: '',
     customFields: [],
     fieldValues: {},
-    profileComplete: false
+    profileComplete: false,
+    qq: '',
+    passwordInput: '',
+    oldPasswordInput: '',
+    hasPassword: false
   },
 
   onLoad() {
@@ -97,6 +101,10 @@ Page({
       customFields: fields,
       fieldValues: values,
       profileComplete: !!profile.profile_complete,
+      qq: profile.qq || '',
+      hasPassword: !!profile.has_password,
+      passwordInput: '',
+      oldPasswordInput: '',
       dirty: false
     })
     this.alertOnLeave(false)
@@ -139,6 +147,21 @@ Page({
   onNicknameInput(event) {
     const nickname = (event.detail && event.detail.value) || ''
     this.setData({ nickname, avatarText: nickname ? nickname.slice(0, 1) : '微' })
+    this.setDirty(true)
+  },
+
+  onQqInput(event) {
+    this.setData({ qq: (event.detail && event.detail.value) || '' })
+    this.setDirty(true)
+  },
+
+  onPasswordInput(event) {
+    this.setData({ passwordInput: (event.detail && event.detail.value) || '' })
+    this.setDirty(true)
+  },
+
+  onOldPasswordInput(event) {
+    this.setData({ oldPasswordInput: (event.detail && event.detail.value) || '' })
     this.setDirty(true)
   },
 
@@ -199,6 +222,27 @@ Page({
       values[field.key] = field.value
     })
     const avatarPath = this.data.avatarPath
+    const qq = String(this.data.qq || '').trim()
+    const passwordInput = String(this.data.passwordInput || '')
+    const oldPasswordInput = String(this.data.oldPasswordInput || '')
+    if (qq && !/^\d{5,20}$/.test(qq)) {
+      wx.showToast({ title: 'QQ 号须为 5-20 位数字', icon: 'none' })
+      return
+    }
+    if (passwordInput && passwordInput.length < 6) {
+      wx.showToast({ title: '密码至少 6 位', icon: 'none' })
+      return
+    }
+    if (passwordInput && this.data.hasPassword && !oldPasswordInput) {
+      wx.showToast({ title: '请填写原密码', icon: 'none' })
+      return
+    }
+    const credentials = {}
+    if (qq) credentials.qq = qq
+    if (passwordInput) {
+      credentials.password = passwordInput
+      if (oldPasswordInput) credentials.old_password = oldPasswordInput
+    }
     this.setData({ saving: true })
 
     const avatarTask = avatarPath ? uploadProfileAvatar(avatarPath) : Promise.resolve(null)
@@ -214,8 +258,16 @@ Page({
           avatarUrl: state.avatarUrl
         }))
       })
+      .then((state) => {
+        const hasCred = Object.keys(credentials).length > 0
+        if (!hasCred) return state
+        return updateProfileCredentials(credentials).then((profile) => ({
+          profile: profile || state.profile,
+          avatarUrl: state.avatarUrl
+        }))
+      })
       .then(({ profile, avatarUrl }) => {
-        const merged = Object.assign({}, profile, { nickname, avatar_url: avatarUrl })
+        const merged = Object.assign({}, profile, { nickname, avatar_url: avatarUrl, qq })
         this.applyProfile(merged)
         const globalData = getApp().globalData
         globalData.profile = Object.assign({}, globalData.profile || {}, {

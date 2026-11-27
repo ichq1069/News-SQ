@@ -308,6 +308,15 @@ def _ensure_optional_columns(bind) -> None:
                 conn.execute(text("ALTER TABLE wechat_mini_users ADD COLUMN background_url VARCHAR(512) NOT NULL DEFAULT ''"))
             if "is_reviewer" not in columns:
                 conn.execute(text("ALTER TABLE wechat_mini_users ADD COLUMN is_reviewer TINYINT(1) NOT NULL DEFAULT 0"))
+            if "qq" not in columns:
+                conn.execute(text("ALTER TABLE wechat_mini_users ADD COLUMN qq VARCHAR(32) NULL"))
+            if "password_hash" not in columns:
+                conn.execute(text("ALTER TABLE wechat_mini_users ADD COLUMN password_hash VARCHAR(128) NOT NULL DEFAULT ''"))
+        try:
+            with bind.begin() as conn:
+                conn.execute(text("CREATE UNIQUE INDEX uq_wechat_mini_users_qq ON wechat_mini_users (qq)"))
+        except Exception:
+            pass
 
     if "wechat_mini_nonces" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_mini_nonces")}

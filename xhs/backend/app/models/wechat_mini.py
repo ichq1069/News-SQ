@@ -27,6 +27,9 @@ class WechatMiniUser(Base):
     login_count: Mapped[int] = mapped_column(Integer, default=0)
     last_ip_hash: Mapped[str] = mapped_column(String(64), default="")
     last_ua_hash: Mapped[str] = mapped_column(String(64), default="")
+    # 用户端 App 登录：QQ 号 + 小程序资料侧设置的密码
+    qq: Mapped[Optional[str]] = mapped_column(String(32), nullable=True, unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(128), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)

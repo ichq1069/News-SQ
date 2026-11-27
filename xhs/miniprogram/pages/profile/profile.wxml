@@ -138,6 +138,52 @@
       </view>
     </view>
 
+    <view class="profile-section">
+      <view class="profile-section-head">
+        <view class="profile-section-title">App 登录</view>
+        <view class="profile-section-tag {{hasPassword && qq ? 'is-done' : ''}}">{{hasPassword && qq ? '已设置' : '待设置'}}</view>
+      </view>
+      <view class="profile-section-body">
+        <view class="profile-field">
+          <view class="profile-field-label">QQ 号</view>
+          <input
+            class="profile-field-input"
+            type="number"
+            maxlength="20"
+            value="{{qq}}"
+            placeholder="用于社群相册 App 登录"
+            placeholder-class="profile-field-placeholder"
+            bindinput="onQqInput"
+          />
+        </view>
+        <view class="profile-field">
+          <view class="profile-field-label">登录密码</view>
+          <input
+            class="profile-field-input"
+            password
+            maxlength="128"
+            value="{{passwordInput}}"
+            placeholder="{{hasPassword ? '留空则不修改密码' : '设置 6 位以上密码'}}"
+            placeholder-class="profile-field-placeholder"
+            bindinput="onPasswordInput"
+          />
+        </view>
+        <view class="profile-field" wx:if="{{hasPassword && passwordInput}}">
+          <view class="profile-field-label">原密码</view>
+          <input
+            class="profile-field-input"
+            password
+            maxlength="128"
+            value="{{oldPasswordInput}}"
+            placeholder="修改密码时填写原密码"
+            placeholder-class="profile-field-placeholder"
+            bindinput="onOldPasswordInput"
+          />
+        </view>
+        <view class="profile-field-tip">设置后即可用 QQ 号 + 密码登录社群相册 App</view>
+      </view>
+    </view>
+
     <view class="profile-save-wrap">
       <button
         class="profile-save"

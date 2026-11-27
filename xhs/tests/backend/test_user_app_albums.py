@@ -6,7 +6,7 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.app.core.database import Base
 from backend.app.core.security import create_access_token, hash_password
-from backend.app.models import User, WechatAccount, WechatAlbumBinding
+from backend.app.models import User, WechatAccount, WechatAlbumBinding, WechatMiniUser
 from backend.app.services.wechat import mini as mini_service
 
 
@@ -59,15 +59,30 @@ def _seed(db):
     return user, account, public_binding, app_binding
 
 
-def test_app_session_subject_and_list_includes_app_only(db):
-    user, _, public_binding, app_binding = _seed(db)
-    session = mini_service  # placeholder to keep import used if needed
-    from backend.app.api.app_router import app_session
+def _seed_mini(db, qq="10001", password="secret12"):
+    mini = WechatMiniUser(
+        uid="GZ00001",
+        mini_openid_hash="oh" + "x" * 30,
+        unionid_hash="uh" + "y" * 30,
+        nickname="测试用户",
+        qq=qq or None,
+        password_hash=hash_password(password) if password else "",
+    )
+    db.add(mini)
+    db.commit()
+    db.refresh(mini)
+    return mini
 
-    sess = app_session(user)
+
+def test_app_session_subject_and_list_includes_app_only(db):
+    _, _, public_binding, app_binding = _seed(db)
+    mini = _seed_mini(db)
+    from backend.app.api.app_router import gallery_session
+
+    sess = gallery_session(mini)
     assert sess["sub"] == "app"
-    assert sess["sh"]
-    assert sess["uid"] == user.id
+    assert sess["sh"] == mini.unionid_hash
+    assert sess["uid"] == mini.id
 
     items = mini_service.list_albums(db, sess, client="app")
     ids = {item["id"] for item in items}
@@ -79,11 +94,11 @@ def test_app_session_subject_and_list_includes_app_only(db):
 
 
 def test_app_binding_allows_app_only_and_blocks_mini(db):
-    user, _, _, app_binding = _seed(db)
-    from backend.app.api.app_router import app_session
+    _, _, _, app_binding = _seed(db)
+    mini = _seed_mini(db)
+    from backend.app.api.app_router import gallery_session
 
-    sess = app_session(user)
-    # mini path blocks
+    sess = gallery_session(mini)
     with pytest.raises(Exception) as exc:
         mini_service._binding(db, app_binding.id)
     assert "App" in str(exc.value)
@@ -91,7 +106,6 @@ def test_app_binding_allows_app_only_and_blocks_mini(db):
     allowed = mini_service._binding(db, app_binding.id, allow_app_only=True)
     assert allowed.id == app_binding.id
 
-    # list_album_images with client=app and ad disabled should auto-unlock direct
     result = mini_service.list_album_images(
         db,
         sess,
@@ -104,22 +118,20 @@ def test_app_binding_allows_app_only_and_blocks_mini(db):
 
 
 def test_app_unlock_creates_same_day_record(db):
-    from backend.app.api.app_router import app_session
+    from backend.app.api.app_router import gallery_session
     from backend.app.services.wechat.mini import _session_subject, _today_unlock
 
-    user, _, public_binding, _ = _seed(db)
-    sess = app_session(user)
+    _, _, public_binding, _ = _seed(db)
+    mini = _seed_mini(db)
+    sess = gallery_session(mini)
     subject = _session_subject(sess)
-    # force no direct access
     public_binding.ad_enabled = True
     public_binding.ad_exempt_group_ids = []
     db.commit()
 
-    # without unlock, images should fail
     with pytest.raises(Exception):
         mini_service.list_album_images(db, sess, public_binding.id, client="app")
 
-    # create unlock like API
     from backend.app.services.wechat import album_links as link_service
     from backend.app.models import WechatMiniUnlock
 
@@ -135,6 +147,51 @@ def test_app_unlock_creates_same_day_record(db):
     unlock = _today_unlock(db, subject, public_binding.id)
     assert unlock is not None
     assert unlock.ad_unit_id == "app"
+
+
+def test_gallery_login_qq_password(db):
+    from backend.app.api.app_router import login, gallery_session
+    from backend.app.api.app_router import AppLoginPayload
+
+    _seed_mini(db, qq="20002", password="pass123")
+    with pytest.raises(Exception):
+        login(AppLoginPayload(qq="20002", password="bad-pass"), db=db)
+
+    resp = login(AppLoginPayload(qq="20002", password="pass123"), db=db)
+    assert resp["user"]["username"] == "20002"
+    assert resp["user"]["qq"] == "20002"
+    assert resp["access_token"]
+    assert resp["refresh_token"]
+
+    from backend.app.core.deps import get_current_gallery_user
+    from backend.app.core.security import decode_token
+
+    payload = decode_token(resp["access_token"])
+    assert payload["kind"] == "gallery"
+    assert payload["token_type"] == "access"
+
+
+def test_update_profile_sets_qq_and_password(db):
+    mini = _seed_mini(db, qq="", password="")
+    session = {
+        "uid": mini.id,
+        "moh": mini.mini_openid_hash,
+        "uh": mini.unionid_hash,
+        "sh": mini.unionid_hash,
+    }
+    result = mini_service.update_profile(
+        db,
+        session,
+        qq="30003",
+        password="secret99",
+    )
+    assert result["qq"] == "30003"
+    assert result["has_password"] is True
+
+    from backend.app.api.app_router import AppLoginPayload, login
+
+    resp = login(AppLoginPayload(qq="30003", password="secret99"), db=db)
+    assert resp["user"]["id"] == mini.id
 
 
 def test_apply_photo_api_modes():

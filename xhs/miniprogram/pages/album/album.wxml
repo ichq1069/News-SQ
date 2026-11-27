@@ -10,10 +10,6 @@
       <view class="state-icon">{{locked ? '锁' : '!'}}</view>
       <view class="state-title">{{locked ? '今日内容未解锁' : '无法打开相册'}}</view>
       <view class="state-desc">{{locked ? '观看一段激励视频，即可查看今日的相册内容。' : error}}</view>
-      <view wx:if="{{debugLines && debugLines.length}}" class="state-debug">
-        <view class="state-debug-title">开发调试</view>
-        <view class="state-debug-line" wx:for="{{debugLines}}" wx:key="*this">{{item}}</view>
-      </view>
       <button wx:if="{{locked}}" class="btn-primary" bindtap="goUnlock">去解锁</button>
       <button wx:else class="btn-primary" bindtap="retryLoad">重新加载</button>
     </view>

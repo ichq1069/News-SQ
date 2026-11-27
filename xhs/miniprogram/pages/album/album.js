@@ -380,7 +380,6 @@ Page({
     hasMore: false,
     error: '',
     locked: false,
-    debugLines: [],
     favorite: false,
     statusBarHeight: 20,
     filmOpen: false,
@@ -450,7 +449,7 @@ Page({
     }
     const browserUrl = decodeURIComponent(query.browserUrl || '')
     this._onLoadQuery = query || {}
-    this.setData({ debugLines: pageDebug.formatDebugLines(getApp()) })
+    pageDebug.logDebug(getApp())
     const ready = this.load('photos', true)
     if (browserUrl) {
       this._browserUrl = browserUrl
@@ -1030,18 +1029,18 @@ Page({
               loading: false,
               loadingMore: false,
               error: message,
-              locked: false,
-              debugLines: pageDebug.formatDebugLines(getApp())
+              locked: false
             })
+            pageDebug.logDebug(getApp())
           })
         }
         this.setData({
           loading: false,
           loadingMore: false,
           error: message,
-          locked: message.indexOf('解锁') >= 0,
-          debugLines: pageDebug.formatDebugLines(getApp())
+          locked: message.indexOf('解锁') >= 0
         })
+        pageDebug.logDebug(getApp())
       })
   },
 
