@@ -46,11 +46,11 @@ sequenceDiagram
 - `_record_event` 增加写入 `uid`、`subject_hash`
 - 匹配成功且 `uid` 与 `binding` 可解析时：调用解锁档案 upsert
 
-### 4. 解锁档案 upsert
+### 4. 解锁档案 upsert（**仅当用户确认扫码即解锁时启用；默认关闭**）
 
-- 查 `WechatMiniUnlock`：`subject_hash` + `binding_id`
-- 存在：更新 `qrcode_id`、`updated_at`（及既有 source 字段若适用）
-- 不存在：插入，字段对齐 `mini.py` unlock 写入路径（`subject_hash`、`unionid_hash`/`mini_openid_hash` 若会话可得、`binding_id`、`qrcode_id`）
+- 查 `WechatMiniUnlock`：`subject_hash` + `binding_id` + `day_key`
+- 若写入 unlocks，会命中 `_today_unlock`，等于免广告解锁 → 默认**不写** unlocks
+- 默认改为：仅事件带身份；相册关联若需要，用独立归因（事件 `raw_json.binding_id` 或新表），不碰解锁门禁
 
 ## Data Models
 

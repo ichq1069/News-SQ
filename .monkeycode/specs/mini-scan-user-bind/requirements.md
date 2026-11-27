@@ -38,16 +38,16 @@
 3. WHEN 渠道码统计返回扫码明细，THE system SHALL 优先使用事件行上的 `uid` 展示档案标识
 4. WHEN 事件行 `uid` 为空且 `openid_hash` 非空，THE system SHALL 维持既有 openid→档案 反查逻辑
 
-### Requirement 3: 可解析相册绑定时写入解锁档案
+### Requirement 3: 相册绑定来源可归因（实现方案待确认）
 
-**User Story:** AS 后台运营, I want 扫码进入相册时在解锁档案留下来源, so that 可统计渠道码带来的相册进入。
+**User Story:** AS 后台运营, I want 扫码与相册建立可查询的关联, so that 可统计渠道码带来的相册进入。
 
 #### Acceptance Criteria
 
-1. WHEN scene 能解析出 `binding_id > 0` 且请求携带有效身份，THE system SHALL 在 `wechat_mini_unlocks` 写入或更新该用户与该绑定的记录，并写入 `qrcode_id`
-2. WHEN 同一用户对同一 `binding_id` 在同一业务日已存在解锁记录，THE system SHALL 更新来源字段为本次 `qrcode_id`，并保持幂等
-3. WHEN scene 无法解析出绑定（如纯 page/路径跳转），THE system SHALL 跳过解锁档案写入
-4. WHEN 身份缺失，THE system SHALL 跳过解锁档案写入
+1. WHEN 扫码请求携带有效身份且 scene 能解析出 `binding_id > 0`，THE system SHALL 持久化「用户 × 绑定 × 渠道码」关联，且该关联 SHALL NOT 单独构成广告解锁凭证
+2. WHEN 系统使用 `wechat_mini_unlocks` 表达广告/特权解锁，THE system SHALL 保持既有解锁与日限规则不变
+3. WHEN scene 无法解析出绑定，THE system SHALL 跳过相册关联写入
+4. WHEN 身份缺失，THE system SHALL 跳过相册关联写入
 
 ### Requirement 4: 兼容既有匿名与公众号扫码
 
