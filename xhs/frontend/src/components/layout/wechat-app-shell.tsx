@@ -2,6 +2,8 @@ import { Layout, Menu, Space, Tag, Typography, Button } from "antd";
 import type { MenuProps } from "antd";
 import {
   ArrowLeftOutlined,
+  BgColorsOutlined,
+  CheckSquareOutlined,
   DashboardOutlined,
   BellOutlined,
   IdcardOutlined,
@@ -36,7 +38,10 @@ const menuItems: MenuProps["items"] = [
       { key: "/wechat/miniprogram", icon: <MobileOutlined />, label: "小程序" },
       { key: "/wechat/mini-pages", icon: <LayoutOutlined />, label: "小程序装修" },
       { key: "/wechat/mini-growth", icon: <TeamOutlined />, label: "用户组与积分" },
+      { key: "/wechat/mini-tasks", icon: <CheckSquareOutlined />, label: "任务策略" },
       { key: "/wechat/mini-style", icon: <GiftOutlined />, label: "勋章与头像框" },
+      { key: "/wechat/mini-profile", icon: <IdcardOutlined />, label: "资料字段" },
+      { key: "/wechat/mini-ui", icon: <BgColorsOutlined />, label: "界面配置" },
       { key: "/wechat/mini-notices", icon: <BellOutlined />, label: "站内通知" },
     ],
   },
@@ -57,7 +62,6 @@ const menuItems: MenuProps["items"] = [
     label: "用户与数据",
     children: [
       { key: "/wechat/users", icon: <TeamOutlined />, label: "观众档案" },
-      { key: "/wechat/mini-profile", icon: <IdcardOutlined />, label: "资料字段" },
       { key: "/wechat/notifications", icon: <BellOutlined />, label: "通知中心" },
       { key: "/wechat/stats", icon: <LineChartOutlined />, label: "统一统计" },
     ],
@@ -80,8 +84,10 @@ const pageMeta: Record<string, { title: string; desc: string }> = {
   "/wechat/miniprogram": { title: "小程序", desc: "小程序用户、相册解锁与订阅消息" },
   "/wechat/mini-pages": { title: "小程序装修", desc: "拖拽配置小程序首页，发布后实时生效" },
   "/wechat/mini-growth": { title: "用户组与积分", desc: "管理小程序用户档案、用户组、兑换码、签到与积分流水" },
+  "/wechat/mini-tasks": { title: "任务策略", desc: "配置每日任务奖励、连签加成与按用户组投放的自定义任务" },
   "/wechat/mini-style": { title: "勋章与头像框", desc: "配置成长勋章、头像框样式与解锁方式，支持后台手动授予" },
   "/wechat/mini-profile": { title: "资料字段", desc: "配置小程序设置页的自定义资料项并管理用户填写内容" },
+  "/wechat/mini-ui": { title: "界面配置", desc: "配置小程序主题色、圆角与页面边距，发布后由小程序实时拉取" },
   "/wechat/mini-notices": { title: "站内通知", desc: "向小程序用户发送站内通知、弹窗与相册横幅" },
   "/wechat/qrcodes": { title: "渠道二维码", desc: "按渠道生成带参二维码并统计关注来源" },
   "/wechat/bindings": { title: "相册专属链接", desc: "把公众号与 STB 相册绑定并按天发放访问链接" },
@@ -106,10 +112,10 @@ export function WechatAppShell() {
       : location.pathname.startsWith("/wechat/drafts")
         ? "/wechat/drafts"
         : location.pathname.startsWith("/wechat/bindings")
-        ? "/wechat/bindings"
-        : location.pathname.startsWith("/wechat/archive")
-          ? "/wechat/users"
-        : flatMenuKeys.find((key) => key === location.pathname) || "/wechat";
+          ? "/wechat/bindings"
+          : location.pathname.startsWith("/wechat/archive")
+            ? "/wechat/users"
+          : flatMenuKeys.find((key) => key === location.pathname) || "/wechat";
   const meta = pageMeta[active] || pageMeta["/wechat"];
 
   return (
