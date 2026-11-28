@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from datetime import timedelta
 from typing import Any, Optional
@@ -18,8 +19,9 @@ logger = logging.getLogger(__name__)
 CHALLENGE_TTL_SECONDS = 300
 CODE_TTL_SECONDS = 600
 CODE_MAX_ATTEMPTS = 5
-OA_KEYWORD_PREFIX = "APP登录"
+OA_KEYWORD_PREFIX = "APP登录"  # deprecated: long keyword no longer issued
 NO_UNIONID_MSG = "请先在小程序登录并完善身份后，再使用该登录方式"
+_SIX_DIGIT = re.compile(r"^\d{6}$")
 
 
 def _now():
@@ -130,14 +132,22 @@ def start_qrcode(db: Session, *, ip: str = "", ua_hash: str = "") -> dict[str, A
 
 def start_oa(db: Session, *, ip: str = "", ua_hash: str = "") -> dict[str, Any]:
     row, token = _create(db, method="oa_code", ip=ip, ua_hash=ua_hash)
-    keyword = oa_keyword(row.public_id)
+    code = link_service.generate_code()
+    now = _now()
+    row.code_hash = link_service.hmac_hex(code, "app_login_code")
+    row.code_expires_at = now + timedelta(seconds=CHALLENGE_TTL_SECONDS)
+    row.code_attempts = 0
+    db.commit()
+    db.refresh(row)
     return {
         "challenge": token,
         "public_id": row.public_id,
-        "keyword": keyword,
-        "hint": f"请在公众号回复：{keyword}，获取登录验证码",
+        "code": code,
+        "keyword": code,
+        "hint": f"请在公众号回复：{code}",
         "expires_in": CHALLENGE_TTL_SECONDS,
-        "code_ttl_seconds": CODE_TTL_SECONDS,
+        "code_ttl_seconds": CHALLENGE_TTL_SECONDS,
+        "poll_seconds": 2,
     }
 
 
@@ -331,15 +341,30 @@ def handle_oa_keyword(
     unionid: str = "",
     openid: str = "",
 ) -> Optional[str]:
-    """公众号回复 APP登录{public_id}。返回回复文案；非登录关键词返回 None。"""
-    public_id = parse_oa_keyword(content)
-    if not public_id:
+    """公众号回 6 位码：匹配 pending oa_code challenge 并确认。非 6 位/未匹配返回 None。"""
+    text = (content or "").strip()
+    if not _SIX_DIGIT.match(text):
         return None
-    row = _load_by_public_id(db, public_id)
-    if row is None or row.method != "oa_code":
-        return "登录码无效或已过期，请在 App 重新发起登录"
+
+    code_hash = link_service.hmac_hex(text, "app_login_code")
+    now = _now()
+    row = db.scalar(
+        select(WechatAppLoginChallenge)
+        .where(
+            WechatAppLoginChallenge.method == "oa_code",
+            WechatAppLoginChallenge.status == "pending",
+            WechatAppLoginChallenge.code_hash == code_hash,
+            WechatAppLoginChallenge.expires_at > now,
+        )
+        .order_by(WechatAppLoginChallenge.id.desc())
+        .limit(1)
+    )
+    if row is None:
+        # 未匹配任何登录 challenge：不拦截，交给相册码/关键词
+        return None
+
     if row.status == "consumed":
-        return "该登录验证码已使用，请在 App 重新发起登录"
+        return "该登录码已使用，请在 App 重新发起登录"
     if row.status == "expired":
         return "登录已过期，请在 App 重新发起登录"
 
@@ -351,74 +376,62 @@ def handle_oa_keyword(
     openid_hash = link_service.hmac_hex(openid, "mini_openid") if openid else ""
     user = _find_or_create_by_unionid(db, unionid_hash=unionid_hash, openid_hash=openid_hash)
 
-    now = _now()
-    code = link_service.generate_code()
-    if row.code_hash and row.code_expires_at and row.code_expires_at > now:
-        row.code_prev_hash = row.code_hash
-        row.code_prev_expires_at = row.code_expires_at
-    row.code_hash = link_service.hmac_hex(code, "app_login_code")
-    row.code_expires_at = now + timedelta(seconds=CODE_TTL_SECONDS)
-    row.code_attempts = 0
+    row.status = "confirmed"
     row.bound_uid = int(user.id)
     row.subject_hash = unionid_hash
-    if row.status in ("pending", "failed"):
-        row.status = "pending"
+    row.confirmed_at = now
+    row.code_attempts = 0
     db.commit()
-    minutes = max(1, CODE_TTL_SECONDS // 60)
-    logger.info("app_login oa code issued challenge=%s uid=%s", row.public_id, user.id)
-    return f"你的 APP 登录验证码：{code}（{minutes} 分钟内有效，仅可使用一次）。请在社群相册 App 中输入。"
+    logger.info("app_login oa code matched challenge=%s uid=%s", row.public_id, user.id)
+    return "登录已确认，请回到社群相册 App 继续。"
 
 
-def verify_oa_code(db: Session, *, challenge: str, code: str) -> WechatMiniUser:
+def oa_status(db: Session, challenge: str) -> dict[str, Any]:
     row = _load_by_token(db, challenge)
     if row is None or row.method != "oa_code":
         raise HTTPExceptionInvalid("登录请求无效或已失效")
-    if row.status == "consumed":
-        raise HTTPExceptionInvalid("登录验证码已使用", 401)
+    return status_payload(row)
+
+
+def complete_oa(db: Session, challenge: str) -> WechatMiniUser:
+    row = _load_by_token(db, challenge)
+    if row is None or row.method != "oa_code":
+        raise HTTPExceptionInvalid("登录请求无效或已失效")
     if row.status == "expired":
         raise HTTPExceptionInvalid("登录已过期，请重新发起", 400)
-
-    now = _now()
-    valid_hashes: list[str] = []
-    if row.code_hash and row.code_expires_at and row.code_expires_at > now:
-        valid_hashes.append(row.code_hash)
-    if row.code_prev_hash and row.code_prev_expires_at and row.code_prev_expires_at > now:
-        valid_hashes.append(row.code_prev_hash)
-    if not valid_hashes:
-        has_history = bool(row.code_hash or row.code_prev_hash)
-        raise HTTPExceptionInvalid(
-            "验证码已过期，请回公众号重新发送登录关键词" if has_history else "请先在公众号回复登录关键词获取验证码",
-            400,
-        )
-
-    import hmac as hmac_mod
-
-    provided = link_service.hmac_hex((code or "").strip(), "app_login_code")
-    if not provided or not any(hmac_mod.compare_digest(item, provided) for item in valid_hashes):
-        row.code_attempts = int(row.code_attempts or 0) + 1
-        remaining = max(0, CODE_MAX_ATTEMPTS - row.code_attempts)
-        if remaining <= 0:
-            row.status = "failed"
-        db.commit()
-        if remaining <= 0:
-            raise HTTPExceptionInvalid("验证码错误次数过多，请重新发起登录", 400)
-        raise HTTPExceptionInvalid(f"验证码错误，还可尝试 {remaining} 次", 400)
-
-    if not row.bound_uid:
-        raise HTTPExceptionInvalid(NO_UNIONID_MSG, 400)
+    if row.status == "consumed":
+        raise HTTPExceptionInvalid("登录请求已使用", 401)
+    if row.status != "confirmed" or not row.bound_uid:
+        raise HTTPExceptionInvalid("请先在公众号回复 6 位登录码", 400)
 
     result = db.execute(
         update(WechatAppLoginChallenge)
         .where(
             WechatAppLoginChallenge.id == row.id,
-            WechatAppLoginChallenge.status != "consumed",
+            WechatAppLoginChallenge.status == "confirmed",
         )
-        .values(status="consumed", consumed_at=now, code_attempts=0)
+        .values(status="consumed", consumed_at=_now())
     )
     db.commit()
     if result.rowcount != 1:
-        raise HTTPExceptionInvalid("登录验证码已使用", 401)
+        raise HTTPExceptionInvalid("登录请求已使用", 401)
     user = db.get(WechatMiniUser, int(row.bound_uid))
     if user is None:
         raise HTTPExceptionInvalid("登录用户不存在", 401)
     return user
+
+
+def verify_oa_code(db: Session, *, challenge: str, code: str) -> WechatMiniUser:
+    """兼容旧 App 输入码路径：码匹配且已由公众号确认后 complete。"""
+    row = _load_by_token(db, challenge)
+    if row is None or row.method != "oa_code":
+        raise HTTPExceptionInvalid("登录请求无效或已失效")
+    now = _now()
+    provided = link_service.hmac_hex((code or "").strip(), "app_login_code")
+    if not row.code_hash or not provided or row.code_hash != provided:
+        if row.code_expires_at and row.code_expires_at <= now:
+            raise HTTPExceptionInvalid("登录码已过期，请重新发起", 400)
+        raise HTTPExceptionInvalid("登录码不正确", 400)
+    if row.status == "pending":
+        raise HTTPExceptionInvalid("请先在公众号回复该 6 位登录码", 400)
+    return complete_oa(db, challenge)

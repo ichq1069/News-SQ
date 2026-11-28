@@ -2,7 +2,7 @@
 
 Feature: user-app-alternative-login  
 Updated: 2026-11-28  
-Status: **Confirmed — 三问已答，实施中**
+Status: **Confirmed — A+B 小程序码；Q2=A；Q3=C；公众号改为 6 位直配自动登录**
 
 ## Introduction
 
@@ -38,6 +38,7 @@ Status: **Confirmed — 三问已答，实施中**
 | **小程序码方向（2026-11-28）** | **A+B 都支持**：A=App 出码→微信扫进小程序确认；B=小程序出码→App 扫码换 token |
 | **公众号验证码身份（Q2=A）** | 按 **unionid/openid** 匹配或创建 `WechatMiniUser`；**首次可无 QQ**；码写在 login challenge 上 |
 | **与 QQ/已有用户（Q3=C）** | **已有 unionid 用户直接复用**；**无 unionid 时引导先小程序登录**（不强制绑 QQ、不静默 openid 裂号） |
+| **公众号简化（2026-11-28）** | **App 出 6 位码，公众号回同 6 位即匹配确认；App 轮询自动登录，不再二次输码；废弃 `APP登录{public_id}` 长关键词，直接替换** |
 
 ## Open Questions
 
@@ -69,17 +70,19 @@ Status: **Confirmed — 三问已答，实施中**
 5. WHEN challenge 被消费、过期或小程序未登录就确认，THE system SHALL 拒绝并返回明确文案
 6. WHEN 同一 challenge 被二次消费，THE system SHALL 仅允许第一次成功
 
-### Requirement 3: 公众号回复验证码登录
+### Requirement 3: 公众号 6 位码匹配登录
 
-**User Story:** AS 普通用户, I want 在公众号回复关键词拿到验证码后在 APP 登录, so that 复用微信关系链。
+**User Story:** AS 普通用户, I want 在 App 看到 6 位码后到公众号原样回复即可自动登录, so that 操作步骤最少。
 
 #### Acceptance Criteria
 
-1. WHEN 用户选择公众号验证码登录，THE system SHALL 创建 login challenge 并提示回复的关键词/指令与目标公众号
-2. WHEN 公众号收到该关键词回复，THE system SHALL 为该微信用户签发一次性登录验证码（TTL、错次锁定语义对齐相册码）
-3. WHEN 用户在 APP 输入验证码，THE system SHALL 校验并消费该码；成功则签发 gallery token
-4. WHEN 验证码错误/过期/已用，THE system SHALL 返回与相册码同级的明确文案
-5. WHEN 回复关键词时公众号身份可解析到 unionid/openid，THE system SHALL 用于定位或创建 `WechatMiniUser`
+1. WHEN 用户选择公众号登录，THE system SHALL 创建 login challenge 并直接返回一次性 6 位数字码与提示文案
+2. WHEN 公众号收到与待确认 challenge 匹配的 6 位文本，THE system SHALL 用该微信 unionid 定位或创建 `WechatMiniUser` 并将 challenge 标记为 confirmed
+3. WHEN 公众号收到无法匹配任何 pending challenge 的 6 位文本，THE system SHALL 不拦截，交由既有相册关键词/码流程处理
+4. WHEN 公众号匹配成功但身份无 unionid，THE system SHALL 返回引导先小程序登录的文案且 challenge 保持未确认
+5. WHEN App 轮询到 confirmed，THE system SHALL 自动调用 complete 换取 gallery token，THE system SHALL 不要求用户再在 App 输入验证码
+6. WHEN challenge 过期或已被消费，THE system SHALL 拒绝并返回明确文案
+7. WHEN 旧式 `APP登录{public_id}` 关键词被回复，THE system SHALL 按非登录文本处理（长关键词已废弃）
 
 ### Requirement 4: 身份对齐与账号安全
 

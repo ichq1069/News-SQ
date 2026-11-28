@@ -50,13 +50,13 @@ fun LoginScreen(
     onStartQrcode: () -> Unit = {},
     onRefreshQrcode: () -> Unit = {},
     oaStart: OaStartResponse? = null,
+    oaStatus: String? = null,
     onStartOa: () -> Unit = {},
-    onVerifyOa: (String) -> Unit = {},
+    onRefreshOa: () -> Unit = {},
     onScanInput: (String) -> Unit = {},
 ) {
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var oaCode by remember { mutableStateOf("") }
     var scanInput by remember { mutableStateOf("") }
     val tabs = listOf("密码", "小程序码", "公众号")
     val tabIndex = when (method) {
@@ -119,12 +119,11 @@ fun LoginScreen(
             )
             else -> OaTab(
                 oaStart = oaStart,
-                oaCode = oaCode,
-                onOaCode = { oaCode = it },
+                oaStatus = oaStatus,
                 loading = loading,
                 error = error,
                 onStartOa = onStartOa,
-                onVerify = { onVerifyOa(oaCode) },
+                onRefreshOa = onRefreshOa,
             )
         }
 
@@ -263,57 +262,54 @@ private fun QrcodeTab(
 @Composable
 private fun OaTab(
     oaStart: OaStartResponse?,
-    oaCode: String,
-    onOaCode: (String) -> Unit,
+    oaStatus: String?,
     loading: Boolean,
     error: String?,
     onStartOa: () -> Unit,
-    onVerify: () -> Unit,
+    onRefreshOa: () -> Unit,
 ) {
-    val hint = oaStart?.hint ?: "在公众号回复登录关键词获取验证码"
-    Text(hint, style = MaterialTheme.typography.bodySmall)
-    Spacer(Modifier.height(12.dp))
-
     if (oaStart == null) {
+        Text(
+            "在公众号回复 6 位登录码即可自动登录",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Spacer(Modifier.height(12.dp))
         OutlinedButton(
             onClick = onStartOa,
             enabled = !loading,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(if (loading) "请求中…" else "获取登录关键词")
+            Text(if (loading) "请求中…" else "获取登录码")
         }
     } else {
-        val keyword = oaStart.keyword ?: ""
+        val code = oaStart.code ?: oaStart.keyword ?: ""
         Text(
-            "关键词：$keyword",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text("复制后到公众号发送，再输入收到的 6 位验证码", style = MaterialTheme.typography.bodySmall)
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = oaCode,
-            onValueChange = { raw -> onOaCode(raw.filter { ch -> ch.isDigit() }.take(6)) },
-            label = { Text("验证码") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth(),
+            oaStart.hint ?: "请在公众号回复：$code",
+            style = MaterialTheme.typography.bodySmall,
         )
         Spacer(Modifier.height(16.dp))
-        Button(
-            onClick = onVerify,
-            enabled = !loading && oaCode.length == 6,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            if (loading) {
-                CircularProgressIndicator(Modifier.height(18.dp))
-            } else {
-                Text("登录")
-            }
+        Text(
+            code,
+            style = MaterialTheme.typography.headlineLarge,
+            color = MaterialTheme.colorScheme.primary,
+            letterSpacing = 6.sp,
+        )
+        Spacer(Modifier.height(8.dp))
+        val statusLabel = when (oaStatus) {
+            "pending" -> "等待公众号回复…"
+            "confirmed" -> "已确认，正在登录…"
+            "expired" -> "已过期"
+            "consumed" -> "已使用"
+            else -> "回复后将自动登录"
         }
-        TextButton(onClick = onStartOa, enabled = !loading) {
-            Text("重新获取关键词")
+        Text(statusLabel, style = MaterialTheme.typography.bodySmall)
+        if (oaStatus == "pending" || oaStatus == null || (oaStatus ?: "").startsWith("error")) {
+            Spacer(Modifier.height(8.dp))
+            CircularProgressIndicator(Modifier.size(20.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+        TextButton(onClick = onRefreshOa, enabled = !loading) {
+            Text("重新获取登录码")
         }
     }
     if (error != null) {

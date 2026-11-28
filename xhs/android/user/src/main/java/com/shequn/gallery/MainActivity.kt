@@ -109,8 +109,9 @@ fun GalleryRoot(
                 onStartQrcode = { viewModel.startQrcodeLogin() },
                 onRefreshQrcode = { viewModel.refreshQrcode() },
                 oaStart = viewModel.oaStart,
+                oaStatus = viewModel.oaStatus,
                 onStartOa = { viewModel.startOaLogin() },
-                onVerifyOa = { code -> viewModel.verifyOaCode(code, navigateAlbums) },
+                onRefreshOa = { viewModel.startOaLogin() },
                 onScanInput = { raw -> viewModel.completeQrcodeScanned(raw, navigateAlbums) },
             )
             LaunchedEffect(viewModel.loggedIn) {
@@ -118,6 +119,9 @@ fun GalleryRoot(
             }
             LaunchedEffect(viewModel.qrStatus) {
                 if (viewModel.qrStatus == "confirmed" && viewModel.loggedIn) navigateAlbums()
+            }
+            LaunchedEffect(viewModel.oaStatus) {
+                if (viewModel.oaStatus == "confirmed" && viewModel.loggedIn) navigateAlbums()
             }
         }
         composable("albums") {

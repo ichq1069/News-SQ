@@ -167,6 +167,27 @@ def login_oa_start(request: Request, db: Session = Depends(get_db)):
     return app_login_service.start_oa(db, ip=ip, ua_hash=ua_hash)
 
 
+@router.get("/login/oa/status")
+def login_oa_status(challenge: str = Query(min_length=8, max_length=256), db: Session = Depends(get_db)):
+    from backend.app.services.wechat import app_login as app_login_service
+
+    try:
+        return app_login_service.oa_status(db, challenge)
+    except app_login_service.HTTPExceptionInvalid as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+
+@router.post("/login/oa/complete")
+def login_oa_complete(payload: ChallengePayload, db: Session = Depends(get_db)):
+    from backend.app.services.wechat import app_login as app_login_service
+
+    try:
+        user = app_login_service.complete_oa(db, payload.challenge)
+    except app_login_service.HTTPExceptionInvalid as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    return _token_response(user)
+
+
 @router.post("/login/oa/verify")
 def login_oa_verify(payload: OaVerifyPayload, db: Session = Depends(get_db)):
     from backend.app.services.wechat import app_login as app_login_service

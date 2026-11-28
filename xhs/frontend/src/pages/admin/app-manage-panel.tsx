@@ -22,7 +22,7 @@ const { Text, Paragraph } = Typography;
 
 function defaultUrl(channel: "user" | "admin"): string {
   return channel === "user"
-    ? "https://xhs-down.wo58.cn/dl/gallery-1.0.3.apk"
+    ? "https://xhs-down.wo58.cn/dl/gallery-1.0.5.apk"
     : "https://xhs-down.wo58.cn/dl/quicksave-2.0.97.apk";
 }
 

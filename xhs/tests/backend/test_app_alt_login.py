@@ -120,68 +120,65 @@ def test_confirm_requires_unionid(db, wx):
     assert result["reason"] == "no_unionid"
 
 
-def test_oa_keyword_issue_and_verify(client, db, user_with_unionid, monkeypatch):
+def test_oa_six_digit_match_and_auto_complete(client, db, user_with_unionid):
     start = client.post("/api/app/login/oa/start").json()
-    keyword = start["keyword"]
-    assert keyword.startswith("APP登录")
+    code = start["code"]
+    assert code and len(code) == 6 and code.isdigit()
+    assert start["hint"].find(code) >= 0
 
-    # non-login keyword
+    # non-login text / non-matching 6-digit → None (do not hijack album codes)
     assert app_login.handle_oa_keyword(db, content="相册", unionid="u", openid="o") is None
+    wrong = "000000" if code != "000000" else "111111"
+    assert app_login.handle_oa_keyword(db, content=wrong, unionid="u", openid="o") is None
 
     reply = app_login.handle_oa_keyword(
         db,
-        content=keyword,
+        content=code,
         unionid="unionid-1",
         openid="openid-1",
     )
-    assert reply and "验证码" in reply
-    import re
+    assert reply and "确认" in reply
 
-    m = re.search(r"(\d{6})", reply)
-    assert m, reply
-    code = m.group(1)
+    status = client.get("/api/app/login/oa/status", params={"challenge": start["challenge"]})
+    assert status.status_code == 200
+    assert status.json()["status"] == "confirmed"
 
-    # wrong code
-    bad = client.post(
-        "/api/app/login/oa/verify",
-        json={"challenge": start["challenge"], "code": "000000" if code != "000000" else "111111"},
-    )
-    assert bad.status_code == 400
+    done = client.post("/api/app/login/oa/complete", json={"challenge": start["challenge"]})
+    assert done.status_code == 200
+    assert done.json()["user"]["id"] == user_with_unionid.id
 
-    ok = client.post(
-        "/api/app/login/oa/verify",
-        json={"challenge": start["challenge"], "code": code},
-    )
-    assert ok.status_code == 200
-    assert ok.json()["user"]["id"] == user_with_unionid.id
-
-    used = client.post(
-        "/api/app/login/oa/verify",
-        json={"challenge": start["challenge"], "code": code},
-    )
+    used = client.post("/api/app/login/oa/complete", json={"challenge": start["challenge"]})
     assert used.status_code == 401
 
 
 def test_oa_without_unionid_guides_mini_login(db):
     start = app_login.start_oa(db)
-    reply = app_login.handle_oa_keyword(db, content=start["keyword"], unionid="", openid="ox")
+    reply = app_login.handle_oa_keyword(db, content=start["code"], unionid="", openid="ox")
     assert reply
     assert "小程序" in reply
+    status = app_login.oa_status(db, start["challenge"])
+    assert status["status"] == "pending"
 
 
 def test_oa_creates_user_with_unionid_no_qq(db):
     start = app_login.start_oa(db)
     reply = app_login.handle_oa_keyword(
         db,
-        content=start["keyword"],
+        content=start["code"],
         unionid="unionid-new-abc",
         openid="openid-new",
     )
-    assert reply and "验证码" in reply
+    assert reply and "确认" in reply
     user = db.scalar(select(WechatMiniUser).where(WechatMiniUser.unionid_hash == album_links.hmac_hex("unionid-new-abc", "unionid")))
     assert user is not None
     assert not user.qq
     assert user.password_hash in ("", None)
+
+
+def test_oa_complete_before_confirm_fails(client, wx):
+    start = client.post("/api/app/login/oa/start").json()
+    done = client.post("/api/app/login/oa/complete", json={"challenge": start["challenge"]})
+    assert done.status_code == 400
 
 
 def test_password_login_still_works_alias(client, db, user_with_unionid):

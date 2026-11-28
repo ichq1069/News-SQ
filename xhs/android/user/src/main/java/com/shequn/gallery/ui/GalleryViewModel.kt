@@ -13,7 +13,6 @@ import com.shequn.gallery.data.ImageItem
 import com.shequn.gallery.data.LoginRequest
 import com.shequn.gallery.data.LoginResponse
 import com.shequn.gallery.data.OaStartResponse
-import com.shequn.gallery.data.OaVerifyRequest
 import com.shequn.gallery.data.QrcodeStartResponse
 import com.shequn.gallery.data.SessionStore
 import kotlinx.coroutines.flow.first
@@ -46,10 +45,13 @@ class GalleryViewModel : ViewModel() {
         private set
     var oaStart by mutableStateOf<OaStartResponse?>(null)
         private set
+    var oaStatus by mutableStateOf<String?>(null)
+        private set
 
     private var session: SessionStore? = null
     private var imagesBindingId: Int? = null
     private var qrPollJob: kotlinx.coroutines.Job? = null
+    private var oaPollJob: kotlinx.coroutines.Job? = null
 
     fun bindSession(store: SessionStore) {
         session = store
@@ -195,10 +197,13 @@ class GalleryViewModel : ViewModel() {
         viewModelScope.launch {
             loading = true
             error = null
+            oaStatus = null
+            stopOaPoll()
             try {
                 val resp = ApiClient.api.oaStart()
                 oaStart = resp
                 AppAnalytics.track("login_oa_start")
+                startOaPoll(resp.challenge, resp.pollSeconds ?: 2)
             } catch (e: Exception) {
                 error = ApiClient.httpMessage(e)
                 oaStart = null
@@ -208,29 +213,47 @@ class GalleryViewModel : ViewModel() {
         }
     }
 
-    fun verifyOaCode(code: String, onSuccess: () -> Unit) {
-        val challenge = oaStart?.challenge
-        if (challenge.isNullOrBlank()) {
-            error = "请先获取登录验证码"
-            return
-        }
-        viewModelScope.launch {
-            loading = true
-            error = null
-            try {
-                val resp = ApiClient.api.oaVerify(OaVerifyRequest(challenge, code.trim()))
-                applyLogin(resp, "oa_code", "微信用户", onSuccess)
-                oaStart = null
-            } catch (e: Exception) {
-                error = ApiClient.httpMessage(e)
-            } finally {
-                loading = false
+    fun stopOaPoll() {
+        oaPollJob?.cancel()
+        oaPollJob = null
+    }
+
+    private fun startOaPoll(challenge: String, intervalSec: Int) {
+        stopOaPoll()
+        oaPollJob = viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay((intervalSec.coerceIn(1, 10) * 1000L))
+                try {
+                    val st = ApiClient.api.oaStatus(challenge)
+                    oaStatus = st.status
+                    if (st.status == "confirmed") {
+                        val resp = ApiClient.api.oaComplete(ChallengeRequest(challenge))
+                        stopOaPoll()
+                        oaStart = null
+                        applyLogin(resp, "oa_code", "微信用户") {
+                            // navigated by caller via loggedIn
+                        }
+                        return@launch
+                    }
+                    if (st.status == "expired" || st.status == "consumed" || st.status == "failed") {
+                        stopOaPoll()
+                        error = when (st.status) {
+                            "expired" -> "登录已过期，请重新获取"
+                            "consumed" -> "登录请求已使用"
+                            else -> "登录失败，请重试"
+                        }
+                        return@launch
+                    }
+                } catch (e: Exception) {
+                    oaStatus = "error:${ApiClient.httpMessage(e)}"
+                }
             }
         }
     }
 
     fun logout(onDone: () -> Unit) {
         stopQrPoll()
+        stopOaPoll()
         viewModelScope.launch {
             AppAnalytics.track("logout")
             session?.clear()

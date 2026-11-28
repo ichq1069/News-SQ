@@ -38,10 +38,12 @@ data class QrcodeStatusResponse(
 data class OaStartResponse(
     val challenge: String,
     @SerializedName("public_id") val publicId: String,
+    val code: String? = null,
     val keyword: String? = null,
     val hint: String? = null,
     @SerializedName("expires_in") val expiresIn: Int? = null,
     @SerializedName("code_ttl_seconds") val codeTtlSeconds: Int? = null,
+    @SerializedName("poll_seconds") val pollSeconds: Int? = null,
 )
 
 data class OaVerifyRequest(
@@ -138,6 +140,12 @@ interface GalleryApi {
 
     @POST("api/app/login/oa/start")
     suspend fun oaStart(): OaStartResponse
+
+    @GET("api/app/login/oa/status")
+    suspend fun oaStatus(@Query("challenge") challenge: String): QrcodeStatusResponse
+
+    @POST("api/app/login/oa/complete")
+    suspend fun oaComplete(@Body body: ChallengeRequest): LoginResponse
 
     @POST("api/app/login/oa/verify")
     suspend fun oaVerify(@Body body: OaVerifyRequest): LoginResponse

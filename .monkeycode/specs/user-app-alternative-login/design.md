@@ -2,7 +2,7 @@
 
 Feature: user-app-alternative-login  
 Updated: 2026-11-28  
-Status: **Confirmed — A+B 小程序码；Q2=A；Q3=C**
+Status: **Confirmed — A+B 小程序码；Q2=A；Q3=C；公众号 6 位直配自动登录**
 
 ## 1. 目标与范围
 
@@ -29,8 +29,9 @@ Status: **Confirmed — A+B 小程序码；Q2=A；Q3=C**
   |-- 小程序码 --> POST /app/login/qrcode/start --> 展示码图
   |                 轮询 GET /app/login/qrcode/status
   |                    ^ 小程序 scene 确认 POST /wechat/mini/login-qrcode/confirm
-  |-- 公众号码 --> POST /app/login/oa/start --> 提示关键词
-  |                 公众号关键词回复 → 签发 code → POST /app/login/oa/verify
+  |-- 公众号 --> POST /app/login/oa/start --> 展示 6 位码
+  |                 公众号回同 6 位 → confirmed
+  |                 轮询 GET /app/login/oa/status → POST /app/login/oa/complete
   v
 _token_response(user) 与现网一致
 ```
@@ -76,18 +77,20 @@ _token_response(user) 与现网一致
 - challenge 过期 5 分钟；二次消费失败  
 - 无 unionid 的小程序身份：confirm/create 返回「请先在小程序完善登录」类文案（Q3=C）
 
-### 3.3 公众号验证码流程
+### 3.3 公众号 6 位码流程（2026-11-28 简化，替换长关键词）
 
 1. **APP** `POST /app/login/oa/start`  
    - 创建 challenge，status=pending，method=oa_code  
-   - 返回 **登录关键词** = `APP登录{public_id}`（public_id 与 challenge 绑定，避免抢词后不知道发给谁）
-2. **公众号** 收到以 `APP登录` 开头的文本（`handle_inbound` 在相册关键词**之前**分支）  
-   - 解析 public_id → 找 pending oa challenge  
-   - 解析微信 unionid/openid → **Q2=A+Q3=C**：有 unionid 则匹配/创建用户并 bound_uid；无 unionid 回复引导文案、不发可用码  
-   - 签发 6 位 code 写入 challenge（TTL/错次/prev 对齐相册码语义）
-3. **APP** `POST /app/login/oa/verify { challenge, code }`  
-   - 校验并消费 → `_token_response`  
-4. **关键词**：`APP登录*` 专属前缀，不与相册关键词表混用
+   - 生成 6 位码，仅存 `code_hash`，响应一次性返回明文 `code`  
+   - 返回 `{ challenge, code, hint: "请在公众号回复：{code}", expires_in, poll_seconds }`
+2. **公众号** 收到纯 6 位文本（`handle_inbound` 在相册关键词**之前**分支）  
+   - 在 pending `oa_code` challenge 中按 `code_hash` 匹配（无匹配 → 返回 None，不抢相册 6 位码）  
+   - **Q2=A+Q3=C**：有 unionid 则匹配/创建用户并 `bound_uid` + status=confirmed；无 unionid 回复引导文案、不确认  
+   - 回复「登录已确认，请回到 App」类文案
+3. **APP** 每 2s `GET /app/login/oa/status?challenge=...`  
+   - `confirmed` → `POST /app/login/oa/complete { challenge }` → `_token_response`（自动登录，无需再输码）  
+   - `expired`/`consumed`/`failed` → 提示重新获取
+4. **废弃**：`APP登录{public_id}` 关键词与 `POST /app/login/oa/verify` 二次输码路径（可保留 verify 兼容一版，App 不再调用）
 
 ### 3.4 身份对齐（已确认 Q2=A / Q3=C）
 
