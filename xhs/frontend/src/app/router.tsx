@@ -5,6 +5,7 @@ import { WechatAppShell } from "../components/layout/wechat-app-shell";
 import { DouyinAppShell } from "../components/layout/douyin-app-shell";
 import { HubShell } from "../components/layout/hub-shell";
 import { AdminShell } from "../components/layout/admin-shell";
+import { AppModuleShell } from "../components/layout/app-module-shell";
 import { ComingSoonPage } from "../components/platforms/coming-soon";
 import { ProtectedRoute, PublicOnlyRoute } from "../components/ui/protected-route";
 import { LoginPage } from "../pages/login/login-page";
@@ -12,6 +13,8 @@ import { ModelConfigPage } from "../pages/models/model-config-page";
 import { PlatformSelectPage } from "../pages/platform-select/platform-select-page";
 import { SettingsPage } from "../pages/settings/settings-page";
 import { AdminPage } from "../pages/admin/admin-page";
+import { AppManagePanel } from "../pages/admin/app-manage-panel";
+import { AppStatsPanel } from "../pages/admin/app-stats-panel";
 import { ApiLogsPage } from "../pages/logs/api-logs-page";
 import { TelegramSyncPage } from "../pages/platforms/xhs/telegram-sync-page";
 import { TrashPage } from "../pages/platforms/xhs/trash-page";
@@ -141,6 +144,17 @@ export function AppRouter() {
           }
         >
           <Route path="/admin" element={<AdminPage />} />
+        </Route>
+        <Route
+          element={
+            <ProtectedRoute>
+              <AppModuleShell />
+            </ProtectedRoute>
+          }
+        >
+          <Route path="/app" element={<Navigate to="/app/manage" replace />} />
+          <Route path="/app/manage" element={<AppManagePanel />} />
+          <Route path="/app/stats" element={<AppStatsPanel />} />
         </Route>
         <Route
           element={

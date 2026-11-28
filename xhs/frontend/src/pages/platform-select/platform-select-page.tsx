@@ -1,4 +1,10 @@
-import { CrownOutlined, DatabaseOutlined, EditOutlined, LogoutOutlined, WechatOutlined } from "@ant-design/icons";
+import {
+  CrownOutlined,
+  DatabaseOutlined,
+  EditOutlined,
+  LogoutOutlined,
+  WechatOutlined,
+} from "@ant-design/icons";
 import { Button, Card, Col, Row, Space, Tag, Typography } from "antd";
 import { useEffect, useState } from "react";
 
@@ -12,20 +18,35 @@ import { PlatformSelector } from "../../components/layout/platform-selector";
 import { useAuth } from "../../hooks/use-auth";
 import { fetchPlatforms } from "../../lib/api";
 import { fallbackPlatforms } from "../../lib/platforms";
-import type { PlatformMeta } from "../../types";
+import type { PlatformId, PlatformMeta } from "../../types";
 
 const { Title, Text } = Typography;
+
+const APP_MODULE_META: PlatformMeta = {
+  id: "app" as PlatformId,
+  name_cn: "APP",
+  name_en: "Mobile Apps",
+  enabled: true,
+  status: "enabled",
+  accent_color: "#4f8cff",
+  icon: "app",
+};
+
+function mergeAppModule(items: PlatformMeta[]): PlatformMeta[] {
+  const rest = items.filter((item) => item.id !== "app");
+  return [APP_MODULE_META, ...rest];
+}
 
 export function PlatformSelectPage() {
   const auth = useAuth();
   const navigate = useNavigate();
   const [platforms, setPlatforms] = useState<PlatformMeta[]>(
-    fallbackPlatforms.filter((item) => !HIDDEN_PLATFORM_IDS.has(item.id)),
+    mergeAppModule(fallbackPlatforms.filter((item) => !HIDDEN_PLATFORM_IDS.has(item.id))),
   );
 
   useEffect(() => {
     fetchPlatforms().then((items) =>
-      setPlatforms(items.filter((item) => !HIDDEN_PLATFORM_IDS.has(item.id))),
+      setPlatforms(mergeAppModule(items.filter((item) => !HIDDEN_PLATFORM_IDS.has(item.id)))),
     );
   }, []);
 

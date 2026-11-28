@@ -1,6 +1,15 @@
 import type { DraftBlock } from "../components/wechat/draft-blocks";
 
-export type PlatformId = "xhs" | "douyin" | "kuaishou" | "weibo" | "xianyu" | "taobao" | "ins" | "x";
+export type PlatformId =
+  | "xhs"
+  | "douyin"
+  | "kuaishou"
+  | "weibo"
+  | "xianyu"
+  | "taobao"
+  | "ins"
+  | "x"
+  | "app";
 
 export type PlatformMeta = {
   id: PlatformId;

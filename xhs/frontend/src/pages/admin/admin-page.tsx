@@ -38,8 +38,6 @@ import { StbAlbumsPage } from "./stb-albums-page";
 import { IntermediatePage } from "./intermediate-page";
 import { RandomImagePage } from "./random-image-page";
 import { ThumbSettingsPanel } from "./thumb-settings-panel";
-import { AppStatsPanel } from "./app-stats-panel";
-import { AppManagePanel } from "./app-manage-panel";
 import {
   deleteAdminAsset,
   adminBatchTidyAssets,
@@ -113,6 +111,8 @@ export function AdminPage() {
   const tab = ["overview", "users", "notes", "assets", "albums", "intermediate", "random-image", "logs", "settings"].includes(rawTab) ? rawTab : "overview";
   useEffect(() => {
     if (rawTab === "notices") navigate("/wechat/mini-notices", { replace: true });
+    if (rawTab === "app-manage") navigate("/app/manage", { replace: true });
+    if (rawTab === "app-stats") navigate("/app/stats", { replace: true });
   }, [navigate, rawTab]);
   const windowOptions = [
     { value: "recent_1m", label: "最近 1 分钟" },
@@ -859,8 +859,6 @@ export function AdminPage() {
       {tab === "albums" && <StbAlbumsPage />}
       {tab === "intermediate" && <IntermediatePage />}
       {tab === "random-image" && <RandomImagePage />}
-      {tab === "app-manage" && <AppManagePanel />}
-      {tab === "app-stats" && <AppStatsPanel />}
       {tab === "logs" && logsTab}
       {tab === "settings" && <ThumbSettingsPanel />}
 

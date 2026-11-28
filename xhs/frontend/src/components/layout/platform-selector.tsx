@@ -12,9 +12,12 @@ export function PlatformSelector({ platforms }: { platforms: PlatformMeta[] }) {
   return (
     <Row gutter={[20, 20]}>
       {platforms.map((platform) => {
-        const href = platform.enabled
-          ? `/platforms/${platform.id}/dashboard`
-          : `/platforms/${platform.id}`;
+        const href =
+          platform.id === "app"
+            ? "/app/manage"
+            : platform.enabled
+              ? `/platforms/${platform.id}/dashboard`
+              : `/platforms/${platform.id}`;
 
         return (
           <Col key={platform.id} xs={24} sm={12} md={8} lg={8}>
