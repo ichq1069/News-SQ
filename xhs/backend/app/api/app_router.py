@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -97,6 +97,84 @@ def login(payload: AppLoginPayload, db: Session = Depends(get_db)):
     user = db.scalar(select(WechatMiniUser).where(WechatMiniUser.qq == qq))
     if user is None or not user.password_hash or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="QQ 号或密码不正确")
+    return _token_response(user)
+
+
+class QrcodeStartResponse(BaseModel):
+    challenge: str
+    public_id: str
+    scene: str = ""
+    qr_png_base64: str = ""
+    expires_in: int = 300
+    poll_seconds: int = 2
+
+
+class ChallengePayload(BaseModel):
+    challenge: str = Field(min_length=8, max_length=256)
+
+
+class QrcodeStatusPayload(BaseModel):
+    challenge: str = Field(min_length=8, max_length=256)
+
+
+class OaVerifyPayload(BaseModel):
+    challenge: str = Field(min_length=8, max_length=256)
+    code: str = Field(min_length=4, max_length=16)
+
+
+@router.post("/login/qrcode/start")
+def login_qrcode_start(request: Request, db: Session = Depends(get_db)):
+    from backend.app.services.wechat import app_login as app_login_service
+    from backend.app.services.wechat.errors import WechatError
+
+    ip = request.client.host if request.client else ""
+    ua = (request.headers.get("user-agent") or "")[:255]
+    ua_hash = link_service.hmac_hex(ua, "ua") if ua else ""
+    try:
+        return app_login_service.start_qrcode(db, ip=ip, ua_hash=ua_hash)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/login/qrcode/status")
+def login_qrcode_status(challenge: str = Query(min_length=8, max_length=256), db: Session = Depends(get_db)):
+    from backend.app.services.wechat import app_login as app_login_service
+
+    try:
+        return app_login_service.qrcode_status(db, challenge)
+    except app_login_service.HTTPExceptionInvalid as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+
+@router.post("/login/qrcode/complete")
+def login_qrcode_complete(payload: ChallengePayload, db: Session = Depends(get_db)):
+    from backend.app.services.wechat import app_login as app_login_service
+
+    try:
+        user = app_login_service.complete_qrcode(db, payload.challenge)
+    except app_login_service.HTTPExceptionInvalid as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    return _token_response(user)
+
+
+@router.post("/login/oa/start")
+def login_oa_start(request: Request, db: Session = Depends(get_db)):
+    from backend.app.services.wechat import app_login as app_login_service
+
+    ip = request.client.host if request.client else ""
+    ua = (request.headers.get("user-agent") or "")[:255]
+    ua_hash = link_service.hmac_hex(ua, "ua") if ua else ""
+    return app_login_service.start_oa(db, ip=ip, ua_hash=ua_hash)
+
+
+@router.post("/login/oa/verify")
+def login_oa_verify(payload: OaVerifyPayload, db: Session = Depends(get_db)):
+    from backend.app.services.wechat import app_login as app_login_service
+
+    try:
+        user = app_login_service.verify_oa_code(db, challenge=payload.challenge, code=payload.code)
+    except app_login_service.HTTPExceptionInvalid as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
     return _token_response(user)
 
 

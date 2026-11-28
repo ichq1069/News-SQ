@@ -19,6 +19,38 @@ data class LoginResponse(
     val user: UserDto? = null,
 )
 
+data class QrcodeStartResponse(
+    val challenge: String,
+    @SerializedName("public_id") val publicId: String,
+    val scene: String? = null,
+    @SerializedName("qr_png_base64") val qrPngBase64: String? = null,
+    @SerializedName("expires_in") val expiresIn: Int? = null,
+    @SerializedName("poll_seconds") val pollSeconds: Int? = null,
+)
+
+data class QrcodeStatusResponse(
+    val status: String,
+    val method: String? = null,
+    @SerializedName("expires_in") val expiresIn: Int? = null,
+    @SerializedName("public_id") val publicId: String? = null,
+)
+
+data class OaStartResponse(
+    val challenge: String,
+    @SerializedName("public_id") val publicId: String,
+    val keyword: String? = null,
+    val hint: String? = null,
+    @SerializedName("expires_in") val expiresIn: Int? = null,
+    @SerializedName("code_ttl_seconds") val codeTtlSeconds: Int? = null,
+)
+
+data class OaVerifyRequest(
+    val challenge: String,
+    val code: String,
+)
+
+data class ChallengeRequest(val challenge: String)
+
 data class RefreshRequest(
     @SerializedName("refresh_token") val refreshToken: String,
 )
@@ -94,6 +126,21 @@ data class UnlockStatusResponse(
 interface GalleryApi {
     @POST("api/app/login")
     suspend fun login(@Body body: LoginRequest): LoginResponse
+
+    @POST("api/app/login/qrcode/start")
+    suspend fun qrcodeStart(): QrcodeStartResponse
+
+    @GET("api/app/login/qrcode/status")
+    suspend fun qrcodeStatus(@Query("challenge") challenge: String): QrcodeStatusResponse
+
+    @POST("api/app/login/qrcode/complete")
+    suspend fun qrcodeComplete(@Body body: ChallengeRequest): LoginResponse
+
+    @POST("api/app/login/oa/start")
+    suspend fun oaStart(): OaStartResponse
+
+    @POST("api/app/login/oa/verify")
+    suspend fun oaVerify(@Body body: OaVerifyRequest): LoginResponse
 
     @POST("api/app/refresh")
     suspend fun refresh(@Body body: RefreshRequest): RefreshResponse

@@ -54,7 +54,8 @@ object ApiClient {
     private val authInterceptor = Interceptor { chain: Interceptor.Chain ->
         var request = chain.request()
         if (request.url.encodedPath.endsWith("/api/app/login") ||
-            request.url.encodedPath.endsWith("/api/app/refresh")
+            request.url.encodedPath.endsWith("/api/app/refresh") ||
+            request.url.encodedPath.contains("/api/app/login/")
         ) {
             return@Interceptor chain.proceed(request)
         }

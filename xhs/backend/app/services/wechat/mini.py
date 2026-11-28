@@ -424,6 +424,11 @@ def login(
     user = db.scalar(
         select(WechatMiniUser).where(WechatMiniUser.mini_openid_hash == mini_openid_hash)
     )
+    if user is None and unionid_hash:
+        # 公众号/历史建号仅有 unionid 时，小程序首次登录并入同一行
+        user = db.scalar(select(WechatMiniUser).where(WechatMiniUser.unionid_hash == unionid_hash))
+        if user is not None:
+            user.mini_openid_hash = mini_openid_hash
     if user is None:
         from backend.app.services.wechat.mini_uid import generate_mini_uid
 

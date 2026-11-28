@@ -93,17 +93,32 @@ fun GalleryRoot(
         startDestination = if (loggedIn) "albums" else "login",
     ) {
         composable("login") {
+            val navigateAlbums: () -> Unit = {
+                nav.navigate("albums") {
+                    popUpTo("login") { inclusive = true }
+                }
+            }
             LoginScreen(
-                onLogin = { user, pass ->
-                    viewModel.login(user, pass) {
-                        nav.navigate("albums") {
-                            popUpTo("login") { inclusive = true }
-                        }
-                    }
-                },
+                onLogin = { user, pass -> viewModel.login(user, pass, navigateAlbums) },
                 error = viewModel.error,
                 loading = viewModel.loading,
+                method = viewModel.loginMethod,
+                onMethodChange = { viewModel.chooseLoginMethod(it) },
+                qrStart = viewModel.qrStart,
+                qrStatus = viewModel.qrStatus,
+                onStartQrcode = { viewModel.startQrcodeLogin() },
+                onRefreshQrcode = { viewModel.refreshQrcode() },
+                oaStart = viewModel.oaStart,
+                onStartOa = { viewModel.startOaLogin() },
+                onVerifyOa = { code -> viewModel.verifyOaCode(code, navigateAlbums) },
+                onScanInput = { raw -> viewModel.completeQrcodeScanned(raw, navigateAlbums) },
             )
+            LaunchedEffect(viewModel.loggedIn) {
+                if (viewModel.loggedIn) navigateAlbums()
+            }
+            LaunchedEffect(viewModel.qrStatus) {
+                if (viewModel.qrStatus == "confirmed" && viewModel.loggedIn) navigateAlbums()
+            }
         }
         composable("albums") {
             if (!viewModel.loggedIn) {

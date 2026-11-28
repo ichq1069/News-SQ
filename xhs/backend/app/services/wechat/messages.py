@@ -304,6 +304,18 @@ def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *,
             bridge_reply.bind_code,
             base=base,
         )
+    # 用户端 APP 登录关键词须先于相册关键词，避免抢词
+    if (message.msg_type or "").lower() == "text" and message.content:
+        from backend.app.services.wechat import app_login as app_login_service
+
+        oa_reply = app_login_service.handle_oa_keyword(
+            db,
+            content=message.content or "",
+            unionid=str(data.get("UnionID") or ""),
+            openid=message.openid or str(data.get("FromUserName") or ""),
+        )
+        if oa_reply:
+            return message, None, _build_reply(db, account, message, data, oa_reply, base=base)
     album_reply = handle_album_message(db, account, data, base=base)
     if album_reply:
         return message, None, _build_event_reply(account, message, data, album_reply)

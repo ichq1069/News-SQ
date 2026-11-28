@@ -8,8 +8,13 @@ import androidx.lifecycle.viewModelScope
 import com.shequn.gallery.data.AlbumItem
 import com.shequn.gallery.data.ApiClient
 import com.shequn.gallery.data.AppAnalytics
+import com.shequn.gallery.data.ChallengeRequest
 import com.shequn.gallery.data.ImageItem
 import com.shequn.gallery.data.LoginRequest
+import com.shequn.gallery.data.LoginResponse
+import com.shequn.gallery.data.OaStartResponse
+import com.shequn.gallery.data.OaVerifyRequest
+import com.shequn.gallery.data.QrcodeStartResponse
 import com.shequn.gallery.data.SessionStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -33,9 +38,18 @@ class GalleryViewModel : ViewModel() {
         private set
     var unlockMessage by mutableStateOf<String?>(null)
         private set
+    var loginMethod by mutableStateOf("password")
+        private set
+    var qrStart by mutableStateOf<QrcodeStartResponse?>(null)
+        private set
+    var qrStatus by mutableStateOf<String?>(null)
+        private set
+    var oaStart by mutableStateOf<OaStartResponse?>(null)
+        private set
 
     private var session: SessionStore? = null
     private var imagesBindingId: Int? = null
+    private var qrPollJob: kotlinx.coroutines.Job? = null
 
     fun bindSession(store: SessionStore) {
         session = store
@@ -60,22 +74,153 @@ class GalleryViewModel : ViewModel() {
         }
     }
 
+    fun chooseLoginMethod(method: String) {
+        loginMethod = method
+        error = null
+        if (method != "qrcode") stopQrPoll()
+    }
+
+    private fun applyLogin(resp: LoginResponse, method: String, fallbackName: String, onSuccess: () -> Unit) {
+        val name = resp.user?.qq?.takeIf { it.isNotBlank() }
+            ?: resp.user?.username
+            ?: fallbackName
+        viewModelScope.launch {
+            session?.save(resp.accessToken, name, resp.user?.id, resp.refreshToken)
+            AppAnalytics.setPersonKeyProvider { session?.personKey() ?: "" }
+            AppAnalytics.track("login", mapOf("method" to method, "name" to name))
+            loggedIn = true
+            username = name
+            loadAlbums()
+            onSuccess()
+        }
+    }
+
     fun login(loginUser: String, password: String, onSuccess: () -> Unit) {
         viewModelScope.launch {
             loading = true
             error = null
             try {
                 val resp = ApiClient.api.login(LoginRequest(loginUser.trim(), password))
-                val name = resp.user?.qq?.takeIf { it.isNotBlank() }
-                    ?: resp.user?.username
-                    ?: loginUser.trim()
-                session?.save(resp.accessToken, name, resp.user?.id, resp.refreshToken)
-                AppAnalytics.setPersonKeyProvider { session?.personKey() ?: "" }
-                AppAnalytics.track("login", mapOf("qq" to (resp.user?.qq ?: loginUser.trim())))
-                loggedIn = true
-                username = name
-                loadAlbums()
-                onSuccess()
+                applyLogin(resp, "password", loginUser.trim(), onSuccess)
+            } catch (e: Exception) {
+                error = ApiClient.httpMessage(e)
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun startQrcodeLogin() {
+        viewModelScope.launch {
+            loading = true
+            error = null
+            qrStatus = null
+            stopQrPoll()
+            try {
+                val resp = ApiClient.api.qrcodeStart()
+                qrStart = resp
+                AppAnalytics.track("login_qr_start")
+                startQrPoll(resp.challenge, resp.pollSeconds ?: 2)
+            } catch (e: Exception) {
+                error = ApiClient.httpMessage(e)
+                qrStart = null
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun refreshQrcode() = startQrcodeLogin()
+
+    private fun startQrPoll(challenge: String, intervalSec: Int) {
+        stopQrPoll()
+        qrPollJob = viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay((intervalSec.coerceIn(1, 10) * 1000L))
+                try {
+                    val st = ApiClient.api.qrcodeStatus(challenge)
+                    qrStatus = st.status
+                    if (st.status == "confirmed") {
+                        val resp = ApiClient.api.qrcodeComplete(ChallengeRequest(challenge))
+                        stopQrPoll()
+                        qrStart = null
+                        applyLogin(resp, "qrcode", "微信用户") {
+                            // navigated by caller via loggedIn
+                        }
+                        return@launch
+                    }
+                    if (st.status == "expired" || st.status == "consumed" || st.status == "failed") {
+                        stopQrPoll()
+                        error = when (st.status) {
+                            "expired" -> "登录码已过期，请重新获取"
+                            "consumed" -> "登录码已被使用"
+                            else -> "登录失败，请重试"
+                        }
+                        return@launch
+                    }
+                } catch (e: Exception) {
+                    // transient network during poll — keep trying until challenge expires
+                    qrStatus = "error:${ApiClient.httpMessage(e)}"
+                }
+            }
+        }
+    }
+
+    fun stopQrPoll() {
+        qrPollJob?.cancel()
+        qrPollJob = null
+    }
+
+    fun completeQrcodeScanned(challengeOrScene: String, onSuccess: () -> Unit) {
+        val raw = challengeOrScene.trim()
+        if (raw.isEmpty()) {
+            error = "请输入或扫描登录码"
+            return
+        }
+        viewModelScope.launch {
+            loading = true
+            error = null
+            try {
+                val resp = ApiClient.api.qrcodeComplete(ChallengeRequest(raw))
+                applyLogin(resp, "qrcode_scan", "微信用户", onSuccess)
+            } catch (e: Exception) {
+                error = ApiClient.httpMessage(e)
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun startOaLogin() {
+        viewModelScope.launch {
+            loading = true
+            error = null
+            try {
+                val resp = ApiClient.api.oaStart()
+                oaStart = resp
+                AppAnalytics.track("login_oa_start")
+            } catch (e: Exception) {
+                error = ApiClient.httpMessage(e)
+                oaStart = null
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun verifyOaCode(code: String, onSuccess: () -> Unit) {
+        val challenge = oaStart?.challenge
+        if (challenge.isNullOrBlank()) {
+            error = "请先获取登录验证码"
+            return
+        }
+        viewModelScope.launch {
+            loading = true
+            error = null
+            try {
+                val resp = ApiClient.api.oaVerify(OaVerifyRequest(challenge, code.trim()))
+                applyLogin(resp, "oa_code", "微信用户", onSuccess)
+                oaStart = null
             } catch (e: Exception) {
                 error = ApiClient.httpMessage(e)
             } finally {
@@ -85,6 +230,7 @@ class GalleryViewModel : ViewModel() {
     }
 
     fun logout(onDone: () -> Unit) {
+        stopQrPoll()
         viewModelScope.launch {
             AppAnalytics.track("logout")
             session?.clear()

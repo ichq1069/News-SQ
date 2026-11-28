@@ -755,6 +755,59 @@ def login(payload: LoginPayload, request: Request, db: Session = Depends(get_db)
         raise _fail(exc)
 
 
+class LoginQrcodeConfirmPayload(BaseModel):
+    scene: str = Field(default="", max_length=64)
+
+
+class LoginQrcodeCreatePayload(BaseModel):
+    width: int = Field(default=430, ge=280, le=1280)
+
+
+def _app_login_user(token: str, db: Session) -> WechatMiniUser:
+    session = _session(token, db)
+    uid = int(session.get("uid") or 0)
+    user = db.get(WechatMiniUser, uid) if uid else None
+    if user is None:
+        raise HTTPException(status_code=401, detail="小程序登录态无效")
+    return user
+
+
+@router.post("/login-qrcode/confirm")
+def login_qrcode_confirm(
+    payload: LoginQrcodeConfirmPayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    """方向 A：App 出码，小程序扫码后确认。须 unionid。"""
+    from backend.app.services.wechat import app_login as app_login_service
+
+    user = _app_login_user(token, db)
+    result = app_login_service.confirm_qrcode(db, scene=payload.scene, user=user)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail={"message": result.get("message") or "确认失败", "reason": result.get("reason")})
+    return result
+
+
+@router.post("/login-qrcode/create")
+def login_qrcode_create(
+    payload: LoginQrcodeCreatePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    """方向 B：小程序出已确认码，App 扫码 complete。"""
+    from backend.app.services.wechat import app_login as app_login_service
+
+    request_ip = ""  # optional; _ip needs Request — bind below if needed
+    user = _app_login_user(token, db)
+    try:
+        result = app_login_service.create_qrcode_for_mini(db, user=user)
+    except WechatError as exc:
+        raise _fail(exc)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail={"message": result.get("message") or "生成失败", "reason": result.get("reason")})
+    return result
+
+
 @router.post("/scene-scan")
 def report_scene_scan(
     payload: SceneScanPayload,
