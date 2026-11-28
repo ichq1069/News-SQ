@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -45,6 +45,13 @@ def gallery_session(user: WechatMiniUser) -> dict[str, Any]:
 class AppLoginPayload(BaseModel):
     qq: str = Field(min_length=5, max_length=32)
     password: str = Field(min_length=6, max_length=128)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_username_alias(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "qq" not in data and data.get("username"):
+            data = {**data, "qq": data["username"]}
+        return data
 
 
 class AppRefreshPayload(BaseModel):

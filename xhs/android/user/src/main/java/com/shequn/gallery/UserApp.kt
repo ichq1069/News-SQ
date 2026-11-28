@@ -16,5 +16,6 @@ class UserApp : Application() {
         }.getOrDefault("1.0.0")
         AppAnalytics.init(this, version) { session.personKey() }
         AppAnalytics.track("app_launch")
+        com.shequn.gallery.data.AppUpdater.check(this)
     }
 }

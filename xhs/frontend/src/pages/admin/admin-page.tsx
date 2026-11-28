@@ -39,6 +39,7 @@ import { IntermediatePage } from "./intermediate-page";
 import { RandomImagePage } from "./random-image-page";
 import { ThumbSettingsPanel } from "./thumb-settings-panel";
 import { AppStatsPanel } from "./app-stats-panel";
+import { AppManagePanel } from "./app-manage-panel";
 import {
   deleteAdminAsset,
   adminBatchTidyAssets,
@@ -858,6 +859,7 @@ export function AdminPage() {
       {tab === "albums" && <StbAlbumsPage />}
       {tab === "intermediate" && <IntermediatePage />}
       {tab === "random-image" && <RandomImagePage />}
+      {tab === "app-manage" && <AppManagePanel />}
       {tab === "app-stats" && <AppStatsPanel />}
       {tab === "logs" && logsTab}
       {tab === "settings" && <ThumbSettingsPanel />}

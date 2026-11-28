@@ -8,8 +8,8 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 
 data class LoginRequest(
-    val username: String,
-    val password: String,
+    @SerializedName("qq") val username: String,
+    @SerializedName("password") val password: String,
 )
 
 data class LoginResponse(

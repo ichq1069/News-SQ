@@ -2187,6 +2187,48 @@ export async function fetchAppAnalyticsDictionary(): Promise<{
   return response.data;
 }
 
+export type AppReleaseItem = {
+  channel: "user" | "admin";
+  label: string;
+  package: string;
+  apk_prefix: string;
+  versionName: string;
+  versionCode: number;
+  url: string;
+  notes: string;
+  md5: string;
+  size: number;
+  force: boolean;
+  publishedAt: string;
+  exists: boolean;
+  path?: string;
+};
+
+export async function fetchAppReleases(): Promise<{
+  items: AppReleaseItem[];
+  dl_dir: string;
+}> {
+  const response = await http.get("/admin/app-releases");
+  return response.data;
+}
+
+export async function updateAppRelease(
+  channel: "user" | "admin",
+  payload: {
+    versionName: string;
+    versionCode: number;
+    url: string;
+    notes?: string;
+    md5?: string;
+    size?: number;
+    force?: boolean;
+    publishedAt?: string;
+  },
+): Promise<AppReleaseItem> {
+  const response = await http.put(`/admin/app-releases/${channel}`, payload);
+  return response.data;
+}
+
 export type StbAlbum = {
   _id: string;
   name: string;

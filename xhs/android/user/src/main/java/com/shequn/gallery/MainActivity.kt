@@ -27,6 +27,7 @@ import com.shequn.gallery.ui.AlbumDetailScreen
 import com.shequn.gallery.ui.AlbumListScreen
 import com.shequn.gallery.ui.ImageViewerScreen
 import com.shequn.gallery.ui.LoginScreen
+import com.shequn.gallery.ui.GalleryUpdateDialog
 import com.shequn.gallery.ui.GalleryViewModel
 
 private val LightColors = lightColorScheme(
@@ -54,6 +55,7 @@ class MainActivity : ComponentActivity() {
             val dark = isSystemInDarkTheme()
             MaterialTheme(colorScheme = if (dark) DarkColors else LightColors) {
                 GalleryRoot(session = session)
+                GalleryUpdateDialog()
             }
         }
     }
