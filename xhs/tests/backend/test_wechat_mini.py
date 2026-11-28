@@ -1067,8 +1067,15 @@ def test_resolve_binding_id_from_dated_scene(db, binding):
     assert mini._binding_id_from_scene("2.20261127") == 2
 
 
-def test_old_package_album_images_resolves_binding_from_scene(db, binding, wx):
+def test_old_package_album_images_resolves_binding_from_scene(db, binding, wx, monkeypatch):
     """旧包 bindingId=0 + dated scene 应能打开相册列表。"""
+    from backend.app.services.wechat import sources
+
+    monkeypatch.setattr(
+        sources,
+        "list_stb_images",
+        lambda **kwargs: {"total": 0, "page": 1, "page_size": 5, "items": [], "stats": None},
+    )
     binding.ad_enabled = False
     db.commit()
     session = mini.read_session(_login(db)["token"])
@@ -1104,9 +1111,15 @@ def test_old_package_access_resolves_from_recent_nonce(db, binding, wx, monkeypa
     assert result["binding_id"] == binding.id
 
 
-def test_old_package_channel_scene_falls_back_to_public_share(db, account, wx):
+def test_old_package_channel_scene_falls_back_to_public_share(db, account, wx, monkeypatch):
     from backend.app.services.stb_intermediate import PUBLIC_ALBUM_NAME
+    from backend.app.services.wechat import sources
 
+    monkeypatch.setattr(
+        sources,
+        "list_stb_images",
+        lambda **kwargs: {"total": 0, "page": 1, "page_size": 5, "items": [], "stats": None},
+    )
     public = WechatAlbumBinding(
         account_id=account.id,
         album_id="67aaaaaaaaaaaaaaaaaaaaaaaa",

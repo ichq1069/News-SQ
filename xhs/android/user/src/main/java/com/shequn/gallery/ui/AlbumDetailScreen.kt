@@ -102,8 +102,23 @@ fun AlbumDetailScreen(
                     }
                 }
             } else if (images.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("暂无图片", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        if (viewModel.imagesTotal > 0) {
+                            "当前筛选下没有可显示的图片（共 ${viewModel.imagesTotal} 张）"
+                        } else {
+                            "暂无图片"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = { viewModel.loadImages(bindingId, page = 1) }) {
+                        Text("刷新")
+                    }
                 }
             } else {
                 LazyVerticalGrid(

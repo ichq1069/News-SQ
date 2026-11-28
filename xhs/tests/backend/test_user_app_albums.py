@@ -93,7 +93,20 @@ def test_app_session_subject_and_list_includes_app_only(db):
     assert app_item["app_notice"] == "请用 App 打开"
 
 
-def test_app_binding_allows_app_only_and_blocks_mini(db):
+def test_app_binding_allows_app_only_and_blocks_mini(db, monkeypatch):
+    from backend.app.services.wechat import sources
+
+    monkeypatch.setattr(
+        sources,
+        "list_stb_images",
+        lambda **kwargs: {
+            "total": 0,
+            "page": 1,
+            "page_size": 5,
+            "items": [],
+            "stats": None,
+        },
+    )
     _, _, _, app_binding = _seed(db)
     mini = _seed_mini(db)
     from backend.app.api.app_router import gallery_session

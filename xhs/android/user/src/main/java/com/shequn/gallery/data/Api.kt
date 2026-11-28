@@ -19,6 +19,16 @@ data class LoginResponse(
     val user: UserDto? = null,
 )
 
+data class RefreshRequest(
+    @SerializedName("refresh_token") val refreshToken: String,
+)
+
+data class RefreshResponse(
+    @SerializedName("access_token") val accessToken: String,
+    @SerializedName("refresh_token") val refreshToken: String? = null,
+    val tokenType: String? = null,
+)
+
 data class UserDto(
     val id: Int,
     val username: String,
@@ -84,6 +94,9 @@ data class UnlockStatusResponse(
 interface GalleryApi {
     @POST("api/app/login")
     suspend fun login(@Body body: LoginRequest): LoginResponse
+
+    @POST("api/app/refresh")
+    suspend fun refresh(@Body body: RefreshRequest): RefreshResponse
 
     @GET("api/app/me")
     suspend fun me(): UserDto

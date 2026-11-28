@@ -69,7 +69,7 @@ class GalleryViewModel : ViewModel() {
                 val name = resp.user?.qq?.takeIf { it.isNotBlank() }
                     ?: resp.user?.username
                     ?: loginUser.trim()
-                session?.save(resp.accessToken, name, resp.user?.id)
+                session?.save(resp.accessToken, name, resp.user?.id, resp.refreshToken)
                 AppAnalytics.setPersonKeyProvider { session?.personKey() ?: "" }
                 AppAnalytics.track("login", mapOf("qq" to (resp.user?.qq ?: loginUser.trim())))
                 loggedIn = true
@@ -77,7 +77,7 @@ class GalleryViewModel : ViewModel() {
                 loadAlbums()
                 onSuccess()
             } catch (e: Exception) {
-                error = e.message ?: "登录失败"
+                error = ApiClient.httpMessage(e)
             } finally {
                 loading = false
             }
@@ -95,8 +95,25 @@ class GalleryViewModel : ViewModel() {
             images = emptyList()
             imagesBindingId = null
             unlockMessage = null
+            error = null
             onDone()
         }
+    }
+
+    private fun onApiError(e: Exception): String {
+        if (ApiClient.isAuthExpired(e)) {
+            viewModelScope.launch {
+                session?.clear()
+                AppAnalytics.setPersonKeyProvider { "" }
+                loggedIn = false
+                username = null
+                albums = emptyList()
+                images = emptyList()
+                imagesBindingId = null
+            }
+            return "登录已过期，请重新登录"
+        }
+        return ApiClient.httpMessage(e)
     }
 
     fun loadAlbums() {
@@ -108,7 +125,7 @@ class GalleryViewModel : ViewModel() {
                 AppAnalytics.screen("albums")
                 AppAnalytics.track("album_list_view", mapOf("count" to albums.size))
             } catch (e: Exception) {
-                error = e.message ?: "加载相册失败"
+                error = onApiError(e)
             } finally {
                 loading = false
             }
@@ -137,6 +154,8 @@ class GalleryViewModel : ViewModel() {
                         mapOf(
                             "binding_id" to bindingId,
                             "album_name" to (resp.albumName ?: ""),
+                            "total" to resp.total,
+                            "items" to resp.items.size,
                         ),
                     )
                 }
@@ -144,7 +163,7 @@ class GalleryViewModel : ViewModel() {
                     AppAnalytics.track("image_view", mapOf("binding_id" to bindingId, "page" to page))
                 }
             } catch (e: Exception) {
-                val msg = e.message ?: "加载图片失败"
+                val msg = onApiError(e)
                 if (msg.contains("解锁") || msg.contains("App")) {
                     unlockMessage = msg
                 } else {
@@ -173,7 +192,7 @@ class GalleryViewModel : ViewModel() {
                 loadImages(bindingId, page = 1)
                 onDone(true)
             } catch (e: Exception) {
-                error = e.message ?: "解锁失败"
+                error = onApiError(e)
                 onDone(false)
             } finally {
                 loading = false

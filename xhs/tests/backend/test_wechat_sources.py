@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from urllib.parse import unquote
 
+import pytest
+
 from backend.app.services.wechat import sources
 
 
@@ -57,3 +59,28 @@ def test_list_stb_media_skips_items_without_url(monkeypatch):
     _patch_images(monkeypatch, [{"_id": "img-3", "name": "empty.jpg", "url": "", "thumb": "/t/x.jpg"}])
 
     assert sources.list_stb_media()["items"] == []
+
+
+def test_list_stb_media_public_failure_falls_back_to_admin(monkeypatch):
+    monkeypatch.setattr(sources, "stb_public_album", lambda *args, **kwargs: {})
+    _patch_images(
+        monkeypatch,
+        [{"_id": "img-4", "name": "c.jpg", "url": "/i/c.jpg", "r2Url": "https://stbfile.wo58.cn/album/c.jpg"}],
+    )
+
+    result = sources.list_stb_media(album_id="album-1", access_token="bad-token")
+
+    assert len(result["items"]) == 1
+    assert result["items"][0]["url"] == "https://stbfile.wo58.cn/album/c.jpg"
+
+
+def test_list_stb_media_both_paths_fail_raises(monkeypatch):
+    def _boom(*args, **kwargs):
+        raise RuntimeError("stb down")
+
+    monkeypatch.setattr(sources, "stb_public_album", lambda *args, **kwargs: {})
+    monkeypatch.setattr("backend.app.api.stb_admin._call", _boom)
+
+    with pytest.raises(Exception) as exc:
+        sources.list_stb_media(album_id="album-1", access_token="bad-token")
+    assert "502" in str(exc.value) or "暂不可用" in str(exc.value)

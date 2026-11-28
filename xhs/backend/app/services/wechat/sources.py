@@ -453,6 +453,10 @@ def list_stb_media(
     sort_field = "createdAt" if sort_field == "createdAt" else "capturedAt"
     base = stb_public_base()
     api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
+    data: dict[str, Any] = {}
+    images: list[Any] = []
+    public_failed = False
+
     if access_token:
         data = stb_public_album(
             album_id,
@@ -462,8 +466,13 @@ def list_stb_media(
             access_token=access_token,
             extra={"mediaType": kind, "sort": sort, "sortField": sort_field, **({"day": day} if day else {})},
         )
-        images = data.get("images") or []
-    else:
+        # {} means STB public call failed (exception swallowed inside helper)
+        if not data:
+            public_failed = True
+        else:
+            images = data.get("images") or []
+
+    if not access_token or public_failed:
         body: dict[str, Any] = {
             "page": page,
             "limit": page_size,
@@ -480,9 +489,12 @@ def list_stb_media(
                 body["dateTo"] = day_text
         try:
             data = _call("POST", "/api/admin/images", json=body)
+            images = data.get("images") if isinstance(data, dict) else []
         except Exception:
-            return {"total": 0, "page": page, "page_size": page_size, "items": [], "stats": None}
-        images = data.get("images") if isinstance(data, dict) else []
+            # 双路径失败时抛错，避免客户端把「暂不可用」显示成「暂无图片」
+            from fastapi import HTTPException
+
+            raise HTTPException(status_code=502, detail="相册图片服务暂不可用，请稍后重试")
 
     items: list[dict[str, Any]] = []
     for image in images or []:

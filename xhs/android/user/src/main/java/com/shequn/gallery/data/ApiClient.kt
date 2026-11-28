@@ -2,34 +2,114 @@ package com.shequn.gallery.data
 
 import android.content.Context
 import com.shequn.gallery.UserApp
+import com.google.gson.Gson
+import com.google.gson.JsonObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.Response
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
-import java.util.concurrent.TimeUnit
 
 object ApiClient {
     const val BASE_URL = "https://xhs-down.wo58.cn/"
 
+    private val gson = Gson()
     private var tokenProvider: suspend () -> String? = { null }
+    private var refreshTokenProvider: suspend () -> String? = { null }
+    private var onAccessRefreshed: suspend (String) -> Unit = {}
+    private var onAuthExpired: suspend () -> Unit = {}
+
+    private val refreshLock = Any()
 
     fun bindToken(provider: suspend () -> String?) {
         tokenProvider = provider
     }
 
+    fun bindAuth(
+        token: suspend () -> String?,
+        refreshToken: suspend () -> String?,
+        onAccess: suspend (String) -> Unit,
+        onExpired: suspend () -> Unit,
+    ) {
+        tokenProvider = token
+        refreshTokenProvider = refreshToken
+        onAccessRefreshed = onAccess
+        onAuthExpired = onExpired
+    }
+
+    private val plainClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+    }
+
     private val authInterceptor = Interceptor { chain: Interceptor.Chain ->
+        var request = chain.request()
+        if (request.url.encodedPath.endsWith("/api/app/login") ||
+            request.url.encodedPath.endsWith("/api/app/refresh")
+        ) {
+            return@Interceptor chain.proceed(request)
+        }
         val token = runBlocking { tokenProvider() }
-        val request = if (token.isNullOrBlank()) {
-            chain.request()
-        } else {
-            chain.request().newBuilder()
+        if (!token.isNullOrBlank()) {
+            request = request.newBuilder()
                 .header("Authorization", "Bearer $token")
                 .build()
         }
-        chain.proceed(request)
+        var response = chain.proceed(request)
+        if (response.code == 401 && !token.isNullOrBlank()) {
+            response.close()
+            val newToken = runBlocking { tryRefreshAccessToken(previousAccess = token) }
+            if (!newToken.isNullOrBlank()) {
+                request = request.newBuilder()
+                    .header("Authorization", "Bearer $newToken")
+                    .build()
+                response = chain.proceed(request)
+            } else {
+                runBlocking { onAuthExpired() }
+                response = chain.proceed(request)
+            }
+        }
+        response
+    }
+
+    private fun tryRefreshAccessToken(previousAccess: String?): String? {
+        synchronized(refreshLock) {
+            val current = runBlocking { tokenProvider() }
+            if (!current.isNullOrBlank() && current != previousAccess) {
+                return current
+            }
+            val refresh = runBlocking { refreshTokenProvider() }
+            if (refresh.isNullOrBlank()) return null
+            val body = gson.toJson(mapOf("refresh_token" to refresh))
+            val req = Request.Builder()
+                .url(BASE_URL + "api/app/refresh")
+                .post(body.toRequestBody("application/json".toMediaType()))
+                .build()
+            try {
+                plainClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return null
+                    val raw = resp.body?.string().orEmpty()
+                    if (raw.isBlank()) return null
+                    val obj = gson.fromJson(raw, JsonObject::class.java) ?: return null
+                    val access = obj.get("access_token")?.asString?.takeIf { it.isNotBlank() } ?: return null
+                    runBlocking { onAccessRefreshed(access) }
+                    return access
+                }
+            } catch (_: IOException) {
+                return null
+            } catch (_: Exception) {
+                return null
+            }
+        }
     }
 
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -49,6 +129,36 @@ object ApiClient {
 
     fun bindSession(context: Context) {
         val session = (context.applicationContext as UserApp).session
-        bindToken { session.token.first() }
+        bindAuth(
+            token = { session.token.first() },
+            refreshToken = { session.refreshToken.first() },
+            onAccess = { access -> session.updateAccess(access) },
+            onExpired = { session.clear() },
+        )
     }
+
+    fun httpMessage(e: Throwable): String {
+        if (e is HttpException) {
+            val raw = runCatching { e.response()?.errorBody()?.string() }.getOrNull()
+            if (!raw.isNullOrBlank()) {
+                val parsed = runCatching {
+                    val obj = gson.fromJson(raw, JsonObject::class.java) ?: return@runCatching null
+                    val detail = obj.get("detail")
+                    when {
+                        detail == null || detail.isJsonNull -> null
+                        detail.isJsonObject -> {
+                            detail.asJsonObject.get("message")?.asString?.takeIf { it.isNotBlank() }
+                                ?: detail.asJsonObject.get("detail")?.asString?.takeIf { it.isNotBlank() }
+                        }
+                        else -> detail.asString?.takeIf { it.isNotBlank() }
+                    }
+                }.getOrNull()
+                if (!parsed.isNullOrBlank()) return parsed
+            }
+            return e.message() ?: "请求失败"
+        }
+        return e.message ?: "请求失败"
+    }
+
+    fun isAuthExpired(e: Throwable): Boolean = e is HttpException && e.code() == 401
 }
