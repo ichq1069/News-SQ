@@ -456,6 +456,7 @@ def list_stb_media(
     data: dict[str, Any] = {}
     images: list[Any] = []
     public_failed = False
+    public_used = False
 
     if access_token:
         data = stb_public_album(
@@ -471,6 +472,12 @@ def list_stb_media(
             public_failed = True
         else:
             images = data.get("images") or []
+            public_total = int(data.get("total") or 0)
+            # total>0 且本页无图：公开接口口径异常，回退 admin，避免「共 N 张」空列表
+            if public_total > 0 and not images:
+                public_failed = True
+            else:
+                public_used = True
 
     if not access_token or public_failed:
         body: dict[str, Any] = {
@@ -495,6 +502,7 @@ def list_stb_media(
             from fastapi import HTTPException
 
             raise HTTPException(status_code=502, detail="相册图片服务暂不可用，请稍后重试")
+        public_used = False
 
     items: list[dict[str, Any]] = []
     for image in images or []:
@@ -506,9 +514,47 @@ def list_stb_media(
         if not item["url"]:
             continue
         items.append(item)
+
+    # 公开路径有 total 但映射后无可用项时，再走一次 admin（映射过滤误伤兜底）
+    if public_used and not items and int(data.get("total") or 0) > 0:
+        body = {
+            "page": page,
+            "limit": page_size,
+            "mediaType": kind,
+            "sort": sort,
+            "sortField": sort_field,
+        }
+        if album_id:
+            body["albumId"] = album_id
+        if day:
+            day_text = str(day).strip()
+            if len(day_text) == 10:
+                body["dateFrom"] = day_text
+                body["dateTo"] = day_text
+        try:
+            data = _call("POST", "/api/admin/images", json=body)
+            images = data.get("images") if isinstance(data, dict) else []
+        except Exception:
+            from fastapi import HTTPException
+
+            raise HTTPException(status_code=502, detail="相册图片服务暂不可用，请稍后重试")
+        items = []
+        for image in images or []:
+            if not isinstance(image, dict):
+                continue
+            if str(image.get("status") or "").lower() in ("pending", "rejected"):
+                continue
+            item = _stb_item(image, album_id=album_id, kind=kind, base=base, api_base=api_base)
+            if not item["url"]:
+                continue
+            items.append(item)
+
     stats = data.get("stats") if isinstance(data.get("stats"), dict) else None
+    total = int(data.get("total") or 0)
+    if total <= 0:
+        total = len(items)
     return {
-        "total": int(data.get("total") or len(items)),
+        "total": total,
         "page": page,
         "page_size": page_size,
         "items": items,

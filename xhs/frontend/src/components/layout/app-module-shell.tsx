@@ -1,6 +1,7 @@
 import {
   AppstoreOutlined,
   BarChartOutlined,
+  DownloadOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -19,6 +20,7 @@ const { Text } = Typography;
 const mainNavItems: MenuProps["items"] = [
   { key: "/app/manage", icon: <AppstoreOutlined />, label: "APP 管理" },
   { key: "/app/stats", icon: <BarChartOutlined />, label: "APP 统计" },
+  { key: "/app/download", icon: <DownloadOutlined />, label: "用户端下载" },
 ];
 
 const footerNavItems: MenuProps["items"] = [

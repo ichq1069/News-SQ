@@ -15,6 +15,7 @@ import { SettingsPage } from "../pages/settings/settings-page";
 import { AdminPage } from "../pages/admin/admin-page";
 import { AppManagePanel } from "../pages/admin/app-manage-panel";
 import { AppStatsPanel } from "../pages/admin/app-stats-panel";
+import { AppDownloadPage } from "../pages/admin/app-download-page";
 import { ApiLogsPage } from "../pages/logs/api-logs-page";
 import { TelegramSyncPage } from "../pages/platforms/xhs/telegram-sync-page";
 import { TrashPage } from "../pages/platforms/xhs/trash-page";
@@ -155,6 +156,7 @@ export function AppRouter() {
           <Route path="/app" element={<Navigate to="/app/manage" replace />} />
           <Route path="/app/manage" element={<AppManagePanel />} />
           <Route path="/app/stats" element={<AppStatsPanel />} />
+          <Route path="/app/download" element={<AppDownloadPage />} />
         </Route>
         <Route
           element={

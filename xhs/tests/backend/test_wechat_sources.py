@@ -84,3 +84,58 @@ def test_list_stb_media_both_paths_fail_raises(monkeypatch):
     with pytest.raises(Exception) as exc:
         sources.list_stb_media(album_id="album-1", access_token="bad-token")
     assert "502" in str(exc.value) or "暂不可用" in str(exc.value)
+
+
+def test_list_stb_media_public_total_without_images_falls_back(monkeypatch):
+    monkeypatch.setattr(
+        sources,
+        "stb_public_album",
+        lambda *args, **kwargs: {"total": 4132, "images": []},
+    )
+    _patch_images(
+        monkeypatch,
+        [{"_id": "img-5", "name": "d.jpg", "url": "/i/d.jpg", "r2Url": "https://stbfile.wo58.cn/album/d.jpg"}],
+        total=4132,
+    )
+
+    result = sources.list_stb_media(album_id="album-1", access_token="ok-token")
+
+    assert len(result["items"]) == 1
+    assert result["total"] == 4132
+    assert result["items"][0]["url"] == "https://stbfile.wo58.cn/album/d.jpg"
+
+
+def test_list_stb_media_public_total_zero_empty_is_legit(monkeypatch):
+    calls = {"admin": 0}
+
+    monkeypatch.setattr(sources, "stb_public_album", lambda *args, **kwargs: {"total": 0, "images": []})
+
+    def _admin(method, path, **kwargs):
+        calls["admin"] += 1
+        return {"total": 0, "images": []}
+
+    monkeypatch.setattr("backend.app.api.stb_admin._call", _admin)
+
+    result = sources.list_stb_media(album_id="album-1", access_token="ok-token")
+
+    assert result["items"] == []
+    assert result["total"] == 0
+    assert calls["admin"] == 0
+
+
+def test_list_stb_media_public_unmappable_items_falls_back(monkeypatch):
+    monkeypatch.setattr(
+        sources,
+        "stb_public_album",
+        lambda *args, **kwargs: {"total": 10, "images": [{"_id": "x", "status": "ok"}]},
+    )
+    _patch_images(
+        monkeypatch,
+        [{"_id": "img-6", "name": "e.jpg", "url": "/i/e.jpg", "r2Url": "https://stbfile.wo58.cn/album/e.jpg"}],
+        total=10,
+    )
+
+    result = sources.list_stb_media(album_id="album-1", access_token="ok-token")
+
+    assert len(result["items"]) == 1
+    assert result["total"] == 10
