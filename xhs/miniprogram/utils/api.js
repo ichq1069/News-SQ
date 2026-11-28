@@ -358,11 +358,21 @@ function readAllNotices() {
   return request('/notices/read-all', { method: 'POST' })
 }
 
+function confirmAppLogin(scene) {
+  return request('/login-qrcode/confirm', { method: 'POST', data: { scene } })
+}
+
+function createAppLoginQrcode() {
+  return request('/login-qrcode/create', { method: 'POST', data: {} })
+}
+
 
 module.exports = {
   request,
   login,
   ensureAuthLogin,
+  confirmAppLogin,
+  createAppLoginQrcode,
   subscribe,
   resetSubscribe,
   claimInvite,

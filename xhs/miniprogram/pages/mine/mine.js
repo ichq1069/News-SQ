@@ -1,4 +1,4 @@
-const { request, subscribe, resetSubscribe, fetchNoticeUnread } = require('../../utils/api')
+const { request, subscribe, resetSubscribe, fetchNoticeUnread, createAppLoginQrcode } = require('../../utils/api')
 const heroBackground = require('../../utils/hero-background')
 const { appId, version } = require('../../config')
 const theme = require('../../utils/theme')
@@ -749,6 +749,52 @@ Page({
 
   goSettings() {
     wx.navigateTo({ url: '/pages/settings/settings' })
+  },
+
+  showAppLoginCode() {
+    if (this._appLoginCreating) return
+    this._appLoginCreating = true
+    wx.showLoading({ title: '生成中…', mask: true })
+    createAppLoginQrcode()
+      .then((data) => {
+        this._appLoginCreating = false
+        wx.hideLoading()
+        if (!data || !data.ok || !data.challenge) {
+          wx.showToast({
+            title: (data && data.message) || '生成失败',
+            icon: 'none'
+          })
+          return
+        }
+        const code = String(data.challenge || '')
+        wx.setClipboardData({
+          data: code,
+          success: () => {
+            wx.showModal({
+              title: 'App 登录码已复制',
+              content: '请粘贴到社群相册 App 的「小程序码」登录页完成登录。有效期约 10 分钟。',
+              showCancel: false,
+              confirmText: '知道了'
+            })
+          },
+          fail: () => {
+            wx.showModal({
+              title: 'App 登录码',
+              content: code,
+              showCancel: false,
+              confirmText: '复制'
+            })
+          }
+        })
+      })
+      .catch((error) => {
+        this._appLoginCreating = false
+        wx.hideLoading()
+        wx.showToast({
+          title: (error && error.message) || '生成失败',
+          icon: 'none'
+        })
+      })
   },
 
   goRedeem() {

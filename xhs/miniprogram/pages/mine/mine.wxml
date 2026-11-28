@@ -166,6 +166,10 @@
           <view class="quick-icon-wrap"><text class="cuIcon-medalfill quick-glyph"></text></view>
           <view class="quick-title">勋章墙</view>
         </view>
+        <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="showAppLoginCode">
+          <view class="quick-icon-wrap"><text class="cuIcon-qrcode quick-glyph"></text></view>
+          <view class="quick-title">App登录码</view>
+        </view>
         <view wx:if="{{isReviewer}}" class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goAlbumAdmin">
           <view class="quick-icon-wrap"><text class="cuIcon-pic quick-glyph"></text></view>
           <view class="quick-title">相册管理</view>

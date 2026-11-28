@@ -1,9 +1,13 @@
-const { ensureAuthLogin, claimInvite, request, reportTask } = require('./utils/api')
+const { ensureAuthLogin, claimInvite, request, reportTask, confirmAppLogin, createAppLoginQrcode } = require('./utils/api')
 const prefetch = require('./utils/prefetch')
 const theme = require('./utils/theme')
 const secureCapture = require('./utils/secure-capture')
 const pageDebug = require('./utils/page-debug')
 const { appId, version } = require('./config')
+
+function isAloginScene(scene) {
+  return String(scene || '').trim().toLowerCase().indexOf('alogin:') === 0
+}
 
 App({
   globalData: {
@@ -11,6 +15,7 @@ App({
     loginError: '',
     profile: { nickname: '', avatar_url: '' },
     entryScene: '',
+    pendingAloginScene: '',
     tabBarTabs: null,
     appVersion: version || '',
     launchDebug: null
@@ -22,7 +27,10 @@ App({
     this.globalData.appVersion = version || ''
     const query = (options && options.query) || {}
     const scene = String(query.scene || (options && options.scene) || '')
-    this.globalData.entryScene = /^\d+\.[A-Za-z0-9_-]{16,}$/.test(scene) ? '' : scene
+    const alogin = isAloginScene(scene)
+    this.globalData.entryScene =
+      alogin || /^\d+\.[A-Za-z0-9_-]{16,}$/.test(scene) ? '' : scene
+    if (alogin) this.globalData.pendingAloginScene = scene
     if (scene) this.redirectPathMapScene(scene)
     const inviter = String(query.inviter || '').trim()
     if (inviter) wx.setStorageSync('pending_inviter', inviter)
@@ -38,13 +46,61 @@ App({
         this.fetchReviewPopup()
         this.setBackgroundFetchToken()
         this.reportEntryScene()
+        this.confirmPendingAlogin()
         return result
       })
       .catch((error) => {
         this.globalData.loginError = error.message || '登录失败'
         this.reportEntryScene()
+        this.confirmPendingAlogin()
         return null
       })
+  },
+
+  confirmPendingAlogin() {
+    const scene = String(this.globalData.pendingAloginScene || '').trim()
+    if (!isAloginScene(scene)) return
+    this.confirmAloginScene(scene)
+  },
+
+  confirmAloginScene(scene) {
+    const value = String(scene || '').trim()
+    if (!isAloginScene(value) || this._aloginConfirming) return
+    this._aloginConfirming = true
+    wx.showModal({
+      title: '确认登录',
+      content: '检测到社群相册 App 的登录请求，是否确认登录？',
+      confirmText: '确认登录',
+      success: (res) => {
+        if (!res.confirm) {
+          this._aloginConfirming = false
+          this.globalData.pendingAloginScene = ''
+          return
+        }
+        confirmAppLogin(value)
+          .then(() => {
+            this.globalData.pendingAloginScene = ''
+            this._aloginConfirming = false
+            wx.showToast({ title: '已确认，可在 App 继续登录', icon: 'none' })
+          })
+          .catch((error) => {
+            this._aloginConfirming = false
+            wx.showModal({
+              title: '确认失败',
+              content: (error && error.message) || '请稍后重试',
+              showCancel: false
+            })
+          })
+      },
+      fail: () => {
+        this._aloginConfirming = false
+      }
+    })
+  },
+
+  // 方向 B：小程序出已确认登录码，供 App 粘贴/扫码 complete
+  createAppLoginCode() {
+    return createAppLoginQrcode()
   },
 
   reportEntryScene() {
@@ -251,6 +307,15 @@ App({
     const query = (options && options.query) || {}
     const inviter = String(query.inviter || '').trim()
     if (inviter) wx.setStorageSync('pending_inviter', inviter)
+    const scene = String(query.scene || (options && options.scene) || '')
+    if (isAloginScene(scene)) {
+      this.globalData.pendingAloginScene = scene
+      if (this.ready) {
+        this.ready.then(() => this.confirmPendingAlogin())
+      } else {
+        this.confirmPendingAlogin()
+      }
+    }
     this._appStartedAt = Date.now()
     this.sendHeartbeat()
   },
