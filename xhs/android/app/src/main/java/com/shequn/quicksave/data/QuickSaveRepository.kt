@@ -10,6 +10,7 @@ class QuickSaveRepository(
 
     suspend fun quickSave(text: String, accountIds: Map<String, Long> = emptyMap()): QuickSaveResponse =
         api.quickSave(QuickSaveRequest(text = text, accountIds = accountIds)).also { response ->
+            AdminAppAnalytics.track("album_publish", mapOf("result" to (response.message ?: "ok")))
             if (response.saved > 0) notesRevision.update { it + 1 }
         }
 

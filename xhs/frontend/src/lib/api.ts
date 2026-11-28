@@ -2101,6 +2101,92 @@ export async function exportAdminAppLogs(params: {
   return typeof response.data === "string" ? response.data : JSON.stringify(response.data);
 }
 
+export type AppAnalyticsAppOverview = {
+  app_id: string;
+  label: string;
+  dau: number;
+  new_users: number;
+  new_users_today: number;
+  launches: number;
+  screen_views: number;
+  total_events: number;
+  key_events: Record<string, number>;
+};
+
+export type AppAnalyticsOverview = {
+  start: string;
+  end: string;
+  days: number;
+  apps: AppAnalyticsAppOverview[];
+};
+
+export type AppAnalyticsTrendDay = {
+  day: string;
+  dau: number;
+  launches: number;
+  screen_views: number;
+  logins: number;
+  unlocks: number;
+  album_opens: number;
+  total: number;
+};
+
+export type AppAnalyticsEventRow = {
+  id: number;
+  app_id: string;
+  app_name: string;
+  event_name: string;
+  event_label: string;
+  category: string;
+  person_key: string;
+  device_id: string;
+  app_version: string;
+  props: Record<string, unknown>;
+  is_registered: boolean;
+  occurred_at: string | null;
+  created_at: string | null;
+};
+
+export async function fetchAppAnalyticsOverview(params: {
+  start?: string;
+  end?: string;
+  days?: number;
+} = {}): Promise<AppAnalyticsOverview> {
+  const response = await http.get("/admin/app-analytics/overview", { params });
+  return response.data;
+}
+
+export async function fetchAppAnalyticsTrend(params: {
+  start?: string;
+  end?: string;
+  days?: number;
+  app_id?: string;
+} = {}): Promise<{ items: AppAnalyticsTrendDay[]; start: string; end: string; app_id: string }> {
+  const response = await http.get("/admin/app-analytics/trend", { params });
+  return response.data;
+}
+
+export async function fetchAppAnalyticsEvents(params: {
+  start?: string;
+  end?: string;
+  days?: number;
+  app_id?: string;
+  event_name?: string;
+  category?: string;
+  page?: number;
+  page_size?: number;
+} = {}): Promise<{ total: number; page: number; page_size: number; items: AppAnalyticsEventRow[] }> {
+  const response = await http.get("/admin/app-analytics/events", { params });
+  return response.data;
+}
+
+export async function fetchAppAnalyticsDictionary(): Promise<{
+  items: { event_name: string; category: string; label: string; apps: string[] }[];
+}> {
+  const response = await http.get("/admin/app-analytics/dictionary");
+  return response.data;
+}
+
 export type StbAlbum = {
   _id: string;
   name: string;

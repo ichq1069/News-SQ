@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.shequn.gallery.data.AlbumItem
 import com.shequn.gallery.data.ApiClient
+import com.shequn.gallery.data.AppAnalytics
 import com.shequn.gallery.data.ImageItem
 import com.shequn.gallery.data.LoginRequest
 import com.shequn.gallery.data.SessionStore
@@ -38,11 +39,18 @@ class GalleryViewModel : ViewModel() {
 
     fun bindSession(store: SessionStore) {
         session = store
+        AppAnalytics.setPersonKeyProvider { store.personKey() }
+        viewModelScope.launch {
+            store.refreshPersonKey()
+            AppAnalytics.setPersonKeyProvider { store.personKey() }
+        }
     }
 
     fun bootstrap() {
         val store = session ?: return
         viewModelScope.launch {
+            store.refreshPersonKey()
+            AppAnalytics.setPersonKeyProvider { store.personKey() }
             val token = store.token.first()
             if (!token.isNullOrBlank()) {
                 loggedIn = true
@@ -61,7 +69,9 @@ class GalleryViewModel : ViewModel() {
                 val name = resp.user?.qq?.takeIf { it.isNotBlank() }
                     ?: resp.user?.username
                     ?: loginUser.trim()
-                session?.save(resp.accessToken, name)
+                session?.save(resp.accessToken, name, resp.user?.id)
+                AppAnalytics.setPersonKeyProvider { session?.personKey() ?: "" }
+                AppAnalytics.track("login", mapOf("qq" to (resp.user?.qq ?: loginUser.trim())))
                 loggedIn = true
                 username = name
                 loadAlbums()
@@ -76,7 +86,9 @@ class GalleryViewModel : ViewModel() {
 
     fun logout(onDone: () -> Unit) {
         viewModelScope.launch {
+            AppAnalytics.track("logout")
             session?.clear()
+            AppAnalytics.setPersonKeyProvider { "" }
             loggedIn = false
             username = null
             albums = emptyList()
@@ -93,6 +105,8 @@ class GalleryViewModel : ViewModel() {
             error = null
             try {
                 albums = ApiClient.api.albums().albums
+                AppAnalytics.screen("albums")
+                AppAnalytics.track("album_list_view", mapOf("count" to albums.size))
             } catch (e: Exception) {
                 error = e.message ?: "加载相册失败"
             } finally {
@@ -116,6 +130,19 @@ class GalleryViewModel : ViewModel() {
                 imagesTotal = resp.total
                 imagesPage = resp.page
                 images = if (append) images + resp.items else resp.items
+                if (page == 1) {
+                    AppAnalytics.screen("album_detail")
+                    AppAnalytics.track(
+                        "album_open",
+                        mapOf(
+                            "binding_id" to bindingId,
+                            "album_name" to (resp.albumName ?: ""),
+                        ),
+                    )
+                }
+                if (append || page > 1) {
+                    AppAnalytics.track("image_view", mapOf("binding_id" to bindingId, "page" to page))
+                }
             } catch (e: Exception) {
                 val msg = e.message ?: "加载图片失败"
                 if (msg.contains("解锁") || msg.contains("App")) {
@@ -135,6 +162,13 @@ class GalleryViewModel : ViewModel() {
             error = null
             try {
                 val resp = ApiClient.api.unlock(bindingId)
+                AppAnalytics.track(
+                    "unlock",
+                    mapOf(
+                        "binding_id" to bindingId,
+                        "already" to (resp.already == true),
+                    ),
+                )
                 unlockMessage = if (resp.already == true) "今日已解锁" else "解锁成功"
                 loadImages(bindingId, page = 1)
                 onDone(true)

@@ -6,12 +6,14 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.shequn.quicksave.data.AccountPreferences
+import com.shequn.quicksave.data.AdminAppAnalytics
 import com.shequn.quicksave.data.AppLogService
 import com.shequn.quicksave.data.ApiFactory
 import com.shequn.quicksave.data.ApiHost
 import com.shequn.quicksave.data.ApiService
 import com.shequn.quicksave.data.QuickSaveRepository
 import com.shequn.quicksave.data.SessionManager
+import com.shequn.quicksave.data.SessionState
 import com.shequn.quicksave.data.StbPreferences
 import com.shequn.quicksave.data.TidyPreferences
 import com.shequn.quicksave.data.ThumbSettings
@@ -36,6 +38,14 @@ class AppContainer(application: Application) {
 
     init {
         AppLogService.init(application, session)
+        val version = runCatching {
+            application.packageManager.getPackageInfo(application.packageName, 0).versionName ?: "1.0.0"
+        }.getOrDefault("1.0.0")
+        AdminAppAnalytics.init(application, version) {
+            val user = (session.state.value as? SessionState.LoggedIn)?.user
+            if (user != null) "admin:${user.id}" else ""
+        }
+        AdminAppAnalytics.track("app_launch")
     }
 
     suspend fun loadThumbSettings() {

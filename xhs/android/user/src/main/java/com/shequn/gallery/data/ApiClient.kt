@@ -45,6 +45,7 @@ object ApiClient {
         .build()
 
     val api: GalleryApi = retrofit.create(GalleryApi::class.java)
+    val analyticsApi: AnalyticsApi = retrofit.create(AnalyticsApi::class.java)
 
     fun bindSession(context: Context) {
         val session = (context.applicationContext as UserApp).session

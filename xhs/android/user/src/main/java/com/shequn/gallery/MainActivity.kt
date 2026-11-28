@@ -21,6 +21,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.shequn.gallery.data.ApiClient
+import com.shequn.gallery.data.AppAnalytics
 import com.shequn.gallery.data.SessionStore
 import com.shequn.gallery.ui.AlbumDetailScreen
 import com.shequn.gallery.ui.AlbumListScreen
@@ -48,12 +49,23 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         ApiClient.bindSession(applicationContext)
         val session = (application as UserApp).session
+        AppAnalytics.track("app_foreground")
         setContent {
             val dark = isSystemInDarkTheme()
             MaterialTheme(colorScheme = if (dark) DarkColors else LightColors) {
                 GalleryRoot(session = session)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppAnalytics.track("app_foreground")
+    }
+
+    override fun onStop() {
+        AppAnalytics.track("app_background")
+        super.onStop()
     }
 }
 

@@ -2,6 +2,7 @@ package com.shequn.quicksave.ui.admin
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.shequn.quicksave.data.AdminAppAnalytics
 import com.shequn.quicksave.data.AdminDuplicateItem
 import com.shequn.quicksave.data.AdminIntermediateItem
 import com.shequn.quicksave.data.AdminIntermediatePlan
@@ -212,6 +213,10 @@ class AdminViewModel(
         viewModelScope.launch {
             runCatching { repository.adminReview(item.albumId, item.imageId, action) }
                 .onSuccess {
+                    AdminAppAnalytics.track(
+                        "review_publish",
+                        mapOf("action" to action, "album_id" to item.albumId),
+                    )
                     _state.update { it.copy(reviewBusy = "") }
                     loadReviews(reset = true)
                 }
@@ -234,6 +239,10 @@ class AdminViewModel(
         viewModelScope.launch {
             runCatching { repository.adminReviewBatch(items, action) }
                 .onSuccess {
+                    AdminAppAnalytics.track(
+                        "review_publish",
+                        mapOf("action" to action, "batch" to items.size),
+                    )
                     _state.update { it.copy(reviewBusy = "", selected = emptySet()) }
                     loadReviews(reset = true)
                 }
@@ -505,6 +514,10 @@ class AdminViewModel(
         viewModelScope.launch {
             runCatching { repository.updateAlbumBinding(detail.id, body) }
                 .onSuccess { updated ->
+                    AdminAppAnalytics.track(
+                        "binding_update",
+                        mapOf("binding_id" to detail.id, "album_name" to updated.albumName),
+                    )
                     _state.update {
                         it.copy(binding = updated, bindingSaving = false, bindingMessage = "绑定设置已保存")
                     }

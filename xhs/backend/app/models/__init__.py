@@ -1,5 +1,6 @@
 from backend.app.models.ai import DEFAULT_TEXT_MODEL_NAME, AiDraft, AiGeneratedAsset, DraftAsset, ModelConfig
 from backend.app.models.api_log import ApiLog
+from backend.app.models.app_event import AppEvent
 from backend.app.models.app_log import AppLog
 from backend.app.models.blogger import BloggerNote
 from backend.app.models.telegram import TelegramSetting, TelegramSyncBatch, TelegramSyncItem
@@ -101,6 +102,7 @@ __all__ = [
     "AiDraft",
     "AiGeneratedAsset",
     "ApiLog",
+    "AppEvent",
     "BloggerNote",
     "TelegramSetting",
     "TelegramSyncBatch",
