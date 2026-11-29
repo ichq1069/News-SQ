@@ -27,6 +27,26 @@ MAX_TITLE = 64
 MAX_DIGEST = 120
 MAX_CONTENT = 20000
 
+DEFAULT_COPYRIGHT_TEXTS: list[dict[str, Any]] = [
+    {
+        "id": 1,
+        "text": "本文使用素材均来源于公开社交平台，请谨慎识别。",
+        "enabled": True,
+    },
+    {
+        "id": 2,
+        "text": (
+            "专注分享型男、体育生荷尔蒙壁纸，适配手机与电脑，捕捉充满张力的氛围感画面。"
+            "所有壁纸素材均来源于网络，仅作壁纸欣赏使用。"
+            "图中人物并非博主本人，不存在冒用形象、虚构身份情况，版权归原作者所有，"
+            "请理性看待、谨慎使用，切勿将画面形象与账号主体混淆。"
+        ),
+        "enabled": True,
+    },
+]
+
+DEFAULT_MOCKUP_MODE = "lock"
+
 _SCRIPT_RE = re.compile(r"<(script|iframe|object|embed)[^>]*>.*?</\1>", re.I | re.S)
 _EVENT_ATTR_RE = re.compile(r"\son\w+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.I)
 
@@ -633,6 +653,7 @@ def _asset_material(
     content = _asset_bytes(asset)
     if content is None:
         return None
+    content = _maybe_mockup_content(db, account, content)
     import imghdr
 
     ext = {"jpeg": "jpg", "png": "png", "gif": "gif", "bmp": "bmp"}.get(imghdr.what(None, content[:32]) or "", "jpg")
@@ -937,7 +958,9 @@ def create_auto_from_albums(
     for item in picked:
         url = str(item.get("url") or "")
         try:
-            material = upload_material_from_url(db, account, user, url=url, usage="newspic")
+            material = _upload_shelled_from_url(
+                db, account, user, url=url, usage="newspic"
+            )
         except WechatError:
             continue
         if material.media_id:
@@ -974,9 +997,12 @@ def create_auto_from_albums(
         }
     ]
     articles, _qr = attach_date_qr_to_articles(db, account, user, articles, day)
+    articles = attach_copyright_to_articles(articles, _strategy_for(db, account))
     articles[0]["thumb_media_id"] = media_ids[0]
     articles[0]["image_urls"] = image_urls
-    return create_draft(db, account, user, article_type="news", articles=articles, source_note_ids=[], submit=False)
+    draft = create_draft(db, account, user, article_type="news", articles=articles, source_note_ids=[], submit=False)
+    _finish_draft_local_cleanup(db, account, [])
+    return draft
 
 
 def recover_stale_drafts(db: Session, *, minutes: int = 10) -> int:
@@ -1167,13 +1193,40 @@ def _config_row(db: Session, account: WechatAccount) -> Optional["WechatDraftCon
 
 def get_draft_config(db: Session, account: WechatAccount) -> dict[str, Any]:
     row = _config_row(db, account)
+    strategy = dict(row.strategy) if row is not None and isinstance(row.strategy, dict) else {}
+    strategy = _ensure_strategy_defaults(strategy)
     if row is None:
-        return {"strategy": {}, "default_author": "", "default_digest": ""}
+        return {
+            "strategy": strategy,
+            "default_author": "",
+            "default_digest": "",
+        }
+    # 首次读取时把默认版权写回，便于前端直接展示
+    if not isinstance(row.strategy, dict) or "copyright_texts" not in (row.strategy or {}):
+        row.strategy = strategy
+        db.commit()
+        db.refresh(row)
     return {
-        "strategy": row.strategy or {},
+        "strategy": strategy,
         "default_author": row.default_author or "",
         "default_digest": row.default_digest or "",
     }
+
+
+def _ensure_strategy_defaults(strategy: dict[str, Any]) -> dict[str, Any]:
+    out = dict(strategy or {})
+    texts = out.get("copyright_texts")
+    if not isinstance(texts, list) or not texts:
+        out["copyright_texts"] = [dict(item) for item in DEFAULT_COPYRIGHT_TEXTS]
+    if "copyright_enabled" not in out:
+        out["copyright_enabled"] = True
+    if not out.get("mockup_mode"):
+        out["mockup_mode"] = DEFAULT_MOCKUP_MODE
+    if "mockup_enabled" not in out:
+        out["mockup_enabled"] = True
+    if "delete_local_after_draft" not in out:
+        out["delete_local_after_draft"] = True
+    return out
 
 
 def save_draft_config(
@@ -1191,12 +1244,196 @@ def save_draft_config(
     if row is None:
         row = WechatDraftConfig(account_id=account.id)
         db.add(row)
-    row.strategy = strategy or {}
+    row.strategy = _ensure_strategy_defaults(strategy or {})
     row.default_author = (default_author or "")[:64]
     row.default_digest = (default_digest or "")[:255]
     db.commit()
     db.refresh(row)
     return get_draft_config(db, account)
+
+
+def _strategy_for(db: Session, account: WechatAccount) -> dict[str, Any]:
+    row = _config_row(db, account)
+    base = dict(row.strategy) if row is not None and isinstance(row.strategy, dict) else {}
+    return _ensure_strategy_defaults(base)
+
+
+def attach_copyright_to_articles(
+    articles: list[dict[str, Any]],
+    strategy: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """文末按启用列表插入居中版权说明（在日期码之后调用）。"""
+    if not strategy.get("copyright_enabled", True):
+        return articles
+    texts = strategy.get("copyright_texts") or []
+    selected: list[str] = []
+    enabled_ids = strategy.get("copyright_ids")
+    for item in texts:
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("text") or "").strip()
+        if not text:
+            continue
+        if isinstance(enabled_ids, list) and enabled_ids:
+            try:
+                if int(item.get("id") or 0) not in {int(x) for x in enabled_ids}:
+                    continue
+            except (TypeError, ValueError):
+                continue
+        elif not item.get("enabled", True):
+            continue
+        selected.append(text)
+    if not selected:
+        return articles
+    for art in articles:
+        html_parts: list[str] = []
+        block_parts: list[dict[str, Any]] = []
+        for text in selected:
+            safe = escape(text)
+            html_parts.append(
+                f'<p style="text-align:center;margin:12px 0 0;color:#8a8f99;'
+                f'font-size:12px;line-height:1.6;">{safe}</p>'
+            )
+            block_parts.append(
+                {
+                    "id": f"block_copyright_{len(block_parts)}",
+                    "type": "text",
+                    "text": text,
+                    "align": "center",
+                }
+            )
+        art["content_html"] = (
+            str(art.get("content_html") or "") + "".join(html_parts)
+        ).strip()
+        blocks = art.get("blocks")
+        if isinstance(blocks, list):
+            for part in block_parts:
+                blocks.append({**part, "id": f"{part['id']}_{len(blocks)}"})
+    return articles
+
+
+def _collect_title_templates(db: Session, user_id: int) -> str:
+    from backend.app.models import WechatDraftSchedule, WechatDraftTemplate
+
+    templates: list[str] = []
+    rows = db.scalars(
+        select(WechatDraftTemplate.title_template).where(
+            WechatDraftTemplate.user_id == user_id,
+            WechatDraftTemplate.title_template != "",
+        )
+    ).all()
+    templates.extend(str(r or "").strip() for r in rows)
+    rows2 = db.scalars(
+        select(WechatDraftSchedule.title_template).where(
+            WechatDraftSchedule.user_id == user_id,
+            WechatDraftSchedule.title_template != "",
+        )
+    ).all()
+    templates.extend(str(r or "").strip() for r in rows2)
+    seen: list[str] = []
+    for t in templates:
+        if t and t not in seen:
+            seen.append(t)
+    return "；".join(seen)[:200]
+
+
+def _maybe_mockup_content(db: Session, account: WechatAccount, content: bytes) -> bytes:
+    strategy = _strategy_for(db, account)
+    if not strategy.get("mockup_enabled", True):
+        return content
+    from backend.app.services.wechat.mockup_shell import render_mockup_shell
+
+    mode = str(strategy.get("mockup_mode") or DEFAULT_MOCKUP_MODE)
+    return render_mockup_shell(content, mode)
+
+
+def _delete_local_assets(db: Session, asset_ids: list[int]) -> int:
+    """删除本地原图并清空 local_path；文件不存在时忽略。"""
+    if not asset_ids:
+        return 0
+    from pathlib import Path
+
+    storage = Path(get_settings().storage_dir) / "media"
+    removed = 0
+    rows = db.scalars(
+        select(NoteAsset).where(NoteAsset.id.in_(asset_ids))
+    ).all()
+    for asset in rows:
+        local = str(asset.local_path or "").strip()
+        if not local:
+            continue
+        for target in (storage / local, storage / Path(local).name):
+            try:
+                if target.is_file():
+                    target.unlink()
+                    removed += 1
+                    break
+            except OSError:
+                continue
+        asset.local_path = ""
+    db.commit()
+    return removed
+
+
+def _finish_draft_local_cleanup(
+    db: Session,
+    account: WechatAccount,
+    asset_ids: list[int],
+) -> None:
+    if not asset_ids:
+        return
+    strategy = _strategy_for(db, account)
+    if not strategy.get("delete_local_after_draft", True):
+        return
+    try:
+        _delete_local_assets(db, asset_ids)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("delete local after draft failed: {}", exc)
+
+
+def _upload_shelled_from_url(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    *,
+    url: str,
+    usage: str,
+    filename: str = "",
+) -> WechatMaterial:
+    """下载远程图 → 套壳 → 上传素材；失败抛 WechatError。"""
+    from backend.app.services.wechat.materials import _download_remote_image
+
+    existing = db.scalar(
+        select(WechatMaterial).where(
+            WechatMaterial.account_id == account.id,
+            WechatMaterial.source_url == url,
+            WechatMaterial.usage == usage,
+            WechatMaterial.status == "active",
+        )
+    )
+    if existing is not None:
+        return existing
+    try:
+        content, _ct = _download_remote_image(url)
+    except WechatError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise WechatError(-1, f"下载图片失败: {exc}") from exc
+    content = _maybe_mockup_content(db, account, content)
+    name = filename.strip() or Path(url.split("?", 1)[0]).name or "image.jpg"
+    material = upload_material(
+        db,
+        account,
+        user,
+        filename=name,
+        content=content,
+        usage=usage,
+        media_type="image",
+    )
+    material.source_url = url
+    db.commit()
+    db.refresh(material)
+    return material
 
 
 def _resolve_item_material(
@@ -1230,7 +1467,7 @@ def _resolve_item_material(
         if base:
             url = f"{base}{url}"
     try:
-        material = upload_material_from_url(
+        material = _upload_shelled_from_url(
             db, account, user, url=url, usage=usage, filename=str(item.get("filename") or "")
         )
     except WechatError:
@@ -1327,7 +1564,10 @@ def generate_ai_subtitle(
                 "type": "text",
                 "text": (
                     f"业务日 {business_day}。根据这些图片，写一个不超过7个字的中文副标题"
-                    "（可含标点如？！。，），用于微信文章标题结尾，例如「野外吗？」。"
+                    "（可含标点如？！。，），用于微信文章标题结尾。"
+                    "可用词：型男、体育生、荷尔蒙等；措辞克制、不引导遐想、不绑定博主本人。"
+                    "风格二选一：短句清爽款 或 柔和氛围感款。"
+                    f"不得与以下标题模板重复：{_collect_title_templates(db, user.id) or '（无）'}。"
                     "只输出副标题本身，不要引号、解释或换行。"
                 ),
             }
@@ -1880,6 +2120,7 @@ def create_from_image_items(
         articles, _qr = attach_date_qr_to_articles(
             db, account, user, articles, day, preferred, qr_mode=qr_mode, qr_material_id=qr_material_id
         )
+        articles = attach_copyright_to_articles(articles, _strategy_for(db, account))
         articles[0]["image_media_ids"] = media_ids
         articles[0]["image_urls"] = urls
     else:
@@ -1916,6 +2157,7 @@ def create_from_image_items(
         articles, _qr = attach_date_qr_to_articles(
             db, account, user, articles, day, preferred, qr_mode=qr_mode, qr_material_id=qr_material_id
         )
+        articles = attach_copyright_to_articles(articles, _strategy_for(db, account))
         articles[0]["thumb_media_id"] = media_ids[0]
         articles[0]["image_urls"] = urls
 
@@ -1945,6 +2187,8 @@ def create_from_image_items(
         )
     db.commit()
     db.refresh(draft)
+    used_asset_ids = [aid for _m, aid, _u in recorded if aid is not None]
+    _finish_draft_local_cleanup(db, account, used_asset_ids)
     return draft
 
 

@@ -1,0 +1,628 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from io import BytesIO
+from typing import Any, Optional
+
+import httpx
+from loguru import logger
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from backend.app.core.database import SessionLocal
+from backend.app.core.security import decrypt_text, encrypt_text
+from backend.app.core.time import shanghai_now
+from backend.app.models import Note, NoteAsset
+from backend.app.models.yike_sync import YikeSyncItem, YikeSyncSetting
+
+API_URL = "https://photo.baidu.com/youai"
+USER_API_URL = f"{API_URL}/user/v1"
+ALBUM_API_URL = f"{API_URL}/album/v1"
+FILE_API_URL_V1 = f"{API_URL}/file/v1"
+SUPERFILE_URL = "https://c3.pcs.baidu.com/rest/2.0/pcs/superfile2"
+BDSTOKEN_URL = (
+    'https://pan.baidu.com/api/gettemplatevariable?fields=["bdstoken","token","uk"]'
+)
+DEFAULT_ALBUM_ID = "3633993379688873735"
+CHUNK_SIZE = 1 << 22  # 4MiB
+SLICE_SIZE = 1 << 18  # 256KiB
+_UA = (
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 "
+    "Chrome/124 Mobile Safari/537.36"
+)
+
+
+def mask_cookie(value: str) -> str:
+    value = (value or "").strip()
+    if not value:
+        return ""
+    if len(value) <= 12:
+        return "****"
+    # 只保留 BDUSS 前后特征，避免回显整段
+    head = value[:8]
+    tail = value[-4:]
+    return f"{head}...{tail} (len={len(value)})"
+
+
+def get_setting_row(
+    db: Session, user_id: Optional[int] = None, create: bool = True
+) -> Optional[YikeSyncSetting]:
+    """按用户取配置；user_id 为空时复用最早一行（兼容单用户旧数据）。"""
+    rows = list(db.scalars(select(YikeSyncSetting).order_by(YikeSyncSetting.id.asc())).all())
+    if user_id is None:
+        row = rows[0] if rows else None
+        if row is None and create:
+            row = YikeSyncSetting(user_id=None, album_id=DEFAULT_ALBUM_ID)
+            db.add(row)
+            db.commit()
+            db.refresh(row)
+        return row
+    for row in rows:
+        if row.user_id == user_id:
+            return row
+    if not create:
+        return None
+    row = YikeSyncSetting(user_id=user_id, album_id=DEFAULT_ALBUM_ID)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def get_cookie(row: Optional[YikeSyncSetting]) -> str:
+    if row is None or not row.cookie_encrypted:
+        return ""
+    try:
+        return decrypt_text(row.cookie_encrypted) or ""
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("yike cookie decrypt failed: {}", exc)
+        return ""
+
+
+def serialize_setting(row: Optional[YikeSyncSetting]) -> dict[str, Any]:
+    if row is None:
+        return {
+            "enabled": False,
+            "auto_sync": False,
+            "sync_stb": True,
+            "sync_sq": True,
+            "cookie_masked": "",
+            "has_cookie": False,
+            "album_id": DEFAULT_ALBUM_ID,
+            "last_error": "",
+            "last_sync_at": None,
+            "updated_at": None,
+        }
+    return {
+        "enabled": bool(row.enabled),
+        "auto_sync": bool(row.auto_sync),
+        "sync_stb": bool(row.sync_stb),
+        "sync_sq": bool(row.sync_sq),
+        "cookie_masked": row.cookie_masked or "",
+        "has_cookie": bool(row.cookie_encrypted),
+        "album_id": row.album_id or DEFAULT_ALBUM_ID,
+        "last_error": row.last_error or "",
+        "last_sync_at": row.last_sync_at.isoformat() if row.last_sync_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def save_setting(
+    db: Session,
+    *,
+    user_id: Optional[int],
+    enabled: Optional[bool] = None,
+    auto_sync: Optional[bool] = None,
+    sync_stb: Optional[bool] = None,
+    sync_sq: Optional[bool] = None,
+    cookie: Optional[str] = None,
+    album_id: Optional[str] = None,
+) -> YikeSyncSetting:
+    row = get_setting_row(db, user_id=user_id, create=True)
+    if row is None:
+        raise ValueError("一刻相册设置初始化失败")
+    if enabled is not None:
+        row.enabled = bool(enabled)
+    if auto_sync is not None:
+        row.auto_sync = bool(auto_sync)
+    if sync_stb is not None:
+        row.sync_stb = bool(sync_stb)
+    if sync_sq is not None:
+        row.sync_sq = bool(sync_sq)
+    if album_id is not None:
+        cleaned = str(album_id).strip()
+        if cleaned:
+            row.album_id = cleaned[:64]
+    if cookie is not None:
+        raw = cookie.strip()
+        # empty / masked value keeps the existing cookie; only a real new value replaces it
+        if raw and not raw.startswith("****") and "..." not in raw[:20]:
+            row.cookie_encrypted = encrypt_text(raw)
+            row.cookie_masked = mask_cookie(raw)
+    if row.enabled and not row.cookie_encrypted:
+        raise ValueError("启用一刻相册同步前请先保存 Cookie")
+    if row.enabled and not (row.album_id or "").strip():
+        raise ValueError("启用一刻相册同步前请填写目标相册 ID")
+    row.updated_at = shanghai_now()
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def _headers(cookie: str) -> dict[str, str]:
+    return {
+        "Cookie": cookie,
+        "User-Agent": _UA,
+        "Referer": "https://photo.baidu.com/",
+        "Accept": "application/json,text/plain,*/*",
+    }
+
+
+def _errno(resp_json: Any) -> int:
+    if not isinstance(resp_json, dict):
+        return -1
+    for key in ("errno", "error_code", "err_no"):
+        if key in resp_json:
+            try:
+                return int(resp_json[key])
+            except (TypeError, ValueError):
+                return -1
+    return 0
+
+
+_ERRNO_MSG = {
+    50805: "该相册已加入过",
+    50820: "未找到可加入的共享相册",
+    50100: "标题非法（仅支持 50 字符内）",
+}
+
+
+def _raise_errno(errno: int, context: str) -> None:
+    msg = _ERRNO_MSG.get(errno, f"errno={errno}")
+    raise RuntimeError(f"{context}: {msg}")
+
+
+def get_bdstoken(cookie: str) -> tuple[str, int]:
+    with httpx.Client(timeout=30, follow_redirects=True) as client:
+        info = client.get(USER_API_URL + "/getuinfo", headers=_headers(cookie))
+        info.raise_for_status()
+        info_json = info.json()
+        errno = _errno(info_json)
+        if errno != 0:
+            _raise_errno(errno, "getuinfo")
+        youa_id = str(
+            (info_json.get("result") or info_json).get("youa_id")
+            or (info_json.get("result") or info_json).get("youaID")
+            or "0"
+        )
+        try:
+            uk = int(youa_id)
+        except (TypeError, ValueError):
+            uk = 0
+
+        tok = client.get(BDSTOKEN_URL, headers=_headers(cookie))
+        tok.raise_for_status()
+        tok_json = tok.json()
+        errno = _errno(tok_json)
+        if errno != 0:
+            _raise_errno(errno, "gettemplatevariable")
+        result = tok_json.get("result") or {}
+        bdstoken = str(result.get("bdstoken") or "")
+        if not bdstoken:
+            raise RuntimeError("get bdstoken: empty")
+        return bdstoken, uk
+
+
+def _md5_bytes(data: bytes) -> str:
+    return hashlib.md5(data).hexdigest()
+
+
+def _slice_md5_hex(data: bytes) -> str:
+    h = hashlib.md5()
+    for i in range(0, len(data), SLICE_SIZE):
+        h.update(data[i : i + SLICE_SIZE])
+    return h.hexdigest()
+
+
+def upload_bytes_to_root(
+    cookie: str,
+    filename: str,
+    content: bytes,
+    *,
+    bdstoken: str,
+) -> int:
+    """分片上传到一刻相册根目录，返回 fsid。"""
+    if not content:
+        raise RuntimeError("file size cannot be zero")
+    size = len(content)
+    content_md5 = _md5_bytes(content)
+    slice_md5 = _slice_md5_hex(content)
+    count = (size + CHUNK_SIZE - 1) // CHUNK_SIZE or 1
+    block_list = [
+        _md5_bytes(content[i : i + CHUNK_SIZE]) for i in range(0, size, CHUNK_SIZE)
+    ]
+    path = f"/{filename}"
+
+    params = {
+        "autoinit": "1",
+        "isdir": "0",
+        "rtype": "1",
+        "ctype": "11",
+        "path": path,
+        "size": str(size),
+        "slice-md5": slice_md5,
+        "content-md5": content_md5,
+        "block_list": json.dumps(block_list),
+    }
+
+    with httpx.Client(timeout=60, follow_redirects=True) as client:
+        pre = client.post(
+            f"{FILE_API_URL_V1}/precreate",
+            headers=_headers(cookie),
+            data=params,
+            params={"bdstoken": bdstoken},
+        )
+        pre.raise_for_status()
+        pre_json = pre.json()
+        errno = _errno(pre_json)
+        if errno != 0:
+            _raise_errno(errno, "precreate")
+        return_type = int(pre_json.get("return_type") or pre_json.get("returnType") or 0)
+        upload_id = str(
+            pre_json.get("uploadid") or (pre_json.get("info") or {}).get("uploadid") or ""
+        )
+        block_list_resp = pre_json.get("block_list") or []
+        need_blocks = [int(x) for x in block_list_resp if int(x) >= 0] if return_type == 1 else []
+
+        if return_type == 1:
+            for partseq in need_blocks:
+                offset = partseq * CHUNK_SIZE
+                chunk = content[offset : offset + CHUNK_SIZE]
+                up = client.post(
+                    SUPERFILE_URL,
+                    headers=_headers(cookie),
+                    params={
+                        "method": "upload",
+                        "path": path,
+                        "partseq": str(partseq),
+                        "uploadid": upload_id,
+                        "app_id": "16051585",
+                    },
+                    files={"file": (filename, chunk, "application/octet-stream")},
+                )
+                up.raise_for_status()
+            params["uploadid"] = upload_id
+            create = client.post(
+                f"{FILE_API_URL_V1}/create",
+                headers=_headers(cookie),
+                data=params,
+                params={"bdstoken": bdstoken},
+            )
+            create.raise_for_status()
+            create_json = create.json()
+            errno = _errno(create_json)
+            if errno != 0:
+                _raise_errno(errno, "create")
+            data = create_json.get("data") or create_json.get("info") or {}
+            fsid = int(data.get("fsid") or data.get("fs_id") or 0)
+            if not fsid:
+                # 部分响应嵌在 list
+                items = create_json.get("list") or []
+                if items:
+                    fsid = int(items[0].get("fsid") or items[0].get("fs_id") or 0)
+            if not fsid:
+                raise RuntimeError("create: missing fsid")
+            return fsid
+
+        if return_type == 2:
+            # 已有 uploadid，直接 create
+            params["uploadid"] = upload_id
+            create = client.post(
+                f"{FILE_API_URL_V1}/create",
+                headers=_headers(cookie),
+                data=params,
+                params={"bdstoken": bdstoken},
+            )
+            create.raise_for_status()
+            create_json = create.json()
+            errno = _errno(create_json)
+            if errno != 0:
+                _raise_errno(errno, "create")
+            data = create_json.get("data") or create_json.get("info") or {}
+            fsid = int(data.get("fsid") or data.get("fs_id") or 0)
+            if not fsid:
+                raise RuntimeError("create: missing fsid")
+            return fsid
+
+        if return_type == 3:
+            data = pre_json.get("data") or {}
+            fsid = int(data.get("fsid") or data.get("fs_id") or 0)
+            if fsid:
+                return fsid
+
+        # return_type 0：秒传或需完整流程，再试一次 create 无 uploadid 会失败 → 走切片
+        # 回退：当作需要上传全部分片
+        raise RuntimeError(f"precreate unexpected return_type={return_type}")
+
+
+def add_to_album(cookie: str, album_id: str, fsid: int) -> None:
+    with httpx.Client(timeout=30, follow_redirects=True) as client:
+        resp = client.get(
+            f"{ALBUM_API_URL}/addfile",
+            headers=_headers(cookie),
+            params={
+                "album_id": str(album_id),
+                "tid": "0",
+                "list": json.dumps([{"fsid": int(fsid)}]),
+            },
+        )
+        resp.raise_for_status()
+        body = resp.json()
+        errno = _errno(body)
+        if errno != 0:
+            _raise_errno(errno, "addfile")
+
+
+def upload_image_to_album(
+    cookie: str, album_id: str, filename: str, content: bytes
+) -> int:
+    bdstoken, _uk = get_bdstoken(cookie)
+    fsid = upload_bytes_to_root(
+        cookie, filename, content, bdstoken=bdstoken
+    )
+    add_to_album(cookie, album_id, fsid)
+    return fsid
+
+
+def _download(url: str, *, timeout: int = 45) -> bytes:
+    headers = {"User-Agent": _UA, "Accept": "image/*,*/*"}
+    host = (httpx.URL(url).host or "").lower()
+    if "xhscdn" in host or "xiaohongshu" in host:
+        headers["Referer"] = "https://www.xiaohongshu.com/"
+    with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+        resp = client.get(url, headers=headers)
+        resp.raise_for_status()
+        body = resp.content
+        if not body:
+            raise RuntimeError("empty image body")
+        if len(body) > 20 * 1024 * 1024:
+            raise RuntimeError("image too large")
+        return body
+
+
+def _ensure_item(
+    db: Session,
+    setting: YikeSyncSetting,
+    source_type: str,
+    source_key: str,
+) -> YikeSyncItem:
+    row = db.scalar(
+        select(YikeSyncItem).where(
+            YikeSyncItem.setting_id == setting.id,
+            YikeSyncItem.source_type == source_type,
+            YikeSyncItem.source_key == source_key,
+        )
+    )
+    if row is None:
+        row = YikeSyncItem(
+            setting_id=setting.id,
+            source_type=source_type,
+            source_key=source_key[:128],
+            status="pending",
+        )
+        db.add(row)
+        db.flush()
+    return row
+
+
+def _iter_note_targets(
+    db: Session, user_id: Optional[int], note_ids: Optional[list[int]]
+) -> list[NoteAsset]:
+    stmt = select(NoteAsset).where(
+        NoteAsset.asset_type == "image",
+        NoteAsset.deleted_at.is_(None),
+    )
+    if user_id is not None:
+        stmt = stmt.join(Note, Note.id == NoteAsset.note_id).where(
+            Note.user_id == user_id,
+            Note.deleted_at.is_(None),
+        )
+    if note_ids:
+        stmt = stmt.where(NoteAsset.note_id.in_(note_ids))
+    stmt = stmt.order_by(NoteAsset.id.desc()).limit(500)
+    return list(db.scalars(stmt).all())
+
+
+def _stb_image_urls(db: Session) -> list[str]:
+    """从已绑定 STB 相册拉取最新图片 URL（source_type=stb）。"""
+    from backend.app.services.wechat.sources import list_stb_albums, list_stb_images
+
+    urls: list[str] = []
+    try:
+        albums = list_stb_albums()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("yike list_stb_albums failed: {}", exc)
+        return urls
+    for album in albums[:10]:
+        album_id = str(album.get("id") or album.get("_id") or album.get("album_id") or "")
+        if not album_id:
+            continue
+        try:
+            data = list_stb_images(
+                album_id=album_id, page=1, page_size=30, media_type="image"
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("yike list_stb_images failed {}: {}", album_id, exc)
+            continue
+        for item in data.get("items") or []:
+            url = str(item.get("url") or "").strip()
+            if url:
+                urls.append(url)
+    return urls
+
+
+def run_sync(
+    db: Session,
+    *,
+    user_id: Optional[int] = None,
+    trigger: str = "manual",
+    note_ids: Optional[list[int]] = None,
+    force: bool = False,
+    limit: int = 50,
+) -> dict[str, Any]:
+    setting = get_setting_row(db, user_id=user_id, create=True)
+    if setting is None:
+        return {"ok": False, "error": "no setting", "synced": 0, "failed": 0, "skipped": 0}
+    if not setting.enabled:
+        return {"ok": False, "error": "disabled", "synced": 0, "failed": 0, "skipped": 0}
+    cookie = get_cookie(setting)
+    if not cookie:
+        return {"ok": False, "error": "no cookie", "synced": 0, "failed": 0, "skipped": 0}
+    album_id = (setting.album_id or DEFAULT_ALBUM_ID).strip()
+    if not album_id:
+        return {"ok": False, "error": "no album_id", "synced": 0, "failed": 0, "skipped": 0}
+
+    synced = failed = skipped = 0
+    errors: list[str] = []
+    last_error = ""
+
+    def _try_upload(source_type: str, source_key: str, url: str, filename: str) -> None:
+        nonlocal synced, failed, skipped, last_error
+        if not force:
+            existing = db.scalar(
+                select(YikeSyncItem).where(
+                    YikeSyncItem.setting_id == setting.id,
+                    YikeSyncItem.source_type == source_type,
+                    YikeSyncItem.source_key == source_key[:128],
+                    YikeSyncItem.status == "synced",
+                )
+            )
+            if existing is not None:
+                skipped += 1
+                return
+        item = _ensure_item(db, setting, source_type, source_key)
+        if item.status == "synced" and not force:
+            skipped += 1
+            return
+        try:
+            content = _download(url)
+            fsid = upload_image_to_album(cookie, album_id, filename, content)
+            item.status = "synced"
+            item.fsid = int(fsid)
+            item.error = ""
+            item.updated_at = shanghai_now()
+            db.commit()
+            synced += 1
+        except Exception as exc:  # noqa: BLE001
+            db.rollback()
+            item = _ensure_item(db, setting, source_type, source_key)
+            item.status = "failed"
+            item.error = str(exc)[:500]
+            item.updated_at = shanghai_now()
+            db.commit()
+            failed += 1
+            last_error = str(exc)[:500]
+            errors.append(last_error)
+            logger.warning(
+                "yike sync fail type={} key={}: {}", source_type, source_key, exc
+            )
+
+    # SQ / 内容库图片
+    if setting.sync_sq:
+        assets = _iter_note_targets(db, user_id, note_ids)
+        for asset in assets[:limit]:
+            url = str(asset.url or "").strip()
+            if not url:
+                # 尝试本地路径转 public？跳过无 URL
+                continue
+            key = f"asset:{asset.id}"
+            name = f"sq_{asset.id}.jpg"
+            _try_upload("note", key, url, name)
+
+    # STB 相册图片
+    if setting.sync_stb and not note_ids:
+        for url in _stb_image_urls(db)[:limit]:
+            key = "stb:" + hashlib.md5(url.encode("utf-8")).hexdigest()[:32]
+            name = f"stb_{key[-12:]}.jpg"
+            _try_upload("stb", key, url, name)
+
+    setting.last_sync_at = shanghai_now()
+    if last_error:
+        setting.last_error = last_error
+    elif failed == 0:
+        setting.last_error = ""
+    db.commit()
+    db.refresh(setting)
+
+    return {
+        "ok": failed == 0,
+        "trigger": trigger,
+        "synced": synced,
+        "failed": failed,
+        "skipped": skipped,
+        "errors": errors[:5],
+        "last_error": setting.last_error or "",
+        "album_id": album_id,
+    }
+
+
+def pending_count(db: Session, setting: Optional[YikeSyncSetting]) -> dict[str, int]:
+    if setting is None:
+        return {"pending": 0, "failed": 0, "synced": 0}
+    pending = int(
+        db.scalar(
+            select(func.count(YikeSyncItem.id)).where(
+                YikeSyncItem.setting_id == setting.id,
+                YikeSyncItem.status == "pending",
+            )
+        )
+        or 0
+    )
+    failed = int(
+        db.scalar(
+            select(func.count(YikeSyncItem.id)).where(
+                YikeSyncItem.setting_id == setting.id,
+                YikeSyncItem.status == "failed",
+            )
+        )
+        or 0
+    )
+    synced = int(
+        db.scalar(
+            select(func.count(YikeSyncItem.id)).where(
+                YikeSyncItem.setting_id == setting.id,
+                YikeSyncItem.status == "synced",
+            )
+        )
+        or 0
+    )
+    return {"pending": pending, "failed": failed, "synced": synced}
+
+
+def maybe_auto_sync(
+    user_id: Optional[int],
+    *,
+    note_ids: Optional[list[int]] = None,
+) -> dict[str, Any] | None:
+    """新图入库后自动推送；开关关闭或未配置则静默返回 None。"""
+    db = SessionLocal()
+    try:
+        row = get_setting_row(db, user_id=user_id, create=False)
+        if row is None or not row.enabled or not row.auto_sync:
+            return None
+        if not get_cookie(row):
+            return None
+        return run_sync(
+            db,
+            user_id=user_id,
+            trigger="auto",
+            note_ids=note_ids,
+            force=False,
+            limit=20 if note_ids else 30,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("yike auto sync skip: {}", exc)
+        return None
+    finally:
+        db.close()

@@ -37,6 +37,7 @@ export const MODULE_MENUS: Record<MenuModule, MenuEntry[]> = {
     { key: "/tasks", label: "任务中心" },
     { key: "/models", label: "模型配置" },
     { key: "/platforms/xhs/telegram-sync", label: "Telegram 同步" },
+    { key: "/settings/yike-sync", label: "一刻相册" },
     { key: "/trash", label: "回收站" },
     { key: "/logs", label: "操作日志" },
     { key: "/settings", label: "设置" },

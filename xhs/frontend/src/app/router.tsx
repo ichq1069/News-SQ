@@ -18,6 +18,7 @@ import { AppStatsPanel } from "../pages/admin/app-stats-panel";
 import { AppDownloadPage } from "../pages/admin/app-download-page";
 import { ApiLogsPage } from "../pages/logs/api-logs-page";
 import { TelegramSyncPage } from "../pages/platforms/xhs/telegram-sync-page";
+import { YikeSyncPage } from "../pages/settings/yike-sync-page";
 import { TrashPage } from "../pages/platforms/xhs/trash-page";
 import { TaskCenterPage } from "../pages/tasks/task-center-page";
 import { AutoOpsPage } from "../pages/platforms/xhs/auto-ops-page";
@@ -189,6 +190,7 @@ export function AppRouter() {
           <Route path="/tasks" element={<TaskCenterPage />} />
           <Route path="/models" element={<ModelConfigPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings/yike-sync" element={<YikeSyncPage />} />
           <Route path="/logs" element={<ApiLogsPage />} />
           <Route path="/platforms/xhs/telegram-sync" element={<TelegramSyncPage />} />
           <Route path="/trash" element={<TrashPage />} />

@@ -1419,6 +1419,40 @@ export async function fetchTelegramConfig(): Promise<import("../types").Telegram
   return r.data;
 }
 
+export async function fetchYikeConfig(): Promise<import("../types").YikeSyncConfig> {
+  const r = await http.get("/settings/yike");
+  return r.data;
+}
+
+export async function updateYikeConfig(
+  payload: Partial<import("../types").YikeSyncConfig & { cookie?: string }>
+): Promise<import("../types").YikeSyncConfig> {
+  const r = await http.put("/settings/yike", payload);
+  return r.data;
+}
+
+export async function runYikeSync(payload?: {
+  force?: boolean;
+  limit?: number;
+}): Promise<{
+  ok: boolean;
+  synced: number;
+  failed: number;
+  skipped: number;
+  errors?: string[];
+  last_error?: string;
+  album_id?: string;
+  trigger?: string;
+}> {
+  const r = await http.post("/yike-sync/run", payload || { force: false, limit: 30 });
+  return r.data;
+}
+
+export async function fetchYikeStatus(): Promise<import("../types").YikeSyncConfig> {
+  const r = await http.get("/yike-sync/status");
+  return r.data;
+}
+
 export async function updateTelegramConfig(payload: Partial<import("../types").TelegramConfig & { bot_token?: string }>): Promise<import("../types").TelegramConfig> {
   const r = await http.put("/settings/telegram", payload);
   return r.data;

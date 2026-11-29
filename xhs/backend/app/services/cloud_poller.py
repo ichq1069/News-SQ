@@ -328,6 +328,13 @@ def poll_cloud_batches_once() -> None:
                     maybe_auto_sync(batch.user_id, note_ids=sorted(auto_note_ids))
             except Exception as sync_exc:
                 logger.debug(f"telegram auto sync after poll: {sync_exc}")
+            try:
+                from backend.app.services.yike_sync import maybe_auto_sync as yike_auto_sync
+
+                if auto_note_ids:
+                    yike_auto_sync(batch.user_id, note_ids=sorted(auto_note_ids))
+            except Exception as yike_exc:
+                logger.debug(f"yike auto sync after poll: {yike_exc}")
     except Exception as exc:
         db.rollback()
         logger.error(f"cloud batch poll failed: {exc}")

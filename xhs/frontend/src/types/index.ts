@@ -1570,6 +1570,26 @@ export type WechatDraftStrategy = {
   nth_n?: number;
   nth_url?: string;
   last_url?: string;
+  copyright_enabled?: boolean;
+  copyright_ids?: number[];
+  copyright_texts?: { id: number; text: string; enabled?: boolean }[];
+  mockup_mode?: string;
+  mockup_enabled?: boolean;
+  delete_local_after_draft?: boolean;
+};
+
+export type YikeSyncConfig = {
+  enabled: boolean;
+  auto_sync: boolean;
+  sync_stb: boolean;
+  sync_sq: boolean;
+  cookie_masked: string;
+  has_cookie: boolean;
+  album_id: string;
+  last_error: string;
+  last_sync_at?: string | null;
+  updated_at?: string | null;
+  counts?: { pending: number; failed: number; synced: number };
 };
 
 export type WechatDraftConfig = {

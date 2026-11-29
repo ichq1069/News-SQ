@@ -1,5 +1,5 @@
-import { Button, Card, Col, DatePicker, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Table, Tabs, Tag, Typography, message } from "antd";
-import { PlusOutlined, ReloadOutlined, SyncOutlined } from "@ant-design/icons";
+import { Button, Card, Checkbox, Col, DatePicker, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Switch, Table, Tabs, Tag, Typography, message } from "antd";
+import { PlusOutlined, ReloadOutlined, SettingOutlined, SyncOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
@@ -13,14 +13,16 @@ import {
   fetchSavedNotes,
   fetchWechatAccounts,
   fetchWechatDraft,
+  fetchWechatDraftConfig,
   fetchWechatDrafts,
   syncWechatDraftStatus,
+  updateWechatDraftConfig,
 } from "../../lib/api";
 import { WechatDraftPool } from "../../components/wechat/draft-pool";
 import { WechatDraftSchedulePanel } from "../../components/wechat/draft-schedule";
 import { WechatDraftUsed } from "../../components/wechat/draft-used";
 import { formatDateTime } from "../../lib/datetime";
-import type { SavedNote, WechatAccount, WechatDraft } from "../../types";
+import type { SavedNote, WechatAccount, WechatDraft, WechatDraftConfig } from "../../types";
 
 const { Text, Title } = Typography;
 
@@ -90,7 +92,92 @@ export function WechatDraftsPage() {
   const [autoGenerating, setAutoGenerating] = useState(false);
   const [accountFilter, setAccountFilter] = useState<number>();
   const [syncing, setSyncing] = useState(false);
+  const [cfgOpen, setCfgOpen] = useState(false);
+  const [cfgSaving, setCfgSaving] = useState(false);
+  const [cfgAccountId, setCfgAccountId] = useState<number>();
+  const [cfg, setCfg] = useState<WechatDraftConfig | null>(null);
+  const [copyrightEnabled, setCopyrightEnabled] = useState(true);
+  const [copyrightIds, setCopyrightIds] = useState<number[]>([]);
+  const [copyrightTexts, setCopyrightTexts] = useState<
+    { id: number; text: string; enabled?: boolean }[]
+  >([]);
+  const [newCopyright, setNewCopyright] = useState("");
+  const [mockupEnabled, setMockupEnabled] = useState(true);
+  const [mockupMode, setMockupMode] = useState("lock");
+  const [deleteLocal, setDeleteLocal] = useState(true);
   const articleType = Form.useWatch("article_type", form) ?? "news";
+
+  const openCfg = async () => {
+    const accountId = accountFilter ?? accounts.find((item) => item.enabled)?.id;
+    if (!accountId) {
+      message.warning("请先选择公众号");
+      return;
+    }
+    setCfgAccountId(accountId);
+    setCfgOpen(true);
+    try {
+      const data = await fetchWechatDraftConfig(accountId);
+      setCfg(data);
+      const strategy = data.strategy || {};
+      setCopyrightEnabled(strategy.copyright_enabled !== false);
+      setCopyrightTexts(
+        Array.isArray(strategy.copyright_texts) && strategy.copyright_texts.length
+          ? strategy.copyright_texts
+          : []
+      );
+      setCopyrightIds(
+        Array.isArray(strategy.copyright_ids) && strategy.copyright_ids.length
+          ? strategy.copyright_ids
+          : (strategy.copyright_texts || []).filter((t) => t.enabled !== false).map((t) => t.id)
+      );
+      setMockupEnabled(strategy.mockup_enabled !== false);
+      setMockupMode(strategy.mockup_mode || "lock");
+      setDeleteLocal(strategy.delete_local_after_draft !== false);
+    } catch {
+      message.error("加载草稿设置失败");
+    }
+  };
+
+  const saveCfg = async () => {
+    if (!cfgAccountId) return;
+    setCfgSaving(true);
+    try {
+      const next = await updateWechatDraftConfig(cfgAccountId, {
+        strategy: {
+          ...(cfg?.strategy || {}),
+          copyright_enabled: copyrightEnabled,
+          copyright_ids: copyrightIds,
+          copyright_texts: copyrightTexts,
+          mockup_enabled: mockupEnabled,
+          mockup_mode: mockupMode,
+          delete_local_after_draft: deleteLocal,
+        },
+        default_author: cfg?.default_author || "",
+        default_digest: cfg?.default_digest || "",
+      });
+      setCfg(next);
+      message.success("草稿设置已保存");
+      setCfgOpen(false);
+    } catch {
+      message.error("保存草稿设置失败");
+    } finally {
+      setCfgSaving(false);
+    }
+  };
+
+  const addCopyright = () => {
+    const text = newCopyright.trim();
+    if (!text) return;
+    if (copyrightTexts.some((item) => item.text === text)) {
+      message.warning("该版权说明已存在");
+      return;
+    }
+    const id = Math.max(0, ...copyrightTexts.map((item) => item.id)) + 1;
+    const list = [...copyrightTexts, { id, text, enabled: true }];
+    setCopyrightTexts(list);
+    setCopyrightIds((prev) => [...prev, id]);
+    setNewCopyright("");
+  };
 
   const load = async () => {
     setLoading(true);
@@ -354,6 +441,7 @@ export function WechatDraftsPage() {
                   <Col>
                     <Space wrap>
                       <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
+                      <Button icon={<SettingOutlined />} onClick={() => void openCfg()}>草稿设置</Button>
                       <Button icon={<SyncOutlined />} loading={syncing} onClick={() => void handleSync()}>同步草稿箱</Button>
                       <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建草稿</Button>
                       <Button icon={<PlusOutlined />} onClick={openFromNotes}>从内容库生成</Button>
@@ -461,6 +549,84 @@ export function WechatDraftsPage() {
           { key: "used", label: "已入稿库", children: <WechatDraftUsed onChange={load} /> },
         ]}
       />
+      <Modal
+        title="草稿设置（版权 / 套壳）"
+        open={cfgOpen}
+        onOk={() => void saveCfg()}
+        onCancel={() => setCfgOpen(false)}
+        confirmLoading={cfgSaving}
+        width={720}
+        destroyOnClose
+      >
+        <Space direction="vertical" size={16} style={{ width: "100%" }}>
+          <div>
+            <Space>
+              <Text strong>文末版权说明</Text>
+              <Switch checked={copyrightEnabled} onChange={setCopyrightEnabled} />
+            </Space>
+            <div>
+              <Text type="secondary">生成草稿时按勾选顺序插入到日期码之后，居中显示。</Text>
+            </div>
+          </div>
+          <Checkbox.Group
+            value={copyrightIds}
+            onChange={(values) => setCopyrightIds(values as number[])}
+            disabled={!copyrightEnabled}
+            style={{ display: "flex", flexDirection: "column", gap: 10 }}
+          >
+            {copyrightTexts.map((item) => (
+              <Checkbox key={item.id} value={item.id}>
+                <span style={{ whiteSpace: "pre-wrap" }}>{item.text}</span>
+              </Checkbox>
+            ))}
+          </Checkbox.Group>
+          <Space.Compact style={{ width: "100%" }}>
+            <Input
+              placeholder="新增版权说明文案"
+              value={newCopyright}
+              onChange={(event) => setNewCopyright(event.target.value)}
+              onPressEnter={addCopyright}
+              disabled={!copyrightEnabled}
+            />
+            <Button type="primary" onClick={addCopyright} disabled={!copyrightEnabled}>
+              新增
+            </Button>
+          </Space.Compact>
+
+          <div>
+            <Space>
+              <Text strong>草稿图套壳</Text>
+              <Switch checked={mockupEnabled} onChange={setMockupEnabled} />
+            </Space>
+            <div>
+              <Text type="secondary">上传微信素材前自动套样机壳；上传成功后删除本地原图。</Text>
+            </div>
+          </div>
+          <Space wrap>
+            <Select
+              value={mockupMode}
+              onChange={setMockupMode}
+              disabled={!mockupEnabled}
+              style={{ width: 180 }}
+              options={[
+                { value: "lock", label: "锁屏（默认）" },
+                { value: "home", label: "桌面" },
+                { value: "chat", label: "聊天" },
+                { value: "redpacket", label: "红包" },
+                { value: "bare", label: "仅样机" },
+              ]}
+            />
+            <Checkbox
+              checked={deleteLocal}
+              onChange={(event) => setDeleteLocal(event.target.checked)}
+              disabled={!mockupEnabled}
+            >
+              草稿创建成功后删除本地原图
+            </Checkbox>
+          </Space>
+        </Space>
+      </Modal>
+
       <Modal title="新建草稿" open={createOpen} onOk={() => void handleCreate()} onCancel={() => setCreateOpen(false)} destroyOnClose>
         <Form form={createForm} layout="vertical" initialValues={{ article_type: "news", title: "" }}>
           <Form.Item name="account_id" label="公众号" rules={[{ required: true, message: "请选择公众号" }]}>

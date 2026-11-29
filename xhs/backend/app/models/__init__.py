@@ -4,6 +4,7 @@ from backend.app.models.app_event import AppEvent
 from backend.app.models.app_log import AppLog
 from backend.app.models.blogger import BloggerNote
 from backend.app.models.telegram import TelegramSetting, TelegramSyncBatch, TelegramSyncItem
+from backend.app.models.yike_sync import YikeSyncItem, YikeSyncSetting
 from backend.app.models.auto_task import AutoTask
 from backend.app.models.ins import InsCrawlItem, InsCrawlJob, InsSetting
 from backend.app.models.x import XCrawlItem, XCrawlJob, XSetting
@@ -108,6 +109,8 @@ __all__ = [
     "TelegramSetting",
     "TelegramSyncBatch",
     "TelegramSyncItem",
+    "YikeSyncItem",
+    "YikeSyncSetting",
     "AutoTask",
     "CloudAssetBatch",
     "DEFAULT_TEXT_MODEL_NAME",

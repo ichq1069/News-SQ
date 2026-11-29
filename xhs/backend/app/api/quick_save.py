@@ -364,6 +364,12 @@ def _auto_quick_direct(user_id: int, note_db_id: int) -> None:
         )
     except Exception as exc:
         logger.warning(f"quick save auto direct skipped: {exc}")
+    try:
+        from backend.app.services.yike_sync import maybe_auto_sync as yike_auto_sync
+
+        yike_auto_sync(user_id, note_ids=[note_db_id])
+    except Exception as exc:
+        logger.debug(f"yike auto sync after quick save skipped: {exc}")
 
 
 def _xhs_save(
