@@ -129,6 +129,13 @@ def create_job(
         media_urls=list(payload.get("media_urls") or []),
         status="pending",
     )
+    # merge body_html images so platforms that only read media_urls still get assets
+    try:
+        for src in _extract_image_urls(str(payload.get("body_html") or "")):
+            if src not in (job.media_urls or []):
+                job.media_urls = list(job.media_urls or []) + [src]
+    except Exception:
+        pass
     db.add(job)
     db.flush()
     seen: set[tuple[str, str]] = set()
@@ -281,6 +288,114 @@ def _local_file_for_url(url: str) -> str:
     return url
 
 
+def _media_sources(job: UnifiedPublishJob) -> list[str]:
+    """Collect media refs from job.media_urls plus body_html <img> tags."""
+    sources: list[str] = []
+    for item in list(job.media_urls or []):
+        text = str(item or "").strip()
+        if text and text not in sources:
+            sources.append(text)
+    for src in _extract_image_urls(job.body_html or ""):
+        if src not in sources:
+            sources.append(src)
+    return sources
+
+
+def _materialize_media(
+    sources: list[str],
+    *,
+    user_id: int = 0,
+    asset_type: str = "image",
+) -> list[tuple[str, str]]:
+    """Resolve media refs to (source, local_path) pairs, downloading remote URLs when needed."""
+    from backend.app.services.asset_downloader import download_asset_to_local
+    from backend.app.core.config import get_settings
+
+    media_dir = Path(get_settings().storage_dir) / "media"
+    pairs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for source in sources:
+        text = str(source or "").strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        if text.startswith("data:"):
+            try:
+                import base64
+
+                header, _, b64 = text.partition(",")
+                if not b64:
+                    continue
+                raw = base64.b64decode(b64)
+                if len(raw) < 100:
+                    continue
+                from uuid import uuid4
+
+                ext = ".png" if "png" in header else ".jpg"
+                media_dir.mkdir(parents=True, exist_ok=True)
+                target = media_dir / f"unified-data-u{user_id}-{uuid4().hex}{ext}"
+                target.write_bytes(raw)
+                pairs.append((text, str(target)))
+            except Exception:
+                continue
+            continue
+        if text.startswith(("http://", "https://")):
+            existing = _local_file_for_url(text)
+            if existing and Path(existing).exists() and Path(existing).is_file():
+                pairs.append((text, existing))
+                continue
+            host = text.split("/")[2].lower() if "//" in text else ""
+            headers = {}
+            if "mmbiz.qpic." in host:
+                headers = {
+                    "Referer": "https://mp.weixin.qq.com/",
+                    "User-Agent": (
+                        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+                        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 "
+                        "Mobile/15E148 Safari/604.1"
+                    ),
+                }
+            file_name = download_asset_to_local(
+                text,
+                user_id=user_id,
+                asset_type=asset_type,
+                extra_headers=headers or None,
+                platform="unified",
+            )
+            if file_name:
+                path = media_dir / file_name
+                if path.exists():
+                    pairs.append((text, str(path)))
+                    continue
+            fallback = _local_file_for_url(text)
+            if fallback and Path(fallback).exists() and Path(fallback).is_file():
+                pairs.append((text, fallback))
+            continue
+        candidate = Path(text)
+        if candidate.exists() and candidate.is_file():
+            pairs.append((text, str(candidate.resolve())))
+    return pairs
+
+
+def _ensure_image_upload_name(path: str, index: int = 0) -> str:
+    """Filename with a WeChat-safe extension based on content, not the source URL."""
+    p = Path(path)
+    suffix = p.suffix.lower()
+    if suffix in {".jpg", ".jpeg", ".png", ".gif", ".bmp"}:
+        return p.name or f"unified-{index}.jpg"
+    try:
+        import imghdr
+
+        kind = imghdr.what(None, h=p.read_bytes()[:32])
+        if kind == "jpeg":
+            return f"{p.stem or f'unified-{index}'}.jpg"
+        if kind in {"png", "gif", "bmp"}:
+            return f"{p.stem or f'unified-{index}'}.{kind}"
+    except Exception:
+        pass
+    return f"unified-{index}.jpg"
+
+
 def _html_to_text(html: str) -> str:
     text = re.sub(r"(?i)<br\s*/?>", "\n", html or "")
     text = re.sub(r"(?i)</p>", "\n\n", text)
@@ -322,24 +437,30 @@ def _publish_wechat(db: Session, job: UnifiedPublishJob, target: UnifiedPublishT
         raise RuntimeError("统发任务创建者不存在")
 
     content_html = (job.body_html or "").strip() or _markdown_to_html(job.body_markdown or "")
-    media_sources = [str(item).strip() for item in (job.media_urls or []) if str(item).strip()]
-    html_sources = [u for u in _extract_image_urls(content_html) if u not in media_sources]
-    sources = media_sources + html_sources
+    sources = _media_sources(job)
     if not sources:
         raise RuntimeError("公众号统发需要至少一张图片素材")
 
+    pairs = _materialize_media(sources, user_id=user.id, asset_type="image")
+    if not pairs:
+        raise RuntimeError("公众号统发素材下载失败，未获得可上传的本地图片")
+
     from backend.app.services.wechat import drafts as draft_service
     from backend.app.services.wechat.errors import WechatError
-    from backend.app.services.wechat.materials import upload_material, upload_material_from_url
+    from backend.app.services.wechat.materials import upload_material
 
     thumb_media_id = ""
     wx_by_source: dict[str, str] = {}
-    uploaded_media_ids: list[str] = []
-    for index, source in enumerate(sources):
-        local = _local_file_for_url(source)
-        if local and Path(local).exists():
-            content = Path(local).read_bytes()
-            filename = Path(local).name or f"unified-{index}.jpg"
+    for index, (source, path) in enumerate(pairs):
+        p = Path(path)
+        try:
+            content = p.read_bytes()
+        except OSError as exc:
+            raise RuntimeError(f"读取统发素材失败: {p.name}: {exc}") from exc
+        if not content:
+            raise RuntimeError(f"统发素材为空: {p.name}")
+        filename = _ensure_image_upload_name(path, index)
+        try:
             material = upload_material(
                 db,
                 account,
@@ -349,18 +470,28 @@ def _publish_wechat(db: Session, job: UnifiedPublishJob, target: UnifiedPublishT
                 usage="cover" if index == 0 else "content",
                 media_type="image",
             )
-        else:
-            material = upload_material_from_url(
-                db,
-                account,
-                user,
-                url=source,
-                usage="cover" if index == 0 else "content",
-            )
-        if material.media_id:
-            uploaded_media_ids.append(material.media_id)
-            if not thumb_media_id:
-                thumb_media_id = material.media_id
+        except WechatError as exc:
+            msg = exc.message or ""
+            if "OMELSA" in msg or "file type" in msg.lower() or "仅支持" in msg:
+                from backend.app.services.wechat.materials import _convert_to_wechat_image
+
+                try:
+                    converted, conv_name, _kind = _convert_to_wechat_image(content, filename)
+                except WechatError:
+                    raise RuntimeError(f"公众号素材格式不被微信接受: {p.name}: {msg}") from exc
+                material = upload_material(
+                    db,
+                    account,
+                    user,
+                    filename=conv_name,
+                    content=converted,
+                    usage="cover" if index == 0 else "content",
+                    media_type="image",
+                )
+            else:
+                raise RuntimeError(f"公众号素材上传失败: {msg}") from exc
+        if material.media_id and not thumb_media_id:
+            thumb_media_id = material.media_id
         if material.wx_url:
             wx_by_source[source] = material.wx_url
             if not thumb_media_id and material.media_id:
@@ -417,10 +548,13 @@ def _publish_xhs(db: Session, job: UnifiedPublishJob, target: UnifiedPublishTarg
     cookies = _account_cookies(db, account)
     if not cookies:
         raise RuntimeError("小红书账号缺少 Cookie，请先在账号管理登录")
-    media = [m for m in (job.media_urls or []) if m]
-    local = [p for p in (_local_file_for_url(m) for m in media) if p and Path(p).exists()]
+    sources = _media_sources(job)
+    if not sources:
+        raise RuntimeError("小红书统发需要图片素材（media_urls 或正文 img）")
+    pairs = _materialize_media(sources, user_id=job.user_id, asset_type="image")
+    local = [p for _s, p in pairs]
     if not local:
-        raise RuntimeError("小红书统发需要可下载的本地图片素材")
+        raise RuntimeError("小红书统发素材下载失败，未获得可上传的本地图片")
     from backend.app.adapters.xhs.creator_api_adapter import XhsCreatorApiAdapter
 
     adapter = XhsCreatorApiAdapter(cookies)
@@ -444,29 +578,98 @@ def _publish_xhs(db: Session, job: UnifiedPublishJob, target: UnifiedPublishTarg
 
 def _publish_weibo(db: Session, job: UnifiedPublishJob, target: UnifiedPublishTarget) -> str:
     account_id = resolve_native_account_id(db, "weibo", target.account_ref)
-    # Weibo publisher uses platform account cookie + local file names under media dir
-    media = [m for m in (job.media_urls or []) if m]
-    local = [p for p in (_local_file_for_url(m) for m in media) if p and Path(p).exists()]
+    account = db.get(PlatformAccount, account_id)
+    if account is None or account.platform != "weibo":
+        raise RuntimeError("微博账号不存在")
+    cookies = _account_cookies(db, account)
+    if not cookies:
+        raise RuntimeError("微博账号缺少 Cookie，请先在账号管理登录")
+    sources = _media_sources(job)
+    if not sources:
+        raise RuntimeError("微博统发需要图片素材（media_urls 或正文 img）")
+    pairs = _materialize_media(sources, user_id=job.user_id, asset_type="image")
+    local = [p for _s, p in pairs]
     if not local:
-        raise RuntimeError("微博统发需要本地图片/视频素材")
-    # Store a pending PublishJob for the existing publish pipeline
-    from backend.app.models import PublishJob
+        raise RuntimeError("微博统发素材下载失败，未获得可上传的本地图片")
 
-    pj = PublishJob(
-        user_id=job.user_id,
-        platform_account_id=account_id,
-        platform="weibo",
-        title=job.title,
-        body=job.body_markdown,
-        publish_mode="immediate",
-        status="pending",
-        publish_options="{}",
+    try:
+        from backend.app.platforms.weibo.loader import load_apis
+        from backend.vendor.weibo_apis.weibo_creator_utils import get_post_image_headers
+        from backend.vendor.weibo_apis.weibo_utils import trans_cookies
+        import json as _json
+        import requests
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"微博发布组件不可用: {exc}") from exc
+
+    try:
+        _WeiboApis, WeiboCreaterApis = load_apis()
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"微博 SDK 加载失败: {exc}") from exc
+
+    apis = WeiboCreaterApis()
+    cookie_map = trans_cookies(cookies)
+    uid = str(account.external_user_id or "").strip()
+    nick = str(account.nickname or "").strip()
+    if not uid:
+        uid = str(cookie_map.get("SUB") or "").strip()
+    if not nick:
+        nick = "user"
+    try:
+        WebApis, _ = load_apis()
+        info = WebApis().get_self_info(cookies)
+        # vendor get_self_info returns (uid, nick)
+        if isinstance(info, tuple) and info and info[0]:
+            uid = str(info[0])
+            nick = str(info[1] or nick)
+        elif isinstance(info, dict):
+            uid = str(info.get("uid") or info.get("external_user_id") or uid)
+            nick = str(info.get("nick") or info.get("nickname") or nick)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"weibo self info fallback account={account.id}: {exc}")
+    if not uid:
+        raise RuntimeError("微博账号缺少用户 ID，请重新登录账号")
+
+    pic_ids: list[dict] = []
+    for path in local:
+        file_bytes = Path(path).read_bytes()
+        if not file_bytes:
+            continue
+        res_json = apis.upload_image_file(uid, nick, file_bytes, cookies)
+        pid = ((res_json or {}).get("pic") or {}).get("pid")
+        if not pid:
+            message = str((res_json or {}).get("error") or (res_json or {}).get("msg") or res_json)
+            raise RuntimeError(f"微博图片上传失败: {message or '未返回图片标识'}")
+        pic_ids.append({"type": "image/jpeg", "pid": pid})
+    if not pic_ids:
+        raise RuntimeError("微博统发没有可上传的图片")
+
+    content = (job.body_markdown or job.title or "").strip()
+    token = cookie_map.get("XSRF-TOKEN", "")
+    data = {
+        "content": content,
+        "visible": 0,
+        "vote": "",
+        "media": "",
+        "pic_id": _json.dumps(pic_ids, ensure_ascii=False),
+    }
+    response = requests.post(
+        "https://weibo.com/ajax/statuses/update",
+        headers=get_post_image_headers(token),
+        cookies=cookie_map,
+        data=data,
+        timeout=60,
     )
-    db.add(pj)
-    db.commit()
-    db.refresh(pj)
-    # Best-effort direct call via vendor loader is environment-specific; mark queued
-    return f"publish_job:{pj.id}"
+    res_json = response.json()
+    if not isinstance(res_json, dict) or res_json.get("ok") != 1:
+        reason = str((res_json or {}).get("reason") or (res_json or {}).get("error") or (res_json or {}).get("msg") or res_json)
+        raise RuntimeError(f"微博发布失败: {reason or '接口拒绝'}")
+    note_id = ""
+    data_obj = res_json.get("data")
+    if isinstance(data_obj, dict):
+        note_id = str(data_obj.get("idstr") or data_obj.get("id") or data_obj.get("mid") or "")
+    if not note_id:
+        note_id = str(res_json.get("idstr") or res_json.get("id") or res_json.get("mid") or "")
+    return note_id or "weibo_ok"
 
 
 def _publish_douyin_sau(db: Session, job: UnifiedPublishJob, target: UnifiedPublishTarget) -> str:
@@ -477,23 +680,23 @@ def _publish_douyin_sau(db: Session, job: UnifiedPublishJob, target: UnifiedPubl
     if account is None or account.platform != "douyin":
         raise RuntimeError("抖音账号不存在")
     alias = account.external_user_id or f"acc{account.id}"
-    media = [m for m in (job.media_urls or []) if m]
-    local = [p for p in (_local_file_for_url(m) for m in media) if p and Path(p).exists()]
+    sources = _media_sources(job)
+    if not sources:
+        raise RuntimeError("抖音统发需要图片或视频素材（media_urls 或正文 img）")
+    # Prefer video if any source looks like video
+    asset_type = "video" if any(str(s).lower().split("?")[0].endswith((".mp4", ".mov", ".webm", ".mkv")) for s in sources) else "image"
+    pairs = _materialize_media(sources, user_id=job.user_id, asset_type=asset_type)
+    local = [p for _s, p in pairs]
     if not local:
-        raise RuntimeError("抖音统发需要本地视频或图片素材")
+        raise RuntimeError("抖音统发素材下载失败，未获得可上传的本地文件")
 
     home = sau_home()
     python = os_env_python()
-    # Export cookies for SAU if present in AccountCookieVersion
     cookies_path = _export_douyin_cookies(db, account, home, alias)
 
     file_arg = local[0]
     is_video = Path(file_arg).suffix.lower() in {".mp4", ".mov", ".webm", ".mkv"}
     if is_video:
-        cmd = [
-            python,
-            "sau_cli.py" if (home / "sau_cli.py").exists() else "-m",
-        ]
         if (home / "sau_cli.py").exists():
             cmd = [python, str(home / "sau_cli.py"), "douyin", "upload-video", "--account", alias, "--file", file_arg, "--title", job.title or "统发视频", "--desc", (job.body_markdown or "")[:500]]
         else:
@@ -583,6 +786,10 @@ def seed_wechat_draft_source(db: Session, draft_id: int, user: User) -> dict[str
         html = str(payload.get("body_html") or "")
     if not images:
         images = list(payload.get("media_urls") or [])
+    # ensure body images are available as media_urls for other platforms
+    for src in _extract_image_urls(html):
+        if src not in images:
+            images.append(src)
     return {
         "source_type": "wechat_draft",
         "source_id": str(draft.id),

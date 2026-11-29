@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 
 from backend.app.services import matrix as matrix_service
@@ -260,3 +261,56 @@ def test_resolve_native_account_id_prefers_matrix_external():
 
     assert up_service.resolve_native_account_id(ResolveDb(), "wechat", "9") == 11
     assert up_service.resolve_native_account_id(ResolveDb(), "wechat", "11") == 11
+
+
+def test_media_sources_merges_html_images():
+    job = SimpleNamespace(
+        media_urls=["https://cdn.example.com/a.jpg"],
+        body_html='<p><img src="https://cdn.example.com/b.jpg" /><img src="https://cdn.example.com/a.jpg" /></p>',
+    )
+    sources = up_service._media_sources(job)
+    assert sources == ["https://cdn.example.com/a.jpg", "https://cdn.example.com/b.jpg"]
+
+
+def test_materialize_media_local_and_skip_remote_failure(tmp_path, monkeypatch):
+    local = tmp_path / "pic.jpg"
+    local.write_bytes(b"\xff\xd8\xff\xe0" + b"0" * 200)
+
+    def fake_download(url, **kwargs):
+        return None
+
+    monkeypatch.setattr(
+        "backend.app.services.asset_downloader.download_asset_to_local",
+        fake_download,
+    )
+    pairs = up_service._materialize_media(
+        [str(local), "https://cdn.example.com/missing.jpg", ""],
+        user_id=1,
+    )
+    assert len(pairs) == 1
+    assert pairs[0][0] == str(local)
+    assert Path(pairs[0][1]).exists()
+
+
+def test_create_job_merges_body_html_images():
+    db = _FakeDb()
+    user = SimpleNamespace(id=1)
+    job = up_service.create_job(
+        db,
+        user,
+        {
+            "title": "hello",
+            "body_html": '<img src="https://cdn.example.com/x.png" />',
+            "media_urls": [],
+            "targets": [{"platform": "wechat", "account_id": "2"}],
+        },
+    )
+    assert "https://cdn.example.com/x.png" in (job.media_urls or [])
+
+
+def test_ensure_image_upload_name_normalizes_ext(tmp_path):
+    p = tmp_path / "blob"
+    p.write_bytes(b"\xff\xd8\xff\xe0" + b"0" * 100)
+    name = up_service._ensure_image_upload_name(str(p), 3)
+    assert name.endswith(".jpg")
+    assert "blob" in name or "unified" in name

@@ -107,6 +107,10 @@ def upload_material(
         if kind not in MIME_BY_KIND:
             content, filename, kind = _convert_to_wechat_image(content, filename)
         content_type = MIME_BY_KIND[kind]
+        # normalize extension so WeChat never sees a mismatched file type hint
+        ext = {"jpeg": "jpg", "png": "png", "gif": "gif", "bmp": "bmp"}.get(kind, "jpg")
+        stem = Path(filename).stem if filename else "image"
+        filename = f"{stem}.{ext}"
         if usage == "content":
             if len(content) > CONTENT_IMAGE_MAX_BYTES:
                 raise WechatError(-1, "正文图片不能超过 10MB")
@@ -264,8 +268,19 @@ def _validate_remote_image_url(url: str) -> None:
 
 def _download_remote_image(url: str) -> tuple[bytes, str]:
     _validate_remote_image_url(url)
+    headers: dict[str, str] = {}
+    host = (url.split("/")[2].lower() if "//" in url else "")
+    if "mmbiz.qpic." in host:
+        headers = {
+            "Referer": "https://mp.weixin.qq.com/",
+            "User-Agent": (
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+                "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 "
+                "Mobile/15E148 Safari/604.1"
+            ),
+        }
     try:
-        with httpx.stream("GET", url, timeout=45, follow_redirects=True) as response:
+        with httpx.stream("GET", url, timeout=45, follow_redirects=True, headers=headers) as response:
             if response.status_code != 200:
                 raise WechatError(-1, f"下载图片失败: HTTP {response.status_code}")
             content_type = (response.headers.get("content-type") or "").split(";")[0].strip().lower()
