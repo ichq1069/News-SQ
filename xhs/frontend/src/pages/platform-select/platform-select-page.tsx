@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 const SYSTEM_VERSION = "2.0.0";
 const MODULE_VERSION = "1.0.0";
 
-const HIDDEN_PLATFORM_IDS = new Set(["xianyu", "taobao"]);
+const HIDDEN_PLATFORM_IDS = new Set(["xianyu", "taobao", "kuaishou"]);
 import { useNavigate } from "react-router-dom";
 
 import { PlatformSelector } from "../../components/layout/platform-selector";

@@ -32,6 +32,8 @@ export const MODULE_MENUS: Record<MenuModule, MenuEntry[]> = {
     { key: "/platforms/xhs/library", label: "内容库" },
     { key: "/platforms/xhs/drafts", label: "草稿工坊" },
     { key: "/platforms/xhs/publish", label: "发布中心" },
+    { key: "/unified-publish", label: "统发中心" },
+    { key: "/matrix/admin", label: "账号矩阵" },
     { key: "/platforms/xhs/auto-ops", label: "自动运营" },
     { key: "/hub", label: "统管平台" },
     { key: "/tasks", label: "任务中心" },

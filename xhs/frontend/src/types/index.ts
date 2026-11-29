@@ -2662,3 +2662,103 @@ export type R2StatsResult = {
   stale?: boolean;
   refreshing?: boolean;
 };
+
+export type MatrixAccount = {
+  id: number;
+  platform: string;
+  name: string;
+  bio: string;
+  avatar_url: string;
+  home_url: string;
+  qr_url: string;
+  sort_order: number;
+  enabled: boolean;
+  external_id: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+  related?: MatrixRelated[];
+};
+
+export type MatrixRelated = {
+  platform: string;
+  name: string;
+  home_url: string;
+  qr_url: string;
+  label: string;
+  binding_id: number;
+};
+
+export type MatrixBinding = {
+  id: number;
+  a_platform: string;
+  a_ref_id: string;
+  a_label: string;
+  b_platform: string;
+  b_ref_id: string;
+  b_label: string;
+  enabled: boolean;
+  created_at?: string | null;
+};
+
+export type MatrixStats = {
+  range_days: number;
+  totals: { page_view: number; card_click: number; qr_expose: number; scan: number };
+  items: {
+    id: number;
+    platform: string;
+    name: string;
+    enabled: boolean;
+    page_view: number;
+    card_click: number;
+    qr_expose: number;
+    scan: number;
+  }[];
+  orphan?: { page_view: number; card_click: number; qr_expose: number; scan: number };
+};
+
+export type MatrixPublicPayload = {
+  items: MatrixAccount[];
+  groups: Record<string, MatrixAccount[]>;
+  visitor_key: string;
+};
+
+export type UnifiedCapability = {
+  platform: string;
+  adapter: string;
+  label: string;
+  available: boolean;
+  media: string[];
+};
+
+export type UnifiedTarget = {
+  id: number;
+  platform: string;
+  adapter: string;
+  account_ref: string;
+  status: string;
+  error: string;
+  external_id: string;
+  attempts: number;
+};
+
+export type UnifiedJob = {
+  id: number;
+  source_type: string;
+  source_id: string;
+  title: string;
+  status: string;
+  media_urls: string[];
+  created_at?: string | null;
+  updated_at?: string | null;
+  targets: UnifiedTarget[];
+};
+
+export type UnifiedCreatePayload = {
+  source_type?: string;
+  source_id?: string;
+  title: string;
+  body_html?: string;
+  body_markdown?: string;
+  media_urls?: string[];
+  targets: { platform: string; account_id: string; account_ref?: string }[];
+};

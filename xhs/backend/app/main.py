@@ -24,7 +24,7 @@ from backend.app.api.platforms.weibo import collector as weibo_collector
 from backend.app.api.platforms.weibo import publisher as weibo_publisher
 from backend.app.api.platforms.ins import router as ins_router
 from backend.app.api.platforms.x import router as x_router
-from backend.app.api import admin, app_analytics, app_releases, blogger, api_logs, app_logs, hub, media_proxy, public_admin, public_api, stb_admin, telegram_sync, trash, wechat, yike_sync
+from backend.app.api import admin, app_analytics, app_releases, blogger, api_logs, app_logs, hub, matrix, media_proxy, public_admin, public_api, stb_admin, telegram_sync, trash, unified_publish, wechat, yike_sync
 from backend.app.api.wechat import album_router, audience_router, mini_notice_router, mini_router, notify_router
 from backend.app.core.config import get_settings
 from backend.app.core.database import init_db
@@ -189,6 +189,8 @@ def create_app() -> FastAPI:
     app.include_router(telegram_sync.router, prefix="/api")
     app.include_router(yike_sync.settings_router, prefix="/api")
     app.include_router(yike_sync.router, prefix="/api")
+    app.include_router(matrix.router, prefix="/api")
+    app.include_router(unified_publish.router, prefix="/api")
 
     # Serve pre-built frontend in production / Docker
     if settings.frontend_serve_static:

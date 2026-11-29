@@ -3952,3 +3952,109 @@ export async function fetchR2Stats(params?: { prefix?: string }): Promise<import
   });
   return response.data;
 }
+
+export async function fetchMatrixAccounts(params?: { platform?: string }): Promise<{ items: import("../types").MatrixAccount[] }> {
+  const r = await http.get("/matrix/accounts", { params: params || {} });
+  return r.data;
+}
+
+export async function createMatrixAccount(payload: Partial<import("../types").MatrixAccount>): Promise<{ id: number }> {
+  const r = await http.post("/matrix/accounts", payload);
+  return r.data;
+}
+
+export async function updateMatrixAccount(id: number, payload: Partial<import("../types").MatrixAccount>): Promise<{ id: number }> {
+  const r = await http.put(`/matrix/accounts/${id}`, payload);
+  return r.data;
+}
+
+export async function deleteMatrixAccount(id: number): Promise<{ ok: boolean }> {
+  const r = await http.delete(`/matrix/accounts/${id}`);
+  return r.data;
+}
+
+export async function fetchMatrixPublic(): Promise<import("../types").MatrixPublicPayload> {
+  const r = await http.get("/matrix/public");
+  return r.data;
+}
+
+export async function pushMatrixEvent(payload: {
+  event_type: string;
+  account_id?: number;
+  visitor_key?: string;
+  qrcode_id?: number;
+}): Promise<{ ok: boolean }> {
+  const r = await http.post("/matrix/events", payload);
+  return r.data;
+}
+
+export async function fetchMatrixStats(days = 30): Promise<import("../types").MatrixStats> {
+  const r = await http.get("/matrix/stats", { params: { days } });
+  return r.data;
+}
+
+export async function fetchMatrixBindings(): Promise<{ items: import("../types").MatrixBinding[] }> {
+  const r = await http.get("/matrix/bindings");
+  return r.data;
+}
+
+export async function createMatrixBinding(payload: {
+  a_platform: string;
+  a_ref_id: string;
+  a_label?: string;
+  b_platform: string;
+  b_ref_id: string;
+  b_label?: string;
+  enabled?: boolean;
+}): Promise<{ id: number }> {
+  const r = await http.post("/matrix/bindings", payload);
+  return r.data;
+}
+
+export async function deleteMatrixBinding(id: number): Promise<{ ok: boolean }> {
+  const r = await http.delete(`/matrix/bindings/${id}`);
+  return r.data;
+}
+
+export async function fetchUnifiedCapabilities(): Promise<{ items: import("../types").UnifiedCapability[]; engine: string }> {
+  const r = await http.get("/unified-publish/capabilities");
+  return r.data;
+}
+
+export async function prefillUnifiedFromDraft(payload: { source_type: string; source_id: string }): Promise<{
+  source_type: string;
+  source_id: string;
+  title: string;
+  body_html: string;
+  body_markdown: string;
+  media_urls: string[];
+  account_id: number;
+}> {
+  const r = await http.post("/unified-publish/prefill", payload);
+  return r.data;
+}
+
+export async function createUnifiedJob(payload: import("../types").UnifiedCreatePayload): Promise<import("../types").UnifiedJob> {
+  const r = await http.post("/unified-publish/jobs", payload);
+  return r.data;
+}
+
+export async function fetchUnifiedJobs(params?: { page?: number; page_size?: number }): Promise<{
+  total: number;
+  page: number;
+  page_size: number;
+  items: import("../types").UnifiedJob[];
+}> {
+  const r = await http.get("/unified-publish/jobs", { params: params || {} });
+  return r.data;
+}
+
+export async function fetchUnifiedJob(id: number): Promise<import("../types").UnifiedJob> {
+  const r = await http.get(`/unified-publish/jobs/${id}`);
+  return r.data;
+}
+
+export async function retryUnifiedTarget(jobId: number, targetId: number): Promise<{ ok: boolean }> {
+  const r = await http.post(`/unified-publish/jobs/${jobId}/targets/${targetId}/retry`);
+  return r.data;
+}

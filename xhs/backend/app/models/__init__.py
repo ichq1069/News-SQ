@@ -16,6 +16,13 @@ from backend.app.models.monitoring import MonitoringSnapshot, MonitoringTarget
 from backend.app.models.note import Note, NoteAsset, NoteComment, NoteExclusion, Tag, note_tags
 from backend.app.models.notification import Notification
 from backend.app.models.platform_account import AccountCookieVersion, PlatformAccount
+from backend.app.models.matrix import (
+    MatrixAccount,
+    MatrixBinding,
+    MatrixEvent,
+    UnifiedPublishJob,
+    UnifiedPublishTarget,
+)
 from backend.app.models.publish import PublishAsset, PublishJob
 from backend.app.models.task import Task
 from backend.app.models.user import User
@@ -127,6 +134,9 @@ __all__ = [
     "KeywordCollectTask",
     "KeywordGroup",
     "LoginSession",
+    "MatrixAccount",
+    "MatrixBinding",
+    "MatrixEvent",
     "ModelConfig",
     "MonitoringSnapshot",
     "MonitoringTarget",
@@ -203,6 +213,8 @@ __all__ = [
     "UnifiedUser",
     "UnifiedUserAction",
     "UnifiedUserLink",
+    "UnifiedPublishJob",
+    "UnifiedPublishTarget",
     "StbIntermediateImage",
     "StbIntermediateSetting",
     "PublicApiKey",

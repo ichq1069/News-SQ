@@ -1,5 +1,6 @@
 import {
   AimOutlined,
+  ApartmentOutlined,
   BarChartOutlined,
   BellOutlined,
   CloudDownloadOutlined,
@@ -21,6 +22,7 @@ import {
   SearchOutlined,
   SendOutlined,
   SettingOutlined,
+  ShareAltOutlined,
   ThunderboltOutlined,
   StarOutlined,
   SunOutlined,
@@ -75,6 +77,8 @@ const mainNavItems: MenuProps["items"] = [
   { key: "/platforms/xhs/library", icon: <DatabaseOutlined />, label: "内容库" },
   { key: "/platforms/xhs/drafts", icon: <FileTextOutlined />, label: "草稿工坊" },
   { key: "/platforms/xhs/publish", icon: <SendOutlined />, label: "发布中心" },
+  { key: "/unified-publish", icon: <ShareAltOutlined />, label: "统发中心" },
+  { key: "/matrix/admin", icon: <ApartmentOutlined />, label: "账号矩阵" },
   { key: "/platforms/xhs/auto-ops", icon: <ThunderboltOutlined />, label: "自动运营" },
 ];
 

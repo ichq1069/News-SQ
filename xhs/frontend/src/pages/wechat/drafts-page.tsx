@@ -1,5 +1,5 @@
 import { Button, Card, Checkbox, Col, DatePicker, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Switch, Table, Tabs, Tag, Typography, message } from "antd";
-import { PlusOutlined, ReloadOutlined, SettingOutlined, SyncOutlined } from "@ant-design/icons";
+import { PlusOutlined, ReloadOutlined, SendOutlined, SettingOutlined, SyncOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
@@ -444,6 +444,7 @@ export function WechatDraftsPage() {
                       <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
                       <Button icon={<SettingOutlined />} onClick={() => void openCfg()}>草稿设置</Button>
                       <Button icon={<SyncOutlined />} loading={syncing} onClick={() => void handleSync()}>同步草稿箱</Button>
+                      <Button icon={<SendOutlined />} onClick={() => navigate("/unified-publish")}>统发中心</Button>
                       <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建草稿</Button>
                       <Button icon={<PlusOutlined />} onClick={openFromNotes}>从内容库生成</Button>
                       <Space.Compact>
@@ -514,6 +515,21 @@ export function WechatDraftsPage() {
             render: (_, row) => (
               <Space>
                 <Button size="small" onClick={() => navigate(`/wechat/drafts/${row.id}`)}>编辑</Button>
+                <Button
+                  size="small"
+                  icon={<SendOutlined />}
+                  onClick={() =>
+                    navigate("/unified-publish", {
+                      state: {
+                        source_type: "wechat_draft",
+                        source_id: String(row.id),
+                        title: row.title || "",
+                      },
+                    })
+                  }
+                >
+                  同步发布
+                </Button>
                 <Button size="small" onClick={() => void handleAdopt(row)}>
                   {row.is_adopted ? "取消采用" : "采用"}
                 </Button>

@@ -92,12 +92,16 @@ import { WechatBindingsPage } from "../pages/wechat/bindings-page";
 import { WechatGuidePage } from "../pages/wechat-guide-page";
 import { WechatBindingStatsPage } from "../pages/wechat/binding-stats-page";
 import { PathGeneratorPage } from "../pages/wechat/path-generator-page";
+import { MatrixPublicPage } from "../pages/matrix/matrix-public-page";
+import { MatrixAdminPage } from "../pages/matrix/matrix-admin-page";
+import { UnifiedPublishPage } from "../pages/unified-publish/unified-publish-page";
 
 export function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<Navigate to="/platform-select" replace />} />
+        <Route path="/matrix" element={<MatrixPublicPage />} />
         <Route
           path="/login"
           element={
@@ -191,6 +195,8 @@ export function AppRouter() {
           <Route path="/models" element={<ModelConfigPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/yike-sync" element={<YikeSyncPage />} />
+          <Route path="/matrix/admin" element={<MatrixAdminPage />} />
+          <Route path="/unified-publish" element={<UnifiedPublishPage />} />
           <Route path="/logs" element={<ApiLogsPage />} />
           <Route path="/platforms/xhs/telegram-sync" element={<TelegramSyncPage />} />
           <Route path="/trash" element={<TrashPage />} />
