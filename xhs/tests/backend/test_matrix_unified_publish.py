@@ -112,3 +112,33 @@ def test_text_to_markdown_strips_tags():
     assert "Hello" in md
     assert "<b>" not in md
     assert "Next" in md
+
+
+def test_markdown_to_html_and_image_extract():
+    html = up_service._markdown_to_html("第一段\n\n第二段")
+    assert html.startswith("<p>")
+    assert "第一段" in html
+    assert up_service._markdown_to_html("") == ""
+    src = '<p><img src="https://example.com/a.jpg" /></p><img src="/local/b.png">'
+    urls = up_service._extract_image_urls(src)
+    assert urls == ["https://example.com/a.jpg", "/local/b.png"]
+
+
+def test_publish_wechat_requires_image():
+    job = SimpleNamespace(id=1, user_id=1, title="t", body_markdown="只有文字", body_html="", media_urls=[])
+    target = SimpleNamespace(account_ref="2")
+    db = _FakeDb()
+
+    class _Db(_FakeDb):
+        def get(self, model, pk):
+            if model is up_service.WechatAccount or getattr(model, "__name__", "") == "WechatAccount":
+                return SimpleNamespace(id=2, name="号")
+            if model is up_service.User or getattr(model, "__name__", "") == "User":
+                return SimpleNamespace(id=1, role="admin")
+            return None
+
+    try:
+        up_service._publish_wechat(_Db(), job, target)
+        raise AssertionError("should require image")
+    except RuntimeError as exc:
+        assert "图片" in str(exc)

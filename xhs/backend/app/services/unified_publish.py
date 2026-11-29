@@ -256,8 +256,38 @@ def _local_file_for_url(url: str) -> str:
     return url
 
 
+def _html_to_text(html: str) -> str:
+    text = re.sub(r"(?i)<br\s*/?>", "\n", html or "")
+    text = re.sub(r"(?i)</p>", "\n\n", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = (
+        text.replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", '"')
+    )
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def _markdown_to_html(body: str) -> str:
+    parts = [p.strip() for p in re.split(r"\n{2,}", body or "") if p.strip()]
+    if not parts:
+        return ""
+    return "".join(f"<p>{p.replace(chr(10), '<br/>')}</p>" for p in parts)
+
+
+def _extract_image_urls(content_html: str) -> list[str]:
+    urls: list[str] = []
+    for match in re.finditer(r"(?i)<img[^>]+src=[\"']([^\"']+)[\"']", content_html or ""):
+        src = match.group(1).strip()
+        if src and src not in urls and not src.startswith("data:"):
+            urls.append(src)
+    return urls
+
+
 def _publish_wechat(db: Session, job: UnifiedPublishJob, target: UnifiedPublishTarget) -> str:
-    """Create/submit a WeChat draft from unified content for a chosen account."""
+    """Create WeChat draft, submit to WeChat, then freepublish for the chosen account."""
     try:
         account_id = int(target.account_ref)
     except ValueError as exc:
@@ -265,30 +295,96 @@ def _publish_wechat(db: Session, job: UnifiedPublishJob, target: UnifiedPublishT
     account = db.get(WechatAccount, account_id)
     if account is None:
         raise RuntimeError("公众号不存在")
-    # lightweight local draft record; full submit path can be wired later
-    from backend.app.services.wechat import drafts as draft_service
+    user = db.get(User, job.user_id)
+    if user is None:
+        raise RuntimeError("统发任务创建者不存在")
 
-    # Prefer existing create_from_image_items when media present; else store html draft
-    content_html = job.body_html or f"<p>{job.body_markdown}</p>"
-    draft = WechatDraft(
-        account_id=account.id,
-        user_id=job.user_id,
-        article_type="news",
-        title=job.title or "统发草稿",
-        digest=(job.body_markdown or "")[:120],
-        article_count=1,
-        status="local",
-        payload_json={
-            "unified_job_id": job.id,
-            "body_html": content_html,
-            "media_urls": job.media_urls or [],
-            "source": "unified_publish",
-        },
-    )
-    db.add(draft)
-    db.commit()
-    db.refresh(draft)
-    return f"local_draft:{draft.id}"
+    content_html = (job.body_html or "").strip() or _markdown_to_html(job.body_markdown or "")
+    media_sources = [str(item).strip() for item in (job.media_urls or []) if str(item).strip()]
+    html_sources = [u for u in _extract_image_urls(content_html) if u not in media_sources]
+    sources = media_sources + html_sources
+    if not sources:
+        raise RuntimeError("公众号统发需要至少一张图片素材")
+
+    from backend.app.services.wechat import drafts as draft_service
+    from backend.app.services.wechat.errors import WechatError
+    from backend.app.services.wechat.materials import upload_material, upload_material_from_url
+
+    thumb_media_id = ""
+    wx_by_source: dict[str, str] = {}
+    uploaded_media_ids: list[str] = []
+    for index, source in enumerate(sources):
+        local = _local_file_for_url(source)
+        if local and Path(local).exists():
+            content = Path(local).read_bytes()
+            filename = Path(local).name or f"unified-{index}.jpg"
+            material = upload_material(
+                db,
+                account,
+                user,
+                filename=filename,
+                content=content,
+                usage="cover" if index == 0 else "content",
+                media_type="image",
+            )
+        else:
+            material = upload_material_from_url(
+                db,
+                account,
+                user,
+                url=source,
+                usage="cover" if index == 0 else "content",
+            )
+        if material.media_id:
+            uploaded_media_ids.append(material.media_id)
+            if not thumb_media_id:
+                thumb_media_id = material.media_id
+        if material.wx_url:
+            wx_by_source[source] = material.wx_url
+            if not thumb_media_id and material.media_id:
+                thumb_media_id = material.media_id
+
+    if not thumb_media_id:
+        raise RuntimeError("公众号统发封面素材上传失败，未获得 thumb_media_id")
+
+    for source, wx_url in wx_by_source.items():
+        if source and wx_url and source in content_html:
+            content_html = content_html.replace(source, wx_url)
+    extra_imgs = [u for u in wx_by_source.values() if u and u not in content_html]
+    if extra_imgs:
+        content_html = (content_html or "") + "".join(f'<p><img src="{u}" /></p>' for u in extra_imgs)
+
+    title = (job.title or "").strip() or "统发图文"
+    digest = _html_to_text(content_html or job.body_markdown or "")[:120]
+    if not content_html:
+        raise RuntimeError("公众号统发正文为空")
+
+    article = {
+        "title": title[:64],
+        "digest": digest,
+        "content_html": content_html,
+        "thumb_media_id": thumb_media_id,
+        "need_open_comment": True,
+        "image_urls": list(wx_by_source.values()),
+    }
+    try:
+        draft = draft_service.create_draft(
+            db,
+            account,
+            user,
+            article_type="news",
+            articles=[article],
+            submit=True,
+        )
+    except WechatError as exc:
+        raise RuntimeError(f"公众号草稿提交失败: {exc.message}") from exc
+
+    try:
+        record = draft_service.publish_draft(db, account, draft)
+    except WechatError as exc:
+        raise RuntimeError(f"公众号发布失败: {exc.message}") from exc
+
+    return f"wechat_publish:{record.publish_id or draft.media_id or draft.id}"
 
 
 def _publish_xhs(db: Session, job: UnifiedPublishJob, target: UnifiedPublishTarget) -> str:
