@@ -1408,6 +1408,8 @@ export type WechatAccount = {
   original_id: string;
   mini_private_key_path?: string;
   follow_qr_url?: string;
+  subscribe_reply?: string;
+  subscribe_image_url?: string;
   enabled: boolean;
   last_error: string;
   last_checked_at?: string | null;
@@ -1686,6 +1688,7 @@ export type WechatKeyword = {
   keyword: string;
   match_type: "exact" | "contains";
   reply_content: string;
+  reply_image_url?: string;
   priority: number;
   enabled: boolean;
   hit_count: number;

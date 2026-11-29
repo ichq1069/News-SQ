@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import threading
 import time
 import xml.etree.ElementTree as ET
 from typing import Any, Optional
@@ -9,7 +10,7 @@ from loguru import logger
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from backend.app.models import WechatAccount, WechatKeyword, WechatMessage
+from backend.app.models import User, WechatAccount, WechatKeyword, WechatMessage
 from backend.app.services.unified import audience as audience_service
 from backend.app.services.unified import links as identity
 from backend.app.services.wechat.client import WechatClient
@@ -265,6 +266,7 @@ def _build_reply(
     bind_code: str = "",
     *,
     base: str = "",
+    image_url: str = "",
 ) -> str:
     to_user = message.openid
     from_user = _first(data, "ToUserName") or account.original_id
@@ -283,9 +285,90 @@ def _build_reply(
                 return ""
             return build_text_reply(to_user=to_user, from_user=from_user, content=text)
         return _build_bind_news(db, account, message, bind_code, base=base)
+    image_url = (image_url or "").strip()
+    if image_url:
+        schedule_auto_image(account.id, message.openid or "", image_url, source_message_id=message.id)
     if not text:
         return ""
     return build_text_reply(to_user=to_user, from_user=from_user, content=text)
+
+
+def schedule_auto_image(
+    account_id: int,
+    openid: str,
+    image_url: str,
+    *,
+    source_message_id: Optional[int] = None,
+) -> None:
+    """关注/关键词图片走客服异步发送，不阻塞 5 秒被动回复。"""
+    url = (image_url or "").strip()
+    openid = (openid or "").strip()
+    if not url or not openid or account_id <= 0:
+        return
+
+    def job() -> None:
+        from backend.app.core.database import SessionLocal
+        from backend.app.services.wechat.materials import upload_material_from_url
+
+        db = SessionLocal()
+        try:
+            account = db.get(WechatAccount, account_id)
+            if account is None:
+                return
+            user = db.get(User, account.user_id)
+            if user is None:
+                return
+            material = upload_material_from_url(
+                db,
+                account,
+                user,
+                url=url,
+                usage="reply",
+                media_type="image",
+            )
+            if not material.media_id:
+                return
+            outbound = WechatMessage(
+                account_id=account.id,
+                openid=openid,
+                direction="out",
+                msg_type="image",
+                content="自动回复图片",
+                status="sending",
+                raw_json={"source_message_id": source_message_id, "image_url": url},
+            )
+            db.add(outbound)
+            db.commit()
+            db.refresh(outbound)
+            try:
+                WechatClient(db, account).post(
+                    "/cgi-bin/message/custom/send",
+                    {
+                        "touser": openid,
+                        "msgtype": "image",
+                        "image": {"media_id": material.media_id},
+                    },
+                    timeout=15,
+                )
+            except WechatError as exc:
+                outbound.status = "failed"
+                outbound.raw_json = {**(outbound.raw_json or {}), "error": exc.as_dict()}
+                db.commit()
+                logger.warning(
+                    f"自动回复图片发送失败 account={account.id} openid={openid} error={exc.code}:{exc.message}"
+                )
+                return
+            outbound.status = "sent"
+            db.commit()
+        except Exception as exc:  # noqa: BLE001
+            db.rollback()
+            logger.warning(
+                f"自动回复图片任务失败 account={account_id} error={type(exc).__name__}: {exc}"
+            )
+        finally:
+            db.close()
+
+    threading.Thread(target=job, name=f"auto-image-{account_id}", daemon=True).start()
 
 
 def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *, base: str = "") -> tuple[WechatMessage, Optional[WechatKeyword], str]:
@@ -324,7 +407,7 @@ def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *,
         if event in ("subscribe", "scan"):
             from backend.app.services.wechat.qrcodes import handle_scan_event
 
-            _, content = handle_scan_event(
+            _, qr_content = handle_scan_event(
                 db,
                 account,
                 event=event,
@@ -332,7 +415,23 @@ def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *,
                 openid=message.openid,
                 message_id=message.id,
             )
-            return message, None, _build_event_reply(account, message, data, content)
+            content = (qr_content or "").strip()
+            image_url = ""
+            if event == "subscribe":
+                if not content:
+                    content = (account.subscribe_reply or "").strip()
+                image_url = account.subscribe_image_url or ""
+            if not content and not image_url:
+                return message, None, ""
+            return message, None, _build_reply(
+                db,
+                account,
+                message,
+                data,
+                content,
+                base=base,
+                image_url=image_url,
+            )
         return message, None, ""
     if message.msg_type != "text":
         return message, None, ""
@@ -342,7 +441,15 @@ def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *,
     rule.hit_count = int(rule.hit_count or 0) + 1
     message.reply_keyword_id = rule.id
     db.commit()
-    xml = _build_event_reply(account, message, data, rule.reply_content)
+    xml = _build_reply(
+        db,
+        account,
+        message,
+        data,
+        rule.reply_content,
+        base=base,
+        image_url=rule.reply_image_url or "",
+    )
     return message, rule, xml
 
 

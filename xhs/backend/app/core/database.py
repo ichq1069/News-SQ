@@ -124,6 +124,18 @@ def _ensure_optional_columns(bind) -> None:
         if "follow_qr_url" not in columns:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_accounts ADD COLUMN follow_qr_url TEXT NULL"))
+        if "subscribe_reply" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_accounts ADD COLUMN subscribe_reply TEXT NULL"))
+        if "subscribe_image_url" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_accounts ADD COLUMN subscribe_image_url TEXT NULL"))
+
+    if "wechat_keywords" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_keywords")}
+        if "reply_image_url" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_keywords ADD COLUMN reply_image_url TEXT NULL"))
 
     if "wechat_subscribe_templates" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_subscribe_templates")}

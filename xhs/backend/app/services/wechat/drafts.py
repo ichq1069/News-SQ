@@ -633,6 +633,14 @@ def _asset_bytes(asset: NoteAsset) -> Optional[bytes]:
     return normalized or None
 
 
+def _mockup_cache_key(base: str, strategy: dict[str, Any]) -> str:
+    """套壳开启时用独立缓存键，避免命中上传时未套壳的旧素材。"""
+    if not strategy.get("mockup_enabled", True):
+        return base
+    mode = str(strategy.get("mockup_mode") or DEFAULT_MOCKUP_MODE)
+    return f"{base}#shell:{mode}"
+
+
 def _asset_material(
     db: Session,
     account: WechatAccount,
@@ -640,10 +648,12 @@ def _asset_material(
     asset: NoteAsset,
     usage: str,
 ) -> Optional[WechatMaterial]:
+    strategy = _strategy_for(db, account)
+    cache_key = _mockup_cache_key(str(asset.id), strategy)
     existing = db.scalar(
         select(WechatMaterial).where(
             WechatMaterial.account_id == account.id,
-            WechatMaterial.source_url == str(asset.id),
+            WechatMaterial.source_url == cache_key,
             WechatMaterial.usage == usage,
             WechatMaterial.status == "active",
         )
@@ -668,7 +678,7 @@ def _asset_material(
         usage=usage,
         media_type="image",
     )
-    material.source_url = str(asset.id)
+    material.source_url = cache_key
     db.commit()
     return material
 
@@ -1403,10 +1413,12 @@ def _upload_shelled_from_url(
     """下载远程图 → 套壳 → 上传素材；失败抛 WechatError。"""
     from backend.app.services.wechat.materials import _download_remote_image
 
+    strategy = _strategy_for(db, account)
+    cache_key = _mockup_cache_key(url, strategy)
     existing = db.scalar(
         select(WechatMaterial).where(
             WechatMaterial.account_id == account.id,
-            WechatMaterial.source_url == url,
+            WechatMaterial.source_url == cache_key,
             WechatMaterial.usage == usage,
             WechatMaterial.status == "active",
         )
@@ -1430,7 +1442,7 @@ def _upload_shelled_from_url(
         usage=usage,
         media_type="image",
     )
-    material.source_url = url
+    material.source_url = cache_key
     db.commit()
     db.refresh(material)
     return material

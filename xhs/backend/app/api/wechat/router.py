@@ -80,6 +80,8 @@ class AccountPayload(BaseModel):
     original_id: str = ""
     mini_private_key_path: str = Field(default="", max_length=255)
     follow_qr_url: str = Field(default="", max_length=1024)
+    subscribe_reply: str = Field(default="", max_length=2000)
+    subscribe_image_url: str = Field(default="", max_length=1024)
 
 
 class AccountUpdatePayload(BaseModel):
@@ -89,6 +91,8 @@ class AccountUpdatePayload(BaseModel):
     original_id: Optional[str] = None
     mini_private_key_path: Optional[str] = None
     follow_qr_url: Optional[str] = Field(default=None, max_length=1024)
+    subscribe_reply: Optional[str] = Field(default=None, max_length=2000)
+    subscribe_image_url: Optional[str] = Field(default=None, max_length=1024)
     enabled: Optional[bool] = None
 
 
@@ -247,6 +251,7 @@ class KeywordPayload(BaseModel):
     keyword: str = Field(min_length=1, max_length=128)
     match_type: str = "exact"
     reply_content: str = Field(min_length=1)
+    reply_image_url: str = Field(default="", max_length=1024)
     priority: int = Field(default=0, ge=0, le=100)
     enabled: bool = True
 
@@ -288,6 +293,7 @@ class KeywordUpdatePayload(BaseModel):
     keyword: Optional[str] = Field(default=None, min_length=1, max_length=128)
     match_type: Optional[str] = None
     reply_content: Optional[str] = None
+    reply_image_url: Optional[str] = Field(default=None, max_length=1024)
     priority: Optional[int] = Field(default=None, ge=0, le=100)
     enabled: Optional[bool] = None
 
@@ -321,6 +327,8 @@ def list_accounts(
                 "original_id": row.original_id,
                 "mini_private_key_path": row.mini_private_key_path,
                 "follow_qr_url": row.follow_qr_url or "",
+                "subscribe_reply": row.subscribe_reply or "",
+                "subscribe_image_url": row.subscribe_image_url or "",
                 "enabled": row.enabled,
                 "last_error": row.last_error,
                 "last_checked_at": row.last_checked_at.isoformat() if row.last_checked_at else None,
@@ -348,6 +356,8 @@ def create_account(payload: AccountPayload, current_user: User = Depends(get_cur
         original_id=payload.original_id,
         mini_private_key_path=payload.mini_private_key_path,
         follow_qr_url=payload.follow_qr_url,
+        subscribe_reply=payload.subscribe_reply,
+        subscribe_image_url=payload.subscribe_image_url,
     )
     db.add(account)
     db.commit()
@@ -374,6 +384,10 @@ def update_account(account_id: int, payload: AccountUpdatePayload, current_user:
         account.mini_private_key_path = payload.mini_private_key_path
     if payload.follow_qr_url is not None:
         account.follow_qr_url = payload.follow_qr_url
+    if payload.subscribe_reply is not None:
+        account.subscribe_reply = payload.subscribe_reply.strip()
+    if payload.subscribe_image_url is not None:
+        account.subscribe_image_url = payload.subscribe_image_url.strip()
     if payload.enabled is not None:
         account.enabled = payload.enabled
     db.commit()
@@ -2008,6 +2022,7 @@ def list_keywords(
                 "keyword": row.keyword,
                 "match_type": row.match_type,
                 "reply_content": row.reply_content,
+                "reply_image_url": row.reply_image_url or "",
                 "priority": row.priority,
                 "enabled": row.enabled,
                 "hit_count": row.hit_count,
@@ -2029,6 +2044,7 @@ def create_keyword(payload: KeywordPayload, current_user: User = Depends(get_cur
         keyword=payload.keyword.strip(),
         match_type=payload.match_type,
         reply_content=payload.reply_content.strip(),
+        reply_image_url=(payload.reply_image_url or "").strip(),
         priority=payload.priority,
         enabled=payload.enabled,
     )
@@ -2057,6 +2073,8 @@ def update_keyword(
         row.match_type = payload.match_type
     if payload.reply_content is not None:
         row.reply_content = payload.reply_content.strip()
+    if payload.reply_image_url is not None:
+        row.reply_image_url = payload.reply_image_url.strip()
     if payload.priority is not None:
         row.priority = payload.priority
     if payload.enabled is not None:

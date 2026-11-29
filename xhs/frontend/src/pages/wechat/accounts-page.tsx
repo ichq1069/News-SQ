@@ -34,6 +34,8 @@ type AccountForm = {
   original_id?: string;
   mini_private_key_path?: string;
   follow_qr_url?: string;
+  subscribe_reply?: string;
+  subscribe_image_url?: string;
   enabled?: boolean;
 };
 
@@ -89,6 +91,8 @@ export function WechatAccountsPage() {
       original_id: record.original_id,
       mini_private_key_path: record.mini_private_key_path,
       follow_qr_url: record.follow_qr_url,
+      subscribe_reply: record.subscribe_reply,
+      subscribe_image_url: record.subscribe_image_url,
       enabled: record.enabled,
     });
     setOpen(true);
@@ -106,6 +110,8 @@ export function WechatAccountsPage() {
           original_id: values.original_id,
           mini_private_key_path: values.mini_private_key_path,
           follow_qr_url: values.follow_qr_url,
+          subscribe_reply: values.subscribe_reply,
+          subscribe_image_url: values.subscribe_image_url,
           enabled: values.enabled,
         });
         message.success("账号已更新");
@@ -118,6 +124,8 @@ export function WechatAccountsPage() {
           original_id: values.original_id,
           mini_private_key_path: values.mini_private_key_path,
           follow_qr_url: values.follow_qr_url,
+          subscribe_reply: values.subscribe_reply,
+          subscribe_image_url: values.subscribe_image_url,
         });
         message.success("账号已添加");
       }
@@ -355,7 +363,7 @@ export function WechatAccountsPage() {
             <Switch />
           </Form.Item>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-            消息回调用于接收粉丝文本消息与关注事件。微信要求服务器在 5 秒内响应，未命中关键词时只记录消息，不自动回复。
+            消息回调用于接收粉丝文本消息与关注事件。微信要求服务器在 5 秒内响应。未命中关键词时默认只记录；可在账号编辑里配置「关注后自动回复」。
           </Typography.Paragraph>
         </Form>
       </Modal>
@@ -412,14 +420,28 @@ export function WechatAccountsPage() {
                         >
                           <Button icon={<UploadOutlined />} disabled={!editing}>上传图片</Button>
                         </Upload>
-                        <Form.Item noStyle shouldUpdate={(prev, cur) => prev.follow_qr_url !== cur.follow_qr_url}>
-                          {({ getFieldValue }) => {
-                            const url = getFieldValue("follow_qr_url");
-                            return url ? <Image src={url} width={88} height={88} style={{ objectFit: "contain" }} /> : null;
-                          }}
-                        </Form.Item>
+                  <Form.Item noStyle shouldUpdate={(prev, cur) => prev.follow_qr_url !== cur.follow_qr_url}>
+                    {({ getFieldValue }) => {
+                      const url = getFieldValue("follow_qr_url");
+                      return url ? <Image src={url} width={88} height={88} style={{ objectFit: "contain" }} /> : null;
+                    }}
+                  </Form.Item>
                       </Space>
                     </Space>
+                  </Form.Item>
+                  <Form.Item
+                    name="subscribe_reply"
+                    label="关注后自动回复"
+                    extra="新粉丝关注时自动回复的文本；扫码渠道码已有独立关注回复时优先用渠道码文案。留空则关注时不回文本。"
+                  >
+                    <Input.TextArea rows={3} maxLength={500} showCount placeholder="例如：欢迎关注！发送「目录」查看内容" />
+                  </Form.Item>
+                  <Form.Item
+                    name="subscribe_image_url"
+                    label="关注后自动回复图片"
+                    extra="可选。关注后额外通过客服消息发送的图片地址（png/jpg，建议 1MB 内）。留空则不发图。"
+                  >
+                    <Input placeholder="https://..." />
                   </Form.Item>
                 </>
               )

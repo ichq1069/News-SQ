@@ -2541,6 +2541,8 @@ export async function createWechatAccount(payload: {
   original_id?: string;
   mini_private_key_path?: string;
   follow_qr_url?: string;
+  subscribe_reply?: string;
+  subscribe_image_url?: string;
 }): Promise<{ id: number }> {
   const response = await http.post<{ id: number }>("/wechat/accounts", payload);
   return response.data;
@@ -2555,6 +2557,8 @@ export async function updateWechatAccount(
     original_id?: string;
     mini_private_key_path?: string;
     follow_qr_url?: string;
+    subscribe_reply?: string;
+    subscribe_image_url?: string;
     enabled?: boolean;
   }
 ): Promise<{ id: number }> {
@@ -3365,6 +3369,7 @@ export async function createWechatKeyword(payload: {
   keyword: string;
   match_type: string;
   reply_content: string;
+  reply_image_url?: string;
   priority?: number;
   enabled?: boolean;
 }): Promise<{ id: number }> {
@@ -3376,6 +3381,7 @@ export async function updateWechatKeyword(keywordId: number, payload: Partial<{
   keyword: string;
   match_type: string;
   reply_content: string;
+  reply_image_url: string;
   priority: number;
   enabled: boolean;
 }>): Promise<{ id: number }> {
