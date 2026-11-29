@@ -25,6 +25,7 @@ import {
   PlusOutlined,
   ReloadOutlined,
   SaveOutlined,
+  SettingOutlined,
   UploadOutlined,
 } from "@ant-design/icons";
 import { useCallback, useEffect, useState } from "react";
@@ -89,7 +90,11 @@ const MODE_LABELS: Record<string, string> = {
   single_multi: "单（多图）模式",
 };
 
-export function WechatDraftSchedulePanel() {
+export function WechatDraftSchedulePanel({
+  onOpenSettings,
+}: {
+  onOpenSettings?: (accountId?: number) => void;
+}) {
   const [accounts, setAccounts] = useState<WechatAccount[]>([]);
   const [accountId, setAccountId] = useState<number>();
   const [schedule, setSchedule] = useState<WechatDraftSchedule | null>(null);
@@ -380,6 +385,12 @@ export function WechatDraftSchedulePanel() {
           </Col>
           <Col>
             <Space>
+              <Button
+                icon={<SettingOutlined />}
+                onClick={() => onOpenSettings?.(accountId)}
+              >
+                版权/套壳设置
+              </Button>
               <Button icon={<ReloadOutlined />} onClick={() => void loadLogs()}>刷新记录</Button>
               <Button icon={<PlayCircleOutlined />} loading={running} onClick={() => void handleRun()}>
                 立即执行

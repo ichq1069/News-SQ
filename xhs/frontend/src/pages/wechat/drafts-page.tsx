@@ -107,8 +107,9 @@ export function WechatDraftsPage() {
   const [deleteLocal, setDeleteLocal] = useState(true);
   const articleType = Form.useWatch("article_type", form) ?? "news";
 
-  const openCfg = async () => {
-    const accountId = accountFilter ?? accounts.find((item) => item.enabled)?.id;
+  const openCfg = async (accountIdOverride?: number) => {
+    const accountId =
+      accountIdOverride ?? accountFilter ?? accounts.find((item) => item.enabled)?.id;
     if (!accountId) {
       message.warning("请先选择公众号");
       return;
@@ -545,7 +546,11 @@ export function WechatDraftsPage() {
             ),
           },
           { key: "pool", label: "素材生成", children: <WechatDraftPool onCreated={load} /> },
-          { key: "schedule", label: "定时任务", children: <WechatDraftSchedulePanel /> },
+          {
+            key: "schedule",
+            label: "定时任务",
+            children: <WechatDraftSchedulePanel onOpenSettings={(id) => void openCfg(id)} />,
+          },
           { key: "used", label: "已入稿库", children: <WechatDraftUsed onChange={load} /> },
         ]}
       />
