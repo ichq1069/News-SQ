@@ -44,6 +44,17 @@ class EventPayload(BaseModel):
     qrcode_id: Optional[int] = None
 
 
+class ExtractPayload(BaseModel):
+    source_keys: list[str] = Field(default_factory=list, max_length=200)
+
+
+class ImportUrlPayload(BaseModel):
+    url: str = Field(min_length=3, max_length=1024)
+    platform: str = Field(default="", max_length=32)
+    name: str = Field(default="", max_length=128)
+    enabled: bool = True
+
+
 def _require_admin(user: User) -> None:
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="需要管理员权限")
@@ -71,6 +82,48 @@ def admin_create_account(
         raise HTTPException(status_code=400, detail="不支持的平台")
     row = matrix_service.create_account(db, payload.model_dump())
     return {"id": row.id}
+
+
+@router.get("/sources")
+def admin_list_sources(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _require_admin(current_user)
+    return {"items": matrix_service.list_sources(db)}
+
+
+@router.post("/extract")
+def admin_extract_sources(
+    payload: ExtractPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _require_admin(current_user)
+    try:
+        result = matrix_service.extract_sources(db, payload.source_keys)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return result
+
+
+@router.post("/import-url")
+def admin_import_home_url(
+    payload: ImportUrlPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _require_admin(current_user)
+    try:
+        return matrix_service.import_from_home_url(
+            db,
+            payload.url,
+            platform=payload.platform,
+            name=payload.name,
+            enabled=payload.enabled,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.put("/accounts/{account_id}")

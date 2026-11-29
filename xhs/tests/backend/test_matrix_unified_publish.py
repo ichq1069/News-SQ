@@ -142,3 +142,121 @@ def test_publish_wechat_requires_image():
         raise AssertionError("should require image")
     except RuntimeError as exc:
         assert "图片" in str(exc)
+
+
+def test_detect_platform_from_url():
+    assert matrix_service.detect_platform_from_url("https://mp.weixin.qq.com/s/abc") == "wechat"
+    assert matrix_service.detect_platform_from_url("https://www.xiaohongshu.com/user/profile/1") == "xhs"
+    assert matrix_service.detect_platform_from_url("https://www.douyin.com/user/xyz") == "douyin"
+    assert matrix_service.detect_platform_from_url("https://example.com/home") == "other"
+
+
+def test_parse_home_page_meta():
+    html = """
+    <html><head>
+      <title>默认标题</title>
+      <meta property="og:title" content="抓取标题" />
+      <meta property="og:description" content="简介内容" />
+      <meta property="og:image" content="https://cdn.example.com/a.png" />
+      <meta property="og:url" content="https://mp.weixin.qq.com/s/xyz" />
+    </head><body></body></html>
+    """
+    meta = matrix_service.parse_home_page(html, "https://example.com")
+    assert meta["name"] == "抓取标题"
+    assert meta["bio"] == "简介内容"
+    assert meta["avatar_url"] == "https://cdn.example.com/a.png"
+    assert meta["home_url"] == "https://mp.weixin.qq.com/s/xyz"
+
+
+def test_extract_sources_creates_idempotent():
+    class ExtractDb(_FakeDb):
+        def __init__(self):
+            super().__init__()
+            self._existing_matrix = []
+
+        def scalars(self, *_a, **_k):
+            rows = list(self._existing_matrix)
+
+            class _R:
+                def all(self):
+                    return rows
+
+            return _R()
+
+        def scalar(self, stmt, *_a, **_k):
+            # exists check for platform+external_id
+            for row in self._existing_matrix:
+                if getattr(row, "platform", None) == "wechat" and getattr(row, "external_id", None) == "11":
+                    return row
+            return None
+
+        def get(self, model, pk):
+            return None
+
+    db = ExtractDb()
+    original = matrix_service.list_sources
+    matrix_service.list_sources = lambda _db: [
+        {
+            "key": "wechat:11",
+            "source_type": "wechat_account",
+            "platform": "wechat",
+            "external_id": "11",
+            "name": "示例公众号",
+            "bio": "",
+            "avatar_url": "",
+            "home_url": "",
+            "qr_url": "",
+            "exists": False,
+            "ref": {"wechat_account_id": 11},
+        },
+        {
+            "key": "mini:wxabc",
+            "source_type": "env_mini",
+            "platform": "mini",
+            "external_id": "wxabc",
+            "name": "小程序",
+            "bio": "",
+            "avatar_url": "",
+            "home_url": "",
+            "qr_url": "",
+            "exists": False,
+            "ref": {"app_id": "wxabc"},
+        },
+    ]
+    try:
+        result = matrix_service.extract_sources(db, ["wechat:11", "wechat:11", "mini:wxabc", "missing:1"])
+        assert len(result["created"]) == 2
+        assert result["missing"] == ["missing:1"]
+        created_platforms = {c["platform"] for c in result["created"]}
+        assert created_platforms == {"wechat", "mini"}
+        # simulate already imported
+        db._existing_matrix = [r for r in db.rows if getattr(r, "platform", None) == "wechat"]
+        result2 = matrix_service.extract_sources(db, ["wechat:11"])
+        assert result2["created"] == []
+        assert "wechat:11" in result2["skipped"]
+    finally:
+        matrix_service.list_sources = original
+
+
+def test_resolve_native_account_id_prefers_matrix_external():
+    class ResolveDb(_FakeDb):
+        def __init__(self):
+            super().__init__()
+            self.matrix = SimpleNamespace(id=9, platform="wechat", external_id="11")
+            self.wechat = SimpleNamespace(id=11, app_id="wxabc")
+
+        def get(self, model, pk):
+            name = getattr(model, "__name__", "")
+            if name == "MatrixAccount" or model is getattr(up_service, "MatrixAccount", None):
+                if int(pk) == 9:
+                    return self.matrix
+            if name == "WechatAccount" or model is getattr(up_service, "WechatAccount", None):
+                if int(pk) == 11:
+                    return self.wechat
+            return None
+
+        def scalar(self, *_a, **_k):
+            return self.wechat
+
+    assert up_service.resolve_native_account_id(ResolveDb(), "wechat", "9") == 11
+    assert up_service.resolve_native_account_id(ResolveDb(), "wechat", "11") == 11

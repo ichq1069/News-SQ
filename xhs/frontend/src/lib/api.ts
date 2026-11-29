@@ -3973,6 +3973,30 @@ export async function deleteMatrixAccount(id: number): Promise<{ ok: boolean }> 
   return r.data;
 }
 
+export async function fetchMatrixSources(): Promise<{ items: import("../types").MatrixSource[] }> {
+  const r = await http.get("/matrix/sources");
+  return r.data;
+}
+
+export async function extractMatrixSources(source_keys: string[]): Promise<{
+  created: { id: number; key: string; platform: string; name: string }[];
+  skipped: string[];
+  missing: string[];
+}> {
+  const r = await http.post("/matrix/extract", { source_keys });
+  return r.data;
+}
+
+export async function importMatrixHomeUrl(payload: {
+  url: string;
+  platform?: string;
+  name?: string;
+  enabled?: boolean;
+}): Promise<{ id: number; created: boolean; platform: string; name: string }> {
+  const r = await http.post("/matrix/import-url", payload);
+  return r.data;
+}
+
 export async function fetchMatrixPublic(): Promise<import("../types").MatrixPublicPayload> {
   const r = await http.get("/matrix/public");
   return r.data;

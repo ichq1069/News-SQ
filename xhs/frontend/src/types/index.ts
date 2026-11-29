@@ -2679,6 +2679,20 @@ export type MatrixAccount = {
   related?: MatrixRelated[];
 };
 
+export type MatrixSource = {
+  key: string;
+  source_type: string;
+  platform: string;
+  external_id: string;
+  name: string;
+  bio: string;
+  avatar_url: string;
+  home_url: string;
+  qr_url: string;
+  exists: boolean;
+  ref?: Record<string, unknown>;
+};
+
 export type MatrixRelated = {
   platform: string;
   name: string;

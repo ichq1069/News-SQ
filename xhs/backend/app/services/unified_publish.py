@@ -10,7 +10,32 @@ from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.app.models import PlatformAccount, UnifiedPublishJob, UnifiedPublishTarget, User, WechatAccount, WechatDraft
+from backend.app.models import MatrixAccount, PlatformAccount, UnifiedPublishJob, UnifiedPublishTarget, User, WechatAccount, WechatDraft
+
+
+def resolve_native_account_id(db: Session, platform: str, account_ref: str) -> int:
+    """Map unified target account_ref (matrix id or native id) to native platform account id."""
+    ref = str(account_ref or "").strip()
+    if not ref:
+        raise RuntimeError(f"{platform} 账号引用为空")
+    try:
+        numeric = int(ref)
+    except ValueError as exc:
+        raise RuntimeError(f"{platform} account_id 无效") from exc
+    matrix = db.get(MatrixAccount, numeric)
+    if matrix is not None:
+        external = str(matrix.external_id or "").strip()
+        if external.isdigit():
+            return int(external)
+        if matrix.platform == platform or (platform == "wechat" and matrix.platform == "mini"):
+            # extracted env mini may use appid as external_id; wechat publish needs WechatAccount.id
+            if platform == "wechat" and external:
+                wechat = db.scalar(select(WechatAccount).where(WechatAccount.app_id == external))
+                if wechat is not None:
+                    return wechat.id
+            raise RuntimeError(f"矩阵账户 {matrix.id} 缺少平台侧账号 ID，请先从现有平台提取")
+        raise RuntimeError(f"矩阵账户 {matrix.id} 与平台 {platform} 不匹配")
+    return numeric
 
 # 首期统发能力注册表：kuaishou 故意不注册
 ADAPTERS: dict[str, dict[str, Any]] = {
@@ -288,10 +313,7 @@ def _extract_image_urls(content_html: str) -> list[str]:
 
 def _publish_wechat(db: Session, job: UnifiedPublishJob, target: UnifiedPublishTarget) -> str:
     """Create WeChat draft, submit to WeChat, then freepublish for the chosen account."""
-    try:
-        account_id = int(target.account_ref)
-    except ValueError as exc:
-        raise RuntimeError("公众号 account_id 无效") from exc
+    account_id = resolve_native_account_id(db, "wechat", target.account_ref)
     account = db.get(WechatAccount, account_id)
     if account is None:
         raise RuntimeError("公众号不存在")
@@ -388,10 +410,7 @@ def _publish_wechat(db: Session, job: UnifiedPublishJob, target: UnifiedPublishT
 
 
 def _publish_xhs(db: Session, job: UnifiedPublishJob, target: UnifiedPublishTarget) -> str:
-    try:
-        account_id = int(target.account_ref)
-    except ValueError as exc:
-        raise RuntimeError("小红书 account_id 无效") from exc
+    account_id = resolve_native_account_id(db, "xhs", target.account_ref)
     account = db.get(PlatformAccount, account_id)
     if account is None or account.platform != "xhs":
         raise RuntimeError("小红书账号不存在")
@@ -424,10 +443,7 @@ def _publish_xhs(db: Session, job: UnifiedPublishJob, target: UnifiedPublishTarg
 
 
 def _publish_weibo(db: Session, job: UnifiedPublishJob, target: UnifiedPublishTarget) -> str:
-    try:
-        account_id = int(target.account_ref)
-    except ValueError as exc:
-        raise RuntimeError("微博 account_id 无效") from exc
+    account_id = resolve_native_account_id(db, "weibo", target.account_ref)
     # Weibo publisher uses platform account cookie + local file names under media dir
     media = [m for m in (job.media_urls or []) if m]
     local = [p for p in (_local_file_for_url(m) for m in media) if p and Path(p).exists()]
@@ -456,10 +472,7 @@ def _publish_weibo(db: Session, job: UnifiedPublishJob, target: UnifiedPublishTa
 def _publish_douyin_sau(db: Session, job: UnifiedPublishJob, target: UnifiedPublishTarget) -> str:
     if not sau_available():
         raise RuntimeError("抖音统发引擎 social-auto-upload 未就绪")
-    try:
-        account_id = int(target.account_ref)
-    except ValueError as exc:
-        raise RuntimeError("抖音 account_id 无效") from exc
+    account_id = resolve_native_account_id(db, "douyin", target.account_ref)
     account = db.get(PlatformAccount, account_id)
     if account is None or account.platform != "douyin":
         raise RuntimeError("抖音账号不存在")

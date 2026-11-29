@@ -1,13 +1,18 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import os
+import re
 from typing import Any, Optional
+from urllib.parse import urlparse
 
+import httpx
 from loguru import logger
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from backend.app.models import MatrixAccount, MatrixBinding, MatrixEvent, User
+from backend.app.models import MatrixAccount, MatrixBinding, MatrixEvent, PlatformAccount, User, WechatAccount
 
 PLATFORM_CHOICES = (
     "wechat",
@@ -21,6 +26,40 @@ PLATFORM_CHOICES = (
     "zhihu",
     "toutiao",
     "other",
+)
+
+_SOURCE_PLATFORM_MAP = {
+    "xhs": "xhs",
+    "xiaohongshu": "xhs",
+    "douyin": "douyin",
+    "weibo": "weibo",
+    "ins": "ins",
+    "instagram": "ins",
+    "x": "x",
+    "twitter": "x",
+    "bilibili": "bilibili",
+    "zhihu": "zhihu",
+    "toutiao": "toutiao",
+    "wechat": "wechat",
+    "weixin": "wechat",
+    "mini": "mini",
+}
+
+_URL_PLATFORM_RULES: tuple[tuple[str, str], ...] = (
+    ("mp.weixin.qq.com", "wechat"),
+    ("weixin.qq.com", "wechat"),
+    ("xiaohongshu.com", "xhs"),
+    ("xhslink.com", "xhs"),
+    ("douyin.com", "douyin"),
+    ("iesdouyin.com", "douyin"),
+    ("weibo.com", "weibo"),
+    ("m.weibo.cn", "weibo"),
+    ("bilibili.com", "bilibili"),
+    ("zhihu.com", "zhihu"),
+    ("toutiao.com", "toutiao"),
+    ("instagram.com", "ins"),
+    ("twitter.com", "x"),
+    ("x.com", "x"),
 )
 
 
@@ -56,6 +95,279 @@ def serialize_account(row: MatrixAccount, *, public: bool = False) -> dict[str, 
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
     return payload
+
+
+def _existing_external_keys(db: Session) -> set[tuple[str, str]]:
+    rows = db.scalars(select(MatrixAccount)).all()
+    out: set[tuple[str, str]] = set()
+    for row in rows:
+        if row.external_id:
+            out.add((row.platform, str(row.external_id)))
+        out.add((row.platform, f"name:{row.name}"))
+    return out
+
+
+def _source_key(platform: str, external_id: str) -> str:
+    return f"{platform}:{external_id}"
+
+
+def list_sources(db: Session) -> list[dict[str, Any]]:
+    """Collect extractable accounts from existing platform stores."""
+    items: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    existing = _existing_external_keys(db)
+
+    def push(item: dict[str, Any]) -> None:
+        platform = str(item.get("platform") or "")
+        external_id = str(item.get("external_id") or "")
+        if not platform or not external_id:
+            return
+        key = (platform, external_id)
+        if key in seen:
+            return
+        seen.add(key)
+        item["key"] = _source_key(platform, external_id)
+        item["exists"] = (platform, external_id) in existing or (platform, f"name:{item.get('name') or ''}") in existing
+        items.append(item)
+
+    wechat_rows = db.scalars(select(WechatAccount).order_by(WechatAccount.id.asc())).all()
+    for row in wechat_rows:
+        platform = "mini" if (row.account_type or "").lower() == "mini" else "wechat"
+        push(
+            {
+                "source_type": "wechat_account",
+                "platform": platform,
+                "external_id": str(row.id),
+                "name": row.name or row.original_id or row.app_id or f"公众号{row.id}",
+                "bio": "",
+                "avatar_url": "",
+                "home_url": "",
+                "qr_url": row.follow_qr_url or "",
+                "ref": {"wechat_account_id": row.id, "app_id": row.app_id, "original_id": row.original_id},
+            }
+        )
+
+    mini_appid = (os.getenv("WECHAT_MINI_APPID") or "").strip()
+    if mini_appid:
+        already = any(i["platform"] == "mini" and (i.get("ref") or {}).get("app_id") == mini_appid for i in items)
+        if not already:
+            has_db = any((i.get("ref") or {}).get("app_id") == mini_appid for i in items)
+            if not has_db:
+                push(
+                    {
+                        "source_type": "env_mini",
+                        "platform": "mini",
+                        "external_id": mini_appid,
+                        "name": "微信小程序",
+                        "bio": "",
+                        "avatar_url": "",
+                        "home_url": "",
+                        "qr_url": "",
+                        "ref": {"app_id": mini_appid},
+                    }
+                )
+
+    platform_rows = db.scalars(select(PlatformAccount).order_by(PlatformAccount.id.asc())).all()
+    for row in platform_rows:
+        mapped = _SOURCE_PLATFORM_MAP.get((row.platform or "").lower())
+        if not mapped or mapped not in PLATFORM_CHOICES:
+            continue
+        try:
+            profile = json.loads(row.profile_json or "{}")
+        except Exception:
+            profile = {}
+        if not isinstance(profile, dict):
+            profile = {}
+        bio = str(profile.get("description") or profile.get("desc") or profile.get("bio") or "")[:1000]
+        home_url = str(profile.get("home_url") or profile.get("profile_url") or profile.get("url") or "")
+        push(
+            {
+                "source_type": "platform_account",
+                "platform": mapped,
+                "external_id": str(row.id),
+                "name": row.nickname or row.external_user_id or f"{mapped}-{row.id}",
+                "bio": bio,
+                "avatar_url": row.avatar_url or "",
+                "home_url": home_url,
+                "qr_url": "",
+                "ref": {"platform_account_id": row.id, "platform": row.platform, "external_user_id": row.external_user_id},
+            }
+        )
+
+    items.sort(key=lambda x: (x["platform"], x["name"] or "", x["external_id"]))
+    return items
+
+
+def extract_sources(db: Session, source_keys: list[str]) -> dict[str, Any]:
+    """Create matrix accounts from selected source keys (idempotent)."""
+    wanted = {str(k).strip() for k in source_keys if str(k).strip()}
+    if not wanted:
+        raise ValueError("请选择要提取的来源")
+    sources = {item["key"]: item for item in list_sources(db)}
+    created: list[dict[str, Any]] = []
+    skipped: list[str] = []
+    missing: list[str] = []
+    for key in sorted(wanted):
+        item = sources.get(key)
+        if item is None:
+            missing.append(key)
+            continue
+        platform = str(item["platform"])
+        if platform not in PLATFORM_CHOICES:
+            skipped.append(key)
+            continue
+        external_id = str(item["external_id"])
+        exists = db.scalar(
+            select(MatrixAccount).where(
+                MatrixAccount.platform == platform,
+                MatrixAccount.external_id == external_id,
+            )
+        )
+        if exists is not None:
+            skipped.append(key)
+            continue
+        row = create_account(
+            db,
+            {
+                "platform": platform,
+                "name": str(item.get("name") or "")[:128],
+                "bio": str(item.get("bio") or ""),
+                "avatar_url": str(item.get("avatar_url") or ""),
+                "home_url": str(item.get("home_url") or ""),
+                "qr_url": str(item.get("qr_url") or ""),
+                "sort_order": 0,
+                "enabled": True,
+                "external_id": external_id,
+                "meta": {"source_type": item.get("source_type"), "source_key": key, "ref": item.get("ref") or {}},
+            },
+        )
+        created.append({"id": row.id, "key": key, "platform": platform, "name": row.name})
+    return {"created": created, "skipped": skipped, "missing": missing}
+
+
+def detect_platform_from_url(url: str) -> str:
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except Exception:
+        host = ""
+    if not host:
+        return "other"
+    for needle, platform in _URL_PLATFORM_RULES:
+        if host == needle or host.endswith("." + needle):
+            return platform
+    return "other"
+
+
+_META_RE = {
+    "og:title": re.compile(r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']*)["\']', re.I),
+    "og:description": re.compile(r'<meta[^>]+property=["\']og:description["\'][^>]+content=["\']([^"\']*)["\']', re.I),
+    "og:image": re.compile(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']*)["\']', re.I),
+    "og:url": re.compile(r'<meta[^>]+property=["\']og:url["\'][^>]+content=["\']([^"\']*)["\']', re.I),
+    "twitter:title": re.compile(r'<meta[^>]+name=["\']twitter:title["\'][^>]+content=["\']([^"\']*)["\']', re.I),
+    "twitter:description": re.compile(r'<meta[^>]+name=["\']twitter:description["\'][^>]+content=["\']([^"\']*)["\']', re.I),
+    "title": re.compile(r"<title[^>]*>([^<]+)</title>", re.I),
+}
+
+
+def _meta_content(html: str, key: str) -> str:
+    pattern = _META_RE.get(key)
+    if not pattern:
+        return ""
+    match = pattern.search(html or "")
+    if not match:
+        return ""
+    value = match.group(1).strip()
+    value = (
+        value.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", '"')
+        .replace("&#39;", "'")
+        .replace("&nbsp;", " ")
+    )
+    return value
+
+
+def parse_home_page(html: str, url: str) -> dict[str, str]:
+    title = _meta_content(html, "og:title") or _meta_content(html, "twitter:title") or _meta_content(html, "title")
+    description = _meta_content(html, "og:description") or _meta_content(html, "twitter:description")
+    image = _meta_content(html, "og:image")
+    canonical = _meta_content(html, "og:url") or url
+    title = re.sub(r"\s+", " ", title).strip()[:128]
+    description = re.sub(r"\s+", " ", description).strip()[:1000]
+    return {
+        "name": title,
+        "bio": description,
+        "avatar_url": image,
+        "home_url": canonical or url,
+    }
+
+
+def import_from_home_url(db: Session, url: str, *, platform: str = "", name: str = "", enabled: bool = True) -> dict[str, Any]:
+    raw = (url or "").strip()
+    if not raw:
+        raise ValueError("主页链接不能为空")
+    if not re.match(r"^https?://", raw, re.I):
+        raw = "https://" + raw
+    parsed = urlparse(raw)
+    if not parsed.hostname:
+        raise ValueError("主页链接无效")
+    detected = detect_platform_from_url(raw)
+    final_platform = platform if platform in PLATFORM_CHOICES else detected
+    if final_platform not in PLATFORM_CHOICES:
+        final_platform = "other"
+
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 "
+            "(KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1"
+        ),
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+    }
+    meta: dict[str, str] = {}
+    html = ""
+    try:
+        with httpx.Client(follow_redirects=True, timeout=12.0, headers=headers, verify=True) as client:
+            resp = client.get(raw)
+            resp.raise_for_status()
+            html = resp.text[:400_000]
+            final_url = str(resp.url or raw)
+            meta = parse_home_page(html, final_url)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"matrix import url fetch failed url={raw}: {exc}")
+        meta = parse_home_page("", raw)
+        if not meta.get("name"):
+            host = parsed.hostname or ""
+            meta["name"] = name.strip() or host or raw
+
+    final_name = (name or "").strip() or meta.get("name") or parsed.hostname or raw
+    external_id = hashlib.sha256(f"{final_platform}|{raw}".encode("utf-8")).hexdigest()[:32]
+    exists = db.scalar(
+        select(MatrixAccount).where(
+            MatrixAccount.platform == final_platform,
+            MatrixAccount.external_id == external_id,
+        )
+    )
+    if exists is not None:
+        return {"id": exists.id, "created": False, "platform": exists.platform, "name": exists.name}
+
+    row = create_account(
+        db,
+        {
+            "platform": final_platform,
+            "name": final_name[:128],
+            "bio": meta.get("bio") or "",
+            "avatar_url": meta.get("avatar_url") or "",
+            "home_url": meta.get("home_url") or raw,
+            "qr_url": "",
+            "sort_order": 0,
+            "enabled": bool(enabled),
+            "external_id": external_id,
+            "meta": {"source_type": "home_url", "home_url": raw, "detected_platform": detected},
+        },
+    )
+    return {"id": row.id, "created": True, "platform": row.platform, "name": row.name}
 
 
 def list_admin_accounts(db: Session, platform: str = "") -> list[MatrixAccount]:

@@ -18,7 +18,12 @@ import {
   message,
 } from "antd";
 import { useCallback, useEffect, useState } from "react";
-import { LinkOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import {
+  ImportOutlined,
+  LinkOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+} from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -26,12 +31,15 @@ import {
   createMatrixBinding,
   deleteMatrixAccount,
   deleteMatrixBinding,
+  extractMatrixSources,
   fetchMatrixAccounts,
   fetchMatrixBindings,
+  fetchMatrixSources,
   fetchMatrixStats,
+  importMatrixHomeUrl,
   updateMatrixAccount,
 } from "../../lib/api";
-import type { MatrixAccount, MatrixBinding, MatrixStats } from "../../types";
+import type { MatrixAccount, MatrixBinding, MatrixSource, MatrixStats } from "../../types";
 
 const { Text, Title } = Typography;
 
@@ -83,10 +91,18 @@ export function MatrixAdminPage() {
   const [statsLoading, setStatsLoading] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [bindingModalOpen, setBindingModalOpen] = useState(false);
+  const [extractModalOpen, setExtractModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [accountForm] = Form.useForm<AccountFormValues>();
   const [bindingForm] = Form.useForm<BindingFormValues>();
+  const [importForm] = Form.useForm<{ url: string; platform: string; name: string }>();
   const [days, setDays] = useState(30);
+  const [sources, setSources] = useState<MatrixSource[]>([]);
+  const [sourcesLoading, setSourcesLoading] = useState(false);
+  const [selectedSourceKeys, setSelectedSourceKeys] = useState<string[]>([]);
+  const [extracting, setExtracting] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const loadAccounts = useCallback(async () => {
     setLoading(true);
@@ -121,11 +137,80 @@ export function MatrixAdminPage() {
     }
   }, [days]);
 
+  const loadSources = useCallback(async () => {
+    setSourcesLoading(true);
+    try {
+      const res = await fetchMatrixSources();
+      setSources(res.items || []);
+    } catch {
+      message.error("加载可提取来源失败");
+    } finally {
+      setSourcesLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadAccounts();
     void loadBindings();
     void loadStats();
   }, [loadAccounts, loadBindings, loadStats]);
+
+  const openExtract = () => {
+    setSelectedSourceKeys([]);
+    setExtractModalOpen(true);
+    void loadSources();
+  };
+
+  const openImport = () => {
+    importForm.resetFields();
+    importForm.setFieldsValue({ url: "", platform: "", name: "" });
+    setImportModalOpen(true);
+  };
+
+  const submitExtract = async () => {
+    if (!selectedSourceKeys.length) {
+      message.warning("请至少选择一个来源");
+      return;
+    }
+    setExtracting(true);
+    try {
+      const res = await extractMatrixSources(selectedSourceKeys);
+      const created = res.created?.length || 0;
+      const skipped = res.skipped?.length || 0;
+      const missing = res.missing?.length || 0;
+      message.success(`提取完成：新建 ${created}，已存在跳过 ${skipped}${missing ? `，未找到 ${missing}` : ""}`);
+      setExtractModalOpen(false);
+      void loadAccounts();
+      void loadStats();
+    } catch (err) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      message.error(typeof detail === "string" ? detail : "提取失败");
+    } finally {
+      setExtracting(false);
+    }
+  };
+
+  const submitImport = async () => {
+    const values = await importForm.validateFields();
+    setImporting(true);
+    try {
+      const res = await importMatrixHomeUrl({
+        url: values.url,
+        platform: values.platform || "",
+        name: values.name || "",
+        enabled: true,
+      });
+      message.success(res.created ? `已从主页生成矩阵账户「${res.name}」` : "该主页链接已存在矩阵账户");
+      setImportModalOpen(false);
+      void loadAccounts();
+      void loadStats();
+    } catch (err) {
+      const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
+      message.error(typeof detail === "string" ? detail : "主页链接生成失败");
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const openCreateAccount = () => {
     setEditingId(null);
@@ -347,6 +432,12 @@ export function MatrixAdminPage() {
           <Text type="secondary">公开矩阵页 /matrix · 统计与互绑</Text>
         </div>
         <Space>
+          <Button icon={<ImportOutlined />} onClick={openExtract}>
+            从现有平台提取
+          </Button>
+          <Button icon={<LinkOutlined />} onClick={openImport}>
+            主页链接生成
+          </Button>
           <Button icon={<LinkOutlined />} onClick={() => window.open("/matrix", "_blank")}>
             打开公开页
           </Button>
@@ -364,9 +455,14 @@ export function MatrixAdminPage() {
             children: (
               <Card
                 extra={
-                  <Button type="primary" icon={<PlusOutlined />} onClick={openCreateAccount}>
-                    新建账户
-                  </Button>
+                  <Space>
+                    <Button icon={<ImportOutlined />} onClick={openExtract}>
+                      提取来源
+                    </Button>
+                    <Button type="primary" icon={<PlusOutlined />} onClick={openCreateAccount}>
+                      新建账户
+                    </Button>
+                  </Space>
                 }
               >
                 <Table
@@ -533,6 +629,115 @@ export function MatrixAdminPage() {
             <Col span={8}>
               <Form.Item name="enabled" label="启用" valuePropName="checked">
                 <Switch />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Form>
+      </Modal>
+
+      <Modal
+        title="从现有平台提取矩阵账户"
+        open={extractModalOpen}
+        onCancel={() => setExtractModalOpen(false)}
+        onOk={() => void submitExtract()}
+        okText={`提取所选（${selectedSourceKeys.length}）`}
+        confirmLoading={extracting}
+        width={760}
+        destroyOnClose
+      >
+        <Space style={{ width: "100%", marginBottom: 12 }} wrap>
+          <Button icon={<ReloadOutlined />} onClick={() => void loadSources()} loading={sourcesLoading}>
+            刷新来源
+          </Button>
+          <Button
+            onClick={() =>
+              setSelectedSourceKeys(sources.filter((s) => !s.exists).map((s) => s.key))
+            }
+          >
+            全选未入库
+          </Button>
+          <Button onClick={() => setSelectedSourceKeys([])}>清空选择</Button>
+          <Text type="secondary">
+            来源含微信公众号 / 小程序、小红书 / 抖音 / 微博等已登录平台账号；已入库将自动跳过
+          </Text>
+        </Space>
+        <Table
+          rowKey="key"
+          size="small"
+          loading={sourcesLoading}
+          dataSource={sources}
+          pagination={{ pageSize: 10 }}
+          rowSelection={{
+            selectedRowKeys: selectedSourceKeys,
+            onChange: (keys) => setSelectedSourceKeys(keys as string[]),
+            getCheckboxProps: (record) => ({ disabled: record.exists }),
+          }}
+          columns={[
+            {
+              title: "来源",
+              dataIndex: "source_type",
+              width: 130,
+              render: (v: string) =>
+                v === "wechat_account"
+                  ? "微信账号库"
+                  : v === "env_mini"
+                    ? "环境小程序"
+                    : v === "platform_account"
+                      ? "平台账号"
+                      : v,
+            },
+            {
+              title: "平台",
+              dataIndex: "platform",
+              width: 90,
+              render: (v: string) => PLATFORM_LABELS[v] || v,
+            },
+            { title: "名称", dataIndex: "name", ellipsis: true },
+            {
+              title: "外部 ID",
+              dataIndex: "external_id",
+              width: 140,
+              ellipsis: true,
+            },
+            {
+              title: "状态",
+              dataIndex: "exists",
+              width: 90,
+              render: (exists: boolean) =>
+                exists ? <Tag color="default">已入库</Tag> : <Tag color="green">可提取</Tag>,
+            },
+          ]}
+        />
+      </Modal>
+
+      <Modal
+        title="主页链接生成矩阵账户"
+        open={importModalOpen}
+        onCancel={() => setImportModalOpen(false)}
+        onOk={() => void submitImport()}
+        okText="抓取并生成"
+        confirmLoading={importing}
+        width={560}
+        destroyOnClose
+      >
+        <Form form={importForm} layout="vertical">
+          <Form.Item
+            name="url"
+            label="主页链接"
+            rules={[{ required: true, message: "请输入主页链接" }]}
+            extra="支持公众号文章/主页、小红书、抖音、微博、B站等；将抓取标题、简介与头像"
+          >
+            <Input placeholder="https://..." allowClear />
+          </Form.Item>
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item name="platform" label="平台（可选，留空自动识别）">
+                <Select allowClear options={PLATFORM_OPTIONS} placeholder="自动识别" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="name" label="名称（可选，留空用页面标题）">
+                <Input maxLength={128} />
               </Form.Item>
             </Col>
           </Row>
