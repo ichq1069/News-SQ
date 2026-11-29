@@ -48,7 +48,14 @@ def sau_home() -> Path:
 def sau_python() -> str:
     import os
 
-    return os.getenv("UNIFIED_SAU_PYTHON") or shutil.which("sau") or ""
+    explicit = os.getenv("UNIFIED_SAU_PYTHON") or ""
+    if explicit:
+        return explicit
+    home = sau_home()
+    venv_py = home / ".venv" / "bin" / "python"
+    if venv_py.exists():
+        return str(venv_py)
+    return shutil.which("sau") or ""
 
 
 def sau_available() -> bool:
@@ -410,9 +417,7 @@ def _publish_douyin_sau(db: Session, job: UnifiedPublishJob, target: UnifiedPubl
 
 
 def os_env_python() -> str:
-    import os
-
-    return os.getenv("UNIFIED_SAU_PYTHON") or shutil.which("python3") or "python3"
+    return sau_python() or shutil.which("python3") or "python3"
 
 
 def _account_cookies(db: Session, account: PlatformAccount) -> str:
