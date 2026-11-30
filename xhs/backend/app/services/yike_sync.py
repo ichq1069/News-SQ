@@ -29,6 +29,9 @@ BDSTOKEN_URL = (
 DEFAULT_ALBUM_ID = "3633993379688873735"
 CHUNK_SIZE = 1 << 22  # 4MiB
 SLICE_SIZE = 1 << 18  # 256KiB
+IN_RUN_ATTEMPTS = 3
+RETRY_BACKOFF_SECONDS = 1.0
+MAX_ATTEMPTS = 6
 _UA = (
     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 "
     "Chrome/124 Mobile Safari/537.36"
@@ -519,6 +522,7 @@ def _ensure_item(
     setting: YikeSyncSetting,
     source_type: str,
     source_key: str,
+    source_url: str = "",
 ) -> YikeSyncItem:
     row = db.scalar(
         select(YikeSyncItem).where(
@@ -533,9 +537,12 @@ def _ensure_item(
             source_type=source_type,
             source_key=source_key[:128],
             status="pending",
+            source_url=source_url,
         )
         db.add(row)
         db.flush()
+    elif source_url and not row.source_url:
+        row.source_url = source_url
     return row
 
 
@@ -634,9 +641,19 @@ def run_sync(
     synced = failed = skipped = 0
     errors: list[str] = []
     last_error = ""
+    attempted: set[str] = set()
+
+    def _source_name(source_type: str, source_key: str) -> str:
+        if source_type == "note":
+            return f"sq_{source_key.split(':', 1)[-1]}.jpg"
+        return f"stb_{source_key[-12:]}.jpg"
 
     def _try_upload(source_type: str, source_key: str, url: str, filename: str) -> None:
         nonlocal synced, failed, skipped, last_error
+        dedupe = f"{source_type}:{source_key[:128]}"
+        if dedupe in attempted:
+            return
+        attempted.add(dedupe)
         if not force:
             existing = db.scalar(
                 select(YikeSyncItem).where(
@@ -649,33 +666,107 @@ def run_sync(
             if existing is not None:
                 skipped += 1
                 return
-        item = _ensure_item(db, setting, source_type, source_key)
+        item = _ensure_item(db, setting, source_type, source_key, source_url=url)
         if item.status == "synced" and not force:
             skipped += 1
             return
-        try:
-            content = _download(url)
-            fsid = upload_image_to_album(
-                cookie, album_id, filename, content, tid=album_tid
-            )
+        if item.status == "failed" and (item.attempts or 0) >= MAX_ATTEMPTS and not force:
+            skipped += 1
+            return
+        item.source_url = url
+        last_exc: Exception | None = None
+        fsid: int | None = None
+        for attempt in range(1, IN_RUN_ATTEMPTS + 1):
+            try:
+                content = _download(url)
+                fsid = upload_image_to_album(
+                    cookie, album_id, filename, content, tid=album_tid
+                )
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+                logger.warning(
+                    "yike sync attempt {}/{} fail type={} key={}: {}",
+                    attempt,
+                    IN_RUN_ATTEMPTS,
+                    source_type,
+                    source_key,
+                    exc,
+                )
+                if attempt < IN_RUN_ATTEMPTS:
+                    time.sleep(RETRY_BACKOFF_SECONDS * attempt)
+            else:
+                last_exc = None
+                break
+        if last_exc is None and fsid is not None:
             item.status = "synced"
             item.fsid = int(fsid)
+            item.source_url = url
+            item.attempts = 0
             item.error = ""
             item.updated_at = shanghai_now()
             db.commit()
             synced += 1
-        except Exception as exc:  # noqa: BLE001
-            db.rollback()
-            item = _ensure_item(db, setting, source_type, source_key)
-            item.status = "failed"
-            item.error = str(exc)[:500]
-            item.updated_at = shanghai_now()
-            db.commit()
-            failed += 1
-            last_error = str(exc)[:500]
-            errors.append(last_error)
-            logger.warning(
-                "yike sync fail type={} key={}: {}", source_type, source_key, exc
+            return
+        db.rollback()
+        item = _ensure_item(db, setting, source_type, source_key, source_url=url)
+        item.status = "failed"
+        item.source_url = url
+        item.attempts = (item.attempts or 0) + 1
+        item.error = str(last_exc)[:500]
+        item.updated_at = shanghai_now()
+        db.commit()
+        failed += 1
+        last_error = str(last_exc)[:500]
+        errors.append(last_error)
+
+    # 先重试历史失败项：即使已滑出本轮候选窗口，也按记录的 source_url 再试一次。
+    retry_limit = min(limit, 20)
+    if retry_limit > 0:
+        retry_conditions = [
+            YikeSyncItem.setting_id == setting.id,
+            YikeSyncItem.status == "failed",
+        ]
+        if not force:
+            retry_conditions.append(YikeSyncItem.attempts < MAX_ATTEMPTS)
+        failed_rows = list(
+            db.scalars(
+                select(YikeSyncItem)
+                .where(*retry_conditions)
+                .order_by(YikeSyncItem.updated_at.asc())
+                .limit(retry_limit)
+            ).all()
+        )
+        for row in failed_rows:
+            key = f"{row.source_type}:{row.source_key}"
+            if key in attempted:
+                continue
+            url = (row.source_url or "").strip()
+            if (
+                not url
+                and row.source_type == "note"
+                and row.source_key.startswith("asset:")
+            ):
+                try:
+                    asset_id = int(row.source_key.split(":", 1)[1])
+                except (TypeError, ValueError):
+                    asset_id = 0
+                if asset_id:
+                    asset = db.scalar(
+                        select(NoteAsset).where(
+                            NoteAsset.id == asset_id,
+                            NoteAsset.deleted_at.is_(None),
+                        )
+                    )
+                    if asset is not None:
+                        url = str(asset.url or "").strip()
+            if not url:
+                skipped += 1
+                continue
+            _try_upload(
+                row.source_type,
+                row.source_key,
+                url,
+                _source_name(row.source_type, row.source_key),
             )
 
     # SQ / 内容库图片

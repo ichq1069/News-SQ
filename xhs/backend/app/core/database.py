@@ -348,6 +348,14 @@ def _ensure_optional_columns(bind) -> None:
             if "qr_material_id" not in columns:
                 conn.execute(text("ALTER TABLE wechat_draft_schedules ADD COLUMN qr_material_id INTEGER NULL"))
 
+    if "yike_sync_items" in tables:
+        columns = {column["name"] for column in inspector.get_columns("yike_sync_items")}
+        with bind.begin() as conn:
+            if "source_url" not in columns:
+                conn.execute(text("ALTER TABLE yike_sync_items ADD COLUMN source_url TEXT NULL"))
+            if "attempts" not in columns:
+                conn.execute(text("ALTER TABLE yike_sync_items ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0"))
+
 
 def _bootstrap_admin(bind) -> None:
     """把配置指定的用户提升为总管理员（幂等，便于首次部署）。"""

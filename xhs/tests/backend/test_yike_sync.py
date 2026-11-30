@@ -284,3 +284,159 @@ def test_run_sync_stops_when_album_unresolved(db, admin_user, monkeypatch):
     assert result["ok"] is False
     assert result["failed"] == 0
     assert "album gone" in result["last_error"]
+
+
+def _enable_setting(db, user, monkeypatch, *, sync_sq=False, sync_stb=False):
+    row = ys.get_setting_row(db, user_id=user.id, create=True)
+    row.enabled = True
+    row.album_id = "123"
+    row.sync_sq = sync_sq
+    row.sync_stb = sync_stb
+    row.cookie_encrypted = "stub"
+    db.commit()
+    monkeypatch.setattr(ys, "get_cookie", lambda row: "cookie")
+    monkeypatch.setattr(
+        ys,
+        "resolve_album",
+        lambda *a, **k: {"album_id": "123", "tid": "999", "title": ""},
+    )
+    monkeypatch.setattr(ys, "RETRY_BACKOFF_SECONDS", 0)
+    return row
+
+
+def test_retries_previously_failed_item(db, admin_user, monkeypatch):
+    setting = _enable_setting(db, admin_user, monkeypatch)
+    item = ys.YikeSyncItem(
+        setting_id=setting.id,
+        source_type="stb",
+        source_key="stb:deadbeef",
+        status="failed",
+        source_url="https://img.example/1.jpg",
+        attempts=1,
+        error="boom",
+    )
+    db.add(item)
+    db.commit()
+
+    uploaded = {}
+
+    def fake_upload(cookie, album_id, filename, content, tid=None):
+        uploaded["tid"] = tid
+        uploaded["filename"] = filename
+        return 555
+
+    monkeypatch.setattr(ys, "_download", lambda url, **kw: b"data")
+    monkeypatch.setattr(ys, "upload_image_to_album", fake_upload)
+
+    result = ys.run_sync(db, user_id=admin_user.id, trigger="manual", limit=10)
+    assert result["synced"] == 1
+    assert result["failed"] == 0
+    db.refresh(item)
+    assert item.status == "synced"
+    assert item.fsid == 555
+    assert item.attempts == 0
+    assert uploaded["tid"] == "999"
+
+
+def test_in_run_retry_recovers_transient_failure(db, admin_user, monkeypatch):
+    setting = _enable_setting(db, admin_user, monkeypatch)
+    item = ys.YikeSyncItem(
+        setting_id=setting.id,
+        source_type="stb",
+        source_key="stb:cafebabe",
+        status="failed",
+        source_url="https://img.example/2.jpg",
+        attempts=0,
+    )
+    db.add(item)
+    db.commit()
+
+    calls = {"n": 0}
+
+    def flaky_download(url, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("transient")
+        return b"ok"
+
+    monkeypatch.setattr(ys, "_download", flaky_download)
+    monkeypatch.setattr(ys, "upload_image_to_album", lambda *a, **k: 77)
+
+    result = ys.run_sync(db, user_id=admin_user.id, trigger="manual", limit=10)
+    assert result["synced"] == 1
+    assert result["failed"] == 0
+    assert calls["n"] == 2
+    db.refresh(item)
+    assert item.status == "synced"
+
+
+def test_stops_after_max_attempts(db, admin_user, monkeypatch):
+    setting = _enable_setting(db, admin_user, monkeypatch)
+    item = ys.YikeSyncItem(
+        setting_id=setting.id,
+        source_type="stb",
+        source_key="stb:badbad",
+        status="failed",
+        source_url="https://img.example/3.jpg",
+        attempts=ys.MAX_ATTEMPTS,
+    )
+    db.add(item)
+    db.commit()
+
+    def must_not_download(url, **kwargs):
+        raise AssertionError("capped item should not be retried")
+
+    monkeypatch.setattr(ys, "_download", must_not_download)
+    monkeypatch.setattr(ys, "upload_image_to_album", lambda *a, **k: 1)
+
+    result = ys.run_sync(db, user_id=admin_user.id, trigger="manual", limit=10)
+    assert result["synced"] == 0
+    assert result["failed"] == 0
+    db.refresh(item)
+    assert item.status == "failed"
+
+
+def test_retries_legacy_note_without_source_url(db, admin_user, monkeypatch):
+    from backend.app.models import Note, NoteAsset
+
+    setting = _enable_setting(db, admin_user, monkeypatch, sync_sq=True, sync_stb=False)
+    note = Note(
+        user_id=admin_user.id,
+        platform_account_id=0,
+        platform="xhs",
+        note_id="note-1",
+    )
+    db.add(note)
+    db.commit()
+    db.refresh(note)
+    asset = NoteAsset(note_id=note.id, asset_type="image", url="https://img.example/4.jpg")
+    db.add(asset)
+    db.commit()
+    db.refresh(asset)
+
+    item = ys.YikeSyncItem(
+        setting_id=setting.id,
+        source_type="note",
+        source_key=f"asset:{asset.id}",
+        status="failed",
+        source_url="",
+        attempts=1,
+    )
+    db.add(item)
+    db.commit()
+
+    seen = {}
+
+    def fake_download(url, **kwargs):
+        seen["url"] = url
+        return b"x"
+
+    monkeypatch.setattr(ys, "_download", fake_download)
+    monkeypatch.setattr(ys, "upload_image_to_album", lambda *a, **k: 321)
+
+    result = ys.run_sync(db, user_id=admin_user.id, trigger="manual", limit=10)
+    assert result["synced"] == 1
+    assert seen["url"] == "https://img.example/4.jpg"
+    db.refresh(item)
+    assert item.status == "synced"
+    assert item.source_url == "https://img.example/4.jpg"
