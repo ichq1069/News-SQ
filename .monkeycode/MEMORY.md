@@ -48,6 +48,26 @@ Entries discovered by the Agent during task execution should follow this format:
 ## Entries
 
 [User Instruction Summary]
+- Date: 2026-11-29
+- Context: 用户提出为长期开发项目维护一份固定的「项目总览 prompt」，避免 Agent 重启后丢上下文
+- Instructions:
+  - 每次 Agent 重启／新会话，先读 `.monkeycode/PROJECT_OVERVIEW.md`（稳定事实：身份、架构、环境、部署、硬约束），再读 `MEMORY.md` 与相关 spec
+  - `PROJECT_OVERVIEW.md` 只放稳定事实；易变进度/待办维护在 `MEMORY.md` Progress 或对应 spec
+  - 总览中的密钥、DB/Mongo 密码、Token 一律写「从服务器本地读取」，禁止落盘或回显
+
+[Project Knowledge Entry]
+- Date: 2026-11-29
+- Context: 排查一刻相册同步 `addfile: errno=2`（user3，69 failed/0 synced）
+- Category: Troubleshooting & Debugging
+- Instructions:
+  - 根因：`add_to_album` 传 `tid=0`；一刻相册 `/album/v1/addfile` 要求 `(album_id, tid)` 匹配，tid 需取自 `GET /youai/album/v1/detail?album_id=`
+  - 生产实例：album `3633993379688873735`（标题 `SQ相册库`）真实 `tid=317958873611543030`
+  - 修复：新增 `resolve_album`（detail → list → 不存在则 `POST /album/v1/create`），`add_to_album`/`upload_image_to_album` 支持并传真实 tid；`run_sync` 启动时解析一次并回写自动创建的 album_id
+  - 验证：`run_sync(force=True, limit=2)` → synced 4 / failed 0
+  - user1 的 cookie 已失效（`getuinfo errno=-6`）且 enabled=False
+  - 接口参考：Alist `drivers/baidu_photo`（`album/v1/list|detail|create|addfile`）
+
+[User Instruction Summary]
 - Date: 2026-11-04
 - Context: 用户指出「小程序以后提交体验版」
 - Instructions:
