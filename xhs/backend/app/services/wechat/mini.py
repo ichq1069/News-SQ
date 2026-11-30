@@ -2026,7 +2026,10 @@ def live_status(db: Session) -> dict[str, Any]:
         db.scalar(select(func.coalesce(func.sum(WechatMiniAdView.count), 0))) or 0
     )
     ad_users_total = (
-        db.scalar(select(func.count()).select_from(WechatMiniAdView)) or 0
+        db.scalar(
+            select(func.count(func.distinct(WechatMiniAdView.user_id)))
+        )
+        or 0
     )
     nonces_created = (
         db.scalar(
