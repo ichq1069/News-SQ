@@ -31,6 +31,16 @@
 | [平台适配层](./模块/平台适配层.md) | 小红书 / 微博 / 抖音的采集、规范化与发布适配 |
 | [部署与运维](./模块/部署与运维.md) | Docker Compose、systemd、r2-down、镜像备份与恢复 |
 
+## 归档
+
+| 文档 | 内容 |
+|------|------|
+| [MEMORY_2026-11-30](./archive/MEMORY_2026-11-30.md) | 精简前的完整记忆快照（STB/EdgeOne/Cloudflare/旧部署/历史问题排查），仅追溯用 |
+
+## 规格档案
+
+`.monkeycode/specs/` 下按 `YYYY-MM-DD-feature-name/` 存放历史需求与设计（`requirements.md`、`design.md`、`tasklist.md`）。规格是历史留痕，当前事实以代码、`ARCHITECTURE.md`、`INTERFACES.md` 为准。
+
 ## 外部文档
 
 - `update/API.md` — r2-down 服务接口
