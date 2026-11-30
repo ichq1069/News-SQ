@@ -424,13 +424,15 @@ Page({
     this._triedThumbFallback = false
     this._bindingFallbackTried = false
     const sceneDay = parsed.day || ''
+    // scene 里的日期是渠道码的业务日，用于码的唯一性与归因；可见范围由相册 date_mode 决定。
+    // 不能把它当成「只看当天」的初始筛选，否则公共分享按今天过滤会为空。
     this.setData({
       bindingId,
       albumName,
       statusBarHeight: info.statusBarHeight || 20,
       validUntil: decodeURIComponent(query.validUntil || ''),
-      filterDay: sceneDay,
-      filterDayLabel: sceneDay ? dayLabel(`${sceneDay}T12:00:00+08:00`) : ''
+      filterDay: '',
+      filterDayLabel: ''
     })
     recordHistory({ bindingId, albumName })
     this.loadAlbumNotices(bindingId)
@@ -1127,7 +1129,7 @@ Page({
         this.setData({ columns: state.columns })
       })
     }
-    if (data.album_name && data.album_name !== this.data.albumName && !this.data.filterDay) {
+    if (data.album_name && data.album_name !== this.data.albumName) {
       this.setData({ albumName: data.album_name })
       recordHistory({ bindingId: this.data.bindingId, albumName: data.album_name })
     }
