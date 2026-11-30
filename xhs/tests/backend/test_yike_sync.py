@@ -148,3 +148,139 @@ def test_run_sync_requires_enabled(db, admin_user):
 def test_maybe_auto_sync_off(db, admin_user):
     ys.get_setting_row(db, user_id=admin_user.id, create=True)
     assert ys.maybe_auto_sync(admin_user.id, note_ids=[1]) is None
+
+
+class _FakeResponse:
+    def __init__(self, body):
+        self._body = body
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self._body
+
+
+class _FakeClient:
+    calls: list = []
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def get(self, url, headers=None, params=None):
+        _FakeClient.calls.append((url, params))
+        return _FakeResponse({"errno": 0})
+
+    def post(self, url, headers=None, params=None):
+        _FakeClient.calls.append((url, params))
+        return _FakeResponse({"errno": 0, "album_id": "new-album"})
+
+
+def test_get_album_detail_reads_tid(monkeypatch):
+    monkeypatch.setattr(ys.httpx, "Client", _FakeClient)
+    _FakeClient.calls = []
+
+    class _DetailClient(_FakeClient):
+        def get(self, url, headers=None, params=None):
+            _FakeClient.calls.append((url, params))
+            return _FakeResponse(
+                {"errno": 0, "data": {"album_id": "42", "tid": 987, "title": "t"}}
+            )
+
+    monkeypatch.setattr(ys.httpx, "Client", _DetailClient)
+    detail = ys.get_album_detail("cookie", "42")
+    assert detail == {"album_id": "42", "tid": "987", "title": "t"}
+
+
+def test_resolve_album_returns_detail(monkeypatch):
+    called = {}
+
+    def fake_detail(cookie, album_id):
+        called["detail"] = album_id
+        return {"album_id": album_id, "tid": "111", "title": ""}
+
+    monkeypatch.setattr(ys, "get_album_detail", fake_detail)
+    album = ys.resolve_album("cookie", "123")
+    assert album["tid"] == "111"
+    assert called["detail"] == "123"
+
+
+def test_resolve_album_matches_list(monkeypatch):
+    def fake_detail(cookie, album_id):
+        raise RuntimeError("album detail: errno=2")
+
+    monkeypatch.setattr(ys, "get_album_detail", fake_detail)
+    monkeypatch.setattr(
+        ys,
+        "list_albums",
+        lambda cookie: [{"album_id": "999", "tid": "555", "title": "x"}],
+    )
+    album = ys.resolve_album("cookie", "999")
+    assert album == {"album_id": "999", "tid": "555", "title": "x"}
+
+
+def test_resolve_album_creates_when_missing(monkeypatch):
+    def fake_detail(cookie, album_id):
+        raise RuntimeError("album detail: errno=2")
+
+    created = {}
+
+    def fake_create(cookie, title):
+        created["title"] = title
+        return {"album_id": "777", "tid": "888", "title": title}
+
+    monkeypatch.setattr(ys, "get_album_detail", fake_detail)
+    monkeypatch.setattr(ys, "list_albums", lambda cookie: [])
+    monkeypatch.setattr(ys, "create_album", fake_create)
+    album = ys.resolve_album("cookie", "123", create_title="SQ同步")
+    assert album == {"album_id": "777", "tid": "888", "title": "SQ同步"}
+    assert created["title"] == "SQ同步"
+
+
+def test_add_to_album_uses_real_tid(monkeypatch):
+    monkeypatch.setattr(ys.httpx, "Client", _FakeClient)
+    _FakeClient.calls = []
+    ys.add_to_album("cookie", "123", 456, tid="999")
+    url, params = _FakeClient.calls[-1]
+    assert url.endswith("/album/v1/addfile")
+    assert params["album_id"] == "123"
+    assert params["tid"] == "999"
+    assert params["list"] == '[{"fsid": 456}]'
+
+
+def test_add_to_album_looks_up_tid(monkeypatch):
+    monkeypatch.setattr(ys.httpx, "Client", _FakeClient)
+    _FakeClient.calls = []
+    monkeypatch.setattr(
+        ys,
+        "get_album_detail",
+        lambda cookie, album_id: {"album_id": album_id, "tid": "321", "title": ""},
+    )
+    ys.add_to_album("cookie", "123", 456)
+    _url, params = _FakeClient.calls[-1]
+    assert params["tid"] == "321"
+
+
+def test_run_sync_stops_when_album_unresolved(db, admin_user, monkeypatch):
+    row = ys.get_setting_row(db, user_id=admin_user.id, create=True)
+    row.enabled = True
+    row.album_id = "123"
+    row.cookie_encrypted = "stub"
+    db.commit()
+
+    monkeypatch.setattr(ys, "get_cookie", lambda row: "cookie")
+    monkeypatch.setattr(
+        ys,
+        "resolve_album",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("album gone")),
+    )
+    result = ys.run_sync(db, user_id=admin_user.id, trigger="manual")
+    assert result["ok"] is False
+    assert result["failed"] == 0
+    assert "album gone" in result["last_error"]

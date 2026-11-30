@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import random
+import time
 from io import BytesIO
 from typing import Any, Optional
 
@@ -172,6 +174,7 @@ def _errno(resp_json: Any) -> int:
 
 
 _ERRNO_MSG = {
+    2: "目标相册或文件不存在（album_id/tid 不匹配）",
     50805: "该相册已加入过",
     50820: "未找到可加入的共享相册",
     50100: "标题非法（仅支持 50 字符内）",
@@ -181,6 +184,117 @@ _ERRNO_MSG = {
 def _raise_errno(errno: int, context: str) -> None:
     msg = _ERRNO_MSG.get(errno, f"errno={errno}")
     raise RuntimeError(f"{context}: {msg}")
+
+
+def _album_payload(body: Any) -> dict[str, Any]:
+    """一刻相册响应可能把字段放在 data，也可能与 errno 同层。"""
+    if not isinstance(body, dict):
+        return {}
+    data = body.get("data")
+    if isinstance(data, dict):
+        return data
+    return body
+
+
+def _gen_tid() -> str:
+    """与一刻相册前端一致：3 + 秒级时间戳 + 7 位随机数。"""
+    return f"3{int(time.time())}{random.randint(1000000, 9999999)}"
+
+
+def get_album_detail(cookie: str, album_id: str) -> dict[str, str]:
+    """查询相册详情，返回 {album_id, tid, title}；tid 是 addfile 必需参数。"""
+    with httpx.Client(timeout=30, follow_redirects=True) as client:
+        resp = client.get(
+            f"{ALBUM_API_URL}/detail",
+            headers=_headers(cookie),
+            params={"album_id": str(album_id)},
+        )
+        resp.raise_for_status()
+        body = resp.json()
+    errno = _errno(body)
+    if errno != 0:
+        _raise_errno(errno, "album detail")
+    data = _album_payload(body)
+    tid = data.get("tid")
+    if tid is None or str(tid).strip() == "":
+        raise RuntimeError("album detail: missing tid")
+    return {
+        "album_id": str(data.get("album_id") or album_id),
+        "tid": str(tid),
+        "title": str(data.get("title") or ""),
+    }
+
+
+def list_albums(cookie: str) -> list[dict[str, str]]:
+    with httpx.Client(timeout=30, follow_redirects=True) as client:
+        resp = client.get(
+            f"{ALBUM_API_URL}/list",
+            headers=_headers(cookie),
+            params={"need_amount": "1", "limit": "100"},
+        )
+        resp.raise_for_status()
+        body = resp.json()
+    errno = _errno(body)
+    if errno != 0:
+        _raise_errno(errno, "album list")
+    data = _album_payload(body)
+    albums: list[dict[str, str]] = []
+    for item in data.get("list") or []:
+        if not isinstance(item, dict):
+            continue
+        aid = item.get("album_id")
+        if not aid:
+            continue
+        albums.append(
+            {
+                "album_id": str(aid),
+                "tid": str(item.get("tid") or ""),
+                "title": str(item.get("title") or ""),
+            }
+        )
+    return albums
+
+
+def create_album(cookie: str, title: str) -> dict[str, str]:
+    with httpx.Client(timeout=30, follow_redirects=True) as client:
+        resp = client.post(
+            f"{ALBUM_API_URL}/create",
+            headers=_headers(cookie),
+            params={"title": title, "tid": _gen_tid(), "source": "0"},
+        )
+        resp.raise_for_status()
+        body = resp.json()
+    errno = _errno(body)
+    if errno != 0:
+        _raise_errno(errno, "album create")
+    data = _album_payload(body)
+    album_id = data.get("album_id") or body.get("album_id")
+    if not album_id:
+        raise RuntimeError("album create: missing album_id")
+    return get_album_detail(cookie, str(album_id))
+
+
+def resolve_album(
+    cookie: str, album_id: str, *, create_title: str = "SQ同步"
+) -> dict[str, str]:
+    """解析目标相册：存在则取真实 tid；不存在则自动创建后直传。
+
+    依赖真实 tid：addfile 需要 (album_id, tid) 匹配，传 tid=0 会得到 errno=2。
+    """
+    album_id = str(album_id).strip()
+    try:
+        return get_album_detail(cookie, album_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("yike album detail failed album_id={}: {}", album_id, exc)
+
+    for album in list_albums(cookie):
+        if album["album_id"] == album_id:
+            if album.get("tid"):
+                return album
+            return get_album_detail(cookie, album_id)
+
+    logger.info("yike album {} not found, creating '{}'", album_id, create_title)
+    return create_album(cookie, create_title)
 
 
 def get_bdstoken(cookie: str) -> tuple[str, int]:
@@ -346,14 +460,18 @@ def upload_bytes_to_root(
         raise RuntimeError(f"precreate unexpected return_type={return_type}")
 
 
-def add_to_album(cookie: str, album_id: str, fsid: int) -> None:
+def add_to_album(
+    cookie: str, album_id: str, fsid: int, *, tid: Optional[str] = None
+) -> None:
+    if tid is None or str(tid).strip() == "":
+        tid = get_album_detail(cookie, album_id)["tid"]
     with httpx.Client(timeout=30, follow_redirects=True) as client:
         resp = client.get(
             f"{ALBUM_API_URL}/addfile",
             headers=_headers(cookie),
             params={
                 "album_id": str(album_id),
-                "tid": "0",
+                "tid": str(tid),
                 "list": json.dumps([{"fsid": int(fsid)}]),
             },
         )
@@ -365,13 +483,18 @@ def add_to_album(cookie: str, album_id: str, fsid: int) -> None:
 
 
 def upload_image_to_album(
-    cookie: str, album_id: str, filename: str, content: bytes
+    cookie: str,
+    album_id: str,
+    filename: str,
+    content: bytes,
+    *,
+    tid: Optional[str] = None,
 ) -> int:
     bdstoken, _uk = get_bdstoken(cookie)
     fsid = upload_bytes_to_root(
         cookie, filename, content, bdstoken=bdstoken
     )
-    add_to_album(cookie, album_id, fsid)
+    add_to_album(cookie, album_id, fsid, tid=tid)
     return fsid
 
 
@@ -483,6 +606,31 @@ def run_sync(
     if not album_id:
         return {"ok": False, "error": "no album_id", "synced": 0, "failed": 0, "skipped": 0}
 
+    # 先解析相册，拿到真实 tid；相册不存在则自动创建后直传，避免逐条 addfile errno=2。
+    try:
+        album = resolve_album(cookie, album_id)
+    except Exception as exc:  # noqa: BLE001
+        msg = f"resolve album: {exc}"[:500]
+        setting.last_error = msg
+        setting.last_sync_at = shanghai_now()
+        db.commit()
+        logger.warning("yike resolve album failed: {}", exc)
+        return {
+            "ok": False,
+            "trigger": trigger,
+            "error": str(exc)[:200],
+            "synced": 0,
+            "failed": 0,
+            "skipped": 0,
+            "errors": [msg],
+            "last_error": msg,
+            "album_id": album_id,
+        }
+    album_id = album["album_id"]
+    album_tid = album["tid"]
+    if album_id != (setting.album_id or ""):
+        setting.album_id = album_id
+
     synced = failed = skipped = 0
     errors: list[str] = []
     last_error = ""
@@ -507,7 +655,9 @@ def run_sync(
             return
         try:
             content = _download(url)
-            fsid = upload_image_to_album(cookie, album_id, filename, content)
+            fsid = upload_image_to_album(
+                cookie, album_id, filename, content, tid=album_tid
+            )
             item.status = "synced"
             item.fsid = int(fsid)
             item.error = ""
