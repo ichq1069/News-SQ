@@ -173,8 +173,12 @@ def test_auto_plan_assigns_unscheduled_by_note_group(monkeypatch):
     assert db.committed == 1
 
 
-def test_swap_requires_unscheduled_replacement():
+def test_swap_requires_unscheduled_replacement(monkeypatch):
+    from datetime import datetime
+
     from backend.app.services import stb_intermediate as svc
+
+    monkeypatch.setattr(svc, "shanghai_now", lambda: datetime(2026, 11, 24, 3, 0, 0))
 
     item = FakeRow(id=1, status="pending", scheduled_day="2026-11-24")
     repl_ok = FakeRow(id=2, status="pending", scheduled_day=None)
@@ -280,3 +284,56 @@ def test_due_rows_respects_future_schedule(monkeypatch):
     ids = {r.id for r in selected}
     assert 3 not in ids
     assert {1, 2}.issubset(ids)
+
+
+def test_due_rows_prioritizes_today(monkeypatch):
+    from datetime import datetime
+
+    from backend.app.services import stb_intermediate as svc
+
+    rows = [
+        FakeRow(id=1, status="pending", scheduled_day="2026-11-29", album_id="a", note_id="old", created_at="x"),
+        FakeRow(id=2, status="pending", scheduled_day="2026-11-30", album_id="a", note_id="today", created_at="y"),
+    ]
+
+    class S:
+        def all(self):
+            return list(rows)
+
+    db = FakeDB()
+    monkeypatch.setattr(db, "scalars", lambda stmt: S())
+    monkeypatch.setattr(svc, "shanghai_now", lambda: datetime(2026, 11, 30, 0, 0, 0))
+
+    selected = svc._due_rows(db, 1)
+    assert [row.id for row in selected] == [2]
+
+
+def test_auto_plan_resets_overdue(monkeypatch):
+    from datetime import datetime
+
+    from backend.app.services import stb_intermediate as svc
+
+    overdue = FakeRow(id=1, status="pending", scheduled_day="2026-11-24", album_id="a", note_id="n", created_at="x")
+
+    class S:
+        def __init__(self, items):
+            self.items = items
+
+        def all(self):
+            return list(self.items)
+
+    seq = iter([S([overdue]), S([])])
+    db = FakeDB(rows=[overdue])
+    monkeypatch.setattr(db, "scalars", lambda stmt: next(seq))
+    monkeypatch.setattr(svc, "_unscheduled_pool", lambda session: [])
+    monkeypatch.setattr(svc, "shanghai_now", lambda: datetime(2026, 11, 30, 0, 0, 0))
+    monkeypatch.setattr(
+        svc,
+        "get_settings",
+        lambda db: {"publish_hour": 0, "publish_minute": 0, "batch_size": 2, "auto_plan_enabled": 1},
+    )
+
+    result = svc.auto_plan(db)
+    assert overdue.scheduled_day is None
+    assert result["reset_overdue"] == 1
+    assert db.committed == 1

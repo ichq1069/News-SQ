@@ -215,18 +215,23 @@ def _due_rows(db: Session, limit: int) -> list[StbIntermediateImage]:
     today = shanghai_now().date().isoformat()
     rows = db.scalars(_pending_query()).all()
     due = [row for row in rows if not row.scheduled_day or row.scheduled_day <= today]
-    groups: dict[tuple[str, str], list[StbIntermediateImage]] = {}
-    for row in due:
-        groups.setdefault((row.album_id, row.note_id), []).append(row)
-    keys = list(groups.keys())
-    random.shuffle(keys)
     selected: list[StbIntermediateImage] = []
-    for key in keys:
-        if len(selected) >= limit:
-            break
-        group = groups[key]
-        remaining = limit - len(selected)
-        selected.extend(group[:remaining])
+
+    def collect(picked: list[StbIntermediateImage]) -> None:
+        groups: dict[tuple[str, str], list[StbIntermediateImage]] = {}
+        for row in picked:
+            groups.setdefault((row.album_id, row.note_id), []).append(row)
+        keys = list(groups.keys())
+        random.shuffle(keys)
+        for key in keys:
+            if len(selected) >= limit:
+                break
+            remaining = limit - len(selected)
+            selected.extend(groups[key][:remaining])
+
+    # 当天排期优先，剩余额度再补历史积压，避免当天计划被旧内容挤掉
+    collect([row for row in due if row.scheduled_day == today])
+    collect([row for row in due if row.scheduled_day != today])
     return selected
 
 
@@ -547,6 +552,19 @@ def auto_plan(
     days = plan_window_days(today=today)
     day_list = days
 
+    # 逾期未推完的计划回到未排期池，避免旧日期积压长期占用每日 30 条额度
+    overdue_rows = db.scalars(
+        select(StbIntermediateImage).where(
+            StbIntermediateImage.status == "pending",
+            StbIntermediateImage.scheduled_day.is_not(None),
+            StbIntermediateImage.scheduled_day < today.isoformat(),
+        )
+    ).all()
+    reset_overdue = 0
+    for row in overdue_rows:
+        row.scheduled_day = None
+        reset_overdue += 1
+
     existing_rows = db.scalars(
         select(StbIntermediateImage).where(
             StbIntermediateImage.status == "pending",
@@ -564,11 +582,14 @@ def auto_plan(
     assigned = 0
     failed = 0
     if not pool:
+        if reset_overdue:
+            db.commit()
         return {
             "assigned": 0,
             "skipped": 0,
             "failed": 0,
             "batch_size": target,
+            "reset_overdue": reset_overdue,
             "days": [{"day": day, "count": counts[day]} for day in day_list],
         }
 
@@ -615,6 +636,7 @@ def auto_plan(
             "skipped": len(pool),
             "failed": len(pool),
             "batch_size": target,
+            "reset_overdue": reset_overdue,
             "days": [{"day": day, "count": counts[day]} for day in day_list],
             "error": str(exc)[:500],
         }
@@ -624,6 +646,7 @@ def auto_plan(
         "skipped": skipped,
         "failed": failed,
         "batch_size": target,
+        "reset_overdue": reset_overdue,
         "days": [{"day": day, "count": counts[day]} for day in day_list],
     }
 

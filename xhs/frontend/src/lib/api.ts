@@ -3085,6 +3085,8 @@ export async function fetchWechatStbImages(params: {
   album_id?: string;
   page?: number;
   page_size?: number;
+  day?: string;
+  sort_field?: "capturedAt" | "createdAt";
 }): Promise<{ total: number; items: WechatStbImage[] }> {
   const response = await http.get<{ total: number; items: WechatStbImage[] }>("/wechat/image-sources/stb-images", { params });
   return response.data;

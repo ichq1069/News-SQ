@@ -1647,9 +1647,22 @@ def list_stb_images(
     album_id: str = "",
     page: int = Query(1, ge=1),
     page_size: int = Query(40, ge=1, le=100),
+    day: str = "",
+    sort_field: str = "createdAt",
     current_user: User = Depends(get_current_user),
 ):
-    return source_service.list_stb_images(album_id=album_id, page=page, page_size=page_size)
+    from backend.app.services.wechat.album_links import day_key
+
+    # 草稿选图只取当天上传的图片，避免引用的图片次日不再可见
+    target_day = (day or "").strip() or day_key()
+    target_field = sort_field if sort_field in ("createdAt", "capturedAt") else "createdAt"
+    return source_service.list_stb_images(
+        album_id=album_id,
+        page=page,
+        page_size=page_size,
+        day=target_day,
+        sort_field=target_field,
+    )
 
 
 @router.get("/image-sources/stb-assets")

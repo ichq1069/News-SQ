@@ -3448,51 +3448,37 @@ def admin_album_upcoming(
     *,
     days: int = 7,
 ) -> dict[str, Any]:
-    """管理员查看未来几天会出现在相册的内容（按出现日期分组）。"""
-    from backend.app.api.stb_admin import _call
+    """未来内容与 PC 管理端中间库排期一致：按计划日期分组。"""
+    from backend.app.models import StbIntermediateImage
+    from backend.app.services import stb_intermediate
 
     binding = _admin_binding(db, session, binding_id)
     span = max(1, min(int(days or 7), 14))
-    try:
-        data = _call(
-            "POST",
-            "/api/admin/images/upcoming",
-            json={
-                "albumId": binding.album_id,
-                "dateMode": binding.date_mode,
-                "days": span,
-                "limitPerDay": 60,
-            },
-        )
-    except Exception as exc:  # noqa: BLE001
-        raise WechatError(-1, f"未来内容读取失败: {exc}") from exc
-    if not isinstance(data, dict):
-        raise WechatError(-1, "未来内容读取失败")
-    today = str(data.get("today") or link_service.day_key())
-    groups: list[dict[str, Any]] = []
-    for group in data.get("days") or []:
-        if not isinstance(group, dict):
-            continue
-        day = str(group.get("day") or "")
-        items = [
-            _upcoming_item(item, album_id=binding.album_id, day=day)
-            for item in (group.get("items") or [])
-            if isinstance(item, dict)
-        ]
-        groups.append(
-            {
-                "day": day,
-                "label": _day_label(day, today),
-                "count": int(group.get("count") or len(items)),
-                "items": items,
-            }
-        )
-    from backend.app.services import stb_intermediate
+    today_date = shanghai_now().date()
+    window = [(today_date + timedelta(days=i)).isoformat() for i in range(span)]
+    today = window[0]
 
-    intermediate_items: list[dict[str, Any]] = []
-    for row in stb_intermediate.pending_for_album(db, binding.album_id, limit=60):
+    rows = db.scalars(
+        select(StbIntermediateImage).where(
+            StbIntermediateImage.album_id == binding.album_id,
+            StbIntermediateImage.status == "pending",
+        )
+    ).all()
+    by_day: dict[str, list[StbIntermediateImage]] = {day: [] for day in window}
+    unscheduled: list[StbIntermediateImage] = []
+    later_count = 0
+    for row in rows:
+        day = str(row.scheduled_day or "")
+        if day in by_day:
+            by_day[day].append(row)
+        elif day:
+            later_count += 1
+        else:
+            unscheduled.append(row)
+
+    def to_item(row: StbIntermediateImage, day: str) -> dict[str, Any]:
         item = stb_intermediate.serialize(row, absolute=True)
-        intermediate_items.append({
+        return {
             "id": f"mid:{row.id}",
             "db_id": row.id,
             "url": item.get("url") or "",
@@ -3501,10 +3487,30 @@ def admin_album_upcoming(
             "filename": "",
             "album_id": binding.album_id,
             "created_at": item.get("created_at"),
-            "scheduled": bool(row.scheduled_day),
-            "scheduled_day": row.scheduled_day or "",
+            "scheduled": bool(day),
+            "scheduled_day": day,
             "intermediate": True,
-        })
+        }
+
+    groups: list[dict[str, Any]] = []
+    total = 0
+    for day in window:
+        day_rows = sorted(
+            by_day[day],
+            key=lambda row: (str(row.created_at or ""), row.id),
+        )
+        items = [to_item(row, day) for row in day_rows[:60]]
+        groups.append(
+            {
+                "day": day,
+                "label": _day_label(day, today),
+                "count": len(day_rows),
+                "items": items,
+            }
+        )
+        total += len(day_rows)
+
+    unscheduled_items = [to_item(row, "") for row in unscheduled[:60]]
     return {
         "binding_id": binding.id,
         "album_id": binding.album_id,
@@ -3512,11 +3518,11 @@ def admin_album_upcoming(
         "date_mode": binding.date_mode,
         "today": today,
         "days": groups,
-        "total": int(data.get("total") or 0),
-        "later_count": int(data.get("laterCount") or 0),
+        "total": total,
+        "later_count": later_count,
         "intermediate": {
-            "count": len(intermediate_items),
-            "items": intermediate_items,
+            "count": len(unscheduled),
+            "items": unscheduled_items,
         },
     }
 

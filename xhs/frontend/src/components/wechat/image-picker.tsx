@@ -45,6 +45,15 @@ function platformLabel(value: string): string {
   return PLATFORM_LABELS[value] || value;
 }
 
+function shanghaiDayKey(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
 export function WechatImagePicker({ open, accountId, usage, multiple, title, onCancel, onPick }: ImagePickerProps) {
   const [tab, setTab] = useState("wechat");
   const [loading, setLoading] = useState(false);
@@ -114,7 +123,13 @@ export function WechatImagePicker({ open, accountId, usage, multiple, title, onC
     if (append) setStbLoadingMore(true);
     else setLoading(true);
     try {
-      const data = await fetchWechatStbImages({ album_id: nextAlbumId, page: nextPage, page_size: 40 });
+      const data = await fetchWechatStbImages({
+        album_id: nextAlbumId,
+        page: nextPage,
+        page_size: 40,
+        day: shanghaiDayKey(),
+        sort_field: "createdAt",
+      });
       setStbTotal(Number(data.total || 0));
       setStbPage(nextPage);
       setStbImages((current) => {
@@ -381,7 +396,7 @@ export function WechatImagePicker({ open, accountId, usage, multiple, title, onC
                     options={albums.map((item) => ({ value: item.id, label: item.name }))}
                     placeholder="选择 STB 相册"
                   />
-                  <Text type="secondary">共 {stbTotal} 张，已加载 {stbImages.length} 张</Text>
+                  <Text type="secondary">仅显示今天上传的图片，共 {stbTotal} 张，已加载 {stbImages.length} 张</Text>
                 </Space>
                 <Spin spinning={loading || submitting}>
                   {stbImages.length ? (
@@ -401,7 +416,7 @@ export function WechatImagePicker({ open, accountId, usage, multiple, title, onC
                         </List.Item>
                       }
                     />
-                  ) : <Empty description="该相册暂无图片" />}
+                  ) : <Empty description="该相册今天还没有图片" />}
                   {stbImages.length < stbTotal ? (
                     <div style={{ textAlign: "center", marginTop: 12 }}>
                       <Button loading={stbLoadingMore} onClick={() => void loadStbImages(albumId, stbPage + 1, true)}>
