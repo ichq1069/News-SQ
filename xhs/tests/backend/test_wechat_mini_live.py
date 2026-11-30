@@ -32,23 +32,30 @@ def _db_with_counts(values):
 
 
 def test_live_status_zero_values():
-    db = _db_with_counts([0, 0, 0, 0, 0, 0])
+    db = _db_with_counts([0, 0, 0, 0, 0, 0, 0, 0, 0])
     data = mini.live_status(db)
     assert data["online_users"] == 0
     assert data["today_album_view_users"] == 0
     assert data["today_ad_play_users"] == 0
+    assert data["today_ad_play_count"] == 0
+    assert data["total_ad_play_count"] == 0
+    assert data["total_ad_play_users"] == 0
     assert data["today_completion_rate"] == 0.0
     assert data["today_ad_ctr"] == 0.0
     assert data["refreshed_at"]
 
 
 def test_live_status_rates():
-    # online, album_view, ad_play, nonce_created, used, clicked
-    db = _db_with_counts([3, 10, 8, 20, 15, 5])
+    # online, album_view, ad_play_users, ad_play_today, ad_play_total,
+    # ad_users_total, nonce_created, used, clicked
+    db = _db_with_counts([3, 10, 8, 14, 120, 60, 20, 15, 5])
     data = mini.live_status(db)
     assert data["online_users"] == 3
     assert data["today_album_view_users"] == 10
     assert data["today_ad_play_users"] == 8
+    assert data["today_ad_play_count"] == 14
+    assert data["total_ad_play_count"] == 120
+    assert data["total_ad_play_users"] == 60
     assert data["today_completion_rate"] == 75.0
     assert data["today_ad_ctr"] == 25.0
 

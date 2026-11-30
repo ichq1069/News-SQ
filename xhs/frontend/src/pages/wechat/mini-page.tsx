@@ -37,6 +37,7 @@ import {
 } from "@ant-design/icons";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import dayjs from "dayjs";
 
 import {
   fetchWechatAccounts,
@@ -71,6 +72,14 @@ const { Title, Text, Paragraph } = Typography;
 
 const versionKey = (accountId: number) => `wechat_mini_version_${accountId}`;
 
+const shanghaiDayKey = () =>
+  new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+
 export function WechatMiniPage() {
   const navigate = useNavigate();
   const [overview, setOverview] = useState<WechatMiniOverview | null>(null);
@@ -82,7 +91,7 @@ export function WechatMiniPage() {
   const [unlocks, setUnlocks] = useState<WechatMiniUnlock[]>([]);
   const [unlockTotal, setUnlockTotal] = useState(0);
   const [unlockPage, setUnlockPage] = useState(1);
-  const [unlockDay, setUnlockDay] = useState<string>();
+  const [unlockDay, setUnlockDay] = useState<string | undefined>(shanghaiDayKey);
   const [templates, setTemplates] = useState<WechatSubscribeTemplate[]>([]);
   const [ads, setAds] = useState<WechatMiniAd[]>([]);
   const [adOpen, setAdOpen] = useState(false);
@@ -359,7 +368,7 @@ export function WechatMiniPage() {
           </Col>
         </Row>
         <Text type="secondary" style={{ fontSize: 12, display: "block", marginTop: 8 }}>
-          在线按小程序心跳近 5 分钟去重；完播率/点击率按今日激励视频 nonce 统计，每 30 秒自动刷新。
+          在线按小程序心跳近 5 分钟去重；播放人数 = 当日完播并解锁的去重用户数；完播率 = 当日已用 nonce ÷ 当日新建 nonce；点击率 = 当日已点击 nonce ÷ 当日新建 nonce。按北京时间自然日统计，每 30 秒自动刷新。
         </Text>
       </Card>
       <Row gutter={16}>
@@ -430,9 +439,11 @@ export function WechatMiniPage() {
     <Card extra={<Button icon={<ReloadOutlined />} onClick={() => void loadUnlocks(1)}>刷新</Button>}>
       <Space style={{ marginBottom: 12 }}>
         <DatePicker
+          value={unlockDay ? dayjs(unlockDay) : null}
           placeholder="选择日期"
           onChange={(value) => { const day = value ? value.format("YYYY-MM-DD") : undefined; setUnlockDay(day); void loadUnlocks(1, day); }}
         />
+        <Button onClick={() => { const day = shanghaiDayKey(); setUnlockDay(day); void loadUnlocks(1, day); }}>今天</Button>
         <Button onClick={() => { setUnlockDay(undefined); void loadUnlocks(1, undefined); }}>全部日期</Button>
       </Space>
       <Table<WechatMiniUnlock>
@@ -461,12 +472,18 @@ export function WechatMiniPage() {
         </Space>
       }
     >
+      <Row gutter={[16, 16]} style={{ marginBottom: 12 }}>
+        <Col xs={12} md={6}><Card size="small"><Statistic title="累计播放次数" value={live?.total_ad_play_count ?? 0} /></Card></Col>
+        <Col xs={12} md={6}><Card size="small"><Statistic title="今日播放次数" value={live?.today_ad_play_count ?? 0} /></Card></Col>
+        <Col xs={12} md={6}><Card size="small"><Statistic title="累计播放人数" value={live?.total_ad_play_users ?? 0} /></Card></Col>
+        <Col xs={12} md={6}><Card size="small"><Statistic title="今日播放人数" value={live?.today_ad_play_users ?? 0} /></Card></Col>
+      </Row>
       <Alert
         type="info"
         showIcon
         style={{ marginBottom: 12 }}
         message="激励视频广告位会按权重轮询"
-        description="小程序解锁时会优先使用列表中权重最高的可用广告位；某个广告位加载失败时会自动切换到下一个，避免出现无广告可看的情况。"
+        description="播放次数按用户完播并成功解锁记账（每人每日上限 5 次）；同一用户当天多次完播计多次、只计 1 个播放人数。小程序解锁时会优先使用列表中权重最高的可用广告位；某个广告位加载失败时会自动切换到下一个，避免出现无广告可看的情况。"
       />
       <Table<WechatMiniAd>
         rowKey="id"

@@ -2014,6 +2014,20 @@ def live_status(db: Session) -> dict[str, Any]:
         )
         or 0
     )
+    ad_play_today = (
+        db.scalar(
+            select(func.coalesce(func.sum(WechatMiniAdView.count), 0)).where(
+                WechatMiniAdView.day_key == today
+            )
+        )
+        or 0
+    )
+    ad_play_total = (
+        db.scalar(select(func.coalesce(func.sum(WechatMiniAdView.count), 0))) or 0
+    )
+    ad_users_total = (
+        db.scalar(select(func.count()).select_from(WechatMiniAdView)) or 0
+    )
     nonces_created = (
         db.scalar(
             select(func.count()).select_from(WechatMiniNonce).where(
@@ -2047,6 +2061,9 @@ def live_status(db: Session) -> dict[str, Any]:
         "online_users": int(online_users),
         "today_album_view_users": int(album_view_users),
         "today_ad_play_users": int(ad_play_users),
+        "today_ad_play_count": int(ad_play_today),
+        "total_ad_play_count": int(ad_play_total),
+        "total_ad_play_users": int(ad_users_total),
         "today_completion_rate": completion_rate,
         "today_ad_ctr": ad_ctr,
         "refreshed_at": now.isoformat(),
