@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -32,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.shequn.gallery.data.ImageItem
@@ -70,6 +72,7 @@ fun AlbumDetailScreen(
                 .padding(padding),
         ) {
             if (needsUnlock) {
+                val qrUrl = viewModel.unlockQrUrl
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -77,10 +80,45 @@ fun AlbumDetailScreen(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(unlockMessage, style = MaterialTheme.typography.bodyLarge)
-                    Spacer(Modifier.height(16.dp))
-                    Button(onClick = { viewModel.unlock(bindingId) { } }) {
-                        Text("今日解锁")
+                    Text(
+                        unlockMessage ?: "该相册需要观看广告解锁",
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (qrUrl != null) {
+                        Spacer(Modifier.height(16.dp))
+                        AsyncImage(
+                            model = qrUrl,
+                            contentDescription = "小程序广告码",
+                            modifier = Modifier.size(220.dp),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "请用微信扫码，在小程序观看广告后会自动解锁",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Button(onClick = { viewModel.checkUnlockNow(bindingId) }) {
+                            Text("我已完成解锁")
+                        }
+                    } else {
+                        Spacer(Modifier.height(16.dp))
+                        Button(
+                            enabled = !viewModel.unlockQrLoading,
+                            onClick = { viewModel.requestUnlockQr(bindingId) },
+                        ) {
+                            Text(if (viewModel.unlockQrLoading) "生成中…" else "获取小程序广告码")
+                        }
+                    }
+                    if (viewModel.error != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            viewModel.error ?: "",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
             } else if (viewModel.loading && images.isEmpty()) {

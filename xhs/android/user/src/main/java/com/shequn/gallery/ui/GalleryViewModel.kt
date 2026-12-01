@@ -15,6 +15,7 @@ import com.shequn.gallery.data.LoginResponse
 import com.shequn.gallery.data.OaStartResponse
 import com.shequn.gallery.data.QrcodeStartResponse
 import com.shequn.gallery.data.SessionStore
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -37,6 +38,12 @@ class GalleryViewModel : ViewModel() {
         private set
     var unlockMessage by mutableStateOf<String?>(null)
         private set
+    var unlockQrUrl by mutableStateOf<String?>(null)
+        private set
+    var unlockQrBindingId by mutableStateOf<Int?>(null)
+        private set
+    var unlockQrLoading by mutableStateOf(false)
+        private set
     var loginMethod by mutableStateOf("password")
         private set
     var qrStart by mutableStateOf<QrcodeStartResponse?>(null)
@@ -52,6 +59,7 @@ class GalleryViewModel : ViewModel() {
     private var imagesBindingId: Int? = null
     private var qrPollJob: kotlinx.coroutines.Job? = null
     private var oaPollJob: kotlinx.coroutines.Job? = null
+    private var unlockPollJob: kotlinx.coroutines.Job? = null
 
     fun bindSession(store: SessionStore) {
         session = store
@@ -264,6 +272,9 @@ class GalleryViewModel : ViewModel() {
             images = emptyList()
             imagesBindingId = null
             unlockMessage = null
+            stopUnlockPoll()
+            unlockQrUrl = null
+            unlockQrBindingId = null
             error = null
             onDone()
         }
@@ -316,6 +327,9 @@ class GalleryViewModel : ViewModel() {
                 imagesTotal = resp.total
                 imagesPage = resp.page
                 images = if (append) images + resp.items else resp.items
+                stopUnlockPoll()
+                unlockQrUrl = null
+                unlockQrBindingId = null
                 if (page == 1) {
                     AppAnalytics.screen("album_detail")
                     AppAnalytics.track(
@@ -344,29 +358,80 @@ class GalleryViewModel : ViewModel() {
         }
     }
 
-    fun unlock(bindingId: Int, onDone: (Boolean) -> Unit) {
+    fun requestUnlockQr(bindingId: Int) {
+        if (unlockQrLoading) return
         viewModelScope.launch {
-            loading = true
+            unlockQrLoading = true
             error = null
             try {
-                val resp = ApiClient.api.unlock(bindingId)
-                AppAnalytics.track(
-                    "unlock",
-                    mapOf(
-                        "binding_id" to bindingId,
-                        "already" to (resp.already == true),
-                    ),
-                )
-                unlockMessage = if (resp.already == true) "今日已解锁" else "解锁成功"
-                loadImages(bindingId, page = 1)
-                onDone(true)
+                val resp = ApiClient.api.unlockQr(bindingId)
+                if (resp.direct == true || resp.unlocked == true) {
+                    loadImages(bindingId, page = 1)
+                    return@launch
+                }
+                val path = resp.qrPath
+                val url = if (path.isNullOrBlank()) "" else ApiClient.BASE_URL.trimEnd('/') + path
+                if (url.isBlank()) {
+                    error = "暂未配置小程序广告码，请稍后重试"
+                    return@launch
+                }
+                unlockQrUrl = url
+                unlockQrBindingId = bindingId
+                startUnlockPoll(bindingId)
+                AppAnalytics.track("unlock_qr", mapOf("binding_id" to bindingId))
             } catch (e: Exception) {
                 error = onApiError(e)
-                onDone(false)
             } finally {
-                loading = false
+                unlockQrLoading = false
             }
         }
+    }
+
+    fun checkUnlockNow(bindingId: Int) {
+        viewModelScope.launch {
+            try {
+                val status = ApiClient.api.unlockStatus(bindingId)
+                if (status.unlocked == true) {
+                    stopUnlockPoll()
+                    unlockQrUrl = null
+                    unlockQrBindingId = null
+                    unlockMessage = null
+                    loadImages(bindingId, page = 1)
+                    AppAnalytics.track("unlock", mapOf("binding_id" to bindingId, "already" to false))
+                } else {
+                    unlockMessage = "尚未检测到解锁，请在小程序看完广告后点此刷新"
+                }
+            } catch (e: Exception) {
+                error = onApiError(e)
+            }
+        }
+    }
+
+    private fun startUnlockPoll(bindingId: Int) {
+        stopUnlockPoll()
+        unlockPollJob = viewModelScope.launch {
+            repeat(100) {
+                delay(3000)
+                try {
+                    val status = ApiClient.api.unlockStatus(bindingId)
+                    if (status.unlocked == true) {
+                        stopUnlockPoll()
+                        unlockQrUrl = null
+                        unlockQrBindingId = null
+                        unlockMessage = null
+                        loadImages(bindingId, page = 1)
+                        AppAnalytics.track("unlock", mapOf("binding_id" to bindingId, "already" to false))
+                        return@launch
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun stopUnlockPoll() {
+        unlockPollJob?.cancel()
+        unlockPollJob = null
     }
 
     fun imagesFor(bindingId: Int): List<ImageItem> {

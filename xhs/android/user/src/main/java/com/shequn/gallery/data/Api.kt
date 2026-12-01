@@ -125,6 +125,16 @@ data class UnlockStatusResponse(
     val direct: Boolean? = null,
 )
 
+data class UnlockQrResponse(
+    @SerializedName("binding_id") val bindingId: Int,
+    @SerializedName("album_name") val albumName: String? = null,
+    @SerializedName("day_key") val dayKey: String? = null,
+    val scene: String? = null,
+    @SerializedName("qr_path") val qrPath: String? = null,
+    val direct: Boolean? = null,
+    val unlocked: Boolean? = null,
+)
+
 interface GalleryApi {
     @POST("api/app/login")
     suspend fun login(@Body body: LoginRequest): LoginResponse
@@ -170,6 +180,9 @@ interface GalleryApi {
 
     @POST("api/app/albums/{id}/unlock")
     suspend fun unlock(@Path("id") bindingId: Int): UnlockResponse
+
+    @GET("api/app/albums/{id}/unlock-qr")
+    suspend fun unlockQr(@Path("id") bindingId: Int): UnlockQrResponse
 
     @GET("api/app/albums/{id}/unlock-status")
     suspend fun unlockStatus(@Path("id") bindingId: Int): UnlockStatusResponse

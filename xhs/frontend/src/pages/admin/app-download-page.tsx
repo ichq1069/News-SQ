@@ -54,7 +54,7 @@ export function AppDownloadPage() {
 
   const apkUrl = useMemo(() => {
     if (item?.url) return item.url;
-    return "https://xhs-down.wo58.cn/dl/gallery-1.0.5.apk";
+    return "https://xhs-down.wo58.cn/dl/gallery-1.0.6.apk";
   }, [item?.url]);
 
   const versionMetaUrl = item?.url

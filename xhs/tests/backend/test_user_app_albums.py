@@ -268,3 +268,59 @@ def test_binding_photo_api_fields_roundtrip(db):
     )
     assert updated["photo_api_mode"] == "proxy"
     assert updated["photo_api_base"].endswith("?url=")
+
+
+def test_app_unlock_qr_requires_mini_ad(db):
+    from fastapi import HTTPException
+
+    from backend.app.api import app_router
+    from backend.app.api.app_router import gallery_session
+    from backend.app.models import WechatMiniUnlock
+    from backend.app.services.wechat import album_links as link_service
+    from backend.app.services.wechat.mini import _session_subject
+
+    _, _, public_binding, _ = _seed(db)
+    mini = _seed_mini(db)
+    public_binding.ad_enabled = True
+    public_binding.ad_exempt_group_ids = []
+    db.commit()
+
+    resp = app_router.unlock_qr(public_binding.id, current_user=mini, db=db)
+    assert resp["direct"] is False
+    assert resp["qr_path"].startswith("/api/wechat/mini/brandcode?")
+    assert resp["scene"].startswith(f"{public_binding.id}.")
+    assert resp["scene"].endswith(link_service.day_key().replace("-", ""))
+
+    with pytest.raises(HTTPException) as exc:
+        app_router.unlock_album(public_binding.id, current_user=mini, db=db)
+    assert exc.value.status_code == 409
+
+    subject = _session_subject(gallery_session(mini))
+    db.add(
+        WechatMiniUnlock(
+            subject_hash=subject,
+            binding_id=public_binding.id,
+            day_key=link_service.day_key(),
+            ad_unit_id="wx-test",
+        )
+    )
+    db.commit()
+
+    resp2 = app_router.unlock_qr(public_binding.id, current_user=mini, db=db)
+    assert resp2["unlocked"] is True
+    assert resp2["qr_path"] == ""
+    assert app_router.unlock_album(public_binding.id, current_user=mini, db=db)["already"] is True
+
+
+def test_app_unlock_qr_direct_when_ad_disabled(db):
+    from backend.app.api import app_router
+
+    _, _, public_binding, _ = _seed(db)
+    mini = _seed_mini(db)
+    public_binding.ad_enabled = False
+    db.commit()
+
+    resp = app_router.unlock_qr(public_binding.id, current_user=mini, db=db)
+    assert resp["direct"] is True
+    assert resp["qr_path"] == ""
+    assert app_router.unlock_album(public_binding.id, current_user=mini, db=db)["already"] is True

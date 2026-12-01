@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any, Optional
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, model_validator
@@ -15,7 +16,7 @@ from backend.app.core.security import (
     decode_token,
     verify_password,
 )
-from backend.app.models import WechatMiniUnlock, WechatMiniUser
+from backend.app.models import WechatMiniUser
 from backend.app.services.wechat import album_links as link_service
 from backend.app.services.wechat import mini as mini_service
 from backend.app.services.wechat.errors import WechatError
@@ -262,18 +263,56 @@ class AppUnlockPayload(BaseModel):
     binding_id: int = Field(ge=1)
 
 
+@router.get("/albums/{binding_id}/unlock-qr")
+def unlock_qr(
+    binding_id: int,
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+):
+    """返回该相册当天的小程序广告码，App 扫码看广告后由轮询转入相册。"""
+    session = gallery_session(current_user)
+    try:
+        binding = mini_service._binding(db, binding_id, allow_app_only=True)
+        mini_service._require_group(db, binding, session)
+    except WechatError as exc:
+        raise _fail(exc)
+
+    subject = _session_subject(session)
+    day = link_service.day_key()
+    direct = mini_service._direct_access(db, binding, session)
+    existing = _today_unlock(db, subject, binding.id)
+    payload: dict[str, Any] = {
+        "binding_id": binding.id,
+        "album_name": binding.album_name,
+        "day_key": day,
+        "direct": bool(direct),
+        "unlocked": existing is not None,
+        "scene": "",
+        "qr_path": "",
+    }
+    if direct or existing is not None:
+        return payload
+    if not bool(binding.ad_enabled):
+        payload["direct"] = True
+        return payload
+
+    scene = f"{binding.id}.{day.replace('-', '')}"
+    query = urlencode({"scene": scene, "page": "pages/unlock/unlock", "width": 430})
+    payload["scene"] = scene
+    payload["qr_path"] = f"/api/wechat/mini/brandcode?{query}"
+    return payload
+
+
 @router.post("/albums/{binding_id}/unlock")
 def unlock_album(
     binding_id: int,
     current_user: WechatMiniUser = Depends(get_current_gallery_user),
     db: Session = Depends(get_db),
 ):
-    """用户端当日解锁：P2 无微信激励广告，直接写入同 subject 当日 unlock。"""
+    """用户端当日状态：广告由小程序广告码完成，禁止 App 直接写入解锁。"""
     session = gallery_session(current_user)
     try:
-        binding = mini_service._binding(
-            db, binding_id, allow_app_only=True
-        )
+        binding = mini_service._binding(db, binding_id, allow_app_only=True)
         mini_service._require_group(db, binding, session)
     except WechatError as exc:
         raise _fail(exc)
@@ -287,40 +326,21 @@ def unlock_album(
             "album_name": binding.album_name,
             "day_key": existing.day_key,
         }
-
-    db.add(
-        WechatMiniUnlock(
-            subject_hash=subject,
-            binding_id=binding.id,
-            day_key=link_service.day_key(),
-            ad_unit_id="app",
-            unionid_hash=user_unionid(current_user),
-            mini_openid_hash=current_user.mini_openid_hash or "",
-        )
-    )
-    try:
-        db.commit()
-    except Exception:
-        db.rollback()
-        existing = _today_unlock(db, subject, binding.id)
-        if existing is None:
-            raise HTTPException(status_code=400, detail="解锁失败，请重试")
+    if mini_service._direct_access(db, binding, session):
         return {
             "already": True,
             "binding_id": binding.id,
             "album_name": binding.album_name,
-            "day_key": existing.day_key,
+            "day_key": link_service.day_key(),
         }
-    return {
-        "already": False,
-        "binding_id": binding.id,
-        "album_name": binding.album_name,
-        "day_key": link_service.day_key(),
-    }
-
-
-def user_unionid(user: WechatMiniUser) -> str:
-    return user.unionid_hash or ""
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "message": "请用微信扫描小程序广告码，观看广告后自动解锁",
+            "code": "need_ad",
+            "binding_id": binding.id,
+        },
+    )
 
 
 @router.get("/albums/{binding_id}/unlock-status")
