@@ -65,3 +65,12 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 - 落在 `.../platforms/douyin`、`douyin-app-shell` → **SQ-DY**；落在 `.../platforms/xhs`、`adapters/xhs` → **SQ-RED**；落在 `server/`、`view/` → **STB**。
 - SQ-RED 与 SQ-DY 共用数据库与运行时，改共享层（`models/`、`services/`、`api/notes.py`）会同时影响两模块。
 - 对外展示名已统一为「社群 SQ」（`sq-hub`）；基础设施标识（`spider_xhs` 库名、`/opt/xhs`、`spider_xhs_refresh_token`）保持不变。
+
+## 部署与排障补记（2026-12-01）
+
+- tar 部署路径：本地带 `xhs/` 前缀，而服务器 `/opt/xhs` 下直接是 `backend/ frontend/`。打包用相对 `xhs` 的路径，或解压加 `--strip-components=1`；否则文件落到 `/opt/xhs/xhs/` 不生效。部署后 `grep` 关键串确认再 restart。
+- 后端测试必须在 `/workspace/xhs` 下运行，在 `/workspace` 会 `ModuleNotFoundError: backend.app.core`。
+- 服务 env 不在登录 shell：手动业务脚本读 `/proc/<MainPID>/environ` 注入；`systemctl show --value` 在 ssh 非交互下可能为空，用 `systemctl show ... -p MainPID | cut -d= -f2`。
+- STB `images.date` 是 Date 类型：范围查询用 `new Date("...")`，用 `.getTime()` 数值比较恒为 0。
+- 中间库 `duplicate` 状态表示 STB 按 `md5(url)` 判定已存在而 `skipped` 的重复图；不可记为 `published`，否则静默吃掉每日 30 条额度导致当天无新图。
+- 草稿 `_schedule_items` 的 `source=auto` 依赖 `WechatAlbumBinding`；账号无绑定即报「当日无可用图片」。

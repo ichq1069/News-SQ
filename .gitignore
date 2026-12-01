@@ -89,3 +89,6 @@ xhs/data/*.db-shm
 xhs/data/*.db-wal
 
 xhs/miniprogram/preview*.jpg
+
+# local handover (ops details, do not commit)
+/HANDOVER.md
