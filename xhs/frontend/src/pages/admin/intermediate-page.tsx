@@ -51,12 +51,14 @@ const STATUS_OPTIONS = [
   { value: "pending", label: "待补入" },
   { value: "published", label: "已补入" },
   { value: "failed", label: "补入失败" },
+  { value: "duplicate", label: "重复跳过" },
 ];
 
 const statusMeta: Record<string, { label: string; color: string }> = {
   pending: { label: "待补入", color: "gold" },
   published: { label: "已补入", color: "green" },
   failed: { label: "失败", color: "red" },
+  duplicate: { label: "重复跳过", color: "default" },
 };
 
 const formatTime = (value?: string | null) => (value ? formatDateTime(value) : "-");

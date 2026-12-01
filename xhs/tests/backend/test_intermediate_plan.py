@@ -337,3 +337,72 @@ def test_auto_plan_resets_overdue(monkeypatch):
     assert overdue.scheduled_day is None
     assert result["reset_overdue"] == 1
     assert db.committed == 1
+
+
+def _publish_row(row_id, album_id="alb", note_id="note"):
+    return FakeRow(
+        id=row_id,
+        album_id=album_id,
+        note_id=note_id,
+        status="pending",
+        attempts=0,
+        last_error="",
+        published_at=None,
+        stb_image_id="",
+    )
+
+
+def test_publish_marks_all_skipped_as_duplicate(monkeypatch):
+    from datetime import datetime
+
+    from backend.app.services import stb_intermediate as svc
+
+    row = _publish_row(1)
+    db = FakeDB(rows=[row])
+    seq = iter([[row], []])
+    monkeypatch.setattr(svc, "_due_rows", lambda session, limit: next(seq))
+    monkeypatch.setattr(svc, "get_settings", lambda session: {"batch_size": 2})
+    monkeypatch.setattr(svc, "_stb_base", lambda: "http://stb.test")
+    monkeypatch.setattr(svc, "_stb_push_secret", lambda: "secret")
+    monkeypatch.setattr(svc, "shanghai_now", lambda: datetime(2026, 12, 1, 0, 0, 0))
+    monkeypatch.setattr(
+        svc,
+        "_publish_group",
+        lambda session, group, base, secret: {"failed": 0, "created": 0, "skipped": len(group)},
+    )
+
+    result = svc.publish_due(db)
+
+    assert row.status == "duplicate"
+    assert result["published"] == 0
+    assert result["duplicate"] == 1
+
+
+def test_publish_backfills_after_duplicate(monkeypatch):
+    from datetime import datetime
+
+    from backend.app.services import stb_intermediate as svc
+
+    dup = _publish_row(1, note_id="dup")
+    fresh = _publish_row(2, note_id="fresh")
+    db = FakeDB(rows=[dup, fresh])
+    seq = iter([[dup], [fresh], []])
+    monkeypatch.setattr(svc, "_due_rows", lambda session, limit: next(seq))
+    monkeypatch.setattr(svc, "get_settings", lambda session: {"batch_size": 2})
+    monkeypatch.setattr(svc, "_stb_base", lambda: "http://stb.test")
+    monkeypatch.setattr(svc, "_stb_push_secret", lambda: "secret")
+    monkeypatch.setattr(svc, "shanghai_now", lambda: datetime(2026, 12, 1, 0, 0, 0))
+
+    def fake_push(session, group, base, secret):
+        if group[0].note_id == "dup":
+            return {"failed": 0, "created": 0, "skipped": len(group)}
+        return {"failed": 0, "created": len(group), "skipped": 0}
+
+    monkeypatch.setattr(svc, "_publish_group", fake_push)
+
+    result = svc.publish_due(db)
+
+    assert dup.status == "duplicate"
+    assert fresh.status == "published"
+    assert result["published"] == 1
+    assert result["duplicate"] == 1

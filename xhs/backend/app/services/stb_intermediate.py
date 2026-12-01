@@ -157,10 +157,11 @@ def queue_items(
         asset_id = item.get("asset_id")
         source_url = str(item.get("source_url") or "").strip()
         existing = None
+        active_statuses = ("pending", "published", "duplicate")
         if asset_id:
             existing = db.scalar(
                 select(StbIntermediateImage.id).where(
-                    StbIntermediateImage.status == "pending",
+                    StbIntermediateImage.status.in_(active_statuses),
                     StbIntermediateImage.album_id == item["album_id"],
                     StbIntermediateImage.asset_id == int(asset_id),
                 ).limit(1)
@@ -168,7 +169,7 @@ def queue_items(
         elif source_url:
             existing = db.scalar(
                 select(StbIntermediateImage.id).where(
-                    StbIntermediateImage.status == "pending",
+                    StbIntermediateImage.status.in_(active_statuses),
                     StbIntermediateImage.album_id == item["album_id"],
                     StbIntermediateImage.source_url == source_url,
                 ).limit(1)
@@ -296,47 +297,62 @@ def publish_due(db: Session, *, limit: Optional[int] = None) -> dict[str, Any]:
     secret = _stb_push_secret()
     if not base or not secret:
         return {"ok": False, "error": "STB 推送配置缺失", "published": 0, "failed": 0}
-    rows = _due_rows(db, max(1, int(limit or 30)))
-    if not rows:
-        return {"ok": True, "published": 0, "failed": 0, "notes": 0, "selected": 0}
-    groups: dict[tuple[str, str], list[StbIntermediateImage]] = {}
-    for row in rows:
-        groups.setdefault((row.album_id, row.note_id), []).append(row)
+    target = max(1, int(limit or 30))
     published = 0
     failed = 0
+    duplicate_count = 0
+    notes = 0
+    selected = 0
     errors: list[str] = []
-    for group in groups.values():
-        result = _publish_group(db, group, base, secret)
-        group_failed = int(result.get("failed") or 0)
-        created = int(result.get("created") or 0)
-        skipped = int(result.get("skipped") or 0)
-        now = shanghai_now()
-        if group_failed == 0 and (created + skipped) > 0:
-            for row in group:
+    # 撞到已存在的同图会消耗本轮名额，继续往后取，直到真正补满 target 或池子取空
+    for _round in range(6):
+        need = target - published
+        if need <= 0:
+            break
+        rows = _due_rows(db, need)
+        if not rows:
+            break
+        selected += len(rows)
+        notes += len(rows)
+        # 单张推送：STB 的 created/skipped 才能精确对应到具体这一行，
+        # 避免整组被部分跳过时把重复图也记成已补入。
+        for row in rows:
+            result = _publish_group(db, [row], base, secret)
+            group_failed = int(result.get("failed") or 0)
+            created = int(result.get("created") or 0)
+            skipped = int(result.get("skipped") or 0)
+            if group_failed == 0 and created == 0 and skipped > 0:
+                # 被 STB 以同图/同链接跳过：这张早已在相册中，
+                # 不能记为已补入，否则会静默吃掉当天额度并导致草稿无图。
+                row.status = "duplicate"
+                row.attempts = int(row.attempts or 0) + 1
+                row.last_error = "STB 已存在同图，跳过"
+                duplicate_count += 1
+            elif group_failed == 0 and (created + skipped) > 0:
                 row.status = "published"
-                row.published_at = now
+                row.published_at = shanghai_now()
                 row.attempts = int(row.attempts or 0) + 1
                 row.last_error = ""
                 row.stb_image_id = str(result.get("image_id") or "")
-            published += len(group)
-        else:
-            error = str(result.get("error") or "")
-            if not error and group_failed == 0:
-                error = "STB 未接收图片"
-            for row in group:
+                published += 1
+            else:
+                error = str(result.get("error") or "")
+                if not error and group_failed == 0:
+                    error = "STB 未接收图片"
                 row.status = "failed"
                 row.attempts = int(row.attempts or 0) + 1
                 row.last_error = error[:500]
-            failed += len(group)
-            if error:
-                errors.append(error)
-    db.commit()
+                failed += 1
+                if error:
+                    errors.append(error)
+        db.commit()
     return {
         "ok": not errors,
         "published": published,
         "failed": failed,
-        "notes": len(groups),
-        "selected": len(rows),
+        "duplicate": duplicate_count,
+        "notes": notes,
+        "selected": selected,
         "errors": errors[:5],
     }
 
