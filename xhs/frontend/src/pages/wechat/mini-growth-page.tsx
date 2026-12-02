@@ -46,6 +46,11 @@ import {
   updateWechatMiniGroup,
 } from "../../lib/api";
 import { formatDateTime } from "../../lib/datetime";
+import {
+  ENTRY_LAUNCH_SCAN_VALUES,
+  ENTRY_LAUNCH_SCENE_OPTIONS,
+  ENTRY_LAUNCH_SEARCH_VALUES,
+} from "./entry-launch-scenes";
 import { WechatMiniTasksPage } from "./mini-tasks-page";
 import type {
   WechatAccount,
@@ -105,9 +110,16 @@ const ENTRY_SOURCE_OPTIONS: { value: WechatMiniEntryGroupSource; label: string }
 
 const ENTRY_SOURCE_PLACEHOLDER: Record<WechatMiniEntryGroupSource, string> = {
   scene: "参数码，留空表示任意参数码；多个用逗号分隔",
-  launch: "启动场景值，如 1005,1006 表示搜索进入",
+  launch: "选择微信启动场景（可多选）",
   any: "兜底规则无需填写",
 };
+
+const splitEntryMatch = (value: string): string[] =>
+  String(value || "")
+    .replace(/，/g, ",")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
 
 const emptyShopItem = (): WechatMiniSpendItem => ({
   id: "",
@@ -1009,10 +1021,10 @@ export function WechatMiniGrowthPage() {
                   <Button size="small" onClick={() => addEntryRule({ name: "参数码进入", source: "scene", match: "" })}>
                     参数码进入
                   </Button>
-                  <Button size="small" onClick={() => addEntryRule({ name: "搜索进入", source: "launch", match: "1005,1006" })}>
+                  <Button size="small" onClick={() => addEntryRule({ name: "搜索进入", source: "launch", match: ENTRY_LAUNCH_SEARCH_VALUES.join(",") })}>
                     搜索进入
                   </Button>
-                  <Button size="small" onClick={() => addEntryRule({ name: "扫码进入", source: "launch", match: "1011,1012,1013,1047,1048,1049" })}>
+                  <Button size="small" onClick={() => addEntryRule({ name: "扫码进入", source: "launch", match: ENTRY_LAUNCH_SCAN_VALUES.join(",") })}>
                     扫码进入
                   </Button>
                   <Button size="small" onClick={() => addEntryRule({ name: "兜底进入", source: "any", match: "" })}>
@@ -1055,7 +1067,7 @@ export function WechatMiniGrowthPage() {
                           onChange={(next) =>
                             updateEntryRule(row.id, {
                               source: next as WechatMiniEntryGroupSource,
-                              match: next === "any" ? "" : row.match,
+                              match: "",
                             })
                           }
                         />
@@ -1064,15 +1076,36 @@ export function WechatMiniGrowthPage() {
                     {
                       title: "匹配值",
                       dataIndex: "match",
-                      render: (value: string, row) => (
-                        <Input
-                          size="small"
-                          value={value}
-                          disabled={row.source === "any"}
-                          placeholder={ENTRY_SOURCE_PLACEHOLDER[row.source]}
-                          onChange={(event) => updateEntryRule(row.id, { match: event.target.value })}
-                        />
-                      ),
+                      render: (value: string, row) => {
+                        if (row.source === "launch") {
+                          return (
+                            <Select
+                              mode="multiple"
+                              size="small"
+                              value={splitEntryMatch(value)}
+                              options={ENTRY_LAUNCH_SCENE_OPTIONS}
+                              placeholder={ENTRY_SOURCE_PLACEHOLDER.launch}
+                              style={{ minWidth: 260 }}
+                              maxTagCount="responsive"
+                              allowClear
+                              showSearch
+                              optionFilterProp="label"
+                              onChange={(next) =>
+                                updateEntryRule(row.id, { match: (next as string[]).join(",") })
+                              }
+                            />
+                          );
+                        }
+                        return (
+                          <Input
+                            size="small"
+                            value={row.source === "any" ? "" : value}
+                            disabled={row.source === "any"}
+                            placeholder={ENTRY_SOURCE_PLACEHOLDER[row.source]}
+                            onChange={(event) => updateEntryRule(row.id, { match: event.target.value })}
+                          />
+                        );
+                      },
                     },
                     {
                       title: "绑定用户组",

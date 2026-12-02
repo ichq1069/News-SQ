@@ -15,6 +15,7 @@ from backend.app.models import (
     WechatAccount,
     WechatMiniPage,
     WechatMiniPageGrant,
+    WechatMiniNotice,
     WechatMiniPageVersion,
     WechatMiniUser,
     WechatMiniUserGroup,
@@ -743,10 +744,28 @@ def effective_is_review(
 
 
 def review_popup_payload(db: Session, account_id: int) -> dict[str, str]:
-    """审核模式弹窗：向微信审核员展示小程序名称与简介。"""
+    """审核模式弹窗：向微信审核员展示小程序名称与简介。
+
+    优先使用「站内通知」中启用、面向全体用户的最新弹窗通知，
+    让运营可在后台直接自定义进入时的介绍文案。
+    """
     import os
 
     account = db.get(WechatAccount, account_id)
+    notice = db.scalar(
+        select(WechatMiniNotice)
+        .where(
+            WechatMiniNotice.enabled.is_(True),
+            WechatMiniNotice.show_popup.is_(True),
+            WechatMiniNotice.scope == "all",
+        )
+        .order_by(WechatMiniNotice.id.desc())
+    )
+    if notice is not None and (notice.title or notice.body):
+        return {
+            "title": (notice.title or "通知").strip() or "通知",
+            "content": (notice.body or "").strip(),
+        }
     title = (os.getenv("MINI_REVIEW_POPUP_TITLE") or "").strip()
     content = (os.getenv("MINI_REVIEW_POPUP_CONTENT") or "").strip()
     if not title:
