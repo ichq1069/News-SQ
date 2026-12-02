@@ -29,6 +29,7 @@ from backend.app.services.wechat import album_links as link_service
 from backend.app.services.wechat import drafts as draft_service
 from backend.app.services.wechat import materials as material_service
 from backend.app.services.wechat import messages as message_service
+from backend.app.services.wechat import leaderboards as leaderboard_service
 from backend.app.services.wechat import mini_assets
 from backend.app.services.wechat import mini_growth
 from backend.app.services.wechat import mini_pages as mini_page_service
@@ -181,6 +182,7 @@ class MiniGrowthConfigPayload(BaseModel):
     ad_unit_id: str | None = None
     custom_tasks: list[dict[str, Any]] | None = None
     spend_items: list[dict[str, Any]] | None = None
+    entry_group_rules: list[dict[str, Any]] | None = None
 
 
 class MiniPageAccessPayload(BaseModel):
@@ -2432,6 +2434,20 @@ def list_mini_point_logs(
 ) -> dict[str, Any]:
     _mini_account(db, user, account_id)
     return mini_growth.list_point_logs(db, account_id, keyword, page, page_size)
+
+
+@router.get("/mini-admin/leaderboard")
+def mini_leaderboard(
+    kind: str = Query("unlock", pattern="^(unlock|login|points|ads)$"),
+    period: str = Query("7d", pattern="^(today|7d|30d|all)$"),
+    limit: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    try:
+        return leaderboard_service.list_leaderboard(db, kind, period=period, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/accounts/{account_id}/miniprogram/growth-config")

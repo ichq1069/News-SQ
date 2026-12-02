@@ -414,6 +414,8 @@ def login(
     ip: str = "",
     user_agent: str = "",
     app_id: str = "",
+    scene: str = "",
+    launch_scene: str = "",
 ) -> dict[str, Any]:
     info = code2session(db, code, app_id)
     now = shanghai_now()
@@ -471,7 +473,15 @@ def login(
 
         mini_account = _candidate_account(db, app_id)
         if mini_account is not None:
-            mini_growth.ensure_default_member(db, int(mini_account.id), int(user.id))
+            bound = mini_growth.apply_entry_group(
+                db,
+                int(mini_account.id),
+                int(user.id),
+                scene=scene,
+                launch_scene=launch_scene,
+            )
+            if not bound:
+                mini_growth.ensure_default_member(db, int(mini_account.id), int(user.id))
     except Exception as exc:  # noqa: BLE001
         db.rollback()
         logger.warning(f"默认用户组加入失败 user={user.id}: {exc}")

@@ -34,6 +34,8 @@ router = APIRouter(prefix="/wechat/mini", tags=["wechat-mini"])
 class LoginPayload(BaseModel):
     code: str = Field(min_length=4, max_length=256)
     app_id: str = Field(default="", max_length=64)
+    scene: str = Field(default="", max_length=64)
+    launch_scene: str = Field(default="", max_length=16)
 
 
 class SceneScanPayload(BaseModel):
@@ -750,6 +752,8 @@ def login(payload: LoginPayload, request: Request, db: Session = Depends(get_db)
             ip=_ip(request),
             user_agent=request.headers.get("user-agent", ""),
             app_id=payload.app_id,
+            scene=payload.scene,
+            launch_scene=payload.launch_scene,
         )
     except WechatError as exc:
         raise _fail(exc)

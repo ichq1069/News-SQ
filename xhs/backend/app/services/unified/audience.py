@@ -1010,6 +1010,35 @@ def uids_for_scan_hashes(
     return result
 
 
+def uids_for_mini_subjects(db: Session, subjects: Iterable[str]) -> dict[str, str]:
+    """把小程序会话 subject（unionid_hash 或 mini_openid_hash）映射到统一 uid。"""
+    wanted = {str(value or "").strip() for value in subjects}
+    wanted.discard("")
+    if not wanted:
+        return {}
+    external_subject: dict[str, str] = {}
+    for subject in wanted:
+        external_subject[identity.unionid_external(subject)] = subject
+        external_subject[identity.channel_external(identity.SOURCE_MINI, 0, subject)] = subject
+    link_uids = _uids_for_externals(db, external_subject.keys())
+    result: dict[str, str] = {}
+    for external, subject in external_subject.items():
+        uid = link_uids.get(external)
+        if uid:
+            result[subject] = uid
+    return result
+
+
+def existing_uids(db: Session, uids: Iterable[str]) -> set[str]:
+    """过滤出仍存在的统一 uid（含已合并但仍可解析的来源 uid）。"""
+    wanted = {str(value or "").strip() for value in uids}
+    wanted.discard("")
+    if not wanted:
+        return set()
+    rows = db.scalars(select(UnifiedUser.uid).where(UnifiedUser.uid.in_(list(wanted)))).all()
+    return set(rows)
+
+
 def attach_uids_to_users(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
     """给 /wechat/users 当前页的每条来源补 uid；缺失链接时 best-effort 补齐后一次提交。"""
     items = payload.get("items") or []

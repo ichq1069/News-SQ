@@ -1662,6 +1662,12 @@ def _resolve_dated_binding_id(
     return None
 
 
+def _clean_generated_channel_name(text: str) -> str:
+    """生成渠道码名称时去掉“测试”等临时字样，保留正式名称。"""
+    cleaned = re.sub(r"测试[_\-\s]*", "", str(text or "")).strip(" _-")
+    return cleaned or "channel"
+
+
 def ensure_dated_channel_qr(
     db: Session,
     account: WechatAccount,
@@ -1760,7 +1766,7 @@ def ensure_dated_channel_qr(
     except Exception as exc:  # noqa: BLE001
         raise WechatError(-1, f"小程序码生成失败：{exc}") from exc
 
-    name = f"{str(base.name or base.channel or 'channel')}_{business_day}"[:64]
+    name = f"{_clean_generated_channel_name(base.name or base.channel or 'channel')}_{business_day}"[:64]
     action_config = {
         **cfg,
         "code_type": "miniprogram",

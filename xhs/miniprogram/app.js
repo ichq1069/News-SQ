@@ -15,6 +15,7 @@ App({
     loginError: '',
     profile: { nickname: '', avatar_url: '' },
     entryScene: '',
+    launchScene: '',
     pendingAloginScene: '',
     tabBarTabs: null,
     appVersion: version || '',
@@ -27,6 +28,7 @@ App({
     this.globalData.appVersion = version || ''
     const query = (options && options.query) || {}
     const scene = String(query.scene || (options && options.scene) || '')
+    this.globalData.launchScene = String((options && options.scene) || '')
     const alogin = isAloginScene(scene)
     this.globalData.entryScene =
       alogin || /^\d+\.[A-Za-z0-9_-]{16,}$/.test(scene) ? '' : scene
@@ -308,6 +310,7 @@ App({
     const inviter = String(query.inviter || '').trim()
     if (inviter) wx.setStorageSync('pending_inviter', inviter)
     const scene = String(query.scene || (options && options.scene) || '')
+    this.globalData.launchScene = String((options && options.scene) || this.globalData.launchScene || '')
     if (isAloginScene(scene)) {
       this.globalData.pendingAloginScene = scene
       if (this.ready) {

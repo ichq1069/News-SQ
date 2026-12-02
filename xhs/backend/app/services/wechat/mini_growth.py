@@ -78,6 +78,11 @@ DEFAULT_GROWTH_CONFIG = {
     "makeup_days": 7,
 }
 STRING_GROWTH_CONFIG = ("ad_unit_id",)
+ENTRY_SOURCE_TYPES = {
+    "scene": "参数码/场景码",
+    "launch": "微信启动场景",
+    "any": "兜底",
+}
 DEFAULT_SPEND_ITEMS = [
     {"id": "extra_unlock", "name": "赠送解锁次数", "cost": 50, "unit": "次",
      "desc": "兑换后今日解锁上限增加 1 次，立即生效", "category": "unlock",
@@ -310,6 +315,124 @@ def normalize_custom_tasks(raw: Any) -> list[dict[str, Any]]:
             }
         )
     return tasks
+
+
+def normalize_entry_group_rules(raw: Any) -> list[dict[str, Any]]:
+    """进入来源 → 用户组绑定规则。source=scene 匹配参数码，launch 匹配微信启动场景，any 兜底。"""
+    if not isinstance(raw, list):
+        return []
+    rules: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw[:50]:
+        if not isinstance(item, dict):
+            continue
+        source = str(item.get("source") or "scene").strip().lower()
+        if source not in ENTRY_SOURCE_TYPES:
+            source = "scene"
+        try:
+            group_id = int(item.get("group_id") or 0)
+        except (TypeError, ValueError):
+            group_id = 0
+        if group_id <= 0:
+            continue
+        rule_id = str(item.get("id") or "").strip()[:32]
+        if not rule_id or rule_id in seen:
+            rule_id = "entry_" + secrets.token_hex(4)
+        if rule_id in seen:
+            continue
+        seen.add(rule_id)
+        rules.append(
+            {
+                "id": rule_id,
+                "name": str(item.get("name") or "").strip()[:32] or ENTRY_SOURCE_TYPES[source],
+                "source": source,
+                "match": str(item.get("match") or "").strip()[:120],
+                "group_id": group_id,
+                "enabled": bool(item.get("enabled", True)),
+            }
+        )
+    return rules
+
+
+def _entry_rule_matches(rule: dict[str, Any], scene: str, launch_scene: str) -> bool:
+    source = str(rule.get("source") or "scene")
+    match = str(rule.get("match") or "").strip()
+    if source == "any":
+        return True
+    if source == "launch":
+        if not launch_scene:
+            return False
+        if not match:
+            return True
+        candidates = {
+            part.strip()
+            for part in match.replace("，", ",").split(",")
+            if part.strip()
+        }
+        return launch_scene in candidates
+    if not scene:
+        return False
+    if not match:
+        return True
+    prefixes = [
+        part.strip() for part in match.replace("，", ",").split(",") if part.strip()
+    ]
+    return any(scene == prefix or scene.startswith(prefix) for prefix in prefixes)
+
+
+def apply_entry_group(
+    db: Session,
+    account_id: int,
+    user_id: int,
+    *,
+    scene: str = "",
+    launch_scene: str = "",
+) -> bool:
+    """按进入来源匹配规则并加入对应用户组；命中返回 True，未命中返回 False。"""
+    if not account_id or not user_id:
+        return False
+    config = get_config(db, account_id)
+    rules = config.get("entry_group_rules") or []
+    clean_scene = str(scene or "").strip()
+    if clean_scene.lower().startswith("qrscene_"):
+        clean_scene = clean_scene[8:]
+    clean_launch = str(launch_scene or "").strip()
+    matched: Optional[dict[str, Any]] = None
+    for rule in rules:
+        if not rule.get("enabled", True):
+            continue
+        if _entry_rule_matches(rule, clean_scene, clean_launch):
+            matched = rule
+            break
+    if matched is None:
+        return False
+    group = db.scalar(
+        select(WechatMiniUserGroup).where(
+            WechatMiniUserGroup.id == int(matched.get("group_id") or 0),
+            WechatMiniUserGroup.account_id == account_id,
+        )
+    )
+    if group is None:
+        return False
+    exists = db.scalar(
+        select(WechatMiniUserGroupMember.id).where(
+            WechatMiniUserGroupMember.group_id == group.id,
+            WechatMiniUserGroupMember.user_id == user_id,
+        )
+    )
+    if not exists:
+        db.add(
+            WechatMiniUserGroupMember(
+                group_id=group.id,
+                user_id=user_id,
+                expires_at=duration_expires_at(group.default_duration),
+            )
+        )
+    user = db.get(WechatMiniUser, user_id)
+    if user is not None and not user.active_group_id:
+        user.active_group_id = int(group.id)
+    db.commit()
+    return True
 
 
 def duration_expires_at(duration: Any, base: Optional[Any] = None):
@@ -563,6 +686,7 @@ def get_config(db: Session, account_id: int = 0) -> dict[str, Any]:
     merged["spend_items"] = normalize_spend_items(
         saved.get("spend_items"), int(merged.get("trial_group_id") or 0)
     )
+    merged["entry_group_rules"] = normalize_entry_group_rules(saved.get("entry_group_rules"))
     return merged
 
 
@@ -587,6 +711,10 @@ def update_config(db: Session, account_id: int, payload: dict[str, Any]) -> dict
     if "spend_items" in payload:
         current["spend_items"] = normalize_spend_items(
             payload.get("spend_items"), int(current.get("trial_group_id") or 0)
+        )
+    if "entry_group_rules" in payload:
+        current["entry_group_rules"] = normalize_entry_group_rules(
+            payload.get("entry_group_rules")
         )
     row.config = current
     db.commit()

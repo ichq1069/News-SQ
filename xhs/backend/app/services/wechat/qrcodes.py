@@ -754,6 +754,8 @@ def qrcode_stats(
     ).all()
 
     uid_map: dict[str, str] = {}
+    subject_uid_map: dict[str, str] = {}
+    valid_stored_uids: set[str] = set()
     if event_rows:
         try:
             uid_map = audience_service.uids_for_scan_hashes(
@@ -764,6 +766,19 @@ def qrcode_stats(
             )
         except Exception:  # 档案解析失败不影响扫码统计
             logger.warning("扫码统计解析统一 uid 失败", exc_info=True)
+        try:
+            # 小程序扫码事件存的是小程序用户 uid，不是统一观众 uid；优先按 subject 重新映射。
+            subject_uid_map = audience_service.uids_for_mini_subjects(
+                db, [event.subject_hash for event in event_rows if event.subject_hash]
+            )
+        except Exception:  # 档案解析失败不影响扫码统计
+            logger.warning("扫码统计解析小程序统一 uid 失败", exc_info=True)
+        try:
+            valid_stored_uids = audience_service.existing_uids(
+                db, [event.uid for event in event_rows if event.uid]
+            )
+        except Exception:  # 档案解析失败不影响扫码统计
+            logger.warning("扫码统计校验历史 uid 失败", exc_info=True)
 
     unlock_total = db.scalar(
         select(func.count()).select_from(WechatMiniUnlock).where(
@@ -804,7 +819,11 @@ def qrcode_stats(
                     "id": event.id,
                     "event_type": event.event_type,
                     "openid_masked": event.openid_masked,
-                    "uid": (event.uid or None) or uid_map.get(event.openid_hash) or None,
+                    "uid": (
+                        uid_map.get(event.openid_hash)
+                        or subject_uid_map.get(event.subject_hash)
+                        or (event.uid if event.uid in valid_stored_uids else "")
+                    ) or None,
                     "subject_hash": event.subject_hash or "",
                     "created_at": event.created_at.isoformat() if event.created_at else None,
                 }

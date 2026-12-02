@@ -50,6 +50,8 @@ import { WechatMiniTasksPage } from "./mini-tasks-page";
 import type {
   WechatAccount,
   WechatMiniCustomTask,
+  WechatMiniEntryGroupRule,
+  WechatMiniEntryGroupSource,
   WechatMiniGroup,
   WechatMiniGroupCode,
   WechatMiniCheckinRow,
@@ -93,6 +95,18 @@ const SPEND_CATEGORY_UNITS: Record<string, string> = {
   checkin: "张",
   mockup: "次",
   group: "天",
+};
+
+const ENTRY_SOURCE_OPTIONS: { value: WechatMiniEntryGroupSource; label: string }[] = [
+  { value: "scene", label: "参数码/场景码" },
+  { value: "launch", label: "微信启动场景" },
+  { value: "any", label: "兜底" },
+];
+
+const ENTRY_SOURCE_PLACEHOLDER: Record<WechatMiniEntryGroupSource, string> = {
+  scene: "参数码，留空表示任意参数码；多个用逗号分隔",
+  launch: "启动场景值，如 1005,1006 表示搜索进入",
+  any: "兜底规则无需填写",
 };
 
 const emptyShopItem = (): WechatMiniSpendItem => ({
@@ -197,6 +211,42 @@ export function WechatMiniGrowthPage() {
     } finally {
       setRulesSaving(false);
     }
+  };
+
+  const updateEntryRule = (id: string, patch: Partial<WechatMiniEntryGroupRule>) => {
+    setGrowthRules((prev) =>
+      prev
+        ? {
+            ...prev,
+            entry_group_rules: (prev.entry_group_rules || []).map((rule) =>
+              rule.id === id ? { ...rule, ...patch } : rule
+            ),
+          }
+        : prev
+    );
+  };
+
+  const addEntryRule = (rule: Partial<WechatMiniEntryGroupRule> = {}) => {
+    setGrowthRules((prev) => {
+      if (!prev) return prev;
+      const next: WechatMiniEntryGroupRule = {
+        id: `entry_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+        name: rule.name || "参数码进入",
+        source: rule.source || "scene",
+        match: rule.match ?? "",
+        group_id: rule.group_id ?? groups[0]?.id ?? 0,
+        enabled: rule.enabled ?? true,
+      };
+      return { ...prev, entry_group_rules: [...(prev.entry_group_rules || []), next] };
+    });
+  };
+
+  const removeEntryRule = (id: string) => {
+    setGrowthRules((prev) =>
+      prev
+        ? { ...prev, entry_group_rules: (prev.entry_group_rules || []).filter((rule) => rule.id !== id) }
+        : prev
+    );
   };
 
   const patchSpendItem = (id: string, patch: Partial<WechatMiniSpendItem>) => {
@@ -950,6 +1000,121 @@ export function WechatMiniGrowthPage() {
                     保存规则
                   </Button>
                 </Space>
+                <Divider />
+                <Space style={{ marginBottom: 12 }} wrap>
+                  <Text strong>进入来源绑定用户组</Text>
+                  <Button size="small" icon={<PlusOutlined />} onClick={() => addEntryRule()}>
+                    新增规则
+                  </Button>
+                  <Button size="small" onClick={() => addEntryRule({ name: "参数码进入", source: "scene", match: "" })}>
+                    参数码进入
+                  </Button>
+                  <Button size="small" onClick={() => addEntryRule({ name: "搜索进入", source: "launch", match: "1005,1006" })}>
+                    搜索进入
+                  </Button>
+                  <Button size="small" onClick={() => addEntryRule({ name: "扫码进入", source: "launch", match: "1011,1012,1013,1047,1048,1049" })}>
+                    扫码进入
+                  </Button>
+                  <Button size="small" onClick={() => addEntryRule({ name: "兜底进入", source: "any", match: "" })}>
+                    兜底
+                  </Button>
+                </Space>
+                <Text type="secondary">
+                  按顺序匹配小程序进入来源，命中后自动把用户加入指定用户组；未命中则加入默认用户组。
+                </Text>
+                <Table<WechatMiniEntryGroupRule>
+                  rowKey="id"
+                  size="small"
+                  pagination={false}
+                  style={{ marginTop: 12, maxWidth: 960 }}
+                  dataSource={growthRules?.entry_group_rules || []}
+                  locale={{ emptyText: "尚未配置进入来源规则" }}
+                  columns={[
+                    {
+                      title: "规则名",
+                      dataIndex: "name",
+                      width: 160,
+                      render: (value: string, row) => (
+                        <Input
+                          size="small"
+                          value={value}
+                          onChange={(event) => updateEntryRule(row.id, { name: event.target.value })}
+                        />
+                      ),
+                    },
+                    {
+                      title: "来源",
+                      dataIndex: "source",
+                      width: 150,
+                      render: (value: WechatMiniEntryGroupSource, row) => (
+                        <Select
+                          size="small"
+                          value={value}
+                          style={{ width: 132 }}
+                          options={ENTRY_SOURCE_OPTIONS}
+                          onChange={(next) =>
+                            updateEntryRule(row.id, {
+                              source: next as WechatMiniEntryGroupSource,
+                              match: next === "any" ? "" : row.match,
+                            })
+                          }
+                        />
+                      ),
+                    },
+                    {
+                      title: "匹配值",
+                      dataIndex: "match",
+                      render: (value: string, row) => (
+                        <Input
+                          size="small"
+                          value={value}
+                          disabled={row.source === "any"}
+                          placeholder={ENTRY_SOURCE_PLACEHOLDER[row.source]}
+                          onChange={(event) => updateEntryRule(row.id, { match: event.target.value })}
+                        />
+                      ),
+                    },
+                    {
+                      title: "绑定用户组",
+                      dataIndex: "group_id",
+                      width: 170,
+                      render: (value: number, row) => (
+                        <Select
+                          size="small"
+                          style={{ width: 150 }}
+                          placeholder="选择用户组"
+                          value={value || undefined}
+                          options={groups.map((group) => ({ value: group.id, label: group.name }))}
+                          onChange={(next) => updateEntryRule(row.id, { group_id: Number(next || 0) })}
+                        />
+                      ),
+                    },
+                    {
+                      title: "启用",
+                      dataIndex: "enabled",
+                      width: 70,
+                      render: (value: boolean, row) => (
+                        <Switch
+                          size="small"
+                          checked={value}
+                          onChange={(checked) => updateEntryRule(row.id, { enabled: checked })}
+                        />
+                      ),
+                    },
+                    {
+                      title: "",
+                      width: 60,
+                      render: (_: unknown, row) => (
+                        <Button type="link" danger size="small" onClick={() => removeEntryRule(row.id)}>
+                          删除
+                        </Button>
+                      ),
+                    },
+                  ]}
+                />
+                <Button type="primary" style={{ marginTop: 12 }} loading={rulesSaving} onClick={() => void saveGrowthRules()}>
+                  保存进入绑定规则
+                </Button>
                 <Divider />
                 <Space style={{ marginBottom: 12 }}>
                   <Text strong>自定义任务</Text>

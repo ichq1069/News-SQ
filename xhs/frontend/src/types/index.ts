@@ -2342,6 +2342,26 @@ export type WechatMiniGroupCode = {
   created_at?: string | null;
 };
 
+export type WechatLeaderboardKind = "unlock" | "login" | "points" | "ads";
+export type WechatLeaderboardPeriod = "today" | "7d" | "30d" | "all";
+
+export type WechatLeaderboardItem = {
+  rank: number;
+  user_id: number;
+  uid: string;
+  nickname: string;
+  avatar_url: string;
+  value: number;
+};
+
+export type WechatLeaderboardResponse = {
+  kind: WechatLeaderboardKind;
+  period: WechatLeaderboardPeriod;
+  kind_label: string;
+  period_label: string;
+  items: WechatLeaderboardItem[];
+};
+
 export type WechatMiniPointUser = {
   user_id: number;
   nickname: string;
@@ -2483,6 +2503,17 @@ export type WechatMiniCustomTask = {
   enabled?: boolean;
 };
 
+export type WechatMiniEntryGroupSource = "scene" | "launch" | "any";
+
+export type WechatMiniEntryGroupRule = {
+  id: string;
+  name: string;
+  source: WechatMiniEntryGroupSource;
+  match: string;
+  group_id: number;
+  enabled: boolean;
+};
+
 export type WechatMiniSpendItem = {
   id: string;
   name: string;
@@ -2514,6 +2545,7 @@ export type WechatMiniGrowthConfig = {
   makeup_days?: number;
   spend_items?: WechatMiniSpendItem[];
   custom_tasks?: WechatMiniCustomTask[];
+  entry_group_rules?: WechatMiniEntryGroupRule[];
 };
 
 export type WechatMiniMedalRuleType =

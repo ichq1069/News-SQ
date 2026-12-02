@@ -3629,6 +3629,13 @@ export async function createWechatMiniGroupCode(
   return response.data;
 }
 
+export async function fetchWechatMiniLeaderboard(
+  params: { kind?: import("../types").WechatLeaderboardKind; period?: import("../types").WechatLeaderboardPeriod; limit?: number } = {}
+): Promise<import("../types").WechatLeaderboardResponse> {
+  const response = await http.get<import("../types").WechatLeaderboardResponse>("/wechat/mini-admin/leaderboard", { params });
+  return response.data;
+}
+
 export async function fetchWechatMiniPoints(
   accountId: number,
   params: { keyword?: string; page?: number; page_size?: number } = {}

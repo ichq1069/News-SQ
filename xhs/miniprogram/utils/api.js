@@ -253,7 +253,15 @@ function login() {
     wx.login({
       success: ({ code }) => {
         if (!code) return reject(new Error('获取登录凭证失败'))
-        request('/login', { method: 'POST', data: { code, app_id: appId }, auth: false })
+        let scene = ''
+        let launchScene = ''
+        try {
+          const app = getApp()
+          const globalData = (app && app.globalData) || {}
+          scene = String(globalData.entryScene || '')
+          launchScene = String(globalData.launchScene || '')
+        } catch (e) { /* noop */ }
+        request('/login', { method: 'POST', data: { code, app_id: appId, scene, launch_scene: launchScene }, auth: false })
           .then((data) => {
             wx.setStorageSync(TOKEN_KEY, data.token)
             resolve(data)
