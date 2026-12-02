@@ -423,6 +423,7 @@ Page({
     this._brokenReported = {}
     this._triedThumbFallback = false
     this._bindingFallbackTried = false
+    this._staleNoticeShown = false
     const sceneDay = parsed.day || ''
     // scene 里的日期是渠道码的业务日，用于码的唯一性与归因；可见范围由相册 date_mode 决定。
     // 不能把它当成「只看当天」的初始筛选，否则公共分享按今天过滤会为空。
@@ -1050,7 +1051,16 @@ Page({
     this.load(this.data.tab, true)
   },
 
+  maybeShowStaleNotice(data) {
+    if (!data || !data.stale_article) return
+    if (this._staleNoticeShown) return
+    this._staleNoticeShown = true
+    const content = data.stale_notice || '如需查看最新图片，请前往微信公众号获取最新一期文章的小程序码扫码查看。'
+    wx.showModal({ title: '提示', content, showCancel: false, confirmText: '知道了' })
+  },
+
   applyList(tab, reset, data) {
+    this.maybeShowStaleNotice(data)
     const key = LIST_KEY[tab] || 'images'
     const page = reset ? 1 : (this._page[key] || 0) + 1
     const items = (data.items || []).map(decorate)

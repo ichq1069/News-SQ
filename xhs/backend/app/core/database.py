@@ -290,6 +290,12 @@ def _ensure_optional_columns(bind) -> None:
         if "photo_api_mode" not in columns:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN photo_api_mode VARCHAR(16) NOT NULL DEFAULT 'off'"))
+        if "scene_cutoff_mode" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN scene_cutoff_mode VARCHAR(16) NOT NULL DEFAULT 'off'"))
+        if "stale_notice" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN stale_notice TEXT NULL"))
 
     if "wechat_mini_pages" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_mini_pages")}

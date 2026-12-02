@@ -93,6 +93,8 @@ def _detail(binding: WechatAlbumBinding) -> dict[str, Any]:
         "photo_api_base": binding.photo_api_base or "",
         "photo_api_mode": binding.photo_api_mode or "off",
         "miniapp_reply": bool(binding.miniapp_reply),
+        "scene_cutoff_mode": binding.scene_cutoff_mode or "off",
+        "stale_notice": binding.stale_notice or "",
         "group_ids": list(binding.group_ids or []),
         "ad_exempt_group_ids": list(binding.ad_exempt_group_ids or []),
         "ad_enabled": bool(binding.ad_enabled),
@@ -155,6 +157,8 @@ class BindingPayload(BaseModel):
     photo_api_base: str = Field(default="", max_length=255)
     photo_api_mode: str = Field(default="off", pattern="^(off|proxy|album)$")
     miniapp_reply: bool = False
+    scene_cutoff_mode: str = Field(default="off", pattern="^(off|issue_day)$")
+    stale_notice: str = Field(default="", max_length=255)
     group_ids: list[int] = Field(default_factory=list)
     ad_exempt_group_ids: list[int] = Field(default_factory=list)
     ad_enabled: bool = True
@@ -188,6 +192,8 @@ class BindingUpdatePayload(BaseModel):
     photo_api_base: Optional[str] = Field(default=None, max_length=255)
     photo_api_mode: Optional[str] = Field(default=None, pattern="^(off|proxy|album)$")
     miniapp_reply: Optional[bool] = None
+    scene_cutoff_mode: Optional[str] = Field(default=None, pattern="^(off|issue_day)$")
+    stale_notice: Optional[str] = Field(default=None, max_length=255)
     group_ids: Optional[list[int]] = None
     ad_exempt_group_ids: Optional[list[int]] = None
     ad_enabled: Optional[bool] = None

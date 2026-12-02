@@ -53,6 +53,10 @@ class WechatAlbumBinding(Base):
     group_ids: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     # 免广告/免验证码的指定用户组
     ad_exempt_group_ids: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    # 文章小程序码可见范围：off 沿用 date_mode；issue_day 按场景业务日当日结束截止
+    scene_cutoff_mode: Mapped[str] = mapped_column(String(16), default="off")
+    # 打开旧文章码时的弹窗文案；空串表示使用后端默认文案
+    stale_notice: Mapped[str] = mapped_column(Text, default="")
     # 是否启用激励广告解锁、是否启用验证码解锁
     ad_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     code_enabled: Mapped[bool] = mapped_column(Boolean, default=True)

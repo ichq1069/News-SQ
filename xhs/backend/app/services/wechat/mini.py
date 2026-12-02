@@ -6,7 +6,8 @@ import re
 import secrets
 import threading
 import time
-from datetime import datetime, timedelta
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from typing import Any, Optional
 from urllib.parse import quote, urlparse
 from uuid import uuid4
@@ -1011,7 +1012,19 @@ def _today_unlock(db: Session, subject: str, binding_id: int) -> Optional[Wechat
     )
 
 
-_ALBUM_SESSION_CACHE: dict[tuple[int, str, str, str], tuple[str, float]] = {}
+_ALBUM_SESSION_CACHE: dict[tuple[Any, ...], tuple[str, float]] = {}
+
+DEFAULT_STALE_NOTICE = "如需查看最新图片，请前往微信公众号获取最新一期文章的小程序码扫码查看。"
+
+
+@dataclass
+class AlbumVisibility:
+    date_mode: str
+    cutoff: Optional[datetime]
+    day_start: Optional[datetime]
+    day_end: Optional[datetime]
+    scene_day: Optional[date]
+    stale_notice: str
 
 
 def _iso_sh(moment: Any) -> Optional[str]:
@@ -1022,19 +1035,59 @@ def _iso_sh(moment: Any) -> Optional[str]:
     return moment.isoformat()
 
 
+def resolve_visibility(
+    binding: WechatAlbumBinding,
+    scene: str = "",
+    *,
+    anchor: Optional[datetime] = None,
+    now: Optional[datetime] = None,
+) -> AlbumVisibility:
+    """计算本次请求的可见范围：文章码场景日优先，否则沿用绑定 date_mode。"""
+    moment = now or shanghai_now()
+    scene_day = album_scenes.parse_scene_day(scene)
+    mode = str(getattr(binding, "scene_cutoff_mode", "off") or "off")
+    if mode == "issue_day" and scene_day is not None:
+        cutoff, day_start, day_end = album_scenes.issue_day_cutoff(scene_day, now=moment)
+        notice = ""
+        if moment.date() > scene_day:
+            notice = str(getattr(binding, "stale_notice", "") or "").strip() or DEFAULT_STALE_NOTICE
+        return AlbumVisibility(
+            date_mode="before_issue_keep",
+            cutoff=cutoff,
+            day_start=day_start,
+            day_end=day_end,
+            scene_day=scene_day,
+            stale_notice=notice,
+        )
+    cutoff, day_start, day_end = link_service.compute_cutoff(binding.date_mode, now=anchor or moment)
+    return AlbumVisibility(
+        date_mode=binding.date_mode,
+        cutoff=cutoff,
+        day_start=day_start,
+        day_end=day_end,
+        scene_day=scene_day,
+        stale_notice="",
+    )
+
+
 def _album_access_token(
     db: Session,
     binding: WechatAlbumBinding,
     unlock: WechatMiniUnlock,
     subject: str,
+    visibility: Optional[AlbumVisibility] = None,
 ) -> str:
-    """按解锁时刻与相册日期模式生成 STB 相册会话，确保与网页相册的截止逻辑一致。"""
+    """按可见范围生成 STB 相册会话，确保与网页相册的截止逻辑一致。"""
     from backend.app.services.wechat import sources as stb_sources
 
     anchor = unlock.created_at or shanghai_now()
-    cutoff, day_start, day_end = link_service.compute_cutoff(binding.date_mode, now=anchor)
+    if visibility is None:
+        visibility = resolve_visibility(binding, anchor=anchor)
+    cutoff, day_start, day_end = visibility.cutoff, visibility.day_start, visibility.day_end
     day = unlock.day_key or link_service.day_key(anchor)
-    cache_key = (binding.id, subject, day, binding.date_mode)
+    scene_day_key = visibility.scene_day.isoformat() if visibility.scene_day else ""
+    cutoff_key = cutoff.isoformat() if cutoff else ""
+    cache_key = (binding.id, subject, day, visibility.date_mode, scene_day_key, cutoff_key)
     now_mono = time.time()
     cached = _ALBUM_SESSION_CACHE.get(cache_key)
     if cached and cached[1] > now_mono:
@@ -1046,7 +1099,7 @@ def _album_access_token(
         "bindingId": binding.id,
         "linkId": int(unlock.link_id or 0),
         "viewerHash": subject,
-        "dateMode": binding.date_mode,
+        "dateMode": visibility.date_mode,
         "sessionTtl": int(binding.session_ttl_seconds or 7200),
         "cutoff": _iso_sh(cutoff),
         "dayStart": _iso_sh(day_start),
@@ -1535,7 +1588,8 @@ def list_album_images(
     day_key = str(day or "").strip()
     if day_key and len(day_key) != 10:
         day_key = ""
-    access_token = _album_access_token(db, binding, unlock, subject)
+    visibility = resolve_visibility(binding, scene, anchor=unlock.created_at or shanghai_now())
+    access_token = _album_access_token(db, binding, unlock, subject, visibility=visibility)
     data = list_stb_images(
         album_id=binding.album_id,
         page=page,
@@ -1592,10 +1646,11 @@ def list_album_images(
             stats = {"photos": 0, "videos": 0, "view_count": 0}
         stats = dict(stats)
         stats["mini_view_count"] = _mini_view_count(db, binding.id)
-    # 可见范围截止提示：与网页相册口径一致（按解锁时刻 + 相册日期模式计算）
-    anchor = unlock.created_at or shanghai_now()
-    cutoff, _day_start, _day_end = link_service.compute_cutoff(binding.date_mode, now=anchor)
-    if binding.date_mode == "same_day_only":
+    # 可见范围截止提示：文章码按场景日截止，否则与网页相册口径一致
+    cutoff = visibility.cutoff
+    if visibility.scene_day is not None and visibility.date_mode == "before_issue_keep" and str(getattr(binding, "scene_cutoff_mode", "off") or "off") == "issue_day":
+        cutoff_label = f"仅可查看 {visibility.scene_day.isoformat()} 及之前的内容"
+    elif binding.date_mode == "same_day_only":
         cutoff_label = "仅可查看当天上传的照片"
     elif binding.date_mode == "before_issue_keep":
         cutoff_label = f"当前可见：截至 {cutoff.strftime('%m-%d %H:%M')}" if cutoff else ""
@@ -1615,6 +1670,9 @@ def list_album_images(
         "valid_until": shanghai_now().strftime("%Y-%m-%d"),
         "cutoff": _iso_sh(cutoff),
         "cutoff_label": cutoff_label,
+        "scene_day": visibility.scene_day.isoformat() if visibility.scene_day else "",
+        "stale_article": bool(visibility.stale_notice),
+        "stale_notice": visibility.stale_notice,
     }
 
 
@@ -1667,7 +1725,8 @@ def album_daily_counts(
             extra={"open_mode": binding.unlock_open_mode or "miniapp"},
         )
     kind = media_type if media_type in ("image", "video", "all") else "image"
-    access_token = _album_access_token(db, binding, unlock, subject)
+    visibility = resolve_visibility(binding, scene, anchor=unlock.created_at or shanghai_now())
+    access_token = _album_access_token(db, binding, unlock, subject, visibility=visibility)
     field = "createdAt" if sort_field == "createdAt" else "capturedAt"
     data = stb_daily_counts(
         binding.album_id,
@@ -1764,7 +1823,8 @@ def list_album_notes(
             "今日尚未解锁该相册",
             extra={"open_mode": binding.unlock_open_mode or "miniapp"},
         )
-    access_token = _album_access_token(db, binding, unlock, subject)
+    visibility = resolve_visibility(binding, scene, anchor=unlock.created_at or shanghai_now())
+    access_token = _album_access_token(db, binding, unlock, subject, visibility=visibility)
     data = list_stb_notes(
         album_id=binding.album_id,
         page=page,
@@ -4595,7 +4655,8 @@ def mark_album_image_broken(
     target = str(image_id or "").strip()
     if not _ALBUM_OBJECT_ID.match(target):
         return {"ok": True, "image_id": target, "skipped": True}
-    access_token = _album_access_token(db, binding, unlock, subject)
+    visibility = resolve_visibility(binding, scene, anchor=unlock.created_at or shanghai_now())
+    access_token = _album_access_token(db, binding, unlock, subject, visibility=visibility)
     kind = reason if reason in _BROKEN_REASONS else "preview"
     stb_sources.mark_stb_image_broken(
         binding.album_id, target, access_token=access_token, reason=kind

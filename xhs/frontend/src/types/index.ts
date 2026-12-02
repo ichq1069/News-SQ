@@ -2037,6 +2037,8 @@ export type WechatAlbumBinding = {
   photo_api_base?: string;
   photo_api_mode?: "off" | "proxy" | "album" | string;
   miniapp_reply?: boolean;
+  scene_cutoff_mode?: "off" | "issue_day";
+  stale_notice?: string;
   group_ids?: number[];
   ad_exempt_group_ids?: number[];
   ad_enabled?: boolean;

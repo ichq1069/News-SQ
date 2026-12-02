@@ -70,6 +70,8 @@ type BindingForm = {
   photo_api_base: string;
   photo_api_mode: "off" | "proxy" | "album";
   miniapp_reply: boolean;
+  scene_cutoff_mode: "off" | "issue_day";
+  stale_notice: string;
   group_ids: number[];
   ad_exempt_group_ids: number[];
   ad_enabled: boolean;
@@ -221,6 +223,8 @@ export function WechatBindingsPage() {
       photo_api_base: "",
       photo_api_mode: "off",
       miniapp_reply: false,
+      scene_cutoff_mode: "off",
+      stale_notice: "",
       group_ids: [],
       ad_exempt_group_ids: [],
       ad_enabled: true,
@@ -253,6 +257,8 @@ export function WechatBindingsPage() {
       photo_api_base: record.photo_api_base || "",
       photo_api_mode: (record.photo_api_mode as "off" | "proxy" | "album") || "off",
       miniapp_reply: record.miniapp_reply === true,
+      scene_cutoff_mode: record.scene_cutoff_mode === "issue_day" ? "issue_day" : "off",
+      stale_notice: record.stale_notice || "",
       group_ids: record.group_ids || [],
       ad_exempt_group_ids: record.ad_exempt_group_ids || [],
       ad_enabled: record.ad_enabled !== false,
@@ -565,6 +571,30 @@ export function WechatBindingsPage() {
             </Form.Item>
             <Form.Item name="date_mode" label="日期模式" rules={[{ required: true }]}>
               <Select options={dateOptions.map(([value, label]) => ({ value, label }))} />
+            </Form.Item>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "0 16px" }}>
+            <Form.Item
+              name="scene_cutoff_mode"
+              label="文章二维码截止"
+              extra="开启后带业务日的小程序码按该日 23:59 截止；其它入口沿用日期模式。"
+            >
+              <Select
+                options={[
+                  { value: "off", label: "关闭（沿用日期模式）" },
+                  { value: "issue_day", label: "按文章业务日截止（当日及以前）" },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item
+              name="stale_notice"
+              label="旧文章提示"
+              extra="打开旧文章码时的弹窗文案，留空使用默认提示。"
+            >
+              <Input
+                maxLength={255}
+                placeholder="如需查看最新图片，请前往微信公众号获取最新一期文章的小程序码扫码查看。"
+              />
             </Form.Item>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "0 16px" }}>

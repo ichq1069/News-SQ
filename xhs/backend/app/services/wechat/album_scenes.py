@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import re
+from datetime import date, datetime
 from typing import Any
+
+from backend.app.core.time import shanghai_now
 
 # 微信小程序场景值中文名，供管理后台选择；link 表示公众号专属链接/H5 跳转
 SCENE_OPTIONS: list[dict[str, str]] = [
@@ -75,3 +79,32 @@ def scene_allowed(entry_scenes: str, scene: str) -> bool:
 def scene_labels(raw: str) -> list[str]:
     mapping = {item["value"]: item["label"] for item in SCENE_OPTIONS}
     return [mapping.get(part, part) for part in str(raw or "").split(",") if part]
+
+
+_DATED_BINDING = re.compile(r"^\d{1,10}\.(\d{8})$")
+_DATED_CHANNEL = re.compile(r"^[A-Za-z0-9_-]{1,16}_(\d{8})$")
+_PLAIN_DAY = re.compile(r"^(\d{8})$")
+
+
+def parse_scene_day(scene: str) -> date | None:
+    """从文章小程序码 scene 解析业务日；格式不符或日期非法时返回 None。"""
+    text = str(scene or "").strip()
+    if not text:
+        return None
+    matched = _DATED_BINDING.match(text) or _DATED_CHANNEL.match(text) or _PLAIN_DAY.match(text)
+    if matched is None:
+        return None
+    raw = matched.group(1)
+    try:
+        return date(int(raw[0:4]), int(raw[4:6]), int(raw[6:8]))
+    except ValueError:
+        return None
+
+
+def issue_day_cutoff(
+    day: date, *, now: datetime | None = None
+) -> tuple[datetime, None, None]:
+    """把业务日换算成可见截止点：当日 23:59:59.999999，晚于当前时刻时取当前时刻。"""
+    moment = now or shanghai_now()
+    end = datetime(day.year, day.month, day.day, 23, 59, 59, 999999)
+    return min(end, moment), None, None
