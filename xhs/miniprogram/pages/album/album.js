@@ -777,8 +777,12 @@ Page({
       calendarNextDisabled: monthKey >= today,
       calendarLoading: true
     })
+    const calendarParams = { month: monthKey, sort_field: this.data.sortField }
+    if (this._scene) calendarParams.scene = this._scene
+    if (this._lt) calendarParams.lt = this._lt
+    if (this._qid) calendarParams.qid = this._qid
     request(`/albums/${this.data.bindingId}/daily-counts`, {
-      data: { month: monthKey, sort_field: this.data.sortField }
+      data: calendarParams
     })
       .then((data) => {
         if (this.data.calendarMonth !== monthKey) return
