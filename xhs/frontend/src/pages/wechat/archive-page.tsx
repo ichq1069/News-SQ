@@ -671,6 +671,7 @@ function RowOfStats({ detail }: { detail: WechatAudienceDetail }) {
     <Space size={48} wrap>
       <Statistic title="登录次数" value={detail.login_count} />
       <Statistic title="解锁次数" value={detail.unlock_count} />
+      <Statistic title="广告解锁" value={detail.ad_unlock_count} />
       <Statistic title="渠道数" value={detail.channels.length} />
       <Statistic title="身份数" value={detail.identities.length} />
     </Space>

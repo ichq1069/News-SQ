@@ -276,6 +276,40 @@ def _unlock_counts(db: Session, subject_hashes: set[str]) -> dict[str, int]:
     return {row[0]: int(row[1] or 0) for row in rows}
 
 
+_NON_AD_UNLOCK_UNITS = ("privilege", "bonus", "direct", "app")
+
+
+def _ad_unlock_counts(db: Session, subject_hashes: set[str]) -> dict[str, int]:
+    if not subject_hashes:
+        return {}
+    rows = db.execute(
+        select(WechatMiniUnlock.subject_hash, func.count())
+        .where(
+            WechatMiniUnlock.subject_hash.in_(subject_hashes),
+            WechatMiniUnlock.ad_unit_id.notin_(_NON_AD_UNLOCK_UNITS),
+        )
+        .group_by(WechatMiniUnlock.subject_hash)
+    ).all()
+    return {row[0]: int(row[1] or 0) for row in rows}
+
+
+def _ad_unlock_count(db: Session, context: dict[str, Any]) -> int:
+    subject_hashes: set[str] = context["subject_hashes"]
+    if not subject_hashes:
+        return 0
+    return int(
+        db.scalar(
+            select(func.count())
+            .select_from(WechatMiniUnlock)
+            .where(
+                WechatMiniUnlock.subject_hash.in_(subject_hashes),
+                WechatMiniUnlock.ad_unit_id.notin_(_NON_AD_UNLOCK_UNITS),
+            )
+        )
+        or 0
+    )
+
+
 def _binding_status(db: Session, context: dict[str, Any]) -> dict[str, Any]:
     openids: set[str] = context["openids"]
     used = 0
@@ -450,6 +484,7 @@ def list_audience(
     for context in contexts.values():
         all_hashes |= context["subject_hashes"]
     unlock_counts = _unlock_counts(db, all_hashes)
+    ad_unlock_counts = _ad_unlock_counts(db, all_hashes)
 
     items: list[dict[str, Any]] = []
     for user in users:
@@ -472,6 +507,7 @@ def list_audience(
                 "first_seen_at": _iso(user.created_at),
                 "last_seen_at": _iso(last_seen),
                 "unlock_count": sum(unlock_counts.get(value, 0) for value in context["subject_hashes"]),
+                "ad_unlock_count": sum(ad_unlock_counts.get(value, 0) for value in context["subject_hashes"]),
                 "identities": cards,
             }
         )
@@ -509,6 +545,7 @@ def get_audience(db: Session, uid: str) -> dict[str, Any] | None:
         "last_seen_at": _iso(last_seen),
         "login_count": sum(card["login_count"] for card in cards),
         "unlock_count": _unlock_count(db, context),
+        "ad_unlock_count": _ad_unlock_count(db, context),
         "binding": _binding_status(db, context),
         "identities": cards,
         "links": _link_cards(context),

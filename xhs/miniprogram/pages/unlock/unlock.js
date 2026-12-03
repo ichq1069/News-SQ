@@ -36,6 +36,7 @@ Page({
     bonus: 0,
     quotaRemaining: 0,
     adReached: false,
+    unlockReached: false,
     albumKeyword: '',
     canPointsUnlock: false,
     unlockCost: 0,
@@ -150,6 +151,7 @@ Page({
       bonus: 0,
       quotaRemaining: 0,
       adReached: false,
+      unlockReached: false,
       albumKeyword: '',
       canPointsUnlock: false,
       unlockCost: 0,
@@ -209,9 +211,12 @@ Page({
         const quota = (result.nonce && result.nonce.quota) || {}
         const bonus = Number(quota.bonus || 0)
         const adReached = Boolean(quota.ad_reached)
-        const noChannel = !result.adUnitId && bonus <= 0 && !adReached
+        const unlockReached = Boolean(quota.unlock_reached)
+        const freeReached = adReached || unlockReached
+        const noChannel = !result.adUnitId && bonus <= 0 && !freeReached
         const sceneName = (result.nonce && result.nonce.album_name) || ''
         const viewLimit = Number(quota.ad_view_limit || 5)
+        const unlockLimit = Number(quota.unlock_limit || quota.base_limit || 0)
         this.setData({
           albumName: this.data.albumName || sceneName,
           adUnitId: result.adUnitId,
@@ -222,20 +227,23 @@ Page({
           noChannel,
           bonus,
           adReached,
+          unlockReached,
           albumKeyword: String(result.album_keyword || ''),
           quotaRemaining: Number(quota.remaining || 0),
-          statusTitle: adReached
-            ? '今日看广告次数已用完'
-            : (noChannel ? '当前暂无解锁渠道' : '相册内容需要解锁查看'),
-          statusHint: adReached
-            ? `每日可看激励广告 ${viewLimit} 次，明天可继续观看`
-            : (noChannel ? '暂无可用广告，请稍后重试' : ''),
+          statusTitle: unlockReached
+            ? '今日解锁次数已用完'
+            : (adReached ? '今日看广告次数已用完' : (noChannel ? '当前暂无解锁渠道' : '相册内容需要解锁查看')),
+          statusHint: unlockReached
+            ? `每日最多解锁 ${unlockLimit} 个相册，可用积分兑换解锁次数或明天再来`
+            : (adReached
+              ? `每日可看激励广告 ${viewLimit} 次，明天可继续观看`
+              : (noChannel ? '暂无可用广告，请稍后重试' : '')),
           validUntil: untilShanghaiMidnightLabel(),
           rules: (result.nonce && result.nonce.rules && result.nonce.rules.length)
             ? result.nonce.rules
             : this.data.rules.concat(`解锁有效至今日 ${untilShanghaiMidnightLabel()}`)
         })
-        if (adReached) {
+        if (freeReached) {
           this.loadPointsUnlockInfo()
           return
         }
@@ -505,7 +513,19 @@ Page({
         this.openAlbum(data)
       })
       .catch((error) => {
-        this.setProblem((error && error.message) || '解锁失败')
+        const message = (error && error.message) || '解锁失败'
+        if (message.indexOf('次数已达上限') >= 0) {
+          this.setData({
+            unlocking: false,
+            adReached: true,
+            unlockReached: true,
+            statusTitle: '今日解锁次数已用完',
+            statusHint: '可用积分兑换解锁次数或明天再来'
+          })
+          this.loadPointsUnlockInfo()
+          return
+        }
+        this.setProblem(message)
       })
   }
 })

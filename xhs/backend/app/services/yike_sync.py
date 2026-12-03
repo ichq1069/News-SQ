@@ -5,6 +5,7 @@ import json
 import random
 import time
 from io import BytesIO
+from pathlib import Path
 from typing import Any, Optional
 
 import httpx
@@ -12,6 +13,7 @@ from loguru import logger
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from backend.app.core.config import get_settings
 from backend.app.core.database import SessionLocal
 from backend.app.core.security import decrypt_text, encrypt_text
 from backend.app.core.time import shanghai_now
@@ -501,6 +503,20 @@ def upload_image_to_album(
     return fsid
 
 
+def _asset_local_bytes(asset: NoteAsset) -> bytes | None:
+    """读取 SQ 素材的服务器本地文件，供无公网 URL 的图片也能同步。"""
+    local_path = str(getattr(asset, "local_path", "") or "")
+    if not local_path:
+        return None
+    try:
+        media_file = Path(get_settings().storage_dir) / "media" / local_path
+        if media_file.is_file() and media_file.stat().st_size >= 100:
+            return media_file.read_bytes()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("yike read local failed: {}", exc)
+    return None
+
+
 def _download(url: str, *, timeout: int = 45) -> bytes:
     headers = {"User-Agent": _UA, "Accept": "image/*,*/*"}
     host = (httpx.URL(url).host or "").lower()
@@ -648,7 +664,13 @@ def run_sync(
             return f"sq_{source_key.split(':', 1)[-1]}.jpg"
         return f"stb_{source_key[-12:]}.jpg"
 
-    def _try_upload(source_type: str, source_key: str, url: str, filename: str) -> None:
+    def _try_upload(
+        source_type: str,
+        source_key: str,
+        url: str,
+        filename: str,
+        payload: bytes | None = None,
+    ) -> None:
         nonlocal synced, failed, skipped, last_error
         dedupe = f"{source_type}:{source_key[:128]}"
         if dedupe in attempted:
@@ -678,9 +700,9 @@ def run_sync(
         fsid: int | None = None
         for attempt in range(1, IN_RUN_ATTEMPTS + 1):
             try:
-                content = _download(url)
+                body = payload if payload is not None else _download(url)
                 fsid = upload_image_to_album(
-                    cookie, album_id, filename, content, tid=album_tid
+                    cookie, album_id, filename, body, tid=album_tid
                 )
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
@@ -741,6 +763,7 @@ def run_sync(
             if key in attempted:
                 continue
             url = (row.source_url or "").strip()
+            payload: bytes | None = None
             if (
                 not url
                 and row.source_type == "note"
@@ -759,7 +782,9 @@ def run_sync(
                     )
                     if asset is not None:
                         url = str(asset.url or "").strip()
-            if not url:
+                        if not url:
+                            payload = _asset_local_bytes(asset)
+            if not url and payload is None:
                 skipped += 1
                 continue
             _try_upload(
@@ -767,6 +792,7 @@ def run_sync(
                 row.source_key,
                 url,
                 _source_name(row.source_type, row.source_key),
+                payload=payload,
             )
 
     # SQ / 内容库图片
@@ -774,12 +800,14 @@ def run_sync(
         assets = _iter_note_targets(db, user_id, note_ids)
         for asset in assets[:limit]:
             url = str(asset.url or "").strip()
+            payload: bytes | None = None
             if not url:
-                # 尝试本地路径转 public？跳过无 URL
-                continue
+                payload = _asset_local_bytes(asset)
+                if payload is None:
+                    continue
             key = f"asset:{asset.id}"
             name = f"sq_{asset.id}.jpg"
-            _try_upload("note", key, url, name)
+            _try_upload("note", key, url, name, payload=payload)
 
     # STB 相册图片
     if setting.sync_stb and not note_ids:

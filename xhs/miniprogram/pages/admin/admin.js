@@ -334,6 +334,7 @@ Page({
       login_count: Number(user.loginCount || 0),
       upload_count: Number(user.uploadCount || 0),
       unlock_count: Number(user.unlockCount || 0),
+      ad_unlock_count: Number(user.adUnlockCount || 0),
       reviewer: !!user.isReviewer,
       created_text: formatTime(user.createdAt),
       last_login_text: formatTime(user.lastLoginAt)

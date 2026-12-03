@@ -48,6 +48,7 @@ from backend.app.models import (
     Tag,
     TrackedUser,
     User,
+    YikeSyncItem,
     note_tags,
 )
 from backend.app.schemas.common import paginated
@@ -226,9 +227,33 @@ def _asset_display_url(asset: NoteAsset) -> str:
     return url
 
 
+def _yike_synced_asset_ids(db: Session, asset_ids: list[int]) -> set[int]:
+    """返回已成功同步到一刻相册的 SQ 素材 id 集合。"""
+    if not asset_ids:
+        return set()
+    keys = [f"asset:{asset_id}" for asset_id in asset_ids]
+    rows = db.scalars(
+        select(YikeSyncItem.source_key).where(
+            YikeSyncItem.source_type == "note",
+            YikeSyncItem.source_key.in_(keys),
+            YikeSyncItem.status == "synced",
+        )
+    ).all()
+    result: set[int] = set()
+    for key in rows:
+        if not key or not str(key).startswith("asset:"):
+            continue
+        try:
+            result.add(int(str(key).split(":", 1)[1]))
+        except (TypeError, ValueError):
+            continue
+    return result
+
+
 def _serialize_note(db: Session, note: Note, assets: list[NoteAsset] | None = None) -> dict:
     assets = _get_note_assets(db, note) if assets is None else assets
     assets = [asset for asset in assets if asset.private_at is None]
+    yike_synced_ids = _yike_synced_asset_ids(db, [asset.id for asset in assets])
     image_assets = [asset for asset in assets if asset.asset_type == "image"]
     video_assets = [asset for asset in assets if asset.asset_type == "video"]
     asset_urls = [_asset_display_url(asset) for asset in assets if asset.url or asset.local_path]
@@ -252,6 +277,7 @@ def _serialize_note(db: Session, note: Note, assets: list[NoteAsset] | None = No
                 "url": _asset_display_url(asset),
                 "cloud_marked": asset.cloud_marked_at is not None,
                 "telegram_synced": asset.telegram_synced_at is not None,
+                "yike_synced": asset.id in yike_synced_ids,
             }
             for asset in assets
             if asset.url or asset.local_path

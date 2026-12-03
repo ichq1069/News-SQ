@@ -170,3 +170,136 @@ def send_notice(
     result = mini_notices.create_notice(db, data, created_by=created_by)
     result["recipients"] = len(user_ids)
     return result
+
+
+def _grant_item(db: Session, user_ids: list[int], item_id: str, quantity: int) -> dict[str, Any]:
+    """按积分商品能力给分群用户直接发放：解锁次数 / 补签卡。"""
+    from backend.app.services.wechat import mini_growth
+
+    meta = mini_growth.DEFAULT_SPEND_BY_ID.get(item_id) or {}
+    category = str(meta.get("category") or mini_growth.LEGACY_SPEND_CATEGORY.get(item_id) or "")
+    if category == "unlock":
+        for user_id in user_ids:
+            mini_growth.grant_unlock_bonus(db, user_id, quantity)
+    elif category == "checkin":
+        for user_id in user_ids:
+            account = mini_growth._point_account(db, user_id)
+            account.makeup_cards = int(account.makeup_cards or 0) + quantity
+    else:
+        raise ValueError("该商品暂不支持分群发放，请选择解锁次数或补签卡")
+    return {
+        "item_id": item_id,
+        "item_name": str(meta.get("name") or item_id),
+        "category": category,
+        "quantity": quantity,
+    }
+
+
+def send_gift(
+    db: Session,
+    segment: str,
+    payload: dict[str, Any],
+    *,
+    created_by: Optional[int] = None,
+) -> dict[str, Any]:
+    """向分群用户发放积分 / 商品 / 兑换码，并同步发一条站内通知。"""
+    from backend.app.models import WechatMiniUserGroup
+    from backend.app.services.wechat import mini_growth, mini_notices
+
+    action = str(payload.get("action") or "").strip()
+    if action not in ("points", "item", "code"):
+        raise ValueError("发放类型不支持")
+    user_ids = segment_user_ids(db, segment)
+    if not user_ids:
+        raise ValueError("该分群暂无用户")
+    title = str(payload.get("title") or "").strip()
+    body = str(payload.get("body") or "").strip()
+    quantity = max(1, min(int(payload.get("quantity") or 1), 100))
+    meta: dict[str, Any] = {}
+    if action == "points":
+        amount = max(1, min(int(payload.get("amount") or 0), 100000))
+        reason = str(payload.get("reason") or "分群运营发放积分")[:64]
+        for user_id in user_ids:
+            mini_growth.add_points(db, user_id, amount, reason)
+        db.commit()
+        if not title:
+            title = "积分奖励到账"
+        if not body:
+            body = f"你收到 {amount} 积分奖励，可在「积分兑换」中使用。"
+        meta = {"amount": amount}
+    elif action == "item":
+        item_id = str(payload.get("item_id") or "").strip()
+        if not item_id:
+            raise ValueError("请选择要发放的商品")
+        meta = _grant_item(db, user_ids, item_id, quantity)
+        db.commit()
+        if not title:
+            title = "赠品已到账"
+        if not body:
+            body = f"你收到「{meta['item_name']}」×{quantity}，请到小程序查看。"
+    else:
+        group_id = int(payload.get("group_id") or 0)
+        if group_id <= 0:
+            raise ValueError("请选择要发放的用户组")
+        group = db.get(WechatMiniUserGroup, group_id)
+        if group is None:
+            raise ValueError("用户组不存在")
+        days = max(0, min(int(payload.get("expires_days") or 0), 3650))
+        max_uses = max(1, min(int(payload.get("max_uses") or len(user_ids)), len(user_ids)))
+        code_payload = mini_growth.create_code(
+            db,
+            group.account_id,
+            group_id,
+            max_uses=max_uses,
+            expires_days=days,
+        )
+        code = str(code_payload.get("code") or "")
+        if not title:
+            title = f"专属兑换码：{group.name}"
+        if not body:
+            valid = f"有效期 {days} 天" if days else "长期有效"
+            body = f"兑换码 {code}，可在小程序「用户组兑换」中领取「{group.name}」，{valid}。"
+        meta = {
+            "code": code,
+            "group_id": group_id,
+            "group_name": group.name,
+            "max_uses": max_uses,
+        }
+    data = {
+        "title": title,
+        "body": body,
+        "level": payload.get("level") or "success",
+        "scope": "users",
+        "target_user_ids": user_ids,
+        "show_inbox": True,
+        "show_popup": bool(payload.get("show_popup", False)),
+        "show_banner": bool(payload.get("show_banner", False)),
+        "popup_policy": payload.get("popup_policy") or "once",
+        "action_type": payload.get("action_type") or "none",
+        "action_value": payload.get("action_value") or "",
+        "enabled": True,
+    }
+    result = mini_notices.create_notice(db, data, created_by=created_by)
+    result.update({"recipients": len(user_ids), "granted": len(user_ids), "action": action, **meta})
+    return result
+
+
+def list_gift_groups(db: Session) -> dict[str, Any]:
+    """可发放兑换码的用户组列表（含所属账号，供后台选择）。"""
+    from backend.app.models import WechatMiniUserGroup
+
+    rows = db.scalars(
+        select(WechatMiniUserGroup).order_by(
+            WechatMiniUserGroup.account_id.asc(), WechatMiniUserGroup.id.asc()
+        )
+    ).all()
+    items = [
+        {
+            "id": row.id,
+            "name": row.name,
+            "account_id": row.account_id,
+            "is_default": bool(row.is_default),
+        }
+        for row in rows
+    ]
+    return {"items": items}

@@ -213,6 +213,10 @@
             <view class="profile-name">解锁次数</view>
           </view>
           <view class="profile-cell">
+            <view class="profile-value">{{userDetail.ad_unlock_count}}</view>
+            <view class="profile-name">广告解锁</view>
+          </view>
+          <view class="profile-cell">
             <view class="profile-value">{{userDetail.last_login_text || '-'}}</view>
             <view class="profile-name">最近登录</view>
           </view>

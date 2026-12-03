@@ -3316,6 +3316,33 @@ export async function sendWechatMiniSegmentNotice(
   return response.data;
 }
 
+export type WechatMiniSegmentGiftGroup = {
+  id: number;
+  name: string;
+  account_id: number;
+  is_default: boolean;
+};
+
+export async function fetchWechatMiniSegmentGiftGroups(): Promise<{
+  items: WechatMiniSegmentGiftGroup[];
+}> {
+  const response = await http.get<{ items: WechatMiniSegmentGiftGroup[] }>(
+    "/wechat/mini-admin/segments/gift-groups"
+  );
+  return response.data;
+}
+
+export async function sendWechatMiniSegmentGift(
+  segment: string,
+  payload: import("../types").WechatMiniSegmentGiftPayload
+) {
+  const response = await http.post<import("../types").WechatMiniSegmentGiftResult>(
+    `/wechat/mini-admin/segments/${encodeURIComponent(segment)}/gift`,
+    payload
+  );
+  return response.data;
+}
+
 export async function fetchWechatMiniLive(): Promise<WechatMiniLive> {
   const response = await http.get<WechatMiniLive>("/wechat/mini-admin/live");
   return response.data;

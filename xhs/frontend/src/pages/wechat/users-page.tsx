@@ -130,7 +130,7 @@ export function WechatUsersPage() {
                   }
                   description={
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                      {item.last_seen_at ? `最近活跃 ${formatDateTime(item.last_seen_at)}` : "暂无活跃记录"} · 解锁 {item.unlock_count} 次
+                      {item.last_seen_at ? `最近活跃 ${formatDateTime(item.last_seen_at)}` : "暂无活跃记录"} · 解锁 {item.unlock_count} 次（广告 {item.ad_unlock_count ?? 0}）
                     </Text>
                   }
                 />

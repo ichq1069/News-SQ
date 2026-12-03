@@ -45,6 +45,22 @@ class SegmentNoticePayload(BaseModel):
     enabled: bool = True
 
 
+class SegmentGiftPayload(BaseModel):
+    action: str = Field(pattern="^(points|item|code)$")
+    amount: int = 0
+    item_id: str = ""
+    quantity: int = 1
+    group_id: int = 0
+    expires_days: int = 0
+    max_uses: int = 0
+    title: str = ""
+    body: str = ""
+    level: str = "success"
+    show_popup: bool = False
+    show_banner: bool = False
+    popup_policy: str = "once"
+
+
 class TemplateSyncPayload(BaseModel):
     channel: str = "official"
     account_id: int = 0
@@ -125,6 +141,28 @@ def mini_segment_notice(
 ):
     try:
         return segment_service.send_notice(
+            db, segment, payload.model_dump(), created_by=current_user.id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except notice_service.NoticeError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+
+@router.get("/mini-admin/segments/gift-groups")
+def mini_gift_groups(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return segment_service.list_gift_groups(db)
+
+
+@router.post("/mini-admin/segments/{segment}/gift")
+def mini_segment_gift(
+    segment: str,
+    payload: SegmentGiftPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return segment_service.send_gift(
             db, segment, payload.model_dump(), created_by=current_user.id
         )
     except ValueError as exc:

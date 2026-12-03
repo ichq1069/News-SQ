@@ -845,6 +845,7 @@ def _unlock_rules(
     bonus: int = 0,
     ad_view_limit: int = 0,
     ad_reached: bool = False,
+    unlock_reached: bool = False,
     keyword: str = "",
 ) -> list[str]:
     if binding.date_mode == "same_day_only":
@@ -854,12 +855,12 @@ def _unlock_rules(
     else:
         cutoff_rule = "仅可查看今天之前上传的内容"
     base = max(1, int(base_limit or _daily_limit()))
-    rules = [cutoff_rule]
+    rules = [cutoff_rule, f"每日最多解锁 {base} 个相册（跨相册累计），解锁后当日可反复访问"]
     if ad_view_limit > 0:
         rules.append(f"每日可看激励广告 {ad_view_limit} 次（相册解锁、签到双倍、补签共用）")
-    else:
-        rules.append(f"每日可看广告解锁 {base} 次，解锁后当日可反复访问")
-    if ad_reached:
+    if unlock_reached:
+        rules.append("今日免费解锁次数已用完，可用积分兑换解锁次数")
+    elif ad_reached:
         if keyword:
             rules.append(f"今日看广告次数已用完，到公众号回复关键词「{keyword}」可获取相册访问链接")
         else:
@@ -867,7 +868,7 @@ def _unlock_rules(
         rules.append("也可用积分兑换解锁次数，兑换后直接进入相册")
     if bonus > 0:
         rules.append(f"已兑换的 {bonus} 次可直接解锁，不占用广告次数")
-    if not ad_reached:
+    if not ad_reached and not unlock_reached:
         if has_channel:
             rules.append("观看完整激励视频即可解锁全部相册内容")
         else:
@@ -930,7 +931,8 @@ def create_nonce(
         )
     )
     ad_used = int(ad_used or 0)
-    ad_remaining = max(0, base_limit - ad_used)
+    unlock_remaining = max(0, base_limit - ad_used)
+    unlock_reached = unlock_remaining <= 0
     ad_state = mini_ads.ad_view_state(db, uid)
     keyword = str(binding.keyword or "")
     return {
@@ -946,14 +948,19 @@ def create_nonce(
             bonus=bonus,
             ad_view_limit=int(ad_state["ad_view_limit"]),
             ad_reached=bool(ad_state["ad_reached"]),
+            unlock_reached=unlock_reached,
             keyword=keyword,
         ),
         "quota": {
             "base_limit": base_limit,
+            "unlock_limit": base_limit,
+            "unlock_used": ad_used,
+            "unlock_remaining": unlock_remaining,
+            "unlock_reached": unlock_reached,
             "bonus": bonus,
             "ad_used": ad_used,
-            "ad_remaining": ad_remaining,
-            "remaining": ad_remaining + bonus,
+            "ad_remaining": unlock_remaining,
+            "remaining": unlock_remaining + bonus,
             "ad_view_limit": ad_state["ad_view_limit"],
             "ad_views_used": ad_state["ad_views_used"],
             "ad_views_remaining": ad_state["ad_views_remaining"],
@@ -2028,9 +2035,18 @@ def _touch_album_view(db: Session, session: dict[str, Any], binding_id: int) -> 
 def _mini_view_count(db: Session, binding_id: int) -> int:
     from backend.app.models import WechatMiniAlbumStay
 
+    # 同一相册可能绑定到多个入口（小程序/浏览器），浏览次数需按相册合并，避免被拆分。
+    album_id = db.scalar(
+        select(WechatAlbumBinding.album_id).where(WechatAlbumBinding.id == binding_id)
+    )
+    binding_id_stmt = select(WechatAlbumBinding.id)
+    if album_id:
+        binding_id_stmt = binding_id_stmt.where(WechatAlbumBinding.album_id == album_id)
+    else:
+        binding_id_stmt = binding_id_stmt.where(WechatAlbumBinding.id == binding_id)
     total = db.scalar(
         select(func.coalesce(func.sum(WechatMiniAlbumStay.visits), 0)).where(
-            WechatMiniAlbumStay.binding_id == binding_id,
+            WechatMiniAlbumStay.binding_id.in_(binding_id_stmt),
             WechatMiniAlbumStay.channel == "miniapp",
         )
     )
@@ -4318,12 +4334,24 @@ def admin_sq_user_detail(db: Session, session: dict[str, Any], *, user_id: int) 
     if user is None:
         raise WechatError(-1, "用户不存在")
     unlock_count = 0
+    ad_unlock_count = 0
     if user.mini_openid_hash:
         unlock_count = (
             db.scalar(
                 select(func.count())
                 .select_from(WechatMiniUnlock)
                 .where(WechatMiniUnlock.mini_openid_hash == user.mini_openid_hash)
+            )
+            or 0
+        )
+        ad_unlock_count = (
+            db.scalar(
+                select(func.count())
+                .select_from(WechatMiniUnlock)
+                .where(
+                    WechatMiniUnlock.mini_openid_hash == user.mini_openid_hash,
+                    WechatMiniUnlock.ad_unit_id.notin_(("privilege", "bonus", "direct", "app")),
+                )
             )
             or 0
         )
@@ -4346,6 +4374,7 @@ def admin_sq_user_detail(db: Session, session: dict[str, Any], *, user_id: int) 
         {
             "uploadCount": int(upload_count),
             "unlockCount": int(unlock_count),
+            "adUnlockCount": int(ad_unlock_count),
         }
     )
     return {

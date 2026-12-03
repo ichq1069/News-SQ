@@ -18,6 +18,7 @@ import {
   PictureOutlined,
   PlayCircleOutlined,
   ReloadOutlined,
+  SendOutlined,
   ShareAltOutlined,
   StarOutlined,
   TagsOutlined,
@@ -301,7 +302,7 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | undefined>(undefined);
   const [customAlbumName, setCustomAlbumName] = useState("");
   const [isAlbumLoading, setIsAlbumLoading] = useState(false);
-  const images: { key: string; url: string; noteId: number; title: string; assetId?: number; source: string; cloud: boolean }[] = [];
+  const images: { key: string; url: string; noteId: number; title: string; assetId?: number; source: string; cloud: boolean; telegram: boolean; yike: boolean }[] = [];
   for (const note of notes) {
     const assets = note.assets?.filter((a) => a.asset_type !== "video") || [];
     if (assets.length) {
@@ -315,6 +316,8 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
             assetId: a.id,
             source: assetSourceLabel(a),
             cloud: !!a.cloud_marked,
+            telegram: !!a.telegram_synced,
+            yike: !!a.yike_synced,
           });
         }
       }
@@ -328,6 +331,8 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
             title: note.title || "未命名",
             source: assetSourceLabel({ url }),
             cloud: false,
+            telegram: false,
+            yike: false,
           });
         }
       }
@@ -588,6 +593,20 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
           <div key={img.key} data-ds-key={img.key} style={{ position: "relative", borderRadius: 6, overflow: "hidden", background: "#1a1a1a" }}>
             <Checkbox checked={selectedKeys.has(img.key)} onChange={() => { anchorKeyRef.current = img.key; toggleImage(img.key); }}
               style={{ position: "absolute", top: 8, left: 8, zIndex: 2 }} />
+            {(img.telegram || img.yike) ? (
+              <div style={{ position: "absolute", top: 6, right: 6, zIndex: 2, display: "flex", gap: 4 }}>
+                {img.telegram ? (
+                  <span title="已同步 Telegram" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 20, height: 20, borderRadius: 4, background: "#229ED9", color: "#fff", fontSize: 12 }}>
+                    <SendOutlined />
+                  </span>
+                ) : null}
+                {img.yike ? (
+                  <span title="已同步一刻相册" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 20, height: 20, borderRadius: 4, background: "#1677ff", color: "#fff", fontSize: 12 }}>
+                    <PictureOutlined />
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
             <img
               src={thumbMediaUrl(displayUrl, "", thumbWidth("list"))}
               alt={img.title}

@@ -1309,6 +1309,16 @@ def mini_users(
             .group_by(WechatMiniUnlock.subject_hash)
         ).all()
     )
+    ad_unlock_counts = dict(
+        db.execute(
+            select(WechatMiniUnlock.subject_hash, func.count())
+            .where(
+                WechatMiniUnlock.subject_hash.in_({item.unionid_hash or item.mini_openid_hash for item in rows} or {""}),
+                WechatMiniUnlock.ad_unit_id.notin_(("privilege", "bonus", "direct", "app")),
+            )
+            .group_by(WechatMiniUnlock.subject_hash)
+        ).all()
+    )
     remark_map: dict[str, str] = {}
     uid_map: dict[str, str] = {}
     if rows:
@@ -1354,6 +1364,7 @@ def mini_users(
             "uid": uid_map.get(row.mini_openid_hash, ""),
             "login_count": row.login_count,
             "unlock_count": int(unlock_counts.get(row.unionid_hash or row.mini_openid_hash, 0)),
+            "ad_unlock_count": int(ad_unlock_counts.get(row.unionid_hash or row.mini_openid_hash, 0)),
             "last_login_at": row.last_login_at.isoformat() if row.last_login_at else None,
             "created_at": row.created_at.isoformat() if row.created_at else None,
         }

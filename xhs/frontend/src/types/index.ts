@@ -250,6 +250,7 @@ export type NoteAsset = {
   cloud_marked_at?: string | null;
   telegram_synced?: boolean;
   telegram_synced_at?: string | null;
+  yike_synced?: boolean;
 };
 
 export type PrivateAsset = {
@@ -1882,6 +1883,37 @@ export type WechatMiniSegmentNoticePayload = {
   enabled?: boolean;
 };
 
+export type WechatMiniSegmentGiftPayload = {
+  action: "points" | "item" | "code";
+  amount?: number;
+  item_id?: string;
+  quantity?: number;
+  group_id?: number;
+  expires_days?: number;
+  max_uses?: number;
+  title?: string;
+  body?: string;
+  level?: string;
+  show_popup?: boolean;
+  show_banner?: boolean;
+  popup_policy?: string;
+};
+
+export type WechatMiniSegmentGiftResult = {
+  id: number;
+  recipients: number;
+  granted: number;
+  action: string;
+  amount?: number;
+  item_id?: string;
+  item_name?: string;
+  quantity?: number;
+  code?: string;
+  group_id?: number;
+  group_name?: string;
+  max_uses?: number;
+};
+
 export type WechatMiniLive = {
   online_users: number;
   today_album_view_users: number;
@@ -1906,6 +1938,7 @@ export type WechatMiniUser = {
   uid?: string | null;
   login_count: number;
   unlock_count: number;
+  ad_unlock_count?: number;
   last_login_at?: string | null;
   created_at?: string | null;
 };
@@ -2245,6 +2278,7 @@ export type WechatAudienceListItem = {
   first_seen_at?: string | null;
   last_seen_at?: string | null;
   unlock_count: number;
+  ad_unlock_count: number;
   identities: WechatAudienceIdentity[];
 };
 
@@ -2269,6 +2303,7 @@ export type WechatAudienceDetail = {
   last_seen_at?: string | null;
   login_count: number;
   unlock_count: number;
+  ad_unlock_count: number;
   binding: WechatAudienceBinding;
   identities: WechatAudienceIdentity[];
   links: WechatAudienceLink[];

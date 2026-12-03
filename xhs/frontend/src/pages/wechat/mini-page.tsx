@@ -433,6 +433,7 @@ export function WechatMiniPage() {
           { title: "公众号", dataIndex: "account_name", render: (value: string) => value || <Text type="secondary">-</Text> },
           { title: "登录次数", dataIndex: "login_count", width: 100 },
           { title: "解锁次数", dataIndex: "unlock_count", width: 100 },
+          { title: "广告解锁", dataIndex: "ad_unlock_count", width: 100, render: (value?: number) => value ?? 0 },
           { title: "最近登录", dataIndex: "last_login_at", width: 180 },
         ]}
       />

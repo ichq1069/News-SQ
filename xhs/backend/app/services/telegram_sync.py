@@ -426,11 +426,19 @@ def _probe_media_url(url: str, timeout: int, proxy: str) -> bool:
         return False
 
 
+TELEGRAM_PHOTO_MAX_BYTES = 9_500_000
+TELEGRAM_PHOTO_MAX_SUM = 10000
+TELEGRAM_PHOTO_MAX_SIDE = 4096
+
+
 def _normalize_photo_bytes(content: bytes) -> bytes:
-    """Telegram sendPhoto 仅接受 jpg/png；webp 等转 jpeg。"""
+    """把图片处理成 Telegram sendPhoto 可接受的 jpg。
+
+    - webp 等非 jpg/png 转 jpeg
+    - 宽高和超过 10000 或单边超过 4096 时等比缩小，避免 PHOTO_INVALID_DIMENSIONS
+    - 体积超过约 9.5MB（Telegram 上限 10MB）时逐级降低质量与尺寸
+    """
     if not content or len(content) < 16:
-        return content
-    if content[:4] != b"RIFF" or content[8:12] != b"WEBP":
         return content
     try:
         from io import BytesIO
@@ -438,11 +446,49 @@ def _normalize_photo_bytes(content: bytes) -> bytes:
         from PIL import Image
 
         with Image.open(BytesIO(content)) as im:
-            buf = BytesIO()
-            im.convert("RGB").save(buf, format="JPEG", quality=92)
-            return buf.getvalue()
+            converted = im.convert("RGB")
+            width, height = converted.size
+            needs_resize = (
+                width + height > TELEGRAM_PHOTO_MAX_SUM
+                or max(width, height) > TELEGRAM_PHOTO_MAX_SIDE
+            )
+            if needs_resize:
+                scale = min(
+                    TELEGRAM_PHOTO_MAX_SIDE / max(width, height),
+                    TELEGRAM_PHOTO_MAX_SUM / (width + height),
+                    1.0,
+                )
+                converted = converted.resize(
+                    (max(1, int(width * scale)), max(1, int(height * scale))),
+                    Image.LANCZOS,
+                )
+            is_jpeg = content[:3] == b"\xff\xd8\xff"
+            if (
+                not needs_resize
+                and is_jpeg
+                and len(content) <= TELEGRAM_PHOTO_MAX_BYTES
+            ):
+                return content
+            for quality in (92, 86, 80, 72, 64):
+                buf = BytesIO()
+                converted.save(buf, format="JPEG", quality=quality, optimize=True)
+                data = buf.getvalue()
+                if len(data) <= TELEGRAM_PHOTO_MAX_BYTES:
+                    return data
+            for _ in range(6):
+                width, height = converted.size
+                converted = converted.resize(
+                    (max(1, int(width * 0.75)), max(1, int(height * 0.75))),
+                    Image.LANCZOS,
+                )
+                buf = BytesIO()
+                converted.save(buf, format="JPEG", quality=72, optimize=True)
+                data = buf.getvalue()
+                if len(data) <= TELEGRAM_PHOTO_MAX_BYTES:
+                    return data
+            return data
     except Exception as exc:
-        logger.warning(f"telegram photo webp convert failed: {_scrub(str(exc))}")
+        logger.warning(f"telegram photo normalize failed: {_scrub(str(exc))}")
         return content
 
 
@@ -964,6 +1010,7 @@ def _execute_batch(
                     filename=f"asset-{asset.id}.mp4",
                 )
             else:
+                original_media = media
                 if isinstance(media, (bytes, bytearray)):
                     media = _normalize_photo_bytes(bytes(media))
                 result = _send_photo(
@@ -973,6 +1020,30 @@ def _execute_batch(
                     caption=caption[:1000],
                     filename=f"asset-{asset.id}.jpg",
                 )
+                if not result.get("ok"):
+                    err = str(result.get("error") or "").lower()
+                    if (
+                        "too big" in err
+                        or "photo_invalid_dimensions" in err
+                        or "invalid_dimensions" in err
+                    ):
+                        fallback: bytes | None = None
+                        if isinstance(original_media, (bytes, bytearray)):
+                            fallback = bytes(original_media)
+                        else:
+                            fallback = _download_bytes(
+                                str(original_media),
+                                row.timeout or 30,
+                                row.file_proxy_url or row.proxy or "",
+                            )
+                        if fallback:
+                            result = _send_document(
+                                row,
+                                chat_id=target_chat,
+                                document=fallback,
+                                caption=caption[:1000],
+                                filename=f"asset-{asset.id}.jpg",
+                            )
             if not result.get("ok") and asset.asset_type == "video" and isinstance(media, str):
                 # Telegram 拉取视频失败时，改由服务端下载后 multipart 上传（受 bot 50MB 限制）
                 fetched = _download_bytes(media, row.timeout or 30, row.file_proxy_url or row.proxy or "")
