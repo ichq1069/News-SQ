@@ -658,6 +658,18 @@ def _unlocked_hashes(db: Session, *, today: bool) -> tuple[set[str], set[str]]:
     return unionids, openids
 
 
+def _segment_audiences() -> tuple[str, ...]:
+    from backend.app.services.wechat import mini_segments
+
+    return mini_segments.AUDIENCE_SEGMENTS
+
+
+def _segment_openid_hashes(db: Session, segment: str) -> set[str]:
+    from backend.app.services.wechat import mini_segments
+
+    return mini_segments.openid_hashes(db, segment)
+
+
 def resolve_audience(
     db: Session,
     *,
@@ -681,6 +693,9 @@ def resolve_audience(
     elif audience_type in ("unlocked_today", "unlocked_ever"):
         unionids, openids = _unlocked_hashes(db, today=audience_type == "unlocked_today")
         rows = [row for row in rows if (row.unionid_hash and row.unionid_hash in unionids) or row.openid_hash in openids]
+    elif audience_type in _segment_audiences():
+        hashes = _segment_openid_hashes(db, audience_type)
+        rows = [row for row in rows if row.openid_hash in hashes]
     elif audience_type != "all":
         raise WechatError(-1, "不支持的用户分组")
 

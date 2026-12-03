@@ -1,0 +1,172 @@
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any, Optional
+
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import Session
+
+from backend.app.core.time import shanghai_now
+from backend.app.models import WechatMiniUser
+
+SEGMENT_LABELS: dict[str, str] = {
+    "total": "全部用户",
+    "new": "今日新增",
+    "returning": "今日回流",
+    "active": "今日活跃",
+    "dau": "今日登录",
+    "silent_7": "沉默≥7天",
+    "silent_14": "沉默≥14天",
+    "silent_30": "沉默≥30天",
+    "never_login": "从未登录",
+}
+SEGMENT_KEYS = tuple(SEGMENT_LABELS)
+# 可作为订阅消息受众的分群（排除 total）
+AUDIENCE_SEGMENTS = tuple(key for key in SEGMENT_KEYS if key != "total")
+
+
+def _day_start(now):
+    return now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def segment_condition(segment: str, now=None):
+    """返回分群对应的 SQLAlchemy 过滤条件；total 返回 None。"""
+    moment = now or shanghai_now()
+    day_start = _day_start(moment)
+    if segment == "total":
+        return None
+    if segment == "new":
+        return WechatMiniUser.created_at >= day_start
+    if segment == "returning":
+        return and_(
+            WechatMiniUser.last_login_at >= day_start,
+            WechatMiniUser.prev_login_at.is_not(None),
+            WechatMiniUser.prev_login_at <= moment - timedelta(days=7),
+        )
+    if segment == "active":
+        return and_(
+            WechatMiniUser.last_login_at >= day_start,
+            WechatMiniUser.created_at < day_start,
+            or_(
+                WechatMiniUser.prev_login_at.is_(None),
+                WechatMiniUser.prev_login_at > moment - timedelta(days=7),
+            ),
+        )
+    if segment == "dau":
+        return WechatMiniUser.last_login_at >= day_start
+    if segment in ("silent_7", "silent_14", "silent_30"):
+        days = int(segment.split("_")[1])
+        return and_(
+            WechatMiniUser.last_login_at.is_not(None),
+            WechatMiniUser.last_login_at < moment - timedelta(days=days),
+        )
+    if segment == "never_login":
+        return WechatMiniUser.last_login_at.is_(None)
+    raise ValueError(f"不支持的分群: {segment}")
+
+
+def _iso(value) -> Optional[str]:
+    return value.isoformat() if value else None
+
+
+def counts(db: Session) -> list[dict[str, Any]]:
+    now = shanghai_now()
+    result: list[dict[str, Any]] = []
+    for key, label in SEGMENT_LABELS.items():
+        condition = segment_condition(key, now)
+        query = select(func.count()).select_from(WechatMiniUser)
+        if condition is not None:
+            query = query.where(condition)
+        result.append({"key": key, "label": label, "count": int(db.scalar(query) or 0)})
+    return result
+
+
+def list_users(
+    db: Session, segment: str, *, page: int = 1, page_size: int = 20
+) -> dict[str, Any]:
+    now = shanghai_now()
+    condition = segment_condition(segment, now)
+    page = max(1, int(page or 1))
+    page_size = min(100, max(1, int(page_size or 20)))
+    statement = select(WechatMiniUser)
+    if condition is not None:
+        statement = statement.where(condition)
+    total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
+    rows = db.scalars(
+        statement.order_by(WechatMiniUser.last_login_at.desc(), WechatMiniUser.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return {
+        "segment": segment,
+        "label": SEGMENT_LABELS.get(segment, segment),
+        "total": int(total),
+        "page": page,
+        "page_size": page_size,
+        "users": [
+            {
+                "id": row.id,
+                "uid": row.uid,
+                "nickname": row.nickname,
+                "avatar_url": row.avatar_url,
+                "account_id": row.account_id,
+                "login_count": row.login_count,
+                "created_at": _iso(row.created_at),
+                "last_login_at": _iso(row.last_login_at),
+                "prev_login_at": _iso(row.prev_login_at),
+            }
+            for row in rows
+        ],
+    }
+
+
+def openid_hashes(db: Session, segment: str) -> set[str]:
+    """分群对应的用户 mini_openid_hash 集合，供订阅消息受众过滤。"""
+    now = shanghai_now()
+    condition = segment_condition(segment, now)
+    statement = select(WechatMiniUser.mini_openid_hash).where(
+        WechatMiniUser.mini_openid_hash != ""
+    )
+    if condition is not None:
+        statement = statement.where(condition)
+    return {str(value) for value in db.scalars(statement).all() if value}
+
+
+def segment_user_ids(db: Session, segment: str) -> list[int]:
+    now = shanghai_now()
+    condition = segment_condition(segment, now)
+    statement = select(WechatMiniUser.id).order_by(WechatMiniUser.id)
+    if condition is not None:
+        statement = statement.where(condition)
+    return [int(value) for value in db.scalars(statement).all()]
+
+
+def send_notice(
+    db: Session,
+    segment: str,
+    payload: dict[str, Any],
+    *,
+    created_by: Optional[int] = None,
+) -> dict[str, Any]:
+    from backend.app.services.wechat import mini_notices
+
+    user_ids = segment_user_ids(db, segment)
+    if not user_ids:
+        raise ValueError("该分群暂无用户")
+    data = {
+        "title": payload.get("title") or "",
+        "body": payload.get("body") or "",
+        "level": payload.get("level") or "info",
+        "scope": "users",
+        "target_user_ids": user_ids,
+        "show_inbox": bool(payload.get("show_inbox", True)),
+        "show_popup": bool(payload.get("show_popup", False)),
+        "show_banner": bool(payload.get("show_banner", False)),
+        "popup_policy": payload.get("popup_policy") or "once",
+        "action_type": payload.get("action_type") or "none",
+        "action_value": payload.get("action_value") or "",
+        "enabled": bool(payload.get("enabled", True)),
+    }
+    result = mini_notices.create_notice(db, data, created_by=created_by)
+    result["recipients"] = len(user_ids)
+    return result

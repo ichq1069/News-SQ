@@ -1851,6 +1851,37 @@ export type WechatMiniOverview = {
   enabled: boolean;
 };
 
+export type WechatMiniSegment = {
+  key: string;
+  label: string;
+  count: number;
+};
+
+export type WechatMiniSegmentUser = {
+  id: number;
+  uid: string;
+  nickname: string;
+  avatar_url: string;
+  account_id?: number | null;
+  login_count: number;
+  created_at?: string | null;
+  last_login_at?: string | null;
+  prev_login_at?: string | null;
+};
+
+export type WechatMiniSegmentNoticePayload = {
+  title: string;
+  body: string;
+  level?: string;
+  show_inbox?: boolean;
+  show_popup?: boolean;
+  show_banner?: boolean;
+  popup_policy?: string;
+  action_type?: string;
+  action_value?: string;
+  enabled?: boolean;
+};
+
 export type WechatMiniLive = {
   online_users: number;
   today_album_view_users: number;

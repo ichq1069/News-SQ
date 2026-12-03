@@ -21,7 +21,7 @@ import {
   message,
 } from "antd";
 import { ReloadOutlined, SendOutlined, SyncOutlined } from "@ant-design/icons";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import {
@@ -73,8 +73,18 @@ const miniAudiences = [
   { value: "all", label: "全部已授权用户" },
   { value: "unlocked_today", label: "今日已解锁" },
   { value: "unlocked_ever", label: "曾解锁过" },
+  { value: "new", label: "今日新增用户" },
+  { value: "returning", label: "今日回流用户" },
+  { value: "active", label: "今日活跃用户" },
+  { value: "silent_7", label: "沉默≥7天" },
+  { value: "silent_14", label: "沉默≥14天" },
+  { value: "silent_30", label: "沉默≥30天" },
   { value: "selected", label: "指定用户" },
 ];
+
+const AUDIENCE_LABELS: Record<string, string> = Object.fromEntries(
+  [...officialAudiences, ...miniAudiences].map((item) => [item.value, item.label])
+);
 
 function errorMessage(error: unknown) {
   const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
@@ -87,6 +97,8 @@ function errorMessage(error: unknown) {
 
 export function WechatNotificationsPage() {
   const [searchParams] = useSearchParams();
+  const initialAudience = searchParams.get("audience") || "all";
+  const audienceInitRef = useRef(false);
   const [channel, setChannel] = useState<Channel>(searchParams.get("channel") === "mini" ? "mini" : "official");
   const [accounts, setAccounts] = useState<WechatAccount[]>([]);
   const [accountId, setAccountId] = useState<number>();
@@ -177,9 +189,12 @@ export function WechatNotificationsPage() {
     void loadTags(channel, channel === "official" ? accountId : 0);
     setSelectedIds([]);
     setPreview(null);
-    setAudienceType("all");
+    setAudienceType(
+      !audienceInitRef.current && channel === "mini" ? initialAudience : "all"
+    );
+    audienceInitRef.current = true;
     setPage(channel === "mini" ? "pages/index/index" : "");
-  }, [channel, accountId]);
+  }, [channel, accountId, initialAudience]);
 
   useEffect(() => {
     if (audienceType === "selected") {
@@ -537,7 +552,7 @@ export function WechatNotificationsPage() {
           { title: "标题", dataIndex: "title", render: (value: string, row) => value || row.template_id },
           { title: "来源", dataIndex: "source", width: 110, render: (value: string) => <Tag color={value === "auto" ? "purple" : "geekblue"}>{value === "auto" ? "自动通知" : "手动通知"}</Tag> },
           { title: "渠道", dataIndex: "channel", width: 100, render: (value: Channel) => <Tag color={value === "mini" ? "green" : "blue"}>{channelLabel[value]}</Tag> },
-          { title: "范围", dataIndex: "audience_type", width: 140 },
+          { title: "范围", dataIndex: "audience_type", width: 140, render: (value: string) => AUDIENCE_LABELS[value] || value },
           { title: "成功/失败", key: "result", width: 120, render: (_, row) => `${row.sent} / ${row.failed}` },
           { title: "状态", dataIndex: "status", width: 100, render: (value: string) => <Tag color={value === "done" ? "green" : value === "partial" ? "orange" : value === "failed" ? "red" : "default"}>{value}</Tag> },
           { title: "时间", dataIndex: "created_at", width: 180 },

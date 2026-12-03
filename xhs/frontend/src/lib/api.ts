@@ -3280,6 +3280,42 @@ export async function fetchWechatMiniOverview(): Promise<WechatMiniOverview> {
   return response.data;
 }
 
+export async function fetchWechatMiniSegments() {
+  const response = await http.get<{ items: import("../types").WechatMiniSegment[] }>(
+    "/wechat/mini-admin/segments"
+  );
+  return response.data;
+}
+
+export async function fetchWechatMiniSegmentUsers(
+  segment: string,
+  page = 1,
+  pageSize = 20
+) {
+  const response = await http.get<{
+    segment: string;
+    label: string;
+    total: number;
+    page: number;
+    page_size: number;
+    users: import("../types").WechatMiniSegmentUser[];
+  }>(`/wechat/mini-admin/segments/${encodeURIComponent(segment)}/users`, {
+    params: { page, page_size: pageSize },
+  });
+  return response.data;
+}
+
+export async function sendWechatMiniSegmentNotice(
+  segment: string,
+  payload: import("../types").WechatMiniSegmentNoticePayload
+) {
+  const response = await http.post<{ id: number; recipients: number }>(
+    `/wechat/mini-admin/segments/${encodeURIComponent(segment)}/notice`,
+    payload
+  );
+  return response.data;
+}
+
 export async function fetchWechatMiniLive(): Promise<WechatMiniLive> {
   const response = await http.get<WechatMiniLive>("/wechat/mini-admin/live");
   return response.data;

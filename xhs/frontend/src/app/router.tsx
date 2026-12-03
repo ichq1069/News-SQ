@@ -80,6 +80,7 @@ import { WechatMiniPage } from "../pages/wechat/mini-page";
 import { WechatMiniPageEditorPage } from "../pages/wechat/mini-page-editor-page";
 import { WechatMiniGrowthPage } from "../pages/wechat/mini-growth-page";
 import { WechatLeaderboardPage } from "../pages/wechat/leaderboard-page";
+import { WechatMiniSegmentsPage } from "../pages/wechat/mini-segments-page";
 import { WechatMiniTasksPage } from "../pages/wechat/mini-tasks-page";
 import { WechatMiniProfilePage } from "../pages/wechat/mini-profile-page";
 import { WechatMiniStylePage } from "../pages/wechat/mini-style-page";
@@ -217,6 +218,7 @@ export function AppRouter() {
           <Route path="/wechat/mini-pages" element={<WechatMiniPageEditorPage />} />
           <Route path="/wechat/mini-growth" element={<WechatMiniGrowthPage />} />
           <Route path="/wechat/leaderboard" element={<WechatLeaderboardPage />} />
+          <Route path="/wechat/mini-segments" element={<WechatMiniSegmentsPage />} />
           <Route path="/wechat/mini-tasks" element={<WechatMiniTasksPage />} />
           <Route path="/wechat/mini-profile" element={<WechatMiniProfilePage />} />
           <Route path="/wechat/mini-style" element={<WechatMiniStylePage />} />

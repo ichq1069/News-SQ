@@ -10,6 +10,8 @@ from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_user
 from backend.app.models import User, WechatAccount
 from backend.app.services.unified import audience as audience_service
+from backend.app.services.wechat import mini_notices as notice_service
+from backend.app.services.wechat import mini_segments as segment_service
 from backend.app.services.wechat import notifications as notify_service
 from backend.app.services.wechat import users as users_service
 from backend.app.services.wechat.errors import WechatError
@@ -28,6 +30,19 @@ def _account(db: Session, user: User, account_id: int) -> WechatAccount:
     if account.user_id != user.id and user.role != "admin":
         raise HTTPException(status_code=403, detail="无权操作该公众号")
     return account
+
+
+class SegmentNoticePayload(BaseModel):
+    title: str = Field(min_length=1, max_length=128)
+    body: str = Field(min_length=1)
+    level: str = "info"
+    show_inbox: bool = True
+    show_popup: bool = False
+    show_banner: bool = False
+    popup_policy: str = "once"
+    action_type: str = "none"
+    action_value: str = ""
+    enabled: bool = True
 
 
 class TemplateSyncPayload(BaseModel):
@@ -78,6 +93,44 @@ def users(
 @router.get("/mini-admin/overview")
 def mini_overview(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return notify_service.mini_overview(db)
+
+
+@router.get("/mini-admin/segments")
+def mini_segments_overview(
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    return {"items": segment_service.counts(db)}
+
+
+@router.get("/mini-admin/segments/{segment}/users")
+def mini_segment_users(
+    segment: str,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return segment_service.list_users(db, segment, page=page, page_size=page_size)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/mini-admin/segments/{segment}/notice")
+def mini_segment_notice(
+    segment: str,
+    payload: SegmentNoticePayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return segment_service.send_notice(
+            db, segment, payload.model_dump(), created_by=current_user.id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except notice_service.NoticeError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
 
 
 @router.get("/mini-admin/live")
