@@ -32,6 +32,7 @@ class WechatMiniUser(Base):
     password_hash: Mapped[str] = mapped_column(String(128), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
     last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    prev_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 

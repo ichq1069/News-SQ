@@ -448,6 +448,8 @@ def login(
         db.add(user)
     else:
         user.login_count = (user.login_count or 0) + 1
+        if user.last_login_at:
+            user.prev_login_at = user.last_login_at
         user.last_login_at = now
         if unionid_hash:
             user.unionid_hash = unionid_hash
@@ -3977,6 +3979,34 @@ def admin_sq_overview(db: Session, session: dict[str, Any]) -> dict[str, Any]:
         )
         or 0
     )
+    return_cutoff = shanghai_now() - timedelta(days=7)
+    user_returning_today = (
+        db.scalar(
+            select(func.count())
+            .select_from(WechatMiniUser)
+            .where(
+                WechatMiniUser.last_login_at >= day_start,
+                WechatMiniUser.prev_login_at.is_not(None),
+                WechatMiniUser.prev_login_at <= return_cutoff,
+            )
+        )
+        or 0
+    )
+    user_active_today = (
+        db.scalar(
+            select(func.count())
+            .select_from(WechatMiniUser)
+            .where(
+                WechatMiniUser.last_login_at >= day_start,
+                WechatMiniUser.created_at < day_start,
+                or_(
+                    WechatMiniUser.prev_login_at.is_(None),
+                    WechatMiniUser.prev_login_at > return_cutoff,
+                ),
+            )
+        )
+        or 0
+    )
 
     subs_query = select(func.count()).select_from(WechatSubscriber)
     subs_today_query = select(func.count()).select_from(WechatSubscriber).where(
@@ -4014,6 +4044,8 @@ def admin_sq_overview(db: Session, session: dict[str, Any]) -> dict[str, Any]:
     items = [
         {"name": "小程序用户", "value": str(user_total)},
         {"name": "今日新增用户", "value": str(user_today)},
+        {"name": "今日回流用户", "value": str(user_returning_today)},
+        {"name": "今日活跃用户", "value": str(user_active_today)},
         {"name": "公众号粉丝", "value": str(subs_total)},
         {"name": "今日新增粉丝", "value": str(subs_today)},
         {"name": "渠道码", "value": str(qr_total)},

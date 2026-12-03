@@ -3579,6 +3579,17 @@ export async function backfillWechatMiniGroupMembers(accountId: number) {
   return response.data;
 }
 
+export async function regroupWechatMiniGroupsBySource(accountId: number) {
+  const response = await http.post<{
+    total: number;
+    matched: number;
+    switched: number;
+    unchanged: number;
+    skipped: number;
+  }>(`/wechat/accounts/${accountId}/miniprogram/groups/regroup`);
+  return response.data;
+}
+
 export async function addWechatMiniGroupMembers(
   accountId: number,
   groupId: number,

@@ -30,6 +30,8 @@ from backend.app.models import (
     WechatMiniUser,
     WechatMiniUserGroup,
     WechatMiniUserGroupMember,
+    WechatQrcode,
+    WechatQrcodeEvent,
     WechatSubscriber,
 )
 
@@ -990,6 +992,93 @@ def backfill_active_groups(db: Session, account_id: int) -> int:
         fixed += 1
     db.commit()
     return fixed
+
+
+def regroup_by_entry_source(db: Session, account_id: int, *, dry_run: bool = False) -> dict[str, int]:
+    """按用户最近一次扫码渠道套用进入来源规则，重新绑定用户组。"""
+    config = get_config(db, account_id)
+    rules = [
+        rule
+        for rule in (config.get("entry_group_rules") or [])
+        if rule.get("enabled", True)
+    ]
+    if not rules:
+        _fail("请先在成长配置中设置进入来源绑组规则")
+    groups = {
+        int(row.id): row
+        for row in db.scalars(
+            select(WechatMiniUserGroup).where(
+                WechatMiniUserGroup.account_id == account_id
+            )
+        ).all()
+    }
+    users = db.scalars(select(WechatMiniUser)).all()
+    matched = switched = unchanged = skipped = 0
+    for user in users:
+        if not user.uid:
+            skipped += 1
+            continue
+        event = db.scalar(
+            select(WechatQrcodeEvent)
+            .where(WechatQrcodeEvent.uid == user.uid)
+            .order_by(
+                WechatQrcodeEvent.created_at.desc(), WechatQrcodeEvent.id.desc()
+            )
+            .limit(1)
+        )
+        if event is None:
+            skipped += 1
+            continue
+        qrcode = db.get(WechatQrcode, event.qrcode_id)
+        scene = (qrcode.scene_str if qrcode else "").strip()
+        if not scene:
+            skipped += 1
+            continue
+        chosen: Optional[dict[str, Any]] = None
+        for rule in rules:
+            if rule.get("source") == "launch":
+                continue
+            if _entry_rule_matches(rule, scene, ""):
+                chosen = rule
+                break
+        if chosen is None:
+            skipped += 1
+            continue
+        group = groups.get(int(chosen.get("group_id") or 0))
+        if group is None:
+            skipped += 1
+            continue
+        matched += 1
+        exists = db.scalar(
+            select(WechatMiniUserGroupMember.id).where(
+                WechatMiniUserGroupMember.group_id == group.id,
+                WechatMiniUserGroupMember.user_id == user.id,
+            )
+        )
+        if not exists:
+            db.add(
+                WechatMiniUserGroupMember(
+                    group_id=group.id,
+                    user_id=user.id,
+                    expires_at=duration_expires_at(group.default_duration),
+                )
+            )
+        if user.active_group_id == group.id:
+            unchanged += 1
+        else:
+            user.active_group_id = int(group.id)
+            switched += 1
+    if dry_run:
+        db.rollback()
+    else:
+        db.commit()
+    return {
+        "total": len(users),
+        "matched": matched,
+        "switched": switched,
+        "unchanged": unchanged,
+        "skipped": skipped,
+    }
 
 
 def delete_group(db: Session, account_id: int, group_id: int) -> None:

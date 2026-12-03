@@ -25,6 +25,7 @@ import { useEffect, useState } from "react";
 import {
   addWechatMiniGroupMembers,
   backfillWechatMiniGroupMembers,
+  regroupWechatMiniGroupsBySource,
   updateWechatMiniGroupMember,
   adjustWechatMiniPoints,
   createWechatMiniGroup,
@@ -740,6 +741,29 @@ export function WechatMiniGrowthPage() {
                     }}
                   >
                     补入未分组用户
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      if (!accountId) return;
+                      Modal.confirm({
+                        title: "按扫码来源重新分组？",
+                        content:
+                          "将依据用户最近一次扫码渠道套用进入来源规则，重新设置其生效用户组。无扫码记录或未命中规则的用户保持不变。",
+                        onOk: async () => {
+                          try {
+                            const result = await regroupWechatMiniGroupsBySource(accountId);
+                            message.success(
+                              `匹配 ${result.matched} 人，切换 ${result.switched} 人，跳过 ${result.skipped} 人`
+                            );
+                            await loadGroups();
+                          } catch (error) {
+                            message.error(error instanceof Error ? error.message : "重新分组失败");
+                          }
+                        },
+                      });
+                    }}
+                  >
+                    按扫码来源重新分组
                   </Button>
                 </Space>
                 <Table<WechatMiniGroup>

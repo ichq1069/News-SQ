@@ -1841,6 +1841,9 @@ export type WechatNotification = {
 
 export type WechatMiniOverview = {
   users: number;
+  today_new_users: number;
+  today_returning_users: number;
+  today_active_users: number;
   subscribers: number;
   unlocks_total: number;
   unlocks_today: number;

@@ -199,6 +199,9 @@ def _ensure_optional_columns(bind) -> None:
         if "active_group_id" not in columns:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_mini_users ADD COLUMN active_group_id INTEGER NULL"))
+        if "prev_login_at" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_mini_users ADD COLUMN prev_login_at DATETIME NULL"))
 
     if "wechat_mini_user_group_members" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_mini_user_group_members")}

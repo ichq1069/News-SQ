@@ -2189,6 +2189,20 @@ def backfill_mini_group_members(
         raise _mini_page_fail(exc)
 
 
+@router.post("/accounts/{account_id}/miniprogram/groups/regroup")
+def regroup_mini_groups_by_source(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_growth.regroup_by_entry_source(db, account_id)
+    except ValueError as exc:
+        db.rollback()
+        raise _mini_page_fail(exc)
+
+
 @router.post("/accounts/{account_id}/miniprogram/groups")
 def create_mini_group(
     account_id: int,

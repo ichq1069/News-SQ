@@ -372,7 +372,12 @@ export function WechatMiniPage() {
         </Text>
       </Card>
       <Row gutter={16}>
-        <Col span={4}><Card><Statistic title="小程序用户" value={overview?.users || 0} /></Card></Col>
+        <Col span={6}><Card><Statistic title="今日新增用户" value={overview?.today_new_users || 0} /></Card></Col>
+        <Col span={6}><Card><Statistic title="今日回流用户" value={overview?.today_returning_users || 0} suffix={<Text type="secondary" style={{ fontSize: 12 }}>沉默≥7天</Text>} /></Card></Col>
+        <Col span={6}><Card><Statistic title="今日活跃用户" value={overview?.today_active_users || 0} suffix={<Text type="secondary" style={{ fontSize: 12 }}>近7天活跃</Text>} /></Card></Col>
+        <Col span={6}><Card><Statistic title="小程序用户" value={overview?.users || 0} /></Card></Col>
+      </Row>
+      <Row gutter={16}>
         <Col span={4}><Card><Statistic title="订阅名单" value={overview?.subscribers || 0} /></Card></Col>
         <Col span={4}><Card><Statistic title="今日解锁" value={overview?.unlocks_today || 0} /></Card></Col>
         <Col span={4}><Card><Statistic title="累计解锁" value={overview?.unlocks_total || 0} /></Card></Col>

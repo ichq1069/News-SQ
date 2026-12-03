@@ -5,7 +5,7 @@ from datetime import timedelta
 from typing import Any, Iterable, Optional
 
 from loguru import logger
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from backend.app.core.time import shanghai_now
@@ -1163,8 +1163,40 @@ def mini_overview(db: Session) -> dict[str, Any]:
     from backend.app.models import WechatMiniUser
 
     today = link_service.day_key()
+    now = shanghai_now()
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return_cutoff = now - timedelta(days=7)
     return {
         "users": db.scalar(select(func.count()).select_from(WechatMiniUser)) or 0,
+        "today_new_users": db.scalar(
+            select(func.count())
+            .select_from(WechatMiniUser)
+            .where(WechatMiniUser.created_at >= day_start)
+        )
+        or 0,
+        "today_returning_users": db.scalar(
+            select(func.count())
+            .select_from(WechatMiniUser)
+            .where(
+                WechatMiniUser.last_login_at >= day_start,
+                WechatMiniUser.prev_login_at.is_not(None),
+                WechatMiniUser.prev_login_at <= return_cutoff,
+            )
+        )
+        or 0,
+        "today_active_users": db.scalar(
+            select(func.count())
+            .select_from(WechatMiniUser)
+            .where(
+                WechatMiniUser.last_login_at >= day_start,
+                WechatMiniUser.created_at < day_start,
+                or_(
+                    WechatMiniUser.prev_login_at.is_(None),
+                    WechatMiniUser.prev_login_at > return_cutoff,
+                ),
+            )
+        )
+        or 0,
         "subscribers": db.scalar(
             select(func.count())
             .select_from(WechatSubscriber)
