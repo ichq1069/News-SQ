@@ -36,6 +36,16 @@ class GalleryViewModel : ViewModel() {
         private set
     var imagesPage by mutableStateOf(1)
         private set
+    var albumName by mutableStateOf<String?>(null)
+        private set
+    var albumStats by mutableStateOf<Map<String, Any?>>(emptyMap())
+        private set
+    var validUntil by mutableStateOf<String?>(null)
+        private set
+    var cutoffLabel by mutableStateOf<String?>(null)
+        private set
+    var mediaType by mutableStateOf("image")
+        private set
     var unlockMessage by mutableStateOf<String?>(null)
         private set
     var unlockQrUrl by mutableStateOf<String?>(null)
@@ -57,6 +67,7 @@ class GalleryViewModel : ViewModel() {
 
     private var session: SessionStore? = null
     private var imagesBindingId: Int? = null
+    private var imagesBindingKey: String? = null
     private var qrPollJob: kotlinx.coroutines.Job? = null
     private var oaPollJob: kotlinx.coroutines.Job? = null
     private var unlockPollJob: kotlinx.coroutines.Job? = null
@@ -271,6 +282,7 @@ class GalleryViewModel : ViewModel() {
             albums = emptyList()
             images = emptyList()
             imagesBindingId = null
+            imagesBindingKey = null
             unlockMessage = null
             stopUnlockPoll()
             unlockQrUrl = null
@@ -290,6 +302,7 @@ class GalleryViewModel : ViewModel() {
                 albums = emptyList()
                 images = emptyList()
                 imagesBindingId = null
+                imagesBindingKey = null
             }
             return "登录已过期，请重新登录"
         }
@@ -312,21 +325,35 @@ class GalleryViewModel : ViewModel() {
         }
     }
 
-    fun loadImages(bindingId: Int, page: Int = 1, append: Boolean = false) {
+    fun loadImages(
+        bindingId: Int,
+        page: Int = 1,
+        append: Boolean = false,
+        type: String = "image",
+    ) {
         viewModelScope.launch {
             loading = true
             error = null
             unlockMessage = null
             try {
-                if (imagesBindingId != bindingId) {
+                val key = "$bindingId:$type"
+                if (imagesBindingKey != key) {
                     images = emptyList()
                     imagesPage = 1
                     imagesBindingId = bindingId
+                    imagesBindingKey = key
+                    mediaType = type
                 }
-                val resp = ApiClient.api.images(bindingId, page = page)
+                val resp = ApiClient.api.images(bindingId, page = page, type = type)
                 imagesTotal = resp.total
                 imagesPage = resp.page
+                albumName = resp.albumName ?: albumName
                 images = if (append) images + resp.items else resp.items
+                if (page == 1) {
+                    albumStats = resp.stats ?: emptyMap()
+                    validUntil = resp.validUntil
+                    cutoffLabel = resp.cutoffLabel
+                }
                 stopUnlockPoll()
                 unlockQrUrl = null
                 unlockQrBindingId = null

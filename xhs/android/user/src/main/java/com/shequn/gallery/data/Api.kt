@@ -96,7 +96,12 @@ data class ImageItem(
     @SerializedName("captured_at") val capturedAt: String? = null,
     val width: Int? = null,
     val height: Int? = null,
-)
+    val duration: Double? = null,
+    val filename: String? = null,
+    val remarks: String? = null,
+) {
+    val isVideo: Boolean get() = mediaType == "video"
+}
 
 data class ImagesResponse(
     @SerializedName("binding_id") val bindingId: Int,
@@ -106,6 +111,11 @@ data class ImagesResponse(
     val total: Int,
     val items: List<ImageItem>,
     val stats: Map<String, Any?>? = null,
+    @SerializedName("valid_until") val validUntil: String? = null,
+    @SerializedName("cutoff_label") val cutoffLabel: String? = null,
+    val cutoff: String? = null,
+    @SerializedName("scene_day") val sceneDay: String? = null,
+    @SerializedName("stale_notice") val staleNotice: String? = null,
 )
 
 data class UnlockResponse(
