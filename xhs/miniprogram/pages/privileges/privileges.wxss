@@ -58,6 +58,11 @@
 
 .hero-badge {
   flex: 0 0 auto;
+  align-self: flex-start;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 6rpx 18rpx;
   border-radius: 999rpx;
   font-size: 22rpx;
@@ -78,18 +83,30 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
+  gap: 16rpx;
   margin-bottom: 12rpx;
 }
 
 .section-title {
+  flex: 0 0 auto;
   font-size: 28rpx;
   font-weight: 600;
   color: #1f2937;
 }
 
 .section-more {
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 22rpx;
   color: #9aa0b4;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feature-row {
+  align-items: flex-start;
 }
 
 .feature-row,
@@ -118,6 +135,7 @@
 .group-main {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .feature-title,
@@ -127,13 +145,16 @@
   color: #262b38;
   display: flex;
   align-items: center;
-  gap: 12rpx;
+  flex-wrap: wrap;
+  gap: 8rpx 12rpx;
+  line-height: 1.45;
 }
 
 .feature-desc,
 .group-meta {
   margin-top: 6rpx;
   font-size: 22rpx;
+  line-height: 1.5;
   color: #8b90a3;
 }
 

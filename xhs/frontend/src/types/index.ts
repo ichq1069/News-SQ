@@ -1486,6 +1486,12 @@ export type WechatMiniUiConfig = {
   hash: string;
 };
 
+export type WechatMiniCapturePolicy = {
+  allow_reviewer: boolean;
+  group_ids: number[];
+  uids: string[];
+};
+
 export type WechatMiniPageDoc = {
   id: number;
   account_id: number;

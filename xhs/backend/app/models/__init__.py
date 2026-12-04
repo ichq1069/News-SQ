@@ -89,6 +89,7 @@ from backend.app.models.wechat_mini_notice import (
     WechatMiniNoticeRead,
 )
 from backend.app.models.wechat_mini_page import (
+    WechatMiniCapturePolicy,
     WechatMiniPage,
     WechatMiniPageGrant,
     WechatMiniPageVersion,
@@ -191,6 +192,7 @@ __all__ = [
     "WechatMiniUnlockBonus",
     "WechatMiniAlbumStay",
     "WechatMiniUser",
+    "WechatMiniCapturePolicy",
     "WechatMiniPage",
     "WechatMiniPageGrant",
     "WechatMiniPageVersion",

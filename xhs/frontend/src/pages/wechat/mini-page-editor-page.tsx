@@ -68,6 +68,7 @@ import { WechatMiniUiPage } from "./mini-ui-page";
 
 import {
   fetchWechatAccounts,
+  fetchMiniOpsBindings,
   fetchWechatAlbumBindings,
   fetchWechatMiniPage,
   fetchWechatMiniPageAccess,
@@ -86,6 +87,7 @@ import {
   saveWechatMiniTabBar,
   deleteWechatMiniPage,
   uploadWechatMiniAsset,
+  type MiniOpsBinding,
 } from "../../lib/api";
 import { formatDateTime } from "../../lib/datetime";
 import type {
@@ -543,10 +545,12 @@ function NavItemsEditor({
 function StackSubscribeEditor({
   props,
   templates,
+  opsBindings,
   patch,
 }: {
   props: MiniPageBlockProps;
   templates: WechatSubscribeTemplate[];
+  opsBindings: MiniOpsBinding[];
   patch: (next: MiniPageBlockProps) => void;
 }) {
   const options = templates
@@ -559,6 +563,18 @@ function StackSubscribeEditor({
     <Space direction="vertical" size={10} style={{ width: "100%" }}>
       <Input value={props.title || ""} placeholder="标题，如：开启更新提醒" onChange={(event) => patch({ ...props, title: event.target.value })} />
       <Input.TextArea rows={2} value={props.description || ""} placeholder="说明文字" onChange={(event) => patch({ ...props, description: event.target.value })} />
+      <Select
+        allowClear
+        value={props.buttonKey || undefined}
+        placeholder="绑定自动运营按钮（可选）"
+        options={opsBindings.map((item) => ({ value: item.button_key, label: `${item.label || item.button_key} · ${item.button_key}` }))}
+        onChange={(buttonKey) => {
+          const binding = opsBindings.find((item) => item.button_key === buttonKey);
+          const nextTemplates = binding?.mini_template_id ? [binding.mini_template_id] : props.templateIds;
+          patch({ ...props, buttonKey: buttonKey || undefined, templateIds: nextTemplates });
+        }}
+        notFoundContent="请先在「自动运营」中创建按钮绑定"
+      />
       <Select
         mode="multiple"
         allowClear
@@ -579,6 +595,7 @@ function NestedBlocksEditor({
   bindings,
   pages,
   templates,
+  opsBindings,
   accountId,
   groups,
 }: {
@@ -587,6 +604,7 @@ function NestedBlocksEditor({
   bindings: WechatAlbumBinding[];
   pages: WechatMiniPageDoc[];
   templates: WechatSubscribeTemplate[];
+  opsBindings: MiniOpsBinding[];
   accountId?: number;
   groups: { value: number; label: string }[];
 }) {
@@ -615,6 +633,7 @@ function NestedBlocksEditor({
                 bindings={bindings}
                 pages={pages}
                 templates={templates}
+                opsBindings={opsBindings}
                 accountId={accountId}
                 groups={groups}
                 onChange={(props) => update(child.id, props)}
@@ -652,6 +671,7 @@ function TabsContainerEditor({
   bindings,
   pages,
   templates,
+  opsBindings,
   accountId,
   groups,
 }: {
@@ -660,6 +680,7 @@ function TabsContainerEditor({
   bindings: WechatAlbumBinding[];
   pages: WechatMiniPageDoc[];
   templates: WechatSubscribeTemplate[];
+  opsBindings: MiniOpsBinding[];
   accountId?: number;
   groups: { value: number; label: string }[];
 }) {
@@ -697,6 +718,7 @@ function TabsContainerEditor({
               bindings={bindings}
               pages={pages}
               templates={templates}
+              opsBindings={opsBindings}
               accountId={accountId}
               groups={groups}
             />
@@ -723,6 +745,7 @@ function ColumnsContainerEditor({
   bindings,
   pages,
   templates,
+  opsBindings,
   accountId,
   groups,
 }: {
@@ -734,6 +757,7 @@ function ColumnsContainerEditor({
   bindings: WechatAlbumBinding[];
   pages: WechatMiniPageDoc[];
   templates: WechatSubscribeTemplate[];
+  opsBindings: MiniOpsBinding[];
   accountId?: number;
   groups: { value: number; label: string }[];
 }) {
@@ -785,6 +809,7 @@ function ColumnsContainerEditor({
             bindings={bindings}
             pages={pages}
             templates={templates}
+            opsBindings={opsBindings}
             accountId={accountId}
             groups={groups}
           />
@@ -929,6 +954,7 @@ function SortableBlockCard({
   bindings,
   pages,
   templates,
+  opsBindings,
   accountId,
   groups,
   focused,
@@ -941,6 +967,7 @@ function SortableBlockCard({
   bindings: WechatAlbumBinding[];
   pages: WechatMiniPageDoc[];
   templates: WechatSubscribeTemplate[];
+  opsBindings: MiniOpsBinding[];
   accountId?: number;
   groups: { value: number; label: string }[];
   focused?: boolean;
@@ -1169,7 +1196,7 @@ function SortableBlockCard({
         ) : null}
 
         {block.type === "subscribe" ? (
-          <StackSubscribeEditor props={props} templates={templates} patch={patch} />
+          <StackSubscribeEditor props={props} templates={templates} opsBindings={opsBindings} patch={patch} />
         ) : null}
 
         {block.type === "services" ? (
@@ -1300,6 +1327,7 @@ function SortableBlockCard({
             bindings={bindings}
             pages={pages}
             templates={templates}
+            opsBindings={opsBindings}
             accountId={accountId}
             groups={groups}
           />
@@ -1315,6 +1343,7 @@ function SortableBlockCard({
             bindings={bindings}
             pages={pages}
             templates={templates}
+            opsBindings={opsBindings}
             accountId={accountId}
             groups={groups}
           />
@@ -2122,6 +2151,7 @@ export function WechatMiniPageEditorPage() {
   const [versions, setVersions] = useState<WechatMiniPageVersion[]>([]);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [bindings, setBindings] = useState<WechatAlbumBinding[]>([]);
+  const [opsBindings, setOpsBindings] = useState<MiniOpsBinding[]>([]);
   const [pageKey, setPageKey] = useState("home");
   const [pages, setPages] = useState<WechatMiniPageDoc[]>([]);
   const [templates, setTemplates] = useState<WechatSubscribeTemplate[]>([]);
@@ -2172,6 +2202,9 @@ export function WechatMiniPageEditorPage() {
     void fetchWechatMiniTabBar(accountId)
       .then((data) => setTabBar(data.tabs || []))
       .catch(() => setTabBar([]));
+    void fetchMiniOpsBindings(accountId)
+      .then((data) => setOpsBindings(data.items.filter((item) => item.enabled && item.channel !== "official")))
+      .catch(() => setOpsBindings([]));
   }, [accountId]);
 
   useEffect(() => {
@@ -2803,6 +2836,7 @@ export function WechatMiniPageEditorPage() {
                         bindings={bindings}
                         pages={pages}
                         templates={templates}
+                        opsBindings={opsBindings}
                         accountId={accountId}
                         groups={groupOptions}
                         focused={previewFocus === block.id}

@@ -1,5 +1,6 @@
 const { request, subscribe } = require('./api')
 const prefetch = require('./prefetch')
+const notifyBindings = require('./notify-bindings')
 const themeUtil = require('./theme')
 const { appId, apiBase, version } = require('../config')
 
@@ -514,6 +515,7 @@ function normalizeComponent(item, index, theme, depth) {
       title: String(props.title || '开启更新提醒').trim(),
       description: String(props.description || '开启后可接收对应通知提醒').trim(),
       buttonText: String(props.buttonText || '开启通知').trim(),
+      buttonKey: String(props.buttonKey || '').trim(),
       templates,
       templatesCsv: templates.join(','),
       wrapStyle: `margin:16rpx 32rpx;padding:28rpx;border-radius:24rpx;background:var(--surface);box-shadow:0 8rpx 24rpx -12rpx rgba(0,0,0,0.12);`,
@@ -896,7 +898,21 @@ function createDiyPage(pageKey) {
     },
 
     enableNotifyBlock(event) {
-      const raw = event.currentTarget.dataset.templates || ''
+      const dataset = event.currentTarget.dataset || {}
+      const buttonKey = String(dataset.buttonKey || dataset.buttonkey || '').trim()
+      const raw = dataset.templates || ''
+      if (buttonKey) {
+        if (this.data.notifyBusy) return
+        this.setData({ notifyBusy: true })
+        notifyBindings
+          .requestFor(buttonKey, this.data.pagePath)
+          .then((accepted) => {
+            this.setData({ notifyEnabled: accepted, notifyBusy: false })
+            wx.showToast({ title: accepted ? '已开启通知' : '未开启通知', icon: 'none' })
+          })
+          .catch(() => this.setData({ notifyBusy: false }))
+        return
+      }
       let ids = String(raw).split(',').filter(Boolean)
       if (!ids.length) ids = this.data.subscribeTemplates
       if (!ids.length) {

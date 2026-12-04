@@ -18,6 +18,7 @@ from backend.app.models import User, WechatMiniAd, WechatMiniCaptureEvent, Wecha
 from backend.app.services.wechat import mini as mini_service
 from backend.app.services.wechat import mini_ads
 from backend.app.services.wechat import mini_assets
+from backend.app.services.wechat import mini_capture as mini_capture_service
 from backend.app.services.wechat import mini_growth
 from backend.app.services.wechat import mini_ops as mini_ops_service
 from backend.app.services.wechat import mini_pages as mini_page_service
@@ -852,6 +853,23 @@ def resolve_path_map(
     if row is None:
         return {"ok": False, "path": ""}
     return {"ok": True, "path": row.path, "kind": row.kind, "binding_id": row.binding_id}
+
+
+@router.get("/capture-policy")
+def capture_policy(
+    app_id: str = "",
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    if not token:
+        return {"allowed": False}
+    try:
+        session = mini_service.read_session(token)
+    except Exception:
+        session = None
+    if not session:
+        return {"allowed": False}
+    return mini_capture_service.public_policy(db, session, app_id=app_id)
 
 
 @router.post("/capture-report")

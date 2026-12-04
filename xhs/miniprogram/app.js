@@ -49,6 +49,7 @@ App({
         this.setBackgroundFetchToken()
         this.reportEntryScene()
         this.confirmPendingAlogin()
+        secureCapture.refresh()
         return result
       })
       .catch((error) => {
@@ -57,6 +58,10 @@ App({
         this.confirmPendingAlogin()
         return null
       })
+  },
+
+  onShow() {
+    secureCapture.refresh()
   },
 
   confirmPendingAlogin() {

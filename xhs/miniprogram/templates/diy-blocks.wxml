@@ -224,7 +224,7 @@
       <view wx:elif="{{item.type == 'subscribe'}}" style="{{item.wrapStyle}}">
         <view style="{{item.titleStyle}}">{{item.title}}</view>
         <view style="{{item.descStyle}}">{{item.description}}</view>
-        <button style="{{item.buttonStyle}}" data-templates="{{item.templatesCsv}}" bindtap="enableNotifyBlock">{{item.buttonText}}</button>
+        <button style="{{item.buttonStyle}}" data-templates="{{item.templatesCsv}}" data-button-key="{{item.buttonKey}}" bindtap="enableNotifyBlock">{{item.buttonText}}</button>
       </view>
     </template>
 

@@ -2,6 +2,7 @@ const { request, subscribe, resetSubscribe, fetchNoticeUnread, createAppLoginQrc
 const heroBackground = require('../../utils/hero-background')
 const { appId, version } = require('../../config')
 const theme = require('../../utils/theme')
+const notifyBindings = require('../../utils/notify-bindings')
 const prefetch = require('../../utils/prefetch')
 const {
   decorateAlbums,
@@ -821,7 +822,21 @@ Page({
   },
 
   enableNotifyBlock(event) {
-    const raw = String((event.currentTarget.dataset || {}).templates || '')
+    const dataset = event.currentTarget.dataset || {}
+    const buttonKey = String(dataset.buttonKey || dataset.buttonkey || '').trim()
+    if (buttonKey) {
+      if (this.data.notifyBusy) return
+      this.setData({ notifyBusy: true })
+      notifyBindings
+        .requestFor(buttonKey, 'pages/mine/mine')
+        .then((accepted) => {
+          this.setData({ notifyEnabled: accepted, notifyBusy: false })
+          wx.showToast({ title: accepted ? '已开启通知' : '未开启通知', icon: 'none' })
+        })
+        .catch(() => this.setData({ notifyBusy: false }))
+      return
+    }
+    const raw = String(dataset.templates || '')
     const ids = raw.split(',').filter(Boolean)
     this.requestNotify(ids.length ? ids : this.data.templates)
   },

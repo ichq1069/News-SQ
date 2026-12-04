@@ -773,8 +773,10 @@ def comeback_subscribe(db: Session, session: dict[str, Any], *, base_url: str) -
         templates = notify_service.list_templates(db, channel="mini", account_id=0)
         primaries = [item for item in templates if item.get("is_primary")]
         mini_template_id = (primaries[0] if primaries else templates[0])["template_id"] if templates else ""
+    title = str((binding or {}).get("label") or "").strip() or "订阅到货提醒"
     result: dict[str, Any] = {
         "button_key": "comeback",
+        "title": title,
         "mini_template_id": mini_template_id,
         "official_url": "",
         "official_hint": "",

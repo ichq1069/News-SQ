@@ -31,6 +31,7 @@ from backend.app.services.wechat import materials as material_service
 from backend.app.services.wechat import messages as message_service
 from backend.app.services.wechat import leaderboards as leaderboard_service
 from backend.app.services.wechat import mini_assets
+from backend.app.services.wechat import mini_capture as mini_capture_service
 from backend.app.services.wechat import mini_growth
 from backend.app.services.wechat import mini_pages as mini_page_service
 from backend.app.services.wechat import mini_style
@@ -122,6 +123,12 @@ class MiniTabBarPayload(BaseModel):
 class MiniUiPayload(BaseModel):
     enabled: bool = True
     tokens: dict[str, Any] = Field(default_factory=dict)
+
+
+class MiniCapturePayload(BaseModel):
+    allow_reviewer: bool = True
+    group_ids: list[int] = Field(default_factory=list)
+    uids: list[str] = Field(default_factory=list)
 
 
 class MiniGroupPayload(BaseModel):
@@ -669,6 +676,35 @@ def save_mini_ui(
 ) -> dict[str, Any]:
     _mini_account(db, user, account_id)
     return mini_ui_service.set_config(db, account_id, {"enabled": payload.enabled, "tokens": payload.tokens})
+
+
+@router.get("/accounts/{account_id}/miniprogram/capture-policy")
+def get_mini_capture_policy(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return mini_capture_service.get_config(db, account_id)
+
+
+@router.put("/accounts/{account_id}/miniprogram/capture-policy")
+def save_mini_capture_policy(
+    account_id: int,
+    payload: MiniCapturePayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return mini_capture_service.set_config(
+        db,
+        account_id,
+        {
+            "allow_reviewer": payload.allow_reviewer,
+            "group_ids": payload.group_ids,
+            "uids": payload.uids,
+        },
+    )
 
 
 @router.post("/accounts/{account_id}/miniprogram/assets")

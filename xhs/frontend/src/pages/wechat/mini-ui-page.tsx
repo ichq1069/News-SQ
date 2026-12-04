@@ -1,10 +1,17 @@
-import { Button, Card, ColorPicker, InputNumber, Select, Space, Switch, Typography, message } from "antd";
+import { Button, Card, ColorPicker, Input, InputNumber, Select, Space, Switch, Typography, message } from "antd";
 import { ReloadOutlined, SaveOutlined } from "@ant-design/icons";
 import { useEffect, useState } from "react";
 
 import { PageHeader } from "../../components/layout/app-shell";
-import { fetchWechatAccounts, fetchWechatMiniUi, saveWechatMiniUi } from "../../lib/api";
-import type { WechatAccount, WechatMiniUiConfig, WechatMiniUiTokens } from "../../types";
+import {
+  fetchWechatAccounts,
+  fetchWechatMiniCapturePolicy,
+  fetchWechatMiniGroups,
+  fetchWechatMiniUi,
+  saveWechatMiniCapturePolicy,
+  saveWechatMiniUi,
+} from "../../lib/api";
+import type { WechatAccount, WechatMiniCapturePolicy, WechatMiniUiConfig, WechatMiniUiTokens } from "../../types";
 
 const { Text } = Typography;
 
@@ -44,6 +51,10 @@ export function WechatMiniUiPage() {
   const [tokens, setTokens] = useState<WechatMiniUiTokens>(DEFAULT_TOKENS);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [capture, setCapture] = useState<WechatMiniCapturePolicy>({ allow_reviewer: true, group_ids: [], uids: [] });
+  const [captureUids, setCaptureUids] = useState("");
+  const [captureGroups, setCaptureGroups] = useState<{ value: number; label: string }[]>([]);
+  const [captureSaving, setCaptureSaving] = useState(false);
 
   useEffect(() => {
     void fetchWechatAccounts({ include_mini: true }).then(({ items }) => {
@@ -63,6 +74,18 @@ export function WechatMiniUiPage() {
       })
       .catch((error) => message.error(error instanceof Error ? error.message : "加载界面配置失败"))
       .finally(() => setLoading(false));
+    fetchWechatMiniCapturePolicy(accountId)
+      .then((config) => {
+        setCapture(config);
+        setCaptureUids((config.uids || []).join(", "));
+      })
+      .catch(() => {
+        setCapture({ allow_reviewer: true, group_ids: [], uids: [] });
+        setCaptureUids("");
+      });
+    fetchWechatMiniGroups(accountId)
+      .then((data) => setCaptureGroups(data.items.map((group) => ({ value: group.id, label: group.name }))))
+      .catch(() => setCaptureGroups([]));
   }, [accountId]);
 
   const updateToken = <K extends keyof WechatMiniUiTokens>(key: K, value: WechatMiniUiTokens[K]) => {
@@ -80,6 +103,25 @@ export function WechatMiniUiPage() {
       message.error(error instanceof Error ? error.message : "保存失败");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const saveCapture = async () => {
+    if (!accountId) return;
+    setCaptureSaving(true);
+    try {
+      const uids = captureUids
+        .split(/[,，\s]+/)
+        .map((uid) => uid.trim())
+        .filter(Boolean);
+      const config = await saveWechatMiniCapturePolicy(accountId, { ...capture, uids });
+      setCapture(config);
+      setCaptureUids((config.uids || []).join(", "));
+      message.success("截屏权限已保存，小程序下次进入生效");
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "保存截屏权限失败");
+    } finally {
+      setCaptureSaving(false);
     }
   };
 
@@ -167,6 +209,43 @@ export function WechatMiniUiPage() {
           </Text>
         </Card>
       </div>
+      <Card
+        style={{ marginTop: 16 }}
+        title="截屏权限"
+        extra={<Button type="primary" loading={captureSaving} disabled={!accountId} onClick={() => void saveCapture()}>保存截屏权限</Button>}
+      >
+        <Space direction="vertical" size={14} style={{ width: "100%" }}>
+          <Text type="secondary">
+            默认禁止截屏与录屏。管理员、指定用户和指定用户组成员可放开截屏；白名单外用户仍会触发安全提示。
+          </Text>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <div style={{ width: 140 }}><Text>小程序管理员</Text></div>
+            <Switch checked={capture.allow_reviewer} onChange={(checked) => setCapture((current) => ({ ...current, allow_reviewer: checked }))} />
+            <Text type="secondary" style={{ fontSize: 12 }}>审核员账号始终允许截屏</Text>
+          </div>
+          <div>
+            <div style={{ marginBottom: 6 }}><Text>指定用户组</Text></div>
+            <Select
+              mode="multiple"
+              allowClear
+              style={{ width: "100%" }}
+              placeholder="选择允许截屏的用户组"
+              value={capture.group_ids}
+              options={captureGroups}
+              onChange={(groupIds) => setCapture((current) => ({ ...current, group_ids: groupIds }))}
+            />
+          </div>
+          <div>
+            <div style={{ marginBottom: 6 }}><Text>指定用户 UID</Text></div>
+            <Input.TextArea
+              rows={2}
+              value={captureUids}
+              placeholder="多个 UID 用逗号或空格分隔"
+              onChange={(event) => setCaptureUids(event.target.value)}
+            />
+          </div>
+        </Space>
+      </Card>
     </>
   );
 }

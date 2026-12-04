@@ -78,3 +78,15 @@ class WechatMiniTabConfig(Base):
     config: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
+
+
+class WechatMiniCapturePolicy(Base):
+    __tablename__ = "wechat_mini_capture_policies"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    allow_reviewer: Mapped[bool] = mapped_column(Boolean, default=True)
+    group_ids: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    uids: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)

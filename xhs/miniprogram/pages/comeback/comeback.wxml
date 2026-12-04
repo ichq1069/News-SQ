@@ -1,7 +1,7 @@
 <page-meta page-style="{{uiStyle}}" />
 <view class="page">
   <view class="hero">
-    <view class="hero-title">订阅到货提醒</view>
+    <view class="hero-title">{{ title }}</view>
     <view class="hero-desc">开启提醒后，新内容上线和回归福利会第一时间通知你。</view>
   </view>
 

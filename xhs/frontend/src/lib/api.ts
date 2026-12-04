@@ -105,6 +105,7 @@ import type {
   WechatMiniProgramUploadResult,
   WechatMiniPageAccess,
   WechatMiniUiConfig,
+  WechatMiniCapturePolicy,
   WechatMiniPageConfig,
   WechatMiniPageDoc,
   WechatMiniPageVersion,
@@ -2611,6 +2612,19 @@ export async function saveWechatMiniUi(
   payload: { enabled: boolean; tokens: Record<string, string | number> }
 ): Promise<WechatMiniUiConfig> {
   const response = await http.put<WechatMiniUiConfig>(`/wechat/accounts/${accountId}/miniprogram/ui`, payload);
+  return response.data;
+}
+
+export async function fetchWechatMiniCapturePolicy(accountId: number): Promise<WechatMiniCapturePolicy> {
+  const response = await http.get<WechatMiniCapturePolicy>(`/wechat/accounts/${accountId}/miniprogram/capture-policy`);
+  return response.data;
+}
+
+export async function saveWechatMiniCapturePolicy(
+  accountId: number,
+  payload: WechatMiniCapturePolicy
+): Promise<WechatMiniCapturePolicy> {
+  const response = await http.put<WechatMiniCapturePolicy>(`/wechat/accounts/${accountId}/miniprogram/capture-policy`, payload);
   return response.data;
 }
 

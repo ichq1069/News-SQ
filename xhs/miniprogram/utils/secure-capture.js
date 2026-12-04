@@ -4,11 +4,19 @@
 // 3) onScreenRecordingStateChanged — 录屏检测（仅 iOS）：start 遮罩 / stop 恢复
 // Android 无录屏监听；截屏无法在小程序内真正阻断。
 const { request } = require('./api')
+const { appId } = require('../config')
+
+const ALLOWED_KEY = 'capture_allowed'
 
 let enabled = false
+let allowed = false
 let guarding = false
 let recording = false
 let lastReportAt = 0
+
+try {
+  allowed = wx.getStorageSync(ALLOWED_KEY) === true
+} catch (e) { /* noop */ }
 
 function currentPage() {
   try {
@@ -100,7 +108,7 @@ function onRecording(state) {
 }
 
 function enable() {
-  if (enabled) return
+  if (allowed || enabled) return
 
   // 全局：截屏/录屏时隐藏画面
   applyVisualEffect('hidden')
@@ -148,9 +156,45 @@ function enable() {
   } catch (e) { /* noop */ }
 }
 
-// App 生命周期内不卸载
 function disable() {
-  /* keep listeners for whole session */
+  try {
+    if (typeof wx.offUserCaptureScreen === 'function') wx.offUserCaptureScreen(onCapture)
+  } catch (e) { /* noop */ }
+  try {
+    if (typeof wx.offScreenRecordingStateChanged === 'function') {
+      wx.offScreenRecordingStateChanged(onRecording)
+    }
+  } catch (e) { /* noop */ }
+  applyVisualEffect('none')
+  enabled = false
+  guarding = false
+}
+
+function applyAllowed(next) {
+  const value = next === true
+  if (value === allowed) return
+  allowed = value
+  try {
+    wx.setStorageSync(ALLOWED_KEY, allowed)
+  } catch (e) { /* noop */ }
+  if (allowed) {
+    disable()
+  } else {
+    enable()
+  }
+}
+
+function refresh() {
+  return request(`/capture-policy?app_id=${encodeURIComponent(appId || '')}`, { auth: true })
+    .then((data) => {
+      applyAllowed(!!(data && data.allowed))
+      return allowed
+    })
+    .catch(() => allowed)
+}
+
+function isAllowed() {
+  return allowed
 }
 
 function isEnabled() {
@@ -164,6 +208,8 @@ function isRecording() {
 module.exports = {
   enable,
   disable,
+  refresh,
+  isAllowed,
   isEnabled,
   isRecording
 }

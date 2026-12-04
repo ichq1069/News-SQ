@@ -22,8 +22,15 @@ def media_sig(file_name: str, exp: int) -> str:
     ).hexdigest()
 
 
+def _stable_exp(age_seconds: int) -> int:
+    """按自然日窗口固定过期时间，避免同一资源每次响应都换签名导致客户端缓存失效。"""
+    now = int(time.time())
+    day_start = now - (now % 86400)
+    return day_start + int(age_seconds)
+
+
 def sign_media_url(file_name: str, *, age_seconds: int = MEDIA_URL_MAX_AGE_SECONDS) -> str:
-    exp = int(time.time()) + int(age_seconds)
+    exp = _stable_exp(age_seconds)
     return f"/api/files/media/{file_name}?exp={exp}&sig={media_sig(file_name, exp)}"
 
 
@@ -31,7 +38,7 @@ def sign_remote_image_url(url: str, *, age_seconds: int = 24 * 3600) -> str:
     """Fallback display URL for remote images that failed to download."""
     from urllib.parse import quote
 
-    exp = int(time.time()) + int(age_seconds)
+    exp = _stable_exp(age_seconds)
     return (
         f"/api/files/remote-image?url={quote(url, safe='')}"
         f"&exp={exp}&sig={media_sig(url, exp)}"

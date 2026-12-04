@@ -6,6 +6,7 @@ Page({
   data: {
     loading: true,
     error: '',
+    title: '订阅到货提醒',
     miniTemplateId: '',
     officialUrl: '',
     officialHint: '',
@@ -21,8 +22,11 @@ Page({
     this.setData({ loading: true, error: '' })
     fetchComebackSubscribe()
       .then((data) => {
+        const title = String((data && data.title) || '').trim() || '订阅到货提醒'
+        if (wx.setNavigationBarTitle) wx.setNavigationBarTitle({ title })
         this.setData({
           loading: false,
+          title,
           miniTemplateId: (data && data.mini_template_id) || '',
           officialUrl: (data && data.official_url) || '',
           officialHint: (data && data.official_hint) || ''

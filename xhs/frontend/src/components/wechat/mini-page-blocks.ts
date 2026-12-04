@@ -80,6 +80,7 @@ export type MiniPageBlockProps = {
   indicatorDots?: boolean;
   html?: string;
   templateIds?: string[];
+  buttonKey?: string;
   items?: string[];
   navItems?: MiniNavItem[];
   showUid?: boolean;
