@@ -297,7 +297,7 @@ def unlock_qr(
         return payload
 
     scene = f"{binding.id}.{day.replace('-', '')}"
-    query = urlencode({"scene": scene, "page": "pages/unlock/unlock", "width": 430})
+    query = urlencode({"scene": scene, "page": "pages/unlock/unlock?from=app", "width": 430})
     payload["scene"] = scene
     payload["qr_path"] = f"/api/wechat/mini/brandcode?{query}"
     return payload

@@ -57,6 +57,7 @@ Page({
   onLoad(query) {
     const { parseScene } = require('../../utils/scene')
     secureCapture.enable()
+    this._fromApp = String(query.from || '').trim() === 'app'
     const rawScene = String(query.scene || '')
     const direct = /^(\d+)\.([A-Za-z0-9_-]{16,})$/.exec(rawScene)
     if (direct) {
@@ -249,11 +250,26 @@ Page({
         }
         if (result.adUnitId) {
           this.initAd(result.adUnitId, 0)
+          if (this._fromApp) {
+            this.setData({ statusTitle: '正在打开视频广告…', statusHint: '' })
+            this.autoShowAd()
+          }
         }
       })
       .catch((error) => {
         this.setProblem(error && error.message)
       })
+  },
+
+  autoShowAd() {
+    if (this._autoAdStarted) return
+    this._autoAdStarted = true
+    // App 扫码进入时直接拉起激励视频；若基础库要求用户手势触发，
+    // show 失败后页面会回退到「观看广告解锁」按钮，不影响手动解锁。
+    setTimeout(() => {
+      if (!this.ad) return
+      this.watchAd()
+    }, 300)
   },
 
   privilegeUnlock() {
