@@ -751,6 +751,10 @@ Page({
     wx.navigateTo({ url: '/pages/settings/settings' })
   },
 
+  goComeback() {
+    wx.navigateTo({ url: '/pages/comeback/comeback' })
+  },
+
   showAppLoginCode() {
     if (this._appLoginCreating) return
     this._appLoginCreating = true

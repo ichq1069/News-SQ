@@ -146,6 +146,12 @@ def _ensure_optional_columns(bind) -> None:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_subscribe_templates ADD COLUMN source VARCHAR(16) NOT NULL DEFAULT 'manual'"))
 
+    if "wechat_subscribe_consents" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_subscribe_consents")}
+        if "button_key" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_subscribe_consents ADD COLUMN button_key VARCHAR(32) NOT NULL DEFAULT ''"))
+
     if "wechat_qrcodes" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_qrcodes")}
         if "binding_id" not in columns:

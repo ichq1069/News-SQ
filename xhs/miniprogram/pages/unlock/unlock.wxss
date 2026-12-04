@@ -288,3 +288,10 @@
   background: #2a1d10;
   box-shadow: none;
 }
+
+.unlock-code-entry {
+  margin-top: 24rpx;
+  text-align: center;
+  font-size: 24rpx;
+  color: #6b7280;
+}

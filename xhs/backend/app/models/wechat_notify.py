@@ -68,6 +68,7 @@ class WechatSubscribeConsent(Base):
     status: Mapped[str] = mapped_column(String(16), default="accept")
     quota: Mapped[int] = mapped_column(Integer, default=0)
     page: Mapped[str] = mapped_column(String(255), default="")
+    button_key: Mapped[str] = mapped_column(String(32), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
 

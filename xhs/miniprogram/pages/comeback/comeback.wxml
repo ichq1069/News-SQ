@@ -1,0 +1,31 @@
+<page-meta page-style="{{uiStyle}}" />
+<view class="page">
+  <view class="hero">
+    <view class="hero-title">订阅到货提醒</view>
+    <view class="hero-desc">开启提醒后，新内容上线和回归福利会第一时间通知你。</view>
+  </view>
+
+  <view wx:if="{{loading}}" class="state">加载中…</view>
+  <view wx:elif="{{error}}" class="state">{{error}}</view>
+  <block wx:else>
+    <view class="card">
+      <view class="card-title">小程序提醒</view>
+      <view class="card-desc">
+        {{ miniTemplateId ? '点击下方按钮开启小程序内提醒' : '小程序提醒暂未配置' }}
+      </view>
+      <button
+        class="btn primary"
+        disabled="{{!miniTemplateId || busy}}"
+        bindtap="subscribeMini"
+      >{{ miniAccepted ? '已订阅，再次订阅' : '开启小程序提醒' }}</button>
+    </view>
+
+    <view class="card" wx:if="{{officialUrl}}">
+      <view class="card-title">服务号提醒</view>
+      <view class="card-desc">通过服务号接收提醒，打开页面后完成授权</view>
+      <button class="btn" bindtap="subscribeOfficial">订阅服务号提醒</button>
+    </view>
+
+    <view class="hint" wx:elif="{{officialHint}}">{{ officialHint }}</view>
+  </block>
+</view>

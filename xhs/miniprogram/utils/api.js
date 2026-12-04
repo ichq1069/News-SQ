@@ -273,8 +273,22 @@ function login() {
   })
 }
 
-function subscribe(items, page = '') {
-  return request('/subscribe', { method: 'POST', data: { items, page } })
+function subscribe(items, page = '', buttonKey = '') {
+  const data = { items, page }
+  if (buttonKey) data.button_key = buttonKey
+  return request('/subscribe', { method: 'POST', data })
+}
+
+function fetchNotifyBindings() {
+  return request('/notify/bindings')
+}
+
+function fetchComebackSubscribe() {
+  return request('/notify/comeback')
+}
+
+function redeemAlbumCode(code) {
+  return request('/album-unlock/redeem', { method: 'POST', data: { code } })
 }
 
 function resetSubscribe() {
@@ -382,6 +396,9 @@ module.exports = {
   confirmAppLogin,
   createAppLoginQrcode,
   subscribe,
+  fetchNotifyBindings,
+  fetchComebackSubscribe,
+  redeemAlbumCode,
   resetSubscribe,
   claimInvite,
   fetchSpendItems,

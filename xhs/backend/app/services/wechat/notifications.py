@@ -474,6 +474,7 @@ def record_mini_consent(
     items: Iterable[dict[str, Any]],
     *,
     page: str = "",
+    button_key: str = "",
 ) -> dict[str, Any]:
     openid_hash = str(session.get("moh") or "")
     subscriber = db.scalar(
@@ -522,6 +523,7 @@ def record_mini_consent(
                     status=status,
                     quota=1 if status == "accept" else 0,
                     page=(page or "")[:255],
+                    button_key=(button_key or "")[:32],
                     created_at=now,
                     updated_at=now,
                 )
@@ -530,6 +532,8 @@ def record_mini_consent(
             row.status = status
             row.quota = (int(row.quota or 0) + 1) if status == "accept" else 0
             row.page = (page or row.page)[:255]
+            if button_key:
+                row.button_key = button_key[:32]
             row.updated_at = now
         saved += 1
     db.commit()
@@ -562,6 +566,7 @@ def mini_consent_items(db: Session, subscriber_id: int) -> list[dict[str, Any]]:
             "status": row.status,
             "quota": int(row.quota or 0),
             "page": row.page,
+            "button_key": row.button_key or "",
         }
         for row in rows
     ]

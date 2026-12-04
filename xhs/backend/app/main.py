@@ -25,12 +25,16 @@ from backend.app.api.platforms.weibo import publisher as weibo_publisher
 from backend.app.api.platforms.ins import router as ins_router
 from backend.app.api.platforms.x import router as x_router
 from backend.app.api import admin, app_analytics, app_releases, blogger, api_logs, app_logs, hub, matrix, media_proxy, public_admin, public_api, stb_admin, telegram_sync, trash, unified_publish, wechat, yike_sync
-from backend.app.api.wechat import album_router, audience_router, mini_notice_router, mini_router, notify_router
+from backend.app.api.wechat import album_router, audience_router, mini_notice_router, mini_ops_router, mini_router, notify_router
 from backend.app.core.config import get_settings
 from backend.app.core.database import init_db
 from backend.app.core.net import prefer_ipv4
 from backend.app.services.scheduler_service import run_due_auto_tasks, shutdown_due_publish_scheduler, start_due_publish_scheduler
 from backend.app.services.wechat.drafts import shutdown_draft_schedule_scheduler, start_draft_schedule_scheduler
+from backend.app.services.wechat.mini_ops import (
+    shutdown_segment_ops_scheduler,
+    start_segment_ops_scheduler,
+)
 from backend.app.services.stb_intermediate import shutdown_scheduler as shutdown_stb_intermediate_scheduler
 from backend.app.services.stb_intermediate import start_scheduler as start_stb_intermediate_scheduler
 from backend.app.services.cloud_poller import shutdown_cloud_poller, start_cloud_poller
@@ -80,6 +84,7 @@ async def lifespan(app: FastAPI):
     stb_intermediate_scheduler = start_stb_intermediate_scheduler()
     telegram_backlog_scheduler = start_telegram_backlog_scheduler()
     telegram_ingest_thread = start_telegram_ingest_scheduler()
+    segment_ops_stop = start_segment_ops_scheduler(60)
     app.state.scheduler = scheduler
     app.state.cloud_poller = cloud_poller
     app.state.keyword_poller = keyword_poller
@@ -93,6 +98,7 @@ async def lifespan(app: FastAPI):
     app.state.stb_intermediate_scheduler = stb_intermediate_scheduler
     app.state.telegram_backlog_scheduler = telegram_backlog_scheduler
     app.state.telegram_ingest_thread = telegram_ingest_thread
+    app.state.segment_ops_stop = segment_ops_stop
     try:
         yield
     finally:
@@ -108,6 +114,7 @@ async def lifespan(app: FastAPI):
         shutdown_stb_intermediate_scheduler(stb_intermediate_scheduler)
         shutdown_telegram_backlog_scheduler(telegram_backlog_scheduler)
         shutdown_telegram_ingest_scheduler()
+        shutdown_segment_ops_scheduler(segment_ops_stop)
         if api_log_stop is not None:
             api_log_stop.set()
         if keyword_poller is not None and keyword_poller.running:
@@ -162,6 +169,7 @@ def create_app() -> FastAPI:
     app.include_router(mini_router.router, prefix="/api")
     app.include_router(mini_notice_router.router, prefix="/api")
     app.include_router(notify_router.router, prefix="/api")
+    app.include_router(mini_ops_router.router, prefix="/api")
     app.include_router(audience_router.router, prefix="/api")
     app.include_router(pc.router, prefix="/api")
     app.include_router(creator.router, prefix="/api")

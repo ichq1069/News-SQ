@@ -520,6 +520,14 @@ def login(
         logger.warning(f"unified identity hook failed for mini login: {exc}")
         db.rollback()
 
+    try:
+        from backend.app.services.wechat import mini_ops as mini_ops_service
+
+        mini_ops_service.evaluate_login(db, user)
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        logger.warning(f"分群自动奖励判定失败 user={user.id}: {exc}")
+
     session = {
         "uid": user.id,
         "moh": mini_openid_hash,

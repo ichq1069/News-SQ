@@ -1,0 +1,70 @@
+.page {
+  min-height: 100vh;
+  padding: 32rpx;
+  box-sizing: border-box;
+  background: #f8f8f8;
+}
+
+.hero {
+  padding: 24rpx 8rpx 32rpx;
+}
+
+.hero-title {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: #1f2937;
+}
+
+.hero-desc {
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  line-height: 1.6;
+  color: #6b7280;
+}
+
+.card {
+  margin-bottom: 24rpx;
+  padding: 32rpx;
+  border-radius: 24rpx;
+  background: #ffffff;
+}
+
+.card-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.card-desc {
+  margin: 12rpx 0 24rpx;
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: #6b7280;
+}
+
+.btn {
+  width: 100%;
+  height: 84rpx;
+  line-height: 84rpx;
+  border-radius: 42rpx;
+  font-size: 28rpx;
+  color: #1878f3;
+  background: #eef4ff;
+}
+
+.btn.primary {
+  color: #ffffff;
+  background: #1878f3;
+}
+
+.btn[disabled] {
+  color: #9ca3af;
+  background: #f1f2f4;
+}
+
+.state,
+.hint {
+  padding: 24rpx 8rpx;
+  font-size: 26rpx;
+  color: #6b7280;
+}

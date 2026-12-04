@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -19,6 +19,7 @@ from backend.app.services.wechat import mini as mini_service
 from backend.app.services.wechat import mini_ads
 from backend.app.services.wechat import mini_assets
 from backend.app.services.wechat import mini_growth
+from backend.app.services.wechat import mini_ops as mini_ops_service
 from backend.app.services.wechat import mini_pages as mini_page_service
 from backend.app.services.wechat import mini_profile
 from backend.app.services.wechat import mini_style
@@ -82,6 +83,11 @@ class SubscribeItem(BaseModel):
 class SubscribePayload(BaseModel):
     items: list[SubscribeItem] = Field(default_factory=list)
     page: str = Field(default="", max_length=255)
+    button_key: str = Field(default="", max_length=32)
+
+
+class AlbumCodePayload(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
 
 
 class InviteClaimPayload(BaseModel):
@@ -1813,9 +1819,51 @@ def subscribe(
             session,
             [item.model_dump() for item in payload.items],
             page=payload.page,
+            button_key=payload.button_key,
         )
     except WechatError as exc:
         raise _fail(exc)
+
+
+@router.get("/notify/bindings")
+def notify_bindings(
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    return {"items": mini_ops_service.binding_map(db)}
+
+
+@router.get("/notify/comeback")
+def notify_comeback(
+    request: Request,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    from backend.app.services.wechat import album_links as link_service
+
+    session = _session(token, db)
+    return mini_ops_service.comeback_subscribe(
+        db, session, base_url=link_service.public_base(request)
+    )
+
+
+@router.get("/notify/official-subscribe")
+def official_subscribe(token: str = "", db: Session = Depends(get_db)):
+    html, status = mini_ops_service.official_subscribe_page(db, token)
+    return HTMLResponse(content=html, status_code=status)
+
+
+@router.post("/album-unlock/redeem")
+def redeem_album_unlock(
+    payload: AlbumCodePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+):
+    session = _session(token, db)
+    try:
+        return mini_ops_service.redeem_album_code(db, session, payload.code)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.post("/subscribe/reset")

@@ -4165,3 +4165,126 @@ export async function retryUnifiedTarget(jobId: number, targetId: number): Promi
   const r = await http.post(`/unified-publish/jobs/${jobId}/targets/${targetId}/retry`);
   return r.data;
 }
+
+export type MiniOpsSegmentOption = { key: string; label: string };
+export type MiniOpsRewardOption = { key: string; label: string };
+export type MiniOpsGroupOption = { id: number; name: string; account_id?: number };
+export type MiniOpsItemOption = { id: string; name: string; category: string };
+export type MiniOpsAlbumOption = { id: number; album_id: string; album_name: string; account_id: number };
+export type MiniOpsBinding = {
+  id: number;
+  account_id: number;
+  button_key: string;
+  label: string;
+  channel: "mini" | "official" | "both";
+  mini_template_id: string;
+  official_template_id: string;
+  page: string;
+  title: string;
+  content: string;
+  data_json: Record<string, string>;
+  enabled: boolean;
+  sort: number;
+  updated_at?: string | null;
+};
+export type MiniOpsRule = {
+  id: number;
+  account_id: number;
+  name: string;
+  segments: string[];
+  trigger_mode: "login" | "schedule";
+  reward_type: string;
+  reward_payload: Record<string, unknown>;
+  return_days: number;
+  cooldown_days: number;
+  daily_cap: number;
+  notify_enabled: boolean;
+  notify_button_key: string;
+  start_at?: string | null;
+  end_at?: string | null;
+  priority: number;
+  enabled: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+export type MiniOpsGrant = {
+  id: number;
+  rule_id: number;
+  rule_name: string;
+  user_id: number;
+  segment: string;
+  grant_date: string;
+  reward_type: string;
+  reward_payload: Record<string, unknown>;
+  status: string;
+  note: string;
+  created_at?: string | null;
+};
+
+export async function fetchMiniOpsMeta(): Promise<{
+  login_segments: MiniOpsSegmentOption[];
+  schedule_segments: MiniOpsSegmentOption[];
+  reward_types: MiniOpsRewardOption[];
+  groups: MiniOpsGroupOption[];
+  items: MiniOpsItemOption[];
+  albums: MiniOpsAlbumOption[];
+  bindings: MiniOpsBinding[];
+}> {
+  const r = await http.get("/wechat/mini-admin/ops/meta");
+  return r.data;
+}
+
+export async function fetchMiniOpsRules(accountId = 0): Promise<{ items: MiniOpsRule[] }> {
+  const r = await http.get("/wechat/mini-admin/ops/rules", { params: { account_id: accountId } });
+  return r.data;
+}
+
+export async function createMiniOpsRule(payload: Partial<MiniOpsRule>): Promise<MiniOpsRule> {
+  const r = await http.post("/wechat/mini-admin/ops/rules", payload);
+  return r.data;
+}
+
+export async function updateMiniOpsRule(id: number, payload: Partial<MiniOpsRule>): Promise<MiniOpsRule> {
+  const r = await http.put(`/wechat/mini-admin/ops/rules/${id}`, payload);
+  return r.data;
+}
+
+export async function toggleMiniOpsRule(id: number): Promise<MiniOpsRule> {
+  const r = await http.post(`/wechat/mini-admin/ops/rules/${id}/toggle`);
+  return r.data;
+}
+
+export async function deleteMiniOpsRule(id: number): Promise<{ ok: boolean }> {
+  const r = await http.delete(`/wechat/mini-admin/ops/rules/${id}`);
+  return r.data;
+}
+
+export async function fetchMiniOpsGrants(params: { rule_id?: number; page?: number; page_size?: number }): Promise<{
+  total: number;
+  page: number;
+  page_size: number;
+  items: MiniOpsGrant[];
+}> {
+  const r = await http.get("/wechat/mini-admin/ops/grants", { params: params || {} });
+  return r.data;
+}
+
+export async function fetchMiniOpsBindings(accountId = 0): Promise<{ items: MiniOpsBinding[] }> {
+  const r = await http.get("/wechat/mini-admin/ops/bindings", { params: { account_id: accountId } });
+  return r.data;
+}
+
+export async function createMiniOpsBinding(payload: Partial<MiniOpsBinding>): Promise<MiniOpsBinding> {
+  const r = await http.post("/wechat/mini-admin/ops/bindings", payload);
+  return r.data;
+}
+
+export async function updateMiniOpsBinding(id: number, payload: Partial<MiniOpsBinding>): Promise<MiniOpsBinding> {
+  const r = await http.put(`/wechat/mini-admin/ops/bindings/${id}`, payload);
+  return r.data;
+}
+
+export async function toggleMiniOpsBinding(id: number): Promise<MiniOpsBinding> {
+  const r = await http.post(`/wechat/mini-admin/ops/bindings/${id}/toggle`);
+  return r.data;
+}

@@ -1,4 +1,4 @@
-const { request, spendPoints } = require('../../utils/api')
+const { request, spendPoints, redeemAlbumCode } = require('../../utils/api')
 const prefetch = require('../../utils/prefetch')
 const rewarded = require('../../utils/rewarded-ad')
 const config = require('../../config')
@@ -488,6 +488,33 @@ Page({
           .catch((error) => {
             this.setData({ unlocking: false })
             this.setProblem((error && error.message) || '兑换解锁失败，请稍后重试')
+          })
+      }
+    })
+  },
+
+  redeemCodePrompt() {
+    if (this.data.unlocking) return
+    wx.showModal({
+      title: '相册解锁码',
+      editable: true,
+      placeholderText: '请输入解锁码',
+      success: (res) => {
+        if (!res.confirm) return
+        const code = String(res.content || '').trim()
+        if (!code) {
+          wx.showToast({ title: '请输入解锁码', icon: 'none' })
+          return
+        }
+        this.setData({ unlocking: true })
+        redeemAlbumCode(code)
+          .then((data) => {
+            wx.showToast({ title: '解锁成功', icon: 'success' })
+            this.openAlbum(data || {}, true)
+          })
+          .catch((error) => {
+            this.setData({ unlocking: false })
+            wx.showToast({ title: (error && error.message) || '解锁失败', icon: 'none' })
           })
       }
     })

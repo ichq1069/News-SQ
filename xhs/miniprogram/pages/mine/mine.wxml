@@ -254,6 +254,14 @@
             {{resetBusy ? '重置中' : '取消授权并清零'}}
           </view>
         </view>
+        <view class="row row-tap" hover-class="row-hover" hover-stay-time="60" bindtap="goComeback">
+          <view class="row-icon tone-blue"><text class="cuIcon-noticefill row-glyph"></text></view>
+          <view class="row-main">
+            <view class="row-name">订阅到货提醒</view>
+            <view class="row-meta">新内容上线和回归福利第一时间通知</view>
+          </view>
+          <view class="row-chevron">›</view>
+        </view>
         <button class="row row-btn" hover-class="row-hover" hover-stay-time="60" open-type="share">
           <view class="row-icon tone-blue"><text class="cuIcon-friend row-glyph"></text></view>
           <view class="row-main">

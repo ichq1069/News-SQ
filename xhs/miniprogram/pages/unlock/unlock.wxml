@@ -65,6 +65,7 @@
       >
         {{bonus > 0 ? '观看广告解锁' : (unlocking ? '解锁中' : '观看广告解锁')}}
       </button>
+      <view class="unlock-code-entry" bindtap="redeemCodePrompt">有相册解锁码？点此使用</view>
     </block>
   </view>
 

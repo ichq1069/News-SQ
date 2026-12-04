@@ -13,6 +13,7 @@
     "pages/tasks/tasks",
     "pages/checkin/checkin",
     "pages/settings/settings",
+    "pages/comeback/comeback",
     "pages/favorites/favorites",
     "pages/privileges/privileges",
     "pages/medals/medals",
