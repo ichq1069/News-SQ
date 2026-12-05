@@ -2,7 +2,10 @@ package com.shequn.gallery.ui
 
 import android.util.Base64
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -19,8 +24,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,7 +33,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -68,63 +73,92 @@ fun LoginScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+            .padding(horizontal = 24.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("社群相册", style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(8.dp))
-        Text("选择登录方式", style = MaterialTheme.typography.bodyMedium)
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "相",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "社群相册",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "选择登录方式",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(24.dp))
+
+        SegmentedTabs(
+            tabs = tabs,
+            index = tabIndex,
+            onSelect = { index ->
+                val next = when (index) {
+                    1 -> "qrcode"
+                    2 -> "oa"
+                    else -> "password"
+                }
+                onMethodChange(next)
+            },
+        )
         Spacer(Modifier.height(16.dp))
 
-        TabRow(selectedTabIndex = tabIndex) {
-            tabs.forEachIndexed { index, title ->
-                Tab(
-                    selected = tabIndex == index,
-                    onClick = {
-                        val next = when (index) {
-                            1 -> "qrcode"
-                            2 -> "oa"
-                            else -> "password"
-                        }
-                        onMethodChange(next)
-                    },
-                    text = { Text(title) },
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(18.dp),
+        ) {
+            when (tabIndex) {
+                0 -> PasswordTab(
+                    username = username,
+                    password = password,
+                    onUsername = { username = it },
+                    onPassword = { password = it },
+                    error = error,
+                    loading = loading,
+                    onSubmit = { onLogin(username, password) },
+                )
+                1 -> QrcodeTab(
+                    qrStart = qrStart,
+                    qrStatus = qrStatus,
+                    loading = loading,
+                    error = error,
+                    scanInput = scanInput,
+                    onScanInput = { scanInput = it },
+                    onStartQrcode = onStartQrcode,
+                    onRefreshQrcode = onRefreshQrcode,
+                    onComplete = { onScanInput(scanInput) },
+                )
+                else -> OaTab(
+                    oaStart = oaStart,
+                    oaStatus = oaStatus,
+                    loading = loading,
+                    error = error,
+                    onStartOa = onStartOa,
+                    onRefreshOa = onRefreshOa,
                 )
             }
-        }
-        Spacer(Modifier.height(20.dp))
-
-        when (tabIndex) {
-            0 -> PasswordTab(
-                username = username,
-                password = password,
-                onUsername = { username = it },
-                onPassword = { password = it },
-                error = error,
-                loading = loading,
-                onSubmit = { onLogin(username, password) },
-            )
-            1 -> QrcodeTab(
-                qrStart = qrStart,
-                qrStatus = qrStatus,
-                loading = loading,
-                error = error,
-                scanInput = scanInput,
-                onScanInput = { scanInput = it },
-                onStartQrcode = onStartQrcode,
-                onRefreshQrcode = onRefreshQrcode,
-                onComplete = { onScanInput(scanInput) },
-            )
-            else -> OaTab(
-                oaStart = oaStart,
-                oaStatus = oaStatus,
-                loading = loading,
-                error = error,
-                onStartOa = onStartOa,
-                onRefreshOa = onRefreshOa,
-            )
         }
 
         Spacer(Modifier.height(16.dp))
@@ -132,7 +166,40 @@ fun LoginScreen(
             "首次使用请先在微信小程序登录",
             style = MaterialTheme.typography.bodySmall,
             fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+@Composable
+private fun SegmentedTabs(tabs: List<String>, index: Int, onSelect: (Int) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        tabs.forEachIndexed { i, title ->
+            val on = i == index
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (on) MaterialTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Transparent)
+                    .clickable { onSelect(i) }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -153,6 +220,7 @@ private fun PasswordTab(
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
     )
     Spacer(Modifier.height(12.dp))
     OutlinedTextField(
@@ -162,6 +230,7 @@ private fun PasswordTab(
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth(),
     )
     if (error != null) {
@@ -173,6 +242,7 @@ private fun PasswordTab(
         onClick = onSubmit,
         enabled = !loading && username.isNotBlank() && password.isNotBlank(),
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(50),
     ) {
         if (loading) {
             CircularProgressIndicator(Modifier.height(18.dp))

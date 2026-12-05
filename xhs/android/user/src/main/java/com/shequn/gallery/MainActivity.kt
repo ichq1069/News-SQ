@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -31,17 +32,37 @@ import com.shequn.gallery.ui.GalleryUpdateDialog
 import com.shequn.gallery.ui.GalleryViewModel
 
 private val LightColors = lightColorScheme(
-    primary = androidx.compose.ui.graphics.Color(0xFF72B6FF),
-    secondary = androidx.compose.ui.graphics.Color(0xFF5FE3C0),
-    background = androidx.compose.ui.graphics.Color(0xFFF5F7FB),
-    surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
+    primary = Color(0xFF1878F3),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFD8E5FF),
+    onPrimaryContainer = Color(0xFF0B4DB3),
+    secondary = Color(0xFF00D886),
+    onSecondary = Color.White,
+    background = Color(0xFFF8F8F8),
+    onBackground = Color(0xFF141414),
+    surface = Color.White,
+    onSurface = Color(0xFF141414),
+    surfaceVariant = Color(0xFFF2F2F2),
+    onSurfaceVariant = Color(0xFF9C9C9C),
+    outline = Color(0xFFE6E6E6),
+    error = Color(0xFFFF444F),
 )
 
 private val DarkColors = darkColorScheme(
-    primary = androidx.compose.ui.graphics.Color(0xFF72B6FF),
-    secondary = androidx.compose.ui.graphics.Color(0xFF5FE3C0),
-    background = androidx.compose.ui.graphics.Color(0xFF0E1A2B),
-    surface = androidx.compose.ui.graphics.Color(0xFF141F31),
+    primary = Color(0xFF4B9BFF),
+    onPrimary = Color(0xFF061B33),
+    primaryContainer = Color(0xFF1A2A44),
+    onPrimaryContainer = Color(0xFFD8E5FF),
+    secondary = Color(0xFF00D886),
+    onSecondary = Color(0xFF05261A),
+    background = Color.Black,
+    onBackground = Color(0xFFF5F5F7),
+    surface = Color(0xFF1C1C1E),
+    onSurface = Color(0xFFF5F5F7),
+    surfaceVariant = Color(0xFF242426),
+    onSurfaceVariant = Color(0xFF8E8E93),
+    outline = Color(0xFF2C2C2E),
+    error = Color(0xFFFF6B73),
 )
 
 class MainActivity : ComponentActivity() {

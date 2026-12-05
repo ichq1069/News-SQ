@@ -61,8 +61,9 @@
             bindtap="onTapFrame"
           >
             <view class="frame-preview {{item.kind === 'css' ? item.css_class : 'frame-image'}}">
-              <ui-blur-img wx:if="{{item.kind === 'image' && item.image_url}}" class="frame-img" src="{{item.image_url}}" mode="aspectFit" />
-              <view wx:else class="frame-avatar">微</view>
+              <view wx:if="{{item.kind === 'image'}}" class="frame-avatar">微</view>
+              <ui-blur-img wx:if="{{item.kind === 'image' && item.image_url}}" class="frame-img frame-img-overlay" src="{{item.image_url}}" mode="aspectFit" />
+              <view wx:elif="{{item.kind !== 'image'}}" class="frame-avatar">微</view>
             </view>
             <text class="frame-name">{{item.name}}</text>
             <text wx:if="{{item.equipped}}" class="frame-tag equipped-tag">佩戴中</text>

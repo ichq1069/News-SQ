@@ -2136,13 +2136,29 @@
   box-shadow: 0 0 28rpx rgba(250, 204, 21, 0.6);
 }
 
+.mine-page .avatar-wrap.has-frame-image {
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.mine-page .avatar-wrap.has-frame-image .avatar-static {
+  background: #ffffff;
+}
+
 .avatar-frame-img {
   position: absolute;
-  left: -8rpx;
-  top: -8rpx;
+  left: -20rpx;
+  top: -20rpx;
   width: 168rpx;
   height: 168rpx;
+  z-index: 2;
   pointer-events: none;
+}
+
+.mine-page .avatar-wrap.has-frame-image .avatar-badge {
+  z-index: 3;
 }
 
 .mine-page .hero-body {

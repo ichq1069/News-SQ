@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -102,6 +103,7 @@ fun AlbumDetailScreen(
             }
 
             else -> {
+                Box(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     AlbumHero(
                         albumName = viewModel.albumName,
@@ -112,14 +114,6 @@ fun AlbumDetailScreen(
                         cutoffLabel = viewModel.cutoffLabel,
                         onBack = onBack,
                         onRefresh = { viewModel.loadImages(bindingId, page = 1, type = viewModel.mediaType) },
-                    )
-                    AlbumTabs(
-                        selected = viewModel.mediaType,
-                        onSelect = { type ->
-                            if (type != viewModel.mediaType) {
-                                viewModel.loadImages(bindingId, page = 1, type = type)
-                            }
-                        },
                     )
                     if (images.isEmpty()) {
                         Box(
@@ -157,6 +151,16 @@ fun AlbumDetailScreen(
                             },
                         )
                     }
+                }
+                AlbumBottomTabs(
+                    selected = viewModel.mediaType,
+                    onSelect = { type ->
+                        if (type != viewModel.mediaType) {
+                            viewModel.loadImages(bindingId, page = 1, type = type)
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
                 }
             }
         }
@@ -289,20 +293,36 @@ private fun HeroDivider() {
 }
 
 @Composable
-private fun AlbumTabs(selected: String, onSelect: (String) -> Unit) {
-    Row(
-        modifier = Modifier
+private fun AlbumBottomTabs(
+    selected: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)),
     ) {
-        TabPill("照片", "image", selected, onSelect, Modifier.weight(1f))
-        TabPill("影片", "video", selected, onSelect, Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(0.5.dp)
+                .background(MaterialTheme.colorScheme.outline),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .height(52.dp),
+        ) {
+            BottomTab("照片", "image", selected, onSelect, Modifier.weight(1f))
+            BottomTab("影片", "video", selected, onSelect, Modifier.weight(1f))
+        }
     }
 }
 
 @Composable
-private fun TabPill(
+private fun BottomTab(
     label: String,
     value: String,
     selected: String,
@@ -312,21 +332,26 @@ private fun TabPill(
     val on = selected == value
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(
-                if (on) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-            )
-            .clickable { onSelect(value) }
-            .padding(vertical = 10.dp),
+            .fillMaxSize()
+            .clickable { onSelect(value) },
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
-            color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelLarge,
+            color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
         )
+        if (on) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp)
+                    .size(width = 16.dp, height = 2.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
     }
 }
 
@@ -355,9 +380,9 @@ private fun AlbumGrid(
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         state = state,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = 2.dp, bottom = 76.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
         itemsIndexed(images, key = { index, item -> item.id ?: "idx-$index" }) { index, item ->
@@ -392,7 +417,7 @@ private fun AlbumCell(item: ImageItem, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(2.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,

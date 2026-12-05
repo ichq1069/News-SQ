@@ -98,8 +98,14 @@
   margin-bottom: 12rpx;
   box-sizing: border-box;
 }
-.frame-image { border-color: transparent; }
+.frame-image { position: relative; border-color: transparent; overflow: visible; }
 .frame-img { width: 112rpx; height: 112rpx; }
+.frame-img-overlay {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+}
 .frame-avatar {
   width: 88rpx;
   height: 88rpx;

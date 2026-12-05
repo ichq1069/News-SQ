@@ -24,7 +24,7 @@
           <text class="cuIcon-pic"></text>
           <view class="hero-bg-text">{{backgroundUrl ? '换背景' : '设背景'}}</view>
         </view>
-        <view class="avatar-wrap {{avatarFrameClass}}">
+        <view class="avatar-wrap {{avatarFrameClass}} {{avatarFrameImage ? 'has-frame-image' : ''}}">
           <view class="avatar-static" bindtap="openProfilePage" hover-class="avatar-hover">
             <ui-blur-img wx:if="{{avatarUrl}}" class="avatar-img" src="{{avatarUrl}}" mode="aspectFill" />
             <view wx:else class="avatar">{{avatarText}}</view>
