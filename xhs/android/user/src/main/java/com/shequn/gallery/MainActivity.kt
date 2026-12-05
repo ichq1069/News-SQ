@@ -26,10 +26,13 @@ import com.shequn.gallery.data.AppAnalytics
 import com.shequn.gallery.data.SessionStore
 import com.shequn.gallery.ui.AlbumDetailScreen
 import com.shequn.gallery.ui.AlbumListScreen
-import com.shequn.gallery.ui.ImageViewerScreen
-import com.shequn.gallery.ui.LoginScreen
 import com.shequn.gallery.ui.GalleryUpdateDialog
 import com.shequn.gallery.ui.GalleryViewModel
+import com.shequn.gallery.ui.ImageViewerScreen
+import com.shequn.gallery.ui.LoginScreen
+import com.shequn.gallery.ui.MainTabs
+import com.shequn.gallery.ui.NoticesScreen
+import com.shequn.gallery.ui.PrivilegesScreen
 
 private val LightColors = lightColorScheme(
     primary = Color(0xFF1878F3),
@@ -111,11 +114,11 @@ fun GalleryRoot(
     val loggedIn = viewModel.loggedIn
     NavHost(
         navController = nav,
-        startDestination = if (loggedIn) "albums" else "login",
+        startDestination = if (loggedIn) "main" else "login",
     ) {
         composable("login") {
             val navigateAlbums: () -> Unit = {
-                nav.navigate("albums") {
+                nav.navigate("main") {
                     popUpTo("login") { inclusive = true }
                 }
             }
@@ -145,22 +148,47 @@ fun GalleryRoot(
                 if (viewModel.oaStatus == "confirmed" && viewModel.loggedIn) navigateAlbums()
             }
         }
-        composable("albums") {
+        composable("main") {
             if (!viewModel.loggedIn) {
                 LaunchedEffect(Unit) { nav.navigate("login") { popUpTo(0) } }
             }
-            AlbumListScreen(
-                albums = viewModel.albums,
-                loading = viewModel.loading,
-                error = viewModel.error,
-                username = viewModel.username,
-                onRefresh = { viewModel.loadAlbums() },
-                onOpen = { id -> nav.navigate("album/$id") },
+            MainTabs(
+                viewModel = viewModel,
+                onOpenAlbum = { id -> nav.navigate("album/$id") },
+                onOpenPrivileges = { nav.navigate("privileges") },
+                onOpenNotices = { nav.navigate("notices") },
                 onLogout = {
                     viewModel.logout {
                         nav.navigate("login") { popUpTo(0) }
                     }
                 },
+            )
+        }
+        composable("privileges") {
+            PrivilegesScreen(
+                profile = viewModel.profile,
+                points = viewModel.pointState,
+                loading = viewModel.loading,
+                error = viewModel.error,
+                onBack = { nav.popBackStack() },
+                onRefresh = { viewModel.loadPrivileges() },
+            )
+        }
+        composable("notices") {
+            NoticesScreen(
+                notices = viewModel.notices,
+                unread = viewModel.noticeUnread,
+                loading = viewModel.noticeLoading,
+                error = viewModel.error,
+                onBack = { nav.popBackStack() },
+                onRefresh = { viewModel.loadNotices() },
+                onOpen = { notice ->
+                    viewModel.markNoticeRead(notice.id)
+                    if (notice.actionType == "privileges" || notice.actionType == "item") {
+                        nav.navigate("privileges")
+                    }
+                },
+                onReadAll = { viewModel.markAllNoticesRead() },
             )
         }
         composable(

@@ -62,7 +62,7 @@
           >
             <view class="frame-preview {{item.kind === 'css' ? item.css_class : 'frame-image'}}">
               <view wx:if="{{item.kind === 'image'}}" class="frame-avatar">微</view>
-              <ui-blur-img wx:if="{{item.kind === 'image' && item.image_url}}" class="frame-img frame-img-overlay" src="{{item.image_url}}" mode="aspectFit" />
+              <ui-blur-img wx:if="{{item.kind === 'image' && item.image_url}}" plain class="frame-img frame-img-overlay" src="{{item.image_url}}" mode="aspectFit" />
               <view wx:elif="{{item.kind !== 'image'}}" class="frame-avatar">微</view>
             </view>
             <text class="frame-name">{{item.name}}</text>

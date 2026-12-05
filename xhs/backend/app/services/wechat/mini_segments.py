@@ -236,7 +236,7 @@ def send_gift(
         if not title:
             title = "赠品已到账"
         if not body:
-            body = f"你收到「{meta['item_name']}」×{quantity}，请到小程序查看。"
+            body = f"你收到「{meta['item_name']}」×{quantity}，可到「我的权益」查看当前权益。"
     else:
         group_id = int(payload.get("group_id") or 0)
         if group_id <= 0:
@@ -275,7 +275,7 @@ def send_gift(
         "show_popup": bool(payload.get("show_popup", False)),
         "show_banner": bool(payload.get("show_banner", False)),
         "popup_policy": payload.get("popup_policy") or "once",
-        "action_type": payload.get("action_type") or "none",
+        "action_type": payload.get("action_type") or ("privileges" if action == "item" else "none"),
         "action_value": payload.get("action_value") or "",
         "enabled": True,
     }

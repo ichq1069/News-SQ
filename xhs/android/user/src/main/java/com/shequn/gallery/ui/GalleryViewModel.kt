@@ -12,9 +12,13 @@ import com.shequn.gallery.data.ChallengeRequest
 import com.shequn.gallery.data.ImageItem
 import com.shequn.gallery.data.LoginRequest
 import com.shequn.gallery.data.LoginResponse
+import com.shequn.gallery.data.NoticeItem
 import com.shequn.gallery.data.OaStartResponse
+import com.shequn.gallery.data.PointState
+import com.shequn.gallery.data.PrivilegesResponse
 import com.shequn.gallery.data.QrcodeStartResponse
 import com.shequn.gallery.data.SessionStore
+import com.shequn.gallery.data.UserProfile
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -64,6 +68,18 @@ class GalleryViewModel : ViewModel() {
         private set
     var oaStatus by mutableStateOf<String?>(null)
         private set
+    var profile by mutableStateOf<UserProfile?>(null)
+        private set
+    var pointState by mutableStateOf<PointState?>(null)
+        private set
+    var privileges by mutableStateOf<PrivilegesResponse?>(null)
+        private set
+    var notices by mutableStateOf<List<NoticeItem>>(emptyList())
+        private set
+    var noticeUnread by mutableStateOf(0)
+        private set
+    var noticeLoading by mutableStateOf(false)
+        private set
 
     private var session: SessionStore? = null
     private var imagesBindingId: Int? = null
@@ -91,6 +107,7 @@ class GalleryViewModel : ViewModel() {
                 loggedIn = true
                 username = store.username.first()
                 loadAlbums()
+                loadDashboard()
             }
         }
     }
@@ -112,6 +129,7 @@ class GalleryViewModel : ViewModel() {
             loggedIn = true
             username = name
             loadAlbums()
+            loadDashboard()
             onSuccess()
         }
     }
@@ -287,6 +305,11 @@ class GalleryViewModel : ViewModel() {
             stopUnlockPoll()
             unlockQrUrl = null
             unlockQrBindingId = null
+            profile = null
+            pointState = null
+            privileges = null
+            notices = emptyList()
+            noticeUnread = 0
             error = null
             onDone()
         }
@@ -321,6 +344,85 @@ class GalleryViewModel : ViewModel() {
                 error = onApiError(e)
             } finally {
                 loading = false
+            }
+        }
+    }
+
+    fun loadDashboard() {
+        viewModelScope.launch {
+            try {
+                profile = ApiClient.api.profile()
+            } catch (e: Exception) {
+                val msg = onApiError(e)
+                if (msg.contains("登录已过期")) error = msg
+            }
+            try {
+                pointState = ApiClient.api.points()
+            } catch (_: Exception) {
+            }
+            try {
+                noticeUnread = ApiClient.api.noticeUnread().unread
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun loadPrivileges() {
+        viewModelScope.launch {
+            loading = true
+            error = null
+            try {
+                val resp = ApiClient.api.privileges()
+                privileges = resp
+                profile = resp.profile ?: profile
+                pointState = resp.points ?: pointState
+                AppAnalytics.screen("privileges")
+            } catch (e: Exception) {
+                error = onApiError(e)
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun loadNotices() {
+        viewModelScope.launch {
+            noticeLoading = true
+            error = null
+            try {
+                val resp = ApiClient.api.notices(page = 1, pageSize = 50)
+                notices = resp.items
+                noticeUnread = resp.items.count { !it.read }
+                AppAnalytics.screen("notices")
+            } catch (e: Exception) {
+                error = onApiError(e)
+            } finally {
+                noticeLoading = false
+            }
+        }
+    }
+
+    fun markNoticeRead(id: Int) {
+        val target = notices.firstOrNull { it.id == id } ?: return
+        if (target.read) return
+        viewModelScope.launch {
+            try {
+                ApiClient.api.noticeRead(id)
+                notices = notices.map { if (it.id == id) it.copy(read = true) else it }
+                noticeUnread = notices.count { !it.read }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun markAllNoticesRead() {
+        if (noticeUnread <= 0) return
+        viewModelScope.launch {
+            try {
+                ApiClient.api.noticesReadAll()
+                notices = notices.map { it.copy(read = true) }
+                noticeUnread = 0
+            } catch (_: Exception) {
             }
         }
     }

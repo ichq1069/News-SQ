@@ -519,6 +519,7 @@ export function MiniNoticesPage() {
                   { value: "none", label: "无跳转" },
                   { value: "album", label: "相册详情" },
                   { value: "inbox", label: "消息中心" },
+                  { value: "privileges", label: "我的权益" },
                   { value: "url", label: "网页链接" },
                 ]}
               />

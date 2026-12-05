@@ -1,0 +1,103 @@
+package com.shequn.gallery.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.Modifier
+
+@Composable
+fun MainTabs(
+    viewModel: GalleryViewModel,
+    onOpenAlbum: (Int) -> Unit,
+    onOpenPrivileges: () -> Unit,
+    onOpenNotices: () -> Unit,
+    onLogout: () -> Unit,
+) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.weight(1f)) {
+            when (tab) {
+                0 -> HomeScreen(
+                    profile = viewModel.profile,
+                    points = viewModel.pointState,
+                    noticeUnread = viewModel.noticeUnread,
+                    albums = viewModel.albums,
+                    loading = viewModel.loading,
+                    onRefresh = {
+                        viewModel.loadAlbums()
+                        viewModel.loadDashboard()
+                    },
+                    onOpenAlbum = onOpenAlbum,
+                    onOpenPrivileges = onOpenPrivileges,
+                    onOpenNotices = onOpenNotices,
+                )
+                1 -> AlbumListScreen(
+                    albums = viewModel.albums,
+                    loading = viewModel.loading,
+                    error = viewModel.error,
+                    username = viewModel.username,
+                    onRefresh = { viewModel.loadAlbums() },
+                    onOpen = onOpenAlbum,
+                    onLogout = onLogout,
+                )
+                else -> MineScreen(
+                    profile = viewModel.profile,
+                    points = viewModel.pointState,
+                    noticeUnread = viewModel.noticeUnread,
+                    onRefresh = { viewModel.loadDashboard() },
+                    onOpenPrivileges = onOpenPrivileges,
+                    onOpenNotices = onOpenNotices,
+                    onLogout = onLogout,
+                )
+            }
+        }
+        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            NavigationBarItem(
+                selected = tab == 0,
+                onClick = { tab = 0 },
+                icon = { Icon(Icons.Filled.Home, contentDescription = "首页") },
+                label = { Text("首页") },
+                colors = barColors(),
+            )
+            NavigationBarItem(
+                selected = tab == 1,
+                onClick = { tab = 1 },
+                icon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = "相册") },
+                label = { Text("相册") },
+                colors = barColors(),
+            )
+            NavigationBarItem(
+                selected = tab == 2,
+                onClick = { tab = 2 },
+                icon = { Icon(Icons.Filled.Person, contentDescription = "我的") },
+                label = { Text("我的") },
+                colors = barColors(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun barColors() = NavigationBarItemDefaults.colors(
+    selectedIconColor = MaterialTheme.colorScheme.primary,
+    selectedTextColor = MaterialTheme.colorScheme.primary,
+    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+)

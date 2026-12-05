@@ -1,9 +1,9 @@
 <view class="bi {{auto ? 'bi-auto' : ''}}">
-  <view wx:if="{{src}}" class="bi-ph"></view>
+  <view wx:if="{{src && !plain}}" class="bi-ph"></view>
   <view wx:if="{{src && !loaded && !failed}}" class="bi-loading">
     <view class="bi-spinner"></view>
   </view>
-  <view wx:if="{{src && failed}}" class="bi-fail">
+  <view wx:if="{{src && failed && !plain}}" class="bi-fail">
     <view class="bi-fail-icon"></view>
   </view>
   <image wx:if="{{src}}"

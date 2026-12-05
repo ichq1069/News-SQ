@@ -20,7 +20,7 @@ from backend.app.models import (
 SCOPES = ("all", "group", "users", "album")
 LEVELS = ("info", "success", "warning")
 POPUP_POLICIES = ("once", "until_read", "always")
-ACTION_TYPES = ("none", "album", "url", "inbox")
+ACTION_TYPES = ("none", "album", "url", "inbox", "privileges")
 
 
 class NoticeError(Exception):

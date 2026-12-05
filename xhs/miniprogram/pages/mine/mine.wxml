@@ -29,7 +29,7 @@
             <ui-blur-img wx:if="{{avatarUrl}}" class="avatar-img" src="{{avatarUrl}}" mode="aspectFill" />
             <view wx:else class="avatar">{{avatarText}}</view>
           </view>
-          <ui-blur-img wx:if="{{avatarFrameImage}}" class="avatar-frame-img" src="{{avatarFrameImage}}" mode="aspectFit" />
+          <ui-blur-img wx:if="{{avatarFrameImage}}" plain class="avatar-frame-img" src="{{avatarFrameImage}}" mode="aspectFit" />
           <view wx:if="{{avatarBadgeText}}" class="avatar-badge">{{avatarBadgeText}}</view>
         </view>
 
@@ -46,6 +46,10 @@
           </view>
         </view>
 
+        <view class="hero-bell" hover-class="theme-btn-hover" hover-stay-time="60" bindtap="goNotices">
+          <text class="cuIcon-noticefill hero-bell-icon"></text>
+          <view wx:if="{{noticeUnread}}" class="hero-bell-badge">{{noticeUnread > 99 ? '99+' : noticeUnread}}</view>
+        </view>
         <view class="theme-btn" hover-class="theme-btn-hover" hover-stay-time="60" bindtap="cycleTheme">
           <view class="theme-icon {{themeMode === 'dark' ? 'is-dark' : (themeMode === 'light' ? 'is-light' : 'is-auto')}}"></view>
           <view class="theme-text">{{themeLabel}}</view>
@@ -225,15 +229,6 @@
         <view class="block-title">通知与邀请</view>
       </view>
       <view class="panel">
-        <view class="row row-btn" hover-class="row-hover" hover-stay-time="60" bindtap="goNotices">
-          <view class="row-icon tone-blue"><text class="cuIcon-notice row-glyph"></text></view>
-          <view class="row-main">
-            <view class="row-name">消息中心</view>
-            <view class="row-meta">查看系统通知与相册公告</view>
-          </view>
-          <view wx:if="{{noticeUnread}}" class="notice-badge">{{noticeUnread > 99 ? '99+' : noticeUnread}}</view>
-          <view class="row-chevron">›</view>
-        </view>
         <view class="notify-row">
           <view class="notify-dot {{consentQuota > 0 ? 'on' : ''}}"></view>
           <view class="notify-copy">
@@ -253,6 +248,14 @@
           <view class="notify-reset {{consentQuota ? '' : 'is-disabled'}}" bindtap="resetNotify">
             {{resetBusy ? '重置中' : '取消授权并清零'}}
           </view>
+        </view>
+        <view class="row row-tap" hover-class="row-hover" hover-stay-time="60" bindtap="subscribeOfficial">
+          <view class="row-icon tone-cyan"><text class="cuIcon-service row-glyph"></text></view>
+          <view class="row-main">
+            <view class="row-name">服务号提醒</view>
+            <view class="row-meta">关注服务号接收更新与到货通知</view>
+          </view>
+          <view class="row-chevron">›</view>
         </view>
         <view class="row row-tap" hover-class="row-hover" hover-stay-time="60" bindtap="goComeback">
           <view class="row-icon tone-blue"><text class="cuIcon-noticefill row-glyph"></text></view>

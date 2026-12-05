@@ -92,6 +92,10 @@ Page({
       wx.navigateTo({ url: `/pages/webview/webview?url=${encodeURIComponent(item.action_value)}` })
       return
     }
+    if (type === 'privileges') {
+      wx.navigateTo({ url: '/pages/privileges/privileges' })
+      return
+    }
     if (!item.read) return
   },
 

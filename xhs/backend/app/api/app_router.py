@@ -19,6 +19,7 @@ from backend.app.core.security import (
 from backend.app.models import WechatMiniUser
 from backend.app.services.wechat import album_links as link_service
 from backend.app.services.wechat import mini as mini_service
+from backend.app.services.wechat import mini_growth, mini_notices
 from backend.app.services.wechat.errors import WechatError
 from backend.app.services.wechat.mini import _session_subject, _today_unlock
 
@@ -217,6 +218,68 @@ def refresh(payload: AppRefreshPayload, db: Session = Depends(get_db)):
 @router.get("/me")
 def me(current_user: WechatMiniUser = Depends(get_current_gallery_user)):
     return _serialize_user(current_user)
+
+
+@router.get("/profile")
+def profile(
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+):
+    return mini_service.profile(db, gallery_session(current_user))
+
+
+@router.get("/points")
+def points(
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+):
+    return mini_growth.point_state(db, int(current_user.id))
+
+
+@router.get("/privileges")
+def privileges(
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+):
+    return {
+        "profile": mini_service.profile(db, gallery_session(current_user)),
+        "points": mini_growth.point_state(db, int(current_user.id)),
+    }
+
+
+@router.get("/notices")
+def notices(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+):
+    return mini_notices.list_inbox(db, int(current_user.id), page=page, page_size=page_size)
+
+
+@router.get("/notices/unread-count")
+def notices_unread(
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+):
+    return mini_notices.unread_count(db, int(current_user.id))
+
+
+@router.post("/notices/read-all")
+def notices_read_all(
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+):
+    return mini_notices.mark_all_read(db, int(current_user.id))
+
+
+@router.post("/notices/{notice_id}/read")
+def notices_read(
+    notice_id: int,
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+):
+    return mini_notices.mark_read(db, int(current_user.id), notice_id)
 
 
 @router.get("/albums")

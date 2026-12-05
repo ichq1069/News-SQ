@@ -1,4 +1,4 @@
-const { request, subscribe, resetSubscribe, fetchNoticeUnread, createAppLoginQrcode } = require('../../utils/api')
+const { request, subscribe, resetSubscribe, fetchNoticeUnread, fetchComebackSubscribe, createAppLoginQrcode } = require('../../utils/api')
 const heroBackground = require('../../utils/hero-background')
 const { appId, version } = require('../../config')
 const theme = require('../../utils/theme')
@@ -126,6 +126,8 @@ Page({
     consentCount: 0,
     resetBusy: false,
     noticeUnread: 0,
+    officialUrl: '',
+    officialHint: '',
     searchKeyword: '',
     diyComponents: [],
     diyPageVersion: 0,
@@ -754,6 +756,33 @@ Page({
 
   goComeback() {
     wx.navigateTo({ url: '/pages/comeback/comeback' })
+  },
+
+  subscribeOfficial() {
+    const open = (url) => {
+      if (!url) {
+        wx.showToast({ title: this.data.officialHint || '暂未配置服务号提醒', icon: 'none' })
+        return
+      }
+      wx.navigateTo({ url: '/pages/webview/webview?url=' + encodeURIComponent(url) })
+    }
+    if (this.data.officialUrl) {
+      open(this.data.officialUrl)
+      return
+    }
+    wx.showLoading({ title: '获取中…', mask: true })
+    fetchComebackSubscribe()
+      .then((data) => {
+        wx.hideLoading()
+        const url = (data && data.official_url) || ''
+        const hint = (data && data.official_hint) || ''
+        this.setData({ officialUrl: url, officialHint: hint })
+        open(url)
+      })
+      .catch((error) => {
+        wx.hideLoading()
+        wx.showToast({ title: (error && error.message) || '获取失败', icon: 'none' })
+      })
   },
 
   showAppLoginCode() {

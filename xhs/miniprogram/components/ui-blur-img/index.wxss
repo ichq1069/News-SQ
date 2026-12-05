@@ -1,7 +1,7 @@
 :host {
   display: block;
   overflow: hidden;
-  background: rgba(0, 0, 0, 0.05);
+  background: transparent;
 }
 
 .bi {

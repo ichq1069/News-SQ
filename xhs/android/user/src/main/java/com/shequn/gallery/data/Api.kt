@@ -83,6 +83,91 @@ data class AlbumItem(
     val direct: Boolean? = null,
 )
 
+data class UserProfile(
+    val nickname: String = "",
+    @SerializedName("avatar_url") val avatarUrl: String = "",
+    @SerializedName("background_url") val backgroundUrl: String = "",
+    val uid: String = "",
+    val qq: String = "",
+    @SerializedName("birth_days") val birthDays: Int = 0,
+    @SerializedName("created_at") val createdAt: String = "",
+    val privileges: ProfilePrivileges? = null,
+    @SerializedName("avatar_frame") val avatarFrame: AvatarFrame? = null,
+    @SerializedName("medal_count") val medalCount: Int = 0,
+    val groups: List<UserGroup> = emptyList(),
+)
+
+data class ProfilePrivileges(
+    @SerializedName("skip_ad") val skipAd: Boolean = false,
+    @SerializedName("daily_extra") val dailyExtra: Int = 0,
+    @SerializedName("point_multiplier") val pointMultiplier: Double = 1.0,
+    val badge: String = "",
+)
+
+data class AvatarFrame(
+    val kind: String = "css",
+    @SerializedName("css_class") val cssClass: String = "",
+    @SerializedName("image_url") val imageUrl: String = "",
+    val name: String = "",
+)
+
+data class UserGroup(
+    val id: Int = 0,
+    val name: String = "",
+    val active: Boolean = false,
+    val badge: String = "",
+    val permanent: Boolean = false,
+    @SerializedName("expires_at") val expiresAt: String = "",
+)
+
+data class PointLogEntry(
+    val id: Long? = null,
+    val delta: Int = 0,
+    @SerializedName("balance_after") val balanceAfter: Int = 0,
+    val reason: String = "",
+    @SerializedName("created_at") val createdAt: String = "",
+)
+
+data class PointState(
+    val balance: Int = 0,
+    @SerializedName("total_earned") val totalEarned: Int = 0,
+    @SerializedName("today_checked") val todayChecked: Boolean = false,
+    val streak: Int = 0,
+    @SerializedName("makeup_cards") val makeupCards: Int = 0,
+    @SerializedName("extra_unlock_today") val extraUnlockToday: Int = 0,
+    val logs: List<PointLogEntry> = emptyList(),
+)
+
+data class NoticeItem(
+    val id: Int,
+    val title: String = "",
+    val body: String = "",
+    val level: String = "info",
+    val scope: String = "",
+    @SerializedName("binding_id") val bindingId: Int? = null,
+    @SerializedName("action_type") val actionType: String = "none",
+    @SerializedName("action_value") val actionValue: String = "",
+    @SerializedName("created_at") val createdAt: String = "",
+    val read: Boolean = false,
+)
+
+data class NoticesResponse(
+    val total: Int = 0,
+    val page: Int = 1,
+    @SerializedName("page_size") val pageSize: Int = 20,
+    val items: List<NoticeItem> = emptyList(),
+)
+
+data class NoticeUnread(
+    val unread: Int = 0,
+    val total: Int = 0,
+)
+
+data class PrivilegesResponse(
+    val profile: UserProfile? = null,
+    val points: PointState? = null,
+)
+
 data class AlbumsResponse(val albums: List<AlbumItem>)
 
 data class ImageItem(
@@ -175,6 +260,30 @@ interface GalleryApi {
 
     @GET("api/app/me")
     suspend fun me(): UserDto
+
+    @GET("api/app/profile")
+    suspend fun profile(): UserProfile
+
+    @GET("api/app/points")
+    suspend fun points(): PointState
+
+    @GET("api/app/privileges")
+    suspend fun privileges(): PrivilegesResponse
+
+    @GET("api/app/notices")
+    suspend fun notices(
+        @Query("page") page: Int = 1,
+        @Query("page_size") pageSize: Int = 20,
+    ): NoticesResponse
+
+    @GET("api/app/notices/unread-count")
+    suspend fun noticeUnread(): NoticeUnread
+
+    @POST("api/app/notices/read-all")
+    suspend fun noticesReadAll(): Map<String, Any?>
+
+    @POST("api/app/notices/{id}/read")
+    suspend fun noticeRead(@Path("id") id: Int): Map<String, Any?>
 
     @GET("api/app/albums")
     suspend fun albums(): AlbumsResponse

@@ -2149,12 +2149,59 @@
 
 .avatar-frame-img {
   position: absolute;
-  left: -20rpx;
-  top: -20rpx;
+  left: -8rpx;
+  top: -8rpx;
   width: 168rpx;
   height: 168rpx;
   z-index: 2;
   pointer-events: none;
+}
+
+.mine-page .hero-bell {
+  position: absolute;
+  left: 0;
+  top: 76rpx;
+  z-index: 3;
+  width: 60rpx;
+  height: 60rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: 0 2rpx 10rpx rgba(20, 20, 20, 0.06);
+}
+
+.mine-page .hero-bell-icon {
+  font-size: 32rpx;
+  color: #334155;
+}
+
+.mine-page.theme-dark .hero-bell {
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: none;
+}
+
+.mine-page.theme-dark .hero-bell-icon {
+  color: #dbe3f5;
+}
+
+.mine-page .hero-bell-badge {
+  position: absolute;
+  top: -6rpx;
+  right: -6rpx;
+  min-width: 30rpx;
+  height: 30rpx;
+  padding: 0 6rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999rpx;
+  background: #ff444f;
+  color: #ffffff;
+  font-size: 18rpx;
+  font-weight: 600;
+  box-sizing: border-box;
 }
 
 .mine-page .avatar-wrap.has-frame-image .avatar-badge {
