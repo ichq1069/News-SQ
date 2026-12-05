@@ -17,7 +17,7 @@
           indicator-dots="{{item.indicatorDots}}"
         >
           <swiper-item wx:for="{{item.images}}" wx:for-item="image" wx:key="url">
-            <image
+            <ui-blur-img
               src="{{image.url}}"
               mode="aspectFill"
               style="{{item.imageStyle}}"
@@ -31,9 +31,10 @@
 
       <view wx:elif="{{item.type == 'image'}}" style="{{item.wrapStyle}}">
         <view class="photo-wrap" hover-class="photo-hover" hover-stay-time="70">
-          <image
+          <ui-blur-img
             src="{{item.src}}"
             mode="{{item.mode}}"
+            auto="{{item.mode == 'widthFix'}}"
             style="{{item.imageStyle}}"
             data-link="{{item.link}}"
             data-url="{{item.src}}"
@@ -103,9 +104,10 @@
             hover-class="photo-hover"
             hover-stay-time="70"
           >
-            <image
+            <ui-blur-img
               src="{{image.url}}"
               mode="{{item.mode || 'aspectFill'}}"
+              auto="{{item.mode == 'widthFix'}}"
               style="{{item.imageStyle}}"
               data-link="{{image.link}}"
               data-url="{{image.url}}"
@@ -164,7 +166,7 @@
 
       <view wx:elif="{{item.type == 'card'}}" style="{{item.wrapStyle}}">
         <view class="diy-card" style="{{item.cardStyle}}" data-link="{{item.link}}" bindtap="handleLink">
-          <image wx:if="{{item.src}}" class="diy-card-image" src="{{item.src}}" mode="aspectFill"></image>
+          <ui-blur-img wx:if="{{item.src}}" class="diy-card-image" src="{{item.src}}" mode="aspectFill"></ui-blur-img>
           <view class="diy-card-body">
             <view wx:if="{{item.title}}" class="diy-card-title">{{item.title}}</view>
             <view wx:if="{{item.description}}" class="diy-card-desc">{{item.description}}</view>
@@ -210,7 +212,7 @@
         <view class="diy-profile" hover-class="card-hover" hover-stay-time="60" bindtap="openProfile">
           <view wx:if="{{item.title}}" class="diy-profile-title">{{item.title}}</view>
           <view class="diy-profile-row">
-            <image wx:if="{{item.avatar}}" class="diy-profile-avatar" src="{{item.avatar}}" mode="aspectFill"></image>
+            <ui-blur-img wx:if="{{item.avatar}}" class="diy-profile-avatar" src="{{item.avatar}}" mode="aspectFill"></ui-blur-img>
             <view wx:else class="diy-profile-avatar diy-profile-avatar-text">{{item.avatarText}}</view>
             <view class="diy-profile-main">
               <view class="diy-profile-name">{{item.nickname}}</view>

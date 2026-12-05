@@ -17,7 +17,7 @@
 
   <block wx:else>
     <view wx:if="{{sections.hero !== false}}" class="hero {{backgroundUrl && !heroGradientStyle ? 'has-bg' : ''}} {{heroGradientStyle ? 'has-gradient' : ''}}" style="{{heroGradientStyle}}">
-      <image wx:if="{{backgroundUrl && !heroGradientStyle}}" class="hero-bg-img" src="{{backgroundUrl}}" mode="aspectFill" />
+      <ui-blur-img wx:if="{{backgroundUrl && !heroGradientStyle}}" class="hero-bg-img" src="{{backgroundUrl}}" mode="aspectFill" />
       <view wx:if="{{backgroundUrl && !heroGradientStyle}}" class="hero-bg-mask"></view>
       <view class="hero-inner">
         <view class="hero-bg-btn" hover-class="hero-bg-btn-hover" hover-stay-time="60" bindtap="chooseHeroBackground">
@@ -26,10 +26,10 @@
         </view>
         <view class="avatar-wrap {{avatarFrameClass}}">
           <view class="avatar-static" bindtap="openProfilePage" hover-class="avatar-hover">
-            <image wx:if="{{avatarUrl}}" class="avatar-img" src="{{avatarUrl}}" mode="aspectFill" />
+            <ui-blur-img wx:if="{{avatarUrl}}" class="avatar-img" src="{{avatarUrl}}" mode="aspectFill" />
             <view wx:else class="avatar">{{avatarText}}</view>
           </view>
-          <image wx:if="{{avatarFrameImage}}" class="avatar-frame-img" src="{{avatarFrameImage}}" mode="aspectFit" />
+          <ui-blur-img wx:if="{{avatarFrameImage}}" class="avatar-frame-img" src="{{avatarFrameImage}}" mode="aspectFit" />
           <view wx:if="{{avatarBadgeText}}" class="avatar-badge">{{avatarBadgeText}}</view>
         </view>
 

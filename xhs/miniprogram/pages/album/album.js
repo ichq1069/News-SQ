@@ -397,6 +397,7 @@ Page({
     previewUrl: '',
     previewList: [],
     previewIndex: 0,
+    previewFailed: false,
     previewCellId: '',
     previewMockup: false,
     previewInfoOpen: false,
@@ -1296,6 +1297,7 @@ Page({
     this.setData({
       previewOpen: true,
       previewLoaded: false,
+      previewFailed: false,
       previewUrl: current.url,
       previewList: list,
       previewIndex: index,
@@ -1329,7 +1331,7 @@ Page({
   },
 
   onPreviewImageLoad() {
-    if (!this.data.previewLoaded) this.setData({ previewLoaded: true })
+    if (!this.data.previewLoaded || this.data.previewFailed) this.setData({ previewLoaded: true, previewFailed: false })
   },
 
   // 原图失败先回退缩略图；仅当原图与缩略图都打不开（或无独立缩略图）才上报失效
@@ -1339,9 +1341,10 @@ Page({
     const fallback = String(item.thumb || '')
     if (fallback && fallback !== current && !this._triedThumbFallback) {
       this._triedThumbFallback = true
-      this.setData({ previewUrl: fallback, previewLoaded: false })
+      this.setData({ previewUrl: fallback, previewLoaded: false, previewFailed: false })
       return
     }
+    this.setData({ previewLoaded: false, previewFailed: true })
     this.reportBrokenImage(item)
   },
 
@@ -1571,6 +1574,7 @@ Page({
     this.setData({
       previewIndex: next,
       previewLoaded: false,
+      previewFailed: false,
       previewUrl: item.url || '',
       previewCellId: item.id || '',
       previewInfo: this.buildPreviewInfo(item)
@@ -1614,6 +1618,7 @@ Page({
           this.setData({
             previewIndex: next,
             previewLoaded: false,
+            previewFailed: false,
             previewUrl: item.url || '',
             previewCellId: item.id || '',
             previewInfo: this.buildPreviewInfo(item)

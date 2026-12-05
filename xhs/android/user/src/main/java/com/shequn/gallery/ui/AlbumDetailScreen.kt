@@ -49,7 +49,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.shequn.gallery.data.ImageItem
 import kotlin.math.roundToInt
 
@@ -185,11 +184,12 @@ private fun AlbumHero(
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         if (!cover.isNullOrBlank()) {
-            AsyncImage(
+            GalleryMediaImage(
                 model = cover,
                 contentDescription = albumName,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
+                indicatorSize = 30.dp,
             )
         }
         Box(
@@ -400,11 +400,12 @@ private fun AlbumCell(item: ImageItem, onClick: () -> Unit) {
         if (url.isNullOrBlank()) {
             Text("—", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            AsyncImage(
+            GalleryMediaImage(
                 model = url,
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
+                indicatorSize = 20.dp,
             )
         }
         if (item.isVideo) {
@@ -504,10 +505,12 @@ private fun UnlockState(
             )
             if (qrUrl != null) {
                 Spacer(Modifier.height(20.dp))
-                AsyncImage(
+                GalleryMediaImage(
                     model = qrUrl,
                     contentDescription = "小程序广告码",
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier.size(220.dp).clip(RoundedCornerShape(12.dp)),
+                    indicatorSize = 26.dp,
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(

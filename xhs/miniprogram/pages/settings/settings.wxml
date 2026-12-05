@@ -67,7 +67,7 @@
       <view wx:if="{{officialBound}}" class="bind-qr-heading">待重新关注</view>
       <view class="bind-qr-cards">
         <view wx:for="{{bindQrs}}" wx:key="id" class="bind-qr-card">
-          <image class="bind-qr" src="{{item.qr_url}}" mode="aspectFit" show-menu-by-longpress />
+          <ui-blur-img class="bind-qr" src="{{item.qr_url}}" mode="aspectFit" show-menu-by-longpress />
           <view class="bind-qr-name">{{item.name}} · {{item.typeLabel}}</view>
           <view class="bind-sheet-tip">{{item.tip}}</view>
         </view>

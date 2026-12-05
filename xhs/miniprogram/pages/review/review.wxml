@@ -19,7 +19,7 @@
     <view wx:elif="{{!items.length}}" class="panel-note">暂无上传记录，去上传页选择图片。</view>
     <view wx:else class="upload-list">
       <view wx:for="{{items}}" wx:key="key" class="upload-item">
-        <image
+        <ui-blur-img
           wx:if="{{item.thumb}}"
           class="upload-thumb"
           src="{{item.thumb}}"
@@ -116,7 +116,7 @@
           data-item="{{item}}"
           bindtap="toggleSelect"
         ></view>
-        <image
+        <ui-blur-img
           class="admin-thumb"
           src="{{item.thumb || item.url}}"
           mode="aspectFill"
@@ -164,7 +164,7 @@
     <view wx:elif="{{!dupItems.length}}" class="panel-note">当前没有{{dupStatus === 'pending' ? '待处理' : '符合条件'}}的重复素材。</view>
     <view wx:else class="admin-list">
       <view wx:for="{{dupItems}}" wx:key="id" class="admin-item">
-        <image
+        <ui-blur-img
           class="admin-thumb"
           src="{{item.thumb}}"
           mode="aspectFill"

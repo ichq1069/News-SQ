@@ -7,7 +7,7 @@ Component({
       type: String,
       value: '',
       observer() {
-        if (this.data.loaded) this.setData({ loaded: false })
+        if (this.data.loaded || this.data.failed) this.setData({ loaded: false, failed: false })
       }
     },
     mode: {
@@ -24,14 +24,15 @@ Component({
     }
   },
   data: {
-    loaded: false
+    loaded: false,
+    failed: false
   },
   methods: {
     onLoad() {
-      if (!this.data.loaded) this.setData({ loaded: true })
+      if (!this.data.loaded) this.setData({ loaded: true, failed: false })
     },
     onError() {
-      if (!this.data.loaded) this.setData({ loaded: true })
+      if (!this.data.failed) this.setData({ loaded: false, failed: true })
       this.triggerEvent('error')
     }
   }

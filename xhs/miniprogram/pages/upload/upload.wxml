@@ -77,7 +77,7 @@
 
       <view wx:else class="grid">
         <view wx:for="{{items}}" wx:key="id" class="tile">
-          <image
+          <ui-blur-img
             class="thumb"
             src="{{item.path}}"
             mode="aspectFill"

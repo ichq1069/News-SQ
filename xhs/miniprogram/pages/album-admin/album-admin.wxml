@@ -53,7 +53,7 @@
     <view wx:elif="{{error}}" class="hint error">{{error}}</view>
     <block wx:elif="{{detail}}">
       <view class="album-card">
-        <image wx:if="{{detail.cover_url}}" class="album-cover" src="{{detail.cover_url}}" mode="aspectFill" />
+        <ui-blur-img wx:if="{{detail.cover_url}}" class="album-cover" src="{{detail.cover_url}}" mode="aspectFill" />
         <view wx:else class="album-cover album-cover-empty">无封面</view>
         <view class="album-main">
           <view class="album-name">{{detail.album_name}}</view>

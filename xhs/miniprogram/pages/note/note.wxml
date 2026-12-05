@@ -42,13 +42,14 @@
         class="note-image-wrap"
         hover-class="photo-hover"
         hover-stay-time="70"
+        data-url="{{item.url}}"
+        bindtap="preview"
       >
-        <image
+        <ui-blur-img
           class="note-image"
           src="{{item.thumb || item.url}}"
           mode="widthFix"
-          data-url="{{item.url}}"
-          bindtap="preview"
+          auto
         />
       </view>
     </view>

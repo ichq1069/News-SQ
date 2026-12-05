@@ -74,7 +74,7 @@
       <view wx:elif="{{!channels.length}}" class="hint">暂无渠道码</view>
       <view wx:else class="row-list">
         <view wx:for="{{channels}}" wx:key="id" class="row-card channel-card" hover-class="card-hover" data-id="{{item.id}}" bindtap="openChannelEdit">
-          <image wx:if="{{item.qr_url}}" class="channel-qr" src="{{item.qr_url}}" mode="aspectFit"></image>
+          <ui-blur-img wx:if="{{item.qr_url}}" class="channel-qr" src="{{item.qr_url}}" mode="aspectFit"></ui-blur-img>
           <view class="channel-main">
             <view class="row-top">
               <text class="row-code">{{item.channel}}</text>
@@ -185,7 +185,7 @@
       <view wx:if="{{userLoading}}" class="modal-sub">加载中…</view>
       <block wx:else>
         <view class="profile-head">
-          <image wx:if="{{userDetail.avatarUrl}}" class="profile-avatar" src="{{userDetail.avatarUrl}}" mode="aspectFill"></image>
+          <ui-blur-img wx:if="{{userDetail.avatarUrl}}" class="profile-avatar" src="{{userDetail.avatarUrl}}" mode="aspectFill"></ui-blur-img>
           <view class="profile-main">
             <view class="profile-uid">{{userDetail.uid}}</view>
             <view class="profile-sub">注册 {{userDetail.created_text}}</view>

@@ -230,7 +230,7 @@
               data-index="{{item.film_index}}"
               bindtap="previewAt"
             >
-              <image wx:if="{{item.media_type !== 'video'}}" class="wf-img {{item.wf_height ? '' : 'wf-img-auto'}}" src="{{item.thumb || item.url}}" mode="{{item.wf_height ? 'aspectFill' : 'widthFix'}}" lazy-load />
+              <ui-blur-img wx:if="{{item.media_type !== 'video'}}" class="wf-img {{item.wf_height ? '' : 'wf-img-auto'}}" src="{{item.thumb || item.url}}" mode="{{item.wf_height ? 'aspectFill' : 'widthFix'}}" auto="{{!item.wf_height}}" lazy />
               <video
                 wx:else
                 class="wf-img cell-video wf-video"
@@ -536,7 +536,7 @@
       <view wx:if="{{brokenLoading}}" class="cal-loading">加载中…</view>
       <view wx:elif="{{brokenItems.length === 0}}" class="broken-empty">暂无失效图片</view>
       <view wx:for="{{brokenItems}}" wx:key="_id" class="broken-item">
-        <image class="broken-thumb" src="{{item.thumb || item.url}}" mode="aspectFill" />
+        <ui-blur-img class="broken-thumb" src="{{item.thumb || item.url}}" mode="aspectFill" />
         <view class="broken-meta">
           <text class="broken-name">{{item.name || item.filename || '未命名'}}</text>
           <text class="broken-sub">{{item.mediaType === 'video' ? '视频' : '图片'}}</text>
@@ -556,6 +556,10 @@
       <view class="pv-head-gap"></view>
     </view>
     <view class="pv-body" catchtap="handlePreviewBodyTap" bindtouchstart="previewTouchStart" bindtouchend="previewTouchEnd">
+      <view wx:if="{{!previewLoaded && !previewFailed}}" class="pv-loading">
+        <view class="pv-spinner"></view>
+      </view>
+      <view wx:if="{{previewFailed}}" class="pv-load-error">图片加载失败</view>
       <view wx:if="{{previewMockup}}" class="pv-phone">
         <view class="pv-phone-side"></view>
         <view class="pv-phone-screen">

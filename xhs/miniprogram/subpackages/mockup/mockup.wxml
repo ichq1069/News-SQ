@@ -289,7 +289,7 @@
               data-url="{{item.url}}"
               bindtap="pickOnlineImage"
             >
-              <image class="src-thumb" src="{{item.thumb}}" mode="aspectFill" lazy-load></image>
+              <ui-blur-img class="src-thumb" src="{{item.thumb}}" mode="aspectFill" lazy></ui-blur-img>
             </view>
           </view>
         </block>

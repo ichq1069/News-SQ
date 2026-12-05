@@ -85,7 +85,8 @@
     "ui-cube-loader": "/components/ui-cube-loader/index",
     "ui-loading": "/components/ui-loading/index",
     "nav-bar": "/components/nav-bar/index",
-    "notice-popup": "/components/notice-popup/index"
+    "notice-popup": "/components/notice-popup/index",
+    "ui-blur-img": "/components/ui-blur-img/index"
   },
   "__usePrivacyCheck__": true,
   "lazyCodeLoading": "requiredComponents",

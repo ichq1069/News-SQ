@@ -15,7 +15,7 @@
         bindchooseavatar="onChooseAvatar"
         hover-class="profile-avatar-hover"
       >
-        <image
+        <ui-blur-img
           wx:if="{{avatarPreview || avatarUrl}}"
           class="profile-avatar-img"
           src="{{avatarPreview || avatarUrl}}"

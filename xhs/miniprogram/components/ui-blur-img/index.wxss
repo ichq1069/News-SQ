@@ -51,3 +51,75 @@
   height: auto;
   display: block;
 }
+
+.bi-loading {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.bi-spinner {
+  width: 36rpx;
+  height: 36rpx;
+  border-radius: 50%;
+  border: 4rpx solid rgba(148, 163, 184, 0.28);
+  border-top-color: #94a3b8;
+  animation: bi-spin 0.8s linear infinite;
+}
+
+.bi-fail {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.bi-fail-icon {
+  position: relative;
+  width: 40rpx;
+  height: 32rpx;
+  border: 3rpx solid #b6bcc9;
+  border-radius: 6rpx;
+  box-sizing: border-box;
+}
+
+.bi-fail-icon::before {
+  content: '';
+  position: absolute;
+  left: 5rpx;
+  bottom: 5rpx;
+  width: 14rpx;
+  height: 14rpx;
+  border-left: 3rpx solid #b6bcc9;
+  border-top: 3rpx solid #b6bcc9;
+  transform: rotate(45deg);
+}
+
+.bi-fail-icon::after {
+  content: '';
+  position: absolute;
+  top: 13rpx;
+  left: -4rpx;
+  width: 46rpx;
+  height: 3rpx;
+  background: #b6bcc9;
+  transform: rotate(-30deg);
+}
+
+@keyframes bi-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}

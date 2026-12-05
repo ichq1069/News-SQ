@@ -5,7 +5,7 @@
 <view class="privilege-page {{themeClass}}">
   <view class="hero-card">
     <view class="hero-avatar">
-      <image wx:if="{{avatarUrl}}" class="avatar-img" src="{{avatarUrl}}" mode="aspectFill" />
+      <ui-blur-img wx:if="{{avatarUrl}}" class="avatar-img" src="{{avatarUrl}}" mode="aspectFill" />
       <text wx:else class="avatar-text">{{avatarText}}</text>
     </view>
     <view class="hero-main">

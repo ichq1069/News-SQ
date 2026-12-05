@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -50,7 +51,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import coil.compose.AsyncImage
 import com.shequn.gallery.data.ImageItem
 
 @Composable
@@ -219,11 +219,12 @@ private fun ViewerPage(
         } else if (item.isVideo) {
             VideoPage(url = url)
         } else {
-            AsyncImage(
+            GalleryMediaImage(
                 model = url,
                 contentDescription = item.title,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
+                indicatorSize = 32.dp,
             )
         }
     }
@@ -231,26 +232,37 @@ private fun ViewerPage(
 
 @Composable
 private fun VideoPage(url: String) {
-    AndroidView(
-        modifier = Modifier.fillMaxSize(),
-        factory = { context ->
-            VideoView(context).apply {
-                setOnPreparedListener { player ->
-                    player.isLooping = true
-                    start()
+    var ready by remember(url) { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { context ->
+                VideoView(context).apply {
+                    setOnPreparedListener { player ->
+                        player.isLooping = true
+                        ready = true
+                        start()
+                    }
+                    setVideoURI(Uri.parse(url))
+                    setMediaController(MediaController(context).also { it.setAnchorView(this) })
                 }
-                setVideoURI(Uri.parse(url))
-                setMediaController(MediaController(context).also { it.setAnchorView(this) })
-            }
-        },
-        update = { view ->
-            if (view.tag != url) {
-                view.tag = url
-                view.setVideoURI(Uri.parse(url))
-                view.start()
-            }
-        },
-    )
+            },
+            update = { view ->
+                if (view.tag != url) {
+                    view.tag = url
+                    view.setVideoURI(Uri.parse(url))
+                    view.start()
+                }
+            },
+        )
+        if (!ready) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(32.dp),
+                strokeWidth = 2.dp,
+                color = Color.White,
+            )
+        }
+    }
 }
 
 @Composable
