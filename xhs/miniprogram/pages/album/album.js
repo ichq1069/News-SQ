@@ -462,6 +462,12 @@ Page({
     this._triedThumbFallback = false
     this._bindingFallbackTried = false
     this._staleNoticeShown = false
+    this._sizeCache = {}
+    let previewHeadTop = (info.statusBarHeight || 20) + 44
+    try {
+      const rect = wx.getMenuButtonBoundingClientRect && wx.getMenuButtonBoundingClientRect()
+      if (rect && rect.bottom) previewHeadTop = rect.bottom + 8
+    } catch (err) {}
     const sceneDay = parsed.day || ''
     // scene 里的日期是渠道码的业务日，用于码的唯一性与归因；可见范围由相册 date_mode 决定。
     // 不能把它当成「只看当天」的初始筛选，否则公共分享按今天过滤会为空。
@@ -469,6 +475,7 @@ Page({
       bindingId,
       albumName,
       statusBarHeight: info.statusBarHeight || 20,
+      previewHeadTop,
       validUntil: decodeURIComponent(query.validUntil || ''),
       filterDay: '',
       filterDayLabel: ''
@@ -1326,43 +1333,109 @@ Page({
     const key = orig || thumb
     this._sizeKey = key
     if (!key) {
-      this.setData({ previewSizes: { orig: 0, thumb: 0, origText: '', thumbText: '', loading: false }, previewSizeText: '' })
-      return
+      const empty = { orig: 0, thumb: 0, origText: '', thumbText: '', loading: false }
+      this.setData({ previewSizes: empty, previewSizeText: '' })
+      return Promise.resolve(empty)
+    }
+    if (!this._sizeCache) this._sizeCache = {}
+    if (this._sizeCache[key]) {
+      const cached = this._sizeCache[key]
+      this.setData({ previewSizes: cached, previewSizeText: cached.previewSizeText })
+      return Promise.resolve(cached)
     }
     this.setData({ previewSizes: { orig: 0, thumb: 0, origText: '', thumbText: '', loading: true }, previewSizeText: '' })
     const same = !thumb || thumb === orig
-    Promise.all([probeImageBytes(orig), same ? Promise.resolve(0) : probeImageBytes(thumb)]).then(
+    return Promise.all([probeImageBytes(orig), same ? Promise.resolve(0) : probeImageBytes(thumb)]).then(
       ([origBytes, thumbBytes]) => {
-        if (this._sizeKey !== key) return
         const origText = formatBytes(origBytes)
         const thumbText = same ? origText : formatBytes(thumbBytes)
         const parts = []
-        if (origText) parts.push(`原图 ${origText}`)
+        if (origText) parts.push(`预览图 ${origText}`)
         if (thumbText) parts.push(`缩略图 ${thumbText}`)
-        this.setData({
-          previewSizes: {
-            orig: origBytes,
-            thumb: same ? origBytes : thumbBytes,
-            origText,
-            thumbText: same ? '与缩略图一致' : thumbText,
-            loading: false
-          },
+        const payload = {
+          orig: origBytes,
+          thumb: same ? origBytes : thumbBytes,
+          origText,
+          thumbText: same ? '与缩略图一致' : thumbText,
+          loading: false,
           previewSizeText: parts.join(' · ')
-        })
+        }
+        this._sizeCache[key] = payload
+        if (this._sizeKey === key) {
+          this.setData({ previewSizes: payload, previewSizeText: payload.previewSizeText })
+        }
+        return payload
       }
     )
   },
 
-  // 保存原图（不是当前预览可能回退的缩略图）
+  // 保存原图（优先 item.original_url，避免保存到压缩后的 webp）
   savePreviewOriginal() {
     const item = (this.data.previewList || [])[this.data.previewIndex] || {}
-    const url = String(item.url || '')
+    const url = String(item.original_url || item.url || '')
     if (!url) {
       wx.showToast({ title: '原图地址不可用', icon: 'none' })
       return
     }
     if (this.data.previewSaving) return
-    this.setData({ previewSaving: true })
+    if (!this._origFileCache) this._origFileCache = {}
+    const finish = (localPath, size) => {
+      const sizeText = size ? formatBytes(size) : (this.data.previewSizes.origText || '未知')
+      wx.showModal({
+        title: '保存原图',
+        content: `当前原图大小：${sizeText}。\n图片经社交平台多次传播可能被压缩，清晰度可能下降，敬请理解。`,
+        confirmText: '保存',
+        cancelText: '取消',
+        success: (res) => {
+          if (!res.confirm) return
+          this.setData({ previewSaving: true })
+          this.doPreviewOriginalSave(url, localPath)
+        }
+      })
+    }
+    const cached = this._origFileCache[url]
+    if (cached) {
+      finish(cached.path, cached.size)
+      return
+    }
+    this.probeImageFile(url).then((file) => {
+      if (file && file.path) this._origFileCache[url] = file
+      finish(file && file.path, file && file.size)
+    })
+  },
+
+  // 取远程图片的本地临时路径与体积，供保存前展示大小并复用文件
+  probeImageFile(url) {
+    return new Promise((resolve) => {
+      if (!url || !wx.getImageInfo) {
+        resolve(null)
+        return
+      }
+      wx.getImageInfo({
+        src: url,
+        success: (info) => {
+          const path = info && info.path
+          if (!path) {
+            resolve(null)
+            return
+          }
+          const done = (size) => resolve({ path, size: size || 0, width: info.width || 0, height: info.height || 0 })
+          if (!wx.getFileSystemManager) {
+            done(0)
+            return
+          }
+          wx.getFileSystemManager().getFileInfo({
+            filePath: path,
+            success: (file) => done(file && file.size),
+            fail: () => done(0)
+          })
+        },
+        fail: () => resolve(null)
+      })
+    })
+  },
+
+  doPreviewOriginalSave(url, localPath) {
     const save = (path) => {
       wx.saveImageToPhotosAlbum({
         filePath: path,
@@ -1387,6 +1460,10 @@ Page({
           wx.showToast({ title: '保存失败，可长按图片保存', icon: 'none' })
         }
       })
+    }
+    if (localPath) {
+      save(localPath)
+      return
     }
     const fallbackDownload = () => {
       if (!wx.downloadFile) {

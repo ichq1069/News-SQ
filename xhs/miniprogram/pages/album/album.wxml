@@ -550,7 +550,7 @@
   </ui-sheet>
 
   <view wx:if="{{previewOpen}}" class="pv-mask" bindtap="handlePreviewMaskTap" catchtouchmove="noop">
-    <view class="pv-head" catchtap="noop" style="padding-top: {{statusBarHeight + 10}}px">
+    <view class="pv-head" catchtap="noop" style="padding-top: {{previewHeadTop}}px">
       <view class="pv-close" catchtap="closePreview">×</view>
       <view class="pv-count">{{previewIndex + 1}} / {{previewList.length}}</view>
       <view class="pv-save" catchtap="savePreviewOriginal">{{previewSaving ? '保存中' : '保存原图'}}</view>
@@ -598,7 +598,7 @@
         <text class="pv-info-v">{{previewInfo.dims}}</text>
       </view>
       <view class="pv-info-row">
-        <text class="pv-info-k">原图大小</text>
+        <text class="pv-info-k">预览图大小</text>
         <text class="pv-info-v">{{previewSizes.loading ? '计算中…' : (previewSizes.origText || '未知')}}</text>
       </view>
       <view class="pv-info-row">

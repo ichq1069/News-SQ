@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
 from urllib.parse import quote, urlparse, urlsplit
 
@@ -311,6 +312,28 @@ def refresh_stb_image(album_id: str, image_id: str) -> dict[str, Any]:
 _THUMB_PROXY_SUFFIXES = ("wo58.cn", "dhso.top")
 
 
+def _xhs_original_url(value: Any) -> str:
+    """从小红书图片地址推导原始分辨率地址，避免保存到处理后的小红书 webp。
+
+    小红书 CDN 的 `!nd_dft_..._webp_3` 后缀是压缩后的展示图；同一 token 通过
+    ci.xiaohongshu.com 直连可拿到原生分辨率原图（实测返回 JPEG）。
+    """
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    parsed = urlsplit(raw)
+    host = (parsed.hostname or "").lower()
+    if not (host == "xhscdn.com" or host.endswith(".xhscdn.com") or host.endswith("xiaohongshu.com")):
+        return ""
+    match = re.search(r"/(?:notes_pre_post|note_pre_post_uhdr)/([A-Za-z0-9]+)", parsed.path)
+    if not match:
+        return ""
+    token = match.group(1)
+    if len(token) < 16:
+        return ""
+    return f"https://ci.xiaohongshu.com/notes_pre_post/{token}?imageView2/2/w/0/format/jpg"
+
+
 def _thumb_proxy_url(url: str, api_base: str) -> str:
     """把原图地址换成按展示宽度压缩并缓存的缩略图地址。
 
@@ -342,6 +365,13 @@ def _stb_item(
     thumb, thumb_raw = _stb_display_url(record.get("thumb"), base)
     if not thumb:
         thumb, thumb_raw = url, raw_url
+    original_url, _original_raw = _stb_display_url(record.get("originalUrl"), base)
+    if not original_url:
+        original_url = (
+            _xhs_original_url(record.get("originUrl"))
+            or _xhs_original_url(raw_url)
+            or _xhs_original_url(url)
+        )
     is_video = record.get("mediaType") == "video"
     resolved_kind = "video" if is_video else ("image" if kind == "all" else kind)
     if resolved_kind != "video":
@@ -355,6 +385,7 @@ def _stb_item(
         "url": url,
         "thumb": thumb,
         "raw_url": raw_url,
+        "original_url": original_url or raw_url,
         "remarks": str(record.get("remarks") or record.get("desc") or record.get("content") or ""),
         "title": str(record.get("title") or record.get("name") or ""),
         "platform": str(record.get("platform") or record.get("source") or ""),
