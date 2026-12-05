@@ -29,10 +29,10 @@
         </view>
       </view>
     </view>
-    <view wx:else class="empty">
+    <view wx:else class="privilege-empty">
       <view>当前没有生效特权</view>
-      <view wx:if="{{betterGroup}}" class="empty-action">
-        <text class="empty-action-text">「{{betterGroup.name}}」已具备特权，切换后立即生效</text>
+      <view wx:if="{{betterGroup}}" class="privilege-empty-action">
+        <text class="privilege-empty-text">「{{betterGroup.name}}」已具备特权，切换后立即生效</text>
         <button class="group-switch" data-id="{{betterGroup.id}}" bindtap="switchGroup">切换</button>
       </view>
       <view wx:else>加入用户组后自动生效</view>
@@ -63,7 +63,7 @@
         >{{item.action}}</button>
       </view>
     </view>
-    <view wx:else class="empty">暂未兑换权益，积分可在积分兑换中购买补签卡或解锁次数</view>
+    <view wx:else class="privilege-empty">暂未兑换权益，积分可在积分兑换中购买补签卡或解锁次数</view>
     <view wx:if="{{redemptions.length}}" class="redeem-list">
       <view wx:for="{{redemptions}}" wx:key="id" class="redeem-row">
         <text class="redeem-reason">{{item.reason}}</text>
@@ -90,7 +90,7 @@
         <button wx:else class="group-switch" data-id="{{item.id}}" bindtap="switchGroup">切换</button>
       </view>
     </view>
-    <view wx:else class="empty">还没有加入任何用户组</view>
+    <view wx:else class="privilege-empty">还没有加入任何用户组</view>
   </view>
 
   <view wx:if="{{error}}" class="error-text">{{error}}</view>

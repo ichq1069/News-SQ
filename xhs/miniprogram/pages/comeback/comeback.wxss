@@ -1,6 +1,6 @@
 .page {
-  min-height: 100vh;
-  padding: 32rpx;
+  min-height: 100%;
+  padding: 20rpx 32rpx calc(120rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
   background: #f8f8f8;
 }

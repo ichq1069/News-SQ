@@ -180,8 +180,13 @@
 }
 
 .group-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
   width: 128rpx;
+  min-width: 128rpx;
+  max-width: 128rpx;
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -204,24 +209,27 @@
   background: rgba(24, 120, 243, 0.18);
 }
 
-.empty {
+.privilege-empty {
+  display: block;
   padding: 24rpx 0;
   font-size: 24rpx;
+  text-align: left;
   color: #9aa0b4;
 }
 
-.empty-action {
-  margin-top: 18rpx;
+.privilege-empty-action {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16rpx;
+  width: 100%;
+  margin-top: 18rpx;
   padding: 16rpx 20rpx;
   border-radius: 18rpx;
   background: rgba(24, 120, 243, 0.08);
 }
 
-.empty-action-text {
+.privilege-empty-text {
   flex: 1;
   min-width: 0;
   font-size: 22rpx;
@@ -230,8 +238,13 @@
 }
 
 .row-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
   width: 136rpx;
+  min-width: 136rpx;
+  max-width: 136rpx;
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -364,7 +377,7 @@
 .privilege-page.theme-dark .section-more,
 .privilege-page.theme-dark .feature-desc,
 .privilege-page.theme-dark .group-meta,
-.privilege-page.theme-dark .empty {
+.privilege-page.theme-dark .privilege-empty {
   color: #8e8e93;
 }
 
@@ -394,12 +407,12 @@
 }
 
 .privilege-page.theme-dark .actions-balance,
-.privilege-page.theme-dark .empty-action-text,
+.privilege-page.theme-dark .privilege-empty-text,
 .privilege-page.theme-dark .row-action {
   color: #8ab4ff;
 }
 
-.privilege-page.theme-dark .empty-action {
+.privilege-page.theme-dark .privilege-empty-action {
   background: rgba(24, 120, 243, 0.16);
 }
 

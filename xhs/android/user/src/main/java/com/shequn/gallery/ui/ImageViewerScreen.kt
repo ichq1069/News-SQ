@@ -1,7 +1,15 @@
 package com.shequn.gallery.ui
 
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.widget.MediaController
+import android.widget.Toast
+import android.widget.VideoView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,10 +18,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -26,13 +35,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.shequn.gallery.data.ImageItem
 
@@ -57,11 +74,16 @@ fun ImageViewerScreen(
         return
     }
 
+    val context = LocalContext.current
     val pagerState = rememberPagerState(
         initialPage = startIndex.coerceIn(0, images.lastIndex),
         pageCount = { images.size },
     )
+    var infoOpen by remember { mutableStateOf(false) }
 
+    LaunchedEffect(pagerState.currentPage) {
+        infoOpen = false
+    }
     LaunchedEffect(pagerState.currentPage, images.size, viewModel.imagesTotal) {
         if (pagerState.currentPage >= images.size - 3 && images.size < viewModel.imagesTotal && !viewModel.loading) {
             viewModel.loadImages(
@@ -79,7 +101,11 @@ fun ImageViewerScreen(
             modifier = Modifier.fillMaxSize(),
         ) { page ->
             val item = images.getOrNull(page) ?: return@VerticalPager
-            ViewerPage(item)
+            ViewerPage(
+                item = item,
+                onTap = { if (infoOpen) infoOpen = false },
+                onLongPress = { saveImage(context, item) },
+            )
         }
 
         Row(
@@ -90,64 +116,141 @@ fun ImageViewerScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.4f))
-                    .clickable(onClick = onBack),
-                contentAlignment = Alignment.Center,
-            ) {
+            HeadButton(onClick = onBack) {
                 Icon(Icons.Filled.Close, contentDescription = "关闭", tint = Color.White)
             }
             Text(
                 "${pagerState.currentPage + 1} / ${images.size}",
                 color = Color.White,
                 style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
             )
             Spacer(Modifier.size(40.dp))
         }
 
         val current = images.getOrNull(pagerState.currentPage)
         if (current != null) {
-            ViewerInfo(
-                item = current,
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding(),
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                if (infoOpen) {
+                    ViewerInfo(item = current)
+                    Spacer(Modifier.height(10.dp))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FootPill(
+                        label = "详情",
+                        active = infoOpen,
+                        onClick = { infoOpen = !infoOpen },
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "上下滑动切换图片",
+                        color = Color.White.copy(alpha = 0.66f),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    FootPill(
+                        label = "保存",
+                        active = false,
+                        onClick = { saveImage(context, current) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeadButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.4f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun FootPill(label: String, active: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        color = if (active) Color.Black else Color.White,
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (active) Color.White else Color.White.copy(alpha = 0.16f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun ViewerPage(
+    item: ImageItem,
+    onTap: () -> Unit,
+    onLongPress: () -> Unit,
+) {
+    val url = item.rawUrl ?: item.url ?: item.thumb
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(item.id, item.url) {
+                detectTapGestures(
+                    onTap = { onTap() },
+                    onLongPress = { onLongPress() },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (url.isNullOrBlank()) {
+            Text("无图片地址", color = Color.White)
+        } else if (item.isVideo) {
+            VideoPage(url = url)
+        } else {
+            AsyncImage(
+                model = url,
+                contentDescription = item.title,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
 }
 
 @Composable
-private fun ViewerPage(item: ImageItem) {
-    val url = item.rawUrl ?: item.url ?: item.thumb
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        if (url.isNullOrBlank()) {
-            Text("无图片地址", color = Color.White)
-        } else {
-            AsyncImage(
-                model = if (item.isVideo) (item.thumb ?: url) else url,
-                contentDescription = item.title,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        if (item.isVideo) {
-            Box(
-                modifier = Modifier.size(64.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Filled.PlayArrow,
-                    contentDescription = "视频",
-                    tint = Color.White,
-                    modifier = Modifier.size(40.dp),
-                )
+private fun VideoPage(url: String) {
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { context ->
+            VideoView(context).apply {
+                setOnPreparedListener { player ->
+                    player.isLooping = true
+                    start()
+                }
+                setVideoURI(Uri.parse(url))
+                setMediaController(MediaController(context).also { it.setAnchorView(this) })
             }
-        }
-    }
+        },
+        update = { view ->
+            if (view.tag != url) {
+                view.tag = url
+                view.setVideoURI(Uri.parse(url))
+                view.start()
+            }
+        },
+    )
 }
 
 @Composable
@@ -155,38 +258,72 @@ private fun ViewerInfo(item: ImageItem, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.Black.copy(alpha = 0.42f))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .background(Color.Black.copy(alpha = 0.62f))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text(
-            if (item.isVideo) "影片" else "图片",
+            if (item.isVideo) "影片详情" else "图片详情",
             color = Color.White,
             style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
         )
         val time = item.capturedAt ?: item.createdAt
         if (!time.isNullOrBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text("拍摄/上传 ${shortTime(time)}", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(6.dp))
+            InfoRow("上传时间", shortTime(time))
         }
         val w = item.width ?: 0
         val h = item.height ?: 0
         if (w > 0 && h > 0) {
-            Spacer(Modifier.height(2.dp))
-            Text("尺寸 $w × $h", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodySmall)
+            InfoRow("尺寸", "$w × $h")
         }
         val name = item.filename ?: item.title
         if (!name.isNullOrBlank()) {
-            Spacer(Modifier.height(2.dp))
-            Text(
-                name,
-                color = Color.White.copy(alpha = 0.8f),
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            InfoRow("文件名", name, maxLines = 1)
         }
+    }
+}
+
+@Composable
+private fun InfoRow(key: String, value: String, maxLines: Int = 2) {
+    Spacer(Modifier.height(4.dp))
+    Row(verticalAlignment = Alignment.Top) {
+        Text(
+            key,
+            color = Color.White.copy(alpha = 0.58f),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.width(72.dp),
+        )
+        Text(
+            value,
+            color = Color.White.copy(alpha = 0.9f),
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun saveImage(context: Context, item: ImageItem) {
+    val url = item.rawUrl ?: item.url
+    if (url.isNullOrBlank()) {
+        Toast.makeText(context, "暂无可保存的图片", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val rawName = item.filename?.takeIf { it.isNotBlank() } ?: "gallery-${item.id ?: System.currentTimeMillis()}.jpg"
+    val fileName = if (rawName.contains(".")) rawName else "$rawName.jpg"
+    try {
+        val request = DownloadManager.Request(Uri.parse(url))
+            .setMimeType(if (item.isVideo) "video/*" else "image/*")
+            .setTitle(fileName)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        manager.enqueue(request)
+        Toast.makeText(context, "已开始下载", Toast.LENGTH_SHORT).show()
+    } catch (_: Exception) {
+        Toast.makeText(context, "保存失败，请稍后重试", Toast.LENGTH_SHORT).show()
     }
 }
 
