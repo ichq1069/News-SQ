@@ -553,7 +553,7 @@
     <view class="pv-head" catchtap="noop" style="padding-top: {{statusBarHeight + 10}}px">
       <view class="pv-close" catchtap="closePreview">×</view>
       <view class="pv-count">{{previewIndex + 1}} / {{previewList.length}}</view>
-      <view class="pv-head-gap"></view>
+      <view class="pv-save" catchtap="savePreviewOriginal">{{previewSaving ? '保存中' : '保存原图'}}</view>
     </view>
     <view class="pv-body" catchtap="handlePreviewBodyTap" bindtouchstart="previewTouchStart" bindtouchend="previewTouchEnd">
       <view wx:if="{{!previewLoaded && !previewFailed}}" class="pv-loading">
@@ -597,6 +597,14 @@
         <text class="pv-info-k">尺寸</text>
         <text class="pv-info-v">{{previewInfo.dims}}</text>
       </view>
+      <view class="pv-info-row">
+        <text class="pv-info-k">原图大小</text>
+        <text class="pv-info-v">{{previewSizes.loading ? '计算中…' : (previewSizes.origText || '未知')}}</text>
+      </view>
+      <view class="pv-info-row">
+        <text class="pv-info-k">缩略图大小</text>
+        <text class="pv-info-v">{{previewSizes.loading ? '计算中…' : (previewSizes.thumbText || '未知')}}</text>
+      </view>
       <view wx:if="{{previewInfo.filename}}" class="pv-info-row">
         <text class="pv-info-k">文件名</text>
         <text class="pv-info-v pv-info-file">{{previewInfo.filename}}</text>
@@ -607,7 +615,7 @@
         <view class="pv-info-icon">i</view>
         <text class="pv-info-btn-text">详情</text>
       </view>
-      <view class="pv-hint">{{previewMockup ? '样机展示效果，可前往样机工坊导出' : '上下滑动切换图片'}}</view>
+      <view class="pv-hint">{{previewIsThumb ? '原图加载失败，当前为缩略图' : (previewMockup ? '样机展示效果，可前往样机工坊导出' : (previewSizeText || '上下滑动切换图片'))}}</view>
       <view wx:if="{{canManage && previewCellId}}" class="pv-btn pv-btn-del" catchtap="previewDelete">删除</view>
       <view class="pv-btn" bindtap="previewToMockup">去样机工坊</view>
     </view>

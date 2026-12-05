@@ -355,18 +355,29 @@ def subscribe_page(
         jsApiList: ['checkJsApi'],
         openTagList: ['wx-open-subscribe']
       });
+      var fallback = document.getElementById('subscribe-fallback');
+      function revealFallback(message) {
+        if (fallback) fallback.style.display = 'block';
+        if (message) tip.textContent = message;
+      }
       wx.ready(function () {
         clearTimeout(guard);
         tip.textContent = '点击下方按钮，接收相册更新提醒';
+        setTimeout(function () {
+          var btn = document.getElementById('subscribe-btn');
+          if (!btn || !btn.offsetHeight) {
+            revealFallback('当前环境不支持直接显示订阅按钮，请在微信中打开本页后重试');
+          }
+        }, 800);
       });
       wx.error(function () {
         clearTimeout(guard);
-        tip.textContent = '微信授权初始化失败，可点击下方继续查看';
+        revealFallback('微信授权初始化失败，可点击下方继续查看');
       });
     })
     .catch(function () {
       clearTimeout(guard);
-      tip.textContent = '微信授权初始化失败，可点击下方继续查看';
+      revealFallback('微信授权初始化失败，可点击下方继续查看');
     });
 })();
 </script>""" % (json.dumps(state), json.dumps(target))
@@ -380,7 +391,11 @@ def subscribe_page(
         '<style>.sub-btn{display:block;width:100%;padding:13px 16px;border-radius:12px;'
         'background:#07c160;color:#fff;font-size:15px;font-weight:600;text-align:center;}</style>'
         '<div class="sub-btn">开启更新提醒</div>'
-        '</script></wx-open-subscribe></div>'
+        '</script></wx-open-subscribe>'
+        '<div id="subscribe-fallback" style="display:none;margin-top:12px;padding:12px 14px;border-radius:12px;'
+        'background:#fff7e6;color:#8a5a00;font-size:13px;line-height:1.6">'
+        '当前环境暂不支持直接显示订阅按钮。请在微信中打开本页，或从服务号菜单进入后再开启提醒。</div>'
+        '</div>'
         f'<p style="margin-top:14px"><a href="{safe_target}" id="skip" class="muted">暂不开启，继续查看</a></p>'
     )
     return _shell("开启更新提醒", body + script)

@@ -1620,6 +1620,16 @@
   flex: 0 0 auto;
 }
 
+.pv-save {
+  flex: 0 0 auto;
+  padding: 12rpx 24rpx;
+  border-radius: 999rpx;
+  font-size: 23rpx;
+  font-weight: 600;
+  color: #04331f;
+  background: linear-gradient(135deg, #34e0a1 0%, #00d886 100%);
+}
+
 .pv-count {
   font-size: 24rpx;
   letter-spacing: 1rpx;

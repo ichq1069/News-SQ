@@ -187,6 +187,39 @@ const SORT_OPTIONS = [
 // 相册内可删除的图片 ID：STB Mongo ObjectId 或小程序直传 R2 记录
 const isDeletableImageId = (id) => /^[0-9a-fA-F]{24}$/.test(id) || /^r2-[0-9a-fA-F]+$/i.test(id)
 
+const formatBytes = (value) => {
+  const n = Number(value) || 0
+  if (n <= 0) return ''
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`
+  return `${(n / 1024 / 1024).toFixed(1)} MB`
+}
+
+// 用 getImageInfo 拉取到本地临时文件后读文件大小，作为原始/缩略图体积对比
+const probeImageBytes = (url) =>
+  new Promise((resolve) => {
+    if (!url || !wx.getImageInfo) {
+      resolve(0)
+      return
+    }
+    wx.getImageInfo({
+      src: url,
+      success: (info) => {
+        const path = info && info.path
+        if (!path || !wx.getFileSystemManager) {
+          resolve(0)
+          return
+        }
+        wx.getFileSystemManager().getFileInfo({
+          filePath: path,
+          success: (res) => resolve(Number(res && res.size) || 0),
+          fail: () => resolve(0)
+        })
+      },
+      fail: () => resolve(0)
+    })
+  })
+
 const durationLabel = (value) => {
   const total = Math.round(Number(value) || 0)
   if (!total) return ''
@@ -402,6 +435,10 @@ Page({
     previewMockup: false,
     previewInfoOpen: false,
     previewInfo: {},
+    previewSizes: { orig: 0, thumb: 0, origText: '', thumbText: '', loading: false },
+    previewSizeText: '',
+    previewSaving: false,
+    previewIsThumb: false,
     previewClockTime: '',
     previewClockDate: '',
     noteEdit: { open: false, title: '', text: '', imageIds: [], saving: false }
@@ -1282,6 +1319,106 @@ Page({
     })
   },
 
+  // 原图/缩略图体积对比，避免用户保存到不清晰的小图
+  loadPreviewSizes(item) {
+    const orig = String((item && item.url) || '')
+    const thumb = String((item && item.thumb) || '')
+    const key = orig || thumb
+    this._sizeKey = key
+    if (!key) {
+      this.setData({ previewSizes: { orig: 0, thumb: 0, origText: '', thumbText: '', loading: false }, previewSizeText: '' })
+      return
+    }
+    this.setData({ previewSizes: { orig: 0, thumb: 0, origText: '', thumbText: '', loading: true }, previewSizeText: '' })
+    const same = !thumb || thumb === orig
+    Promise.all([probeImageBytes(orig), same ? Promise.resolve(0) : probeImageBytes(thumb)]).then(
+      ([origBytes, thumbBytes]) => {
+        if (this._sizeKey !== key) return
+        const origText = formatBytes(origBytes)
+        const thumbText = same ? origText : formatBytes(thumbBytes)
+        const parts = []
+        if (origText) parts.push(`原图 ${origText}`)
+        if (thumbText) parts.push(`缩略图 ${thumbText}`)
+        this.setData({
+          previewSizes: {
+            orig: origBytes,
+            thumb: same ? origBytes : thumbBytes,
+            origText,
+            thumbText: same ? '与缩略图一致' : thumbText,
+            loading: false
+          },
+          previewSizeText: parts.join(' · ')
+        })
+      }
+    )
+  },
+
+  // 保存原图（不是当前预览可能回退的缩略图）
+  savePreviewOriginal() {
+    const item = (this.data.previewList || [])[this.data.previewIndex] || {}
+    const url = String(item.url || '')
+    if (!url) {
+      wx.showToast({ title: '原图地址不可用', icon: 'none' })
+      return
+    }
+    if (this.data.previewSaving) return
+    this.setData({ previewSaving: true })
+    const save = (path) => {
+      wx.saveImageToPhotosAlbum({
+        filePath: path,
+        success: () => {
+          this.setData({ previewSaving: false })
+          wx.showToast({ title: '原图已保存', icon: 'success' })
+        },
+        fail: (err) => {
+          this.setData({ previewSaving: false })
+          const msg = String((err && err.errMsg) || '')
+          if (msg.indexOf('auth') >= 0 || msg.indexOf('denied') >= 0) {
+            wx.showModal({
+              title: '需要相册权限',
+              content: '请在设置中允许保存图片到相册',
+              confirmText: '去设置',
+              success: (res) => {
+                if (res.confirm && wx.openSetting) wx.openSetting({})
+              }
+            })
+            return
+          }
+          wx.showToast({ title: '保存失败，可长按图片保存', icon: 'none' })
+        }
+      })
+    }
+    const fallbackDownload = () => {
+      if (!wx.downloadFile) {
+        this.setData({ previewSaving: false })
+        wx.showToast({ title: '保存失败，可长按图片保存', icon: 'none' })
+        return
+      }
+      wx.downloadFile({
+        url,
+        success: (res) => {
+          if (res.statusCode === 200 && res.tempFilePath) save(res.tempFilePath)
+          else {
+            this.setData({ previewSaving: false })
+            wx.showToast({ title: '保存失败，可长按图片保存', icon: 'none' })
+          }
+        },
+        fail: () => {
+          this.setData({ previewSaving: false })
+          wx.showToast({ title: '保存失败，可长按图片保存', icon: 'none' })
+        }
+      })
+    }
+    wx.getImageInfo({
+      src: url,
+      success: (info) => {
+        if (info && info.path) save(info.path)
+        else fallbackDownload()
+      },
+      fail: fallbackDownload
+    })
+  },
+
   openPreview(url, items) {
     if (!url) return
     let list = this.normalizePreviewItems(items)
@@ -1305,11 +1442,13 @@ Page({
       previewMockup: false,
       previewInfoOpen: false,
       previewInfo: this.buildPreviewInfo(current),
+      previewIsThumb: false,
       previewClockTime: clock.time,
       previewClockDate: clock.date
     })
     reportTask('view_images', { value: 1 }).catch(() => null)
     this.fillPreviewDims(current)
+    this.loadPreviewSizes(current)
   },
 
   togglePreviewInfo() {
@@ -1341,7 +1480,7 @@ Page({
     const fallback = String(item.thumb || '')
     if (fallback && fallback !== current && !this._triedThumbFallback) {
       this._triedThumbFallback = true
-      this.setData({ previewUrl: fallback, previewLoaded: false, previewFailed: false })
+      this.setData({ previewUrl: fallback, previewLoaded: false, previewFailed: false, previewIsThumb: true })
       return
     }
     this.setData({ previewLoaded: false, previewFailed: true })
@@ -1447,7 +1586,16 @@ Page({
   closePreview() {
     const cellId = this.data.previewCellId
     this._triedThumbFallback = false
-    this.setData({ previewOpen: false, previewMockup: false, previewInfoOpen: false })
+    this._sizeKey = ''
+    this.setData({
+      previewOpen: false,
+      previewMockup: false,
+      previewInfoOpen: false,
+      previewIsThumb: false,
+      previewSaving: false,
+      previewSizes: { orig: 0, thumb: 0, origText: '', thumbText: '', loading: false },
+      previewSizeText: ''
+    })
     this.syncListPosition(cellId)
   },
 
@@ -1480,6 +1628,8 @@ Page({
                 previewOpen: false,
                 previewMockup: false,
                 previewInfoOpen: false,
+                previewIsThumb: false,
+                previewSizes: { orig: 0, thumb: 0, origText: '', thumbText: '', loading: false },
                 previewList: [],
                 previewIndex: 0,
                 previewCellId: ''
@@ -1497,11 +1647,13 @@ Page({
               previewLoaded: false,
               previewMockup: false,
               previewInfoOpen: false,
+              previewIsThumb: false,
               previewInfo: this.buildPreviewInfo(current),
               previewClockTime: clock.time,
               previewClockDate: clock.date
             })
             this.fillPreviewDims(current)
+            this.loadPreviewSizes(current)
           })
           .catch((error) => {
             wx.hideLoading()
@@ -1577,9 +1729,11 @@ Page({
       previewFailed: false,
       previewUrl: item.url || '',
       previewCellId: item.id || '',
+      previewIsThumb: false,
       previewInfo: this.buildPreviewInfo(item)
     })
     this.fillPreviewDims(item)
+    this.loadPreviewSizes(item)
     this.ensurePreviewMore()
   },
 
@@ -1621,9 +1775,11 @@ Page({
             previewFailed: false,
             previewUrl: item.url || '',
             previewCellId: item.id || '',
+            previewIsThumb: false,
             previewInfo: this.buildPreviewInfo(item)
           })
           this.fillPreviewDims(item)
+          this.loadPreviewSizes(item)
         }
       }
       this.ensurePreviewMore()
