@@ -1516,6 +1516,16 @@ export type WechatMiniImageDetailStats = {
   by_image: { image_id: string; count: number }[];
   by_group: { group_id: number; name: string; count: number }[];
   by_day: { day: string; count: number }[];
+  records: {
+    id: number;
+    binding_id: number;
+    album_id: string;
+    image_id: string;
+    uid: number;
+    user_uid: string;
+    groups: string[];
+    created_at: string;
+  }[];
 };
 
 export type WechatMiniImageDetailAlbumConfig = {

@@ -1,11 +1,11 @@
-import { Alert, Button, Card, Col, Row, Segmented, Space, Statistic, Typography } from "antd";
+import { Alert, Button, Card, Col, Row, Segmented, Space, Statistic, Table, Tag, Typography } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import { useEffect, useRef, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
 
-import { fetchWechatStatsOverview } from "../../lib/api";
+import { fetchWechatAccounts, fetchWechatMiniImageDetailStats, fetchWechatStatsOverview } from "../../lib/api";
 import { formatDate } from "../../lib/datetime";
-import type { WechatStatsOverview } from "../../types";
+import type { WechatMiniImageDetailStats, WechatStatsOverview } from "../../types";
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -39,7 +39,12 @@ export function WechatStatsPage() {
   const [data, setData] = useState<WechatStatsOverview | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [miniAccountId, setMiniAccountId] = useState<number | null>(null);
+  const [downloads, setDownloads] = useState<WechatMiniImageDetailStats | null>(null);
+  const [downloadsLoading, setDownloadsLoading] = useState(false);
+  const [downloadsError, setDownloadsError] = useState<string | null>(null);
   const requestSeq = useRef(0);
+  const downloadSeq = useRef(0);
 
   const load = async (nextDays: RangeDays, refresh = false) => {
     const seq = ++requestSeq.current;
@@ -56,6 +61,41 @@ export function WechatStatsPage() {
       if (seq === requestSeq.current) setLoading(false);
     }
   };
+
+  useEffect(() => {
+    void fetchWechatAccounts({ include_mini: true })
+      .then(({ items }) => {
+        const mini = items.find((item) => item.account_type === "mini" && item.enabled);
+        setMiniAccountId(mini ? mini.id : null);
+      })
+      .catch(() => setMiniAccountId(null));
+  }, []);
+
+  const loadDownloads = async (accountId: number, nextDays: RangeDays) => {
+    const seq = ++downloadSeq.current;
+    setDownloadsLoading(true);
+    setDownloadsError(null);
+    try {
+      const payload = await fetchWechatMiniImageDetailStats(accountId, { days: nextDays });
+      if (seq !== downloadSeq.current) return;
+      setDownloads(payload);
+    } catch (err) {
+      if (seq !== downloadSeq.current) return;
+      setDownloadsError(err instanceof Error && err.message ? err.message : "原图下载记录加载失败，请稍后重试。");
+    } finally {
+      if (seq === downloadSeq.current) setDownloadsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!miniAccountId) {
+      setDownloads(null);
+      return;
+    }
+    setDownloads(null);
+    void loadDownloads(miniAccountId, days);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [miniAccountId, days]);
 
   useEffect(() => {
     // 切换区间时清空旧数据，避免新区间选择器配旧区间数值。
@@ -126,6 +166,88 @@ export function WechatStatsPage() {
           <Col xs={12} md={8} lg={4}><Statistic title="下载完成" value={sq?.downloads_done ?? 0} /></Col>
           <Col xs={12} md={8} lg={4}><Statistic title="下载失败" value={sq?.downloads_failed ?? 0} /></Col>
         </Row>
+      </Card>
+
+      <Card
+        title="原图下载"
+        loading={downloadsLoading && !downloads}
+        extra={
+          <Button
+            icon={<ReloadOutlined />}
+            loading={downloadsLoading}
+            disabled={!miniAccountId}
+            onClick={() => { if (miniAccountId) void loadDownloads(miniAccountId, days); }}
+          >
+            刷新
+          </Button>
+        }
+      >
+        <Paragraph type="secondary" style={{ marginTop: -8 }}>
+          小程序用户保存原图时即时记录，按当前统计区间展示下载次数、用户、图片与用户组。
+        </Paragraph>
+        {downloadsError ? <Alert type="error" showIcon message={downloadsError} style={{ marginBottom: 12 }} /> : null}
+        {!miniAccountId ? (
+          <Text type="secondary">暂无启用的小程序账号</Text>
+        ) : downloads ? (
+          <Space direction="vertical" size={12} style={{ width: "100%" }}>
+            <Row gutter={[16, 16]}>
+              <Col xs={12} md={6}><Statistic title="下载次数" value={downloads.total} /></Col>
+              <Col xs={12} md={6}><Statistic title="下载用户" value={downloads.user_total} /></Col>
+              <Col xs={12} md={6}><Statistic title="涉及图片" value={downloads.by_image.length} /></Col>
+              <Col xs={12} md={6}><Statistic title="记录条数" value={downloads.records.length} suffix="/ 最近 100 条" /></Col>
+            </Row>
+            <div>
+              <Text type="secondary">按用户组：</Text>
+              {downloads.by_group.length ? (
+                <Space wrap style={{ marginLeft: 8 }}>
+                  {downloads.by_group.map((row) => (
+                    <Tag key={row.group_id} color="blue">{row.name} · {row.count}</Tag>
+                  ))}
+                </Space>
+              ) : (
+                <Text type="secondary">暂无数据</Text>
+              )}
+            </div>
+            <div>
+              <Text type="secondary">下载最多的图片：</Text>
+              {downloads.by_image.length ? (
+                <Space wrap style={{ marginLeft: 8 }}>
+                  {downloads.by_image.slice(0, 8).map((row) => (
+                    <Tag key={row.image_id}>{row.image_id} · {row.count}</Tag>
+                  ))}
+                </Space>
+              ) : (
+                <Text type="secondary">暂无数据</Text>
+              )}
+            </div>
+            <Table
+              size="small"
+              rowKey="id"
+              dataSource={downloads.records}
+              pagination={{ pageSize: 10, size: "small" }}
+              scroll={{ x: 720 }}
+              locale={{ emptyText: "暂无下载记录" }}
+              columns={[
+                { title: "时间", dataIndex: "created_at", width: 150 },
+                {
+                  title: "用户",
+                  dataIndex: "user_uid",
+                  width: 160,
+                  render: (value: string, row) => value || (row.uid ? `#${row.uid}` : "-"),
+                },
+                { title: "图片ID", dataIndex: "image_id", width: 220 },
+                { title: "相册ID", dataIndex: "album_id", width: 200 },
+                {
+                  title: "用户组",
+                  dataIndex: "groups",
+                  render: (value: string[]) => (value.length ? value.join(" / ") : "未分组"),
+                },
+              ]}
+            />
+          </Space>
+        ) : (
+          <Text type="secondary">暂无下载数据</Text>
+        )}
       </Card>
 
       <Card title="STB 相册" loading={loading && !data}>

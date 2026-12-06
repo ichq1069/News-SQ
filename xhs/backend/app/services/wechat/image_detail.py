@@ -41,6 +41,42 @@ PLATFORM_LABELS = {
 _CST = timezone(timedelta(hours=8))
 
 
+def mini_account_id(db: Session, account_id: int = 0) -> int:
+    """把绑定/后台传入的账号归一到启用的小程序账号，配置与统计共用同一份数据。"""
+    from backend.app.models import WechatAccount
+
+    account = db.get(WechatAccount, int(account_id)) if account_id else None
+    if account is not None and getattr(account, "account_type", "") == "mini":
+        return int(account.id)
+    row = db.scalar(
+        select(WechatAccount.id)
+        .where(WechatAccount.account_type == "mini", WechatAccount.enabled.is_(True))
+        .order_by(WechatAccount.id)
+    )
+    return int(row or account_id or 0)
+
+
+def account_scope(db: Session, account_id: int = 0) -> tuple[int, list[int]]:
+    """返回小程序账号及其同属主账号集合，用于兼容历史按绑定账号写入的统计数据。"""
+    from backend.app.models import WechatAccount
+
+    key = mini_account_id(db, account_id)
+    ids = {key} if key else set()
+    owner_id = 0
+    if key:
+        mini = db.get(WechatAccount, key)
+        owner_id = int(getattr(mini, "user_id", 0) or 0) if mini is not None else 0
+    if owner_id:
+        rows = db.scalars(
+            select(WechatAccount.id).where(
+                WechatAccount.user_id == owner_id,
+                WechatAccount.account_type != "mini",
+            )
+        ).all()
+        ids.update(int(row) for row in rows)
+    return key, sorted(number for number in ids if number)
+
+
 def default_fields() -> dict[str, dict[str, Any]]:
     return {
         key: {
@@ -122,6 +158,7 @@ def _partial_fields(raw: Any) -> dict[str, dict[str, Any]]:
 
 
 def get_account_config(db: Session, account_id: int) -> dict[str, Any]:
+    account_id = mini_account_id(db, account_id)
     row = db.scalar(
         select(WechatMiniImageDetailConfig).where(WechatMiniImageDetailConfig.account_id == account_id)
     )
@@ -131,6 +168,7 @@ def get_account_config(db: Session, account_id: int) -> dict[str, Any]:
 
 
 def set_account_config(db: Session, account_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    account_id = mini_account_id(db, account_id)
     enabled = _as_bool(payload.get("enabled"), True)
     fields = clean_fields(payload.get("fields"))
     row = db.scalar(
@@ -148,6 +186,7 @@ def set_account_config(db: Session, account_id: int, payload: dict[str, Any]) ->
 
 
 def get_album_override(db: Session, account_id: int, binding_id: int) -> dict[str, dict[str, Any]]:
+    account_id = mini_account_id(db, account_id)
     row = db.scalar(
         select(WechatMiniAlbumDetailOverride).where(
             WechatMiniAlbumDetailOverride.account_id == account_id,
@@ -162,6 +201,7 @@ def get_album_override(db: Session, account_id: int, binding_id: int) -> dict[st
 def set_album_override(
     db: Session, account_id: int, binding_id: int, fields: dict[str, Any]
 ) -> dict[str, dict[str, Any]]:
+    account_id = mini_account_id(db, account_id)
     partial = _partial_fields(fields)
     row = db.scalar(
         select(WechatMiniAlbumDetailOverride).where(
@@ -187,6 +227,7 @@ def set_album_override(
 
 
 def clear_album_override(db: Session, account_id: int, binding_id: int) -> None:
+    account_id = mini_account_id(db, account_id)
     row = db.scalar(
         select(WechatMiniAlbumDetailOverride).where(
             WechatMiniAlbumDetailOverride.account_id == account_id,
@@ -204,7 +245,7 @@ def effective_fields(
     """返回 (账号总开关, 合并后的字段配置, 相册覆盖的部分)。"""
     account = get_account_config(db, account_id)
     override = get_album_override(db, account_id, binding_id)
-    fields = account["fields"]
+    fields = dict(account["fields"])
     for key, value in override.items():
         fields[key] = value
     return account["enabled"], fields, override
@@ -307,7 +348,10 @@ def build_detail(
         cfg = fields.get(key) or {}
         if not _visible(cfg, group_ids, uid_texts):
             continue
-        value = _field_value(key, item)
+        try:
+            value = _field_value(key, item)
+        except Exception:  # noqa: BLE001
+            value = ""
         if not value:
             continue
         rows.append(
@@ -340,9 +384,12 @@ def attach_detail_fields(
     uid_texts = {text for text in (str(user_id or ""), user_uid or "") if text}
     group_set = set(group_ids or [])
     for item in items:
-        item["detail_fields"] = build_detail(
-            item, fields, group_ids=group_set, uid_texts=uid_texts
-        )
+        try:
+            item["detail_fields"] = build_detail(
+                item, fields, group_ids=group_set, uid_texts=uid_texts
+            )
+        except Exception:  # noqa: BLE001
+            item["detail_fields"] = []
     return True
 
 
@@ -381,7 +428,7 @@ def record_download(
 
     groups, _uid = group_snapshot(db, user_id)
     row = WechatMiniImageDownload(
-        account_id=int(account_id or 0),
+        account_id=mini_account_id(db, account_id),
         binding_id=int(binding_id or 0),
         album_id=str(album_id or "")[:64],
         image_id=str(image_id or "")[:64],
@@ -400,9 +447,12 @@ def download_stats(
 
     from backend.app.models import WechatMiniImageDownload
 
+    _key, scope_ids = account_scope(db, account_id)
+    if not scope_ids:
+        scope_ids = [int(account_id or 0)]
     since = datetime.now(_CST) - timedelta(days=max(1, min(365, int(days or 30))))
     filters = [
-        WechatMiniImageDownload.account_id == int(account_id or 0),
+        WechatMiniImageDownload.account_id.in_(scope_ids),
         WechatMiniImageDownload.created_at >= since.replace(tzinfo=None),
     ]
     if binding_id:
@@ -473,10 +523,47 @@ def download_stats(
     ).all()
     by_day = [{"day": str(row[0]), "count": int(row[1])} for row in by_day_rows]
 
+    record_rows = db.execute(
+        select(WechatMiniImageDownload)
+        .where(and_(*filters))
+        .order_by(WechatMiniImageDownload.id.desc())
+        .limit(100)
+    ).scalars().all()
+    uid_map: dict[int, str] = {}
+    record_uids = {int(row.uid or 0) for row in record_rows if row.uid}
+    if record_uids:
+        try:
+            from backend.app.models import WechatMiniUser
+
+            for mini_user in db.scalars(
+                select(WechatMiniUser).where(WechatMiniUser.id.in_(list(record_uids)))
+            ).all():
+                uid_map[int(mini_user.id)] = str(getattr(mini_user, "uid", "") or "")
+        except Exception:  # noqa: BLE001
+            uid_map = {}
+    records = [
+        {
+            "id": int(row.id),
+            "binding_id": int(row.binding_id or 0),
+            "album_id": str(row.album_id or ""),
+            "image_id": str(row.image_id or ""),
+            "uid": int(row.uid or 0),
+            "user_uid": uid_map.get(int(row.uid or 0), ""),
+            "groups": [
+                names.get(int(gid), f"#{gid}")
+                for gid in (row.group_ids or [])
+                if str(gid).strip()
+            ],
+            "created_at": _fmt_time(row.created_at),
+        }
+        for row in record_rows
+    ]
+
     return {
         "total": int(total),
         "user_total": int(user_total),
         "by_image": by_image,
         "by_group": by_group,
         "by_day": by_day,
+        "records": records,
     }

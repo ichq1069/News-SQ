@@ -11,7 +11,6 @@ import {
   fetchWechatMiniCapturePolicy,
   fetchWechatMiniGroups,
   fetchWechatMiniImageDetail,
-  fetchWechatMiniImageDetailStats,
   fetchWechatMiniUi,
   resetWechatMiniAlbumImageDetail,
   saveWechatMiniAlbumImageDetail,
@@ -25,7 +24,6 @@ import type {
   WechatMiniCapturePolicy,
   WechatMiniImageDetailFieldDef,
   WechatMiniImageDetailFields,
-  WechatMiniImageDetailStats,
   WechatMiniUiConfig,
   WechatMiniUiTokens,
 } from "../../types";
@@ -81,7 +79,6 @@ export function WechatMiniUiPage() {
   const [albumFields, setAlbumFields] = useState<WechatMiniImageDetailFields>({});
   const [albumOverrideCount, setAlbumOverrideCount] = useState(0);
   const [albumSaving, setAlbumSaving] = useState(false);
-  const [stats, setStats] = useState<WechatMiniImageDetailStats | null>(null);
 
   useEffect(() => {
     void fetchWechatAccounts({ include_mini: true }).then(({ items }) => {
@@ -129,9 +126,6 @@ export function WechatMiniUiPage() {
         if (data.items[0]) setAlbumId(data.items[0].id);
       })
       .catch(() => setBindings([]));
-    fetchWechatMiniImageDetailStats(accountId, { days: 30 })
-      .then(setStats)
-      .catch(() => setStats(null));
   }, [accountId]);
 
   const updateToken = <K extends keyof WechatMiniUiTokens>(key: K, value: WechatMiniUiTokens[K]) => {
@@ -486,46 +480,6 @@ export function WechatMiniUiPage() {
           </Space>
         ) : (
           <Text type="secondary">请选择要配置的相册</Text>
-        )}
-      </Card>
-      <Card
-        style={{ marginTop: 16 }}
-        title="原图下载统计"
-        extra={<Button icon={<ReloadOutlined />} onClick={() => { if (accountId) void fetchWechatMiniImageDetailStats(accountId, { days: 30 }).then(setStats); }}>刷新</Button>}
-      >
-        {stats ? (
-          <Space direction="vertical" size={10} style={{ width: "100%" }}>
-            <Space size={24}>
-              <Text>近 30 天下载 <Text strong>{stats.total}</Text> 次</Text>
-              <Text>下载用户 <Text strong>{stats.user_total}</Text> 人</Text>
-            </Space>
-            <div>
-              <Text type="secondary">按用户组：</Text>
-              {stats.by_group.length ? (
-                <Space wrap style={{ marginLeft: 8 }}>
-                  {stats.by_group.map((row) => (
-                    <Tag key={row.group_id} color="blue">{row.name} · {row.count}</Tag>
-                  ))}
-                </Space>
-              ) : (
-                <Text type="secondary">暂无数据</Text>
-              )}
-            </div>
-            <div>
-              <Text type="secondary">下载最多的图片：</Text>
-              {stats.by_image.length ? (
-                <Space wrap style={{ marginLeft: 8 }}>
-                  {stats.by_image.slice(0, 8).map((row) => (
-                    <Tag key={row.image_id}>{row.image_id} · {row.count}</Tag>
-                  ))}
-                </Space>
-              ) : (
-                <Text type="secondary">暂无数据</Text>
-              )}
-            </div>
-          </Space>
-        ) : (
-          <Text type="secondary">暂无下载数据</Text>
         )}
       </Card>
     </>

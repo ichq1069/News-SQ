@@ -1658,9 +1658,17 @@ def list_album_images(
 
         viewer_id = int(session.get("uid") or 0)
         viewer = db.get(WechatMiniUser, viewer_id) if viewer_id else None
-        group_ids = [
-            int(group.id) for group, _member in mini_growth.active_memberships(db, viewer_id)
-        ] if viewer_id else []
+        group_ids: list[int] = []
+        if viewer_id:
+            try:
+                from backend.app.services.wechat import mini_growth
+
+                group_ids = [
+                    int(group.id)
+                    for group, _member in mini_growth.active_memberships(db, viewer_id)
+                ]
+            except Exception:  # noqa: BLE001
+                group_ids = []
         detail_enabled = image_detail_service.attach_detail_fields(
             db,
             items,
@@ -1671,6 +1679,7 @@ def list_album_images(
             group_ids=group_ids,
         )
     except Exception:  # noqa: BLE001
+        logger.exception("小程序相册详情字段附加失败 binding_id={}", getattr(binding, "id", 0))
         detail_enabled = True
         for item in items:
             item.setdefault("detail_fields", [])
