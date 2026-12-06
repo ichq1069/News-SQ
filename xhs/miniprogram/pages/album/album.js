@@ -344,7 +344,8 @@ const decorate = (item) => ({
   filename: item.filename || '',
   duration_text: durationLabel(item.duration),
   ratio: ratioOf(item),
-  wf_height: waterfallHeight(item)
+  wf_height: waterfallHeight(item),
+  detail_fields: Array.isArray(item.detail_fields) ? item.detail_fields : []
 })
 
 // 依次放入当前最矮的一列，保持三列视觉平衡
