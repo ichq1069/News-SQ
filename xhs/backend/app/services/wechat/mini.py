@@ -1652,6 +1652,12 @@ def list_album_images(
         local_items = _local_r2_uploads(db, binding, subject, day_key)
         local_count = len(local_items)
         items.extend(local_items)
+    try:
+        from backend.app.services.wechat.sources import enrich_source_page_urls
+
+        enrich_source_page_urls(db, items)
+    except Exception:  # noqa: BLE001
+        logger.exception("mini enrich source page url failed")
     detail_enabled = True
     try:
         from backend.app.services.wechat import image_detail as image_detail_service

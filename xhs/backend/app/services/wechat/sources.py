@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from typing import Any
 from urllib.parse import quote, urlparse, urlsplit
 
@@ -351,6 +352,77 @@ def _thumb_proxy_url(url: str, api_base: str) -> str:
     if _looks_like_video_url(url):
         return ""
     return f"{api_base}/api/notes/assets/thumb?url={quote(url, safe='')}"
+
+
+_XHS_ASSET_TOKEN_RE = re.compile(r"/notes_pre_post/([^/!?]+)")
+_SOURCE_PAGE_TTL = 300.0
+_source_page_cache: dict[str, Any] = {"at": 0.0, "map": {}}
+
+
+def _xhs_asset_token(url: str) -> str:
+    match = _XHS_ASSET_TOKEN_RE.search(url or "")
+    return match.group(1) if match else ""
+
+
+def _note_page_url(platform: str, note_id: str, raw: Any) -> str:
+    if isinstance(raw, dict):
+        for key in ("note_url", "share_url", "url"):
+            value = raw.get(key)
+            if isinstance(value, str) and value.startswith("http"):
+                return value
+    if platform in ("xhs", "xiaohongshu") and note_id:
+        return f"https://www.xiaohongshu.com/explore/{note_id}"
+    return ""
+
+
+def _source_page_map(db: Session) -> dict[str, str]:
+    now = time.monotonic()
+    if now - float(_source_page_cache.get("at") or 0) < _SOURCE_PAGE_TTL:
+        return _source_page_cache.get("map") or {}
+    rows = db.execute(
+        select(NoteAsset.url, Note.platform, Note.note_id, Note.raw_json)
+        .join(Note, Note.id == NoteAsset.note_id)
+        .where(Note.deleted_at.is_(None), NoteAsset.url.like("%notes_pre_post/%"))
+    ).all()
+    mapping: dict[str, str] = {}
+    for url, platform, note_id, raw in rows:
+        token = _xhs_asset_token(url)
+        if not token:
+            continue
+        page_url = _note_page_url(str(platform or ""), str(note_id or ""), raw)
+        if page_url:
+            mapping.setdefault(token, page_url)
+    _source_page_cache["at"] = now
+    _source_page_cache["map"] = mapping
+    return mapping
+
+
+def enrich_source_page_urls(db: Session, items: list[dict[str, Any]]) -> int:
+    """用原图 token 反查本地笔记，把来源链接补成博文/笔记页链接。"""
+    pending = [
+        item
+        for item in items
+        if not str(item.get("source_page_url") or "").strip()
+    ]
+    if not pending:
+        return 0
+    mapping = _source_page_map(db)
+    if not mapping:
+        return 0
+    changed = 0
+    for item in pending:
+        for candidate in (
+            item.get("origin_url"),
+            item.get("raw_url"),
+            item.get("original_url"),
+            item.get("url"),
+        ):
+            token = _xhs_asset_token(str(candidate or ""))
+            if token and token in mapping:
+                item["source_page_url"] = mapping[token]
+                changed += 1
+                break
+    return changed
 
 
 def _stb_item(
