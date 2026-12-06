@@ -104,6 +104,15 @@ const imageSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  // 解析存入时的原作者名称与主页 ID，手动上传为空
+  authorName: {
+    type: String,
+    default: null
+  },
+  authorId: {
+    type: String,
+    default: null
+  },
   // 网页导入：来源网页地址
   sourcePageUrl: {
     type: String,

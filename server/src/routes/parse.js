@@ -2078,7 +2078,7 @@ const selfHostedUrlCheck = async (imageUrl) => {
   }
 }
 
-const storeXhsBackup = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, index, backupSourceId, remarks }) => {
+const storeXhsBackup = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, index, backupSourceId, remarks, authorName, authorId }) => {
   const config = await Config.findOne()
   let storage, sourceId
   const sources = config?.storage?.sources || []
@@ -2147,6 +2147,8 @@ const storeXhsBackup = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, 
       source: 'parse',
       platform: 'xhs',
       originUrl: imageUrl,
+      authorName: authorName || null,
+      authorId: authorId || null,
       sourcePageUrl: noteUrl || null,
       sourcePageTitle: noteTitle || null,
       originAlt: noteTitle ? String(noteTitle).slice(0, 300) : null,
@@ -2164,7 +2166,7 @@ const storeXhsBackup = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, 
 }
 
 // 直链模式：清洗后 URL 直接入库（语义对齐 storeCloudLink）
-const storeXhsLink = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, index, remarks }) => {
+const storeXhsLink = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, index, remarks, authorName, authorId }) => {
   const md5 = createHash('md5').update(imageUrl).digest('hex')
   const existing = await Image.findOne({ md5 })
   if (existing) {
@@ -2203,6 +2205,8 @@ const storeXhsLink = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, in
       source: 'parse',
       platform: 'xhs',
       originUrl: imageUrl,
+      authorName: authorName || null,
+      authorId: authorId || null,
       sourcePageUrl: noteUrl || null,
       sourcePageTitle: noteTitle || null,
       originAlt: noteTitle ? String(noteTitle).slice(0, 300) : null,
@@ -2367,12 +2371,14 @@ router.post('/xhs-import/commit', auth, checkRole(['admin']), async (req, res) =
               imageUrl, album, req, tags: noteTags,
               noteTitle: note.title, noteUrl: note.note_url, index,
               backupSourceId,
+              authorName: note.author_name, authorId: note.author_id,
               remarks: String(note.content || note.title || '').slice(0, 2000)
             })
           } else {
             outcome = await storeXhsLink({
               imageUrl, album, req, tags: noteTags,
               noteTitle: note.title, noteUrl: note.note_url, index,
+              authorName: note.author_name, authorId: note.author_id,
               remarks: String(note.content || note.title || '').slice(0, 2000)
             })
           }
@@ -2450,7 +2456,7 @@ router.get('/xhs-import/albums', async (req, res) => {
 const storeParseVideo = async ({
   mediaUrl, title, referer, coverUrl, coverOrigin,
   album, req, storage, sourceId, uploadPath,
-  maxVideoBytes, maxImageBytes, publicFlag, platform
+  maxVideoBytes, maxImageBytes, publicFlag, platform, authorName, authorId
 }) => {
   const safeTitle = sanitizeFilename(title, 'video')
   const fakeExt = mediaExt(mediaUrl, '', 'mp4')
@@ -2525,6 +2531,8 @@ const storeParseVideo = async ({
       filePath,
       source: 'parse',
       platform,
+      authorName: authorName || null,
+      authorId: authorId || null,
       mediaType: 'video',
       duration: videoMeta.duration
     })
@@ -2616,6 +2624,7 @@ router.post('/xhs-import/receive', async (req, res) => {
             outcome = await storeXhsLink({
               imageUrl, album, req: pseudoReq, tags: noteTags,
               noteTitle: note.title, noteUrl: note.note_url, index,
+              authorName: note.author_name, authorId: note.author_id,
               remarks: String(note.content || note.title || '').slice(0, 2000)
             })
             if (outcome.status === 'success') linked += 1
@@ -2623,6 +2632,7 @@ router.post('/xhs-import/receive', async (req, res) => {
             outcome = await storeXhsBackup({
               imageUrl, album, req: pseudoReq, tags: noteTags,
               noteTitle: note.title, noteUrl: note.note_url, index,
+              authorName: note.author_name, authorId: note.author_id,
               remarks: String(note.content || note.title || '').slice(0, 2000)
             })
           }
@@ -2662,7 +2672,9 @@ router.post('/xhs-import/receive', async (req, res) => {
             maxVideoBytes: ctx.maxVideoBytes,
             maxImageBytes: ctx.maxImageBytes,
             publicFlag: 'true',
-            platform: 'xhs'
+            platform: 'xhs',
+            authorName: note.author_name,
+            authorId: note.author_id
           })
           created += 1
         } catch (e) {

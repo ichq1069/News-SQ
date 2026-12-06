@@ -74,3 +74,9 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 - STB `images.date` 是 Date 类型：范围查询用 `new Date("...")`，用 `.getTime()` 数值比较恒为 0。
 - 中间库 `duplicate` 状态表示 STB 按 `md5(url)` 判定已存在而 `skipped` 的重复图；不可记为 `published`，否则静默吃掉每日 30 条额度导致当天无新图。
 - 草稿 `_schedule_items` 的 `source=auto` 依赖 `WechatAlbumBinding`；账号无绑定即报「当日无可用图片」。
+
+## STB 运行与作者字段（2026-12-06）
+
+- STB 仓库源码在 `/workspace/server`，线上运行副本在 `/opt/stb/server/src`（bind mount 到容器 `stb-app-1`，`node src/app.js`）。改完仓库需同步文件到 `/opt/stb/server/src` 再重启容器。
+- 容器重启：`cd /opt/stb && docker compose -f docker-compose.yml up -d --force-recreate stb-app-1 proxy`；宿主机重启后普通 `docker start` 可能报 `RWLayer ... unexpectedly nil`，需 force-recreate。
+- 图片作者字段：`Image` 模型新增 `authorName`/`authorId`；`storeXhsLink`/`storeXhsBackup`/`storeParseVideo` 均接收并写入，`xhs-import/commit` 与 `xhs-import/receive` 从 `note.author_name` 透传。SQ 侧 `sources._stb_item` 已读 `authorName` 输出 `author_name`。
