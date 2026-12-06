@@ -689,12 +689,23 @@ class ImageDetailOverridePayload(BaseModel):
 
 
 def _mini_binding(db: Session, account_id: int, binding_id: int):
-    from backend.app.models import WechatAlbumBinding
+    from backend.app.models import WechatAlbumBinding, WechatAccount
 
     binding = db.get(WechatAlbumBinding, binding_id)
-    if binding is None or int(binding.account_id or 0) != int(account_id):
+    if binding is None:
         raise HTTPException(status_code=404, detail="album binding not found")
-    return binding
+    if int(binding.account_id or 0) == int(account_id):
+        return binding
+    if str(getattr(binding, "account_scope", "") or "") == "all":
+        mini = db.get(WechatAccount, account_id)
+        owner = db.get(WechatAccount, int(binding.account_id or 0))
+        if (
+            mini is not None
+            and owner is not None
+            and int(mini.user_id or 0) == int(owner.user_id or 0)
+        ):
+            return binding
+    raise HTTPException(status_code=404, detail="album binding not found")
 
 
 @router.get("/accounts/{account_id}/miniprogram/image-detail")
