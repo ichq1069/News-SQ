@@ -106,6 +106,11 @@ import type {
   WechatMiniPageAccess,
   WechatMiniUiConfig,
   WechatMiniCapturePolicy,
+  WechatMiniImageDetailConfig,
+  WechatMiniImageDetailFieldDef,
+  WechatMiniImageDetailFields,
+  WechatMiniImageDetailStats,
+  WechatMiniImageDetailAlbumConfig,
   WechatMiniPageConfig,
   WechatMiniPageDoc,
   WechatMiniPageVersion,
@@ -2625,6 +2630,69 @@ export async function saveWechatMiniCapturePolicy(
   payload: WechatMiniCapturePolicy
 ): Promise<WechatMiniCapturePolicy> {
   const response = await http.put<WechatMiniCapturePolicy>(`/wechat/accounts/${accountId}/miniprogram/capture-policy`, payload);
+  return response.data;
+}
+
+export async function fetchWechatMiniImageDetail(
+  accountId: number
+): Promise<{ config: WechatMiniImageDetailConfig; defs: WechatMiniImageDetailFieldDef[] }> {
+  const response = await http.get<{ config: WechatMiniImageDetailConfig; defs: WechatMiniImageDetailFieldDef[] }>(
+    `/wechat/accounts/${accountId}/miniprogram/image-detail`
+  );
+  return response.data;
+}
+
+export async function saveWechatMiniImageDetail(
+  accountId: number,
+  payload: WechatMiniImageDetailConfig
+): Promise<WechatMiniImageDetailConfig> {
+  const response = await http.put<WechatMiniImageDetailConfig>(
+    `/wechat/accounts/${accountId}/miniprogram/image-detail`,
+    payload
+  );
+  return response.data;
+}
+
+export async function fetchWechatMiniImageDetailStats(
+  accountId: number,
+  params: { binding_id?: number; days?: number } = {}
+): Promise<WechatMiniImageDetailStats> {
+  const response = await http.get<WechatMiniImageDetailStats>(
+    `/wechat/accounts/${accountId}/miniprogram/image-detail/stats`,
+    { params }
+  );
+  return response.data;
+}
+
+export async function fetchWechatMiniAlbumImageDetail(
+  accountId: number,
+  bindingId: number
+): Promise<WechatMiniImageDetailAlbumConfig> {
+  const response = await http.get<WechatMiniImageDetailAlbumConfig>(
+    `/wechat/accounts/${accountId}/miniprogram/albums/${bindingId}/image-detail`
+  );
+  return response.data;
+}
+
+export async function saveWechatMiniAlbumImageDetail(
+  accountId: number,
+  bindingId: number,
+  fields: WechatMiniImageDetailFields
+): Promise<WechatMiniImageDetailAlbumConfig> {
+  const response = await http.put<WechatMiniImageDetailAlbumConfig>(
+    `/wechat/accounts/${accountId}/miniprogram/albums/${bindingId}/image-detail`,
+    { fields }
+  );
+  return response.data;
+}
+
+export async function resetWechatMiniAlbumImageDetail(
+  accountId: number,
+  bindingId: number
+): Promise<WechatMiniImageDetailAlbumConfig> {
+  const response = await http.delete<WechatMiniImageDetailAlbumConfig>(
+    `/wechat/accounts/${accountId}/miniprogram/albums/${bindingId}/image-detail`
+  );
   return response.data;
 }
 

@@ -30,6 +30,7 @@ from backend.app.services.wechat import drafts as draft_service
 from backend.app.services.wechat import materials as material_service
 from backend.app.services.wechat import messages as message_service
 from backend.app.services.wechat import leaderboards as leaderboard_service
+from backend.app.services.wechat import image_detail as image_detail_service
 from backend.app.services.wechat import mini_assets
 from backend.app.services.wechat import mini_capture as mini_capture_service
 from backend.app.services.wechat import mini_growth
@@ -676,6 +677,104 @@ def save_mini_ui(
 ) -> dict[str, Any]:
     _mini_account(db, user, account_id)
     return mini_ui_service.set_config(db, account_id, {"enabled": payload.enabled, "tokens": payload.tokens})
+
+
+class ImageDetailConfigPayload(BaseModel):
+    enabled: bool = True
+    fields: dict[str, Any] = Field(default_factory=dict)
+
+
+class ImageDetailOverridePayload(BaseModel):
+    fields: dict[str, Any] = Field(default_factory=dict)
+
+
+def _mini_binding(db: Session, account_id: int, binding_id: int):
+    from backend.app.models import WechatAlbumBinding
+
+    binding = db.get(WechatAlbumBinding, binding_id)
+    if binding is None or int(binding.account_id or 0) != int(account_id):
+        raise HTTPException(status_code=404, detail="album binding not found")
+    return binding
+
+
+@router.get("/accounts/{account_id}/miniprogram/image-detail")
+def get_image_detail_config(
+    account_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    config = image_detail_service.get_account_config(db, account_id)
+    return {"config": config, "defs": [
+        {"key": key, "label": label} for key, label in image_detail_service.FIELD_DEFS
+    ]}
+
+
+@router.put("/accounts/{account_id}/miniprogram/image-detail")
+def save_image_detail_config(
+    account_id: int,
+    payload: ImageDetailConfigPayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return image_detail_service.set_account_config(db, account_id, payload.model_dump())
+
+
+@router.get("/accounts/{account_id}/miniprogram/image-detail/stats")
+def image_detail_stats(
+    account_id: int,
+    binding_id: int = Query(default=0, ge=0),
+    days: int = Query(default=30, ge=1, le=365),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    return image_detail_service.download_stats(db, account_id, binding_id=binding_id, days=days)
+
+
+@router.get("/accounts/{account_id}/miniprogram/albums/{binding_id}/image-detail")
+def get_album_image_detail(
+    account_id: int,
+    binding_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    _mini_binding(db, account_id, binding_id)
+    enabled, fields, override = image_detail_service.effective_fields(db, account_id, binding_id)
+    return {"enabled": enabled, "fields": fields, "override": override}
+
+
+@router.put("/accounts/{account_id}/miniprogram/albums/{binding_id}/image-detail")
+def save_album_image_detail(
+    account_id: int,
+    binding_id: int,
+    payload: ImageDetailOverridePayload,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    _mini_binding(db, account_id, binding_id)
+    override = image_detail_service.set_album_override(
+        db, account_id, binding_id, payload.fields
+    )
+    enabled, fields, _ = image_detail_service.effective_fields(db, account_id, binding_id)
+    return {"enabled": enabled, "fields": fields, "override": override}
+
+
+@router.delete("/accounts/{account_id}/miniprogram/albums/{binding_id}/image-detail")
+def reset_album_image_detail(
+    account_id: int,
+    binding_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    _mini_binding(db, account_id, binding_id)
+    image_detail_service.clear_album_override(db, account_id, binding_id)
+    enabled, fields, _ = image_detail_service.effective_fields(db, account_id, binding_id)
+    return {"enabled": enabled, "fields": fields, "override": {}}
 
 
 @router.get("/accounts/{account_id}/miniprogram/capture-policy")

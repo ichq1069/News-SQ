@@ -64,6 +64,7 @@ from backend.app.models.wechat_mini import (
     WechatMiniUpload,
     WechatMiniUser,
     WechatUnionidBinding,
+    WechatMiniImageDownload,
 )
 from backend.app.models.wechat_mini_growth import (
     WechatMiniCheckin,
@@ -89,7 +90,9 @@ from backend.app.models.wechat_mini_notice import (
     WechatMiniNoticeRead,
 )
 from backend.app.models.wechat_mini_page import (
+    WechatMiniAlbumDetailOverride,
     WechatMiniCapturePolicy,
+    WechatMiniImageDetailConfig,
     WechatMiniPage,
     WechatMiniPageGrant,
     WechatMiniPageVersion,
@@ -187,6 +190,7 @@ __all__ = [
     "WechatMiniAd",
     "WechatMiniAdView",
     "WechatMiniCaptureEvent",
+    "WechatMiniImageDownload",
     "WechatMiniNonce",
     "WechatMiniUnlock",
     "WechatMiniUnlockBonus",
@@ -198,6 +202,8 @@ __all__ = [
     "WechatMiniPageVersion",
     "WechatMiniTabConfig",
     "WechatMiniUiConfig",
+    "WechatMiniImageDetailConfig",
+    "WechatMiniAlbumDetailOverride",
     "WechatMiniUserGroup",
     "WechatMiniUserGroupMember",
     "WechatMiniGroupCode",

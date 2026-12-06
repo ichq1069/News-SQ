@@ -434,9 +434,11 @@ Page({
     previewCellId: '',
     previewMockup: false,
     previewInfoOpen: false,
-    previewInfo: {},
+    previewInfo: [],
+    previewDetail: [],
     previewSizes: { orig: 0, thumb: 0, origText: '', thumbText: '', loading: false },
     previewSizeText: '',
+    detailEnabled: true,
     previewSaving: false,
     previewIsThumb: false,
     previewClockTime: '',
@@ -1144,6 +1146,7 @@ Page({
       patch.cover = (first && (first.thumb || first.url)) || ''
       patch.albumName = this.data.albumName || '相册'
     }
+    if (typeof data.detail_enabled === 'boolean') patch.detailEnabled = data.detail_enabled
     if (data.valid_until) patch.validUntil = String(data.valid_until)
     if (data.cutoff_label) patch.cutoffLabel = String(data.cutoff_label)
     if (tab === 'notes') {
@@ -1281,30 +1284,25 @@ Page({
         id: item.id || '',
         url: item.url,
         thumb: item.thumb || '',
+        original_url: item.original_url || '',
         media_type: item.media_type || 'image',
         created_at: item.created_at || '',
         captured_at: item.captured_at || '',
-        filename: item.filename || '',
+        filename: item.filename || item.name || '',
+        name: item.name || '',
         width: Number(item.width) || 0,
-        height: Number(item.height) || 0
+        height: Number(item.height) || 0,
+        detail_fields: Array.isArray(item.detail_fields) ? item.detail_fields : []
       })
     })
     return list
   },
 
-  // 大图详情：上传时间、拍摄时间、尺寸、文件名
+  // 大图详情行由后台字段配置下发，逐行渲染并可复制
   buildPreviewInfo(item) {
-    const info = { type: item && item.media_type === 'video' ? '视频' : '图片' }
-    if (!item) return info
-    const uploaded = stampText(item.created_at)
-    const captured = stampText(item.captured_at)
-    if (uploaded) info.uploaded = uploaded
-    if (captured) info.captured = captured
-    const width = Number(item.width) || 0
-    const height = Number(item.height) || 0
-    if (width > 0 && height > 0) info.dims = `${width} × ${height}`
-    if (item.filename) info.filename = item.filename
-    return info
+    if (!item) return []
+    const rows = Array.isArray(item.detail_fields) ? item.detail_fields : []
+    return rows.filter((row) => row && row.label && row.value)
   },
 
   // 缺宽高时向微信图片组件要一次真实尺寸，只补详情里的尺寸行
@@ -1320,7 +1318,7 @@ Page({
         if (!width || !height) return
         item.width = width
         item.height = height
-        this.setData({ 'previewInfo.dims': `${width} × ${height}` })
+        return
       },
       fail: () => {}
     })
@@ -1341,32 +1339,52 @@ Page({
     if (this._sizeCache[key]) {
       const cached = this._sizeCache[key]
       this.setData({ previewSizes: cached, previewSizeText: cached.previewSizeText })
+      this.applyDetailSize(cached)
       return Promise.resolve(cached)
     }
     this.setData({ previewSizes: { orig: 0, thumb: 0, origText: '', thumbText: '', loading: true }, previewSizeText: '' })
     const same = !thumb || thumb === orig
-    return Promise.all([probeImageBytes(orig), same ? Promise.resolve(0) : probeImageBytes(thumb)]).then(
-      ([origBytes, thumbBytes]) => {
+    const original = String((item && item.original_url) || '')
+    const probeOriginal = original && original !== orig ? probeImageBytes(original) : Promise.resolve(0)
+    return Promise.all([probeImageBytes(orig), same ? Promise.resolve(0) : probeImageBytes(thumb), probeOriginal]).then(
+      ([origBytes, thumbBytes, originalBytes]) => {
         const origText = formatBytes(origBytes)
         const thumbText = same ? origText : formatBytes(thumbBytes)
+        const originalText = formatBytes(originalBytes)
         const parts = []
+        if (originalText) parts.push(`原图 ${originalText}`)
         if (origText) parts.push(`预览图 ${origText}`)
-        if (thumbText) parts.push(`缩略图 ${thumbText}`)
         const payload = {
           orig: origBytes,
           thumb: same ? origBytes : thumbBytes,
+          original: originalBytes,
           origText,
           thumbText: same ? '与缩略图一致' : thumbText,
+          originalText,
           loading: false,
           previewSizeText: parts.join(' · ')
         }
         this._sizeCache[key] = payload
         if (this._sizeKey === key) {
           this.setData({ previewSizes: payload, previewSizeText: payload.previewSizeText })
+          this.applyDetailSize(payload)
         }
         return payload
       }
     )
+  },
+
+  // 把「图片大小」行替换为原图+预览图体积
+  applyDetailSize(payload) {
+    const rows = (this.data.previewDetail || []).map((row) => {
+      if (!row || row.key !== 'size') return row
+      const parts = []
+      if (payload.originalText) parts.push(`原图 ${payload.originalText}`)
+      if (payload.origText) parts.push(`预览图 ${payload.origText}`)
+      if (!parts.length) return row
+      return Object.assign({}, row, { value: parts.join(' · ') })
+    })
+    this.setData({ previewDetail: rows })
   },
 
   // 保存原图（优先 item.original_url，避免保存到压缩后的 webp）
@@ -1441,6 +1459,7 @@ Page({
         filePath: path,
         success: () => {
           this.setData({ previewSaving: false })
+          this.reportDownload()
           wx.showToast({ title: '原图已保存', icon: 'success' })
         },
         fail: (err) => {
@@ -1519,6 +1538,7 @@ Page({
       previewMockup: false,
       previewInfoOpen: false,
       previewInfo: this.buildPreviewInfo(current),
+      previewDetail: this.buildPreviewInfo(current),
       previewIsThumb: false,
       previewClockTime: clock.time,
       previewClockDate: clock.date
@@ -1530,6 +1550,29 @@ Page({
 
   togglePreviewInfo() {
     this.setData({ previewInfoOpen: !this.data.previewInfoOpen })
+  },
+
+  copyDetail(event) {
+    const value = String((event.currentTarget.dataset.value || '')).trim()
+    if (!value) return
+    wx.setClipboardData({
+      data: value,
+      success: () => wx.showToast({ title: '已复制', icon: 'none' }),
+      fail: () => wx.showToast({ title: '复制失败', icon: 'none' })
+    })
+  },
+
+  reportDownload() {
+    const item = (this.data.previewList || [])[this.data.previewIndex] || {}
+    const imageId = String(item.id || '')
+    if (!imageId) return
+    if (!this._downloadReported) this._downloadReported = {}
+    if (this._downloadReported[imageId]) return
+    this._downloadReported[imageId] = true
+    request(`/albums/${this.data.bindingId}/download`, {
+      method: 'POST',
+      data: { image_id: imageId }
+    }).catch(() => null)
   },
 
   // 遮罩点击：详情面板打开时先收起详情，再点一次才退出大图
@@ -1726,6 +1769,7 @@ Page({
               previewInfoOpen: false,
               previewIsThumb: false,
               previewInfo: this.buildPreviewInfo(current),
+              previewDetail: this.buildPreviewInfo(current),
               previewClockTime: clock.time,
               previewClockDate: clock.date
             })
@@ -1807,7 +1851,8 @@ Page({
       previewUrl: item.url || '',
       previewCellId: item.id || '',
       previewIsThumb: false,
-      previewInfo: this.buildPreviewInfo(item)
+      previewInfo: this.buildPreviewInfo(item),
+      previewDetail: this.buildPreviewInfo(item)
     })
     this.fillPreviewDims(item)
     this.loadPreviewSizes(item)
@@ -1853,7 +1898,8 @@ Page({
             previewUrl: item.url || '',
             previewCellId: item.id || '',
             previewIsThumb: false,
-            previewInfo: this.buildPreviewInfo(item)
+            previewInfo: this.buildPreviewInfo(item),
+      previewDetail: this.buildPreviewInfo(item)
           })
           this.fillPreviewDims(item)
           this.loadPreviewSizes(item)

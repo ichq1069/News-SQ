@@ -1652,6 +1652,28 @@ def list_album_images(
         local_items = _local_r2_uploads(db, binding, subject, day_key)
         local_count = len(local_items)
         items.extend(local_items)
+    detail_enabled = True
+    try:
+        from backend.app.services.wechat import image_detail as image_detail_service
+
+        viewer_id = int(session.get("uid") or 0)
+        viewer = db.get(WechatMiniUser, viewer_id) if viewer_id else None
+        group_ids = [
+            int(group.id) for group, _member in mini_growth.active_memberships(db, viewer_id)
+        ] if viewer_id else []
+        detail_enabled = image_detail_service.attach_detail_fields(
+            db,
+            items,
+            account_id=int(binding.account_id or 0),
+            binding_id=int(binding.id),
+            user_id=viewer_id,
+            user_uid=getattr(viewer, "uid", "") if viewer else "",
+            group_ids=group_ids,
+        )
+    except Exception:  # noqa: BLE001
+        detail_enabled = True
+        for item in items:
+            item.setdefault("detail_fields", [])
     total = int(data.get("total") or 0) + local_count
     if kind != "video" and not day_key and page * page_size < total:
         _warm_album_page_async(
@@ -1691,6 +1713,7 @@ def list_album_images(
         "page_size": page_size,
         "total": total,
         "items": items,
+        "detail_enabled": detail_enabled,
         "media_type": kind,
         "stats": stats,
         # 解锁按自然日生效，今日解锁今日有效

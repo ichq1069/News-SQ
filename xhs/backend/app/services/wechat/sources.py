@@ -372,6 +372,7 @@ def _stb_item(
             or _xhs_original_url(raw_url)
             or _xhs_original_url(url)
         )
+    origin_url, _origin_raw = _stb_display_url(record.get("originUrl"), base)
     is_video = record.get("mediaType") == "video"
     resolved_kind = "video" if is_video else ("image" if kind == "all" else kind)
     if resolved_kind != "video":
@@ -386,12 +387,16 @@ def _stb_item(
         "thumb": thumb,
         "raw_url": raw_url,
         "original_url": original_url or raw_url,
+        "origin_url": origin_url or "",
         "remarks": str(record.get("remarks") or record.get("desc") or record.get("content") or ""),
         "title": str(record.get("title") or record.get("name") or ""),
         "platform": str(record.get("platform") or record.get("source") or ""),
         "author_name": str(record.get("author") or record.get("authorName") or record.get("author_name") or ""),
         "media_type": resolved_kind,
+        "name": str(record.get("name") or record.get("filename") or ""),
         "filename": str(record.get("name") or record.get("filename") or ""),
+        "size": int(record.get("size") or 0) or 0,
+        "source_page_url": str(record.get("sourcePageUrl") or "").strip(),
         "album_id": album_id,
         "width": int(record.get("width") or 0),
         "height": int(record.get("height") or 0),

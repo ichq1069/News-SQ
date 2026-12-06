@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, Index, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Index, Integer, JSON, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.database import Base
@@ -201,3 +201,22 @@ class WechatMiniAd(Base):
     remark: Mapped[str] = mapped_column(String(255), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
+
+
+class WechatMiniImageDownload(Base):
+    """图片原图下载事件，用于按图片/相册/用户/群组统计。"""
+
+    __tablename__ = "wechat_mini_image_downloads"
+    __table_args__ = (
+        Index("ix_wechat_mini_download_binding_time", "binding_id", "created_at"),
+        Index("ix_wechat_mini_download_image_time", "image_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    binding_id: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    album_id: Mapped[str] = mapped_column(String(64), default="")
+    image_id: Mapped[str] = mapped_column(String(64), default="", index=True)
+    uid: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    group_ids: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)

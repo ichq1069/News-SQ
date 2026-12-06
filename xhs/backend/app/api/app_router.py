@@ -16,8 +16,9 @@ from backend.app.core.security import (
     decode_token,
     verify_password,
 )
-from backend.app.models import WechatMiniUser
+from backend.app.models import WechatAlbumBinding, WechatMiniUser
 from backend.app.services.wechat import album_links as link_service
+from backend.app.services.wechat import image_detail as image_detail_service
 from backend.app.services.wechat import mini as mini_service
 from backend.app.services.wechat import mini_growth, mini_notices
 from backend.app.services.wechat.errors import WechatError
@@ -320,6 +321,31 @@ def album_images(
         )
     except WechatError as exc:
         raise _fail(exc)
+
+
+class AppDownloadPayload(BaseModel):
+    image_id: str = Field(min_length=1, max_length=64)
+    album_id: str = Field(default="", max_length=64)
+
+
+@router.post("/albums/{binding_id}/download")
+def album_download(
+    binding_id: int,
+    payload: AppDownloadPayload,
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+):
+    binding = db.get(WechatAlbumBinding, binding_id)
+    if binding is None:
+        raise HTTPException(status_code=404, detail="album not found")
+    return image_detail_service.record_download(
+        db,
+        account_id=int(binding.account_id or 0),
+        binding_id=int(binding.id),
+        album_id=payload.album_id or binding.album_id,
+        image_id=payload.image_id,
+        user_id=int(current_user.id),
+    )
 
 
 class AppUnlockPayload(BaseModel):

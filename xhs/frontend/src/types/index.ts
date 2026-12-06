@@ -1491,6 +1491,38 @@ export type WechatMiniCapturePolicy = {
   group_ids: number[];
   uids: string[];
 };
+export type WechatMiniImageDetailField = {
+  enabled: boolean;
+  copyable: boolean;
+  groups: number[];
+  uids: string[];
+};
+
+export type WechatMiniImageDetailFields = Record<string, WechatMiniImageDetailField>;
+
+export type WechatMiniImageDetailConfig = {
+  enabled: boolean;
+  fields: WechatMiniImageDetailFields;
+};
+
+export type WechatMiniImageDetailFieldDef = {
+  key: string;
+  label: string;
+};
+
+export type WechatMiniImageDetailStats = {
+  total: number;
+  user_total: number;
+  by_image: { image_id: string; count: number }[];
+  by_group: { group_id: number; name: string; count: number }[];
+  by_day: { day: string; count: number }[];
+};
+
+export type WechatMiniImageDetailAlbumConfig = {
+  enabled: boolean;
+  fields: WechatMiniImageDetailFields;
+  override: WechatMiniImageDetailFields;
+};
 
 export type WechatMiniPageDoc = {
   id: number;

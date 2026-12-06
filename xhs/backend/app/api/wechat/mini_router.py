@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_admin, get_current_user
-from backend.app.models import User, WechatMiniAd, WechatMiniCaptureEvent, WechatMiniUser
+from backend.app.models import User, WechatAlbumBinding, WechatMiniAd, WechatMiniCaptureEvent, WechatMiniUser
+from backend.app.services.wechat import image_detail as image_detail_service
 from backend.app.services.wechat import mini as mini_service
 from backend.app.services.wechat import mini_ads
 from backend.app.services.wechat import mini_assets
@@ -973,6 +974,33 @@ def album_images(
         )
     except WechatError as exc:
         raise _fail(exc)
+
+
+class AlbumDownloadPayload(BaseModel):
+    image_id: str = Field(min_length=1, max_length=64)
+    album_id: str = Field(default="", max_length=64)
+
+
+@router.post("/albums/{binding_id}/download")
+def album_download(
+    binding_id: int,
+    payload: AlbumDownloadPayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    binding = db.get(WechatAlbumBinding, binding_id)
+    if binding is None:
+        raise HTTPException(status_code=404, detail="album not found")
+    viewer_id = int(session.get("uid") or 0)
+    return image_detail_service.record_download(
+        db,
+        account_id=int(binding.account_id or 0),
+        binding_id=int(binding.id),
+        album_id=payload.album_id or binding.album_id,
+        image_id=payload.image_id,
+        user_id=viewer_id,
+    )
 
 
 @router.get("/albums/{binding_id}/daily-counts")

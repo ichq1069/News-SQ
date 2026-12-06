@@ -553,7 +553,7 @@
     <view class="pv-head" catchtap="noop" style="padding-top: {{previewHeadTop}}px">
       <view class="pv-close" catchtap="closePreview">×</view>
       <view class="pv-count">{{previewIndex + 1}} / {{previewList.length}}</view>
-      <view class="pv-save" catchtap="savePreviewOriginal">{{previewSaving ? '保存中' : '保存原图'}}</view>
+      <view class="pv-save" catchtap="savePreviewOriginal">{{previewSaving ? '下载中' : '下载原图'}}</view>
     </view>
     <view class="pv-body" catchtap="handlePreviewBodyTap" bindtouchstart="previewTouchStart" bindtouchend="previewTouchEnd">
       <view wx:if="{{!previewLoaded && !previewFailed}}" class="pv-loading">
@@ -577,41 +577,21 @@
           </view>
         </view>
       </view>
-      <image wx:else class="pv-image {{previewLoaded ? 'is-loaded' : ''}}" src="{{previewUrl}}" mode="aspectFit" show-menu-by-longpress binderror="onPreviewImageError" bindload="onPreviewImageLoad"></image>
+      <image wx:else class="pv-image {{previewLoaded ? 'is-loaded' : ''}}" src="{{previewUrl}}" mode="aspectFit" binderror="onPreviewImageError" bindload="onPreviewImageLoad"></image>
     </view>
     <view wx:if="{{previewInfoOpen}}" class="pv-info" catchtap="noop">
       <view class="pv-info-title">图片详情</view>
-      <view wx:if="{{previewInfo.type}}" class="pv-info-row">
-        <text class="pv-info-k">类型</text>
-        <text class="pv-info-v">{{previewInfo.type}}</text>
+      <view wx:for="{{previewDetail}}" wx:key="key" class="pv-info-row">
+        <text class="pv-info-k">{{item.label}}</text>
+        <view class="pv-info-v-wrap">
+          <text class="pv-info-v {{item.key === 'source_url' ? 'pv-info-file' : ''}}">{{item.value}}</text>
+          <text wx:if="{{item.copyable}}" class="pv-info-copy" catchtap="copyDetail" data-value="{{item.value}}">复制</text>
+        </view>
       </view>
-      <view wx:if="{{previewInfo.uploaded}}" class="pv-info-row">
-        <text class="pv-info-k">上传时间</text>
-        <text class="pv-info-v">{{previewInfo.uploaded}}</text>
-      </view>
-      <view wx:if="{{previewInfo.captured}}" class="pv-info-row">
-        <text class="pv-info-k">拍摄时间</text>
-        <text class="pv-info-v">{{previewInfo.captured}}</text>
-      </view>
-      <view wx:if="{{previewInfo.dims}}" class="pv-info-row">
-        <text class="pv-info-k">尺寸</text>
-        <text class="pv-info-v">{{previewInfo.dims}}</text>
-      </view>
-      <view class="pv-info-row">
-        <text class="pv-info-k">预览图大小</text>
-        <text class="pv-info-v">{{previewSizes.loading ? '计算中…' : (previewSizes.origText || '未知')}}</text>
-      </view>
-      <view class="pv-info-row">
-        <text class="pv-info-k">缩略图大小</text>
-        <text class="pv-info-v">{{previewSizes.loading ? '计算中…' : (previewSizes.thumbText || '未知')}}</text>
-      </view>
-      <view wx:if="{{previewInfo.filename}}" class="pv-info-row">
-        <text class="pv-info-k">文件名</text>
-        <text class="pv-info-v pv-info-file">{{previewInfo.filename}}</text>
-      </view>
+      <view wx:if="{{!previewDetail.length && !previewSizes.loading}}" class="pv-info-empty">暂无可展示信息</view>
     </view>
     <view class="pv-foot" catchtap="noop">
-      <view class="pv-info-btn {{previewInfoOpen ? 'on' : ''}}" catchtap="togglePreviewInfo">
+      <view wx:if="{{detailEnabled}}" class="pv-info-btn {{previewInfoOpen ? 'on' : ''}}" catchtap="togglePreviewInfo">
         <view class="pv-info-icon">i</view>
         <text class="pv-info-btn-text">详情</text>
       </view>

@@ -90,3 +90,32 @@ class WechatMiniCapturePolicy(Base):
     uids: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
+
+
+class WechatMiniImageDetailConfig(Base):
+    """图片详情字段的账号级默认配置。"""
+
+    __tablename__ = "wechat_mini_image_detail_configs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    fields: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
+
+
+class WechatMiniAlbumDetailOverride(Base):
+    """单个相册对图片详情字段的覆盖配置（仅存被覆盖的字段）。"""
+
+    __tablename__ = "wechat_mini_album_detail_overrides"
+    __table_args__ = (
+        UniqueConstraint("account_id", "binding_id", name="uq_wechat_mini_album_detail"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(Integer, index=True)
+    binding_id: Mapped[int] = mapped_column(Integer, index=True)
+    fields: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)

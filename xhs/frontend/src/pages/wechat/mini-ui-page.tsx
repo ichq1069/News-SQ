@@ -1,17 +1,34 @@
-import { Button, Card, ColorPicker, Input, InputNumber, Select, Space, Switch, Typography, message } from "antd";
+import { Button, Card, ColorPicker, Input, InputNumber, Select, Space, Switch, Tag, Typography, message } from "antd";
 import { ReloadOutlined, SaveOutlined } from "@ant-design/icons";
 import { useEffect, useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 
 import { PageHeader } from "../../components/layout/app-shell";
 import {
   fetchWechatAccounts,
+  fetchWechatAlbumBindings,
+  fetchWechatMiniAlbumImageDetail,
   fetchWechatMiniCapturePolicy,
   fetchWechatMiniGroups,
+  fetchWechatMiniImageDetail,
+  fetchWechatMiniImageDetailStats,
   fetchWechatMiniUi,
+  resetWechatMiniAlbumImageDetail,
+  saveWechatMiniAlbumImageDetail,
   saveWechatMiniCapturePolicy,
+  saveWechatMiniImageDetail,
   saveWechatMiniUi,
 } from "../../lib/api";
-import type { WechatAccount, WechatMiniCapturePolicy, WechatMiniUiConfig, WechatMiniUiTokens } from "../../types";
+import type {
+  WechatAccount,
+  WechatAlbumBinding,
+  WechatMiniCapturePolicy,
+  WechatMiniImageDetailFieldDef,
+  WechatMiniImageDetailFields,
+  WechatMiniImageDetailStats,
+  WechatMiniUiConfig,
+  WechatMiniUiTokens,
+} from "../../types";
 
 const { Text } = Typography;
 
@@ -55,6 +72,16 @@ export function WechatMiniUiPage() {
   const [captureUids, setCaptureUids] = useState("");
   const [captureGroups, setCaptureGroups] = useState<{ value: number; label: string }[]>([]);
   const [captureSaving, setCaptureSaving] = useState(false);
+  const [detailEnabled, setDetailEnabled] = useState(true);
+  const [detailDefs, setDetailDefs] = useState<WechatMiniImageDetailFieldDef[]>([]);
+  const [detailFields, setDetailFields] = useState<WechatMiniImageDetailFields>({});
+  const [detailSaving, setDetailSaving] = useState(false);
+  const [bindings, setBindings] = useState<WechatAlbumBinding[]>([]);
+  const [albumId, setAlbumId] = useState<number | undefined>(undefined);
+  const [albumFields, setAlbumFields] = useState<WechatMiniImageDetailFields>({});
+  const [albumOverrideCount, setAlbumOverrideCount] = useState(0);
+  const [albumSaving, setAlbumSaving] = useState(false);
+  const [stats, setStats] = useState<WechatMiniImageDetailStats | null>(null);
 
   useEffect(() => {
     void fetchWechatAccounts({ include_mini: true }).then(({ items }) => {
@@ -86,6 +113,25 @@ export function WechatMiniUiPage() {
     fetchWechatMiniGroups(accountId)
       .then((data) => setCaptureGroups(data.items.map((group) => ({ value: group.id, label: group.name }))))
       .catch(() => setCaptureGroups([]));
+    fetchWechatMiniImageDetail(accountId)
+      .then((data) => {
+        setDetailEnabled(data.config.enabled);
+        setDetailDefs(data.defs || []);
+        setDetailFields(data.config.fields || {});
+      })
+      .catch(() => {
+        setDetailDefs([]);
+        setDetailFields({});
+      });
+    fetchWechatAlbumBindings({ account_id: accountId })
+      .then((data) => {
+        setBindings(data.items);
+        if (data.items[0]) setAlbumId(data.items[0].id);
+      })
+      .catch(() => setBindings([]));
+    fetchWechatMiniImageDetailStats(accountId, { days: 30 })
+      .then(setStats)
+      .catch(() => setStats(null));
   }, [accountId]);
 
   const updateToken = <K extends keyof WechatMiniUiTokens>(key: K, value: WechatMiniUiTokens[K]) => {
@@ -124,6 +170,139 @@ export function WechatMiniUiPage() {
       setCaptureSaving(false);
     }
   };
+
+  useEffect(() => {
+    if (!accountId || !albumId) return;
+    fetchWechatMiniAlbumImageDetail(accountId, albumId)
+      .then((data) => {
+        setAlbumFields(data.fields || {});
+        setAlbumOverrideCount(Object.keys(data.override || {}).length);
+      })
+      .catch(() => message.error("加载相册覆盖配置失败"));
+  }, [accountId, albumId]);
+
+  const updateField = (
+    setter: Dispatch<SetStateAction<WechatMiniImageDetailFields>>,
+    key: string,
+    patch: Partial<WechatMiniImageDetailFields[string]>
+  ) => {
+    setter((current) => ({
+      ...current,
+      [key]: { ...(current[key] || { enabled: true, copyable: false, groups: [], uids: [] }), ...patch },
+    }));
+  };
+
+  const saveDetail = async () => {
+    if (!accountId) return;
+    setDetailSaving(true);
+    try {
+      const config = await saveWechatMiniImageDetail(accountId, { enabled: detailEnabled, fields: detailFields });
+      setDetailFields(config.fields);
+      message.success("图片详情字段已保存");
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "保存失败");
+    } finally {
+      setDetailSaving(false);
+    }
+  };
+
+  const saveAlbumDetail = async () => {
+    if (!accountId || !albumId) return;
+    const normalize = (value?: WechatMiniImageDetailFields[string]) => ({
+      enabled: value?.enabled ?? true,
+      copyable: value?.copyable ?? false,
+      groups: [...(value?.groups || [])].sort((a, b) => a - b),
+      uids: [...(value?.uids || [])].sort(),
+    });
+    const changed: WechatMiniImageDetailFields = {};
+    Object.keys(albumFields).forEach((key) => {
+      if (JSON.stringify(normalize(albumFields[key])) !== JSON.stringify(normalize(detailFields[key]))) {
+        changed[key] = albumFields[key];
+      }
+    });
+    if (!Object.keys(changed).length) {
+      message.info("当前相册与账户默认一致，无需覆盖");
+      return;
+    }
+    setAlbumSaving(true);
+    try {
+      const data = await saveWechatMiniAlbumImageDetail(accountId, albumId, changed);
+      setAlbumFields(data.fields);
+      setAlbumOverrideCount(Object.keys(data.override || {}).length);
+      message.success("相册覆盖已保存");
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "保存失败");
+    } finally {
+      setAlbumSaving(false);
+    }
+  };
+
+  const resetAlbumDetail = async () => {
+    if (!accountId || !albumId) return;
+    setAlbumSaving(true);
+    try {
+      const data = await resetWechatMiniAlbumImageDetail(accountId, albumId);
+      setAlbumFields(data.fields);
+      setAlbumOverrideCount(0);
+      message.success("已恢复为账户默认");
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "重置失败");
+    } finally {
+      setAlbumSaving(false);
+    }
+  };
+
+  const renderFieldRules = (
+    defs: WechatMiniImageDetailFieldDef[],
+    fields: WechatMiniImageDetailFields,
+    setter: Dispatch<SetStateAction<WechatMiniImageDetailFields>>,
+    groupOptions: { value: number; label: string }[]
+  ) => (
+    <Space direction="vertical" size={10} style={{ width: "100%" }}>
+      {defs.map((def) => {
+        const cfg = fields[def.key] || { enabled: true, copyable: false, groups: [], uids: [] };
+        return (
+          <div key={def.key} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 10, padding: "8px 0", borderBottom: "1px solid #f0f0f0" }}>
+            <div style={{ width: 96 }}><Text strong>{def.label}</Text></div>
+            <Space size={6}>
+              <Text type="secondary" style={{ fontSize: 12 }}>显示</Text>
+              <Switch size="small" checked={cfg.enabled} onChange={(checked) => updateField(setter, def.key, { enabled: checked })} />
+            </Space>
+            <Space size={6}>
+              <Text type="secondary" style={{ fontSize: 12 }}>可复制</Text>
+              <Switch
+                size="small"
+                checked={cfg.copyable}
+                disabled={!["name", "image_id", "source_url"].includes(def.key)}
+                onChange={(checked) => updateField(setter, def.key, { copyable: checked })}
+              />
+            </Space>
+            <Select
+              mode="multiple"
+              allowClear
+              size="small"
+              style={{ minWidth: 200, flex: 1 }}
+              placeholder="指定可见用户组（留空=所有人）"
+              value={cfg.groups}
+              options={groupOptions}
+              onChange={(groups) => updateField(setter, def.key, { groups })}
+            />
+            <Input
+              size="small"
+              style={{ width: 200 }}
+              placeholder="指定 UID，逗号分隔"
+              value={(cfg.uids || []).join(",")}
+              onChange={(event) =>
+                updateField(setter, def.key, {
+                  uids: event.target.value.split(/[,，\s]+/).map((uid) => uid.trim()).filter(Boolean),
+                })
+              }
+            />
+          </div>
+        );
+      })}
+    </Space>
+  );
 
   return (
     <>
@@ -245,6 +424,109 @@ export function WechatMiniUiPage() {
             />
           </div>
         </Space>
+      </Card>
+      <Card
+        style={{ marginTop: 16 }}
+        title="图片详情字段（账户默认）"
+        extra={
+          <Space>
+            <Text type="secondary">启用详情</Text>
+            <Switch checked={detailEnabled} onChange={setDetailEnabled} />
+            <Button type="primary" icon={<SaveOutlined />} loading={detailSaving} disabled={!accountId} onClick={() => void saveDetail()}>
+              保存默认配置
+            </Button>
+          </Space>
+        }
+      >
+        <Space direction="vertical" size={12} style={{ width: "100%" }}>
+          <Text type="secondary">
+            控制相册大图详情面板展示哪些字段、是否可复制，以及按用户组/指定 UID 分群可见。取值为空表示所有用户可见；填写后仅命中用户组或 UID 的用户可见。
+          </Text>
+          {detailDefs.length ? (
+            renderFieldRules(detailDefs, detailFields, setDetailFields, captureGroups)
+          ) : (
+            <Text type="secondary">暂无字段定义</Text>
+          )}
+        </Space>
+      </Card>
+      <Card
+        style={{ marginTop: 16 }}
+        title="相册字段覆盖"
+        extra={
+          <Space>
+            <Select
+              style={{ width: 240 }}
+              placeholder="选择相册"
+              value={albumId}
+              options={bindings.map((item) => ({ value: item.id, label: item.album_name || item.album_id }))}
+              onChange={setAlbumId}
+            />
+            <Tag color={albumOverrideCount ? "blue" : "default"}>
+              {albumOverrideCount ? `已覆盖 ${albumOverrideCount} 个字段` : "跟随账户默认"}
+            </Tag>
+            <Button type="primary" loading={albumSaving} disabled={!albumId} onClick={() => void saveAlbumDetail()}>
+              保存覆盖
+            </Button>
+            <Button loading={albumSaving} disabled={!albumId || !albumOverrideCount} onClick={() => void resetAlbumDetail()}>
+              恢复默认
+            </Button>
+          </Space>
+        }
+      >
+        {albumId ? (
+          <Space direction="vertical" size={12} style={{ width: "100%" }}>
+            <Text type="secondary">
+              下方为当前相册的生效配置。保存后会记录与账户默认不同的字段，用于单独覆盖该相册；恢复默认会清除全部覆盖。
+            </Text>
+            {detailDefs.length ? (
+              renderFieldRules(detailDefs, albumFields, setAlbumFields, captureGroups)
+            ) : (
+              <Text type="secondary">暂无字段定义</Text>
+            )}
+          </Space>
+        ) : (
+          <Text type="secondary">请选择要配置的相册</Text>
+        )}
+      </Card>
+      <Card
+        style={{ marginTop: 16 }}
+        title="原图下载统计"
+        extra={<Button icon={<ReloadOutlined />} onClick={() => { if (accountId) void fetchWechatMiniImageDetailStats(accountId, { days: 30 }).then(setStats); }}>刷新</Button>}
+      >
+        {stats ? (
+          <Space direction="vertical" size={10} style={{ width: "100%" }}>
+            <Space size={24}>
+              <Text>近 30 天下载 <Text strong>{stats.total}</Text> 次</Text>
+              <Text>下载用户 <Text strong>{stats.user_total}</Text> 人</Text>
+            </Space>
+            <div>
+              <Text type="secondary">按用户组：</Text>
+              {stats.by_group.length ? (
+                <Space wrap style={{ marginLeft: 8 }}>
+                  {stats.by_group.map((row) => (
+                    <Tag key={row.group_id} color="blue">{row.name} · {row.count}</Tag>
+                  ))}
+                </Space>
+              ) : (
+                <Text type="secondary">暂无数据</Text>
+              )}
+            </div>
+            <div>
+              <Text type="secondary">下载最多的图片：</Text>
+              {stats.by_image.length ? (
+                <Space wrap style={{ marginLeft: 8 }}>
+                  {stats.by_image.slice(0, 8).map((row) => (
+                    <Tag key={row.image_id}>{row.image_id} · {row.count}</Tag>
+                  ))}
+                </Space>
+              ) : (
+                <Text type="secondary">暂无数据</Text>
+              )}
+            </div>
+          </Space>
+        ) : (
+          <Text type="secondary">暂无下载数据</Text>
+        )}
       </Card>
     </>
   );
