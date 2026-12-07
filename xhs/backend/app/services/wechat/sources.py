@@ -327,14 +327,99 @@ def _xhs_original_url(value: Any) -> str:
     if not (host == "xhscdn.com" or host.endswith(".xhscdn.com") or host.endswith("xiaohongshu.com")):
         return ""
     match = re.search(r"/(?:notes_pre_post|note_pre_post_uhdr)/([A-Za-z0-9]+)", parsed.path)
-    if not match:
-        return ""
-    token = match.group(1)
+    uhdr = False
+    if match:
+        token = match.group(1)
+        uhdr = "note_pre_post_uhdr" in parsed.path
+    else:
+        # 部分 CDN 地址是裸 token：/{token}?imageView2/...
+        segment = parsed.path.rstrip("/").rsplit("/", 1)[-1].split("!")[0]
+        if not (segment.startswith("1040g") and len(segment) >= 16 and segment.isalnum()):
+            return ""
+        token = segment
     if len(token) < 16:
         return ""
-    if "note_pre_post_uhdr" in parsed.path:
-        return f"https://ci.xiaohongshu.com/note_pre_post_uhdr/{token}?imageView2/2/w/0/format/jpg/q/100"
+    if uhdr:
+        return f"https://ci.xiaohongshu.com/note_pre_post_uhdr/{token}?imageView2/2/w/0/format/jpg/q/95"
     return f"https://ci.xiaohongshu.com/notes_pre_post/{token}"
+
+
+_WEIBO_HOSTS = ("sinaimg.cn", "sinaimg.com", "weibocdn.com")
+_WEIBO_SIZE_SEGMENT_RE = re.compile(
+    r"/(?:orj\d+|mw\d+|bmiddle|small|thumbnail|thumb\d+|square)(?=/)"
+)
+_GOOGLE_HOSTS = ("googleusercontent.com", "gstatic.com")
+_GOOGLE_SIZE_SUFFIX_RE = re.compile(r"=[whs]\d+(?:-[a-z0-9]+)*$", re.IGNORECASE)
+_ORIGINAL_PROXY_SUFFIXES = (
+    "sinaimg.cn",
+    "sinaimg.com",
+    "weibocdn.com",
+    "douyinpic.com",
+    "douyincdn.com",
+    "byteimg.com",
+    "hdslb.com",
+    "mmbiz.qpic.cn",
+    "mmbiz.qpic.com",
+    "postimg.cc",
+    "googleusercontent.com",
+    "twimg.com",
+    "cdninstagram.com",
+    "fbcdn.net",
+    "tiktokcdn.com",
+    "tiktokcdn-us.com",
+)
+
+
+def _weibo_original_url(value: Any) -> str:
+    """微博缩略图路径换成 large，取平台允许的最大尺寸。"""
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    parsed = urlsplit(raw)
+    host = (parsed.hostname or "").lower()
+    if not any(host == suffix or host.endswith("." + suffix) for suffix in _WEIBO_HOSTS):
+        return ""
+    if re.search(r"/(?:large|original)/", parsed.path):
+        return raw
+    if not _WEIBO_SIZE_SEGMENT_RE.search(parsed.path):
+        return raw
+    return _WEIBO_SIZE_SEGMENT_RE.sub("/large", raw, count=1)
+
+
+def _google_original_url(value: Any) -> str:
+    """Google 图片的 =w/-h 缩放后缀换成 =s0，取原始尺寸。"""
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    parsed = urlsplit(raw)
+    host = (parsed.hostname or "").lower()
+    if not any(host == suffix or host.endswith("." + suffix) for suffix in _GOOGLE_HOSTS):
+        return ""
+    if not _GOOGLE_SIZE_SUFFIX_RE.search(raw):
+        return raw
+    return _GOOGLE_SIZE_SUFFIX_RE.sub("=s0", raw, count=1)
+
+
+def _external_original_url(value: Any) -> str:
+    raw = str(value or "").strip()
+    parsed = urlsplit(raw)
+    return raw if parsed.scheme in ("http", "https") else ""
+
+
+def _proxy_original_url(url: str, api_base: str, platform: str) -> str:
+    """防盗链 CDN 的原图统一走服务端代理，补齐 Referer 并缓存。"""
+    if not url or not api_base:
+        return url
+    parsed = urlsplit(url)
+    if parsed.scheme not in ("http", "https"):
+        return url
+    host = (parsed.hostname or "").lower()
+    if not any(host == suffix or host.endswith("." + suffix) for suffix in _ORIGINAL_PROXY_SUFFIXES):
+        return url
+    target = f"{api_base}/api/media/proxy?url={quote(url, safe='')}"
+    if platform:
+        target += f"&platform={quote(platform, safe='')}"
+    return target
 
 
 def _thumb_proxy_url(url: str, api_base: str) -> str:
@@ -439,17 +524,23 @@ def _stb_item(
     thumb, thumb_raw = _stb_display_url(record.get("thumb"), base)
     if not thumb:
         thumb, thumb_raw = url, raw_url
+    origin_url, _origin_raw = _stb_display_url(record.get("originUrl"), base)
+    origin_external = str(record.get("originUrl") or "").strip()
+    platform = str(record.get("platform") or record.get("source") or "")
     original_url, _original_raw = _stb_display_url(record.get("originalUrl"), base)
     if not original_url:
         original_url = (
-            _xhs_original_url(record.get("originUrl"))
+            _xhs_original_url(origin_external)
+            or _weibo_original_url(origin_external)
+            or _google_original_url(origin_external)
+            or _external_original_url(origin_external)
             or _xhs_original_url(raw_url)
             or _xhs_original_url(url)
         )
-    origin_url, _origin_raw = _stb_display_url(record.get("originUrl"), base)
     is_video = record.get("mediaType") == "video"
     resolved_kind = "video" if is_video else ("image" if kind == "all" else kind)
     if resolved_kind != "video":
+        original_url = _proxy_original_url(original_url or raw_url, api_base, platform)
         proxy_thumb = _thumb_proxy_url(thumb_raw or raw_url, api_base)
         if proxy_thumb:
             thumb = proxy_thumb
@@ -464,7 +555,7 @@ def _stb_item(
         "origin_url": origin_url or "",
         "remarks": str(record.get("remarks") or record.get("desc") or record.get("content") or ""),
         "title": str(record.get("title") or record.get("name") or ""),
-        "platform": str(record.get("platform") or record.get("source") or ""),
+        "platform": platform,
         "author_name": str(record.get("author") or record.get("authorName") or record.get("author_name") or ""),
         "media_type": resolved_kind,
         "name": str(record.get("name") or record.get("filename") or ""),

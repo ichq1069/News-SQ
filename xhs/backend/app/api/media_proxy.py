@@ -19,8 +19,12 @@ _ALLOWED_SUFFIXES = (
     "cdninstagram.com",
     "fbcdn.net",
     "sinaimg.cn",
+    "sinaimg.com",
+    "weibocdn.com",
     "xhscdn.com",
+    "xiaohongshu.com",
     "douyinpic.com",
+    "douyincdn.com",
     "byteimg.com",
     "hdslb.com",
     "tiktokcdn.com",
@@ -28,6 +32,9 @@ _ALLOWED_SUFFIXES = (
     "stbfile.wo58.cn",
     "mmbiz.qpic.cn",
     "mmbiz.qpic.com",
+    "postimg.cc",
+    "googleusercontent.com",
+    "gstatic.com",
 )
 _CACHE_TTL_SECONDS = 7 * 24 * 3600
 _MAX_BYTES = 30 * 1024 * 1024
@@ -58,6 +65,10 @@ def _site_referer(host: str) -> str:
         return "https://www.bilibili.com/"
     if host.endswith("mmbiz.qpic.cn") or host.endswith("mmbiz.qpic.com"):
         return "https://mp.weixin.qq.com/"
+    if host.endswith("googleusercontent.com") or host.endswith("gstatic.com"):
+        return "https://photos.google.com/"
+    if host.endswith("postimg.cc"):
+        return "https://postimages.org/"
     return f"https://{host}/"
 
 
