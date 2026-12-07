@@ -74,6 +74,7 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 - STB `images.date` 是 Date 类型：范围查询用 `new Date("...")`，用 `.getTime()` 数值比较恒为 0。
 - 中间库 `duplicate` 状态表示 STB 按 `md5(url)` 判定已存在而 `skipped` 的重复图；不可记为 `published`，否则静默吃掉每日 30 条额度导致当天无新图。
 - 草稿 `_schedule_items` 的 `source=auto` 依赖 `WechatAlbumBinding`；账号无绑定即报「当日无可用图片」。
+- 2026-12-07 检查 STB Mongo 时发现存在 `READ_ME_TO_RECOVER_YOUR_DATA` 数据库（勒索软件遗留特征）；排查/清理前先确认备份与访问控制，勿直接删除。
 
 ## STB 运行与作者字段（2026-12-06）
 
