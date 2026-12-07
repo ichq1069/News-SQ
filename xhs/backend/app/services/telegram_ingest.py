@@ -409,7 +409,13 @@ def webhook_token() -> str:
 def webhook_url() -> str:
     from backend.app.core.config import get_settings
 
-    base = (os.getenv("TELEGRAM_WEBHOOK_BASE") or get_settings().public_media_base or "").strip().rstrip("/")
+    settings = get_settings()
+    base = (
+        os.getenv("TELEGRAM_WEBHOOK_BASE")
+        or getattr(settings, "telegram_webhook_base", "")
+        or settings.public_media_base
+        or ""
+    ).strip().rstrip("/")
     if not base.startswith("https://"):
         return ""
     return f"{base}/api/telegram-sync/ingest-webhook/{webhook_token()}"

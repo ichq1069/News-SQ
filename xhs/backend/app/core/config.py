@@ -116,6 +116,7 @@ class Settings(BaseSettings):
     r2_down_base: str = "https://r2-down.wo58.cn"
     r2_down_secret: str = ""
     public_media_base: str = "https://xhs-down.wo58.cn"
+    telegram_webhook_base: str = ""
 
     # R2 direct upload (S3-compatible API, bypasses r2-down worker)
     r2_account_id: str = ""
