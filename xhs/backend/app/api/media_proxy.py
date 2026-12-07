@@ -140,40 +140,48 @@ def proxy_media(
         "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
         "Referer": _site_referer(host),
     }
-    try:
-        with requests.get(
-            url,
-            timeout=(8, 20),
-            headers=headers,
-            proxies=_proxy_for(platform),
-            allow_redirects=True,
-            stream=True,
-        ) as resp:
-            if resp.status_code in (404, 410):
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="远程图片已失效",
-                )
-            if resp.status_code >= 400:
-                raise HTTPException(
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail=f"upstream {resp.status_code}",
-                )
-            content_type = (resp.headers.get("content-type") or "image/jpeg").split(";")[0].strip()
-            if not content_type.startswith(_ALLOWED_CONTENT_PREFIX):
-                raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="unsupported media")
-            buffer = bytearray()
-            for chunk in resp.iter_content(chunk_size=64 * 1024):
-                if not chunk:
-                    continue
-                buffer.extend(chunk)
-                if len(buffer) > _MAX_BYTES:
-                    raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="media too large")
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.warning(f"media proxy failed for {url[:100]}: {exc}")
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="media fetch failed") from exc
+    buffer: bytearray | None = None
+    content_type = "image/jpeg"
+    for attempt in range(2):
+        try:
+            with requests.get(
+                url,
+                timeout=(8, 20),
+                headers=headers,
+                proxies=_proxy_for(platform),
+                allow_redirects=True,
+                stream=True,
+            ) as resp:
+                if resp.status_code in (404, 410):
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="远程图片已失效",
+                    )
+                if resp.status_code >= 400:
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail=f"upstream {resp.status_code}",
+                    )
+                content_type = (resp.headers.get("content-type") or "image/jpeg").split(";")[0].strip()
+                if not content_type.startswith(_ALLOWED_CONTENT_PREFIX):
+                    raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="unsupported media")
+                buffer = bytearray()
+                for chunk in resp.iter_content(chunk_size=64 * 1024):
+                    if not chunk:
+                        continue
+                    buffer.extend(chunk)
+                    if len(buffer) > _MAX_BYTES:
+                        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="media too large")
+            break
+        except HTTPException:
+            raise
+        except Exception as exc:
+            buffer = None
+            if attempt == 0:
+                time.sleep(0.4)
+                continue
+            logger.warning(f"media proxy failed for {url[:100]}: {exc}")
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="media fetch failed") from exc
 
     if not buffer:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="empty media")
