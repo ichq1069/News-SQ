@@ -752,3 +752,20 @@ def backfill_originals(
     except (TypeError, ValueError):
         limit = 10
     return backfill_album_originals(db, album_id, limit=limit)
+
+
+@router.post("/albums/{album_id}/repair-source-meta")
+def repair_source_meta(
+    album_id: str,
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat.archive_backfill import repair_album_source_meta
+
+    raw_limit = payload.get("limit") if isinstance(payload, dict) else None
+    try:
+        limit = int(raw_limit) if raw_limit not in (None, "") else 500
+    except (TypeError, ValueError):
+        limit = 500
+    return repair_album_source_meta(db, album_id, limit=limit)

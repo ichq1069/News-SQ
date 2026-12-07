@@ -508,7 +508,13 @@ def _note_page_url(platform: str, note_id: str, raw: Any) -> str:
             if isinstance(value, str) and value.startswith("http"):
                 return value
     if platform in ("xhs", "xiaohongshu") and note_id:
-        return f"https://www.xiaohongshu.com/explore/{note_id}"
+        base = f"https://www.xiaohongshu.com/explore/{note_id}"
+        token = ""
+        if isinstance(raw, dict):
+            token = str(raw.get("xsec_token") or (raw.get("user") or {}).get("xsec_token") or "").strip()
+        if token:
+            return f"{base}?xsec_token={quote(token, safe='')}&xsec_source=pc_feed"
+        return base
     return ""
 
 
