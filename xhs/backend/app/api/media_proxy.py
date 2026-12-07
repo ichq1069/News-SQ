@@ -369,3 +369,73 @@ def xhs_original(token: str = Query(..., min_length=16, max_length=80)):
         media_type=content_type,
         headers={"Cache-Control": "public, max-age=604800, immutable"},
     )
+
+
+def _sniff_image_type(content: bytes) -> tuple[str, str]:
+    if content.startswith(b"\xff\xd8\xff"):
+        return ".jpg", "image/jpeg"
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png", "image/png"
+    if content.startswith(b"GIF8"):
+        return ".gif", "image/gif"
+    if len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return ".webp", "image/webp"
+    if len(content) >= 12 and content[4:8] == b"ftyp":
+        brand = content[8:12]
+        if brand in (b"avif", b"avis"):
+            return ".avif", "image/avif"
+        if brand in (b"heic", b"heix", b"hevc", b"mif1"):
+            return ".heic", "image/heic"
+    return ".jpg", "image/jpeg"
+
+
+@router.get("/telegram-original")
+def telegram_original(
+    album_id: str = Query(..., min_length=8, max_length=64),
+    image_id: str = Query(..., min_length=8, max_length=64),
+):
+    """原图缺失时从 Telegram document 冷备按需拉取，并落本地缓存。"""
+    from backend.app.core.database import SessionLocal
+    from backend.app.services.telegram_archive import fetch_original_bytes
+    from backend.app.services.wechat.sources import get_stb_image_original
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", album_id or "") or not re.fullmatch(
+        r"[A-Za-z0-9_-]{8,64}", image_id or ""
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid id")
+    meta = get_stb_image_original(album_id, image_id)
+    file_id = str(meta.get("telegramOriginalFileId") or "").strip()
+    if not file_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="原图备份不存在")
+
+    key = hashlib.sha256(f"telegram-original:{file_id}".encode("utf-8")).hexdigest()
+    for cached in _cache_dir().glob(f"{key}.*"):
+        if time.time() - cached.stat().st_mtime < _CACHE_TTL_SECONDS and cached.stat().st_size > 0:
+            media_type = mimetypes.guess_type(cached.name)[0] or "image/jpeg"
+            if media_type == "application/octet-stream":
+                media_type = "image/jpeg"
+            return FileResponse(
+                cached,
+                media_type=media_type,
+                headers={"Cache-Control": "public, max-age=604800, immutable"},
+            )
+
+    db = SessionLocal()
+    try:
+        fetched = fetch_original_bytes(db, album_id=album_id, image_id=image_id)
+    finally:
+        db.close()
+    if not fetched:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="原图备份拉取失败")
+    content, _ = fetched
+    ext, media_type = _sniff_image_type(content)
+    target = _cache_dir() / f"{key}{ext}"
+    tmp = target.with_suffix(target.suffix + ".part")
+    tmp.write_bytes(content)
+    tmp.replace(target)
+    logger.info(f"telegram original {album_id}/{image_id} {len(content)}B {media_type}")
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=604800, immutable"},
+    )

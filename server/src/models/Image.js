@@ -173,6 +173,27 @@ const imageSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  // 原图 Telegram 冷备：document file_id 与消息 id，仅在原图缺失时按需拉取
+  telegramOriginalFileId: {
+    type: String,
+    default: null
+  },
+  telegramOriginalMessageId: {
+    type: String,
+    default: null
+  },
+  telegramOriginalChatId: {
+    type: String,
+    default: null
+  },
+  telegramOriginalSize: {
+    type: Number,
+    default: 0
+  },
+  telegramOriginalAt: {
+    type: Date,
+    default: null
+  },
   // Telegram 镜像补推：上次尝试时间与连续失败次数（失败冷却，避免死链每轮重试）
   mirrorAttemptAt: {
     type: Date,

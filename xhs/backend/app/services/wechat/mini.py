@@ -5262,7 +5262,36 @@ def admin_original_from_source(
     link = str(source_page_url or "").strip()
     if not _source_page_allowed(link):
         raise WechatError(-1, "来源链接不支持解析")
-    data = _resolve_parse_cached(db, link)
+    try:
+        data = _resolve_parse_cached(db, link)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("original from source parse failed link={} err={}", link[:180], exc)
+        from backend.app.services.wechat.sources import get_stb_image_original
+
+        cached_original = get_stb_image_original(binding.album_id, str(image_id or ""))
+        if str(cached_original.get("telegramOriginalFileId") or "").strip():
+            api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
+            platform = str(cached_original.get("platform") or "")
+            fallback_url = (
+                f"{api_base}/api/media/telegram-original"
+                f"?album_id={quote(binding.album_id, safe='')}"
+                f"&image_id={quote(str(image_id or ''), safe='')}"
+            )
+            return {
+                "ok": True,
+                "image_id": str(image_id or ""),
+                "album_id": binding.album_id,
+                "platform": platform,
+                "title": "",
+                "index": int(cached_original.get("sourceIndex") or index or 0),
+                "count": int(cached_original.get("sourceImageCount") or 0),
+                "matched": True,
+                "match_type": "telegram",
+                "needs_choice": False,
+                "original_url": fallback_url,
+                "candidates": [],
+            }
+        raise WechatError(-1, "帖子解析失败，且没有可用的 Telegram 原图备份") from exc
     images: list[dict[str, Any]] = []
     for position, value in enumerate(data.get("images") or []):
         target = str(value or "").strip()
@@ -5330,6 +5359,17 @@ def admin_original_from_source(
         for item in images
     ]
     if matched is not None:
+        try:
+            from backend.app.services.telegram_archive import schedule_archive_url
+
+            schedule_archive_url(
+                album_id=binding.album_id,
+                image_id=str(image_id or ""),
+                url=matched["url"],
+                platform=platform,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("telegram original schedule failed image={} err={}", image_id, exc)
         try:
             from backend.app.services.wechat.sources import set_stb_source_meta
 
@@ -5483,6 +5523,22 @@ def admin_parse_store(
                 reason,
             )
             continue
+        if entry["type"] == "image" and isinstance(result, dict):
+            uploaded_id = str(result.get("id") or "")
+            duplicate = bool(result.get("pendingDuplicate") or result.get("dedup") == "md5")
+            if uploaded_id and not duplicate:
+                try:
+                    from backend.app.services.telegram_archive import schedule_archive_bytes
+
+                    schedule_archive_bytes(
+                        album_id=binding.album_id,
+                        image_id=uploaded_id,
+                        content=content,
+                        platform=str(data.get("platform") or ""),
+                        url=entry["url"],
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("telegram original schedule failed image={} err={}", uploaded_id, exc)
         if isinstance(result, dict) and (
             result.get("pendingDuplicate") or result.get("dedup") == "md5"
         ):

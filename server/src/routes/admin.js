@@ -3070,6 +3070,61 @@ router.post('/albums/:albumId/images/:imageId/source-meta', auth, async (req, re
   }
 })
 
+// 原图 Telegram 冷备：记录 document file_id，仅存元数据，原图按需拉取
+router.get('/albums/:albumId/images/:imageId/telegram-original', auth, async (req, res) => {
+  try {
+    if (!req.isService && req.user?.role !== 'admin') {
+      return res.status(403).json({ error: '需要管理员权限' })
+    }
+    const { albumId, imageId } = req.params
+    if (!mongoose.isValidObjectId(albumId) || !mongoose.isValidObjectId(imageId)) {
+      return res.status(400).json({ error: '参数格式错误' })
+    }
+    const image = await Image.findOne({ _id: imageId, album: albumId })
+      .select('_id platform originalUrl originUrl sourcePageUrl sourceIndex sourceImageId sourceImageCount telegramOriginalFileId telegramOriginalMessageId telegramOriginalChatId telegramOriginalSize telegramOriginalAt')
+      .lean()
+    if (!image) return res.status(404).json({ error: '图片不存在' })
+    res.json({ ok: true, imageId: String(image._id), original: image })
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.message })
+  }
+})
+
+router.post('/albums/:albumId/images/:imageId/telegram-original', auth, async (req, res) => {
+  try {
+    if (!req.isService && req.user?.role !== 'admin') {
+      return res.status(403).json({ error: '需要管理员权限' })
+    }
+    const { albumId, imageId } = req.params
+    if (!mongoose.isValidObjectId(albumId) || !mongoose.isValidObjectId(imageId)) {
+      return res.status(400).json({ error: '参数格式错误' })
+    }
+    const body = req.body || {}
+    const fileId = String(body.fileId || '').trim().slice(0, 512)
+    if (!fileId) return res.status(400).json({ error: '缺少 fileId' })
+    const messageId = String(body.messageId || '').trim().slice(0, 64) || null
+    const chatId = String(body.chatId || '').trim().slice(0, 64) || null
+    const size = Math.max(0, Number.parseInt(body.size, 10) || 0)
+    const image = await Image.findOneAndUpdate(
+      { _id: imageId, album: albumId },
+      {
+        $set: {
+          telegramOriginalFileId: fileId,
+          telegramOriginalMessageId: messageId,
+          telegramOriginalChatId: chatId,
+          telegramOriginalSize: size,
+          telegramOriginalAt: new Date()
+        }
+      },
+      { new: true }
+    ).select('_id telegramOriginalFileId telegramOriginalMessageId telegramOriginalChatId telegramOriginalSize telegramOriginalAt')
+    if (!image) return res.status(404).json({ error: '图片不存在' })
+    res.json({ ok: true, imageId: String(image._id), archive: image.toObject() })
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.message })
+  }
+})
+
 // 失效图片重新拉取：
 // - 有分享页 sourcePageUrl → 回到来源链接解析
 // - 仅有直链/镜像 → 逐个探测，可达则清 broken

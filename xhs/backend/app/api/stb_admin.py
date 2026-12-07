@@ -735,3 +735,20 @@ def retry_intermediate(
         except (TypeError, ValueError):
             continue
     return {"retried": stb_intermediate.retry_items(db, ids)}
+
+
+@router.post("/albums/{album_id}/backfill-originals")
+def backfill_originals(
+    album_id: str,
+    payload: dict[str, Any] = Body(default_factory=dict),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+):
+    from backend.app.services.wechat.archive_backfill import backfill_album_originals
+
+    raw_limit = payload.get("limit") if isinstance(payload, dict) else None
+    try:
+        limit = int(raw_limit) if raw_limit not in (None, "") else 10
+    except (TypeError, ValueError):
+        limit = 10
+    return backfill_album_originals(db, album_id, limit=limit)

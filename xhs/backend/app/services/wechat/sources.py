@@ -324,6 +324,41 @@ def set_stb_source_meta(album_id: str, image_id: str, payload: dict[str, Any]) -
     return data if isinstance(data, dict) else {}
 
 
+def get_stb_image_original(album_id: str, image_id: str) -> dict[str, Any]:
+    """读取 STB 图片的原图与 Telegram 冷备元数据。"""
+    from backend.app.api.stb_admin import _call
+
+    if not album_id or not image_id:
+        return {}
+    try:
+        data = _call(
+            "GET",
+            f"/api/admin/albums/{album_id}/images/{image_id}/telegram-original",
+        )
+    except Exception:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    original = data.get("original")
+    return original if isinstance(original, dict) else {}
+
+
+def set_stb_telegram_original(
+    album_id: str, image_id: str, payload: dict[str, Any]
+) -> dict[str, Any]:
+    """记录原图在 Telegram 的 document file_id，供按需拉取。"""
+    from backend.app.api.stb_admin import _call
+
+    if not album_id or not image_id:
+        return {}
+    data = _call(
+        "POST",
+        f"/api/admin/albums/{album_id}/images/{image_id}/telegram-original",
+        json=payload,
+    )
+    return data if isinstance(data, dict) else {}
+
+
 _THUMB_PROXY_SUFFIXES = ("wo58.cn", "dhso.top")
 
 
