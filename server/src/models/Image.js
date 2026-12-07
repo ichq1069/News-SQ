@@ -123,6 +123,20 @@ const imageSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  // 解析入库：图片在帖子媒体中的位置（0 基）与来源平台图片唯一标识
+  sourceIndex: {
+    type: Number,
+    default: null
+  },
+  sourceImageId: {
+    type: String,
+    default: null
+  },
+  // 解析入库时帖子媒体总数，用于判断后续是否增删图
+  sourceImageCount: {
+    type: Number,
+    default: null
+  },
   // 网页导入：来源页图片 alt 文本（图片标题）
   originAlt: {
     type: String,
@@ -270,6 +284,7 @@ imageSchema.index({ status: 1, album: 1 })
 imageSchema.index({ md5: 1, album: 1 })
 imageSchema.index({ uploaderEmail: 1, user: 1 })
 imageSchema.index({ album: 1, broken: 1 })
+imageSchema.index({ sourcePageUrl: 1, sourceIndex: 1 })
 
 // 图片增删改时刷新所属相册 updatedAt（圈子「最近更新时间」）
 const touchAlbum = (albumId) => {

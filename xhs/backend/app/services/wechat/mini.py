@@ -5141,15 +5141,43 @@ def _resolve_parse_cached(db: Session, link: str) -> dict[str, Any]:
     return data
 
 
-def _parse_entries(data: dict[str, Any], link: str) -> list[dict[str, str]]:
-    entries: list[dict[str, str]] = []
+_SOURCE_IMAGE_ID_RE = re.compile(r"/(?:notes_pre_post|note_pre_post_uhdr)/([A-Za-z0-9]+)")
+
+
+def _source_image_id(value: Any) -> str:
+    """提取来源平台图片唯一标识；小红书不同 CDN 共用同一个 notes_pre_post id。"""
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    match = _SOURCE_IMAGE_ID_RE.search(raw)
+    if match:
+        return match.group(1)
+    parsed = urlparse(raw)
+    segment = parsed.path.rstrip("/").rsplit("/", 1)[-1].split("!")[0]
+    if segment.startswith("1040g") and len(segment) >= 16 and segment.isalnum():
+        return segment
+    return ""
+
+
+def _parse_entries(data: dict[str, Any], link: str) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
     video = str(data.get("videoUrl") or "").strip()
     if video:
-        entries.append({"type": "video", "url": video})
-    for url in data.get("images") or []:
-        target = str(url or "").strip()
-        if target:
-            entries.append({"type": "image", "url": target})
+        entries.append({"type": "video", "url": video, "index": 0, "image_id": ""})
+    images = [str(url or "").strip() for url in (data.get("images") or [])]
+    count = len([url for url in images if url])
+    for index, target in enumerate(images):
+        if not target:
+            continue
+        entries.append(
+            {
+                "type": "image",
+                "url": target,
+                "index": index,
+                "image_id": _source_image_id(target),
+                "image_count": count,
+            }
+        )
     return entries[:_PARSE_MAX_MEDIA]
 
 
@@ -5222,21 +5250,68 @@ def admin_original_from_source(
     *,
     source_page_url: str,
     index: int = 0,
+    source_image_id: str = "",
+    expected_count: int = 0,
 ) -> dict[str, Any]:
-    """仅存缩略图时，按帖子链接重新解析并返回对应原图地址。"""
+    """仅存缩略图时，按帖子链接重新解析并返回对应原图地址。
+
+    优先用入库时记录的图片唯一标识匹配；没有标识时按位置匹配，位置可能因
+    帖子增删图而偏移，因此数量与入库时不一致时要求前端展示候选图选择。
+    """
     binding = _admin_binding(db, session, binding_id)
     link = str(source_page_url or "").strip()
     if not _source_page_allowed(link):
         raise WechatError(-1, "来源链接不支持解析")
     data = _resolve_parse_cached(db, link)
-    entries = [entry for entry in _parse_entries(data, link) if entry.get("type") == "image"]
-    if not entries:
+    images: list[dict[str, Any]] = []
+    for position, value in enumerate(data.get("images") or []):
+        target = str(value or "").strip()
+        if target:
+            images.append(
+                {
+                    "index": position,
+                    "url": target,
+                    "image_id": _source_image_id(target),
+                }
+            )
+    if not images:
         raise WechatError(-1, "帖子未解析到图片")
+    count = len(images)
+    wanted_id = str(source_image_id or "").strip()
     try:
-        wanted = int(index)
+        wanted_index = int(index)
     except (TypeError, ValueError):
-        wanted = 0
-    wanted = max(0, min(wanted, len(entries) - 1))
+        wanted_index = 0
+    try:
+        expected = int(expected_count or 0)
+    except (TypeError, ValueError):
+        expected = 0
+
+    matched: Optional[dict[str, Any]] = None
+    match_type = ""
+    needs_choice = False
+    if wanted_id:
+        matched = next(
+            (item for item in images if item["image_id"] and item["image_id"] == wanted_id),
+            None,
+        )
+        if matched is not None:
+            match_type = "id"
+        else:
+            # 图片已从帖子删除或 CDN 标识变化，交给用户从候选图里选
+            needs_choice = True
+    else:
+        if expected and expected != count:
+            needs_choice = True
+        elif count > 1 and not expected:
+            # 历史记录没有位置与数量信息，多图时无法确定对应关系
+            needs_choice = True
+        elif 0 <= wanted_index < count:
+            matched = images[wanted_index]
+            match_type = "index"
+        else:
+            needs_choice = True
+
     platform = str(data.get("platform") or "")
     api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
 
@@ -5246,17 +5321,81 @@ def admin_original_from_source(
         suffix = f"&platform={quote(platform, safe='')}" if platform else ""
         return f"{api_base}/api/media/proxy?url={quote(target, safe='')}{suffix}"
 
+    candidates = [
+        {
+            "index": item["index"],
+            "image_id": item["image_id"],
+            "url": proxied(item["url"]),
+        }
+        for item in images
+    ]
+    if matched is not None:
+        try:
+            from backend.app.services.wechat.sources import set_stb_source_meta
+
+            set_stb_source_meta(
+                binding.album_id,
+                str(image_id or ""),
+                {
+                    "sourcePageUrl": link,
+                    "platform": platform,
+                    "originUrl": matched["url"],
+                    "sourceIndex": matched["index"],
+                    "sourceImageId": matched["image_id"],
+                    "sourceImageCount": count,
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("source meta backfill failed binding={} image={} err={}", binding.id, image_id, exc)
     return {
         "ok": True,
         "image_id": str(image_id or ""),
         "album_id": binding.album_id,
         "platform": platform,
         "title": str(data.get("title") or ""),
-        "index": wanted,
-        "count": len(entries),
-        "original_url": proxied(entries[wanted]["url"]),
-        "candidates": [proxied(entry["url"]) for entry in entries],
+        "index": matched["index"] if matched is not None else wanted_index,
+        "count": count,
+        "matched": matched is not None,
+        "match_type": match_type,
+        "needs_choice": needs_choice or matched is None,
+        "original_url": proxied(matched["url"]) if matched is not None else "",
+        "candidates": candidates,
     }
+
+def admin_set_source_meta(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    image_id: str,
+    *,
+    source_page_url: str,
+    source_index: int,
+    source_image_id: str = "",
+    source_image_count: int = 0,
+) -> dict[str, Any]:
+    """回填用户选定的帖子位置与图片唯一标识，后续保存可直接精确匹配。"""
+    from backend.app.services.wechat.sources import set_stb_source_meta
+
+    binding = _admin_binding(db, session, binding_id)
+    link = str(source_page_url or "").strip()
+    if not _source_page_allowed(link):
+        raise WechatError(-1, "来源链接不支持解析")
+    try:
+        wanted_index = max(0, int(source_index))
+    except (TypeError, ValueError):
+        wanted_index = 0
+    payload: dict[str, Any] = {
+        "sourcePageUrl": link,
+        "sourceIndex": wanted_index,
+        "sourceImageId": str(source_image_id or "").strip(),
+    }
+    count = int(source_image_count or 0)
+    if count > 0:
+        payload["sourceImageCount"] = count
+    data = set_stb_source_meta(binding.album_id, str(image_id or ""), payload)
+    if not data:
+        raise WechatError(-1, "回填原图信息失败")
+    return {"ok": True, "image_id": str(image_id or ""), "source": data.get("source") or payload}
 
 
 def admin_parse_store(
@@ -5279,15 +5418,16 @@ def admin_parse_store(
     if not entries:
         raise WechatError(-1, "链接未解析到可入库的素材")
     wanted = {int(i) for i in (indexes or []) if isinstance(i, int) or str(i).isdigit()}
-    if wanted:
-        entries = [item for idx, item in enumerate(entries) if idx in wanted]
-    if not entries:
+    selected = [
+        (idx, item) for idx, item in enumerate(entries) if not wanted or idx in wanted
+    ]
+    if not selected:
         raise WechatError(-1, "请选择要入库的素材")
     uploaded: list[dict[str, Any]] = []
     duplicates: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
     failed = 0
-    for idx, entry in enumerate(entries):
+    for idx, entry in selected:
         max_bytes = (
             _PARSE_VIDEO_MAX_BYTES if entry["type"] == "video" else _PARSE_IMAGE_MAX_BYTES
         )
@@ -5297,6 +5437,16 @@ def admin_parse_store(
                 entry["url"], content_type, ".mp4" if entry["type"] == "video" else ".jpg"
             )
             filename = f"parse-{binding.id}-{idx}{ext}"
+            source_meta = {
+                "source": "parse",
+                "platform": str(data.get("platform") or ""),
+                "originUrl": entry["url"],
+                "sourcePageUrl": link,
+                "sourcePageTitle": str(data.get("title") or ""),
+                "sourceIndex": entry.get("index"),
+                "sourceImageId": entry.get("image_id") or "",
+                "sourceImageCount": entry.get("image_count") or 0,
+            }
             result = stb_admin.upload_album_image(
                 binding.album_id,
                 filename=filename,
@@ -5305,6 +5455,7 @@ def admin_parse_store(
                 email=_PARSE_UPLOAD_EMAIL,
                 client_ip="",
                 auto_approve=True,
+                source_meta=source_meta,
             )
         except Exception as exc:  # noqa: BLE001
             failed += 1

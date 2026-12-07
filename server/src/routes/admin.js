@@ -3030,6 +3030,46 @@ const mediaReachable = async (url, referer) => {
   }
 }
 
+// 解析来源元数据回填：记录帖子位置与图片唯一标识，便于后续按 id 找回
+router.post('/albums/:albumId/images/:imageId/source-meta', auth, async (req, res) => {
+  try {
+    if (!req.isService && req.user?.role !== 'admin') {
+      return res.status(403).json({ error: '需要管理员权限' })
+    }
+    const { albumId, imageId } = req.params
+    if (!mongoose.isValidObjectId(albumId) || !mongoose.isValidObjectId(imageId)) {
+      return res.status(400).json({ error: '参数格式错误' })
+    }
+    const body = req.body || {}
+    const updates = {}
+    const text = (value, max) => String(value || '').trim().slice(0, max)
+    if (body.sourcePageUrl !== undefined) updates.sourcePageUrl = text(body.sourcePageUrl, 2000) || null
+    if (body.platform !== undefined) updates.platform = text(body.platform, 32) || null
+    if (body.originUrl !== undefined) updates.originUrl = text(body.originUrl, 2000) || null
+    if (body.sourceImageId !== undefined) updates.sourceImageId = text(body.sourceImageId, 128) || null
+    if (body.sourceIndex !== undefined) {
+      const idx = Number.parseInt(body.sourceIndex, 10)
+      updates.sourceIndex = Number.isInteger(idx) && idx >= 0 ? idx : null
+    }
+    if (body.sourceImageCount !== undefined) {
+      const count = Number.parseInt(body.sourceImageCount, 10)
+      updates.sourceImageCount = Number.isInteger(count) && count > 0 ? count : null
+    }
+    if (!Object.keys(updates).length) {
+      return res.status(400).json({ error: '没有要更新的字段' })
+    }
+    const image = await Image.findOneAndUpdate(
+      { _id: imageId, album: albumId },
+      { $set: updates },
+      { new: true }
+    ).select('_id sourcePageUrl sourceIndex sourceImageId sourceImageCount')
+    if (!image) return res.status(404).json({ error: '图片不存在' })
+    res.json({ ok: true, imageId: String(image._id), source: image.toObject() })
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.message })
+  }
+})
+
 // 失效图片重新拉取：
 // - 有分享页 sourcePageUrl → 回到来源链接解析
 // - 仅有直链/镜像 → 逐个探测，可达则清 broken

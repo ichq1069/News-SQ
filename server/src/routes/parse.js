@@ -21,7 +21,7 @@ import { uploadImageToStorage, pushFileToStorage, generateFileName, pushImageMir
 import { cookieHeaderForUrl } from '../services/googleAuth.js'
 import { cloudEnabled, cloudQuery, cloudStatus } from '../services/cloudApi.js'
 import { xhsConfigured, resolveNote, resolveUserPage, getXhsAccountId, triggerPush, expandIfNeeded } from '../services/xhsClient.js'
-import { sanitizeImageUrl, extractXhsUserId, classifyXhsUrl } from '../utils/xhsUrl.js'
+import { sanitizeImageUrl, extractXhsUserId, extractXhsImageId, classifyXhsUrl } from '../utils/xhsUrl.js'
 import { sanitizeTags } from '../utils/tags.js'
 import { XhsImportRecord } from '../models/XhsImportRecord.js'
 import { XhsReceiveRecord } from '../models/XhsReceiveRecord.js'
@@ -599,6 +599,11 @@ router.post('/store', auth, checkDailyLimit, async (req, res) => {
         image.source = 'parse'
         image.platform = platform
         if (entry.originUrl) image.originUrl = entry.originUrl
+        image.sourcePageUrl = url
+        image.sourcePageTitle = result.title || null
+        image.sourceIndex = entry.type === 'image' ? Number(entry.index) : null
+        image.sourceImageId = extractXhsImageId(entry.originUrl || entry.mediaUrl) || null
+        image.sourceImageCount = Array.isArray(result.images) ? result.images.length : null
         await image.save()
         return recordCommon(image)
       } finally {
@@ -1223,6 +1228,8 @@ export const storeCloudLink = async ({
       originUrl: canonicalOrigin || null,
       sourcePageUrl: sourceUrl.href,
       sourcePageTitle: pageSourceTitle,
+      sourceIndex: Number.isInteger(index) ? index : null,
+      sourceImageId: extractXhsImageId(canonicalOrigin || r2Url) || null,
       originAlt: alt ? String(alt).slice(0, 300) : null,
       mediaType: 'image'
     })
@@ -2078,7 +2085,7 @@ const selfHostedUrlCheck = async (imageUrl) => {
   }
 }
 
-const storeXhsBackup = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, index, backupSourceId, remarks, authorName, authorId }) => {
+const storeXhsBackup = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, index, sourceIndex, backupSourceId, remarks, authorName, authorId }) => {
   const config = await Config.findOne()
   let storage, sourceId
   const sources = config?.storage?.sources || []
@@ -2151,6 +2158,8 @@ const storeXhsBackup = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, 
       authorId: authorId || null,
       sourcePageUrl: noteUrl || null,
       sourcePageTitle: noteTitle || null,
+      sourceIndex: Number.isInteger(sourceIndex) ? sourceIndex : (Number.isInteger(index) ? index : null),
+      sourceImageId: extractXhsImageId(imageUrl) || null,
       originAlt: noteTitle ? String(noteTitle).slice(0, 300) : null,
       tags: tags || [],
       remarks: remarks || '',
@@ -2166,7 +2175,7 @@ const storeXhsBackup = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, 
 }
 
 // 直链模式：清洗后 URL 直接入库（语义对齐 storeCloudLink）
-const storeXhsLink = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, index, remarks, authorName, authorId }) => {
+const storeXhsLink = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, index, sourceIndex, remarks, authorName, authorId }) => {
   const md5 = createHash('md5').update(imageUrl).digest('hex')
   const existing = await Image.findOne({ md5 })
   if (existing) {
@@ -2209,6 +2218,8 @@ const storeXhsLink = async ({ imageUrl, album, req, tags, noteTitle, noteUrl, in
       authorId: authorId || null,
       sourcePageUrl: noteUrl || null,
       sourcePageTitle: noteTitle || null,
+      sourceIndex: Number.isInteger(sourceIndex) ? sourceIndex : (Number.isInteger(index) ? index : null),
+      sourceImageId: extractXhsImageId(imageUrl) || null,
       originAlt: noteTitle ? String(noteTitle).slice(0, 300) : null,
       tags: tags || [],
       remarks: remarks || '',
@@ -2369,7 +2380,7 @@ router.post('/xhs-import/commit', auth, checkRole(['admin']), async (req, res) =
           if (storageMode === 'backup') {
             outcome = await storeXhsBackup({
               imageUrl, album, req, tags: noteTags,
-              noteTitle: note.title, noteUrl: note.note_url, index,
+              noteTitle: note.title, noteUrl: note.note_url, index, sourceIndex: urls.indexOf(rawUrl),
               backupSourceId,
               authorName: note.author_name, authorId: note.author_id,
               remarks: String(note.content || note.title || '').slice(0, 2000)
@@ -2377,7 +2388,7 @@ router.post('/xhs-import/commit', auth, checkRole(['admin']), async (req, res) =
           } else {
             outcome = await storeXhsLink({
               imageUrl, album, req, tags: noteTags,
-              noteTitle: note.title, noteUrl: note.note_url, index,
+              noteTitle: note.title, noteUrl: note.note_url, index, sourceIndex: urls.indexOf(rawUrl),
               authorName: note.author_name, authorId: note.author_id,
               remarks: String(note.content || note.title || '').slice(0, 2000)
             })
@@ -2623,7 +2634,7 @@ router.post('/xhs-import/receive', async (req, res) => {
           if (isSelf) {
             outcome = await storeXhsLink({
               imageUrl, album, req: pseudoReq, tags: noteTags,
-              noteTitle: note.title, noteUrl: note.note_url, index,
+              noteTitle: note.title, noteUrl: note.note_url, index, sourceIndex: urls.indexOf(rawUrl),
               authorName: note.author_name, authorId: note.author_id,
               remarks: String(note.content || note.title || '').slice(0, 2000)
             })
@@ -2631,7 +2642,7 @@ router.post('/xhs-import/receive', async (req, res) => {
           } else {
             outcome = await storeXhsBackup({
               imageUrl, album, req: pseudoReq, tags: noteTags,
-              noteTitle: note.title, noteUrl: note.note_url, index,
+              noteTitle: note.title, noteUrl: note.note_url, index, sourceIndex: urls.indexOf(rawUrl),
               authorName: note.author_name, authorId: note.author_id,
               remarks: String(note.content || note.title || '').slice(0, 2000)
             })

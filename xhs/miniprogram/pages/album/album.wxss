@@ -2206,3 +2206,127 @@
   font-size: 24rpx;
   color: rgba(255, 255, 255, 0.5);
 }
+
+.cand-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(0, 0, 0, 0.62);
+  display: flex;
+  align-items: flex-end;
+}
+
+.cand-panel {
+  width: 100%;
+  max-height: 76vh;
+  background: #111114;
+  border-radius: 28rpx 28rpx 0 0;
+  padding: 24rpx 24rpx calc(24rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+
+.cand-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4rpx 4rpx 20rpx;
+}
+
+.cand-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.cand-close {
+  font-size: 26rpx;
+  color: rgba(255, 255, 255, 0.68);
+  padding: 8rpx 12rpx;
+}
+
+.cand-body {
+  max-height: 62vh;
+}
+
+.cand-item {
+  position: relative;
+  width: 31.5%;
+  height: 0;
+  padding-bottom: 31.5%;
+  margin: 0 1.9% 14rpx 0;
+  display: inline-block;
+  border-radius: 16rpx;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.cand-item:nth-child(3n) {
+  margin-right: 0;
+}
+
+.cand-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.cand-tag {
+  position: absolute;
+  left: 8rpx;
+  bottom: 8rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+  font-size: 20rpx;
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.dl-pill {
+  position: fixed;
+  left: 24rpx;
+  right: 24rpx;
+  bottom: calc(28rpx + env(safe-area-inset-bottom));
+  z-index: 1300;
+  padding: 20rpx 24rpx;
+  border-radius: 20rpx;
+  background: rgba(20, 20, 24, 0.94);
+  border: 1rpx solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12rpx 40rpx rgba(0, 0, 0, 0.35);
+}
+
+.dl-pill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+}
+
+.dl-pill-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.dl-pill-cancel {
+  flex: 0 0 auto;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.6);
+  padding: 4rpx 8rpx;
+}
+
+.dl-pill-track {
+  margin-top: 12rpx;
+  height: 6rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.dl-pill-bar {
+  height: 100%;
+  border-radius: 999rpx;
+  background: #ff2e4d;
+  transition: width 0.2s ease;
+}

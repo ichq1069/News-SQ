@@ -443,6 +443,13 @@ Page({
     detailEnabled: true,
     previewSaving: false,
     previewIsThumb: false,
+    candidateOpen: false,
+    candidateList: [],
+    candidateTitle: '',
+    downloadBusy: false,
+    downloadPercent: 0,
+    downloadText: '',
+    downloadImageId: '',
     previewClockTime: '',
     previewClockDate: '',
     noteEdit: { open: false, title: '', text: '', imageIds: [], saving: false }
@@ -1288,6 +1295,9 @@ Page({
         thumb: item.thumb || '',
         original_url: item.original_url || '',
         source_page_url: item.source_page_url || '',
+        source_index: Number.isInteger(item.source_index) ? item.source_index : null,
+        source_image_id: item.source_image_id || '',
+        source_image_count: Number(item.source_image_count) || 0,
         media_type: item.media_type || 'image',
         created_at: item.created_at || '',
         captured_at: item.captured_at || '',
@@ -1394,43 +1404,20 @@ Page({
   savePreviewOriginal() {
     const index = Number(this.data.previewIndex) || 0
     const item = (this.data.previewList || [])[index] || {}
-    const url = String(item.original_url || item.url || '')
-    if (!url) {
+    if (!item.url && !item.original_url) {
       wx.showToast({ title: '原图地址不可用', icon: 'none' })
       return
     }
-    if (this.data.previewSaving) return
-    if (!this._origFileCache) this._origFileCache = {}
-    const finish = (targetUrl, file) => {
-      const sizeText =
-        (file && file.size && formatBytes(file.size)) || this.data.previewSizes.origText || '未知'
-      wx.showModal({
-        title: '保存原图',
-        content: `当前原图大小：${sizeText}。\n图片经社交平台多次传播可能被压缩，清晰度可能下降，敬请理解。`,
-        confirmText: '保存',
-        cancelText: '取消',
-        success: (res) => {
-          if (!res.confirm) return
-          this.setData({ previewSaving: true })
-          this.doPreviewOriginalSave(targetUrl, file && file.path)
-        }
-      })
-    }
-    const probeAndFinish = (targetUrl) => {
-      this.probeImageFile(targetUrl).then((file) => {
-        if (file && file.path) this._origFileCache[targetUrl] = file
-        finish(targetUrl, file)
-      })
-    }
-    const cached = this._origFileCache[url]
-    if (cached) {
-      finish(url, cached)
+    if (this.data.previewSaving || this.data.downloadBusy) {
+      wx.showToast({ title: '原图下载中，请稍候', icon: 'none' })
       return
     }
-    this.probeImageFile(url).then((file) => {
-      if (file && file.path) this._origFileCache[url] = file
-      const thumbSize = Number(this.data.previewSizes && this.data.previewSizes.thumb) || 0
-      const tooSmall = !file || !file.size || (thumbSize > 0 && file.size <= thumbSize * 1.05)
+    const targetUrl = String(item.original_url || item.url || '')
+    const proceed = () => {
+      const sizes = this.data.previewSizes || {}
+      const originalSize = Number(sizes.original) || Number(sizes.orig) || 0
+      const thumbSize = Number(sizes.thumb) || 0
+      const tooSmall = thumbSize > 0 && originalSize > 0 && originalSize <= thumbSize * 1.05
       if (this.data.canManage && item.source_page_url && tooSmall) {
         wx.showModal({
           title: '仅有缩略图',
@@ -1439,60 +1426,292 @@ Page({
           cancelText: '保存缩略图',
           success: (res) => {
             if (!res.confirm) {
-              finish(url, file)
+              this.confirmSaveOriginal(index, item, targetUrl, originalSize)
               return
             }
-            this.resolveSourceOriginal(item).then((nextUrl) => {
-              if (!nextUrl) {
-                finish(url, file)
+            this.resolveSourceOriginal(item).then((result) => {
+              if (!result) return
+              if (result.needs_choice || !result.original_url) {
+                this.openCandidatePicker(index, item, result.candidates || [])
                 return
               }
-              item.original_url = nextUrl
-              const patch = {}
-              patch[`previewList[${index}].original_url`] = nextUrl
-              patch.previewUrl = nextUrl
-              patch.previewLoaded = false
-              patch.previewFailed = false
-              patch.previewIsThumb = false
-              this.setData(patch)
-              probeAndFinish(nextUrl)
+              this.applyResolvedOriginal(index, item, result.original_url)
+              this.confirmSaveOriginal(index, item, result.original_url, -1)
             })
           }
         })
         return
       }
-      finish(url, file)
+      this.confirmSaveOriginal(index, item, targetUrl, originalSize)
+    }
+    if (!this.data.previewSizes || this.data.previewSizes.loading) {
+      wx.showLoading({ title: '读取原图信息', mask: true })
+      this.loadPreviewSizes(item)
+        .then(() => {
+          wx.hideLoading()
+          proceed()
+        })
+        .catch(() => {
+          wx.hideLoading()
+          proceed()
+        })
+      return
+    }
+    proceed()
+  },
+
+  confirmSaveOriginal(index, item, url, size) {
+    const sizeText =
+      (size === -1 && '已解析到新原图') ||
+      (size > 0 && formatBytes(size)) ||
+      this.data.previewSizes.originalText ||
+      this.data.previewSizes.origText ||
+      '未知'
+    wx.showModal({
+      title: '保存原图',
+      content: `当前原图大小：${sizeText}。\n图片经社交平台多次传播可能被压缩，清晰度可能下降，敬请理解。`,
+      confirmText: '保存',
+      cancelText: '取消',
+      success: (res) => {
+        if (!res.confirm) return
+        this.startOriginalDownload(index, item, url)
+      }
     })
   },
 
-  // 用缩略图所在帖子的链接重新解析，返回对应原图地址
-  resolveSourceOriginal(item) {
+  // 下载原图：显示进度、允许离开大图后继续下载，完成后自动保存
+  startOriginalDownload(index, item, url) {
+    if (!url) {
+      wx.showToast({ title: '原图地址不可用', icon: 'none' })
+      return
+    }
+    if (this.data.previewSaving || this.data.downloadBusy) {
+      wx.showToast({ title: '原图下载中，请稍候', icon: 'none' })
+      return
+    }
+    if (!this._origFileCache) this._origFileCache = {}
+    const cached = this._origFileCache[url]
+    if (cached && cached.path) {
+      this.saveDownloadedFile(cached.path, url, item)
+      return
+    }
+    if (!wx.downloadFile) {
+      wx.showToast({ title: '保存失败，可长按图片保存', icon: 'none' })
+      return
+    }
+    this._downloadCancelled = false
+    this.setData({
+      previewSaving: true,
+      downloadBusy: true,
+      downloadPercent: 0,
+      downloadText: '正在下载原图',
+      downloadImageId: String(item.id || '')
+    })
+    const task = wx.downloadFile({
+      url,
+      success: (res) => {
+        if (res.statusCode !== 200 || !res.tempFilePath) {
+          this.finishDownloadError('下载失败')
+          return
+        }
+        const done = (size) => {
+          const file = { path: res.tempFilePath, size: size || 0 }
+          this._origFileCache[url] = file
+          this.setData({ downloadPercent: 100, downloadText: '下载完成，正在保存' })
+          this.saveDownloadedFile(file.path, url, item)
+        }
+        if (wx.getFileSystemManager) {
+          wx.getFileSystemManager().getFileInfo({
+            filePath: res.tempFilePath,
+            success: (file) => done(file && file.size),
+            fail: () => done(0)
+          })
+        } else {
+          done(0)
+        }
+      },
+      fail: () => {
+        if (this._downloadCancelled) {
+          this._downloadCancelled = false
+          return
+        }
+        this.finishDownloadError('下载失败，请检查网络')
+      }
+    })
+    this._downloadTask = task
+    this._downloadUrl = url
+    this._downloadItem = item
+    if (task && task.onProgressUpdate) {
+      task.onProgressUpdate((progress) => {
+        if (!this.data.downloadBusy) return
+        const percent = Math.max(0, Math.min(100, Number(progress.progress) || 0))
+        const written = Number(progress.totalBytesWritten) || 0
+        const text = percent > 0 ? `正在下载原图 ${percent}%` : `正在下载原图 ${formatBytes(written)}`
+        this.setData({ downloadPercent: percent, downloadText: text })
+      })
+    }
+  },
+
+  saveDownloadedFile(path, url, item) {
+    wx.saveImageToPhotosAlbum({
+      filePath: path,
+      success: () => {
+        this.finishDownloadSuccess(item)
+      },
+      fail: (err) => {
+        this.setData({ previewSaving: false, downloadBusy: false })
+        const msg = String((err && err.errMsg) || '')
+        if (msg.indexOf('auth') >= 0 || msg.indexOf('denied') >= 0) {
+          wx.showModal({
+            title: '需要相册权限',
+            content: '请在设置中允许保存图片到相册',
+            confirmText: '去设置',
+            success: (res) => {
+              if (res.confirm && wx.openSetting) wx.openSetting({})
+            }
+          })
+          return
+        }
+        wx.showToast({ title: '保存失败，可长按图片保存', icon: 'none' })
+      }
+    })
+  },
+
+  finishDownloadSuccess(item) {
+    this._downloadTask = null
+    this._downloadUrl = ''
+    this._downloadItem = null
+    this.setData({
+      previewSaving: false,
+      downloadBusy: false,
+      downloadPercent: 100,
+      downloadText: '原图已保存'
+    })
+    this.reportDownload(item)
+    wx.showToast({ title: '原图已保存', icon: 'success' })
+  },
+
+  finishDownloadError(message) {
+    this._downloadTask = null
+    this._downloadUrl = ''
+    this._downloadItem = null
+    this.setData({ previewSaving: false, downloadBusy: false })
+    wx.showToast({ title: message || '下载失败，请稍后重试', icon: 'none' })
+  },
+
+  cancelDownload() {
+    this._downloadCancelled = true
+    const task = this._downloadTask
+    if (task && task.abort) {
+      try {
+        task.abort()
+      } catch (e) {
+        // ignore
+      }
+    }
+    this._downloadTask = null
+    this._downloadUrl = ''
+    this._downloadItem = null
+    this.setData({ previewSaving: false, downloadBusy: false })
+    wx.showToast({ title: '已取消下载', icon: 'none' })
+  },
+
+  // 用缩略图所在帖子的链接重新解析；优先按入库时记录的图片 id 精确匹配
+  resolveSourceOriginal(item, options) {
+    const opts = options || {}
     const page = String((item && item.source_page_url) || '')
-    if (!this.data.bindingId || !item || !item.id || !page) return Promise.resolve('')
-    wx.showLoading({ title: '解析原图', mask: true })
+    if (!this.data.bindingId || !item || !item.id || !page) return Promise.resolve(null)
+    if (!opts.silent) wx.showLoading({ title: '解析原图', mask: true })
+    const index =
+      Number.isInteger(item.source_index) && item.source_index >= 0
+        ? item.source_index
+        : this.sourceSiblingIndex(item)
     return request(`/admin/bindings/${this.data.bindingId}/images/${item.id}/original-from-source`, {
       method: 'POST',
       timeout: 60000,
       data: {
         source_page_url: page,
-        index: this.sourceSiblingIndex(item)
+        index,
+        source_image_id: String(item.source_image_id || ''),
+        expected_count: Number(item.source_image_count) || 0,
+        ...(opts.data || {})
       }
     })
       .then((res) => {
-        wx.hideLoading()
-        const url = String((res && res.original_url) || '')
-        if (!url) wx.showToast({ title: '帖子未解析到原图', icon: 'none' })
-        return url
+        if (!opts.silent) wx.hideLoading()
+        return res || null
       })
       .catch((error) => {
-        wx.hideLoading()
-        wx.showToast({ title: (error && error.message) || '解析原图失败', icon: 'none' })
-        return ''
+        if (!opts.silent) {
+          wx.hideLoading()
+          wx.showToast({ title: (error && error.message) || '解析原图失败', icon: 'none' })
+        }
+        return null
       })
+  },
+
+  applyResolvedOriginal(index, item, nextUrl) {
+    if (!nextUrl) return
+    item.original_url = nextUrl
+    const patch = {}
+    patch[`previewList[${index}].original_url`] = nextUrl
+    patch.previewUrl = nextUrl
+    patch.previewLoaded = false
+    patch.previewFailed = false
+    patch.previewIsThumb = false
+    this.setData(patch)
+  },
+
+  openCandidatePicker(index, item, candidates) {
+    const list = (candidates || []).map((row, position) =>
+      typeof row === 'string'
+        ? { url: row, index: position, image_id: '' }
+        : { url: row.url || '', index: Number(row.index) || 0, image_id: row.image_id || '' }
+    ).filter((row) => row.url)
+    if (!list.length) {
+      wx.showToast({ title: '帖子未解析到原图', icon: 'none' })
+      return
+    }
+    this._candidateContext = { index, item }
+    this.setData({ candidateOpen: true, candidateList: list, candidateTitle: '选择原图' })
+  },
+
+  closeCandidate() {
+    this._candidateContext = null
+    this.setData({ candidateOpen: false, candidateList: [] })
+  },
+
+  chooseCandidate(event) {
+    const dataset = event.currentTarget.dataset || {}
+    const url = String(dataset.url || '')
+    const candidateIndex = Number(dataset.index) || 0
+    const imageId = String(dataset.imageId || '')
+    const context = this._candidateContext
+    if (!context || !url) return
+    this.setData({ candidateOpen: false, candidateList: [] })
+    this.applyResolvedOriginal(context.index, context.item, url)
+    this.backfillSourceMeta(context.item, candidateIndex, imageId)
+    this.confirmSaveOriginal(context.index, context.item, url, -1)
+    this._candidateContext = null
+  },
+
+  // 用户选定候选图后回填位置与图片 id，下次可直接精确匹配
+  backfillSourceMeta(item, sourceIndex, sourceImageId) {
+    if (!this.data.bindingId || !item || !item.id || !item.source_page_url) return
+    request(`/admin/bindings/${this.data.bindingId}/images/${item.id}/source-meta`, {
+      method: 'POST',
+      timeout: 20000,
+      data: {
+        source_page_url: item.source_page_url,
+        source_index: sourceIndex,
+        source_image_id: sourceImageId || ''
+      }
+    }).catch(() => null)
   },
 
   // 同一帖子在相册中的顺序与帖子图片顺序一致，按创建时间升序取序号
   sourceSiblingIndex(item) {
+    if (Number.isInteger(item && item.source_index) && item.source_index >= 0) return item.source_index
     const page = String((item && item.source_page_url) || '')
     if (!page) return 0
     const siblings = (this.data.activeList || []).filter(
@@ -1649,8 +1868,8 @@ Page({
     })
   },
 
-  reportDownload() {
-    const item = (this.data.previewList || [])[this.data.previewIndex] || {}
+  reportDownload(target) {
+    const item = target || (this.data.previewList || [])[this.data.previewIndex] || {}
     const imageId = String(item.id || '')
     if (!imageId) return
     if (!this._downloadReported) this._downloadReported = {}
@@ -1799,7 +2018,7 @@ Page({
       previewMockup: false,
       previewInfoOpen: false,
       previewIsThumb: false,
-      previewSaving: false,
+      previewSaving: !!this.data.downloadBusy,
       previewSizes: { orig: 0, thumb: 0, origText: '', thumbText: '', loading: false },
       previewSizeText: ''
     })

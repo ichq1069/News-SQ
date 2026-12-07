@@ -78,11 +78,16 @@ def upload_album_image(
     email: str,
     client_ip: str = "",
     auto_approve: bool = False,
+    source_meta: dict[str, Any] | None = None,
 ) -> Any:
     headers = {"X-STB-Service-Token": _service_token()}
     fields = {"albumId": album_id, "email": email, "ip": client_ip}
     if auto_approve:
         fields["autoApprove"] = "1"
+    for key, value in (source_meta or {}).items():
+        if value is None:
+            continue
+        fields[key] = str(value)
     try:
         response = requests.post(
             f"{_base_url()}/api/images/albums/{album_id}/upload",

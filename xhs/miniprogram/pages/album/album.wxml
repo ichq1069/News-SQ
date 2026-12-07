@@ -604,6 +604,39 @@
       <view class="pv-fab-text">{{previewMockup ? '原图' : '样机'}}</view>
     </view>
   </view>
+
+  <view wx:if="{{candidateOpen}}" class="cand-mask" catchtouchmove="noop" catchtap="closeCandidate">
+    <view class="cand-panel" catchtap="noop">
+      <view class="cand-head">
+        <text class="cand-title">{{candidateTitle || '选择原图'}}</text>
+        <text class="cand-close" catchtap="closeCandidate">取消</text>
+      </view>
+      <scroll-view scroll-y class="cand-body">
+        <view
+          wx:for="{{candidateList}}"
+          wx:key="index"
+          class="cand-item"
+          data-url="{{item.url}}"
+          data-index="{{item.index}}"
+          data-image-id="{{item.image_id}}"
+          catchtap="chooseCandidate"
+        >
+          <image class="cand-img" src="{{item.url}}" mode="aspectFill" lazy-load></image>
+          <view class="cand-tag">图 {{item.index + 1}}</view>
+        </view>
+      </scroll-view>
+    </view>
+  </view>
+
+  <view wx:if="{{downloadBusy}}" class="dl-pill">
+    <view class="dl-pill-row">
+      <text class="dl-pill-text">{{downloadText || '正在下载原图'}}</text>
+      <text class="dl-pill-cancel" catchtap="cancelDownload">取消</text>
+    </view>
+    <view class="dl-pill-track">
+      <view class="dl-pill-bar" style="width: {{downloadPercent}}%"></view>
+    </view>
+  </view>
 </view>
 </scroll-view>
 <notice-popup binding-id="{{bindingId}}" />

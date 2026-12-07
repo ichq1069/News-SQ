@@ -147,3 +147,18 @@ const extractRealUrlFromText = (text) => {
   }
   return ''
 }
+
+// 小红书图片唯一标识：notes_pre_post/{id} 或 note_pre_post_uhdr/{id}
+// 该 id 与 CDN 域名无关，可据此重建原图地址
+export const extractXhsImageId = (raw) => {
+  const url = String(raw || '').trim()
+  if (!url) return ''
+  try {
+    const parsed = new URL(url)
+    const match = parsed.pathname.match(/\/(?:notes_pre_post|note_pre_post_uhdr)\/([A-Za-z0-9]+)/)
+    if (match) return match[1]
+    const segment = parsed.pathname.replace(/\/+$/, '').split('/').pop().split('!')[0]
+    if (/^1040g[A-Za-z0-9]{11,}$/.test(segment)) return segment
+  } catch { /* ignore */ }
+  return ''
+}

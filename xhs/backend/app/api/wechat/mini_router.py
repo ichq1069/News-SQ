@@ -210,6 +210,15 @@ class ParseStorePayload(BaseModel):
 class OriginalFromSourcePayload(BaseModel):
     source_page_url: str = Field(min_length=8, max_length=2048)
     index: int = Field(default=0, ge=0, le=200)
+    source_image_id: str = Field(default="", max_length=128)
+    expected_count: int = Field(default=0, ge=0, le=500)
+
+
+class SourceMetaPayload(BaseModel):
+    source_page_url: str = Field(min_length=8, max_length=2048)
+    source_index: int = Field(default=0, ge=0, le=500)
+    source_image_id: str = Field(default="", max_length=128)
+    source_image_count: int = Field(default=0, ge=0, le=500)
 
 
 class ReviewCallbackPayload(BaseModel):
@@ -2274,6 +2283,32 @@ def admin_original_from_source(
             image_id,
             source_page_url=payload.source_page_url,
             index=payload.index,
+            source_image_id=payload.source_image_id,
+            expected_count=payload.expected_count,
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/admin/bindings/{binding_id}/images/{image_id}/source-meta")
+def admin_set_source_meta(
+    binding_id: int,
+    image_id: str,
+    payload: SourceMetaPayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_set_source_meta(
+            db,
+            session,
+            binding_id,
+            image_id,
+            source_page_url=payload.source_page_url,
+            source_index=payload.source_index,
+            source_image_id=payload.source_image_id,
+            source_image_count=payload.source_image_count,
         )
     except WechatError as exc:
         raise _fail(exc)

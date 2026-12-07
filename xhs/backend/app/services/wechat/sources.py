@@ -310,6 +310,20 @@ def refresh_stb_image(album_id: str, image_id: str) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def set_stb_source_meta(album_id: str, image_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """回填解析来源位置与图片唯一标识，供后续按 id 精确找回。"""
+    from backend.app.api.stb_admin import _call
+
+    if not album_id or not image_id:
+        return {}
+    data = _call(
+        "POST",
+        f"/api/admin/albums/{album_id}/images/{image_id}/source-meta",
+        json=payload,
+    )
+    return data if isinstance(data, dict) else {}
+
+
 _THUMB_PROXY_SUFFIXES = ("wo58.cn", "dhso.top")
 
 
@@ -563,6 +577,9 @@ def _stb_item(
         "filename": str(record.get("name") or record.get("filename") or ""),
         "size": int(record.get("size") or 0) or 0,
         "source_page_url": str(record.get("sourcePageUrl") or "").strip(),
+        "source_index": record.get("sourceIndex") if isinstance(record.get("sourceIndex"), int) else None,
+        "source_image_id": str(record.get("sourceImageId") or "").strip(),
+        "source_image_count": int(record.get("sourceImageCount") or 0) or 0,
         "album_id": album_id,
         "width": int(record.get("width") or 0),
         "height": int(record.get("height") or 0),

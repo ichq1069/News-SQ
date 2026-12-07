@@ -396,7 +396,7 @@ const notifyPendingUploader = async ({ email, albumId, filename }) => {
 }
 
 // 视频上传：复制文件后走与图片一致的存储源、去重与入库流程
-const uploadVideoToStorage = async ({ file, req, isuser, md5, storage, sourceId, bodyIp, albumId, needsReview = false, tags, width, height, duration, format, storageFallback }) => {
+const uploadVideoToStorage = async ({ file, req, isuser, md5, storage, sourceId, bodyIp, albumId, needsReview = false, tags, width, height, duration, format, storageFallback, sourceMeta = {} }) => {
   const uploadPath = 'uploads' + storage.local.path
   await checkAndCreateDir(uploadPath)
   const processedFilename = await generateFileName(file, req, isuser, format)
@@ -438,7 +438,8 @@ const uploadVideoToStorage = async ({ file, req, isuser, md5, storage, sourceId,
     filename: processedFilename,
     mediaType: 'video',
     duration,
-    capturedAt
+    capturedAt,
+    ...sourceMeta
   })
   await image.save()
   if (storageFallback) {
@@ -560,6 +561,27 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
     const needsReview = opts.review !== undefined
       ? Boolean(opts.review)
       : Boolean(albumId) && (!isuser || touristAlbum)
+    // 解析入库来源元数据：帖子位置、图片唯一标识与总数
+    const sourceMeta = (() => {
+      const body = req.body || {}
+      if (String(body.source || '').toLowerCase() !== 'parse' && !body.sourcePageUrl && !body.sourceImageId) return {}
+      const meta = { source: 'parse' }
+      const platform = String(body.platform || '').trim()
+      if (platform) meta.platform = platform.slice(0, 32)
+      const originUrl = String(body.originUrl || '').trim()
+      if (originUrl) meta.originUrl = originUrl.slice(0, 2000)
+      const pageUrl = String(body.sourcePageUrl || '').trim()
+      if (pageUrl) meta.sourcePageUrl = pageUrl.slice(0, 2000)
+      const pageTitle = String(body.sourcePageTitle || '').trim()
+      if (pageTitle) meta.sourcePageTitle = pageTitle.slice(0, 300)
+      const idx = Number.parseInt(body.sourceIndex, 10)
+      if (Number.isInteger(idx) && idx >= 0) meta.sourceIndex = idx
+      const count = Number.parseInt(body.sourceImageCount, 10)
+      if (Number.isInteger(count) && count > 0) meta.sourceImageCount = count
+      const imageId = String(body.sourceImageId || '').trim()
+      if (imageId) meta.sourceImageId = imageId.slice(0, 128)
+      return meta
+    })()
     // 上传时打标：清洗后随图片入库
     const tags = assertTagsLimit(req.body?.tags)
     const fileExt = path.extname(file.originalname).toLowerCase().slice(1)
@@ -596,6 +618,14 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
     // 查找已存在的图片
     const existingImage = await Image.findOne({ md5 })
     if (existingImage) {
+      // 同一来源页面的重复入库：补齐帖子位置与图片唯一标识，便于后续按 id 找回
+      if (Object.keys(sourceMeta).length) {
+        const samePage = !existingImage.sourcePageUrl || !sourceMeta.sourcePageUrl || String(existingImage.sourcePageUrl) === String(sourceMeta.sourcePageUrl)
+        if (samePage) {
+          Object.assign(existingImage, sourceMeta)
+          await existingImage.save()
+        }
+      }
       // 删除上传的图片
       await fs.unlink(file.path)
       // 秒传去向：同一相册直接返回；跨相册交管理员决定，导入任务仍按原归属自动落位
@@ -697,7 +727,7 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
     if (isVideo) {
       return uploadVideoToStorage({
         file, req, isuser, md5, storage, sourceId, bodyIp, albumId, needsReview, tags,
-        width, height, duration, format, storageFallback: storage.storageFallback
+        width, height, duration, format, storageFallback: storage.storageFallback, sourceMeta
       })
     }
     let securityResult, labelResults
@@ -1016,6 +1046,7 @@ export const uploadImageToStorage = async (file, req, isuser, opts = {}) => {
       originalUrl,
       originalPath,
       originalFilename,
+      ...sourceMeta
     })
     // 保存图片信息
     await image.save()
