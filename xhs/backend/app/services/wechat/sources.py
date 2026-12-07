@@ -351,6 +351,8 @@ _WEIBO_SIZE_SEGMENT_RE = re.compile(
 _GOOGLE_HOSTS = ("googleusercontent.com", "gstatic.com")
 _GOOGLE_SIZE_SUFFIX_RE = re.compile(r"=[whs]\d+(?:-[a-z0-9]+)*$", re.IGNORECASE)
 _ORIGINAL_PROXY_SUFFIXES = (
+    "xhscdn.com",
+    "xiaohongshu.com",
     "sinaimg.cn",
     "sinaimg.com",
     "weibocdn.com",
