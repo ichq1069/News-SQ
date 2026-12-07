@@ -196,7 +196,7 @@ const formatBytes = (value) => {
 }
 
 // 用 getImageInfo 拉取到本地临时文件后读文件大小，作为原始/缩略图体积对比
-const probeImageBytes = (url) =>
+const probeImageBytes = (url, retries = 1) =>
   new Promise((resolve) => {
     if (!url || !wx.getImageInfo) {
       resolve(0)
@@ -213,10 +213,22 @@ const probeImageBytes = (url) =>
         wx.getFileSystemManager().getFileInfo({
           filePath: path,
           success: (res) => resolve(Number(res && res.size) || 0),
-          fail: () => resolve(0)
+          fail: () => {
+            if (retries > 0) {
+              setTimeout(() => resolve(probeImageBytes(url, retries - 1)), 800)
+              return
+            }
+            resolve(0)
+          }
         })
       },
-      fail: () => resolve(0)
+      fail: () => {
+        if (retries > 0) {
+          setTimeout(() => resolve(probeImageBytes(url, retries - 1)), 800)
+          return
+        }
+        resolve(0)
+      }
     })
   })
 
@@ -1349,15 +1361,15 @@ Page({
       return Promise.resolve(empty)
     }
     if (!this._sizeCache) this._sizeCache = {}
-    if (this._sizeCache[key]) {
-      const cached = this._sizeCache[key]
+    const original = String((item && item.original_url) || '')
+    const cached = this._sizeCache[key]
+    if (cached && (!original || Number(cached.original) > 0)) {
       this.setData({ previewSizes: cached, previewSizeText: cached.previewSizeText })
       this.applyDetailSize(cached)
       return Promise.resolve(cached)
     }
     this.setData({ previewSizes: { orig: 0, thumb: 0, origText: '', thumbText: '', loading: true }, previewSizeText: '' })
     const same = !thumb || thumb === orig
-    const original = String((item && item.original_url) || '')
     const probeOriginal = original && original !== orig ? probeImageBytes(original) : Promise.resolve(0)
     return Promise.all([probeImageBytes(orig), same ? Promise.resolve(0) : probeImageBytes(thumb), probeOriginal]).then(
       ([origBytes, thumbBytes, originalBytes]) => {
@@ -1377,7 +1389,7 @@ Page({
           loading: false,
           previewSizeText: parts.join(' · ')
         }
-        this._sizeCache[key] = payload
+        if (!original || originalBytes > 0) this._sizeCache[key] = payload
         if (this._sizeKey === key) {
           this.setData({ previewSizes: payload, previewSizeText: payload.previewSizeText })
           this.applyDetailSize(payload)

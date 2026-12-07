@@ -203,6 +203,7 @@ _XHS_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    "Accept-Encoding": "identity",
     "Referer": "https://www.xiaohongshu.com/",
 }
 
@@ -277,19 +278,27 @@ def _probe_xhs(url: str) -> dict[str, Any] | None:
         return None
 
 
-def _pick_xhs_candidate(token: str) -> dict[str, str] | None:
+def _ranked_xhs_candidates(token: str) -> list[dict[str, Any]]:
+    """按可用体积排序所有候选，供下载失败时逐个回退到其他 CDN。"""
     raw, jpg = _xhs_candidates(token)
     raw_hits = [hit for hit in (_probe_xhs(item["url"]) for item in raw) if hit]
     jpg_hits = [hit for hit in (_probe_xhs(item["url"]) for item in jpg) if hit]
-    raw_best = max(raw_hits, key=lambda item: item["size"]) if raw_hits else None
-    jpg_best = max(jpg_hits, key=lambda item: item["size"]) if jpg_hits else None
-    if raw_best and raw_best["content_type"] not in ("image/heic", "image/avif"):
-        if not jpg_best or raw_best["size"] >= int(jpg_best["size"] * 0.9):
-            return raw_best
-        return jpg_best
-    if jpg_best:
-        return jpg_best
-    return raw_best
+    hits = [
+        hit
+        for hit in raw_hits
+        if hit["content_type"] not in ("image/heic", "image/avif")
+    ] + jpg_hits
+    if not hits:
+        hits = raw_hits + jpg_hits
+    seen: set[str] = set()
+    ranked: list[dict[str, Any]] = []
+    for hit in hits:
+        if hit["url"] in seen:
+            continue
+        seen.add(hit["url"])
+        ranked.append(hit)
+    ranked.sort(key=lambda item: item["size"], reverse=True)
+    return ranked
 
 
 @router.get("/xhs-original")
@@ -309,66 +318,79 @@ def xhs_original(token: str = Query(..., min_length=16, max_length=80)):
                 headers={"Cache-Control": "public, max-age=604800, immutable"},
             )
 
-    chosen = _pick_xhs_candidate(token)
-    if not chosen:
+    candidates = _ranked_xhs_candidates(token)
+    if not candidates:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="原图已失效")
 
     import requests
 
-    content_type = chosen["content_type"] if chosen["content_type"].startswith("image/") else "image/jpeg"
-    buffer: bytearray | None = None
-    for attempt in range(2):
-        try:
-            with requests.get(
-                chosen["url"],
-                timeout=(8, 30),
-                headers=_XHS_HEADERS,
-                allow_redirects=True,
-                stream=True,
-            ) as resp:
-                if resp.status_code >= 400:
-                    raise HTTPException(
-                        status_code=status.HTTP_502_BAD_GATEWAY,
-                        detail=f"upstream {resp.status_code}",
-                    )
-                upstream_type = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
-                if upstream_type.startswith("image/"):
-                    content_type = upstream_type
-                buffer = bytearray()
-                for chunk in resp.iter_content(chunk_size=64 * 1024):
-                    if not chunk:
-                        continue
-                    buffer.extend(chunk)
-                    if len(buffer) > _MAX_BYTES:
-                        raise HTTPException(
-                            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                            detail="media too large",
-                        )
-            break
-        except HTTPException:
-            raise
-        except Exception as exc:
-            buffer = None
-            if attempt == 0:
-                time.sleep(0.4)
-                continue
-            logger.warning(f"xhs original failed for {token[:24]}: {exc}")
-            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="media fetch failed") from exc
-
-    if not buffer:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="empty media")
-    target = _cache_dir() / f"{key}{_guess_ext(content_type, chosen['url'])}"
-    tmp = target.with_suffix(target.suffix + ".part")
-    tmp.write_bytes(bytes(buffer))
-    tmp.replace(target)
-    logger.info(
-        f"xhs original {token[:16]}… {len(buffer)}B {content_type} <- {chosen['url'][:80]}"
-    )
-    return Response(
-        content=bytes(buffer),
-        media_type=content_type,
-        headers={"Cache-Control": "public, max-age=604800, immutable"},
-    )
+    last_error = "media fetch failed"
+    for chosen in candidates:
+        expected = int(chosen.get("size") or 0)
+        content_type = (
+            chosen["content_type"]
+            if chosen["content_type"].startswith("image/")
+            else "image/jpeg"
+        )
+        for attempt in range(2):
+            try:
+                with requests.get(
+                    chosen["url"],
+                    timeout=(8, 30),
+                    headers=_XHS_HEADERS,
+                    allow_redirects=True,
+                    stream=True,
+                ) as resp:
+                    if resp.status_code in (404, 410):
+                        last_error = f"upstream {resp.status_code}"
+                        break
+                    if resp.status_code >= 400:
+                        last_error = f"upstream {resp.status_code}"
+                        break
+                    upstream_type = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+                    if upstream_type.startswith("text/"):
+                        last_error = f"upstream type {upstream_type}"
+                        break
+                    if upstream_type.startswith("image/"):
+                        content_type = upstream_type
+                    buffer = bytearray()
+                    for chunk in resp.iter_content(chunk_size=64 * 1024):
+                        if not chunk:
+                            continue
+                        buffer.extend(chunk)
+                        if len(buffer) > _MAX_BYTES:
+                            raise HTTPException(
+                                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                                detail="media too large",
+                            )
+                if expected > 0 and len(buffer) != expected:
+                    raise IOError(f"incomplete {len(buffer)}/{expected}")
+                if not buffer:
+                    raise IOError("empty media")
+                target = _cache_dir() / f"{key}{_guess_ext(content_type, chosen['url'])}"
+                tmp = target.with_suffix(target.suffix + ".part")
+                tmp.write_bytes(bytes(buffer))
+                tmp.replace(target)
+                logger.info(
+                    f"xhs original {token[:16]}… {len(buffer)}B {content_type} <- {chosen['url'][:80]}"
+                )
+                return Response(
+                    content=bytes(buffer),
+                    media_type=content_type,
+                    headers={"Cache-Control": "public, max-age=604800, immutable"},
+                )
+            except HTTPException:
+                raise
+            except Exception as exc:
+                last_error = str(exc)
+                if attempt == 0:
+                    time.sleep(0.4)
+                    continue
+                logger.warning(
+                    f"xhs original candidate failed for {token[:24]} url={chosen['url'][:70]}: {exc}"
+                )
+                break
+    raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=last_error)
 
 
 def _sniff_image_type(content: bytes) -> tuple[str, str]:
