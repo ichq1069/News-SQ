@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import hashlib
 import mimetypes
+import re
 import time
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import FileResponse, Response
@@ -189,6 +191,179 @@ def proxy_media(
     tmp = target.with_suffix(target.suffix + ".part")
     tmp.write_bytes(bytes(buffer))
     tmp.replace(target)
+    return Response(
+        content=bytes(buffer),
+        media_type=content_type,
+        headers={"Cache-Control": "public, max-age=604800, immutable"},
+    )
+
+
+_XHS_TOKEN_RE = re.compile(r"^[A-Za-z0-9]{16,80}$")
+_XHS_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    "Referer": "https://www.xiaohongshu.com/",
+}
+
+
+def _xhs_candidates(token: str) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """返回 (原始图候选, 转码候选)。用 Range 探测体积后取最大可用项。"""
+    raw: list[dict[str, str]] = []
+    if token.startswith("1040g2jo"):
+        raw.append({"url": f"https://sns-avatar-qc.xhscdn.com/avatar/{token}", "kind": "raw"})
+    raw.extend(
+        [
+            {"url": f"https://ci.xiaohongshu.com/notes_pre_post/{token}", "kind": "raw"},
+            {"url": f"https://sns-img-qc.xhscdn.com/{token}", "kind": "raw"},
+            {"url": f"https://sns-img-hw.xhscdn.com/{token}", "kind": "raw"},
+            {"url": f"https://sns-img-bd.xhscdn.com/{token}", "kind": "raw"},
+        ]
+    )
+    jpg = [
+        {
+            "url": f"https://ci.xiaohongshu.com/note_pre_post_uhdr/{token}"
+            "?imageView2/2/w/0/format/jpg/q/95",
+            "kind": "jpg",
+        },
+        {
+            "url": f"https://sns-img-qc.xhscdn.com/{token}?imageView2/2/w/0/format/jpg/q/95",
+            "kind": "jpg",
+        },
+        {
+            "url": f"https://sns-img-hw.xhscdn.com/{token}?imageView2/2/w/0/format/jpg/q/95",
+            "kind": "jpg",
+        },
+    ]
+    seen: set[str] = set()
+    for group in (raw, jpg):
+        for item in list(group):
+            if item["url"] in seen:
+                group.remove(item)
+            else:
+                seen.add(item["url"])
+    return raw, jpg
+
+
+def _probe_xhs(url: str) -> dict[str, Any] | None:
+    import requests
+
+    try:
+        with requests.get(
+            url,
+            headers={**_XHS_HEADERS, "Range": "bytes=0-0"},
+            timeout=(5, 12),
+            stream=True,
+            allow_redirects=True,
+        ) as resp:
+            if resp.status_code not in (200, 206):
+                return None
+            content_type = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+            if content_type.startswith("text/"):
+                return None
+            size = 0
+            match = re.search(r"/(\d+)\s*$", resp.headers.get("content-range") or "")
+            if match:
+                size = int(match.group(1))
+            else:
+                try:
+                    size = int(resp.headers.get("content-length") or 0)
+                except ValueError:
+                    size = 0
+            if size <= 0:
+                return None
+            return {"url": url, "size": size, "content_type": content_type}
+    except Exception:
+        return None
+
+
+def _pick_xhs_candidate(token: str) -> dict[str, str] | None:
+    raw, jpg = _xhs_candidates(token)
+    raw_hits = [hit for hit in (_probe_xhs(item["url"]) for item in raw) if hit]
+    jpg_hits = [hit for hit in (_probe_xhs(item["url"]) for item in jpg) if hit]
+    raw_best = max(raw_hits, key=lambda item: item["size"]) if raw_hits else None
+    jpg_best = max(jpg_hits, key=lambda item: item["size"]) if jpg_hits else None
+    if raw_best and raw_best["content_type"] not in ("image/heic", "image/avif"):
+        if not jpg_best or raw_best["size"] >= int(jpg_best["size"] * 0.9):
+            return raw_best
+        return jpg_best
+    if jpg_best:
+        return jpg_best
+    return raw_best
+
+
+@router.get("/xhs-original")
+def xhs_original(token: str = Query(..., min_length=16, max_length=80)):
+    """按小红书 token 挑选最大可用原图，兼容不同批次的 CDN 与 HEIC。"""
+    token = (token or "").strip()
+    if not _XHS_TOKEN_RE.match(token):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid token")
+
+    key = hashlib.sha256(f"xhs-original:{token}".encode("utf-8")).hexdigest()
+    for cached in _cache_dir().glob(f"{key}.*"):
+        if time.time() - cached.stat().st_mtime < _CACHE_TTL_SECONDS and cached.stat().st_size > 0:
+            media_type = mimetypes.guess_type(cached.name)[0] or "image/jpeg"
+            return FileResponse(
+                cached,
+                media_type=media_type,
+                headers={"Cache-Control": "public, max-age=604800, immutable"},
+            )
+
+    chosen = _pick_xhs_candidate(token)
+    if not chosen:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="原图已失效")
+
+    import requests
+
+    content_type = chosen["content_type"] if chosen["content_type"].startswith("image/") else "image/jpeg"
+    buffer: bytearray | None = None
+    for attempt in range(2):
+        try:
+            with requests.get(
+                chosen["url"],
+                timeout=(8, 30),
+                headers=_XHS_HEADERS,
+                allow_redirects=True,
+                stream=True,
+            ) as resp:
+                if resp.status_code >= 400:
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail=f"upstream {resp.status_code}",
+                    )
+                upstream_type = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+                if upstream_type.startswith("image/"):
+                    content_type = upstream_type
+                buffer = bytearray()
+                for chunk in resp.iter_content(chunk_size=64 * 1024):
+                    if not chunk:
+                        continue
+                    buffer.extend(chunk)
+                    if len(buffer) > _MAX_BYTES:
+                        raise HTTPException(
+                            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                            detail="media too large",
+                        )
+            break
+        except HTTPException:
+            raise
+        except Exception as exc:
+            buffer = None
+            if attempt == 0:
+                time.sleep(0.4)
+                continue
+            logger.warning(f"xhs original failed for {token[:24]}: {exc}")
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="media fetch failed") from exc
+
+    if not buffer:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="empty media")
+    target = _cache_dir() / f"{key}{_guess_ext(content_type, chosen['url'])}"
+    tmp = target.with_suffix(target.suffix + ".part")
+    tmp.write_bytes(bytes(buffer))
+    tmp.replace(target)
+    logger.info(
+        f"xhs original {token[:16]}… {len(buffer)}B {content_type} <- {chosen['url'][:80]}"
+    )
     return Response(
         content=bytes(buffer),
         media_type=content_type,

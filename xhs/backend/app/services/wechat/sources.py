@@ -313,11 +313,12 @@ def refresh_stb_image(album_id: str, image_id: str) -> dict[str, Any]:
 _THUMB_PROXY_SUFFIXES = ("wo58.cn", "dhso.top")
 
 
-def _xhs_original_url(value: Any) -> str:
-    """从小红书图片地址推导原始分辨率地址，避免保存到处理后的小红书 webp。
+def _xhs_original_url(value: Any, api_base: str = "") -> str:
+    """从小红书图片地址提取 token，交给服务端挑选可用的最大原图。
 
-    小红书 CDN 的 `!nd_dft_..._webp_3` 后缀是压缩后的展示图；同一 token 通过
-    ci.xiaohongshu.com 直连可拿到原生分辨率原图（实测返回 JPEG）。
+    小红书不同批次的 token 落在不同 CDN（ci / sns-img / sns-avatar），固定拼
+    ci.xiaohongshu.com 会让 `1040g2sg`、`1040g008` 等 token 返回 404。这里只负责
+    提取 token，由 /api/media/xhs-original 逐个候选探测后返回最大可用图片。
     """
     raw = str(value or "").strip()
     if not raw:
@@ -327,10 +328,8 @@ def _xhs_original_url(value: Any) -> str:
     if not (host == "xhscdn.com" or host.endswith(".xhscdn.com") or host.endswith("xiaohongshu.com")):
         return ""
     match = re.search(r"/(?:notes_pre_post|note_pre_post_uhdr)/([A-Za-z0-9]+)", parsed.path)
-    uhdr = False
     if match:
         token = match.group(1)
-        uhdr = "note_pre_post_uhdr" in parsed.path
     else:
         # 部分 CDN 地址是裸 token：/{token}?imageView2/...
         segment = parsed.path.rstrip("/").rsplit("/", 1)[-1].split("!")[0]
@@ -339,8 +338,8 @@ def _xhs_original_url(value: Any) -> str:
         token = segment
     if len(token) < 16:
         return ""
-    if uhdr:
-        return f"https://ci.xiaohongshu.com/note_pre_post_uhdr/{token}?imageView2/2/w/0/format/jpg/q/95"
+    if api_base:
+        return f"{api_base}/api/media/xhs-original?token={quote(token, safe='')}"
     return f"https://ci.xiaohongshu.com/notes_pre_post/{token}"
 
 
@@ -532,12 +531,12 @@ def _stb_item(
     original_url, _original_raw = _stb_display_url(record.get("originalUrl"), base)
     if not original_url:
         original_url = (
-            _xhs_original_url(origin_external)
+            _xhs_original_url(origin_external, api_base)
             or _weibo_original_url(origin_external)
             or _google_original_url(origin_external)
             or _external_original_url(origin_external)
-            or _xhs_original_url(raw_url)
-            or _xhs_original_url(url)
+            or _xhs_original_url(raw_url, api_base)
+            or _xhs_original_url(url, api_base)
         )
     is_video = record.get("mediaType") == "video"
     resolved_kind = "video" if is_video else ("image" if kind == "all" else kind)
