@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hmac
+import json
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -139,6 +141,28 @@ def resolve_telegram_chat(
         "title": str(chat.get("title") or chat.get("username") or ""),
         "type": ctype,
     }
+
+
+@router.post("/ingest-webhook/{token}")
+async def telegram_ingest_webhook(token: str, request: Request, background: BackgroundTasks):
+    """Telegram webhook：校验后原样转发给 teleup，同时处理 SQ 群媒体入库。"""
+    from backend.app.services import telegram_ingest
+
+    expected = telegram_ingest.webhook_token()
+    if not hmac.compare_digest(str(token), expected):
+        raise HTTPException(status_code=404, detail="Not Found")
+    incoming_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+    if incoming_secret and not hmac.compare_digest(incoming_secret, expected):
+        raise HTTPException(status_code=401, detail="invalid secret token")
+    body = await request.body()
+    background.add_task(telegram_ingest.forward_raw_update, body)
+    try:
+        update = json.loads(body) if body else {}
+    except Exception:
+        update = {}
+    if isinstance(update, dict) and update:
+        background.add_task(telegram_ingest.process_webhook_update, update)
+    return {"ok": True}
 
 
 @router.post("/run")

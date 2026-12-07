@@ -91,6 +91,62 @@ def test_media_descriptor_picks_video_photo_and_video_document():
     assert _media_descriptor({"text": "no media"}) is None
 
 
+def test_webhook_token_is_deterministic_hex():
+    from backend.app.services import telegram_ingest as ti
+
+    first = ti.webhook_token()
+    second = ti.webhook_token()
+    assert first == second
+    assert len(first) == 40
+    assert all(ch in "0123456789abcdef" for ch in first)
+    assert ti.webhook_url().endswith(first)
+
+
+def test_handle_update_processes_media_without_text(monkeypatch):
+    import types
+
+    from backend.app.services import telegram_ingest as ti
+
+    calls: list[tuple[int, str]] = []
+
+    def fake_ingest(db, user, row, msg, media):
+        calls.append((user.id, media["kind"]))
+        return {"ok": True}
+
+    monkeypatch.setattr(ti, "ingest_media_for_user", fake_ingest)
+
+    class FakeDB:
+        def get(self, model, pk):
+            return types.SimpleNamespace(id=pk)
+
+        def rollback(self):
+            return None
+
+    class FakeRow:
+        user_id = 7
+
+    update = {
+        "update_id": 990001,
+        "message": {
+            "message_id": 1,
+            "chat": {"id": -1001},
+            "from": {"first_name": "A"},
+            "video": {"file_id": "v1", "file_unique_id": "uniq-v1"},
+        },
+    }
+    result = ti._handle_update(FakeDB(), update, {"-1001": [FakeRow()]})
+    assert result == {"matched": 1, "queued": 1, "skipped": 0}
+    assert calls == [(7, "video")]
+
+
+def test_forward_url_defaults_and_skips_self(monkeypatch):
+    from backend.app.services import telegram_ingest as ti
+
+    monkeypatch.delenv("TELEGRAM_WEBHOOK_FORWARD_URL", raising=False)
+    monkeypatch.setattr(ti, "_load_forward_map", lambda: {})
+    assert ti.forward_url_for("token") == ti._DEFAULT_FORWARD_WEBHOOK
+
+
 def _sqlite_session(tmp_path):
     from backend.app.core.database import Base
 

@@ -5,10 +5,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
+import os
 import re
 import time
 from collections import deque
+from pathlib import Path
 from threading import Event, Lock, Thread
 from typing import Any, Optional
 
@@ -25,6 +29,9 @@ _POLL_INTERVAL_IDLE = 5.0
 _POLL_INTERVAL_ACTIVE = 2.0
 _MAX_UPDATES_PER_CALL = 100
 _SEEN_MESSAGE_CAP = 4000
+_WEBHOOK_CHECK_SECONDS = 120
+_DEFAULT_FORWARD_WEBHOOK = "https://teleup.wo58.cn/index.php?act=webhook"
+_webhook_state: dict[str, Any] = {"checked_at": 0.0, "url": "", "forward": ""}
 
 _seen_update_ids: deque[int] = deque(maxlen=_SEEN_MESSAGE_CAP)
 _seen_lock = Lock()
@@ -388,8 +395,225 @@ def _persist_offset(offset: int) -> None:
         db.close()
 
 
+def webhook_token() -> str:
+    """由服务端密钥派生的 webhook 路径/校验令牌。"""
+    from backend.app.core.config import get_settings
+
+    return hmac.new(
+        get_settings().secret_key.encode("utf-8"),
+        b"telegram-ingest-webhook",
+        hashlib.sha256,
+    ).hexdigest()[:40]
+
+
+def webhook_url() -> str:
+    from backend.app.core.config import get_settings
+
+    base = (os.getenv("TELEGRAM_WEBHOOK_BASE") or get_settings().public_media_base or "").strip().rstrip("/")
+    if not base.startswith("https://"):
+        return ""
+    return f"{base}/api/telegram-sync/ingest-webhook/{webhook_token()}"
+
+
+def _token_key(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
+
+
+def _forward_store_path() -> Path:
+    from backend.app.core.config import get_settings
+
+    return Path(get_settings().storage_dir) / "telegram_webhook_forward.json"
+
+
+def _load_forward_map() -> dict[str, str]:
+    try:
+        path = _forward_store_path()
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return {str(k): str(v) for k, v in data.items() if v}
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"tg ingest read forward map failed: {exc}")
+    return {}
+
+
+def _remember_forward_url(token: str, url: str) -> None:
+    value = (url or "").strip()
+    if not value or value == webhook_url():
+        return
+    data = _load_forward_map()
+    data[_token_key(token)] = value
+    try:
+        path = _forward_store_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"tg ingest write forward map failed: {exc}")
+
+
+def forward_url_for(token: str) -> str:
+    override = (os.getenv("TELEGRAM_WEBHOOK_FORWARD_URL") or "").strip()
+    if override:
+        return override
+    return _load_forward_map().get(_token_key(token), "") or _DEFAULT_FORWARD_WEBHOOK
+
+
+def _chat_user_map(targets: list[tuple[TelegramSetting, set[str]]]) -> dict[str, list[TelegramSetting]]:
+    chat_to_users: dict[str, list[TelegramSetting]] = {}
+    for t_row, chat_ids in targets:
+        for cid in chat_ids:
+            chat_to_users.setdefault(cid, []).append(t_row)
+    return chat_to_users
+
+
+def _handle_update(
+    db: Session,
+    upd: dict[str, Any],
+    chat_to_users: dict[str, list[TelegramSetting]],
+) -> dict[str, int]:
+    uid = int(upd.get("update_id") or 0)
+    if uid <= 0 or not _remember_update(uid):
+        return {"matched": 0, "queued": 0, "skipped": 0}
+    msg = upd.get("message") or upd.get("channel_post") or None
+    if not isinstance(msg, dict):
+        return {"matched": 0, "queued": 0, "skipped": 0}
+    if msg.get("from", {}).get("is_bot"):
+        return {"matched": 0, "queued": 0, "skipped": 0}
+    cid = _chat_id_str(msg.get("chat"))
+    if not cid or cid not in chat_to_users:
+        return {"matched": 0, "queued": 0, "skipped": 0}
+    text = _message_text(msg)
+    media = _media_descriptor(msg)
+    if not text and media is None:
+        return {"matched": 0, "queued": 0, "skipped": 0}
+
+    queued = 0
+    skipped = 0
+    for t_row in chat_to_users[cid]:
+        if t_row.user_id is None:
+            continue
+        user = db.get(User, t_row.user_id)
+        if user is None:
+            continue
+        try:
+            if text:
+                result = enqueue_links_for_user(db, user, text)
+                queued += int(result.get("queued") or 0)
+            if media is not None:
+                media_result = ingest_media_for_user(db, user, t_row, msg, media)
+                if media_result.get("ok"):
+                    queued += 1
+                elif media_result.get("skipped"):
+                    skipped += 1
+        except Exception as exc:  # noqa: BLE001
+            db.rollback()
+            logger.warning(f"tg ingest enqueue failed user={t_row.user_id}: {exc}")
+    return {"matched": 1, "queued": queued, "skipped": skipped}
+
+
+def process_webhook_update(update: dict[str, Any]) -> dict[str, int]:
+    """Webhook 入口：在后台线程处理单个 update。"""
+    if not isinstance(update, dict):
+        return {"matched": 0, "queued": 0, "skipped": 0}
+    db = SessionLocal()
+    try:
+        targets = _enabled_targets(db)
+        if not targets:
+            return {"matched": 0, "queued": 0, "skipped": 0}
+        return _handle_update(db, update, _chat_user_map(targets))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"tg ingest webhook update failed: {tg._scrub(str(exc))}")
+        return {"matched": 0, "queued": 0, "skipped": 0}
+    finally:
+        db.close()
+
+
+def forward_raw_update(body: bytes) -> None:
+    """把 update 原样转发给原先的 webhook（teleup），保证旧链路不断。"""
+    if not body:
+        return
+    db = SessionLocal()
+    try:
+        targets = _enabled_targets(db)
+        if not targets:
+            return
+        token = tg.get_bot_token(targets[0][0])
+        if not token:
+            return
+        target = forward_url_for(token)
+        if not target or target == webhook_url():
+            return
+        response = requests.post(
+            target,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            timeout=15,
+            proxies=tg._proxies(targets[0][0].proxy or ""),
+        )
+        if response.status_code >= 400:
+            logger.warning(f"tg ingest forward failed: http_{response.status_code}")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"tg ingest forward failed: {tg._scrub(str(exc))}")
+    finally:
+        db.close()
+
+
+def ensure_ingest_webhook(targets: list[tuple[TelegramSetting, set[str]]]) -> dict[str, Any]:
+    """把 bot webhook 指向 SQ，并记录原来的转发地址；节流避免频繁调用。"""
+    url = webhook_url()
+    if not url:
+        return {"ok": False, "error": "public https base not configured"}
+    now = time.time()
+    if now - float(_webhook_state.get("checked_at") or 0) < _WEBHOOK_CHECK_SECONDS:
+        return {"ok": True, "url": _webhook_state.get("url") or url, "forward": _webhook_state.get("forward") or ""}
+
+    secret = webhook_token()
+    seen: set[str] = set()
+    forward = ""
+    for row, _chat_ids in targets:
+        token = tg.get_bot_token(row)
+        if not token or token in seen:
+            continue
+        seen.add(token)
+        base = tg._api_base(row)
+        proxies = tg._proxies(row.proxy or "")
+        try:
+            info_resp = requests.get(f"{base}/getWebhookInfo", timeout=15, proxies=proxies)
+            info = info_resp.json() if info_resp.content else {}
+            current = str(((info.get("result") or {}).get("url")) or "")
+            if current and current != url:
+                _remember_forward_url(token, current)
+                forward = current
+            if current != url:
+                set_resp = requests.post(
+                    f"{base}/setWebhook",
+                    data={
+                        "url": url,
+                        "secret_token": secret,
+                        "allowed_updates": json.dumps(["message", "channel_post"]),
+                        "drop_pending_updates": "false",
+                    },
+                    timeout=15,
+                    proxies=proxies,
+                )
+                payload = set_resp.json() if set_resp.content else {}
+                if not payload.get("ok"):
+                    logger.warning(
+                        "tg ingest setWebhook failed: %s",
+                        tg._scrub_with_token(str(payload.get("description") or set_resp.status_code), token),
+                    )
+                    continue
+            forward = forward or forward_url_for(token)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"tg ingest ensure webhook failed: {tg._scrub(str(exc))}")
+            continue
+
+    _webhook_state.update({"checked_at": now, "url": url, "forward": forward})
+    return {"ok": True, "url": url, "forward": forward}
+
+
 def poll_once() -> dict[str, Any]:
-    """One getUpdates cycle. Safe to call from scheduler; skips if already running."""
+    """Webhook 模式下的看门狗；无公网 https 时回退 getUpdates。"""
     if not _poll_lock.acquire(blocking=False):
         return {"ok": False, "error": "busy"}
     try:
@@ -398,6 +622,10 @@ def poll_once() -> dict[str, Any]:
             targets = _enabled_targets(db)
             if not targets:
                 return {"ok": True, "idle": True, "queued": 0}
+
+            if webhook_url():
+                result = ensure_ingest_webhook(targets)
+                return {"ok": bool(result.get("ok")), "mode": "webhook", **result}
 
             # 同一 bot 多配置时共用一份 offset（取最大）
             offset = max(int(getattr(row, "ingest_offset", 0) or 0) for row, _ in targets)
@@ -434,53 +662,16 @@ def poll_once() -> dict[str, Any]:
             skipped_total = 0
             matched = 0
 
-            # chat_id → users
-            chat_to_users: dict[str, list[TelegramSetting]] = {}
-            for t_row, chat_ids in targets:
-                for cid in chat_ids:
-                    chat_to_users.setdefault(cid, []).append(t_row)
+            chat_to_users = _chat_user_map(targets)
 
             for upd in updates:
                 uid = int(upd.get("update_id") or 0)
                 if uid > max_update_id:
                     max_update_id = uid
-                if uid <= 0:
-                    continue
-                if not _remember_update(uid):
-                    continue
-                msg = upd.get("message") or upd.get("channel_post") or None
-                if not isinstance(msg, dict):
-                    continue
-                # 忽略 bot 自己消息
-                if msg.get("from", {}).get("is_bot"):
-                    continue
-                cid = _chat_id_str(msg.get("chat"))
-                if not cid or cid not in chat_to_users:
-                    continue
-                text = _message_text(msg)
-                media = _media_descriptor(msg)
-                if not text and media is None:
-                    continue
-                matched += 1
-                for t_row in chat_to_users[cid]:
-                    if t_row.user_id is None:
-                        continue
-                    user = db.get(User, t_row.user_id)
-                    if user is None:
-                        continue
-                    try:
-                        if text:
-                            result = enqueue_links_for_user(db, user, text)
-                            queued_total += int(result.get("queued") or 0)
-                        if media is not None:
-                            media_result = ingest_media_for_user(db, user, t_row, msg, media)
-                            if media_result.get("ok"):
-                                queued_total += 1
-                            elif media_result.get("skipped"):
-                                skipped_total += 1
-                    except Exception as exc:
-                        db.rollback()
-                        logger.warning(f"tg ingest enqueue failed user={t_row.user_id}: {exc}")
+                result = _handle_update(db, upd, chat_to_users)
+                matched += int(result.get("matched") or 0)
+                queued_total += int(result.get("queued") or 0)
+                skipped_total += int(result.get("skipped") or 0)
 
             if max_update_id > offset:
                 _persist_offset(max_update_id + 1)
@@ -537,8 +728,12 @@ def shutdown_telegram_ingest_scheduler() -> None:
 def ingest_status(db: Session) -> dict[str, Any]:
     targets = _enabled_targets(db)
     rows = list(db.scalars(select(TelegramSetting)).all())
+    token = tg.get_bot_token(targets[0][0]) if targets else ""
     return {
         "enabled": bool(targets),
+        "mode": "webhook" if webhook_url() else "polling",
+        "webhook_url": webhook_url(),
+        "forward_url": forward_url_for(token) if token else "",
         "targets": [
             {
                 "user_id": row.user_id,
