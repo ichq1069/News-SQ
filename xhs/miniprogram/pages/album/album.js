@@ -1391,7 +1391,8 @@ Page({
 
   // 保存原图（优先 item.original_url，避免保存到压缩后的 webp）
   savePreviewOriginal() {
-    const item = (this.data.previewList || [])[this.data.previewIndex] || {}
+    const index = Number(this.data.previewIndex) || 0
+    const item = (this.data.previewList || [])[index] || {}
     const url = String(item.original_url || item.url || '')
     if (!url) {
       wx.showToast({ title: '原图地址不可用', icon: 'none' })
@@ -1399,8 +1400,9 @@ Page({
     }
     if (this.data.previewSaving) return
     if (!this._origFileCache) this._origFileCache = {}
-    const finish = (localPath, size) => {
-      const sizeText = size ? formatBytes(size) : (this.data.previewSizes.origText || '未知')
+    const finish = (targetUrl, file) => {
+      const sizeText =
+        (file && file.size && formatBytes(file.size)) || this.data.previewSizes.origText || '未知'
       wx.showModal({
         title: '保存原图',
         content: `当前原图大小：${sizeText}。\n图片经社交平台多次传播可能被压缩，清晰度可能下降，敬请理解。`,
@@ -1409,19 +1411,101 @@ Page({
         success: (res) => {
           if (!res.confirm) return
           this.setData({ previewSaving: true })
-          this.doPreviewOriginalSave(url, localPath)
+          this.doPreviewOriginalSave(targetUrl, file && file.path)
         }
+      })
+    }
+    const probeAndFinish = (targetUrl) => {
+      this.probeImageFile(targetUrl).then((file) => {
+        if (file && file.path) this._origFileCache[targetUrl] = file
+        finish(targetUrl, file)
       })
     }
     const cached = this._origFileCache[url]
     if (cached) {
-      finish(cached.path, cached.size)
+      finish(url, cached)
       return
     }
     this.probeImageFile(url).then((file) => {
       if (file && file.path) this._origFileCache[url] = file
-      finish(file && file.path, file && file.size)
+      const thumbSize = Number(this.data.previewSizes && this.data.previewSizes.thumb) || 0
+      const tooSmall = !file || !file.size || (thumbSize > 0 && file.size <= thumbSize * 1.05)
+      if (this.data.canManage && item.source_page_url && tooSmall) {
+        wx.showModal({
+          title: '仅有缩略图',
+          content: '这张图只存了缩略图，是否按帖子链接重新解析原图？',
+          confirmText: '解析原图',
+          cancelText: '保存缩略图',
+          success: (res) => {
+            if (!res.confirm) {
+              finish(url, file)
+              return
+            }
+            this.resolveSourceOriginal(item).then((nextUrl) => {
+              if (!nextUrl) {
+                finish(url, file)
+                return
+              }
+              item.original_url = nextUrl
+              const patch = {}
+              patch[`previewList[${index}].original_url`] = nextUrl
+              patch.previewUrl = nextUrl
+              patch.previewLoaded = false
+              patch.previewFailed = false
+              patch.previewIsThumb = false
+              this.setData(patch)
+              probeAndFinish(nextUrl)
+            })
+          }
+        })
+        return
+      }
+      finish(url, file)
     })
+  },
+
+  // 用缩略图所在帖子的链接重新解析，返回对应原图地址
+  resolveSourceOriginal(item) {
+    const page = String((item && item.source_page_url) || '')
+    if (!this.data.bindingId || !item || !item.id || !page) return Promise.resolve('')
+    wx.showLoading({ title: '解析原图', mask: true })
+    return request(`/admin/bindings/${this.data.bindingId}/images/${item.id}/original-from-source`, {
+      method: 'POST',
+      timeout: 60000,
+      data: {
+        source_page_url: page,
+        index: this.sourceSiblingIndex(item)
+      }
+    })
+      .then((res) => {
+        wx.hideLoading()
+        const url = String((res && res.original_url) || '')
+        if (!url) wx.showToast({ title: '帖子未解析到原图', icon: 'none' })
+        return url
+      })
+      .catch((error) => {
+        wx.hideLoading()
+        wx.showToast({ title: (error && error.message) || '解析原图失败', icon: 'none' })
+        return ''
+      })
+  },
+
+  // 同一帖子在相册中的顺序与帖子图片顺序一致，按创建时间升序取序号
+  sourceSiblingIndex(item) {
+    const page = String((item && item.source_page_url) || '')
+    if (!page) return 0
+    const siblings = (this.data.activeList || []).filter(
+      (row) => String(row.source_page_url || '') === page && String(row.media_type || 'image') !== 'video'
+    )
+    if (siblings.length <= 1) return 0
+    const sorted = siblings.slice().sort((a, b) => {
+      const ta = String(a.created_at || '')
+      const tb = String(b.created_at || '')
+      if (ta !== tb) return ta < tb ? -1 : 1
+      return String(a.id || '').localeCompare(String(b.id || ''))
+    })
+    const index = sorted.findIndex((row) => String(row.id || '') === String(item.id || ''))
+    return index >= 0 ? index : 0
   },
 
   // 取远程图片的本地临时路径与体积，供保存前展示大小并复用文件

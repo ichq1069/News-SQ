@@ -207,6 +207,11 @@ class ParseStorePayload(BaseModel):
     indexes: list[int] = Field(default_factory=list)
 
 
+class OriginalFromSourcePayload(BaseModel):
+    source_page_url: str = Field(min_length=8, max_length=2048)
+    index: int = Field(default=0, ge=0, le=200)
+
+
 class ReviewCallbackPayload(BaseModel):
     album_id: str = Field(default="", max_length=64)
     image_id: str = Field(default="", max_length=64)
@@ -2248,6 +2253,28 @@ def admin_refresh_broken_image(
     session = _session(token, db)
     try:
         return mini_service.admin_refresh_broken_image(db, session, binding_id, image_id)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/admin/bindings/{binding_id}/images/{image_id}/original-from-source")
+def admin_original_from_source(
+    binding_id: int,
+    image_id: str,
+    payload: OriginalFromSourcePayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_original_from_source(
+            db,
+            session,
+            binding_id,
+            image_id,
+            source_page_url=payload.source_page_url,
+            index=payload.index,
+        )
     except WechatError as exc:
         raise _fail(exc)
 

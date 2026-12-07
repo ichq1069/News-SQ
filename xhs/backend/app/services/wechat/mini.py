@@ -5187,6 +5187,78 @@ def admin_parse_preview(
     }
 
 
+_SOURCE_PAGE_HOSTS = (
+    "xiaohongshu.com",
+    "xhslink.com",
+    "weibo.com",
+    "weibo.cn",
+    "douyin.com",
+    "iesdouyin.com",
+    "bilibili.com",
+    "b23.tv",
+    "instagram.com",
+    "x.com",
+    "twitter.com",
+    "kuaishou.com",
+    "youtube.com",
+    "youtu.be",
+    "qq.com",
+)
+
+
+def _source_page_allowed(value: str) -> bool:
+    parsed = urlparse(str(value or "").strip())
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if parsed.scheme not in ("http", "https") or not host:
+        return False
+    return any(host == suffix or host.endswith("." + suffix) for suffix in _SOURCE_PAGE_HOSTS)
+
+
+def admin_original_from_source(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    image_id: str,
+    *,
+    source_page_url: str,
+    index: int = 0,
+) -> dict[str, Any]:
+    """仅存缩略图时，按帖子链接重新解析并返回对应原图地址。"""
+    binding = _admin_binding(db, session, binding_id)
+    link = str(source_page_url or "").strip()
+    if not _source_page_allowed(link):
+        raise WechatError(-1, "来源链接不支持解析")
+    data = _resolve_parse_cached(db, link)
+    entries = [entry for entry in _parse_entries(data, link) if entry.get("type") == "image"]
+    if not entries:
+        raise WechatError(-1, "帖子未解析到图片")
+    try:
+        wanted = int(index)
+    except (TypeError, ValueError):
+        wanted = 0
+    wanted = max(0, min(wanted, len(entries) - 1))
+    platform = str(data.get("platform") or "")
+    api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
+
+    def proxied(target: str) -> str:
+        if not api_base:
+            return target
+        suffix = f"&platform={quote(platform, safe='')}" if platform else ""
+        return f"{api_base}/api/media/proxy?url={quote(target, safe='')}{suffix}"
+
+    return {
+        "ok": True,
+        "image_id": str(image_id or ""),
+        "album_id": binding.album_id,
+        "platform": platform,
+        "title": str(data.get("title") or ""),
+        "index": wanted,
+        "count": len(entries),
+        "original_url": proxied(entries[wanted]["url"]),
+        "candidates": [proxied(entry["url"]) for entry in entries],
+    }
+
+
 def admin_parse_store(
     db: Session,
     session: dict[str, Any],
