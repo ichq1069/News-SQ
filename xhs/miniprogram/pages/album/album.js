@@ -339,6 +339,7 @@ const decorate = (item) => ({
   duration: Number(item.duration) || 0,
   width: Number(item.width) || 0,
   height: Number(item.height) || 0,
+  original_url: item.original_url || '',
   captured_at: item.captured_at || '',
   created_at: item.created_at || '',
   filename: item.filename || '',
