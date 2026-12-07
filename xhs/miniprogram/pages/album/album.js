@@ -1287,6 +1287,7 @@ Page({
         url: item.url,
         thumb: item.thumb || '',
         original_url: item.original_url || '',
+        source_page_url: item.source_page_url || '',
         media_type: item.media_type || 'image',
         created_at: item.created_at || '',
         captured_at: item.captured_at || '',
