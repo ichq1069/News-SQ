@@ -23,7 +23,7 @@ class Note(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True, default=0)
-    platform_account_id: Mapped[int] = mapped_column(ForeignKey("platform_accounts.id"), index=True)
+    platform_account_id: Mapped[Optional[int]] = mapped_column(ForeignKey("platform_accounts.id"), nullable=True, index=True)
     platform: Mapped[str] = mapped_column(String(32), index=True)
     note_id: Mapped[str] = mapped_column(String(128), index=True)
     title: Mapped[str] = mapped_column(String(512), default="")

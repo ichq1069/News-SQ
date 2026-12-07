@@ -409,7 +409,7 @@ export function TelegramSyncPage() {
                 name="ingest_enabled"
                 label="群消息入库"
                 valuePropName="checked"
-                extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>轮询 Bot 所在群/频道，识别分享链接后自动存入内容库</Typography.Text>}
+                extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>轮询 Bot 所在群/频道：链接识别后存入内容库；群内图片/视频直接下载入库，视频同时直达 STB 公共分享，图片仍按每日额度补入</Typography.Text>}
               >
                 <Switch />
               </Form.Item>

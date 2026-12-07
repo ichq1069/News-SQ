@@ -47,6 +47,29 @@ def download_asset_to_local(
 
 
 
+def save_asset_bytes(content: bytes, user_id: int, asset_type: str, ext: str = "", platform: str = "telegram") -> str | None:
+    """把已下载的字节写入素材目录，返回 local_path 文件名。"""
+    if not content or len(content) < _MIN_BYTES:
+        return None
+    safe_platform = (platform or "telegram").strip().lower() or "telegram"
+    suffix = ext if str(ext or "").startswith(".") else (f".{ext}" if ext else "")
+    if not suffix:
+        suffix = ".mp4" if asset_type == "video" else ".jpg"
+    file_name = f"{safe_platform}-asset-u{user_id}-{uuid4().hex}{suffix}"
+    media_dir = Path(get_settings().storage_dir) / "media"
+    media_dir.mkdir(parents=True, exist_ok=True)
+    target = media_dir / file_name
+    part = media_dir / f"{file_name}.part"
+    try:
+        with open(part, "wb") as fh:
+            fh.write(content)
+        part.replace(target)
+        return file_name
+    except Exception:
+        part.unlink(missing_ok=True)
+        raise
+
+
 def _proxy_for_platform(platform: str) -> dict[str, str] | None:
     """Instagram/X CDN may only be reachable through the configured global proxy."""
     key = (platform or "").strip().lower()

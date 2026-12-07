@@ -1046,7 +1046,12 @@ def push_to_stb(
             detail="No notes with images found to push",
         )
 
-    from backend.app.services.stb_intermediate import PUBLIC_ALBUM_NAME, queue_items, resolve_public_target
+    from backend.app.services.stb_intermediate import (
+        PUBLIC_ALBUM_NAME,
+        push_videos_direct,
+        queue_items,
+        resolve_public_target,
+    )
 
     if not album_name:
         album_name = PUBLIC_ALBUM_NAME
@@ -1079,18 +1084,28 @@ def push_to_stb(
                     "author_name": str(note.get("author_name") or ""),
                     "tags": note.get("tags") or [],
                 })
+        image_items = [item for item in intermediate_items if item.get("media_type") != "video"]
+        video_items = [item for item in intermediate_items if item.get("media_type") == "video"]
         queued = queue_items(
             db,
             user_id=current_user.id,
-            items=intermediate_items,
+            items=image_items,
+            album_id=public_target.get("id") or "",
+            album_name=public_target.get("name") or "",
+        )
+        video_result = push_videos_direct(
+            db,
+            user_id=current_user.id,
+            items=video_items,
             album_id=public_target.get("id") or "",
             album_name=public_target.get("name") or "",
         )
         return {
-            "pushed": 0,
-            "skipped": 0,
-            "failed": 0,
+            "pushed": int(video_result.get("created") or 0),
+            "skipped": int(video_result.get("skipped") or 0),
+            "failed": int(video_result.get("failed") or 0),
             "queued": queued,
+            "video_direct": video_result,
             "intermediate": True,
             "album_id": public_target.get("id") or "",
             "notes": notes,
@@ -1278,7 +1293,12 @@ def push_notes_by_ids(
     if not push_notes:
         raise HTTPException(status_code=404, detail="No notes with media to push")
 
-    from backend.app.services.stb_intermediate import PUBLIC_ALBUM_NAME, queue_items, resolve_public_target
+    from backend.app.services.stb_intermediate import (
+        PUBLIC_ALBUM_NAME,
+        push_videos_direct,
+        queue_items,
+        resolve_public_target,
+    )
 
     if not album_name:
         album_name = PUBLIC_ALBUM_NAME
@@ -1288,18 +1308,28 @@ def push_notes_by_ids(
         album_name=album_name,
     )
     if public_target is not None:
+        image_items = [item for item in intermediate_items if item.get("media_type") != "video"]
+        video_items = [item for item in intermediate_items if item.get("media_type") == "video"]
         queued = queue_items(
             db,
             user_id=current_user.id,
-            items=intermediate_items,
+            items=image_items,
+            album_id=public_target.get("id") or "",
+            album_name=public_target.get("name") or "",
+        )
+        video_result = push_videos_direct(
+            db,
+            user_id=current_user.id,
+            items=video_items,
             album_id=public_target.get("id") or "",
             album_name=public_target.get("name") or "",
         )
         return {
-            "pushed": 0,
-            "skipped": 0,
-            "failed": 0,
+            "pushed": int(video_result.get("created") or 0),
+            "skipped": int(video_result.get("skipped") or 0),
+            "failed": int(video_result.get("failed") or 0),
             "queued": queued,
+            "video_direct": video_result,
             "intermediate": True,
             "album_id": public_target.get("id") or str(getattr(payload, "album_id", "") or ""),
             "notes_count": len(push_notes),

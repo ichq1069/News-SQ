@@ -108,7 +108,12 @@ def _dedupe_key(item: dict[str, Any]) -> tuple[str, str, str]:
     asset_id = str(item.get("asset_id") or "")
     note_id = str(item.get("note_id") or "")
     source = str(item.get("source_url") or "").strip()
-    return (album_id, f"asset:{asset_id}" if asset_id else f"note:{note_id}:{source}")
+    local = str(item.get("local_path") or "").strip()
+    if asset_id:
+        return (album_id, f"asset:{asset_id}")
+    if source:
+        return (album_id, f"note:{note_id}:{source}")
+    return (album_id, f"note:{note_id}:local:{local}")
 
 
 def mark_notes_pushed(db: Session, *, user_id: Optional[int], note_ids: Iterable[str]) -> int:
@@ -174,6 +179,16 @@ def queue_items(
                     StbIntermediateImage.source_url == source_url,
                 ).limit(1)
             )
+        else:
+            local_path = str(item.get("local_path") or "").strip()
+            if local_path:
+                existing = db.scalar(
+                    select(StbIntermediateImage.id).where(
+                        StbIntermediateImage.status.in_(active_statuses),
+                        StbIntermediateImage.album_id == item["album_id"],
+                        StbIntermediateImage.local_path == local_path,
+                    ).limit(1)
+                )
         if existing:
             continue
         row = StbIntermediateImage(
@@ -203,6 +218,89 @@ def queue_items(
         note_ids=[str(item.get("note_id") or "") for item in materialized],
     )
     return queued
+
+
+def push_videos_direct(
+    db: Session,
+    *,
+    user_id: Optional[int],
+    items: Iterable[dict[str, Any]],
+    album_id: str,
+    album_name: str,
+) -> dict[str, Any]:
+    """视频不入每日 30 张中间库，直接推送到 STB 公共分享相册。
+
+    图片仍走 queue_items 的每日额度；视频在这里按 note 分组后立即推送。
+    """
+    base = _stb_base()
+    secret = _stb_push_secret()
+    if not base or not secret:
+        return {"ok": False, "error": "STB 推送配置缺失", "created": 0, "skipped": 0, "failed": 0, "notes": 0, "album_id": album_id}
+
+    target_name = (album_name or "").strip() or PUBLIC_ALBUM_NAME
+    target_id = str(album_id or "").strip()
+    if not target_id:
+        target = resolve_public_target(album_name=target_name)
+        if target:
+            target_id = target.get("id") or ""
+    if not target_name:
+        target_name = PUBLIC_ALBUM_NAME
+
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for raw in items:
+        if not isinstance(raw, dict) or str(raw.get("media_type") or "") != "video":
+            continue
+        note_id = str(raw.get("note_id") or "").strip() or f"video:{_dedupe_key(raw)[2]}"
+        groups.setdefault(note_id, []).append(raw)
+
+    created = skipped = failed = error_count = 0
+    errors: list[str] = []
+    for note_id, rows in groups.items():
+        first = rows[0]
+        video_urls: list[str] = []
+        for row in rows:
+            absolute = _absolute_media(_media_ref(row))
+            if absolute and absolute not in video_urls:
+                video_urls.append(absolute)
+        if not video_urls:
+            failed += len(rows)
+            continue
+        note = {
+            "note_id": note_id,
+            "note_url": str(first.get("note_url") or ""),
+            "title": str(first.get("title") or ""),
+            "content": str(first.get("content") or ""),
+            "author_name": str(first.get("author_name") or ""),
+            "tags": first.get("tags") or [],
+            "image_urls": [],
+            "video_urls": video_urls,
+            "cover_url": str(first.get("cover_url") or ""),
+        }
+        try:
+            from backend.app.api.platforms.xhs.crawl import _push_notes_to_stb
+
+            result = _push_notes_to_stb(base, secret, [note], album_name=target_name, album_id=target_id)
+        except Exception as exc:  # noqa: BLE001
+            failed += len(rows)
+            error_count += 1
+            errors.append(str(exc)[:300])
+            continue
+        result = result if isinstance(result, dict) else {}
+        created += int(result.get("created") or 0)
+        skipped += int(result.get("skipped") or 0)
+        failed += int(result.get("failed") or 0)
+
+    if created or skipped:
+        mark_notes_pushed(db, user_id=user_id, note_ids=list(groups.keys()))
+    return {
+        "ok": error_count == 0,
+        "created": created,
+        "skipped": skipped,
+        "failed": failed,
+        "notes": len(groups),
+        "album_id": target_id,
+        "error": errors[0] if errors else "",
+    }
 
 
 def _pending_query(album_id: str = ""):

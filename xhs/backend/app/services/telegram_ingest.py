@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import SessionLocal
-from backend.app.models import TelegramSetting, User
+from backend.app.models import Note, NoteAsset, TelegramSetting, User
 from backend.app.services import telegram_sync as tg
 
 _POLL_INTERVAL_IDLE = 5.0
@@ -64,6 +64,236 @@ def _message_text(msg: dict[str, Any]) -> str:
                     except Exception:
                         pass
     return "\n".join(dict.fromkeys(p for p in parts if p))
+
+
+_TG_GETFILE_MAX_BYTES = 19_500_000
+
+
+def _media_descriptor(msg: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """从 Telegram 消息提取可直接入库的媒体（视频优先，其次图片）。"""
+    if isinstance(msg.get("video"), dict):
+        value = dict(msg["video"])
+        kind = "video"
+    elif isinstance(msg.get("animation"), dict):
+        value = dict(msg["animation"])
+        kind = "video"
+    elif isinstance(msg.get("document"), dict):
+        value = dict(msg["document"])
+        mime = str(value.get("mime_type") or "").lower()
+        if mime.startswith("video/"):
+            kind = "video"
+        elif mime.startswith("image/"):
+            kind = "image"
+        else:
+            return None
+    elif isinstance(msg.get("photo"), list) and msg["photo"]:
+        value = dict(msg["photo"][-1])
+        kind = "image"
+    else:
+        return None
+    file_id = str(value.get("file_id") or "")
+    if not file_id:
+        return None
+    return {
+        "kind": kind,
+        "file_id": file_id,
+        "file_unique_id": str(value.get("file_unique_id") or file_id),
+        "file_size": int(value.get("file_size") or 0),
+        "mime_type": str(value.get("mime_type") or ""),
+        "file_name": str(value.get("file_name") or ""),
+        "duration": int(value.get("duration") or 0),
+        "media_group_id": str(msg.get("media_group_id") or ""),
+        "message_id": str(msg.get("message_id") or ""),
+    }
+
+
+def _telegram_file_url(row: TelegramSetting, file_id: str) -> tuple[str, str]:
+    """file_id -> 可下载 URL；返回 (url, proxy)。"""
+    token = tg.get_bot_token(row)
+    if not token:
+        return "", ""
+    base = tg._api_base(row)
+    timeout = int(row.timeout or 30)
+    resp = requests.get(
+        f"{base}/getFile",
+        params={"file_id": file_id},
+        timeout=timeout + 5,
+    )
+    payload = resp.json() if resp.content else {}
+    file_path = str(((payload.get("result") or {}).get("file_path")) or "")
+    if not file_path:
+        return "", ""
+    proxy_prefix = (row.file_proxy_url or "").strip().rstrip("/")
+    root = (row.base_api_url or "https://api.telegram.org").rstrip("/")
+    prefix = proxy_prefix or root
+    return f"{prefix}/file/bot{token}/{file_path}", (row.file_proxy_url or row.proxy or "")
+
+
+def _author_name(msg: dict[str, Any]) -> str:
+    sender = msg.get("from") if isinstance(msg.get("from"), dict) else {}
+    parts = [str(sender.get("first_name") or ""), str(sender.get("last_name") or "")]
+    name = " ".join(part for part in parts if part).strip()
+    if name:
+        return name[:128]
+    username = str(sender.get("username") or "").strip()
+    if username:
+        return username[:128]
+    chat = msg.get("chat") if isinstance(msg.get("chat"), dict) else {}
+    return str(chat.get("title") or chat.get("username") or "")[:128]
+
+
+def ingest_media_for_user(
+    db: Session,
+    user: User,
+    row: TelegramSetting,
+    msg: dict[str, Any],
+    media: dict[str, Any],
+) -> dict[str, Any]:
+    """下载 TG 群媒体，写入 SQ 内容库；视频直达 STB，图片走每日中间库。"""
+    chat_id = _chat_id_str(msg.get("chat"))
+    media_group_id = str(media.get("media_group_id") or "")
+    unique_id = str(media.get("file_unique_id") or media.get("file_id") or "")
+    note_id = f"tg:{chat_id}:{media_group_id or unique_id}"[:128]
+    marker = f"tg://file/{unique_id}"
+
+    existing_asset = db.scalar(
+        select(NoteAsset.id)
+        .join(Note, NoteAsset.note_id == Note.id)
+        .where(Note.user_id == user.id, Note.note_id == note_id, NoteAsset.url == marker)
+        .limit(1)
+    )
+    if existing_asset:
+        return {"skipped": 1, "reason": "duplicate"}
+
+    file_size = int(media.get("file_size") or 0)
+    if file_size > _TG_GETFILE_MAX_BYTES and not (row.file_proxy_url or "").strip():
+        logger.info(f"tg ingest media skipped (>{_TG_GETFILE_MAX_BYTES}B) user={user.id} size={file_size}")
+        return {"skipped": 1, "reason": "too_large"}
+
+    try:
+        url, proxy = _telegram_file_url(row, str(media.get("file_id") or ""))
+        if not url:
+            return {"ok": False, "error": "getFile 失败"}
+        content = tg._download_bytes(url, int(row.timeout or 30), proxy)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"tg ingest media download failed user={user.id}: {tg._scrub(str(exc))}")
+        return {"ok": False, "error": tg._scrub(str(exc))}
+    if not content:
+        return {"ok": False, "error": "媒体下载为空"}
+
+    from backend.app.services.asset_downloader import save_asset_bytes
+
+    ext = ""
+    file_name = str(media.get("file_name") or "")
+    if "." in file_name:
+        ext = "." + file_name.rsplit(".", 1)[-1].lower()[:6]
+    elif media.get("kind") == "video":
+        ext = ".mp4"
+    local_name = save_asset_bytes(content, user.id, str(media.get("kind") or "image"), ext, platform="telegram")
+    if not local_name:
+        return {"ok": False, "error": "媒体保存失败"}
+
+    caption = ""
+    for key in ("caption", "text"):
+        value = msg.get(key)
+        if isinstance(value, str) and value.strip():
+            caption = value.strip()
+            break
+    title = caption.splitlines()[0][:255] if caption else (file_name[:255] or local_name)
+
+    note = db.scalars(
+        select(Note).where(Note.user_id == user.id, Note.platform == "telegram", Note.note_id == note_id)
+    ).first()
+    if note is None:
+        note = Note(
+            user_id=user.id,
+            platform_account_id=None,
+            platform="telegram",
+            note_id=note_id,
+            source="telegram_ingest",
+        )
+        db.add(note)
+        db.flush()
+    note.title = title or note.title
+    note.content = caption or note.content
+    note.author_name = _author_name(msg) or note.author_name
+    raw = dict(note.raw_json or {}) if isinstance(note.raw_json, dict) else {}
+    raw.update(
+        {
+            "telegram_chat_id": chat_id,
+            "telegram_message_id": media.get("message_id") or "",
+            "telegram_media_group_id": media_group_id,
+            "telegram_file_id": media.get("file_id") or "",
+            "telegram_file_unique_id": unique_id,
+            "telegram_media_type": media.get("kind") or "",
+        }
+    )
+    note.raw_json = raw
+
+    next_order = db.scalar(
+        select(NoteAsset.sort_order).where(NoteAsset.note_id == note.id).order_by(NoteAsset.sort_order.desc()).limit(1)
+    )
+    db.add(
+        NoteAsset(
+            note_id=note.id,
+            asset_type=str(media.get("kind") or "image"),
+            url=marker,
+            local_path=local_name,
+            sort_order=int(next_order or 0) + 1,
+            file_size=len(content),
+        )
+    )
+    db.commit()
+    db.refresh(note)
+
+    try:
+        from backend.app.services.library_storage import enqueue_notes_storage
+
+        enqueue_notes_storage(db, [note.id], user.id)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"tg ingest enqueue storage skipped: {exc}")
+
+    item = {
+        "note_id": note_id,
+        "media_type": str(media.get("kind") or "image"),
+        "local_path": local_name,
+        "cover_url": "",
+        "note_url": "",
+        "title": title,
+        "content": caption,
+        "author_name": _author_name(msg),
+        "tags": [],
+        "asset_id": "",
+    }
+    push_result: dict[str, Any] = {}
+    try:
+        from backend.app.services.stb_intermediate import push_videos_direct, queue_items, resolve_public_target
+
+        target = resolve_public_target()
+        album_id = str((target or {}).get("id") or "")
+        album_name = str((target or {}).get("name") or "")
+        if media.get("kind") == "video":
+            push_result = push_videos_direct(
+                db,
+                user_id=user.id,
+                items=[item],
+                album_id=album_id,
+                album_name=album_name,
+            )
+        else:
+            queued = queue_items(
+                db,
+                user_id=user.id,
+                items=[item],
+                album_id=album_id,
+                album_name=album_name,
+            )
+            push_result = {"queued": queued}
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"tg ingest push STB skipped user={user.id}: {exc}")
+        push_result = {"error": str(exc)[:300]}
+
+    return {"ok": True, "note_db_id": note.id, "asset": local_name, "push": push_result}
 
 
 def _chat_id_str(chat: dict[str, Any] | None) -> str:
@@ -201,6 +431,7 @@ def poll_once() -> dict[str, Any]:
             updates = data.get("result") or []
             max_update_id = offset
             queued_total = 0
+            skipped_total = 0
             matched = 0
 
             # chat_id → users
@@ -227,7 +458,8 @@ def poll_once() -> dict[str, Any]:
                 if not cid or cid not in chat_to_users:
                     continue
                 text = _message_text(msg)
-                if not text:
+                media = _media_descriptor(msg)
+                if not text and media is None:
                     continue
                 matched += 1
                 for t_row in chat_to_users[cid]:
@@ -237,8 +469,15 @@ def poll_once() -> dict[str, Any]:
                     if user is None:
                         continue
                     try:
-                        result = enqueue_links_for_user(db, user, text)
-                        queued_total += int(result.get("queued") or 0)
+                        if text:
+                            result = enqueue_links_for_user(db, user, text)
+                            queued_total += int(result.get("queued") or 0)
+                        if media is not None:
+                            media_result = ingest_media_for_user(db, user, t_row, msg, media)
+                            if media_result.get("ok"):
+                                queued_total += 1
+                            elif media_result.get("skipped"):
+                                skipped_total += 1
                     except Exception as exc:
                         db.rollback()
                         logger.warning(f"tg ingest enqueue failed user={t_row.user_id}: {exc}")
@@ -251,6 +490,7 @@ def poll_once() -> dict[str, Any]:
                 "updates": len(updates),
                 "matched": matched,
                 "queued": queued_total,
+                "skipped": skipped_total,
                 "offset": max_update_id + 1 if max_update_id > offset else offset,
             }
         finally:
