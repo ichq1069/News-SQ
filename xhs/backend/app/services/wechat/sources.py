@@ -332,7 +332,9 @@ def _xhs_original_url(value: Any) -> str:
     token = match.group(1)
     if len(token) < 16:
         return ""
-    return f"https://ci.xiaohongshu.com/notes_pre_post/{token}?imageView2/2/w/0/format/jpg"
+    if "note_pre_post_uhdr" in parsed.path:
+        return f"https://ci.xiaohongshu.com/note_pre_post_uhdr/{token}?imageView2/2/w/0/format/jpg/q/100"
+    return f"https://ci.xiaohongshu.com/notes_pre_post/{token}"
 
 
 def _thumb_proxy_url(url: str, api_base: str) -> str:
