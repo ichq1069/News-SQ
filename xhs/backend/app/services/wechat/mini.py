@@ -5288,36 +5288,45 @@ def admin_original_from_source(
     link = str(source_page_url or "").strip()
     if not _source_page_allowed(link):
         raise WechatError(-1, "来源链接不支持解析")
+    from backend.app.services.wechat.sources import get_stb_image_original
+
+    cached_original = get_stb_image_original(binding.album_id, str(image_id or ""))
+
+    def _cached_response(match_type: str, original_url: str) -> dict[str, Any]:
+        return {
+            "ok": True,
+            "image_id": str(image_id or ""),
+            "album_id": binding.album_id,
+            "platform": str(cached_original.get("platform") or ""),
+            "title": "",
+            "index": int(cached_original.get("sourceIndex") or index or 0),
+            "count": int(cached_original.get("sourceImageCount") or 0),
+            "matched": True,
+            "match_type": match_type,
+            "needs_choice": False,
+            "original_url": original_url,
+            "candidates": [],
+        }
+
+    # 已归档的原始字节优先直接返回，避免用户等待在线解析。
+    if str(cached_original.get("telegramOriginalFileId") or "").strip():
+        api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
+        return _cached_response(
+            "telegram",
+            f"{api_base}/api/media/telegram-original"
+            f"?album_id={quote(binding.album_id, safe='')}"
+            f"&image_id={quote(str(image_id or ''), safe='')}",
+        )
+
+    cached_origin = str(cached_original.get("originUrl") or "").strip()
+    if cached_origin and "wo58.cn" not in cached_origin.lower() and "stbfile" not in cached_origin.lower():
+        return _cached_response("cached", cached_origin.split("!")[0])
+
     try:
         data = _resolve_parse_cached(db, link)
     except Exception as exc:  # noqa: BLE001
         logger.warning("original from source parse failed link={} err={}", link[:180], exc)
-        from backend.app.services.wechat.sources import get_stb_image_original
-
-        cached_original = get_stb_image_original(binding.album_id, str(image_id or ""))
-        if str(cached_original.get("telegramOriginalFileId") or "").strip():
-            api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
-            platform = str(cached_original.get("platform") or "")
-            fallback_url = (
-                f"{api_base}/api/media/telegram-original"
-                f"?album_id={quote(binding.album_id, safe='')}"
-                f"&image_id={quote(str(image_id or ''), safe='')}"
-            )
-            return {
-                "ok": True,
-                "image_id": str(image_id or ""),
-                "album_id": binding.album_id,
-                "platform": platform,
-                "title": "",
-                "index": int(cached_original.get("sourceIndex") or index or 0),
-                "count": int(cached_original.get("sourceImageCount") or 0),
-                "matched": True,
-                "match_type": "telegram",
-                "needs_choice": False,
-                "original_url": fallback_url,
-                "candidates": [],
-            }
-        raise WechatError(-1, "帖子解析失败，且没有可用的 Telegram 原图备份") from exc
+        raise WechatError(-1, "帖子解析失败，且没有可用的原图备份") from exc
     images: list[dict[str, Any]] = []
     for position, value in enumerate(data.get("images") or []):
         target = str(value or "").strip()

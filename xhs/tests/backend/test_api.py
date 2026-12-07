@@ -7116,3 +7116,66 @@ def test_xhs_media_resolver_tries_other_account_on_risk_error(tmp_path):
     finally:
         pc_api.get_xhs_pc_api_adapter_factory = original_factory
         app.dependency_overrides.pop(db_dependency, None)
+
+
+def test_admin_original_from_source_prefers_cached_origin(monkeypatch):
+    from backend.app.services.wechat import mini
+    from backend.app.services.wechat import sources as stb_sources
+
+    class FakeBinding:
+        album_id = "album-fast"
+
+    monkeypatch.setattr(mini, "_admin_binding", lambda db, session, binding_id: FakeBinding())
+    monkeypatch.setattr(mini, "_source_page_allowed", lambda link: True)
+    monkeypatch.setattr(
+        stb_sources,
+        "get_stb_image_original",
+        lambda album_id, image_id: {
+            "originUrl": "https://sns-img-qc.xhscdn.com/notes_pre_post/abc.jpg!thumb",
+            "platform": "xhs",
+            "sourceIndex": 2,
+            "sourceImageCount": 9,
+        },
+    )
+    monkeypatch.setattr(
+        mini,
+        "_resolve_parse_cached",
+        lambda db, link: (_ for _ in ()).throw(AssertionError("should not parse")),
+    )
+
+    result = mini.admin_original_from_source(
+        None, {}, 1, "img-fast", source_page_url="https://www.xiaohongshu.com/explore/66aabbccdd00112233445566"
+    )
+
+    assert result["match_type"] == "cached"
+    assert result["original_url"] == "https://sns-img-qc.xhscdn.com/notes_pre_post/abc.jpg"
+    assert result["index"] == 2
+    assert result["count"] == 9
+
+
+def test_admin_original_from_source_prefers_telegram_backup(monkeypatch):
+    from backend.app.services.wechat import mini
+    from backend.app.services.wechat import sources as stb_sources
+
+    class FakeBinding:
+        album_id = "album-fast"
+
+    monkeypatch.setattr(mini, "_admin_binding", lambda db, session, binding_id: FakeBinding())
+    monkeypatch.setattr(mini, "_source_page_allowed", lambda link: True)
+    monkeypatch.setattr(
+        stb_sources,
+        "get_stb_image_original",
+        lambda album_id, image_id: {"telegramOriginalFileId": "file-1", "platform": "xhs"},
+    )
+    monkeypatch.setattr(
+        mini,
+        "_resolve_parse_cached",
+        lambda db, link: (_ for _ in ()).throw(AssertionError("should not parse")),
+    )
+
+    result = mini.admin_original_from_source(
+        None, {}, 1, "img-tg", source_page_url="https://www.xiaohongshu.com/explore/66aabbccdd00112233445566"
+    )
+
+    assert result["match_type"] == "telegram"
+    assert "/api/media/telegram-original" in result["original_url"]
