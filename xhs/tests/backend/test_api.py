@@ -7054,3 +7054,65 @@ def test_delete_account_keeps_notes_and_hides_account(tmp_path):
             db.close()
     finally:
         app.dependency_overrides.pop(db_dependency, None)
+
+
+def test_xhs_media_resolver_tries_other_account_on_risk_error(tmp_path):
+    from backend.app.api.platforms.xhs import pc as pc_api
+    from backend.app.core.database import get_db
+    from backend.app.core.security import encrypt_text
+    from backend.app.models import AccountCookieVersion, PlatformAccount
+    from backend.app.services.wechat import mini
+
+    db_dependency = _override_database(tmp_path)
+    calls = []
+
+    class RiskAdapter:
+        def get_note_info(self, note_url):
+            calls.append("risk")
+            return False, "账号异常，请稍后重试 code=300011", None
+
+    class OkAdapter:
+        def get_note_info(self, note_url):
+            calls.append("ok")
+            return True, "", {
+                "data": {
+                    "items": [
+                        {"note_card": {"title": "备用账号解析", "image_list": [{"url_default": "https://img.test/1.jpg"}]}}
+                    ]
+                }
+            }
+
+    def fake_factory(cookies):
+        return RiskAdapter() if "risk-cookie" in cookies else OkAdapter()
+
+    original_factory = pc_api.get_xhs_pc_api_adapter_factory
+    pc_api.get_xhs_pc_api_adapter_factory = lambda: fake_factory
+    try:
+        db = next(app.dependency_overrides[get_db]())
+        try:
+            for external_id, cookie in (("risk-user", "a1=risk-cookie"), ("ok-user", "a1=ok-cookie")):
+                account = PlatformAccount(
+                    user_id=1,
+                    platform="xhs",
+                    sub_type="pc",
+                    external_user_id=external_id,
+                    nickname=external_id,
+                    status="active",
+                )
+                db.add(account)
+                db.flush()
+                db.add(AccountCookieVersion(platform_account_id=account.id, encrypted_cookies=encrypt_text(cookie)))
+            db.commit()
+
+            data = mini._resolve_xhs_media(
+                db, "https://www.xiaohongshu.com/explore/66aabbccdd00112233445566"
+            )
+        finally:
+            db.close()
+
+        assert calls == ["risk", "ok"]
+        assert data["title"] == "备用账号解析"
+        assert data["images"] == ["https://img.test/1.jpg"]
+    finally:
+        pc_api.get_xhs_pc_api_adapter_factory = original_factory
+        app.dependency_overrides.pop(db_dependency, None)

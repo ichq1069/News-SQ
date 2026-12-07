@@ -5041,6 +5041,26 @@ def _download_media(url: str, referer: str, max_bytes: int) -> tuple[bytes, str]
     raise WechatError(-1, f"素材下载失败：{last_error}")
 
 
+def _is_account_risk_error(message: str) -> bool:
+    """账号级风控/异常：换一个账号可继续，不应当判定 Cookie 失效。"""
+    text = str(message or "").lower()
+    return any(
+        key in text
+        for key in (
+            "账号异常",
+            "300011",
+            "风控",
+            "访问频繁",
+            "操作频繁",
+            "请求太频繁",
+            "rate limit",
+            "too many requests",
+            "spam",
+            "429",
+        )
+    )
+
+
 def _resolve_xhs_media(db: Session, link: str) -> dict[str, Any]:
     """用内容库的小红书 PC 账号直接取笔记详情，返回可下载的媒体地址。"""
     from backend.app.api.platforms.xhs.pc import (
@@ -5089,6 +5109,11 @@ def _resolve_xhs_media(db: Session, link: str) -> dict[str, Any]:
             last_error = str(message or "小红书详情抓取失败")
             if _is_login_error(last_error):
                 _mark_expired(db, account, last_error)
+                continue
+            if _is_account_risk_error(last_error):
+                # 当前账号被风控/限流，尝试账号池中的其他账号。
+                account.status_message = f"链接速存解析风控：{last_error}"[:500]
+                db.commit()
                 continue
             break
         normalized = _normalize_detail_payload(raw or {}, source_url=resolved)
