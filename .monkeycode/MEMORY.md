@@ -81,3 +81,11 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 - STB 仓库源码在 `/workspace/server`，线上运行副本在 `/opt/stb/server/src`（bind mount 到容器 `stb-app-1`，`node src/app.js`）。改完仓库需同步文件到 `/opt/stb/server/src` 再重启容器。
 - 容器重启：`cd /opt/stb && docker compose -f docker-compose.yml up -d --force-recreate stb-app-1 proxy`；宿主机重启后普通 `docker start` 可能报 `RWLayer ... unexpectedly nil`，需 force-recreate。
 - 图片作者字段：`Image` 模型新增 `authorName`/`authorId`；`storeXhsLink`/`storeXhsBackup`/`storeParseVideo` 均接收并写入，`xhs-import/commit` 与 `xhs-import/receive` 从 `note.author_name` 透传。SQ 侧 `sources._stb_item` 已读 `authorName` 输出 `author_name`。
+
+## Telegram webhook 与 EdgeOne（2026-12-07）
+
+- `xhs-down.wo58.cn`、`stb.wo58.cn` 走腾讯 EdgeOne（`*.eo.dnse5.com`）。Telegram 投递 webhook 会被 EdgeOne 重置（`getWebhookInfo.last_error=Connection reset by peer`），但本机 curl 公网地址正常。
+- 原 bot webhook 被 `teleup.wo58.cn/index.php?act=webhook` 占用；SQ 接管后原样转发，转发地址存 `/opt/xhs/backend/app/storage/telegram_webhook_forward.json`。
+- 绕过 EdgeOne：`tgdrive.wo58.cn` 直接解析到源站 `161.97.156.14` 且证书有效（2027-02 到期）。在 `/www/server/panel/vhost/nginx/tgdrive.wo58.cn.conf` 加 `location ^~ /api/telegram-sync/ingest-webhook/ { proxy_pass http://127.0.0.1:18000; }`，并让 `TELEGRAM_WEBHOOK_BASE=https://tgdrive.wo58.cn`。
+- `xhs-all-in-one.service` 主 unit 与 `*.service.d` 目录均带 immutable 位，无法新建/修改 drop-in；持久 env 写到 `/opt/xhs/.env`（pydantic BaseSettings 读取，CWD 为 `/opt/xhs`），代码用 `Settings.telegram_webhook_base` 读取。
+- 修改 nginx 后先 `nginx -t` 再 `systemctl reload nginx`；备份为 `*.bak.<ts>`。
