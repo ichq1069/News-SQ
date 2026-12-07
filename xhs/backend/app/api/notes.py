@@ -915,6 +915,7 @@ def collect_author_notes(
             PlatformAccount.user_id == current_user.id,
             PlatformAccount.platform == "xhs",
             PlatformAccount.sub_type == "pc",
+            PlatformAccount.status != "deleted",
         ).order_by(PlatformAccount.id.asc())
     ).first()
     if account is None:

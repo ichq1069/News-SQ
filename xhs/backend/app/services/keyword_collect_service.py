@@ -110,6 +110,7 @@ def run_keyword_task_once(task_id: int) -> dict:
                 PlatformAccount.platform == primary_account.platform,
                 PlatformAccount.sub_type == primary_account.sub_type,
                 PlatformAccount.id != primary_account.id,
+                PlatformAccount.status != "deleted",
             )
             .order_by(PlatformAccount.id.asc())
         ).all()

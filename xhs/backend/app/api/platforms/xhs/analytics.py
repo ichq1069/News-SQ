@@ -350,7 +350,11 @@ def overview(
     notes = _owned_notes(db, current_user)
     comments = _owned_comments(db, current_user)
     accounts = db.scalars(
-        select(PlatformAccount).where(PlatformAccount.user_id == current_user.id, PlatformAccount.platform == "xhs")
+        select(PlatformAccount).where(
+            PlatformAccount.user_id == current_user.id,
+            PlatformAccount.platform == "xhs",
+            PlatformAccount.status != "deleted",
+        )
     ).all()
     pending_publishes = db.scalars(
         select(PublishJob)

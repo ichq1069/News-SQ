@@ -211,6 +211,7 @@ def run_due_publish_jobs(
         .join(PlatformAccount, PublishJob.platform_account_id == PlatformAccount.id)
         .where(
             PlatformAccount.user_id == current_user.id,
+            PlatformAccount.status != "deleted",
             PublishJob.platform == platform,
             PublishJob.publish_mode == "scheduled",
             PublishJob.status == "pending",
@@ -249,6 +250,7 @@ def run_due_publish_jobs_for_all_users(
         .join(PublishJob, PublishJob.platform_account_id == PlatformAccount.id)
         .where(
             PublishJob.platform == platform,
+            PlatformAccount.status != "deleted",
             PublishJob.publish_mode == "scheduled",
             PublishJob.status == "pending",
             PublishJob.scheduled_at.is_not(None),
@@ -754,7 +756,11 @@ def check_all_account_cookies_once() -> None:
     db = SessionLocal()
     try:
         now = shanghai_now()
-        accounts = db.scalars(select(PlatformAccount).order_by(PlatformAccount.id.asc())).all()
+        accounts = db.scalars(
+            select(PlatformAccount)
+            .where(PlatformAccount.status != "deleted")
+            .order_by(PlatformAccount.id.asc())
+        ).all()
         checked = 0
         newly_expired = 0
         for account in accounts:

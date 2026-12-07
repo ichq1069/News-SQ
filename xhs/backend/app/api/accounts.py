@@ -92,7 +92,10 @@ def get_accounts(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    statement = select(PlatformAccount).where(PlatformAccount.user_id == current_user.id)
+    statement = select(PlatformAccount).where(
+        PlatformAccount.user_id == current_user.id,
+        PlatformAccount.status != "deleted",
+    )
     if platform:
         statement = statement.where(PlatformAccount.platform == platform)
     accounts = db.scalars(statement.order_by(PlatformAccount.created_at.desc())).all()
@@ -481,6 +484,11 @@ def delete_account(
         select(AccountCookieVersion).where(AccountCookieVersion.platform_account_id == account.id)
     ).all():
         db.delete(cookie_version)
-    db.delete(account)
+    # Soft delete: keep the row so crawled notes/jobs keep a valid foreign key,
+    # drop stored credentials and hide it from account listings.
+    account.status = "deleted"
+    account.status_message = ""
+    account.profile_json = "{}"
+    account.updated_at = shanghai_now()
     db.commit()
     return {"id": account_id, "status": "deleted"}

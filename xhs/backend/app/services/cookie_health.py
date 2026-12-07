@@ -11,7 +11,7 @@ _THROTTLE_RE = re.compile(
 )
 
 _AUTH_ERROR_RE = re.compile(
-    r"401|unauthorized|forbidden|invalid.*cookie|cookie.*invalid|login|登录|未登录|签名|a1.*empty",
+    r"401|unauthorized|forbidden|invalid.*cookie|cookie.*invalid|login|登录|未登录|签名|a1.*empty|expired",
     re.IGNORECASE,
 )
 

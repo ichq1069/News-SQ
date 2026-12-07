@@ -39,6 +39,7 @@ def _resolve_account(db, tracked: TrackedUser) -> Optional[PlatformAccount]:
             PlatformAccount.user_id == tracked.user_id,
             PlatformAccount.platform == "xhs",
             PlatformAccount.sub_type == "pc",
+            PlatformAccount.status != "deleted",
         ).order_by(PlatformAccount.id.asc())
     ).first()
 

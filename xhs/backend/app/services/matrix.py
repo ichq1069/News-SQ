@@ -167,7 +167,11 @@ def list_sources(db: Session) -> list[dict[str, Any]]:
                     }
                 )
 
-    platform_rows = db.scalars(select(PlatformAccount).order_by(PlatformAccount.id.asc())).all()
+    platform_rows = db.scalars(
+        select(PlatformAccount)
+        .where(PlatformAccount.status != "deleted")
+        .order_by(PlatformAccount.id.asc())
+    ).all()
     for row in platform_rows:
         mapped = _SOURCE_PLATFORM_MAP.get((row.platform or "").lower())
         if not mapped or mapped not in PLATFORM_CHOICES:

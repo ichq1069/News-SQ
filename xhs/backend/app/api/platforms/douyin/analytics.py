@@ -44,6 +44,7 @@ def overview(
         select(PlatformAccount).where(
             PlatformAccount.user_id == current_user.id,
             PlatformAccount.platform == "douyin",
+            PlatformAccount.status != "deleted",
         )
     ).all()
 

@@ -6998,3 +6998,59 @@ def test_xhs_video_url_reads_ef_streams_and_media_v2():
         },
     }
     assert _video_url(card_v2) == "https://sns-video-hw.xhscdn.com/ef6-520.mp4"
+
+
+def test_delete_account_keeps_notes_and_hides_account(tmp_path):
+    from backend.app.core.database import get_db
+    from backend.app.models import AccountCookieVersion, Note, PlatformAccount
+
+    db_dependency = _override_database(tmp_path)
+    try:
+        access_token = _register_and_get_access_token("account-deleter")
+        headers = {"Authorization": f"Bearer {access_token}"}
+        db = next(app.dependency_overrides[get_db]())
+        try:
+            account = PlatformAccount(
+                user_id=1,
+                platform="xhs",
+                sub_type="pc",
+                external_user_id="u-delete",
+                nickname="待删除账号",
+                status="active",
+            )
+            db.add(account)
+            db.flush()
+            db.add(AccountCookieVersion(platform_account_id=account.id, encrypted_cookies="encrypted"))
+            db.add(
+                Note(
+                    user_id=1,
+                    platform_account_id=account.id,
+                    platform="xhs",
+                    note_id="note-1",
+                    title="保留笔记",
+                )
+            )
+            db.commit()
+            account_id = account.id
+        finally:
+            db.close()
+
+        response = client.delete(f"/api/accounts/{account_id}", headers=headers)
+        assert response.status_code == 200
+        assert response.json()["status"] == "deleted"
+
+        listing = client.get("/api/accounts?platform=xhs", headers=headers)
+        assert listing.status_code == 200
+        assert listing.json()["total"] == 0
+
+        db = next(app.dependency_overrides[get_db]())
+        try:
+            assert db.get(PlatformAccount, account_id).status == "deleted"
+            assert db.scalars(
+                select(AccountCookieVersion).where(AccountCookieVersion.platform_account_id == account_id)
+            ).all() == []
+            assert db.scalars(select(Note).where(Note.platform_account_id == account_id)).all() != []
+        finally:
+            db.close()
+    finally:
+        app.dependency_overrides.pop(db_dependency, None)

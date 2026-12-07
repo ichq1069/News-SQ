@@ -5062,6 +5062,7 @@ def _resolve_xhs_media(db: Session, link: str) -> dict[str, Any]:
         select(PlatformAccount).where(
             PlatformAccount.platform == "xhs",
             PlatformAccount.status != "expired",
+            PlatformAccount.status != "deleted",
         )
     ).all()
     usable = sorted(accounts, key=lambda item: 0 if str(item.status or "") == "active" else 1)

@@ -78,7 +78,9 @@ def _serialize_user_summary(db: Session, user: User) -> dict:
         )
     ) or 0
     account_count = db.scalar(
-        select(func.count()).select_from(PlatformAccount).where(PlatformAccount.user_id == user.id)
+        select(func.count())
+        .select_from(PlatformAccount)
+        .where(PlatformAccount.user_id == user.id, PlatformAccount.status != "deleted")
     ) or 0
     return {
         "id": user.id,
@@ -179,7 +181,7 @@ def user_detail(
         raise HTTPException(status_code=404, detail="用户不存在")
     accounts = db.scalars(
         select(PlatformAccount)
-        .where(PlatformAccount.user_id == user_id)
+        .where(PlatformAccount.user_id == user_id, PlatformAccount.status != "deleted")
         .order_by(PlatformAccount.id.asc())
     ).all()
     platform_rows = db.execute(

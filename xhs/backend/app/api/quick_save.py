@@ -187,6 +187,7 @@ def _account_candidates(
     query = select(PlatformAccount).where(
         PlatformAccount.user_id == user.id,
         PlatformAccount.platform == platform,
+        PlatformAccount.status != "deleted",
     )
     if sub_type:
         query = query.where(PlatformAccount.sub_type == sub_type)
@@ -809,6 +810,7 @@ def _wx_system_account(db: Session, user: User) -> PlatformAccount:
         select(PlatformAccount).where(
             PlatformAccount.user_id == user.id,
             PlatformAccount.platform == "wx",
+            PlatformAccount.status != "deleted",
         ).order_by(PlatformAccount.id.asc())
     ).first()
     if account is not None:
@@ -1106,6 +1108,7 @@ def quick_save_accounts(
         select(PlatformAccount).where(
             PlatformAccount.user_id == current_user.id,
             PlatformAccount.platform.in_(_QUICK_PLATFORM_ORDER),
+            PlatformAccount.status != "deleted",
         )
     ).all()
     items = []

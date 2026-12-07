@@ -45,6 +45,7 @@ def list_accounts(
         .where(
             PlatformAccount.user_id == current_user.id,
             PlatformAccount.platform == "douyin",
+            PlatformAccount.status != "deleted",
         )
         .order_by(PlatformAccount.created_at.desc())
     ).all()
