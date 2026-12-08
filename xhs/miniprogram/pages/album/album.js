@@ -9,6 +9,24 @@ const pageDebug = require('../../utils/page-debug')
 const PAGE_SIZE = 30
 const NOTE_PAGE_SIZE = 20
 
+// 预览优先用缩略图，避免一进来就拉几 MB 的大图导致长时间转圈
+const previewSrc = (item) => {
+  if (!item) return ''
+  const thumb = String(item.thumb || '').trim()
+  if (thumb) return thumb
+  return String(item.url || '').trim()
+}
+
+// 预览链路排障日志，微信开发者工具/vConsole 里按 [album-preview] 过滤
+const pvLog = (...args) => {
+  try {
+    console.log('[album-preview]', ...args)
+  } catch (e) {
+    // noop
+  }
+}
+
+
 const LIST_KEY = { photos: 'images', videos: 'videos', notes: 'notes' }
 
 const pad2 = (value) => (value < 10 ? `0${value}` : String(value))
@@ -202,31 +220,41 @@ const probeImageBytes = (url, retries = 1) =>
       resolve(0)
       return
     }
+    const startedAt = Date.now()
     wx.getImageInfo({
       src: url,
       success: (info) => {
         const path = info && info.path
         if (!path || !wx.getFileSystemManager) {
+          pvLog('probe no-path', url.slice(0, 120))
           resolve(0)
           return
         }
         wx.getFileSystemManager().getFileInfo({
           filePath: path,
-          success: (res) => resolve(Number(res && res.size) || 0),
-          fail: () => {
+          success: (res) => {
+            const size = Number(res && res.size) || 0
+            pvLog('probe ok', size, `${Date.now() - startedAt}ms`, url.slice(0, 120))
+            resolve(size)
+          },
+          fail: (err) => {
             if (retries > 0) {
+              pvLog('probe fileinfo fail, retry', (err && err.errMsg) || '', url.slice(0, 120))
               setTimeout(() => resolve(probeImageBytes(url, retries - 1)), 800)
               return
             }
+            pvLog('probe fileinfo fail', (err && err.errMsg) || '', url.slice(0, 120))
             resolve(0)
           }
         })
       },
-      fail: () => {
+      fail: (err) => {
         if (retries > 0) {
+          pvLog('probe getImageInfo fail, retry', (err && err.errMsg) || '', url.slice(0, 120))
           setTimeout(() => resolve(probeImageBytes(url, retries - 1)), 800)
           return
         }
+        pvLog('probe getImageInfo fail', (err && err.errMsg) || '', `${Date.now() - startedAt}ms`, url.slice(0, 120))
         resolve(0)
       }
     })
@@ -455,6 +483,7 @@ Page({
     detailEnabled: true,
     previewSaving: false,
     previewIsThumb: false,
+    previewThumbFailed: false,
     candidateOpen: false,
     candidateList: [],
     candidateTitle: '',
@@ -1339,11 +1368,13 @@ Page({
 
   // 缺宽高时向微信图片组件要一次真实尺寸，只补详情里的尺寸行
   fillPreviewDims(item) {
-    const url = item && item.url
+    // 用预览地址（优先缩略图）取尺寸，避免为补宽高再拉一遍几 MB 的大图
+    const url = previewSrc(item)
     if (!url || (Number(item.width) > 0 && Number(item.height) > 0)) return
     wx.getImageInfo({
       src: url,
       success: (info) => {
+        pvLog('dims ok', { src: url.slice(0, 120), width: info && info.width, height: info && info.height })
         if (this.data.previewUrl !== url) return
         const width = Number(info.width) || 0
         const height = Number(info.height) || 0
@@ -1370,7 +1401,9 @@ Page({
     if (!this._sizeCache) this._sizeCache = {}
     const original = String((item && item.original_url) || '')
     const cached = this._sizeCache[key]
+    pvLog('sizes start', key.slice(0, 120), { thumb: thumb.slice(0, 120), original: original.slice(0, 120), cached: !!cached })
     if (cached && (!original || Number(cached.original) > 0)) {
+      pvLog('sizes cache hit', cached)
       this.setData({ previewSizes: cached, previewSizeText: cached.previewSizeText })
       this.applyDetailSize(cached)
       return Promise.resolve(cached)
@@ -1397,6 +1430,7 @@ Page({
           previewSizeText: parts.join(' · ')
         }
         if (!original || originalBytes > 0) this._sizeCache[key] = payload
+        pvLog('sizes done', payload)
         if (this._sizeKey === key) {
           this.setData({ previewSizes: payload, previewSizeText: payload.previewSizeText })
           this.applyDetailSize(payload)
@@ -1433,6 +1467,16 @@ Page({
     }
     const originalUrl = String(item.original_url || '')
     const targetUrl = String(originalUrl || item.url || '')
+    pvLog('save click', {
+      index,
+      id: item.id,
+      previewUrl: String(this.data.previewUrl || '').slice(0, 160),
+      isThumb: !!this.data.previewIsThumb,
+      thumb: String(item.thumb || '').slice(0, 160),
+      url: String(item.url || '').slice(0, 160),
+      original: originalUrl.slice(0, 160),
+      sizes: this.data.previewSizes
+    })
     const proceed = () => {
       const sizes = this.data.previewSizes || {}
       const originalSize = Number(sizes.original) || 0
@@ -1443,6 +1487,7 @@ Page({
       const hasOriginal = originalExpected && (originalUrl === item.url || originalSize > 0)
       const tooSmall =
         thumbSize > 0 && fallbackSize > 0 && fallbackSize <= thumbSize * 1.05
+      pvLog('save proceed', { originalExpected, hasOriginal, tooSmall, targetUrl: targetUrl.slice(0, 160) })
       if (this.data.canManage && item.source_page_url && (!hasOriginal || tooSmall)) {
         wx.showModal({
           title: '仅有缩略图',
@@ -1893,12 +1938,23 @@ Page({
     }
     const clock = lockClock()
     const current = list[index]
+    const src = previewSrc(current)
     this._triedThumbFallback = false
+    pvLog('open', {
+      index,
+      total: list.length,
+      id: current.id,
+      src: src.slice(0, 160),
+      isThumb: src !== String(current.url || ''),
+      thumb: String(current.thumb || '').slice(0, 160),
+      url: String(current.url || '').slice(0, 160),
+      original: String(current.original_url || '').slice(0, 160)
+    })
     this.setData({
       previewOpen: true,
       previewLoaded: false,
       previewFailed: false,
-      previewUrl: current.url,
+      previewUrl: src,
       previewList: list,
       previewIndex: index,
       previewCellId: current.id,
@@ -1906,7 +1962,8 @@ Page({
       previewInfoOpen: false,
       previewInfo: this.buildPreviewInfo(current),
       previewDetail: this.buildPreviewInfo(current),
-      previewIsThumb: false,
+      previewIsThumb: src !== String(current.url || ''),
+      previewThumbFailed: false,
       previewClockTime: clock.time,
       previewClockDate: clock.date
     })
@@ -1970,20 +2027,53 @@ Page({
   },
 
   onPreviewImageLoad() {
+    pvLog('image load', {
+      src: String(this.data.previewUrl || '').slice(0, 160),
+      isThumb: !!this.data.previewIsThumb,
+      thumbFailed: !!this.data.previewThumbFailed
+    })
     if (!this.data.previewLoaded || this.data.previewFailed) this.setData({ previewLoaded: true, previewFailed: false })
   },
 
-  // 原图失败先回退缩略图；仅当原图与缩略图都打不开（或无独立缩略图）才上报失效
-  onPreviewImageError() {
+  // 预览优先缩略图；缩略图失败回退大图，大图也失败才上报失效
+  onPreviewImageError(event) {
     const item = (this.data.previewList || [])[this.data.previewIndex] || {}
     const current = String(this.data.previewUrl || '')
-    const fallback = String(item.thumb || '')
-    if (fallback && fallback !== current && !this._triedThumbFallback) {
+    const thumb = String(item.thumb || '')
+    const full = String(item.url || '')
+    pvLog('image error', {
+      errMsg: (event && event.detail && event.detail.errMsg) || '',
+      src: current.slice(0, 160),
+      isThumb: !!this.data.previewIsThumb,
+      thumb: thumb.slice(0, 160),
+      url: full.slice(0, 160)
+    })
+    if (this.data.previewIsThumb && full && full !== current) {
       this._triedThumbFallback = true
-      this.setData({ previewUrl: fallback, previewLoaded: false, previewFailed: false, previewIsThumb: true })
+      this.setData({
+        previewUrl: full,
+        previewLoaded: false,
+        previewFailed: false,
+        previewIsThumb: false,
+        previewThumbFailed: true
+      })
+      pvLog('thumb failed, fallback to url')
+      return
+    }
+    if (thumb && thumb !== current && !this._triedThumbFallback) {
+      this._triedThumbFallback = true
+      this.setData({
+        previewUrl: thumb,
+        previewLoaded: false,
+        previewFailed: false,
+        previewIsThumb: true,
+        previewThumbFailed: false
+      })
+      pvLog('url failed, fallback to thumb')
       return
     }
     this.setData({ previewLoaded: false, previewFailed: true })
+    pvLog('preview failed', { id: item.id })
     this.reportBrokenImage(item)
   },
 
@@ -2143,11 +2233,12 @@ Page({
               previewList: list,
               previewIndex: index,
               previewCellId: current.id || '',
-              previewUrl: current.url,
+              previewUrl: previewSrc(current),
               previewLoaded: false,
               previewMockup: false,
               previewInfoOpen: false,
-              previewIsThumb: false,
+              previewIsThumb: previewSrc(current) !== String(current.url || ''),
+              previewThumbFailed: false,
               previewInfo: this.buildPreviewInfo(current),
               previewDetail: this.buildPreviewInfo(current),
               previewClockTime: clock.time,
@@ -2223,14 +2314,17 @@ Page({
       return
     }
     const item = list[next] || {}
+    const src = previewSrc(item)
     this._triedThumbFallback = false
+    pvLog('step', { from, next, id: item.id, src: src.slice(0, 160) })
     this.setData({
       previewIndex: next,
       previewLoaded: false,
       previewFailed: false,
-      previewUrl: item.url || '',
+      previewUrl: src,
       previewCellId: item.id || '',
-      previewIsThumb: false,
+      previewIsThumb: src !== String(item.url || ''),
+      previewThumbFailed: false,
       previewInfo: this.buildPreviewInfo(item),
       previewDetail: this.buildPreviewInfo(item)
     })
@@ -2264,20 +2358,23 @@ Page({
       const items = this.normalizePreviewItems(raw)
       if (!items.length) return
       const url = this.data.previewUrl
-      const found = items.findIndex((item) => item.url === url)
+      const found = items.findIndex((item) => previewSrc(item) === url || item.url === url)
       const index = found < 0 ? Math.max(0, from) : found
       this.setData({ previewList: items, previewIndex: index })
       if (step) {
         const next = Math.min(items.length - 1, index + step)
         if (next !== index) {
           const item = items[next] || {}
+          const src = previewSrc(item)
+          pvLog('more-step', { next, id: item.id, src: src.slice(0, 160) })
           this.setData({
             previewIndex: next,
             previewLoaded: false,
             previewFailed: false,
-            previewUrl: item.url || '',
+            previewUrl: src,
             previewCellId: item.id || '',
-            previewIsThumb: false,
+            previewIsThumb: src !== String(item.url || ''),
+            previewThumbFailed: false,
             previewInfo: this.buildPreviewInfo(item),
       previewDetail: this.buildPreviewInfo(item)
           })

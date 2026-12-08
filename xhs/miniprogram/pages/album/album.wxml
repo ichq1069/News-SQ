@@ -595,7 +595,7 @@
         <view class="pv-info-icon">i</view>
         <text class="pv-info-btn-text">详情</text>
       </view>
-      <view class="pv-hint">{{previewIsThumb ? '原图加载失败，当前为缩略图' : (previewMockup ? '样机展示效果，可前往样机工坊导出' : (previewSizeText || '上下滑动切换图片'))}}</view>
+      <view class="pv-hint">{{previewThumbFailed ? '缩略图加载失败，当前为大图' : (previewIsThumb ? '当前为缩略图，点右上角下载原图' : (previewMockup ? '样机展示效果，可前往样机工坊导出' : (previewSizeText || '上下滑动切换图片')))}}</view>
       <view wx:if="{{canManage && previewCellId}}" class="pv-btn pv-btn-del" catchtap="previewDelete">删除</view>
       <view class="pv-btn" bindtap="previewToMockup">去样机工坊</view>
     </view>
