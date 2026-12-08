@@ -16,6 +16,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   weibo: "微博",
   ins: "Instagram",
   x: "X (Twitter)",
+  telegram: "Telegram",
 };
 
 const PLATFORM_COLORS: Record<string, string> = {
@@ -24,6 +25,7 @@ const PLATFORM_COLORS: Record<string, string> = {
   weibo: "orange",
   ins: "magenta",
   x: "default",
+  telegram: "cyan",
 };
 
 const platformTag = (p: string) => (

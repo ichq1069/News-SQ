@@ -1,6 +1,8 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { AppShell } from "../components/layout/app-shell";
+import { TelegramAppShell } from "../components/layout/telegram-app-shell";
+import { YikeAppShell } from "../components/layout/yike-app-shell";
 import { WechatAppShell } from "../components/layout/wechat-app-shell";
 import { DouyinAppShell } from "../components/layout/douyin-app-shell";
 import { HubShell } from "../components/layout/hub-shell";
@@ -17,8 +19,10 @@ import { AppManagePanel } from "../pages/admin/app-manage-panel";
 import { AppStatsPanel } from "../pages/admin/app-stats-panel";
 import { AppDownloadPage } from "../pages/admin/app-download-page";
 import { ApiLogsPage } from "../pages/logs/api-logs-page";
-import { TelegramSyncPage } from "../pages/platforms/xhs/telegram-sync-page";
-import { YikeSyncPage } from "../pages/settings/yike-sync-page";
+import { TelegramSyncPage } from "../pages/telegram/telegram-sync-page";
+import { TelegramLibraryPage } from "../pages/telegram/telegram-library-page";
+import { YikeSyncPage } from "../pages/yike/yike-sync-page";
+import { YikeItemsPage } from "../pages/yike/yike-items-page";
 import { TrashPage } from "../pages/platforms/xhs/trash-page";
 import { TaskCenterPage } from "../pages/tasks/task-center-page";
 import { AutoOpsPage } from "../pages/platforms/xhs/auto-ops-page";
@@ -198,13 +202,39 @@ export function AppRouter() {
           <Route path="/tasks" element={<TaskCenterPage />} />
           <Route path="/models" element={<ModelConfigPage />} />
           <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/settings/yike-sync" element={<YikeSyncPage />} />
           <Route path="/matrix/admin" element={<MatrixAdminPage />} />
           <Route path="/unified-publish" element={<UnifiedPublishPage />} />
           <Route path="/logs" element={<ApiLogsPage />} />
-          <Route path="/platforms/xhs/telegram-sync" element={<TelegramSyncPage />} />
           <Route path="/trash" element={<TrashPage />} />
         </Route>
+        <Route
+          element={
+            <ProtectedRoute>
+              <TelegramAppShell />
+            </ProtectedRoute>
+          }
+        >
+          <Route path="/telegram" element={<Navigate to="/telegram/library" replace />} />
+          <Route path="/telegram/library" element={<TelegramLibraryPage />} />
+          <Route path="/telegram/sync" element={<TelegramSyncPage />} />
+        </Route>
+        <Route
+          element={
+            <ProtectedRoute>
+              <YikeAppShell />
+            </ProtectedRoute>
+          }
+        >
+          <Route path="/yike" element={<Navigate to="/yike/items" replace />} />
+          <Route path="/yike/items" element={<YikeItemsPage />} />
+          <Route path="/yike/settings" element={<YikeSyncPage />} />
+        </Route>
+        <Route path="/platforms/xhs/telegram-sync" element={<Navigate to="/telegram/sync" replace />} />
+        <Route path="/platforms/douyin/telegram-sync" element={<Navigate to="/telegram/sync" replace />} />
+        <Route path="/platforms/ins/telegram-sync" element={<Navigate to="/telegram/sync" replace />} />
+        <Route path="/platforms/x/telegram-sync" element={<Navigate to="/telegram/sync" replace />} />
+        <Route path="/platforms/weibo/telegram-sync" element={<Navigate to="/telegram/sync" replace />} />
+        <Route path="/settings/yike-sync" element={<Navigate to="/yike/settings" replace />} />
         <Route path="/wechat/guide" element={<WechatGuidePage />} />
         <Route
           element={
@@ -259,7 +289,6 @@ export function AppRouter() {
           <Route path="/platforms/douyin/library" element={<XhsLibraryPage platform="douyin" />} />
           <Route path="/platforms/douyin/image-studio" element={<XhsImageStudioPage />} />
           <Route path="/platforms/douyin/video-studio" element={<XhsVideoStudioPage />} />
-          <Route path="/platforms/douyin/telegram-sync" element={<TelegramSyncPage />} />
         </Route>
         <Route
           element={
@@ -287,7 +316,6 @@ export function AppRouter() {
             }
           />
           <Route path="/platforms/ins/download-queue" element={<XhsDownloadQueuePage platform="ins" />} />
-          <Route path="/platforms/ins/telegram-sync" element={<TelegramSyncPage />} />
         </Route>
         <Route
           element={
@@ -315,7 +343,6 @@ export function AppRouter() {
             }
           />
           <Route path="/platforms/x/download-queue" element={<XhsDownloadQueuePage platform="x" />} />
-          <Route path="/platforms/x/telegram-sync" element={<TelegramSyncPage />} />
         </Route>
         <Route
           element={
@@ -346,7 +373,6 @@ export function AppRouter() {
             }
           />
           <Route path="/platforms/weibo/publish" element={<WeiboPublishPage />} />
-          <Route path="/platforms/weibo/telegram-sync" element={<TelegramSyncPage />} />
         </Route>
       </Routes>
     </BrowserRouter>

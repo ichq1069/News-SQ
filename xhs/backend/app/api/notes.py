@@ -431,6 +431,7 @@ def get_notes(
     has_comments: Optional[bool] = None,
     cloud_marked: Optional[bool] = None,
     stb_pushed: Optional[bool] = None,
+    source: Optional[str] = None,
     order: Optional[str] = Query(None, pattern="^(newest|oldest)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
@@ -447,6 +448,8 @@ def get_notes(
     )
     if platform:
         statement = statement.where(Note.platform == platform)
+    if source:
+        statement = statement.where(Note.source == source)
     if platforms:
         platform_values = [item.strip() for item in platforms.split(",") if item.strip()]
         if platform_values:

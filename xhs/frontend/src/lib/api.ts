@@ -476,6 +476,7 @@ export type SavedNoteFilters = {
   has_comments?: boolean;
   cloud_marked?: boolean;
   stb_pushed?: boolean;
+  source?: string;
   order?: "newest" | "oldest";
   page?: number;
   page_size?: number;
@@ -488,22 +489,21 @@ export async function fetchSavedNoteIds(platform = "xhs"): Promise<string[]> {
 }
 
 export async function fetchSavedNotes(platformOrFilters: string | SavedNoteFilters = "xhs"): Promise<Paginated<SavedNote>> {
-  const params =
-    typeof platformOrFilters === "string"
-      ? { platform: platformOrFilters }
-      : {
-          platform: platformOrFilters.platform ?? "xhs",
-          q: platformOrFilters.q || undefined,
-          tag_id: platformOrFilters.tag_id,
-          has_assets: platformOrFilters.has_assets,
-          has_comments: platformOrFilters.has_comments,
-          cloud_marked: platformOrFilters.cloud_marked,
-          stb_pushed: platformOrFilters.stb_pushed,
-          order: platformOrFilters.order,
-          page: platformOrFilters.page,
-          page_size: platformOrFilters.page_size,
-          user_id: platformOrFilters.user_id,
-        };
+  const filters = typeof platformOrFilters === "string" ? { platform: platformOrFilters } : platformOrFilters;
+  const params = {
+    platform: filters.platform ?? (filters.source ? undefined : "xhs"),
+    q: filters.q || undefined,
+    tag_id: filters.tag_id,
+    has_assets: filters.has_assets,
+    has_comments: filters.has_comments,
+    cloud_marked: filters.cloud_marked,
+    stb_pushed: filters.stb_pushed,
+    source: filters.source || undefined,
+    order: filters.order,
+    page: filters.page,
+    page_size: filters.page_size,
+    user_id: filters.user_id,
+  };
   const response = await http.get<Paginated<SavedNote>>("/notes", { params });
   return response.data;
 }
@@ -1456,6 +1456,20 @@ export async function runYikeSync(payload?: {
 
 export async function fetchYikeStatus(): Promise<import("../types").YikeSyncConfig> {
   const r = await http.get("/yike-sync/status");
+  return r.data;
+}
+
+export async function fetchYikeItems(params?: {
+  status?: "pending" | "synced" | "failed";
+  page?: number;
+  page_size?: number;
+}): Promise<Paginated<import("../types").YikeSyncItemRow>> {
+  const r = await http.get<Paginated<import("../types").YikeSyncItemRow>>("/yike-sync/items", { params });
+  return r.data;
+}
+
+export async function retryYikeFailed(): Promise<import("../types").YikeRetryResult> {
+  const r = await http.post<import("../types").YikeRetryResult>("/yike-sync/retry-failed");
   return r.data;
 }
 

@@ -9,7 +9,6 @@ import {
   MenuUnfoldOutlined,
   RobotOutlined,
   ScheduleOutlined,
-  SendOutlined,
   SettingOutlined,
   TrophyOutlined,
   UserOutlined,
@@ -33,7 +32,6 @@ const mainNavItems: MenuProps["items"] = [
   { key: "/platforms/x/download-queue", icon: <CloudDownloadOutlined />, label: "下载队列" },
   { key: "/platforms/x/author-hall", icon: <TrophyOutlined />, label: "名人堂" },
   { key: "/platforms/x/library", icon: <DatabaseOutlined />, label: "内容库" },
-  { key: "/platforms/x/telegram-sync", icon: <SendOutlined />, label: "Telegram 同步" },
 ];
 
 const footerNavItems: MenuProps["items"] = [

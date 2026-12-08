@@ -1648,6 +1648,33 @@ export type YikeSyncConfig = {
   counts?: { pending: number; failed: number; synced: number };
 };
 
+export type YikeSyncItemRow = {
+  id: number;
+  source_type: string;
+  source_key: string;
+  status: string;
+  fsid: number | null;
+  source_url: string;
+  attempts: number;
+  error: string;
+  created_at: string | null;
+  updated_at: string | null;
+  original_url: string;
+  title: string;
+  platform: string;
+};
+
+export type YikeRetryResult = {
+  ok: boolean;
+  synced: number;
+  failed: number;
+  skipped: number;
+  failed_remaining?: number;
+  errors?: string[];
+  last_error?: string;
+  trigger?: string;
+};
+
 export type WechatDraftConfig = {
   strategy: WechatDraftStrategy;
   default_author: string;

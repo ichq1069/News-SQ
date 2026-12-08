@@ -359,6 +359,7 @@ def enqueue_links_for_user(db: Session, user: User, text: str) -> dict[str, Any]
                 platform=platform,
                 original_url=link,
                 account=accounts[0],
+                source="telegram_link",
             )
             queued += 1
         else:

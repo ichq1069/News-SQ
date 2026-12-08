@@ -1,5 +1,6 @@
 import {
   ApartmentOutlined,
+  CloudSyncOutlined,
   CrownOutlined,
   DatabaseOutlined,
   EditOutlined,
@@ -189,14 +190,32 @@ export function PlatformSelectPage() {
               size="small"
               hoverable
               style={{ cursor: "pointer", height: "100%" }}
-              onClick={() => navigate("/platforms/xhs/telegram-sync")}
+              onClick={() => navigate("/telegram/library")}
             >
               <Space align="start">
                 <ThunderboltOutlined style={{ color: "#229ED9", fontSize: 20, marginTop: 2 }} />
                 <div>
-                  <Text strong>Telegram 群转发</Text>
+                  <Text strong>Telegram 模块</Text>
                   <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
-                    群组绑定、同步任务与入库记录总览
+                    群入库媒体与链接解析内容库、群组绑定与同步任务
+                  </Text>
+                </div>
+              </Space>
+            </Card>
+          </Col>
+          <Col xs={24} md={12}>
+            <Card
+              size="small"
+              hoverable
+              style={{ cursor: "pointer", height: "100%" }}
+              onClick={() => navigate("/yike/items")}
+            >
+              <Space align="start">
+                <CloudSyncOutlined style={{ color: "#7c3aed", fontSize: 20, marginTop: 2 }} />
+                <div>
+                  <Text strong>一刻相册模块</Text>
+                  <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
+                    SQ / STB 同步条目清单、原图回读与失败重试
                   </Text>
                 </div>
               </Space>

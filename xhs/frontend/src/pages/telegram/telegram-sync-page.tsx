@@ -15,8 +15,8 @@ import {
   runTelegramVideoSync,
   testTelegramConfig,
   updateTelegramConfig,
-} from "../../../lib/api";
-import type { TelegramConfig, TelegramSyncBatch, TelegramSyncItem } from "../../../types";
+} from "../../lib/api";
+import type { TelegramConfig, TelegramSyncBatch, TelegramSyncItem } from "../../types";
 
 const { Title, Text } = Typography;
 

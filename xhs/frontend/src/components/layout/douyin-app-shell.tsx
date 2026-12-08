@@ -11,7 +11,6 @@ import {
   RobotOutlined,
   ScheduleOutlined,
   SearchOutlined,
-  SendOutlined,
   SettingOutlined,
   StarOutlined,
   TrophyOutlined,
@@ -40,7 +39,6 @@ const mainNavItems: MenuProps["items"] = [
   { key: "/platforms/douyin/download-queue", icon: <CloudDownloadOutlined />, label: "下载队列" },
   { key: "/platforms/douyin/image-studio", icon: <StarOutlined />, label: "图片工坊" },
   { key: "/platforms/douyin/video-studio", icon: <VideoCameraOutlined />, label: "视频工坊" },
-  { key: "/platforms/douyin/telegram-sync", icon: <SendOutlined />, label: "Telegram 同步" },
 ];
 
 const footerNavItems: MenuProps["items"] = [

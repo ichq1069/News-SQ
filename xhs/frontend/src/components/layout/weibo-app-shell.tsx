@@ -11,7 +11,6 @@ import {
   RobotOutlined,
   ScheduleOutlined,
   SearchOutlined,
-  SendOutlined,
   SettingOutlined,
   ShareAltOutlined,
   TrophyOutlined,
@@ -39,7 +38,6 @@ const mainNavItems: MenuProps["items"] = [
   { key: "/platforms/weibo/author-hall", icon: <TrophyOutlined />, label: "名人堂" },
   { key: "/platforms/weibo/library", icon: <DatabaseOutlined />, label: "内容库" },
   { key: "/platforms/weibo/publish", icon: <ShareAltOutlined />, label: "发布" },
-  { key: "/platforms/weibo/telegram-sync", icon: <SendOutlined />, label: "Telegram 同步" },
 ];
 
 const footerNavItems: MenuProps["items"] = [

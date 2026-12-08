@@ -379,6 +379,7 @@ def _xhs_save(
     url: str,
     note_id_hint: str,
     preferred_id: Optional[int] = None,
+    source: str = "quick_save",
 ) -> dict[str, Any]:
     from backend.app.api.platforms.xhs.crawl import _save_normalized_notes
     from backend.app.api.platforms.xhs.pc import (
@@ -445,7 +446,7 @@ def _xhs_save(
             db,
             account,
             [normalized],
-            source="quick_save",
+            source=source,
             respect_exclusions=False,
         )
         if not saved:
@@ -480,6 +481,7 @@ def _douyin_save(
     user: User,
     url: str,
     preferred_id: Optional[int] = None,
+    source: str = "quick_save",
 ) -> dict[str, Any]:
     from backend.app.api.platforms.douyin._common import account_auth
     from backend.app.platforms.douyin import adapter
@@ -529,7 +531,7 @@ def _douyin_save(
             )
         clear_note_exclusion(db, user_id=user.id, note_id=note_id, platform="douyin")
         counts = upsert_works(
-            db, user.id, account, [row], source="quick_save", respect_exclusions=False
+            db, user.id, account, [row], source=source, respect_exclusions=False
         )
         return _result(
             platform="douyin",
@@ -556,6 +558,7 @@ def _weibo_save(
     user: User,
     url: str,
     preferred_id: Optional[int] = None,
+    source: str = "quick_save",
 ) -> dict[str, Any]:
     from backend.app.api.platforms.weibo._common import fetch_status_json, load_account_cookie, parse_status_id
     from backend.app.services.weibo_ingest import upsert_works
@@ -607,7 +610,7 @@ def _weibo_save(
             )
         clear_note_exclusion(db, user_id=user.id, note_id=note_id, platform="weibo")
         counts = upsert_works(
-            db, user.id, account, [row], source="quick_save", respect_exclusions=False
+            db, user.id, account, [row], source=source, respect_exclusions=False
         )
         return _result(
             platform="weibo",
@@ -839,6 +842,7 @@ def _wx_save(
     user: User,
     url: str,
     preferred_id: Optional[int] = None,
+    source: str = "quick_save",
 ) -> dict[str, Any]:
     article, error = _wx_fetch_article(url)
     if article is None:
@@ -882,7 +886,7 @@ def _wx_save(
         title=str(article.get("title") or "")[:512],
         content=str(article.get("content") or ""),
         author_name=str(article.get("author_name") or "")[:128],
-        source="quick_save",
+        source=source,
         raw_json={
             "note_url": url,
             "create_time": str(article.get("create_time") or ""),
@@ -1194,6 +1198,7 @@ def _create_quick_task(
     platform: str,
     original_url: str,
     account: PlatformAccount,
+    source: str = "quick_save",
 ) -> Task:
     task = Task(
         user_id=user.id,
@@ -1207,6 +1212,7 @@ def _create_quick_task(
             "resolved_url": original_url,
             "account_id": account.id,
             "account_nickname": account.nickname or "",
+            "source": source,
         },
         created_at=shanghai_now(),
     )
@@ -1296,6 +1302,7 @@ def _process_quick_task(task_id: int) -> None:
             raise RuntimeError("用户不存在")
         link = str(payload.get("original_url") or "")
         preferred_id = int(payload.get("account_id") or 0) or None
+        save_source = str(payload.get("source") or "quick_save")
         resolved_url, platform = _resolve_link(link)
         task.progress = 35
         db.commit()
@@ -1311,19 +1318,19 @@ def _process_quick_task(task_id: int) -> None:
                 error="无法识别链接所属平台",
             )
         elif platform == "xhs":
-            result = _xhs_save(db, user, resolved_url, note_id_hint, preferred_id=preferred_id)
+            result = _xhs_save(db, user, resolved_url, note_id_hint, preferred_id=preferred_id, source=save_source)
             task.progress = 70
             db.commit()
         elif platform == "douyin":
-            result = _douyin_save(db, user, resolved_url, preferred_id=preferred_id)
+            result = _douyin_save(db, user, resolved_url, preferred_id=preferred_id, source=save_source)
             task.progress = 70
             db.commit()
         elif platform == "weibo":
-            result = _weibo_save(db, user, resolved_url, preferred_id=preferred_id)
+            result = _weibo_save(db, user, resolved_url, preferred_id=preferred_id, source=save_source)
             task.progress = 70
             db.commit()
         elif platform == "wx":
-            result = _wx_save(db, user, resolved_url, preferred_id=preferred_id)
+            result = _wx_save(db, user, resolved_url, preferred_id=preferred_id, source=save_source)
             task.progress = 70
             db.commit()
         else:
