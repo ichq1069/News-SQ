@@ -1264,7 +1264,7 @@ def push_notes_by_ids(
             if pick_ids:
                 if a.id not in pick_ids:
                     continue
-            elif pick is not None and a.asset_type == "image" and display not in pick and (a.url or "") not in pick:
+            elif pick is not None and display not in pick and (a.url or "") not in pick:
                 continue
             absolute = _push_absolute_url(display)
             if not absolute:

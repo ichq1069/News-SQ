@@ -1199,14 +1199,46 @@ export async function runAutoTask(taskId: number): Promise<AutoTaskRunResult> {
   return response.data;
 }
 
+export type StbPushResult = {
+  pushed: number;
+  skipped: number;
+  failed: number;
+  queued?: number;
+  intermediate?: boolean;
+  album_id: string;
+  notes_count: number;
+  video_direct?: { created?: number; skipped?: number; failed?: number; notes?: number; error?: string };
+};
+
 export async function pushNotesToStb(payload: {
   note_ids?: number[];
   images?: { note_id: number; urls: string[]; asset_ids?: number[] }[];
   album_name?: string;
   album_id?: string;
-}): Promise<{ pushed: number; skipped: number; failed: number; queued?: number; intermediate?: boolean; album_id: string; notes_count: number }> {
+}): Promise<StbPushResult> {
   const response = await http.post("/xhs/crawl/push-notes", payload, { timeout: 300000 });
   return response.data;
+}
+
+/** 推送结果文案：图片走中间库计数，视频走直推计数，不再用一个「中间库」提示盖住视频结果。 */
+export function formatStbPushMsg(result: StbPushResult, albumLabel: string): string {
+  if (result.intermediate) {
+    const parts: string[] = [];
+    if (result.queued) {
+      parts.push(`图片已加入中间库 ${result.queued} 张（每日自动补入公共分享相册）`);
+    }
+    const created = result.pushed || 0;
+    const skipped = result.skipped || 0;
+    const failed = result.failed || 0;
+    if (created || skipped || failed) {
+      parts.push(`视频已直推相册【${albumLabel || result.album_id}】：新增 ${created}，跳过 ${skipped}，失败 ${failed}`);
+    }
+    if (!parts.length) {
+      return "没有新增可推送的媒体（图片与视频均已存在）";
+    }
+    return parts.join("；");
+  }
+  return `已推送至相册【${albumLabel || result.album_id}】：新增 ${result.pushed}，跳过 ${result.skipped}，失败 ${result.failed}`;
 }
 
 export async function fetchDownloadJobs(params?: { page?: number; page_size?: number; status?: string; platform?: string; source?: string }): Promise<Paginated<DownloadJobRecord>> {

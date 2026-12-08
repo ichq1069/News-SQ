@@ -33,6 +33,7 @@ import {
   batchPrivateNoteAssets,
   fetchSavedNotes,
   fetchStbAlbums,
+  formatStbPushMsg,
   pushNotesToStb,
 } from "../../lib/api";
 import type { SavedNote } from "../../types";
@@ -54,6 +55,7 @@ const VIDEO_URL_RE = /\.(mp4|mov|m4v|webm)(\?|$)/i;
 
 type ViewMode = "media" | "links";
 type MediaTab = "images" | "videos";
+type StatusFilter = "all" | "pushed" | "unpushed" | "clouded" | "unclouded";
 
 type AssetItem = {
   key: string;
@@ -68,6 +70,7 @@ type AssetItem = {
 export function TelegramLibraryPage() {
   const [view, setView] = useState<ViewMode>("media");
   const [mediaTab, setMediaTab] = useState<MediaTab>("images");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -90,10 +93,21 @@ export function TelegramLibraryPage() {
     async (p = page, keyword = query, mode = view) => {
       setLoading(true);
       try {
+        const statusParams =
+          statusFilter === "pushed"
+            ? { stb_pushed: true }
+            : statusFilter === "unpushed"
+              ? { stb_pushed: false }
+              : statusFilter === "clouded"
+                ? { cloud_marked: true }
+                : statusFilter === "unclouded"
+                  ? { cloud_marked: false }
+                  : {};
         const r = await fetchSavedNotes({
           platform: mode === "media" ? "telegram" : undefined,
           source: mode === "links" ? "telegram_link" : undefined,
           q: keyword || undefined,
+          ...statusParams,
           page: p,
           page_size: PAGE_SIZE,
         });
@@ -108,7 +122,7 @@ export function TelegramLibraryPage() {
         setLoading(false);
       }
     },
-    [page, query, view]
+    [page, query, view, statusFilter]
   );
 
   useEffect(() => {
@@ -328,11 +342,7 @@ export function TelegramLibraryPage() {
         album_id: selectedAlbumId || "",
         album_name: albumName,
       });
-      setPushMsg(
-        result.intermediate
-          ? `已加入中间库：${result.queued || 0} 张，将自动补入公共分享相册`
-          : `已推送至相册【${albumName}】：新增 ${result.pushed}，跳过 ${result.skipped}，失败 ${result.failed}`
-      );
+      setPushMsg(formatStbPushMsg(result, albumName));
       setAssetSel(new Set());
       await load();
     } catch (e) {
@@ -729,17 +739,35 @@ export function TelegramLibraryPage() {
             ]}
           />
           {view === "media" ? (
-            <Segmented
-              value={mediaTab}
-              onChange={(v) => {
-                setMediaTab(v as MediaTab);
-                setAssetSel(new Set());
-              }}
-              options={[
-                { label: "图片库", value: "images" },
-                { label: "视频库", value: "videos" },
-              ]}
-            />
+            <>
+              <Segmented
+                value={mediaTab}
+                onChange={(v) => {
+                  setMediaTab(v as MediaTab);
+                  setAssetSel(new Set());
+                }}
+                options={[
+                  { label: "图片库", value: "images" },
+                  { label: "视频库", value: "videos" },
+                ]}
+              />
+              <Select
+                size="small"
+                style={{ width: 150 }}
+                value={statusFilter}
+                onChange={(v) => {
+                  setStatusFilter(v as StatusFilter);
+                  setPage(1);
+                }}
+                options={[
+                  { value: "all", label: "全部状态" },
+                  { value: "pushed", label: "已推送 STB" },
+                  { value: "unpushed", label: "未推送 STB" },
+                  { value: "clouded", label: "已云存" },
+                  { value: "unclouded", label: "未云存" },
+                ]}
+              />
+            </>
           ) : null}
           <Input
             allowClear

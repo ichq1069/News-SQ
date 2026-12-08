@@ -23,7 +23,7 @@ import {
   StarOutlined,
   TagsOutlined,
   TeamOutlined} from "@ant-design/icons";
-import { pushNotesToStb, cloudMarkAssets, browserTransferAssets, browserFetchAssets, ingestAssetFile, refreshAssetUrl, runTelegramVideoSync } from "../../../lib/api";
+import { pushNotesToStb, formatStbPushMsg, cloudMarkAssets, browserTransferAssets, browserFetchAssets, ingestAssetFile, refreshAssetUrl, runTelegramVideoSync } from "../../../lib/api";
 import {
   Alert,
   Button,
@@ -519,9 +519,7 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
         album_name: albumName,
       });
       const albumLabel = albumName;
-      setPushMsg(result.intermediate
-        ? `已加入中间库：${result.queued || 0} 张，将自动补入公共分享相册`
-        : `已推送至相册【${albumLabel || result.album_id}】：新增 ${result.pushed}，跳过 ${result.skipped}，失败 ${result.failed}`);
+      setPushMsg(formatStbPushMsg(result, albumLabel));
       setSelectedKeys(new Set());
       onRefreshed?.();
     } catch (e: unknown) {
@@ -1065,9 +1063,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
         album_id: batchAlbumId || "",
         album_name: albumLabel,
       });
-      setBatchActionMessage(r.intermediate
-        ? `已加入中间库：${r.queued || 0} 张，将自动补入公共分享相册`
-        : `已推送至相册【${r.album_id || albumLabel}】：新增 ${r.pushed}，跳过 ${r.skipped}，失败 ${r.failed}`);
+      setBatchActionMessage(formatStbPushMsg(r, albumLabel));
       void loadNotes();
     } catch (e) {
       setBatchActionMessage(`推送失败：${e instanceof Error ? e.message : String(e)}`);
