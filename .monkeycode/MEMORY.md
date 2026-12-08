@@ -89,3 +89,9 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 - 绕过 EdgeOne：`tgdrive.wo58.cn` 直接解析到源站 `161.97.156.14` 且证书有效（2027-02 到期）。在 `/www/server/panel/vhost/nginx/tgdrive.wo58.cn.conf` 加 `location ^~ /api/telegram-sync/ingest-webhook/ { proxy_pass http://127.0.0.1:18000; }`，并让 `TELEGRAM_WEBHOOK_BASE=https://tgdrive.wo58.cn`。
 - `xhs-all-in-one.service` 主 unit 与 `*.service.d` 目录均带 immutable 位，无法新建/修改 drop-in；持久 env 写到 `/opt/xhs/.env`（pydantic BaseSettings 读取，CWD 为 `/opt/xhs`），代码用 `Settings.telegram_webhook_base` 读取。
 - 修改 nginx 后先 `nginx -t` 再 `systemctl reload nginx`；备份为 `*.bak.<ts>`。
+
+## 小红书原图解析（2026-12-08）
+
+- 同一 token 分属不同 CDN 形态：`1040g3k...` 走 `ci.xiaohongshu.com/notes_pre_post/<id>`（JPEG 真原图），`1040g2sg...` 走 `ci.xiaohongshu.com/<id>`；固定拼 `?imageView2/0/q/100!/format/jpg` 对前者可能 404，对后者会返回约 3.5MB 的重编码图（真原图约 1.3MB）。
+- `/api/media/xhs-original?token=<id>` 会 Range 探测多个 CDN 候选、取最大可用原图并缓存 7 天；后端解析入库用 `media_proxy.fetch_xhs_original(token)` 直接取字节，避免重解析帖子。
+- 一刻相册 `yike_sync` 只有上传/加相册能力，没有可用的下载/回读接口，不能作为原图下载源；原图热存仍用 R2 的 `originalUrl`。

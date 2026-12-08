@@ -301,28 +301,30 @@ def _ranked_xhs_candidates(token: str) -> list[dict[str, Any]]:
     return ranked
 
 
-@router.get("/xhs-original")
-def xhs_original(token: str = Query(..., min_length=16, max_length=80)):
-    """按小红书 token 挑选最大可用原图，兼容不同批次的 CDN 与 HEIC。"""
-    token = (token or "").strip()
-    if not _XHS_TOKEN_RE.match(token):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid token")
-
-    key = hashlib.sha256(f"xhs-original:{token}".encode("utf-8")).hexdigest()
+def _cached_xhs_original(key: str) -> Path | None:
     for cached in _cache_dir().glob(f"{key}.*"):
         if time.time() - cached.stat().st_mtime < _CACHE_TTL_SECONDS and cached.stat().st_size > 0:
-            media_type = mimetypes.guess_type(cached.name)[0] or "image/jpeg"
-            return FileResponse(
-                cached,
-                media_type=media_type,
-                headers={"Cache-Control": "public, max-age=604800, immutable"},
-            )
+            return cached
+    return None
+
+
+def fetch_xhs_original(token: str) -> tuple[bytes, str]:
+    """按小红书图片 token 取最大可用原图字节，带 7 天磁盘缓存。"""
+    import requests
+
+    token = (token or "").strip()
+    if not _XHS_TOKEN_RE.match(token):
+        raise ValueError("invalid token")
+
+    key = hashlib.sha256(f"xhs-original:{token}".encode("utf-8")).hexdigest()
+    cached = _cached_xhs_original(key)
+    if cached is not None:
+        media_type = mimetypes.guess_type(cached.name)[0] or "image/jpeg"
+        return cached.read_bytes(), media_type
 
     candidates = _ranked_xhs_candidates(token)
     if not candidates:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="原图已失效")
-
-    import requests
+        raise LookupError("原图已失效")
 
     last_error = "media fetch failed"
     for chosen in candidates:
@@ -374,11 +376,7 @@ def xhs_original(token: str = Query(..., min_length=16, max_length=80)):
                 logger.info(
                     f"xhs original {token[:16]}… {len(buffer)}B {content_type} <- {chosen['url'][:80]}"
                 )
-                return Response(
-                    content=bytes(buffer),
-                    media_type=content_type,
-                    headers={"Cache-Control": "public, max-age=604800, immutable"},
-                )
+                return bytes(buffer), content_type
             except HTTPException:
                 raise
             except Exception as exc:
@@ -390,7 +388,27 @@ def xhs_original(token: str = Query(..., min_length=16, max_length=80)):
                     f"xhs original candidate failed for {token[:24]} url={chosen['url'][:70]}: {exc}"
                 )
                 break
-    raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=last_error)
+    raise RuntimeError(last_error)
+
+
+@router.get("/xhs-original")
+def xhs_original(token: str = Query(..., min_length=16, max_length=80)):
+    """按小红书 token 挑选最大可用原图，兼容不同批次的 CDN 与 HEIC。"""
+    try:
+        content, media_type = fetch_xhs_original(token)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid token") from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=604800, immutable"},
+    )
 
 
 def _sniff_image_type(content: bytes) -> tuple[str, str]:

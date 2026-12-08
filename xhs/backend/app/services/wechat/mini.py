@@ -5192,18 +5192,22 @@ def _parse_entries(data: dict[str, Any], link: str) -> list[dict[str, Any]]:
         entries.append({"type": "video", "url": video, "index": 0, "image_id": ""})
     images = [str(url or "").strip() for url in (data.get("images") or [])]
     count = len([url for url in images if url])
+    is_xhs = str(data.get("platform") or "").strip().lower() == "xhs"
     for index, target in enumerate(images):
         if not target:
             continue
-        entries.append(
-            {
-                "type": "image",
-                "url": target,
-                "index": index,
-                "image_id": _source_image_id(target),
-                "image_count": count,
-            }
-        )
+        image_id = _source_image_id(target)
+        entry = {
+            "type": "image",
+            "url": target,
+            "index": index,
+            "image_id": image_id,
+            "image_count": count,
+        }
+        if is_xhs and image_id:
+            # 入库下载走按 token 探测的原始图接口，避免固定拼接的 q/100 变体 404。
+            entry["download_token"] = image_id
+        entries.append(entry)
     return entries[:_PARSE_MAX_MEDIA]
 
 
@@ -5317,6 +5321,23 @@ def admin_original_from_source(
             f"?album_id={quote(binding.album_id, safe='')}"
             f"&image_id={quote(str(image_id or ''), safe='')}",
         )
+
+    # 小红书入库时记录了图片 token：直接交给服务端原图接口探测，
+    # 命中 7 天缓存时无需重新解析帖子。
+    cached_image_id = str(cached_original.get("sourceImageId") or "").strip()
+    cached_platform = str(cached_original.get("platform") or "").strip().lower()
+    xhs_token = str(source_image_id or cached_image_id).strip()
+    if (
+        xhs_token
+        and len(xhs_token) >= 16
+        and (cached_platform == "xhs" or xhs_token.startswith("1040g"))
+    ):
+        api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
+        if api_base:
+            return _cached_response(
+                "xhs-original",
+                f"{api_base}/api/media/xhs-original?token={quote(xhs_token, safe='')}",
+            )
 
     cached_origin = str(cached_original.get("originUrl") or "").strip()
     if cached_origin and "wo58.cn" not in cached_origin.lower() and "stbfile" not in cached_origin.lower():
@@ -5502,20 +5523,34 @@ def admin_parse_store(
     duplicates: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
     failed = 0
+    api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
     for idx, entry in selected:
         max_bytes = (
             _PARSE_VIDEO_MAX_BYTES if entry["type"] == "video" else _PARSE_IMAGE_MAX_BYTES
         )
         try:
-            content, content_type = _download_media(entry["url"], link, max_bytes)
+            download_token = str(entry.get("download_token") or "").strip()
+            if download_token:
+                from backend.app.api.media_proxy import fetch_xhs_original
+
+                content, content_type = fetch_xhs_original(download_token)
+            else:
+                content, content_type = _download_media(entry["url"], link, max_bytes)
+            if len(content) > max_bytes:
+                raise WechatError(-1, "素材体积超过限制")
             ext = _parse_media_ext(
                 entry["url"], content_type, ".mp4" if entry["type"] == "video" else ".jpg"
             )
             filename = f"parse-{binding.id}-{idx}{ext}"
+            origin_url = entry["url"]
+            if download_token and api_base:
+                origin_url = (
+                    f"{api_base}/api/media/xhs-original?token={quote(download_token, safe='')}"
+                )
             source_meta = {
                 "source": "parse",
                 "platform": str(data.get("platform") or ""),
-                "originUrl": entry["url"],
+                "originUrl": origin_url,
                 "sourcePageUrl": link,
                 "sourcePageTitle": str(data.get("title") or ""),
                 "sourceIndex": entry.get("index"),
