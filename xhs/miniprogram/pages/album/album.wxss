@@ -1628,6 +1628,11 @@
   font-weight: 600;
   color: #04331f;
   background: linear-gradient(135deg, #34e0a1 0%, #00d886 100%);
+  /* 部分安卓机渐变+圆角会渲染出一圈描边/缝隙，用裁剪+GPU 合成消除 */
+  border: none;
+  background-clip: padding-box;
+  overflow: hidden;
+  transform: translateZ(0);
 }
 
 .pv-count {
@@ -1947,6 +1952,11 @@
   font-size: 25rpx;
   color: #ffffff;
   background: linear-gradient(135deg, #6d5cf6 0%, #3b82f6 52%, #22d3ee 100%);
+  /* 部分安卓机渐变+圆角会渲染出一圈描边/缝隙，用裁剪+GPU 合成消除 */
+  border: none;
+  background-clip: padding-box;
+  overflow: hidden;
+  transform: translateZ(0);
 }
 
 .pv-btn-del {

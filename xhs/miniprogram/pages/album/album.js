@@ -30,6 +30,52 @@ const previewSrc = (item) => {
   return String(item.url || '').trim()
 }
 
+// 预览本地缓存：远程预览地址 -> 本地临时文件路径，滑动时直接读本地秒开
+const PREVIEW_LOCAL_MAX = 40
+const previewLocalCache = {}
+const previewLocalKeys = []
+const previewLocalPending = {}
+
+function previewLocalGet(src) {
+  return src ? previewLocalCache[src] || '' : ''
+}
+
+function previewLocalPut(src, path) {
+  if (!src || !path) return
+  if (!previewLocalCache[src]) {
+    previewLocalKeys.push(src)
+    if (previewLocalKeys.length > PREVIEW_LOCAL_MAX) {
+      const evict = previewLocalKeys.shift()
+      delete previewLocalCache[evict]
+    }
+  }
+  previewLocalCache[src] = path
+}
+
+// 把远程预览图下载成微信本地临时文件并缓存；已缓存/下载中则复用
+function prefetchPreviewLocal(src) {
+  const url = String(src || '')
+  if (!url) return Promise.resolve('')
+  if (previewLocalCache[url]) return Promise.resolve(previewLocalCache[url])
+  if (previewLocalPending[url]) return previewLocalPending[url]
+  if (!/^https?:\/\//i.test(url) || !wx.getImageInfo) return Promise.resolve('')
+  previewLocalPending[url] = new Promise((resolve) => {
+    wx.getImageInfo({
+      src: url,
+      success: (info) => {
+        const path = (info && info.path) || ''
+        if (path) previewLocalPut(url, path)
+        resolve(path)
+      },
+      fail: () => resolve('')
+    })
+  }).then((path) => {
+    delete previewLocalPending[url]
+    return path
+  })
+  return previewLocalPending[url]
+}
+
 // 预览链路排障日志，微信开发者工具/vConsole 里按 [album-preview] 过滤
 const pvLog = (...args) => {
   try {
@@ -1964,6 +2010,7 @@ Page({
     const clock = lockClock()
     const current = list[index]
     const src = previewSrc(current)
+    const localSrc = previewLocalGet(src)
     this._triedThumbFallback = false
     pvLog('open', {
       index,
@@ -1977,9 +2024,9 @@ Page({
     })
     this.setData({
       previewOpen: true,
-      previewLoaded: false,
+      previewLoaded: !!localSrc,
       previewFailed: false,
-      previewUrl: src,
+      previewUrl: localSrc || src,
       previewList: list,
       previewIndex: index,
       previewCellId: current.id,
@@ -1992,9 +2039,31 @@ Page({
       previewClockTime: clock.time,
       previewClockDate: clock.date
     })
+    // 未命中本地缓存时下载并回填；同时预热前后相邻预览图实现滑动秒开
+    if (!localSrc) {
+      prefetchPreviewLocal(src).then((path) => {
+        if (path && this.data.previewUrl === src) this.setData({ previewUrl: path, previewLoaded: true })
+      })
+    }
+    this.prefetchNeighborPreviews(index)
     reportTask('view_images', { value: 1 }).catch(() => null)
     this.fillPreviewDims(current)
     this.loadPreviewSizes(current)
+  },
+
+  // 预热相邻预览图（前后各 2 张）到本地，滑动切换时直接命中本地文件
+  prefetchNeighborPreviews(index) {
+    const list = this.data.previewList || []
+    if (!list.length) return
+    const from = Number(index) || 0
+    for (let offset = 1; offset <= 2; offset += 1) {
+      ;[from + offset, from - offset].forEach((pos) => {
+        if (pos < 0 || pos >= list.length) return
+        const item = list[pos]
+        if (!item) return
+        prefetchPreviewLocal(previewSrc(item)).catch(() => null)
+      })
+    }
   },
 
   togglePreviewInfo() {
@@ -2351,17 +2420,24 @@ Page({
     const src = previewSrc(item)
     this._triedThumbFallback = false
     pvLog('step', { from, next, id: item.id, src: src.slice(0, 160) })
+    const local = previewLocalGet(src)
     this.setData({
       previewIndex: next,
-      previewLoaded: false,
+      previewLoaded: !!local,
       previewFailed: false,
-      previewUrl: src,
+      previewUrl: local || src,
       previewCellId: item.id || '',
       previewIsThumb: src !== String(item.url || ''),
       previewThumbFailed: false,
       previewInfo: this.buildPreviewInfo(item),
       previewDetail: this.buildPreviewInfo(item)
     })
+    if (!local) {
+      prefetchPreviewLocal(src).then((path) => {
+        if (path && this.data.previewUrl !== path) this.setData({ previewUrl: path, previewLoaded: true })
+      })
+    }
+    this.prefetchNeighborPreviews(next)
     this.fillPreviewDims(item)
     this.loadPreviewSizes(item)
     this.ensurePreviewMore()
@@ -2392,7 +2468,9 @@ Page({
       const items = this.normalizePreviewItems(raw)
       if (!items.length) return
       const url = this.data.previewUrl
-      const found = items.findIndex((item) => previewSrc(item) === url || item.url === url)
+      const found = items.findIndex(
+        (item) => previewSrc(item) === url || previewLocalGet(previewSrc(item)) === url || item.url === url
+      )
       const index = found < 0 ? Math.max(0, from) : found
       this.setData({ previewList: items, previewIndex: index })
       if (step) {
@@ -2400,18 +2478,25 @@ Page({
         if (next !== index) {
           const item = items[next] || {}
           const src = previewSrc(item)
+          const local = previewLocalGet(src)
           pvLog('more-step', { next, id: item.id, src: src.slice(0, 160) })
           this.setData({
             previewIndex: next,
-            previewLoaded: false,
+            previewLoaded: !!local,
             previewFailed: false,
-            previewUrl: src,
+            previewUrl: local || src,
             previewCellId: item.id || '',
             previewIsThumb: src !== String(item.url || ''),
             previewThumbFailed: false,
             previewInfo: this.buildPreviewInfo(item),
       previewDetail: this.buildPreviewInfo(item)
           })
+          if (!local) {
+            prefetchPreviewLocal(src).then((path) => {
+              if (path && this.data.previewUrl !== path) this.setData({ previewUrl: path, previewLoaded: true })
+            })
+          }
+          this.prefetchNeighborPreviews(next)
           this.fillPreviewDims(item)
           this.loadPreviewSizes(item)
         }
@@ -2421,7 +2506,9 @@ Page({
   },
 
   previewToMockup() {
-    const url = this.data.previewUrl
+    const item = (this.data.previewList || [])[this.data.previewIndex] || {}
+    // 传远程源而非本地临时路径：本地 wxfile 跨页面可能失效，样机页面会自行加载
+    const url = previewSrc(item) || this.data.previewUrl
     if (!url) return
     this.setData({ previewOpen: false, previewMockup: false, previewInfoOpen: false })
     this.syncListPosition(this.data.previewCellId)
