@@ -6,9 +6,9 @@
   <view wx:if="{{src && failed && !plain}}" class="bi-fail">
     <view class="bi-fail-icon"></view>
   </view>
-  <image wx:if="{{src}}"
+  <image wx:if="{{current}}"
     class="bi-img {{loaded ? 'is-loaded' : ''}}"
-    src="{{src}}"
+    src="{{current}}"
     mode="{{mode}}"
     lazy-load="{{lazy}}"
     bindload="onLoad"
