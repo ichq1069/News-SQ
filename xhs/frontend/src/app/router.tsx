@@ -90,6 +90,7 @@ import { MiniNoticesPage } from "../pages/admin/mini-notices-page";
 import { WechatNotificationsPage } from "../pages/wechat/notifications-page";
 import { WechatUsersPage } from "../pages/wechat/users-page";
 import { WechatStatsPage } from "../pages/wechat/stats-page";
+import { WechatDownloadsPage } from "../pages/wechat/downloads-page";
 import { WechatArchivePage } from "../pages/wechat/archive-page";
 import { WechatBindingsPage } from "../pages/wechat/bindings-page";
 import { WechatGuidePage } from "../pages/wechat-guide-page";
@@ -237,6 +238,7 @@ export function AppRouter() {
           <Route path="/wechat/messages" element={<WechatMessagesPage />} />
           <Route path="/wechat/notifications" element={<WechatNotificationsPage />} />
           <Route path="/wechat/stats" element={<WechatStatsPage />} />
+          <Route path="/wechat/downloads" element={<WechatDownloadsPage />} />
           <Route path="/wechat/users" element={<WechatUsersPage />} />
           <Route path="/wechat/archive/:uid" element={<WechatArchivePage />} />
         </Route>

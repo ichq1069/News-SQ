@@ -2,6 +2,7 @@ import { Button, Card, Col, Row, Space, Statistic, Tag, Typography } from "antd"
 import {
   BarChartOutlined,
   BellOutlined,
+  DownloadOutlined,
   FileTextOutlined,
   LinkOutlined,
   MobileOutlined,
@@ -40,6 +41,7 @@ const modules = [
   { path: "/wechat/miniprogram", title: "小程序", desc: "用户、解锁记录、订阅消息与代码管理", icon: <MobileOutlined />, color: "#52c41a" },
   { path: "/wechat/path-generator", title: "路径生成器", desc: "按页面与参数生成小程序路径", icon: <ToolOutlined />, color: "#722ed1" },
   { path: "/wechat/stats", title: "统一统计", desc: "微信、SQ、STB 三端指标与趋势", icon: <BarChartOutlined />, color: "#1677ff" },
+  { path: "/wechat/downloads", title: "原图下载", desc: "按相册与图片查看原图下载记录", icon: <DownloadOutlined />, color: "#08979c" },
   { path: "/wechat/users", title: "观众档案", desc: "按统一 UID 查看跨端身份与记录", icon: <TeamOutlined />, color: "#22c55e" },
   { path: "/wechat/notifications", title: "通知中心", desc: "模板、授权与发送记录", icon: <BellOutlined />, color: "#fa8c16" },
   { path: "/wechat/qrcodes", title: "渠道二维码", desc: "渠道归因、欢迎语与相册直达", icon: <QrcodeOutlined />, color: "#13c2c2" },

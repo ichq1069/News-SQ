@@ -1520,7 +1520,11 @@ export type WechatMiniImageDetailStats = {
     id: number;
     binding_id: number;
     album_id: string;
+    album_name: string;
     image_id: string;
+    image_url: string;
+    thumb: string;
+    filename: string;
     uid: number;
     user_uid: string;
     groups: string[];

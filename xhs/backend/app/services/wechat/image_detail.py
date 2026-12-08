@@ -423,6 +423,10 @@ def record_download(
     album_id: str,
     image_id: str,
     user_id: int,
+    album_name: str = "",
+    image_url: str = "",
+    thumb: str = "",
+    filename: str = "",
 ) -> dict[str, Any]:
     from backend.app.models import WechatMiniImageDownload
 
@@ -431,7 +435,11 @@ def record_download(
         account_id=mini_account_id(db, account_id),
         binding_id=int(binding_id or 0),
         album_id=str(album_id or "")[:64],
+        album_name=str(album_name or "")[:128],
         image_id=str(image_id or "")[:64],
+        image_url=str(image_url or "")[:1024],
+        thumb=str(thumb or "")[:1024],
+        filename=str(filename or "")[:255],
         uid=int(user_id or 0),
         group_ids=groups,
     )
@@ -541,12 +549,29 @@ def download_stats(
                 uid_map[int(mini_user.id)] = str(getattr(mini_user, "uid", "") or "")
         except Exception:  # noqa: BLE001
             uid_map = {}
+    binding_ids = {int(row.binding_id or 0) for row in record_rows if row.binding_id}
+    binding_names: dict[int, str] = {}
+    if binding_ids:
+        try:
+            from backend.app.models import WechatAlbumBinding
+
+            for binding in db.scalars(
+                select(WechatAlbumBinding).where(WechatAlbumBinding.id.in_(list(binding_ids)))
+            ).all():
+                binding_names[int(binding.id)] = str(binding.album_name or "")
+        except Exception:  # noqa: BLE001
+            binding_names = {}
+
     records = [
         {
             "id": int(row.id),
             "binding_id": int(row.binding_id or 0),
             "album_id": str(row.album_id or ""),
+            "album_name": str(row.album_name or "") or binding_names.get(int(row.binding_id or 0), ""),
             "image_id": str(row.image_id or ""),
+            "image_url": str(row.image_url or ""),
+            "thumb": str(row.thumb or ""),
+            "filename": str(row.filename or ""),
             "uid": int(row.uid or 0),
             "user_uid": uid_map.get(int(row.uid or 0), ""),
             "groups": [

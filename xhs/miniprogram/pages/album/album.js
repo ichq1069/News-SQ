@@ -1336,6 +1336,8 @@ Page({
         thumb: item.thumb || '',
         original_url: item.original_url || '',
         source_page_url: item.source_page_url || '',
+        album_id: item.album_id || '',
+        album_name: item.album_name || '',
         source_index: Number.isInteger(item.source_index) ? item.source_index : null,
         source_image_id: item.source_image_id || '',
         source_image_count: Number(item.source_image_count) || 0,
@@ -2008,7 +2010,14 @@ Page({
     this._downloadReported[imageId] = true
     request(`/albums/${this.data.bindingId}/download`, {
       method: 'POST',
-      data: { image_id: imageId }
+      data: {
+        image_id: imageId,
+        album_id: String(item.album_id || ''),
+        album_name: String(item.album_name || this.data.albumName || ''),
+        image_url: String(item.url || ''),
+        thumb: String(item.thumb || ''),
+        filename: String(item.filename || item.name || '')
+      }
     }).catch(() => null)
   },
 

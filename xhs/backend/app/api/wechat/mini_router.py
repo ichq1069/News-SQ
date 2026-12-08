@@ -993,6 +993,10 @@ def album_images(
 class AlbumDownloadPayload(BaseModel):
     image_id: str = Field(min_length=1, max_length=64)
     album_id: str = Field(default="", max_length=64)
+    album_name: str = Field(default="", max_length=128)
+    image_url: str = Field(default="", max_length=1024)
+    thumb: str = Field(default="", max_length=1024)
+    filename: str = Field(default="", max_length=255)
 
 
 @router.post("/albums/{binding_id}/download")
@@ -1012,7 +1016,11 @@ def album_download(
         account_id=int(binding.account_id or 0),
         binding_id=int(binding.id),
         album_id=payload.album_id or binding.album_id,
+        album_name=payload.album_name or binding.album_name,
         image_id=payload.image_id,
+        image_url=payload.image_url,
+        thumb=payload.thumb,
+        filename=payload.filename,
         user_id=viewer_id,
     )
 
