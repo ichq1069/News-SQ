@@ -157,7 +157,7 @@ export function WechatDownloadsPage() {
               <Row gutter={[16, 16]}>
                 <Col xs={12} md={6}><Statistic title="下载次数" value={data.total} /></Col>
                 <Col xs={12} md={6}><Statistic title="下载用户" value={data.user_total} /></Col>
-                <Col xs={12} md={6}><Statistic title="涉及图片" value={data.by_image.length} /></Col>
+                <Col xs={12} md={6}><Statistic title="涉及图片" value={data.image_total} /></Col>
                 <Col xs={12} md={6}><Statistic title="记录条数" value={data.records.length} suffix="/ 最近 100 条" /></Col>
               </Row>
 

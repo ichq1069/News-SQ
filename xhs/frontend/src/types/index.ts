@@ -1513,6 +1513,7 @@ export type WechatMiniImageDetailFieldDef = {
 export type WechatMiniImageDetailStats = {
   total: number;
   user_total: number;
+  image_total: number;
   by_image: { image_id: string; count: number }[];
   by_group: { group_id: number; name: string; count: number }[];
   by_day: { day: string; count: number }[];

@@ -481,6 +481,9 @@ def download_stats(
         .limit(20)
     ).all()
     by_image = [{"image_id": row[0], "count": int(row[1])} for row in by_image_rows]
+    image_total = db.scalar(
+        select(func.count(func.distinct(WechatMiniImageDownload.image_id))).where(and_(*filters))
+    ) or 0
 
     group_counts: dict[int, int] = {}
     rows = db.execute(
@@ -587,6 +590,7 @@ def download_stats(
     return {
         "total": int(total),
         "user_total": int(user_total),
+        "image_total": int(image_total),
         "by_image": by_image,
         "by_group": by_group,
         "by_day": by_day,
