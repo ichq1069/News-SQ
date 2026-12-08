@@ -32,6 +32,10 @@ BDSTOKEN_URL = (
     'https://pan.baidu.com/api/gettemplatevariable?fields=["bdstoken","token","uk"]'
 )
 DEFAULT_ALBUM_ID = "3633993379688873735"
+# 一刻备份白名单策略：这些平台的笔记不进一刻
+SQ_SYNC_EXCLUDED_PLATFORMS = ("x",)
+# STB 镜像跳过网页导入内容（igay69/xemtrai 等站点抓取）
+STB_MIRROR_EXCLUDED_PLATFORMS = ("web_import",)
 CHUNK_SIZE = 1 << 22  # 4MiB
 SLICE_SIZE = 1 << 18  # 256KiB
 IN_RUN_ATTEMPTS = 3
@@ -677,15 +681,19 @@ def _ensure_item(
 def _iter_note_targets(
     db: Session, user_id: Optional[int], note_ids: Optional[list[int]]
 ) -> list[NoteAsset]:
-    stmt = select(NoteAsset).where(
-        NoteAsset.asset_type == "image",
-        NoteAsset.deleted_at.is_(None),
+    # X 平台笔记不进一刻（内容库其余平台照常备份）
+    stmt = (
+        select(NoteAsset)
+        .join(Note, Note.id == NoteAsset.note_id)
+        .where(
+            NoteAsset.asset_type == "image",
+            NoteAsset.deleted_at.is_(None),
+            Note.deleted_at.is_(None),
+            Note.platform.notin_(SQ_SYNC_EXCLUDED_PLATFORMS),
+        )
     )
     if user_id is not None:
-        stmt = stmt.join(Note, Note.id == NoteAsset.note_id).where(
-            Note.user_id == user_id,
-            Note.deleted_at.is_(None),
-        )
+        stmt = stmt.where(Note.user_id == user_id)
     if note_ids:
         stmt = stmt.where(NoteAsset.note_id.in_(note_ids))
     stmt = stmt.order_by(NoteAsset.id.desc()).limit(500)
@@ -715,8 +723,12 @@ def _stb_image_urls(db: Session) -> list[str]:
             continue
         for item in data.get("items") or []:
             url = str(item.get("url") or "").strip()
-            if url:
-                urls.append(url)
+            if not url:
+                continue
+            platform = str(item.get("platform") or "").strip().lower()
+            if platform in STB_MIRROR_EXCLUDED_PLATFORMS:
+                continue
+            urls.append(url)
     return urls
 
 
