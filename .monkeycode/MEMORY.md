@@ -94,4 +94,6 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 
 - 同一 token 分属不同 CDN 形态：`1040g3k...` 走 `ci.xiaohongshu.com/notes_pre_post/<id>`（JPEG 真原图），`1040g2sg...` 走 `ci.xiaohongshu.com/<id>`；固定拼 `?imageView2/0/q/100!/format/jpg` 对前者可能 404，对后者会返回约 3.5MB 的重编码图（真原图约 1.3MB）。
 - `/api/media/xhs-original?token=<id>` 会 Range 探测多个 CDN 候选、取最大可用原图并缓存 7 天；后端解析入库用 `media_proxy.fetch_xhs_original(token)` 直接取字节，避免重解析帖子。
-- 一刻相册 `yike_sync` 只有上传/加相册能力，没有可用的下载/回读接口，不能作为原图下载源；原图热存仍用 R2 的 `originalUrl`。
+- 一刻相册 `yike_sync` 目前只实现了上传/加相册（v1 precreate/create）；参考 alist `baidu_photo` 驱动，下载直链可走 `https://photo.baidu.com/youai/file/v2/download?fsid=<fsid>` → JSON `{dlink}`（Header 带 `Referer: https://photo.baidu.com/`），即一刻具备可用的下载/回读接口，接 `yike_sync` 前需 cookie/fsid 映射验证。
+- 原图下载慢的根因：STB 原图存放在 R2（`stbfile.wo58.cn`），该域名走 Cloudflare 直连时 `cf-cache-status: DYNAMIC`（不缓存），国内客户端拉 9.9MB 大图 TTFB 60s+；且小程序 `probeImageBytes` 用 `wx.getImageInfo` 整包下载只为取体积。
+- 修复：`sources._ORIGINAL_PROXY_SUFFIXES` 加入 `stbfile.wo58.cn`，原图统一走 `/api/media/proxy`（EdgeOne 边缘缓存，`eo-cache-status: HIT`，TTFB 1s 级）；新增 `/api/media/size?url=`（服务端 HEAD 只回 `{size}`，带 `Cache-Control: max-age=3600`），小程序 `mediaSize` 先探体积、失败再退回整包下载。

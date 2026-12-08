@@ -1,4 +1,4 @@
-const { request, reportTask, fetchAlbumNotices } = require('../../utils/api')
+const { request, reportTask, fetchAlbumNotices, mediaSize } = require('../../utils/api')
 const secureCapture = require('../../utils/secure-capture')
 const prefetch = require('../../utils/prefetch')
 const theme = require('../../utils/theme')
@@ -258,6 +258,16 @@ const probeImageBytes = (url, retries = 1) =>
         resolve(0)
       }
     })
+  })
+
+// 先问服务端要体积（HEAD，秒级），失败再退回整包下载探测，避免大图卡几十秒
+const probeBytes = (url) =>
+  mediaSize(url).then((size) => {
+    if (size > 0) {
+      pvLog('probe api ok', size, String(url || '').slice(0, 120))
+      return size
+    }
+    return probeImageBytes(url, 0)
   })
 
 const durationLabel = (value) => {
@@ -1412,8 +1422,8 @@ Page({
     }
     this.setData({ previewSizes: { orig: 0, thumb: 0, origText: '', thumbText: '', loading: true }, previewSizeText: '' })
     const same = !thumb || thumb === orig
-    const probeOriginal = original && original !== orig ? probeImageBytes(original) : Promise.resolve(0)
-    return Promise.all([probeImageBytes(orig), same ? Promise.resolve(0) : probeImageBytes(thumb), probeOriginal]).then(
+    const probeOriginal = original && original !== orig ? probeBytes(original) : Promise.resolve(0)
+    return Promise.all([probeBytes(orig), same ? Promise.resolve(0) : probeImageBytes(thumb), probeOriginal]).then(
       ([origBytes, thumbBytes, originalBytes]) => {
         const origText = formatBytes(origBytes)
         const thumbText = same ? origText : formatBytes(thumbBytes)

@@ -198,6 +198,71 @@ def proxy_media(
     )
 
 
+_size_cache: dict[str, tuple[float, int]] = {}
+_SIZE_TTL_SECONDS = 3600
+
+
+def _probe_content_length(url: str) -> int:
+    """用 HEAD（失败回退 Range GET）探测远端体积，不下载正文。"""
+    from urllib.parse import parse_qs, urlparse
+
+    import requests
+
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.path.endswith("/api/media/proxy"):
+        inner = (parse_qs(parsed.query).get("url") or [""])[0]
+        if inner:
+            return _probe_content_length(inner)
+    if parsed.scheme not in ("http", "https") or not _host_allowed(host):
+        return 0
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Referer": _site_referer(host),
+    }
+    try:
+        resp = requests.head(url, timeout=(6, 12), headers=headers, allow_redirects=True)
+        size = int(resp.headers.get("content-length") or 0)
+        if size <= 0 and resp.status_code >= 400:
+            with requests.get(
+                url,
+                timeout=(6, 12),
+                headers={**headers, "Range": "bytes=0-0"},
+                allow_redirects=True,
+                stream=True,
+            ) as ranged:
+                match = re.search(r"/(\d+)\s*$", ranged.headers.get("content-range") or "")
+                size = int(match.group(1)) if match else int(ranged.headers.get("content-length") or 0)
+        return max(size, 0)
+    except Exception:
+        return 0
+
+
+@router.get("/size")
+def media_size(
+    response: Response,
+    url: str = Query(..., min_length=8, max_length=4096),
+):
+    """只回体积，供小程序避免为取大小而整包下载原图。"""
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="unsupported scheme")
+    response.headers["Cache-Control"] = "public, max-age=3600"
+    key = hashlib.sha256(url.encode("utf-8")).hexdigest()
+    now = time.time()
+    hit = _size_cache.get(key)
+    if hit and now - hit[0] < _SIZE_TTL_SECONDS:
+        return {"size": hit[1]}
+    size = _probe_content_length(url)
+    if size <= 0:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="size unknown")
+    _size_cache[key] = (now, size)
+    return {"size": size}
+
+
 _XHS_TOKEN_RE = re.compile(r"^[A-Za-z0-9]{16,80}$")
 _XHS_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

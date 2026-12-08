@@ -388,11 +388,35 @@ function createAppLoginQrcode() {
   return request('/login-qrcode/create', { method: 'POST', data: {} })
 }
 
+// 只探测远端图片体积（服务端 HEAD），避免为取大小而整包下载原图
+function mediaSize(url) {
+  return new Promise((resolve) => {
+    if (!url) {
+      resolve(0)
+      return
+    }
+    wx.request({
+      url: `${apiBase}/api/media/size`,
+      method: 'GET',
+      data: { url },
+      timeout: 8000,
+      success(res) {
+        const size = Number(res && res.data && res.data.size) || 0
+        resolve(size > 0 ? size : 0)
+      },
+      fail() {
+        resolve(0)
+      }
+    })
+  })
+}
+
 
 module.exports = {
   request,
   login,
   ensureAuthLogin,
+  mediaSize,
   confirmAppLogin,
   createAppLoginQrcode,
   subscribe,

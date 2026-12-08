@@ -401,6 +401,10 @@ _GOOGLE_SIZE_SUFFIX_RE = re.compile(r"=[whs]\d+(?:-[a-z0-9]+)*$", re.IGNORECASE)
 _ORIGINAL_PROXY_SUFFIXES = (
     "xhscdn.com",
     "xiaohongshu.com",
+    # STB 已入库的原图常放在 R2（stbfile.wo58.cn）。该域名走 Cloudflare 直连时
+    # cf-cache-status 为 DYNAMIC、不缓存，大图从国内拉要几十秒；改走 /api/media/proxy
+    # 由 EdgeOne 边缘缓存后回源，TTFB 从 60s+ 降到 1s 级。
+    "stbfile.wo58.cn",
     "sinaimg.cn",
     "sinaimg.com",
     "weibocdn.com",
