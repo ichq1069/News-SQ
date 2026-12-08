@@ -600,7 +600,18 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
                     <SendOutlined />
                   </span>
                 ) : null}
-                {img.yike ? (
+                {img.yike && img.assetId ? (
+                  <span
+                    title="已同步一刻相册 · 点击从一刻取原图"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      window.open(`/api/media/yike-original?asset_id=${img.assetId}`, "_blank");
+                    }}
+                    style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 20, height: 20, borderRadius: 4, background: "#1677ff", color: "#fff", fontSize: 12, cursor: "pointer" }}
+                  >
+                    <PictureOutlined />
+                  </span>
+                ) : img.yike ? (
                   <span title="已同步一刻相册" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 20, height: 20, borderRadius: 4, background: "#1677ff", color: "#fff", fontSize: 12 }}>
                     <PictureOutlined />
                   </span>

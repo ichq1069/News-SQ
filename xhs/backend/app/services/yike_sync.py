@@ -26,6 +26,7 @@ API_URL = "https://photo.baidu.com/youai"
 USER_API_URL = f"{API_URL}/user/v1"
 ALBUM_API_URL = f"{API_URL}/album/v1"
 FILE_API_URL_V1 = f"{API_URL}/file/v1"
+FILE_API_URL_V2 = f"{API_URL}/file/v2"
 SUPERFILE_URL = "https://c3.pcs.baidu.com/rest/2.0/pcs/superfile2"
 BDSTOKEN_URL = (
     'https://pan.baidu.com/api/gettemplatevariable?fields=["bdstoken","token","uk"]'
@@ -503,6 +504,115 @@ def upload_image_to_album(
     )
     add_to_album(cookie, album_id, fsid, tid=tid)
     return fsid
+
+
+def resolve_direct_link(cookie: str, fsid: int) -> str:
+    """fsid → 下载直链：GET file/v2/download 返回 JSON {dlink}。"""
+    with httpx.Client(timeout=30, follow_redirects=True) as client:
+        resp = client.get(
+            f"{FILE_API_URL_V2}/download",
+            headers=_headers(cookie),
+            params={"fsid": str(int(fsid))},
+        )
+        resp.raise_for_status()
+        body = resp.json()
+    errno = _errno(body)
+    if errno != 0:
+        _raise_errno(errno, "download")
+    data = _album_payload(body)
+    dlink = str(data.get("dlink") or body.get("dlink") or "").strip()
+    if not dlink:
+        raise RuntimeError("download: missing dlink")
+    return dlink
+
+
+def fetch_fsid_bytes(
+    cookie: str, fsid: int, *, max_bytes: int = 60 * 1024 * 1024
+) -> tuple[bytes, str]:
+    """按 fsid 拉原图字节，返回 (bytes, content_type)。直链不回传 Cookie。"""
+    dlink = resolve_direct_link(cookie, fsid)
+    headers = {
+        "User-Agent": _UA,
+        "Referer": "https://photo.baidu.com/",
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    }
+    with httpx.Client(timeout=120, follow_redirects=True) as client:
+        with client.stream("GET", dlink, headers=headers) as resp:
+            resp.raise_for_status()
+            content_type = (
+                (resp.headers.get("content-type") or "image/jpeg").split(";")[0].strip()
+            )
+            buffer = bytearray()
+            for chunk in resp.iter_bytes():
+                if not chunk:
+                    continue
+                buffer.extend(chunk)
+                if len(buffer) > max_bytes:
+                    raise RuntimeError("yike download too large")
+    if not buffer:
+        raise RuntimeError("yike download empty")
+    return bytes(buffer), content_type
+
+
+def find_synced_backup(
+    db: Session,
+    *,
+    asset_id: Optional[int] = None,
+    source_url: Optional[str] = None,
+    url_contains: Optional[str] = None,
+) -> Optional[tuple[YikeSyncItem, str]]:
+    """找已同步的一刻备份（synced + fsid + 有效 cookie），供原图回读。"""
+    stmt = (
+        select(YikeSyncItem)
+        .where(
+            YikeSyncItem.status == "synced",
+            YikeSyncItem.fsid.is_not(None),
+        )
+        .order_by(YikeSyncItem.id.desc())
+    )
+    if asset_id is not None:
+        stmt = stmt.where(
+            YikeSyncItem.source_type == "note",
+            YikeSyncItem.source_key == f"asset:{int(asset_id)}",
+        )
+    elif source_url:
+        stmt = stmt.where(YikeSyncItem.source_url == source_url)
+    elif url_contains:
+        token = str(url_contains).strip()
+        if not token:
+            return None
+        stmt = stmt.where(YikeSyncItem.source_url.like(f"%{token}%"))
+    else:
+        return None
+    for item in db.scalars(stmt.limit(5)).all():
+        cookie = get_cookie_setting(db, item.setting_id)
+        if cookie:
+            return item, cookie
+    return None
+
+
+def get_cookie_setting(db: Session, setting_id: int) -> str:
+    setting = db.get(YikeSyncSetting, setting_id)
+    return get_cookie(setting) if setting is not None else ""
+
+
+def fetch_backup_bytes_for_url(url: str) -> Optional[tuple[bytes, str]]:
+    """源图彻底拉不到时，按 source_url 找一刻备份回读原图字节。"""
+    target = (url or "").strip()
+    if not target:
+        return None
+    db = SessionLocal()
+    try:
+        found = find_synced_backup(db, source_url=target)
+        if found is None:
+            return None
+        item, cookie = found
+        return fetch_fsid_bytes(cookie, int(item.fsid))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("yike backup fetch skip for {}: {}", target[:80], exc)
+        return None
+    finally:
+        db.close()
 
 
 def _asset_local_bytes(asset: NoteAsset) -> bytes | None:

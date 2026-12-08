@@ -43,6 +43,23 @@ def download_asset_to_local(
             if attempt < _MAX_ATTEMPTS:
                 time.sleep(_RETRY_BACKOFF_SECONDS[attempt - 1])
     logger.warning(f"Asset download gave up for {url[:80]}: {last_exc}")
+    # 源图彻底拉不到 → 一刻相册回读兜底（已同步过的素材）
+    if asset_type == "image":
+        try:
+            from backend.app.services.yike_sync import fetch_backup_bytes_for_url
+
+            backup = fetch_backup_bytes_for_url(url)
+            if backup is not None:
+                content, content_type = backup
+                ext = _guess_extension(url, content_type, asset_type)
+                file_name = save_asset_bytes(
+                    content, user_id, asset_type, ext=ext, platform=platform
+                )
+                if file_name:
+                    logger.info(f"yike backup served asset for {url[:80]} -> {file_name}")
+                    return file_name
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"yike backup fallback failed for {url[:80]}: {exc}")
     return None
 
 

@@ -102,6 +102,32 @@ def _cache_dir() -> Path:
     return path
 
 
+def _yike_fallback_bytes(
+    *, url: str = "", token: str = ""
+) -> tuple[bytes, str] | None:
+    """源图失效时按 source_url / token 找一刻备份并回读原图字节。"""
+    if not url and not token:
+        return None
+    try:
+        from backend.app.core.database import SessionLocal
+        from backend.app.services.yike_sync import fetch_fsid_bytes, find_synced_backup
+
+        db = SessionLocal()
+        try:
+            found = find_synced_backup(
+                db, source_url=url or None, url_contains=token or None
+            )
+        finally:
+            db.close()
+        if found is None:
+            return None
+        item, cookie = found
+        return fetch_fsid_bytes(cookie, int(item.fsid))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("yike fallback skip ({}): {}", token or url[:60], exc)
+        return None
+
+
 def _guess_ext(content_type: str, url: str) -> str:
     guessed = mimetypes.guess_extension(content_type.split(";")[0].strip()) or ""
     if guessed and guessed != ".bin":
@@ -144,6 +170,8 @@ def proxy_media(
     }
     buffer: bytearray | None = None
     content_type = "image/jpeg"
+    fallback_eligible = False
+    origin_error: HTTPException | None = None
     for attempt in range(2):
         try:
             with requests.get(
@@ -154,16 +182,20 @@ def proxy_media(
                 allow_redirects=True,
                 stream=True,
             ) as resp:
-                if resp.status_code in (404, 410):
-                    raise HTTPException(
+                if resp.status_code in (403, 404, 410):
+                    fallback_eligible = True
+                    origin_error = HTTPException(
                         status_code=status.HTTP_404_NOT_FOUND,
                         detail="远程图片已失效",
                     )
+                    break
                 if resp.status_code >= 400:
-                    raise HTTPException(
+                    fallback_eligible = True
+                    origin_error = HTTPException(
                         status_code=status.HTTP_502_BAD_GATEWAY,
                         detail=f"upstream {resp.status_code}",
                     )
+                    break
                 content_type = (resp.headers.get("content-type") or "image/jpeg").split(";")[0].strip()
                 if not content_type.startswith(_ALLOWED_CONTENT_PREFIX):
                     raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="unsupported media")
@@ -183,9 +215,29 @@ def proxy_media(
                 time.sleep(0.4)
                 continue
             logger.warning(f"media proxy failed for {url[:100]}: {exc}")
-            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="media fetch failed") from exc
+            fallback_eligible = True
+            origin_error = HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="media fetch failed")
+            break
 
     if not buffer:
+        # 源图失效/拉取失败 → 一刻相册回读兜底（fsid→dlink）
+        if fallback_eligible:
+            backup = _yike_fallback_bytes(url)
+            if backup is not None:
+                content, content_type = backup
+                ext = _guess_ext(content_type, url)
+                target = _cache_dir() / f"{key}{ext}"
+                tmp = target.with_suffix(target.suffix + ".part")
+                tmp.write_bytes(content)
+                tmp.replace(target)
+                logger.info(f"yike fallback served for {url[:80]} {len(content)}B")
+                return Response(
+                    content=content,
+                    media_type=content_type,
+                    headers={"Cache-Control": "public, max-age=604800, immutable"},
+                )
+        if origin_error is not None:
+            raise origin_error
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="empty media")
     target = _cache_dir() / f"{key}{_guess_ext(content_type, url)}"
     tmp = target.with_suffix(target.suffix + ".part")
@@ -454,6 +506,54 @@ def fetch_xhs_original(token: str) -> tuple[bytes, str]:
                 )
                 break
     raise RuntimeError(last_error)
+
+
+@router.get("/yike-original")
+def yike_original(asset_id: int = Query(..., gt=0)):
+    """按素材 id 从一刻相册回读原图（fsid→dlink），带 7 天磁盘缓存。"""
+    from backend.app.core.database import SessionLocal
+    from backend.app.services.yike_sync import fetch_fsid_bytes, find_synced_backup
+
+    db = SessionLocal()
+    try:
+        found = find_synced_backup(db, asset_id=asset_id)
+    finally:
+        db.close()
+    if found is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="一刻备份不存在")
+    item, cookie = found
+    fsid = int(item.fsid or 0)
+    if not fsid:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="一刻备份不存在")
+
+    key = hashlib.sha256(f"yike-original:{fsid}".encode("utf-8")).hexdigest()
+    for cached in _cache_dir().glob(f"{key}.*"):
+        if time.time() - cached.stat().st_mtime < _CACHE_TTL_SECONDS and cached.stat().st_size > 0:
+            media_type = mimetypes.guess_type(cached.name)[0] or "image/jpeg"
+            return FileResponse(
+                cached,
+                media_type=media_type,
+                headers={"Cache-Control": "public, max-age=604800, immutable"},
+            )
+
+    try:
+        content, content_type = fetch_fsid_bytes(cookie, fsid)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail=f"yike fetch failed: {exc}"
+        ) from exc
+    if not content_type.startswith(_ALLOWED_CONTENT_PREFIX):
+        _ext, content_type = _sniff_image_type(content)
+    target = _cache_dir() / f"{key}{_guess_ext(content_type, f'asset{asset_id}')}"
+    tmp = target.with_suffix(target.suffix + ".part")
+    tmp.write_bytes(content)
+    tmp.replace(target)
+    logger.info(f"yike original asset={asset_id} fsid={fsid} {len(content)}B {content_type}")
+    return Response(
+        content=content,
+        media_type=content_type,
+        headers={"Cache-Control": "public, max-age=604800, immutable"},
+    )
 
 
 @router.get("/xhs-original")
