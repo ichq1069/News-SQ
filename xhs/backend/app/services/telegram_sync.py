@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 import os
 import time
 from datetime import timedelta
@@ -584,7 +585,7 @@ def _send_photo(
                 files = {"photo": (filename, photo, "image/jpeg")}
                 data: dict[str, Any] = {"chat_id": chat_id}
                 if caption:
-                    data["caption"] = caption
+                    data["caption"] = html.escape(caption)
                     data["parse_mode"] = "HTML"
                 r = requests.post(
                     f"{base}/sendPhoto",
@@ -596,7 +597,7 @@ def _send_photo(
             else:
                 data = {"chat_id": chat_id, "photo": photo}
                 if caption:
-                    data["caption"] = caption
+                    data["caption"] = html.escape(caption)
                     data["parse_mode"] = "HTML"
                 r = requests.post(f"{base}/sendPhoto", data=data, timeout=timeout + 15, proxies=proxies)
             payload = r.json() if r.content else {}
@@ -641,7 +642,7 @@ def _send_document(
                 files = {"document": (filename, document, "application/octet-stream")}
                 data: dict[str, Any] = {"chat_id": chat_id}
                 if caption:
-                    data["caption"] = caption
+                    data["caption"] = html.escape(caption)
                     data["parse_mode"] = "HTML"
                 r = requests.post(
                     f"{base}/sendDocument",
@@ -653,7 +654,7 @@ def _send_document(
             else:
                 data = {"chat_id": chat_id, "document": document}
                 if caption:
-                    data["caption"] = caption
+                    data["caption"] = html.escape(caption)
                     data["parse_mode"] = "HTML"
                 r = requests.post(f"{base}/sendDocument", data=data, timeout=timeout + 15, proxies=proxies)
             payload = r.json() if r.content else {}
@@ -698,7 +699,7 @@ def _send_video(
                 files = {"video": (filename, video, "video/mp4")}
                 data: dict[str, Any] = {"chat_id": chat_id}
                 if caption:
-                    data["caption"] = caption
+                    data["caption"] = html.escape(caption)
                     data["parse_mode"] = "HTML"
                 r = requests.post(
                     f"{base}/sendVideo",
@@ -710,7 +711,7 @@ def _send_video(
             else:
                 data = {"chat_id": chat_id, "video": video}
                 if caption:
-                    data["caption"] = caption
+                    data["caption"] = html.escape(caption)
                     data["parse_mode"] = "HTML"
                 r = requests.post(f"{base}/sendVideo", data=data, timeout=timeout + 15, proxies=proxies)
             payload = r.json() if r.content else {}

@@ -19,6 +19,7 @@ from typing import Any, Optional
 import requests
 from loguru import logger
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import SessionLocal
@@ -208,19 +209,30 @@ def ingest_media_for_user(
             break
     title = caption.splitlines()[0][:255] if caption else (file_name[:255] or local_name)
 
-    note = db.scalars(
-        select(Note).where(Note.user_id == user.id, Note.platform == "telegram", Note.note_id == note_id)
-    ).first()
+    note = None
+    for _attempt in range(3):
+        note = db.scalars(
+            select(Note).where(Note.user_id == user.id, Note.platform == "telegram", Note.note_id == note_id)
+        ).first()
+        if note is not None:
+            break
+        try:
+            note = Note(
+                user_id=user.id,
+                platform_account_id=None,
+                platform="telegram",
+                note_id=note_id,
+                source="telegram_ingest",
+            )
+            db.add(note)
+            db.flush()
+            break
+        except IntegrityError:
+            # 相册多图并发入库时另一线程已建好同 note_id 笔记，回滚后重查即可
+            db.rollback()
+            note = None
     if note is None:
-        note = Note(
-            user_id=user.id,
-            platform_account_id=None,
-            platform="telegram",
-            note_id=note_id,
-            source="telegram_ingest",
-        )
-        db.add(note)
-        db.flush()
+        return {"ok": False, "error": "note_create_conflict"}
     note.title = title or note.title
     note.content = caption or note.content
     note.author_name = _author_name(msg) or note.author_name
@@ -473,6 +485,32 @@ def _chat_user_map(targets: list[tuple[TelegramSetting, set[str]]]) -> dict[str,
     return chat_to_users
 
 
+_own_bot_ids: dict[str, int] = {}
+
+
+def _is_own_bot_sender(sender: dict[str, Any], row: TelegramSetting) -> bool:
+    """sender 是否为本设置对应的自家 bot（getMe 结果按 token 缓存）。"""
+    if not sender.get("is_bot"):
+        return False
+    token = tg.get_bot_token(row)
+    if not token:
+        return False
+    key = _token_key(token)
+    bot_id = _own_bot_ids.get(key)
+    if bot_id is None:
+        try:
+            resp = requests.get(
+                f"{tg._api_base(row)}/getMe",
+                timeout=15,
+                proxies=tg._proxies(row.proxy or ""),
+            )
+            bot_id = int((resp.json().get("result") or {}).get("id") or 0)
+        except Exception:  # noqa: BLE001
+            bot_id = 0
+        _own_bot_ids[key] = bot_id
+    return bool(bot_id) and sender.get("id") == bot_id
+
+
 def _handle_update(
     db: Session,
     upd: dict[str, Any],
@@ -480,24 +518,40 @@ def _handle_update(
 ) -> dict[str, int]:
     uid = int(upd.get("update_id") or 0)
     if uid <= 0 or not _remember_update(uid):
+        logger.info(f"tg ingest skip update id={uid} (invalid or duplicate)")
         return {"matched": 0, "queued": 0, "skipped": 0}
     msg = upd.get("message") or upd.get("channel_post") or None
     if not isinstance(msg, dict):
+        logger.info(f"tg ingest skip update id={uid} (no message keys={sorted(upd.keys())})")
         return {"matched": 0, "queued": 0, "skipped": 0}
-    if msg.get("from", {}).get("is_bot"):
-        return {"matched": 0, "queued": 0, "skipped": 0}
+    sender = msg.get("from") or {}
     cid = _chat_id_str(msg.get("chat"))
     if not cid or cid not in chat_to_users:
+        logger.info(
+            f"tg ingest skip update id={uid} chat={cid or '?'} (not in targets={sorted(chat_to_users.keys())})"
+        )
         return {"matched": 0, "queued": 0, "skipped": 0}
     text = _message_text(msg)
     media = _media_descriptor(msg)
     if not text and media is None:
+        present = [
+            k
+            for k in ("text", "caption", "photo", "video", "document", "animation", "sticker", "voice", "audio")
+            if msg.get(k)
+        ]
+        logger.info(f"tg ingest skip update id={uid} chat={cid} (no text/media present={present})")
         return {"matched": 0, "queued": 0, "skipped": 0}
 
+    sender_desc = f"{sender.get('id')}:{sender.get('username') or sender.get('first_name') or ''}"
     queued = 0
     skipped = 0
+    own_skipped = False
     for t_row in chat_to_users[cid]:
         if t_row.user_id is None:
+            continue
+        # 只忽略自家 bot 自己发的消息；其他 bot（如提交机器人）照常入库
+        if sender.get("is_bot") and _is_own_bot_sender(sender, t_row):
+            own_skipped = True
             continue
         user = db.get(User, t_row.user_id)
         if user is None:
@@ -515,6 +569,10 @@ def _handle_update(
         except Exception as exc:  # noqa: BLE001
             db.rollback()
             logger.warning(f"tg ingest enqueue failed user={t_row.user_id}: {exc}")
+    if own_skipped and not queued and not skipped:
+        logger.info(f"tg ingest skip update id={uid} chat={cid} sender={sender_desc} (own bot message)")
+        return {"matched": 0, "queued": 0, "skipped": 0}
+    logger.info(f"tg ingest update id={uid} chat={cid} sender={sender_desc} queued={queued} skipped={skipped}")
     return {"matched": 1, "queued": queued, "skipped": skipped}
 
 
@@ -526,6 +584,7 @@ def process_webhook_update(update: dict[str, Any]) -> dict[str, int]:
     try:
         targets = _enabled_targets(db)
         if not targets:
+            logger.info("tg ingest no enabled targets (check ingest_enabled/chat ids/token)")
             return {"matched": 0, "queued": 0, "skipped": 0}
         return _handle_update(db, update, _chat_user_map(targets))
     except Exception as exc:  # noqa: BLE001
