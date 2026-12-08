@@ -585,7 +585,7 @@
         <text class="pv-info-k">{{item.label}}</text>
         <view class="pv-info-v-wrap">
           <text class="pv-info-v {{item.key === 'source_url' ? 'pv-info-file' : ''}}">{{item.value}}</text>
-          <text wx:if="{{item.copyable}}" class="pv-info-copy" catchtap="copyDetail" data-value="{{item.value}}">复制</text>
+          <text wx:if="{{item.copyable}}" class="pv-info-copy" catchtap="copyDetail" data-value="{{item.value}}" data-key="{{item.key}}">复制</text>
         </view>
       </view>
       <view wx:if="{{!previewDetail.length && !previewSizes.loading}}" class="pv-info-empty">暂无可展示信息</view>

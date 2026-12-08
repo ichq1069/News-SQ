@@ -1326,7 +1326,14 @@ Page({
   // 大图详情行由后台字段配置下发，逐行渲染并可复制
   buildPreviewInfo(item) {
     if (!item) return []
-    const rows = Array.isArray(item.detail_fields) ? item.detail_fields : []
+    const rows = Array.isArray(item.detail_fields) ? item.detail_fields.slice() : []
+    const source = String(item.source_page_url || '').trim()
+    const hasSource = rows.some(
+      (row) => row && row.key === 'source_url' && row.copyable
+    )
+    if (source && !hasSource) {
+      rows.push({ key: 'source_url', label: '原贴地址', value: source, copyable: true })
+    }
     return rows.filter((row) => row && row.label && row.value)
   },
 
@@ -1424,21 +1431,27 @@ Page({
       wx.showToast({ title: '原图下载中，请稍候', icon: 'none' })
       return
     }
-    const targetUrl = String(item.original_url || item.url || '')
+    const originalUrl = String(item.original_url || '')
+    const targetUrl = String(originalUrl || item.url || '')
     const proceed = () => {
       const sizes = this.data.previewSizes || {}
-      const originalSize = Number(sizes.original) || Number(sizes.orig) || 0
+      const originalSize = Number(sizes.original) || 0
+      const fallbackSize = originalSize || Number(sizes.orig) || 0
       const thumbSize = Number(sizes.thumb) || 0
-      const tooSmall = thumbSize > 0 && originalSize > 0 && originalSize <= thumbSize * 1.05
-      if (this.data.canManage && item.source_page_url && tooSmall) {
+      const originalExpected =
+        Boolean(originalUrl) || Boolean(item.source_page_url || item.source_image_id)
+      const hasOriginal = originalExpected && (originalUrl === item.url || originalSize > 0)
+      const tooSmall =
+        thumbSize > 0 && fallbackSize > 0 && fallbackSize <= thumbSize * 1.05
+      if (this.data.canManage && item.source_page_url && (!hasOriginal || tooSmall)) {
         wx.showModal({
           title: '仅有缩略图',
           content: '这张图只存了缩略图，是否按帖子链接重新解析原图？',
           confirmText: '解析原图',
-          cancelText: '保存缩略图',
+          cancelText: '存缩略图',
           success: (res) => {
             if (!res.confirm) {
-              this.confirmSaveOriginal(index, item, targetUrl, originalSize)
+              this.confirmSaveOriginal(index, item, String(item.url || targetUrl), fallbackSize)
               return
             }
             this.resolveSourceOriginal(item).then((result) => {
@@ -1454,7 +1467,11 @@ Page({
         })
         return
       }
-      this.confirmSaveOriginal(index, item, targetUrl, originalSize)
+      if (!hasOriginal && originalExpected) {
+        this.promptOriginalUnavailable(index, item)
+        return
+      }
+      this.confirmSaveOriginal(index, item, targetUrl, fallbackSize)
     }
     if (!this.data.previewSizes || this.data.previewSizes.loading) {
       wx.showLoading({ title: '读取原图信息', mask: true })
@@ -1470,6 +1487,31 @@ Page({
       return
     }
     proceed()
+  },
+
+  // 原图拿不到时，让用户选择保存缩略图，或去详情复制原贴地址
+  promptOriginalUnavailable(index, item) {
+    const source = String((item && item.source_page_url) || '').trim()
+    wx.showModal({
+      title: '原图暂时不可用',
+      content: source
+        ? '暂时获取不到原图。可以继续下载缩略图，或打开详情复制原贴地址后在浏览器查看。'
+        : '暂时获取不到原图。可以继续下载缩略图。',
+      confirmText: '存缩略图',
+      cancelText: source ? '查看原贴' : '取消',
+      success: (res) => {
+        if (res.confirm) {
+          this.startOriginalDownload(index, item, String((item && item.url) || ''), {
+            label: '正在下载缩略图'
+          })
+          return
+        }
+        if (res.cancel && source) {
+          this.setData({ previewInfoOpen: true })
+          wx.showToast({ title: '在详情中复制原贴地址', icon: 'none' })
+        }
+      }
+    })
   },
 
   confirmSaveOriginal(index, item, url, size) {
@@ -1492,7 +1534,8 @@ Page({
   },
 
   // 下载原图：显示进度、允许离开大图后继续下载，完成后自动保存
-  startOriginalDownload(index, item, url) {
+  startOriginalDownload(index, item, url, options) {
+    const label = String((options && options.label) || '正在下载原图')
     if (!url) {
       wx.showToast({ title: '原图地址不可用', icon: 'none' })
       return
@@ -1516,14 +1559,14 @@ Page({
       previewSaving: true,
       downloadBusy: true,
       downloadPercent: 0,
-      downloadText: '正在下载原图',
+      downloadText: label,
       downloadImageId: String(item.id || '')
     })
     const task = wx.downloadFile({
       url,
       success: (res) => {
         if (res.statusCode !== 200 || !res.tempFilePath) {
-          this.finishDownloadError('下载失败')
+          this.finishDownloadError('下载失败', { index, item, originalUrl: url })
           return
         }
         const done = (size) => {
@@ -1547,7 +1590,7 @@ Page({
           this._downloadCancelled = false
           return
         }
-        this.finishDownloadError('下载失败，请检查网络')
+        this.finishDownloadError('下载失败，请检查网络', { index, item, originalUrl: url })
       }
     })
     this._downloadTask = task
@@ -1558,7 +1601,7 @@ Page({
         if (!this.data.downloadBusy) return
         const percent = Math.max(0, Math.min(100, Number(progress.progress) || 0))
         const written = Number(progress.totalBytesWritten) || 0
-        const text = percent > 0 ? `正在下载原图 ${percent}%` : `正在下载原图 ${formatBytes(written)}`
+        const text = percent > 0 ? `${label} ${percent}%` : `${label} ${formatBytes(written)}`
         this.setData({ downloadPercent: percent, downloadText: text })
       })
     }
@@ -1603,11 +1646,17 @@ Page({
     wx.showToast({ title: '原图已保存', icon: 'success' })
   },
 
-  finishDownloadError(message) {
+  finishDownloadError(message, context) {
     this._downloadTask = null
     this._downloadUrl = ''
     this._downloadItem = null
     this.setData({ previewSaving: false, downloadBusy: false })
+    const item = context && context.item
+    const originalUrl = String((context && context.originalUrl) || '')
+    if (item && originalUrl && item.url && originalUrl !== item.url) {
+      this.promptOriginalUnavailable(Number(context.index) || 0, item)
+      return
+    }
     wx.showToast({ title: message || '下载失败，请稍后重试', icon: 'none' })
   },
 
@@ -1871,11 +1920,24 @@ Page({
   },
 
   copyDetail(event) {
-    const value = String((event.currentTarget.dataset.value || '')).trim()
+    const dataset = event.currentTarget.dataset || {}
+    const value = String(dataset.value || '').trim()
     if (!value) return
+    const isSource = String(dataset.key || '') === 'source_url'
     wx.setClipboardData({
       data: value,
-      success: () => wx.showToast({ title: '已复制', icon: 'none' }),
+      success: () => {
+        if (isSource) {
+          wx.showModal({
+            title: '原贴地址已复制',
+            content: '请在手机浏览器地址栏粘贴打开原贴。',
+            showCancel: false,
+            confirmText: '知道了'
+          })
+          return
+        }
+        wx.showToast({ title: '已复制', icon: 'none' })
+      },
       fail: () => wx.showToast({ title: '复制失败', icon: 'none' })
     })
   },
