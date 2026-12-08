@@ -9,11 +9,24 @@ const pageDebug = require('../../utils/page-debug')
 const PAGE_SIZE = 30
 const NOTE_PAGE_SIZE = 20
 
-// 预览优先用缩略图，避免一进来就拉几 MB 的大图导致长时间转圈
+// 列表缩略图默认按 listWidth(480) 生成，铺满全屏会发虚；预览单独要一张更宽的同源小图
+const PREVIEW_THUMB_WIDTH = 1080
+
+// 把 /api/notes/assets/thumb 的 w 参数提升到预览宽度；非该接口则原样返回
+const upgradeThumbWidth = (url, width) => {
+  const raw = String(url || '').trim()
+  if (!raw || raw.indexOf('/api/notes/assets/thumb') < 0) return raw
+  const cleaned = raw.replace(/([?&])w=\d+(&|$)/g, (match, p1, p2) => (p2 ? p1 : ''))
+  const sep = cleaned.indexOf('?') >= 0 ? '&' : '?'
+  return `${cleaned}${sep}w=${width}`
+}
+
+// 预览优先用缩略图，避免一进来就拉几 MB 的大图导致长时间转圈；
+// 但用更高宽度的缩略图，避免小图铺满全屏发糊
 const previewSrc = (item) => {
   if (!item) return ''
   const thumb = String(item.thumb || '').trim()
-  if (thumb) return thumb
+  if (thumb) return upgradeThumbWidth(thumb, PREVIEW_THUMB_WIDTH)
   return String(item.url || '').trim()
 }
 
@@ -2059,7 +2072,9 @@ Page({
     const item = (this.data.previewList || [])[this.data.previewIndex] || {}
     const current = String(this.data.previewUrl || '')
     const thumb = String(item.thumb || '')
-    const full = String(item.url || '')
+    // 回退大图优先用 original_url（如经 /api/media/proxy 的 EdgeOne 缓存版，秒开），
+    // 再退回原始 url，避免 RAW stbfile 直连几十秒才出图
+    const full = String(item.original_url || item.url || '')
     pvLog('image error', {
       errMsg: (event && event.detail && event.detail.errMsg) || '',
       src: current.slice(0, 160),

@@ -1370,11 +1370,22 @@ def asset_thumb(
         except Exception as exc:
             logger.debug(f"local thumb sync failed: {exc}")
 
-    # 冷缓存：后台生成缩略图供下次命中。
-    # 需要站点 Referer 的 CDN（抖音/小红书等）不能 302 回原链——客户端不带 Referer 必 403，
-    # 改走服务端 media/proxy（带正确 Referer 并缓存），保证首屏也能出图。
-    background_tasks.add_task(_warm_thumb_quietly, url, width, quality, platform)
+    # 冷缓存：自有/直连源（无需 Referer，如 stbfile.wo58.cn 的 R2 原图）同步生成小图，
+    # 避免 302 回原图——把几 MB 的原图塞进列表格会被滚动取消，表现为缩略图闪现即空白。
+    # 服务端一次性生成后即为长缓存小图，后续格子和预览都直接命中。
     host = (parsed.hostname or "").lower()
+    if not _thumb_referer(host):
+        try:
+            target = _ensure_thumb(url, width, quality, platform)
+            return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+        except HTTPException:
+            pass
+        except Exception as exc:
+            logger.debug(f"sync thumb failed: {exc}")
+
+    # 需要站点 Referer 的 CDN（抖音/小红书等）不能同步直连：客户端不带 Referer 必 403。
+    # 后台生成缩略图供下次命中，本次改走服务端 media/proxy（带正确 Referer 并缓存）出图。
+    background_tasks.add_task(_warm_thumb_quietly, url, width, quality, platform)
     if _thumb_referer(host):
         from urllib.parse import quote
 
