@@ -21,6 +21,31 @@ import { createReadStream } from 'fs'
 import { Config } from '../models/Config.js'
 import { resolveTelegramProxy } from './storage.js'
 
+// R2 公共域名默认按扩展名判 Content-Type，对象缺 Cache-Control 时 Cloudflare
+// 会回 cf-cache-status: DYNAMIC（边缘不缓存），大图直连要几十秒。上传时显式
+// 写入长缓存与内容类型，让边缘可缓存。
+const R2_CONTENT_TYPES = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  avif: 'image/avif',
+  heic: 'image/heic',
+  bmp: 'image/bmp',
+  svg: 'image/svg+xml',
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  webm: 'video/webm',
+  mkv: 'video/x-matroska',
+  m3u8: 'application/vnd.apple.mpegurl'
+}
+
+const r2ContentType = (key) => {
+  const ext = String(key).split('?')[0].split('.').pop().toLowerCase()
+  return R2_CONTENT_TYPES[ext] || 'application/octet-stream'
+}
+
 // 上传文件到COS
 export const uploadToCOS = async (filePath, cosPath, storageOverride) => {
   // 如果是//
@@ -209,7 +234,9 @@ export const uploadToR2 = async (filePath, storageOverride, keyOverride) => {
     const command = new PutObjectCommand({
       Bucket: bucket,
       Key: key,
-      Body: createReadStream(filePath)
+      Body: createReadStream(filePath),
+      ContentType: r2ContentType(key),
+      CacheControl: 'public, max-age=31536000, immutable'
     })
     await s3Client.send(command)
     // 使用配置的公共URL
