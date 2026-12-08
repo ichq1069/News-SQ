@@ -5,6 +5,7 @@ import {
   EditOutlined,
   LogoutOutlined,
   SendOutlined,
+  ThunderboltOutlined,
   WechatOutlined,
 } from "@ant-design/icons";
 import { Button, Card, Col, Row, Space, Tag, Typography } from "antd";
@@ -178,6 +179,24 @@ export function PlatformSelectPage() {
                   <Text strong>公众号草稿</Text>
                   <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
                     从内容库生成图文草稿、预览并提交发布
+                  </Text>
+                </div>
+              </Space>
+            </Card>
+          </Col>
+          <Col xs={24} md={12}>
+            <Card
+              size="small"
+              hoverable
+              style={{ cursor: "pointer", height: "100%" }}
+              onClick={() => navigate("/platforms/xhs/telegram-sync")}
+            >
+              <Space align="start">
+                <ThunderboltOutlined style={{ color: "#229ED9", fontSize: 20, marginTop: 2 }} />
+                <div>
+                  <Text strong>Telegram 群转发</Text>
+                  <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
+                    群组绑定、同步任务与入库记录总览
                   </Text>
                 </div>
               </Space>

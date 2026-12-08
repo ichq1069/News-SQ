@@ -3,12 +3,14 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import threading
 import time
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Optional
 
 import httpx
+from apscheduler.schedulers.background import BackgroundScheduler
 from loguru import logger
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -895,3 +897,69 @@ def maybe_auto_sync(
         return None
     finally:
         db.close()
+
+
+def maybe_auto_sync_background(
+    user_id: Optional[int],
+    *,
+    note_ids: Optional[list[int]] = None,
+) -> None:
+    """后台线程触发自动同步，避免阻塞解析请求路径。"""
+    def _run() -> None:
+        try:
+            maybe_auto_sync(user_id, note_ids=note_ids)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("yike background auto sync skipped: {}", exc)
+
+    try:
+        threading.Thread(target=_run, name="yike-auto-sync", daemon=True).start()
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("yike background auto sync start failed: {}", exc)
+
+
+SWEEP_INTERVAL_SECONDS = 300
+
+
+def sweep_once() -> None:
+    """定时兜底：补同步各解析/抓取流程入库的新图，并重试历史失败项。"""
+    db = SessionLocal()
+    try:
+        rows = list(db.scalars(select(YikeSyncSetting)).all())
+        enabled = [row for row in rows if row.enabled and row.auto_sync and get_cookie(row)]
+        if not enabled:
+            return
+        # user_id 为空的全局行已覆盖全部笔记，此时不再重复跑各用户行，避免重复上传
+        global_rows = [row for row in enabled if row.user_id is None]
+        targets = global_rows[:1] if global_rows else enabled
+        for row in targets:
+            try:
+                run_sync(db, user_id=row.user_id, trigger="scheduled", force=False, limit=30)
+            except Exception as exc:  # noqa: BLE001
+                db.rollback()
+                logger.warning("yike sweep run failed user={}: {}", row.user_id, exc)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("yike sweep skipped: {}", exc)
+    finally:
+        db.close()
+
+
+def start_yike_sweep_scheduler(
+    interval_seconds: int = SWEEP_INTERVAL_SECONDS,
+) -> BackgroundScheduler:
+    scheduler = BackgroundScheduler(timezone="UTC")
+    scheduler.add_job(
+        sweep_once,
+        "interval",
+        seconds=int(interval_seconds),
+        id="yike_auto_sweep",
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.start()
+    logger.info("yike auto sweep scheduler started interval={}s", interval_seconds)
+    return scheduler
+
+
+def shutdown_yike_sweep_scheduler(scheduler: Optional[BackgroundScheduler]) -> None:
+    if scheduler is not None and scheduler.running:
+        scheduler.shutdown(wait=False)

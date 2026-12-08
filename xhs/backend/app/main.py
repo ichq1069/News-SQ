@@ -50,6 +50,7 @@ from backend.app.services.x_crawl_service import shutdown_x_job_watchdog, start_
 from backend.app.services.ins_crawl_service import shutdown_ins_job_watchdog, start_ins_job_watchdog
 from backend.app.services.telegram_sync import shutdown_telegram_backlog_scheduler, start_telegram_backlog_scheduler
 from backend.app.services.telegram_ingest import shutdown_telegram_ingest_scheduler, start_telegram_ingest_scheduler
+from backend.app.services.yike_sync import shutdown_yike_sweep_scheduler, start_yike_sweep_scheduler
 
 
 @asynccontextmanager
@@ -84,6 +85,7 @@ async def lifespan(app: FastAPI):
     stb_intermediate_scheduler = start_stb_intermediate_scheduler()
     telegram_backlog_scheduler = start_telegram_backlog_scheduler()
     telegram_ingest_thread = start_telegram_ingest_scheduler()
+    yike_sweep_scheduler = start_yike_sweep_scheduler()
     segment_ops_stop = start_segment_ops_scheduler(60)
     app.state.scheduler = scheduler
     app.state.cloud_poller = cloud_poller
@@ -98,6 +100,7 @@ async def lifespan(app: FastAPI):
     app.state.stb_intermediate_scheduler = stb_intermediate_scheduler
     app.state.telegram_backlog_scheduler = telegram_backlog_scheduler
     app.state.telegram_ingest_thread = telegram_ingest_thread
+    app.state.yike_sweep_scheduler = yike_sweep_scheduler
     app.state.segment_ops_stop = segment_ops_stop
     try:
         yield
@@ -114,6 +117,7 @@ async def lifespan(app: FastAPI):
         shutdown_stb_intermediate_scheduler(stb_intermediate_scheduler)
         shutdown_telegram_backlog_scheduler(telegram_backlog_scheduler)
         shutdown_telegram_ingest_scheduler()
+        shutdown_yike_sweep_scheduler(yike_sweep_scheduler)
         shutdown_segment_ops_scheduler(segment_ops_stop)
         if api_log_stop is not None:
             api_log_stop.set()

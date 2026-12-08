@@ -646,6 +646,12 @@ def _run_job(job_id: int, token: str) -> None:
                 maybe_auto_sync(job.user_id, note_ids=sorted(auto_note_ids))
             except Exception as exc:
                 logger.warning("telegram auto sync after crawl skipped: %s", exc)
+            try:
+                from backend.app.services.yike_sync import maybe_auto_sync as yike_auto_sync
+
+                yike_auto_sync(job.user_id, note_ids=sorted(auto_note_ids))
+            except Exception as exc:
+                logger.warning("yike auto sync after crawl skipped: %s", exc)
 
         if not _token_valid(job_id, token):
             return

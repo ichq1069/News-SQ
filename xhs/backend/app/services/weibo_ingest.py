@@ -127,6 +127,13 @@ def upsert_works(
             enqueue_notes_storage(db, saved_ids, user_id)
         except Exception:
             db.rollback()
+    if saved_ids:
+        try:
+            from backend.app.services.yike_sync import maybe_auto_sync_background
+
+            maybe_auto_sync_background(user_id, note_ids=saved_ids)
+        except Exception:
+            pass
     return {
         "created": created,
         "skipped": skipped,

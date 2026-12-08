@@ -244,6 +244,15 @@ def _save_normalized_notes(
         import logging
 
         logging.getLogger("crawl").warning(f"crawl enqueue storage: {exc}")
+    if saved:
+        try:
+            from backend.app.services.yike_sync import maybe_auto_sync_background
+
+            maybe_auto_sync_background(account.user_id, note_ids=[n.id for n in saved])
+        except Exception as exc:
+            import logging
+
+            logging.getLogger("crawl").warning(f"crawl yike auto sync: {exc}")
     return saved
 
 
