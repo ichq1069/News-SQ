@@ -550,10 +550,13 @@ def forward_raw_update(body: bytes) -> None:
         target = forward_url_for(token)
         if not target or target == webhook_url():
             return
+        # 转发目标是本服务自己的 ingest-webhook 时会形成自循环，跳过
+        if "/api/telegram-sync/ingest-webhook/" in target:
+            return
         response = requests.post(
             target,
             data=body,
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "X-SQ-Forwarded": "1"},
             timeout=15,
             proxies=tg._proxies(targets[0][0].proxy or ""),
         )

@@ -155,7 +155,9 @@ async def telegram_ingest_webhook(token: str, request: Request, background: Back
     if incoming_secret and not hmac.compare_digest(incoming_secret, expected):
         raise HTTPException(status_code=401, detail="invalid secret token")
     body = await request.body()
-    background.add_task(telegram_ingest.forward_raw_update, body)
+    # 本服务自己转发过来的 update 不再转发，避免自循环
+    if request.headers.get("X-SQ-Forwarded", "") != "1":
+        background.add_task(telegram_ingest.forward_raw_update, body)
     try:
         update = json.loads(body) if body else {}
     except Exception:
