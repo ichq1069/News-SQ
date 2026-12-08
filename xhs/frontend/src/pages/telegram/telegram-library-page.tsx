@@ -1,11 +1,14 @@
 import {
+  DatabaseOutlined,
   DeleteOutlined,
   ExportOutlined,
+  LockOutlined,
   PictureOutlined,
   ReloadOutlined,
   SearchOutlined,
 } from "@ant-design/icons";
 import {
+  Alert,
   Button,
   Card,
   Checkbox,
@@ -15,6 +18,7 @@ import {
   Pagination,
   Popconfirm,
   Segmented,
+  Select,
   Space,
   Tag,
   Typography,
@@ -22,7 +26,13 @@ import {
 import { useCallback, useEffect, useState } from "react";
 
 import { proxiedMediaUrl, thumbMediaUrl, thumbWidth } from "../../lib/media";
-import { batchDeleteSavedNotes, fetchSavedNotes } from "../../lib/api";
+import {
+  batchDeleteSavedNotes,
+  batchPrivateNoteAssets,
+  fetchSavedNotes,
+  fetchStbAlbums,
+  pushNotesToStb,
+} from "../../lib/api";
 import type { SavedNote } from "../../types";
 
 const { Text, Title } = Typography;
@@ -50,6 +60,13 @@ export function TelegramLibraryPage() {
   const [total, setTotal] = useState(0);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [deleting, setDeleting] = useState(false);
+  const [privating, setPrivating] = useState(false);
+  const [pushing, setPushing] = useState(false);
+  const [pushMsg, setPushMsg] = useState<string | null>(null);
+  const [albumOptions, setAlbumOptions] = useState<{ id: string; name: string }[]>([]);
+  const [albumLoading, setAlbumLoading] = useState(false);
+  const [selectedAlbumId, setSelectedAlbumId] = useState<string | undefined>(undefined);
+  const [customAlbumName, setCustomAlbumName] = useState("");
 
   const load = useCallback(
     async (p = page, keyword = query, mode = view) => {
@@ -77,6 +94,23 @@ export function TelegramLibraryPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (view !== "media") return;
+    let alive = true;
+    setAlbumLoading(true);
+    fetchStbAlbums()
+      .then((list) => {
+        if (alive) setAlbumOptions(list || []);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (alive) setAlbumLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [view]);
 
   const switchView = (v: string) => {
     setView(v as ViewMode);
@@ -153,6 +187,60 @@ export function TelegramLibraryPage() {
     }
   };
 
+  const privateSelected = async () => {
+    const picked = notes.filter((n) => selectedIds.has(n.id));
+    const assetIds = picked.flatMap((n) => (n.assets || []).map((a) => a.id));
+    if (!assetIds.length) {
+      message.info("选中的内容没有资产记录，无法移入私密库");
+      return;
+    }
+    setPrivating(true);
+    try {
+      const r = await batchPrivateNoteAssets(assetIds, true);
+      message.success(`已移入私密库 ${r.updated} 张`);
+      setSelectedIds(new Set());
+      await load();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : "移入私密库失败");
+    } finally {
+      setPrivating(false);
+    }
+  };
+
+  const pushToStb = async () => {
+    const picked = notes.filter((n) => selectedIds.has(n.id));
+    if (!picked.length) return;
+    const images = picked
+      .map((n) => ({ note_id: n.id, urls: (n.asset_urls || []).filter(Boolean) }))
+      .filter((x) => x.urls.length);
+    if (!images.length) {
+      message.warning("所选内容没有可推送的媒体直链");
+      return;
+    }
+    setPushing(true);
+    setPushMsg(null);
+    try {
+      const album = albumOptions.find((a) => a.id === selectedAlbumId);
+      const albumName = album ? album.name : customAlbumName.trim() || "公共分享";
+      const result = await pushNotesToStb({
+        images,
+        album_id: selectedAlbumId || "",
+        album_name: albumName,
+      });
+      setPushMsg(
+        result.intermediate
+          ? `已加入中间库：${result.queued || 0} 张，将自动补入公共分享相册`
+          : `已推送至相册【${albumName}】：新增 ${result.pushed}，跳过 ${result.skipped}，失败 ${result.failed}`
+      );
+      setSelectedIds(new Set());
+      await load();
+    } catch (e) {
+      setPushMsg(`推送失败：${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setPushing(false);
+    }
+  };
+
   const coverOf = (note: SavedNote): { url: string; isVideo: boolean } => {
     const video = note.video_url || note.video_addr || "";
     const images = (note.asset_urls || []).filter((u) => u && !u.match(/\.(mp4|mov|m4v|webm)(\?|$)/i));
@@ -224,10 +312,72 @@ export function TelegramLibraryPage() {
               删除所选
             </Button>
           </Popconfirm>
+          {view === "media" ? (
+            <>
+              <Popconfirm
+                title={`将选中的 ${selectedIds.size} 条移入私密库？`}
+                description="移入后不在内容库显示，可在「私密库」查看"
+                onConfirm={() => void privateSelected()}
+                disabled={!selectedIds.size}
+              >
+                <Button
+                  size="small"
+                  icon={<LockOutlined />}
+                  loading={privating}
+                  disabled={!selectedIds.size}
+                >
+                  移入私密库
+                </Button>
+              </Popconfirm>
+              <Select
+                size="small"
+                style={{ width: 180 }}
+                placeholder="选择 STB 相册（默认公共分享）"
+                allowClear
+                showSearch
+                loading={albumLoading}
+                value={selectedAlbumId}
+                onChange={(v) => setSelectedAlbumId(v)}
+                options={albumOptions.map((a) => ({ value: a.id, label: a.name }))}
+                notFoundContent={albumLoading ? "加载中..." : "暂无相册"}
+              />
+              <Input
+                size="small"
+                style={{ width: 160 }}
+                placeholder="或自定义相册名"
+                value={customAlbumName}
+                onChange={(e) => {
+                  setCustomAlbumName(e.target.value);
+                  if (e.target.value) setSelectedAlbumId(undefined);
+                }}
+                disabled={!!selectedAlbumId}
+              />
+              <Button
+                type="primary"
+                size="small"
+                icon={<DatabaseOutlined />}
+                disabled={!selectedIds.size || pushing}
+                loading={pushing}
+                onClick={() => void pushToStb()}
+              >
+                推送 STB 相册
+              </Button>
+            </>
+          ) : null}
           <Text type="secondary">
             共 {total} 条 · 已选 {selectedIds.size} 条
           </Text>
         </Space>
+        {view === "media" && pushMsg ? (
+          <Alert
+            message={pushMsg}
+            type="info"
+            showIcon
+            closable
+            onClose={() => setPushMsg(null)}
+            style={{ marginTop: 8 }}
+          />
+        ) : null}
       </Card>
 
       {loading && !notes.length ? (
