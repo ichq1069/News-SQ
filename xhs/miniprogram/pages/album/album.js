@@ -1538,6 +1538,11 @@ Page({
     }
     const originalUrl = String(item.original_url || '')
     const targetUrl = String(originalUrl || item.url || '')
+    const sizeKey = String(item.url || item.thumb || '')
+    const sizesFresh =
+      Boolean(this.data.previewSizes) &&
+      !this.data.previewSizes.loading &&
+      this._sizeKey === sizeKey
     pvLog('save click', {
       index,
       id: item.id,
@@ -1546,13 +1551,15 @@ Page({
       thumb: String(item.thumb || '').slice(0, 160),
       url: String(item.url || '').slice(0, 160),
       original: originalUrl.slice(0, 160),
+      sizeKey: sizeKey.slice(0, 120),
+      sizesFresh,
       sizes: this.data.previewSizes
     })
-    const proceed = () => {
-      const sizes = this.data.previewSizes || {}
-      const originalSize = Number(sizes.original) || 0
-      const fallbackSize = originalSize || Number(sizes.orig) || 0
-      const thumbSize = Number(sizes.thumb) || 0
+    const proceed = (sizes) => {
+      const payload = sizes || {}
+      const originalSize = Number(payload.original) || 0
+      const fallbackSize = originalSize || Number(payload.orig) || 0
+      const thumbSize = Number(payload.thumb) || 0
       const originalExpected =
         Boolean(originalUrl) || Boolean(item.source_page_url || item.source_image_id)
       const hasOriginal = originalExpected && (originalUrl === item.url || originalSize > 0)
@@ -1567,7 +1574,7 @@ Page({
           cancelText: '存缩略图',
           success: (res) => {
             if (!res.confirm) {
-              this.confirmSaveOriginal(index, item, String(item.url || targetUrl), fallbackSize)
+              this.confirmSaveOriginal(index, item, String(item.url || targetUrl), fallbackSize, payload)
               return
             }
             this.resolveSourceOriginal(item).then((result) => {
@@ -1577,7 +1584,7 @@ Page({
                 return
               }
               this.applyResolvedOriginal(index, item, result.original_url)
-              this.confirmSaveOriginal(index, item, result.original_url, -1)
+              this.confirmSaveOriginal(index, item, result.original_url, -1, payload)
             })
           }
         })
@@ -1587,22 +1594,22 @@ Page({
         this.promptOriginalUnavailable(index, item)
         return
       }
-      this.confirmSaveOriginal(index, item, targetUrl, fallbackSize)
+      this.confirmSaveOriginal(index, item, targetUrl, fallbackSize, payload)
     }
-    if (!this.data.previewSizes || this.data.previewSizes.loading) {
+    if (!sizesFresh) {
       wx.showLoading({ title: '读取原图信息', mask: true })
       this.loadPreviewSizes(item)
-        .then(() => {
+        .then((sizes) => {
           wx.hideLoading()
-          proceed()
+          proceed(sizes)
         })
         .catch(() => {
           wx.hideLoading()
-          proceed()
+          proceed(this.data.previewSizes || {})
         })
       return
     }
-    proceed()
+    proceed(this.data.previewSizes)
   },
 
   // 原图拿不到时，让用户选择保存缩略图，或去详情复制原贴地址
@@ -1630,12 +1637,13 @@ Page({
     })
   },
 
-  confirmSaveOriginal(index, item, url, size) {
+  confirmSaveOriginal(index, item, url, size, sizes) {
+    const fallback = sizes || this.data.previewSizes || {}
     const sizeText =
       (size === -1 && '已解析到新原图') ||
       (size > 0 && formatBytes(size)) ||
-      this.data.previewSizes.originalText ||
-      this.data.previewSizes.origText ||
+      fallback.originalText ||
+      fallback.origText ||
       '未知'
     wx.showModal({
       title: '保存原图',
@@ -2317,6 +2325,7 @@ Page({
             list.splice(index, 1)
             this.load(this.data.tab, true)
             if (!list.length) {
+              this._sizeKey = ''
               this.setData({
                 previewOpen: false,
                 previewMockup: false,
@@ -2473,6 +2482,7 @@ Page({
       )
       const index = found < 0 ? Math.max(0, from) : found
       this.setData({ previewList: items, previewIndex: index })
+      if (!step) this.loadPreviewSizes(items[index] || {})
       if (step) {
         const next = Math.min(items.length - 1, index + step)
         if (next !== index) {
