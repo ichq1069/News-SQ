@@ -55,6 +55,8 @@ class GalleryViewModel : ViewModel() {
         private set
     var unlockQrUrl by mutableStateOf<String?>(null)
         private set
+    var unlockQrLinkUrl by mutableStateOf<String?>(null)
+        private set
     var unlockQrBindingId by mutableStateOf<Int?>(null)
         private set
     var unlockQrLoading by mutableStateOf(false)
@@ -309,6 +311,7 @@ class GalleryViewModel : ViewModel() {
             unlockMessage = null
             stopUnlockPoll()
             unlockQrUrl = null
+            unlockQrLinkUrl = null
             unlockQrBindingId = null
             profile = null
             pointState = null
@@ -535,6 +538,7 @@ class GalleryViewModel : ViewModel() {
                     return@launch
                 }
                 unlockQrUrl = url
+                unlockQrLinkUrl = resp.urlLink?.takeIf { it.isNotBlank() }
                 unlockQrBindingId = bindingId
                 startUnlockPoll(bindingId)
                 AppAnalytics.track("unlock_qr", mapOf("binding_id" to bindingId))
@@ -553,6 +557,7 @@ class GalleryViewModel : ViewModel() {
                 if (status.unlocked == true) {
                     stopUnlockPoll()
                     unlockQrUrl = null
+                    unlockQrLinkUrl = null
                     unlockQrBindingId = null
                     unlockMessage = null
                     loadImages(bindingId, page = 1)

@@ -713,8 +713,17 @@ def list_albums(db: Session, session: dict[str, Any], *, client: str = "mini") -
     return [ranked[key][1] for key in order]
 
 
+_APP_SCENE_RE = re.compile(r"^a(\d{1,10})\.(\d{8})$")
+
+
+def app_scene_binding_id(scene: str) -> int:
+    """App 专属小程序码 scene：a{bindingId}.{YYYYMMDD}；匹配时返回 bindingId，否则 0。"""
+    match = _APP_SCENE_RE.match((scene or "").strip())
+    return int(match.group(1)) if match else 0
+
+
 def _binding_id_from_scene(scene: str) -> int:
-    """从扫码 scene 解析 bindingId：{id}.{YYYYMMDD} / {id}.{nonce}；渠道/纯日期返回 0。"""
+    """从扫码 scene 解析 bindingId：{id}.{YYYYMMDD} / {id}.{nonce} / a{id}.{YYYYMMDD}；渠道/纯日期返回 0。"""
     value = (scene or "").strip()
     if not value:
         return 0
@@ -724,7 +733,7 @@ def _binding_id_from_scene(scene: str) -> int:
     match = re.match(r"^(\d{1,10})\.([A-Za-z0-9_-]{16,})$", value)
     if match:
         return int(match.group(1))
-    return 0
+    return app_scene_binding_id(value)
 
 
 def _default_public_binding_id(db: Session) -> int:
@@ -773,7 +782,11 @@ def _binding(db: Session, binding_id: int, *, scene: str = "", allow_app_only: b
     binding = db.get(WechatAlbumBinding, binding_id)
     if binding is None or not binding.enabled:
         raise WechatError(-1, "相册绑定不存在或已停用")
-    if binding.app_only and not allow_app_only:
+    if (
+        binding.app_only
+        and not allow_app_only
+        and app_scene_binding_id(scene) != binding.id
+    ):
         raise WechatError(-1, "该相册仅限 App 查看，请打开 App")
     if client and not album_clients.client_allowed(binding.clients or "", client):
         raise WechatError(-1, "该相册未对当前入口开放，请更换入口重试")
@@ -784,6 +797,9 @@ def _binding(db: Session, binding_id: int, *, scene: str = "", allow_app_only: b
 
 
 def _check_entry_scene(binding: WechatAlbumBinding, scene: str) -> None:
+    if app_scene_binding_id(scene) == binding.id:
+        # App 内生成的小程序码不受公众号/链接入口限制
+        return
     if not album_scenes.scene_allowed(binding.entry_scenes or "", scene):
         raise WechatError(-1, "该相册仅支持指定入口进入，请回到公众号或对应二维码重新打开")
 
@@ -2001,6 +2017,7 @@ def unlock(
                 binding.id,
                 link_token=link_token,
                 qrcode_id=qrcode_id,
+                scene=scene,
             ),
         }
 
@@ -2056,6 +2073,7 @@ def unlock(
             binding.id,
             link_token=link_token,
             qrcode_id=qrcode_id,
+            scene=scene,
         ),
     }
 
@@ -2297,7 +2315,12 @@ def privileged_unlock(
             "privilege": True,
             "source": "existing",
             **access(
-                db, session, binding.id, link_token=link_token, qrcode_id=qrcode_id
+                db,
+                session,
+                binding.id,
+                link_token=link_token,
+                qrcode_id=qrcode_id,
+                scene=scene,
             ),
         }
     privileges = mini_growth.user_privileges(db, user_id)
@@ -2334,7 +2357,12 @@ def privileged_unlock(
             "privilege": skip_ad,
             "source": source,
             **access(
-                db, session, binding.id, link_token=link_token, qrcode_id=qrcode_id
+                db,
+                session,
+                binding.id,
+                link_token=link_token,
+                qrcode_id=qrcode_id,
+                scene=scene,
             ),
         }
     return {
@@ -2355,11 +2383,16 @@ def generate_unlock_url(
     force: bool = False,
     link_token: str = "",
     qrcode_id: int = 0,
+    app: bool = False,
 ) -> str:
-    binding = _binding(db, binding_id)
+    binding = _binding(db, binding_id, allow_app_only=app)
     now = time.time()
     token = (link_token or "").strip()
-    cache_key = f"{binding.id}:{token}:{int(qrcode_id or 0)}"
+    cache_key = (
+        f"app:{binding.id}"
+        if app
+        else f"{binding.id}:{token}:{int(qrcode_id or 0)}"
+    )
     cached = _URL_LINK_CACHE.get(cache_key)
     if not force and cached and cached[1] > now:
         return cached[0]
@@ -2368,11 +2401,21 @@ def generate_unlock_url(
     account = resolve_account(db)
     if account is None:
         raise WechatError(-1, "小程序未启用或未配置")
-    query = f"bindingId={binding.id}&name={quote(binding.album_name or '', safe='')}&scene=link"
-    if token:
-        query += f"&lt={quote(token, safe='')}"
-    if qrcode_id:
-        query += f"&qid={int(qrcode_id)}"
+    if app:
+        day = link_service.day_key().replace("-", "")
+        app_scene = f"a{binding.id}.{day}"
+        query = (
+            f"bindingId={binding.id}"
+            f"&name={quote(binding.album_name or '', safe='')}"
+            f"&scene={quote(app_scene, safe='')}"
+            f"&from=app"
+        )
+    else:
+        query = f"bindingId={binding.id}&name={quote(binding.album_name or '', safe='')}&scene=link"
+        if token:
+            query += f"&lt={quote(token, safe='')}"
+        if qrcode_id:
+            query += f"&qid={int(qrcode_id)}"
     try:
         payload = mini_client.request(
             "POST",

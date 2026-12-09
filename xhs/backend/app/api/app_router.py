@@ -387,6 +387,7 @@ def unlock_qr(
         "unlocked": existing is not None,
         "scene": "",
         "qr_path": "",
+        "url_link": "",
     }
     if direct or existing is not None:
         return payload
@@ -394,10 +395,14 @@ def unlock_qr(
         payload["direct"] = True
         return payload
 
-    scene = f"{binding.id}.{day.replace('-', '')}"
-    query = urlencode({"scene": scene, "page": "pages/unlock/unlock?from=app", "width": 430})
+    scene = f"a{binding.id}.{day.replace('-', '')}"
+    query = urlencode({"scene": scene, "page": "pages/unlock/unlock", "width": 430})
     payload["scene"] = scene
     payload["qr_path"] = f"/api/wechat/mini/brandcode?{query}"
+    try:
+        payload["url_link"] = mini_service.generate_unlock_url(db, binding.id, app=True)
+    except Exception:
+        payload["url_link"] = ""
     return payload
 
 

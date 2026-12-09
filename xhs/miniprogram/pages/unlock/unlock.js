@@ -71,6 +71,18 @@ Page({
       this.prepare()
       return
     }
+    const appScene = /^a(\d{1,10})\.(\d{8})$/.exec(rawScene)
+    if (appScene) {
+      // App 内生成的专属码：a{bindingId}.{YYYYMMDD}，解锁后提示返回 App
+      this._fromApp = true
+      this._scene = rawScene
+      this.setData({
+        bindingId: Number(appScene[1] || 0),
+        albumName: decodeURIComponent(query.name || '')
+      })
+      this.prepare()
+      return
+    }
     const parsed = parseScene(rawScene || getApp().globalData.entryScene || '')
     this._scene = parsed.scene || rawScene || getApp().globalData.entryScene || ''
     this._lt = String(query.lt || '')
@@ -284,8 +296,16 @@ Page({
       })
   },
 
+  accessQuery() {
+    const parts = []
+    if (this._lt) parts.push(`lt=${encodeURIComponent(this._lt)}`)
+    if (this._qid) parts.push(`qid=${this._qid}`)
+    if (this._scene) parts.push(`scene=${encodeURIComponent(this._scene)}`)
+    return parts.length ? `?${parts.join('&')}` : ''
+  },
+
   startAdFlow(adUnitId, units) {
-    return request(`/access/${this.data.bindingId}${this.qrQuery()}`)
+    return request(`/access/${this.data.bindingId}${this.accessQuery()}`)
       .then((data) => ({ opened: data }))
       .catch(() => null)
       .then((opened) => {
@@ -304,8 +324,26 @@ Page({
       })
   },
 
+  leaveToApp() {
+    if (typeof wx.exitMiniProgram === 'function') {
+      wx.exitMiniProgram({ fail: () => {} })
+    }
+  },
+
   openAlbum(data, already) {
     this.setData({ loading: false, unlocking: false })
+    if (this._fromApp) {
+      // App 专属相册禁止在小程序内浏览，解锁后引导回到 App
+      wx.showModal({
+        title: '解锁成功',
+        content: '已解锁，请返回 App 查看相册内容。',
+        showCancel: false,
+        confirmText: '返回 App',
+        success: () => this.leaveToApp(),
+        fail: () => this.leaveToApp()
+      })
+      return
+    }
     prefetch
       .prefetchAlbumFirstPage(this.data.bindingId, this._scene, { lt: this._lt, qid: this._qid })
       .catch(() => null)

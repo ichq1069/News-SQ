@@ -1,5 +1,9 @@
 package com.shequn.gallery.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +78,7 @@ fun AlbumDetailScreen(
             needsUnlock -> UnlockState(
                 message = unlockMessage ?: "该相册需要观看广告解锁",
                 qrUrl = viewModel.unlockQrUrl,
+                linkUrl = viewModel.unlockQrLinkUrl,
                 qrLoading = viewModel.unlockQrLoading,
                 error = viewModel.error,
                 onBack = onBack,
@@ -497,12 +503,14 @@ private fun BackFab(onBack: () -> Unit) {
 private fun UnlockState(
     message: String,
     qrUrl: String?,
+    linkUrl: String?,
     qrLoading: Boolean,
     error: String?,
     onBack: () -> Unit,
     onRequestQr: () -> Unit,
     onCheckNow: () -> Unit,
 ) {
+    val context = LocalContext.current
     Box(modifier = Modifier.fillMaxSize()) {
         BackFab(onBack)
         Column(
@@ -546,6 +554,22 @@ private fun UnlockState(
                 )
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = onCheckNow) { Text("我已完成解锁") }
+                if (!linkUrl.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = {
+                        val clipboard =
+                            context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("相册解锁链接", linkUrl))
+                        Toast.makeText(context, "链接已复制，去微信粘贴打开", Toast.LENGTH_SHORT).show()
+                    }) { Text("复制链接，微信打开") }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "不方便扫码时可复制链接，在微信里粘贴打开",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             } else {
                 Spacer(Modifier.height(20.dp))
                 Button(enabled = !qrLoading, onClick = onRequestQr) {

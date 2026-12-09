@@ -240,6 +240,7 @@ data class UnlockQrResponse(
     @SerializedName("day_key") val dayKey: String? = null,
     val scene: String? = null,
     @SerializedName("qr_path") val qrPath: String? = null,
+    @SerializedName("url_link") val urlLink: String? = null,
     val direct: Boolean? = null,
     val unlocked: Boolean? = null,
 )
