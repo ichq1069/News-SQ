@@ -2054,9 +2054,30 @@ Page({
       })
     }
     this.prefetchNeighborPreviews(index)
+    this.upgradePreviewToOriginal(index)
     reportTask('view_images', { value: 1 }).catch(() => null)
     this.fillPreviewDims(current)
     this.loadPreviewSizes(current)
+  },
+
+  // 缩略图先出图保证秒开，再后台拉取原图替换，避免入库缩略图偏小被放大发糊
+  upgradePreviewToOriginal(index) {
+    const list = this.data.previewList || []
+    const item = list[index]
+    if (!item) return
+    const full = String(item.original_url || '').trim()
+    const current = String(item.thumb || item.url || '').trim()
+    if (!full || !/^https?:\/\//i.test(full) || full === current) return
+    const key = `${index}:${full}`
+    this._previewUpgradeKey = key
+    prefetchPreviewLocal(full).then((path) => {
+      if (!path) return
+      if (this._previewUpgradeKey !== key) return
+      if (Number(this.data.previewIndex) !== index) return
+      if (!this.data.previewOpen || this.data.previewFailed) return
+      this.setData({ previewUrl: path, previewIsThumb: false, previewLoaded: true })
+      pvLog('upgrade to original', { index, src: full.slice(0, 160) })
+    })
   },
 
   // 预热相邻预览图（前后各 2 张）到本地，滑动切换时直接命中本地文件
@@ -2447,6 +2468,7 @@ Page({
       })
     }
     this.prefetchNeighborPreviews(next)
+    this.upgradePreviewToOriginal(next)
     this.fillPreviewDims(item)
     this.loadPreviewSizes(item)
     this.ensurePreviewMore()
@@ -2507,6 +2529,7 @@ Page({
             })
           }
           this.prefetchNeighborPreviews(next)
+          this.upgradePreviewToOriginal(next)
           this.fillPreviewDims(item)
           this.loadPreviewSizes(item)
         }
