@@ -265,19 +265,14 @@ App({
   setupUpdateManager() {
     if (!wx.getUpdateManager) return
     const manager = wx.getUpdateManager()
+    this._updateManager = manager
     manager.onCheckForUpdate((res) => {
       this.globalData.updateAvailable = !!(res && res.hasUpdate)
     })
     manager.onUpdateReady(() => {
-      wx.showModal({
-        title: '发现新版本',
-        content: '新版本已下载完成，重启后自动生效。',
-        confirmText: '立即重启',
-        cancelText: '稍后',
-        success: (res) => {
-          if (res.confirm) manager.applyUpdate()
-        }
-      })
+      // 有新版本下载完成后立即强制重启应用，避免用户继续停留在旧版本。
+      wx.showToast({ title: '正在更新到最新版本', icon: 'none', duration: 1200 })
+      manager.applyUpdate()
     })
     manager.onUpdateFailed(() => {
       wx.showModal({
@@ -311,6 +306,13 @@ App({
     }
   },
   onShow(options) {
+    if (this._updateManager) {
+      try {
+        this._updateManager.checkForUpdate()
+      } catch (error) {
+        // ignore
+      }
+    }
     const query = (options && options.query) || {}
     const inviter = String(query.inviter || '').trim()
     if (inviter) wx.setStorageSync('pending_inviter', inviter)

@@ -643,9 +643,10 @@ function createDiyPage(pageKey) {
         this.load()
         return
       }
-      if (this._lastLoadAt && Date.now() - this._lastLoadAt < 15000) return
       this.checkVersion()
-      this.load({ silent: true })
+      if (!this._lastLoadAt || Date.now() - this._lastLoadAt >= 15000) {
+        this.load({ silent: true })
+      }
     },
 
     onHide() {
@@ -677,6 +678,12 @@ function createDiyPage(pageKey) {
           const remoteVersion = Number((result && result.version) || 0)
           const renderedVersion = Number(this.data.pageVersion || 0)
           if (remoteVersion === renderedVersion) return
+          // 有新版本时清掉旧缓存并强制重新拉取，避免继续展示上一版页面。
+          try {
+            wx.removeStorageSync('diy_page_v1_' + this.data.pageKey)
+          } catch (error) {
+            // ignore
+          }
           return this.load({ silent: true, force: true })
         })
         .catch(() => {})
@@ -694,7 +701,10 @@ function createDiyPage(pageKey) {
 
     load(options) {
       const opts = options || {}
-      if (this._loading) return Promise.resolve()
+      if (this._loading) {
+        if (opts.force) this._pendingForceReload = true
+        return Promise.resolve()
+      }
       this._loading = true
       if (!opts.silent) {
         this.setData({ loading: true, error: '', forbidden: false, forbiddenMessage: '' })
@@ -785,19 +795,15 @@ function createDiyPage(pageKey) {
           this._loading = false
           this._lastLoadAt = Date.now()
           this.setData({ loading: false })
+          if (this._pendingForceReload) {
+            this._pendingForceReload = false
+            this.load({ silent: true, force: true })
+          }
         })
     },
 
     showUpdateNotice() {
-      wx.showModal({
-        title: '页面已更新',
-        content: '已同步最新装修内容。若显示异常，可点击「立即刷新」重新加载。',
-        confirmText: '立即刷新',
-        cancelText: '知道了',
-        success: (res) => {
-          if (res.confirm) this.load({ force: true, silent: true })
-        }
-      })
+      wx.showToast({ title: '页面已更新', icon: 'none', duration: 1500 })
     },
 
     applyCachedPage(viewer) {
