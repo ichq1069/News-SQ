@@ -18,6 +18,7 @@
 ### Git
 - remote `https://gitee.com/tz520/stb.git`，分支 main，仓库根 `/workspace`。
 - push 前确认 `credential.helper`；凭证走 `GIT_ASKPASS` 脚本 + `git -c credential.helper=`，令牌只进环境变量，禁止写入仓库或本文件。
+- 有效凭据（用户名 `oauth2`）在 `/root/.git-credentials` 与 `/tmp/opencode/gitee-askpass.sh`；平台注入的 agent helper 持已过期令牌（用户名 `tz520`），不清 helper 链会 403 `Oauth: Access token is expired`。
 - 不提交 untracked：`data/`、`.agents/`、`.opencode/`、`skills-lock.json`、`.monkeycode-tmp-files/`。
 - conventional commits。
 

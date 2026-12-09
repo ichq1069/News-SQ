@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Layout, Menu, Space, Tag, Typography, Button } from "antd";
 import type { MenuProps } from "antd";
 import {
@@ -36,16 +37,13 @@ const menuItems: MenuProps["items"] = [
   { key: "/wechat", icon: <DashboardOutlined />, label: "工作台" },
   { key: "/wechat/bindings", icon: <LinkOutlined />, label: "相册专属链接" },
   {
-    type: "group",
+    type: "submenu",
+    key: "sub-mini",
+    icon: <MobileOutlined />,
     label: "小程序",
     children: [
       { key: "/wechat/miniprogram", icon: <MobileOutlined />, label: "小程序" },
       { key: "/wechat/mini-pages", icon: <LayoutOutlined />, label: "小程序装修" },
-      { key: "/wechat/mini-growth", icon: <TeamOutlined />, label: "用户组与积分" },
-      { key: "/wechat/leaderboard", icon: <BarChartOutlined />, label: "用户排行榜" },
-      { key: "/wechat/mini-segments", icon: <PieChartOutlined />, label: "用户分群运营" },
-      { key: "/wechat/mini-ops", icon: <ThunderboltOutlined />, label: "自动运营" },
-      { key: "/wechat/mini-tasks", icon: <CheckSquareOutlined />, label: "任务策略" },
       { key: "/wechat/mini-style", icon: <GiftOutlined />, label: "勋章与头像框" },
       { key: "/wechat/mini-profile", icon: <IdcardOutlined />, label: "资料字段" },
       { key: "/wechat/mini-ui", icon: <BgColorsOutlined />, label: "界面配置" },
@@ -53,7 +51,22 @@ const menuItems: MenuProps["items"] = [
     ],
   },
   {
-    type: "group",
+    type: "submenu",
+    key: "sub-growth",
+    icon: <ThunderboltOutlined />,
+    label: "增长运营",
+    children: [
+      { key: "/wechat/mini-growth", icon: <TeamOutlined />, label: "用户组与积分" },
+      { key: "/wechat/leaderboard", icon: <BarChartOutlined />, label: "用户排行榜" },
+      { key: "/wechat/mini-segments", icon: <PieChartOutlined />, label: "用户分群运营" },
+      { key: "/wechat/mini-ops", icon: <ThunderboltOutlined />, label: "自动运营" },
+      { key: "/wechat/mini-tasks", icon: <CheckSquareOutlined />, label: "任务策略" },
+    ],
+  },
+  {
+    type: "submenu",
+    key: "sub-mp",
+    icon: <WechatOutlined />,
     label: "公众号",
     children: [
       { key: "/wechat/accounts", icon: <SafetyCertificateOutlined />, label: "账号绑定" },
@@ -65,7 +78,9 @@ const menuItems: MenuProps["items"] = [
     ],
   },
   {
-    type: "group",
+    type: "submenu",
+    key: "sub-data",
+    icon: <LineChartOutlined />,
     label: "用户与数据",
     children: [
       { key: "/wechat/users", icon: <TeamOutlined />, label: "观众档案" },
@@ -75,6 +90,16 @@ const menuItems: MenuProps["items"] = [
     ],
   },
 ];
+
+const parentKeyOf = (path: string): string | undefined => {
+  for (const item of menuItems || []) {
+    if (item && "children" in item && Array.isArray(item.children)) {
+      const hit = item.children.some((child) => child && "key" in child && String(child.key) === path);
+      if (hit) return String(item.key);
+    }
+  }
+  return undefined;
+};
 
 const flatMenuKeys = (menuItems || []).flatMap((item) => {
   if (!item) return [];
@@ -117,6 +142,16 @@ export function WechatAppShell() {
   const location = useLocation();
   const { mode, toggle } = useThemeMode();
   const isDark = mode === "dark";
+  const [openKeys, setOpenKeys] = useState<string[]>(() => {
+    const parent = parentKeyOf(location.pathname);
+    return parent ? [parent] : [];
+  });
+  useEffect(() => {
+    const parent = parentKeyOf(location.pathname);
+    if (parent) {
+      setOpenKeys((prev) => (prev.includes(parent) ? prev : [...prev, parent]));
+    }
+  }, [location.pathname]);
   const active = location.pathname === "/wechat"
     ? "/wechat"
     : location.pathname.startsWith("/wechat/qrcodes")
@@ -163,6 +198,8 @@ export function WechatAppShell() {
           theme="dark"
           mode="inline"
           selectedKeys={[active]}
+          openKeys={openKeys}
+          onOpenChange={setOpenKeys}
           onClick={({ key }) => navigate(key)}
           items={menuItems}
           style={{ background: "transparent", borderRight: 0, padding: "0 10px" }}
