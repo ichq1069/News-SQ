@@ -16,12 +16,12 @@ from backend.app.core.security import (
     decode_token,
     verify_password,
 )
-from backend.app.models import WechatAlbumBinding, WechatAccount, WechatMiniUser
+from backend.app.models import WechatAlbumBinding, WechatAccount, WechatMiniPage, WechatMiniUser
 from backend.app.services.wechat import album_clients
 from backend.app.services.wechat import album_links as link_service
 from backend.app.services.wechat import image_detail as image_detail_service
 from backend.app.services.wechat import mini as mini_service
-from backend.app.services.wechat import mini_growth, mini_notices
+from backend.app.services.wechat import mini_growth, mini_notices, mini_pages
 from backend.app.services.wechat.errors import WechatError
 from backend.app.services.wechat.mini import _session_subject, _today_unlock
 
@@ -228,6 +228,50 @@ def profile(
     db: Session = Depends(get_db),
 ):
     return mini_service.profile(db, gallery_session(current_user))
+
+
+@router.get("/page")
+def page(
+    page_key: str = Query("home", max_length=31),
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+):
+    """App 侧 DIY 页面：读取 app_{page_key} 已发布配置，缺失时返回空组件由客户端回退原生页。"""
+    key = "".join(ch for ch in (page_key or "home").strip().lower() if ch.isalnum() or ch == "_")[:31]
+    if not key:
+        key = "home"
+    empty = {
+        "page_key": key,
+        "title": "",
+        "version": 0,
+        "theme": dict(mini_pages.DEFAULT_THEME),
+        "components": [],
+    }
+    account = mini_service.resolve_account(db)
+    if account is None:
+        return empty
+    row = db.scalar(
+        select(WechatMiniPage).where(
+            WechatMiniPage.account_id == account.id,
+            WechatMiniPage.page_key == f"app_{key}",
+        )
+    )
+    if row is None or not row.published_config or int(row.published_version or 0) <= 0:
+        return empty
+    if row.access_mode not in ("public", "login"):
+        return empty
+    config = row.published_config if isinstance(row.published_config, dict) else {}
+    components = config.get("components")
+    if not isinstance(components, list) or not components:
+        return empty
+    theme = config.get("theme")
+    return {
+        "page_key": f"app_{key}",
+        "title": str(config.get("title") or row.title or ""),
+        "version": int(row.published_version or 0),
+        "theme": theme if isinstance(theme, dict) else dict(mini_pages.DEFAULT_THEME),
+        "components": components,
+    }
 
 
 @router.get("/points")

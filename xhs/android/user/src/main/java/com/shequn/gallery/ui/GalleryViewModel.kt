@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.shequn.gallery.data.AlbumItem
 import com.shequn.gallery.data.ApiClient
 import com.shequn.gallery.data.AppAnalytics
+import com.shequn.gallery.data.AppPageResponse
 import com.shequn.gallery.data.ChallengeRequest
 import com.shequn.gallery.data.ImageItem
 import com.shequn.gallery.data.LoginRequest
@@ -80,6 +81,8 @@ class GalleryViewModel : ViewModel() {
     var notices by mutableStateOf<List<NoticeItem>>(emptyList())
         private set
     var noticeUnread by mutableStateOf(0)
+        private set
+    var diyHome by mutableStateOf<AppPageResponse?>(null)
         private set
     var noticeLoading by mutableStateOf(false)
         private set
@@ -396,6 +399,11 @@ class GalleryViewModel : ViewModel() {
             try {
                 noticeUnread = ApiClient.api.noticeUnread().unread
             } catch (_: Exception) {
+            }
+            try {
+                diyHome = ApiClient.api.page("home").takeIf { !it.components.isNullOrEmpty() }
+            } catch (_: Exception) {
+                diyHome = null
             }
         }
     }

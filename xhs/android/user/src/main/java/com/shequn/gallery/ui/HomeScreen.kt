@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shequn.gallery.data.AlbumItem
+import com.shequn.gallery.data.AppPageResponse
 import com.shequn.gallery.data.PointState
 import com.shequn.gallery.data.UserProfile
 
@@ -51,8 +52,23 @@ fun HomeScreen(
     onOpenAlbum: (Int) -> Unit,
     onOpenPrivileges: () -> Unit,
     onOpenNotices: () -> Unit,
+    diyHome: AppPageResponse? = null,
 ) {
     LaunchedEffect(Unit) { onRefresh() }
+
+    val diy = diyHome
+    if (diy != null && !diy.components.isNullOrEmpty()) {
+        DiyHomeScreen(
+            page = diy,
+            profile = profile,
+            albums = albums,
+            onRefresh = onRefresh,
+            onOpenAlbum = onOpenAlbum,
+            onOpenPrivileges = onOpenPrivileges,
+            onOpenNotices = onOpenNotices,
+        )
+        return
+    }
 
     LazyColumn(
         modifier = Modifier

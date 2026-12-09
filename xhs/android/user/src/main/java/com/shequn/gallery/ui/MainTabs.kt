@@ -47,6 +47,7 @@ fun MainTabs(
                     onOpenAlbum = onOpenAlbum,
                     onOpenPrivileges = onOpenPrivileges,
                     onOpenNotices = onOpenNotices,
+                    diyHome = viewModel.diyHome,
                 )
                 1 -> AlbumListScreen(
                     albums = viewModel.albums,

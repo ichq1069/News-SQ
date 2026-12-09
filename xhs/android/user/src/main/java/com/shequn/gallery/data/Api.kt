@@ -245,6 +245,20 @@ data class UnlockQrResponse(
     val unlocked: Boolean? = null,
 )
 
+data class AppPageComponent(
+    val id: String? = null,
+    val type: String? = null,
+    val props: com.google.gson.JsonObject? = null,
+)
+
+data class AppPageResponse(
+    @SerializedName("page_key") val pageKey: String? = null,
+    val title: String? = null,
+    val version: Int = 0,
+    val theme: com.google.gson.JsonObject? = null,
+    val components: List<AppPageComponent>? = null,
+)
+
 interface GalleryApi {
     @POST("api/app/login")
     suspend fun login(@Body body: LoginRequest): LoginResponse
@@ -278,6 +292,9 @@ interface GalleryApi {
 
     @GET("api/app/profile")
     suspend fun profile(): UserProfile
+
+    @GET("api/app/page")
+    suspend fun page(@Query("page_key") pageKey: String = "home"): AppPageResponse
 
     @GET("api/app/points")
     suspend fun points(): PointState
