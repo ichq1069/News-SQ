@@ -991,6 +991,10 @@ Page({
     wx.navigateTo({ url: '/pages/album-parse/album-parse' })
   },
 
+  goDownloadLookup() {
+    wx.navigateTo({ url: '/pages/download-lookup/download-lookup' })
+  },
+
   goAlbumAdmin() {
     wx.navigateTo({ url: '/pages/album-admin/album-admin' })
   },

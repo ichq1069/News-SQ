@@ -182,6 +182,10 @@
           <view class="quick-icon-wrap"><text class="cuIcon-link quick-glyph"></text></view>
           <view class="quick-title">平台解析</view>
         </view>
+        <view wx:if="{{isReviewer}}" class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goDownloadLookup">
+          <view class="quick-icon-wrap"><text class="cuIcon-search quick-glyph"></text></view>
+          <view class="quick-title">下载查询</view>
+        </view>
         <view wx:if="{{isReviewer}}" class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goAdmin">
           <view class="quick-icon-wrap"><text class="cuIcon-settings quick-glyph"></text></view>
           <view class="quick-title">管理后台</view>

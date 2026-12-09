@@ -737,11 +737,41 @@ def image_detail_stats(
     account_id: int,
     binding_id: int = Query(default=0, ge=0),
     days: int = Query(default=30, ge=1, le=365),
+    start: str = Query(default="", max_length=10),
+    end: str = Query(default="", max_length=10),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     _mini_account(db, user, account_id)
-    return image_detail_service.download_stats(db, account_id, binding_id=binding_id, days=days)
+    return image_detail_service.download_stats(
+        db,
+        account_id,
+        binding_id=binding_id,
+        days=days,
+        start=start,
+        end=end,
+    )
+
+
+@router.get("/accounts/{account_id}/miniprogram/download-lookup")
+def download_lookup(
+    account_id: int,
+    image_id: str = Query(min_length=1, max_length=128),
+    album_id: str = Query(default="", max_length=128),
+    binding_id: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    from backend.app.services.wechat.download_info import lookup_download
+
+    return lookup_download(
+        db,
+        image_id=image_id,
+        album_id=album_id,
+        binding_id=binding_id,
+        account_id=account_id,
+    )
 
 
 @router.get("/accounts/{account_id}/miniprogram/albums/{binding_id}/image-detail")

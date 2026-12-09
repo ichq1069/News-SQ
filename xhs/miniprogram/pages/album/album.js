@@ -1637,6 +1637,29 @@ Page({
     })
   },
 
+  buildAdminSaveContent(base, info) {
+    if (!info || info.found === false) return base
+    const bits = []
+    if (info.storage) bits.push(`源：${info.storage}`)
+    if (info.media_kind) bits.push(info.media_kind)
+    if (info.cache_label) bits.push(info.cache_label)
+    if (!bits.length) return base
+    return `${base}\n【管理员】${bits.join(' · ')}`
+  },
+
+  showSaveOriginalModal(index, item, url, content) {
+    wx.showModal({
+      title: '保存原图',
+      content,
+      confirmText: '保存',
+      cancelText: '取消',
+      success: (res) => {
+        if (!res.confirm) return
+        this.startOriginalDownload(index, item, url)
+      }
+    })
+  },
+
   confirmSaveOriginal(index, item, url, size, sizes) {
     const fallback = sizes || this.data.previewSizes || {}
     const originalText = (size > 0 && formatBytes(size)) || fallback.originalText || ''
@@ -1649,16 +1672,25 @@ Page({
     }
     if (previewText) lines.push(`预览图：${previewText}`)
     if (!lines.length) lines.push('原图大小：未知')
-    wx.showModal({
-      title: '保存原图',
-      content: `${lines.join('\n')}\n图片经社交平台多次传播可能被压缩，清晰度可能下降，敬请理解。`,
-      confirmText: '保存',
-      cancelText: '取消',
-      success: (res) => {
-        if (!res.confirm) return
-        this.startOriginalDownload(index, item, url)
-      }
-    })
+    const base = `${lines.join('\n')}\n图片经社交平台多次传播可能被压缩，清晰度可能下降，敬请理解。`
+    const imageId = String((item && item.id) || '').trim()
+    if (this.data.canManage && imageId) {
+      wx.showLoading({ title: '读取下载源', mask: true })
+      request('/admin/download-lookup', {
+        data: { image_id: imageId, album_id: String((item && item.album_id) || '') },
+        timeout: 6000
+      })
+        .then((info) => {
+          wx.hideLoading()
+          this.showSaveOriginalModal(index, item, url, this.buildAdminSaveContent(base, info))
+        })
+        .catch(() => {
+          wx.hideLoading()
+          this.showSaveOriginalModal(index, item, url, base)
+        })
+      return
+    }
+    this.showSaveOriginalModal(index, item, url, base)
   },
 
   // 下载原图：显示进度、允许离开大图后继续下载，完成后自动保存

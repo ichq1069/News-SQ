@@ -1525,12 +1525,48 @@ export type WechatMiniImageDetailStats = {
     image_id: string;
     image_url: string;
     thumb: string;
+    is_thumb?: boolean;
+    storage?: string;
     filename: string;
     uid: number;
     user_uid: string;
     groups: string[];
     created_at: string;
   }[];
+};
+
+export type WechatMiniDownloadSource = {
+  kind: string;
+  label: string;
+  url: string;
+  size: number;
+  size_text: string;
+  cached: boolean;
+  cache_available: boolean;
+  cache_label: string;
+  cache_size: number;
+};
+
+export type WechatMiniDownloadLookup = {
+  found: boolean;
+  image_id: string;
+  album_id?: string;
+  album_name?: string;
+  filename?: string;
+  message?: string;
+  source_page_url?: string;
+  original_url?: string;
+  preview_url?: string;
+  thumb_url?: string;
+  original_size?: number;
+  original_size_text?: string;
+  thumb_size?: number;
+  thumb_size_text?: string;
+  media_kind?: string;
+  storage?: string;
+  cache_label?: string;
+  cached?: boolean;
+  sources: WechatMiniDownloadSource[];
 };
 
 export type WechatMiniImageDetailAlbumConfig = {

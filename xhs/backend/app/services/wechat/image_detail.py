@@ -448,8 +448,24 @@ def record_download(
     return {"ok": True, "id": row.id}
 
 
+def _parse_cst_day(value: str) -> datetime | None:
+    text = (value or "").strip()
+    if not text:
+        return None
+    try:
+        return datetime.strptime(text, "%Y-%m-%d").replace(tzinfo=_CST)
+    except ValueError:
+        return None
+
+
 def download_stats(
-    db: Session, account_id: int, *, binding_id: int = 0, days: int = 30
+    db: Session,
+    account_id: int,
+    *,
+    binding_id: int = 0,
+    days: int = 30,
+    start: str = "",
+    end: str = "",
 ) -> dict[str, Any]:
     from sqlalchemy import func, and_
 
@@ -459,10 +475,16 @@ def download_stats(
     if not scope_ids:
         scope_ids = [int(account_id or 0)]
     since = datetime.now(_CST) - timedelta(days=max(1, min(365, int(days or 30))))
+    start_dt = _parse_cst_day(start)
+    end_dt = _parse_cst_day(end)
+    lower = start_dt if start_dt is not None else since
     filters = [
         WechatMiniImageDownload.account_id.in_(scope_ids),
-        WechatMiniImageDownload.created_at >= since.replace(tzinfo=None),
+        WechatMiniImageDownload.created_at >= lower.replace(tzinfo=None),
     ]
+    if end_dt is not None:
+        upper = end_dt + timedelta(days=1)
+        filters.append(WechatMiniImageDownload.created_at < upper.replace(tzinfo=None))
     if binding_id:
         filters.append(WechatMiniImageDownload.binding_id == int(binding_id))
 
@@ -574,6 +596,8 @@ def download_stats(
             "image_id": str(row.image_id or ""),
             "image_url": str(row.image_url or ""),
             "thumb": str(row.thumb or ""),
+            "is_thumb": (not str(row.thumb or "")) or str(row.image_url or "") == str(row.thumb or ""),
+            "storage": ("R2" if "wo58.cn" in str(row.image_url or "") else ""),
             "filename": str(row.filename or ""),
             "uid": int(row.uid or 0),
             "user_uid": uid_map.get(int(row.uid or 0), ""),

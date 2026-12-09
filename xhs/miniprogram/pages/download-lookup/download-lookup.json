@@ -1,0 +1,8 @@
+{
+  "navigationBarTitleText": "下载地址查询",
+  "navigationBarBackgroundColor": "#F7F8FC",
+  "navigationBarTextStyle": "black",
+  "backgroundColor": "#F7F8FC",
+  "navigationStyle": "custom",
+  "disableScroll": true
+}

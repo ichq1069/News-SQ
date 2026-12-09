@@ -110,6 +110,7 @@ import type {
   WechatMiniImageDetailFieldDef,
   WechatMiniImageDetailFields,
   WechatMiniImageDetailStats,
+  WechatMiniDownloadLookup,
   WechatMiniImageDetailAlbumConfig,
   WechatMiniPageConfig,
   WechatMiniPageDoc,
@@ -2701,10 +2702,21 @@ export async function saveWechatMiniImageDetail(
 
 export async function fetchWechatMiniImageDetailStats(
   accountId: number,
-  params: { binding_id?: number; days?: number } = {}
+  params: { binding_id?: number; days?: number; start?: string; end?: string } = {}
 ): Promise<WechatMiniImageDetailStats> {
   const response = await http.get<WechatMiniImageDetailStats>(
     `/wechat/accounts/${accountId}/miniprogram/image-detail/stats`,
+    { params }
+  );
+  return response.data;
+}
+
+export async function fetchWechatMiniDownloadLookup(
+  accountId: number,
+  params: { image_id: string; album_id?: string; binding_id?: number }
+): Promise<WechatMiniDownloadLookup> {
+  const response = await http.get<WechatMiniDownloadLookup>(
+    `/wechat/accounts/${accountId}/miniprogram/download-lookup`,
     { params }
   );
   return response.data;

@@ -2244,6 +2244,29 @@ def admin_broken_summary(
         raise _fail(exc)
 
 
+@router.get("/admin/download-lookup")
+def admin_download_lookup(
+    image_id: str = Query(min_length=1, max_length=128),
+    album_id: str = Query(default="", max_length=128),
+    binding_id: int = Query(default=0, ge=0),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        mini_service.admin_guard(db, session)
+        from backend.app.services.wechat.download_info import lookup_download
+
+        return lookup_download(
+            db,
+            image_id=image_id,
+            album_id=album_id,
+            binding_id=binding_id,
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
 @router.get("/admin/bindings/{binding_id}/broken-images")
 def admin_album_broken_images(
     binding_id: int,

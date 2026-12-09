@@ -102,6 +102,48 @@ def _cache_dir() -> Path:
     return path
 
 
+def public_probe_size(url: str) -> int:
+    """对外暴露的体积探测：HEAD/Range 只取 Content-Length，失败返回 0。"""
+    try:
+        return max(int(_probe_content_length(url) or 0), 0)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def remote_cache_info(kind: str, ident: str) -> dict[str, Any]:
+    """查询 /api/media 的 7 天磁盘缓存命中情况，供下载信息展示。"""
+    key_text = str(ident or "").strip()
+    if not key_text:
+        return {"available": False, "cached": False, "size": 0, "cached_at": 0}
+    kind = (kind or "").strip().lower()
+    if kind == "xhs":
+        raw = f"xhs-original:{key_text}"
+    elif kind == "telegram":
+        raw = f"telegram-original:{key_text}"
+    elif kind == "yike":
+        raw = f"yike-original:{key_text}"
+    else:
+        raw = key_text
+    key = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    expired = False
+    for cached in _cache_dir().glob(f"{key}.*"):
+        try:
+            stat = cached.stat()
+        except OSError:
+            continue
+        if stat.st_size <= 0:
+            continue
+        if time.time() - stat.st_mtime < _CACHE_TTL_SECONDS:
+            return {
+                "available": True,
+                "cached": True,
+                "size": int(stat.st_size),
+                "cached_at": int(stat.st_mtime),
+            }
+        expired = True
+    return {"available": True, "cached": False, "size": 0, "expired": expired}
+
+
 def _yike_fallback_bytes(
     *, url: str = "", token: str = ""
 ) -> tuple[bytes, str] | None:

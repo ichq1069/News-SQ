@@ -100,3 +100,15 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 - 修复：`sources._ORIGINAL_PROXY_SUFFIXES` 加入 `stbfile.wo58.cn`，原图统一走 `/api/media/proxy`（EdgeOne 边缘缓存，`eo-cache-status: HIT`，TTFB 1s 级）；新增 `/api/media/size?url=`（服务端 HEAD 只回 `{size}`，带 `Cache-Control: max-age=3600`），小程序 `mediaSize` 先探体积、失败再退回整包下载。
 - STB R2 上传（`server/src/utils/oss.js` `uploadToR2`）已写 `ContentType` + `Cache-Control: public, max-age=31536000, immutable`，使 `stbfile.wo58.cn` 直连也能被 Cloudflare 边缘缓存（否则对象无 cache-control 时 `cf-cache-status: DYNAMIC` 不缓存，9.9MB 大图 TTFB 60s+，回填后降到 1s 内）。
 - 存量对象回填：脚本 `/tmp/opencode/r2_meta_backfill.cjs`（容内 `/app/server`，用 `CopyObjectCommand` + `MetadataDirective: REPLACE` 自拷贝补元数据，`CONCURRENCY=8`，约 46k 对象）；已确认 LIST 的 46k 对象原均无 cache-control。
+
+## 原图下载源与字段（2026-12-09）
+
+原图下载共 4 类来源，管理员模式下据此标注「下载源」：
+- **一刻相册（n相册 / yike）**：`GET /api/media/yike-original?asset_id=`（fsid→dlink，7 天缓存）；字段 `assetId`、`n_synced`、`fsid`；仅 xhs 资源库已同步项。
+- **Telegram 冷备**：`GET /api/media/telegram-original?album_id=&image_id=`；字段 `telegramOriginalFileId`（STB 元数据，优先）、`telegramFileId`、`telegramUrl`。
+- **R2**：字段 `r2Url`（`stbfile.wo58.cn`），原图走 `/api/media/proxy?url=` 由 EdgeOne 缓存。
+- **解析地址（小红书 token）**：`GET /api/media/xhs-original?token=`；字段 `sourceImageId`/`originUrl`/`originalUrl`。
+
+`admin_original_from_source` 取源优先级：`telegramOriginalFileId` → xhs token（解析）→ 缓存 `originUrl` → 重新解析帖子。STB image 文档字段：`url`/`thumb`/`r2Url`/`originUrl`/`originalUrl`/`originalPath`/`telegramUrl`/`telegramFileId`/`source`/`platform`/`sourcePageUrl`/`sourceImageId`/`sourceImageCount`/`sourceIndex`/`size`/`width`/`height`。
+
+管理员显示位置：前端 xhs 资源库图卡右上角徽标——Telegram（蓝色纸飞机，`/api/media/telegram-original`）、一刻相册（蓝色图片图标，点击跳 `yike-original`），`source`/`cloud` 标 R2/本地。小程序相册详情面板 `detail_fields` 仅「来源社群/来源链接」，不含下载源；「保存原图」走 `item.original_url`。

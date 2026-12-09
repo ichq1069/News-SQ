@@ -1,15 +1,22 @@
-import { Alert, Button, Card, Col, Empty, Image, Modal, Row, Segmented, Select, Space, Statistic, Table, Tag, Typography } from "antd";
-import { ReloadOutlined } from "@ant-design/icons";
+import { Alert, Button, Card, Col, DatePicker, Descriptions, Empty, Image, Input, Modal, Row, Segmented, Select, Space, Statistic, Table, Tag, Typography, message } from "antd";
+import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { useEffect, useRef, useState } from "react";
+import type { Dayjs } from "dayjs";
 
 import {
   fetchWechatAccounts,
   fetchWechatAlbumBindings,
+  fetchWechatMiniDownloadLookup,
   fetchWechatMiniImageDetailStats,
 } from "../../lib/api";
-import type { WechatAlbumBinding, WechatMiniImageDetailStats } from "../../types";
+import type {
+  WechatAlbumBinding,
+  WechatMiniDownloadLookup,
+  WechatMiniImageDetailStats,
+} from "../../types";
 
 const { Title, Text, Paragraph } = Typography;
+const { RangePicker } = DatePicker;
 
 type RangeDays = 7 | 30;
 
@@ -20,8 +27,14 @@ type PreviewState = {
   title: string;
 };
 
+const PAGE_SIZE = 10;
+
+const recordKey = (row: { album_id?: string; image_id: string }) =>
+  `${row.album_id || ""}:${row.image_id}`;
+
 export function WechatDownloadsPage() {
   const [days, setDays] = useState<RangeDays>(7);
+  const [range, setRange] = useState<[Dayjs, Dayjs] | null>(null);
   const [accounts, setAccounts] = useState<{ id: number; name: string }[]>([]);
   const [accountId, setAccountId] = useState<number | null>(null);
   const [bindings, setBindings] = useState<WechatAlbumBinding[]>([]);
@@ -30,7 +43,14 @@ export function WechatDownloadsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewState>({ open: false, src: "", full: "", title: "" });
+  const [page, setPage] = useState(1);
+  const [infoMap, setInfoMap] = useState<Record<string, WechatMiniDownloadLookup>>({});
+  const [queryImageId, setQueryImageId] = useState("");
+  const [queryLoading, setQueryLoading] = useState(false);
+  const [lookup, setLookup] = useState<WechatMiniDownloadLookup | null>(null);
+  const [lookupOpen, setLookupOpen] = useState(false);
   const requestSeq = useRef(0);
+  const lookupCache = useRef<Record<string, WechatMiniDownloadLookup | null | "pending">>({});
 
   useEffect(() => {
     void fetchWechatAccounts({ include_mini: true })
@@ -59,7 +79,18 @@ export function WechatDownloadsPage() {
       .catch(() => setBindings([]));
   }, [accountId]);
 
-  const load = async (nextAccountId: number, nextDays: RangeDays, nextBindingId: number) => {
+  useEffect(() => {
+    lookupCache.current = {};
+    setInfoMap({});
+    setPage(1);
+  }, [accountId]);
+
+  const load = async (
+    nextAccountId: number,
+    nextDays: RangeDays,
+    nextBindingId: number,
+    nextRange: [Dayjs, Dayjs] | null
+  ) => {
     const seq = ++requestSeq.current;
     setLoading(true);
     setError(null);
@@ -67,9 +98,12 @@ export function WechatDownloadsPage() {
       const payload = await fetchWechatMiniImageDetailStats(nextAccountId, {
         days: nextDays,
         binding_id: nextBindingId || undefined,
+        start: nextRange ? nextRange[0].format("YYYY-MM-DD") : undefined,
+        end: nextRange ? nextRange[1].format("YYYY-MM-DD") : undefined,
       });
       if (seq !== requestSeq.current) return;
       setData(payload);
+      setPage(1);
     } catch (err) {
       if (seq !== requestSeq.current) return;
       setError(err instanceof Error && err.message ? err.message : "原图下载统计加载失败，请稍后重试。");
@@ -83,9 +117,37 @@ export function WechatDownloadsPage() {
       setData(null);
       return;
     }
-    void load(accountId, days, bindingId);
+    void load(accountId, days, bindingId, range);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountId, days, bindingId]);
+  }, [accountId, days, bindingId, range]);
+
+  useEffect(() => {
+    if (!accountId || !data) return;
+    const rows = data.records.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+    let cancelled = false;
+    rows.forEach((row) => {
+      if (!row.image_id) return;
+      const key = recordKey(row);
+      if (lookupCache.current[key]) return;
+      lookupCache.current[key] = "pending";
+      void fetchWechatMiniDownloadLookup(accountId, {
+        image_id: row.image_id,
+        album_id: row.album_id || undefined,
+        binding_id: row.binding_id || undefined,
+      })
+        .then((info) => {
+          if (cancelled) return;
+          lookupCache.current[key] = info;
+          setInfoMap((prev) => ({ ...prev, [key]: info }));
+        })
+        .catch(() => {
+          lookupCache.current[key] = null;
+        });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [accountId, data, page]);
 
   const openPreview = (row: WechatMiniImageDetailStats["records"][number]) => {
     const src = row.thumb || row.image_url;
@@ -96,6 +158,41 @@ export function WechatDownloadsPage() {
       full: row.image_url || src,
       title: row.filename || row.image_id,
     });
+  };
+
+  const showLookup = (info: WechatMiniDownloadLookup) => {
+    setLookup(info);
+    setLookupOpen(true);
+  };
+
+  const runQuery = async () => {
+    const imageId = queryImageId.trim();
+    if (!accountId || !imageId) {
+      message.warning("请输入图片 ID");
+      return;
+    }
+    setQueryLoading(true);
+    try {
+      const info = await fetchWechatMiniDownloadLookup(accountId, {
+        image_id: imageId,
+        binding_id: bindingId || undefined,
+      });
+      if (!info.found) {
+        message.info(info.message || "未找到该图片的下载信息");
+        return;
+      }
+      showLookup(info);
+    } catch (err) {
+      message.error(err instanceof Error && err.message ? err.message : "查询失败");
+    } finally {
+      setQueryLoading(false);
+    }
+  };
+
+  const copyText = (value?: string) => {
+    if (!value) return;
+    void navigator.clipboard?.writeText(value);
+    message.success("已复制");
   };
 
   return (
@@ -134,15 +231,35 @@ export function WechatDownloadsPage() {
                 { label: "近 30 天", value: 30 },
               ]}
             />
+            <RangePicker value={range} onChange={(value) => setRange(value as [Dayjs, Dayjs] | null)} />
             <Button
               icon={<ReloadOutlined />}
               loading={loading}
               disabled={!accountId}
-              onClick={() => { if (accountId) void load(accountId, days, bindingId); }}
+              onClick={() => { if (accountId) void load(accountId, days, bindingId, range); }}
             >
               刷新
             </Button>
           </Space>
+        </Space>
+        <Paragraph type="secondary" style={{ margin: "8px 0 0", fontSize: 12 }}>
+          选中日期区间后按自然日筛选（覆盖近 N 天）。表内「大小/类型/缓存/来源」按当前页图片实时解析，首屏加载后自动填充。
+        </Paragraph>
+      </Card>
+
+      <Card title="按图片 ID 查询下载信息" size="small">
+        <Space wrap>
+          <Input
+            style={{ width: 320 }}
+            placeholder="输入图片 ID（必填）"
+            value={queryImageId}
+            onChange={(event) => setQueryImageId(event.target.value)}
+            onPressEnter={() => void runQuery()}
+          />
+          <Button type="primary" icon={<SearchOutlined />} loading={queryLoading} disabled={!accountId} onClick={() => void runQuery()}>
+            查询
+          </Button>
+          <Text type="secondary" style={{ fontSize: 12 }}>查询来源存储、原图/缩略图、大小与缓存状态</Text>
         </Space>
       </Card>
 
@@ -191,21 +308,26 @@ export function WechatDownloadsPage() {
                 size="small"
                 rowKey="id"
                 dataSource={data.records}
-                pagination={{ pageSize: 10, size: "small" }}
-                scroll={{ x: 980 }}
+                pagination={{
+                  pageSize: PAGE_SIZE,
+                  size: "small",
+                  current: page,
+                  onChange: (next) => setPage(next),
+                }}
+                scroll={{ x: 1320 }}
                 locale={{ emptyText: "暂无下载记录" }}
                 columns={[
                   { title: "时间", dataIndex: "created_at", width: 150 },
                   {
                     title: "相册名称",
                     dataIndex: "album_name",
-                    width: 160,
+                    width: 150,
                     render: (value: string, row) => value || row.album_id || `#${row.binding_id}`,
                   },
                   {
                     title: "图片",
                     dataIndex: "image_id",
-                    width: 260,
+                    width: 240,
                     render: (_value: string, row) => {
                       const src = row.thumb || row.image_url;
                       return (
@@ -228,9 +350,41 @@ export function WechatDownloadsPage() {
                     },
                   },
                   {
+                    title: "大小",
+                    key: "size",
+                    width: 90,
+                    render: (_value: unknown, row) => infoMap[recordKey(row)]?.original_size_text || "-",
+                  },
+                  {
+                    title: "类型",
+                    key: "kind",
+                    width: 80,
+                    render: (_value: unknown, row) => {
+                      const info = infoMap[recordKey(row)];
+                      const kind = info?.media_kind || (row.is_thumb ? "缩略图" : "原图");
+                      return <Tag color={kind === "原图" ? "green" : "orange"}>{kind}</Tag>;
+                    },
+                  },
+                  {
+                    title: "缓存",
+                    key: "cache",
+                    width: 90,
+                    render: (_value: unknown, row) => {
+                      const info = infoMap[recordKey(row)];
+                      if (!info) return "-";
+                      return <Tag color={info.cached ? "blue" : "default"}>{info.cache_label || (info.cached ? "已缓存" : "未缓存")}</Tag>;
+                    },
+                  },
+                  {
+                    title: "来源存储",
+                    key: "storage",
+                    width: 100,
+                    render: (_value: unknown, row) => infoMap[recordKey(row)]?.storage || row.storage || "-",
+                  },
+                  {
                     title: "用户",
                     dataIndex: "user_uid",
-                    width: 150,
+                    width: 130,
                     render: (value: string, row) => value || (row.uid ? `#${row.uid}` : "-"),
                   },
                   {
@@ -241,16 +395,20 @@ export function WechatDownloadsPage() {
                   {
                     title: "操作",
                     key: "action",
-                    width: 100,
-                    render: (_value: unknown, row) => (
-                      <Button
-                        size="small"
-                        disabled={!(row.thumb || row.image_url)}
-                        onClick={() => openPreview(row)}
-                      >
-                        预览
-                      </Button>
-                    ),
+                    width: 130,
+                    render: (_value: unknown, row) => {
+                      const info = infoMap[recordKey(row)];
+                      return (
+                        <Space size={4}>
+                          <Button size="small" disabled={!(row.thumb || row.image_url)} onClick={() => openPreview(row)}>
+                            预览
+                          </Button>
+                          <Button size="small" disabled={!info} onClick={() => info && showLookup(info)}>
+                            下载信息
+                          </Button>
+                        </Space>
+                      );
+                    },
                   },
                 ]}
               />
@@ -279,6 +437,65 @@ export function WechatDownloadsPage() {
         ) : (
           <Empty description="暂无预览图" />
         )}
+      </Modal>
+
+      <Modal
+        open={lookupOpen}
+        title={lookup ? `下载信息 · ${lookup.filename || lookup.image_id}` : "下载信息"}
+        footer={null}
+        onCancel={() => setLookupOpen(false)}
+        width={760}
+      >
+        {lookup ? (
+          <Space direction="vertical" size={16} style={{ width: "100%" }}>
+            <Descriptions size="small" column={2} bordered>
+              <Descriptions.Item label="图片 ID">{lookup.image_id}</Descriptions.Item>
+              <Descriptions.Item label="相册">{lookup.album_name || lookup.album_id || "-"}</Descriptions.Item>
+              <Descriptions.Item label="类型">
+                <Tag color={lookup.media_kind === "原图" ? "green" : "orange"}>{lookup.media_kind || "-"}</Tag>
+              </Descriptions.Item>
+              <Descriptions.Item label="缓存状态">
+                <Tag color={lookup.cached ? "blue" : "default"}>{lookup.cache_label || "-"}</Tag>
+              </Descriptions.Item>
+              <Descriptions.Item label="原图大小">{lookup.original_size_text || "未知"}</Descriptions.Item>
+              <Descriptions.Item label="缩略图大小">{lookup.thumb_size_text || "未知"}</Descriptions.Item>
+              <Descriptions.Item label="来源存储">{lookup.storage || "-"}</Descriptions.Item>
+              <Descriptions.Item label="来源页">
+                {lookup.source_page_url ? (
+                  <Space size={4}>
+                    <Text>已记录</Text>
+                    <Button size="small" onClick={() => copyText(lookup.source_page_url)}>复制</Button>
+                  </Space>
+                ) : (
+                  "-"
+                )}
+              </Descriptions.Item>
+            </Descriptions>
+
+            <div>
+              <Text strong>可用下载源（{lookup.sources?.length || 0}）</Text>
+              <Space direction="vertical" size={8} style={{ width: "100%", marginTop: 8 }}>
+                {(lookup.sources || []).map((source) => (
+                  <Card key={source.url} size="small">
+                    <Space direction="vertical" size={4} style={{ width: "100%" }}>
+                      <Space wrap>
+                        <Tag color="purple">{source.label}</Tag>
+                        <Text type="secondary">{source.size_text || "未知大小"}</Text>
+                        <Tag color={source.cached ? "blue" : "default"}>{source.cache_label}</Tag>
+                      </Space>
+                      <Text style={{ fontSize: 12, wordBreak: "break-all" }}>{source.url}</Text>
+                      <Space>
+                        <Button size="small" onClick={() => copyText(source.url)}>复制链接</Button>
+                        <Button size="small" onClick={() => window.open(source.url, "_blank", "noopener,noreferrer")}>新窗口打开</Button>
+                      </Space>
+                    </Space>
+                  </Card>
+                ))}
+                {!(lookup.sources || []).length ? <Text type="secondary">没有可用的下载源</Text> : null}
+              </Space>
+            </div>
+          </Space>
+        ) : null}
       </Modal>
     </Space>
   );

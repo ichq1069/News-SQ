@@ -1,0 +1,64 @@
+<page-meta page-style="{{uiStyle}}" />
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="下载地址查询" />
+  <scroll-view class="sky-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+    <view class="dl-page {{themeClass}}">
+      <view class="dl-head">
+        <view class="dl-title">按图片 ID 查询下载地址</view>
+        <view class="dl-sub">用于排查用户保存的图片：来源存储、原图/缩略图、大小与缓存状态</view>
+      </view>
+
+      <view class="dl-card">
+        <view class="dl-field">
+          <text class="dl-label">图片 ID</text>
+          <view class="dl-input-row">
+            <input class="dl-input" value="{{imageId}}" placeholder="必填，图片 _id" placeholder-class="dl-placeholder" bindinput="onImageInput" />
+            <view class="dl-mini-btn" bindtap="pasteImageId" hover-class="dl-hover">粘贴</view>
+          </view>
+        </view>
+        <view class="dl-field">
+          <text class="dl-label">相册 ID</text>
+          <input class="dl-input" value="{{albumId}}" placeholder="选填，无下载记录时需要" placeholder-class="dl-placeholder" bindinput="onAlbumInput" />
+        </view>
+        <view class="dl-btn {{loading ? 'off' : ''}}" bindtap="query" hover-class="dl-hover">{{loading ? '查询中…' : '查询下载信息'}}</view>
+      </view>
+
+      <view wx:if="{{error}}" class="dl-error">{{error}}</view>
+
+      <view wx:if="{{result}}" class="dl-result">
+        <view class="dl-summary">
+          <view class="dl-summary-top">
+            <text class="dl-kind {{result.media_kind === '原图' ? 'is-original' : 'is-thumb'}}">{{result.media_kind}}</text>
+            <text class="dl-cache {{result.cached ? 'is-cached' : ''}}">{{result.cache_label}}</text>
+          </view>
+          <view class="dl-name">{{result.filename || '未命名图片'}}</view>
+          <view wx:if="{{result.album_name}}" class="dl-meta">相册：{{result.album_name}}</view>
+          <view class="dl-meta">ID：{{result.image_id}}</view>
+          <view class="dl-meta">来源存储：{{result.storage}}</view>
+          <view class="dl-meta">原图大小：{{result.original_size_text || '未知'}}</view>
+          <view class="dl-meta">缩略图大小：{{result.thumb_size_text || '未知'}}</view>
+        </view>
+
+        <view wx:if="{{result.source_page_url}}" class="dl-row-action" data-value="{{result.source_page_url}}" bindtap="copyValue">
+          <text class="dl-row-action-text">复制来源页链接</text>
+          <text class="dl-row-action-arrow">›</text>
+        </view>
+
+        <view class="dl-section-title">可用下载源（{{sources.length}}）</view>
+        <view wx:for="{{sources}}" wx:key="url" class="dl-source">
+          <view class="dl-source-head">
+            <text class="dl-source-label">{{item.label}}</text>
+            <text class="dl-source-size">{{item.size_text || '未知大小'}}</text>
+            <text class="dl-source-cache">{{item.cache_label}}</text>
+          </view>
+          <view class="dl-source-url">{{item.url}}</view>
+          <view class="dl-source-actions">
+            <view class="dl-mini-btn" data-url="{{item.url}}" bindtap="copySource" hover-class="dl-hover">复制</view>
+            <view class="dl-mini-btn" data-url="{{item.url}}" bindtap="previewSource" hover-class="dl-hover">预览</view>
+          </view>
+        </view>
+        <view wx:if="{{!sources.length}}" class="dl-empty">没有可用的下载源</view>
+      </view>
+    </view>
+  </scroll-view>
+</view>
