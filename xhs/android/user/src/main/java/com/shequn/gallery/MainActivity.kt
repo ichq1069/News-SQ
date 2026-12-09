@@ -155,6 +155,7 @@ fun GalleryRoot(
             MainTabs(
                 viewModel = viewModel,
                 onOpenAlbum = { id -> nav.navigate("album/$id") },
+                onOpenLink = { link -> viewModel.openAlbumByLink(link) },
                 onOpenPrivileges = { nav.navigate("privileges") },
                 onOpenNotices = { nav.navigate("notices") },
                 onLogout = {
@@ -163,6 +164,13 @@ fun GalleryRoot(
                     }
                 },
             )
+            LaunchedEffect(viewModel.openLinkBindingId) {
+                val id = viewModel.openLinkBindingId
+                if (id != null) {
+                    nav.navigate("album/$id")
+                    viewModel.consumeOpenLink()
+                }
+            }
         }
         composable("privileges") {
             PrivilegesScreen(

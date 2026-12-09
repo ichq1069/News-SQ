@@ -16,7 +16,8 @@ from backend.app.core.security import (
     decode_token,
     verify_password,
 )
-from backend.app.models import WechatAlbumBinding, WechatMiniUser
+from backend.app.models import WechatAlbumBinding, WechatAccount, WechatMiniUser
+from backend.app.services.wechat import album_clients
 from backend.app.services.wechat import album_links as link_service
 from backend.app.services.wechat import image_detail as image_detail_service
 from backend.app.services.wechat import mini as mini_service
@@ -369,7 +370,7 @@ def unlock_qr(
     """返回该相册当天的小程序广告码，App 扫码看广告后由轮询转入相册。"""
     session = gallery_session(current_user)
     try:
-        binding = mini_service._binding(db, binding_id, allow_app_only=True)
+        binding = mini_service._binding(db, binding_id, allow_app_only=True, client="app")
         mini_service._require_group(db, binding, session)
     except WechatError as exc:
         raise _fail(exc)
@@ -409,7 +410,7 @@ def unlock_album(
     """用户端当日状态：广告由小程序广告码完成，禁止 App 直接写入解锁。"""
     session = gallery_session(current_user)
     try:
-        binding = mini_service._binding(db, binding_id, allow_app_only=True)
+        binding = mini_service._binding(db, binding_id, allow_app_only=True, client="app")
         mini_service._require_group(db, binding, session)
     except WechatError as exc:
         raise _fail(exc)
@@ -448,7 +449,7 @@ def unlock_status(
 ):
     session = gallery_session(current_user)
     try:
-        binding = mini_service._binding(db, binding_id, allow_app_only=True)
+        binding = mini_service._binding(db, binding_id, allow_app_only=True, client="app")
     except WechatError as exc:
         raise _fail(exc)
     subject = _session_subject(session)
@@ -461,4 +462,62 @@ def unlock_status(
         "day_key": unlock.day_key if unlock else None,
         "ad_enabled": bool(binding.ad_enabled),
         "direct": mini_service._direct_access(db, binding, session),
+    }
+
+
+class AppResolveLinkPayload(BaseModel):
+    link: str = Field(min_length=1, max_length=1024)
+
+
+def _extract_link_token(value: str) -> str:
+    text = (value or "").strip()
+    if not text:
+        return ""
+    marker = "/album-entry/"
+    index = text.find(marker)
+    if index >= 0:
+        text = text[index + len(marker):]
+    elif "://" in text or "/" in text:
+        text = text.rstrip("/").rsplit("/", 1)[-1]
+    return text.split("?")[0].split("#")[0].strip()
+
+
+@router.post("/albums/resolve-link")
+def resolve_album_link(
+    payload: AppResolveLinkPayload,
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+):
+    """在 App 内用专属链接/口令定位相册，仅放行对 App 开放的绑定。"""
+    token = _extract_link_token(payload.link)
+    link = link_service.find_short_link(db, token) if token else None
+    if link is None:
+        raise HTTPException(status_code=404, detail="相册链接无效或已失效")
+    binding = db.get(WechatAlbumBinding, int(link.binding_id))
+    account = db.get(WechatAccount, int(link.account_id or 0))
+    if binding is None or account is None:
+        raise HTTPException(status_code=404, detail="相册链接无效或已失效")
+    state = link_service.link_state_error(link, binding, account)
+    if state:
+        raise HTTPException(status_code=410, detail="链接已过期或已撤销，请重新获取")
+    if not album_clients.client_allowed(binding.clients or "", "app"):
+        raise HTTPException(status_code=403, detail="该相册未对 App 开放")
+    session = gallery_session(current_user)
+    try:
+        mini_service._require_group(db, binding, session)
+    except WechatError as exc:
+        raise _fail(exc)
+    subject = _session_subject(session)
+    unlock = _today_unlock(db, subject, binding.id)
+    direct = mini_service._direct_access(db, binding, session)
+    return {
+        "binding_id": binding.id,
+        "album_id": binding.album_id,
+        "album_name": binding.album_name,
+        "account_name": account.name,
+        "day_key": link_service.day_key(),
+        "unlocked": unlock is not None or bool(direct),
+        "direct": bool(direct),
+        "ad_enabled": bool(binding.ad_enabled),
+        "app_only": bool(binding.app_only),
     }

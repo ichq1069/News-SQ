@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 fun MainTabs(
     viewModel: GalleryViewModel,
     onOpenAlbum: (Int) -> Unit,
+    onOpenLink: (String) -> Unit,
     onOpenPrivileges: () -> Unit,
     onOpenNotices: () -> Unit,
     onLogout: () -> Unit,
@@ -54,6 +55,8 @@ fun MainTabs(
                     username = viewModel.username,
                     onRefresh = { viewModel.loadAlbums() },
                     onOpen = onOpenAlbum,
+                    onOpenLink = onOpenLink,
+                    openLinkLoading = viewModel.openLinkLoading,
                     onLogout = onLogout,
                 )
                 else -> MineScreen(

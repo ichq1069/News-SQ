@@ -47,6 +47,7 @@ from backend.app.core.signed_url import sign_media_url, sign_remote_image_url
 from backend.app.services.unified import links as identity
 from backend.app.services.wechat import album_links as link_service
 from backend.app.services.wechat import album_scenes
+from backend.app.services.wechat import album_clients
 from backend.app.services.wechat import mini_client
 from backend.app.services.wechat import qrcodes as qrcode_service
 from backend.app.services.wechat.errors import WechatError
@@ -615,7 +616,12 @@ def _visible_bindings(db: Session, session: dict[str, Any], *, client: str = "mi
                 statement.order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id)
             ).all()
         )
-        return [row for row in rows if _group_allowed(db, row, session)]
+        return [
+            row
+            for row in rows
+            if _group_allowed(db, row, session)
+            and album_clients.client_allowed(row.clients or "", "app")
+        ]
     shared = WechatAlbumBinding.account_scope == "all"
     account_ids = unionid_account_ids(db, str(session.get("uh") or ""))
     if account_ids:
@@ -633,7 +639,12 @@ def _visible_bindings(db: Session, session: dict[str, Any], *, client: str = "mi
             statement.order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id)
         ).all()
     )
-    return [row for row in rows if _group_allowed(db, row, session)]
+    return [
+        row
+        for row in rows
+        if _group_allowed(db, row, session)
+        and album_clients.client_allowed(row.clients or "", client or "mini")
+    ]
 
 
 def list_albums(db: Session, session: dict[str, Any], *, client: str = "mini") -> list[dict[str, Any]]:
@@ -678,6 +689,7 @@ def list_albums(db: Session, session: dict[str, Any], *, client: str = "mini") -
             "search_visible": bool(binding.search_visible),
             "account_scope": binding.account_scope or "single",
             "entry_scenes": binding.entry_scenes or "",
+            "clients": binding.clients or "",
             "app_only": bool(binding.app_only),
             "app_notice": "请用 App 打开" if binding.app_only else "",
             "unlocked": binding.id in unlocks,
@@ -755,7 +767,7 @@ def _resolve_binding_id(db: Session, binding_id: int, scene: str = "") -> int:
     return _default_public_binding_id(db)
 
 
-def _binding(db: Session, binding_id: int, *, scene: str = "", allow_app_only: bool = False) -> WechatAlbumBinding:
+def _binding(db: Session, binding_id: int, *, scene: str = "", allow_app_only: bool = False, client: str = "") -> WechatAlbumBinding:
     if int(binding_id or 0) <= 0:
         binding_id = _resolve_binding_id(db, 0, scene)
     binding = db.get(WechatAlbumBinding, binding_id)
@@ -763,6 +775,8 @@ def _binding(db: Session, binding_id: int, *, scene: str = "", allow_app_only: b
         raise WechatError(-1, "相册绑定不存在或已停用")
     if binding.app_only and not allow_app_only:
         raise WechatError(-1, "该相册仅限 App 查看，请打开 App")
+    if client and not album_clients.client_allowed(binding.clients or "", client):
+        raise WechatError(-1, "该相册未对当前入口开放，请更换入口重试")
     account = db.get(WechatAccount, binding.account_id)
     if account is None or not account.enabled:
         raise WechatError(-1, "公众号账号已停用")
@@ -1575,7 +1589,7 @@ def list_album_images(
 ) -> dict[str, Any]:
     from backend.app.services.wechat.sources import list_stb_images, stb_album_stats
 
-    binding = _binding(db, binding_id, scene=scene, allow_app_only=(client == "app"))
+    binding = _binding(db, binding_id, scene=scene, allow_app_only=(client == "app"), client=client)
     _require_group(db, binding, session)
     if client != "app":
         _check_entry_scene(binding, scene)
@@ -3246,6 +3260,7 @@ def _binding_admin_item(binding: WechatAlbumBinding) -> dict[str, Any]:
         "ad_enabled": bool(binding.ad_enabled),
         "code_enabled": bool(binding.code_enabled),
         "entry_scenes": binding.entry_scenes or "",
+        "clients": binding.clients or "",
         "access_mode": binding.access_mode or "any",
         "app_only": bool(binding.app_only),
         "photo_api_base": getattr(binding, "photo_api_base", "") or "",
@@ -3369,6 +3384,11 @@ def admin_binding_update(
     if data.get("entry_scenes") is not None:
         try:
             binding.entry_scenes = album_scenes.normalize_scenes(data["entry_scenes"])
+        except ValueError as exc:
+            raise WechatError(-1, str(exc)) from exc
+    if data.get("clients") is not None:
+        try:
+            binding.clients = album_clients.normalize_clients(data["clients"])
         except ValueError as exc:
             raise WechatError(-1, str(exc)) from exc
     if data.get("access_mode") in ("any", "qr_only"):

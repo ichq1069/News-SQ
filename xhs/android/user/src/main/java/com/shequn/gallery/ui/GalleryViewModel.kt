@@ -17,6 +17,7 @@ import com.shequn.gallery.data.OaStartResponse
 import com.shequn.gallery.data.PointState
 import com.shequn.gallery.data.PrivilegesResponse
 import com.shequn.gallery.data.QrcodeStartResponse
+import com.shequn.gallery.data.ResolveLinkRequest
 import com.shequn.gallery.data.SessionStore
 import com.shequn.gallery.data.UserProfile
 import kotlinx.coroutines.delay
@@ -79,6 +80,10 @@ class GalleryViewModel : ViewModel() {
     var noticeUnread by mutableStateOf(0)
         private set
     var noticeLoading by mutableStateOf(false)
+        private set
+    var openLinkBindingId by mutableStateOf<Int?>(null)
+        private set
+    var openLinkLoading by mutableStateOf(false)
         private set
 
     private var session: SessionStore? = null
@@ -330,6 +335,31 @@ class GalleryViewModel : ViewModel() {
             return "登录已过期，请重新登录"
         }
         return ApiClient.httpMessage(e)
+    }
+
+    fun openAlbumByLink(link: String) {
+        val text = link.trim()
+        if (text.isEmpty()) {
+            error = "请输入相册链接或口令"
+            return
+        }
+        viewModelScope.launch {
+            openLinkLoading = true
+            error = null
+            try {
+                val resolved = ApiClient.api.resolveLink(ResolveLinkRequest(text))
+                AppAnalytics.track("album_open_link", mapOf("binding_id" to resolved.bindingId))
+                openLinkBindingId = resolved.bindingId
+            } catch (e: Exception) {
+                error = ApiClient.httpMessage(e)
+            } finally {
+                openLinkLoading = false
+            }
+        }
+    }
+
+    fun consumeOpenLink() {
+        openLinkBindingId = null
     }
 
     fun loadAlbums() {

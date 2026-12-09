@@ -125,6 +125,7 @@ class AdminBindingUpdatePayload(BaseModel):
     ad_enabled: Optional[bool] = None
     code_enabled: Optional[bool] = None
     entry_scenes: Optional[str] = Field(default=None, max_length=255)
+    clients: Optional[str] = Field(default=None, max_length=64)
     access_mode: Optional[str] = Field(default=None, pattern="^(any|qr_only)$")
     app_only: Optional[bool] = None
     photo_api_base: Optional[str] = Field(default=None, max_length=255)

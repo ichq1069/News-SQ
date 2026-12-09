@@ -32,6 +32,7 @@ from backend.app.services.unified import audience as audience_service
 from backend.app.services.unified import stb as stb_client
 from backend.app.services.wechat import album_entry as entry_service
 from backend.app.services.wechat import album_scenes
+from backend.app.services.wechat import album_clients
 from backend.app.services.wechat import album_links as link_service
 from backend.app.services.wechat import jsapi as jsapi_service
 from backend.app.services.wechat import mini as mini_service
@@ -88,6 +89,7 @@ def _detail(binding: WechatAlbumBinding) -> dict[str, Any]:
         "search_visible": bool(binding.search_visible),
         "account_scope": binding.account_scope or "single",
         "entry_scenes": binding.entry_scenes or "",
+        "clients": binding.clients or "",
         "access_mode": binding.access_mode or "any",
         "app_only": bool(binding.app_only),
         "photo_api_base": binding.photo_api_base or "",
@@ -152,6 +154,7 @@ class BindingPayload(BaseModel):
     search_visible: bool = True
     account_scope: str = Field(default="single", pattern="^(single|all)$")
     entry_scenes: str = Field(default="", max_length=255)
+    clients: str = Field(default="", max_length=64)
     access_mode: str = Field(default="any", pattern="^(any|qr_only)$")
     app_only: bool = False
     photo_api_base: str = Field(default="", max_length=255)
@@ -187,6 +190,7 @@ class BindingUpdatePayload(BaseModel):
     search_visible: Optional[bool] = None
     account_scope: Optional[str] = Field(default=None, pattern="^(single|all)$")
     entry_scenes: Optional[str] = Field(default=None, max_length=255)
+    clients: Optional[str] = Field(default=None, max_length=64)
     access_mode: Optional[str] = Field(default=None, pattern="^(any|qr_only)$")
     app_only: Optional[bool] = None
     photo_api_base: Optional[str] = Field(default=None, max_length=255)
@@ -258,6 +262,10 @@ def create_binding(payload: BindingPayload, current_user: User = Depends(get_cur
         scenes = album_scenes.normalize_scenes(payload.entry_scenes)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    try:
+        clients = album_clients.normalize_clients(payload.clients)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     exists = db.scalar(
         select(WechatAlbumBinding).where(
             WechatAlbumBinding.account_id == payload.account_id,
@@ -270,7 +278,7 @@ def create_binding(payload: BindingPayload, current_user: User = Depends(get_cur
     data = payload.model_dump()
     data["group_ids"] = sorted({int(value) for value in data.get("group_ids") or [] if int(value) > 0})
     data["ad_exempt_group_ids"] = sorted({int(value) for value in data.get("ad_exempt_group_ids") or [] if int(value) > 0})
-    binding = WechatAlbumBinding(**{**data, "entry_scenes": scenes})
+    binding = WechatAlbumBinding(**{**data, "entry_scenes": scenes, "clients": clients})
     if not binding.album_base_url:
         binding.album_base_url = (os.getenv("STB_PUBLIC_URL") or "https://mpic.dhso.top").rstrip("/")
     db.add(binding)
@@ -303,6 +311,11 @@ def update_binding(
     if "entry_scenes" in data:
         try:
             data["entry_scenes"] = album_scenes.normalize_scenes(data["entry_scenes"])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if "clients" in data:
+        try:
+            data["clients"] = album_clients.normalize_clients(data["clients"])
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     link_mode = data.get("link_mode", binding.link_mode)
@@ -364,6 +377,11 @@ def test_binding(
 @router.get("/wechat/album-binding-scenes")
 def binding_scene_options(current_user: User = Depends(get_current_user)):
     return {"items": album_scenes.SCENE_OPTIONS}
+
+
+@router.get("/wechat/album-binding-clients")
+def binding_client_options(current_user: User = Depends(get_current_user)):
+    return {"items": album_clients.CLIENT_OPTIONS}
 
 
 @router.get("/wechat/album-bindings/stats")

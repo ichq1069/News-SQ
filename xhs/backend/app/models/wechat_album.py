@@ -40,6 +40,8 @@ class WechatAlbumBinding(Base):
     account_scope: Mapped[str] = mapped_column(String(16), default="single")
     # 允许进入的微信场景值，逗号分隔；空串表示全部场景；link 表示专属链接
     entry_scenes: Mapped[str] = mapped_column(String(255), default="")
+    # 可见端：mini 公众号/小程序、app 用户 App、link H5/网页链接，逗号分隔；空串表示全部端
+    clients: Mapped[str] = mapped_column(String(64), default="")
     # 访问模式：any 全部入口；qr_only 仅渠道二维码/带参小程序码（需有效扫码凭证）
     access_mode: Mapped[str] = mapped_column(String(16), default="any")
     # 仅 App 可见/可看图；小程序列表可提示「请用 App 打开」

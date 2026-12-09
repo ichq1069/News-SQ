@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.time import shanghai_now
 from backend.app.models import WechatAccount, WechatAlbumBinding, WechatAlbumLink
+from backend.app.services.wechat import album_clients
 from backend.app.services.wechat import album_links as links
 
 WECHAT_UA_MARKERS = ("micromessenger", "wxwork")
@@ -271,6 +272,11 @@ def resolve_link(db: Session, token: str) -> Optional[tuple[WechatAlbumLink, Wec
     binding = db.get(WechatAlbumBinding, link.binding_id)
     account = db.get(WechatAccount, link.account_id)
     if binding is None or account is None:
+        return None
+    if not (
+        album_clients.client_allowed(binding.clients or "", "link")
+        or album_clients.client_allowed(binding.clients or "", "mini")
+    ):
         return None
     return link, binding, account
 

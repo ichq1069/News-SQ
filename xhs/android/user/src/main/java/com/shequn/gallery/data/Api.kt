@@ -220,6 +220,20 @@ data class UnlockStatusResponse(
     val direct: Boolean? = null,
 )
 
+data class ResolveLinkRequest(val link: String)
+
+data class ResolvedAlbum(
+    @SerializedName("binding_id") val bindingId: Int,
+    @SerializedName("album_id") val albumId: String? = null,
+    @SerializedName("album_name") val albumName: String? = null,
+    @SerializedName("account_name") val accountName: String? = null,
+    @SerializedName("day_key") val dayKey: String? = null,
+    val unlocked: Boolean? = null,
+    val direct: Boolean? = null,
+    @SerializedName("ad_enabled") val adEnabled: Boolean? = null,
+    @SerializedName("app_only") val appOnly: Boolean? = null,
+)
+
 data class UnlockQrResponse(
     @SerializedName("binding_id") val bindingId: Int,
     @SerializedName("album_name") val albumName: String? = null,
@@ -305,4 +319,7 @@ interface GalleryApi {
 
     @GET("api/app/albums/{id}/unlock-status")
     suspend fun unlockStatus(@Path("id") bindingId: Int): UnlockStatusResponse
+
+    @POST("api/app/albums/resolve-link")
+    suspend fun resolveLink(@Body body: ResolveLinkRequest): ResolvedAlbum
 }

@@ -2179,6 +2179,7 @@ export type WechatAlbumBinding = {
   search_visible?: boolean;
   account_scope?: "single" | "all";
   entry_scenes?: string;
+  clients?: string;
   access_mode?: "any" | "qr_only";
   app_only?: boolean;
   photo_api_base?: string;

@@ -8,6 +8,7 @@ import {
   disableWechatAlbumBinding,
   fetchWechatAccounts,
   fetchWechatAlbumBindings,
+  fetchWechatAlbumClients,
   fetchWechatAlbumScenes,
   fetchWechatMiniGroups,
   fetchWechatMiniReviewers,
@@ -65,6 +66,7 @@ type BindingForm = {
   search_visible: boolean;
   account_scope: "single" | "all";
   entry_scenes: string[];
+  clients: string[];
   access_mode: "any" | "qr_only";
   app_only: boolean;
   photo_api_base: string;
@@ -88,6 +90,7 @@ export function WechatBindingsPage() {
   const [reviewers, setReviewers] = useState<WechatMiniReviewer[]>([]);
   const [searchResults, setSearchResults] = useState<WechatMiniReviewer[]>([]);
   const [sceneOptions, setSceneOptions] = useState<{ value: string; label: string }[]>([]);
+  const [clientOptions, setClientOptions] = useState<{ value: string; label: string }[]>([]);
   const [groupOptions, setGroupOptions] = useState<{ value: number; label: string }[]>([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
@@ -99,6 +102,11 @@ export function WechatBindingsPage() {
   const sceneLabels = useMemo(
     () => Object.fromEntries(sceneOptions.map((item) => [item.value, item.label])) as Record<string, string>,
     [sceneOptions],
+  );
+
+  const clientLabels = useMemo(
+    () => Object.fromEntries(clientOptions.map((item) => [item.value, item.label])) as Record<string, string>,
+    [clientOptions],
   );
 
   const dateOptions = useMemo(() => {
@@ -149,6 +157,7 @@ export function WechatBindingsPage() {
     });
     void fetchWechatStbAlbums().then((rows) => setAlbumOptions(rows)).catch(() => setAlbumOptions([]));
     void fetchWechatAlbumScenes().then((data) => setSceneOptions(data.items)).catch(() => setSceneOptions([]));
+    void fetchWechatAlbumClients().then((data) => setClientOptions(data.items)).catch(() => setClientOptions([]));
     void loadReviewers();
   }, []);
 
@@ -218,6 +227,7 @@ export function WechatBindingsPage() {
       search_visible: true,
       account_scope: "single",
       entry_scenes: [],
+      clients: [],
       access_mode: "any",
       app_only: false,
       photo_api_base: "",
@@ -252,6 +262,7 @@ export function WechatBindingsPage() {
       search_visible: record.search_visible !== false,
       account_scope: record.account_scope === "all" ? "all" : "single",
       entry_scenes: (record.entry_scenes || "").split(",").filter(Boolean),
+      clients: (record.clients || "").split(",").filter(Boolean),
       access_mode: record.access_mode === "qr_only" ? "qr_only" : "any",
       app_only: record.app_only === true,
       photo_api_base: record.photo_api_base || "",
@@ -278,6 +289,7 @@ export function WechatBindingsPage() {
     const payload = {
       ...values,
       entry_scenes: (values.entry_scenes || []).join(","),
+      clients: (values.clients || []).join(","),
     };
     if (editing) {
       const { account_id: _accountId, album_id, ...rest } = payload;
@@ -500,6 +512,7 @@ export function WechatBindingsPage() {
                         : "全部入口"}
                   </Text>
                   {row.access_mode === "qr_only" ? <Tag color="purple">仅扫码进入</Tag> : null}
+                  {row.clients ? <Tag color="geekblue">{row.clients.split(",").map((value) => clientLabels[value] || value).join("、")}</Tag> : null}
                   {row.app_only ? <Tag color="orange">仅 App</Tag> : null}
                   {row.ad_enabled === false ? <Tag>关闭广告</Tag> : null}
                   {row.code_enabled === false ? <Tag>关闭验证码</Tag> : null}
@@ -738,6 +751,20 @@ export function WechatBindingsPage() {
                 placeholder="全部入口"
                 optionFilterProp="label"
                 options={sceneOptions}
+              />
+            </Form.Item>
+            <Form.Item
+              name="clients"
+              label="可见端"
+              style={{ gridColumn: "span 3" }}
+              extra="不选表示所有端可见；勾选后仅所选端能列出与打开该相册（公众号/小程序、用户 App、H5/网页链接）。"
+            >
+              <Select
+                mode="multiple"
+                allowClear
+                placeholder="全部端可见"
+                optionFilterProp="label"
+                options={clientOptions}
               />
             </Form.Item>
           </div>

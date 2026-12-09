@@ -3630,6 +3630,11 @@ export async function fetchWechatAlbumScenes(): Promise<{ items: { value: string
   return response.data;
 }
 
+export async function fetchWechatAlbumClients(): Promise<{ items: { value: string; label: string }[] }> {
+  const response = await http.get<{ items: { value: string; label: string }[] }>("/wechat/album-binding-clients");
+  return response.data;
+}
+
 export async function fetchWechatAlbumBindings(params: { account_id?: number; enabled?: boolean } = {}): Promise<{ items: WechatAlbumBinding[] }> {
   const response = await http.get<{ items: WechatAlbumBinding[] }>("/wechat/album-bindings", { params });
   return response.data;

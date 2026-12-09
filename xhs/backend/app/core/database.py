@@ -275,6 +275,9 @@ def _ensure_optional_columns(bind) -> None:
         if "access_mode" not in columns:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN access_mode VARCHAR(16) NOT NULL DEFAULT 'any'"))
+        if "clients" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN clients VARCHAR(64) NOT NULL DEFAULT ''"))
         if "miniapp_reply" not in columns:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_album_bindings ADD COLUMN miniapp_reply TINYINT(1) NOT NULL DEFAULT 0"))

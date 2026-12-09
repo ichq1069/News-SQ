@@ -21,14 +21,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,9 +54,13 @@ fun AlbumListScreen(
     username: String?,
     onRefresh: () -> Unit,
     onOpen: (Int) -> Unit,
+    onOpenLink: (String) -> Unit,
+    openLinkLoading: Boolean,
     onLogout: () -> Unit,
 ) {
     LaunchedEffect(Unit) { onRefresh() }
+    var linkDialogOpen by remember { mutableStateOf(false) }
+    var linkInput by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -103,6 +115,35 @@ fun AlbumListScreen(
             }
         }
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .clickable {
+                    linkInput = ""
+                    linkDialogOpen = true
+                }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Filled.Link,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "相册链接 / 口令打开",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text("打开 ›", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+
         when {
             loading && albums.isEmpty() -> {
                 Column(
@@ -147,6 +188,45 @@ fun AlbumListScreen(
                 }
             }
         }
+    }
+
+    if (linkDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { linkDialogOpen = false },
+            title = { Text("打开相册") },
+            text = {
+                Column {
+                    Text(
+                        "粘贴公众号分享的相册链接或口令，仅支持对本 App 开放的相册。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = linkInput,
+                        onValueChange = { linkInput = it },
+                        placeholder = { Text("https://…/api/wechat/album-entry/…") },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onOpenLink(linkInput)
+                        linkDialogOpen = false
+                    },
+                    enabled = !openLinkLoading,
+                ) {
+                    Text(if (openLinkLoading) "打开中…" else "打开")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { linkDialogOpen = false }) { Text("取消") }
+            },
+        )
     }
 }
 
