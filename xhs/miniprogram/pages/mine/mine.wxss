@@ -2087,11 +2087,25 @@
   border-color: rgba(255, 255, 255, 0.72);
   overflow: visible;
   box-shadow: 0 12rpx 32rpx rgba(20, 20, 20, 0.16);
+  box-sizing: border-box;
 }
 
 .mine-page .avatar-wrap .avatar-static {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
   overflow: hidden;
+}
+
+.mine-page .avatar-wrap .avatar-static .avatar-img {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  overflow: hidden;
+  border-radius: 50%;
 }
 
 .avatar-badge {

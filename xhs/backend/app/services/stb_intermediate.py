@@ -85,13 +85,36 @@ def resolve_public_target(*, album_id: str = "", album_name: str = "") -> Option
     return None
 
 
+def _local_media_exists(local_path: str) -> bool:
+    if not local_path:
+        return False
+    from pathlib import Path
+
+    name = Path(local_path).name
+    if not name or ".." in name:
+        return False
+    try:
+        from backend.app.core.config import get_settings
+
+        media_dir = Path(get_settings().storage_dir) / "media" / name
+    except Exception:
+        return False
+    return media_dir.is_file()
+
+
 def _media_ref(item: dict[str, Any]) -> str:
     from backend.app.core.signed_url import sign_media_url
 
     local_path = str(item.get("local_path") or "").strip()
+    if local_path and _local_media_exists(local_path):
+        return sign_media_url(local_path)
+    source_url = str(item.get("source_url") or "").strip()
+    if source_url:
+        return source_url
+    # 本地文件已丢失且无 source_url 时，仍返回签名地址（可能命中缓存/后续补回）
     if local_path:
         return sign_media_url(local_path)
-    return str(item.get("source_url") or "").strip()
+    return ""
 
 
 def _absolute_media(ref: str) -> str:

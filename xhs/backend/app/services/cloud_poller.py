@@ -163,8 +163,45 @@ def _apply_done_entries(db, batch: CloudAssetBatch, done_submit_urls: set[str], 
             logger.warning(
                 f"cloud poll: keep local media for asset {asset.id}, r2 not reachable: {r2_url[:80]}"
             )
+        # 同步中间库行：TG 入库的 pending 行只有 local_path，本地文件删除后会 404 破图。
+        # 一旦切到 R2，把中间库行的 source_url 回填为 R2 地址并清空 local_path，预览即走公网直链。
+        if r2_url:
+            _sync_intermediate_source(db, old_local, asset.id, r2_url, md5)
     mark_notes_cloud_ready(db, touched_note_ids)
     return updated
+
+
+def _sync_intermediate_source(db, old_local: str, asset_id: int, r2_url: str, md5: str) -> int:
+    """回填中间库待补入行的 source_url，避免本地文件被删后的破图。"""
+    try:
+        from sqlalchemy import or_, select
+
+        from backend.app.models import StbIntermediateImage
+
+        conds = [StbIntermediateImage.asset_id == asset_id]
+        if old_local:
+            conds.append(StbIntermediateImage.local_path == old_local)
+        rows = db.scalars(
+            select(StbIntermediateImage).where(
+                StbIntermediateImage.status == "pending",
+                or_(*conds),
+            )
+        ).all()
+        changed = 0
+        for row in rows:
+            if row.source_url == r2_url and not row.local_path:
+                continue
+            row.source_url = r2_url
+            row.local_path = ""
+            if getattr(row, "asset_id", None) in (None, 0):
+                row.asset_id = asset_id
+            changed += 1
+        if changed:
+            logger.info(f"cloud poll: synced {changed} intermediate rows -> r2 (asset={asset_id}, md5={md5[:12] or '-'})")
+        return changed
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"cloud poll: sync intermediate rows failed asset={asset_id}: {exc}")
+        return 0
 
 
 def mark_notes_cloud_ready(db, note_ids) -> int:
