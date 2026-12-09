@@ -1639,15 +1639,19 @@ Page({
 
   confirmSaveOriginal(index, item, url, size, sizes) {
     const fallback = sizes || this.data.previewSizes || {}
-    const sizeText =
-      (size === -1 && '已解析到新原图') ||
-      (size > 0 && formatBytes(size)) ||
-      fallback.originalText ||
-      fallback.origText ||
-      '未知'
+    const originalText = (size > 0 && formatBytes(size)) || fallback.originalText || ''
+    const previewText = fallback.origText || ''
+    const lines = []
+    if (size === -1) {
+      lines.push('已解析到新原图')
+    } else if (originalText) {
+      lines.push(`原图：${originalText}`)
+    }
+    if (previewText) lines.push(`预览图：${previewText}`)
+    if (!lines.length) lines.push('原图大小：未知')
     wx.showModal({
       title: '保存原图',
-      content: `当前原图大小：${sizeText}。\n图片经社交平台多次传播可能被压缩，清晰度可能下降，敬请理解。`,
+      content: `${lines.join('\n')}\n图片经社交平台多次传播可能被压缩，清晰度可能下降，敬请理解。`,
       confirmText: '保存',
       cancelText: '取消',
       success: (res) => {
