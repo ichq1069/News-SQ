@@ -774,6 +774,26 @@ def download_lookup(
     )
 
 
+@router.get("/accounts/{account_id}/miniprogram/ad-fail-codes")
+def list_ad_fail_codes(
+    account_id: int,
+    day_key: str = Query(default="", max_length=10),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="仅管理员可查看解锁码记录")
+    _mini_account(db, user, account_id)
+    from backend.app.services.wechat import mini as mini_service
+
+    return {
+        "items": mini_service.list_ad_fail_codes(
+            db, account_id, day_key=day_key, limit=limit
+        )
+    }
+
+
 @router.get("/accounts/{account_id}/miniprogram/albums/{binding_id}/image-detail")
 def get_album_image_detail(
     account_id: int,

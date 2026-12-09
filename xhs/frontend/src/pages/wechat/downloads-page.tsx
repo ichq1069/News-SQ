@@ -7,10 +7,12 @@ import {
   fetchWechatAccounts,
   fetchWechatAlbumBindings,
   fetchWechatMiniDownloadLookup,
+  fetchWechatMiniAdFailCodes,
   fetchWechatMiniImageDetailStats,
 } from "../../lib/api";
 import type {
   WechatAlbumBinding,
+  WechatMiniAdFailCode,
   WechatMiniDownloadLookup,
   WechatMiniImageDetailStats,
 } from "../../types";
@@ -49,6 +51,9 @@ export function WechatDownloadsPage() {
   const [queryLoading, setQueryLoading] = useState(false);
   const [lookup, setLookup] = useState<WechatMiniDownloadLookup | null>(null);
   const [lookupOpen, setLookupOpen] = useState(false);
+  const [adFailDay, setAdFailDay] = useState("");
+  const [adFailItems, setAdFailItems] = useState<WechatMiniAdFailCode[]>([]);
+  const [adFailLoading, setAdFailLoading] = useState(false);
   const requestSeq = useRef(0);
   const lookupCache = useRef<Record<string, WechatMiniDownloadLookup | null | "pending">>({});
 
@@ -189,6 +194,22 @@ export function WechatDownloadsPage() {
     }
   };
 
+  const loadAdFailCodes = async () => {
+    if (!accountId) return;
+    setAdFailLoading(true);
+    try {
+      const { items } = await fetchWechatMiniAdFailCodes(accountId, {
+        day_key: adFailDay.trim() || undefined,
+        limit: 200,
+      });
+      setAdFailItems(items);
+    } catch (err) {
+      message.error(err instanceof Error && err.message ? err.message : "加载解锁码记录失败");
+    } finally {
+      setAdFailLoading(false);
+    }
+  };
+
   const copyText = (value?: string) => {
     if (!value) return;
     void navigator.clipboard?.writeText(value);
@@ -260,6 +281,39 @@ export function WechatDownloadsPage() {
             查询
           </Button>
           <Text type="secondary" style={{ fontSize: 12 }}>查询来源存储、原图/缩略图、大小与缓存状态</Text>
+        </Space>
+      </Card>
+
+      <Card title="广告加载失败码记录" size="small">
+        <Space direction="vertical" size={12} style={{ width: "100%" }}>
+          <Space wrap>
+            <Input
+              style={{ width: 180 }}
+              placeholder="日期 YYYY-MM-DD（留空=全部）"
+              value={adFailDay}
+              onChange={(event) => setAdFailDay(event.target.value)}
+            />
+            <Button icon={<ReloadOutlined />} loading={adFailLoading} disabled={!accountId} onClick={() => void loadAdFailCodes()}>
+              加载记录
+            </Button>
+            <Text type="secondary" style={{ fontSize: 12 }}>仅管理员可查看；显示码掩码与核销状态，用于排查广告失败用户</Text>
+          </Space>
+          <Table
+            size="small"
+            rowKey="id"
+            dataSource={adFailItems}
+            pagination={{ pageSize: 8, hideOnSinglePage: true }}
+            locale={{ emptyText: "暂无记录" }}
+            columns={[
+              { title: "解锁码", dataIndex: "code_hint", width: 90 },
+              { title: "状态", dataIndex: "status", width: 90, render: (v: string) => <Tag color={v === "consumed" ? "green" : "blue"}>{v === "consumed" ? "已核销" : "未使用"}</Tag> },
+              { title: "相册", dataIndex: "album_name", ellipsis: true },
+              { title: "用户", dataIndex: "subject", width: 90 },
+              { title: "广告位", dataIndex: "ad_unit_id", ellipsis: true, width: 150 },
+              { title: "签发时间", dataIndex: "created_at", width: 160 },
+              { title: "核销时间", dataIndex: "consumed_at", width: 160, render: (v: string) => v || "-" },
+            ]}
+          />
         </Space>
       </Card>
 

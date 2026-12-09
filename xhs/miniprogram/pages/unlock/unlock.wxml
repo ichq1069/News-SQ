@@ -69,6 +69,23 @@
     </block>
   </view>
 
+  <view wx:if="{{adFailCode}}" class="ad-fail-card">
+    <view class="ad-fail-title">广告加载失败，可用解锁码免广告解锁</view>
+    <view class="ad-fail-code">{{adFailCode}}</view>
+    <view class="ad-fail-tip">复制该解锁码，发送到公众号，即可收到免广告进入相册的小程序卡片。</view>
+    <view class="ad-fail-actions">
+      <button class="ad-fail-btn" bindtap="copyFailCode">复制解锁码</button>
+      <button class="ad-fail-btn ad-fail-btn-ghost" bindtap="retryAd">重试广告</button>
+    </view>
+  </view>
+  <view wx:elif="{{adFailReason && !adFailRequesting}}" class="ad-fail-card">
+    <view class="ad-fail-title">广告暂时无法加载</view>
+    <view class="ad-fail-tip">可尝试重新加载，或到公众号获取访问链接。</view>
+    <view class="ad-fail-actions">
+      <button class="ad-fail-btn" bindtap="retryAd">重试广告</button>
+    </view>
+  </view>
+
   <view wx:if="{{noticeText}}" class="notice-bar {{noticeType === 'group' ? 'is-group' : ''}}">
     <view class="notice-mark">!</view>
     <view class="notice-text">{{noticeText}}</view>

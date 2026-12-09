@@ -53,6 +53,7 @@ fun HomeScreen(
     onOpenPrivileges: () -> Unit,
     onOpenNotices: () -> Unit,
     diyHome: AppPageResponse? = null,
+    onOpenPage: (String) -> Unit = {},
 ) {
     LaunchedEffect(Unit) { onRefresh() }
 
@@ -66,6 +67,7 @@ fun HomeScreen(
             onOpenAlbum = onOpenAlbum,
             onOpenPrivileges = onOpenPrivileges,
             onOpenNotices = onOpenNotices,
+            onOpenPage = onOpenPage,
         )
         return
     }

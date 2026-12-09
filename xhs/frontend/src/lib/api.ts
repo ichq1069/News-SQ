@@ -2722,6 +2722,17 @@ export async function fetchWechatMiniDownloadLookup(
   return response.data;
 }
 
+export async function fetchWechatMiniAdFailCodes(
+  accountId: number,
+  params: { day_key?: string; limit?: number } = {}
+): Promise<{ items: import("../types").WechatMiniAdFailCode[] }> {
+  const response = await http.get<{ items: import("../types").WechatMiniAdFailCode[] }>(
+    `/wechat/accounts/${accountId}/miniprogram/ad-fail-codes`,
+    { params }
+  );
+  return response.data;
+}
+
 export async function fetchWechatMiniAlbumImageDetail(
   accountId: number,
   bindingId: number

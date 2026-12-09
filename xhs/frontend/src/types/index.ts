@@ -1569,6 +1569,22 @@ export type WechatMiniDownloadLookup = {
   sources: WechatMiniDownloadSource[];
 };
 
+export type WechatMiniAdFailCode = {
+  id: number;
+  code_hint: string;
+  status: string;
+  binding_id: number;
+  album_name: string;
+  day_key: string;
+  ad_unit_id: string;
+  scene: string;
+  error: string;
+  subject: string;
+  expires_at: string;
+  consumed_at: string;
+  created_at: string;
+};
+
 export type WechatMiniImageDetailAlbumConfig = {
   enabled: boolean;
   fields: WechatMiniImageDetailFields;

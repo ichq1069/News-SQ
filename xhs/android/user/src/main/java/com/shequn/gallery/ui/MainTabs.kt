@@ -33,6 +33,19 @@ fun MainTabs(
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f)) {
+            if (viewModel.diySubPage != null) {
+                DiySubPageScreen(
+                    page = viewModel.diySubPage!!,
+                    profile = viewModel.profile,
+                    albums = viewModel.albums,
+                    onBack = { viewModel.closeDiySubPage() },
+                    onOpenAlbum = onOpenAlbum,
+                    onOpenPrivileges = onOpenPrivileges,
+                    onOpenNotices = onOpenNotices,
+                    onOpenPage = { viewModel.openDiySubPage(it) },
+                )
+                return@Box
+            }
             when (tab) {
                 0 -> HomeScreen(
                     profile = viewModel.profile,
@@ -48,6 +61,7 @@ fun MainTabs(
                     onOpenPrivileges = onOpenPrivileges,
                     onOpenNotices = onOpenNotices,
                     diyHome = viewModel.diyHome,
+                    onOpenPage = { viewModel.openDiySubPage(it) },
                 )
                 1 -> AlbumListScreen(
                     albums = viewModel.albums,

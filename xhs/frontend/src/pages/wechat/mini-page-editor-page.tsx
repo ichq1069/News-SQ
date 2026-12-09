@@ -2238,8 +2238,9 @@ export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolea
       const items = [...pageList.items];
       const exists = (key: string) => items.some((item) => item.page_key === key);
       const autoCreate = !!requestedPageKey && nextPageKey === requestedPageKey && !exists(nextPageKey);
+      const fallbackPageKey = isAppDecoration ? "app_home" : "home";
       const target =
-        nextPageKey === "mine" || exists(nextPageKey) || autoCreate ? nextPageKey : "home";
+        nextPageKey === "mine" || exists(nextPageKey) || autoCreate ? nextPageKey : fallbackPageKey;
       if (target !== nextPageKey) {
         setPages(items);
         setPageKey(target);
@@ -2252,7 +2253,7 @@ export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolea
           draft.components = [createMiniPageBlock("albums")];
         }
         if (!draft.title || draft.title === "页面" || draft.title === target) {
-          draft.title = target.startsWith("app_") ? "App 首页" : target;
+          draft.title = target === "app_home" ? "App 首页" : target.startsWith("app_") ? target.slice(4) : target;
         }
         data = await saveWechatMiniPage(nextAccountId, target, draft);
         items.push(data);
@@ -2277,7 +2278,14 @@ export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolea
 
   const createPage = async () => {
     if (!accountId) return;
-    const key = newPageKey.trim().toLowerCase();
+    let key = newPageKey.trim().toLowerCase();
+    if (isAppDecoration && key && !key.startsWith("app_")) {
+      key = `app_${key}`;
+    }
+    if (isAppDecoration && !key) {
+      message.warning("请输入子页面标识");
+      return;
+    }
     if (!/^[a-z][a-z0-9_]{1,30}$/.test(key)) {
       message.warning("页面标识需为 2-31 位小写字母、数字或下划线，并以字母开头");
       return;
@@ -2297,7 +2305,7 @@ export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolea
       setNewPageKey("");
       setNewPageTitle("");
       setPageKey(key);
-      message.success("页面已创建，保存并发布后即可从小程序跳转");
+      message.success(isAppDecoration ? "App 子页面已创建，保存并发布后即可在 App 内跳转" : "页面已创建，保存并发布后即可从小程序跳转");
     } catch (error) {
       message.error(error instanceof Error ? error.message : "创建页面失败");
     } finally {
@@ -2314,7 +2322,7 @@ export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolea
       const remaining = pages.filter((item) => item.page_key !== targetKey);
       setPages(remaining);
       if (pageKey === targetKey) {
-        setPageKey("home");
+        setPageKey(isAppDecoration ? "app_home" : "home");
       }
       void fetchWechatMiniTabBar(accountId)
         .then((data) => setTabBar(data.tabs || []))
@@ -2540,12 +2548,15 @@ export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolea
   };
 
   const pageOptions = useMemo(() => {
-    const items = pages.map((item) => ({ page_key: item.page_key, title: item.title }));
-    if (!items.some((item) => item.page_key === "mine")) {
+    const source = isAppDecoration
+      ? pages.filter((item) => item.page_key === "app_home" || item.page_key.startsWith("app_"))
+      : pages;
+    const items = source.map((item) => ({ page_key: item.page_key, title: item.title }));
+    if (!isAppDecoration && !items.some((item) => item.page_key === "mine")) {
       items.push({ page_key: "mine", title: "我的" });
     }
     return items;
-  }, [pages]);
+  }, [pages, isAppDecoration]);
   const isMinePage = pageKey === "mine";
   const palette = isMinePage ? PALETTE.filter((item) => item.type !== "profile") : PALETTE;
 
@@ -2596,29 +2607,29 @@ export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolea
           <Col flex="auto">
             <Space align="center" wrap>
               <Button icon={<ArrowLeftOutlined />} onClick={() => navigate(isAppDecoration ? "/app/manage" : "/wechat/miniprogram")}>返回</Button>
-              <Title level={4} style={{ margin: 0 }}>{isAppDecoration ? "App 首页装修" : "小程序装修"}</Title>
+              <Title level={4} style={{ margin: 0 }}>{isAppDecoration ? "App 装修" : "小程序装修"}</Title>
               <Select
                 style={{ width: 220 }}
                 value={accountId}
                 onChange={(value) => setAccountId(value)}
                 options={accounts.map((account) => ({ value: account.id, label: `${account.name || "小程序"} (${account.app_id})` }))}
               />
-              {isAppDecoration ? null : (
-                <>
               <Select
                 style={{ width: 190 }}
                 value={pageKey}
                 onChange={(value) => setPageKey(value)}
                 options={pageOptions.map((item) => ({
                   value: item.page_key,
-                  label: item.page_key === "mine" ? "我的（固定页面）" : item.page_key === "review" ? "审核页" : `${item.title || item.page_key} (${item.page_key})`,
+                  label: isAppDecoration
+                    ? `${item.title || item.page_key} (${item.page_key})`
+                    : item.page_key === "mine" ? "我的（固定页面）" : item.page_key === "review" ? "审核页" : `${item.title || item.page_key} (${item.page_key})`,
                 }))}
-                placeholder="选择页面"
+                placeholder={isAppDecoration ? "选择 App 页面" : "选择页面"}
               />
               {isMinePage ? <Tag color="blue">固定页面</Tag> : null}
               {pageKey === "review" ? <Tag color="orange">审核专用页</Tag> : null}
-              <Button icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>新建页面</Button>
-              {!isMinePage && pageKey !== "home" && pageKey !== "review" ? (
+              <Button icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>{isAppDecoration ? "新建子页面" : "新建页面"}</Button>
+              {!isMinePage && pageKey !== "home" && pageKey !== "review" && pageKey !== "app_home" ? (
                 <Popconfirm
                   title="删除页面"
                   description={`确定删除页面「${pageKey}」？装修内容与历史版本将一并删除，且无法恢复。`}
@@ -2630,9 +2641,11 @@ export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolea
                   <Button danger icon={<DeleteOutlined />} loading={deleting}>删除页面</Button>
                 </Popconfirm>
               ) : null}
-              <Button icon={<MobileOutlined />} onClick={() => setTabBarOpen(true)}>底部导航</Button>
               {doc ? <Tag color={doc.published_version ? "green" : "default"}>线上 v{doc.published_version}</Tag> : null}
               {dirty ? <Tag color="orange">有未保存修改</Tag> : <Tag>已同步</Tag>}
+              {isAppDecoration ? null : (
+                <>
+              <Button icon={<MobileOutlined />} onClick={() => setTabBarOpen(true)}>底部导航</Button>
               <Tooltip title="设置审核版本号后，该版本的用户将看到审核页；清空后恢复正常。版本号需与小程序代码中的 version 一致">
                 <Space>
                   <Text type="secondary" style={{ fontSize: 12 }}>审核版本</Text>
@@ -2734,7 +2747,7 @@ export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolea
                     <Alert
                       type="info"
                       showIcon
-                      message="App 首页读取本页已发布配置；广告、订阅、服务、视频组件在 App 端暂不展示。"
+                      message={pageKey === "app_home" ? "App 首页读取本页已发布配置；广告、订阅、服务、视频组件在 App 端暂不展示。" : `App 子页面 ${pageKey}：App 端按该 page_key 打开；不支持或未发布的组件会回落原生页。`}
                     />
                     <Alert
                       type="warning"
@@ -2988,7 +3001,7 @@ export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolea
       </Drawer>
 
       <Modal
-        title="新建万能页面"
+        title={isAppDecoration ? "新建 App 子页面" : "新建万能页面"}
         open={createOpen}
         confirmLoading={creating}
         onCancel={() => setCreateOpen(false)}
@@ -2997,14 +3010,24 @@ export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolea
       >
         <Space direction="vertical" size={12} style={{ width: "100%" }}>
           <div>
-            <Text type="secondary" style={{ fontSize: 12 }}>页面标识（用于路径与跳转）</Text>
-            <Input value={newPageKey} placeholder="如：about、notice_2026" onChange={(event) => setNewPageKey(event.target.value)} />
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {isAppDecoration ? "页面标识（自动加 app_ 前缀，用于 App 内跳转）" : "页面标识（用于路径与跳转）"}
+            </Text>
+            <Input
+              value={newPageKey}
+              placeholder={isAppDecoration ? "如：about（自动生成为 app_about）" : "如：about、notice_2026"}
+              onChange={(event) => setNewPageKey(event.target.value)}
+            />
           </div>
           <div>
             <Text type="secondary" style={{ fontSize: 12 }}>页面标题</Text>
             <Input value={newPageTitle} placeholder="如：关于我们" onChange={(event) => setNewPageTitle(event.target.value)} />
           </div>
-          <Text type="secondary" style={{ fontSize: 12 }}>创建后可在组件中使用「万能页面」跳转，保存并发布后生效。</Text>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {isAppDecoration
+              ? "创建后 App 端可在子页面入口按该 page_key 打开，保存并发布后生效；不支持的组件会回落原生页。"
+              : "创建后可在组件中使用「万能页面」跳转，保存并发布后生效。"}
+          </Text>
         </Space>
       </Modal>
 

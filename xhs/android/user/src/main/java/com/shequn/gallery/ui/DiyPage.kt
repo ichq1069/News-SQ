@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -66,10 +67,13 @@ fun DiyHomeScreen(
     onOpenAlbum: (Int) -> Unit,
     onOpenPrivileges: () -> Unit,
     onOpenNotices: () -> Unit,
+    onOpenPage: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val blocks = page.components.orEmpty()
-    val onAction: (String) -> Unit = { link -> handleDiyLink(context, link, onOpenAlbum, onOpenPrivileges, onOpenNotices) }
+    val onAction: (String) -> Unit = { link ->
+        handleDiyLink(context, link, onOpenAlbum, onOpenPrivileges, onOpenNotices, onOpenPage)
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -96,6 +100,61 @@ fun DiyHomeScreen(
                         modifier = Modifier.size(19.dp),
                     )
                 }
+            }
+        }
+        items(blocks, key = { it.id ?: it.type + blocks.indexOf(it) }) { block ->
+            DiyBlockView(
+                block = block,
+                profile = profile,
+                albums = albums,
+                onAction = onAction,
+                onOpenAlbum = onOpenAlbum,
+            )
+        }
+    }
+}
+
+@Composable
+fun DiySubPageScreen(
+    page: AppPageResponse,
+    profile: UserProfile?,
+    albums: List<AlbumItem>,
+    onBack: () -> Unit,
+    onOpenAlbum: (Int) -> Unit,
+    onOpenPrivileges: () -> Unit,
+    onOpenNotices: () -> Unit,
+    onOpenPage: (String) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val blocks = page.components.orEmpty()
+    val onAction: (String) -> Unit = { link ->
+        handleDiyLink(context, link, onOpenAlbum, onOpenPrivileges, onOpenNotices, onOpenPage)
+    }
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(diyColor(page.theme?.str("background"), MaterialTheme.colorScheme.background))
+            .statusBarsPadding(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "__diy_sub_header") {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconRound(onClick = onBack) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                Text(
+                    text = page.title?.takeIf { it.isNotBlank() } ?: "页面",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
+                )
             }
         }
         items(blocks, key = { it.id ?: it.type + blocks.indexOf(it) }) { block ->
@@ -573,9 +632,17 @@ private fun handleDiyLink(
     onOpenAlbum: (Int) -> Unit,
     onOpenPrivileges: () -> Unit,
     onOpenNotices: () -> Unit,
+    onOpenPage: (String) -> Unit = {},
 ) {
     val target = link.trim()
     if (target.isEmpty()) return
+    if (target.startsWith("page:")) {
+        val key = target.removePrefix("page:").trim()
+        if (key.isNotEmpty()) {
+            onOpenPage(key)
+            return
+        }
+    }
     if (target.startsWith("album:")) {
         val id = target.removePrefix("album:").takeWhile { it.isDigit() }.toIntOrNull()
         if (id != null && id > 0) {

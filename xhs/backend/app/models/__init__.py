@@ -55,6 +55,7 @@ from backend.app.models.wechat import (
 from backend.app.models.wechat_mini import (
     WechatBindCode,
     WechatMiniAd,
+    WechatMiniAdFailCode,
     WechatMiniAdView,
     WechatMiniCaptureEvent,
     WechatMiniNonce,
@@ -188,6 +189,7 @@ __all__ = [
     "WechatQrcodeEvent",
     "WechatBindCode",
     "WechatMiniAd",
+    "WechatMiniAdFailCode",
     "WechatMiniAdView",
     "WechatMiniCaptureEvent",
     "WechatMiniImageDownload",

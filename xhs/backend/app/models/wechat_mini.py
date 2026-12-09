@@ -224,3 +224,33 @@ class WechatMiniImageDownload(Base):
     uid: Mapped[int] = mapped_column(Integer, default=0, index=True)
     group_ids: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+class WechatMiniAdFailCode(Base):
+    """激励视频真实加载失败后签发的一次性免广告解锁码（公众号回复核销）。"""
+
+    __tablename__ = "wechat_mini_ad_fail_codes"
+    __table_args__ = (
+        Index("ix_wechat_mini_ad_fail_subject_day", "subject_hash", "day_key"),
+        Index("ix_wechat_mini_ad_fail_code_hash", "code_hash"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    subject_hash: Mapped[str] = mapped_column(String(64), index=True)
+    unionid_hash: Mapped[str] = mapped_column(String(64), default="")
+    mini_openid_hash: Mapped[str] = mapped_column(String(64), default="")
+    binding_id: Mapped[int] = mapped_column(Integer, index=True)
+    day_key: Mapped[str] = mapped_column(String(10), default="")
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    code_hint: Mapped[str] = mapped_column(String(8), default="")
+    status: Mapped[str] = mapped_column(String(16), default="issued", index=True)
+    ad_unit_id: Mapped[str] = mapped_column(String(64), default="")
+    scene: Mapped[str] = mapped_column(String(32), default="")
+    error: Mapped[str] = mapped_column(String(200), default="")
+    ip_hash: Mapped[str] = mapped_column(String(64), default="")
+    ua_hash: Mapped[str] = mapped_column(String(64), default="")
+    expires_at: Mapped[datetime] = mapped_column(DateTime)
+    consumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    consumed_account_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    consumed_openid_hash: Mapped[str] = mapped_column(String(64), default="")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)

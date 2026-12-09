@@ -29,22 +29,22 @@ Page({
     adIndex: 0,
     nonce: '',
     loading: true,
-    unlocking: false,
-    clicked: false,
-    error: '',
-    noChannel: false,
-    bonus: 0,
-    quotaRemaining: 0,
-    adReached: false,
-    unlockReached: false,
-    albumKeyword: '',
-    canPointsUnlock: false,
-    unlockCost: 0,
-    unlockBalance: 0,
-    pointsUnlockLabel: '',
-    statusTitle: '相册内容需要解锁查看',
-    statusHint: '',
-    noticeText: '',
+      unlocking: false,
+      clicked: false,
+      noChannel: false,
+      bonus: 0,
+      quotaRemaining: 0,
+      adReached: false,
+      unlockReached: false,
+      albumKeyword: '',
+      canPointsUnlock: false,
+      unlockCost: 0,
+      unlockBalance: 0,
+      pointsUnlockLabel: '',
+      adFailCode: '',
+      adFailReason: '',
+      adFailRequesting: false,
+      noticeText: '',
     noticeType: '',
     validUntil: '',
     rules: [
@@ -385,14 +385,91 @@ Page({
     })
   },
 
+  requestFailCode(errorText) {
+    if (this._failCodeRequested) return
+    if (this.data.adFailCode) return
+    if (!this.data.nonce) return
+    this._failCodeRequested = true
+    this.setData({ adFailRequesting: true, adFailReason: String(errorText || '') })
+    const payload = {
+      binding_id: this.data.bindingId,
+      nonce: this.data.nonce,
+      ad_unit_id: this.data.adUnitId || '',
+      error: String(errorText || '广告加载失败').slice(0, 200)
+    }
+    if (this._scene) payload.scene = this._scene
+    if (this._lt) payload.lt = this._lt
+    if (this._qid) payload.qid = this._qid
+    request('/unlock/ad-failed', { method: 'POST', data: payload })
+      .then((data) => {
+        if (data && data.already) {
+          this.setData({ adFailRequesting: false })
+          this.accessAlreadyUnlocked()
+          return
+        }
+        if (data && data.code) {
+          this.setData({
+            adFailRequesting: false,
+            adFailCode: data.code,
+            statusTitle: '广告暂时无法加载',
+            statusHint: '复制下方解锁码发送到公众号，即可收到免广告进入相册的卡片'
+          })
+          return
+        }
+        this._failCodeRequested = false
+        this.setData({ adFailRequesting: false })
+        this.setAdProblem('广告加载失败，可稍后重试或到公众号获取访问链接')
+      })
+      .catch((error) => {
+        this._failCodeRequested = false
+        this.setData({ adFailRequesting: false })
+        this.setAdProblem((error && error.message) || '广告加载失败，可稍后重试或到公众号获取访问链接')
+      })
+  },
+
+  accessAlreadyUnlocked() {
+    const query = this.accessQuery()
+    request(`/access/${this.data.bindingId}${query}`)
+      .then((data) => this.openAlbum(data, true))
+      .catch(() => {
+        this.setAdProblem('广告加载失败，可稍后重试或到公众号获取访问链接')
+      })
+  },
+
+  copyFailCode() {
+    const code = this.data.adFailCode
+    if (!code) return
+    wx.setClipboardData({
+      data: code,
+      success: () => {
+        wx.showToast({ title: '解锁码已复制', icon: 'success' })
+      },
+      fail: () => {
+        wx.showToast({ title: '复制失败，请手动长按复制', icon: 'none' })
+      }
+    })
+  },
+
+  retryAd() {
+    this._failCodeRequested = false
+    this.adFailed = {}
+    this.setData({ adFailCode: '', adFailReason: '', statusTitle: '相册内容需要解锁查看', statusHint: '' })
+    if (!this.ad) {
+      this.rotateAd(-1)
+      return
+    }
+    this.watchAd()
+  },
+
   rotateAd(fromIndex) {
     const units = this.data.adUnits || []
     if (units.length < 2) {
       this.setAdProblem('广告加载失败，请稍后重试')
+      this.requestFailCode('广告加载失败')
       return
     }
     this.adFailed = this.adFailed || {}
-    this.adFailed[fromIndex] = true
+    if (fromIndex >= 0) this.adFailed[fromIndex] = true
     let next = -1
     for (let offset = 1; offset <= units.length; offset += 1) {
       const index = (fromIndex + offset) % units.length
@@ -403,6 +480,7 @@ Page({
     }
     if (next < 0) {
       this.setAdProblem('广告暂不可用，请稍后重试')
+      this.requestFailCode()
       return
     }
     this.setData({ adUnitId: units[next], adIndex: next, error: '' })
@@ -428,10 +506,13 @@ Page({
       try {
         this.adEntry = null
         this.ad = null
+        const errText = (error && error.errMsg) || '广告加载失败'
         this.rotateAd(index)
-        this.setAdProblem((error && error.errMsg) || '广告加载失败')
+        this.setAdProblem(errText)
+        this.requestFailCode(errText)
       } catch (err) {
         this.setAdProblem('广告加载失败')
+        this.requestFailCode('广告加载失败')
       }
     }
     entry.onClose = (result) => {
@@ -445,6 +526,7 @@ Page({
       this.adEntry = null
       this.ad = null
       this.rotateAd(index)
+      this.requestFailCode('广告加载失败')
     })
   },
 
@@ -572,7 +654,9 @@ Page({
         })
       })
       .catch((error) => {
-        this.setProblem((error && error.message) || '广告加载失败，请稍后重试')
+        const message = (error && error.message) || '广告加载失败'
+        this.setProblem(message)
+        this.requestFailCode(message)
       })
   },
 

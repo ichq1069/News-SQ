@@ -387,6 +387,15 @@ def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *,
             bridge_reply.bind_code,
             base=base,
         )
+    from backend.app.services.wechat import mini as mini_service
+
+    ad_fail_reply = mini_service.handle_official_ad_fail_code(db, account, data)
+    if ad_fail_reply is not None:
+        card_sent, text = ad_fail_reply
+        if card_sent:
+            return message, None, ""
+        if text:
+            return message, None, _build_reply(db, account, message, data, text, base=base)
     # 用户端 APP 登录关键词须先于相册关键词，避免抢词
     if (message.msg_type or "").lower() == "text" and message.content:
         from backend.app.services.wechat import app_login as app_login_service

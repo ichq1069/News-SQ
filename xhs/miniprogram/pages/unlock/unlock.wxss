@@ -295,3 +295,80 @@
   font-size: 24rpx;
   color: #6b7280;
 }
+
+.ad-fail-card {
+  margin: 24rpx 24rpx 0;
+  padding: 28rpx 28rpx 24rpx;
+  border-radius: 24rpx;
+  background: #fff;
+  border: 1rpx solid #e5e7eb;
+  box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.06);
+}
+
+.ad-fail-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #111827;
+}
+
+.ad-fail-code {
+  margin: 24rpx 0 12rpx;
+  padding: 24rpx 0;
+  text-align: center;
+  font-size: 56rpx;
+  font-weight: 700;
+  letter-spacing: 8rpx;
+  color: #2563eb;
+  background: #eff6ff;
+  border-radius: 16rpx;
+  font-family: Menlo, Consolas, monospace;
+}
+
+.ad-fail-tip {
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: #6b7280;
+}
+
+.ad-fail-actions {
+  display: flex;
+  gap: 20rpx;
+  margin-top: 20rpx;
+}
+
+.ad-fail-btn {
+  flex: 1;
+  margin: 0;
+  font-size: 26rpx;
+  color: #fff;
+  background: #2563eb;
+  border-radius: 16rpx;
+}
+
+.ad-fail-btn::after {
+  border: none;
+}
+
+.ad-fail-btn-ghost {
+  color: #2563eb;
+  background: #eff6ff;
+}
+
+.unlock-page.theme-dark .ad-fail-card {
+  background: #1f2937;
+  border-color: #374151;
+  box-shadow: none;
+}
+
+.unlock-page.theme-dark .ad-fail-title {
+  color: #f9fafb;
+}
+
+.unlock-page.theme-dark .ad-fail-code {
+  color: #93c5fd;
+  background: #172554;
+}
+
+.unlock-page.theme-dark .ad-fail-tip {
+  color: #9ca3af;
+}

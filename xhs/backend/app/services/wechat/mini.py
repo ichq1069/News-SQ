@@ -29,6 +29,7 @@ from backend.app.models import (
     NoteAsset,
     WechatAccount,
     WechatAlbumBinding,
+    WechatMiniAdFailCode,
     WechatMiniNonce,
     WechatMiniPointAccount,
     WechatMiniPointLog,
@@ -2076,6 +2077,313 @@ def unlock(
             scene=scene,
         ),
     }
+
+
+AD_FAIL_CODE_TTL_SECONDS = 600
+_AD_FAIL_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_AD_FAIL_CODE_PATTERN = re.compile(r"^U[A-Z0-9]{6}$")
+
+
+def _ad_fail_code_daily_limit() -> int:
+    return max(1, _env_int("WECHAT_MINI_AD_FAIL_CODE_DAILY", 2))
+
+
+def _gen_ad_fail_code() -> str:
+    body = "".join(secrets.choice(_AD_FAIL_CODE_ALPHABET) for _ in range(6))
+    return f"U{body}"
+
+
+def _ad_fail_code_hint(code: str) -> str:
+    value = (code or "").strip()
+    if len(value) <= 2:
+        return value
+    return f"{value[0]}····{value[-2:]}"
+
+
+def issue_ad_fail_code(
+    db: Session,
+    session: dict[str, Any],
+    binding_id: int,
+    nonce: str,
+    *,
+    ad_unit_id_value: str = "",
+    scene: str = "",
+    error: str = "",
+    ip: str = "",
+    user_agent: str = "",
+) -> dict[str, Any]:
+    """激励视频真实加载失败后签发一次性免广告解锁码。
+
+    仅当客户端确实持有未使用的 nonce（即已走完 nonce 流程、准备播放广告）时才能签发，
+    并结合每日次数/额度上限约束，避免被用来绕过广告。
+    """
+    binding = _binding(db, binding_id, scene=scene)
+    _check_entry_scene(binding, scene)
+    _require_group(db, binding, session)
+    _check_access_mode(db, binding, session=session)
+    subject = _session_subject(session)
+    now = shanghai_now()
+    day = link_service.day_key(now)
+
+    if _today_unlock(db, subject, binding.id) is not None:
+        return {
+            "already": True,
+            "binding_id": binding.id,
+            "album_name": binding.album_name or "",
+        }
+
+    nonce_row = db.scalar(
+        select(WechatMiniNonce).where(
+            WechatMiniNonce.subject_hash == subject,
+            WechatMiniNonce.binding_id == binding.id,
+            WechatMiniNonce.nonce_hash == link_service.hmac_hex(nonce, "mini_nonce"),
+            WechatMiniNonce.used_at.is_(None),
+            WechatMiniNonce.expires_at > now,
+        )
+    )
+    if nonce_row is None:
+        raise WechatError(-1, "解锁凭证无效或已过期，请重新打开页面后再试")
+
+    from backend.app.services.wechat import mini_ads
+
+    uid = int(session.get("uid") or 0)
+    if uid and mini_ads.ad_views_remaining(db, uid) <= 0:
+        raise WechatError(45009, "今日看激励广告次数已达上限，请到公众号获取访问链接")
+    used_today = db.scalar(
+        select(func.count())
+        .select_from(WechatMiniUnlock)
+        .where(
+            WechatMiniUnlock.subject_hash == subject,
+            WechatMiniUnlock.day_key == day,
+            WechatMiniUnlock.ad_unit_id.notin_(("privilege", "bonus", "direct")),
+        )
+    )
+    if int(used_today or 0) >= _daily_limit():
+        raise WechatError(45009, "今日解锁次数已达上限，请明天再来")
+
+    issued_today = db.scalar(
+        select(func.count())
+        .select_from(WechatMiniAdFailCode)
+        .where(
+            WechatMiniAdFailCode.subject_hash == subject,
+            WechatMiniAdFailCode.day_key == day,
+        )
+    )
+    if int(issued_today or 0) >= _ad_fail_code_daily_limit():
+        raise WechatError(45009, "今日获取解锁码次数已达上限，请明天再试")
+
+    consumed = db.execute(
+        update(WechatMiniNonce)
+        .where(WechatMiniNonce.id == nonce_row.id, WechatMiniNonce.used_at.is_(None))
+        .values(used_at=now)
+    )
+    if consumed.rowcount != 1:
+        db.rollback()
+        raise WechatError(-1, "解锁凭证已使用，请重新打开页面后再试")
+
+    code = _gen_ad_fail_code()
+    db.add(
+        WechatMiniAdFailCode(
+            subject_hash=subject,
+            unionid_hash=str(session.get("uh") or ""),
+            mini_openid_hash=str(session.get("moh") or ""),
+            binding_id=binding.id,
+            day_key=day,
+            code_hash=link_service.hmac_hex(code, "ad_fail_code"),
+            code_hint=_ad_fail_code_hint(code),
+            status="issued",
+            ad_unit_id=(ad_unit_id_value or "").strip()[:64],
+            scene=(scene or "").strip()[:32],
+            error=(error or "").strip()[:200],
+            ip_hash=link_service.hmac_hex(ip, "ip") if ip else "",
+            ua_hash=link_service.hmac_hex(user_agent, "ua") if user_agent else "",
+            expires_at=now + timedelta(seconds=AD_FAIL_CODE_TTL_SECONDS),
+        )
+    )
+    db.commit()
+    logger.info(
+        f"签发广告失败码 subject={subject[:10]} binding={binding.id} uid={uid} "
+        f"code_hint={_ad_fail_code_hint(code)} err={error[:80]}"
+    )
+    return {
+        "already": False,
+        "code": code,
+        "expires_in": AD_FAIL_CODE_TTL_SECONDS,
+        "binding_id": binding.id,
+        "album_name": binding.album_name or "",
+        "instructions": "在小程序广告加载失败时，复制该解锁码发送到公众号，即可收到免广告进入相册的卡片。",
+    }
+
+
+def handle_official_ad_fail_code(
+    db: Session, account: WechatAccount, data: dict[str, Any]
+) -> Optional[tuple[bool, str]]:
+    """公众号文本消息核销广告失败码。
+
+    返回 (是否已发送小程序卡片, 文字提示)；未命中失败码格式返回 None。
+    """
+    msg_type = str(data.get("MsgType") or "").lower()
+    content = str(data.get("Content") or "").strip().upper()
+    if msg_type != "text" or not _AD_FAIL_CODE_PATTERN.match(content):
+        return None
+    code = content
+    openid = str(data.get("FromUserName") or "")
+    unionid = str(data.get("UnionID") or "")
+    if not unionid:
+        return False, "请先在小程序内登录后再获取解锁码，然后把解锁码发送到公众号。"
+    unionid_hash = link_service.hmac_hex(unionid, "unionid")
+    code_hash = link_service.hmac_hex(code, "ad_fail_code")
+    now = shanghai_now()
+
+    row = db.scalar(
+        select(WechatMiniAdFailCode).where(
+            WechatMiniAdFailCode.code_hash == code_hash,
+            WechatMiniAdFailCode.subject_hash == unionid_hash,
+        )
+    )
+    if row is None:
+        logger.info(f"广告失败码核销失败(未找到) unionid={unionid_hash[:10]} code_hint={_ad_fail_code_hint(code)}")
+        return False, "解锁码无效，请在小程序重新获取后再试。"
+    if row.status != "issued":
+        logger.info(f"广告失败码核销失败(已使用) id={row.id} unionid={unionid_hash[:10]}")
+        return False, "该解锁码已使用，请在小程序重新获取。"
+    if row.expires_at <= now:
+        logger.info(f"广告失败码核销失败(过期) id={row.id} unionid={unionid_hash[:10]}")
+        return False, "解锁码已过期，请在小程序重新获取。"
+
+    binding = db.get(WechatAlbumBinding, int(row.binding_id or 0))
+    if binding is None:
+        return False, "相册不存在或已下线，请稍后再试。"
+
+    mini_user = db.scalar(
+        select(WechatMiniUser).where(WechatMiniUser.unionid_hash == unionid_hash)
+    )
+    uid = int(mini_user.id) if mini_user is not None else 0
+    day = link_service.day_key(now)
+
+    from backend.app.services.wechat import mini_ads
+
+    if mini_user is not None:
+        if mini_ads.ad_views_remaining(db, uid) <= 0:
+            return False, "今日看激励广告次数已达上限，请明天再试。"
+    used_today = db.scalar(
+        select(func.count())
+        .select_from(WechatMiniUnlock)
+        .where(
+            WechatMiniUnlock.subject_hash == unionid_hash,
+            WechatMiniUnlock.day_key == day,
+            WechatMiniUnlock.ad_unit_id.notin_(("privilege", "bonus", "direct")),
+        )
+    )
+    existing = _today_unlock(db, unionid_hash, binding.id)
+    if existing is None and int(used_today or 0) >= _daily_limit():
+        return False, "今日解锁次数已达上限，请明天再试。"
+
+    ad_consumed = False
+    if mini_user is not None:
+        if not mini_ads.record_ad_view(db, uid):
+            return False, "今日看激励广告次数已达上限，请明天再试。"
+        ad_consumed = True
+
+    consumed = db.execute(
+        update(WechatMiniAdFailCode)
+        .where(
+            WechatMiniAdFailCode.id == row.id,
+            WechatMiniAdFailCode.status == "issued",
+        )
+        .values(
+            status="consumed",
+            consumed_at=now,
+            consumed_account_id=account.id,
+            consumed_openid_hash=link_service.hmac_hex(openid, "openid") if openid else "",
+        )
+    )
+    if consumed.rowcount != 1:
+        db.rollback()
+        if ad_consumed:
+            mini_ads.release_ad_view(db, uid)
+        return False, "该解锁码已使用，请在小程序重新获取。"
+
+    if existing is None:
+        db.add(
+            WechatMiniUnlock(
+                subject_hash=unionid_hash,
+                unionid_hash=unionid_hash,
+                mini_openid_hash=str(row.mini_openid_hash or ""),
+                binding_id=binding.id,
+                day_key=day,
+                ad_unit_id="ad_fail_code",
+                channel="ad_fail_code",
+            )
+        )
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            if ad_consumed:
+                mini_ads.release_ad_view(db, uid)
+    else:
+        db.commit()
+
+    logger.info(
+        f"广告失败码核销成功 id={row.id} binding={binding.id} unionid={unionid_hash[:10]} "
+        f"uid={uid} account={account.id}"
+    )
+
+    from backend.app.services.wechat import album_reply
+
+    card_sent = False
+    try:
+        card_sent = album_reply.send_miniapp_card(
+            db, account, binding, openid, force=True
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"广告失败码发送小程序卡片异常 id={row.id}: {exc}")
+        card_sent = False
+    if card_sent:
+        return True, ""
+    name = binding.album_name or "该相册"
+    return False, f"已解锁，请回到小程序首页进入相册「{name}」查看。"
+
+
+def list_ad_fail_codes(
+    db: Session,
+    account_id: int,
+    *,
+    day_key: str = "",
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    """管理端查看广告失败码签发/核销记录（仅暴露掩码，不含明文码）。"""
+    statement = (
+        select(WechatMiniAdFailCode)
+        .join(WechatAlbumBinding, WechatAlbumBinding.id == WechatMiniAdFailCode.binding_id)
+        .where(WechatAlbumBinding.account_id == account_id)
+    )
+    if day_key:
+        statement = statement.where(WechatMiniAdFailCode.day_key == day_key)
+    statement = statement.order_by(WechatMiniAdFailCode.id.desc()).limit(max(1, min(int(limit or 100), 500)))
+    rows = list(db.scalars(statement).all())
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        binding = db.get(WechatAlbumBinding, int(row.binding_id or 0))
+        items.append(
+            {
+                "id": row.id,
+                "code_hint": row.code_hint,
+                "status": row.status,
+                "binding_id": row.binding_id,
+                "album_name": (binding.album_name if binding is not None else "") or "",
+                "day_key": row.day_key,
+                "ad_unit_id": row.ad_unit_id,
+                "scene": row.scene,
+                "error": row.error,
+                "subject": (row.subject_hash or "")[:10],
+                "expires_at": row.expires_at.strftime("%Y-%m-%d %H:%M:%S") if row.expires_at else "",
+                "consumed_at": row.consumed_at.strftime("%Y-%m-%d %H:%M:%S") if row.consumed_at else "",
+                "created_at": row.created_at.strftime("%Y-%m-%d %H:%M:%S") if row.created_at else "",
+            }
+        )
+    return items
 
 
 def _touch_album_view(db: Session, session: dict[str, Any], binding_id: int) -> None:

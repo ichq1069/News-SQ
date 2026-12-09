@@ -84,6 +84,12 @@ class GalleryViewModel : ViewModel() {
         private set
     var diyHome by mutableStateOf<AppPageResponse?>(null)
         private set
+    var diySubPage by mutableStateOf<AppPageResponse?>(null)
+        private set
+    var diySubPageKey by mutableStateOf<String?>(null)
+        private set
+    var diySubPageLoading by mutableStateOf(false)
+        private set
     var noticeLoading by mutableStateOf(false)
         private set
     var openLinkBindingId by mutableStateOf<Int?>(null)
@@ -406,6 +412,38 @@ class GalleryViewModel : ViewModel() {
                 diyHome = null
             }
         }
+    }
+
+    fun openDiySubPage(pageKey: String) {
+        val raw = pageKey.trim().lowercase()
+        if (raw.isEmpty()) return
+        // 后端 /api/app/page 会自行加 app_ 前缀；兼容编辑器里带前缀的 page_key。
+        val key = raw.removePrefix("app_")
+        if (key.isEmpty()) return
+        if (diySubPageKey == key && diySubPage != null) return
+        viewModelScope.launch {
+            diySubPageLoading = true
+            try {
+                val page = ApiClient.api.page(key)
+                if (page.components.isNullOrEmpty()) {
+                    diySubPage = null
+                    diySubPageKey = null
+                } else {
+                    diySubPage = page
+                    diySubPageKey = key
+                }
+            } catch (_: Exception) {
+                diySubPage = null
+                diySubPageKey = null
+            } finally {
+                diySubPageLoading = false
+            }
+        }
+    }
+
+    fun closeDiySubPage() {
+        diySubPage = null
+        diySubPageKey = null
     }
 
     fun loadPrivileges() {
