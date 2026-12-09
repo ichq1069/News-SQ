@@ -170,6 +170,7 @@ export function AppRouter() {
           <Route path="/app/manage" element={<AppManagePanel />} />
           <Route path="/app/stats" element={<AppStatsPanel />} />
           <Route path="/app/download" element={<AppDownloadPage />} />
+          <Route path="/app/decoration" element={<WechatMiniPageEditorPage appMode />} />
         </Route>
         <Route
           element={

@@ -2139,10 +2139,12 @@ function PreviewTabs({
   );
 }
 
-export function WechatMiniPageEditorPage() {
+export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolean } = {}) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const requestedPageKey = (searchParams.get("page_key") || searchParams.get("page") || "").trim().toLowerCase();
+  const requestedPageKey =
+    (searchParams.get("page_key") || searchParams.get("page") || "").trim().toLowerCase() ||
+    (appMode ? "app_home" : "");
   const [accounts, setAccounts] = useState<WechatAccount[]>([]);
   const [accountId, setAccountId] = useState<number>();
   const [doc, setDoc] = useState<WechatMiniPageDoc | null>(null);
@@ -2155,6 +2157,7 @@ export function WechatMiniPageEditorPage() {
   const [bindings, setBindings] = useState<WechatAlbumBinding[]>([]);
   const [opsBindings, setOpsBindings] = useState<MiniOpsBinding[]>([]);
   const [pageKey, setPageKey] = useState(requestedPageKey || "home");
+  const isAppDecoration = appMode;
   const [pages, setPages] = useState<WechatMiniPageDoc[]>([]);
   const [templates, setTemplates] = useState<WechatSubscribeTemplate[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
@@ -2546,7 +2549,7 @@ export function WechatMiniPageEditorPage() {
   const isMinePage = pageKey === "mine";
   const palette = isMinePage ? PALETTE.filter((item) => item.type !== "profile") : PALETTE;
 
-  if (viewMode === "ui") {
+  if (viewMode === "ui" && !isAppDecoration) {
     return (
       <Space direction="vertical" size="middle" style={{ width: "100%" }}>
         <Segmented
@@ -2578,26 +2581,30 @@ export function WechatMiniPageEditorPage() {
 
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
-      <Segmented
-        value={viewMode}
-        onChange={(value) => setViewMode(value as "pages" | "ui")}
-        options={[
-          { value: "pages", label: "页面装修" },
-          { value: "ui", label: "界面配置" },
-        ]}
-      />
+      {isAppDecoration ? null : (
+        <Segmented
+          value={viewMode}
+          onChange={(value) => setViewMode(value as "pages" | "ui")}
+          options={[
+            { value: "pages", label: "页面装修" },
+            { value: "ui", label: "界面配置" },
+          ]}
+        />
+      )}
       <Card>
         <Row gutter={[16, 12]} align="middle">
           <Col flex="auto">
             <Space align="center" wrap>
-              <Button icon={<ArrowLeftOutlined />} onClick={() => navigate("/wechat/miniprogram")}>返回</Button>
-              <Title level={4} style={{ margin: 0 }}>小程序装修</Title>
+              <Button icon={<ArrowLeftOutlined />} onClick={() => navigate(isAppDecoration ? "/app/manage" : "/wechat/miniprogram")}>返回</Button>
+              <Title level={4} style={{ margin: 0 }}>{isAppDecoration ? "App 首页装修" : "小程序装修"}</Title>
               <Select
                 style={{ width: 220 }}
                 value={accountId}
                 onChange={(value) => setAccountId(value)}
                 options={accounts.map((account) => ({ value: account.id, label: `${account.name || "小程序"} (${account.app_id})` }))}
               />
+              {isAppDecoration ? null : (
+                <>
               <Select
                 style={{ width: 190 }}
                 value={pageKey}
@@ -2641,6 +2648,8 @@ export function WechatMiniPageEditorPage() {
                 </Space>
               </Tooltip>
               {reviewVersion ? <Tag color="red">审核中 v{reviewVersion}</Tag> : null}
+                </>
+              )}
             </Space>
           </Col>
           <Col>
@@ -2719,6 +2728,23 @@ export function WechatMiniPageEditorPage() {
                       </Space>
                     </div>
                     <Alert type="info" showIcon message="下方主题色只影响装修区域，原生个人中心保持小程序默认样式。" />
+                  </>
+                ) : isAppDecoration ? (
+                  <>
+                    <Alert
+                      type="info"
+                      showIcon
+                      message="App 首页读取本页已发布配置；广告、订阅、服务、视频组件在 App 端暂不展示。"
+                    />
+                    <Alert
+                      type="warning"
+                      showIcon
+                      message="保存草稿不会改变线上页面，点击「发布」后 App 才会加载新的装修。"
+                    />
+                    <div>
+                      <Text type="secondary" style={{ fontSize: 12 }}>页面标题</Text>
+                      <Input value={config.title} maxLength={64} onChange={(event) => patchConfig({ title: event.target.value })} />
+                    </div>
                   </>
                 ) : (
                   <>

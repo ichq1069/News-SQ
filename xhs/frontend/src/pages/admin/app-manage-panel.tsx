@@ -224,13 +224,13 @@ export function AppManagePanel() {
           </Space>
         }
         extra={
-          <Button type="primary" onClick={() => navigate("/wechat/mini-pages?page=app_home")}>
+          <Button type="primary" onClick={() => navigate("/app/decoration")}>
             打开装修
           </Button>
         }
       >
         <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-          App 首页读取页面标识为 app_home 的已发布装修配置，组件与小程序装修共用；首次打开会自动创建，保存并发布后 App 启动即生效。
+          在这里装修 App 首页（页面标识 app_home），首次打开会自动创建；保存并发布后 App 启动即加载最新配置。
         </Paragraph>
       </Card>
       <Row gutter={[16, 16]}>
