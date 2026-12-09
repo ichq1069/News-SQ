@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { LayoutOutlined } from "@ant-design/icons";
 import {
   Alert,
   Button,
@@ -144,6 +146,7 @@ function ReleaseCard({
 }
 
 export function AppManagePanel() {
+  const navigate = useNavigate();
   const [items, setItems] = useState<AppReleaseItem[]>([]);
   const [dlDir, setDlDir] = useState("");
   const [loading, setLoading] = useState(true);
@@ -213,6 +216,23 @@ export function AppManagePanel() {
         message="APP 管理"
         description={`维护用户端与管理端的检查更新元数据（写入 ${dlDir || "dl 目录"}）。客户端分别读取 gallery-version.json 与 version.json。统计分析见「APP 统计」。`}
       />
+      <Card
+        title={
+          <Space>
+            <LayoutOutlined />
+            <span>App 首页装修</span>
+          </Space>
+        }
+        extra={
+          <Button type="primary" onClick={() => navigate("/wechat/mini-pages?page=app_home")}>
+            打开装修
+          </Button>
+        }
+      >
+        <Paragraph type="secondary" style={{ marginBottom: 0 }}>
+          App 首页读取页面标识为 app_home 的已发布装修配置，组件与小程序装修共用；首次打开会自动创建，保存并发布后 App 启动即生效。
+        </Paragraph>
+      </Card>
       <Row gutter={[16, 16]}>
         {items.map((item) => (
           <Col xs={24} lg={12} key={item.channel}>

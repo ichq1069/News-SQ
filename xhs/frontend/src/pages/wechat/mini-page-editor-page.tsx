@@ -62,7 +62,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { WechatMiniUiPage } from "./mini-ui-page";
 
@@ -2141,6 +2141,8 @@ function PreviewTabs({
 
 export function WechatMiniPageEditorPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedPageKey = (searchParams.get("page_key") || searchParams.get("page") || "").trim().toLowerCase();
   const [accounts, setAccounts] = useState<WechatAccount[]>([]);
   const [accountId, setAccountId] = useState<number>();
   const [doc, setDoc] = useState<WechatMiniPageDoc | null>(null);
@@ -2152,7 +2154,7 @@ export function WechatMiniPageEditorPage() {
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [bindings, setBindings] = useState<WechatAlbumBinding[]>([]);
   const [opsBindings, setOpsBindings] = useState<MiniOpsBinding[]>([]);
-  const [pageKey, setPageKey] = useState("home");
+  const [pageKey, setPageKey] = useState(requestedPageKey || "home");
   const [pages, setPages] = useState<WechatMiniPageDoc[]>([]);
   const [templates, setTemplates] = useState<WechatSubscribeTemplate[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
@@ -2230,16 +2232,29 @@ export function WechatMiniPageEditorPage() {
     setLoading(true);
     try {
       const pageList = await fetchWechatMiniPages(nextAccountId);
-      setPages(pageList.items);
+      const items = [...pageList.items];
+      const exists = (key: string) => items.some((item) => item.page_key === key);
+      const autoCreate = !!requestedPageKey && nextPageKey === requestedPageKey && !exists(nextPageKey);
       const target =
-        nextPageKey === "mine" || pageList.items.some((item) => item.page_key === nextPageKey)
-          ? nextPageKey
-          : "home";
+        nextPageKey === "mine" || exists(nextPageKey) || autoCreate ? nextPageKey : "home";
       if (target !== nextPageKey) {
+        setPages(items);
         setPageKey(target);
         return;
       }
-      const data = await fetchWechatMiniPage(nextAccountId, target);
+      let data = await fetchWechatMiniPage(nextAccountId, target);
+      if (autoCreate) {
+        const draft = ensureMiniPageDraft(data.draft_config);
+        if (!draft.components.length) {
+          draft.components = [createMiniPageBlock("albums")];
+        }
+        if (!draft.title || draft.title === "页面" || draft.title === target) {
+          draft.title = target.startsWith("app_") ? "App 首页" : target;
+        }
+        data = await saveWechatMiniPage(nextAccountId, target, draft);
+        items.push(data);
+      }
+      setPages(items);
       setDoc(data);
       setAccessMode((data.access_mode || "public") as typeof accessMode);
       setAccessGroups(data.access_groups || []);
