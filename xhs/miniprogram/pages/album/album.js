@@ -1460,9 +1460,9 @@ Page({
 
   // 原图/缩略图体积对比，避免用户保存到不清晰的小图
   loadPreviewSizes(item) {
-    const orig = String((item && item.url) || '')
+    const url = String((item && item.url) || '')
     const thumb = String((item && item.thumb) || '')
-    const key = orig || thumb
+    const key = url || thumb
     this._sizeKey = key
     if (!key) {
       const empty = { orig: 0, thumb: 0, origText: '', thumbText: '', loading: false }
@@ -1471,8 +1471,10 @@ Page({
     }
     if (!this._sizeCache) this._sizeCache = {}
     const original = String((item && item.original_url) || '')
+    // 实际展示的预览图是压缩后的缩略图（thumb），不是 item.url（R2 原图）
+    const previewUrl = previewSrc(item) || url
     const cached = this._sizeCache[key]
-    pvLog('sizes start', key.slice(0, 120), { thumb: thumb.slice(0, 120), original: original.slice(0, 120), cached: !!cached })
+    pvLog('sizes start', key.slice(0, 120), { previewUrl: previewUrl.slice(0, 120), thumb: thumb.slice(0, 120), original: original.slice(0, 120), cached: !!cached })
     if (cached && (!original || Number(cached.original) > 0)) {
       pvLog('sizes cache hit', cached)
       this.setData({ previewSizes: cached, previewSizeText: cached.previewSizeText })
@@ -1480,22 +1482,23 @@ Page({
       return Promise.resolve(cached)
     }
     this.setData({ previewSizes: { orig: 0, thumb: 0, origText: '', thumbText: '', loading: true }, previewSizeText: '' })
-    const same = !thumb || thumb === orig
-    const probeOriginal = original && original !== orig ? probeBytes(original) : Promise.resolve(0)
-    return Promise.all([probeBytes(orig), same ? Promise.resolve(0) : probeImageBytes(thumb), probeOriginal]).then(
-      ([origBytes, thumbBytes, originalBytes]) => {
-        const origText = formatBytes(origBytes)
-        const thumbText = same ? origText : formatBytes(thumbBytes)
+    // 无 thumb 时预览即原图，此时两者同源
+    const same = !thumb || thumb === url
+    const probeOriginal = original && original !== url && original !== previewUrl ? probeBytes(original) : Promise.resolve(0)
+    const probePreview = same ? probeBytes(url) : probeBytes(previewUrl)
+    return Promise.all([probePreview, probeOriginal]).then(
+      ([previewBytes, originalBytes]) => {
+        const origText = formatBytes(previewBytes)
         const originalText = formatBytes(originalBytes)
         const parts = []
         if (originalText) parts.push(`原图 ${originalText}`)
         if (origText) parts.push(`预览图 ${origText}`)
         const payload = {
-          orig: origBytes,
-          thumb: same ? origBytes : thumbBytes,
+          orig: previewBytes,
+          thumb: previewBytes,
           original: originalBytes,
           origText,
-          thumbText: same ? '与缩略图一致' : thumbText,
+          thumbText: origText,
           originalText,
           loading: false,
           previewSizeText: parts.join(' · ')
