@@ -35,6 +35,7 @@ import {
   Empty,
   Image,
   Input,
+  InputNumber,
   message,
   Modal,
   Pagination,
@@ -1327,6 +1328,20 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
             />
           </Col>
           <Col><Segmented value={viewMode} onChange={(v) => setViewMode(v as string)} options={[{ label: "卡片", value: "card" }, { label: "表格", value: "table" }, { label: "图片库", value: "gallery" }, { label: "视频库", value: "video-gallery" }]} /></Col>
+          <Col>
+            <Space size={4}>
+              <Text type="secondary" style={{ marginRight: 2 }}>每页笔记数</Text>
+              <InputNumber
+                size="small"
+                min={1}
+                max={100}
+                value={pageSize}
+                onChange={(v) => { const n = Math.max(1, Math.min(100, Number(v) || 24)); setPageSize(n); setPage(1); }}
+                style={{ width: 72 }}
+              />
+              <Text type="secondary" style={{ fontSize: 12 }}>篇</Text>
+            </Space>
+          </Col>
           <Col><Button onClick={clearFilters}>重置</Button></Col>
           <Col><Button type="primary" onClick={() => { setPage(1); void loadNotes({ page: 1, page_size: pageSize }); }} loading={isLoading}>筛选</Button></Col>
         </Row>
