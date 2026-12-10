@@ -131,3 +131,13 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 - **第二代上传** → `https://gitee.com/tz520/news-qtb`（仅 QTB 融合子集，独立新仓库）。
 - news-qtb 仓库根结构：`backend/app/qtb/`（QTB 融合程序包）、`tests/backend/test_qtb_*.py`（回归测试）、`docs/sq-stb-fusion/`（融合规格），另加 `README.md`/`.gitignore`；使用说明见其 README。
 - 推送用 Gitee 私人令牌经 `/root/.netrc` 鉴权，推送时 `git -c credential.helper= push`（禁用环境内置 helper 以走 .netrc）；令牌仅用于推送，勿回显或写入项目文件。
+
+## 第二代测试栈与 sq.wo58.cn（2026-12-11）
+
+- 第二代测试栈在 `/opt/qtb-test`：compose 服务 `qtb-app`（8000，镜像 `qtb-test-app`，构建上下文 `./src`）、`qtb-preview`（nginx，映射 `18001:80`，反代 `qtb-app:8000`）、`qtb-stbview`（18003）、`qtb-mysql`、`qtb-mongo`。源码 `/opt/qtb-test/src`（部署时等于 stb 提交 `61ae6bc`；按增量文件覆盖后 `docker compose build qtb-app && docker compose up -d qtb-app` 即可）。
+- 域名 `sq.wo58.cn`（→161.97.156.14）作为第二代入口：宝塔 vhost `/www/server/panel/vhost/nginx/sq.wo58.cn.conf` 将 `/` 与 `/api/` 反代 `127.0.0.1:18001`，含 `well-known/sq.wo58.cn.conf` 与 443 SSL；证书用 `acme.sh --issue -d sq.wo58.cn -w /www/wwwroot/sq.wo58.cn --keylength ec-256` 签发，安装到 `/www/server/panel/vhost/cert/sq.wo58.cn/{fullchain,privkey}.pem`，reload 用 `/www/server/nginx/sbin/nginx -s reload`。
+- 融合视图：页面 `/admin?tab=fusion`；API `/api/qtb/stb/{overview,albums,albums/{id}/images}`，需管理员鉴权（未鉴权返回 401）。
+- 一代完整站接入（2026-12-11）：一代 Vue 前端用内联环境变量构建 `cd view && VITE_BASE_URL=/stb-app/ VITE_SERVICE_BASE_URL=/api/stb npm run build`（默认输出 `../server/public`，构建前备份、部署后还原，避免污染一代常规构建），产物放 `/www/wwwroot/sq.wo58.cn/stb-app/`；vhost 增 `location /stb-app/`（root + try_files→`/stb-app/index.html`）与 `/stb-app/assets/` 长缓存。后端在 `/api/stb` 再挂一份 `qtb_stb_router`（`include_in_schema=False`），规避 SQ 同名 `/api/auth/login`、`/api/admin/users` 冲突。
+- 一代前端适配：`view/src/main.ts` 全局 fetch 将同源 `/api/*` 改写为 `/api/stb/*`；`view/src/stores/axios.ts` 拦截器同样改写；`displayImageUrl` 用 `VITE_SERVICE_BASE_URL` 拼 `/images/display`；401 跳转按 `VITE_BASE_URL` 生成。QTB STB 模块「打开一代完整站」指向同源 `/stb-app/`。
+- 排障：`/stb-app`（无尾斜杠）在 161 上对该路径做 `return 301`/`rewrite` 会被前置 WAF 返回 444，勿加尾斜杠跳转；保留原状时该路径走 QTB 反代返回 200，规范入口统一用 `/stb-app/`。
+- 排查注：本沙箱出口会按域名 Host 拦截直连 161 的 HTTP(S)（表现为 Empty reply 且 nginx 无访问日志）；验证外网改用跳板机 `120.77.79.132` 直接 curl，或看 Let's Encrypt HTTP-01 是否通过。
