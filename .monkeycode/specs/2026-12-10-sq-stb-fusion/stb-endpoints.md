@@ -134,9 +134,9 @@
 | [x] | images.js:1105 | POST | `/api/upload` | `/api/upload` |
 | [x] | images.js:1124 | POST | `/api/tourist/upload` | `/api/tourist/upload` |
 | [x] | images.js:1160 | POST | `/api/images/albums/:albumId/upload` | `/api/images/albums/{albumId}/upload` |
-| [ ] | images.js:1293 | POST | `/api/upload/zip` | `/api/upload/zip` |
-| [ ] | images.js:1298 | POST | `/api/tourist/upload/zip` | `/api/tourist/upload/zip` |
-| [ ] | images.js:1317 | GET | `/api/upload/zip/:token` | `/api/upload/zip/{token}` |
+| [x] | images.js:1293 | POST | `/api/upload/zip` | `/api/upload/zip` |
+| [x] | images.js:1298 | POST | `/api/tourist/upload/zip` | `/api/tourist/upload/zip` |
+| [x] | images.js:1317 | GET | `/api/upload/zip/:token` | `/api/upload/zip/{token}` |
 | [x] | images.js:1347 | POST | `/api/upload-avatar` | `/api/upload-avatar` |
 | [x] | logs.js:10 | POST | `/api/admin/logs` | `/api/admin/logs` |
 | [x] | logs.js:52 | POST | `/api/admin/logs/stats` | `/api/admin/logs/stats` |
@@ -146,30 +146,30 @@
 | [x] | oauth.js:163 | GET | `/oauth/:type/callback` | `/oauth/{type}/callback` |
 | [x] | oauth.js:424 | POST | `/oauth/bind` | `/oauth/bind` |
 | [x] | oauth.js:455 | POST | `/oauth/unbind` | `/oauth/unbind` |
-| [ ] | parse.js:334 | GET | `/api/parse/config` | `/api/parse/config` |
-| [ ] | parse.js:348 | POST | `/api/parse/` | `/api/parse/` |
-| [ ] | parse.js:364 | POST | `/api/parse/admin/resolve` | `/api/parse/admin/resolve` |
-| [ ] | parse.js:504 | POST | `/api/parse/store` | `/api/parse/store` |
-| [ ] | parse.js:815 | POST | `/api/parse/check-imported` | `/api/parse/check-imported` |
-| [ ] | parse.js:840 | POST | `/api/parse/store-urls` | `/api/parse/store-urls` |
-| [ ] | parse.js:927 | POST | `/api/parse/web-import` | `/api/parse/web-import` |
-| [ ] | parse.js:1080 | POST | `/api/parse/web-import/:taskId/retry` | `/api/parse/web-import/{taskId}/retry` |
-| [ ] | parse.js:1120 | POST | `/api/parse/web-import/:taskId/force/:index` | `/api/parse/web-import/{taskId}/force/{index}` |
-| [ ] | parse.js:1589 | POST | `/api/parse/cloud-import` | `/api/parse/cloud-import` |
-| [ ] | parse.js:1699 | POST | `/api/parse/cloud-import/:taskId/cloud-done` | `/api/parse/cloud-import/{taskId}/cloud-done` |
-| [ ] | parse.js:1743 | GET | `/api/parse/cloud-import/tick` | `/api/parse/cloud-import/tick` |
-| [ ] | parse.js:1744 | POST | `/api/parse/cloud-import/tick` | `/api/parse/cloud-import/tick` |
-| [ ] | parse.js:1747 | POST | `/api/parse/cloud-import/:taskId/retry-recheck` | `/api/parse/cloud-import/{taskId}/retry-recheck` |
-| [ ] | parse.js:1812 | POST | `/api/parse/collect-links` | `/api/parse/collect-links` |
-| [ ] | parse.js:1931 | POST | `/api/parse/browser` | `/api/parse/browser` |
-| [ ] | parse.js:1995 | POST | `/api/parse/google-photos` | `/api/parse/google-photos` |
-| [ ] | parse.js:2239 | GET | `/api/parse/xhs-import/config` | `/api/parse/xhs-import/config` |
-| [ ] | parse.js:2257 | POST | `/api/parse/xhs-import/resolve` | `/api/parse/xhs-import/resolve` |
-| [ ] | parse.js:2333 | POST | `/api/parse/xhs-import/commit` | `/api/parse/xhs-import/commit` |
-| [ ] | parse.js:2448 | GET | `/api/parse/xhs-import/albums` | `/api/parse/xhs-import/albums` |
-| [ ] | parse.js:2564 | POST | `/api/parse/xhs-import/receive` | `/api/parse/xhs-import/receive` |
-| [ ] | parse.js:2736 | POST | `/api/parse/xhs-import/push` | `/api/parse/xhs-import/push` |
-| [ ] | parse.js:2779 | GET | `/api/parse/xhs-import/receive-records` | `/api/parse/xhs-import/receive-records` |
+| [x] | parse.js:334 | GET | `/api/parse/config` | `/api/parse/config` |
+| [x] | parse.js:348 | POST | `/api/parse/` | `/api/parse/` |
+| [x] | parse.js:364 | POST | `/api/parse/admin/resolve` | `/api/parse/admin/resolve` |
+| [x] | parse.js:504 | POST | `/api/parse/store` | `/api/parse/store` |
+| [x] | parse.js:815 | POST | `/api/parse/check-imported` | `/api/parse/check-imported` |
+| [x] | parse.js:840 | POST | `/api/parse/store-urls` | `/api/parse/store-urls` |
+| [x] | parse.js:927 | POST | `/api/parse/web-import` | `/api/parse/web-import` |
+| [x] | parse.js:1080 | POST | `/api/parse/web-import/:taskId/retry` | `/api/parse/web-import/{taskId}/retry` |
+| [x] | parse.js:1120 | POST | `/api/parse/web-import/:taskId/force/:index` | `/api/parse/web-import/{taskId}/force/{index}` |
+| [x] | parse.js:1589 | POST | `/api/parse/cloud-import` | `/api/parse/cloud-import` |
+| [x] | parse.js:1699 | POST | `/api/parse/cloud-import/:taskId/cloud-done` | `/api/parse/cloud-import/{taskId}/cloud-done` |
+| [x] | parse.js:1743 | GET | `/api/parse/cloud-import/tick` | `/api/parse/cloud-import/tick` |
+| [x] | parse.js:1744 | POST | `/api/parse/cloud-import/tick` | `/api/parse/cloud-import/tick` |
+| [x] | parse.js:1747 | POST | `/api/parse/cloud-import/:taskId/retry-recheck` | `/api/parse/cloud-import/{taskId}/retry-recheck` |
+| [x] | parse.js:1812 | POST | `/api/parse/collect-links` | `/api/parse/collect-links` |
+| [x] | parse.js:1931 | POST | `/api/parse/browser` | `/api/parse/browser` |
+| [x] | parse.js:1995 | POST | `/api/parse/google-photos` | `/api/parse/google-photos` |
+| [x] | parse.js:2239 | GET | `/api/parse/xhs-import/config` | `/api/parse/xhs-import/config` |
+| [x] | parse.js:2257 | POST | `/api/parse/xhs-import/resolve` | `/api/parse/xhs-import/resolve` |
+| [x] | parse.js:2333 | POST | `/api/parse/xhs-import/commit` | `/api/parse/xhs-import/commit` |
+| [x] | parse.js:2448 | GET | `/api/parse/xhs-import/albums` | `/api/parse/xhs-import/albums` |
+| [x] | parse.js:2564 | POST | `/api/parse/xhs-import/receive` | `/api/parse/xhs-import/receive` |
+| [x] | parse.js:2736 | POST | `/api/parse/xhs-import/push` | `/api/parse/xhs-import/push` |
+| [x] | parse.js:2779 | GET | `/api/parse/xhs-import/receive-records` | `/api/parse/xhs-import/receive-records` |
 | [x] | public.js:103 | POST | `/api/public/users/:userId` | `/api/public/users/{userId}` |
 | [x] | public.js:118 | GET | `/api/public/albums/by-domain` | `/api/public/albums/by-domain` |
 | [x] | public.js:154 | POST | `/api/public/users/:userId/albums` | `/api/public/users/{userId}/albums` |

@@ -288,3 +288,12 @@ def test_upload_avatar(monkeypatch, tmp_path):
     assert saved.exists()
     with Image.open(saved) as im:
         assert im.size == (100, 100)
+
+
+def test_zip_stubs_501():
+    app = FastAPI()
+    app.include_router(upload_router.router, prefix="/api")
+    c = TestClient(app)
+    assert c.post("/api/upload/zip").status_code == 501
+    assert c.post("/api/tourist/upload/zip").status_code == 501
+    assert c.get("/api/upload/zip/tok").status_code == 501

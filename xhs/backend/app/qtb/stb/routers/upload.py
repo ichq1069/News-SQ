@@ -561,3 +561,20 @@ def upload_avatar(request: Request, image: UploadFile = File(...),
             tmp_path.unlink()
         except OSError:
             pass
+
+
+# ---- zip 导入（未接入，返回 501） ----
+
+@router.post("/upload/zip")
+def upload_zip_stub(request: Request):
+    raise HTTPException(status_code=501, detail="QTB 暂未接入压缩包导入，待后续接入")
+
+
+@router.post("/tourist/upload/zip")
+def tourist_upload_zip_stub(request: Request):
+    raise HTTPException(status_code=501, detail="QTB 暂未接入游客压缩包导入，待后续接入")
+
+
+@router.get("/upload/zip/{token}")
+def upload_zip_progress_stub(token: str, request: Request):
+    raise HTTPException(status_code=501, detail="QTB 暂未接入压缩包导入，待后续接入")
