@@ -1,0 +1,215 @@
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+
+from bson import ObjectId
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from backend.app.qtb.stb import fusion_api
+from backend.app.qtb.stb.routers import auth as auth_router  # noqa: F401  (确保包可导入)
+
+
+def _match(doc: dict, query: dict) -> bool:
+    if not query:
+        return True
+    for key, cond in query.items():
+        if key == "$or":
+            if not any(_match(doc, sub) for sub in cond):
+                return False
+            continue
+        val = doc.get(key)
+        if isinstance(cond, re.Pattern):
+            if not cond.search(str(val or "")):
+                return False
+            continue
+        if isinstance(cond, dict):
+            if "$in" in cond:
+                if val not in cond["$in"]:
+                    return False
+                continue
+            if "$regex" in cond:
+                pat = cond["$regex"]
+                if isinstance(pat, str):
+                    flags = re.IGNORECASE if "i" in str(cond.get("$options", "")) else 0
+                    pat = re.compile(pat, flags)
+                if not pat.search(str(val or "")):
+                    return False
+                continue
+            if val != cond:
+                return False
+            continue
+        if val != cond:
+            return False
+    return True
+
+
+class _Cursor:
+    def __init__(self, docs):
+        self._docs = list(docs)
+
+    def sort(self, key, direction=-1):
+        def sort_key(doc):
+            value = doc.get(key)
+            return value if value is not None else 0
+        self._docs.sort(key=sort_key, reverse=direction < 0)
+        return self
+
+    def skip(self, count):
+        self._docs = self._docs[count:]
+        return self
+
+    def limit(self, count):
+        self._docs = self._docs[:count]
+        return self
+
+    def __iter__(self):
+        return iter(self._docs)
+
+
+class _MemColl:
+    def __init__(self, docs=None):
+        self.docs = list(docs or [])
+
+    def find_one(self, query=None, projection=None, *a, **k):
+        for doc in self.docs:
+            if _match(doc, query or {}):
+                return dict(doc)
+        return None
+
+    def find(self, query=None, *a, **k):
+        return _Cursor([d for d in self.docs if _match(d, query or {})])
+
+    def count_documents(self, query=None, *a, **k):
+        return sum(1 for d in self.docs if _match(d, query or {}))
+
+    def aggregate(self, pipeline, *a, **k):
+        total = 0
+        for doc in self.docs:
+            try:
+                total += int(doc.get("size") or 0)
+            except (TypeError, ValueError):
+                pass
+        return iter([{"_id": None, "size": total}])
+
+
+UID = ObjectId("507f1f77bcf86cd799439011")
+AID = ObjectId("507f1f77bcf86cd799439022")
+NOW = datetime(2026, 12, 10, 8, 0, tzinfo=timezone.utc)
+
+
+def _store():
+    return {
+        "users": _MemColl([{"_id": UID, "username": "alice"}]),
+        "albums": _MemColl([
+            {
+                "_id": AID,
+                "name": "Trip",
+                "permission": "public",
+                "user": UID,
+                "domainSlug": "trip",
+                "viewCount": 3,
+                "followerCount": 1,
+                "createdAt": NOW,
+                "updatedAt": NOW,
+            }
+        ]),
+        "images": _MemColl([
+            {
+                "_id": ObjectId("507f1f77bcf86cd799439033"),
+                "album": AID,
+                "url": "/uploads/a.jpg",
+                "thumb": "/uploads/thumb_a.jpg",
+                "size": 100,
+                "width": 10,
+                "height": 10,
+                "isPublic": True,
+                "tags": ["x"],
+                "date": NOW,
+            }
+        ]),
+        "configs": _MemColl([{"site": {"url": "https://stb.wo58.cn", "albumDomain": "alb.vip"}}]),
+    }
+
+
+class _Mode:
+    mode = "legacy"
+    updated_at = NOW
+
+
+class _DummySession:
+    pass
+
+
+def _client(monkeypatch, store, authed=True):
+    monkeypatch.setattr(fusion_api, "get_collection", lambda name: store[name])
+    monkeypatch.setattr(fusion_api, "ping", lambda: True)
+    monkeypatch.setattr(fusion_api, "get_qtb_mode", lambda db: _Mode())
+    app = FastAPI()
+    app.include_router(fusion_api.router, prefix="/api")
+    app.dependency_overrides[fusion_api.get_db] = lambda: _DummySession()
+    if authed:
+        app.dependency_overrides[fusion_api.get_current_admin] = lambda: object()
+    return TestClient(app)
+
+
+def test_overview_requires_admin(monkeypatch):
+    client = _client(monkeypatch, _store(), authed=False)
+    r = client.get("/api/qtb/stb/overview")
+    assert r.status_code == 401
+
+
+def test_overview_counts_and_site(monkeypatch):
+    client = _client(monkeypatch, _store())
+    r = client.get("/api/qtb/stb/overview")
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["mode"] == "legacy"
+    assert data["mongoReachable"] is True
+    assert data["counts"] == {"albums": 1, "publicAlbums": 1, "images": 1, "users": 1}
+    assert data["storageBytes"] == 100
+    assert data["site"]["albumDomain"] == "alb.vip"
+
+
+def test_albums_list_shape(monkeypatch):
+    client = _client(monkeypatch, _store())
+    r = client.get("/api/qtb/stb/albums")
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["total"] == 1
+    item = data["items"][0]
+    assert item["name"] == "Trip"
+    assert item["owner"] == "alice"
+    assert item["imageCount"] == 1
+    assert item["cover"] == "/uploads/thumb_a.jpg"
+
+
+def test_albums_keyword_matches_owner(monkeypatch):
+    client = _client(monkeypatch, _store())
+    r = client.get("/api/qtb/stb/albums", params={"keyword": "ali"})
+    assert r.status_code == 200, r.text
+    assert r.json()["total"] == 1
+
+
+def test_albums_keyword_no_match(monkeypatch):
+    client = _client(monkeypatch, _store())
+    r = client.get("/api/qtb/stb/albums", params={"keyword": "zzz"})
+    assert r.status_code == 200, r.text
+    assert r.json()["total"] == 0
+
+
+def test_album_images(monkeypatch):
+    client = _client(monkeypatch, _store())
+    r = client.get(f"/api/qtb/stb/albums/{AID}/images")
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["album"]["name"] == "Trip"
+    assert data["total"] == 1
+    assert data["items"][0]["thumb"] == "/uploads/thumb_a.jpg"
+
+
+def test_album_images_unknown_album(monkeypatch):
+    client = _client(monkeypatch, _store())
+    r = client.get(f"/api/qtb/stb/albums/{ObjectId()}/images")
+    assert r.status_code == 404
