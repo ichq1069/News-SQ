@@ -30,6 +30,9 @@ class ShadowStatsOut(BaseModel):
     total: int = 0
     ok: int = 0
     mismatch: int = 0
+    diff_rate: float = 0.0
+    pass_gate: bool = False
+    by_kind: dict[str, dict[str, int]] = {}
 
 
 class ShadowDiffsOut(BaseModel):

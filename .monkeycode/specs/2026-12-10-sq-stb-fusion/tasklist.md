@@ -36,10 +36,10 @@
 
 ## P3 数据校验与切换门禁
 
-- [ ] P3.1 Mongo 集合计数+抽样校验脚本
-- [ ] P3.2 契约回归套件：相册/小程序/App/SQ 后台关键路径回放
-- [ ] P3.3 影子指标视图接真实数据，达标规则（差异率=0）写入 cutover 前置校验
-- [ ] P3.4 `cutover` 在回归/影子未达标时返回 409
+- [x] P3.1 Mongo 集合计数+抽样校验脚本 — `fusion/validate.py`：`collection_counts/sample_keys/snapshot/compare`，固定种子抽样、计数与主键前后比对
+- [x] P3.2 契约回归套件：相册/小程序/App/SQ 后台关键路径回放 — `fusion/contract.py` 6 条用例（公开相册/用户相册/display/parse config/统计鉴权/查重鉴权），`run_contract` 回放断言状态码与关键字段
+- [x] P3.3 影子指标视图接真实数据，达标规则（差异率=0）写入 cutover 前置校验 — `/api/qtb/shadow/stats` 增加 diff_rate/pass_gate/by_kind 分组
+- [x] P3.4 `cutover` 在回归/影子未达标时返回 409 — 影子 mismatch>0 时 409 `shadow_mismatch`，`force=true` 覆盖并记审计日志
 
 ## P4 切换演练与上线（需环境就绪）
 

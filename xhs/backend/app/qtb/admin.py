@@ -82,17 +82,39 @@ def update_mode(
 
 @router.post("/cutover", response_model=ModeOut)
 def cutover(
+    force: bool = Query(False),
     db: Session = Depends(get_db),
     admin: User = Depends(get_current_admin),
 ) -> ModeOut:
-    """确认切换到 primary（P3 将增加回归/影子未达标时 409）。"""
+    """确认切换到 primary。影子差异未清零时返回 409，需管理员显式 force 覆盖。"""
+    from backend.app.qtb.fusion import shadow as fusion_shadow
+
+    total = db.scalar(select(func.count()).select_from(FusionShadowLog)) or 0
+    mismatch = fusion_shadow.stats(db)["mismatch"]
+    gate_pass = int(mismatch) == 0
+    if int(total) > 0 and not gate_pass and not force:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "reason": "shadow_mismatch",
+                "total": int(total),
+                "mismatch": int(mismatch),
+                "hint": "影子差异未清零，确认无风险后携带 force=true 覆盖",
+            },
+        )
     row = get_qtb_mode(db)
     actor = getattr(admin, "username", "") or str(getattr(admin, "id", ""))
     row.mode = "primary"
     row.updated_by = actor
-    row.note = "cutover confirmed"
+    row.note = "cutover confirmed" + (" (force)" if force and not gate_pass else "")
     db.commit()
-    db.add(QtbCutoverLog(action="cutover:primary", actor=actor, detail=""))
+    db.add(
+        QtbCutoverLog(
+            action="cutover:primary",
+            actor=actor,
+            detail=f"shadow total={int(total)} mismatch={int(mismatch)} gate_pass={gate_pass} force={force}",
+        )
+    )
     db.commit()
     db.refresh(row)
     return ModeOut(mode=row.mode, updated_by=row.updated_by or "", updated_at=row.updated_at, note=row.note or "")
@@ -145,7 +167,28 @@ def shadow_stats(
     ok = db.scalar(
         select(func.count()).select_from(FusionShadowLog).where(FusionShadowLog.ok == 1)
     ) or 0
-    return ShadowStatsOut(total=total, ok=ok, mismatch=max(total - ok, 0))
+    total = int(total)
+    ok = int(ok)
+    mismatch = max(total - ok, 0)
+    by_kind: dict[str, dict[str, int]] = {}
+    for kind, kind_total, kind_ok in db.execute(
+        select(
+            FusionShadowLog.kind,
+            func.count(),
+            func.sum(FusionShadowLog.ok),
+        ).group_by(FusionShadowLog.kind)
+    ).all():
+        kind_total = int(kind_total or 0)
+        kind_ok = int(kind_ok or 0)
+        by_kind[kind] = {"total": kind_total, "ok": kind_ok, "mismatch": kind_total - kind_ok}
+    return ShadowStatsOut(
+        total=total,
+        ok=ok,
+        mismatch=mismatch,
+        diff_rate=(mismatch / total) if total else 0.0,
+        pass_gate=mismatch == 0,
+        by_kind=by_kind,
+    )
 
 
 @router.get("/shadow/diffs", response_model=ShadowDiffsOut)
