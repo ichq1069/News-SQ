@@ -131,9 +131,9 @@
 | [ ] | config.js:711 | POST | `/api/admin/proxy/test` | `/api/admin/proxy/test` |
 | [x] | display.js:198 | GET | `/api/images/display` | `/api/images/display` |
 | [ ] | images.js:93 | POST | `/api/images` | `/api/images` |
-| [ ] | images.js:1105 | POST | `/api/upload` | `/api/upload` |
-| [ ] | images.js:1124 | POST | `/api/tourist/upload` | `/api/tourist/upload` |
-| [ ] | images.js:1160 | POST | `/api/images/albums/:albumId/upload` | `/api/images/albums/{albumId}/upload` |
+| [x] | images.js:1105 | POST | `/api/upload` | `/api/upload` |
+| [x] | images.js:1124 | POST | `/api/tourist/upload` | `/api/tourist/upload` |
+| [x] | images.js:1160 | POST | `/api/images/albums/:albumId/upload` | `/api/images/albums/{albumId}/upload` |
 | [ ] | images.js:1293 | POST | `/api/upload/zip` | `/api/upload/zip` |
 | [ ] | images.js:1298 | POST | `/api/tourist/upload/zip` | `/api/tourist/upload/zip` |
 | [ ] | images.js:1317 | GET | `/api/upload/zip/:token` | `/api/upload/zip/{token}` |
