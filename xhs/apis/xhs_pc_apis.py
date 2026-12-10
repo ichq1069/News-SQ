@@ -467,7 +467,7 @@ class XHS_Apis():
             msg = _log_api_error(e)
         return success, msg, note_list
 
-    def get_note_info(self, url: str, proxies: dict = None):
+    def get_note_info(self, url: str, proxies: dict = None, timeout=None):
         """
             获取笔记的详细
             :param url: 你想要获取的笔记的url
@@ -494,7 +494,7 @@ class XHS_Apis():
                 "xsec_token": kvDist.get('xsec_token', '')
             }
             headers, cookies, data = self._request_params(api, data, 'POST')
-            response = self.http.post(self.base_url + api, headers=headers, data=data, cookies=cookies, proxies=self._proxies(proxies), timeout=REQUEST_TIMEOUT)
+            response = self.http.post(self.base_url + api, headers=headers, data=data, cookies=cookies, proxies=self._proxies(proxies), timeout=timeout or REQUEST_TIMEOUT)
             res_json = response.json()
             success, msg = res_json["success"], res_json["msg"]
         except Exception as e:

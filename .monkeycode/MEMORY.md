@@ -60,10 +60,16 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 |---------|------|------------|-----------|
 | **SQ-RED** | 社群 SQ 项目·小红书模块 | `/workspace/xhs`：`backend/app/api/platforms/xhs/`、`backend/app/adapters/xhs/`、`frontend/src/pages/platforms/xhs/` | `/opt/xhs`，`:18000`，`xhs-down.wo58.cn`；API `/api/xhs/*`、`/api/notes/*`；路由 `/platforms/xhs/*` |
 | **SQ-DY** | 社群 SQ 项目·抖音模块 | `/workspace/xhs`：`backend/app/api/platforms/douyin/`、`backend/app/platforms/douyin/`、`frontend/src/pages/platforms/douyin/` | 与 SQ-RED 同仓库、同 `/opt/xhs`、同 `:18000`；靠 `/api/douyin/*`、`/platforms/douyin/*`、`DouyinAppShell` 区分 |
-| **STB** | STB 项目（独立仓库） | `/workspace/server`（Express/Mongo `server/src/`）+ `/workspace/view`（vite，build→`server/public`） | `:25519`，`stb.wo58.cn`；MongoDB；推送端点 `/api/parse/xhs-import/receive` |
+| **STB** | STB 项目（第一代图床系统） | `/workspace/server`（Express/Mongo `server/src/`）+ `/workspace/view`（vite，build→`server/public`） | `:25519`，`stb.wo58.cn`；MongoDB；推送端点 `/api/parse/xhs-import/receive` |
+| **SQT（QTB）** | 第二代融合系统：把 STB + SQ 融合进同一套 FastAPI 程序（用户口中的 SQT） | `/workspace/xhs/backend/app/qtb/` + `.../qtb/fusion/`，复用 SQ 运行时 | 与 SQ 同库同端口；mode=legacy/shadow/primary；子路由 `/api/qtb/*` 与挂载的 STB `/api/*` |
+
+系统代际与兼容红线（2026-12-10）：
+- 现网并存三代：**STB**（第一代图床）、**SQ**（第一代社群，xhs 仓库）、**SQT/QTB**（第二代，STB+SQ 融合体）。
+- 目标：SQT 测试通过后上线，**替换掉第一代 STB+SQ**，此后由 SQT 单程序同时服务两者。
+- **第二代必须兼容第一代数据，不能断层**：融合层直接读 STB 的 MongoDB（库 `stb`，集合/字段名不变）与 SQ 的 MySQL（库 `spider_xhs`），沿用现有域名/端口/路径；禁止改库表结构或迁数据导致旧数据不可读。
 
 改动前自检：
-- 落在 `.../platforms/douyin`、`douyin-app-shell` → **SQ-DY**；落在 `.../platforms/xhs`、`adapters/xhs` → **SQ-RED**；落在 `server/`、`view/` → **STB**。
+- 落在 `.../platforms/douyin`、`douyin-app-shell` → **SQ-DY**；落在 `.../platforms/xhs`、`adapters/xhs` → **SQ-RED**；落在 `server/`、`view/` → **STB**；落在 `backend/app/qtb/`、`qtb/fusion/` → **SQT/QTB**。
 - SQ-RED 与 SQ-DY 共用数据库与运行时，改共享层（`models/`、`services/`、`api/notes.py`）会同时影响两模块。
 - 对外展示名已统一为「社群 SQ」（`sq-hub`）；基础设施标识（`spider_xhs` 库名、`/opt/xhs`、`spider_xhs_refresh_token`）保持不变。
 
@@ -93,7 +99,7 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 
 ## 小红书原图解析（2026-12-08）
 
-- 同一 token 分属不同 CDN 形态：`1040g3k...` 走 `ci.xiaohongshu.com/notes_pre_post/<id>`（JPEG 真原图），`1040g2sg...` 走 `ci.xiaohongshu.com/<id>`；固定拼 `?imageView2/0/q/100!/format/jpg` 对前者可能 404，对后者会返回约 3.5MB 的重编码图（真原图约 1.3MB）。
+- 同一 token 分属不同 CDN 形态，`ci.xiaohongshu.com` **必须带品类目录**：`/notes_pre_post/<id>`、`/spectrum/<id>`、`/note_pre_post_uhdr/<id>`；只拼裸 `/ <id>` 会 404（2026-12-10 已修，STB 与 SQ 两侧同步）。固定拼 `?imageView2/0/q/100!/format/jpg` 对部分形态可能 404，对部分会返回约 3.5MB 重编码图（真原图约 1.3MB）。
 - `/api/media/xhs-original?token=<id>` 会 Range 探测多个 CDN 候选、取最大可用原图并缓存 7 天；后端解析入库用 `media_proxy.fetch_xhs_original(token)` 直接取字节，避免重解析帖子。
 - 一刻相册直链接已实测可用并接入：`GET https://photo.baidu.com/youai/file/v2/download?fsid=<fsid>`（带 Cookie + `Referer: https://photo.baidu.com/`）→ JSON `{dlink}`（如 `nd7.baidupcs.com` 签名 URL，直链本身不再回传 Cookie）；`yike_sync.resolve_direct_link/fetch_fsid_bytes` 走此链路，`/api/media/yike-original?asset_id=` 一键回读原图（7 天磁盘缓存），media proxy / xhs-original / asset_downloader 源图失效时按 `source_url`（或 token 模糊匹配）自动从一刻回读。
 - 原图下载慢的根因：STB 原图存放在 R2（`stbfile.wo58.cn`），该域名走 Cloudflare 直连时 `cf-cache-status: DYNAMIC`（不缓存），国内客户端拉 9.9MB 大图 TTFB 60s+；且小程序 `probeImageBytes` 用 `wx.getImageInfo` 整包下载只为取体积。
@@ -112,3 +118,9 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 `admin_original_from_source` 取源优先级：`telegramOriginalFileId` → xhs token（解析）→ 缓存 `originUrl` → 重新解析帖子。STB image 文档字段：`url`/`thumb`/`r2Url`/`originUrl`/`originalUrl`/`originalPath`/`telegramUrl`/`telegramFileId`/`source`/`platform`/`sourcePageUrl`/`sourceImageId`/`sourceImageCount`/`sourceIndex`/`size`/`width`/`height`。
 
 管理员显示位置：前端 xhs 资源库图卡右上角徽标——Telegram（蓝色纸飞机，`/api/media/telegram-original`）、一刻相册（蓝色图片图标，点击跳 `yike-original`），`source`/`cloud` 标 R2/本地。小程序相册详情面板 `detail_fields` 仅「来源社群/来源链接」，不含下载源；「保存原图」走 `item.original_url`。
+
+## 线上 SQ 部署差异与 refresh-url 524（2026-12-10）
+
+- **生产 `/opt/xhs` 与仓库 HEAD 并不完全一致**：`backend/app/api/notes.py` 生产版缺少 `asset.xhs_token` 逻辑（库中 `note_assets` 也无 `xhs_token` 列），`backend/app/services/url_clean.py` 生产为 65 行旧版（`segs[-1]` 裸 token）。部署这两个文件时**必须以生产版为基础打补丁**，整份覆盖 HEAD 版会因引用不存在的 `xhs_token` 报错。其余 `media_proxy.py`/`yike_sync.py`/`asset_downloader.py`/`pc_api_adapter.py`/`apis/xhs_pc_apis.py` 生产与 HEAD 一致，可直接覆盖。
+- **部署 SQ 的稳妥流程**：先 `cp -p` 备份到 `/opt/xhs/_deploy_bak/sqfix_<ts>/` 保留相对路径 → `tar xzf -C /opt/xhs` → `md5sum` 与本地比对 → `systemctl restart xhs-all-in-one.service` → 查 `journalctl` 无 Traceback、`curl` 首页 200。
+- **refresh-url 524 根因**：`POST /api/notes/assets/{id}/refresh-url` 同步执行「重拉笔记详情（timeout 15s）+ 浏览器兜底（timeout 45s）」，叠加超过 EdgeOne 网关时限。头像 asset（`sns-avatar-qc.xhscdn.com/avatar/...`，公开不过期）也被走慢路。修复：头像直返、本地候选（webpic→sns-img、raw_json）前置、网络回退加 10s 总预算且浏览器兜底 12s；`get_note_info` 增加可选 `timeout` 形参。未鉴权请求应在 ~0.04s 返回 401，不再 524。

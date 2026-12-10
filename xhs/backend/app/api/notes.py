@@ -194,6 +194,20 @@ def _recover_xhs_cdn_url(url: str) -> str:
     return "https://sns-img-qc.xhscdn.com/" + match.group(1)
 
 
+def _is_avatar_url(url: str) -> bool:
+    """头像链接（sns-avatar-* / /avatar/）为公开且不过期的资源，无需刷新。"""
+    if not url:
+        return False
+    try:
+        parts = urlsplit(url)
+    except Exception:
+        return False
+    host = (parts.hostname or "").lower()
+    if host.startswith("sns-avatar") or ".avatar." in host:
+        return True
+    return "/avatar/" in (parts.path or "").lower()
+
+
 def _local_media_exists(local_path: str) -> bool:
     if not local_path:
         return False
@@ -2731,7 +2745,7 @@ def cloud_mark_assets(
     return {"submitted": bool(ok), "pending": len(pending)}
 
 
-def _fresh_note_image_urls(db: Session, note: Note) -> tuple[list[str], dict[str, Any]]:
+def _fresh_note_image_urls(db: Session, note: Note, timeout=None) -> tuple[list[str], dict[str, Any]]:
     """重新抓取笔记详情，返回按展示顺序排列的新签名图链及新版 raw_json。"""
     from backend.app.services.url_clean import clean_media_url
 
@@ -2759,7 +2773,7 @@ def _fresh_note_image_urls(db: Session, note: Note) -> tuple[list[str], dict[str
         )
         ok_d, _msg_d, raw_d = get_xhs_pc_api_adapter_factory()(
             _cookies_to_string(decrypt_text(cv.encrypted_cookies))
-        ).get_note_info(note_url)
+        ).get_note_info(note_url, timeout=timeout)
         if not ok_d or not isinstance(raw_d, dict):
             return [], raw
         data_d = raw_d.get("data") if isinstance(raw_d.get("data"), dict) else {}
@@ -3312,7 +3326,11 @@ def refresh_asset_url(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """过期图刷新：从 note.raw_json 重取图链或服务端浏览器重拉。"""
+    """过期图刷新：优先本地还原（头像/签名链/raw_json），网络回退受总时限约束。
+
+    该端点位于 EdgeOne 反向代理之后，同步耗时一旦过长会被网关截断为 524。
+    因此按「零网络 → 有界网络」顺序处理，整体控制在约 10s 内返回。
+    """
     asset = db.get(NoteAsset, asset_id)
     if asset is None:
         raise HTTPException(status_code=404, detail="Asset not found")
@@ -3320,55 +3338,69 @@ def refresh_asset_url(
     if note is None or note.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Asset not found")
 
-    raw = note.raw_json if isinstance(note.raw_json, dict) else {}
-    candidates: list[str] = _collect_image_candidates(note, raw)
+    start = time.monotonic()
+    budget = 10.0  # 秒；低于 EdgeOne 网关超时，避免 524
+    current_url = asset.url or ""
 
-    fixed = _recover_xhs_cdn_url(asset.url or "")
-    if fixed and fixed != asset.url:
+    # 0) 头像公开不过期：直接返回，零网络
+    if _is_avatar_url(current_url):
+        return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id, "via": "avatar"}
+
+    # 1) 本地签名链还原（webpic → sns-img），零网络
+    fixed = _recover_xhs_cdn_url(current_url)
+    if fixed and fixed != current_url:
         asset.url = fixed
         db.commit()
         return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id, "via": "cdn"}
 
-    # 1) re-fetch note detail for freshly signed URLs (CDN expiry recovery)
-    fresh_urls, raw_d = _fresh_note_image_urls(db, note)
-    if fresh_urls:
-        note.raw_json = raw_d
-        siblings = db.scalars(
-            select(NoteAsset)
-            .where(NoteAsset.note_id == note.id, NoteAsset.asset_type == "image")
-            .order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())
-        ).all()
-        idx = next((i for i, a in enumerate(siblings) if a.id == asset.id), None)
-        new_url = fresh_urls[idx] if idx is not None and idx < len(fresh_urls) else fresh_urls[0]
-        if new_url:
-            asset.url = new_url
-            db.commit()
-            return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id, "via": "detail"}
-
-    # prefer urls not equal to current broken one
+    # 2) raw_json 本地候选（排除头像），零网络
+    raw = note.raw_json if isinstance(note.raw_json, dict) else {}
+    candidates = _collect_image_candidates(note, raw)
     for url in candidates:
-        if url and url != asset.url:
+        if url and url != current_url and not _is_avatar_url(url):
             asset.url = url
             db.commit()
-            return {"ok": True, "url": url, "asset_id": asset.id}
-    try:
-        from backend.app.services.browser_transfer import fetch_bytes_via_browser, save_media_bytes
-        data_b = fetch_bytes_via_browser(asset.url, timeout=45)
-        if data_b:
-            file_name = save_media_bytes(
-                content=data_b,
-                source_url=asset.url,
-                user_id=current_user.id,
-                asset_type=asset.asset_type or "image",
-            )
-            if file_name:
-                asset.local_path = file_name
+            return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id, "via": "raw"}
+
+    # 3) 有界重拉笔记详情（短超时，受剩余预算约束）
+    remaining = budget - (time.monotonic() - start)
+    if remaining > 2:
+        fresh_urls, raw_d = _fresh_note_image_urls(db, note, timeout=min(8.0, remaining - 1))
+        if fresh_urls:
+            note.raw_json = raw_d
+            siblings = db.scalars(
+                select(NoteAsset)
+                .where(NoteAsset.note_id == note.id, NoteAsset.asset_type == "image")
+                .order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())
+            ).all()
+            idx = next((i for i, a in enumerate(siblings) if a.id == asset.id), None)
+            new_url = fresh_urls[idx] if idx is not None and idx < len(fresh_urls) else fresh_urls[0]
+            if new_url:
+                asset.url = new_url
                 db.commit()
-                return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id, "via": "browser"}
-        return {"ok": False, "error": "no_alternate_url", "asset_id": asset.id}
-    except Exception as exc:
-        logger.warning(f"refresh-url browser fallback failed: {exc}")
-        return {"ok": False, "error": f"no_alternate_url: {exc}", "asset_id": asset.id}
+                return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id, "via": "detail"}
+
+    # 4) 有界浏览器兜底（仅当仍有预算，避免超时）
+    remaining = budget - (time.monotonic() - start)
+    if remaining > 3:
+        try:
+            from backend.app.services.browser_transfer import fetch_bytes_via_browser, save_media_bytes
+            data_b = fetch_bytes_via_browser(current_url, timeout=int(min(8, remaining - 1)))
+            if data_b:
+                file_name = save_media_bytes(
+                    content=data_b,
+                    source_url=current_url,
+                    user_id=current_user.id,
+                    asset_type=asset.asset_type or "image",
+                )
+                if file_name:
+                    asset.local_path = file_name
+                    db.commit()
+                    return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id, "via": "browser"}
+        except Exception as exc:
+            logger.warning(f"refresh-url browser fallback failed: {exc}")
+
+    return {"ok": False, "error": "no_alternate_url", "asset_id": asset.id}
 
 
 class RefreshByUrlRequest(BaseModel):
@@ -3443,9 +3475,12 @@ def _refresh_note_asset_core(db: Session, asset: NoteAsset, note: Note, current_
         return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id, "via": "cdn"}
 
     current = asset.url or ""
+    # 头像公开不过期：直接返回，避免进入慢速重拉/浏览器兜底
+    if _is_avatar_url(current):
+        return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id, "via": "avatar"}
     imageish = [u for u in candidates if u and u != current and "avatar" not in u]
     if not imageish:
-        imageish = [u for u in candidates if u and u != current]
+        imageish = [u for u in candidates if u and u != current and not _is_avatar_url(u)]
     for url in imageish:
         if url:
             asset.url = url
@@ -3455,7 +3490,7 @@ def _refresh_note_asset_core(db: Session, asset: NoteAsset, note: Note, current_
             return {"ok": True, "url": _asset_display_url(asset), "asset_id": asset.id}
     try:
         from backend.app.services.browser_transfer import fetch_bytes_via_browser, save_media_bytes
-        data_b = fetch_bytes_via_browser(asset.url or current, timeout=45)
+        data_b = fetch_bytes_via_browser(asset.url or current, timeout=12)
         if data_b:
             file_name = save_media_bytes(
                 content=data_b,

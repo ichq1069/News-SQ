@@ -42,10 +42,10 @@ class XhsPcApiAdapter:
                 geo=geo,
             )
 
-    def get_note_info(self, url: str) -> Any:
+    def get_note_info(self, url: str, timeout=None) -> Any:
         crawl_guard.pace("xhs", self._guard_key)
         with direct_xhs_request_env():
-            return self._api().get_note_info(url=url)
+            return self._api().get_note_info(url=url, timeout=timeout)
 
     def get_note_comments(self, note_url: str) -> Any:
         crawl_guard.pace("xhs", self._guard_key)
