@@ -1,9 +1,10 @@
 from fastapi import APIRouter
 
-from backend.app.qtb.stb.routers import auth, display, public
+from backend.app.qtb.stb.routers import album, auth, display, public
 
 router = APIRouter()
 router.include_router(auth.router)
+router.include_router(album.router)
 router.include_router(display.router)
 router.include_router(public.router)
 
