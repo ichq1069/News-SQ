@@ -130,14 +130,14 @@
 | [ ] | config.js:670 | PUT | `/api/admin/proxy-config` | `/api/admin/proxy-config` |
 | [ ] | config.js:711 | POST | `/api/admin/proxy/test` | `/api/admin/proxy/test` |
 | [x] | display.js:198 | GET | `/api/images/display` | `/api/images/display` |
-| [ ] | images.js:93 | POST | `/api/images` | `/api/images` |
+| [x] | images.js:93 | POST | `/api/images` | `/api/images` |
 | [x] | images.js:1105 | POST | `/api/upload` | `/api/upload` |
 | [x] | images.js:1124 | POST | `/api/tourist/upload` | `/api/tourist/upload` |
 | [x] | images.js:1160 | POST | `/api/images/albums/:albumId/upload` | `/api/images/albums/{albumId}/upload` |
 | [ ] | images.js:1293 | POST | `/api/upload/zip` | `/api/upload/zip` |
 | [ ] | images.js:1298 | POST | `/api/tourist/upload/zip` | `/api/tourist/upload/zip` |
 | [ ] | images.js:1317 | GET | `/api/upload/zip/:token` | `/api/upload/zip/{token}` |
-| [ ] | images.js:1347 | POST | `/api/upload-avatar` | `/api/upload-avatar` |
+| [x] | images.js:1347 | POST | `/api/upload-avatar` | `/api/upload-avatar` |
 | [ ] | logs.js:10 | POST | `/api/admin/logs` | `/api/admin/logs` |
 | [ ] | logs.js:52 | POST | `/api/admin/logs/stats` | `/api/admin/logs/stats` |
 | [ ] | logs.js:121 | DELETE | `/api/admin/logs/:id` | `/api/admin/logs/{id}` |

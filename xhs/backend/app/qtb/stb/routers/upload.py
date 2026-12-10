@@ -423,3 +423,141 @@ def album_service_upload(album_id: str, request: Request, image: UploadFile = Fi
         "thumb": img.get("thumb", ""),
         "r2Url": img.get("r2Url", ""),
     }
+
+def _album_brief(album):
+    if not album:
+        return None
+    out = {
+        "_id": str(album.get("_id")),
+        "name": album.get("name"),
+        "permission": album.get("permission"),
+    }
+    u = album.get("user")
+    out["user"] = str(u) if u is not None else None
+    return out
+
+
+@router.post("/images")
+def gallery_list(request: Request, payload: dict | None = None,
+                 authorization: str | None = Header(None)):
+    conf = _conf()
+    site = conf.get("site") or {}
+    if not site.get("gallery"):
+        raise HTTPException(status_code=403, detail="图片广场功能未开启")
+    payload = payload or {}
+    try:
+        page = max(1, int(payload.get("page") or 1))
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        limit = max(1, int(payload.get("limit") or 1))
+    except (TypeError, ValueError):
+        limit = 1
+    skip = (page - 1) * limit
+    token = (authorization or "").replace("Bearer ", "") if authorization else ""
+    with_user = bool(token)
+
+    visibility = {"isPublic": True, "status": {"$nin": ["pending", "rejected"]}}
+    query = dict(visibility)
+    tags = payload.get("tags")
+    if tags:
+        if isinstance(tags, str):
+            tags_array = [t.strip() for t in tags.split(",") if t.strip()]
+        else:
+            tags_array = [t for t in tags if t]
+        if tags_array:
+            query = {"$and": [visibility, {"tags": {"$in": tags_array}}]}
+
+    coll = get_collection("images")
+    total = coll.count_documents(query)
+    cursor = coll.find(query).sort("date", -1).skip(skip).limit(limit)
+    albums = get_collection("albums")
+    users = get_collection("users")
+    result = []
+    for img in cursor:
+        item = _jsonable(img)
+        album = None
+        if img.get("album") is not None:
+            album = albums.find_one({"_id": img["album"]})
+        brief = _album_brief(album)
+        if brief and brief.get("permission") != "public":
+            brief = None
+        if not with_user:
+            keep = {"_id", "url", "thumb", "type", "tags", "album", "mediaType",
+                    "duration", "width", "height"}
+            item = {k: item.get(k) for k in keep if k in item}
+        item["album"] = brief
+        if with_user:
+            u = img.get("user")
+            uo = users.find_one({"_id": u}) if u is not None else None
+            item["user"] = {"_id": str(u), "username": uo.get("username")} if uo else (str(u) if u is not None else None)
+        result.append(item)
+    return {"images": result, "total": total}
+
+
+@router.post("/upload-avatar")
+def upload_avatar(request: Request, image: UploadFile = File(...),
+                  authorization: str | None = Header(None),
+                  x_stb_service_token: str | None = Header(None)):
+    user = resolve_user_for_request(authorization, x_stb_service_token, str(request.url.path))
+    if not user:
+        raise HTTPException(status_code=401, detail="未登录")
+    conf = _conf()
+    site = conf.get("site") or {}
+    upload = conf.get("upload") or {}
+    if not site.get("url"):
+        raise HTTPException(status_code=400, detail="请先配置网站URL")
+
+    raw = image.file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="请选择要上传的图片")
+    if len(raw) > (upload.get("maxSize", 5) * 1024 * 1024):
+        raise HTTPException(status_code=400, detail=f"文件大小不能超过 {upload.get('maxSize', 5)}MB")
+
+    root = _uploads_root()
+    tmp_dir = root / "tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    tmp_path = tmp_dir / f"{uuid.uuid4().hex}.img"
+    tmp_path.write_bytes(raw)
+    try:
+        try:
+            with Image.open(tmp_path) as im:
+                im.load()
+                width, height = im.size
+                fmt = (im.format or "").lower()
+        except Exception:
+            raise HTTPException(status_code=400, detail="无法解析图片")
+        allowed = upload.get("allowedFormats") or ["jpg", "jpeg", "png", "gif", "webp"]
+        if fmt not in {f.lower() for f in allowed}:
+            raise HTTPException(status_code=400, detail="不支持的图片格式")
+        if upload.get("minWidth") and width < upload["minWidth"]:
+            raise HTTPException(status_code=400, detail=f"图片宽度不能小于 {upload['minWidth']}px")
+        if upload.get("minHeight") and height < upload["minHeight"]:
+            raise HTTPException(status_code=400, detail=f"图片高度不能小于 {upload['minHeight']}px")
+
+        avatar_dir = root / "avatars"
+        avatar_dir.mkdir(parents=True, exist_ok=True)
+        filename = f"avatar_{user['_id']}_{int(time.time() * 1000)}.webp"
+        out_path = avatar_dir / filename
+        with Image.open(tmp_path) as im:
+            im = im.convert("RGB")
+            im = im.resize((100, 100), Image.LANCZOS) if im.size != (100, 100) else im
+            im.save(out_path, "WEBP", quality=80)
+        url = f"/uploads/avatars/{filename}"
+
+        users = get_collection("users")
+        old = user.get("avatar")
+        users.update_one({"_id": user["_id"]}, {"$set": {"avatar": url}})
+        if old:
+            old_name = old.replace("/uploads/avatars/", "").split("/")[-1]
+            try:
+                (avatar_dir / old_name).unlink()
+            except OSError:
+                pass
+        msg = "头像上传成功, 旧头像已删除" if old else "头像上传成功"
+        return {"message": msg, "avatar": url}
+    finally:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
