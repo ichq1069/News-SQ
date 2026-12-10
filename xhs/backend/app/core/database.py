@@ -105,6 +105,10 @@ def _ensure_optional_columns(bind) -> None:
         if "private_at" not in columns:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE note_assets ADD COLUMN private_at DATETIME NULL"))
+        if "xhs_token" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE note_assets ADD COLUMN xhs_token VARCHAR(80) NOT NULL DEFAULT ''"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_note_assets_xhs_token ON note_assets (xhs_token)"))
 
     if "telegram_settings" in tables:
         columns = {column["name"] for column in inspector.get_columns("telegram_settings")}
