@@ -350,6 +350,25 @@ def media_size(
     hit = _size_cache.get(key)
     if hit and now - hit[0] < _SIZE_TTL_SECONDS:
         return {"size": hit[1]}
+    if parsed.path.endswith("/api/media/xhs-original"):
+        from urllib.parse import parse_qs
+
+        token = (parse_qs(parsed.query).get("token") or [""])[0].strip()
+        if token and _XHS_TOKEN_RE.match(token):
+            orig_key = hashlib.sha256(f"xhs-original:{token}".encode("utf-8")).hexdigest()
+            cached = _cached_xhs_original(orig_key)
+            size = cached.stat().st_size if cached is not None else 0
+            if size <= 0:
+                try:
+                    candidates = _ranked_xhs_candidates(token)
+                except Exception:
+                    candidates = []
+                if candidates:
+                    size = int(candidates[0].get("size") or 0)
+            if size > 0:
+                _size_cache[key] = (now, size)
+                return {"size": size}
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="size unknown")
     size = _probe_content_length(url)
     if size <= 0:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="size unknown")

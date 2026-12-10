@@ -572,6 +572,98 @@ def enrich_source_page_urls(db: Session, items: list[dict[str, Any]]) -> int:
     return changed
 
 
+_XHS_MEDIA_TOKEN_RE = re.compile(r"/([A-Za-z0-9]{16,})(?:!|\?|$)")
+
+
+def _xhs_image_list_tokens(raw: Any) -> list[str]:
+    """按 image_list 顺序返回每张图的 xhs 媒体 token（如 1040g2sg...）。"""
+    if not isinstance(raw, dict):
+        return []
+    tokens: list[str] = []
+    for img in raw.get("image_list") or []:
+        tok = ""
+        if isinstance(img, dict):
+            candidates: list[str] = []
+            for info in img.get("info_list") or []:
+                if isinstance(info, dict):
+                    candidates.append(str(info.get("url") or ""))
+            for key in ("url_default", "url_pre", "url", "master_url"):
+                candidates.append(str(img.get(key) or ""))
+            for cand in candidates:
+                match = _XHS_MEDIA_TOKEN_RE.search(cand)
+                if match:
+                    tok = match.group(1)
+                    break
+        tokens.append(tok)
+    return tokens
+
+
+def _enrich_xhs_original_urls(items: list[dict[str, Any]], api_base: str) -> None:
+    """把 STB 已入库 R2 图片的 original_url 指回小红书原图（按需直取，不落库）。
+
+    STB 条目只存了压缩后的 R2 webp，这里用 R2 url 反查 SQ 的 NoteAsset.sort_order
+    对应笔记 raw_json.image_list 的 token，拼 /api/media/xhs-original 取高清原图。
+    仅在「该笔记图片数与 image_list 长度一致」时生效，避免错位取到别的图。
+    """
+    if not api_base:
+        return
+    raws = {
+        str(item.get("raw_url") or "")
+        for item in items
+        if "stbfile.wo58.cn/xhs/" in str(item.get("raw_url") or "")
+    }
+    raws.discard("")
+    if not raws:
+        return
+    from backend.app.core.database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        rows = db.execute(
+            select(
+                NoteAsset.url,
+                NoteAsset.sort_order,
+                NoteAsset.note_id,
+                Note.raw_json,
+            )
+            .join(Note, Note.id == NoteAsset.note_id)
+            .where(
+                NoteAsset.url.in_(raws),
+                NoteAsset.asset_type == "image",
+                Note.platform.in_(("xhs", "xiaohongshu")),
+            )
+        ).all()
+        note_ids = {row[2] for row in rows}
+        counts: dict[int, int] = {}
+        if note_ids:
+            counts = dict(
+                db.execute(
+                    select(NoteAsset.note_id, func.count())
+                    .where(
+                        NoteAsset.note_id.in_(note_ids),
+                        NoteAsset.asset_type == "image",
+                    )
+                    .group_by(NoteAsset.note_id)
+                ).all()
+            )
+    finally:
+        db.close()
+    token_by_url: dict[str, str] = {}
+    for url, sort_order, note_id, raw in rows:
+        tokens = _xhs_image_list_tokens(raw)
+        if len(tokens) != counts.get(note_id):
+            continue
+        idx = int(sort_order or 0)
+        if 0 <= idx < len(tokens) and tokens[idx]:
+            token_by_url[str(url)] = tokens[idx]
+    for item in items:
+        token = token_by_url.get(str(item.get("raw_url") or ""))
+        if token:
+            item["original_url"] = (
+                f"{api_base}/api/media/xhs-original?token={quote(token, safe='')}"
+            )
+
+
 def _stb_item(
     record: dict[str, Any],
     *,
@@ -812,6 +904,8 @@ def list_stb_media(
             if not item["url"]:
                 continue
             items.append(item)
+
+    _enrich_xhs_original_urls(items, api_base)
 
     stats = data.get("stats") if isinstance(data.get("stats"), dict) else None
     total = int(data.get("total") or 0)

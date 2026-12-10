@@ -39,11 +39,15 @@ def _rewrite_xhs_cdn(url: str) -> str:
     stripped = _XHS_VARIANT_SUFFIX_RE.sub("", path)
     if stripped == path:
         return url
-    # 签名 URL 形如 /<date>/<sig32>/<category>/<id>，ci 域只需尾部两段
+    # 签名 URL 形如 /<date>/<sig32>/<category>/<id> 或 /<date>/<sig32>/<id>，
+    # ci 域只需最后一段媒体 id（如 1040g2sg...）。
     segs = [s for s in stripped.split("/") if s]
-    if len(segs) < 4 or segs[-2].lower() == "avatar":
+    if not segs or any(s.lower() == "avatar" for s in segs):
         return url
-    new_path = "/" + "/".join(segs[-2:])
+    media_id = segs[-1]
+    if len(media_id) < 8:
+        return url
+    new_path = "/" + media_id
     return urlunsplit(("https", "ci.xiaohongshu.com", new_path, _XHS_CLEAN_QUERY, ""))
 
 
