@@ -138,10 +138,10 @@
 | [ ] | images.js:1298 | POST | `/api/tourist/upload/zip` | `/api/tourist/upload/zip` |
 | [ ] | images.js:1317 | GET | `/api/upload/zip/:token` | `/api/upload/zip/{token}` |
 | [x] | images.js:1347 | POST | `/api/upload-avatar` | `/api/upload-avatar` |
-| [ ] | logs.js:10 | POST | `/api/admin/logs` | `/api/admin/logs` |
-| [ ] | logs.js:52 | POST | `/api/admin/logs/stats` | `/api/admin/logs/stats` |
-| [ ] | logs.js:121 | DELETE | `/api/admin/logs/:id` | `/api/admin/logs/{id}` |
-| [ ] | logs.js:137 | DELETE | `/api/admin/logs` | `/api/admin/logs` |
+| [x] | logs.js:10 | POST | `/api/admin/logs` | `/api/admin/logs` |
+| [x] | logs.js:52 | POST | `/api/admin/logs/stats` | `/api/admin/logs/stats` |
+| [x] | logs.js:121 | DELETE | `/api/admin/logs/:id` | `/api/admin/logs/{id}` |
+| [x] | logs.js:137 | DELETE | `/api/admin/logs` | `/api/admin/logs` |
 | [ ] | oauth.js:109 | GET | `/oauth/:type` | `/oauth/{type}` |
 | [ ] | oauth.js:163 | GET | `/oauth/:type/callback` | `/oauth/{type}/callback` |
 | [ ] | oauth.js:424 | POST | `/oauth/bind` | `/oauth/bind` |
@@ -189,6 +189,6 @@
 | [x] | storageGroups.js:40 | POST | `/api/admin/storage-groups/` | `/api/admin/storage-groups/` |
 | [x] | storageGroups.js:62 | PATCH | `/api/admin/storage-groups/:id` | `/api/admin/storage-groups/{id}` |
 | [x] | storageGroups.js:95 | DELETE | `/api/admin/storage-groups/:id` | `/api/admin/storage-groups/{id}` |
-| [ ] | unified.js:131 | GET | `/api/admin/unified/stats` | `/api/admin/unified/stats` |
-| [ ] | unified.js:177 | POST | `/api/admin/unified/album-views` | `/api/admin/unified/album-views` |
-| [ ] | unified.js:213 | POST | `/api/admin/unified/albums` | `/api/admin/unified/albums` |
+| [x] | unified.js:131 | GET | `/api/admin/unified/stats` | `/api/admin/unified/stats` |
+| [x] | unified.js:177 | POST | `/api/admin/unified/album-views` | `/api/admin/unified/album-views` |
+| [x] | unified.js:213 | POST | `/api/admin/unified/albums` | `/api/admin/unified/albums` |
