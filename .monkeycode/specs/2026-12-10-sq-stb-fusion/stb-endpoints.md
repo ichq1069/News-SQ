@@ -175,16 +175,16 @@
 | [x] | public.js:154 | POST | `/api/public/users/:userId/albums` | `/api/public/users/{userId}/albums` |
 | [x] | public.js:178 | GET | `/api/public/albums/allow-tourist-upload` | `/api/public/albums/allow-tourist-upload` |
 | [x] | public.js:200 | POST | `/api/public/albums` | `/api/public/albums` |
-| [ ] | public.js:249 | POST | `/api/public/albums/:albumId/session` | `/api/public/albums/{albumId}/session` |
-| [ ] | public.js:276 | POST | `/api/public/albums/:albumId/stay` | `/api/public/albums/{albumId}/stay` |
-| [ ] | public.js:302 | POST | `/api/public/albums/:albumId/view` | `/api/public/albums/{albumId}/view` |
-| [ ] | public.js:334 | POST | `/api/public/albums/:albumId/unlock` | `/api/public/albums/{albumId}/unlock` |
-| [ ] | public.js:367 | POST | `/api/public/albums/:albumId/access-request` | `/api/public/albums/{albumId}/access-request` |
-| [ ] | public.js:422 | POST | `/api/public/albums/:albumId/images` | `/api/public/albums/{albumId}/images` |
-| [ ] | public.js:534 | POST | `/api/public/albums/:albumId/daily-counts` | `/api/public/albums/{albumId}/daily-counts` |
-| [ ] | public.js:618 | POST | `/api/public/albums/:albumId/images/:imageId/broken` | `/api/public/albums/{albumId}/images/{imageId}/broken` |
-| [ ] | public.js:673 | POST | `/api/public/albums/:albumId/broken-images` | `/api/public/albums/{albumId}/broken-images` |
-| [ ] | public.js:715 | POST | `/api/public/albums/:albumId/notes` | `/api/public/albums/{albumId}/notes` |
+| [x] | public.js:249 | POST | `/api/public/albums/:albumId/session` | `/api/public/albums/{albumId}/session` |
+| [x] | public.js:276 | POST | `/api/public/albums/:albumId/stay` | `/api/public/albums/{albumId}/stay` |
+| [x] | public.js:302 | POST | `/api/public/albums/:albumId/view` | `/api/public/albums/{albumId}/view` |
+| [x] | public.js:334 | POST | `/api/public/albums/:albumId/unlock` | `/api/public/albums/{albumId}/unlock` |
+| [x] | public.js:367 | POST | `/api/public/albums/:albumId/access-request` | `/api/public/albums/{albumId}/access-request` |
+| [x] | public.js:422 | POST | `/api/public/albums/:albumId/images` | `/api/public/albums/{albumId}/images` |
+| [x] | public.js:534 | POST | `/api/public/albums/:albumId/daily-counts` | `/api/public/albums/{albumId}/daily-counts` |
+| [x] | public.js:618 | POST | `/api/public/albums/:albumId/images/:imageId/broken` | `/api/public/albums/{albumId}/images/{imageId}/broken` |
+| [x] | public.js:673 | POST | `/api/public/albums/:albumId/broken-images` | `/api/public/albums/{albumId}/broken-images` |
+| [x] | public.js:715 | POST | `/api/public/albums/:albumId/notes` | `/api/public/albums/{albumId}/notes` |
 | [ ] | storageGroups.js:18 | GET | `/api/admin/storage-groups/` | `/api/admin/storage-groups/` |
 | [ ] | storageGroups.js:40 | POST | `/api/admin/storage-groups/` | `/api/admin/storage-groups/` |
 | [ ] | storageGroups.js:62 | PATCH | `/api/admin/storage-groups/:id` | `/api/admin/storage-groups/{id}` |
