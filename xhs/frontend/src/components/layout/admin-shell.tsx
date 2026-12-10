@@ -4,6 +4,7 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   ApiOutlined,
   AppstoreOutlined,
+  BlockOutlined,
   CrownOutlined,
   DatabaseOutlined,
   MoonOutlined,
@@ -28,6 +29,7 @@ const menuItems: MenuProps["items"] = [
   { key: "notes", icon: <FileTextOutlined />, label: "笔记内容" },
   { key: "assets", icon: <PictureOutlined />, label: "素材管理" },
   { key: "albums", icon: <AppstoreOutlined />, label: "相册管理" },
+  { key: "fusion", icon: <BlockOutlined />, label: "融合视图" },
   { key: "intermediate", icon: <InboxOutlined />, label: "中间库" },
   { key: "random-image", icon: <ApiOutlined />, label: "随机图片接口" },
   { key: "logs", icon: <FileTextOutlined />, label: "日志分析" },
@@ -40,6 +42,7 @@ const sectionTitles: Record<string, { title: string; desc: string }> = {
   notes: { title: "笔记内容", desc: "跨平台笔记检索、查看与清理" },
   assets: { title: "素材管理", desc: "集中查看并清理占用空间的媒体素材" },
   albums: { title: "相册管理", desc: "管理 STB 图床相册、游客审核与重复上传" },
+  fusion: { title: "融合视图", desc: "第二代 QTB 单程序内直读 STB 相册域：总览、相册与图片" },
   intermediate: { title: "中间库", desc: "公共分享推送暂存内容与每日自动补入记录" },
   "random-image": { title: "随机图片接口", desc: "配置对外随机图片接口、返回字段与调用 Key" },
   logs: { title: "日志分析", desc: "查看并导出 APP 最近操作与运行日志，含崩溃记录" },

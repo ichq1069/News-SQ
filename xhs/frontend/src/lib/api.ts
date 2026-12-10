@@ -4444,3 +4444,68 @@ export async function toggleMiniOpsBinding(id: number): Promise<MiniOpsBinding> 
   const r = await http.post(`/wechat/mini-admin/ops/bindings/${id}/toggle`);
   return r.data;
 }
+
+// ---- QTB 融合视图（第二代 STB 融合页面）----
+
+export type QtbStbOverview = {
+  mode: string;
+  modeUpdatedAt?: string | null;
+  mongoReachable: boolean;
+  counts: { albums: number; publicAlbums: number; images: number; users: number };
+  storageBytes: number;
+  site: { url: string; albumDomain: string };
+};
+
+export type QtbStbAlbum = {
+  _id: string;
+  name: string;
+  permission: string;
+  owner: string;
+  domainSlug: string;
+  imageCount: number;
+  viewCount: number;
+  followerCount: number;
+  cover: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+};
+
+export type QtbStbImage = {
+  _id: string;
+  name: string;
+  url: string;
+  thumb: string;
+  size: number;
+  width?: number | null;
+  height?: number | null;
+  isPublic: boolean;
+  remarks: string;
+  tags: string[];
+  date?: string | null;
+};
+
+export async function fetchQtbStbOverview(): Promise<QtbStbOverview> {
+  const response = await http.get<QtbStbOverview>("/qtb/stb/overview");
+  return response.data;
+}
+
+export async function queryQtbStbAlbums(
+  params: { page?: number; page_size?: number; keyword?: string; permission?: string } = {}
+): Promise<{ items: QtbStbAlbum[]; total: number; page: number; pageSize: number }> {
+  const response = await http.get("/qtb/stb/albums", { params });
+  return response.data;
+}
+
+export async function fetchQtbStbAlbumImages(
+  albumId: string,
+  params: { page?: number; page_size?: number } = {}
+): Promise<{
+  album: { _id: string; name: string };
+  items: QtbStbImage[];
+  total: number;
+  page: number;
+  pageSize: number;
+}> {
+  const response = await http.get(`/qtb/stb/albums/${albumId}/images`, { params });
+  return response.data;
+}
