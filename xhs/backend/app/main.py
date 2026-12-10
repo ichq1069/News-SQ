@@ -208,6 +208,15 @@ def create_app() -> FastAPI:
     app.include_router(matrix.router, prefix="/api")
     app.include_router(unified_publish.router, prefix="/api")
 
+    # QTB / STB 上传文件静态托管（与原 Express /uploads 一致：长缓存 immutable）
+    uploads_dir = Path(settings.qtb_uploads_dir)
+    uploads_dir.mkdir(parents=True, exist_ok=True)
+    app.mount(
+        "/uploads",
+        StaticFiles(directory=str(uploads_dir)),
+        name="qtb-uploads",
+    )
+
     # Serve pre-built frontend in production / Docker
     if settings.frontend_serve_static:
         frontend_dist = Path(settings.frontend_build_dir)

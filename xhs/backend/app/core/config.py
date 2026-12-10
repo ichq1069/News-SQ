@@ -129,6 +129,9 @@ class Settings(BaseSettings):
     frontend_serve_static: bool = False
     frontend_build_dir: str = "./frontend/dist"
 
+    # QTB / STB 上传文件根目录（静态托管在 /uploads）
+    qtb_uploads_dir: str = os.getenv("QTB_UPLOADS_ROOT", "/workspace/uploads")
+
     if hasattr(BaseSettings, "model_config"):
         model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
