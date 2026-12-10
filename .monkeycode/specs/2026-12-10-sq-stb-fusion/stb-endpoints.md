@@ -7,21 +7,21 @@
 | [x] | admin.js:205 | POST | `/api/admin/users` | `/api/admin/users` |
 | [x] | admin.js:227 | DELETE | `/api/admin/users/:id` | `/api/admin/users/{id}` |
 | [x] | admin.js:247 | PATCH | `/api/admin/users/:id` | `/api/admin/users/{id}` |
-| [ ] | admin.js:325 | POST | `/api/admin/images` | `/api/admin/images` |
-| [ ] | admin.js:349 | POST | `/api/admin/images/check-md5` | `/api/admin/images/check-md5` |
-| [ ] | admin.js:372 | POST | `/api/admin/images/facets` | `/api/admin/images/facets` |
-| [ ] | admin.js:413 | POST | `/api/admin/images/export-links` | `/api/admin/images/export-links` |
-| [ ] | admin.js:453 | POST | `/api/admin/images/export-zip` | `/api/admin/images/export-zip` |
-| [ ] | admin.js:573 | POST | `/api/admin/images/backfill-captured-at` | `/api/admin/images/backfill-captured-at` |
-| [ ] | admin.js:603 | POST | `/api/admin/images/backfill-phash` | `/api/admin/images/backfill-phash` |
-| [ ] | admin.js:679 | POST | `/api/admin/images/:id/push-notion` | `/api/admin/images/{id}/push-notion` |
-| [ ] | admin.js:709 | POST | `/api/admin/images/push-notion-batch` | `/api/admin/images/push-notion-batch` |
-| [ ] | admin.js:771 | PATCH | `/api/admin/images/:id` | `/api/admin/images/{id}` |
-| [ ] | admin.js:825 | POST | `/api/admin/images/upcoming` | `/api/admin/images/upcoming` |
-| [ ] | admin.js:890 | POST | `/api/admin/images/publish` | `/api/admin/images/publish` |
-| [ ] | admin.js:920 | DELETE | `/api/admin/images/:id` | `/api/admin/images/{id}` |
-| [ ] | admin.js:940 | POST | `/api/admin/images/album-check` | `/api/admin/images/album-check` |
-| [ ] | admin.js:956 | POST | `/api/admin/images/batch` | `/api/admin/images/batch` |
+| [x] | admin.js:325 | POST | `/api/admin/images` | `/api/admin/images` |
+| [x] | admin.js:349 | POST | `/api/admin/images/check-md5` | `/api/admin/images/check-md5` |
+| [x] | admin.js:372 | POST | `/api/admin/images/facets` | `/api/admin/images/facets` |
+| [x] | admin.js:413 | POST | `/api/admin/images/export-links` | `/api/admin/images/export-links` |
+| [x] | admin.js:453 | POST | `/api/admin/images/export-zip` | `/api/admin/images/export-zip` |
+| [x] | admin.js:573 | POST | `/api/admin/images/backfill-captured-at` | `/api/admin/images/backfill-captured-at` |
+| [x] | admin.js:603 | POST | `/api/admin/images/backfill-phash` | `/api/admin/images/backfill-phash` |
+| [x] | admin.js:679 | POST | `/api/admin/images/:id/push-notion` | `/api/admin/images/{id}/push-notion` |
+| [x] | admin.js:709 | POST | `/api/admin/images/push-notion-batch` | `/api/admin/images/push-notion-batch` |
+| [x] | admin.js:771 | PATCH | `/api/admin/images/:id` | `/api/admin/images/{id}` |
+| [x] | admin.js:825 | POST | `/api/admin/images/upcoming` | `/api/admin/images/upcoming` |
+| [x] | admin.js:890 | POST | `/api/admin/images/publish` | `/api/admin/images/publish` |
+| [x] | admin.js:920 | DELETE | `/api/admin/images/:id` | `/api/admin/images/{id}` |
+| [x] | admin.js:940 | POST | `/api/admin/images/album-check` | `/api/admin/images/album-check` |
+| [x] | admin.js:956 | POST | `/api/admin/images/batch` | `/api/admin/images/batch` |
 | [x] | admin.js:1016 | POST | `/api/admin/stats` | `/api/admin/stats` |
 | [x] | admin.js:1144 | POST | `/api/admin/users/create` | `/api/admin/users/create` |
 | [x] | admin.js:1194 | POST | `/api/admin/invite-codes/generate` | `/api/admin/invite-codes/generate` |

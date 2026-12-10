@@ -925,3 +925,742 @@ def admin_access_requests(request: Request, page: int = 1, limit: int = 20,
             item["album"] = {"_id": str(alb), "name": a.get("name")} if a else str(alb)
         out.append(item)
     return {"requests": out, "total": total}
+
+
+# ============================================================================
+# 批次 C：admin images 管理
+# 对齐 server/src/routes/admin.js 的 /images* 系列接口
+# ============================================================================
+
+import hashlib
+import json as _json
+import tempfile
+
+from backend.app.qtb.stb.tags import TAGS_MAX_COUNT, sanitize_tags
+
+
+def _valid_oid(value) -> ObjectId | None:
+    try:
+        return ObjectId(str(value))
+    except Exception:
+        return None
+
+
+def _is_oid_str(value) -> bool:
+    return value is not None and _valid_oid(value) is not None
+
+
+def _sym(value):
+    if isinstance(value, str):
+        v = value.strip()
+        if v in ("null", "undefined", "None"):
+            return None
+        return v
+    return value
+
+
+def _get_path(doc: dict, path: str):
+    cur = doc
+    for part in path.split("."):
+        if not isinstance(cur, dict):
+            return None
+        cur = cur.get(part)
+    return cur
+
+
+def _match_cond(doc: dict, cond: dict) -> bool:
+    for k, v in cond.items():
+        if k == "$or":
+            if not any(_match_cond(doc, sub) for sub in v):
+                return False
+            continue
+        actual = _get_path(doc, k)
+        if isinstance(v, dict):
+            if "$in" in v:
+                if actual not in v["$in"]:
+                    return False
+            if "$nin" in v:
+                if actual in v["$nin"]:
+                    return False
+            if "$ne" in v:
+                if actual == v["$ne"]:
+                    return False
+            if "$exists" in v:
+                present = k in doc
+                if bool(v["$exists"]) != present:
+                    return False
+            if "$gte" in v:
+                if actual is None or actual < v["$gte"]:
+                    return False
+            if "$gt" in v:
+                if actual is None or actual <= v["$gt"]:
+                    return False
+            if "$lte" in v:
+                if actual is None or actual > v["$lte"]:
+                    return False
+            if "$lt" in v:
+                if actual is None or actual >= v["$lt"]:
+                    return False
+            if not any(key.startswith("$") for key in v):
+                if actual != v:
+                    return False
+            continue
+        if actual != v:
+            return False
+    return True
+
+
+def _apply_update(doc: dict, update: dict) -> None:
+    for path, val in (update.get("$set") or {}).items():
+        doc[path] = val
+    for path in (update.get("$unset") or {}):
+        doc.pop(path, None)
+    for path, val in (update.get("$addToSet") or {}).items():
+        arr = doc.setdefault(path, [])
+        if val not in arr:
+            arr.append(val)
+
+
+def _build_image_conditions(body: dict):
+    conditions = []
+    search_query = body.get("searchQuery")
+    type_ = body.get("type")
+    tags = body.get("tags")
+    album_id = body.get("albumId")
+    username = body.get("username")
+    date_from = body.get("dateFrom")
+    date_to = body.get("dateTo")
+    media_type = body.get("mediaType")
+    if type_:
+        conditions.append({"type": str(type_).strip()})
+    if media_type and media_type != "all":
+        mt = str(media_type).strip()
+        if mt == "image":
+            conditions.append({"$or": [{"mediaType": "image"}, {"mediaType": {"$exists": False}},
+                                      {"mediaType": None}]})
+        elif mt == "video":
+            conditions.append({"mediaType": "video"})
+    if tags:
+        if isinstance(tags, list):
+            tag_list = [str(t).strip() for t in tags]
+        else:
+            tag_list = [t.strip() for t in str(tags).split(",")]
+        tag_list = [t for t in tag_list if t]
+        if tag_list:
+            conditions.append({"tags": {"$in": tag_list}})
+    if album_id == "none":
+        conditions.append({"album": None})
+    elif album_id and _is_oid_str(album_id):
+        conditions.append({"album": ObjectId(str(album_id))})
+    if username and str(username).strip():
+        owner = get_collection("users").find_one({"username": str(username).strip()})
+        if not owner:
+            return [], True
+        conditions.append({"user": owner.get("_id")})
+    if date_from or date_to:
+        rng = {}
+        if date_from:
+            rng["$gte"] = _bj_date_int(f"{date_from}T00:00:00+08:00")
+        if date_to:
+            rng["$lte"] = _bj_date_int(f"{date_to}T23:59:59.999+08:00")
+        if rng:
+            conditions.append({"date": rng})
+    if search_query:
+        sq = str(search_query)
+        lowered = sq.lower()
+        conditions.append({"_search_any": lowered})
+    return conditions, False
+
+
+def _bj_date_int(iso: str) -> int:
+    from backend.app.qtb.stb.shanghai_time import _TZ
+    dt = datetime.fromisoformat(iso)
+    if dt.tzinfo is None:
+        from datetime import timezone as _tz
+        dt = dt.replace(tzinfo=_tz.utc)
+    return int(dt.timestamp() * 1000)
+
+
+_SEARCH_FIELDS = ["name", "filename", "md5", "sha1", "remarks", "ip", "tags"]
+
+
+def _matches_image(doc: dict, conditions: list) -> bool:
+    for cond in conditions:
+        if len(cond) == 1 and "_search_any" in cond:
+            needle = cond["_search_any"]
+            hit = False
+            for field in _SEARCH_FIELDS:
+                val = doc.get(field)
+                if val is None:
+                    continue
+                if isinstance(val, list):
+                    if any(needle in str(x).lower() for x in val):
+                        hit = True
+                        break
+                elif needle in str(val).lower():
+                    hit = True
+                    break
+            if not hit:
+                return False
+            continue
+        if not _match_cond(doc, cond):
+            return False
+    return True
+
+
+def _query_images(conditions: list) -> list:
+    images = get_collection("images")
+    if getattr(images, "docs", None) is not None:
+        return [d for d in list(images.docs) if _matches_image(d, conditions)]
+    if not conditions:
+        return list(images.find({}))
+    return list(images.find({"$and": conditions}))
+
+
+def _populate_image(doc: dict) -> dict:
+    item = _obj(doc)
+    uid = doc.get("user")
+    if uid is not None:
+        u = get_collection("users").find_one({"_id": uid})
+        item["user"] = {"_id": str(uid), "username": u.get("username")} if u else str(uid)
+    alb = doc.get("album")
+    if alb is not None:
+        a = get_collection("albums").find_one({"_id": alb})
+        item["album"] = {"_id": str(alb), "name": a.get("name"),
+                         "permission": a.get("permission")} if a else str(alb)
+    return item
+
+
+@router.post("/admin/images")
+def admin_images(body: dict, request: Request, authorization: str | None = Header(None),
+                 x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    page = _parse_int(body.get("page"), 1)
+    limit = _parse_int(body.get("limit"), 1)
+    skip = (page - 1) * limit
+    conditions, not_found = _build_image_conditions(body)
+    if not_found:
+        return {"images": [], "total": 0}
+    matched = _query_images(conditions)
+    matched.sort(key=lambda d: d.get("date") or 0, reverse=True)
+    total = len(matched)
+    paged = matched[skip:skip + limit]
+    return {"images": [_populate_image(d) for d in paged], "total": total}
+
+
+@router.post("/admin/images/check-md5")
+def admin_images_check_md5(body: dict, request: Request, authorization: str | None = Header(None),
+                           x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    md5 = str(body.get("md5") or "").strip().lower()
+    album_id = str(body.get("albumId") or "").strip()
+    if not re.fullmatch(r"[a-f0-9]{32}", md5):
+        raise HTTPException(status_code=400, detail="md5 格式不正确")
+    if album_id and not _is_oid_str(album_id):
+        raise HTTPException(status_code=400, detail="相册 ID 无效")
+    query = {"md5": md5}
+    if album_id:
+        query["album"] = ObjectId(album_id)
+    image = get_collection("images").find_one(query)
+    if not image:
+        return {"exists": False, "image": None}
+    out = {k: _recurse(image.get(k)) for k in
+           ("name", "thumb", "url", "md5", "status", "album", "createdAt")}
+    out["_id"] = _recurse(image.get("_id"))
+    alb = image.get("album")
+    if alb is not None:
+        a = get_collection("albums").find_one({"_id": alb})
+        out["album"] = {"_id": str(alb), "name": a.get("name")} if a else _recurse(alb)
+    return {"exists": True, "image": out}
+
+
+@router.post("/admin/images/facets")
+def admin_images_facets(body: dict, request: Request, authorization: str | None = Header(None),
+                        x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    tag_set = set()
+    type_set = set()
+    for d in get_collection("images").find({}):
+        for t in (d.get("tags") or []):
+            if t:
+                tag_set.add(t)
+        if d.get("type"):
+            type_set.add(d["type"])
+    albums = list(get_collection("albums").find({}))
+    album_items = sorted(({"_id": str(a.get("_id")), "name": a.get("name")} for a in albums),
+                         key=lambda x: x["name"] or "")
+    return {"tags": sorted(tag_set, key=str.lower),
+            "albums": album_items[:1000],
+            "types": sorted(type_set)}
+
+
+def _absolute_url(site_url, value) -> str:
+    if not value:
+        return ""
+    s = str(value)
+    if re.match(r"^https?://", s, re.I):
+        return s
+    if not site_url:
+        return s
+    base = str(site_url).rstrip("/")
+    return f"{base}{'' if s.startswith('/') else '/'}{s}"
+
+
+def _build_export_query(body: dict):
+    conditions, not_found = _build_image_conditions(body or {})
+    if not_found:
+        return [], True
+    image_ids = body.get("imageIds") if isinstance(body, dict) else None
+    ids = [ObjectId(str(i)) for i in (image_ids or []) if _is_oid_str(i)]
+    matched = _query_images(conditions)
+    if ids:
+        idset = set(ids)
+        matched = [d for d in matched if d.get("_id") in idset]
+    return matched, False
+
+
+def _csv_cell(value) -> str:
+    s = "" if value is None else str(value)
+    if any(c in s for c in (",", '"', "\n", "\r")):
+        return '"' + s.replace('"', '""') + '"'
+    return s
+
+
+CSV_EXPORT_FIELDS = ["名称", "文件名", "主文件链接", "原图链接", "R2链接", "Telegram链接", "存储类型", "大小", "创建时间"]
+
+
+@router.post("/admin/images/export-links")
+def admin_images_export_links(body: dict, request: Request, authorization: str | None = Header(None),
+                              x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    matched, empty = _build_export_query(body or {})
+    config = get_collection("configs").find_one({}) or {}
+    site_url = ((config.get("site") or {}).get("url")) if isinstance(config.get("site"), dict) else None
+    rows = []
+    if not empty:
+        matched.sort(key=lambda d: d.get("date") or 0, reverse=True)
+        for doc in matched:
+            rows.append([
+                doc.get("name") or "",
+                doc.get("filename") or "",
+                _absolute_url(site_url, doc.get("url")),
+                _absolute_url(site_url, doc.get("originalUrl")),
+                _absolute_url(site_url, doc.get("r2Url")),
+                _absolute_url(site_url, doc.get("telegramUrl")),
+                doc.get("type") or "",
+                "" if doc.get("size") is None else str(doc.get("size")),
+                _iso_str(doc.get("date")),
+            ])
+    buf = ["\ufeff" + ",".join(_csv_cell(c) for c in CSV_EXPORT_FIELDS)]
+    for row in rows:
+        buf.append(",".join(_csv_cell(c) for c in row))
+    content = "\r\n".join(buf)
+    headers = {
+        "Content-Disposition": f'attachment; filename="images-export-{int(time.time() * 1000)}.csv"',
+    }
+    if not site_url:
+        headers["X-Export-Warning"] = "site-url-missing"
+    return Response(content=content, media_type="text/csv; charset=utf-8", headers=headers)
+
+
+def _iso_str(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.isoformat()
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(value / 1000, tz=timezone.utc).isoformat()
+    return str(value)
+
+
+ZIP_EXPORT_LIMIT = 300
+
+
+def _local_file_for(doc: dict):
+    if doc.get("type") != "local":
+        return None
+    base = os.getenv("QTB_PROJECT_ROOT", os.getcwd())
+    for rel in (doc.get("filePath"),):
+        if not rel:
+            continue
+        p = os.path.join(base, str(rel).lstrip("/"))
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+@router.post("/admin/images/export-zip")
+def admin_images_export_zip(body: dict, request: Request, authorization: str | None = Header(None),
+                            x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    matched, empty = _build_export_query(body or {})
+    docs = [] if empty else matched
+    docs.sort(key=lambda d: d.get("date") or 0, reverse=True)
+    if len(docs) > ZIP_EXPORT_LIMIT:
+        raise HTTPException(status_code=400,
+                            detail=f"导出文件包单次最多 {ZIP_EXPORT_LIMIT} 张，请缩小筛选范围或使用「导出链接清单」")
+    if not docs:
+        raise HTTPException(status_code=400, detail="当前筛选没有可导出的图片")
+    import io as _io
+    import zipfile
+    used = set()
+    skipped = 0
+    zipped = 0
+    tmp = tempfile.mkdtemp(prefix="qtb-zip-")
+    archive = _io.BytesIO()
+    try:
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+            def unique(raw):
+                base = re.sub(r'[\\/:*?"<>|]+', "_", os.path.basename(str(raw or "image"))) or "image"
+                name = base
+                n = 1
+                stem, ext = os.path.splitext(base)
+                while name in used:
+                    name = f"{stem}({n}){ext}"
+                    n += 1
+                used.add(name)
+                return name
+            for doc in docs:
+                src = _local_file_for(doc)
+                if not src:
+                    skipped += 1
+                    continue
+                try:
+                    zf.write(src, arcname=unique(doc.get("filename") or doc.get("name") or doc.get("_id")))
+                    zipped += 1
+                except Exception:
+                    skipped += 1
+        if zipped == 0:
+            raise HTTPException(status_code=400, detail="所选图片的文件均无法读取，无法生成文件包")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return Response(content=archive.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="images-export-{int(time.time() * 1000)}.zip"',
+                             "X-Export-Skipped": str(skipped)})
+
+
+@router.post("/admin/images/backfill-captured-at")
+def admin_images_backfill_captured_at(body: dict, request: Request,
+                                      authorization: str | None = Header(None),
+                                      x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    from backend.app.qtb.stb.exif import get_capture_time
+    images = get_collection("images")
+    processed = from_exif = from_upload = 0
+    for doc in list(images.find({"capturedAt": None})):
+        captured = None
+        fp = doc.get("filePath")
+        if fp:
+            base = os.getenv("QTB_PROJECT_ROOT", os.getcwd())
+            local = os.path.join(base, str(fp).lstrip("/"))
+            if os.path.isfile(local):
+                try:
+                    captured = get_capture_time(local)
+                except Exception:
+                    captured = None
+        if captured:
+            from_exif += 1
+        else:
+            captured = doc.get("createdAt")
+            from_upload += 1
+        images.update_one({"_id": doc.get("_id")}, {"$set": {"capturedAt": captured}})
+        processed += 1
+    return {"processed": processed, "fromExif": from_exif, "fromUpload": from_upload}
+
+
+@router.post("/admin/images/backfill-phash")
+def admin_images_backfill_phash(body: dict, request: Request,
+                                authorization: str | None = Header(None),
+                                x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    from backend.app.qtb.stb.phash import compute_phash
+    images = get_collection("images")
+    processed = from_local = skipped = failed = 0
+    for doc in list(images.find({"phash": None})):
+        if doc.get("mediaType") == "video":
+            continue
+        src = _local_file_for(doc)
+        if not src:
+            skipped += 1
+            continue
+        try:
+            ph = compute_phash(src)
+            images.update_one({"_id": doc.get("_id")}, {"$set": {"phash": ph}})
+            processed += 1
+            from_local += 1
+        except Exception:
+            failed += 1
+    return {"processed": processed, "fromLocal": from_local, "fromRemote": 0,
+            "skipped": skipped, "failed": failed}
+
+
+@router.patch("/admin/images/{image_id}")
+def admin_patch_image(image_id: str, body: dict, request: Request,
+                      authorization: str | None = Header(None),
+                      x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    allowed = ("remarks", "tags", "publishAt")
+    actual = {k: body[k] for k in allowed if k in body}
+    if not actual:
+        raise HTTPException(status_code=400, detail="没有要更新的字段")
+    if "publishAt" in actual:
+        if actual["publishAt"] in (None, ""):
+            actual["publishAt"] = None
+        else:
+            try:
+                actual["publishAt"] = datetime.fromisoformat(str(actual["publishAt"]))
+            except Exception:
+                raise HTTPException(status_code=400, detail="计划日期格式不正确")
+    if "tags" in actual:
+        if not isinstance(actual["tags"], list):
+            raise HTTPException(status_code=400, detail="标签数据格式不正确")
+        if len([t for t in actual["tags"] if isinstance(t, str) and t.strip()]) > TAGS_MAX_COUNT:
+            raise HTTPException(status_code=400, detail=f"标签数量不能超过 {TAGS_MAX_COUNT} 个")
+        actual["tags"] = sanitize_tags(actual["tags"])
+    oid = _valid_oid(image_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="图片不存在")
+    images = get_collection("images")
+    image = images.find_one({"_id": oid})
+    if not image:
+        raise HTTPException(status_code=404, detail="图片不存在")
+    images.update_one({"_id": oid}, {"$set": actual})
+    updated = images.find_one({"_id": oid})
+    return {"message": "图片数据更新成功", "image": _populate_image(updated)}
+
+
+_DAY_MS = 24 * 60 * 60 * 1000
+
+
+def _shanghai_day_start_ms(ms: int) -> int:
+    offset = 8 * 60 * 60 * 1000
+    return ((ms + offset) // _DAY_MS) * _DAY_MS - offset
+
+
+def _appear_offset(date_mode: str) -> int:
+    return 1 if date_mode in ("before_today_keep", "before_today_expire") else 0
+
+
+def _appear_day_key(visible_ms: int, date_mode: str) -> str:
+    from backend.app.qtb.stb.shanghai_time import _TZ
+    offset = _appear_offset(date_mode)
+    shifted = _shanghai_day_start_ms(visible_ms) + offset * _DAY_MS
+    return datetime.fromtimestamp(shifted / 1000, tz=_TZ).strftime("%Y-%m-%d")
+
+
+def _to_ms(value):
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return int(value.timestamp() * 1000)
+    if isinstance(value, (int, float)):
+        return int(value)
+    return None
+
+
+@router.post("/admin/images/upcoming")
+def admin_images_upcoming(body: dict, request: Request,
+                          authorization: str | None = Header(None),
+                          x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    album_id = body.get("albumId")
+    if not _is_oid_str(album_id):
+        raise HTTPException(status_code=400, detail="相册 ID 格式错误")
+    date_mode = body.get("dateMode") or "before_today_keep"
+    if date_mode not in ("before_today_keep", "before_today_expire",
+                        "before_issue_keep", "same_day_only"):
+        date_mode = "before_today_keep"
+    offset = _appear_offset(date_mode)
+    window_days = min(max(int(body.get("days") or 7), 1), 14)
+    per_day = min(max(int(body.get("limitPerDay") or 60), 1), 200)
+    today_start = start_of_shanghai_day(datetime.now(timezone.utc))
+    today_ms = int(today_start.timestamp() * 1000)
+    candidate_start = today_ms - offset * _DAY_MS
+    from backend.app.qtb.stb.shanghai_time import _TZ
+    today_key = datetime.fromtimestamp(today_ms / 1000, tz=_TZ).strftime("%Y-%m-%d")
+    album_oid = ObjectId(str(album_id))
+    docs = [d for d in get_collection("images").find({"album": album_oid})
+            if d.get("status") not in ("pending", "rejected")]
+    groups = {}
+    later_count = 0
+    for doc in docs:
+        pub_ms = _to_ms(doc.get("publishAt"))
+        created_ms = _to_ms(doc.get("createdAt"))
+        if pub_ms is not None:
+            if pub_ms < candidate_start:
+                continue
+            visible_ms = pub_ms
+        else:
+            if created_ms is None or created_ms < candidate_start:
+                continue
+            visible_ms = created_ms
+        day = _appear_day_key(visible_ms, date_mode)
+        if day < today_key:
+            continue
+        bucket = groups.setdefault(day, {"day": day, "count": 0, "items": []})
+        bucket["count"] += 1
+        if len(bucket["items"]) < per_day:
+            bucket["items"].append(_obj(doc))
+    days_list = sorted(groups.values(), key=lambda b: b["day"])
+    window_end = datetime.fromtimestamp((today_ms + window_days * _DAY_MS) / 1000, tz=_TZ).strftime("%Y-%m-%d")
+    visible_days = [b for b in days_list if b["day"] < window_end]
+    for b in days_list:
+        if b["day"] >= window_end:
+            later_count += b["count"]
+    return {"albumId": str(album_id), "dateMode": date_mode, "offset": offset,
+            "today": today_key, "windowDays": window_days,
+            "total": sum(b["count"] for b in visible_days),
+            "laterCount": later_count, "days": visible_days}
+
+
+@router.post("/admin/images/publish")
+def admin_images_publish(body: dict, request: Request,
+                         authorization: str | None = Header(None),
+                         x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    album_id = body.get("albumId")
+    if not _is_oid_str(album_id):
+        raise HTTPException(status_code=400, detail="相册 ID 格式错误")
+    ids = [ObjectId(str(i)) for i in (body.get("ids") or []) if _is_oid_str(i)]
+    if not ids:
+        raise HTTPException(status_code=400, detail="请至少选择一张图片")
+    value = None
+    pub = body.get("publishAt")
+    if pub not in (None, ""):
+        try:
+            value = datetime.fromisoformat(str(pub))
+        except Exception:
+            raise HTTPException(status_code=400, detail="计划日期格式不正确")
+    album_oid = ObjectId(str(album_id))
+    affected = 0
+    images = get_collection("images")
+    for iid in ids:
+        doc = images.find_one({"_id": iid})
+        if doc and doc.get("album") == album_oid:
+            images.update_one({"_id": iid}, {"$set": {"publishAt": value}})
+            affected += 1
+    return {"affected": affected, "publishAt": _recurse(value)}
+
+
+@router.delete("/admin/images/{image_id}")
+def admin_delete_image(image_id: str, request: Request, albumId: str | None = None,
+                       authorization: str | None = Header(None),
+                       x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    from backend.app.qtb.stb.delete_image import delete_image
+    oid = _valid_oid(image_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="图片不存在")
+    images = get_collection("images")
+    info = images.find_one({"_id": oid})
+    if not info:
+        raise HTTPException(status_code=404, detail="图片不存在")
+    if albumId and str(info.get("album") or "") != str(albumId):
+        raise HTTPException(status_code=400, detail="图片不属于该相册")
+    delete_image(info, oid)
+    return {"message": "删除成功"}
+
+
+@router.post("/admin/images/album-check")
+def admin_images_album_check(body: dict, request: Request,
+                            authorization: str | None = Header(None),
+                            x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    album_id = body.get("albumId")
+    ids = body.get("ids")
+    if not _is_oid_str(album_id) or not isinstance(ids, list):
+        raise HTTPException(status_code=400, detail="参数错误")
+    valid = [ObjectId(str(i)) for i in ids if _is_oid_str(i)][:500]
+    if not valid:
+        return {"ids": []}
+    album_oid = ObjectId(str(album_id))
+    found = []
+    images = get_collection("images")
+    for iid in valid:
+        doc = images.find_one({"_id": iid})
+        if doc and doc.get("album") == album_oid:
+            found.append(str(iid))
+    return {"ids": found}
+
+
+@router.post("/admin/images/batch")
+def admin_images_batch(body: dict, request: Request,
+                       authorization: str | None = Header(None),
+                       x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    from backend.app.qtb.stb.delete_image import delete_image
+    body = body or {}
+    action = body.get("action")
+    ids = body.get("ids")
+    if not isinstance(ids, list) or not ids:
+        raise HTTPException(status_code=400, detail="请至少选择一张图片")
+    valid = [ObjectId(str(i)) for i in ids if _is_oid_str(i)]
+    if not valid:
+        raise HTTPException(status_code=400, detail="图片 ID 格式错误")
+    if action not in ("move", "remove-album", "public", "private", "delete"):
+        raise HTTPException(status_code=400, detail="无效的批量操作")
+    images = get_collection("images")
+    if action == "move":
+        target = body.get("targetAlbumId")
+        if not _is_oid_str(target):
+            raise HTTPException(status_code=400, detail="目标相册 ID 格式错误")
+        album = get_collection("albums").find_one({"_id": ObjectId(str(target))})
+        if not album:
+            raise HTTPException(status_code=404, detail="目标相册不存在")
+        affected = 0
+        for iid in valid:
+            if images.find_one({"_id": iid}):
+                images.update_one({"_id": iid}, {"$set": {"album": album.get("_id")}})
+                affected += 1
+        return {"affected": affected}
+    if action == "remove-album":
+        affected = 0
+        for iid in valid:
+            if images.find_one({"_id": iid}):
+                images.update_one({"_id": iid}, {"$set": {"album": None}})
+                affected += 1
+        return {"affected": affected}
+    if action in ("public", "private"):
+        affected = 0
+        for iid in valid:
+            if images.find_one({"_id": iid}):
+                images.update_one({"_id": iid}, {"$set": {"isPublic": action == "public"}})
+                affected += 1
+        return {"affected": affected}
+    affected = 0
+    for iid in valid:
+        info = images.find_one({"_id": iid})
+        if not info:
+            continue
+        try:
+            delete_image(info, iid)
+            affected += 1
+        except Exception:
+            pass
+    return {"affected": affected}
+
+
+@router.post("/admin/images/{image_id}/push-notion")
+def admin_image_push_notion(image_id: str, request: Request,
+                            authorization: str | None = Header(None),
+                            x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入 Notion，推送功能待后续接入")
+
+
+@router.post("/admin/images/push-notion-batch")
+def admin_images_push_notion_batch(body: dict, request: Request,
+                                   authorization: str | None = Header(None),
+                                   x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入 Notion，批量推送功能待后续接入")

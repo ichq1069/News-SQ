@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import bcrypt
 from bson import ObjectId
@@ -417,3 +417,200 @@ def test_access_requests(monkeypatch):
     body = r.json()
     assert body["total"] == 1
     assert body["requests"][0]["user"]["username"] == "u"
+
+
+# ===== 批次 C：admin images 管理 =====
+
+def _img(oid, **kw):
+    base = {"_id": oid, "name": "n", "filename": "f.jpg", "md5": "a" * 32,
+            "type": "local", "tags": [], "date": 100, "size": 10,
+            "album": None, "user": None, "status": "approved"}
+    base.update(kw)
+    return base
+
+
+def test_admin_images_list_filters_and_populates(monkeypatch):
+    uid = ObjectId("64b0000000000000000000a1")
+    aid = ObjectId("64b0000000000000000000a2")
+    _wire_b(monkeypatch, store={
+        "users": [{"_id": uid, "username": "alice"}],
+        "albums": [{"_id": aid, "name": "A", "permission": "public"}],
+        "images": [
+            _img(ObjectId("64b0000000000000000000a3"), user=uid, album=aid, name="cat", date=200),
+            _img(ObjectId("64b0000000000000000000a4"), name="dog", date=100),
+        ],
+    })
+    r = _client().post("/api/admin/images", json={"page": 1, "limit": 10})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 2
+    assert body["images"][0]["name"] == "cat"
+    assert body["images"][0]["user"]["username"] == "alice"
+    assert body["images"][0]["album"]["name"] == "A"
+
+
+def test_admin_images_search(monkeypatch):
+    _wire_b(monkeypatch, store={"images": [
+        _img(ObjectId("64b0000000000000000000a5"), name="Sunset", date=1),
+        _img(ObjectId("64b0000000000000000000a6"), name="moon", date=2),
+    ]})
+    r = _client().post("/api/admin/images", json={"page": 1, "limit": 10, "searchQuery": "sun"})
+    body = r.json()
+    assert body["total"] == 1
+    assert body["images"][0]["name"] == "Sunset"
+
+
+def test_admin_images_username_not_found(monkeypatch):
+    _wire_b(monkeypatch, store={"images": [_img(ObjectId("64b0000000000000000000a7"))]})
+    r = _client().post("/api/admin/images", json={"page": 1, "limit": 10, "username": "ghost"})
+    assert r.status_code == 200
+    assert r.json()["total"] == 0
+
+
+def test_admin_check_md5(monkeypatch):
+    _wire_b(monkeypatch, store={"images": [_img(ObjectId("64b0000000000000000000b5"), md5="c" * 32)]})
+    r = _client().post("/api/admin/images/check-md5", json={"md5": "C" * 32})
+    assert r.status_code == 200
+    assert r.json()["exists"] is True
+
+
+def test_admin_check_md5_bad_format(monkeypatch):
+    _wire_b(monkeypatch)
+    r = _client().post("/api/admin/images/check-md5", json={"md5": "xyz"})
+    assert r.status_code == 400
+
+
+def test_admin_facets(monkeypatch):
+    _wire_b(monkeypatch, store={
+        "albums": [{"_id": ObjectId("64b0000000000000000000c5"), "name": "Z"}],
+        "images": [_img(ObjectId("64b0000000000000000000c6"), tags=["a", "b"], type="local"),
+                   _img(ObjectId("64b0000000000000000000c7"), tags=["b"], type="cloud")],
+    })
+    r = _client().post("/api/admin/images/facets", json={})
+    body = r.json()
+    assert body["tags"] == ["a", "b"]
+    assert set(body["types"]) == {"local", "cloud"}
+    assert body["albums"][0]["name"] == "Z"
+
+
+def test_admin_export_links(monkeypatch):
+    _wire_b(monkeypatch, store={
+        "configs": [{"site": {"url": "https://site.example"}}],
+        "images": [_img(ObjectId("64b0000000000000000000d5"), url="/u/1.jpg", name="照片")],
+    })
+    r = _client().post("/api/admin/images/export-links", json={})
+    assert r.status_code == 200
+    assert "text/csv" in r.headers["content-type"]
+    assert "\ufeff" in r.text
+    assert "https://site.example/u/1.jpg" in r.text
+    assert "照片" in r.text
+
+
+def test_admin_export_links_no_site_url(monkeypatch):
+    _wire_b(monkeypatch, store={
+        "configs": [{}],
+        "images": [_img(ObjectId("64b0000000000000000000d6"), url="/u/1.jpg")],
+    })
+    r = _client().post("/api/admin/images/export-links", json={})
+    assert r.status_code == 200
+    assert r.headers.get("x-export-warning") == "site-url-missing"
+
+
+def test_admin_patch_image_tags(monkeypatch):
+    iid = ObjectId("64b0000000000000000000e5")
+    store = _wire_b(monkeypatch, store={"images": [_img(iid, tags=[])]})
+    r = _client().patch(f"/api/admin/images/{iid}", json={"tags": ["a", "a", "b"], "remarks": "hi"})
+    assert r.status_code == 200, r.text
+    assert store["images"].docs[0]["tags"] == ["a", "b"]
+    assert store["images"].docs[0]["remarks"] == "hi"
+
+
+def test_admin_patch_image_empty(monkeypatch):
+    iid = ObjectId("64b0000000000000000000e6")
+    _wire_b(monkeypatch, store={"images": [_img(iid)]})
+    r = _client().patch(f"/api/admin/images/{iid}", json={"name": "x"})
+    assert r.status_code == 400
+
+
+def test_admin_publish(monkeypatch):
+    aid = ObjectId("64b0000000000000000000f5")
+    i1 = ObjectId("64b0000000000000000000f6")
+    i2 = ObjectId("64b0000000000000000000f7")
+    store = _wire_b(monkeypatch, store={
+        "images": [_img(i1, album=aid), _img(i2, album=None)],
+    })
+    r = _client().post("/api/admin/images/publish",
+                       json={"albumId": str(aid), "ids": [str(i1), str(i2)], "publishAt": "2026-01-02T03:04:05"})
+    assert r.status_code == 200, r.text
+    assert r.json()["affected"] == 1
+
+
+def test_admin_album_check(monkeypatch):
+    aid = ObjectId("64b0000000000000000000a9")
+    i1 = ObjectId("64b0000000000000000000aa")
+    i2 = ObjectId("64b0000000000000000000ab")
+    _wire_b(monkeypatch, store={
+        "images": [_img(i1, album=aid), _img(i2, album=None)],
+    })
+    r = _client().post("/api/admin/images/album-check",
+                       json={"albumId": str(aid), "ids": [str(i1), str(i2)]})
+    assert r.status_code == 200
+    assert r.json()["ids"] == [str(i1)]
+
+
+def test_admin_batch_move(monkeypatch):
+    aid = ObjectId("64b0000000000000000000bf")
+    i1 = ObjectId("64b0000000000000000000b0")
+    store = _wire_b(monkeypatch, store={
+        "albums": [{"_id": aid, "name": "T"}],
+        "images": [_img(i1, album=None)],
+    })
+    r = _client().post("/api/admin/images/batch",
+                       json={"action": "move", "ids": [str(i1)], "targetAlbumId": str(aid)})
+    assert r.status_code == 200, r.text
+    assert r.json()["affected"] == 1
+    assert store["images"].docs[0]["album"] == aid
+
+
+def test_admin_batch_public(monkeypatch):
+    i1 = ObjectId("64b0000000000000000000b3")
+    store = _wire_b(monkeypatch, store={"images": [_img(i1, isPublic=False)]})
+    r = _client().post("/api/admin/images/batch", json={"action": "public", "ids": [str(i1)]})
+    assert r.status_code == 200
+    assert store["images"].docs[0]["isPublic"] is True
+
+
+def test_admin_batch_invalid_action(monkeypatch):
+    _wire_b(monkeypatch)
+    r = _client().post("/api/admin/images/batch", json={"action": "weird", "ids": [str(ObjectId())]})
+    assert r.status_code == 400
+
+
+def test_admin_batch_delete(monkeypatch):
+    i1 = ObjectId("64b0000000000000000000b4")
+    store = _wire_b(monkeypatch, store={"images": [_img(i1)]})
+    import backend.app.qtb.stb.delete_image as di
+    monkeypatch.setattr(di, "get_collection", lambda name: store.get(name) or _Coll())
+    monkeypatch.setattr(di, "resolve_storage_for_image", lambda info: {"type": "cloud"})
+    r = _client().post("/api/admin/images/batch", json={"action": "delete", "ids": [str(i1)]})
+    assert r.status_code == 200
+    assert r.json()["affected"] == 1
+    assert store["images"].docs == []
+
+
+def test_admin_upcoming(monkeypatch):
+    aid = ObjectId("64b0000000000000000000bb")
+    now = datetime.now(timezone.utc)
+    _wire_b(monkeypatch, store={
+        "images": [
+            _img(ObjectId("64b0000000000000000000bc"), album=aid, status="approved",
+                 publishAt=now + timedelta(days=3)),
+            _img(ObjectId("64b0000000000000000000bd"), album=aid, status="pending",
+                 publishAt=now + timedelta(days=3)),
+        ],
+    })
+    r = _client().post("/api/admin/images/upcoming",
+                       json={"albumId": str(aid), "dateMode": "same_day_only", "days": 14})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["total"] == 1
