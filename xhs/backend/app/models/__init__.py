@@ -26,6 +26,7 @@ from backend.app.models.matrix import (
 from backend.app.models.publish import PublishAsset, PublishJob
 from backend.app.models.task import Task
 from backend.app.models.user import User
+from backend.app.qtb.models import FusionShadowLog, QtbCutoverLog, QtbModeConfig
 from backend.app.models.wechat_album import (
     WechatAlbumBinding,
     WechatAlbumBrowserTicket,
