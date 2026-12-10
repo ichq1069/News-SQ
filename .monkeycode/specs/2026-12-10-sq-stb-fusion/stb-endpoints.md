@@ -170,11 +170,11 @@
 | [ ] | parse.js:2564 | POST | `/api/parse/xhs-import/receive` | `/api/parse/xhs-import/receive` |
 | [ ] | parse.js:2736 | POST | `/api/parse/xhs-import/push` | `/api/parse/xhs-import/push` |
 | [ ] | parse.js:2779 | GET | `/api/parse/xhs-import/receive-records` | `/api/parse/xhs-import/receive-records` |
-| [ ] | public.js:103 | POST | `/api/public/users/:userId` | `/api/public/users/{userId}` |
-| [ ] | public.js:118 | GET | `/api/public/albums/by-domain` | `/api/public/albums/by-domain` |
-| [ ] | public.js:154 | POST | `/api/public/users/:userId/albums` | `/api/public/users/{userId}/albums` |
-| [ ] | public.js:178 | GET | `/api/public/albums/allow-tourist-upload` | `/api/public/albums/allow-tourist-upload` |
-| [ ] | public.js:200 | POST | `/api/public/albums` | `/api/public/albums` |
+| [x] | public.js:103 | POST | `/api/public/users/:userId` | `/api/public/users/{userId}` |
+| [x] | public.js:118 | GET | `/api/public/albums/by-domain` | `/api/public/albums/by-domain` |
+| [x] | public.js:154 | POST | `/api/public/users/:userId/albums` | `/api/public/users/{userId}/albums` |
+| [x] | public.js:178 | GET | `/api/public/albums/allow-tourist-upload` | `/api/public/albums/allow-tourist-upload` |
+| [x] | public.js:200 | POST | `/api/public/albums` | `/api/public/albums` |
 | [ ] | public.js:249 | POST | `/api/public/albums/:albumId/session` | `/api/public/albums/{albumId}/session` |
 | [ ] | public.js:276 | POST | `/api/public/albums/:albumId/stay` | `/api/public/albums/{albumId}/stay` |
 | [ ] | public.js:302 | POST | `/api/public/albums/:albumId/view` | `/api/public/albums/{albumId}/view` |
