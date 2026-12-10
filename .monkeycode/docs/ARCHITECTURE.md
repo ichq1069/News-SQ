@@ -142,6 +142,19 @@
 **目的**: 单机编排 STB 四服务，XHS 以 systemd 常驻；`remote-deploy.sh` 负责可续跑部署与冒烟。
 **位置**: `docker-compose.yml`、`Dockerfile.slim`、`remote-deploy.sh`、`xhs/docker-compose.yml`
 
+### QTB 融合程序（xhs/backend/app/qtb）
+
+**目的**: 把 STB 图床能力合并进 XHS 的 FastAPI 单一程序，运行 QTB 后无需再分别部署 STB 与 XHS；路径/域名/JSON 保持不变，客户端零改造。
+**位置**: `xhs/backend/app/qtb/`
+**关键文件**:
+- `qtb/admin.py`、`qtb/models.py`、`qtb/schemas.py` — 运行模式（legacy/shadow/primary）、cutover/rollback、影子指标 API
+- `qtb/stb/` — STB 域移植层：`router.py`、`db.py`（PyMongo 直连现有 Mongo，集合/字段名不变）、`auth.py`、`storage.py`、`routers/*.py`（auth/display/images/admin/unified/config/logs/oauth/parse 等 188 端点）
+- `qtb/fusion/` — 融合层：`client.py`（进程内调用替代 HTTP）、`state.py`（模式/推送状态权威）、`shadow.py`（影子差异记录）、`media_base.py`（媒体基址与去重键）、`validate.py`+`__main__.py`（集合计数抽样校验 CLI）、`contract.py`（契约回归套件）、`rehearsal.py`（切换演练）
+**依赖**: MongoDB（相册域，沿用现有库）、XHS 的 MySQL（管理/影子表）
+**被依赖**: 入口 upstream 切换；规格见 `.monkeycode/specs/2026-12-10-sq-stb-fusion/`，上线步骤见其 `p4-runbook.md`
+
+**切换模型**: 默认 `legacy` 不承接生产流量；`shadow` 旁路对照落 `fusion_shadow_logs`；`primary` 经 `cutover` 确认，影子 mismatch>0 时返回 409（可 `force` 覆盖）；`rollback` 随时切回且不迁数据。
+
 ## 图表
 
 ### 系统组成

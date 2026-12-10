@@ -41,6 +41,18 @@
 
 `.monkeycode/specs/` 下按 `YYYY-MM-DD-feature-name/` 存放历史需求与设计（`requirements.md`、`design.md`、`tasklist.md`）。规格是历史留痕，当前事实以代码、`ARCHITECTURE.md`、`INTERFACES.md` 为准。
 
+## QTB 融合
+
+STB 图床能力合并进 XHS FastAPI 单一程序的规格与运维入口（详见 [ARCHITECTURE.md](./ARCHITECTURE.md) 的「QTB 融合程序」小节）：
+
+| 文档 | 内容 |
+|------|------|
+| [requirements.md](../specs/2026-12-10-sq-stb-fusion/requirements.md) | 融合需求（EARS） |
+| [design.md](../specs/2026-12-10-sq-stb-fusion/design.md) | 技术设计、切换模型、门禁 |
+| [tasklist.md](../specs/2026-12-10-sq-stb-fusion/tasklist.md) | 实施清单与进度（P0–P4） |
+| [stb-endpoints.md](../specs/2026-12-10-sq-stb-fusion/stb-endpoints.md) | 188 端点移植对照 |
+| [p4-runbook.md](../specs/2026-12-10-sq-stb-fusion/p4-runbook.md) | 切换演练与上线手册 |
+
 ## 外部文档
 
 - `update/API.md` — r2-down 服务接口
