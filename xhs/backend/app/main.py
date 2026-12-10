@@ -162,6 +162,9 @@ def create_app() -> FastAPI:
     app.include_router(stb_admin.router, prefix="/api")
     app.include_router(qtb_router, prefix="/api")
     app.include_router(qtb_stb_router, prefix="/api")
+    # 一代 STB 前端整套接入：在 /api/stb 下再挂一份，规避与 SQ 同名的
+    # /api/auth/*、/api/admin/users/{id} 等路由冲突；仅运行时可用，不进 OpenAPI。
+    app.include_router(qtb_stb_router, prefix="/api/stb", include_in_schema=False)
     app.include_router(qtb_stb_fusion_router, prefix="/api")
     app.include_router(files.router, prefix="/api")
     app.include_router(r2_browser.router, prefix="/api")

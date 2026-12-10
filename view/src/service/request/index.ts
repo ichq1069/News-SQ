@@ -13,11 +13,13 @@ function isPublicApiUrl(url: string) {
   return url.startsWith('/public/') || url.startsWith('/api/public/');
 }
 
-/** Legacy 401 handling: clear stb session and redirect to login */
+/** Legacy 401 handling: clear stb session and redirect to login (base-aware) */
 function handleUnauthorized() {
   localStorage.removeItem('stb');
   const back = encodeURIComponent(location.pathname + location.search);
-  location.href = `/login?redirect=${back}`;
+  const base = import.meta.env.VITE_BASE_URL || '/';
+  const root = base.endsWith('/') ? base : `${base}/`;
+  location.href = `${root}login?redirect=${back}`;
 }
 
 export const request = createFlatRequest(

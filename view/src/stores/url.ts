@@ -67,7 +67,8 @@ export const displayImageUrl = (base: string | undefined | null, url: string | u
     }
   }
   const w = Math.min(1920, Math.max(96, Math.round(width)));
-  return `/api/images/display?url=${encodeURIComponent(full)}&w=${w}`;
+  const apiBase = (import.meta.env.VITE_SERVICE_BASE_URL || '/api').replace(/\/+$/, '');
+  return `${apiBase}/images/display?url=${encodeURIComponent(full)}&w=${w}`;
 };
 
 // Google 图片缩略形态（=w226-h319-no 等）换原图形态（=s0），与服务端 toOriginalImageUrl 保持一致

@@ -55,6 +55,10 @@ instance.interceptors.request.use(
     removePendingRequest(cfg);
     // 把当前请求信息添加到pendingRequest对象中
     addPendingRequest(cfg);
+    // 同源 /api/* 统一改写到 /api/stb/*，避免与二代 SQ 同名路由冲突
+    if (cfg.url?.startsWith('/api/') && !cfg.url.startsWith('/api/stb/')) {
+      cfg.url = `/api/stb${cfg.url.slice(4)}`;
+    }
     const { token } = JSON.parse(localStorage.getItem('stb') || '{}');
     config.headers.Authorization = token ? `Bearer ${token}` : '';
     return config;
@@ -78,7 +82,9 @@ instance.interceptors.response.use(
     if (!config?.site?.anonymousUpload && error.response?.status === 401 && !isPublicApi) {
       localStorage.removeItem('stb');
       const back = encodeURIComponent(location.pathname + location.search);
-      location.href = `/login?redirect=${back}`;
+      const base = import.meta.env.VITE_BASE_URL || '/';
+      const root = base.endsWith('/') ? base : `${base}/`;
+      location.href = `${root}login?redirect=${back}`;
     }
     removePendingRequest(error.config || {});
     return Promise.reject(error);
