@@ -78,13 +78,13 @@
 | [ ] | admin.js:3074 | GET | `/api/admin/albums/:albumId/images/:imageId/telegram-original` | `/api/admin/albums/{albumId}/images/{imageId}/telegram-original` |
 | [ ] | admin.js:3093 | POST | `/api/admin/albums/:albumId/images/:imageId/telegram-original` | `/api/admin/albums/{albumId}/images/{imageId}/telegram-original` |
 | [ ] | admin.js:3132 | POST | `/api/admin/albums/:albumId/images/:imageId/refresh-source` | `/api/admin/albums/{albumId}/images/{imageId}/refresh-source` |
-| [ ] | auth.js:41 | POST | `/api/auth/config` | `/api/auth/config` |
+| [x] | auth.js:41 | POST | `/api/auth/config` | `/api/auth/config` |
 | [ ] | auth.js:85 | POST | `/api/auth/info` | `/api/auth/info` |
 | [ ] | auth.js:113 | POST | `/api/auth/my` | `/api/auth/my` |
 | [ ] | auth.js:152 | DELETE | `/api/auth/images/:id` | `/api/auth/images/{id}` |
 | [ ] | auth.js:169 | POST | `/api/auth/register/send-code` | `/api/auth/register/send-code` |
 | [ ] | auth.js:214 | POST | `/api/auth/register` | `/api/auth/register` |
-| [ ] | auth.js:313 | POST | `/api/auth/login` | `/api/auth/login` |
+| [x] | auth.js:313 | POST | `/api/auth/login` | `/api/auth/login` |
 | [ ] | auth.js:349 | POST | `/api/auth/send-code` | `/api/auth/send-code` |
 | [ ] | auth.js:379 | POST | `/api/auth/verify-code` | `/api/auth/verify-code` |
 | [ ] | auth.js:415 | POST | `/api/auth/reset-password` | `/api/auth/reset-password` |
