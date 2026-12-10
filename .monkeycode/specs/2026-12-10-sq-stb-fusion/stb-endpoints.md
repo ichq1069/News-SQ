@@ -82,13 +82,13 @@
 | [ ] | auth.js:85 | POST | `/api/auth/info` | `/api/auth/info` |
 | [ ] | auth.js:113 | POST | `/api/auth/my` | `/api/auth/my` |
 | [ ] | auth.js:152 | DELETE | `/api/auth/images/:id` | `/api/auth/images/{id}` |
-| [ ] | auth.js:169 | POST | `/api/auth/register/send-code` | `/api/auth/register/send-code` |
-| [ ] | auth.js:214 | POST | `/api/auth/register` | `/api/auth/register` |
+| [x] | auth.js:169 | POST | `/api/auth/register/send-code` | `/api/auth/register/send-code` |
+| [x] | auth.js:214 | POST | `/api/auth/register` | `/api/auth/register` |
 | [x] | auth.js:313 | POST | `/api/auth/login` | `/api/auth/login` |
 | [ ] | auth.js:349 | POST | `/api/auth/send-code` | `/api/auth/send-code` |
-| [ ] | auth.js:379 | POST | `/api/auth/verify-code` | `/api/auth/verify-code` |
-| [ ] | auth.js:415 | POST | `/api/auth/reset-password` | `/api/auth/reset-password` |
-| [ ] | auth.js:443 | POST | `/api/auth/change-password` | `/api/auth/change-password` |
+| [x] | auth.js:379 | POST | `/api/auth/verify-code` | `/api/auth/verify-code` |
+| [x] | auth.js:415 | POST | `/api/auth/reset-password` | `/api/auth/reset-password` |
+| [x] | auth.js:443 | POST | `/api/auth/change-password` | `/api/auth/change-password` |
 | [ ] | auth.js:464 | POST | `/api/auth/user/send-code` | `/api/auth/user/send-code` |
 | [ ] | auth.js:495 | POST | `/api/auth/user/verify-code` | `/api/auth/user/verify-code` |
 | [ ] | auth.js:525 | POST | `/api/auth/albums` | `/api/auth/albums` |

@@ -27,13 +27,19 @@ def _issuer() -> str:
     return os.getenv("JWT_ISSUER", "stb")
 
 
-def sign_access_token(payload: dict, expires_in_days: int = 7) -> str:
+def sign_access_token(payload: dict, expires_in=None) -> str:
     import datetime as _dt
 
     body = dict(payload)
     now = _dt.datetime.now(_dt.timezone.utc)
     body["iat"] = now
-    body["exp"] = now + _dt.timedelta(days=expires_in_days)
+    if expires_in is None:
+        delta = _dt.timedelta(days=7)
+    elif isinstance(expires_in, (int, float)):
+        delta = _dt.timedelta(days=expires_in)
+    else:
+        delta = expires_in
+    body["exp"] = now + delta
     body["aud"] = _audience()
     body["iss"] = _issuer()
     return jwt.encode(body, _secret(), algorithm="HS256")

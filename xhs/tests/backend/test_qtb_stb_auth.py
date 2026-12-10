@@ -96,3 +96,109 @@ def test_login_disabled(monkeypatch):
     r = client.post("/api/auth/login", json={"username": "bob", "password": "pw"})
     assert r.status_code == 400
     assert "禁用" in r.json()["detail"]
+
+
+class _MemColl:
+    def __init__(self, docs=None):
+        self.docs = list(docs or [])
+        self._counter = 0
+
+    def find_one(self, query=None, *a, **k):
+        if not query:
+            return self.docs[0] if self.docs else None
+        for d in self.docs:
+            if all(d.get(key) == val for key, val in query.items()):
+                return d
+        return None
+
+    def insert_one(self, doc):
+        self._counter += 1
+        doc = dict(doc)
+        doc.setdefault("_id", f"oid{self._counter}")
+        self.docs.append(doc)
+
+        class R:
+            inserted_id = doc["_id"]
+        return R()
+
+    def update_one(self, query, update, *a, **k):
+        for d in self.docs:
+            if all(d.get(key) == val for key, val in query.items()):
+                d.update(update.get("$set", {}))
+                return
+        return None
+
+    def delete_one(self, query, *a, **k):
+        for i, d in enumerate(self.docs):
+            if all(d.get(key) == val for key, val in query.items()):
+                self.docs.pop(i)
+                return
+        return None
+
+    def count_documents(self, *a, **k):
+        return len(self.docs)
+
+    def update_many(self, *a, **k):
+        return None
+
+
+def _store():
+    return {
+        "configs": _MemColl([{"registration": {"enabled": True, "mode": "direct"}, "smtp": {"enabled": True}}]),
+        "users": _MemColl([]),
+        "verificationcodes": _MemColl([]),
+        "invitecodes": _MemColl([]),
+        "images": _MemColl([]),
+    }
+
+
+def test_register_direct_first_user_is_admin(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", "test-secret")
+    store = _store()
+    monkeypatch.setattr(auth_router, "get_collection", lambda name: store[name])
+    client = _client()
+    r = client.post("/api/auth/register", json={"username": "root", "password": "secret1", "email": "r@e.c"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["user"]["role"] == "admin"
+    assert body["user"]["founder"] is True
+    assert body["token"]
+
+
+def test_register_duplicate_username(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", "test-secret")
+    store = _store()
+    store["users"].docs.append({"username": "dup", "email": "x@y.z", "password": "h"})
+    monkeypatch.setattr(auth_router, "get_collection", lambda name: store[name])
+    client = _client()
+    r = client.post("/api/auth/register", json={"username": "dup", "password": "secret1", "email": "n@e.w"})
+    assert r.status_code == 400
+    assert "用户名已存在" in r.json()["detail"]
+
+
+def test_register_closed(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", "test-secret")
+    store = _store()
+    store["configs"].docs[0]["registration"] = {"enabled": False, "mode": "direct"}
+    monkeypatch.setattr(auth_router, "get_collection", lambda name: store[name])
+    client = _client()
+    r = client.post("/api/auth/register", json={"username": "u", "password": "secret1", "email": "e@e.e"})
+    assert r.status_code == 403
+
+
+def test_reset_password_flow(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", "test-secret")
+    store = _store()
+    pw = _hash("oldpw12")
+    from bson import ObjectId
+    store["users"].docs.append({"_id": ObjectId("507f1f77bcf86cd799439011"), "username": "u", "email": "u@e.c", "password": pw})
+    import datetime as dt
+    store["verificationcodes"].docs.append({"email": "u@e.c", "type": "reset", "code": "ABC123", "expires": dt.datetime.utcnow() + dt.timedelta(minutes=5)})
+    monkeypatch.setattr(auth_router, "get_collection", lambda name: store[name])
+    client = _client()
+    vr = client.post("/api/auth/verify-code", json={"email": "u@e.c", "code": "ABC123"})
+    assert vr.status_code == 200, vr.text
+    token = vr.json()["token"]
+    rr = client.post("/api/auth/reset-password", json={"token": token, "password": "newpw12"})
+    assert rr.status_code == 200, rr.text
+    assert bcrypt.checkpw(b"newpw12", store["users"].docs[0]["password"].encode())

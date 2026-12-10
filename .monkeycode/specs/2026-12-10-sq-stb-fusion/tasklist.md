@@ -18,7 +18,7 @@
 - [x] P1.0 移植总表：`server/src/routes/*.js` → `qtb/stb/routers/*.py` 对照清单（endpoint 级勾选）→ `stb-endpoints.md`（188 条）
 - [ ] P1.1 Mongo 模型层：24 个 model 的 PyMongo/MongoEngine 封装（集合名字段名不变）— 已建 `stb/db.py` 连接层，集合按需访问
 - [x] P1.2 鉴权中间件：Session/Cookie、Service-Token、与 STB 等价 — `stb/auth.py`（JWT HS256 + X-STB-Service-Token + 服务用户解析）
-- [ ] P1.3 `public.js` + `auth.js` 移植与测试 — auth/config(41)、auth/login(313) 已移植；public 只读 5 条（users、by-domain、user albums、allow-tourist-upload、albums 广场）已移植；余 auth 34 条 + public 10 条待做
+- [ ] P1.3 `public.js` + `auth.js` 移植与测试 — auth 已移植 7 条（config、login、register/send-code、register、verify-code、reset-password、change-password）；public 只读 5 条；余 auth 29 条 + public 10 条待做
 - [ ] P1.4 `images.js` + `display.js` + `storageGroups.js` 移植与测试 — display(1) 已移植并测试，images/storageGroups 待做
 - [ ] P1.5 `admin.js` + `unified.js` 移植与测试
 - [ ] P1.6 `config.js` + `logs.js` + `oauth.js` + `parse.js` 移植与测试
