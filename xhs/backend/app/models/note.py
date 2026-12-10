@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Table, Text, Column, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Table, Text, Column, UniqueConstraint, event
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.database import Base
@@ -52,10 +52,31 @@ class NoteAsset(Base):
     md5: Mapped[str] = mapped_column(String(64), default="", index=True)
     sha1: Mapped[str] = mapped_column(String(64), default="", index=True)
     sha256: Mapped[str] = mapped_column(String(64), default="", index=True)
+    xhs_token: Mapped[str] = mapped_column(String(80), default="", index=True)
     file_size: Mapped[int] = mapped_column(Integer, default=0)
     private_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
     tidied_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
+
+
+@event.listens_for(NoteAsset, "before_insert")
+@event.listens_for(NoteAsset, "before_update")
+def _fill_note_asset_xhs_token(mapper, connection, target: NoteAsset) -> None:
+    """入库/更新时若 xhs_token 为空，从当前 url 自动抽取并固化。
+
+    覆盖所有 ORM 创建路径，无需逐个调用点手工传 token。
+    注意 R2 化会改写 url，那条路径在 cloud_poller 里另行从旧 url 抽取兜底。
+    """
+    if (target.xhs_token or "").strip():
+        return
+    try:
+        from backend.app.services.url_clean import extract_xhs_token
+
+        token = extract_xhs_token(target.url or "")
+    except Exception:
+        token = ""
+    if token:
+        target.xhs_token = token
 
 
 class NoteExclusion(Base):

@@ -25,6 +25,7 @@ from backend.app.core.signed_url import sign_media_url
 from backend.app.core.deps import get_current_user
 from backend.app.models import CloudAssetBatch, IgnoredNote, Note, NoteAsset, PlatformAccount, Task, TrackedUser, User, PushRecord, TelegramSyncItem
 from backend.app.services.note_exclusions import excluded_note_ids
+from backend.app.services.url_clean import extract_xhs_token
 router = APIRouter(prefix="/xhs/crawl", tags=["xhs-crawl"])
 
 
@@ -228,10 +229,26 @@ def _save_normalized_notes(
         video_url = _video_url(normalized)
         for url in _image_urls(normalized):
             local_name = _download_asset(url, account.user_id, "image")
-            db.add(NoteAsset(note_id=note.id, asset_type="image", url=url, local_path=local_name or ""))
+            db.add(
+                NoteAsset(
+                    note_id=note.id,
+                    asset_type="image",
+                    url=url,
+                    local_path=local_name or "",
+                    xhs_token=extract_xhs_token(url),
+                )
+            )
         if video_url:
             local_name = _download_asset(video_url, account.user_id, "video")
-            db.add(NoteAsset(note_id=note.id, asset_type="video", url=video_url, local_path=local_name or ""))
+            db.add(
+                NoteAsset(
+                    note_id=note.id,
+                    asset_type="video",
+                    url=video_url,
+                    local_path=local_name or "",
+                    xhs_token=extract_xhs_token(video_url),
+                )
+            )
         saved.append(note)
 
     db.commit()

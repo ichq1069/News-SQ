@@ -51,6 +51,35 @@ def _rewrite_xhs_cdn(url: str) -> str:
     return urlunsplit(("https", "ci.xiaohongshu.com", new_path, _XHS_CLEAN_QUERY, ""))
 
 
+# xhs 媒体 token：16-80 位字母数字（如 1040g2sg31...），是原图在 CDN 的稳定 key。
+_XHS_TOKEN_RE = re.compile(r"^[A-Za-z0-9]{16,80}$")
+
+
+def extract_xhs_token(url: str) -> str:
+    """从任意形态的小红书图片 URL 中抽出稳定媒体 token。
+
+    支持 sns-webpic-*、sns-img-*、ci.xiaohongshu.com 等家族的签名链与公开链。
+    抽不出合法 token 时返回空串。
+    """
+    if not url:
+        return ""
+    try:
+        from urllib.parse import urlsplit
+    except ImportError:  # pragma: no cover
+        return ""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if not _XHS_CDN_HOST_RE.search(host):
+        return ""
+    segs = [s for s in parts.path.split("/") if s]
+    if not segs:
+        return ""
+    last = _XHS_VARIANT_SUFFIX_RE.sub("", segs[-1])
+    if _XHS_TOKEN_RE.match(last):
+        return last
+    return ""
+
+
 def clean_media_url(url: str) -> str:
     """平台媒体 URL 通用清洗：去小红书 |watermark 管道与 !变体后缀、抖音 playwm。"""
     if not url:

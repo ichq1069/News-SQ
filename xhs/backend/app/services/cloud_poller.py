@@ -130,6 +130,7 @@ def _apply_done_entries(db, batch: CloudAssetBatch, done_submit_urls: set[str], 
             logger.warning(f"cloud poll: r2_url empty for {submit_url}")
             continue
         old_local = asset.local_path
+        old_url = asset.url or ""
         r2_ok = _r2_url_reachable(r2_url)
         if not r2_ok and not md5:
             # Metadata-less and unreachable: do not wipe local or point url at a dead R2 object.
@@ -140,6 +141,13 @@ def _apply_done_entries(db, batch: CloudAssetBatch, done_submit_urls: set[str], 
         asset.url = r2_url
         # Always drop local_path once cloud-marked, so display/TG/STB never hit deleted media paths.
         asset.local_path = ""
+        if not asset.xhs_token:
+            try:
+                from backend.app.services.url_clean import extract_xhs_token
+
+                asset.xhs_token = extract_xhs_token(old_url)
+            except Exception:
+                pass
         asset.cloud_marked_at = shanghai_now()
         if md5:
             asset.md5 = md5

@@ -230,26 +230,30 @@ def _asset_display_url(asset: NoteAsset) -> str:
 def _xhs_asset_original_url(note: Note, asset: NoteAsset, image_count: int) -> str:
     """xhs 图片资产的原图直链（小红书原图，按需直取，不落 R2）。
 
-    用笔记 raw_json.image_list 的顺序 token 拼 /api/media/xhs-original；
-    仅在「本篇图片数 == image_list 长度」时生效，避免 sort_order 错位取到别的图。
+    优先使用资产自带的 xhs_token（入库/云化时固化，与 sort_order 解耦，杜绝错位）；
+    历史资产无 token 时，回退到 raw_json.image_list 顺序 token，
+    仅当「本篇图片数 == image_list 长度」时生效。
     """
     if asset.asset_type != "image" or str(note.platform or "") not in ("xhs", "xiaohongshu"):
-        return ""
-    raw = note.raw_json if isinstance(note.raw_json, dict) else None
-    if not isinstance(raw, dict):
-        return ""
-    from backend.app.services.wechat.sources import _xhs_image_list_tokens
-
-    tokens = _xhs_image_list_tokens(raw)
-    if not tokens or image_count <= 0 or len(tokens) != image_count:
-        return ""
-    idx = int(asset.sort_order or 0)
-    if not (0 <= idx < len(tokens)) or not tokens[idx]:
         return ""
     api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
     if not api_base:
         return ""
-    return f"{api_base}/api/media/xhs-original?token={quote(tokens[idx], safe='')}"
+    token = (asset.xhs_token or "").strip()
+    if not token:
+        raw = note.raw_json if isinstance(note.raw_json, dict) else None
+        if not isinstance(raw, dict):
+            return ""
+        from backend.app.services.wechat.sources import _xhs_image_list_tokens
+
+        tokens = _xhs_image_list_tokens(raw)
+        if not tokens or image_count <= 0 or len(tokens) != image_count:
+            return ""
+        idx = int(asset.sort_order or 0)
+        if not (0 <= idx < len(tokens)) or not tokens[idx]:
+            return ""
+        token = tokens[idx]
+    return f"{api_base}/api/media/xhs-original?token={quote(token, safe='')}"
 
 
 def _yike_synced_asset_ids(db: Session, asset_ids: list[int]) -> set[int]:

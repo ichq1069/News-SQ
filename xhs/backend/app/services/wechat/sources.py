@@ -624,6 +624,7 @@ def _enrich_xhs_original_urls(items: list[dict[str, Any]], api_base: str) -> Non
                 NoteAsset.url,
                 NoteAsset.sort_order,
                 NoteAsset.note_id,
+                NoteAsset.xhs_token,
                 Note.raw_json,
             )
             .join(Note, Note.id == NoteAsset.note_id)
@@ -649,7 +650,10 @@ def _enrich_xhs_original_urls(items: list[dict[str, Any]], api_base: str) -> Non
     finally:
         db.close()
     token_by_url: dict[str, str] = {}
-    for url, sort_order, note_id, raw in rows:
+    for url, sort_order, note_id, xhs_token, raw in rows:
+        if (xhs_token or "").strip():
+            token_by_url[str(url)] = xhs_token.strip()
+            continue
         tokens = _xhs_image_list_tokens(raw)
         if len(tokens) != counts.get(note_id):
             continue
