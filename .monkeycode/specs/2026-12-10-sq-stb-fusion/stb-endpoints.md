@@ -4,9 +4,9 @@
 
 | 状态 | 源文件:行 | 方法 | 现网完整路径 | FastAPI path |
 |------|-----------|------|--------------|--------------|
-| [ ] | admin.js:205 | POST | `/api/admin/users` | `/api/admin/users` |
-| [ ] | admin.js:227 | DELETE | `/api/admin/users/:id` | `/api/admin/users/{id}` |
-| [ ] | admin.js:247 | PATCH | `/api/admin/users/:id` | `/api/admin/users/{id}` |
+| [x] | admin.js:205 | POST | `/api/admin/users` | `/api/admin/users` |
+| [x] | admin.js:227 | DELETE | `/api/admin/users/:id` | `/api/admin/users/{id}` |
+| [x] | admin.js:247 | PATCH | `/api/admin/users/:id` | `/api/admin/users/{id}` |
 | [ ] | admin.js:325 | POST | `/api/admin/images` | `/api/admin/images` |
 | [ ] | admin.js:349 | POST | `/api/admin/images/check-md5` | `/api/admin/images/check-md5` |
 | [ ] | admin.js:372 | POST | `/api/admin/images/facets` | `/api/admin/images/facets` |
@@ -22,19 +22,19 @@
 | [ ] | admin.js:920 | DELETE | `/api/admin/images/:id` | `/api/admin/images/{id}` |
 | [ ] | admin.js:940 | POST | `/api/admin/images/album-check` | `/api/admin/images/album-check` |
 | [ ] | admin.js:956 | POST | `/api/admin/images/batch` | `/api/admin/images/batch` |
-| [ ] | admin.js:1016 | POST | `/api/admin/stats` | `/api/admin/stats` |
-| [ ] | admin.js:1144 | POST | `/api/admin/users/create` | `/api/admin/users/create` |
-| [ ] | admin.js:1194 | POST | `/api/admin/invite-codes/generate` | `/api/admin/invite-codes/generate` |
-| [ ] | admin.js:1213 | POST | `/api/admin/invite-codes` | `/api/admin/invite-codes` |
-| [ ] | admin.js:1232 | GET | `/api/admin/invite-codes/export` | `/api/admin/invite-codes/export` |
-| [ ] | admin.js:1260 | DELETE | `/api/admin/invite-codes/:id` | `/api/admin/invite-codes/{id}` |
+| [x] | admin.js:1016 | POST | `/api/admin/stats` | `/api/admin/stats` |
+| [x] | admin.js:1144 | POST | `/api/admin/users/create` | `/api/admin/users/create` |
+| [x] | admin.js:1194 | POST | `/api/admin/invite-codes/generate` | `/api/admin/invite-codes/generate` |
+| [x] | admin.js:1213 | POST | `/api/admin/invite-codes` | `/api/admin/invite-codes` |
+| [x] | admin.js:1232 | GET | `/api/admin/invite-codes/export` | `/api/admin/invite-codes/export` |
+| [x] | admin.js:1260 | DELETE | `/api/admin/invite-codes/:id` | `/api/admin/invite-codes/{id}` |
 | [ ] | admin.js:1277 | POST | `/api/admin/albums` | `/api/admin/albums` |
 | [ ] | admin.js:1323 | GET | `/api/admin/whitelist-members` | `/api/admin/whitelist-members` |
 | [ ] | admin.js:1356 | GET | `/api/admin/review-summary` | `/api/admin/review-summary` |
-| [ ] | admin.js:1376 | GET | `/api/admin/notifications` | `/api/admin/notifications` |
-| [ ] | admin.js:1396 | PATCH | `/api/admin/notifications/:id/read` | `/api/admin/notifications/{id}/read` |
-| [ ] | admin.js:1413 | POST | `/api/admin/notifications/read-all` | `/api/admin/notifications/read-all` |
-| [ ] | admin.js:1426 | POST | `/api/admin/users/search` | `/api/admin/users/search` |
+| [x] | admin.js:1376 | GET | `/api/admin/notifications` | `/api/admin/notifications` |
+| [x] | admin.js:1396 | PATCH | `/api/admin/notifications/:id/read` | `/api/admin/notifications/{id}/read` |
+| [x] | admin.js:1413 | POST | `/api/admin/notifications/read-all` | `/api/admin/notifications/read-all` |
+| [x] | admin.js:1426 | POST | `/api/admin/users/search` | `/api/admin/users/search` |
 | [ ] | admin.js:1460 | POST | `/api/admin/albums/new` | `/api/admin/albums/new` |
 | [ ] | admin.js:1511 | PUT | `/api/admin/albums/:id` | `/api/admin/albums/{id}` |
 | [ ] | admin.js:1584 | DELETE | `/api/admin/albums/:id` | `/api/admin/albums/{id}` |

@@ -1,0 +1,257 @@
+from datetime import datetime, timezone
+
+import bcrypt
+from bson import ObjectId
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from backend.app.qtb.stb.routers import admin as admin_router
+
+
+class _Res:
+    def __init__(self, iid):
+        self.inserted_id = iid
+
+
+def _match(doc, query):
+    for k, v in query.items():
+        if isinstance(v, dict):
+            if "$ne" in v and doc.get(k) == v["$ne"]:
+                return False
+            if "$exists" in v:
+                continue
+            continue
+        if doc.get(k) != v:
+            return False
+    return True
+
+
+class _Cursor:
+    def __init__(self, docs):
+        self._docs = list(docs)
+
+    def sort(self, key, direction=-1):
+        return self
+
+    def skip(self, n):
+        self._docs = self._docs[n:]
+        return self
+
+    def limit(self, n):
+        self._docs = self._docs[:n]
+        return self
+
+    def __iter__(self):
+        return iter(self._docs)
+
+
+class _Coll:
+    def __init__(self, docs=None):
+        self.docs = list(docs or [])
+        self._seq = 500
+
+    def find_one(self, query=None, *a, **k):
+        if not query:
+            return self.docs[0] if self.docs else None
+        for d in self.docs:
+            if _match(d, query):
+                return d
+        return None
+
+    def find(self, query=None, *a, **k):
+        if not query:
+            return _Cursor(self.docs)
+        return _Cursor([d for d in self.docs if _match(d, query)])
+
+    def count_documents(self, query=None):
+        if not query:
+            return len(self.docs)
+        return sum(1 for d in self.docs if _match(d, query))
+
+    def insert_one(self, doc):
+        self._seq += 1
+        self.docs.append({**doc, "_id": self._seq})
+        return _Res(self._seq)
+
+    def update_one(self, query, update, *a, **k):
+        for d in self.docs:
+            if _match(d, query):
+                upd = update or {}
+                for path, val in upd.get("$set", {}).items():
+                    d[path] = val
+                for path in upd.get("$unset", {}):
+                    d.pop(path, None)
+                for path, val in upd.get("$addToSet", {}).items():
+                    arr = d.setdefault(path, [])
+                    if val not in arr:
+                        arr.append(val)
+                return None
+        return None
+
+    def delete_one(self, query):
+        for i, d in enumerate(self.docs):
+            if _match(d, query):
+                del self.docs[i]
+                return None
+        return None
+
+
+def _wire(monkeypatch, role="admin", store=None):
+    store = store or {}
+    defaults = {"users": [], "invitecodes": [], "notifications": [], "images": [],
+                "storagegroups": []}
+    defaults.update(store)
+    colls = {k: _Coll(v) for k, v in defaults.items()}
+    monkeypatch.setattr(admin_router, "get_collection", lambda name: colls[name])
+    monkeypatch.setattr(admin_router, "resolve_user_for_request",
+                        lambda *a, **k: {"_id": ObjectId("64b000000000000000000001"), "role": role})
+    return colls
+
+
+def _client():
+    app = FastAPI()
+    app.include_router(admin_router.router, prefix="/api")
+    return TestClient(app)
+
+
+def test_admin_requires_admin(monkeypatch):
+    _wire(monkeypatch, role="user")
+    r = _client().post("/api/admin/users", json={"page": 1, "limit": 10})
+    assert r.status_code == 403
+
+
+def test_list_users_excludes_password(monkeypatch):
+    _wire(monkeypatch, store={"users": [
+        {"_id": 1, "username": "alice", "password": "hash"},
+        {"_id": 2, "username": "bob", "password": "hash"},
+    ]})
+    r = _client().post("/api/admin/users", json={"page": 1, "limit": 10, "username": "ali"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 1
+    assert body["users"][0]["username"] == "alice"
+    assert "password" not in body["users"][0]
+
+
+def test_delete_founder_forbidden(monkeypatch):
+    oid = str(ObjectId("64b0000000000000000000f1"))
+    _wire(monkeypatch, store={"users": [{"_id": ObjectId(oid), "founder": True}]})
+    r = _client().delete(f"/api/admin/users/{oid}")
+    assert r.status_code == 403
+
+
+def test_delete_user_ok(monkeypatch):
+    oid = str(ObjectId("64b0000000000000000000f2"))
+    store = _wire(monkeypatch, store={"users": [{"_id": ObjectId(oid), "username": "x"}]})
+    r = _client().delete(f"/api/admin/users/{oid}")
+    assert r.status_code == 200
+    assert store["users"].docs == []
+
+
+def test_update_user_password_hash(monkeypatch):
+    oid = ObjectId("64b0000000000000000000f3")
+    store = _wire(monkeypatch, store={"users": [{"_id": oid, "username": "x", "password": "old"}]})
+    r = _client().patch(f"/api/admin/users/{oid}", json={"password": "newsecret"})
+    assert r.status_code == 200, r.text
+    new_hash = store["users"].docs[0]["password"]
+    assert bcrypt.checkpw(b"newsecret", new_hash.encode())
+
+
+def test_update_user_duplicate_username(monkeypatch):
+    oid = ObjectId("64b0000000000000000000f4")
+    _wire(monkeypatch, store={"users": [
+        {"_id": oid, "username": "x"},
+        {"_id": ObjectId("64b0000000000000000000f5"), "username": "taken"},
+    ]})
+    r = _client().patch(f"/api/admin/users/{oid}", json={"username": "taken"})
+    assert r.status_code == 400
+
+
+def test_create_user(monkeypatch):
+    store = _wire(monkeypatch)
+    r = _client().post("/api/admin/users/create",
+                       json={"username": "new", "email": "n@e.com", "password": "pass123"})
+    assert r.status_code == 200, r.text
+    assert store["users"].docs[0]["username"] == "new"
+    assert bcrypt.checkpw(b"pass123", store["users"].docs[0]["password"].encode())
+
+
+def test_create_user_missing_fields(monkeypatch):
+    _wire(monkeypatch)
+    r = _client().post("/api/admin/users/create", json={"username": "n"})
+    assert r.status_code == 400
+
+
+def test_search_users(monkeypatch):
+    _wire(monkeypatch, store={"users": [
+        {"_id": ObjectId("64b0000000000000000000g1".replace("g", "0")), "username": "alice"},
+    ]})
+    r = _client().post("/api/admin/users/search", json={"username": "ali"})
+    assert r.status_code == 200
+    assert r.json()["users"][0]["label"] == "alice"
+
+
+def test_generate_and_list_invite_codes(monkeypatch):
+    store = _wire(monkeypatch)
+    r = _client().post("/api/admin/invite-codes/generate", json={"count": 2})
+    assert r.status_code == 200
+    assert len(r.json()["codes"]) == 2
+    assert len(store["invitecodes"].docs) == 2
+    r2 = _client().post("/api/admin/invite-codes", json={"page": 1, "limit": 10})
+    assert r2.status_code == 200
+    assert r2.json()["total"] == 2
+
+
+def test_export_invite_codes(monkeypatch):
+    _wire(monkeypatch, store={"invitecodes": [
+        {"_id": 1, "code": "ABCD1234", "status": "unused", "createdAt": datetime.now(timezone.utc)},
+    ]})
+    r = _client().get("/api/admin/invite-codes/export")
+    assert r.status_code == 200
+    assert "ABCD1234" in r.text
+    assert "text/csv" in r.headers["content-type"]
+
+
+def test_delete_invite_code(monkeypatch):
+    oid = str(ObjectId("64b0000000000000000000e1"))
+    store = _wire(monkeypatch, store={"invitecodes": [{"_id": ObjectId(oid), "code": "X"}]})
+    r = _client().delete(f"/api/admin/invite-codes/{oid}")
+    assert r.status_code == 200
+    assert store["invitecodes"].docs == []
+
+
+def test_stats(monkeypatch):
+    now = datetime.now(timezone.utc)
+    _wire(monkeypatch, store={
+        "users": [{"_id": 1, "status": "active"}, {"_id": 2, "status": "active"}],
+        "images": [{"_id": 1, "size": 1024, "date": now}],
+    })
+    r = _client().post("/api/admin/stats")
+    assert r.status_code == 200
+    body = r.json()
+    names = {s["name"]: s["value"] for s in body["stats"]}
+    assert names["用户总数"] == 2
+    assert names["图片总数"] == 1
+    assert names["今日上传"] == 1
+
+
+def test_notifications_flow(monkeypatch):
+    admin_id = ObjectId("64b000000000000000000001")
+    _wire(monkeypatch, store={"notifications": [
+        {"_id": ObjectId("64b0000000000000000000a1"), "title": "t1", "readBy": [],
+         "createdAt": datetime.now(timezone.utc)},
+        {"_id": ObjectId("64b0000000000000000000a2"), "title": "t2", "readBy": [admin_id],
+         "createdAt": datetime.now(timezone.utc)},
+    ]})
+    r = _client().get("/api/admin/notifications")
+    assert r.status_code == 200
+    assert r.json()["total"] == 2
+    assert r.json()["unread"] == 1
+
+    r2 = _client().patch("/api/admin/notifications/64b0000000000000000000a1/read")
+    assert r2.status_code == 200
+    assert r2.json()["unread"] == 0
+
+    r3 = _client().post("/api/admin/notifications/read-all")
+    assert r3.status_code == 200
+    assert r3.json()["unread"] == 0
