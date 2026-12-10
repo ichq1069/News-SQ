@@ -89,8 +89,8 @@
 | [x] | auth.js:379 | POST | `/api/auth/verify-code` | `/api/auth/verify-code` |
 | [x] | auth.js:415 | POST | `/api/auth/reset-password` | `/api/auth/reset-password` |
 | [x] | auth.js:443 | POST | `/api/auth/change-password` | `/api/auth/change-password` |
-| [ ] | auth.js:464 | POST | `/api/auth/user/send-code` | `/api/auth/user/send-code` |
-| [ ] | auth.js:495 | POST | `/api/auth/user/verify-code` | `/api/auth/user/verify-code` |
+| [x] | auth.js:464 | POST | `/api/auth/user/send-code` | `/api/auth/user/send-code` |
+| [x] | auth.js:495 | POST | `/api/auth/user/verify-code` | `/api/auth/user/verify-code` |
 | [x] | auth.js:525 | POST | `/api/auth/albums` | `/api/auth/albums` |
 | [x] | auth.js:553 | POST | `/api/auth/albums/my` | `/api/auth/albums/my` |
 | [x] | auth.js:585 | GET | `/api/auth/albums/:id` | `/api/auth/albums/{id}` |
@@ -103,16 +103,16 @@
 | [ ] | auth.js:827 | GET | `/api/auth/albums/:id/tourist-uploads` | `/api/auth/albums/{id}/tourist-uploads` |
 | [ ] | auth.js:919 | POST | `/api/auth/albums/:id/tourist-uploads/:imageId/approve` | `/api/auth/albums/{id}/tourist-uploads/{imageId}/approve` |
 | [ ] | auth.js:923 | POST | `/api/auth/albums/:id/tourist-uploads/:imageId/reject` | `/api/auth/albums/{id}/tourist-uploads/{imageId}/reject` |
-| [ ] | auth.js:930 | POST | `/api/auth/albums/:id/follow` | `/api/auth/albums/{id}/follow` |
-| [ ] | auth.js:959 | POST | `/api/auth/follow/albums` | `/api/auth/follow/albums` |
-| [ ] | auth.js:991 | POST | `/api/auth/follow/feed` | `/api/auth/follow/feed` |
-| [ ] | auth.js:1017 | PATCH | `/api/auth/images/album/batch` | `/api/auth/images/album/batch` |
-| [ ] | auth.js:1048 | PATCH | `/api/auth/images/:id/album` | `/api/auth/images/{id}/album` |
-| [ ] | auth.js:1077 | PATCH | `/api/auth/images/:id/remarks` | `/api/auth/images/{id}/remarks` |
-| [ ] | auth.js:1101 | POST | `/api/auth/albums/:id/notes/merge` | `/api/auth/albums/{id}/notes/merge` |
-| [ ] | auth.js:1139 | PATCH | `/api/auth/images/:id/tags` | `/api/auth/images/{id}/tags` |
-| [ ] | auth.js:1163 | PATCH | `/api/auth/images/:id/public` | `/api/auth/images/{id}/public` |
-| [ ] | auth.js:1183 | PATCH | `/api/auth/images/public/batch` | `/api/auth/images/public/batch` |
+| [x] | auth.js:930 | POST | `/api/auth/albums/:id/follow` | `/api/auth/albums/{id}/follow` |
+| [x] | auth.js:959 | POST | `/api/auth/follow/albums` | `/api/auth/follow/albums` |
+| [x] | auth.js:991 | POST | `/api/auth/follow/feed` | `/api/auth/follow/feed` |
+| [x] | auth.js:1017 | PATCH | `/api/auth/images/album/batch` | `/api/auth/images/album/batch` |
+| [x] | auth.js:1048 | PATCH | `/api/auth/images/:id/album` | `/api/auth/images/{id}/album` |
+| [x] | auth.js:1077 | PATCH | `/api/auth/images/:id/remarks` | `/api/auth/images/{id}/remarks` |
+| [x] | auth.js:1101 | POST | `/api/auth/albums/:id/notes/merge` | `/api/auth/albums/{id}/notes/merge` |
+| [x] | auth.js:1139 | PATCH | `/api/auth/images/:id/tags` | `/api/auth/images/{id}/tags` |
+| [x] | auth.js:1163 | PATCH | `/api/auth/images/:id/public` | `/api/auth/images/{id}/public` |
+| [x] | auth.js:1183 | PATCH | `/api/auth/images/public/batch` | `/api/auth/images/public/batch` |
 | [ ] | auth.js:1210 | POST | `/api/auth/images/delete/batch` | `/api/auth/images/delete/batch` |
 | [ ] | config.js:60 | POST | `/api/admin/config` | `/api/admin/config` |
 | [ ] | config.js:159 | PUT | `/api/admin/config` | `/api/admin/config` |
