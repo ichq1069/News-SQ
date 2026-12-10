@@ -142,10 +142,10 @@
 | [x] | logs.js:52 | POST | `/api/admin/logs/stats` | `/api/admin/logs/stats` |
 | [x] | logs.js:121 | DELETE | `/api/admin/logs/:id` | `/api/admin/logs/{id}` |
 | [x] | logs.js:137 | DELETE | `/api/admin/logs` | `/api/admin/logs` |
-| [ ] | oauth.js:109 | GET | `/oauth/:type` | `/oauth/{type}` |
-| [ ] | oauth.js:163 | GET | `/oauth/:type/callback` | `/oauth/{type}/callback` |
-| [ ] | oauth.js:424 | POST | `/oauth/bind` | `/oauth/bind` |
-| [ ] | oauth.js:455 | POST | `/oauth/unbind` | `/oauth/unbind` |
+| [x] | oauth.js:109 | GET | `/oauth/:type` | `/oauth/{type}` |
+| [x] | oauth.js:163 | GET | `/oauth/:type/callback` | `/oauth/{type}/callback` |
+| [x] | oauth.js:424 | POST | `/oauth/bind` | `/oauth/bind` |
+| [x] | oauth.js:455 | POST | `/oauth/unbind` | `/oauth/unbind` |
 | [ ] | parse.js:334 | GET | `/api/parse/config` | `/api/parse/config` |
 | [ ] | parse.js:348 | POST | `/api/parse/` | `/api/parse/` |
 | [ ] | parse.js:364 | POST | `/api/parse/admin/resolve` | `/api/parse/admin/resolve` |
