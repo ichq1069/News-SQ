@@ -21,7 +21,7 @@ import { uploadImageToStorage, pushFileToStorage, generateFileName, pushImageMir
 import { cookieHeaderForUrl } from '../services/googleAuth.js'
 import { cloudEnabled, cloudQuery, cloudStatus } from '../services/cloudApi.js'
 import { xhsConfigured, resolveNote, resolveUserPage, getXhsAccountId, triggerPush, expandIfNeeded } from '../services/xhsClient.js'
-import { sanitizeImageUrl, extractXhsUserId, extractXhsImageId, classifyXhsUrl } from '../utils/xhsUrl.js'
+import { sanitizeImageUrl, extractXhsUserId, extractXhsImageId, classifyXhsUrl, xhsCiCandidates } from '../utils/xhsUrl.js'
 import { sanitizeTags } from '../utils/tags.js'
 import { XhsImportRecord } from '../models/XhsImportRecord.js'
 import { XhsReceiveRecord } from '../models/XhsReceiveRecord.js'
@@ -261,39 +261,28 @@ const extractShareUrl = (text) => {
   return xhs || matches[0]
 }
 
-// 小红书 xhscdn 图片转 ci 直链（notes_pre_post 形态）
+// 小红书 xhscdn 图片转 ci 直链：保留原始品类目录（notes_pre_post/spectrum/uhdr）
+// ci.xiaohongshu.com 需完整品类目录，只拼 last token（裸 id）会 404。
 const xhsImageToDirect = (rawUrl) => {
   try {
     const u = new URL(rawUrl)
     if (u.hostname !== 'xhscdn.com' && !u.hostname.endsWith('.xhscdn.com')) return rawUrl
-    const id = u.pathname.replace(/^\/+/, '').split('?')[0].replace(/\.(jpe?g|png|webp|gif)$/i, '')
-    if (!/^[0-9a-z]+$/i.test(id)) return rawUrl
-    return `https://ci.xiaohongshu.com/notes_pre_post/${id}.jpg`
+    const seg = u.pathname.match(/\/(notes_pre_post|note_pre_post_uhdr|spectrum)\/[A-Za-z0-9]+/)
+    if (!seg) return rawUrl
+    return `https://ci.xiaohongshu.com${seg[0]}`
   } catch {
     return rawUrl
   }
 }
 
-// ci 直链 404 时的候选回退：无扩展形态 -> 用户指定裸 id -> 原始 xhscdn 由调用方补充
+// ci 直链 404 时的候选回退：去掉 .jpg 扩展名的同品类无扩展形态
 const xhsFallbackUrl = (url) => {
   try {
     const u = new URL(url)
     if (u.hostname !== 'ci.xiaohongshu.com') return ''
-    const m = u.pathname.match(/^\/notes_pre_post\/([^/]+?)(?:\.jpg)?$/)
+    const m = u.pathname.match(/^\/(notes_pre_post|note_pre_post_uhdr|spectrum)\/([^/]+?)(?:\.jpg)?$/)
     if (!m) return ''
-    return `https://ci.xiaohongshu.com/notes_pre_post/${m[1]}`
-  } catch {
-    return ''
-  }
-}
-
-const xhsBareUrl = (url) => {
-  try {
-    const u = new URL(url)
-    if (u.hostname !== 'ci.xiaohongshu.com') return ''
-    const m = u.pathname.match(/^\/notes_pre_post\/([^/]+?)(?:\.jpg)?$/)
-    if (!m) return ''
-    return `https://ci.xiaohongshu.com/${m[1]}`
+    return `https://ci.xiaohongshu.com/${m[1]}/${m[2]}`
   } catch {
     return ''
   }
@@ -459,10 +448,13 @@ const isTransientDownloadError = (error) => {
 // 下载媒体：连续瞬时错误最多重试 3 次；遇 404 依次尝试回退候选
 const downloadMedia = async (url, destPath, opts, originUrl) => {
   const attempts = [url]
+  // 裸 token 的 ci 链接按品类目录逐个探测（notes_pre_post/spectrum/uhdr）
+  for (const candidate of xhsCiCandidates(url)) {
+    if (!attempts.includes(candidate)) attempts.push(candidate)
+  }
+  // 同品类去扩展名形态
   const noExt = xhsFallbackUrl(url)
-  if (noExt) attempts.push(noExt)
-  const bare = xhsBareUrl(url)
-  if (bare) attempts.push(bare)
+  if (noExt && !attempts.includes(noExt)) attempts.push(noExt)
   if (originUrl && originUrl !== url && !attempts.includes(originUrl)) attempts.push(originUrl)
   const maxTries = 3
   let lastError = null

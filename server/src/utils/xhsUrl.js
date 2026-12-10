@@ -4,10 +4,13 @@
 
 const SENSITIVE_PARAM_RE = /^(sign|sig|token|timestamp|expires|auth|key|signature|policy|security-token)$/i
 
-// XHS 图片路径段：/notes_pre_post/{id}!ext 或 /note_pre_post_uhdr/{id}!ext
+// XHS 图片品类目录：ci.xiaohongshu.com 需完整品类目录才能取到原图。
+//   notes_pre_post/<id>、note_pre_post_uhdr/<id>、spectrum/<id>
+// 只拼 /<id>（裸 token）会 404，必须从原始签名 URL 保留品类目录段。
+const XHS_CATEGORY_SEGMENTS = ['notes_pre_post', 'note_pre_post_uhdr', 'spectrum']
 // 签名 URL（sns-webpic-qc.xhscdn.com/日期/hash/notes_pre_post/{id}）会过期，
-// 提取该段可拼接为无签名的 ci.xiaohongshu.com 直连形式（实测 200 可访问）
-const XHS_CDN_SEGMENT_RE = /\/(notes_pre_post|note_pre_post_uhdr)\/([A-Za-z0-9]+(?:![^/?#]*)?)/
+// 提取品类段可拼接为无签名的 ci.xiaohongshu.com 直连形式（实测 200 可访问）
+const XHS_CDN_SEGMENT_RE = new RegExp(`/(${XHS_CATEGORY_SEGMENTS.join('|')})/([A-Za-z0-9]+(?:![^/?#]*)?)`)
 const XHS_CDN_HOST_RE = /(^|\.)xhscdn\.com$|(^|\.)xiaohongshu\.com$/
 
 export const sanitizeImageUrl = (raw) => {
@@ -148,17 +151,40 @@ const extractRealUrlFromText = (text) => {
   return ''
 }
 
-// 小红书图片唯一标识：notes_pre_post/{id} 或 note_pre_post_uhdr/{id}
+// 小红书图片唯一标识：notes_pre_post/{id}、note_pre_post_uhdr/{id} 或 spectrum/{id}
 // 该 id 与 CDN 域名无关，可据此重建原图地址
 export const extractXhsImageId = (raw) => {
   const url = String(raw || '').trim()
   if (!url) return ''
   try {
     const parsed = new URL(url)
-    const match = parsed.pathname.match(/\/(?:notes_pre_post|note_pre_post_uhdr)\/([A-Za-z0-9]+)/)
+    const match = parsed.pathname.match(/\/(?:notes_pre_post|note_pre_post_uhdr|spectrum)\/([A-Za-z0-9]+)/)
     if (match) return match[1]
     const segment = parsed.pathname.replace(/\/+$/, '').split('/').pop().split('!')[0]
     if (/^1040g[A-Za-z0-9]{11,}$/.test(segment)) return segment
   } catch { /* ignore */ }
   return ''
+}
+
+// ci.xiaohongshu.com 裸 token（/<id>）会 404，真实原图在特定品类目录下。
+// 对历史已存的裸 token 链接，下载时按下列前缀逐个探测，取第一个可用者。
+const XHS_CI_BARE_RE = /^https:\/\/ci\.xiaohongshu\.com\/([A-Za-z0-9]{16,80})(?:\?.*)?$/i
+// 探测顺序：优先已验证的 notes_pre_post，其次 spectrum，最后 uhdr。
+export const XHS_CI_CATEGORY_PREFIXES = ['notes_pre_post', 'spectrum', 'note_pre_post_uhdr']
+
+// 对裸 token 形态的 ci 链接返回带品类目录的候选下载地址；
+// 非裸 token 形态原样返回单元素列表，保持调用方无感。
+// 例：https://ci.xiaohongshu.com/1040g...?imageView2/0/q/100!/format/jpg
+//   -> [ .../notes_pre_post/1040g...?..., .../spectrum/1040g...?..., ... ]
+export const xhsCiCandidates = (raw) => {
+  const url = String(raw || '').trim()
+  if (!url) return []
+  const match = url.match(XHS_CI_BARE_RE)
+  if (!match) return [url]
+  const token = match[1]
+  const queryIndex = url.indexOf('?')
+  const query = queryIndex >= 0 ? url.slice(queryIndex) : ''
+  return XHS_CI_CATEGORY_PREFIXES.map(
+    (prefix) => `https://ci.xiaohongshu.com/${prefix}/${token}${query}`
+  )
 }
