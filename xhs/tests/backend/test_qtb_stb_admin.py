@@ -95,6 +95,12 @@ class _Coll:
                 return None
         return None
 
+    def delete_many(self, query):
+        for d in list(self.docs):
+            if _match(d, query):
+                self.docs.remove(d)
+        return None
+
 
 def _wire(monkeypatch, role="admin", store=None):
     store = store or {}
@@ -255,3 +261,159 @@ def test_notifications_flow(monkeypatch):
     r3 = _client().post("/api/admin/notifications/read-all")
     assert r3.status_code == 200
     assert r3.json()["unread"] == 0
+
+
+def _wire_b(monkeypatch, role="admin", store=None):
+    store = store or {}
+    defaults = {"users": [], "invitecodes": [], "notifications": [], "images": [],
+                "storagegroups": [], "albums": [], "albumfollows": [],
+                "albumaccessrequests": [], "duplicateuploads": []}
+    defaults.update(store)
+    return _wire(monkeypatch, role=role, store=defaults)
+
+
+def test_albums_list_and_image_count(monkeypatch):
+    oid1 = ObjectId("64b0000000000000000000b1")
+    uid = ObjectId("64b0000000000000000000b2")
+    _wire_b(monkeypatch, store={
+        "users": [{"_id": uid, "username": "alice"}],
+        "albums": [{"_id": oid1, "name": "旅行", "user": uid, "permission": "public",
+                    "createdAt": datetime.now(timezone.utc), "accessPassword": "h"}],
+        "images": [{"_id": 1, "album": oid1}, {"_id": 2, "album": oid1}],
+    })
+    r = _client().post("/api/admin/albums", json={"page": 1, "limit": 10})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 1
+    assert body["albums"][0]["imageCount"] == 2
+    assert body["albums"][0]["user"]["username"] == "alice"
+    assert "accessPassword" not in body["albums"][0]
+
+
+def test_album_create(monkeypatch):
+    uid = str(ObjectId("64b0000000000000000000b2"))
+    store = _wire_b(monkeypatch, store={"users": [{"_id": ObjectId(uid), "username": "a"}]})
+    r = _client().post("/api/admin/albums/new",
+                       json={"userId": uid, "name": "新相册", "permission": "public"})
+    assert r.status_code == 200, r.text
+    assert len(store["albums"].docs) == 1
+
+
+def test_album_create_bad_permission(monkeypatch):
+    uid = str(ObjectId("64b0000000000000000000b2"))
+    _wire_b(monkeypatch, store={"users": [{"_id": ObjectId(uid), "username": "a"}]})
+    r = _client().post("/api/admin/albums/new",
+                       json={"userId": uid, "name": "x", "permission": "weird"})
+    assert r.status_code == 400
+
+
+def test_album_update_private_clears_follows(monkeypatch):
+    aid = ObjectId("64b0000000000000000000c1")
+    store = _wire_b(monkeypatch, store={
+        "albums": [{"_id": aid, "name": "a", "permission": "public", "followerCount": 5}],
+    })
+    r = _client().put(f"/api/admin/albums/{aid}", json={"permission": "private"})
+    assert r.status_code == 200, r.text
+    assert store["albums"].docs[0]["followerCount"] == 0
+
+
+def test_album_delete_nulls_images(monkeypatch):
+    aid = ObjectId("64b0000000000000000000c2")
+    store = _wire_b(monkeypatch, store={
+        "albums": [{"_id": aid, "name": "a"}],
+        "images": [{"_id": 1, "album": aid}],
+    })
+    r = _client().delete(f"/api/admin/albums/{aid}")
+    assert r.status_code == 200
+    assert store["albums"].docs == []
+    assert store["images"].docs[0]["album"] is None
+
+
+def test_whitelist_members(monkeypatch):
+    m1 = ObjectId("64b0000000000000000000d1")
+    _wire_b(monkeypatch, store={
+        "users": [{"_id": m1, "username": "mem"}],
+        "albums": [{"_id": ObjectId("64b0000000000000000000d2"), "name": "A", "whitelist": [m1]},
+                   {"_id": ObjectId("64b0000000000000000000d3"), "name": "B", "whitelist": [m1]}],
+    })
+    r = _client().get("/api/admin/whitelist-members")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 1
+    assert body["members"][0]["albumCount"] == 2
+
+
+def test_review_summary(monkeypatch):
+    _wire_b(monkeypatch, store={
+        "images": [
+            {"_id": 1, "status": "pending", "uploaderEmail": "t@e.com"},
+            {"_id": 2, "status": "pending"},
+        ],
+        "albumaccessrequests": [{"_id": 1, "status": "pending"}],
+        "notifications": [{"_id": 1, "readBy": []}],
+    })
+    r = _client().get("/api/admin/review-summary")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["touristPending"] == 1
+    assert body["accessPending"] == 1
+    assert body["unread"] == 1
+
+
+def test_tourist_uploads(monkeypatch):
+    iid = ObjectId("64b0000000000000000000d9")
+    _wire_b(monkeypatch, store={
+        "images": [
+            {"_id": iid, "status": "pending", "uploaderEmail": "t@e.com", "createdAt": datetime.now(timezone.utc)},
+            {"_id": ObjectId("64b0000000000000000000da"), "status": "approved", "uploaderEmail": "u@e.com"},
+        ],
+    })
+    r = _client().get("/api/admin/tourist-uploads?status=pending")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 1
+    assert body["images"][0]["_id"] == str(iid)
+
+
+def test_duplicate_upload_decision_join(monkeypatch):
+    img_id = ObjectId("64b0000000000000000000e1")
+    alb_id = ObjectId("64b0000000000000000000e2")
+    req_id = ObjectId("64b0000000000000000000e3")
+    store = _wire_b(monkeypatch, store={
+        "duplicateuploads": [{"_id": req_id, "image": img_id, "targetAlbum": alb_id, "status": "pending"}],
+        "images": [{"_id": img_id, "status": "approved", "album": None}],
+        "albums": [{"_id": alb_id, "name": "T"}],
+    })
+    r = _client().post(f"/api/admin/duplicate-uploads/{req_id}/decision", json={"action": "join"})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "joined"
+    assert store["images"].docs[0]["album"] == alb_id
+
+
+def test_duplicate_upload_decision_requires_approved(monkeypatch):
+    img_id = ObjectId("64b0000000000000000000e1")
+    alb_id = ObjectId("64b0000000000000000000e2")
+    req_id = ObjectId("64b0000000000000000000e3")
+    _wire_b(monkeypatch, store={
+        "duplicateuploads": [{"_id": req_id, "image": img_id, "targetAlbum": alb_id, "status": "pending"}],
+        "images": [{"_id": img_id, "status": "pending"}],
+        "albums": [{"_id": alb_id, "name": "T"}],
+    })
+    r = _client().post(f"/api/admin/duplicate-uploads/{req_id}/decision", json={"action": "join"})
+    assert r.status_code == 400
+
+
+def test_access_requests(monkeypatch):
+    uid = ObjectId("64b0000000000000000000f1")
+    _wire_b(monkeypatch, store={
+        "users": [{"_id": uid, "username": "u", "avatar": None}],
+        "albums": [{"_id": ObjectId("64b0000000000000000000f2"), "name": "A"}],
+        "albumaccessrequests": [
+            {"_id": 1, "status": "pending", "user": uid, "album": ObjectId("64b0000000000000000000f2")},
+        ],
+    })
+    r = _client().get("/api/admin/access-requests")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 1
+    assert body["requests"][0]["user"]["username"] == "u"

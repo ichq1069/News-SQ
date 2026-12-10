@@ -528,3 +528,400 @@ def mark_all_notifications_read(request: Request,
         if str(admin["_id"]) not in {str(r) for r in (d.get("readBy") or [])}:
             coll.update_one({"_id": d["_id"]}, {"$addToSet": {"readBy": admin["_id"]}})
     return {"unread": 0}
+
+# ---------- 相册（管理端） ----------
+
+RESTRICTED_PERMS = ("public", "private", "restricted")
+
+
+def _slug_of(value):
+    from backend.app.qtb.stb.domain import normalize_slug
+    return normalize_slug(value)
+
+
+def _assert_slug_available(slug, album_id=None):
+    if not slug:
+        return
+    coll = get_collection("albums")
+    for a in coll.find({}):
+        if a.get("domainSlug") != slug:
+            continue
+        if album_id is not None and a.get("_id") == album_id:
+            continue
+        raise HTTPException(status_code=409, detail=f"后缀「{slug}」已被相册「{a.get('name')}」使用")
+
+
+def _album_populate(album, users=None):
+    item = _obj(album)
+    u = album.get("user")
+    if u is not None:
+        uo = (users or get_collection("users")).find_one({"_id": u})
+        item["user"] = {"_id": str(u), "username": uo.get("username")} if uo else str(u)
+    cover = album.get("coverImage")
+    if cover is not None:
+        img = get_collection("images").find_one({"_id": cover})
+        item["coverImage"] = _obj(img) if img else str(cover)
+    return item
+
+
+@router.post("/admin/albums")
+def admin_list_albums(request: Request, body: dict | None = None,
+                      authorization: str | None = Header(None),
+                      x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    page = _parse_int(body.get("page"))
+    limit = _parse_int(body.get("limit"))
+    name = body.get("name")
+    permission = body.get("permission")
+    username = body.get("username")
+
+    users_coll = get_collection("users")
+    user_ids = None
+    if username:
+        user_ids = {u["_id"] for u in users_coll.find({})
+                    if username.lower() in str(u.get("username") or "").lower()}
+
+    albums_coll = get_collection("albums")
+    images_coll = get_collection("images")
+    matched = []
+    for a in albums_coll.find({}):
+        if name and name.lower() not in str(a.get("name") or "").lower():
+            continue
+        if permission and a.get("permission") != permission:
+            continue
+        if user_ids is not None and a.get("user") not in user_ids:
+            continue
+        matched.append(a)
+    matched.sort(key=lambda d: d.get("createdAt") or datetime.min.replace(tzinfo=None), reverse=True)
+    total = len(matched)
+    paged = matched[(page - 1) * limit:(page - 1) * limit + limit]
+    out = []
+    for a in paged:
+        item = _album_populate(a, users_coll)
+        item.pop("accessPassword", None)
+        item["imageCount"] = images_coll.count_documents({"album": a["_id"]})
+        out.append(item)
+    return {"albums": out, "total": total}
+
+
+@router.post("/admin/albums/new")
+def admin_create_album(request: Request, body: dict | None = None,
+                       authorization: str | None = Header(None),
+                       x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    user_id = body.get("userId")
+    name = body.get("name")
+    permission = body.get("permission")
+    if not user_id or not name or not permission:
+        raise HTTPException(status_code=400, detail="用户ID、相册名称和权限为必填项")
+    slug = "" if body.get("domainSlug") is None else _slug_of(body.get("domainSlug"))
+    if slug is None:
+        raise HTTPException(status_code=400, detail="后缀格式不正确，仅支持 3-32 位小写字母、数字、连字符")
+    _assert_slug_available(slug)
+    if permission not in RESTRICTED_PERMS:
+        raise HTTPException(status_code=400, detail="无效的权限值")
+    try:
+        uoid = ObjectId(str(user_id))
+    except Exception:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    users_coll = get_collection("users")
+    if not users_coll.find_one({"_id": uoid}):
+        raise HTTPException(status_code=404, detail="用户不存在")
+    albums_coll = get_collection("albums")
+    album = None
+    if body.get("reuseExisting"):
+        for a in albums_coll.find({}):
+            if a.get("user") == uoid and a.get("name") == str(name).strip():
+                album = a
+                break
+    access_password = body.get("accessPassword")
+    if not album:
+        doc = {"user": uoid, "name": name, "permission": permission, "followerCount": 0,
+               "viewCount": 0, "whitelist": [], "createdAt": _now(), "updatedAt": _now()}
+        if slug:
+            doc["domainSlug"] = slug
+        if isinstance(access_password, str) and access_password.strip():
+            doc["accessPassword"] = _hash_password(access_password.strip())
+        res = albums_coll.insert_one(doc)
+        doc["_id"] = res.inserted_id
+        album = doc
+    elif slug:
+        _assert_slug_available(slug, album["_id"])
+        albums_coll.update_one({"_id": album["_id"]}, {"$set": {"domainSlug": slug}})
+        album["domainSlug"] = slug
+    return {"message": "相册创建成功", "album": _album_populate(album)}
+
+
+@router.put("/admin/albums/{album_id}")
+def admin_update_album(album_id: str, body: dict | None = None, request: Request = None,
+                       authorization: str | None = Header(None),
+                       x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    try:
+        oid = ObjectId(str(album_id))
+    except Exception:
+        raise HTTPException(status_code=404, detail="相册不存在")
+    albums_coll = get_collection("albums")
+    album = albums_coll.find_one({"_id": oid})
+    if not album:
+        raise HTTPException(status_code=404, detail="相册不存在")
+
+    set_fields = {}
+    permission = body.get("permission")
+    if permission and permission not in RESTRICTED_PERMS:
+        raise HTTPException(status_code=400, detail="无效的权限值")
+    if "domainSlug" in body:
+        slug = _slug_of(body.get("domainSlug"))
+        if slug is None:
+            raise HTTPException(status_code=400, detail="后缀格式不正确，仅支持 3-32 位小写字母、数字、连字符")
+        _assert_slug_available(slug, oid)
+        set_fields["domainSlug"] = slug or None
+    if "allowTouristUpload" in body:
+        if not isinstance(body["allowTouristUpload"], bool):
+            raise HTTPException(status_code=400, detail="allowTouristUpload 必须为布尔值")
+        set_fields["allowTouristUpload"] = body["allowTouristUpload"]
+    if "coverImage" in body:
+        cover = body["coverImage"]
+        if cover is None:
+            set_fields["coverImage"] = None
+        else:
+            try:
+                coid = ObjectId(str(cover))
+            except Exception:
+                raise HTTPException(status_code=400, detail="封面图片 ID 格式错误")
+            if not get_collection("images").find_one({"_id": coid}):
+                raise HTTPException(status_code=404, detail="封面图片不存在")
+            set_fields["coverImage"] = coid
+    prev_permission = album.get("permission")
+    if body.get("name"):
+        set_fields["name"] = body["name"]
+    if permission:
+        set_fields["permission"] = permission
+    if body.get("accessPassword") is None and "accessPassword" in body:
+        set_fields["accessPassword"] = None
+    elif isinstance(body.get("accessPassword"), str) and body["accessPassword"].strip():
+        set_fields["accessPassword"] = _hash_password(body["accessPassword"].strip())
+
+    if set_fields.get("permission") == "private" and prev_permission != "private":
+        get_collection("albumfollows").delete_many({"album": oid})
+        for req_doc in get_collection("albumaccessrequests").find({"album": oid, "status": "pending"}):
+            get_collection("albumaccessrequests").update_one(
+                {"_id": req_doc["_id"]}, {"$set": {"status": "rejected", "decidedAt": _now()}})
+        set_fields["followerCount"] = 0
+
+    albums_coll.update_one({"_id": oid}, {"$set": set_fields})
+    updated = albums_coll.find_one({"_id": oid})
+    item = _album_populate(updated)
+    item.pop("accessPassword", None)
+    return {"message": "相册更新成功", "album": item}
+
+
+@router.delete("/admin/albums/{album_id}")
+def admin_delete_album(album_id: str, request: Request,
+                       authorization: str | None = Header(None),
+                       x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    try:
+        oid = ObjectId(str(album_id))
+    except Exception:
+        raise HTTPException(status_code=404, detail="相册不存在")
+    albums_coll = get_collection("albums")
+    if not albums_coll.find_one({"_id": oid}):
+        raise HTTPException(status_code=404, detail="相册不存在")
+    for img in get_collection("images").find({"album": oid}):
+        get_collection("images").update_one({"_id": img["_id"]}, {"$set": {"album": None}})
+    albums_coll.delete_one({"_id": oid})
+    return {"message": "相册删除成功"}
+
+
+@router.get("/admin/whitelist-members")
+def admin_whitelist_members(request: Request, username: str = "",
+                            authorization: str | None = Header(None),
+                            x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    users_coll = get_collection("users")
+    albums_coll = get_collection("albums")
+    result = {}
+    for album in albums_coll.find({}):
+        for member_id in album.get("whitelist") or []:
+            key = str(member_id)
+            row = result.get(key)
+            if not row:
+                uo = users_coll.find_one({"_id": member_id})
+                row = {"_id": key, "username": (uo.get("username") if uo else "") or "",
+                       "albumCount": 0, "albums": []}
+                result[key] = row
+            row["albumCount"] += 1
+            row["albums"].append({"albumId": str(album["_id"]), "albumName": album.get("name")})
+    members = sorted(result.values(), key=lambda r: str(r["username"]))
+    if username:
+        kw = username.lower()
+        members = [m for m in members if kw in str(m["username"]).lower()]
+    return {"members": members, "total": len(members)}
+
+
+@router.get("/admin/review-summary")
+def admin_review_summary(request: Request,
+                         authorization: str | None = Header(None),
+                         x_stb_service_token: str | None = Header(None)):
+    admin = _admin(request, authorization, x_stb_service_token)
+    images_coll = get_collection("images")
+    tourist_pending = 0
+    for img in images_coll.find({"status": "pending"}):
+        if img.get("uploaderEmail") is not None or img.get("reviewSource") is not None:
+            tourist_pending += 1
+    access_pending = get_collection("albumaccessrequests").count_documents({"status": "pending"})
+    unread = 0
+    for d in get_collection("notifications").find({}):
+        if str(admin["_id"]) not in {str(r) for r in (d.get("readBy") or [])}:
+            unread += 1
+    return {"touristPending": tourist_pending, "accessPending": access_pending,
+            "pendingTotal": tourist_pending + access_pending, "unread": unread}
+
+
+@router.get("/admin/tourist-uploads")
+def admin_tourist_uploads(request: Request, page: int = 1, limit: int = 20,
+                          status: str | None = None,
+                          authorization: str | None = Header(None),
+                          x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    page = max(1, page)
+    limit = min(100, max(1, limit))
+    eff_status = "pending" if status is None else str(status)
+    matched = []
+    for img in get_collection("images").find({}):
+        if img.get("uploaderEmail") is None and img.get("reviewSource") is None:
+            continue
+        if eff_status in ("pending", "approved", "rejected") and img.get("status") != eff_status:
+            continue
+        matched.append(img)
+    matched.sort(key=lambda d: d.get("createdAt") or datetime.min.replace(tzinfo=None), reverse=True)
+    total = len(matched)
+    paged = matched[(page - 1) * limit:(page - 1) * limit + limit]
+    out = []
+    albums_coll = get_collection("albums")
+    users_coll = get_collection("users")
+    for img in paged:
+        item = _obj(img)
+        alb = img.get("album")
+        if alb is not None:
+            a = albums_coll.find_one({"_id": alb})
+            if a:
+                uo = users_coll.find_one({"_id": a.get("user")}) if a.get("user") else None
+                item["album"] = {"_id": str(alb), "name": a.get("name"),
+                                 "user": {"_id": str(a.get("user")), "username": uo.get("username")} if uo else None}
+        out.append(item)
+    return {"images": out, "total": total}
+
+
+@router.get("/admin/duplicate-uploads")
+def admin_duplicate_uploads(request: Request, page: int = 1, limit: int = 20,
+                            status: str | None = None,
+                            authorization: str | None = Header(None),
+                            x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    page = max(1, page)
+    limit = min(100, max(1, limit))
+    eff_status = "pending" if status is None else str(status)
+    coll = get_collection("duplicateuploads")
+    matched = []
+    for r in coll.find({}):
+        if eff_status in ("pending", "joined", "ignored") and r.get("status") != eff_status:
+            continue
+        matched.append(r)
+    matched.sort(key=lambda d: d.get("createdAt") or datetime.min.replace(tzinfo=None), reverse=True)
+    total = len(matched)
+    paged = matched[(page - 1) * limit:(page - 1) * limit + limit]
+    images_coll = get_collection("images")
+    albums_coll = get_collection("albums")
+    out = []
+    for r in paged:
+        item = _obj(r)
+        img = r.get("image")
+        if img is not None:
+            im = images_coll.find_one({"_id": img})
+            item["image"] = _obj(im) if im else str(img)
+        ta = r.get("targetAlbum")
+        if ta is not None:
+            a = albums_coll.find_one({"_id": ta})
+            item["targetAlbum"] = {"_id": str(ta), "name": a.get("name")} if a else str(ta)
+        sa = r.get("sourceAlbum")
+        if sa is not None:
+            a = albums_coll.find_one({"_id": sa})
+            item["sourceAlbum"] = {"_id": str(sa), "name": a.get("name")} if a else str(sa)
+        out.append(item)
+    return {"requests": out, "total": total}
+
+
+@router.post("/admin/duplicate-uploads/{req_id}/decision")
+def admin_duplicate_decision(req_id: str, body: dict | None = None, request: Request = None,
+                             authorization: str | None = Header(None),
+                             x_stb_service_token: str | None = Header(None)):
+    admin = _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    action = str(body.get("action") or "")
+    if action not in ("join", "ignore"):
+        raise HTTPException(status_code=400, detail="无效的操作")
+    try:
+        oid = ObjectId(str(req_id))
+    except Exception:
+        raise HTTPException(status_code=404, detail="重复请求不存在或已处理")
+    coll = get_collection("duplicateuploads")
+    req_doc = coll.find_one({"_id": oid})
+    if not req_doc or req_doc.get("status") != "pending":
+        raise HTTPException(status_code=404, detail="重复请求不存在或已处理")
+    images_coll = get_collection("images")
+    albums_coll = get_collection("albums")
+    if action == "join":
+        image = images_coll.find_one({"_id": req_doc.get("image")}) if req_doc.get("image") else None
+        album = albums_coll.find_one({"_id": req_doc.get("targetAlbum")}) if req_doc.get("targetAlbum") else None
+        if not image:
+            raise HTTPException(status_code=404, detail="重复图片已删除，无法加入相册")
+        if not album:
+            raise HTTPException(status_code=404, detail="目标相册已删除，无法加入")
+        if image.get("status") != "approved":
+            raise HTTPException(status_code=400, detail="该重复图片仍在审核中，请先到审核页处理")
+        images_coll.update_one({"_id": image["_id"]}, {"$set": {"album": req_doc.get("targetAlbum")}})
+    new_status = "joined" if action == "join" else "ignored"
+    coll.update_one({"_id": oid}, {"$set": {"status": new_status,
+                                           "decidedBy": admin["_id"], "decidedAt": _now()}})
+    return {"ok": True, "status": new_status}
+
+
+@router.get("/admin/access-requests")
+def admin_access_requests(request: Request, page: int = 1, limit: int = 20,
+                          status: str | None = None,
+                          authorization: str | None = Header(None),
+                          x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    page = max(1, page)
+    limit = min(100, max(1, limit))
+    eff_status = "pending" if status is None else str(status)
+    coll = get_collection("albumaccessrequests")
+    matched = []
+    for r in coll.find({}):
+        if eff_status in ("pending", "approved", "rejected") and r.get("status") != eff_status:
+            continue
+        matched.append(r)
+    matched.sort(key=lambda d: d.get("createdAt") or datetime.min.replace(tzinfo=None), reverse=True)
+    total = len(matched)
+    paged = matched[(page - 1) * limit:(page - 1) * limit + limit]
+    users_coll = get_collection("users")
+    albums_coll = get_collection("albums")
+    out = []
+    for r in paged:
+        item = _obj(r)
+        u = r.get("user")
+        if u is not None:
+            uo = users_coll.find_one({"_id": u})
+            item["user"] = {"_id": str(u), "username": uo.get("username"),
+                            "avatar": uo.get("avatar")} if uo else str(u)
+        alb = r.get("album")
+        if alb is not None:
+            a = albums_coll.find_one({"_id": alb})
+            item["album"] = {"_id": str(alb), "name": a.get("name")} if a else str(alb)
+        out.append(item)
+    return {"requests": out, "total": total}

@@ -28,23 +28,23 @@
 | [x] | admin.js:1213 | POST | `/api/admin/invite-codes` | `/api/admin/invite-codes` |
 | [x] | admin.js:1232 | GET | `/api/admin/invite-codes/export` | `/api/admin/invite-codes/export` |
 | [x] | admin.js:1260 | DELETE | `/api/admin/invite-codes/:id` | `/api/admin/invite-codes/{id}` |
-| [ ] | admin.js:1277 | POST | `/api/admin/albums` | `/api/admin/albums` |
-| [ ] | admin.js:1323 | GET | `/api/admin/whitelist-members` | `/api/admin/whitelist-members` |
-| [ ] | admin.js:1356 | GET | `/api/admin/review-summary` | `/api/admin/review-summary` |
+| [x] | admin.js:1277 | POST | `/api/admin/albums` | `/api/admin/albums` |
+| [x] | admin.js:1323 | GET | `/api/admin/whitelist-members` | `/api/admin/whitelist-members` |
+| [x] | admin.js:1356 | GET | `/api/admin/review-summary` | `/api/admin/review-summary` |
 | [x] | admin.js:1376 | GET | `/api/admin/notifications` | `/api/admin/notifications` |
 | [x] | admin.js:1396 | PATCH | `/api/admin/notifications/:id/read` | `/api/admin/notifications/{id}/read` |
 | [x] | admin.js:1413 | POST | `/api/admin/notifications/read-all` | `/api/admin/notifications/read-all` |
 | [x] | admin.js:1426 | POST | `/api/admin/users/search` | `/api/admin/users/search` |
-| [ ] | admin.js:1460 | POST | `/api/admin/albums/new` | `/api/admin/albums/new` |
-| [ ] | admin.js:1511 | PUT | `/api/admin/albums/:id` | `/api/admin/albums/{id}` |
-| [ ] | admin.js:1584 | DELETE | `/api/admin/albums/:id` | `/api/admin/albums/{id}` |
-| [ ] | admin.js:1607 | GET | `/api/admin/tourist-uploads` | `/api/admin/tourist-uploads` |
-| [ ] | admin.js:1644 | GET | `/api/admin/duplicate-uploads` | `/api/admin/duplicate-uploads` |
-| [ ] | admin.js:1682 | POST | `/api/admin/duplicate-uploads/:id/decision` | `/api/admin/duplicate-uploads/{id}/decision` |
+| [x] | admin.js:1460 | POST | `/api/admin/albums/new` | `/api/admin/albums/new` |
+| [x] | admin.js:1511 | PUT | `/api/admin/albums/:id` | `/api/admin/albums/{id}` |
+| [x] | admin.js:1584 | DELETE | `/api/admin/albums/:id` | `/api/admin/albums/{id}` |
+| [x] | admin.js:1607 | GET | `/api/admin/tourist-uploads` | `/api/admin/tourist-uploads` |
+| [x] | admin.js:1644 | GET | `/api/admin/duplicate-uploads` | `/api/admin/duplicate-uploads` |
+| [x] | admin.js:1682 | POST | `/api/admin/duplicate-uploads/:id/decision` | `/api/admin/duplicate-uploads/{id}/decision` |
 | [ ] | admin.js:1716 | GET | `/api/admin/mini-channels` | `/api/admin/mini-channels` |
 | [ ] | admin.js:1725 | POST | `/api/admin/mini-channels` | `/api/admin/mini-channels` |
 | [ ] | admin.js:1747 | PUT | `/api/admin/mini-channels/:id` | `/api/admin/mini-channels/{id}` |
-| [ ] | admin.js:1764 | GET | `/api/admin/access-requests` | `/api/admin/access-requests` |
+| [x] | admin.js:1764 | GET | `/api/admin/access-requests` | `/api/admin/access-requests` |
 | [ ] | admin.js:1791 | GET | `/api/admin/agents` | `/api/admin/agents` |
 | [ ] | admin.js:1817 | GET | `/api/admin/agents/:id` | `/api/admin/agents/{id}` |
 | [ ] | admin.js:1838 | POST | `/api/admin/agents` | `/api/admin/agents` |

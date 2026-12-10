@@ -20,7 +20,7 @@
 - [x] P1.2 鉴权中间件：Session/Cookie、Service-Token、与 STB 等价 — `stb/auth.py`（JWT HS256 + X-STB-Service-Token + 服务用户解析）
 - [x] P1.3 `public.js` + `auth.js` 移植与测试 — 两文件全量完成（public 15 + auth 36 = 51 条；累计勾选 52 含 display）。新增存储层 storage.py/delete_image.py，删图与游客审核补齐
 - [x] P1.4 `images.js` + `display.js` + `storageGroups.js` 移植与测试 — display(1)、images 除 zip 导入外全部、storageGroups(4) 全部完成（累计勾选 61）；zip 暂 501
-- [ ] P1.5 `admin.js` + `unified.js` 移植与测试 — unified(3) 已移植；admin.js 分批：Phase A 完成（用户 5、邀请码 4、统计 1、通知 3 = 13），剩余 images/albums/agents/ai/model/link 等待做
+- [ ] P1.5 `admin.js` + `unified.js` 移植与测试 — unified(3) 已移植；admin.js 分批：Phase A（用户5/邀请码4/统计1/通知3）+ Phase B（相册4/白名单/审核汇总/游客上传/重复上传2/访问申请）= 23 完成；剩余 images(16)/agents+ai+model(11)/notion+smtp+zip+import+link(12)/source-meta+telegram(4)
 - [ ] P1.6 `config.js` + `logs.js` + `oauth.js` + `parse.js` 移植与测试 — logs(4)、config(15，其中 8 条 501 stub)、oauth(4) 已移植并测试；parse 待做
 - [ ] P1.7 静态资源：`server/uploads` 托管与原 Express 静态行为一致
 - [ ] P1.8 `server/test` 用例翻译为 pytest 并通过
