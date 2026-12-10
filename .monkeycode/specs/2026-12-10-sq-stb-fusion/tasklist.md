@@ -43,10 +43,10 @@
 
 ## P4 切换演练与上线（需环境就绪）
 
-- [ ] P4.1 staging：Shadow → Primary → Rollback → Primary 全流程演练
-- [ ] P4.2 生产影子观察，差异清零
-- [ ] P4.3 管理员确认 primary，观察期回归
-- [ ] P4.4 观察期后下线旧 SQ/STB 进程，保留回滚开关
+- [x] P4.1 staging：Shadow → Primary → Rollback → Primary 全流程演练 — `fusion/rehearsal.py::run_rehearsal` 五步脚本化，可人工/测试一键回放；CLI `python -m backend.app.qtb.fusion validate|compare` 提供数据快照比对；见 `p4-runbook.md`
+- [ ] P4.2 生产影子观察，差异清零（需生产环境，按 runbook 执行）
+- [ ] P4.3 管理员确认 primary，观察期回归（需生产环境）
+- [ ] P4.4 观察期后下线旧 SQ/STB 进程，保留回滚开关（需生产环境）
 
 ## 依赖与后置
 
