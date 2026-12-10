@@ -68,7 +68,7 @@ def stats(days: int) -> dict[str, Any]:
         day = str(item.get("day") or "")[:10]
         if day:
             daily.append({"day": day, "images": _int(item.get("images"))})
-    return {
+    result = {
         "available": True,
         "albums": _int(data.get("albums")),
         "images": _int(data.get("images")),
@@ -77,6 +77,8 @@ def stats(days: int) -> dict[str, Any]:
         "daily": daily,
         "timezone": "Asia/Shanghai",
     }
+    _observe("stats", f"days:{days}", result)
+    return result
 
 
 def album_views(link_ids: Iterable[int]) -> dict[int, dict[str, Any]]:
@@ -97,6 +99,7 @@ def album_views(link_ids: Iterable[int]) -> dict[int, dict[str, Any]]:
                 "first_at": item.get("firstAt", item.get("first_at")),
                 "last_at": item.get("lastAt", item.get("last_at")),
             }
+    _observe("album_views", f"links:{len(unique)}", result)
     return result
 
 
@@ -115,4 +118,27 @@ def albums(album_ids: Iterable[str]) -> dict[str, dict[str, Any]]:
                 "follower_count": _int(item.get("followerCount", item.get("follower_count"))),
                 "image_count": _int(item.get("imageCount", item.get("image_count"))),
             }
+    _observe("albums", f"albums:{len(unique)}", result)
     return result
+
+
+def _observe(kind: str, object_key: str, legacy_result: Any) -> None:
+    """shadow 模式下用进程内融合结果与 HTTP legacy 结果对照，差异落影子表。"""
+    try:
+        from backend.app.qtb.fusion import client as fusion_client
+        from backend.app.qtb.fusion import shadow
+
+        if kind == "stats":
+            actual = fusion_client.unified_stats(int(object_key.split(":")[1]))
+        elif kind == "album_views":
+            chunk = sorted(legacy_result.keys())
+            actual = fusion_client.album_views(chunk)
+        elif kind == "albums":
+            chunk = sorted(legacy_result.keys())
+            actual = fusion_client.album_stats(chunk)
+        else:
+            return
+        shadow.observe_if_shadow(kind, object_key, legacy_result, actual)
+    except Exception:
+        # 融合侧不可用（如 Mongo 未连）时静默跳过，绝不影响 legacy
+        return

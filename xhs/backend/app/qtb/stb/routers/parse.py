@@ -387,7 +387,13 @@ def xhs_receive(body: dict, request: Request):
     body = body or {}
     if _str(body.get("secret")) != expected:
         raise HTTPException(status_code=401, detail="推送密钥无效")
+    client_ip = request.client.host if request.client else ""
+    return receive_xhs_notes(body, ip=client_ip)
 
+
+def receive_xhs_notes(body: dict, *, ip: str = "") -> dict:
+    """推送接收核心逻辑（鉴权后），供 HTTP 端点与融合层进程内调用共享。"""
+    body = body or {}
     notes = body.get("notes") if isinstance(body.get("notes"), list) else []
     album_name = _str(body.get("album_name"))
     album_id = _str(body.get("album_id"))
@@ -465,7 +471,7 @@ def xhs_receive(body: dict, request: Request):
     get_collection("xhsreceiverecords").insert_one({
         "noteIds": imported_note_ids, "albumId": str(album.get("_id")),
         "albumName": album.get("name") or "", "created": created, "skipped": skipped,
-        "failed": failed, "linked": linked, "ip": request.client.host if request.client else "",
+        "failed": failed, "linked": linked, "ip": ip,
         "error": "", "createdAt": _now()})
 
     source_url = notes[0].get("note_url") if notes and isinstance(notes[0], dict) else ""
@@ -650,6 +656,11 @@ def xhs_import_albums(request: Request, secret: str = "",
     provided = _str(secret) or _str(x_push_secret)
     if not provided or provided != expected:
         raise HTTPException(status_code=401, detail="推送密钥无效")
+    return list_xhs_albums()
+
+
+def list_xhs_albums() -> dict:
+    """列出管理员名下相册（供 HTTP 端点与融合层进程内调用共享）。"""
     owner = get_collection("users").find_one({"role": "admin", "status": "active"})
     if not owner:
         raise HTTPException(status_code=500, detail="无可用管理员账号")

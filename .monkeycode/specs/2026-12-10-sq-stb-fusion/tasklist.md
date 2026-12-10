@@ -27,12 +27,12 @@
 
 ## P2 融合层
 
-- [ ] P2.1 `fusion/client.py`：进程内 STB service 调用封装
-- [ ] P2.2 `fusion/state.py`：推送状态权威源 + 旧标记只读兼容
-- [ ] P2.3 `fusion/shadow.py`：影子记录写入与差异聚合
-- [ ] P2.4 `fusion/media_base.py`：多基址解析与统一去重键
-- [ ] P2.5 旁路接入：legacy 调用点挂钩影子（只增不改语义）
-- [ ] P2.6 单测：client 等价、shadow 落库、media_base 兼容旧 URL
+- [x] P2.1 `fusion/client.py`：进程内 STB service 调用封装 — push_notes/list_albums/unified_stats/album_views/album_stats 复用 STB 路由核心逻辑，读写同一 Mongo；`use_http=True` 回退 HTTP 对照
+- [x] P2.2 `fusion/state.py`：推送状态权威源 + 旧标记只读兼容 — `current_mode/is_shadow/is_primary` 复用 qtb_mode_config；`mark_notes_pushed` 委托 stb_intermediate 单一写口；`legacy_pushed_note_ids` 只读 notes.stb_pushed_at
+- [x] P2.3 `fusion/shadow.py`：影子记录写入与差异聚合 — `record/diff_equal/stats/zero_mismatch` + `observe_if_shadow`（仅 shadow 模式记录，异常吞掉不阻断 legacy）
+- [x] P2.4 `fusion/media_base.py`：多基址解析与统一去重键 — `sq/stb_public_base/media_base/absolute_url/url_key/dedupe_key`，URL 归一化忽略 scheme/端口/query
+- [x] P2.5 旁路接入：legacy 调用点挂钩影子（只增不改语义）— `services/unified/stb.py` 的 stats/album_views/albums 返回前 `_observe`，shadow 模式下进程内结果与 HTTP 结果对照落影子表
+- [x] P2.6 单测：client 等价、shadow 落库、media_base 兼容旧 URL — `test_qtb_fusion.py` 15 用例全绿
 
 ## P3 数据校验与切换门禁
 
