@@ -15,11 +15,11 @@
 
 ## P1 STB 移植（188 endpoint，路径逐字对齐）
 
-- [ ] P1.0 移植总表：`server/src/routes/*.js` → `qtb/stb/routers/*.py` 对照清单（endpoint 级勾选）
-- [ ] P1.1 Mongo 模型层：24 个 model 的 PyMongo/MongoEngine 封装（集合名字段名不变）
+- [x] P1.0 移植总表：`server/src/routes/*.js` → `qtb/stb/routers/*.py` 对照清单（endpoint 级勾选）→ `stb-endpoints.md`（188 条）
+- [ ] P1.1 Mongo 模型层：24 个 model 的 PyMongo/MongoEngine 封装（集合名字段名不变）— 已建 `stb/db.py` 连接层，集合按需访问
 - [ ] P1.2 鉴权中间件：Session/Cookie、Service-Token、与 STB 等价
 - [ ] P1.3 `public.js` + `auth.js` 移植与测试
-- [ ] P1.4 `images.js` + `display.js` + `storageGroups.js` 移植与测试
+- [ ] P1.4 `images.js` + `display.js` + `storageGroups.js` 移植与测试 — display(1) 已移植并测试，images/storageGroups 待做
 - [ ] P1.5 `admin.js` + `unified.js` 移植与测试
 - [ ] P1.6 `config.js` + `logs.js` + `oauth.js` + `parse.js` 移植与测试
 - [ ] P1.7 静态资源：`server/uploads` 托管与原 Express 静态行为一致
