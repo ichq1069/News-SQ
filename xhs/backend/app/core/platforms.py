@@ -14,6 +14,7 @@ class PlatformId(str, Enum):
     TAOBAO = "taobao"
     INS = "ins"
     X = "x"
+    STB = "stb"
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,7 @@ _PLATFORMS: List[PlatformMeta] = [
     PlatformMeta(PlatformId.TAOBAO, "淘宝", "Taobao", False, "coming_soon", "#ff5000", "taobao"),
     PlatformMeta(PlatformId.INS, "Instagram", "Instagram", True, "enabled", "#E1306C", "ins"),
     PlatformMeta(PlatformId.X, "X (Twitter)", "X", True, "enabled", "#111111", "x"),
+    PlatformMeta(PlatformId.STB, "STB 图床", "STB", True, "enabled", "#0ea5e9", "stb"),
 ]
 
 

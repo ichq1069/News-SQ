@@ -15,9 +15,11 @@ export function PlatformSelector({ platforms }: { platforms: PlatformMeta[] }) {
         const href =
           platform.id === "app"
             ? "/app/manage"
-            : platform.enabled
-              ? `/platforms/${platform.id}/dashboard`
-              : `/platforms/${platform.id}`;
+            : platform.id === "stb"
+              ? "/stb"
+              : platform.enabled
+                ? `/platforms/${platform.id}/dashboard`
+                : `/platforms/${platform.id}`;
 
         return (
           <Col key={platform.id} xs={24} sm={12} md={8} lg={8}>

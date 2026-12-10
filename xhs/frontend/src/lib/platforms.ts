@@ -8,7 +8,8 @@ export const fallbackPlatforms: PlatformMeta[] = [
   { id: "xianyu", name_cn: "闲鱼", name_en: "Xianyu", enabled: false, status: "coming_soon", accent_color: "#ffe100", icon: "xianyu" },
   { id: "taobao", name_cn: "淘宝", name_en: "Taobao", enabled: false, status: "coming_soon", accent_color: "#ff5000", icon: "taobao" },
   { id: "ins", name_cn: "Instagram", name_en: "Instagram", enabled: true, status: "enabled", accent_color: "#E1306C", icon: "ins" },
-  { id: "x", name_cn: "X (Twitter)", name_en: "X", enabled: true, status: "enabled", accent_color: "#111111", icon: "x" }
+  { id: "x", name_cn: "X (Twitter)", name_en: "X", enabled: true, status: "enabled", accent_color: "#111111", icon: "x" },
+  { id: "stb", name_cn: "STB 图床", name_en: "STB", enabled: true, status: "enabled", accent_color: "#0ea5e9", icon: "stb" }
 ];
 
 export function getPlatform(id: string | undefined) {

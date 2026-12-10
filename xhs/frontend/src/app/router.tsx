@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "../components/layout/app-shell";
 import { TelegramAppShell } from "../components/layout/telegram-app-shell";
 import { YikeAppShell } from "../components/layout/yike-app-shell";
+import { StbAppShell } from "../components/layout/stb-app-shell";
 import { WechatAppShell } from "../components/layout/wechat-app-shell";
 import { DouyinAppShell } from "../components/layout/douyin-app-shell";
 import { HubShell } from "../components/layout/hub-shell";
@@ -23,6 +24,11 @@ import { TelegramSyncPage } from "../pages/telegram/telegram-sync-page";
 import { TelegramLibraryPage } from "../pages/telegram/telegram-library-page";
 import { YikeSyncPage } from "../pages/yike/yike-sync-page";
 import { YikeItemsPage } from "../pages/yike/yike-items-page";
+import { StbFusionPage } from "../pages/admin/stb-fusion-page";
+import { StbUsersPage } from "../pages/stb/stb-users-page";
+import { StbStoragePage } from "../pages/stb/stb-storage-page";
+import { StbConfigPage } from "../pages/stb/stb-config-page";
+import { StbLogsPage } from "../pages/stb/stb-logs-page";
 import { TrashPage } from "../pages/platforms/xhs/trash-page";
 import { TaskCenterPage } from "../pages/tasks/task-center-page";
 import { AutoOpsPage } from "../pages/platforms/xhs/auto-ops-page";
@@ -229,6 +235,19 @@ export function AppRouter() {
           <Route path="/yike" element={<Navigate to="/yike/items" replace />} />
           <Route path="/yike/items" element={<YikeItemsPage />} />
           <Route path="/yike/settings" element={<YikeSyncPage />} />
+        </Route>
+        <Route
+          element={
+            <ProtectedRoute>
+              <StbAppShell />
+            </ProtectedRoute>
+          }
+        >
+          <Route path="/stb" element={<StbFusionPage />} />
+          <Route path="/stb/users" element={<StbUsersPage />} />
+          <Route path="/stb/storage" element={<StbStoragePage />} />
+          <Route path="/stb/config" element={<StbConfigPage />} />
+          <Route path="/stb/logs" element={<StbLogsPage />} />
         </Route>
         <Route path="/platforms/xhs/telegram-sync" element={<Navigate to="/telegram/sync" replace />} />
         <Route path="/platforms/douyin/telegram-sync" element={<Navigate to="/telegram/sync" replace />} />

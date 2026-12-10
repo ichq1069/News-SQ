@@ -14,6 +14,9 @@ def test_platform_registry_marks_xhs_and_douyin_enabled_others_coming_soon():
     assert by_id[PlatformId.INS].status == "enabled"
     assert by_id[PlatformId.X].enabled is True
     assert by_id[PlatformId.X].status == "enabled"
+    assert by_id[PlatformId.STB].enabled is True
+    assert by_id[PlatformId.STB].status == "enabled"
+    assert by_id[PlatformId.STB].name_cn == "STB 图床"
     assert set(by_id) == {
         PlatformId.XHS,
         PlatformId.DOUYIN,
@@ -23,4 +26,5 @@ def test_platform_registry_marks_xhs_and_douyin_enabled_others_coming_soon():
         PlatformId.TAOBAO,
         PlatformId.INS,
         PlatformId.X,
+        PlatformId.STB,
     }

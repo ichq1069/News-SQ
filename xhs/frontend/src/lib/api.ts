@@ -4509,3 +4509,64 @@ export async function fetchQtbStbAlbumImages(
   const response = await http.get(`/qtb/stb/albums/${albumId}/images`, { params });
   return response.data;
 }
+
+export type QtbStbUser = {
+  _id: string;
+  username: string;
+  email: string;
+  role: string;
+  status: string;
+  founder: boolean;
+  storageGroupId: string;
+  createdAt?: string | null;
+  lastLogin?: string | null;
+};
+
+export type QtbStbStorageGroup = {
+  _id: string;
+  name: string;
+  enabled: boolean;
+  storageSourceId: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+};
+
+export type QtbStbUploadLog = {
+  _id: string;
+  originalName: string;
+  format: string;
+  size: number;
+  width?: number | null;
+  height?: number | null;
+  ip: string;
+  owner: string;
+  imageUrl: string;
+  createdAt?: string | null;
+};
+
+export async function queryQtbStbUsers(
+  params: { page?: number; page_size?: number; keyword?: string } = {}
+): Promise<{ items: QtbStbUser[]; total: number; page: number; pageSize: number }> {
+  const response = await http.get("/qtb/stb/users", { params });
+  return response.data;
+}
+
+export async function fetchQtbStbStorageGroups(): Promise<{
+  items: QtbStbStorageGroup[];
+  total: number;
+}> {
+  const response = await http.get("/qtb/stb/storage-groups");
+  return response.data;
+}
+
+export async function fetchQtbStbConfig(): Promise<{ config: Record<string, unknown> }> {
+  const response = await http.get("/qtb/stb/config");
+  return response.data;
+}
+
+export async function queryQtbStbUploadLogs(
+  params: { page?: number; page_size?: number } = {}
+): Promise<{ items: QtbStbUploadLog[]; total: number; page: number; pageSize: number }> {
+  const response = await http.get("/qtb/stb/upload-logs", { params });
+  return response.data;
+}

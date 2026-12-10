@@ -200,3 +200,160 @@ def album_images(
         "page": page,
         "pageSize": page_size,
     }
+
+
+_SENSITIVE_KEY_MARKERS = (
+    "password",
+    "passwd",
+    "secret",
+    "token",
+    "accesskey",
+    "secretkey",
+    "apikey",
+    "privatekey",
+    "credential",
+    "authcode",
+    "clientsecret",
+)
+
+
+def _is_sensitive_key(key: str) -> bool:
+    normalized = str(key).lower().replace("_", "").replace("-", "")
+    return any(marker in normalized for marker in _SENSITIVE_KEY_MARKERS)
+
+
+def _redact(value):
+    if isinstance(value, dict):
+        out = {}
+        for key, item in value.items():
+            if _is_sensitive_key(key):
+                out[key] = "***" if item else item
+            else:
+                out[key] = _redact(item)
+        return out
+    if isinstance(value, list):
+        return [_redact(item) for item in value]
+    return _jsonable(value)
+
+
+def _mask_email(email: str) -> str:
+    local, _, domain = str(email or "").partition("@")
+    if not domain:
+        return "***" if local else ""
+    head = local[:1] if local else ""
+    return f"{head}***@{domain}"
+
+
+@router.get("/users")
+def list_users(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    keyword: str = "",
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+) -> dict:
+    users = get_collection("users")
+    query: dict = {}
+    keyword = (keyword or "").strip()
+    if keyword:
+        pattern = re.compile(re.escape(keyword), re.IGNORECASE)
+        query["$or"] = [{"username": pattern}, {"email": pattern}]
+
+    total = users.count_documents(query)
+    skip = (page - 1) * page_size
+    cursor = users.find(query).sort("createdAt", -1).skip(skip).limit(page_size)
+
+    items = []
+    for user in cursor:
+        items.append(
+            {
+                "_id": str(user.get("_id")),
+                "username": user.get("username") or "",
+                "email": _mask_email(user.get("email") or ""),
+                "role": user.get("role") or "",
+                "status": user.get("status") or "",
+                "founder": bool(user.get("founder")),
+                "storageGroupId": str(user.get("storageGroupId") or ""),
+                "createdAt": _jsonable(user.get("createdAt")),
+                "lastLogin": _jsonable(user.get("lastLogin")),
+            }
+        )
+
+    return {"items": items, "total": total, "page": page, "pageSize": page_size}
+
+
+@router.get("/storage-groups")
+def list_storage_groups(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+) -> dict:
+    groups = get_collection("storagegroups")
+    items = []
+    for group in groups.find({}).sort("createdAt", 1):
+        items.append(
+            {
+                "_id": str(group.get("_id")),
+                "name": group.get("name") or "",
+                "enabled": bool(group.get("enabled")),
+                "storageSourceId": str(group.get("storageSourceId") or ""),
+                "createdAt": _jsonable(group.get("createdAt")),
+                "updatedAt": _jsonable(group.get("updatedAt")),
+            }
+        )
+    return {"items": items, "total": len(items)}
+
+
+@router.get("/config")
+def get_config(
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+) -> dict:
+    config = get_collection("configs").find_one({}) or {}
+    config.pop("_id", None)
+    config.pop("__v", None)
+    return {"config": _redact(config)}
+
+
+@router.get("/upload-logs")
+def list_upload_logs(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+) -> dict:
+    logs = get_collection("uploadlogs")
+    users = get_collection("users")
+    images = get_collection("images")
+
+    total = logs.count_documents({})
+    skip = (page - 1) * page_size
+    cursor = logs.find({}).sort("createdAt", -1).skip(skip).limit(page_size)
+
+    items = []
+    for log in cursor:
+        owner = ""
+        uid = log.get("user")
+        if uid is not None:
+            owner = (users.find_one({"_id": uid}, {"username": 1}) or {}).get("username", "")
+        image_id = log.get("image")
+        image_url = ""
+        if image_id is not None:
+            image_doc = images.find_one({"_id": image_id}, {"url": 1, "thumb": 1})
+            if image_doc:
+                image_url = image_doc.get("thumb") or image_doc.get("url") or ""
+        items.append(
+            {
+                "_id": str(log.get("_id")),
+                "originalName": log.get("originalName") or "",
+                "format": log.get("format") or "",
+                "size": int(log.get("size") or 0),
+                "width": log.get("width"),
+                "height": log.get("height"),
+                "ip": log.get("ip") or "",
+                "owner": owner,
+                "imageUrl": image_url,
+                "createdAt": _jsonable(log.get("createdAt")),
+            }
+        )
+
+    return {"items": items, "total": total, "page": page, "pageSize": page_size}

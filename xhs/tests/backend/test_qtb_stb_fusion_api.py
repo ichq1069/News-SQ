@@ -96,12 +96,26 @@ class _MemColl:
 
 UID = ObjectId("507f1f77bcf86cd799439011")
 AID = ObjectId("507f1f77bcf86cd799439022")
+IMGID = ObjectId("507f1f77bcf86cd799439033")
 NOW = datetime(2026, 12, 10, 8, 0, tzinfo=timezone.utc)
 
 
 def _store():
     return {
-        "users": _MemColl([{"_id": UID, "username": "alice"}]),
+        "users": _MemColl([
+            {
+                "_id": UID,
+                "username": "alice",
+                "email": "alice@example.com",
+                "password": "hashed-secret",
+                "role": "admin",
+                "status": "active",
+                "founder": True,
+                "storageGroupId": "sg-1",
+                "createdAt": NOW,
+                "lastLogin": NOW,
+            }
+        ]),
         "albums": _MemColl([
             {
                 "_id": AID,
@@ -117,7 +131,7 @@ def _store():
         ]),
         "images": _MemColl([
             {
-                "_id": ObjectId("507f1f77bcf86cd799439033"),
+                "_id": IMGID,
                 "album": AID,
                 "url": "/uploads/a.jpg",
                 "thumb": "/uploads/thumb_a.jpg",
@@ -129,7 +143,42 @@ def _store():
                 "date": NOW,
             }
         ]),
-        "configs": _MemColl([{"site": {"url": "https://stb.wo58.cn", "albumDomain": "alb.vip"}}]),
+        "configs": _MemColl([
+            {
+                "_id": ObjectId("507f1f77bcf86cd799439044"),
+                "site": {"url": "https://stb.wo58.cn", "albumDomain": "alb.vip"},
+                "storage": {
+                    "bucket": "stb-bucket",
+                    "accessKey": "AK-visible",
+                    "secretKey": "SK-secret",
+                    "password": "pw-secret",
+                },
+            }
+        ]),
+        "storagegroups": _MemColl([
+            {
+                "_id": ObjectId("507f1f77bcf86cd799439055"),
+                "name": "Default",
+                "enabled": True,
+                "storageSourceId": "src-1",
+                "createdAt": NOW,
+                "updatedAt": NOW,
+            }
+        ]),
+        "uploadlogs": _MemColl([
+            {
+                "_id": ObjectId("507f1f77bcf86cd799439066"),
+                "image": IMGID,
+                "user": UID,
+                "originalName": "photo.jpg",
+                "format": "jpg",
+                "size": 100,
+                "width": 10,
+                "height": 10,
+                "ip": "1.2.3.4",
+                "createdAt": NOW,
+            }
+        ]),
     }
 
 
@@ -213,3 +262,59 @@ def test_album_images_unknown_album(monkeypatch):
     client = _client(monkeypatch, _store())
     r = client.get(f"/api/qtb/stb/albums/{ObjectId()}/images")
     assert r.status_code == 404
+
+
+def test_users_list_hides_password_and_masks_email(monkeypatch):
+    client = _client(monkeypatch, _store())
+    r = client.get("/api/qtb/stb/users")
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["total"] == 1
+    item = data["items"][0]
+    assert "password" not in item
+    assert item["username"] == "alice"
+    assert item["email"] == "a***@example.com"
+    assert item["founder"] is True
+    assert item["role"] == "admin"
+
+
+def test_users_keyword_no_match(monkeypatch):
+    client = _client(monkeypatch, _store())
+    r = client.get("/api/qtb/stb/users", params={"keyword": "zzz"})
+    assert r.status_code == 200, r.text
+    assert r.json()["total"] == 0
+
+
+def test_storage_groups_shape(monkeypatch):
+    client = _client(monkeypatch, _store())
+    r = client.get("/api/qtb/stb/storage-groups")
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["total"] == 1
+    item = data["items"][0]
+    assert item["name"] == "Default"
+    assert item["enabled"] is True
+
+
+def test_config_redacts_secrets(monkeypatch):
+    client = _client(monkeypatch, _store())
+    r = client.get("/api/qtb/stb/config")
+    assert r.status_code == 200, r.text
+    config = r.json()["config"]
+    assert config["site"]["url"] == "https://stb.wo58.cn"
+    assert config["storage"]["bucket"] == "stb-bucket"
+    assert config["storage"]["accessKey"] == "***"
+    assert config["storage"]["secretKey"] == "***"
+    assert config["storage"]["password"] == "***"
+
+
+def test_upload_logs_shape(monkeypatch):
+    client = _client(monkeypatch, _store())
+    r = client.get("/api/qtb/stb/upload-logs")
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["total"] == 1
+    item = data["items"][0]
+    assert item["originalName"] == "photo.jpg"
+    assert item["owner"] == "alice"
+    assert item["imageUrl"] == "/uploads/thumb_a.jpg"

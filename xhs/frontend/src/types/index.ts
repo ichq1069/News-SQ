@@ -9,6 +9,7 @@ export type PlatformId =
   | "taobao"
   | "ins"
   | "x"
+  | "stb"
   | "app";
 
 export type PlatformMeta = {
