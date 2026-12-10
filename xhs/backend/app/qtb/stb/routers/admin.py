@@ -1664,3 +1664,708 @@ def admin_images_push_notion_batch(body: dict, request: Request,
                                    x_stb_service_token: str | None = Header(None)):
     _admin(request, authorization, x_stb_service_token)
     raise HTTPException(status_code=501, detail="QTB 暂未接入 Notion，批量推送功能待后续接入")
+
+
+# ============================================================================
+# 批次 D：admin.js 剩余端点
+# 实现：agents CRUD、ai-chat history、model-configs CRUD、link-entries、link-schedules、
+#       source-meta、telegram-original（纯 DB / 本地可测）
+# 501 stub：mini-channels、agents chat、model fetch/test、notion gallery、smtp test、
+#       zip-imports、import-batch、link-schedule run、refresh-source
+# ============================================================================
+
+from backend.app.qtb.stb.crypto import encrypt_secret, decrypt_secret, mask_secret
+
+AGENT_SKILLS = (
+    "image_audit", "tag_generate", "desc_translate", "ocr", "nsfw_check",
+    "browser_navigate", "browser_screenshot", "browser_extract",
+    "notion_query", "notion_update", "db_query",
+)
+
+
+def _soft_delete_marker():
+    return datetime.now(timezone.utc)
+
+
+# ---- 智能体 agents ----
+
+@router.get("/admin/agents")
+def admin_agents(request: Request, page: int = 1, limit: int = 20, search: str = "",
+                 authorization: str | None = Header(None),
+                 x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    page = max(1, page)
+    limit = min(50, max(1, limit))
+    coll = get_collection("agents")
+    matched = [d for d in coll.find({}) if d.get("deletedAt") is None]
+    if search:
+        s = str(search).strip().lower()
+        matched = [d for d in matched if s in str(d.get("name") or "").lower()]
+    matched.sort(key=lambda d: _to_ms(d.get("createdAt")) or 0, reverse=True)
+    total = len(matched)
+    paged = matched[(page - 1) * limit:(page - 1) * limit + limit]
+    return {"agents": [_agent_list_item(d) for d in paged], "total": total, "page": page, "limit": limit}
+
+
+def _agent_list_item(doc: dict) -> dict:
+    return {"_id": str(doc.get("_id")), "name": doc.get("name"), "skills": doc.get("skills") or [],
+            "enabled": bool(doc.get("enabled")), "modelConfigId": doc.get("modelConfigId"),
+            "createdAt": _iso_str(doc.get("createdAt")), "updatedAt": _iso_str(doc.get("updatedAt"))}
+
+
+@router.get("/admin/agents/{agent_id}")
+def admin_agent_detail(agent_id: str, request: Request,
+                       authorization: str | None = Header(None),
+                       x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    oid = _valid_oid(agent_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="智能体不存在")
+    agent = get_collection("agents").find_one({"_id": oid})
+    if not agent or agent.get("deletedAt") is not None:
+        raise HTTPException(status_code=404, detail="智能体不存在")
+    cfg = dict(agent.get("apiConfig") or {})
+    plain_key = decrypt_secret(cfg.get("apiKey") or "") if cfg.get("apiKey") else ""
+    return {"_id": str(agent.get("_id")), "name": agent.get("name"), "skills": agent.get("skills") or [],
+            "apiConfig": {**cfg, "apiKey": "", "apiKeyMasked": mask_secret(plain_key)},
+            "modelConfigId": agent.get("modelConfigId"),
+            "enabled": bool(agent.get("enabled")),
+            "createdAt": _iso_str(agent.get("createdAt")), "updatedAt": _iso_str(agent.get("updatedAt"))}
+
+
+def _norm_api_config(api_config: dict) -> dict:
+    api_config = api_config or {}
+    return {
+        "endpoint": str(api_config.get("endpoint") or ""),
+        "apiKey": str(api_config.get("apiKey") or ""),
+        "model": str(api_config.get("model") or "gpt-4o"),
+        "temperature": float(api_config.get("temperature")) if _is_num(api_config.get("temperature")) else 0.7,
+        "maxTokens": int(api_config.get("maxTokens")) if _is_num(api_config.get("maxTokens")) else 1024,
+    }
+
+
+def _is_num(v):
+    try:
+        float(v)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+def _resolve_model_config(oid, raise_missing=True):
+    if not oid:
+        return None
+    o = _valid_oid(oid)
+    if o is None:
+        if raise_missing:
+            raise HTTPException(status_code=400, detail="模型配置不存在")
+        return None
+    mc = get_collection("modelconfigs").find_one({"_id": o})
+    if not mc or mc.get("deletedAt") is not None:
+        if raise_missing:
+            raise HTTPException(status_code=400, detail="模型配置不存在")
+        return None
+    return o
+
+
+@router.post("/admin/agents", status_code=201)
+def admin_create_agent(body: dict, request: Request,
+                       authorization: str | None = Header(None),
+                       x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    name = str(body.get("name") or "").strip()
+    skills = body.get("skills")
+    if not name:
+        raise HTTPException(status_code=400, detail="名称必填")
+    if not isinstance(skills, list) or not skills:
+        raise HTTPException(status_code=400, detail="技能列表非空")
+    if any(s not in AGENT_SKILLS for s in skills):
+        raise HTTPException(status_code=400, detail="技能列表含非法项")
+    coll = get_collection("agents")
+    if coll.find_one({"name": name, "deletedAt": None}):
+        raise HTTPException(status_code=409, detail="名称已存在")
+    mc_oid = _resolve_model_config(body.get("modelConfigId"))
+    cfg = _norm_api_config(body.get("apiConfig"))
+    if cfg["apiKey"]:
+        cfg["apiKey"] = encrypt_secret(cfg["apiKey"])
+    doc = {"name": name, "skills": skills, "apiConfig": cfg, "modelConfigId": mc_oid,
+           "enabled": bool(body.get("enabled", True)),
+           "createdAt": _now(), "updatedAt": _now(), "deletedAt": None}
+    res = coll.insert_one(doc)
+    return {"_id": str(res.inserted_id), "name": name, "skills": skills,
+            "enabled": bool(body.get("enabled", True)), "modelConfigId": mc_oid,
+            "createdAt": _iso_str(doc["createdAt"])}
+
+
+@router.put("/admin/agents/{agent_id}")
+def admin_update_agent(agent_id: str, body: dict, request: Request,
+                       authorization: str | None = Header(None),
+                       x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    oid = _valid_oid(agent_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="智能体不存在")
+    coll = get_collection("agents")
+    agent = coll.find_one({"_id": oid})
+    if not agent or agent.get("deletedAt") is not None:
+        raise HTTPException(status_code=404, detail="智能体不存在")
+    body = body or {}
+    updates = {}
+    if "name" in body:
+        name = str(body["name"]).strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="名称必填")
+        if coll.find_one({"name": name, "_id": {"$ne": oid}, "deletedAt": None}):
+            raise HTTPException(status_code=409, detail="名称已存在")
+        updates["name"] = name
+    if "skills" in body:
+        skills = body["skills"]
+        if not isinstance(skills, list) or not skills:
+            raise HTTPException(status_code=400, detail="技能列表非空")
+        if any(s not in AGENT_SKILLS for s in skills):
+            raise HTTPException(status_code=400, detail="技能列表含非法项")
+        updates["skills"] = skills
+    if "apiConfig" in body:
+        cfg = _norm_api_config(body["apiConfig"])
+        plain_old = ""
+        old = agent.get("apiConfig") or {}
+        if old.get("apiKey"):
+            plain_old = decrypt_secret(old["apiKey"])
+        if cfg["apiKey"]:
+            cfg["apiKey"] = encrypt_secret(cfg["apiKey"])
+        else:
+            cfg["apiKey"] = encrypt_secret(plain_old) if plain_old else ""
+        updates["apiConfig"] = cfg
+    if "modelConfigId" in body:
+        updates["modelConfigId"] = _resolve_model_config(body["modelConfigId"], raise_missing=False)
+    if "enabled" in body:
+        updates["enabled"] = bool(body["enabled"])
+    if updates:
+        updates["updatedAt"] = _now()
+        coll.update_one({"_id": oid}, {"$set": updates})
+    updated = coll.find_one({"_id": oid})
+    return {"_id": str(oid), "name": updated.get("name"), "skills": updated.get("skills") or [],
+            "enabled": bool(updated.get("enabled")), "modelConfigId": updated.get("modelConfigId"),
+            "updatedAt": _iso_str(updated.get("updatedAt"))}
+
+
+@router.delete("/admin/agents/{agent_id}")
+def admin_delete_agent(agent_id: str, request: Request,
+                       authorization: str | None = Header(None),
+                       x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    oid = _valid_oid(agent_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="智能体不存在")
+    coll = get_collection("agents")
+    agent = coll.find_one({"_id": oid})
+    if not agent or agent.get("deletedAt") is not None:
+        raise HTTPException(status_code=404, detail="智能体不存在")
+    coll.update_one({"_id": oid}, {"$set": {"deletedAt": _now()}})
+    return {"message": "已删除"}
+
+
+# ---- AI 对话历史 ----
+
+@router.get("/admin/ai-chat/history")
+def admin_ai_chat_history(request: Request, agentId: str = "",
+                          authorization: str | None = Header(None),
+                          x_stb_service_token: str | None = Header(None)):
+    user = _admin(request, authorization, x_stb_service_token)
+    if not _is_oid_str(agentId):
+        raise HTTPException(status_code=400, detail="参数错误")
+    history = get_collection("chathistories").find_one(
+        {"user": user["_id"], "agent": ObjectId(agentId)})
+    return {"messages": (history or {}).get("messages") or []}
+
+
+@router.delete("/admin/ai-chat/history")
+def admin_ai_chat_history_clear(request: Request, agentId: str = "",
+                                authorization: str | None = Header(None),
+                                x_stb_service_token: str | None = Header(None)):
+    user = _admin(request, authorization, x_stb_service_token)
+    if not _is_oid_str(agentId):
+        raise HTTPException(status_code=400, detail="参数错误")
+    get_collection("chathistories").delete_many(
+        {"user": user["_id"], "agent": ObjectId(agentId)})
+    return {"ok": True}
+
+
+# ---- 模型配置 model-configs ----
+
+def _is_http_url(v) -> bool:
+    try:
+        from urllib.parse import urlparse
+        p = urlparse(str(v or "").strip())
+        return p.scheme in ("http", "https") and bool(p.netloc)
+    except Exception:
+        return False
+
+
+def _model_config_safe(cfg: dict) -> dict:
+    plain = decrypt_secret(cfg.get("apiKeyEnc") or "") if cfg.get("apiKeyEnc") else ""
+    return {"_id": str(cfg.get("_id")), "name": cfg.get("name"), "endpoint": cfg.get("endpoint"),
+            "protocol": cfg.get("protocol") or "openai", "modelId": cfg.get("modelId"),
+            "apiKeyMasked": mask_secret(plain),
+            "createdAt": _iso_str(cfg.get("createdAt")), "updatedAt": _iso_str(cfg.get("updatedAt"))}
+
+
+@router.get("/admin/model-configs")
+def admin_model_configs(request: Request, authorization: str | None = Header(None),
+                        x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    matched = [d for d in get_collection("modelconfigs").find({}) if d.get("deletedAt") is None]
+    matched.sort(key=lambda d: _to_ms(d.get("updatedAt")) or 0, reverse=True)
+    return {"configs": [_model_config_safe(d) for d in matched], "total": len(matched)}
+
+
+@router.post("/admin/model-configs", status_code=201)
+def admin_create_model_config(body: dict, request: Request,
+                              authorization: str | None = Header(None),
+                              x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    name = str(body.get("name") or "").strip()
+    endpoint = str(body.get("endpoint") or "").strip()
+    model_id = str(body.get("modelId") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="名称必填")
+    if not _is_http_url(endpoint):
+        raise HTTPException(status_code=400, detail="接口地址格式错误")
+    if not model_id:
+        raise HTTPException(status_code=400, detail="模型 ID 必填")
+    coll = get_collection("modelconfigs")
+    if coll.find_one({"name": name, "deletedAt": None}):
+        raise HTTPException(status_code=409, detail="名称已存在")
+    protocol = "custom" if body.get("protocol") == "custom" else "openai"
+    doc = {"name": name, "endpoint": endpoint, "protocol": protocol, "modelId": model_id,
+           "apiKeyEnc": encrypt_secret(str(body.get("apiKey") or "")),
+           "createdAt": _now(), "updatedAt": _now(), "deletedAt": None}
+    res = coll.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    return _model_config_safe(doc)
+
+
+@router.put("/admin/model-configs/{cfg_id}")
+def admin_update_model_config(cfg_id: str, body: dict, request: Request,
+                              authorization: str | None = Header(None),
+                              x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    oid = _valid_oid(cfg_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="模型配置不存在")
+    coll = get_collection("modelconfigs")
+    cfg = coll.find_one({"_id": oid})
+    if not cfg or cfg.get("deletedAt") is not None:
+        raise HTTPException(status_code=404, detail="模型配置不存在")
+    body = body or {}
+    updates = {}
+    if "name" in body:
+        name = str(body["name"]).strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="名称必填")
+        if coll.find_one({"name": name, "deletedAt": None, "_id": {"$ne": oid}}):
+            raise HTTPException(status_code=409, detail="名称已存在")
+        updates["name"] = name
+    if "endpoint" in body:
+        if not _is_http_url(body["endpoint"]):
+            raise HTTPException(status_code=400, detail="接口地址格式错误")
+        updates["endpoint"] = str(body["endpoint"]).strip()
+    if "protocol" in body:
+        updates["protocol"] = "custom" if body["protocol"] == "custom" else "openai"
+    if "modelId" in body:
+        mid = str(body["modelId"]).strip()
+        if not mid:
+            raise HTTPException(status_code=400, detail="模型 ID 必填")
+        updates["modelId"] = mid
+    api_key = body.get("apiKey")
+    if api_key is not None and str(api_key).strip():
+        updates["apiKeyEnc"] = encrypt_secret(str(api_key).strip())
+    if updates:
+        updates["updatedAt"] = _now()
+        coll.update_one({"_id": oid}, {"$set": updates})
+    return _model_config_safe(coll.find_one({"_id": oid}))
+
+
+@router.delete("/admin/model-configs/{cfg_id}")
+def admin_delete_model_config(cfg_id: str, request: Request,
+                              authorization: str | None = Header(None),
+                              x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    oid = _valid_oid(cfg_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="模型配置不存在")
+    coll = get_collection("modelconfigs")
+    cfg = coll.find_one({"_id": oid})
+    if not cfg or cfg.get("deletedAt") is not None:
+        raise HTTPException(status_code=404, detail="模型配置不存在")
+    coll.update_one({"_id": oid}, {"$set": {"deletedAt": _now()}})
+    return {"message": "已删除"}
+
+
+# ---- 链接库 link-entries ----
+
+@router.get("/admin/link-entries")
+def admin_link_entries(request: Request, page: int = 1, limit: int = 20,
+                       status: str = "", q: str = "",
+                       authorization: str | None = Header(None),
+                       x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    page = max(1, page)
+    limit = min(100, max(1, limit))
+    coll = get_collection("linkentries")
+    matched = list(coll.find({}))
+    if status in ("unimported", "imported", "partial"):
+        matched = [d for d in matched if d.get("status") == status]
+    if q:
+        needle = str(q).strip().lower()
+        matched = [d for d in matched if needle in str(d.get("title") or "").lower()
+                   or needle in str(d.get("url") or "").lower()]
+    matched.sort(key=lambda d: _to_ms(d.get("createdAt")) or 0, reverse=True)
+    total = len(matched)
+    paged = matched[(page - 1) * limit:(page - 1) * limit + limit]
+    keys = ("url", "title", "sourceListUrl", "status", "importedAt", "importedCount",
+            "failedCount", "createdAt")
+    return {"entries": [{k: _recurse(d.get(k)) for k in keys if k in d} for d in paged],
+            "total": total, "page": page, "limit": limit}
+
+
+@router.delete("/admin/link-entries/{entry_id}")
+def admin_delete_link_entry(entry_id: str, request: Request,
+                            authorization: str | None = Header(None),
+                            x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    oid = _valid_oid(entry_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="条目不存在")
+    coll = get_collection("linkentries")
+    if not coll.find_one({"_id": oid}):
+        raise HTTPException(status_code=404, detail="条目不存在")
+    coll.delete_one({"_id": oid})
+    return {"success": True}
+
+
+# ---- 定时收集 link-schedules ----
+
+def _validate_schedule(body: dict, partial: bool = False):
+    data = {}
+    if "url" in body or not partial:
+        try:
+            from urllib.parse import urlparse
+            u = urlparse(str(body.get("url") or "").strip())
+            if u.scheme not in ("http", "https") or not u.netloc:
+                return None, "请提供有效的列表页地址"
+            data["url"] = u.geturl()
+        except Exception:
+            return None, "请提供有效的列表页地址"
+    if "pageFrom" in body or "pageTo" in body or not partial:
+        from_v = body.get("pageFrom", data.get("pageFrom", 1))
+        to_v = body.get("pageTo", 1)
+        try:
+            fr, to = int(from_v), int(to_v)
+        except (TypeError, ValueError):
+            return None, "页码范围无效"
+        if fr < 1 or to < fr:
+            return None, "页码范围无效"
+        if to - fr + 1 > 1000:
+            return None, "单个收集任务最多 1000 页"
+        data["pageFrom"], data["pageTo"] = fr, to
+    if "pageUrlPattern" in body:
+        p = str(body.get("pageUrlPattern") or "").strip()
+        if p and "{page}" not in p:
+            return None, "页码模板需包含 {page} 占位符"
+        data["pageUrlPattern"] = p
+    if "selector" in body:
+        data["selector"] = str(body.get("selector") or "")[:200]
+    if "intervalMinutes" in body or not partial:
+        try:
+            m = int(body.get("intervalMinutes", 1440))
+        except (TypeError, ValueError):
+            return None, "间隔需在 1 分钟到 1 年之间"
+        if m < 1 or m > 525600:
+            return None, "间隔需在 1 分钟到 1 年之间"
+        data["intervalMinutes"] = m
+    if "earlyStop" in body:
+        data["earlyStop"] = bool(body.get("earlyStop"))
+    if "enabled" in body:
+        data["enabled"] = bool(body.get("enabled"))
+    return data, None
+
+
+@router.get("/admin/link-schedules")
+def admin_link_schedules(request: Request, authorization: str | None = Header(None),
+                         x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    matched = list(get_collection("linkschedules").find({}))
+    matched.sort(key=lambda d: _to_ms(d.get("createdAt")) or 0, reverse=True)
+    keys = ("url", "pageFrom", "pageTo", "pageUrlPattern", "selector", "intervalMinutes",
+            "earlyStop", "enabled", "lastRunAt", "lastTaskId", "createdAt")
+    return {"schedules": [{k: _recurse(d.get(k)) for k in keys if k in d} | {"_id": str(d.get("_id"))}
+                          for d in matched]}
+
+
+@router.post("/admin/link-schedules", status_code=201)
+def admin_create_link_schedule(body: dict, request: Request,
+                               authorization: str | None = Header(None),
+                               x_stb_service_token: str | None = Header(None)):
+    user = _admin(request, authorization, x_stb_service_token)
+    data, err = _validate_schedule(body or {})
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+    doc = {**data, "createdBy": user["_id"], "createdAt": _now()}
+    res = get_collection("linkschedules").insert_one(doc)
+    doc["_id"] = res.inserted_id
+    return {"schedule": {k: _recurse(doc.get(k)) for k in doc if k not in ("createdBy",)}}
+
+
+@router.patch("/admin/link-schedules/{schedule_id}")
+def admin_update_link_schedule(schedule_id: str, body: dict, request: Request,
+                               authorization: str | None = Header(None),
+                               x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    oid = _valid_oid(schedule_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="计划不存在")
+    coll = get_collection("linkschedules")
+    if not coll.find_one({"_id": oid}):
+        raise HTTPException(status_code=404, detail="计划不存在")
+    data, err = _validate_schedule(body or {}, partial=True)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+    if data:
+        coll.update_one({"_id": oid}, {"$set": data})
+    return {"schedule": coll.find_one({"_id": oid})}
+
+
+@router.delete("/admin/link-schedules/{schedule_id}")
+def admin_delete_link_schedule(schedule_id: str, request: Request,
+                               authorization: str | None = Header(None),
+                               x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    oid = _valid_oid(schedule_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="计划不存在")
+    coll = get_collection("linkschedules")
+    if not coll.find_one({"_id": oid}):
+        raise HTTPException(status_code=404, detail="计划不存在")
+    coll.delete_one({"_id": oid})
+    return {"success": True}
+
+
+# ---- 图片来源元数据 / Telegram 冷备（DB 直写）----
+
+def _must_find_album_image(album_oid, image_oid, coll):
+    doc = coll.find_one({"_id": image_oid})
+    if not doc or doc.get("album") != album_oid:
+        raise HTTPException(status_code=404, detail="图片不存在")
+    return doc
+
+
+@router.post("/admin/albums/{album_id}/images/{image_id}/source-meta")
+def admin_set_source_meta(album_id: str, image_id: str, body: dict, request: Request,
+                          authorization: str | None = Header(None),
+                          x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    album_oid = _valid_oid(album_id)
+    image_oid = _valid_oid(image_id)
+    if album_oid is None or image_oid is None:
+        raise HTTPException(status_code=400, detail="参数格式错误")
+    body = body or {}
+    updates = {}
+    txt = lambda v, m: (str(v or "").strip()[:m]) or None
+    if "sourcePageUrl" in body:
+        updates["sourcePageUrl"] = txt(body["sourcePageUrl"], 2000)
+    if "platform" in body:
+        updates["platform"] = txt(body["platform"], 32)
+    if "originUrl" in body:
+        updates["originUrl"] = txt(body["originUrl"], 2000)
+    if "sourceImageId" in body:
+        updates["sourceImageId"] = txt(body["sourceImageId"], 128)
+    if "sourceIndex" in body:
+        idx = int(body["sourceIndex"])
+        updates["sourceIndex"] = idx if idx >= 0 else None
+    if "sourceImageCount" in body:
+        count = int(body["sourceImageCount"])
+        updates["sourceImageCount"] = count if count > 0 else None
+    if not updates:
+        raise HTTPException(status_code=400, detail="没有要更新的字段")
+    coll = get_collection("images")
+    _must_find_album_image(album_oid, image_oid, coll)
+    coll.update_one({"_id": image_oid}, {"$set": updates})
+    return {"ok": True, "imageId": str(image_oid),
+            "source": {k: _recurse(coll.find_one({"_id": image_oid}).get(k))
+                       for k in ("sourcePageUrl", "sourceIndex", "sourceImageId", "sourceImageCount")}}
+
+
+@router.get("/admin/albums/{album_id}/images/{image_id}/telegram-original")
+def admin_get_telegram_original(album_id: str, image_id: str, request: Request,
+                                authorization: str | None = Header(None),
+                                x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    album_oid = _valid_oid(album_id)
+    image_oid = _valid_oid(image_id)
+    if album_oid is None or image_oid is None:
+        raise HTTPException(status_code=400, detail="参数格式错误")
+    coll = get_collection("images")
+    doc = _must_find_album_image(album_oid, image_oid, coll)
+    keys = ("_id", "platform", "originalUrl", "originUrl", "sourcePageUrl", "sourceIndex",
+            "sourceImageId", "sourceImageCount", "telegramOriginalFileId",
+            "telegramOriginalMessageId", "telegramOriginalChatId", "telegramOriginalSize",
+            "telegramOriginalAt")
+    return {"ok": True, "imageId": str(image_oid),
+            "original": {k: _recurse(doc.get(k)) for k in keys if k in doc}}
+
+
+@router.post("/admin/albums/{album_id}/images/{image_id}/telegram-original")
+def admin_set_telegram_original(album_id: str, image_id: str, body: dict, request: Request,
+                                authorization: str | None = Header(None),
+                                x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    album_oid = _valid_oid(album_id)
+    image_oid = _valid_oid(image_id)
+    if album_oid is None or image_oid is None:
+        raise HTTPException(status_code=400, detail="参数格式错误")
+    body = body or {}
+    file_id = str(body.get("fileId") or "").strip()[:512]
+    if not file_id:
+        raise HTTPException(status_code=400, detail="缺少 fileId")
+    coll = get_collection("images")
+    _must_find_album_image(album_oid, image_oid, coll)
+    try:
+        size = max(0, int(body.get("size") or 0))
+    except (TypeError, ValueError):
+        size = 0
+    coll.update_one({"_id": image_oid}, {"$set": {
+        "telegramOriginalFileId": file_id,
+        "telegramOriginalMessageId": (str(body.get("messageId") or "").strip()[:64]) or None,
+        "telegramOriginalChatId": (str(body.get("chatId") or "").strip()[:64]) or None,
+        "telegramOriginalSize": size,
+        "telegramOriginalAt": _now(),
+    }})
+    doc = coll.find_one({"_id": image_oid})
+    return {"ok": True, "imageId": str(image_oid),
+            "archive": {k: _recurse(doc.get(k)) for k in
+                        ("telegramOriginalFileId", "telegramOriginalMessageId", "telegramOriginalChatId",
+                         "telegramOriginalSize", "telegramOriginalAt")}}
+
+
+# ---- 外部依赖 / 未接入能力：统一 501 ----
+
+@router.post("/admin/agents/{agent_id}/chat")
+def admin_agent_chat_stub(agent_id: str, request: Request,
+                          authorization: str | None = Header(None),
+                          x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入 LLM 对话，AI 智能体对话待后续接入")
+
+
+@router.post("/admin/model-configs/fetch-models")
+def admin_fetch_models_stub(request: Request, authorization: str | None = Header(None),
+                            x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入在线模型拉取，请直接填写模型 ID")
+
+
+@router.post("/admin/model-configs/test")
+def admin_model_test_stub(request: Request, authorization: str | None = Header(None),
+                          x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入模型连通性测试，待后续接入")
+
+
+@router.get("/admin/notion/gallery")
+def admin_notion_gallery_stub(request: Request, authorization: str | None = Header(None),
+                              x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入 Notion 画廊，待后续接入")
+
+
+@router.post("/admin/smtp/test")
+def admin_smtp_test_stub(request: Request, authorization: str | None = Header(None),
+                         x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入 SMTP 即时测试，待后续接入")
+
+
+@router.get("/admin/zip-imports")
+def admin_zip_imports_stub(request: Request, authorization: str | None = Header(None),
+                           x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入压缩包导入任务查询，待后续接入")
+
+
+@router.get("/admin/zip-imports/{token}")
+def admin_zip_import_detail_stub(token: str, request: Request,
+                                 authorization: str | None = Header(None),
+                                 x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入压缩包导入任务查询，待后续接入")
+
+
+@router.get("/admin/import-batch")
+def admin_import_batch_list_stub(request: Request, authorization: str | None = Header(None),
+                                 x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入链接导入任务，待后续接入")
+
+
+@router.post("/admin/import-batch")
+def admin_import_batch_create_stub(request: Request, authorization: str | None = Header(None),
+                                   x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入链接导入任务，待后续接入")
+
+
+@router.get("/admin/import-batch/{task_id}")
+def admin_import_batch_detail_stub(task_id: str, request: Request,
+                                   authorization: str | None = Header(None),
+                                   x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入链接导入任务，待后续接入")
+
+
+@router.post("/admin/import-batch/{task_id}/cancel")
+def admin_import_batch_cancel_stub(task_id: str, request: Request,
+                                   authorization: str | None = Header(None),
+                                   x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入链接导入任务，待后续接入")
+
+
+@router.post("/admin/link-schedules/{schedule_id}/run")
+def admin_link_schedule_run_stub(schedule_id: str, request: Request,
+                                 authorization: str | None = Header(None),
+                                 x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入网页收集任务，待后续接入")
+
+
+@router.post("/admin/albums/{album_id}/images/{image_id}/refresh-source")
+def admin_refresh_source_stub(album_id: str, image_id: str, request: Request,
+                              authorization: str | None = Header(None),
+                              x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入失效图片重新拉取，待后续接入")
+
+
+@router.get("/admin/mini-channels")
+def admin_mini_channels_stub(request: Request, authorization: str | None = Header(None),
+                             x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入小程序渠道码，待后续接入")
+
+
+@router.post("/admin/mini-channels")
+def admin_mini_channels_create_stub(request: Request, authorization: str | None = Header(None),
+                                    x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入小程序渠道码，待后续接入")
+
+
+@router.put("/admin/mini-channels/{channel_id}")
+def admin_mini_channels_update_stub(channel_id: str, request: Request,
+                                    authorization: str | None = Header(None),
+                                    x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未接入小程序渠道码，待后续接入")

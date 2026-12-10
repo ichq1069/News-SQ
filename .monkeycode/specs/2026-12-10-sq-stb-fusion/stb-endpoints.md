@@ -41,43 +41,43 @@
 | [x] | admin.js:1607 | GET | `/api/admin/tourist-uploads` | `/api/admin/tourist-uploads` |
 | [x] | admin.js:1644 | GET | `/api/admin/duplicate-uploads` | `/api/admin/duplicate-uploads` |
 | [x] | admin.js:1682 | POST | `/api/admin/duplicate-uploads/:id/decision` | `/api/admin/duplicate-uploads/{id}/decision` |
-| [ ] | admin.js:1716 | GET | `/api/admin/mini-channels` | `/api/admin/mini-channels` |
-| [ ] | admin.js:1725 | POST | `/api/admin/mini-channels` | `/api/admin/mini-channels` |
-| [ ] | admin.js:1747 | PUT | `/api/admin/mini-channels/:id` | `/api/admin/mini-channels/{id}` |
+| [x] | admin.js:1716 | GET | `/api/admin/mini-channels` | `/api/admin/mini-channels` |
+| [x] | admin.js:1725 | POST | `/api/admin/mini-channels` | `/api/admin/mini-channels` |
+| [x] | admin.js:1747 | PUT | `/api/admin/mini-channels/:id` | `/api/admin/mini-channels/{id}` |
 | [x] | admin.js:1764 | GET | `/api/admin/access-requests` | `/api/admin/access-requests` |
-| [ ] | admin.js:1791 | GET | `/api/admin/agents` | `/api/admin/agents` |
-| [ ] | admin.js:1817 | GET | `/api/admin/agents/:id` | `/api/admin/agents/{id}` |
-| [ ] | admin.js:1838 | POST | `/api/admin/agents` | `/api/admin/agents` |
-| [ ] | admin.js:1890 | PUT | `/api/admin/agents/:id` | `/api/admin/agents/{id}` |
-| [ ] | admin.js:1944 | DELETE | `/api/admin/agents/:id` | `/api/admin/agents/{id}` |
-| [ ] | admin.js:2100 | POST | `/api/admin/agents/:id/chat` | `/api/admin/agents/{id}/chat` |
-| [ ] | admin.js:2338 | GET | `/api/admin/ai-chat/history` | `/api/admin/ai-chat/history` |
-| [ ] | admin.js:2351 | DELETE | `/api/admin/ai-chat/history` | `/api/admin/ai-chat/history` |
-| [ ] | admin.js:2365 | GET | `/api/admin/model-configs` | `/api/admin/model-configs` |
-| [ ] | admin.js:2374 | POST | `/api/admin/model-configs` | `/api/admin/model-configs` |
-| [ ] | admin.js:2410 | PUT | `/api/admin/model-configs/:id` | `/api/admin/model-configs/{id}` |
-| [ ] | admin.js:2445 | DELETE | `/api/admin/model-configs/:id` | `/api/admin/model-configs/{id}` |
-| [ ] | admin.js:2457 | POST | `/api/admin/model-configs/fetch-models` | `/api/admin/model-configs/fetch-models` |
-| [ ] | admin.js:2493 | POST | `/api/admin/model-configs/test` | `/api/admin/model-configs/test` |
-| [ ] | admin.js:2542 | GET | `/api/admin/notion/gallery` | `/api/admin/notion/gallery` |
-| [ ] | admin.js:2563 | POST | `/api/admin/smtp/test` | `/api/admin/smtp/test` |
-| [ ] | admin.js:2600 | GET | `/api/admin/zip-imports` | `/api/admin/zip-imports` |
-| [ ] | admin.js:2623 | GET | `/api/admin/zip-imports/:token` | `/api/admin/zip-imports/{token}` |
-| [ ] | admin.js:2636 | GET | `/api/admin/import-batch` | `/api/admin/import-batch` |
-| [ ] | admin.js:2657 | POST | `/api/admin/import-batch` | `/api/admin/import-batch` |
-| [ ] | admin.js:2683 | GET | `/api/admin/import-batch/:id` | `/api/admin/import-batch/{id}` |
-| [ ] | admin.js:2703 | POST | `/api/admin/import-batch/:id/cancel` | `/api/admin/import-batch/{id}/cancel` |
-| [ ] | admin.js:2718 | GET | `/api/admin/link-entries` | `/api/admin/link-entries` |
-| [ ] | admin.js:2747 | DELETE | `/api/admin/link-entries/:id` | `/api/admin/link-entries/{id}` |
-| [ ] | admin.js:2795 | GET | `/api/admin/link-schedules` | `/api/admin/link-schedules` |
-| [ ] | admin.js:2808 | POST | `/api/admin/link-schedules` | `/api/admin/link-schedules` |
-| [ ] | admin.js:2820 | PATCH | `/api/admin/link-schedules/:id` | `/api/admin/link-schedules/{id}` |
-| [ ] | admin.js:2833 | POST | `/api/admin/link-schedules/:id/run` | `/api/admin/link-schedules/{id}/run` |
-| [ ] | admin.js:2866 | DELETE | `/api/admin/link-schedules/:id` | `/api/admin/link-schedules/{id}` |
-| [ ] | admin.js:3034 | POST | `/api/admin/albums/:albumId/images/:imageId/source-meta` | `/api/admin/albums/{albumId}/images/{imageId}/source-meta` |
-| [ ] | admin.js:3074 | GET | `/api/admin/albums/:albumId/images/:imageId/telegram-original` | `/api/admin/albums/{albumId}/images/{imageId}/telegram-original` |
-| [ ] | admin.js:3093 | POST | `/api/admin/albums/:albumId/images/:imageId/telegram-original` | `/api/admin/albums/{albumId}/images/{imageId}/telegram-original` |
-| [ ] | admin.js:3132 | POST | `/api/admin/albums/:albumId/images/:imageId/refresh-source` | `/api/admin/albums/{albumId}/images/{imageId}/refresh-source` |
+| [x] | admin.js:1791 | GET | `/api/admin/agents` | `/api/admin/agents` |
+| [x] | admin.js:1817 | GET | `/api/admin/agents/:id` | `/api/admin/agents/{id}` |
+| [x] | admin.js:1838 | POST | `/api/admin/agents` | `/api/admin/agents` |
+| [x] | admin.js:1890 | PUT | `/api/admin/agents/:id` | `/api/admin/agents/{id}` |
+| [x] | admin.js:1944 | DELETE | `/api/admin/agents/:id` | `/api/admin/agents/{id}` |
+| [x] | admin.js:2100 | POST | `/api/admin/agents/:id/chat` | `/api/admin/agents/{id}/chat` |
+| [x] | admin.js:2338 | GET | `/api/admin/ai-chat/history` | `/api/admin/ai-chat/history` |
+| [x] | admin.js:2351 | DELETE | `/api/admin/ai-chat/history` | `/api/admin/ai-chat/history` |
+| [x] | admin.js:2365 | GET | `/api/admin/model-configs` | `/api/admin/model-configs` |
+| [x] | admin.js:2374 | POST | `/api/admin/model-configs` | `/api/admin/model-configs` |
+| [x] | admin.js:2410 | PUT | `/api/admin/model-configs/:id` | `/api/admin/model-configs/{id}` |
+| [x] | admin.js:2445 | DELETE | `/api/admin/model-configs/:id` | `/api/admin/model-configs/{id}` |
+| [x] | admin.js:2457 | POST | `/api/admin/model-configs/fetch-models` | `/api/admin/model-configs/fetch-models` |
+| [x] | admin.js:2493 | POST | `/api/admin/model-configs/test` | `/api/admin/model-configs/test` |
+| [x] | admin.js:2542 | GET | `/api/admin/notion/gallery` | `/api/admin/notion/gallery` |
+| [x] | admin.js:2563 | POST | `/api/admin/smtp/test` | `/api/admin/smtp/test` |
+| [x] | admin.js:2600 | GET | `/api/admin/zip-imports` | `/api/admin/zip-imports` |
+| [x] | admin.js:2623 | GET | `/api/admin/zip-imports/:token` | `/api/admin/zip-imports/{token}` |
+| [x] | admin.js:2636 | GET | `/api/admin/import-batch` | `/api/admin/import-batch` |
+| [x] | admin.js:2657 | POST | `/api/admin/import-batch` | `/api/admin/import-batch` |
+| [x] | admin.js:2683 | GET | `/api/admin/import-batch/:id` | `/api/admin/import-batch/{id}` |
+| [x] | admin.js:2703 | POST | `/api/admin/import-batch/:id/cancel` | `/api/admin/import-batch/{id}/cancel` |
+| [x] | admin.js:2718 | GET | `/api/admin/link-entries` | `/api/admin/link-entries` |
+| [x] | admin.js:2747 | DELETE | `/api/admin/link-entries/:id` | `/api/admin/link-entries/{id}` |
+| [x] | admin.js:2795 | GET | `/api/admin/link-schedules` | `/api/admin/link-schedules` |
+| [x] | admin.js:2808 | POST | `/api/admin/link-schedules` | `/api/admin/link-schedules` |
+| [x] | admin.js:2820 | PATCH | `/api/admin/link-schedules/:id` | `/api/admin/link-schedules/{id}` |
+| [x] | admin.js:2833 | POST | `/api/admin/link-schedules/:id/run` | `/api/admin/link-schedules/{id}/run` |
+| [x] | admin.js:2866 | DELETE | `/api/admin/link-schedules/:id` | `/api/admin/link-schedules/{id}` |
+| [x] | admin.js:3034 | POST | `/api/admin/albums/:albumId/images/:imageId/source-meta` | `/api/admin/albums/{albumId}/images/{imageId}/source-meta` |
+| [x] | admin.js:3074 | GET | `/api/admin/albums/:albumId/images/:imageId/telegram-original` | `/api/admin/albums/{albumId}/images/{imageId}/telegram-original` |
+| [x] | admin.js:3093 | POST | `/api/admin/albums/:albumId/images/:imageId/telegram-original` | `/api/admin/albums/{albumId}/images/{imageId}/telegram-original` |
+| [x] | admin.js:3132 | POST | `/api/admin/albums/:albumId/images/:imageId/refresh-source` | `/api/admin/albums/{albumId}/images/{imageId}/refresh-source` |
 | [x] | auth.js:41 | POST | `/api/auth/config` | `/api/auth/config` |
 | [x] | auth.js:85 | POST | `/api/auth/info` | `/api/auth/info` |
 | [x] | auth.js:113 | POST | `/api/auth/my` | `/api/auth/my` |

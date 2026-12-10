@@ -614,3 +614,171 @@ def test_admin_upcoming(monkeypatch):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["total"] == 1
+
+
+# ===== 批次 D：agents / model-configs / link / source-meta =====
+
+def _wire_d(monkeypatch, role="admin", store=None):
+    store = store or {}
+    defaults = {"users": [], "agents": [], "chathistories": [], "modelconfigs": [],
+                "linkentries": [], "linkschedules": [], "images": [], "albums": [],
+                "configs": []}
+    defaults.update(store)
+    colls = {k: _Coll(v) for k, v in defaults.items()}
+    monkeypatch.setattr(admin_router, "get_collection",
+                        lambda name: colls.get(name) or _Coll())
+    monkeypatch.setattr(admin_router, "resolve_user_for_request",
+                        lambda *a, **k: {"_id": ObjectId("64b000000000000000000001"), "role": role})
+    return colls
+
+
+def test_agent_create_and_list(monkeypatch):
+    colls = _wire_d(monkeypatch)
+    r = _client().post("/api/admin/agents",
+                       json={"name": "alice-bot", "skills": ["ocr"], "apiConfig": {"apiKey": "secret123"}})
+    assert r.status_code == 201, r.text
+    assert colls["agents"].docs[0]["apiConfig"]["apiKey"] != "secret123"
+    r2 = _client().get("/api/admin/agents")
+    assert r2.status_code == 200
+    assert r2.json()["total"] == 1
+
+
+def test_agent_create_invalid_skill(monkeypatch):
+    _wire_d(monkeypatch)
+    r = _client().post("/api/admin/agents", json={"name": "x", "skills": ["nope"]})
+    assert r.status_code == 400
+
+
+def test_agent_create_duplicate(monkeypatch):
+    _wire_d(monkeypatch, store={"agents": [{"_id": ObjectId("64b0000000000000000000a1"),
+                                            "name": "dup", "deletedAt": None}]})
+    r = _client().post("/api/admin/agents", json={"name": "dup", "skills": ["ocr"]})
+    assert r.status_code == 409
+
+
+def test_agent_detail_masks_key(monkeypatch):
+    from backend.app.qtb.stb.crypto import encrypt_secret
+    aid = ObjectId("64b0000000000000000000a2")
+    _wire_d(monkeypatch, store={"agents": [{"_id": aid, "name": "b", "skills": ["ocr"],
+                                            "apiConfig": {"apiKey": encrypt_secret("topsecretkey")},
+                                            "enabled": True, "deletedAt": None}]})
+    r = _client().get(f"/api/admin/agents/{aid}")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["apiConfig"]["apiKey"] == ""
+    assert body["apiConfig"]["apiKeyMasked"] != "topsecretkey"
+
+
+def test_agent_soft_delete(monkeypatch):
+    aid = ObjectId("64b0000000000000000000a3")
+    colls = _wire_d(monkeypatch, store={"agents": [{"_id": aid, "name": "b", "skills": ["ocr"],
+                                                    "deletedAt": None}]})
+    r = _client().delete(f"/api/admin/agents/{aid}")
+    assert r.status_code == 200
+    assert colls["agents"].docs[0]["deletedAt"] is not None
+    r2 = _client().get("/api/admin/agents")
+    assert r2.json()["total"] == 0
+
+
+def test_model_config_create(monkeypatch):
+    colls = _wire_d(monkeypatch)
+    r = _client().post("/api/admin/model-configs",
+                       json={"name": "gpt", "endpoint": "https://api.example.com/v1",
+                             "modelId": "gpt-4o", "apiKey": "sk-123"})
+    assert r.status_code == 201, r.text
+    assert r.json()["apiKeyMasked"] != "sk-123"
+    assert "apiKeyEnc" not in r.json()
+    assert colls["modelconfigs"].docs[0]["apiKeyEnc"] != "sk-123"
+
+
+def test_model_config_bad_endpoint(monkeypatch):
+    _wire_d(monkeypatch)
+    r = _client().post("/api/admin/model-configs",
+                       json={"name": "g", "endpoint": "ftp://x", "modelId": "m"})
+    assert r.status_code == 400
+
+
+def test_link_entries_list_and_filter(monkeypatch):
+    _wire_d(monkeypatch, store={"linkentries": [
+        {"_id": ObjectId("64b0000000000000000000b1"), "url": "http://a", "title": "A", "status": "imported",
+         "createdAt": datetime.now(timezone.utc)},
+        {"_id": ObjectId("64b0000000000000000000b2"), "url": "http://b", "title": "B", "status": "unimported"},
+    ]})
+    r = _client().get("/api/admin/link-entries?status=imported")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 1
+    assert body["entries"][0]["title"] == "A"
+
+
+def test_link_entry_delete(monkeypatch):
+    eid = ObjectId("64b0000000000000000000b3")
+    colls = _wire_d(monkeypatch, store={"linkentries": [{"_id": eid, "url": "http://a"}]})
+    r = _client().delete(f"/api/admin/link-entries/{eid}")
+    assert r.status_code == 200
+    assert colls["linkentries"].docs == []
+
+
+def test_link_schedule_create_validates_url(monkeypatch):
+    _wire_d(monkeypatch)
+    r = _client().post("/api/admin/link-schedules", json={"url": "notaurl"})
+    assert r.status_code == 400
+
+
+def test_link_schedule_create_ok(monkeypatch):
+    colls = _wire_d(monkeypatch)
+    r = _client().post("/api/admin/link-schedules",
+                       json={"url": "https://list.example.com", "pageFrom": 1, "pageTo": 3})
+    assert r.status_code == 201, r.text
+    assert len(colls["linkschedules"].docs) == 1
+
+
+def test_source_meta_update(monkeypatch):
+    aid = ObjectId("64b0000000000000000000c1")
+    iid = ObjectId("64b0000000000000000000c2")
+    colls = _wire_d(monkeypatch, store={"images": [{"_id": iid, "album": aid}]})
+    r = _client().post(f"/api/admin/albums/{aid}/images/{iid}/source-meta",
+                       json={"platform": "xhs", "sourceIndex": 2})
+    assert r.status_code == 200, r.text
+    assert colls["images"].docs[0]["platform"] == "xhs"
+    assert colls["images"].docs[0]["sourceIndex"] == 2
+
+
+def test_source_meta_wrong_album(monkeypatch):
+    aid = ObjectId("64b0000000000000000000c3")
+    iid = ObjectId("64b0000000000000000000c4")
+    _wire_d(monkeypatch, store={"images": [{"_id": iid, "album": ObjectId()}]})
+    r = _client().post(f"/api/admin/albums/{aid}/images/{iid}/source-meta",
+                       json={"platform": "xhs"})
+    assert r.status_code == 404
+
+
+def test_telegram_original_set_and_get(monkeypatch):
+    aid = ObjectId("64b0000000000000000000d1")
+    iid = ObjectId("64b0000000000000000000d2")
+    colls = _wire_d(monkeypatch, store={"images": [{"_id": iid, "album": aid}]})
+    r = _client().post(f"/api/admin/albums/{aid}/images/{iid}/telegram-original",
+                       json={"fileId": "file_abc", "size": 1234})
+    assert r.status_code == 200, r.text
+    assert colls["images"].docs[0]["telegramOriginalFileId"] == "file_abc"
+    g = _client().get(f"/api/admin/albums/{aid}/images/{iid}/telegram-original")
+    assert g.status_code == 200
+    assert g.json()["original"]["telegramOriginalFileId"] == "file_abc"
+
+
+def test_telegram_original_missing_fileid(monkeypatch):
+    aid = ObjectId("64b0000000000000000000d3")
+    iid = ObjectId("64b0000000000000000000d4")
+    _wire_d(monkeypatch, store={"images": [{"_id": iid, "album": aid}]})
+    r = _client().post(f"/api/admin/albums/{aid}/images/{iid}/telegram-original", json={})
+    assert r.status_code == 400
+
+
+def test_external_stubs_501(monkeypatch):
+    _wire_d(monkeypatch)
+    c = _client()
+    assert c.get("/api/admin/mini-channels").status_code == 501
+    assert c.post("/api/admin/smtp/test", json={}).status_code == 501
+    assert c.get("/api/admin/notion/gallery").status_code == 501
+    assert c.get("/api/admin/zip-imports").status_code == 501
+    assert c.get("/api/admin/import-batch").status_code == 501
