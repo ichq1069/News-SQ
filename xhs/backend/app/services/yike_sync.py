@@ -635,18 +635,38 @@ def _asset_local_bytes(asset: NoteAsset) -> bytes | None:
 
 def _download(url: str, *, timeout: int = 45) -> bytes:
     headers = {"User-Agent": _UA, "Accept": "image/*,*/*"}
-    host = (httpx.URL(url).host or "").lower()
-    if "xhscdn" in host or "xiaohongshu" in host:
-        headers["Referer"] = "https://www.xiaohongshu.com/"
-    with httpx.Client(timeout=timeout, follow_redirects=True) as client:
-        resp = client.get(url, headers=headers)
-        resp.raise_for_status()
-        body = resp.content
+    # 历史数据里存在 ci.xiaohongshu.com 裸 token（缺品类目录）链接，会 404；
+    # 用带 notes_pre_post/spectrum 等前缀的候选逐个探测，取第一个可用者。
+    from backend.app.services.url_clean import xhs_ci_fallback_urls
+
+    candidates = xhs_ci_fallback_urls(url)
+    last_exc: Exception | None = None
+    for candidate in candidates:
+        host = (httpx.URL(candidate).host or "").lower()
+        req_headers = dict(headers)
+        if "xhscdn" in host or "xiaohongshu" in host:
+            req_headers["Referer"] = "https://www.xiaohongshu.com/"
+        try:
+            with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+                resp = client.get(candidate, headers=req_headers)
+                resp.raise_for_status()
+                body = resp.content
+        except Exception as exc:  # noqa: BLE001
+            last_exc = exc
+            if len(candidates) > 1:
+                continue
+            raise
         if not body:
-            raise RuntimeError("empty image body")
+            last_exc = RuntimeError("empty image body")
+            if len(candidates) > 1:
+                continue
+            raise last_exc
         if len(body) > 20 * 1024 * 1024:
             raise RuntimeError("image too large")
         return body
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError("empty image body")
 
 
 def _ensure_item(

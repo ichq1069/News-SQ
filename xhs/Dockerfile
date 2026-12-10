@@ -35,7 +35,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     build-essential \
-    libgl1-mesa-glx \
+    libgl1 \
     libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -45,8 +45,14 @@ RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python dependencies
+# blackboxprotobuf pins protobuf==3.10, which conflicts with protobuf>=5.27.
+# It works fine at runtime with the newer protobuf, so install it with --no-deps
+# after the main requirements to avoid the resolver downgrading protobuf.
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN grep -v -E '^blackboxprotobuf' requirements.txt > requirements.docker.txt \
+    && pip install --no-cache-dir -r requirements.docker.txt \
+    && pip install --no-cache-dir --no-deps blackboxprotobuf \
+    && pip install --no-cache-dir pymysql
 
 # Copy project source
 COPY . .

@@ -23,25 +23,34 @@ def download_asset_to_local(
 ) -> str | None:
     if not url or not url.startswith(("http://", "https://")):
         return None
+    # 历史数据里存在 ci.xiaohongshu.com 裸 token（缺品类目录）链接，会 404；
+    # 逐候选探测，取第一个可下载的地址。
+    from backend.app.services.url_clean import xhs_ci_fallback_urls
+
+    candidates = xhs_ci_fallback_urls(url)
     last_exc: Exception | None = None
-    for attempt in range(1, _MAX_ATTEMPTS + 1):
-        try:
-            file_name = _stream_download_once(
-                url,
-                user_id=user_id,
-                asset_type=asset_type,
-                extra_headers=extra_headers,
-                platform=platform,
-            )
-            # 返回 None 表示响应过小/为空，重试同样结果
-            return file_name
-        except Exception as exc:
-            last_exc = exc
-            logger.warning(
-                f"Asset download attempt {attempt}/{_MAX_ATTEMPTS} failed for {url[:80]}: {exc}"
-            )
-            if attempt < _MAX_ATTEMPTS:
-                time.sleep(_RETRY_BACKOFF_SECONDS[attempt - 1])
+    for candidate in candidates:
+        for attempt in range(1, _MAX_ATTEMPTS + 1):
+            try:
+                file_name = _stream_download_once(
+                    candidate,
+                    user_id=user_id,
+                    asset_type=asset_type,
+                    extra_headers=extra_headers,
+                    platform=platform,
+                )
+                # 返回 None 表示响应过小/为空，重试同样结果
+                return file_name
+            except Exception as exc:
+                last_exc = exc
+                logger.warning(
+                    f"Asset download attempt {attempt}/{_MAX_ATTEMPTS} failed for {candidate[:80]}: {exc}"
+                )
+                if attempt < _MAX_ATTEMPTS:
+                    time.sleep(_RETRY_BACKOFF_SECONDS[attempt - 1])
+        # 该候选彻底失败：候选多于一个时继续下一个品类前缀
+        if len(candidates) == 1:
+            break
     logger.warning(f"Asset download gave up for {url[:80]}: {last_exc}")
     # 源图彻底拉不到 → 一刻相册回读兜底（已同步过的素材）
     if asset_type == "image":

@@ -214,57 +214,65 @@ def proxy_media(
     content_type = "image/jpeg"
     fallback_eligible = False
     origin_error: HTTPException | None = None
-    for attempt in range(2):
-        try:
-            with requests.get(
-                url,
-                timeout=(8, 20),
-                headers=headers,
-                proxies=_proxy_for(platform),
-                allow_redirects=True,
-                stream=True,
-            ) as resp:
-                if resp.status_code in (403, 404, 410):
-                    fallback_eligible = True
-                    origin_error = HTTPException(
-                        status_code=status.HTTP_404_NOT_FOUND,
-                        detail="远程图片已失效",
-                    )
-                    break
-                if resp.status_code >= 400:
-                    fallback_eligible = True
-                    origin_error = HTTPException(
-                        status_code=status.HTTP_502_BAD_GATEWAY,
-                        detail=f"upstream {resp.status_code}",
-                    )
-                    break
-                content_type = (resp.headers.get("content-type") or "image/jpeg").split(";")[0].strip()
-                if not content_type.startswith(_ALLOWED_CONTENT_PREFIX):
-                    raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="unsupported media")
-                buffer = bytearray()
-                for chunk in resp.iter_content(chunk_size=64 * 1024):
-                    if not chunk:
-                        continue
-                    buffer.extend(chunk)
-                    if len(buffer) > _MAX_BYTES:
-                        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="media too large")
-            break
-        except HTTPException:
-            raise
-        except Exception as exc:
-            buffer = None
-            if attempt == 0:
-                time.sleep(0.4)
-                continue
-            logger.warning(f"media proxy failed for {url[:100]}: {exc}")
-            fallback_eligible = True
-            origin_error = HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="media fetch failed")
+    # 历史数据里存在 ci.xiaohongshu.com 裸 token（缺品类目录）链接会 404；
+    # 按 notes_pre_post/spectrum 等候选前缀逐个探测，取第一个可用者。
+    from backend.app.services.url_clean import xhs_ci_fallback_urls
+
+    fetch_urls = xhs_ci_fallback_urls(url)
+    for fetch_url in fetch_urls:
+        for attempt in range(2):
+            try:
+                with requests.get(
+                    fetch_url,
+                    timeout=(8, 20),
+                    headers=headers,
+                    proxies=_proxy_for(platform),
+                    allow_redirects=True,
+                    stream=True,
+                ) as resp:
+                    if resp.status_code in (403, 404, 410):
+                        fallback_eligible = True
+                        origin_error = HTTPException(
+                            status_code=status.HTTP_404_NOT_FOUND,
+                            detail="远程图片已失效",
+                        )
+                        break
+                    if resp.status_code >= 400:
+                        fallback_eligible = True
+                        origin_error = HTTPException(
+                            status_code=status.HTTP_502_BAD_GATEWAY,
+                            detail=f"upstream {resp.status_code}",
+                        )
+                        break
+                    content_type = (resp.headers.get("content-type") or "image/jpeg").split(";")[0].strip()
+                    if not content_type.startswith(_ALLOWED_CONTENT_PREFIX):
+                        raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="unsupported media")
+                    buffer = bytearray()
+                    for chunk in resp.iter_content(chunk_size=64 * 1024):
+                        if not chunk:
+                            continue
+                        buffer.extend(chunk)
+                        if len(buffer) > _MAX_BYTES:
+                            raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="media too large")
+                break
+            except HTTPException:
+                raise
+            except Exception as exc:
+                buffer = None
+                if attempt == 0:
+                    time.sleep(0.4)
+                    continue
+                logger.warning(f"media proxy failed for {fetch_url[:100]}: {exc}")
+                fallback_eligible = True
+                origin_error = HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="media fetch failed")
+                break
+        if buffer:
             break
 
     if not buffer:
         # 源图失效/拉取失败 → 一刻相册回读兜底（fsid→dlink）
         if fallback_eligible:
-            backup = _yike_fallback_bytes(url)
+            backup = _yike_fallback_bytes(url=url)
             if backup is not None:
                 content, content_type = backup
                 ext = _guess_ext(content_type, url)

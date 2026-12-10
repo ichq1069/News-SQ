@@ -12,6 +12,7 @@ qrcode
 fastapi
 uvicorn
 sqlalchemy>=2.0
+PyMySQL>=1.1
 alembic
 pydantic
 pydantic-settings
@@ -32,3 +33,7 @@ beautifulsoup4
 # --no-deps to avoid the resolver downgrading protobuf. Only used by IM paths.
 protobuf>=5.27
 blackboxprotobuf
+
+# QTB fusion (STB domain): Mongo access + JWT (PyJWT, `import jwt`)
+pymongo>=4.6
+PyJWT>=2.8

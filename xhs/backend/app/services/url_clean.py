@@ -18,6 +18,35 @@ _XHS_CDN_HOST_RE = re.compile(r"(^|\.)(xhscdn\.com|xiaohongshu\.com)$", re.IGNOR
 # 用户验证过的无水印高质量形态：imageView2/0/q/100!/format/jpg
 _XHS_CLEAN_QUERY = "imageView2/0/q/100!/format/jpg"
 
+# ci.xiaohongshu.com 需要完整品类目录才能取到原图：
+#   notes_pre_post/<id>、spectrum/<id>、note_pre_post_uhdr/<id> 等。
+# 只拼 /<id>（裸 token）会 404，因此必须从原始签名 URL 保留品类目录段。
+_XHS_CATEGORY_SEGMENTS = ("notes_pre_post", "note_pre_post_uhdr", "spectrum")
+
+
+def _xhs_ci_path(path: str) -> str:
+    """从原始 xhscdn 签名路径提取 ci 域可用的目录+id 段。
+
+    签名 URL 形如 /<date>/<sig32>/<category>/<id>!variant
+    或 /<date>/<sig32>/<id>!variant（无品类时）。
+    spectrum 等品类可能带多级，优先匹配已知品类名并保留其后直到 id 的部分。
+    """
+    stripped = _XHS_VARIANT_SUFFIX_RE.sub("", path)
+    segs = [s for s in stripped.split("/") if s]
+    if not segs or any(s.lower() == "avatar" for s in segs):
+        return ""
+    for category in _XHS_CATEGORY_SEGMENTS:
+        if category in segs:
+            idx = segs.index(category)
+            tail = segs[idx:]
+            if len(tail) >= 2 and len(tail[-1]) >= 8:
+                return "/".join(tail)
+            return ""
+    media_id = segs[-1]
+    if len(media_id) < 8:
+        return ""
+    return media_id
+
 
 def _rewrite_xhs_cdn(url: str) -> str:
     """把带 !变体后缀的小红书图片 URL 重写为无水印源文件形态。
@@ -36,19 +65,10 @@ def _rewrite_xhs_cdn(url: str) -> str:
     path = parts.path
     if "!" not in path:
         return url
-    stripped = _XHS_VARIANT_SUFFIX_RE.sub("", path)
-    if stripped == path:
+    new_path = _xhs_ci_path(path)
+    if not new_path:
         return url
-    # 签名 URL 形如 /<date>/<sig32>/<category>/<id> 或 /<date>/<sig32>/<id>，
-    # ci 域只需最后一段媒体 id（如 1040g2sg...）。
-    segs = [s for s in stripped.split("/") if s]
-    if not segs or any(s.lower() == "avatar" for s in segs):
-        return url
-    media_id = segs[-1]
-    if len(media_id) < 8:
-        return url
-    new_path = "/" + media_id
-    return urlunsplit(("https", "ci.xiaohongshu.com", new_path, _XHS_CLEAN_QUERY, ""))
+    return urlunsplit(("https", "ci.xiaohongshu.com", "/" + new_path, _XHS_CLEAN_QUERY, ""))
 
 
 # xhs 媒体 token：16-80 位字母数字（如 1040g2sg31...），是原图在 CDN 的稳定 key。
@@ -92,3 +112,33 @@ def clean_media_url(url: str) -> str:
 
 def clean_media_urls(urls: list[str]) -> list[str]:
     return [clean_media_url(u) for u in urls]
+
+
+# ci.xiaohongshu.com 裸 token（/<id>）会 404，真实原图在特定品类目录下。
+# 对历史已存的裸 ci 链接，下载时按下列前缀逐个探测，取第一个可用者。
+_CI_BARE_RE = re.compile(
+    r"^https://ci\.xiaohongshu\.com/([A-Za-z0-9]{16,80})(?:\?.*)?$", re.IGNORECASE
+)
+_XHS_CI_CATEGORY_PREFIXES = ("notes_pre_post", "spectrum", "note_pre_post_uhdr")
+
+
+def xhs_ci_fallback_urls(url: str, query: str = _XHS_CLEAN_QUERY) -> list[str]:
+    """对裸 token 形态的 ci 链接，返回带品类目录的候选下载地址。
+
+    非裸 token 形态原样返回单元素列表，保持调用方无感。
+    ```
+    https://ci.xiaohongshu.com/1040g...?imageView2/0/q/100!/format/jpg
+      -> [ .../notes_pre_post/1040g...?..., .../spectrum/1040g...?..., ... ]
+    ```
+    """
+    if not url:
+        return [url] if url else []
+    match = _CI_BARE_RE.match(url)
+    if not match:
+        return [url]
+    token = match.group(1)
+    q = query or _XHS_CLEAN_QUERY
+    return [
+        f"https://ci.xiaohongshu.com/{prefix}/{token}?{q}"
+        for prefix in _XHS_CI_CATEGORY_PREFIXES
+    ]

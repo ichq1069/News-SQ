@@ -28,7 +28,7 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from backend.app.qtb.stb.auth import resolve_user_for_request
 from backend.app.qtb.stb.db import get_collection
 from backend.app.qtb.stb.tags import sanitize_tags
-from backend.app.qtb.stb.xhs_url import extract_xhs_image_id, extract_xhs_user_id, sanitize_image_url
+from backend.app.qtb.stb.xhs_url import extract_xhs_image_id, extract_xhs_user_id, sanitize_image_url, xhs_ci_candidates
 
 router = APIRouter()
 
@@ -212,14 +212,20 @@ def _store_xhs_backup(image_url, album, user, tags, note_title, note_url, index,
     root = _uploads_root()
     root.mkdir(parents=True, exist_ok=True)
     dest = root / filename
-    req = urllib.request.Request(image_url, headers={"User-Agent": "Mozilla/5.0"})
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = resp.read()
-    except Exception as exc:
-        return {"status": "failed", "error": f"图片下载失败 {exc}"}
+    data = None
+    last_error = None
+    for candidate in xhs_ci_candidates(image_url):
+        req = urllib.request.Request(candidate, headers={"User-Agent": "Mozilla/5.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = resp.read()
+        except Exception as exc:
+            last_error = exc
+            continue
+        if data:
+            break
     if not data:
-        return {"status": "failed", "error": "图片内容为空"}
+        return {"status": "failed", "error": f"图片下载失败 {last_error}"}
     try:
         dest.write_bytes(data)
         url = f"/uploads/{filename}"
