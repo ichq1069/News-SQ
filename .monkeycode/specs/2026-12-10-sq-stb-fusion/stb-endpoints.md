@@ -185,10 +185,10 @@
 | [x] | public.js:618 | POST | `/api/public/albums/:albumId/images/:imageId/broken` | `/api/public/albums/{albumId}/images/{imageId}/broken` |
 | [x] | public.js:673 | POST | `/api/public/albums/:albumId/broken-images` | `/api/public/albums/{albumId}/broken-images` |
 | [x] | public.js:715 | POST | `/api/public/albums/:albumId/notes` | `/api/public/albums/{albumId}/notes` |
-| [ ] | storageGroups.js:18 | GET | `/api/admin/storage-groups/` | `/api/admin/storage-groups/` |
-| [ ] | storageGroups.js:40 | POST | `/api/admin/storage-groups/` | `/api/admin/storage-groups/` |
-| [ ] | storageGroups.js:62 | PATCH | `/api/admin/storage-groups/:id` | `/api/admin/storage-groups/{id}` |
-| [ ] | storageGroups.js:95 | DELETE | `/api/admin/storage-groups/:id` | `/api/admin/storage-groups/{id}` |
+| [x] | storageGroups.js:18 | GET | `/api/admin/storage-groups/` | `/api/admin/storage-groups/` |
+| [x] | storageGroups.js:40 | POST | `/api/admin/storage-groups/` | `/api/admin/storage-groups/` |
+| [x] | storageGroups.js:62 | PATCH | `/api/admin/storage-groups/:id` | `/api/admin/storage-groups/{id}` |
+| [x] | storageGroups.js:95 | DELETE | `/api/admin/storage-groups/:id` | `/api/admin/storage-groups/{id}` |
 | [ ] | unified.js:131 | GET | `/api/admin/unified/stats` | `/api/admin/unified/stats` |
 | [ ] | unified.js:177 | POST | `/api/admin/unified/album-views` | `/api/admin/unified/album-views` |
 | [ ] | unified.js:213 | POST | `/api/admin/unified/albums` | `/api/admin/unified/albums` |

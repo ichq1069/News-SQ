@@ -19,7 +19,7 @@
 - [ ] P1.1 Mongo 模型层：24 个 model 的 PyMongo/MongoEngine 封装（集合名字段名不变）— 已建 `stb/db.py` 连接层，集合按需访问
 - [x] P1.2 鉴权中间件：Session/Cookie、Service-Token、与 STB 等价 — `stb/auth.py`（JWT HS256 + X-STB-Service-Token + 服务用户解析）
 - [x] P1.3 `public.js` + `auth.js` 移植与测试 — 两文件全量完成（public 15 + auth 36 = 51 条；累计勾选 52 含 display）。新增存储层 storage.py/delete_image.py，删图与游客审核补齐
-- [ ] P1.4 `images.js` + `display.js` + `storageGroups.js` 移植与测试 — display(1) 已移植并测试；images 除 zip 导入三端点外全部移植（上传主干+广场列表 /api/images+头像 /api/upload-avatar，累计勾选 57）；zip 暂 501；storageGroups 待做
+- [x] P1.4 `images.js` + `display.js` + `storageGroups.js` 移植与测试 — display(1)、images 除 zip 导入外全部、storageGroups(4) 全部完成（累计勾选 61）；zip 暂 501
 - [ ] P1.5 `admin.js` + `unified.js` 移植与测试
 - [ ] P1.6 `config.js` + `logs.js` + `oauth.js` + `parse.js` 移植与测试
 - [ ] P1.7 静态资源：`server/uploads` 托管与原 Express 静态行为一致
