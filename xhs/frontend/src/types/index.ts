@@ -243,6 +243,7 @@ export type NoteAsset = {
   note_id: number;
   asset_type: "image" | "video" | string;
   url: string;
+  original_url?: string;
   local_path: string;
   download_url?: string;
   sort_order?: number;

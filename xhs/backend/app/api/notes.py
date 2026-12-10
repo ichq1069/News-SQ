@@ -227,6 +227,31 @@ def _asset_display_url(asset: NoteAsset) -> str:
     return url
 
 
+def _xhs_asset_original_url(note: Note, asset: NoteAsset, image_count: int) -> str:
+    """xhs 图片资产的原图直链（小红书原图，按需直取，不落 R2）。
+
+    用笔记 raw_json.image_list 的顺序 token 拼 /api/media/xhs-original；
+    仅在「本篇图片数 == image_list 长度」时生效，避免 sort_order 错位取到别的图。
+    """
+    if asset.asset_type != "image" or str(note.platform or "") not in ("xhs", "xiaohongshu"):
+        return ""
+    raw = note.raw_json if isinstance(note.raw_json, dict) else None
+    if not isinstance(raw, dict):
+        return ""
+    from backend.app.services.wechat.sources import _xhs_image_list_tokens
+
+    tokens = _xhs_image_list_tokens(raw)
+    if not tokens or image_count <= 0 or len(tokens) != image_count:
+        return ""
+    idx = int(asset.sort_order or 0)
+    if not (0 <= idx < len(tokens)) or not tokens[idx]:
+        return ""
+    api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
+    if not api_base:
+        return ""
+    return f"{api_base}/api/media/xhs-original?token={quote(tokens[idx], safe='')}"
+
+
 def _yike_synced_asset_ids(db: Session, asset_ids: list[int]) -> set[int]:
     """返回已成功同步到一刻相册的 SQ 素材 id 集合。"""
     if not asset_ids:
@@ -256,6 +281,7 @@ def _serialize_note(db: Session, note: Note, assets: list[NoteAsset] | None = No
     yike_synced_ids = _yike_synced_asset_ids(db, [asset.id for asset in assets])
     image_assets = [asset for asset in assets if asset.asset_type == "image"]
     video_assets = [asset for asset in assets if asset.asset_type == "video"]
+    image_count = len(image_assets)
     asset_urls = [_asset_display_url(asset) for asset in assets if asset.url or asset.local_path]
     raw = note.raw_json if isinstance(note.raw_json, dict) else {}
     raw_cover = raw.get("cover_url") if isinstance(raw.get("cover_url"), str) else ""
@@ -275,6 +301,7 @@ def _serialize_note(db: Session, note: Note, assets: list[NoteAsset] | None = No
                 "id": asset.id,
                 "asset_type": asset.asset_type,
                 "url": _asset_display_url(asset),
+                "original_url": _xhs_asset_original_url(note, asset, image_count),
                 "cloud_marked": asset.cloud_marked_at is not None,
                 "telegram_synced": asset.telegram_synced_at is not None,
                 "yike_synced": asset.id in yike_synced_ids,

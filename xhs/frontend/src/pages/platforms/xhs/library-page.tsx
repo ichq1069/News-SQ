@@ -303,7 +303,7 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
   const [selectedAlbumId, setSelectedAlbumId] = useState<string | undefined>(undefined);
   const [customAlbumName, setCustomAlbumName] = useState("");
   const [isAlbumLoading, setIsAlbumLoading] = useState(false);
-  const images: { key: string; url: string; noteId: number; title: string; assetId?: number; source: string; cloud: boolean; telegram: boolean; yike: boolean }[] = [];
+  const images: { key: string; url: string; original: string; noteId: number; title: string; assetId?: number; source: string; cloud: boolean; telegram: boolean; yike: boolean }[] = [];
   for (const note of notes) {
     const assets = note.assets?.filter((a) => a.asset_type !== "video") || [];
     if (assets.length) {
@@ -312,6 +312,7 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
           images.push({
             key: `${note.id}|${a.id}`,
             url: a.url,
+            original: a.original_url || a.url,
             noteId: note.id,
             title: note.title || "未命名",
             assetId: a.id,
@@ -328,6 +329,7 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
           images.push({
             key: `${note.id}|${url}`,
             url,
+            original: url,
             noteId: note.id,
             title: note.title || "未命名",
             source: assetSourceLabel({ url }),
@@ -484,11 +486,11 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
     if (format === "csv") {
       const esc = (s: string) => '"' + s.replace(/"/g, '""') + '"';
       const nl = "\n";
-      content = "url,note_id,title" + nl + picked.map((i) => [esc(i.url), String(i.noteId), esc(i.title)].join(",")).join(nl);
+      content = "url,note_id,title" + nl + picked.map((i) => [esc(i.original || i.url), String(i.noteId), esc(i.title)].join(",")).join(nl);
       mime = "text/csv;charset=utf-8";
       ext = "csv";
     } else {
-      content = picked.map((i) => i.url).join("\n");
+      content = picked.map((i) => i.original || i.url).join("\n");
       mime = "text/plain;charset=utf-8";
       ext = "txt";
     }
@@ -588,6 +590,7 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
           const sourceLabel = img.source;
           const sourceColor = img.cloud ? "green" : img.source === "本地" || img.source === "本地服务" ? "blue" : "default";
           const displayUrl = imgUrlOverrides[img.key] || img.url;
+          const originalUrl = img.original || displayUrl;
           return (
           <div key={img.key} data-ds-key={img.key} style={{ position: "relative", borderRadius: 6, overflow: "hidden", background: "#1a1a1a" }}>
             <Checkbox checked={selectedKeys.has(img.key)} onChange={() => { anchorKeyRef.current = img.key; toggleImage(img.key); }}
@@ -645,8 +648,8 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
                 anchorKeyRef.current = img.key;
                 toggleImage(img.key);
               }}
-              onDoubleClick={() => window.open(displayUrl, "_blank")}
-              title="点击选中；Shift+点击区间选；按住拖动可框选；双击预览"
+              onDoubleClick={() => window.open(originalUrl, "_blank")}
+              title="点击选中；Shift+点击区间选；按住拖动可框选；双击查看原图"
             />
             {refreshingKeys.has(img.key) ? (
               <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", background: "rgba(0,0,0,.35)" }}>解析中…</div>
@@ -1533,7 +1536,7 @@ export function XhsLibraryPage({ platform = "xhs" }: { platform?: string }) {
                           <div style={{ width: 80, height: 80, background: "#262626", borderRadius: 6, display: "flex", alignItems: "center", justifyContent: "center" }}>
                             <Button type="link" icon={<PlayCircleOutlined />} href={a.url} target="_blank" rel="noreferrer">视频</Button>
                           </div>
-                        ) : <Image src={thumbMediaUrl(a.url, selectedNote.platform, 160)} preview={{ src: a.url }} width={80} height={80} style={{ objectFit: "cover", borderRadius: 6 }} referrerPolicy="no-referrer" />}
+                        ) : <Image src={thumbMediaUrl(a.url, selectedNote.platform, 160)} preview={{ src: a.original_url || a.url }} width={80} height={80} style={{ objectFit: "cover", borderRadius: 6 }} referrerPolicy="no-referrer" />}
                         <Popconfirm
                           title="将该素材移入回收站？"
                           description="仅删除这一张（或该视频），笔记其余素材保留。"
