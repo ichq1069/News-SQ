@@ -440,3 +440,123 @@ def test_retries_legacy_note_without_source_url(db, admin_user, monkeypatch):
     db.refresh(item)
     assert item.status == "synced"
     assert item.source_url == "https://img.example/4.jpg"
+
+
+def test_shrink_image_under_limit():
+    import os
+    from io import BytesIO
+
+    from PIL import Image
+
+    # 随机噪声图，PNG 体积较大，便于触发压缩
+    raw = os.urandom(600 * 600 * 3)
+    image = Image.frombytes("RGB", (600, 600), raw)
+    buf = BytesIO()
+    image.save(buf, format="PNG")
+    original = buf.getvalue()
+    assert len(original) > 40_000
+
+    out = ys._shrink_image(original, max_bytes=40_000)
+    assert len(out) <= 40_000
+    Image.open(BytesIO(out)).verify()
+
+    assert ys._shrink_image(b"tiny", max_bytes=40_000) == b"tiny"
+
+
+def test_download_uses_xhs_original_for_category_url(monkeypatch):
+    import backend.app.api.media_proxy as media_proxy
+
+    token = "1040g0testcategorytoken123456"
+    seen = {}
+
+    def fake_fetch(t):
+        seen["token"] = t
+        return b"xhs-original-bytes", "image/jpeg"
+
+    def boom(*_a, **_k):
+        raise AssertionError("successful xhs original should not touch httpx")
+
+    monkeypatch.setattr(media_proxy, "fetch_xhs_original", fake_fetch)
+    monkeypatch.setattr(ys.httpx, "Client", boom)
+
+    url = f"https://ci.xiaohongshu.com/note_pre_post_uhdr/{token}?imageView2/0/q/100!/format/jpg"
+    assert ys._download(url) == b"xhs-original-bytes"
+    assert seen["token"] == token
+
+
+def test_download_falls_back_when_xhs_original_fails(monkeypatch):
+    import backend.app.api.media_proxy as media_proxy
+
+    token = "1040g0testcategorytoken999999"
+    monkeypatch.setattr(
+        media_proxy,
+        "fetch_xhs_original",
+        lambda _t: (_ for _ in ()).throw(RuntimeError("origin gone")),
+    )
+
+    class _Resp:
+        content = b"cdn-bytes"
+
+        def raise_for_status(self):
+            return None
+
+    class _Client:
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, url, headers=None):
+            assert token in url
+            return _Resp()
+
+    monkeypatch.setattr(ys.httpx, "Client", _Client)
+    url = f"https://ci.xiaohongshu.com/note_pre_post_uhdr/{token}?imageView2/0/q/100!/format/jpg"
+    assert ys._download(url) == b"cdn-bytes"
+
+
+def test_tg_marker_asset_uses_local_bytes(db, admin_user, monkeypatch):
+    from backend.app.models import Note, NoteAsset
+
+    setting = _enable_setting(db, admin_user, monkeypatch, sync_sq=True, sync_stb=False)
+    assert setting.sync_sq is True
+    note = Note(
+        user_id=admin_user.id,
+        platform_account_id=0,
+        platform="telegram",
+        note_id="tg:100",
+    )
+    db.add(note)
+    db.commit()
+    db.refresh(note)
+    asset = NoteAsset(
+        note_id=note.id,
+        asset_type="image",
+        url="tg://file/abc",
+        local_path="tg/abc.jpg",
+    )
+    db.add(asset)
+    db.commit()
+
+    monkeypatch.setattr(ys, "_asset_local_bytes", lambda _asset: b"LOCAL-IMAGE")
+
+    def no_download(url, **kwargs):
+        raise AssertionError("tg:// marker must not hit the network")
+
+    monkeypatch.setattr(ys, "_download", no_download)
+    uploaded = {}
+
+    def fake_upload(cookie, album_id, filename, content, tid=None):
+        uploaded["content"] = content
+        return 4242
+
+    monkeypatch.setattr(ys, "upload_image_to_album", fake_upload)
+
+    result = ys.run_sync(db, user_id=admin_user.id, trigger="manual", limit=10)
+    assert result["synced"] == 1
+    assert result["failed"] == 0
+    assert uploaded["content"] == b"LOCAL-IMAGE"

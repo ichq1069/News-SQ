@@ -41,6 +41,10 @@ SLICE_SIZE = 1 << 18  # 256KiB
 IN_RUN_ATTEMPTS = 3
 RETRY_BACKOFF_SECONDS = 1.0
 MAX_ATTEMPTS = 6
+# 一刻对单图体积有限制，上传前超过该值会按最长边+质量逐档压缩
+YIKE_MAX_IMAGE_BYTES = 12 * 1024 * 1024
+# 下载阶段仅拦截病态超大响应，真正的压缩在 _shrink_image 完成
+_DOWNLOAD_HARD_LIMIT_BYTES = 64 * 1024 * 1024
 _UA = (
     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 "
     "Chrome/124 Mobile Safari/537.36"
@@ -633,40 +637,87 @@ def _asset_local_bytes(asset: NoteAsset) -> bytes | None:
     return None
 
 
+def _shrink_image(body: bytes, max_bytes: int = YIKE_MAX_IMAGE_BYTES) -> bytes:
+    """把超过上限的图片按最长边与质量逐档压缩为 JPEG；无法处理时原样返回。"""
+    if not body or len(body) <= max_bytes:
+        return body
+    try:
+        from PIL import Image
+
+        with Image.open(BytesIO(body)) as src:
+            image = src.convert("RGB")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("yike shrink skip (open failed): {}", exc)
+        return body
+    best = body
+    for max_dim in (4096, 3200, 2560, 2048, 1600, 1280, 1024, 768, 512, 384, 256):
+        frame = image.copy()
+        frame.thumbnail((max_dim, max_dim), Image.LANCZOS)
+        for quality in (90, 85, 80, 72, 64, 56, 48):
+            buffer = BytesIO()
+            frame.save(buffer, format="JPEG", quality=quality, optimize=True)
+            data = buffer.getvalue()
+            if len(data) < len(best):
+                best = data
+            if len(data) <= max_bytes:
+                return data
+    logger.warning("yike shrink could not reach {}B (best={}B)", max_bytes, len(best))
+    return best
+
+
 def _download(url: str, *, timeout: int = 45) -> bytes:
     headers = {"User-Agent": _UA, "Accept": "image/*,*/*"}
     # 历史数据里存在 ci.xiaohongshu.com 裸 token（缺品类目录）链接，会 404；
     # 用带 notes_pre_post/spectrum 等前缀的候选逐个探测，取第一个可用者。
-    from backend.app.services.url_clean import xhs_ci_fallback_urls
+    from backend.app.services.url_clean import extract_xhs_token, xhs_ci_fallback_urls
 
-    candidates = xhs_ci_fallback_urls(url)
-    last_exc: Exception | None = None
-    for candidate in candidates:
-        host = (httpx.URL(candidate).host or "").lower()
-        req_headers = dict(headers)
-        if "xhscdn" in host or "xiaohongshu" in host:
-            req_headers["Referer"] = "https://www.xiaohongshu.com/"
+    body: bytes | None = None
+    token = extract_xhs_token(url)
+    if token:
+        # 小红书原图走 media_proxy 的 Range 多 CDN 候选（含 note_pre_post_uhdr 等
+        # 已带品类但会 404 的历史链接），比固定三条 ci 候选更稳。
         try:
-            with httpx.Client(timeout=timeout, follow_redirects=True) as client:
-                resp = client.get(candidate, headers=req_headers)
-                resp.raise_for_status()
-                body = resp.content
+            from backend.app.api.media_proxy import fetch_xhs_original
+
+            data, _media_type = fetch_xhs_original(token)
+            if data:
+                body = data
         except Exception as exc:  # noqa: BLE001
-            last_exc = exc
-            if len(candidates) > 1:
-                continue
-            raise
-        if not body:
-            last_exc = RuntimeError("empty image body")
-            if len(candidates) > 1:
-                continue
-            raise last_exc
-        if len(body) > 20 * 1024 * 1024:
-            raise RuntimeError("image too large")
-        return body
-    if last_exc is not None:
-        raise last_exc
-    raise RuntimeError("empty image body")
+            logger.warning("yike xhs original fetch failed token={}: {}", token[:24], exc)
+
+    if body is None:
+        candidates = xhs_ci_fallback_urls(url)
+        last_exc: Exception | None = None
+        for candidate in candidates:
+            host = (httpx.URL(candidate).host or "").lower()
+            req_headers = dict(headers)
+            if "xhscdn" in host or "xiaohongshu" in host:
+                req_headers["Referer"] = "https://www.xiaohongshu.com/"
+            try:
+                with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+                    resp = client.get(candidate, headers=req_headers)
+                    resp.raise_for_status()
+                    candidate_body = resp.content
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+                if len(candidates) > 1:
+                    continue
+                raise
+            if not candidate_body:
+                last_exc = RuntimeError("empty image body")
+                if len(candidates) > 1:
+                    continue
+                raise last_exc
+            body = candidate_body
+            break
+        if body is None:
+            if last_exc is not None:
+                raise last_exc
+            raise RuntimeError("empty image body")
+
+    if len(body) > _DOWNLOAD_HARD_LIMIT_BYTES:
+        raise RuntimeError("image too large")
+    return body
 
 
 def _ensure_item(
@@ -820,6 +871,12 @@ def run_sync(
         if dedupe in attempted:
             return
         attempted.add(dedupe)
+        if payload is None and not (
+            url.lower().startswith("http://") or url.lower().startswith("https://")
+        ):
+            # tg://file 等标记链接没有可直接下载的公网地址，且本地也无缓存文件
+            skipped += 1
+            return
         if not force:
             existing = db.scalar(
                 select(YikeSyncItem).where(
@@ -845,6 +902,7 @@ def run_sync(
         for attempt in range(1, IN_RUN_ATTEMPTS + 1):
             try:
                 body = payload if payload is not None else _download(url)
+                body = _shrink_image(body)
                 fsid = upload_image_to_album(
                     cookie, album_id, filename, body, tid=album_tid
                 )
@@ -908,11 +966,8 @@ def run_sync(
                 continue
             url = (row.source_url or "").strip()
             payload: bytes | None = None
-            if (
-                not url
-                and row.source_type == "note"
-                and row.source_key.startswith("asset:")
-            ):
+            asset = None
+            if row.source_type == "note" and row.source_key.startswith("asset:"):
                 try:
                     asset_id = int(row.source_key.split(":", 1)[1])
                 except (TypeError, ValueError):
@@ -924,11 +979,19 @@ def run_sync(
                             NoteAsset.deleted_at.is_(None),
                         )
                     )
-                    if asset is not None:
-                        url = str(asset.url or "").strip()
-                        if not url:
-                            payload = _asset_local_bytes(asset)
-            if not url and payload is None:
+            if asset is not None:
+                asset_url = str(asset.url or "").strip()
+                if asset_url:
+                    url = asset_url
+                # tg://file/... 之类无公网地址的素材，回退到本地已下载文件
+                if not url or not (
+                    url.lower().startswith("http://")
+                    or url.lower().startswith("https://")
+                ):
+                    payload = _asset_local_bytes(asset)
+            if payload is None and not (
+                url and (url.lower().startswith("http://") or url.lower().startswith("https://"))
+            ):
                 skipped += 1
                 continue
             _try_upload(
@@ -945,7 +1008,10 @@ def run_sync(
         for asset in assets[:limit]:
             url = str(asset.url or "").strip()
             payload: bytes | None = None
-            if not url:
+            # tg://file/... 等标记链接改读本地文件，避免 httpx 不支持协议报错
+            if not url or not (
+                url.lower().startswith("http://") or url.lower().startswith("https://")
+            ):
                 payload = _asset_local_bytes(asset)
                 if payload is None:
                     continue
