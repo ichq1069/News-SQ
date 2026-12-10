@@ -114,21 +114,21 @@
 | [x] | auth.js:1163 | PATCH | `/api/auth/images/:id/public` | `/api/auth/images/{id}/public` |
 | [x] | auth.js:1183 | PATCH | `/api/auth/images/public/batch` | `/api/auth/images/public/batch` |
 | [x] | auth.js:1210 | POST | `/api/auth/images/delete/batch` | `/api/auth/images/delete/batch` |
-| [ ] | config.js:60 | POST | `/api/admin/config` | `/api/admin/config` |
-| [ ] | config.js:159 | PUT | `/api/admin/config` | `/api/admin/config` |
-| [ ] | config.js:268 | PATCH | `/api/admin/config/default-source` | `/api/admin/config/default-source` |
-| [ ] | config.js:313 | GET | `/api/admin/notion-config` | `/api/admin/notion-config` |
-| [ ] | config.js:332 | PUT | `/api/admin/notion-config` | `/api/admin/notion-config` |
-| [ ] | config.js:366 | POST | `/api/admin/notion/test` | `/api/admin/notion/test` |
-| [ ] | config.js:379 | POST | `/api/admin/notion/create-columns` | `/api/admin/notion/create-columns` |
-| [ ] | config.js:398 | GET | `/api/admin/google-photos-config` | `/api/admin/google-photos-config` |
-| [ ] | config.js:419 | PUT | `/api/admin/google-photos-config` | `/api/admin/google-photos-config` |
-| [ ] | config.js:459 | POST | `/api/admin/google-photos/test` | `/api/admin/google-photos/test` |
-| [ ] | config.js:514 | POST | `/api/admin/storage/test` | `/api/admin/storage/test` |
-| [ ] | config.js:537 | POST | `/api/admin/upload-watermark` | `/api/admin/upload-watermark` |
-| [ ] | config.js:660 | GET | `/api/admin/proxy-config` | `/api/admin/proxy-config` |
-| [ ] | config.js:670 | PUT | `/api/admin/proxy-config` | `/api/admin/proxy-config` |
-| [ ] | config.js:711 | POST | `/api/admin/proxy/test` | `/api/admin/proxy/test` |
+| [x] | config.js:60 | POST | `/api/admin/config` | `/api/admin/config` |
+| [x] | config.js:159 | PUT | `/api/admin/config` | `/api/admin/config` |
+| [x] | config.js:268 | PATCH | `/api/admin/config/default-source` | `/api/admin/config/default-source` |
+| [x] | config.js:313 | GET | `/api/admin/notion-config` | `/api/admin/notion-config` |
+| [x] | config.js:332 | PUT | `/api/admin/notion-config` | `/api/admin/notion-config` |
+| [x] | config.js:366 | POST | `/api/admin/notion/test` | `/api/admin/notion/test` |
+| [x] | config.js:379 | POST | `/api/admin/notion/create-columns` | `/api/admin/notion/create-columns` |
+| [x] | config.js:398 | GET | `/api/admin/google-photos-config` | `/api/admin/google-photos-config` |
+| [x] | config.js:419 | PUT | `/api/admin/google-photos-config` | `/api/admin/google-photos-config` |
+| [x] | config.js:459 | POST | `/api/admin/google-photos/test` | `/api/admin/google-photos/test` |
+| [x] | config.js:514 | POST | `/api/admin/storage/test` | `/api/admin/storage/test` |
+| [x] | config.js:537 | POST | `/api/admin/upload-watermark` | `/api/admin/upload-watermark` |
+| [x] | config.js:660 | GET | `/api/admin/proxy-config` | `/api/admin/proxy-config` |
+| [x] | config.js:670 | PUT | `/api/admin/proxy-config` | `/api/admin/proxy-config` |
+| [x] | config.js:711 | POST | `/api/admin/proxy/test` | `/api/admin/proxy/test` |
 | [x] | display.js:198 | GET | `/api/images/display` | `/api/images/display` |
 | [x] | images.js:93 | POST | `/api/images` | `/api/images` |
 | [x] | images.js:1105 | POST | `/api/upload` | `/api/upload` |

@@ -1,8 +1,8 @@
 from fastapi import APIRouter
 
-from backend.app.qtb.stb.routers import (album, auth, display, logs, media,
-                                         public, public_album, storage_groups,
-                                         unified, upload)
+from backend.app.qtb.stb.routers import (album, auth, config, display, logs,
+                                         media, public, public_album,
+                                         storage_groups, unified, upload)
 
 router = APIRouter()
 router.include_router(auth.router)
@@ -15,5 +15,6 @@ router.include_router(upload.router)
 router.include_router(storage_groups.router)
 router.include_router(unified.router)
 router.include_router(logs.router)
+router.include_router(config.router)
 
 __all__ = ["router"]

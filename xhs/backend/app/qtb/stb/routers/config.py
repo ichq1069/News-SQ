@@ -1,0 +1,506 @@
+"""移植 server/src/routes/config.js —— 管理端站点配置读写。
+
+已移植：
+- POST   /api/admin/config                    读取配置
+- PUT    /api/admin/config                    保存配置（含各项校验）
+- PATCH  /api/admin/config/default-source     切换默认存储源
+- GET    /api/admin/notion-config             Notion 配置（token 脱敏）
+- PUT    /api/admin/notion-config             保存 Notion 配置
+- GET    /api/admin/proxy-config              读取代理配置
+- PUT    /api/admin/proxy-config              保存代理配置
+- POST   /api/admin/storage/test              存储源连接测试（仅本地）
+
+未移植（返回 501）：Notion 连接测试/建列、Google 相册三项、水印图上传、代理连通测试
+（依赖外部 SDK / 无头浏览器 / 代理服务控制器）。
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+from fastapi import APIRouter, Header, HTTPException, Request
+
+from backend.app.qtb.stb.auth import resolve_user_for_request
+from backend.app.qtb.stb.crypto import encrypt_secret
+from backend.app.qtb.stb.db import get_collection
+from backend.app.qtb.stb.domain import normalize_host
+
+router = APIRouter()
+
+SOURCE_TYPES = ["local", "oss", "cos", "r2", "s3", "qiniu", "upyun", "sftp",
+                "ftp", "webdav", "telegram", "github"]
+
+STORAGE_REQUIRED = {
+    "local": [],
+    "oss": ["accessKeyId", "accessKeySecret", "bucket"],
+    "cos": ["secretId", "secretKey", "bucket", "region"],
+    "s3": ["accessKeyId", "secretAccessKey", "bucket"],
+    "r2": ["accountId", "accessKeyId", "secretAccessKey", "bucket"],
+    "qiniu": ["accessKey", "secretKey", "bucket"],
+    "upyun": ["service", "operator", "password"],
+    "sftp": ["host", "username"],
+    "ftp": ["host", "username"],
+    "webdav": ["url"],
+    "telegram": ["botToken", "chatId"],
+    "github": ["token", "owner", "repo"],
+}
+
+THUMBNAIL_RANGES = {
+    "smallWidth": (64, 640),
+    "selectWidth": (96, 640),
+    "listWidth": (96, 1280),
+    "coverWidth": (96, 1600),
+    "detailWidth": (160, 1920),
+    "largeWidth": (320, 1920),
+    "quality": (50, 85),
+}
+
+DEFAULT_PARSE_RULES = [{
+    "id": "rule_xhs_builtin",
+    "name": "小红书（专用接口）",
+    "pattern": "xiaohongshu.com,xhslink",
+    "type": "jxapi",
+    "endpoint": os.getenv("XHS_PARSE_API") or "https://jxapi.wo58.cn/xhs",
+    "username": "",
+    "password": "",
+    "enabled": True,
+}]
+
+SITE_FIELDS = ["title", "url", "description", "keywords", "icp", "register",
+               "inviteCodeRequired", "gallery", "anonymousUpload", "api",
+               "albumDomain", "albumDomains"]
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def _admin(request: Request, authorization, service_token) -> dict:
+    user = resolve_user_for_request(authorization, service_token, str(request.url.path))
+    if not user:
+        raise HTTPException(status_code=401, detail="未登录")
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="无权限")
+    return user
+
+
+def _config_coll():
+    return get_collection("configs")
+
+
+def _plain(doc: dict) -> dict:
+    out = {}
+    for k, v in doc.items():
+        if k in ("_id", "__v"):
+            continue
+        out[k] = v
+    return out
+
+
+def _default_smtp_templates() -> dict:
+    return {}
+
+
+def _iso(value):
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return value
+
+
+@router.post("/admin/config")
+def read_config(request: Request, authorization: str | None = Header(None),
+                x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    coll = _config_coll()
+    config = coll.find_one()
+    if not config:
+        config = {}
+    data = _plain(config)
+    data.pop("googlePhotos", None)
+    parse = data.get("parse") or {}
+    rules = parse.get("rules")
+    if not isinstance(rules, list) or len(rules) == 0:
+        parse = {**parse, "rules": [dict(r) for r in DEFAULT_PARSE_RULES]}
+    data["parse"] = parse
+    data["smtpDefaults"] = _default_smtp_templates()
+    return _jsonable(data)
+
+
+def _jsonable(value):
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_jsonable(v) for v in value]
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return value
+
+
+def _validate_storage_sources(storage: dict) -> Optional[str]:
+    sources = storage.get("sources")
+    if not isinstance(sources, list) or len(sources) == 0:
+        return "至少需要配置一个存储源"
+    names = set()
+    for source in sources:
+        if not source or not source.get("name") or not source.get("type"):
+            return "存储源的名称与类型不能为空"
+        stype = source["type"]
+        if stype != "notion" and stype not in SOURCE_TYPES:
+            return f"存储源类型不受支持：{stype}"
+        if source["name"] in names:
+            return f"存储源名称重复：{source['name']}"
+        names.add(source["name"])
+        required = STORAGE_REQUIRED.get(stype, [])
+        cfg = source.get(stype) or {}
+        missing = [k for k in required if cfg.get(k) in (None, "")]
+        if missing:
+            return f"存储源「{source['name']}」缺少必填项：{'、'.join(missing)}"
+    enabled = [s for s in sources if s.get("enabled")]
+    if len(enabled) == 0:
+        return "至少需要启用一个存储源"
+    default_id = storage.get("defaultSourceId")
+    default_source = next((s for s in sources if s.get("id") == default_id and s.get("enabled")), None)
+    if not default_source:
+        return "默认存储源必须指向一个启用中的存储源"
+    if default_source.get("type") == "notion":
+        return "默认存储源类型已下线，请切换为其他存储源"
+    return ""
+
+
+def _validate_parse_rules(rules) -> Optional[str]:
+    if not isinstance(rules, list):
+        return "解析规则须为数组"
+    ids = set()
+    for rule in rules:
+        if not rule or not rule.get("name") or not rule.get("pattern") or not rule.get("endpoint"):
+            return "解析规则的名称、匹配域名、地址不能为空"
+        if rule.get("type") not in ("ichq", "jxapi"):
+            return f"解析规则「{rule.get('name')}」类型无效，仅支持 ichq / jxapi"
+        ep = str(rule.get("endpoint"))
+        if not (ep.startswith("http://") or ep.startswith("https://")):
+            return f"解析规则「{rule.get('name')}」地址须为 http:// 或 https:// 链接"
+        rid = rule.get("id")
+        if rid and rid in ids:
+            return f"解析规则 id 重复：{rid}"
+        if rid:
+            ids.add(rid)
+    return ""
+
+
+@router.put("/admin/config")
+def save_config(request: Request, body: dict,
+                authorization: str | None = Header(None),
+                x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    body = dict(body or {})
+
+    if "storage" in body and body["storage"] is not None:
+        err = _validate_storage_sources(body["storage"])
+        if err:
+            raise HTTPException(status_code=400, detail=err)
+        storage = body["storage"]
+        default_source = next((s for s in storage.get("sources", [])
+                               if s.get("id") == storage.get("defaultSourceId")), None)
+        if default_source:
+            storage["type"] = default_source.get("type")
+            if default_source.get(default_source.get("type")) is not None:
+                storage[default_source["type"]] = default_source[default_source["type"]]
+
+    if body.get("parse") and body["parse"].get("rules") is not None:
+        err = _validate_parse_rules(body["parse"]["rules"])
+        if err:
+            raise HTTPException(status_code=400, detail=err)
+
+    site = body.get("site")
+    if isinstance(site, dict) and site.get("albumDomain") is not None:
+        host = normalize_host(site["albumDomain"])
+        if host is None:
+            raise HTTPException(status_code=400, detail="相册主域名格式不正确，例如 mpic.dhso.top")
+        site["albumDomain"] = host
+    if isinstance(site, dict) and site.get("albumDomains") is not None:
+        if not isinstance(site["albumDomains"], list):
+            raise HTTPException(status_code=400, detail="附加相册域名需为数组")
+        domains = []
+        for item in site["albumDomains"]:
+            host = normalize_host(item)
+            if host is None:
+                raise HTTPException(status_code=400, detail="附加相册域名格式不正确，例如 stb.wo58.cn")
+            if host and host not in domains:
+                domains.append(host)
+        site["albumDomains"] = domains
+
+    upload = body.get("upload")
+    if isinstance(upload, dict):
+        if upload.get("phashThreshold") is not None:
+            t = upload["phashThreshold"]
+            if not isinstance(t, int) or isinstance(t, bool) or t < 0 or t > 64:
+                raise HTTPException(status_code=400, detail="判重阈值需为 0-64 的整数")
+        if "dedupEnabled" in upload and not isinstance(upload["dedupEnabled"], bool):
+            raise HTTPException(status_code=400, detail="感知去重开关取值无效")
+
+    thumbnail = body.get("thumbnail")
+    if isinstance(thumbnail, dict):
+        for key, (mn, mx) in THUMBNAIL_RANGES.items():
+            if thumbnail.get(key) is None:
+                continue
+            try:
+                value = int(thumbnail[key])
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail=f"缩略图 {key} 需为 {mn}-{mx} 的整数")
+            if value < mn or value > mx:
+                raise HTTPException(status_code=400, detail=f"缩略图 {key} 需为 {mn}-{mx} 的整数")
+            thumbnail[key] = value
+        if "enabled" in thumbnail and not isinstance(thumbnail["enabled"], bool):
+            raise HTTPException(status_code=400, detail="缩略图开关取值无效")
+
+    registration = body.get("registration")
+    if isinstance(registration, dict):
+        mode = registration.get("mode")
+        if mode is not None and mode not in ("direct", "verify_code", "invite_code"):
+            raise HTTPException(status_code=400, detail="注册方式仅支持 直接注册 / 邮箱验证码 / 邀请码")
+        legacy_register = registration.get("enabled") is not False
+        legacy_invite = mode == "invite_code"
+        if isinstance(body.get("site"), dict):
+            body["site"]["register"] = legacy_register
+            body["site"]["inviteCodeRequired"] = legacy_invite
+        else:
+            body["site.register"] = legacy_register
+            body["site.inviteCodeRequired"] = legacy_invite
+    elif isinstance(site, dict) and (site.get("register") is not None or site.get("inviteCodeRequired") is not None):
+        reg = {**(registration if isinstance(registration, dict) else {})}
+        reg["enabled"] = site.get("register") is not False
+        if site.get("inviteCodeRequired") is not None:
+            reg["mode"] = "invite_code" if site["inviteCodeRequired"] else "verify_code"
+        body["registration"] = reg
+
+    coll = _config_coll()
+    existing = coll.find_one()
+    set_fields = dict(body)
+    if existing:
+        coll.update_one({"_id": existing["_id"]}, {"$set": set_fields})
+    else:
+        set_fields["createdAt"] = _now()
+        coll.insert_one(set_fields)
+    return {"message": "站点配置保存成功"}
+
+
+@router.patch("/admin/config/default-source")
+def set_default_source(request: Request, body: dict | None = None,
+                       authorization: str | None = Header(None),
+                       x_stb_service_token: str | None = Header(None)):
+    user = _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    source_id = body.get("sourceId")
+    apply_to_self = body.get("applyToSelf")
+    coll = _config_coll()
+    config = coll.find_one()
+    sources = (((config or {}).get("storage") or {}).get("sources")) or []
+    source = next((s for s in sources if s.get("id") == source_id and s.get("enabled")), None)
+    if not source:
+        raise HTTPException(status_code=400, detail="目标存储源不存在或未启用")
+    if source.get("type") == "notion":
+        raise HTTPException(status_code=400, detail="该存储源类型已下线，请切换为其他存储源")
+    storage = dict((config or {}).get("storage") or {})
+    storage["defaultSourceId"] = source.get("id")
+    storage["type"] = source.get("type")
+    if isinstance(source.get(source.get("type")), dict):
+        storage[source["type"]] = source[source["type"]]
+    coll.update_one({"_id": config["_id"]}, {"$set": {"storage": storage}})
+
+    self_detached = False
+    if apply_to_self and user.get("storageGroupId"):
+        get_collection("users").update_one({"_id": user["_id"]}, {"$set": {"storageGroupId": None}})
+        self_detached = True
+    return {"message": "默认存储源已切换",
+            "source": {"id": source.get("id"), "name": source.get("name"), "type": source.get("type")},
+            "selfDetached": self_detached}
+
+
+def _mask_token(token: str) -> str:
+    if not token:
+        return ""
+    if len(token) <= 8:
+        return "****"
+    return f"{token[:4]}****{token[-4:]}"
+
+
+@router.get("/admin/notion-config")
+def get_notion_config(request: Request, authorization: str | None = Header(None),
+                      x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    config = _config_coll().find_one() or {}
+    notion = config.get("notion") or {}
+    return {
+        "enabled": bool(notion.get("enabled")),
+        "databaseId": notion.get("databaseId") or "",
+        "tokenMasked": _mask_token(notion.get("token") or ""),
+        "hasToken": bool(notion.get("token")),
+        "lastCheckAt": _iso(notion.get("lastCheckAt")),
+        "lastCheckOk": notion.get("lastCheckOk"),
+        "lastCheckError": notion.get("lastCheckError") or "",
+    }
+
+
+@router.put("/admin/notion-config")
+def save_notion_config(request: Request, body: dict | None = None,
+                       authorization: str | None = Header(None),
+                       x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    set_fields = {}
+    if "enabled" in body:
+        set_fields["notion.enabled"] = bool(body["enabled"])
+    token = body.get("token")
+    if token is not None:
+        trimmed = str(token).strip()
+        if trimmed:
+            set_fields["notion.token"] = trimmed
+            set_fields["notion.lastCheckOk"] = None
+            set_fields["notion.lastCheckError"] = ""
+            set_fields["notion.lastCheckAt"] = None
+    database_id = body.get("databaseId")
+    if database_id is not None:
+        trimmed = str(database_id).strip()
+        if trimmed:
+            set_fields["notion.databaseId"] = trimmed
+            set_fields["notion.lastCheckOk"] = None
+            set_fields["notion.lastCheckError"] = ""
+            set_fields["notion.lastCheckAt"] = None
+    if not set_fields:
+        raise HTTPException(status_code=400, detail="没有可保存的配置项")
+    _upsert_config(set_fields)
+    return {"message": "Notion 配置已保存，请测试连接"}
+
+
+def _upsert_config(set_fields: dict):
+    coll = _config_coll()
+    existing = coll.find_one()
+    if existing:
+        coll.update_one({"_id": existing["_id"]}, {"$set": set_fields})
+    else:
+        coll.insert_one(set_fields)
+
+
+@router.get("/admin/proxy-config")
+def get_proxy_config(request: Request, authorization: str | None = Header(None),
+                     x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    config = _config_coll().find_one() or {}
+    return {"proxy": _jsonable(config.get("proxy"))}
+
+
+@router.put("/admin/proxy-config")
+def save_proxy_config(request: Request, body: dict | None = None,
+                      authorization: str | None = Header(None),
+                      x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    trimmed_url = str(body.get("subscribeUrl") or "").strip()
+    if trimmed_url and not (trimmed_url.startswith("http://") or trimmed_url.startswith("https://")):
+        raise HTTPException(status_code=400, detail="订阅地址须为 http:// 或 https:// 链接")
+    next_proxy = {
+        "enabled": body.get("enabled") is not False,
+        "subscribeUrl": trimmed_url,
+        "fallbackDirect": bool(body.get("fallbackDirect")),
+        "localAddress": body.get("localAddress") or "http://proxy:7890",
+    }
+    _upsert_config({"proxy": next_proxy})
+    return {"message": "代理配置已保存"}
+
+
+def _test_local_storage(cfg: dict) -> str:
+    upload_path = "uploads" + (cfg.get("path") or "/")
+    root = Path(os.getenv("QTB_UPLOADS_ROOT", "/workspace"))
+    dir_path = root / upload_path.lstrip("/")
+    dir_path.mkdir(parents=True, exist_ok=True)
+    test_file = dir_path / f"stb-test-{int(datetime.now().timestamp() * 1000)}.txt"
+    content = f"stb-test-{int(datetime.now().timestamp() * 1000)}"
+    test_file.write_text(content, encoding="utf-8")
+    read_back = test_file.read_text(encoding="utf-8")
+    test_file.unlink(missing_ok=True)
+    if read_back != content:
+        raise HTTPException(status_code=500, detail="测试文件读回内容不一致")
+    return f"本地目录可读写（{dir_path}）"
+
+
+@router.post("/admin/storage/test")
+def storage_test(request: Request, body: dict | None = None,
+                 authorization: str | None = Header(None),
+                 x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    source = body.get("source")
+    if not source or not source.get("type"):
+        raise HTTPException(status_code=400, detail="缺少存储源或类型")
+    stype = source["type"]
+    required = STORAGE_REQUIRED.get(stype)
+    if required is None:
+        raise HTTPException(status_code=400, detail=f"不支持测试的存储类型：{stype}")
+    cfg = source.get(stype) or {}
+    missing = [k for k in required if cfg.get(k) in (None, "")]
+    if missing:
+        raise HTTPException(status_code=400, detail=f"存储源缺少必填项：{'、'.join(missing)}")
+    if stype != "local":
+        raise HTTPException(status_code=501, detail="QTB 当前仅支持本地存储连通性测试，云端待接入")
+    message = _test_local_storage(cfg)
+    return {"success": True, "message": message}
+
+
+_NOT_PORTED = "QTB 暂未移植该端点（依赖外部 SDK / 无头浏览器 / 代理控制器）"
+
+
+@router.post("/admin/notion/test")
+def notion_test(request: Request, body: dict | None = None,
+                authorization: str | None = Header(None),
+                x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail=_NOT_PORTED)
+
+
+@router.post("/admin/notion/create-columns")
+def notion_create_columns(request: Request, body: dict | None = None,
+                          authorization: str | None = Header(None),
+                          x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail=_NOT_PORTED)
+
+
+@router.get("/admin/google-photos-config")
+def get_google_photos_config(request: Request, authorization: str | None = Header(None),
+                             x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未移植 Google 相册接入")
+
+
+@router.put("/admin/google-photos-config")
+def put_google_photos_config(request: Request, body: dict | None = None,
+                             authorization: str | None = Header(None),
+                             x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未移植 Google 相册接入")
+
+
+@router.post("/admin/google-photos/test")
+def google_photos_test(request: Request, body: dict | None = None,
+                       authorization: str | None = Header(None),
+                       x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未移植 Google 相册接入")
+
+
+@router.post("/admin/upload-watermark")
+def upload_watermark(request: Request, authorization: str | None = Header(None),
+                     x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未移植水印图上传（依赖 multipart + 图像处理）")
+
+
+@router.post("/admin/proxy/test")
+def proxy_test(request: Request, body: dict | None = None,
+               authorization: str | None = Header(None),
+               x_stb_service_token: str | None = Header(None)):
+    _admin(request, authorization, x_stb_service_token)
+    raise HTTPException(status_code=501, detail="QTB 暂未移植代理连通测试（依赖代理控制器服务）")
