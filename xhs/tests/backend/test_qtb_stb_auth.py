@@ -202,3 +202,13 @@ def test_reset_password_flow(monkeypatch):
     rr = client.post("/api/auth/reset-password", json={"token": token, "password": "newpw12"})
     assert rr.status_code == 200, rr.text
     assert bcrypt.checkpw(b"newpw12", store["users"].docs[0]["password"].encode())
+
+
+def test_send_code_requires_user(monkeypatch):
+    store = _store()
+    monkeypatch.setattr(auth_router, "get_collection", lambda name: store[name])
+    import backend.app.qtb.stb.mailer as mailer_mod
+    monkeypatch.setattr(mailer_mod, "send_verification_code", lambda *a, **k: True)
+    client = _client()
+    r = client.post("/api/auth/send-code", json={"email": "nobody@x.y", "type": "reset"})
+    assert r.status_code == 404

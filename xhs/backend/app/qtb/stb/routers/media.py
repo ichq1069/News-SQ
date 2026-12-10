@@ -350,3 +350,106 @@ def user_verify_code(body: dict, request: Request, authorization: str | None = H
     codes.delete_one({"_id": rec.get("_id")})
     get_collection("users").update_one({"_id": user["_id"]}, {"$set": {"email": email}})
     return {"message": "邮箱修改成功"}
+
+
+@router.delete("/auth/images/{image_id}")
+def delete_single_image(image_id: str, request: Request, authorization: str | None = Header(None),
+                        x_stb_service_token: str | None = Header(None)):
+    from backend.app.qtb.stb.delete_image import delete_image
+    user = _req_user(request, authorization, x_stb_service_token)
+    oid = _oid(image_id)
+    images = get_collection("images")
+    image = images.find_one({"_id": oid, "user": user["_id"]}) if oid else None
+    if not image:
+        raise HTTPException(status_code=404, detail="图片不存在")
+    delete_image(image, oid)
+    return {"message": "删除成功"}
+
+
+@router.post("/auth/images/delete/batch")
+def delete_batch_images(body: dict, request: Request, authorization: str | None = Header(None),
+                        x_stb_service_token: str | None = Header(None)):
+    from backend.app.qtb.stb.delete_image import delete_image
+    user = _req_user(request, authorization, x_stb_service_token)
+    image_ids = _pick_image_ids((body or {}).get("imageIds"))
+    if not image_ids:
+        raise HTTPException(status_code=400, detail="请选择要删除的图片")
+    if len(image_ids) > 200:
+        raise HTTPException(status_code=400, detail="单次最多删除 200 张图片")
+    images = list(get_collection("images").find(
+        {"_id": {"$in": [_oid(i) for i in image_ids]}, "user": user["_id"]}))
+    if not images:
+        raise HTTPException(status_code=404, detail="图片不存在或无权操作")
+    deleted = 0
+    errors = []
+    for image in images:
+        try:
+            delete_image(image, image["_id"])
+            deleted += 1
+        except Exception as exc:
+            errors.append(f"{image.get('filename')}: {exc}")
+    tail = f"，{len(errors)} 张失败" if errors else ""
+    return {"message": f"已删除 {deleted} 张图片{tail}", "deleted": deleted, "errors": errors}
+
+
+@router.get("/auth/albums/{album_id}/tourist-uploads")
+def tourist_uploads(album_id: str, request: Request, status: str = "pending",
+                    authorization: str | None = Header(None),
+                    x_stb_service_token: str | None = Header(None)):
+    user = _req_user(request, authorization, x_stb_service_token)
+    oid = _oid(album_id)
+    album = get_collection("albums").find_one({"_id": oid}) if oid else None
+    if not album:
+        raise HTTPException(status_code=404, detail="相册不存在")
+    if str(album.get("user")) != str(user["_id"]) and user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="无权查看该相册的审核队列")
+    images = [_jsonable(i) for i in get_collection("images").find(
+        {"album": oid, "status": status}).sort("createdAt", -1).limit(100)]
+    return {"images": images}
+
+
+def _review_tourist(image_id: str, album_id: str, action: str, reason: str, user: dict) -> dict:
+    oid_i, oid_a = _oid(image_id), _oid(album_id)
+    if not oid_i:
+        raise HTTPException(status_code=400, detail="图片 ID 格式错误")
+    albums = get_collection("albums")
+    album = albums.find_one({"_id": oid_a}) if oid_a else None
+    if not album:
+        raise HTTPException(status_code=404, detail="相册不存在")
+    if str(album.get("user")) != str(user["_id"]) and user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="无权审核该相册")
+    images = get_collection("images")
+    image = images.find_one({"_id": oid_i, "album": oid_a})
+    if not image:
+        raise HTTPException(status_code=404, detail="图片不存在或不属于该相册")
+    if image.get("status") != "pending":
+        raise HTTPException(status_code=409, detail={"error": "该图片已被处理", "status": image.get("status")})
+    update = {"status": "approved" if action == "approve" else "rejected"}
+    if action == "approve" and (image.get("reviewSource") or image.get("uploaderEmail")):
+        push = image.get("createdAt") or _dt.datetime.utcnow()
+        update["capturedAt"] = push
+        update["date"] = push
+    images.update_one({"_id": oid_i}, {"$set": update})
+    get_collection("touristuploadaudits").insert_one({
+        "image": oid_i, "album": oid_a, "reviewer": user["_id"], "action": action,
+        "reason": (reason or "") if action == "reject" else "", "createdAt": _dt.datetime.utcnow(),
+    })
+    fresh = images.find_one({"_id": oid_i})
+    return {"message": "已通过" if action == "approve" else "已拒绝", "image": _jsonable(fresh)}
+
+
+@router.post("/auth/albums/{album_id}/tourist-uploads/{image_id}/approve")
+def approve_tourist(album_id: str, image_id: str, request: Request,
+                    authorization: str | None = Header(None),
+                    x_stb_service_token: str | None = Header(None)):
+    user = _req_user(request, authorization, x_stb_service_token)
+    return _review_tourist(image_id, album_id, "approve", "", user)
+
+
+@router.post("/auth/albums/{album_id}/tourist-uploads/{image_id}/reject")
+def reject_tourist(album_id: str, image_id: str, request: Request, body: dict | None = None,
+                   authorization: str | None = Header(None),
+                   x_stb_service_token: str | None = Header(None)):
+    user = _req_user(request, authorization, x_stb_service_token)
+    reason = (body or {}).get("reason") if body else ""
+    return _review_tourist(image_id, album_id, "reject", reason or "", user)

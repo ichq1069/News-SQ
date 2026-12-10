@@ -327,3 +327,20 @@ def change_password(body: dict, request: Request,
         raise HTTPException(status_code=400, detail="新密码长度不能小于6位")
     get_collection("users").update_one({"_id": user["_id"]}, {"$set": {"password": _hash_password(new)}})
     return {"message": "密码修改成功"}
+
+
+@router.post("/auth/send-code")
+def send_code(body: dict):
+    b = body or {}
+    email = b.get("email")
+    code_type = b.get("type")
+    if not _smtp_enabled():
+        raise HTTPException(status_code=400, detail="未开启邮箱验证功能")
+    if not get_collection("users").find_one({"email": email}):
+        raise HTTPException(status_code=404, detail="用户不存在")
+    code = _store_code(email, code_type or "reset")
+    try:
+        mailer.send_verification_code(email, code, code_type or "reset")
+    except mailer.MailError:
+        raise HTTPException(status_code=500, detail="发送邮件失败")
+    return {"message": "验证码已发送"}

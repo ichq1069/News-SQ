@@ -76,6 +76,12 @@ class _MemColl:
                 n += 1
         return _Res(n)
 
+    def delete_many(self, query=None, *a, **k):
+        if not query:
+            self.docs.clear()
+            return
+        self.docs[:] = [d for d in self.docs if not all(d.get(k) == v for k, v in query.items())]
+
     def delete_one(self, query, *a, **k):
         for i, d in enumerate(self.docs):
             if all(d.get(key) == val for key, val in query.items()):
@@ -194,3 +200,42 @@ def test_user_verify_code_changes_email(monkeypatch):
     r = client.post("/api/auth/user/verify-code", json={"email": "new@e.c", "code": "XYZ123"}, headers=headers)
     assert r.status_code == 200, r.text
     assert store["users"].docs[0]["email"] == "new@e.c"
+
+
+def test_delete_single_image(monkeypatch):
+    store = _store()
+    store["uploadlogs"] = _MemColl([])
+    client, headers = _client(monkeypatch, store)
+    import backend.app.qtb.stb.delete_image as di
+    monkeypatch.setattr(di, "get_collection", lambda name: store[name])
+    monkeypatch.setattr(di, "resolve_storage_for_image", lambda info: {"type": "cloud"})
+    iid = ObjectId()
+    store["images"].docs.append({"_id": iid, "user": UID, "type": "cloud"})
+    r = client.delete(f"/api/auth/images/{iid}", headers=headers)
+    assert r.status_code == 200, r.text
+    assert store["images"].docs == []
+
+
+def test_tourist_upload_approve(monkeypatch):
+    store = _store()
+    store["touristuploadaudits"] = _MemColl([])
+    client, headers = _client(monkeypatch, store)
+    aid = ObjectId()
+    store["albums"].docs.append({"_id": aid, "user": UID, "name": "A", "permission": "public"})
+    iid = ObjectId()
+    store["images"].docs.append({"_id": iid, "album": aid, "status": "pending", "uploaderEmail": "x@y.z"})
+    r = client.post(f"/api/auth/albums/{aid}/tourist-uploads/{iid}/approve", headers=headers)
+    assert r.status_code == 200, r.text
+    assert store["images"].docs[0]["status"] == "approved"
+    assert store["images"].docs[0]["capturedAt"]
+
+
+def test_tourist_upload_list(monkeypatch):
+    store = _store()
+    client, headers = _client(monkeypatch, store)
+    aid = ObjectId()
+    store["albums"].docs.append({"_id": aid, "user": UID, "name": "A"})
+    store["images"].docs.append({"_id": ObjectId(), "album": aid, "status": "pending"})
+    r = client.get(f"/api/auth/albums/{aid}/tourist-uploads", headers=headers)
+    assert r.status_code == 200
+    assert len(r.json()["images"]) == 1
