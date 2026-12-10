@@ -124,3 +124,10 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 - **生产 `/opt/xhs` 与仓库 HEAD 并不完全一致**：`backend/app/api/notes.py` 生产版缺少 `asset.xhs_token` 逻辑（库中 `note_assets` 也无 `xhs_token` 列），`backend/app/services/url_clean.py` 生产为 65 行旧版（`segs[-1]` 裸 token）。部署这两个文件时**必须以生产版为基础打补丁**，整份覆盖 HEAD 版会因引用不存在的 `xhs_token` 报错。其余 `media_proxy.py`/`yike_sync.py`/`asset_downloader.py`/`pc_api_adapter.py`/`apis/xhs_pc_apis.py` 生产与 HEAD 一致，可直接覆盖。
 - **部署 SQ 的稳妥流程**：先 `cp -p` 备份到 `/opt/xhs/_deploy_bak/sqfix_<ts>/` 保留相对路径 → `tar xzf -C /opt/xhs` → `md5sum` 与本地比对 → `systemctl restart xhs-all-in-one.service` → 查 `journalctl` 无 Traceback、`curl` 首页 200。
 - **refresh-url 524 根因**：`POST /api/notes/assets/{id}/refresh-url` 同步执行「重拉笔记详情（timeout 15s）+ 浏览器兜底（timeout 45s）」，叠加超过 EdgeOne 网关时限。头像 asset（`sns-avatar-qc.xhscdn.com/avatar/...`，公开不过期）也被走慢路。修复：头像直返、本地候选（webpic→sns-img、raw_json）前置、网络回退加 10s 总预算且浏览器兜底 12s；`get_note_info` 增加可选 `timeout` 形参。未鉴权请求应在 ~0.04s 返回 401，不再 524。
+
+## 两代分库上传约定（2026-12-10）
+
+- **第一代上传** → `https://gitee.com/tz520/stb`（当前 `/workspace` 整仓，origin 即此仓库）。
+- **第二代上传** → `https://gitee.com/tz520/news-qtb`（仅 QTB 融合子集，独立新仓库）。
+- news-qtb 仓库根结构：`backend/app/qtb/`（QTB 融合程序包）、`tests/backend/test_qtb_*.py`（回归测试）、`docs/sq-stb-fusion/`（融合规格），另加 `README.md`/`.gitignore`；使用说明见其 README。
+- 推送用 Gitee 私人令牌经 `/root/.netrc` 鉴权，推送时 `git -c credential.helper= push`（禁用环境内置 helper 以走 .netrc）；令牌仅用于推送，勿回显或写入项目文件。
