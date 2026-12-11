@@ -1,5 +1,6 @@
 import {
   AppstoreOutlined,
+  CloudUploadOutlined,
   DashboardOutlined,
   DatabaseOutlined,
   ExportOutlined,
@@ -31,6 +32,7 @@ const LEGACY_URL = "/stb/site";
 
 const mainNavItems: MenuProps["items"] = [
   { key: "/stb", icon: <AppstoreOutlined />, label: "总览与相册" },
+  { key: "/stb/upload", icon: <CloudUploadOutlined />, label: "上传中心" },
   { key: "/stb/dashboard", icon: <DashboardOutlined />, label: "运营概览" },
   { key: "/stb/images", icon: <PictureOutlined />, label: "图片管理" },
   { key: "/stb/gallery", icon: <FileImageOutlined />, label: "图片广场" },

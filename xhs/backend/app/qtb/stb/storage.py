@@ -54,13 +54,15 @@ def resolve_storage(user: Optional[dict], config: Optional[dict] = None) -> dict
             or next((s for s in sources if _source_enabled(s)), None)
     if not source:
         return {"storage": base, "sourceId": None}
-    if source.get("type") == "notion":
+    if source.get("type") != "local":
+        # QTB 写入仅支持本地存储；选中云端源（r2/telegram/notion 等）时回退本地，
+        # 旧数据读取仍按各图片自身的 storageSourceId 解析，互不影响
         local = next((s for s in sources if s.get("type") == "local" and _source_enabled(s)), None)
         if local:
             storage = _merge_source(base, local)
-            storage["storageFallback"] = "local"
+            storage["storageFallback"] = source.get("type")
             return {"storage": storage, "sourceId": local.get("id")}
-        storage = {**base, "type": "local", "sourceId": None, "storageFallback": "local"}
+        storage = {**base, "type": "local", "sourceId": None, "storageFallback": source.get("type")}
         return {"storage": storage, "sourceId": None}
     return {"storage": _merge_source(base, source), "sourceId": source.get("id")}
 

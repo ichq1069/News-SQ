@@ -296,7 +296,7 @@ def _handle_upload(file: UploadFile, request: Request, form: dict, is_user: bool
             "mediaType": "image",
             "status": "pending" if needs_review else "approved",
             "tags": tags,
-            "isPublic": False,
+            "isPublic": bool(form.get("isPublic")),
             "createdAt": _now_utc(),
             "storageSourceId": resolved.get("sourceId"),
         }
@@ -350,11 +350,13 @@ def upload_image(request: Request, image: UploadFile = File(...),
                  authorization: str | None = Header(None),
                  x_stb_service_token: str | None = Header(None),
                  albumId: str | None = Form(None), ip: str | None = Form(None),
-                 tags: str | None = Form(None), email: str | None = Form(None)):
+                 tags: str | None = Form(None), email: str | None = Form(None),
+                 isPublic: str | None = Form(None)):
     user = resolve_user_for_request(authorization, x_stb_service_token, str(request.url.path))
     if not user:
         raise HTTPException(status_code=401, detail="未登录")
-    form = {"albumId": albumId, "ip": ip, "tags": tags, "email": email}
+    form = {"albumId": albumId, "ip": ip, "tags": tags, "email": email,
+            "isPublic": str(isPublic or "").strip().lower() in ("1", "true")}
     result = _handle_upload(image, request, form, True, user, x_stb_service_token)
     return result["image"]
 

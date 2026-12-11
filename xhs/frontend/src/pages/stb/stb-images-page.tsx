@@ -328,7 +328,10 @@ export function StbImagesPage() {
             placeholder="相册"
             style={{ width: 200 }}
             value={albumId}
-            options={facets.albums.map((album) => ({ label: album.name, value: album._id }))}
+            options={[
+              { label: "未加入相册", value: "standalone" },
+              ...facets.albums.map((album) => ({ label: album.name, value: album._id })),
+            ]}
             onChange={(value) => setAlbumId(value)}
           />
           <Select
