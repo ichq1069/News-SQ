@@ -44,6 +44,7 @@ import { StbUserPage } from "../pages/stb/stb-user-page";
 import { StbAlbumManagePage } from "../pages/stb/stb-album-manage-page";
 import { StbSettingsPage } from "../pages/stb/stb-settings-page";
 import { StbUploadPage } from "../pages/stb/stb-upload-page";
+import { StbDocsPage } from "../pages/stb/stb-docs-page";
 import { TrashPage } from "../pages/platforms/xhs/trash-page";
 import { TaskCenterPage } from "../pages/tasks/task-center-page";
 import { AutoOpsPage } from "../pages/platforms/xhs/auto-ops-page";
@@ -260,6 +261,7 @@ export function AppRouter() {
         >
           <Route path="/stb" element={<StbFusionPage />} />
           <Route path="/stb/upload" element={<StbUploadPage />} />
+          <Route path="/stb/docs" element={<StbDocsPage />} />
           <Route path="/stb/dashboard" element={<StbDashboardPage />} />
           <Route path="/stb/images" element={<StbImagesPage />} />
           <Route path="/stb/gallery" element={<StbGalleryPage />} />
