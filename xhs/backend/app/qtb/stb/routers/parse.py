@@ -1620,12 +1620,97 @@ def parse_google_photos(body: dict, request: Request,
     return {"title": _extract_page_title(html), "images": [{"src": src} for src in srcs]}
 
 
+def _sanitize_note_images(note: dict) -> list:
+    raw = note.get("image_urls") if isinstance(note, dict) else None
+    raw = raw if isinstance(raw, list) else []
+    cleaned = []
+    seen = set()
+    for item in raw:
+        candidate = sanitize_image_url(item)
+        if candidate and candidate not in seen:
+            seen.add(candidate)
+            cleaned.append(candidate)
+    return cleaned
+
+
+def _normalize_note(note: dict) -> dict:
+    return {
+        "note_id": str(note.get("note_id") or ""),
+        "note_url": note.get("note_url") or "",
+        "title": str(note.get("title") or "")[:200],
+        "content": str(note.get("content") or "")[:500],
+        "author_name": str(note.get("author_name") or ""),
+        "author_id": str(note.get("author_id") or ""),
+        "tags": (note.get("tags") or [])[:10] if isinstance(note.get("tags"), list) else [],
+        "image_urls": _sanitize_note_images(note),
+    }
+
+
 @router.post("/parse/xhs-import/resolve")
-def xhs_import_resolve_stub(body: dict, request: Request,
-                           authorization: str | None = Header(None),
-                           x_stb_service_token: str | None = Header(None)):
-    _require_admin_stub(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入小红书服务端解析，待后续接入")
+def xhs_import_resolve(body: dict, request: Request,
+                       authorization: str | None = Header(None),
+                       x_stb_service_token: str | None = Header(None)):
+    from backend.app.qtb.stb.xhs_client import (get_xhs_account_id, resolve_note,
+                                                resolve_user_page, xhs_configured)
+
+    _user(request, authorization, x_stb_service_token, need_admin=True)
+    b = body or {}
+    kind = "user" if b.get("kind") == "user" else "note"
+    url = str(b.get("url") or "").strip()
+    cursor = str(b.get("cursor") or "")
+    incremental = bool(b.get("incremental"))
+    if not url:
+        raise HTTPException(status_code=400, detail="请提供链接")
+    if not xhs_configured():
+        raise HTTPException(status_code=501, detail="服务端未配置 XHS 服务（XHS_API_BASE / 服务账号）")
+    try:
+        if kind == "note":
+            account_id = get_xhs_account_id()
+            normalized = resolve_note(account_id, url)
+            images = _sanitize_note_images(normalized)
+            if not images:
+                raise HTTPException(status_code=404, detail="链接无效或笔记不存在（未解析到图片）")
+            note = _normalize_note(normalized)
+            note["note_url"] = note["note_url"] or url
+            return {"kind": "note", "notes": [note], "next_cursor": "", "has_more": False}
+        account_id = get_xhs_account_id()
+        page = resolve_user_page(account_id, url, cursor)
+        all_items = page.get("items") if isinstance(page, dict) else None
+        all_items = all_items if isinstance(all_items, list) else []
+        notes = []
+        for index, item in enumerate(all_items):
+            if not isinstance(item, dict):
+                continue
+            note = _normalize_note(item)
+            if note["note_id"] and note["image_urls"]:
+                notes.append(note)
+        filtered = False
+        if incremental:
+            user_id = extract_xhs_user_id(url)
+            record = (get_collection("xhsimportrecords").find_one({"userId": user_id})
+                      if user_id else None)
+            known = set((record or {}).get("importedNoteIds") or [])
+            if known:
+                before = len(notes)
+                notes = [n for n in notes if n["note_id"] not in known]
+                filtered = before != len(notes)
+        return {"kind": "user", "notes": notes,
+                "next_cursor": str((page or {}).get("next_cursor") or ""),
+                "has_more": bool((page or {}).get("has_more")),
+                "incremental_filtered": filtered}
+    except HTTPException:
+        raise
+    except RuntimeError as error:
+        message = str(error)
+        if "超时" in message:
+            raise HTTPException(status_code=504, detail=message)
+        if "Cookie" in message:
+            raise HTTPException(status_code=502, detail=message)
+        if "频繁" in message or "限流" in message:
+            raise HTTPException(status_code=429, detail=message)
+        raise HTTPException(status_code=502, detail=message)
+    except Exception as error:
+        raise HTTPException(status_code=502, detail=str(error) or "解析失败")
 
 
 @router.get("/parse/xhs-import/albums")
