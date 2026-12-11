@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, File, Header, HTTPException, Request, UploadFile
 
 from backend.app.qtb.stb.auth import resolve_user_for_request
 from backend.app.qtb.stb.crypto import encrypt_secret
@@ -579,10 +579,39 @@ def google_photos_test(request: Request, body: dict | None = None,
 
 
 @router.post("/admin/upload-watermark")
-def upload_watermark(request: Request, authorization: str | None = Header(None),
+def upload_watermark(request: Request, image: UploadFile = File(...),
+                     authorization: str | None = Header(None),
                      x_stb_service_token: str | None = Header(None)):
+    import io
+
+    from PIL import Image as PILImage
+
+    from backend.app.qtb.stb.routers.upload import _uploads_root
+
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未移植水印图上传（依赖 multipart + 图像处理）")
+    raw = image.file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="请选择要上传的图片")
+    try:
+        with PILImage.open(io.BytesIO(raw)) as im:
+            im.load()
+            width, height = im.size
+            if width > 200:
+                height = max(1, round(height * 200 / width))
+                width = 200
+            im = im.convert("RGBA").resize((width, height))
+            buffer = io.BytesIO()
+            im.save(buffer, format="PNG")
+            data = buffer.getvalue()
+    except Exception:
+        raise HTTPException(status_code=400, detail="无法解析图片")
+    watermark_dir = _uploads_root() / "watermarks"
+    watermark_dir.mkdir(parents=True, exist_ok=True)
+    filename = f"watermark_{int(datetime.now(timezone.utc).timestamp() * 1000)}.png"
+    (watermark_dir / filename).write_bytes(data)
+    relative_path = f"/uploads/watermarks/{filename}"
+    _upsert_config({"watermark.image.path": relative_path})
+    return {"path": relative_path}
 
 
 @router.post("/admin/proxy/test")
