@@ -3,18 +3,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Button,
   Card,
+  Checkbox,
   Input,
   Modal,
   Progress,
   Select,
   Space,
   Switch,
+  Tabs,
   Tag,
   Typography,
   Upload,
   message,
 } from "antd";
-import { CloudUploadOutlined, CopyOutlined, InboxOutlined, ReloadOutlined } from "@ant-design/icons";
+import { CloudUploadOutlined, CopyOutlined, InboxOutlined, LinkOutlined, ReloadOutlined } from "@ant-design/icons";
 import { stbHttp } from "../../lib/stb-api";
 
 const { Text, Title } = Typography;
@@ -37,6 +39,17 @@ type QueueItem = {
   percent: number;
   error?: string;
   result?: UploadResult;
+};
+
+type ParseResult = {
+  platform?: string;
+  title?: string;
+  author?: string;
+  videoUrl?: string;
+  coverUrl?: string;
+  coverOrigin?: string;
+  images?: string[];
+  musicUrl?: string;
 };
 
 const UPLOAD_CONCURRENCY = 4;
@@ -78,6 +91,13 @@ export function StbUploadPage() {
   const uploadingRef = useRef(false);
   const queueRef = useRef<QueueItem[]>([]);
   queueRef.current = queue;
+
+  const [parseUrl, setParseUrl] = useState("");
+  const [parseLoading, setParseLoading] = useState(false);
+  const [parseResult, setParseResult] = useState<ParseResult | null>(null);
+  const [parseSelected, setParseSelected] = useState<string[]>([]);
+  const [storing, setStoring] = useState(false);
+  const [storeFailed, setStoreFailed] = useState<{ index?: number; type?: string; error?: string }[]>([]);
 
   const loadConfig = useCallback(async () => {
     try {
@@ -274,7 +294,73 @@ export function StbUploadPage() {
     void copyText(lines.join("\n"));
   };
 
-  return (
+  const doParse = async () => {
+    const text = parseUrl.trim();
+    if (!text) {
+      message.warning("请粘贴分享链接");
+      return;
+    }
+    setParseLoading(true);
+    setParseResult(null);
+    setParseSelected([]);
+    setStoreFailed([]);
+    try {
+      const { data } = await stbHttp.post("/parse/", { url: text });
+      setParseResult(data);
+      const keys: string[] = [];
+      if (data?.videoUrl) keys.push("video");
+      if (data?.coverUrl) keys.push("cover");
+      (data?.images || []).forEach((_: string, index: number) => keys.push(`image:${index}`));
+      setParseSelected(keys);
+    } catch (error) {
+      const detail = (error as { response?: { data?: { detail?: string } } }).response?.data?.detail;
+      message.error(typeof detail === "string" ? detail : "解析失败");
+    } finally {
+      setParseLoading(false);
+    }
+  };
+
+  const toggleParseSelect = (key: string) => {
+    setParseSelected((prev) => (prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]));
+  };
+
+  const doStore = async () => {
+    if (!parseResult) return;
+    const items = parseSelected.map((key) => {
+      const [type, index] = key.split(":");
+      return { type, index: index === undefined ? 0 : Number(index) };
+    });
+    if (!items.length) {
+      message.warning("请勾选要存入的媒体");
+      return;
+    }
+    setStoring(true);
+    setStoreFailed([]);
+    try {
+      const { data } = await stbHttp.post("/parse/store", {
+        url: parseUrl.trim(),
+        items,
+        albumId: albumId || undefined,
+        isPublic,
+      });
+      const succeeded = data?.succeeded || [];
+      setStoreFailed(data?.failed || []);
+      if (succeeded.length > 0 && !(data?.failed || []).length) {
+        message.success(`已存入 ${succeeded.length} 个媒体`);
+      } else if (succeeded.length > 0) {
+        message.warning(`已存入 ${succeeded.length} 个，${(data?.failed || []).length} 个失败`);
+      } else {
+        message.error("存入失败");
+      }
+    } catch (error) {
+      const detail = (error as { response?: { data?: { detail?: string } } }).response?.data?.detail;
+      message.error(typeof detail === "string" ? detail : "存入失败");
+    } finally {
+      setStoring(false);
+    }
+  };
+
+  const uploadPanel = (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <Card>
         <Dragger
@@ -437,6 +523,125 @@ export function StbUploadPage() {
           onPressEnter={() => void createAlbum()}
         />
       </Modal>
+    </div>
+  );
+
+  const parsePanel = (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <Card title="粘贴分享链接" size="small">
+        <Space direction="vertical" style={{ width: "100%" }}>
+          <Input.TextArea
+            value={parseUrl}
+            onChange={(event) => setParseUrl(event.target.value)}
+            placeholder="粘贴小红书 / 抖音 / B站等分享链接或文案，自动提取链接"
+            rows={3}
+          />
+          <Space>
+            <Button type="primary" icon={<LinkOutlined />} loading={parseLoading} onClick={() => void doParse()}>
+              解析
+            </Button>
+            {parseResult ? (
+              <>
+                <Tag>{parseResult.platform || "other"}</Tag>
+                {parseResult.title ? <Text ellipsis style={{ maxWidth: 320 }}>{parseResult.title}</Text> : null}
+                {parseResult.author ? <Text type="secondary">{parseResult.author}</Text> : null}
+              </>
+            ) : null}
+          </Space>
+        </Space>
+      </Card>
+
+      {parseResult ? (
+        <Card
+          title={`解析结果（已选 ${parseSelected.length}）`}
+          size="small"
+          extra={
+            <Space>
+              <Button size="small" type="primary" loading={storing} onClick={() => void doStore()}>
+                存入{albumId ? "所选相册" : "图片库"}
+              </Button>
+              <Button
+                size="small"
+                onClick={() => {
+                  const keys: string[] = [];
+                  if (parseResult.videoUrl) keys.push("video");
+                  if (parseResult.coverUrl) keys.push("cover");
+                  (parseResult.images || []).forEach((_: string, index: number) => keys.push(`image:${index}`));
+                  setParseSelected(keys);
+                }}
+              >
+                全选
+              </Button>
+            </Space>
+          }
+        >
+          <Space direction="vertical" style={{ width: "100%" }}>
+            {parseResult.videoUrl ? (
+              <Checkbox
+                checked={parseSelected.includes("video")}
+                onChange={() => toggleParseSelect("video")}
+              >
+                视频（QTB 暂不支持视频入库）
+              </Checkbox>
+            ) : null}
+            {parseResult.coverUrl ? (
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <Checkbox checked={parseSelected.includes("cover")} onChange={() => toggleParseSelect("cover")}>
+                  封面
+                </Checkbox>
+                <img src={parseResult.coverUrl} alt="cover" style={{ height: 64, borderRadius: 4 }} />
+              </div>
+            ) : null}
+            {(parseResult.images || []).length ? (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+                {(parseResult.images || []).map((image, index) => (
+                  <div
+                    key={`image:${index}`}
+                    onClick={() => toggleParseSelect(`image:${index}`)}
+                    style={{
+                      border: parseSelected.includes(`image:${index}`) ? "2px solid #1677ff" : "2px solid transparent",
+                      borderRadius: 6,
+                      cursor: "pointer",
+                      padding: 2,
+                    }}
+                  >
+                    <img src={image} alt={`image-${index}`} style={{ width: 128, height: 96, objectFit: "cover", borderRadius: 4 }} />
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {storeFailed.length ? (
+              <Space direction="vertical">
+                {storeFailed.map((item, index) => (
+                  <Text key={index} type="danger">
+                    {item.type === "image" ? `图片${(item.index ?? 0) + 1}` : item.type}: {item.error}
+                  </Text>
+                ))}
+              </Space>
+            ) : null}
+          </Space>
+        </Card>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <Tabs
+        defaultActiveKey="upload"
+        items={[
+          {
+            key: "upload",
+            label: "文件上传",
+            children: uploadPanel,
+          },
+          {
+            key: "parse",
+            label: "链接解析",
+            children: parsePanel,
+          },
+        ]}
+      />
     </div>
   );
 }

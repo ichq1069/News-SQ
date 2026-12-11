@@ -515,6 +515,532 @@ def _self_hosted_url(image_url: str) -> bool:
     return target in hosts
 
 
+# ---- 通用分享解析（对齐 parse.js：/parse/ 与 /parse/store）----
+
+_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+)
+_XHS_API_DEFAULT = "https://jxapi.wo58.cn/xhs"
+_XHS_CI_CATEGORY_PREFIXES = ("notes_pre_post", "spectrum", "note_pre_post_uhdr")
+
+
+def _guess_platform(raw: str) -> str:
+    lower = str(raw or "").lower()
+    try:
+        host = urlparse(raw).hostname.lower() if urlparse(raw).hostname else ""
+    except Exception:
+        host = ""
+    if "douyin" in host or "iesdouyin" in lower:
+        return "douyin"
+    if "kuaishou" in host or "ksurl" in lower:
+        return "kuaishou"
+    if "xiaohongshu" in host or "xhslink" in host:
+        return "xhs"
+    if "bilibili" in host or "b23.tv" in host:
+        return "bilibili"
+    if "weibo" in host:
+        return "weibo"
+    if "ixigua" in host or "toutiao" in host:
+        return "toutiao"
+    if "pipix" in host:
+        return "pipix"
+    if "huoshan" in host:
+        return "huoshan"
+    if "zhihu" in host:
+        return "zhihu"
+    if "shipinhao" in host:
+        return "shipinhao"
+    if "qq.com" in host or "weixin" in host:
+        return "weixin"
+    if "youtube" in host:
+        return "youtube"
+    if "tiktok" in host:
+        return "tiktok"
+    return host or "other"
+
+
+def _xhs_image_to_direct(raw_url) -> str:
+    value = str(raw_url or "").strip()
+    if not value:
+        return ""
+    try:
+        from urllib.parse import urlparse as _urlparse
+
+        u = _urlparse(value)
+        if u.hostname != "xhscdn.com" and not (u.hostname or "").endswith(".xhscdn.com"):
+            return value
+        m = re.search(r"/(notes_pre_post|note_pre_post_uhdr|spectrum)/[A-Za-z0-9]+", u.path)
+        if not m:
+            return value
+        return f"https://ci.xiaohongshu.com{m.group(0)}"
+    except Exception:
+        return value
+
+
+def _xhs_fallback_url(url: str) -> str:
+    try:
+        from urllib.parse import urlparse as _urlparse
+
+        u = _urlparse(url)
+        if (u.hostname or "") != "ci.xiaohongshu.com":
+            return ""
+        m = re.match(r"^/(notes_pre_post|note_pre_post_uhdr|spectrum)/([^/]+?)(?:\.jpg)?$", u.path)
+        if not m:
+            return ""
+        return f"https://ci.xiaohongshu.com/{m.group(1)}/{m.group(2)}"
+    except Exception:
+        return ""
+
+
+def _extract_share_url(text) -> str:
+    value = str(text or "").strip()
+    if not value:
+        return ""
+    if re.match(r"^https?://", value, re.I) and not re.search(r"\s", value):
+        return value
+    matches = re.findall(r"https?://[^\s\"'`<>，。！？、；：）】」』]+", value, re.I)
+    if not matches:
+        return value
+    for candidate in matches:
+        if re.search(r"xhslink\.|xiaohongshu\.com", candidate, re.I):
+            return candidate
+    return matches[0]
+
+
+def _get_parse_base():
+    config = get_collection("configs").find_one() or {}
+    parse_cfg = config.get("parse") or {}
+    base = _str(parse_cfg.get("baseUrl") or os.getenv("PARSE_BASE_URL"))
+    return config, base.rstrip("/")
+
+
+def _expand_xhs_short_url(url: str) -> str:
+    if not re.search(r"xhslink\.|link\.xiaohongshu\.com", url, re.I):
+        return url
+    import httpx
+
+    try:
+        resp = httpx.head(
+            url,
+            follow_redirects=True,
+            headers={"User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15"},
+            timeout=10,
+        )
+        final_url = str(resp.url) if resp.url else ""
+        if final_url and final_url != url and re.search(r"xiaohongshu\.com", final_url, re.I):
+            return final_url
+    except Exception:
+        pass
+    return url
+
+
+def _request_xhs_parse(url: str, fmt: str, endpoint: str):
+    import httpx
+
+    is_get = fmt == "get"
+    try:
+        if is_get:
+            resp = httpx.get(
+                endpoint,
+                params={"url": url},
+                headers={"User-Agent": _UA},
+                timeout=25,
+            )
+        else:
+            is_json = fmt == "json"
+            resp = httpx.post(
+                endpoint,
+                json={"url": url} if is_json else None,
+                data=None if is_json else {"url": url},
+                headers={
+                    "User-Agent": _UA,
+                    **({} if is_json else {"Content-Type": "application/x-www-form-urlencoded; charset=utf-8"}),
+                },
+                timeout=25,
+            )
+        text = resp.text
+        if resp.status_code != 200:
+            return {"ok": False, "error": f"专用解析接口返回 {resp.status_code}：{text[:200]}" if text else f"专用解析接口返回 {resp.status_code}"}
+        try:
+            json_data = resp.json()
+        except Exception:
+            return {"ok": False, "error": "专用解析接口返回非标准 JSON"}
+        if json_data.get("code") is not None and int(json_data.get("code")) != 200:
+            return {"ok": False, "error": f"专用解析失败：{json_data.get('msg')}" if json_data.get("msg") else f"专用解析返回 code {json_data.get('code')}"}
+        if not isinstance(json_data.get("data"), dict):
+            return {"ok": False, "error": json_data.get("msg") or "专用解析无数据，链接可能失效或受平台风控"}
+        return {"ok": True, "json": json_data}
+    except Exception as error:
+        return {"ok": False, "error": f"专用解析请求失败：{error}"}
+
+
+def _parse_jxapi_share_url(share_url: str, endpoint: str) -> dict:
+    target = str(endpoint or _XHS_API_DEFAULT).rstrip("/")
+    expanded = _expand_xhs_short_url(share_url)
+    result = _request_xhs_parse(expanded, "get", target)
+    if not result["ok"]:
+        first_error = result
+        result = _request_xhs_parse(expanded, "json", target)
+        if not result["ok"]:
+            fallback = _request_xhs_parse(expanded, "form", target)
+            result = fallback if fallback["ok"] else first_error
+    if not result["ok"]:
+        raise HTTPException(status_code=502, detail=result["error"])
+    payload = result["json"]["data"]
+    raw_images_raw = payload.get("images") or []
+    raw_cover = ""
+    if raw_images_raw:
+        first = raw_images_raw[0]
+        raw_cover = first if isinstance(first, str) else (first.get("url") or "")
+    raw_images = [
+        item if isinstance(item, str) else (item.get("url") or item.get("src") or "")
+        for item in raw_images_raw
+        if item
+    ]
+    normalized = {
+        "platform": _guess_platform(share_url),
+        "title": payload.get("title") or "",
+        "author": (payload.get("author").get("name") if isinstance(payload.get("author"), dict) else payload.get("author")) or "",
+        "videoUrl": payload.get("url") or payload.get("video") or "",
+        "coverUrl": _xhs_image_to_direct(raw_cover) if raw_cover else "",
+        "coverOrigin": raw_cover or "",
+        "images": [_xhs_image_to_direct(item) for item in raw_images],
+        "origins": raw_images,
+        "musicUrl": "",
+    }
+    if not normalized["videoUrl"] and not normalized["coverUrl"] and not normalized["images"]:
+        raise HTTPException(status_code=422, detail="未能解析出媒体内容，请检查链接是否有效")
+    return normalized
+
+
+def _normalize_result(data, share_url: str) -> dict:
+    payload = data.get("data") if isinstance(data, dict) and isinstance(data.get("data"), dict) else data
+    payload = payload or {}
+    raw_cover = payload.get("cover_url") or payload.get("coverUrl") or ""
+    raw_images = []
+    for item in payload.get("images") or []:
+        if isinstance(item, str):
+            raw_images.append(item)
+        elif isinstance(item, dict):
+            raw_images.append(item.get("url") or item.get("src") or "")
+    raw_images = [item for item in raw_images if item]
+    author = payload.get("author")
+    if isinstance(author, dict):
+        author = author.get("nickname") or author.get("name") or ""
+    return {
+        "platform": _guess_platform(share_url),
+        "title": payload.get("title") or "",
+        "author": author or "",
+        "videoUrl": payload.get("video_url") or payload.get("videoUrl") or "",
+        "coverUrl": _xhs_image_to_direct(raw_cover) if raw_cover else "",
+        "coverOrigin": raw_cover or "",
+        "images": [_xhs_image_to_direct(item) for item in raw_images],
+        "origins": raw_images,
+        "musicUrl": payload.get("music_url") or "",
+    }
+
+
+def _run_ichq_parse(share_url: str, config, fallback_base: str, endpoint=None, credentials=None) -> dict:
+    import base64
+
+    import httpx
+
+    base = str(endpoint or fallback_base or "").rstrip("/")
+    if not base:
+        raise HTTPException(status_code=501, detail="解析服务未配置")
+    headers = {"User-Agent": _UA}
+    source = credentials or (config.get("parse") or {})
+    if source.get("username") and source.get("password"):
+        token = base64.b64encode(f"{source.get('username')}:{source.get('password')}".encode()).decode()
+        headers["Authorization"] = f"Basic {token}"
+    try:
+        resp = httpx.get(
+            f"{base}/video/share/url/parse",
+            params={"url": share_url},
+            headers=headers,
+            timeout=30,
+        )
+    except Exception as error:
+        raise HTTPException(status_code=502, detail=f"解析服务连接失败：{error}")
+    if resp.status_code in (401, 403):
+        raise HTTPException(status_code=502, detail="解析服务凭据错误，请联系管理员检查配置")
+    if resp.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"解析服务返回 {resp.status_code}：{resp.text[:200]}")
+    try:
+        data = resp.json()
+    except Exception:
+        raise HTTPException(status_code=502, detail="解析服务返回非标准 JSON")
+    result = _normalize_result(data, share_url)
+    if not result["videoUrl"] and not result["coverUrl"] and not result["images"]:
+        raise HTTPException(status_code=422, detail="未能解析出媒体内容，请检查链接是否有效")
+    return result
+
+
+def _match_parse_rules(share_url: str, rules) -> list:
+    if not rules:
+        return []
+    try:
+        host = (urlparse(share_url).hostname or "").lower()
+    except Exception:
+        return []
+    platform = _guess_platform(share_url)
+    matched = []
+    for rule in rules:
+        if not rule or rule.get("enabled") is False:
+            continue
+        patterns = [p.strip() for p in str(rule.get("pattern") or "").lower().split(",") if p.strip()]
+        if not patterns:
+            continue
+        if any(p == "*" or p == platform or (host and p in host) for p in patterns):
+            matched.append(rule)
+    return matched
+
+
+def _parse_share_url(raw_input, config, base: str) -> dict:
+    share_url = _extract_share_url(raw_input)
+    if not share_url or not re.match(r"^https?://", share_url, re.I):
+        raise HTTPException(status_code=400, detail="请粘贴 http(s) 分享链接")
+    parse_cfg = (config or {}).get("parse") or {}
+    rules = _match_parse_rules(share_url, parse_cfg.get("rules"))
+    if rules:
+        last_error = None
+        for rule in rules:
+            try:
+                if rule.get("type") == "jxapi":
+                    return _parse_jxapi_share_url(share_url, rule.get("endpoint"))
+                return _run_ichq_parse(share_url, config, base, rule.get("endpoint"), rule)
+            except HTTPException as error:
+                if error.status_code == 400:
+                    raise
+                last_error = error
+        raise last_error or HTTPException(status_code=502, detail="解析失败")
+    if _guess_platform(share_url) == "xhs":
+        return _parse_jxapi_share_url(share_url, os.getenv("XHS_PARSE_API") or _XHS_API_DEFAULT)
+    return _run_ichq_parse(share_url, config, base)
+
+
+@router.post("/parse/")
+def parse_root(body: dict, request: Request,
+               authorization: str | None = Header(None),
+               x_stb_service_token: str | None = Header(None)):
+    _user(request, authorization, x_stb_service_token)
+    config, base = _get_parse_base()
+    parse_cfg = config.get("parse") or {}
+    has_rules = any(r and r.get("enabled") is not False for r in (parse_cfg.get("rules") or []))
+    if not base and not has_rules:
+        raise HTTPException(status_code=501, detail="解析服务未配置")
+    result = _parse_share_url((body or {}).get("url"), config, base)
+    public_result = dict(result)
+    public_result.pop("origins", None)
+    return public_result
+
+
+def _download_media(url: str, dest_path: Path, referer: str, max_bytes: int, origin_url: str = ""):
+    import time
+
+    import httpx
+
+    attempts = [url]
+    for candidate in xhs_ci_candidates(url):
+        if candidate not in attempts:
+            attempts.append(candidate)
+    fallback = _xhs_fallback_url(url)
+    if fallback and fallback not in attempts:
+        attempts.append(fallback)
+    if origin_url and origin_url != url and origin_url not in attempts:
+        attempts.append(origin_url)
+    last_error = None
+    for attempt in attempts:
+        for try_index in range(1, 4):
+            try:
+                with httpx.stream(
+                    "GET",
+                    attempt,
+                    headers={"User-Agent": _UA, "Referer": referer or ""},
+                    timeout=120,
+                    follow_redirects=True,
+                ) as resp:
+                    if resp.status_code != 200:
+                        error = RuntimeError(f"媒体下载失败：HTTP {resp.status_code}")
+                        error.status = resp.status_code
+                        raise error
+                    content_type = (resp.headers.get("content-type") or "").lower()
+                    if "text/html" in content_type or "application/json" in content_type:
+                        error = RuntimeError("媒体内容为空（返回网页）" if "text/html" in content_type else "媒体内容为空（返回 JSON）")
+                        error.invalid_media = True
+                        raise error
+                    received = 0
+                    dest_path.parent.mkdir(parents=True, exist_ok=True)
+                    with open(dest_path, "wb") as handle:
+                        for chunk in resp.iter_bytes():
+                            received += len(chunk)
+                            if max_bytes and received > max_bytes:
+                                handle.close()
+                                raise RuntimeError("文件超过大小上限")
+                            handle.write(chunk)
+                    if dest_path.stat().st_size == 0:
+                        raise RuntimeError("媒体内容为空（无数据），已忽略")
+                    return dest_path.stat()
+            except Exception as error:
+                last_error = error
+                status = getattr(error, "status", 0) or 0
+                if getattr(error, "invalid_media", False):
+                    raise HTTPException(status_code=422, detail=str(error))
+                transient = status in (408, 429) or status >= 500 or re.search(
+                    r"timeout|timed out|abort|econn|enotfound|eai_again|socket|network|fetch failed",
+                    str(error), re.I,
+                )
+                if status == 404:
+                    break
+                if not transient or try_index >= 3:
+                    if status:
+                        raise HTTPException(status_code=502, detail=str(error))
+                    raise HTTPException(status_code=502, detail=f"媒体下载失败：{error}")
+                time.sleep(try_index)
+    raise HTTPException(status_code=502, detail=f"媒体下载失败：{last_error}")
+
+
+def _media_ext(url: str, content_type: str, fallback: str) -> str:
+    try:
+        ext = Path(urlparse(url).path).suffix.lower().lstrip(".")
+        if re.match(r"^(jpe?g|png|webp|gif|avif|mp4|mov|webm|m4v)$", ext):
+            return "jpg" if ext == "jpeg" else ext
+    except Exception:
+        pass
+    ct = str(content_type or "").lower()
+    if "png" in ct:
+        return "png"
+    if "webp" in ct:
+        return "webp"
+    if "gif" in ct:
+        return "gif"
+    if "mp4" in ct:
+        return "mp4"
+    if "webm" in ct:
+        return "webm"
+    return fallback
+
+
+def _sanitize_filename(name, fallback: str) -> str:
+    cleaned = re.sub(r'[\\/:*?"<>|\r\n]+', "_", str(name or "")).strip()[:80]
+    return cleaned or fallback
+
+
+@router.post("/parse/store")
+def parse_store(body: dict, request: Request,
+                authorization: str | None = Header(None),
+                x_stb_service_token: str | None = Header(None)):
+    import io
+
+    from starlette.datastructures import UploadFile
+
+    from backend.app.qtb.stb.routers.upload import _handle_upload
+
+    user = _user(request, authorization, x_stb_service_token)
+    b = body or {}
+    url = _str(b.get("url"))
+    items = b.get("items")
+    album_id = _str(b.get("albumId")) or None
+    is_public = str(b.get("isPublic") if b.get("isPublic") is not None else "true").lower() != "false"
+
+    config, base = _get_parse_base()
+    if not base:
+        raise HTTPException(status_code=501, detail="解析服务未配置")
+    if not isinstance(items) or not items:
+        raise HTTPException(status_code=400, detail="请勾选要存入的媒体")
+
+    if album_id:
+        try:
+            album_oid = ObjectId(album_id)
+        except Exception:
+            raise HTTPException(status_code=400, detail="目标相册不存在或不属于你")
+        album = get_collection("albums").find_one({"_id": album_oid, "user": user["_id"]})
+        if not album:
+            raise HTTPException(status_code=400, detail="目标相册不存在或不属于你")
+
+    result = _parse_share_url(url, config, base)
+
+    selected = []
+    if any((item or {}).get("type") == "video" for item in items) and result["videoUrl"]:
+        if result["videoUrl"]:
+            selected.append({"type": "video", "index": 0, "mediaUrl": result["videoUrl"], "originUrl": result["videoUrl"]})
+    if any((item or {}).get("type") == "cover" for item in items) and result["coverUrl"]:
+        selected.append({"type": "cover", "index": 0, "mediaUrl": result["coverUrl"], "originUrl": result.get("coverOrigin") or result["coverUrl"]})
+    for item in items:
+        if (item or {}).get("type") == "image":
+            index = int(item.get("index") or 0)
+            if index < len(result["images"]):
+                selected.append({
+                    "type": "image",
+                    "index": index,
+                    "mediaUrl": result["images"][index],
+                    "originUrl": (result["origins"][index] if index < len(result["origins"]) else result["images"][index]),
+                })
+    if not selected:
+        raise HTTPException(status_code=400, detail="所选媒体在解析结果中不存在，请重新解析")
+
+    upload_conf = config.get("upload") or {}
+    max_video_mb = (config.get("parse") or {}).get("maxVideoSizeMb") or 500
+    max_image_bytes = int(upload_conf.get("maxSize") or 5) * 1024 * 1024
+    platform = result["platform"]
+    succeeded = []
+    failed = []
+
+    for entry in selected:
+        import tempfile
+
+        try:
+            if entry["type"] == "video":
+                raise HTTPException(status_code=501, detail="QTB 视频入库待接入")
+            with tempfile.NamedTemporaryFile(prefix="parse_", suffix=".bin", delete=False) as tmp:
+                tmp_path = Path(tmp.name)
+            try:
+                _download_media(entry["mediaUrl"], tmp_path, url, max_image_bytes, entry.get("originUrl") or "")
+                data = tmp_path.read_bytes()
+            finally:
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+            ext = _media_ext(entry["mediaUrl"], "", "jpg")
+            original_name = (
+                f"{_sanitize_filename(result['title'], 'cover')}.jpg"
+                if entry["type"] == "cover"
+                else f"{_sanitize_filename(result['title'], 'image')}_{entry['index']}.{ext}"
+            )
+            pseudo = UploadFile(filename=original_name, file=io.BytesIO(data))
+            form = {"albumId": album_id, "ip": "", "tags": [], "email": "", "isPublic": is_public}
+            upload_result = _handle_upload(pseudo, request, form, True, user, x_stb_service_token)
+            image = upload_result["image"]
+            image_id = image.get("_id")
+            updates = {"source": "parse", "platform": platform}
+            if entry.get("originUrl"):
+                updates["originUrl"] = entry["originUrl"]
+            updates["sourcePageUrl"] = url
+            updates["sourcePageTitle"] = result.get("title") or None
+            updates["sourceIndex"] = entry["index"] if entry["type"] == "image" else None
+            updates["sourceImageId"] = extract_xhs_image_id(entry.get("originUrl") or entry["mediaUrl"]) or None
+            updates["sourceImageCount"] = len(result["images"]) if result["images"] else None
+            if image_id:
+                get_collection("images").update_one({"_id": ObjectId(image_id)}, {"$set": updates})
+                image.update(updates)
+            succeeded.append({
+                "_id": image_id,
+                "url": image.get("url"),
+                "name": image.get("name"),
+                "type": image.get("type"),
+                "source": "parse",
+                "platform": platform,
+            })
+        except HTTPException as error:
+            failed.append({"index": entry["index"], "type": entry["type"], "error": error.detail})
+        except Exception as error:
+            failed.append({"index": entry["index"], "type": entry["type"], "error": str(error)})
+
+    return {"succeeded": succeeded, "failed": failed}
+
+
 # ---- 外部依赖：501 ----
 
 def _stub(detail):
@@ -527,28 +1053,12 @@ def _require_admin_stub(request, authorization, service_token):
     _user(request, authorization, service_token, need_admin=True)
 
 
-@router.post("/parse/")
-def parse_root_stub(body: dict, request: Request,
-                    authorization: str | None = Header(None),
-                    x_stb_service_token: str | None = Header(None)):
-    _require_admin_stub(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入分享链接解析服务，待后续接入")
-
-
 @router.post("/parse/admin/resolve")
 def parse_admin_resolve_stub(body: dict, request: Request,
                              authorization: str | None = Header(None),
                              x_stb_service_token: str | None = Header(None)):
     _require_admin_stub(request, authorization, x_stb_service_token)
     raise HTTPException(status_code=501, detail="QTB 暂未接入分享链接解析服务，待后续接入")
-
-
-@router.post("/parse/store")
-def parse_store_stub(body: dict, request: Request,
-                    authorization: str | None = Header(None),
-                    x_stb_service_token: str | None = Header(None)):
-    _user(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入解析媒体入库，待后续接入")
 
 
 @router.post("/parse/store-urls")
