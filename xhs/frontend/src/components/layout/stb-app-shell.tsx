@@ -3,6 +3,7 @@ import {
   DatabaseOutlined,
   ExportOutlined,
   FileTextOutlined,
+  HomeOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -23,6 +24,7 @@ const { Text } = Typography;
 const LEGACY_URL = "/stb-app/";
 
 const mainNavItems: MenuProps["items"] = [
+  { key: "/stb/home", icon: <HomeOutlined />, label: "STB 首页" },
   { key: "/stb", icon: <AppstoreOutlined />, label: "总览与相册" },
   { key: "/stb/users", icon: <TeamOutlined />, label: "用户" },
   { key: "/stb/storage", icon: <DatabaseOutlined />, label: "存储组" },

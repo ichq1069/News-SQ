@@ -1,31 +1,38 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
+  Button,
   Card,
   Col,
   Descriptions,
   Empty,
+  Form,
   Image,
   Input,
   Modal,
+  Popconfirm,
   Row,
   Segmented,
+  Select,
   Space,
   Statistic,
+  Switch,
   Table,
   Tag,
   Typography,
   message,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { PictureOutlined, ReloadOutlined } from "@ant-design/icons";
+import { DeleteOutlined, EditOutlined, PictureOutlined, ReloadOutlined, StarOutlined } from "@ant-design/icons";
 
 import {
+  deleteQtbStbAlbum,
   fetchQtbStbAlbumImages,
   fetchQtbStbOverview,
   queryQtbStbAlbums,
+  updateQtbStbAlbum,
 } from "../../lib/api";
-import type { QtbStbAlbum, QtbStbImage, QtbStbOverview } from "../../lib/api";
+import type { QtbStbAlbum, QtbStbAlbumUpdate, QtbStbImage, QtbStbOverview } from "../../lib/api";
 import { formatDateTime } from "../../lib/datetime";
 
 const { Text, Paragraph } = Typography;
@@ -74,6 +81,10 @@ export function StbFusionPage() {
   const [imageTotal, setImageTotal] = useState(0);
   const [imagePage, setImagePage] = useState(1);
   const [imageLoading, setImageLoading] = useState(false);
+
+  const [editForm] = Form.useForm<QtbStbAlbumUpdate>();
+  const [editingAlbum, setEditingAlbum] = useState<QtbStbAlbum | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const loadOverview = useCallback(async () => {
     try {
@@ -129,6 +140,72 @@ export function StbFusionPage() {
       setImageLoading(false);
     }
   }, []);
+
+  const openEdit = useCallback((album: QtbStbAlbum) => {
+    setEditingAlbum(album);
+    editForm.setFieldsValue({
+      name: album.name,
+      permission: album.permission || "public",
+      domainSlug: album.domainSlug || "",
+      allowTouristUpload: Boolean(album.allowTouristUpload),
+    });
+  }, [editForm]);
+
+  const submitEdit = useCallback(async () => {
+    if (!editingAlbum) return;
+    let values: QtbStbAlbumUpdate;
+    try {
+      values = await editForm.validateFields();
+    } catch {
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await updateQtbStbAlbum(editingAlbum._id, values);
+      message.success(result.message || "相册更新成功");
+      setEditingAlbum(null);
+      setActiveAlbum((current) =>
+        current && current._id === result.album._id ? { ...current, ...result.album } : current
+      );
+      await loadAlbums(page, keyword, permission);
+    } catch (error: any) {
+      message.error(error?.response?.data?.detail || "相册更新失败");
+    } finally {
+      setSaving(false);
+    }
+  }, [editForm, editingAlbum, loadAlbums, page, keyword, permission]);
+
+  const removeAlbum = useCallback(
+    async (album: QtbStbAlbum) => {
+      try {
+        await deleteQtbStbAlbum(album._id);
+        message.success("相册删除成功");
+        if (activeAlbum?._id === album._id) {
+          setActiveAlbum(null);
+          setImages([]);
+          setImageTotal(0);
+        }
+        await loadAlbums(page, keyword, permission);
+      } catch (error: any) {
+        message.error(error?.response?.data?.detail || "相册删除失败");
+      }
+    },
+    [activeAlbum, loadAlbums, page, keyword, permission]
+  );
+
+  const setCover = useCallback(
+    async (img: QtbStbImage) => {
+      if (!activeAlbum) return;
+      try {
+        await updateQtbStbAlbum(activeAlbum._id, { coverImage: img._id });
+        message.success("已设为相册封面");
+        await loadAlbums(page, keyword, permission);
+      } catch (error: any) {
+        message.error(error?.response?.data?.detail || "设置封面失败");
+      }
+    },
+    [activeAlbum, loadAlbums, page, keyword, permission]
+  );
 
   const columns: ColumnsType<QtbStbAlbum> = [
     {
@@ -186,6 +263,28 @@ export function StbFusionPage() {
       dataIndex: "createdAt",
       width: 170,
       render: (value: string | null) => formatTime(value),
+    },
+    {
+      title: "操作",
+      width: 150,
+      render: (_value, record) => (
+        <Space onClick={(event) => event.stopPropagation()}>
+          <Button size="small" type="link" icon={<EditOutlined />} onClick={() => openEdit(record)}>
+            编辑
+          </Button>
+          <Popconfirm
+            title="删除该相册？"
+            description="相册内图片会变为未归档，不会删除图片。"
+            okText="删除"
+            cancelText="取消"
+            onConfirm={() => void removeAlbum(record)}
+          >
+            <Button size="small" type="link" danger icon={<DeleteOutlined />}>
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
+      ),
     },
   ];
 
@@ -334,6 +433,15 @@ export function StbFusionPage() {
                       style={{ width: "100%", height: 120, objectFit: "cover", borderRadius: 6 }}
                       fallback="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iMTIwIj48cmVjdCB3aWR0aD0iMTIwIiBoZWlnaHQ9IjEyMCIgZmlsbD0iI2VlZSIvPjwvc3ZnPg=="
                     />
+                    <Button
+                      size="small"
+                      type="text"
+                      icon={<StarOutlined />}
+                      style={{ width: "100%", marginTop: 2 }}
+                      onClick={() => void setCover(img)}
+                    >
+                      设为封面
+                    </Button>
                   </div>
                 ))}
               </div>
@@ -349,6 +457,46 @@ export function StbFusionPage() {
             )}
           </>
         )}
+      </Modal>
+
+      <Modal
+        open={Boolean(editingAlbum)}
+        title={editingAlbum ? `编辑相册：${editingAlbum.name || "(未命名)"}` : "编辑相册"}
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={saving}
+        onOk={() => void submitEdit()}
+        onCancel={() => setEditingAlbum(null)}
+        destroyOnClose
+      >
+        <Form form={editForm} layout="vertical" preserve={false}>
+          <Form.Item
+            label="相册名称"
+            name="name"
+            rules={[{ required: true, message: "请输入相册名称" }]}
+          >
+            <Input maxLength={80} placeholder="相册名称" />
+          </Form.Item>
+          <Form.Item label="访问权限" name="permission" rules={[{ required: true }]}>
+            <Select
+              options={[
+                { label: "公开", value: "public" },
+                { label: "私密", value: "private" },
+                { label: "受限", value: "restricted" },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item
+            label="相册后缀"
+            name="domainSlug"
+            extra="用于域名访问路径，仅支持字母、数字、下划线和短横线；留空则不启用"
+          >
+            <Input maxLength={64} placeholder="例如 my-album" />
+          </Form.Item>
+          <Form.Item label="允许游客上传" name="allowTouristUpload" valuePropName="checked">
+            <Switch />
+          </Form.Item>
+        </Form>
       </Modal>
     </Space>
   );

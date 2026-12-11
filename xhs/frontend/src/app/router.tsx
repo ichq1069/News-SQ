@@ -25,6 +25,7 @@ import { TelegramLibraryPage } from "../pages/telegram/telegram-library-page";
 import { YikeSyncPage } from "../pages/yike/yike-sync-page";
 import { YikeItemsPage } from "../pages/yike/yike-items-page";
 import { StbFusionPage } from "../pages/admin/stb-fusion-page";
+import { StbHomePage } from "../pages/stb/stb-home-page";
 import { StbUsersPage } from "../pages/stb/stb-users-page";
 import { StbStoragePage } from "../pages/stb/stb-storage-page";
 import { StbConfigPage } from "../pages/stb/stb-config-page";
@@ -244,6 +245,7 @@ export function AppRouter() {
           }
         >
           <Route path="/stb" element={<StbFusionPage />} />
+          <Route path="/stb/home" element={<StbHomePage />} />
           <Route path="/stb/users" element={<StbUsersPage />} />
           <Route path="/stb/storage" element={<StbStoragePage />} />
           <Route path="/stb/config" element={<StbConfigPage />} />

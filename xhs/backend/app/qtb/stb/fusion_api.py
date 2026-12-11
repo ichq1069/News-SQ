@@ -51,10 +51,45 @@ def _cover_url(album, images_coll) -> str:
     cover = album.get("cover")
     if isinstance(cover, str) and cover:
         return cover
+    cover_image = album.get("coverImage")
+    if isinstance(cover_image, ObjectId):
+        img = images_coll.find_one({"_id": cover_image}, {"url": 1, "thumb": 1})
+        if img:
+            return img.get("thumb") or img.get("url") or ""
+    fallback = album.get("coverFallback") or {}
+    if fallback.get("thumb") or fallback.get("url"):
+        return fallback.get("thumb") or fallback.get("url") or ""
     img = images_coll.find_one({"album": album.get("_id")}, {"url": 1, "thumb": 1})
     if img:
         return img.get("thumb") or img.get("url") or ""
     return ""
+
+
+def _album_items(albums, images_coll, users_coll) -> list[dict]:
+    items = []
+    for album in albums:
+        owner = ""
+        uid = album.get("user")
+        if uid is not None:
+            owner_doc = users_coll.find_one({"_id": uid}, {"username": 1})
+            owner = (owner_doc or {}).get("username", "")
+        items.append(
+            {
+                "_id": str(album.get("_id")),
+                "name": album.get("name") or "",
+                "permission": album.get("permission") or "",
+                "owner": owner,
+                "domainSlug": album.get("domainSlug") or "",
+                "allowTouristUpload": bool(album.get("allowTouristUpload")),
+                "imageCount": images_coll.count_documents({"album": album.get("_id")}),
+                "viewCount": int(album.get("viewCount") or 0),
+                "followerCount": int(album.get("followerCount") or 0),
+                "cover": _cover_url(album, images_coll),
+                "createdAt": _jsonable(album.get("createdAt")),
+                "updatedAt": _jsonable(album.get("updatedAt")),
+            }
+        )
+    return items
 
 
 @router.get("/overview")
@@ -128,28 +163,7 @@ def list_albums(
     skip = (page - 1) * page_size
     cursor = albums.find(query).sort("createdAt", -1).skip(skip).limit(page_size)
 
-    items = []
-    for album in cursor:
-        owner = ""
-        uid = album.get("user")
-        if uid is not None:
-            owner_doc = users.find_one({"_id": uid}, {"username": 1})
-            owner = (owner_doc or {}).get("username", "")
-        items.append(
-            {
-                "_id": str(album.get("_id")),
-                "name": album.get("name") or "",
-                "permission": album.get("permission") or "",
-                "owner": owner,
-                "domainSlug": album.get("domainSlug") or "",
-                "imageCount": images.count_documents({"album": album.get("_id")}),
-                "viewCount": int(album.get("viewCount") or 0),
-                "followerCount": int(album.get("followerCount") or 0),
-                "cover": _cover_url(album, images),
-                "createdAt": _jsonable(album.get("createdAt")),
-                "updatedAt": _jsonable(album.get("updatedAt")),
-            }
-        )
+    items = _album_items(cursor, images, users)
 
     return {"items": items, "total": total, "page": page, "pageSize": page_size}
 
@@ -200,6 +214,98 @@ def album_images(
         "page": page,
         "pageSize": page_size,
     }
+
+
+@router.patch("/albums/{album_id}")
+def update_album(
+    album_id: str,
+    body: dict,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+) -> dict:
+    oid = _oid(album_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="相册不存在")
+    albums = get_collection("albums")
+    album = albums.find_one({"_id": oid})
+    if not album:
+        raise HTTPException(status_code=404, detail="相册不存在")
+
+    payload = body or {}
+    actual: dict = {}
+    if "name" in payload:
+        name = str(payload.get("name") or "").strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="相册名称不能为空")
+        actual["name"] = name
+    if "permission" in payload:
+        permission = str(payload.get("permission") or "")
+        if permission not in PERMISSIONS:
+            raise HTTPException(status_code=400, detail="非法的相册权限")
+        actual["permission"] = permission
+    if "domainSlug" in payload:
+        slug = str(payload.get("domainSlug") or "").strip()
+        if slug:
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", slug):
+                raise HTTPException(status_code=400, detail="后缀仅支持字母、数字、下划线和短横线")
+            duplicated = albums.find_one({"domainSlug": slug, "_id": {"$ne": oid}})
+            if duplicated:
+                raise HTTPException(status_code=400, detail="该相册后缀已被占用")
+        actual["domainSlug"] = slug or None
+    if "allowTouristUpload" in payload:
+        actual["allowTouristUpload"] = bool(payload.get("allowTouristUpload"))
+    if "coverImage" in payload:
+        cover = payload.get("coverImage")
+        if cover:
+            cover_oid = _oid(cover)
+            if cover_oid is None:
+                raise HTTPException(status_code=400, detail="非法的封面图片")
+            images = get_collection("images")
+            if not images.find_one({"_id": cover_oid, "album": oid}, {"_id": 1}):
+                raise HTTPException(status_code=400, detail="封面图片不属于该相册")
+            actual["coverImage"] = cover_oid
+        else:
+            actual["coverImage"] = None
+
+    if not actual:
+        raise HTTPException(status_code=400, detail="没有要更新的字段")
+
+    if actual.get("permission") == "private" and album.get("permission") != "private":
+        get_collection("albumfollows").delete_many({"album": oid})
+        get_collection("albumaccessrequests").update_many(
+            {"album": oid, "status": "pending"},
+            {"$set": {"status": "rejected", "decidedAt": datetime.utcnow()}},
+        )
+        actual["followerCount"] = 0
+
+    actual["updatedAt"] = datetime.utcnow()
+    albums.update_one({"_id": oid}, {"$set": actual})
+
+    images_coll = get_collection("images")
+    users_coll = get_collection("users")
+    updated = _album_items([albums.find_one({"_id": oid})], images_coll, users_coll)[0]
+    return {"message": "相册更新成功", "album": updated}
+
+
+@router.delete("/albums/{album_id}")
+def delete_album(
+    album_id: str,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_admin),
+) -> dict:
+    oid = _oid(album_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="相册不存在")
+    albums = get_collection("albums")
+    album = albums.find_one({"_id": oid}, {"_id": 1})
+    if not album:
+        raise HTTPException(status_code=404, detail="相册不存在")
+
+    get_collection("images").update_many({"album": oid}, {"$set": {"album": None}})
+    get_collection("albumfollows").delete_many({"album": oid})
+    get_collection("albumaccessrequests").delete_many({"album": oid})
+    albums.delete_one({"_id": oid})
+    return {"message": "相册删除成功"}
 
 
 _SENSITIVE_KEY_MARKERS = (

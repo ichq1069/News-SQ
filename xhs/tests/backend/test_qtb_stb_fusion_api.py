@@ -29,6 +29,10 @@ def _match(doc: dict, query: dict) -> bool:
                 if val not in cond["$in"]:
                     return False
                 continue
+            if "$ne" in cond:
+                if val == cond["$ne"]:
+                    return False
+                continue
             if "$regex" in cond:
                 pat = cond["$regex"]
                 if isinstance(pat, str):
@@ -43,6 +47,13 @@ def _match(doc: dict, query: dict) -> bool:
         if val != cond:
             return False
     return True
+
+
+class _Result:
+    def __init__(self, matched_count, modified_count):
+        self.matched_count = matched_count
+        self.modified_count = modified_count
+        self.deleted_count = modified_count
 
 
 class _Cursor:
@@ -83,6 +94,38 @@ class _MemColl:
 
     def count_documents(self, query=None, *a, **k):
         return sum(1 for d in self.docs if _match(d, query or {}))
+
+    def update_one(self, query=None, update=None, *a, **k):
+        for idx, doc in enumerate(self.docs):
+            if _match(doc, query or {}):
+                merged = dict(doc)
+                merged.update((update or {}).get("$set", {}))
+                self.docs[idx] = merged
+                return _Result(1, 1)
+        return _Result(0, 0)
+
+    def update_many(self, query=None, update=None, *a, **k):
+        matched = 0
+        for idx, doc in enumerate(self.docs):
+            if _match(doc, query or {}):
+                merged = dict(doc)
+                merged.update((update or {}).get("$set", {}))
+                self.docs[idx] = merged
+                matched += 1
+        return _Result(matched, matched)
+
+    def delete_one(self, query=None, *a, **k):
+        for idx, doc in enumerate(self.docs):
+            if _match(doc, query or {}):
+                del self.docs[idx]
+                return _Result(1, 1)
+        return _Result(0, 0)
+
+    def delete_many(self, query=None, *a, **k):
+        kept = [d for d in self.docs if not _match(d, query or {})]
+        deleted = len(self.docs) - len(kept)
+        self.docs = kept
+        return _Result(deleted, deleted)
 
     def aggregate(self, pipeline, *a, **k):
         total = 0
@@ -165,6 +208,8 @@ def _store():
                 "updatedAt": NOW,
             }
         ]),
+        "albumfollows": _MemColl([]),
+        "albumaccessrequests": _MemColl([]),
         "uploadlogs": _MemColl([
             {
                 "_id": ObjectId("507f1f77bcf86cd799439066"),
@@ -318,3 +363,77 @@ def test_upload_logs_shape(monkeypatch):
     assert item["originalName"] == "photo.jpg"
     assert item["owner"] == "alice"
     assert item["imageUrl"] == "/uploads/thumb_a.jpg"
+
+
+def test_update_album_edits_fields(monkeypatch):
+    store = _store()
+    client = _client(monkeypatch, store)
+    r = client.patch(
+        f"/api/qtb/stb/albums/{AID}",
+        json={
+            "name": "Trip 2026",
+            "permission": "restricted",
+            "domainSlug": "trip-2026",
+            "allowTouristUpload": True,
+        },
+    )
+    assert r.status_code == 200, r.text
+    album = r.json()["album"]
+    assert album["name"] == "Trip 2026"
+    assert album["permission"] == "restricted"
+    assert album["domainSlug"] == "trip-2026"
+    assert album["allowTouristUpload"] is True
+    stored = store["albums"].find_one({"_id": AID})
+    assert stored["name"] == "Trip 2026"
+    assert stored["domainSlug"] == "trip-2026"
+
+
+def test_update_album_rejects_invalid_permission(monkeypatch):
+    client = _client(monkeypatch, _store())
+    r = client.patch(f"/api/qtb/stb/albums/{AID}", json={"permission": "wat"})
+    assert r.status_code == 400
+
+
+def test_update_album_rejects_foreign_cover(monkeypatch):
+    client = _client(monkeypatch, _store())
+    r = client.patch(
+        f"/api/qtb/stb/albums/{AID}",
+        json={"coverImage": "507f1f77bcf86cd799439999"},
+    )
+    assert r.status_code == 400
+
+
+def test_update_album_sets_cover(monkeypatch):
+    store = _store()
+    client = _client(monkeypatch, store)
+    r = client.patch(f"/api/qtb/stb/albums/{AID}", json={"coverImage": str(IMGID)})
+    assert r.status_code == 200, r.text
+    assert r.json()["album"]["cover"] == "/uploads/thumb_a.jpg"
+
+
+def test_update_album_private_resets_followers(monkeypatch):
+    store = _store()
+    store["albums"].docs[0]["permission"] = "public"
+    store["albums"].docs[0]["followerCount"] = 5
+    store["albumfollows"].docs.append({"_id": ObjectId(), "album": AID, "user": UID})
+    client = _client(monkeypatch, store)
+    r = client.patch(f"/api/qtb/stb/albums/{AID}", json={"permission": "private"})
+    assert r.status_code == 200, r.text
+    assert r.json()["album"]["followerCount"] == 0
+    assert store["albumfollows"].count_documents({"album": AID}) == 0
+
+
+def test_update_album_unknown(monkeypatch):
+    client = _client(monkeypatch, _store())
+    r = client.patch("/api/qtb/stb/albums/507f1f77bcf86cd799439999", json={"name": "x"})
+    assert r.status_code == 404
+
+
+def test_delete_album_unfiles_images(monkeypatch):
+    store = _store()
+    client = _client(monkeypatch, store)
+    r = client.delete(f"/api/qtb/stb/albums/{AID}")
+    assert r.status_code == 200, r.text
+    assert store["albums"].find_one({"_id": AID}) is None
+    img = store["images"].find_one({"_id": IMGID})
+    assert img["album"] is None

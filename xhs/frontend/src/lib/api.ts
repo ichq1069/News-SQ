@@ -4462,6 +4462,7 @@ export type QtbStbAlbum = {
   permission: string;
   owner: string;
   domainSlug: string;
+  allowTouristUpload?: boolean;
   imageCount: number;
   viewCount: number;
   followerCount: number;
@@ -4507,6 +4508,27 @@ export async function fetchQtbStbAlbumImages(
   pageSize: number;
 }> {
   const response = await http.get(`/qtb/stb/albums/${albumId}/images`, { params });
+  return response.data;
+}
+
+export type QtbStbAlbumUpdate = {
+  name?: string;
+  permission?: string;
+  domainSlug?: string;
+  allowTouristUpload?: boolean;
+  coverImage?: string | null;
+};
+
+export async function updateQtbStbAlbum(
+  albumId: string,
+  payload: QtbStbAlbumUpdate
+): Promise<{ message: string; album: QtbStbAlbum }> {
+  const response = await http.patch(`/qtb/stb/albums/${albumId}`, payload);
+  return response.data;
+}
+
+export async function deleteQtbStbAlbum(albumId: string): Promise<{ message: string }> {
+  const response = await http.delete(`/qtb/stb/albums/${albumId}`);
   return response.data;
 }
 
