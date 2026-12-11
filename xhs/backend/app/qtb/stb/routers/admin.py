@@ -1655,12 +1655,45 @@ def admin_images_batch(body: dict, request: Request,
     return {"affected": affected}
 
 
+def _push_notion_one(image_id: str) -> dict:
+    from backend.app.qtb.stb.notion import NotionError, get_notion_context, push_image
+
+    oid = _valid_oid(image_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="图片不存在")
+    image = get_collection("images").find_one({"_id": oid})
+    if not image:
+        raise HTTPException(status_code=404, detail="图片不存在")
+    config = get_collection("configs").find_one() or {}
+    ctx = get_notion_context(config)
+    if not ctx.get("ready"):
+        raise HTTPException(status_code=400, detail=ctx["error"])
+    album = None
+    if image.get("album"):
+        album_doc = get_collection("albums").find_one({"_id": image["album"]})
+        if album_doc:
+            album = {"name": album_doc.get("name")}
+    user = None
+    if image.get("user"):
+        user_doc = get_collection("users").find_one({"_id": image["user"]})
+        if user_doc:
+            user = {"username": user_doc.get("username")}
+    doc = dict(image)
+    doc["album"] = album
+    doc["user"] = user
+    try:
+        return push_image(doc, token=ctx["token"], databaseId=ctx["databaseId"],
+                          siteUrl=ctx.get("siteUrl") or "")
+    except NotionError as exc:
+        raise HTTPException(status_code=exc.status or 500, detail=str(exc))
+
+
 @router.post("/admin/images/{image_id}/push-notion")
 def admin_image_push_notion(image_id: str, request: Request,
                             authorization: str | None = Header(None),
                             x_stb_service_token: str | None = Header(None)):
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入 Notion，推送功能待后续接入")
+    return _push_notion_one(image_id)
 
 
 @router.post("/admin/images/push-notion-batch")
@@ -1668,7 +1701,19 @@ def admin_images_push_notion_batch(body: dict, request: Request,
                                    authorization: str | None = Header(None),
                                    x_stb_service_token: str | None = Header(None)):
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入 Notion，批量推送功能待后续接入")
+    body = body or {}
+    ids = body.get("ids")
+    if not isinstance(ids, list) or not ids:
+        raise HTTPException(status_code=400, detail="请提供图片 ID 列表")
+    succeeded = []
+    failed = []
+    for image_id in ids[:100]:
+        try:
+            result = _push_notion_one(str(image_id))
+            succeeded.append({"imageId": str(image_id), "pageId": result.get("pageId")})
+        except HTTPException as exc:
+            failed.append({"imageId": str(image_id), "error": exc.detail})
+    return {"succeeded": succeeded, "failed": failed}
 
 
 # ============================================================================
@@ -2589,10 +2634,22 @@ def admin_model_test(body: dict, request: Request,
 
 
 @router.get("/admin/notion/gallery")
-def admin_notion_gallery_stub(request: Request, authorization: str | None = Header(None),
-                              x_stb_service_token: str | None = Header(None)):
+def admin_notion_gallery(request: Request, page: int = 1, limit: int = 30, search: str = "",
+                         authorization: str | None = Header(None),
+                         x_stb_service_token: str | None = Header(None)):
+    from backend.app.qtb.stb.notion import NotionError, get_notion_context, list_images
+
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入 Notion 画廊，待后续接入")
+    page = max(1, page)
+    limit = min(50, max(1, limit))
+    config = get_collection("configs").find_one() or {}
+    ctx = get_notion_context(config)
+    if not ctx.get("ready"):
+        raise HTTPException(status_code=400, detail=ctx["error"])
+    try:
+        return list_images(ctx["token"], ctx["databaseId"], page=page, limit=limit, search=search)
+    except NotionError as exc:
+        raise HTTPException(status_code=exc.status or 500, detail=str(exc))
 
 
 @router.post("/admin/smtp/test")
