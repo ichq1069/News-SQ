@@ -10,8 +10,8 @@
 - PUT    /api/admin/proxy-config              保存代理配置
 - POST   /api/admin/storage/test              存储源连接测试（仅本地）
 
-未移植（返回 501）：Notion 连接测试/建列、Google 相册三项、水印图上传、代理连通测试
-（依赖外部 SDK / 无头浏览器 / 代理服务控制器）。
+未移植（返回 501）：Google 相册接入三项、水印图上传、代理连通测试、
+云端存储连通性测试（依赖外部服务 / 代理服务控制器）。
 """
 
 from __future__ import annotations
@@ -456,16 +456,103 @@ _NOT_PORTED = "QTB 暂未移植该端点（依赖外部 SDK / 无头浏览器 / 
 def notion_test(request: Request, body: dict | None = None,
                 authorization: str | None = Header(None),
                 x_stb_service_token: str | None = Header(None)):
+    import httpx
+
+    from backend.app.qtb.stb.notion import notion_fetch
+
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail=_NOT_PORTED)
+    config = _config_coll().find_one() or {}
+    notion = config.get("notion") or {}
+    b = body or {}
+    token = str(b.get("token") or "").strip() or str(notion.get("token") or "")
+    database_id = str(b.get("databaseId") or "").strip() or str(notion.get("databaseId") or "")
+    if not token or not database_id:
+        raise HTTPException(status_code=400, detail="Token 与 Database ID 均不能为空")
+    now = datetime.now(timezone.utc)
+    try:
+        notion_fetch(f"/databases/{database_id}", method="GET", token=token)
+    except Exception as error:
+        status = getattr(error, "status", 0) or 0
+        hint = str(error)
+        if status in (401, 403):
+            hint = "Token 无效或无权限，请检查 Integration Token"
+        elif status == 404:
+            hint = "数据库不存在或未授权给该 Integration，请在数据库右上角 … → Connections 中添加集成"
+        _upsert_config({"notion.token": token, "notion.databaseId": database_id,
+                        "notion.lastCheckAt": now, "notion.lastCheckOk": False,
+                        "notion.lastCheckError": hint})
+        raise HTTPException(status_code=400, detail=hint)
+    _upsert_config({"notion.token": token, "notion.databaseId": database_id,
+                    "notion.lastCheckAt": now, "notion.lastCheckOk": True,
+                    "notion.lastCheckError": ""})
+    return {"message": "Notion 连接成功，自动同步已可用"}
+
+
+_NOTION_COLUMN_DEFS = [
+    {"name": "文件名", "type": "title"},
+    {"name": "文件", "type": "files"},
+    {"name": "链接", "type": "url"},
+    {"name": "标签", "type": "multi_select"},
+    {"name": "相册", "type": "select"},
+    {"name": "存储类型", "type": "select"},
+    {"name": "大小(MB)", "type": "number"},
+    {"name": "上传时间", "type": "date"},
+    {"name": "上传者", "type": "select"},
+    {"name": "备注", "type": "rich_text"},
+    {"name": "MD5", "type": "rich_text"},
+]
 
 
 @router.post("/admin/notion/create-columns")
 def notion_create_columns(request: Request, body: dict | None = None,
                           authorization: str | None = Header(None),
                           x_stb_service_token: str | None = Header(None)):
+    from backend.app.qtb.stb.notion import (fetch_database_schema, get_notion_context,
+                                            notion_fetch, _schema_cache)
+
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail=_NOT_PORTED)
+    config = _config_coll().find_one() or {}
+    ctx = get_notion_context(config)
+    if not ctx.get("ready"):
+        raise HTTPException(status_code=400, detail=ctx.get("error"))
+    token, database_id = ctx["token"], ctx["databaseId"]
+    try:
+        schema = fetch_database_schema(token, database_id, force=True)
+    except Exception as error:
+        raise HTTPException(status_code=502, detail=f"读取数据库结构失败：{error}")
+    properties = {}
+    created = []
+    renamed = []
+    title_def = next(d for d in _NOTION_COLUMN_DEFS if d["type"] == "title")
+    title_prop = schema.get("titleProp")
+    if title_prop and title_prop != title_def["name"]:
+        properties[title_prop] = {"name": title_def["name"], "title": {}}
+        renamed.append(f"{title_prop} → {title_def['name']}")
+    elif not title_prop:
+        properties[title_def["name"]] = {"title": {}}
+        created.append(title_def["name"])
+    existing = schema.get("all") or set()
+    for definition in _NOTION_COLUMN_DEFS:
+        if definition["type"] == "title" or definition["name"] in existing:
+            continue
+        prop = {definition["type"]: {"format": "number"} if definition["type"] == "number" else {}}
+        properties[definition["name"]] = prop
+        created.append(definition["name"])
+    if not properties:
+        _schema_cache.pop(str(database_id), None)
+        return {"ok": True, "created": created, "renamed": renamed, "message": "属性列已齐全"}
+    try:
+        notion_fetch(f"/databases/{database_id}", method="PATCH",
+                     body={"properties": properties}, token=token)
+    except Exception as error:
+        raise HTTPException(status_code=502, detail=f"创建属性列失败：{error}")
+    _schema_cache.pop(str(database_id), None)
+    parts = []
+    if created:
+        parts.append(f"新建 {len(created)} 列")
+    if renamed:
+        parts.append(f"重命名 {len(renamed)} 列")
+    return {"ok": True, "created": created, "renamed": renamed, "message": "，".join(parts)}
 
 
 @router.get("/admin/google-photos-config")
