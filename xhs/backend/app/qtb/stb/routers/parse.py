@@ -8,8 +8,8 @@
 - GET  /api/parse/xhs-import/receive-records   接收记录列表
 - POST /api/parse/xhs-import/receive           推送接收（XHS_PUSH_SECRET 鉴权）
 
-未移植（返回 501）：cloud-import（云端导入）、web-import 后台任务
-（依赖外部服务 / 云端任务队列）。
+未移植（返回 501）：cloud-import（云端导入，依赖 QTB 尚未接入的
+云端存储层）。
 """
 
 from __future__ import annotations
