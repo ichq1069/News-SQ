@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json as _json
 from contextlib import asynccontextmanager
+from urllib.parse import parse_qsl
 
 from loguru import logger
 from pathlib import Path
@@ -128,6 +130,41 @@ async def lifespan(app: FastAPI):
             keyword_poller.shutdown(wait=False)
 
 
+class FormToJSONMiddleware:
+    """Rewrite urlencoded form bodies as JSON for dict-body endpoints (legacy STB frontend)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            headers = {k: v for k, v in scope.get("headers", [])}
+            content_type = headers.get(b"content-type", b"").decode("latin-1")
+            if content_type.startswith("application/x-www-form-urlencoded") and scope.get("method") in ("POST", "PUT", "PATCH", "DELETE"):
+                body = b""
+                more = True
+                while more:
+                    message = await receive()
+                    body += message.get("body", b"")
+                    more = message.get("more_body", False)
+                try:
+                    data = dict(parse_qsl(body.decode("utf-8", "replace"), keep_blank_values=True))
+                except Exception:
+                    data = {}
+                new_body = _json.dumps(data, ensure_ascii=False).encode("utf-8")
+                scope = dict(scope)
+                scope["headers"] = [
+                    (k, (b"application/json" if k == b"content-type" else v))
+                    for k, v in scope.get("headers", [])
+                ]
+
+                async def rewritten_receive():
+                    return {"type": "http.request", "body": new_body, "more_body": False}
+
+                receive = rewritten_receive
+        await self.app(scope, receive, send)
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(title=settings.api_title, lifespan=lifespan)
@@ -142,6 +179,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     app.add_middleware(SelectiveGZipMiddleware, minimum_size=1024)
+    app.add_middleware(FormToJSONMiddleware)
 
     @app.get("/api/health", tags=["health"])
     def health() -> dict:
