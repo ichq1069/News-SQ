@@ -1171,11 +1171,28 @@ def parse_collect_links(body: dict, request: Request,
 
 
 @router.post("/parse/browser")
-def parse_browser_stub(body: dict, request: Request,
-                      authorization: str | None = Header(None),
-                      x_stb_service_token: str | None = Header(None)):
-    _require_admin_stub(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入无头浏览器抓取，待后续接入")
+def parse_browser(body: dict, request: Request,
+                  authorization: str | None = Header(None),
+                  x_stb_service_token: str | None = Header(None)):
+    from backend.app.qtb.stb.webcollect import fetch_page
+
+    _user(request, authorization, x_stb_service_token, need_admin=True)
+    b = body or {}
+    url = str(b.get("url") or "").strip()
+    if not url:
+        raise HTTPException(status_code=400, detail="请提供 URL")
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise HTTPException(status_code=400, detail="URL 格式错误")
+    try:
+        return fetch_page(url, timeout=30, screenshot=b.get("screenshot") is not False,
+                          extract_images=b.get("extractImages") is not False,
+                          extract_links=bool(b.get("extractLinks")),
+                          link_selector=str(b.get("linkSelector") or ""))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc) or "无法访问该页面")
 
 
 @router.post("/parse/google-photos")

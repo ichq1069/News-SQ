@@ -60,6 +60,100 @@ _LINK_JS = """
 """
 
 
+_IMAGES_JS = """
+async () => {
+  const PLACEHOLDER = /placeholder|spacer|blank|loading|lazy[_-]?placeholder|transparent|1x1|blank\.gif|default\.gif|pixel/i
+  const seen = new Set()
+  const picked = []
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  const add = (raw, alt, w, h) => {
+    if (!raw || picked.length >= 1000) return
+    let u
+    try { u = new URL(raw, document.baseURI) } catch { return }
+    if (!u.protocol.startsWith('http')) return
+    if (PLACEHOLDER.test(u.pathname)) return
+    if (seen.has(u.href)) return
+    seen.add(u.href)
+    picked.push({ src: u.href, alt: String(alt || '').slice(0, 200), width: w || 0, height: h || 0 })
+  }
+  const pickSrc = (img) => {
+    const candidates = []
+    for (const attr of ['data-src', 'data-original', 'data-lazy-src', 'data-actualsrc']) {
+      const v = img.getAttribute(attr)
+      if (v) candidates.push(v)
+    }
+    const srcset = img.getAttribute('data-srcset') || img.getAttribute('srcset')
+    if (srcset) candidates.push(srcset.split(',')[0].trim().split(/\s+/)[0])
+    const src = img.getAttribute('src')
+    if (src) candidates.push(src)
+    if (img.currentSrc) candidates.push(img.currentSrc)
+    return candidates.find((c) => {
+      try {
+        const u = new URL(c, document.baseURI)
+        return u.protocol.startsWith('http') && !PLACEHOLDER.test(u.pathname)
+      } catch { return false }
+    }) || ''
+  }
+  const collect = () => {
+    document.querySelectorAll('img').forEach((img) => {
+      const href = pickSrc(img)
+      if (!href) return
+      const renderedSrc = img.getAttribute('src') || ''
+      let w = img.naturalWidth || 0
+      let h = img.naturalHeight || 0
+      if (renderedSrc && !PLACEHOLDER.test(renderedSrc)) {
+        if ((w === 1 && h === 1) || (w > 0 && w < 20 && h > 0 && h < 20)) return
+      } else {
+        w = 0
+        h = 0
+      }
+      add(href, img.getAttribute('alt'), w, h)
+    })
+    const nodes = document.body ? document.body.querySelectorAll('*') : []
+    let scanned = 0
+    for (const el of nodes) {
+      if (scanned++ > 15000 || picked.length >= 1000) break
+      let bg = ''
+      try { bg = getComputedStyle(el).backgroundImage } catch { continue }
+      if (!bg || bg === 'none' || !bg.includes('url(')) continue
+      const m = bg.match(/url\((['"]?)([^'")]+)\1\)/)
+      if (!m) continue
+      const rect = el.getBoundingClientRect()
+      if (rect.width < 48 || rect.height < 48) continue
+      add(m[2], el.getAttribute('title') || el.getAttribute('aria-label'), Math.round(rect.width), Math.round(rect.height))
+    }
+  }
+  const stepSleep = 220
+  collect()
+  const stepY = Math.max(400, Math.floor(window.innerHeight * 0.8))
+  for (let i = 0; i < 8; i++) {
+    if (window.scrollY + window.innerHeight >= (document.body.scrollHeight || 0) - 5) break
+    window.scrollBy(0, stepY)
+    await sleep(stepSleep)
+    collect()
+  }
+  window.scrollTo(0, 0)
+  const scrollers = Array.from(document.querySelectorAll('body *')).filter((el) => {
+    const s = getComputedStyle(el)
+    return (s.overflowY === 'auto' || s.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 300 && el.clientHeight > 240
+  }).slice(0, 3)
+  for (const el of scrollers) {
+    const step = Math.max(300, Math.floor(el.clientHeight * 0.8))
+    for (let i = 0; i < 12; i++) {
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 5) break
+      el.scrollTop += step
+      await sleep(stepSleep)
+      collect()
+    }
+    el.scrollTop = 0
+    await sleep(150)
+    collect()
+  }
+  return picked
+}
+"""
+
+
 def derive_page_url(list_url: str, page: int, pattern: str) -> str:
     pattern = str(pattern or "").strip()
     if pattern and "{page}" in pattern:
@@ -207,3 +301,60 @@ def _run_collect_task(task_id) -> None:
                                       "updatedAt": _now_utc()}})
     except Exception:
         coll.update_one({"_id": task_id}, {"$set": {"status": "failed", "updatedAt": _now_utc()}})
+
+def fetch_page(url: str, *, timeout: float = 30.0, settle_timeout: float = 12.0,
+               screenshot: bool = True, extract_images: bool = True,
+               extract_links: bool = False, link_selector: str = "") -> dict:
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        try:
+            context = browser.new_context(
+                viewport={"width": 1440, "height": 900}, user_agent=_UA)
+            page = context.new_page()
+            response = page.goto(url, wait_until="domcontentloaded", timeout=timeout * 1000)
+            if response is not None and (response.status >= 400 or response.status == 0):
+                raise RuntimeError(f"目标页面返回异常状态: {response.status}")
+            try:
+                page.wait_for_load_state("networkidle", timeout=settle_timeout * 1000)
+            except Exception:
+                pass
+            try:
+                page.wait_for_load_state("load", timeout=5000)
+            except Exception:
+                pass
+            title = page.title() or ""
+            images = []
+            if extract_images:
+                try:
+                    images = page.evaluate(_IMAGES_JS) or []
+                except Exception:
+                    images = []
+            else:
+                try:
+                    page.evaluate(
+                        "async () => { const step = Math.max(400, Math.floor(window.innerHeight * 0.8));"
+                        " const maxY = Math.min(document.body.scrollHeight || 0, 6000);"
+                        " for (let y = 0; y <= maxY; y += step) { window.scrollTo(0, y);"
+                        " await new Promise((r) => setTimeout(r, 150)); } window.scrollTo(0, 0); }")
+                    page.wait_for_timeout(800)
+                except Exception:
+                    pass
+            try:
+                page.evaluate("() => window.scrollTo(0, 0)")
+            except Exception:
+                pass
+            screenshot_data = None
+            if screenshot:
+                buf = page.screenshot(type="jpeg", quality=60, full_page=False)
+                import base64 as _b64
+                screenshot_data = "data:image/jpeg;base64," + _b64.b64encode(buf).decode()
+            links = []
+            if extract_links:
+                links = page.evaluate(_LINK_JS, link_selector or "") or []
+            page.close()
+            return {"title": title, "screenshot": screenshot_data, "images": images, "links": links}
+        finally:
+            context.close()
+            browser.close()
