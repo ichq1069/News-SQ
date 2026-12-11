@@ -141,3 +141,20 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 - 一代前端适配：`view/src/main.ts` 全局 fetch 将同源 `/api/*` 改写为 `/api/stb/*`；`view/src/stores/axios.ts` 拦截器同样改写；`displayImageUrl` 用 `VITE_SERVICE_BASE_URL` 拼 `/images/display`；401 跳转按 `VITE_BASE_URL` 生成。QTB STB 模块「STB 首页」(`/stb/home`) 以 iframe 内嵌 `/stb-app/`，「打开一代完整站」新窗口指向同源 `/stb-app/`。
 - 排障：`/stb-app`（无尾斜杠）在 161 上对该路径做 `return 301`/`rewrite` 会被前置 WAF 返回 444，勿加尾斜杠跳转；保留原状时该路径走 QTB 反代返回 200，规范入口统一用 `/stb-app/`。
 - 排查注：本沙箱出口会按域名 Host 拦截直连 161 的 HTTP(S)（表现为 Empty reply 且 nginx 无访问日志）；验证外网改用跳板机 `120.77.79.132` 直接 curl，或看 Let's Encrypt HTTP-01 是否通过。
+
+## QTB 二代移植与部署细节（2026-12-11）
+
+- QTB 部署=本地 base64 编码改动文件 → 跳板解码写入 `/opt/qtb-test/src/<相对路径>` → `cd /opt/qtb-test && docker compose build qtb-app && docker compose up -d && docker compose restart qtb-preview`；容器重建后必须 restart preview（nginx upstream IP 失效否则 502），启动需 15-25s。
+- 生产验证法（无 QTB 密码）：`docker exec qtb-test-app python -c` 内 `sign_access_token({'userId': str(user['_id']), 'role': user.get('role')})` 签 QTB token 调 `http://127.0.0.1:8000/api/stb/...`；SQ admin 直调法：`from backend.app.services.wechat import mini as mini_service; mini_service.admin_sq_qrcodes(db, {...})`。
+- qtb-test-mongo 挂 volume，另有 `qtb-mongo-seed` 容器（mongorestore --drop stb.archive）；compose up 偶发触发 seed 重跑会把测试数据重置回种子态，测试数据用完即清理。
+- 调试陷阱：tail/head 截断输出会误判（SSE 事件流、env 列表）；urllib.urlopen 在 status 与 read 各调一次会重发 POST；`urlparse` 属性是 `path` 非 `pathname`；Python 无 `str.trim()`；FastAPI 路由文件内函数引用（如 `_import_tasks_coll`）跨文件复制时易漏 import 导致 500。
+- QTB 容器 XHS env：`XHS_API_BASE=http://172.19.0.1:18000`（XHS_ALL_IN_ONE 同宿主机网桥）、`XHS_ACCOUNT_ID=4`、`XHS_SERVICE_USERNAME=boy`、`XHS_SERVICE_PASSWORD`、`XHS_PUSH_SECRET`（均从 stb-app-1 env 取值写入 /opt/qtb-test/docker-compose.yml）。XHS 平台账号 cookies 失效时 QTB 侧报「Account has no cookies」（外部依赖，与一代同状况）。qtb-test-mongo 挂 volume，另有 `qtb-mongo-seed` 容器（mongorestore --drop stb.archive）；compose up 偶发触发 seed 重跑会把测试数据重置回种子态，测试数据用完即清理。
+- 调试陷阱：tail/head 截断输出会误判（SSE 事件流、env 列表）；urllib.urlopen 在 status 与 read 各调一次会重发 POST；`urlparse` 属性是 `path` 非 `pathname`；Python 无 `str.trim()`；FastAPI 路由文件内函数引用（如 `_import_tasks_coll`）跨文件复制时易漏 import 导致 500；docker exec 内 heredoc 与外层 bash -s stdin 冲突（python 用 `-c` 单行）。QTB 后台线程调 `_handle_upload` 无 Request 对象：用 `class _XRequest: client = None` shim（同 upload.py `_ZipRequest` 模式）。
+- 剩余 501（依赖未具备的底层能力，保留）：google-photos 接入三项、proxy/test（mihomo 控制器）、视频入库、AI 内容审核。cloud-import 五端点与 R2/B2 连通性测试的底层（b2storage 客户端）已具备（2026-12-11），可后续实现。
+
+## Backblaze B2 接入（2026-12-11）
+
+- QTB B2 图床已上线（提交 ba49fc3）：`b2storage.py`（boto3 S3 兼容客户端）+ upload.py b2 分支 + config.py b2 校验/测试 + delete_image.py 远端删除 + stb-storage-page.tsx 存储源管理页。桶 `xhs-down`（bucketId e61dfbf676896e5fa9290814，us-west-004）已设 allPublic，端到端验证通过：上传→url/thumb/originalUrl 落 B2→公网直读 200→删除同步删对象。publicBase 暂用 B2 直连域名，Cloudflare 前置域名 xhs-b2.wo58.cn 就绪后切换（仅 QTB 新上传使用，一代 R2 存量不动）。
+- **B2 key 陷阱**：网页控制台显示的 keyID 与真实 applicationKeyId 格式差一位（网页 26 位 vs API 25 位），网页复制的 keyID 全部无效（bad_auth_token/SignatureDoesNotMatch）；必须用 native API `b2_create_key` 创建桶级 key（S3 兼容 API 只认桶级 key，Master Application Key 不支持 S3）。
+- **B2 API 细节**：v3 authorize 响应 `apiUrl` 在 `apiInfo.storageApi.apiUrl`、token 在顶层；v2 端点（如 b2_update_bucket）必须请求 apiUrl 主机（用 api.backblazeb2.com 报 Wrong host name for request）且需带 accountId；设桶 public 用 v2 `bucketType: "allPublic"`（v3 无 public 字段，传了报 unknown field）。
+
