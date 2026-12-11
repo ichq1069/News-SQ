@@ -2704,34 +2704,193 @@ def admin_zip_import_detail(token: str, request: Request,
     return out
 
 
+def _import_tasks_coll():
+    return get_collection("importtasks")
+
+
+def _import_task_public(doc: dict, with_results: bool = True) -> dict:
+    out = {"_id": str(doc["_id"]), "name": doc.get("name"), "type": doc.get("type"),
+           "meta": doc.get("meta") or {}, "status": doc.get("status"),
+           "progress": doc.get("progress") or {},
+           "createdAt": _iso_str(doc.get("createdAt")), "updatedAt": _iso_str(doc.get("updatedAt"))}
+    if with_results:
+        out["results"] = doc.get("results") or []
+    return out
+
+
+def _import_task_http(base: str, token: str, path: str, body: dict) -> dict:
+    resp = httpx.post(f"{base}{path}", json=body,
+                      headers={"Content-Type": "application/json",
+                               "Authorization": f"Bearer {token}"},
+                      timeout=120)
+    try:
+        data = resp.json()
+    except Exception:
+        data = {}
+    if resp.status_code >= 400:
+        raise RuntimeError(data.get("detail") or data.get("error") or f"HTTP {resp.status_code}")
+    return data
+
+
+def _run_import_task(task_id: ObjectId) -> None:
+    import threading
+
+    from backend.app.qtb.stb.auth import sign_access_token
+
+    coll = _import_tasks_coll()
+    task = coll.find_one({"_id": task_id})
+    if not task:
+        return
+    coll.update_one({"_id": task_id}, {"$set": {"status": "running", "updatedAt": _now()}})
+    try:
+        creator = None
+        if task.get("createdBy"):
+            creator = get_collection("users").find_one({"_id": task["createdBy"]})
+        creator = creator or get_collection("users").find_one({"role": "admin"})
+        if not creator:
+            raise RuntimeError("未找到执行用户")
+        token = sign_access_token({"userId": str(creator["_id"]), "role": creator.get("role")})
+        base = "http://127.0.0.1:8000"
+
+        for index, link in enumerate(task.get("links") or []):
+            fresh = coll.find_one({"_id": task_id}, {"status": 1})
+            if not fresh or fresh.get("status") == "cancelled":
+                return
+            results = list(task.get("results") or [])
+            result = results[index] if index < len(results) else {"link": link, "status": "pending"}
+            if result.get("status") in ("success", "skipped"):
+                continue
+            try:
+                result["status"] = "parsing"
+                coll.update_one({"_id": task_id}, {"$set": {f"results.{index}.status": "parsing", "updatedAt": _now()}})
+                parsed = _import_task_http(base, token, "/api/stb/parse/", {"url": link})
+                result["status"] = "parsed"
+                coll.update_one({"_id": task_id}, {"$set": {f"results.{index}.status": "parsed", "updatedAt": _now()}})
+
+                items = []
+                for img_index in range(min(len(parsed.get("images") or []), 10)):
+                    items.append({"type": "image", "index": img_index})
+                if parsed.get("videoUrl"):
+                    items.append({"type": "video", "index": 0})
+                if not items:
+                    raise RuntimeError("解析无有效媒体")
+
+                result["status"] = "storing"
+                coll.update_one({"_id": task_id}, {"$set": {f"results.{index}.status": "storing", "updatedAt": _now()}})
+                stored = _import_task_http(base, token, "/api/stb/parse/store",
+                                           {"url": link, "items": items, "isPublic": "true"})
+                first_ok = (stored.get("succeeded") or [{}])[0]
+                result["status"] = "success"
+                result["imageId"] = first_ok.get("_id") if isinstance(first_ok, dict) else None
+            except Exception as exc:
+                result["status"] = "failed"
+                result["error"] = str(exc) or "导入失败"
+            coll.update_one({"_id": task_id}, {"$set": {f"results.{index}": result, "updatedAt": _now()}})
+
+            doc = coll.find_one({"_id": task_id}, {"results": 1})
+            all_results = doc.get("results") or []
+            progress = {
+                "total": len(task.get("links") or []),
+                "processed": len([r for r in all_results if r.get("status") in ("success", "failed", "skipped")]),
+                "succeeded": len([r for r in all_results if r.get("status") == "success"]),
+                "failed": len([r for r in all_results if r.get("status") == "failed"]),
+            }
+            coll.update_one({"_id": task_id}, {"$set": {"progress": progress, "updatedAt": _now()}})
+
+        fresh = coll.find_one({"_id": task_id}, {"status": 1})
+        if fresh and fresh.get("status") != "cancelled":
+            doc = coll.find_one({"_id": task_id}, {"progress": 1})
+            failed = (doc.get("progress") or {}).get("failed") or 0
+            coll.update_one({"_id": task_id},
+                            {"$set": {"status": "completed" if failed == 0 else "failed", "updatedAt": _now()}})
+    except Exception:
+        coll.update_one({"_id": task_id}, {"$set": {"status": "failed", "updatedAt": _now()}})
+
+
 @router.get("/admin/import-batch")
-def admin_import_batch_list_stub(request: Request, authorization: str | None = Header(None),
-                                 x_stb_service_token: str | None = Header(None)):
+def admin_import_batch_list(request: Request, page: int = 1, limit: int = 20,
+                            type: str | None = None,
+                            authorization: str | None = Header(None),
+                            x_stb_service_token: str | None = Header(None)):
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入链接导入任务，待后续接入")
+    page = max(1, page)
+    limit = min(50, max(1, limit))
+    query = {"deletedAt": None}
+    if type in ("link", "web", "collect", "cloud"):
+        query["type"] = type
+    coll = _import_tasks_coll()
+    total = coll.count_documents(query)
+    tasks = []
+    for doc in coll.find(query).sort("createdAt", -1).skip((page - 1) * limit).limit(limit):
+        item = _import_task_public(doc, with_results=False)
+        item["name"] = doc.get("name")
+        tasks.append(item)
+    return {"tasks": tasks, "total": total, "page": page, "limit": limit}
 
 
-@router.post("/admin/import-batch")
-def admin_import_batch_create_stub(request: Request, authorization: str | None = Header(None),
-                                   x_stb_service_token: str | None = Header(None)):
+@router.post("/admin/import-batch", status_code=201)
+def admin_import_batch_create(body: dict, request: Request,
+                              authorization: str | None = Header(None),
+                              x_stb_service_token: str | None = Header(None)):
+    import threading
+
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入链接导入任务，待后续接入")
+    body = body or {}
+    links = body.get("links")
+    if not isinstance(links, list) or not links:
+        raise HTTPException(status_code=400, detail="请至少输入一个链接")
+    if len(links) > 200:
+        raise HTTPException(status_code=400, detail="单次最多 200 个链接")
+    links = [str(link or "").strip() for link in links if str(link or "").strip()]
+    now = _now()
+    doc = {
+        "name": str(body.get("name") or "导入任务")[:64],
+        "type": "link",
+        "createdBy": _admin(request, authorization, x_stb_service_token)["_id"],
+        "links": links,
+        "deletedAt": None,
+        "status": "pending",
+        "progress": {"total": len(links), "processed": 0, "succeeded": 0, "failed": 0},
+        "results": [{"link": link, "status": "pending"} for link in links],
+        "meta": {},
+        "createdAt": now,
+        "updatedAt": now,
+    }
+    res = _import_tasks_coll().insert_one(doc)
+    threading.Thread(target=_run_import_task, args=(res.inserted_id,), daemon=True).start()
+    return {"taskId": str(res.inserted_id), "status": "pending"}
 
 
 @router.get("/admin/import-batch/{task_id}")
-def admin_import_batch_detail_stub(task_id: str, request: Request,
-                                   authorization: str | None = Header(None),
-                                   x_stb_service_token: str | None = Header(None)):
+def admin_import_batch_detail(task_id: str, request: Request,
+                              authorization: str | None = Header(None),
+                              x_stb_service_token: str | None = Header(None)):
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入链接导入任务，待后续接入")
+    oid = _valid_oid(task_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    doc = _import_tasks_coll().find_one({"_id": oid, "deletedAt": None})
+    if not doc:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return _import_task_public(doc)
 
 
 @router.post("/admin/import-batch/{task_id}/cancel")
-def admin_import_batch_cancel_stub(task_id: str, request: Request,
-                                   authorization: str | None = Header(None),
-                                   x_stb_service_token: str | None = Header(None)):
+def admin_import_batch_cancel(task_id: str, request: Request,
+                              authorization: str | None = Header(None),
+                              x_stb_service_token: str | None = Header(None)):
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入链接导入任务，待后续接入")
+    oid = _valid_oid(task_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    coll = _import_tasks_coll()
+    doc = coll.find_one({"_id": oid, "deletedAt": None})
+    if not doc:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if doc.get("status") in ("pending", "waiting_cloud", "running"):
+        coll.update_one({"_id": oid}, {"$set": {"status": "cancelled", "updatedAt": _now()}})
+        return {"message": "已取消"}
+    return {"message": "无需取消"}
 
 
 @router.post("/admin/link-schedules/{schedule_id}/run")
