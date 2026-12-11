@@ -50,6 +50,9 @@ RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
 # after the main requirements to avoid the resolver downgrading protobuf.
 COPY requirements.txt ./
 RUN grep -v -E '^blackboxprotobuf' requirements.txt > requirements.docker.txt \
+
+# Playwright chromium for web collect tasks
+RUN playwright install chromium --with-deps
     && pip install --no-cache-dir -r requirements.docker.txt \
     && pip install --no-cache-dir --no-deps blackboxprotobuf \
     && pip install --no-cache-dir pymysql
