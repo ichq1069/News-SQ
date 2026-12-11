@@ -32,11 +32,13 @@ from typing import Optional
 
 import shutil
 
+import httpx
 from bson import ObjectId
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import Response
 
 from backend.app.qtb.stb.auth import resolve_user_for_request
+from backend.app.qtb.stb.crypto import decrypt_secret
 from backend.app.qtb.stb.db import get_collection
 from backend.app.qtb.stb.shanghai_time import start_of_shanghai_day
 
@@ -2267,18 +2269,131 @@ def admin_agent_chat_stub(agent_id: str, request: Request,
     raise HTTPException(status_code=501, detail="QTB 暂未接入 LLM 对话，AI 智能体对话待后续接入")
 
 
+def _resolve_models_url(endpoint: str, protocol: str = "openai") -> str:
+    base = str(endpoint or "").strip()
+    base = re.sub(r"[?#].*$", "", base).rstrip("/")
+    if protocol == "openai":
+        base = re.sub(r"/chat/completions$", "", base)
+        base = re.sub(r"/completions$", "", base)
+        return f"{base}/models"
+    idx = base.find("//")
+    last = base.rfind("/")
+    if last > idx + 2:
+        base = base[:last]
+    return f"{base}/models"
+
+
+def _resolve_chat_url(endpoint: str) -> str:
+    base = str(endpoint or "").strip()
+    base = re.sub(r"[?#].*$", "", base).rstrip("/")
+    if base.endswith("/chat/completions"):
+        return base
+    return f"{base}/chat/completions"
+
+
+def _parse_models_response(data) -> list | None:
+    if isinstance(data, list):
+        items = data
+    elif isinstance(data, dict) and isinstance(data.get("data"), list):
+        items = data["data"]
+    else:
+        return None
+    out = []
+    for item in items:
+        if isinstance(item, str):
+            out.append(item)
+        elif isinstance(item, dict):
+            out.append(str(item.get("id") or item.get("name") or ""))
+    return [m for m in out if m]
+
+
+def _resolve_model_api_key(api_key, cfg_id) -> str:
+    inline = str(api_key or "").strip()
+    if inline:
+        return inline
+    oid = _valid_oid(cfg_id) if cfg_id else None
+    if oid is not None:
+        cfg = get_collection("modelconfigs").find_one({"_id": oid, "deletedAt": None})
+        if cfg:
+            return decrypt_secret(cfg.get("apiKeyEnc") or "")
+    return ""
+
+
 @router.post("/admin/model-configs/fetch-models")
-def admin_fetch_models_stub(request: Request, authorization: str | None = Header(None),
-                            x_stb_service_token: str | None = Header(None)):
+def admin_fetch_models(body: dict, request: Request,
+                       authorization: str | None = Header(None),
+                       x_stb_service_token: str | None = Header(None)):
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入在线模型拉取，请直接填写模型 ID")
+    body = body or {}
+    endpoint = str(body.get("endpoint") or "")
+    protocol = str(body.get("protocol") or "openai")
+    if not _is_http_url(endpoint):
+        raise HTTPException(status_code=400, detail="接口地址格式错误")
+    key = _resolve_model_api_key(body.get("apiKey"), body.get("id"))
+    if not key:
+        raise HTTPException(status_code=400, detail="请输入 API Key")
+    url = _resolve_models_url(endpoint, protocol)
+    try:
+        resp = httpx.get(url, headers={"Authorization": f"Bearer {key}"}, timeout=15)
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=400, detail="请求超时")
+    except Exception:
+        raise HTTPException(status_code=400, detail="接口地址无法访问")
+    if resp.status_code in (401, 403):
+        raise HTTPException(status_code=400, detail="鉴权失败，请检查 API Key")
+    if resp.status_code >= 400:
+        raise HTTPException(status_code=400, detail=f"模型列表请求失败（HTTP {resp.status_code}）")
+    try:
+        data = resp.json()
+    except Exception:
+        data = None
+    models = _parse_models_response(data)
+    if not models:
+        raise HTTPException(status_code=400, detail="模型列表格式无法识别")
+    return {"models": models, "url": url}
 
 
 @router.post("/admin/model-configs/test")
-def admin_model_test_stub(request: Request, authorization: str | None = Header(None),
-                          x_stb_service_token: str | None = Header(None)):
+def admin_model_test(body: dict, request: Request,
+                     authorization: str | None = Header(None),
+                     x_stb_service_token: str | None = Header(None)):
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入模型连通性测试，待后续接入")
+    body = body or {}
+    endpoint = str(body.get("endpoint") or "")
+    model_id = str(body.get("modelId") or "").strip()
+    if not _is_http_url(endpoint):
+        raise HTTPException(status_code=400, detail="接口地址格式错误")
+    if not model_id:
+        raise HTTPException(status_code=400, detail="模型 ID 必填")
+    key = _resolve_model_api_key(body.get("apiKey"), body.get("id"))
+    if not key:
+        raise HTTPException(status_code=400, detail="请输入 API Key")
+    url = _resolve_chat_url(endpoint)
+    payload = {"model": model_id, "messages": [{"role": "user", "content": "ping"}], "max_tokens": 1}
+    try:
+        resp = httpx.post(url, json=payload,
+                          headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
+                          timeout=20)
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=400, detail="测试请求超时")
+    except Exception:
+        raise HTTPException(status_code=400, detail="网络不可达")
+    if resp.status_code in (401, 403):
+        raise HTTPException(status_code=400, detail="鉴权失败，请检查 API Key")
+    if resp.status_code == 404:
+        raise HTTPException(status_code=400, detail="接口不存在或模型不存在")
+    try:
+        data = resp.json()
+    except Exception:
+        data = None
+    if resp.status_code >= 400:
+        detail = ""
+        if isinstance(data, dict):
+            err = data.get("error")
+            detail = (err.get("message") if isinstance(err, dict) else err) or data.get("message") or ""
+        detail = str(detail)
+        raise HTTPException(status_code=400, detail=f"测试失败（HTTP {resp.status_code}）{('：' + detail) if detail else ''}")
+    return {"ok": True, "model": (data.get("model") if isinstance(data, dict) and data.get("model") else model_id)}
 
 
 @router.get("/admin/notion/gallery")
@@ -2289,25 +2404,112 @@ def admin_notion_gallery_stub(request: Request, authorization: str | None = Head
 
 
 @router.post("/admin/smtp/test")
-def admin_smtp_test_stub(request: Request, authorization: str | None = Header(None),
-                         x_stb_service_token: str | None = Header(None)):
+def admin_smtp_test(body: dict, request: Request,
+                    authorization: str | None = Header(None),
+                    x_stb_service_token: str | None = Header(None)):
+    import smtplib
+    from email.mime.text import MIMEText
+    from email.utils import formataddr
+
+    from backend.app.qtb.stb.db import get_collection as _gc
+
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入 SMTP 即时测试，待后续接入")
+    body = body or {}
+    smtp = body.get("smtp") or {}
+    to_email = str(body.get("email") or "").strip()
+    host = str(smtp.get("host") or "").strip()
+    try:
+        port = int(smtp.get("port"))
+    except (TypeError, ValueError):
+        port = 0
+    from_addr = str(smtp.get("from") or "").strip()
+    username = str(smtp.get("username") or "").strip()
+    if not host:
+        raise HTTPException(status_code=400, detail="请填写 SMTP 服务器地址")
+    if not (1 <= port <= 65535):
+        raise HTTPException(status_code=400, detail="请填写正确的 SMTP 端口（1-65535）")
+    if not from_addr:
+        raise HTTPException(status_code=400, detail="请填写发件人邮箱地址")
+    if not username:
+        raise HTTPException(status_code=400, detail="请填写 SMTP 用户名")
+    if not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]+$", to_email):
+        raise HTTPException(status_code=400, detail="请填写正确的收件邮箱")
+    from_name = str(smtp.get("fromName") or "")
+    password = str(smtp.get("password") or "")
+    secure = str(smtp.get("secure") or "none") == "ssl"
+    conf = _gc("configs").find_one() or {}
+    site = conf.get("site") or {}
+    subject = f"【{site.get('title') or '图床'}】SMTP 配置测试邮件"
+    html = (f"<p>这是一封 SMTP 配置测试邮件。</p>"
+            f"<p>站点：{site.get('title') or ''}<br>时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}</p>")
+    msg = MIMEText(html, "html", "utf-8")
+    msg["Subject"] = subject
+    msg["From"] = formataddr((from_name or "STB", from_addr))
+    msg["To"] = to_email
+    try:
+        if secure:
+            server = smtplib.SMTP_SSL(host, port, timeout=15)
+        else:
+            server = smtplib.SMTP(host, port, timeout=15)
+            server.starttls()
+        try:
+            if username:
+                server.login(username, password)
+            server.sendmail(from_addr, [to_email], msg.as_string())
+        finally:
+            server.quit()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"测试邮件发送失败：{exc or '未知错误'}")
+    return {"success": True}
+
+
+def _zip_user_brief(user_id):
+    if user_id is None:
+        return None
+    uo = get_collection("users").find_one({"_id": user_id})
+    if not uo:
+        return str(user_id)
+    return {"_id": str(user_id), "username": uo.get("username"), "email": uo.get("email")}
 
 
 @router.get("/admin/zip-imports")
-def admin_zip_imports_stub(request: Request, authorization: str | None = Header(None),
-                           x_stb_service_token: str | None = Header(None)):
+def admin_zip_imports(request: Request, page: int = 1, limit: int = 20,
+                      status: str | None = None,
+                      authorization: str | None = Header(None),
+                      x_stb_service_token: str | None = Header(None)):
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入压缩包导入任务查询，待后续接入")
+    page = max(1, page)
+    limit = min(50, max(1, limit))
+    query = {}
+    if status in ("pending", "processing", "done", "failed"):
+        query["status"] = status
+    coll = get_collection("zipimportjobs")
+    total = coll.count_documents(query)
+    tasks = []
+    for doc in coll.find(query).sort("createdAt", -1).skip((page - 1) * limit).limit(limit):
+        item = {k: doc.get(k) for k in
+                ("token", "fileName", "status", "total", "processed", "counts",
+                 "failureReason", "tourist", "email", "ip", "createdAt", "updatedAt")}
+        item["_id"] = str(doc["_id"])
+        item["user"] = _zip_user_brief(doc.get("user"))
+        tasks.append(item)
+    return {"tasks": tasks, "total": total, "page": page, "limit": limit}
 
 
 @router.get("/admin/zip-imports/{token}")
-def admin_zip_import_detail_stub(token: str, request: Request,
-                                 authorization: str | None = Header(None),
-                                 x_stb_service_token: str | None = Header(None)):
+def admin_zip_import_detail(token: str, request: Request,
+                            authorization: str | None = Header(None),
+                            x_stb_service_token: str | None = Header(None)):
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入压缩包导入任务查询，待后续接入")
+    doc = get_collection("zipimportjobs").find_one({"token": token})
+    if not doc:
+        raise HTTPException(status_code=404, detail="导入任务不存在")
+    out = {k: doc.get(k) for k in
+           ("token", "fileName", "status", "total", "processed", "counts", "errors", "logs",
+            "failureReason", "albumId", "tourist", "email", "ip", "createdAt", "updatedAt")}
+    out["_id"] = str(doc["_id"])
+    out["user"] = _zip_user_brief(doc.get("user"))
+    return out
 
 
 @router.get("/admin/import-batch")
@@ -2356,23 +2558,76 @@ def admin_refresh_source_stub(album_id: str, image_id: str, request: Request,
     raise HTTPException(status_code=501, detail="QTB 暂未接入失效图片重新拉取，待后续接入")
 
 
+def _sq_admin_session(db):
+    from backend.app.models import User
+
+    row = db.query(User).filter(User.role == "admin").order_by(User.id).first()
+    if row is None:
+        raise HTTPException(status_code=502, detail="SQ 服务无管理员账号")
+    return {"uid": row.id, "app_admin": True}
+
+
+def _mini_channels_ctx():
+    from backend.app.core.deps import get_db
+    from backend.app.services.wechat import mini as mini_service
+
+    db = next(get_db())
+    try:
+        yield mini_service, db, _sq_admin_session(db)
+    finally:
+        db.close()
+
+
 @router.get("/admin/mini-channels")
-def admin_mini_channels_stub(request: Request, authorization: str | None = Header(None),
-                             x_stb_service_token: str | None = Header(None)):
+def admin_mini_channels(request: Request, authorization: str | None = Header(None),
+                        x_stb_service_token: str | None = Header(None)):
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入小程序渠道码，待后续接入")
+    for mini_service, db, session in _mini_channels_ctx():
+        try:
+            return mini_service.admin_sq_qrcodes(db, session)
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc) or "获取小程序渠道码失败")
 
 
 @router.post("/admin/mini-channels")
-def admin_mini_channels_create_stub(request: Request, authorization: str | None = Header(None),
-                                    x_stb_service_token: str | None = Header(None)):
+def admin_mini_channels_create(body: dict, request: Request,
+                               authorization: str | None = Header(None),
+                               x_stb_service_token: str | None = Header(None)):
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入小程序渠道码，待后续接入")
+    body = body or {}
+    for mini_service, db, session in _mini_channels_ctx():
+        try:
+            return mini_service.admin_sq_create_qrcode(
+                db, session,
+                name=str(body.get("name") or "")[:64],
+                channel=str(body.get("channel") or "")[:64],
+                account_id=(int(body["account_id"]) if body.get("account_id") else None),
+                binding_id=(int(body["binding_id"]) if body.get("binding_id") else None),
+                qr_url=str(body.get("qr_url") or "")[:2048],
+                code_type=str(body.get("code_type") or "auto")[:16],
+                page=str(body.get("page") or "")[:128],
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc) or "创建小程序渠道码失败")
 
 
 @router.put("/admin/mini-channels/{channel_id}")
-def admin_mini_channels_update_stub(channel_id: str, request: Request,
-                                    authorization: str | None = Header(None),
-                                    x_stb_service_token: str | None = Header(None)):
+def admin_mini_channels_update(channel_id: str, body: dict, request: Request,
+                               authorization: str | None = Header(None),
+                               x_stb_service_token: str | None = Header(None)):
     _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入小程序渠道码，待后续接入")
+    body = body or {}
+    try:
+        qid = int(channel_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="渠道码 ID 格式错误")
+    for mini_service, db, session in _mini_channels_ctx():
+        try:
+            return mini_service.admin_sq_update_qrcode(
+                db, session, qrcode_id=qid,
+                name=(str(body["name"])[:64] if "name" in body else None),
+                enabled=(bool(body["enabled"]) if "enabled" in body else None),
+                qr_url=(str(body["qr_url"])[:2048] if "qr_url" in body else None),
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc) or "更新小程序渠道码失败")
