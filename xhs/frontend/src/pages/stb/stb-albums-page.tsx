@@ -285,7 +285,7 @@ export function StbAlbumsPage() {
     },
     {
       title: "操作",
-      width: 230,
+      width: 290,
       render: (_, row) => (
         <Space wrap>
           <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(row)}>
@@ -293,6 +293,9 @@ export function StbAlbumsPage() {
           </Button>
           <Button size="small" onClick={() => void openCover(row)}>
             封面
+          </Button>
+          <Button size="small" type="primary" ghost onClick={() => window.open(`/stb/album-manage/${row._id}`, "_blank")}>
+            管理
           </Button>
           <Popconfirm title="删除相册？图片会移出相册但保留。" onConfirm={() => void removeAlbum(row)}>
             <Button size="small" danger icon={<DeleteOutlined />} />
