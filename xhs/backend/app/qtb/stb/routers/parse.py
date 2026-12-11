@@ -1076,7 +1076,7 @@ def parse_admin_resolve(body: dict, request: Request,
 
 
 def _import_web_image(image_url_raw, alt, index, source_url, page_title, album, is_public,
-                      request, user, service_token, max_bytes, seen):
+                      request, user, service_token, max_bytes, seen, force=False):
     import hashlib
     import io
     import tempfile
@@ -1091,7 +1091,7 @@ def _import_web_image(image_url_raw, alt, index, source_url, page_title, album, 
         return "skipped", {**item_base, "reason": "本批次内重复"}
     seen.add(image_url)
     images_col = get_collection("images")
-    existing = images_col.find_one({"originUrl": image_url}, {"name": 1, "thumb": 1, "url": 1})
+    existing = None if force else images_col.find_one({"originUrl": image_url}, {"name": 1, "thumb": 1, "url": 1})
     if existing:
         return "skipped", {
             **item_base,
@@ -1220,6 +1220,211 @@ def parse_store_urls(body: dict, request: Request,
         bucket = {"success": "succeeded", "skipped": "skipped", "failed": "failed", "ignored": "ignored"}[status]
         buckets[bucket].append(payload)
     return buckets
+
+
+def _import_tasks_coll():
+    return get_collection("importtasks")
+
+
+def _valid_oid(value):
+    try:
+        return ObjectId(str(value))
+    except Exception:
+        return None
+
+
+def _writeback_link_entry(meta: dict, results: list, progress: dict):
+    link_url = str((meta or {}).get("linkUrl") or (meta or {}).get("sourceUrl") or "").strip()
+    if not link_url:
+        return
+    succeeded = int((progress or {}).get("succeeded") or 0)
+    failed = int((progress or {}).get("failed") or 0)
+    skipped = sum(1 for r in results if r.get("status") == "skipped")
+    ignored = sum(1 for r in results if r.get("status") == "ignored")
+    imported = succeeded + skipped
+    total = len(results or [])
+    effective_total = max(total - ignored, 0)
+    if imported <= 0:
+        status = "unimported"
+    elif failed > 0 or imported < effective_total:
+        status = "partial"
+    else:
+        status = "imported"
+    try:
+        get_collection("linkentries").update_one(
+            {"url": link_url},
+            {"$set": {"status": status, "importedCount": imported, "failedCount": failed,
+                      "importedAt": _now() if imported > 0 else None}},
+        )
+    except Exception:
+        pass
+
+
+def _run_web_import_task(task_id):
+    coll = _import_tasks_coll()
+    task = coll.find_one({"_id": task_id})
+    if not task or task.get("status") == "cancelled":
+        return
+    coll.update_one({"_id": task_id}, {"$set": {"status": "running", "updatedAt": _now()}})
+    try:
+        meta = task.get("meta") or {}
+        album = get_collection("albums").find_one({"_id": ObjectId(meta.get("albumId")), "user": task.get("createdBy")})
+        if not album:
+            raise RuntimeError("目标相册不存在或不属于你")
+        source_url = str(meta.get("sourceUrl") or "")
+        if not re.match(r"^https?://", source_url, re.I):
+            raise RuntimeError("来源网页地址无效")
+        creator = get_collection("users").find_one({"_id": task.get("createdBy")})
+        if not creator:
+            raise RuntimeError("未找到执行用户")
+        config = get_collection("configs").find_one() or {}
+        max_bytes = int(((config.get("upload") or {}).get("maxSize") or 5) * 1024 * 1024)
+        results = task.get("results") or []
+        progress = task.get("progress") or {"total": len(results), "processed": 0, "succeeded": 0, "failed": 0, "ignored": 0}
+        seen = set()
+
+        class _WebImportRequest:
+            client = None
+
+        for index, entry in enumerate(results):
+            fresh = coll.find_one({"_id": task_id}, {"status": 1})
+            if not fresh or fresh.get("status") == "cancelled":
+                return
+            force = bool(entry.get("forceRequested"))
+            if not force and entry.get("status") in ("success", "skipped", "ignored"):
+                continue
+            status, payload = _import_web_image(
+                entry.get("link"), entry.get("alt") or "", index, source_url,
+                meta.get("pageTitle"), album, meta.get("isPublic") is not False,
+                _WebImportRequest(), creator, None, max_bytes, seen, force,
+            )
+            entry["status"] = {"success": "success"}.get(status, status)
+            entry["forceRequested"] = False
+            entry["imageId"] = payload.get("id")
+            existing = payload.get("existing") or {}
+            entry["existingThumb"] = existing.get("thumb") or ""
+            entry["existingName"] = existing.get("name") or ""
+            if status == "failed":
+                entry["error"] = payload.get("error")
+            else:
+                entry["error"] = "" if status == "success" else payload.get("reason")
+            progress["processed"] = int(progress.get("processed") or 0) + 1
+            if status == "success":
+                progress["succeeded"] = int(progress.get("succeeded") or 0) + 1
+            elif status == "failed":
+                progress["failed"] = int(progress.get("failed") or 0) + 1
+            elif status == "ignored":
+                progress["ignored"] = int(progress.get("ignored") or 0) + 1
+            coll.update_one({"_id": task_id}, {"$set": {
+                "results": results, "progress": progress, "updatedAt": _now()}})
+        current = coll.find_one({"_id": task_id}, {"status": 1})
+        if current and current.get("status") != "cancelled":
+            final = "completed" if (progress.get("succeeded") or 0) > 0 or (progress.get("failed") or 0) == 0 else "failed"
+            coll.update_one({"_id": task_id}, {"$set": {"status": final, "updatedAt": _now()}})
+        _writeback_link_entry(meta, results, progress)
+    except Exception as error:
+        coll.update_one({"_id": task_id}, {"$set": {
+            "status": "failed", "meta": {**(task.get("meta") or {}), "error": str(error)},
+            "updatedAt": _now()}})
+
+
+def _web_import_task_action(task_id: str, mode: str, index: int | None = None):
+    coll = _import_tasks_coll()
+    oid = _valid_oid(task_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    task = coll.find_one({"_id": oid, "type": "web", "deletedAt": None})
+    if not task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if task.get("status") in ("running", "pending"):
+        raise HTTPException(status_code=409, detail="任务正在执行中，请稍后再试")
+    results = task.get("results") or []
+    if mode == "retry":
+        pending = 0
+        for entry in results:
+            if entry.get("status") == "failed":
+                entry.update({"status": "pending", "error": "", "imageId": None})
+                pending += 1
+        if pending == 0:
+            return {"taskId": task_id, "status": task.get("status"), "retried": 0,
+                    "message": "没有可重试的失败条目"}
+        retried = pending
+    else:
+        if index is None or index < 0 or index >= len(results):
+            raise HTTPException(status_code=404, detail="条目不存在")
+        entry = results[index]
+        if entry.get("status") != "skipped":
+            raise HTTPException(status_code=400, detail="仅已跳过的条目可以强制重新下载")
+        entry.update({"status": "pending", "forceRequested": True, "error": "",
+                      "imageId": None, "existingThumb": "", "existingName": ""})
+        retried = index
+    progress = {
+        "total": len(results),
+        "processed": sum(1 for r in results if r.get("status") in ("success", "skipped", "ignored")),
+        "succeeded": sum(1 for r in results if r.get("status") == "success"),
+        "failed": 0,
+        "ignored": sum(1 for r in results if r.get("status") == "ignored"),
+    }
+    coll.update_one({"_id": oid}, {"$set": {"results": results, "progress": progress,
+                                            "status": "pending", "updatedAt": _now()}})
+    import threading
+
+    threading.Thread(target=_run_web_import_task, args=(oid,), daemon=True).start()
+    if mode == "retry":
+        return {"taskId": task_id, "status": "running", "retried": retried}
+    return {"taskId": task_id, "status": "running", "index": index}
+
+
+@router.post("/parse/web-import")
+def parse_web_import(body: dict, request: Request,
+                     authorization: str | None = Header(None),
+                     x_stb_service_token: str | None = Header(None)):
+    user = _user(request, authorization, x_stb_service_token, need_admin=True)
+    inputs = _web_import_inputs(body)
+    album = get_collection("albums").find_one({"_id": ObjectId(inputs["album_id"]), "user": user["_id"]})
+    if not album:
+        raise HTTPException(status_code=400, detail="目标相册不存在或不属于你")
+    now = _now()
+    doc = {
+        "name": f"网页导入：{inputs['page_title'] or urlparse(inputs['source_url']).hostname}".strip()[:64],
+        "type": "web",
+        "createdBy": user["_id"],
+        "links": [item["url"] for item in inputs["items"]],
+        "deletedAt": None,
+        "status": "pending",
+        "progress": {"total": len(inputs["items"]), "processed": 0, "succeeded": 0, "failed": 0, "ignored": 0},
+        "results": [{"link": item["url"], "status": "pending", "alt": item["alt"]} for item in inputs["items"]],
+        "meta": {
+            "sourceUrl": inputs["source_url"],
+            "pageTitle": inputs["page_title"],
+            "albumId": str(album["_id"]),
+            "albumName": album.get("name"),
+            "isPublic": inputs["is_public"],
+        },
+        "createdAt": now,
+        "updatedAt": now,
+    }
+    import threading
+
+    res = _import_tasks_coll().insert_one(doc)
+    threading.Thread(target=_run_web_import_task, args=(res.inserted_id,), daemon=True).start()
+    return {"taskId": str(res.inserted_id), "status": "pending", "total": len(inputs["items"])}
+
+
+@router.post("/parse/web-import/{task_id}/retry")
+def parse_web_import_retry(task_id: str, request: Request,
+                           authorization: str | None = Header(None),
+                           x_stb_service_token: str | None = Header(None)):
+    _user(request, authorization, x_stb_service_token, need_admin=True)
+    return _web_import_task_action(task_id, "retry")
+
+
+@router.post("/parse/web-import/{task_id}/force/{index}")
+def parse_web_import_force(task_id: str, index: int, request: Request,
+                           authorization: str | None = Header(None),
+                           x_stb_service_token: str | None = Header(None)):
+    _user(request, authorization, x_stb_service_token, need_admin=True)
+    return _web_import_task_action(task_id, "force", index)
 
 
 @router.post("/parse/web-import")
