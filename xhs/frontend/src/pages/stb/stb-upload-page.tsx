@@ -99,6 +99,18 @@ export function StbUploadPage() {
   const [storing, setStoring] = useState(false);
   const [storeFailed, setStoreFailed] = useState<{ index?: number; type?: string; error?: string }[]>([]);
 
+  const [zipUploading, setZipUploading] = useState(false);
+  const [zipUploadPercent, setZipUploadPercent] = useState(0);
+  const [zipJob, setZipJob] = useState<{
+    token: string;
+    status: string;
+    total: number;
+    processed: number;
+    counts?: Record<string, number>;
+    failureReason?: string;
+  } | null>(null);
+  const zipTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+
   const loadConfig = useCallback(async () => {
     try {
       const { data } = await stbHttp.post("/auth/config");
@@ -294,6 +306,61 @@ export function StbUploadPage() {
     void copyText(lines.join("\n"));
   };
 
+  const stopZipPolling = () => {
+    if (zipTimer.current) {
+      clearInterval(zipTimer.current);
+      zipTimer.current = null;
+    }
+  };
+
+  const pollZipJob = async (token: string) => {
+    try {
+      const { data } = await stbHttp.get(`/upload/zip/${token}`);
+      setZipJob((prev) => (prev ? { ...prev, ...data, token } : data));
+      if (data.status === "done" || data.status === "failed") {
+        stopZipPolling();
+      }
+    } catch {
+      // 轮询失败不中断，等待终态
+    }
+  };
+
+  const submitZip = async (file: File) => {
+    if (!/\.zip$/i.test(file.name)) {
+      message.error("请选择 .zip 压缩包");
+      return;
+    }
+    stopZipPolling();
+    setZipUploading(true);
+    setZipUploadPercent(0);
+    setZipJob(null);
+    const formData = new FormData();
+    formData.append("zip", file);
+    if (albumId) formData.append("albumId", albumId);
+    formData.append("isPublic", String(isPublic));
+    try {
+      const { data } = await stbHttp.post("/upload/zip", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+        timeout: 1800000,
+        onUploadProgress: (event) => {
+          if (event.total) {
+            setZipUploadPercent(Math.min(99, Math.round((event.loaded / event.total) * 100)));
+          }
+        },
+      });
+      setZipUploadPercent(100);
+      setZipJob({ token: data.token, status: data.status, total: data.total, processed: 0 });
+      zipTimer.current = setInterval(() => void pollZipJob(data.token), 1500);
+    } catch (error) {
+      const detail = (error as { response?: { data?: { detail?: string } } }).response?.data?.detail;
+      message.error(typeof detail === "string" ? detail : "压缩包提交失败");
+    } finally {
+      setZipUploading(false);
+    }
+  };
+
+  useEffect(() => () => stopZipPolling(), []);
+
   const doParse = async () => {
     const text = parseUrl.trim();
     if (!text) {
@@ -420,6 +487,50 @@ export function StbUploadPage() {
             <Text>公开</Text>
             <Switch checked={isPublic} onChange={setIsPublic} />
           </Space>
+        </Space>
+      </Card>
+
+      <Card title="压缩包导入" size="small">
+        <Space direction="vertical" style={{ width: "100%" }}>
+          <Upload
+            accept=".zip"
+            showUploadList={false}
+            beforeUpload={() => false}
+            onChange={({ fileList }) => {
+              const file = fileList[fileList.length - 1]?.originFileObj as File | undefined;
+              if (file) void submitZip(file);
+            }}
+          >
+            <Button icon={<InboxOutlined />} loading={zipUploading}>
+              选择 .zip 压缩包（图片批量导入）
+            </Button>
+          </Upload>
+          {zipUploading ? <Progress percent={zipUploadPercent} size="small" /> : null}
+          {zipJob ? (
+            <Space direction="vertical" style={{ width: "100%" }}>
+              <Space wrap>
+                <Tag color={zipJob.status === "done" ? "green" : zipJob.status === "failed" ? "red" : "blue"}>
+                  {zipJob.status === "done" ? "已完成" : zipJob.status === "failed" ? "失败" : zipJob.status === "processing" ? "导入中" : "排队中"}
+                </Tag>
+                <Text>
+                  {zipJob.processed}/{zipJob.total}
+                </Text>
+                {zipJob.counts?.imported ? <Text type="secondary">新增 {zipJob.counts.imported}</Text> : null}
+                {zipJob.counts?.md5Hits ? <Text type="secondary">去重 {zipJob.counts.md5Hits}</Text> : null}
+                {zipJob.counts?.failed ? <Text type="danger">失败 {zipJob.counts.failed}</Text> : null}
+                {zipJob.counts?.skippedNonImage ? <Text type="secondary">跳过 {zipJob.counts.skippedNonImage}</Text> : null}
+              </Space>
+              {zipJob.status === "processing" || (zipJob.status === "pending" && zipJob.total === 0) ? (
+                <Progress
+                  percent={zipJob.total ? Math.round((zipJob.processed / zipJob.total) * 100) : 0}
+                  size="small"
+                  status="active"
+                />
+              ) : null}
+              {zipJob.failureReason ? <Text type="danger">{zipJob.failureReason}</Text> : null}
+            </Space>
+          ) : null}
+          <Text type="secondary">导入规则与单图上传一致（格式/大小/去重）；同名任务进行中时不可重复提交</Text>
         </Space>
       </Card>
 

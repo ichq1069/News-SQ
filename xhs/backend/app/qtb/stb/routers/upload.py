@@ -565,18 +565,297 @@ def upload_avatar(request: Request, image: UploadFile = File(...),
             pass
 
 
-# ---- zip 导入（未接入，返回 501） ----
+# ---- zip 导入（对齐 images.js handleZipSubmit + zipImportQueue） ----
+
+_ZIP_MAX_ZIP_MB = int(os.getenv("ZIP_IMPORT_MAX_ZIP_MB") or 2048)
+_ZIP_MAX_TOTAL_MB = int(os.getenv("ZIP_IMPORT_MAX_TOTAL_MB") or 2048)
+_ZIP_MAX_ENTRIES = int(os.getenv("ZIP_IMPORT_MAX_ENTRIES") or 10000)
+
+
+def _zip_jobs():
+    return get_collection("zipimportjobs")
+
+
+def _safe_entry_name(entry_name: str) -> str:
+    normalized = str(entry_name or "").replace("\\", "/").strip()
+    if not normalized or normalized.startswith("/") or ":" in normalized or ".." in normalized.split("/"):
+        return ""
+    segments = [seg for seg in normalized.split("/") if seg and seg != "."]
+    if not segments:
+        return ""
+    return segments[-1]
+
+
+def _push_zip_log(job_token: str, name: str, log_type: str, message: str) -> None:
+    _zip_jobs().update_one({"token": job_token}, {"$push": {"logs": {
+        "name": name, "type": log_type, "message": message, "at": _now_utc(),
+    }}, "$set": {"updatedAt": _now_utc()}})
+
+
+def _fail_zip_job(job_token: str, reason: str) -> None:
+    _zip_jobs().update_one({"token": job_token}, {"$set": {
+        "status": "failed", "failureReason": reason, "updatedAt": _now_utc(),
+    }})
+
+
+def _run_zip_job(token: str) -> None:
+    import io
+    import zipfile as zip_module
+
+    from starlette.datastructures import UploadFile
+
+    class _ZipRequest:
+        client = None
+
+    jobs = _zip_jobs()
+    job = jobs.find_one({"token": token})
+    if not job or job.get("status") != "pending":
+        return
+    jobs.update_one({"token": token}, {"$set": {"status": "processing", "updatedAt": _now_utc()}})
+
+    zip_path = Path(job["zipPath"])
+    conf = _conf()
+    upload_conf = conf.get("upload") or {}
+    allowed_formats = {str(value).lower().lstrip(".") for value in (upload_conf.get("allowedFormats") or [])}
+    max_size_bytes = int(upload_conf.get("maxSize") or 5) * 1024 * 1024
+    max_total_bytes = _ZIP_MAX_TOTAL_MB * 1024 * 1024
+    user = get_collection("users").find_one({"_id": job["user"]}) if job.get("user") else None
+
+    try:
+        archive = zip_module.ZipFile(zip_path)
+    except Exception as error:
+        _fail_zip_job(token, f"压缩包无法读取：{error}")
+        return
+
+    with archive:
+        entries = [info for info in archive.infolist() if not info.is_dir()]
+        if len(entries) > _ZIP_MAX_ENTRIES:
+            _fail_zip_job(token, f"压缩包条目数超过上限 {_ZIP_MAX_ENTRIES}")
+            return
+        total_bytes = sum(info.file_size for info in entries)
+        if total_bytes > max_total_bytes:
+            _fail_zip_job(token, "压缩包解压后数据量超出上限，任务已中止")
+            return
+        importable = [
+            info for info in entries
+            if Path(info.filename).suffix.lower().lstrip(".") in allowed_formats
+            and Path(info.filename).suffix.lower().lstrip(".") not in _VIDEO_EXT
+        ]
+        if not importable:
+            _fail_zip_job(token, "压缩包内没有可导入的图片")
+            return
+        jobs.update_one({"token": token}, {"$set": {"total": len(importable), "updatedAt": _now_utc()}})
+
+        counts = {
+            "imported": 0, "md5Hits": 0, "failed": 0,
+            "skippedTooLarge": 0, "skippedNonImage": 0, "skippedUnsafe": 0,
+        }
+        extracted_bytes = 0
+
+        for info in entries:
+            raw_name = info.filename
+            base_name = _safe_entry_name(raw_name)
+            ext = Path(raw_name).suffix.lower().lstrip(".")
+            if not base_name:
+                counts["skippedUnsafe"] += 1
+                _push_zip_log(token, raw_name or "(非法路径)", "skip", "路径不安全，已跳过")
+            elif ext not in allowed_formats or ext in _VIDEO_EXT:
+                counts["skippedNonImage"] += 1
+                _push_zip_log(token, base_name, "skip", "非图片格式（视频/文档/压缩包等），已跳过")
+            elif info.file_size > max_size_bytes:
+                counts["skippedTooLarge"] += 1
+                _push_zip_log(token, base_name, "skip", f"超出单文件大小上限（{max_size_bytes // (1024 * 1024)}MB）")
+            elif extracted_bytes + info.file_size > max_total_bytes:
+                _fail_zip_job(token, "压缩包解压后数据量超出上限，任务已中止")
+                return
+            else:
+                try:
+                    data = archive.read(info)
+                except Exception:
+                    counts["failed"] += 1
+                    _push_zip_log(token, base_name, "fail", "读取压缩包条目失败")
+                    continue
+                extracted_bytes += len(data)
+                try:
+                    pseudo = UploadFile(filename=base_name, file=io.BytesIO(data))
+                    form = {
+                        "albumId": job.get("albumId"),
+                        "ip": job.get("ip") or "",
+                        "tags": job.get("tags") or [],
+                        "email": job.get("email") or "",
+                        "isPublic": bool(job.get("isPublic")),
+                    }
+                    result = _handle_upload(pseudo, _ZipRequest(), form, not job.get("tourist"), user, None)
+                    dedup = result.get("dedup")
+                    if dedup == "md5":
+                        counts["md5Hits"] += 1
+                        _push_zip_log(token, base_name, "md5", "MD5 重复，已复用既有图片")
+                    else:
+                        counts["imported"] += 1
+                        _push_zip_log(token, base_name, "imported",
+                                      "新图片入库并关联目标相册" if job.get("albumId") else "新图片入库（独立图片）")
+                except Exception as error:
+                    detail = getattr(error, "detail", None) or str(error)
+                    counts["failed"] += 1
+                    _push_zip_log(token, base_name, "fail", str(detail))
+                jobs.update_one({"token": token}, {"$set": {
+                    "counts": counts,
+                    "processed": counts["imported"] + counts["md5Hits"] + counts["failed"],
+                    "updatedAt": _now_utc(),
+                }})
+
+    jobs.update_one({"token": token}, {"$set": {
+        "status": "done",
+        "counts": counts,
+        "processed": counts["imported"] + counts["md5Hits"] + counts["failed"],
+        "updatedAt": _now_utc(),
+    }})
+
+
+def _handle_zip_submit(request, file, form, is_user, authorization, service_token):
+    import secrets
+
+    user = resolve_user_for_request(authorization, service_token, str(request.url.path)) if is_user else None
+    if is_user and not user:
+        raise HTTPException(status_code=401, detail="未登录")
+    conf = _conf()
+    ip = _client_ip(request, form.get("ip"), is_service=bool(service_token))
+    _check_ip(conf, ip)
+    if is_user:
+        _check_daily_limit(conf, user)
+    else:
+        site = conf.get("site") or {}
+        if not site.get("anonymousUpload", True):
+            raise HTTPException(status_code=403, detail="未开启匿名上传")
+
+    album_id = form.get("albumId")
+    email = str(form.get("email") or "").strip()
+    if album_id and not is_user:
+        from bson import ObjectId
+
+        try:
+            album = get_collection("albums").find_one({"_id": ObjectId(str(album_id))})
+        except Exception:
+            album = None
+        if not album or not album.get("allowTouristUpload"):
+            raise HTTPException(status_code=403, detail="该相册不允许游客上传")
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+            raise HTTPException(status_code=400, detail="请填写正确的上传邮箱")
+    if album_id and is_user:
+        from bson import ObjectId
+
+        try:
+            album = get_collection("albums").find_one({"_id": ObjectId(str(album_id))})
+        except Exception:
+            album = None
+        if not album:
+            raise HTTPException(status_code=403, detail="目标相册不存在")
+        owns = str(album.get("user")) == str(user["_id"])
+        privileged = user.get("role") == "admin"
+        if not owns and not privileged:
+            raise HTTPException(status_code=403, detail="仅可导入到本人相册")
+
+    active_filter = (
+        {"user": user["_id"], "status": {"$in": ["pending", "processing"]}}
+        if is_user
+        else {"tourist": True, "ip": ip, "status": {"$in": ["pending", "processing"]}}
+    )
+    if _zip_jobs().find_one(active_filter, {"token": 1}):
+        raise HTTPException(status_code=409, detail="已有导入任务正在进行中")
+
+    token = secrets.token_hex(16)
+    zip_dir = _uploads_root() / "tmp" / "zip-import"
+    zip_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = zip_dir / f"{token}.zip"
+    zip_path.write_bytes(file.file.read())
+
+    now = _now_utc()
+    doc = {
+        "token": token,
+        "status": "pending",
+        "user": user["_id"] if user else None,
+        "tourist": not is_user,
+        "ip": ip,
+        "email": "" if is_user else email,
+        "albumId": album_id or None,
+        "isPublic": bool(form.get("isPublic")),
+        "tags": form.get("tags") or [],
+        "zipPath": str(zip_path),
+        "fileName": file.filename or "",
+        "total": 0,
+        "processed": 0,
+        "counts": {},
+        "errors": [],
+        "logs": [],
+        "createdAt": now,
+        "updatedAt": now,
+    }
+    _zip_jobs().insert_one(doc)
+
+    import threading
+
+    threading.Thread(target=_run_zip_job, args=(token,), daemon=True).start()
+    return {"token": token, "total": 0, "status": "pending", "backup": None}
+
 
 @router.post("/upload/zip")
-def upload_zip_stub(request: Request):
-    raise HTTPException(status_code=501, detail="QTB 暂未接入压缩包导入，待后续接入")
+def upload_zip(request: Request, zip: UploadFile = File(...),
+               authorization: str | None = Header(None),
+               x_stb_service_token: str | None = Header(None),
+               albumId: str | None = Form(None), ip: str | None = Form(None),
+               tags: str | None = Form(None), email: str | None = Form(None),
+               isPublic: str | None = Form(None)):
+    if not str(zip.filename or "").lower().endswith(".zip"):
+        raise HTTPException(status_code=400, detail="仅支持 .zip 压缩包")
+    form = {
+        "albumId": albumId, "ip": ip,
+        "tags": sanitize_tags(tags or []),
+        "email": email,
+        "isPublic": str(isPublic if isPublic is not None else "true").lower() != "false",
+    }
+    return _handle_zip_submit(request, zip, form, True, authorization, x_stb_service_token)
 
 
 @router.post("/tourist/upload/zip")
-def tourist_upload_zip_stub(request: Request):
-    raise HTTPException(status_code=501, detail="QTB 暂未接入游客压缩包导入，待后续接入")
+def tourist_upload_zip(request: Request, zip: UploadFile = File(...),
+                       x_stb_service_token: str | None = Header(None),
+                       albumId: str | None = Form(None), ip: str | None = Form(None),
+                       tags: str | None = Form(None), email: str | None = Form(None),
+                       isPublic: str | None = Form(None)):
+    if not str(zip.filename or "").lower().endswith(".zip"):
+        raise HTTPException(status_code=400, detail="仅支持 .zip 压缩包")
+    form = {
+        "albumId": albumId, "ip": ip,
+        "tags": sanitize_tags(tags or []),
+        "email": email,
+        "isPublic": str(isPublic if isPublic is not None else "true").lower() != "false",
+    }
+    return _handle_zip_submit(request, zip, form, False, None, x_stb_service_token)
 
 
 @router.get("/upload/zip/{token}")
-def upload_zip_progress_stub(token: str, request: Request):
-    raise HTTPException(status_code=501, detail="QTB 暂未接入压缩包导入，待后续接入")
+def upload_zip_progress(token: str, request: Request,
+                        authorization: str | None = Header(None),
+                        x_stb_service_token: str | None = Header(None),
+                        withLogs: str | None = None):
+    user = resolve_user_for_request(authorization, x_stb_service_token, str(request.url.path))
+    job = _zip_jobs().find_one({"token": token})
+    if not job:
+        raise HTTPException(status_code=404, detail="导入任务不存在")
+    if user and job.get("user") and str(job["user"]) != str(user["_id"]):
+        raise HTTPException(status_code=403, detail="无权查看该导入任务")
+    out = {
+        "status": job.get("status"),
+        "total": job.get("total") or 0,
+        "processed": job.get("processed") or 0,
+        "counts": job.get("counts") or {},
+        "errors": job.get("errors") or [],
+        "failureReason": job.get("failureReason"),
+        "backup": job.get("backup"),
+    }
+    if str(withLogs or "") == "1":
+        out["logs"] = [
+            {**log, "at": log["at"].isoformat() if hasattr(log.get("at"), "isoformat") else log.get("at")}
+            for log in (job.get("logs") or [])
+        ]
+    return out
