@@ -42,6 +42,7 @@ import { StbGalleryPage } from "../pages/stb/stb-gallery-page";
 import { StbFeedPage } from "../pages/stb/stb-feed-page";
 import { StbUserPage } from "../pages/stb/stb-user-page";
 import { StbAlbumManagePage } from "../pages/stb/stb-album-manage-page";
+import { StbSettingsPage } from "../pages/stb/stb-settings-page";
 import { TrashPage } from "../pages/platforms/xhs/trash-page";
 import { TaskCenterPage } from "../pages/tasks/task-center-page";
 import { AutoOpsPage } from "../pages/platforms/xhs/auto-ops-page";
@@ -263,6 +264,7 @@ export function AppRouter() {
           <Route path="/stb/feed" element={<StbFeedPage />} />
           <Route path="/stb/user/:userId" element={<StbUserPage />} />
           <Route path="/stb/album-manage/:albumId" element={<StbAlbumManagePage />} />
+          <Route path="/stb/settings" element={<StbSettingsPage />} />
           <Route path="/stb/albums" element={<StbAlbumsPage />} />
           <Route path="/stb/invite" element={<StbInvitePage />} />
           <Route path="/stb/links" element={<StbLinksPage />} />

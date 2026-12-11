@@ -495,5 +495,8 @@ def stb_session_token(
             "_id": str(user["_id"]),
             "username": user.get("username"),
             "role": user.get("role"),
+            "avatar": user.get("avatar"),
+            "email": user.get("email"),
+            "createdAt": user.get("createdAt").isoformat() if getattr(user.get("createdAt"), "isoformat", None) else user.get("createdAt"),
         },
     }

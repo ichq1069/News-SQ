@@ -14,8 +14,8 @@ import {
   RobotOutlined,
   SafetyOutlined,
   SettingOutlined,
-  TeamOutlined,
   UserOutlined,
+  TeamOutlined,
 } from "@ant-design/icons";
 import { Avatar, Button, Layout, Menu, Space, Typography } from "antd";
 import type { MenuProps } from "antd";
@@ -42,6 +42,7 @@ const mainNavItems: MenuProps["items"] = [
   { key: "/stb/users", icon: <TeamOutlined />, label: "用户" },
   { key: "/stb/storage", icon: <DatabaseOutlined />, label: "存储组" },
   { key: "/stb/config", icon: <SettingOutlined />, label: "配置" },
+  { key: "/stb/settings", icon: <UserOutlined />, label: "账号设置" },
   { key: "/stb/logs", icon: <FileTextOutlined />, label: "上传日志" },
   { key: "legacy", icon: <ExportOutlined />, label: "STB 公开站" },
 ];
