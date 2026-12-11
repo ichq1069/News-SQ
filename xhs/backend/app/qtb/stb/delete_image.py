@@ -34,12 +34,24 @@ def _unlink_local(rel_path: str) -> None:
         logger.warning("本地文件删除失败(%s): %s", rel_path, exc)
 
 
-def _delete_storage_file(storage_type: str, url: str, filename: str, file_path: str) -> None:
+def _delete_storage_file(storage_type: str, url: str, filename: str, file_path: str,
+                         storage: dict | None = None) -> None:
     if storage_type == "cloud":
         return
-    if storage_type in ("local", "notion"):
-        if storage_type == "local":
-            _unlink_local(url)
+    if storage_type == "local":
+        _unlink_local(url)
+        return
+    if storage_type == "b2":
+        from backend.app.qtb.stb import b2storage
+        cfg = (storage or {}).get("b2") or {}
+        key = b2storage.key_from_url(cfg, url)
+        if key:
+            try:
+                b2storage.delete_object(cfg, key)
+            except Exception as exc:
+                logger.warning("B2 对象删除失败(%s): %s", key, exc)
+        return
+    if storage_type == "notion":
         return
     logger.warning("存储类型 %s 远端删除未实现，跳过（%s）", storage_type, filename or url)
 
@@ -54,19 +66,28 @@ def delete_image(image_info: dict, image_id) -> None:
     if storage:
         try:
             _delete_storage_file(image_info.get("type", ""), image_info.get("url", ""),
-                                 image_info.get("filename", ""), image_info.get("filePath", ""))
+                                 image_info.get("filename", ""), image_info.get("filePath", ""),
+                                 storage=storage)
         except Exception as exc:
             logger.warning("主文件删除失败(%s): %s", image_info.get("filename"), exc)
 
     thumb = image_info.get("thumb")
-    if thumb and not re.match(r"^https?://", str(thumb), re.I):
-        _unlink_local(str(thumb))
+    if thumb:
+        if re.match(r"^https?://", str(thumb), re.I) and image_info.get("type") == "b2":
+            try:
+                _delete_storage_file("b2", str(thumb), image_info.get("filename", ""), "",
+                                     storage=storage)
+            except Exception as exc:
+                logger.warning("缩略图删除失败(%s): %s", thumb, exc)
+        elif not re.match(r"^https?://", str(thumb), re.I):
+            _unlink_local(str(thumb))
 
     original_url = image_info.get("originalUrl")
     if storage and original_url:
         try:
             _delete_storage_file(image_info.get("type", ""), original_url,
-                                 image_info.get("originalFilename", ""), image_info.get("originalPath", ""))
+                                 image_info.get("originalFilename", ""), image_info.get("originalPath", ""),
+                                 storage=storage)
         except Exception as exc:
             logger.warning("原图副本删除失败(%s): %s", image_info.get("filename"), exc)
 

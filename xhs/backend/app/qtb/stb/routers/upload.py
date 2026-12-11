@@ -6,8 +6,9 @@
 - POST /api/images/albums/{albumId}/upload  XHS 小程序服务令牌上传
 
 实现范围：格式/尺寸/大小校验、md5 秒传去重、IP 黑名单、每日限流、
-Pillow 生成缩略图与转码（替代 sharp）、本地存储落盘与 URL 构建、原图副本保留。
-未移植（返回 501 明确提示）：云端对象存储后端、视频入库、AI 内容审核。
+Pillow 生成缩略图与转码（替代 sharp）、本地存储落盘与 URL 构建、原图副本保留、
+B2（Backblaze S3 兼容）云端存储上传。
+未移植（返回 501 明确提示）：其他云端对象存储、视频入库、AI 内容审核。
 
 配置项与 STB Config.upload / site / ip 同源读取（Mongo configs 集合）。
 """
@@ -182,8 +183,12 @@ def _handle_upload(file: UploadFile, request: Request, form: dict, is_user: bool
 
     resolved = resolve_storage(user, conf)
     storage = resolved["storage"]
-    if storage.get("type") != "local":
-        raise HTTPException(status_code=501, detail="QTB 当前仅支持本地存储后端，云端存储待接入")
+    stype = storage.get("type")
+    if stype not in ("local", "b2"):
+        raise HTTPException(status_code=501, detail=f"QTB 暂不支持该存储后端：{stype}")
+    b2_cfg = (storage.get("b2") or {}) if stype == "b2" else {}
+    if stype == "b2" and not (b2_cfg.get("publicBase") or "").strip():
+        raise HTTPException(status_code=500, detail="B2 存储源缺少 publicBase 配置")
 
     original_name = file.filename or "upload"
     ext = Path(original_name).suffix.lower().lstrip(".")
@@ -231,9 +236,10 @@ def _handle_upload(file: UploadFile, request: Request, form: dict, is_user: bool
         local_path = (storage.get("local") or {}).get("path", "/")
         local_path = local_path if local_path.endswith("/") else local_path + "/"
         target_dir = root / local_path.lstrip("/")
-        target_dir.mkdir(parents=True, exist_ok=True)
-        thumb_dir = target_dir / "thumbnails"
-        thumb_dir.mkdir(parents=True, exist_ok=True)
+        if stype == "local":
+            target_dir.mkdir(parents=True, exist_ok=True)
+            thumb_dir = target_dir / "thumbnails"
+            thumb_dir.mkdir(parents=True, exist_ok=True)
 
         convert = upload.get("convertFormat") or ext
         if convert in ("jpg", "jpeg"):
@@ -244,29 +250,56 @@ def _handle_upload(file: UploadFile, request: Request, form: dict, is_user: bool
         rule = upload.get("namingRule") or "{Ymd}/{uniqid}.{ext}"
         filename = _render_name(rule, original_name, out_ext, sha1, uid, md5)
         processed_path = target_dir / filename
-        processed_path.parent.mkdir(parents=True, exist_ok=True)
+        if stype == "local":
+            processed_path.parent.mkdir(parents=True, exist_ok=True)
 
         quality = int(upload.get("quality") or 80)
+        thumb_name = f"thumb_{int(time.time() * 1000)}.{out_ext}"
+        processed_bytes = b""
+        thumb_bytes = b""
         with Image.open(tmp_path) as im:
             im = im.convert("RGB") if convert in ("jpeg", "webp") else im
             save_fmt = _PIL_FORMAT.get(convert, "WEBP")
             save_kwargs = {}
             if save_fmt in ("JPEG", "WEBP"):
                 save_kwargs["quality"] = quality
-            im.save(processed_path, save_fmt, **save_kwargs)
 
-            thumb_name = f"thumb_{int(time.time() * 1000)}.{out_ext}"
-            thumb_path = thumb_dir / thumb_name
-            tw, th = max(1, width // 2), max(1, height // 2)
-            thumb = im.copy()
-            thumb.thumbnail((tw, th))
-            if save_fmt in ("JPEG", "WEBP") and thumb.mode not in ("RGB", "RGBA"):
-                thumb = thumb.convert("RGB")
-            thumb.save(thumb_path, save_fmt, **save_kwargs)
+            if stype == "b2":
+                import io
+                buf = io.BytesIO()
+                im.save(buf, save_fmt, **save_kwargs)
+                processed_bytes = buf.getvalue()
+                tw, th = max(1, width // 2), max(1, height // 2)
+                thumb = im.copy()
+                thumb.thumbnail((tw, th))
+                if save_fmt in ("JPEG", "WEBP") and thumb.mode not in ("RGB", "RGBA"):
+                    thumb = thumb.convert("RGB")
+                tbuf = io.BytesIO()
+                thumb.save(tbuf, save_fmt, **save_kwargs)
+                thumb_bytes = tbuf.getvalue()
+            else:
+                im.save(processed_path, save_fmt, **save_kwargs)
 
-        processed_size = processed_path.stat().st_size
-        url = f"/{('uploads' + local_path + filename).replace('//', '/')}"
-        thumb_url = f"/{('uploads' + local_path + 'thumbnails/' + thumb_name).replace('//', '/')}"
+                thumb_path = target_dir / "thumbnails" / thumb_name
+                tw, th = max(1, width // 2), max(1, height // 2)
+                thumb = im.copy()
+                thumb.thumbnail((tw, th))
+                if save_fmt in ("JPEG", "WEBP") and thumb.mode not in ("RGB", "RGBA"):
+                    thumb = thumb.convert("RGB")
+                thumb.save(thumb_path, save_fmt, **save_kwargs)
+
+        if stype == "b2":
+            from backend.app.qtb.stb import b2storage
+            thumb_key = f"thumbnails/{thumb_name}"
+            b2storage.upload_bytes(b2_cfg, filename, processed_bytes, b2storage.content_type_for(out_ext))
+            b2storage.upload_bytes(b2_cfg, thumb_key, thumb_bytes, b2storage.content_type_for(out_ext))
+            processed_size = len(processed_bytes)
+            url = b2storage.public_url(b2_cfg, filename)
+            thumb_url = b2storage.public_url(b2_cfg, thumb_key)
+        else:
+            processed_size = processed_path.stat().st_size
+            url = f"/{('uploads' + local_path + filename).replace('//', '/')}"
+            thumb_url = f"/{('uploads' + local_path + 'thumbnails/' + thumb_name).replace('//', '/')}"
 
         tags = sanitize_tags(form.get("tags") or [])
         if len(tags) > TAGS_MAX_COUNT:
@@ -287,7 +320,7 @@ def _handle_upload(file: UploadFile, request: Request, form: dict, is_user: bool
             "capturedAt": _now_utc(),
             "ip": ip,
             "size": processed_size,
-            "type": "local",
+            "type": stype,
             "sha1": sha1,
             "sha256": "",
             "phash": None,
@@ -306,10 +339,15 @@ def _handle_upload(file: UploadFile, request: Request, form: dict, is_user: bool
         if upload.get("keepOriginal"):
             try:
                 orig_name = _render_name(rule, original_name, ext, sha1, uid, md5)
-                orig_path = target_dir / orig_name
-                orig_path.parent.mkdir(parents=True, exist_ok=True)
-                orig_path.write_bytes(raw)
-                doc["originalUrl"] = f"/{('uploads' + local_path + orig_name).replace('//', '/')}"
+                if stype == "b2":
+                    from backend.app.qtb.stb import b2storage
+                    b2storage.upload_bytes(b2_cfg, orig_name, raw, b2storage.content_type_for(ext))
+                    doc["originalUrl"] = b2storage.public_url(b2_cfg, orig_name)
+                else:
+                    orig_path = target_dir / orig_name
+                    orig_path.parent.mkdir(parents=True, exist_ok=True)
+                    orig_path.write_bytes(raw)
+                    doc["originalUrl"] = f"/{('uploads' + local_path + orig_name).replace('//', '/')}"
                 doc["originalPath"] = doc["originalUrl"]
                 doc["originalFilename"] = orig_name
             except Exception:

@@ -37,3 +37,6 @@ blackboxprotobuf
 # QTB fusion (STB domain): Mongo access + JWT (PyJWT, `import jwt`)
 pymongo>=4.6
 PyJWT>=2.8
+
+# QTB STB: Backblaze B2 storage (S3 compatible)
+boto3>=1.28

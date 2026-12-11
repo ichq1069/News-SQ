@@ -31,7 +31,7 @@ from backend.app.qtb.stb.domain import normalize_host
 router = APIRouter()
 
 SOURCE_TYPES = ["local", "oss", "cos", "r2", "s3", "qiniu", "upyun", "sftp",
-                "ftp", "webdav", "telegram", "github"]
+                "ftp", "webdav", "telegram", "github", "b2"]
 
 STORAGE_REQUIRED = {
     "local": [],
@@ -46,6 +46,7 @@ STORAGE_REQUIRED = {
     "webdav": ["url"],
     "telegram": ["botToken", "chatId"],
     "github": ["token", "owner", "repo"],
+    "b2": ["keyID", "applicationKey", "bucket", "publicBase"],
 }
 
 THUMBNAIL_RANGES = {
@@ -443,8 +444,10 @@ def storage_test(request: Request, body: dict | None = None,
     missing = [k for k in required if cfg.get(k) in (None, "")]
     if missing:
         raise HTTPException(status_code=400, detail=f"存储源缺少必填项：{'、'.join(missing)}")
-    if stype != "local":
-        raise HTTPException(status_code=501, detail="QTB 当前仅支持本地存储连通性测试，云端待接入")
+    if stype == "b2":
+        from backend.app.qtb.stb.b2storage import test_connection
+        message = test_connection(cfg)
+        return {"success": True, "message": message}
     message = _test_local_storage(cfg)
     return {"success": True, "message": message}
 
