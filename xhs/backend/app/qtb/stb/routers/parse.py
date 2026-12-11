@@ -8,9 +8,8 @@
 - GET  /api/parse/xhs-import/receive-records   接收记录列表
 - POST /api/parse/xhs-import/receive           推送接收（XHS_PUSH_SECRET 鉴权）
 
-未移植（返回 501）：通用分享解析、store、store-urls、web-import、cloud-import、
-collect-links、browser、google-photos、xhs-import resolve/push/albums
-（依赖外部解析服务 / 无头浏览器 / 小红书服务端）。
+未移植（返回 501）：cloud-import（云端导入）、web-import 后台任务
+（依赖外部服务 / 云端任务队列）。
 """
 
 from __future__ import annotations
@@ -1054,19 +1053,173 @@ def _require_admin_stub(request, authorization, service_token):
 
 
 @router.post("/parse/admin/resolve")
-def parse_admin_resolve_stub(body: dict, request: Request,
-                             authorization: str | None = Header(None),
-                             x_stb_service_token: str | None = Header(None)):
-    _require_admin_stub(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入分享链接解析服务，待后续接入")
+def parse_admin_resolve(body: dict, request: Request,
+                        authorization: str | None = Header(None),
+                        x_stb_service_token: str | None = Header(None)):
+    _user(request, authorization, x_stb_service_token, need_admin=True)
+    config, base = _get_parse_base()
+    parse_cfg = config.get("parse") or {}
+    has_rules = any(r and r.get("enabled") is not False for r in (parse_cfg.get("rules") or []))
+    if not base and not has_rules:
+        raise HTTPException(status_code=501, detail="解析服务未配置")
+    result = _parse_share_url((body or {}).get("url"), config, base)
+    return {
+        "platform": result.get("platform"),
+        "title": result.get("title"),
+        "author": result.get("author"),
+        "coverUrl": result.get("coverUrl"),
+        "coverOrigin": result.get("coverOrigin"),
+        "videoUrl": result.get("videoUrl"),
+        "images": result.get("images"),
+        "origins": result.get("origins"),
+    }
+
+
+def _import_web_image(image_url_raw, alt, index, source_url, page_title, album, is_public,
+                      request, user, service_token, max_bytes, seen):
+    import hashlib
+    import io
+    import tempfile
+
+    from fastapi import UploadFile
+
+    from backend.app.qtb.stb.routers.upload import _handle_upload
+
+    image_url = _to_original_image_url(image_url_raw)
+    item_base = {"index": index, "url": image_url}
+    if image_url in seen:
+        return "skipped", {**item_base, "reason": "本批次内重复"}
+    seen.add(image_url)
+    images_col = get_collection("images")
+    existing = images_col.find_one({"originUrl": image_url}, {"name": 1, "thumb": 1, "url": 1})
+    if existing:
+        return "skipped", {
+            **item_base,
+            "id": str(existing["_id"]),
+            "reason": "来源地址已导入过，可查看已有图片确认是否相同",
+            "existing": {
+                "name": existing.get("name") or "",
+                "thumb": existing.get("thumb") or existing.get("url") or "",
+            },
+        }
+    tmp_path = Path(tempfile.gettempdir()) / f"webimp_{_ts36()}_{index}"
+    try:
+        stat = _download_media(image_url, tmp_path, source_url, max_bytes, image_url)
+        digest = hashlib.md5()
+        with open(tmp_path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(chunk)
+        md5 = digest.hexdigest()
+        dup = images_col.find_one({"md5": md5}, {"name": 1, "thumb": 1, "url": 1})
+        if dup:
+            return "skipped", {
+                **item_base,
+                "id": str(dup["_id"]),
+                "reason": "已存在相同图片，可查看已有图片确认；如判定不同可强制下载",
+                "existing": {
+                    "name": dup.get("name") or "",
+                    "thumb": dup.get("thumb") or dup.get("url") or "",
+                },
+            }
+        ext = _media_ext(image_url, "", "jpg")
+        original_name = f"{_sanitize_filename(album['name'], 'album')}_{_ts36()}_{index + 1}.{ext}"
+        pseudo = UploadFile(filename=original_name, file=io.BytesIO(tmp_path.read_bytes()))
+        form = {
+            "albumId": str(album["_id"]),
+            "ip": "",
+            "tags": [],
+            "email": "",
+            "isPublic": is_public,
+            "md5": md5,
+        }
+        upload_result = _handle_upload(pseudo, request, form, True, user, service_token)
+        image = upload_result["image"]
+        image_id = image.get("_id")
+        updates = {
+            "source": "parse",
+            "platform": "web_import",
+            "originUrl": image_url,
+            "sourcePageUrl": source_url,
+            "sourcePageTitle": page_title,
+            "originAlt": (str(alt)[:300] if alt else None),
+            "sourceIndex": index + 1,
+        }
+        if image_id:
+            images_col.update_one({"_id": ObjectId(image_id)}, {"$set": updates})
+            image.update(updates)
+        return "success", {**item_base, "id": str(image_id), "name": image.get("name")}
+    except HTTPException as error:
+        detail = str(error.detail)
+        if "内容为空" in detail or "返回网页" in detail or "返回 JSON" in detail:
+            return "ignored", {**item_base, "reason": detail}
+        return "failed", {**item_base, "error": detail}
+    except Exception as error:
+        return "failed", {**item_base, "error": str(error)}
+    finally:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+
+
+def _web_import_inputs(body: dict):
+    b = body or {}
+    raw_url = str(b.get("url") or "").strip()
+    if not raw_url:
+        raise HTTPException(status_code=400, detail="请提供来源网页地址")
+    parsed = urlparse(raw_url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise HTTPException(status_code=400, detail="网页地址格式错误")
+    list_items = []
+    for item in (b.get("imageUrls") or []):
+        if isinstance(item, str):
+            entry = {"url": item, "alt": ""}
+        elif isinstance(item, dict) and isinstance(item.get("url"), str):
+            entry = {"url": item["url"], "alt": str(item.get("alt") or "")}
+        else:
+            entry = None
+        if entry and re.match(r"^https?://", entry["url"], re.I):
+            list_items.append(entry)
+    if not list_items:
+        raise HTTPException(status_code=400, detail="请选择要导入的图片")
+    if len(list_items) > 1000:
+        raise HTTPException(status_code=400, detail="单次最多导入 1000 张图片")
+    album_id = str(b.get("albumId") or "")
+    if not re.match(r"^[0-9a-fA-F]{24}$", album_id):
+        raise HTTPException(status_code=400, detail="目标相册不存在或不属于你")
+    config = get_collection("configs").find_one() or {}
+    max_bytes = int(((config.get("upload") or {}).get("maxSize") or 5) * 1024 * 1024)
+    is_public = str(b.get("isPublic") if b.get("isPublic") is not None else "true").lower() != "false"
+    return {
+        "source_url": parsed._replace(params="", query="", fragment="").geturl(),
+        "page_title": (str(b.get("pageTitle") or "").strip()[:300] or None),
+        "items": list_items,
+        "album_id": album_id,
+        "max_bytes": max_bytes,
+        "is_public": is_public,
+    }
 
 
 @router.post("/parse/store-urls")
-def parse_store_urls_stub(body: dict, request: Request,
-                         authorization: str | None = Header(None),
-                         x_stb_service_token: str | None = Header(None)):
-    _require_admin_stub(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入网页图片批量入库，待后续接入")
+def parse_store_urls(body: dict, request: Request,
+                     authorization: str | None = Header(None),
+                     x_stb_service_token: str | None = Header(None)):
+    user = _user(request, authorization, x_stb_service_token, need_admin=True)
+    inputs = _web_import_inputs(body)
+    album = get_collection("albums").find_one({"_id": ObjectId(inputs["album_id"]), "user": user["_id"]})
+    if not album:
+        raise HTTPException(status_code=400, detail="目标相册不存在或不属于你")
+    seen = set()
+    buckets = {"succeeded": [], "skipped": [], "failed": [], "ignored": []}
+    for index, item in enumerate(inputs["items"]):
+        status, payload = _import_web_image(
+            item["url"], item["alt"], index, inputs["source_url"], inputs["page_title"],
+            album, inputs["is_public"], request, user, x_stb_service_token,
+            inputs["max_bytes"], seen,
+        )
+        bucket = {"success": "succeeded", "skipped": "skipped", "failed": "failed", "ignored": "ignored"}[status]
+        buckets[bucket].append(payload)
+    return buckets
 
 
 @router.post("/parse/web-import")
@@ -1195,12 +1348,71 @@ def parse_browser(body: dict, request: Request,
         raise HTTPException(status_code=500, detail=str(exc) or "无法访问该页面")
 
 
+def _is_google_photos_share(raw: str) -> bool:
+    try:
+        parsed = urlparse(raw)
+    except Exception:
+        return False
+    host = (parsed.netloc or "").lower()
+    if host in ("photos.app.goo.gl", "goo.gl"):
+        return True
+    return host == "photos.google.com" and (parsed.path or "").startswith("/share/")
+
+
+def _extract_google_image_urls(html: str) -> list:
+    tokens = []
+    seen = set()
+    for match in re.finditer(r"https://lh[0-9]\.googleusercontent\.com/pw/([A-Za-z0-9_-]+)", html):
+        token = match.group(1)
+        if token in seen:
+            continue
+        seen.add(token)
+        tokens.append(f"https://lh3.googleusercontent.com/pw/{token}=d")
+    return tokens
+
+
+def _extract_page_title(html: str) -> str:
+    match = re.search(r"<title[^>]*>([^<]+)</title>", html, re.I)
+    if not match:
+        return ""
+    title = match.group(1).strip()
+    title = re.sub(r"\s+", "-", title)
+    title = re.sub(r"[\[\](){}]", "", title)
+    title = re.sub(r'[\\/?%*:|"<>#&=]', "", title)
+    title = re.sub(r"-+", "-", title)
+    return title.strip("-")
+
+
 @router.post("/parse/google-photos")
-def parse_google_photos_stub(body: dict, request: Request,
-                            authorization: str | None = Header(None),
-                            x_stb_service_token: str | None = Header(None)):
-    _require_admin_stub(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入 Google 相册导入，待后续接入")
+def parse_google_photos(body: dict, request: Request,
+                        authorization: str | None = Header(None),
+                        x_stb_service_token: str | None = Header(None)):
+    import httpx
+
+    _user(request, authorization, x_stb_service_token, need_admin=True)
+    url = str((body or {}).get("url") or "").strip()
+    if not url:
+        raise HTTPException(status_code=400, detail="请提供 URL")
+    if not _is_google_photos_share(url):
+        raise HTTPException(status_code=400, detail="不是谷歌相册分享链接")
+    try:
+        resp = httpx.get(
+            url,
+            follow_redirects=True,
+            timeout=30,
+            headers={"User-Agent": _UA, "Accept": "text/html,application/xhtml+xml"},
+        )
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="谷歌相册解析超时，请稍后重试")
+    except Exception as error:
+        raise HTTPException(status_code=502, detail=f"谷歌相册解析失败: {error}")
+    if resp.status_code != 200:
+        raise HTTPException(status_code=502, detail=f"谷歌相册页面打开失败: HTTP {resp.status_code}")
+    html = resp.text
+    srcs = _extract_google_image_urls(html)
+    if not srcs:
+        raise HTTPException(status_code=404, detail="未从谷歌相册解析到图片，请确认链接可公开访问")
+    return {"title": _extract_page_title(html), "images": [{"src": src} for src in srcs]}
 
 
 @router.post("/parse/xhs-import/resolve")
