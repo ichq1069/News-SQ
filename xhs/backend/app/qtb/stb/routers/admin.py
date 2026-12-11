@@ -555,7 +555,8 @@ def _album_populate(album, users=None):
     item = _obj(album)
     u = album.get("user")
     if u is not None:
-        uo = (users or get_collection("users")).find_one({"_id": u})
+        user_coll = users if users is not None else get_collection("users")
+        uo = user_coll.find_one({"_id": u})
         item["user"] = {"_id": str(u), "username": uo.get("username")} if uo else str(u)
     cover = album.get("coverImage")
     if cover is not None:
@@ -1110,8 +1111,9 @@ def _matches_image(doc: dict, conditions: list) -> bool:
 
 def _query_images(conditions: list) -> list:
     images = get_collection("images")
-    if getattr(images, "docs", None) is not None:
-        return [d for d in list(images.docs) if _matches_image(d, conditions)]
+    fake_docs = getattr(images, "docs", None)
+    if isinstance(fake_docs, list):
+        return [d for d in fake_docs if _matches_image(d, conditions)]
     if not conditions:
         return list(images.find({}))
     return list(images.find({"$and": conditions}))
@@ -1708,8 +1710,10 @@ def admin_agents(request: Request, page: int = 1, limit: int = 20, search: str =
 
 
 def _agent_list_item(doc: dict) -> dict:
+    model_config_id = doc.get("modelConfigId")
     return {"_id": str(doc.get("_id")), "name": doc.get("name"), "skills": doc.get("skills") or [],
-            "enabled": bool(doc.get("enabled")), "modelConfigId": doc.get("modelConfigId"),
+            "enabled": bool(doc.get("enabled")),
+            "modelConfigId": str(model_config_id) if model_config_id else None,
             "createdAt": _iso_str(doc.get("createdAt")), "updatedAt": _iso_str(doc.get("updatedAt"))}
 
 
@@ -1728,7 +1732,7 @@ def admin_agent_detail(agent_id: str, request: Request,
     plain_key = decrypt_secret(cfg.get("apiKey") or "") if cfg.get("apiKey") else ""
     return {"_id": str(agent.get("_id")), "name": agent.get("name"), "skills": agent.get("skills") or [],
             "apiConfig": {**cfg, "apiKey": "", "apiKeyMasked": mask_secret(plain_key)},
-            "modelConfigId": agent.get("modelConfigId"),
+            "modelConfigId": str(agent.get("modelConfigId")) if agent.get("modelConfigId") else None,
             "enabled": bool(agent.get("enabled")),
             "createdAt": _iso_str(agent.get("createdAt")), "updatedAt": _iso_str(agent.get("updatedAt"))}
 
@@ -1794,7 +1798,8 @@ def admin_create_agent(body: dict, request: Request,
            "createdAt": _now(), "updatedAt": _now(), "deletedAt": None}
     res = coll.insert_one(doc)
     return {"_id": str(res.inserted_id), "name": name, "skills": skills,
-            "enabled": bool(body.get("enabled", True)), "modelConfigId": mc_oid,
+            "enabled": bool(body.get("enabled", True)),
+            "modelConfigId": str(mc_oid) if mc_oid else None,
             "createdAt": _iso_str(doc["createdAt"])}
 
 
@@ -1845,8 +1850,10 @@ def admin_update_agent(agent_id: str, body: dict, request: Request,
         updates["updatedAt"] = _now()
         coll.update_one({"_id": oid}, {"$set": updates})
     updated = coll.find_one({"_id": oid})
+    updated_model_config_id = updated.get("modelConfigId")
     return {"_id": str(oid), "name": updated.get("name"), "skills": updated.get("skills") or [],
-            "enabled": bool(updated.get("enabled")), "modelConfigId": updated.get("modelConfigId"),
+            "enabled": bool(updated.get("enabled")),
+            "modelConfigId": str(updated_model_config_id) if updated_model_config_id else None,
             "updatedAt": _iso_str(updated.get("updatedAt"))}
 
 

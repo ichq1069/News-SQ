@@ -9,6 +9,7 @@ STB 原 `/api/admin/*` 在融合后与 SQ 管理端同名路径冲突。
 
 from __future__ import annotations
 
+import os
 import re
 from datetime import datetime
 from typing import Optional
@@ -463,3 +464,36 @@ def list_upload_logs(
         )
 
     return {"items": items, "total": total, "page": page, "pageSize": page_size}
+
+
+@router.get("/session-token")
+def stb_session_token(
+    db: Session = Depends(get_db),
+    admin: User = Depends(get_current_admin),
+) -> dict:
+    """为当前 QTB 管理员签发 STB 管理员令牌，供原生页面调用完整 STB 接口。"""
+    from backend.app.qtb.stb.auth import sign_access_token
+
+    users = get_collection("users")
+    user = None
+    username = (getattr(admin, "username", None) or "").strip()
+    if username:
+        user = users.find_one({"username": username})
+    if not user:
+        service_user = os.getenv("STB_SERVICE_USER", "boy").strip()
+        if service_user:
+            user = users.find_one({"username": service_user})
+    if not user:
+        user = users.find_one({"role": "admin"})
+    if not user:
+        raise HTTPException(status_code=404, detail="STB 管理员账号不存在")
+
+    token = sign_access_token({"userId": str(user["_id"]), "role": user.get("role")})
+    return {
+        "token": token,
+        "user": {
+            "_id": str(user["_id"]),
+            "username": user.get("username"),
+            "role": user.get("role"),
+        },
+    }

@@ -4592,3 +4592,11 @@ export async function queryQtbStbUploadLogs(
   const response = await http.get("/qtb/stb/upload-logs", { params });
   return response.data;
 }
+
+export async function fetchQtbStbSessionToken(): Promise<{
+  token: string;
+  user: { _id: string; username: string; role: string };
+}> {
+  const response = await http.get("/qtb/stb/session-token");
+  return response.data;
+}

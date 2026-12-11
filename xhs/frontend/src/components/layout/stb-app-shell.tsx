@@ -1,12 +1,16 @@
 import {
   AppstoreOutlined,
+  DashboardOutlined,
   DatabaseOutlined,
   ExportOutlined,
   FileTextOutlined,
-  HomeOutlined,
+  LinkOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  PictureOutlined,
+  RobotOutlined,
+  SafetyOutlined,
   SettingOutlined,
   TeamOutlined,
   UserOutlined,
@@ -24,13 +28,18 @@ const { Text } = Typography;
 const LEGACY_URL = "/stb-app/";
 
 const mainNavItems: MenuProps["items"] = [
-  { key: "/stb/home", icon: <HomeOutlined />, label: "STB 首页" },
   { key: "/stb", icon: <AppstoreOutlined />, label: "总览与相册" },
+  { key: "/stb/dashboard", icon: <DashboardOutlined />, label: "运营概览" },
+  { key: "/stb/images", icon: <PictureOutlined />, label: "图片管理" },
+  { key: "/stb/albums", icon: <AppstoreOutlined />, label: "相册管理" },
+  { key: "/stb/invite", icon: <SafetyOutlined />, label: "邀请码" },
+  { key: "/stb/links", icon: <LinkOutlined />, label: "链接库" },
+  { key: "/stb/agents", icon: <RobotOutlined />, label: "智能体与模型" },
   { key: "/stb/users", icon: <TeamOutlined />, label: "用户" },
   { key: "/stb/storage", icon: <DatabaseOutlined />, label: "存储组" },
   { key: "/stb/config", icon: <SettingOutlined />, label: "配置" },
   { key: "/stb/logs", icon: <FileTextOutlined />, label: "上传日志" },
-  { key: "legacy", icon: <ExportOutlined />, label: "打开一代完整站" },
+  { key: "legacy", icon: <ExportOutlined />, label: "STB 对外站点" },
 ];
 
 const footerNavItems: MenuProps["items"] = [

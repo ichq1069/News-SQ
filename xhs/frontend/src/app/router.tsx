@@ -25,11 +25,17 @@ import { TelegramLibraryPage } from "../pages/telegram/telegram-library-page";
 import { YikeSyncPage } from "../pages/yike/yike-sync-page";
 import { YikeItemsPage } from "../pages/yike/yike-items-page";
 import { StbFusionPage } from "../pages/admin/stb-fusion-page";
-import { StbHomePage } from "../pages/stb/stb-home-page";
+
 import { StbUsersPage } from "../pages/stb/stb-users-page";
 import { StbStoragePage } from "../pages/stb/stb-storage-page";
 import { StbConfigPage } from "../pages/stb/stb-config-page";
 import { StbLogsPage } from "../pages/stb/stb-logs-page";
+import { StbDashboardPage } from "../pages/stb/stb-dashboard-page";
+import { StbImagesPage } from "../pages/stb/stb-images-page";
+import { StbAlbumsPage } from "../pages/stb/stb-albums-page";
+import { StbInvitePage } from "../pages/stb/stb-invite-page";
+import { StbLinksPage } from "../pages/stb/stb-links-page";
+import { StbAgentsPage } from "../pages/stb/stb-agents-page";
 import { TrashPage } from "../pages/platforms/xhs/trash-page";
 import { TaskCenterPage } from "../pages/tasks/task-center-page";
 import { AutoOpsPage } from "../pages/platforms/xhs/auto-ops-page";
@@ -245,7 +251,12 @@ export function AppRouter() {
           }
         >
           <Route path="/stb" element={<StbFusionPage />} />
-          <Route path="/stb/home" element={<StbHomePage />} />
+          <Route path="/stb/dashboard" element={<StbDashboardPage />} />
+          <Route path="/stb/images" element={<StbImagesPage />} />
+          <Route path="/stb/albums" element={<StbAlbumsPage />} />
+          <Route path="/stb/invite" element={<StbInvitePage />} />
+          <Route path="/stb/links" element={<StbLinksPage />} />
+          <Route path="/stb/agents" element={<StbAgentsPage />} />
           <Route path="/stb/users" element={<StbUsersPage />} />
           <Route path="/stb/storage" element={<StbStoragePage />} />
           <Route path="/stb/config" element={<StbConfigPage />} />
