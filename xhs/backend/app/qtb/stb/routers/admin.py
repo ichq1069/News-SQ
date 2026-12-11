@@ -30,6 +30,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+import json
 import shutil
 
 import httpx
@@ -2261,12 +2262,203 @@ def admin_set_telegram_original(album_id: str, image_id: str, body: dict, reques
 
 # ---- 外部依赖 / 未接入能力：统一 501 ----
 
+_CHAT_MAX_IMAGES = 4
+_CHAT_MAX_MESSAGES = 200
+_NAV_RULES = [
+    (r"系统配置|站点配置|后台设置|设置页", "/admin/config"),
+    (r"模型配置|智能体|agent", "/admin/agents"),
+    (r"AI对话|智能对话|ai.?chat", "/admin/ai-chat"),
+    (r"相册管理|相册", "/admin/albums"),
+    (r"图片管理|图片列表|图库", "/admin/images"),
+    (r"日志|导入任务", "/admin/logs"),
+    (r"用户管理|用户列表|用户", "/admin/users"),
+    (r"数据看板|仪表盘|统计面板", "/admin/dashboard"),
+    (r"邀请码", "/admin/invitecodes"),
+    (r"存储组", "/admin/storagegroups"),
+    (r"链接管理|链接", "/admin/links"),
+]
+
+
+def _chat_history_coll():
+    return get_collection("chatlogs")
+
+
+def _chat_history_append(user_id, agent_id, user_msg: str, assistant_content: str, tool: str = ""):
+    coll = _chat_history_coll()
+    doc = coll.find_one({"user": user_id, "agent": agent_id})
+    now = _now()
+    entry_user = {"role": "user", "content": user_msg, "tool": "", "createdAt": now}
+    entry_assistant = {"role": "assistant", "content": assistant_content, "tool": tool, "createdAt": now}
+    if not doc:
+        coll.insert_one({"user": user_id, "agent": agent_id,
+                         "messages": [entry_user, entry_assistant],
+                         "createdAt": now, "updatedAt": now})
+        return
+    messages = list(doc.get("messages") or []) + [entry_user, entry_assistant]
+    if len(messages) > _CHAT_MAX_MESSAGES:
+        messages = messages[-_CHAT_MAX_MESSAGES:]
+    coll.update_one({"_id": doc["_id"]}, {"$set": {"messages": messages, "updatedAt": now}})
+
+
+def _agent_llm_cfg(agent: dict) -> dict:
+    mc_oid = agent.get("modelConfigId")
+    if mc_oid:
+        mc = get_collection("modelconfigs").find_one({"_id": mc_oid})
+        if not mc or mc.get("deletedAt") is not None:
+            return {"error": "所选模型配置已失效，请重新选择"}
+        return {"endpoint": _resolve_chat_url(str(mc.get("endpoint") or "")),
+                "apiKey": decrypt_secret(mc.get("apiKeyEnc") or ""),
+                "model": str(mc.get("modelId") or ""),
+                "temperature": 0.7, "maxTokens": 1024}
+    cfg = dict(agent.get("apiConfig") or {})
+    endpoint = _resolve_chat_url(str(cfg.get("endpoint") or ""))
+    api_key = decrypt_secret(cfg.get("apiKey") or "") if cfg.get("apiKey") else ""
+    return {"endpoint": endpoint, "apiKey": api_key,
+            "model": str(cfg.get("model") or ""),
+            "temperature": float(cfg.get("temperature") or 0.7),
+            "maxTokens": int(cfg.get("maxTokens") or 1024)}
+
+
 @router.post("/admin/agents/{agent_id}/chat")
-def admin_agent_chat_stub(agent_id: str, request: Request,
+def admin_agent_chat(agent_id: str, body: dict, request: Request,
+                     authorization: str | None = Header(None),
+                     x_stb_service_token: str | None = Header(None)):
+    from fastapi.responses import StreamingResponse
+
+    user = _admin(request, authorization, x_stb_service_token)
+    oid = _valid_oid(agent_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="智能体不存在")
+    agent = get_collection("agents").find_one({"_id": oid})
+    if not agent or agent.get("deletedAt") is not None:
+        raise HTTPException(status_code=404, detail="智能体不存在")
+    if not agent.get("enabled"):
+        raise HTTPException(status_code=400, detail="智能体已禁用")
+    body = body or {}
+    user_msg = str(body.get("message") or "").strip()
+    if not user_msg:
+        raise HTTPException(status_code=400, detail="消息不能为空")
+    context = body.get("context") if isinstance(body.get("context"), dict) else {}
+    skills = agent.get("skills") or []
+
+    def sse(payload: dict) -> str:
+        return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+    def run():
+        events = []
+
+        def send_thinking(text):
+            events.append(sse({"type": "thinking", "content": text}))
+
+        def send_tool(tool, args):
+            events.append(sse({"type": "tool_call", "tool": tool, "args": args}))
+
+        def send_result(text):
+            events.append(sse({"type": "result", "content": text}))
+
+        final_result = ""
+        last_tool = ""
+
+        cfg = _agent_llm_cfg(agent)
+        if isinstance(cfg, dict) and cfg.get("error"):
+            send_thinking("")
+            send_result(cfg["error"])
+        elif re.search(r"打开|进入|跳转|切换|导航", user_msg) and not re.search(r"https?://", user_msg):
+            nav_path = None
+            for pattern, path in _NAV_RULES:
+                if re.search(pattern, user_msg):
+                    nav_path = path
+                    break
+            if nav_path:
+                send_thinking(f"导航到 {nav_path}…")
+                send_tool("navigate", {"path": nav_path})
+                events.append(sse({"type": "navigate", "path": nav_path}))
+                send_result(f"已为你打开 {nav_path}。")
+        elif skills and any(s in ("browser_navigate", "browser_extract", "browser_screenshot") for s in skills) \
+                and re.search(r"打开|访问|浏览|截图|抓取|提取|正文|http", user_msg, re.I):
+            send_result("浏览器抓取技能暂未接入 QTB，请在一代管理端使用。")
+        elif "db_query" in skills and re.search(r"数据库|集合|多少|几张|有几个|统计|查询|count", user_msg, re.I):
+            send_result("数据库查询技能暂未接入 QTB，请在一代管理端使用。")
+        elif "notion_query" in skills and re.search(r"列出|查看|搜索|画廊|标签|notion", user_msg, re.I):
+            send_result("Notion 查询技能暂未接入 QTB，请在一代管理端使用。")
+        else:
+            if not cfg.get("endpoint") or not cfg.get("apiKey"):
+                send_result("该智能体未配置 LLM API（endpoint / apiKey 为空）。请在智能体设置中完善 API 配置，或引用模型配置。")
+            else:
+                send_thinking("调用 LLM 分析…")
+                try:
+                    resp = httpx.post(
+                        cfg["endpoint"],
+                        headers={"Content-Type": "application/json",
+                                 "Authorization": f"Bearer {cfg['apiKey']}"},
+                        json={"model": cfg["model"],
+                              "temperature": cfg["temperature"],
+                              "max_tokens": cfg["maxTokens"],
+                              "messages": [
+                                  {"role": "system",
+                                   "content": f"你是图床管理端的 AI 助手，当前页面：{context.get('page') or 'unknown'}。技能：{', '.join(skills)}。回答保持简洁，用中文。"},
+                                  {"role": "user", "content": user_msg}
+                              ]},
+                        timeout=60,
+                    )
+                    if resp.status_code >= 400:
+                        send_result(f"LLM 请求失败（HTTP {resp.status_code}）：{resp.text[:200]}")
+                    else:
+                        data = resp.json()
+                        content = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "(无响应)"
+                        send_result(content)
+                except Exception as exc:
+                    send_result(f"LLM 调用异常：{exc}")
+        send_thinking("")
+
+        for event in events:
+            try:
+                payload = json.loads(event[len("data: "):].strip())
+            except Exception:
+                continue
+            if payload.get("type") == "result":
+                final_result = str(payload.get("content") or "")
+            if payload.get("type") == "tool_call" and payload.get("tool") and payload.get("tool") != "model_config":
+                last_tool = payload["tool"]
+        if final_result:
+            try:
+                _chat_history_append(user["_id"], oid, user_msg, final_result, last_tool)
+            except Exception:
+                pass
+        yield "".join(events)
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(run(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "Connection": "keep-alive"})
+
+
+@router.get("/admin/ai-chat/history")
+def admin_ai_chat_history(request: Request, agentId: str = "",
                           authorization: str | None = Header(None),
                           x_stb_service_token: str | None = Header(None)):
-    _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入 LLM 对话，AI 智能体对话待后续接入")
+    user = _admin(request, authorization, x_stb_service_token)
+    oid = _valid_oid(agentId)
+    if oid is None:
+        raise HTTPException(status_code=400, detail="参数错误")
+    doc = _chat_history_coll().find_one({"user": user["_id"], "agent": oid})
+    messages = []
+    for m in (doc.get("messages") or []) if doc else []:
+        messages.append({"role": m.get("role"), "content": m.get("content"),
+                         "tool": m.get("tool") or "",
+                         "createdAt": _iso_str(m.get("createdAt"))})
+    return {"messages": messages}
+
+
+@router.delete("/admin/ai-chat/history")
+def admin_ai_chat_history_delete(request: Request, agentId: str = "",
+                                 authorization: str | None = Header(None),
+                                 x_stb_service_token: str | None = Header(None)):
+    user = _admin(request, authorization, x_stb_service_token)
+    oid = _valid_oid(agentId)
+    if oid is None:
+        raise HTTPException(status_code=400, detail="参数错误")
+    _chat_history_coll().delete_one({"user": user["_id"], "agent": oid})
+    return {"ok": True}
 
 
 def _resolve_models_url(endpoint: str, protocol: str = "openai") -> str:
