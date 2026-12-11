@@ -1736,11 +1736,50 @@ def list_xhs_albums() -> dict:
 
 
 @router.post("/parse/xhs-import/push")
-def xhs_import_push_stub(body: dict, request: Request,
-                        authorization: str | None = Header(None),
-                        x_stb_service_token: str | None = Header(None)):
-    _require_admin_stub(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入小红书服务端推送，待后续接入")
+def xhs_import_push(body: dict, request: Request,
+                    authorization: str | None = Header(None),
+                    x_stb_service_token: str | None = Header(None)):
+    from backend.app.qtb.stb.xhs_client import (get_xhs_account_id, trigger_push,
+                                                xhs_configured)
+
+    _user(request, authorization, x_stb_service_token, need_admin=True)
+    b = body or {}
+    url = str(b.get("url") or "").strip()
+    kind = "user" if b.get("kind") == "user" else "note"
+    album_name = str(b.get("albumName") or "").strip()
+    push_secret = (os.getenv("XHS_PUSH_SECRET") or "").strip()
+    if not url:
+        raise HTTPException(status_code=400, detail="请提供链接")
+    if not push_secret:
+        raise HTTPException(status_code=503, detail="未配置 XHS_PUSH_SECRET")
+    if not xhs_configured():
+        raise HTTPException(status_code=503, detail="XHS 服务未配置")
+    stb_base = (os.getenv("STB_BASE_URL") or "").strip().rstrip("/")
+    if not stb_base:
+        stb_base = str(request.base_url).rstrip("/")
+    try:
+        from backend.app.qtb.stb.xhs_client import _expand_if_needed
+
+        account_id = get_xhs_account_id()
+        real_url = _expand_if_needed(url)
+        result = trigger_push(
+            account_id=account_id, url=real_url, stb_base_url=stb_base,
+            stb_push_secret=push_secret, album_name=album_name,
+            incremental=kind == "user")
+        result = result if isinstance(result, dict) else {}
+        return {"kind": kind, "pushed": result.get("pushed") or 0,
+                "skipped": result.get("skipped") or 0, "failed": result.get("failed") or 0,
+                "album_id": result.get("album_id") or "",
+                "notes": len(result.get("notes")) if isinstance(result.get("notes"), list) else 0}
+    except RuntimeError as error:
+        message = str(error)
+        if "超时" in message:
+            raise HTTPException(status_code=504, detail=message)
+        if "Cookie" in message:
+            raise HTTPException(status_code=502, detail=message)
+        raise HTTPException(status_code=502, detail=message)
+    except Exception as error:
+        raise HTTPException(status_code=502, detail=str(error) or "推送失败")
 
 
 # ---- helpers ----

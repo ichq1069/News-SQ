@@ -142,6 +142,16 @@ def get_xhs_account_id() -> int:
     return _cached_account_id
 
 
+def trigger_push(*, account_id: int, url: str, stb_base_url: str, stb_push_secret: str,
+                 album_name: str = "", incremental: bool = False) -> dict:
+    return xhs_fetch("/api/xhs/crawl/push",
+                     body={"account_id": account_id, "url": url,
+                           "stb_base_url": stb_base_url,
+                           "stb_push_secret": stb_push_secret,
+                           "album_name": album_name, "incremental": incremental},
+                     timeout=120)
+
+
 def resolve_note(account_id: int, url: str) -> dict:
     real_url = _expand_if_needed(url)
     return xhs_fetch("/api/xhs/pc/notes/detail",
