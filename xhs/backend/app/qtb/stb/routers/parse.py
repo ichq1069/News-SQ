@@ -1132,11 +1132,42 @@ def parse_cloud_recheck_stub(task_id: str, request: Request,
 
 
 @router.post("/parse/collect-links")
-def parse_collect_links_stub(body: dict, request: Request,
-                            authorization: str | None = Header(None),
-                            x_stb_service_token: str | None = Header(None)):
-    _require_admin_stub(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入网页链接收集，待后续接入")
+def parse_collect_links(body: dict, request: Request,
+                       authorization: str | None = Header(None),
+                       x_stb_service_token: str | None = Header(None)):
+    from backend.app.qtb.stb.webcollect import start_collect_task
+
+    user = _user(request, authorization, x_stb_service_token, need_admin=True)
+    b = body or {}
+    raw_url = str(b.get("url") or "").strip()
+    try:
+        parsed = urlparse(raw_url)
+    except Exception:
+        parsed = None
+    if not parsed or parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise HTTPException(status_code=400, detail="请提供有效的列表页地址")
+    try:
+        page_from = int(b.get("pageFrom") or 1)
+        page_to = int(b.get("pageTo") or 1)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="页码范围无效，起始页需小于等于结束页且从 1 开始")
+    if page_from < 1 or page_to < page_from:
+        raise HTTPException(status_code=400, detail="页码范围无效，起始页需小于等于结束页且从 1 开始")
+    if page_to - page_from + 1 > 1000:
+        raise HTTPException(status_code=400, detail="单个收集任务最多 1000 页，请分批提交")
+    pattern = str(b.get("pageUrlPattern") or "").strip()
+    if pattern and "{page}" not in pattern:
+        raise HTTPException(status_code=400, detail="页码模板需包含 {page} 占位符")
+    result = start_collect_task(
+        list_url=raw_url,
+        page_from=page_from,
+        page_to=page_to,
+        page_url_pattern=pattern,
+        selector=str(b.get("selector") or "")[:200],
+        early_stop=b.get("earlyStop") is not False,
+        created_by=user["_id"],
+    )
+    return {"taskId": result["taskId"], "status": "pending", "total": result["total"]}
 
 
 @router.post("/parse/browser")

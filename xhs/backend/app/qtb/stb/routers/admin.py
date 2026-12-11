@@ -2951,11 +2951,45 @@ def admin_import_batch_cancel(task_id: str, request: Request,
 
 
 @router.post("/admin/link-schedules/{schedule_id}/run")
-def admin_link_schedule_run_stub(schedule_id: str, request: Request,
-                                 authorization: str | None = Header(None),
-                                 x_stb_service_token: str | None = Header(None)):
-    _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入网页收集任务，待后续接入")
+def admin_link_schedule_run(schedule_id: str, request: Request,
+                            authorization: str | None = Header(None),
+                            x_stb_service_token: str | None = Header(None)):
+    from backend.app.qtb.stb.webcollect import start_collect_task
+
+    user = _admin(request, authorization, x_stb_service_token)
+    oid = _valid_oid(schedule_id)
+    if oid is None:
+        raise HTTPException(status_code=404, detail="计划不存在")
+    coll = get_collection("linkschedules")
+    schedule = coll.find_one({"_id": oid})
+    if not schedule:
+        raise HTTPException(status_code=404, detail="计划不存在")
+    last_task_id = schedule.get("lastTaskId")
+    if last_task_id:
+        last_oid = _valid_oid(str(last_task_id))
+        if last_oid is not None:
+            last = get_collection("importtasks").find_one({"_id": last_oid}, {"status": 1})
+            if last and last.get("status") in ("pending", "running"):
+                raise HTTPException(status_code=400, detail="上一次收集任务尚未结束")
+    list_url = str(schedule.get("url") or "")
+    try:
+        host = urlparse(list_url).hostname or "task"
+    except Exception:
+        host = "task"
+    result = start_collect_task(
+        list_url=list_url,
+        page_from=int(schedule.get("pageFrom") or 1),
+        page_to=int(schedule.get("pageTo") or 1),
+        page_url_pattern=str(schedule.get("pageUrlPattern") or ""),
+        selector=str(schedule.get("selector") or ""),
+        early_stop=bool(schedule.get("earlyStop", True)),
+        created_by=user["_id"],
+        name=f"手动运行：{host}".strip()[:64],
+        extra_meta={"scheduleId": schedule_id},
+    )
+    coll.update_one({"_id": oid},
+                    {"$set": {"lastRunAt": _now(), "lastTaskId": result["taskId"], "updatedAt": _now()}})
+    return {"taskId": result["taskId"]}
 
 
 _REFRESH_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
