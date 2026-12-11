@@ -173,8 +173,22 @@ function ImageInfoModal({
             />
           </div>
           <Descriptions bordered column={1} size="small">
-            <Descriptions.Item label="上传用户">{ownerName(image.user)}</Descriptions.Item>
-            <Descriptions.Item label="所属相册">{image.album?.name || "独立图片"}</Descriptions.Item>
+            <Descriptions.Item label="上传用户">
+              {image.user ? (
+                <a onClick={() => window.open(`/stb/user/${typeof image.user === "string" ? image.user : (image.user as { _id?: string })._id || ""}`, "_blank")}>
+                  {ownerName(image.user)}
+                </a>
+              ) : (
+                "游客"
+              )}
+            </Descriptions.Item>
+            <Descriptions.Item label="所属相册">
+              {image.album ? (
+                <a onClick={() => window.open(`/stb/site/album/${image.album?._id}`, "_blank")}>{image.album.name}</a>
+              ) : (
+                "独立图片"
+              )}
+            </Descriptions.Item>
             <Descriptions.Item label="图片名称">{image.filename || "-"}</Descriptions.Item>
             <Descriptions.Item label="原始名称">{image.name || "-"}</Descriptions.Item>
             <Descriptions.Item label="图片大小">{formatSize(image.size)}</Descriptions.Item>
