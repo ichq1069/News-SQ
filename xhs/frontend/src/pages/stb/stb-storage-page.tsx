@@ -51,6 +51,7 @@ export function StbStoragePage() {
   const [editing, setEditing] = useState<StorageSource | null>(null);
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState("");
+  const [toolLoading, setToolLoading] = useState("");
   const [form] = Form.useForm();
 
   const loadGroups = useCallback(async () => {
@@ -114,6 +115,38 @@ export function StbStoragePage() {
       message.error(stbErrorMessage(err, "保存存储配置失败"));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const runB2Tool = async (action: "test-native" | "create-key" | "set-public") => {
+    const values = form.getFieldsValue();
+    const bucket = (values.bucket || "").trim();
+    const masterKeyId = (values.masterKeyId || "").trim();
+    const masterKey = (values.masterKey || "").trim();
+    if (!bucket) {
+      message.warning("请先填写桶名");
+      return;
+    }
+    if (!masterKeyId || !masterKey) {
+      message.warning("请填写主密钥 keyID 与 applicationKey（主密钥仅本次请求使用，不保存）");
+      return;
+    }
+    setToolLoading(action);
+    try {
+      const data = await stbPost<{ success?: boolean; message?: string; key?: { keyID: string; applicationKey: string } }>(
+        "/admin/storage/b2/tools",
+        { action, masterKeyId, masterKey, bucket, keyName: "qtb-s3" },
+      );
+      if (action === "create-key" && data.key) {
+        form.setFieldsValue({ keyID: data.key.keyID, applicationKey: data.key.applicationKey });
+        message.success("桶级密钥已创建并填充到表单（applicationKey 仅此次可见，请立即保存）");
+      } else {
+        message.success(data.message || "操作成功");
+      }
+    } catch (err) {
+      message.error(stbErrorMessage(err, "B2 工具调用失败"));
+    } finally {
+      setToolLoading("");
     }
   };
 
@@ -334,6 +367,31 @@ export function StbStoragePage() {
           </Form.Item>
           <Form.Item name="applicationKey" label="applicationKey" rules={[{ required: true, message: "请输入 applicationKey" }]}>
             <Input.Password placeholder="K004..." autoComplete="new-password" />
+          </Form.Item>
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message="B2 工具（可选）：网页复制的 keyID 格式与真实值差一位且主密钥不支持 S3 接口。填入主密钥可一键创建可用的桶级密钥或设置桶公开，主密钥不会保存。"
+          />
+          <Form.Item name="masterKeyId" label="主密钥 keyID（仅工具用，不保存）">
+            <Input placeholder="6db669ef9984" autoComplete="off" />
+          </Form.Item>
+          <Form.Item name="masterKey" label="主密钥 applicationKey（仅工具用，不保存）">
+            <Input.Password placeholder="0046..." autoComplete="new-password" />
+          </Form.Item>
+          <Form.Item label="B2 管理操作">
+            <Space wrap>
+              <Button size="small" loading={toolLoading === "test-native"} onClick={() => void runB2Tool("test-native")}>
+                测试主密钥授权
+              </Button>
+              <Button size="small" loading={toolLoading === "create-key"} onClick={() => void runB2Tool("create-key")}>
+                创建桶级密钥并填充
+              </Button>
+              <Button size="small" loading={toolLoading === "set-public"} onClick={() => void runB2Tool("set-public")}>
+                设桶为公开读
+              </Button>
+            </Space>
           </Form.Item>
           <Form.Item name="bucket" label="桶名" rules={[{ required: true, message: "请输入桶名" }]}>
             <Input placeholder="xhs-down" />

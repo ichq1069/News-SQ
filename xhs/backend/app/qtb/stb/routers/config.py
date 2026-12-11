@@ -445,11 +445,68 @@ def storage_test(request: Request, body: dict | None = None,
     if missing:
         raise HTTPException(status_code=400, detail=f"存储源缺少必填项：{'、'.join(missing)}")
     if stype == "b2":
-        from backend.app.qtb.stb.b2storage import test_connection
-        message = test_connection(cfg)
+        from backend.app.qtb.stb.b2storage import native_test_connection, test_connection
+        try:
+            message = test_connection(cfg)
+        except Exception as s3_error:
+            try:
+                native_test_connection(cfg)
+            except Exception as native_error:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"S3 接口失败：{s3_error}；native 授权也失败：{native_error}",
+                )
+            raise HTTPException(
+                status_code=400,
+                detail="密钥有效，但该密钥不支持 S3 兼容接口"
+                       "（主应用密钥限制），请在「B2 工具」中用主密钥一键创建桶级密钥",
+            )
         return {"success": True, "message": message}
     message = _test_local_storage(cfg)
     return {"success": True, "message": message}
+
+
+@router.post("/admin/storage/b2/tools")
+def storage_b2_tools(request: Request, body: dict | None = None,
+                     authorization: str | None = Header(None),
+                     x_stb_service_token: str | None = Header(None)):
+    """B2 管理工具：用主密钥创建桶级密钥 / 设桶公开 / native 授权测试。
+
+    主密钥仅随本次请求使用，不写入任何配置。
+    """
+    _admin(request, authorization, x_stb_service_token)
+    body = body or {}
+    action = str(body.get("action") or "").strip()
+    master_key_id = str(body.get("masterKeyId") or "").strip()
+    master_key = str(body.get("masterKey") or "").strip()
+    bucket = str(body.get("bucket") or "").strip()
+    if not master_key_id or not master_key or not bucket:
+        raise HTTPException(status_code=400, detail="masterKeyId、masterKey、bucket 均不能为空")
+    from backend.app.qtb.stb import b2storage
+    try:
+        if action == "create-key":
+            data = b2storage.native_create_bucket_key(
+                master_key_id, master_key, bucket,
+                str(body.get("keyName") or "qtb-s3").strip() or "qtb-s3")
+            return {"success": True, "key": data}
+        if action == "set-public":
+            return {"success": True, "message": b2storage.native_set_bucket_public(
+                master_key_id, master_key, bucket)}
+        if action == "test-native":
+            return {"success": True, "message": b2storage.native_test_connection(
+                {"keyID": master_key_id, "applicationKey": master_key, "bucket": bucket})}
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+    except Exception as error:
+        message = str(error)
+        if "unauthorized" in message.lower() or "401" in message:
+            detail = "主密钥无效或已被删除（bad_auth_token）"
+        elif "signature" in message.lower():
+            detail = "主密钥校验失败（SignatureDoesNotMatch），请检查是否复制完整"
+        else:
+            detail = f"B2 操作失败：{message}"
+        raise HTTPException(status_code=400, detail=detail)
+    raise HTTPException(status_code=400, detail="不支持的操作，可选 create-key / set-public / test-native")
 
 
 _NOT_PORTED = "QTB 暂未移植该端点（依赖外部 SDK / 无头浏览器 / 代理控制器）"

@@ -40,3 +40,4 @@ PyJWT>=2.8
 
 # QTB STB: Backblaze B2 storage (S3 compatible)
 boto3>=1.28
+b2sdk>=2.0

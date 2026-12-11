@@ -1,4 +1,4 @@
-"""Backblaze B2 存储（S3 兼容 API，对齐一代 r2 存储的上传/删除语义）。
+"""Backblaze B2 存储（S3 兼容 API + 官方 native SDK）。
 
 配置（configs.storage.sources 中 type=b2 的源）：
 - b2.endpoint    S3 兼容端点（默认 https://s3.us-west-004.backblazeb2.com）
@@ -7,6 +7,9 @@
 - b2.applicationKey applicationKey
 - b2.bucket      桶名
 - b2.publicBase  公开访问域名（如 https://xhs-b2.wo58.cn，Cloudflare 前置）
+
+上传/删除走 S3 兼容接口（boto3）；连接测试与账户级管理操作走官方
+b2sdk（native API，主密钥与桶级密钥均可授权）。
 """
 
 from __future__ import annotations
@@ -18,6 +21,8 @@ from backend.app.qtb.stb.crypto import decrypt_secret
 _DEFAULT_ENDPOINT = "https://s3.us-west-004.backblazeb2.com"
 _DEFAULT_REGION = "us-west-004"
 _CACHE_CONTROL = "public, max-age=31536000, immutable"
+_KEY_CAPABILITIES = ["listBuckets", "listAllBucketNames", "listFiles",
+                     "readFiles", "writeFiles", "deleteFiles"]
 
 _CONTENT_TYPES = {
     "jpg": "image/jpeg",
@@ -79,3 +84,56 @@ def test_connection(cfg: dict) -> str:
     client.put_object(Bucket=bucket, Key=test_key, Body=b"stb-test", ContentType="text/plain")
     client.delete_object(Bucket=bucket, Key=test_key)
     return f"B2 连接正常（{bucket}）"
+
+
+def _native_api(key_id: str, application_key: str):
+    from b2sdk.v3 import B2Api, InMemoryAccountInfo
+
+    info = InMemoryAccountInfo()
+    api = B2Api(info)
+    api.authorize_account((key_id or "").strip(), decrypt_secret(application_key).strip())
+    return api
+
+
+def _find_bucket(api, bucket: str):
+    from b2sdk.v3.exception import NonExistentBucket
+
+    try:
+        found = api.get_bucket_by_name(bucket)
+    except NonExistentBucket:
+        raise ValueError(f"桶 {bucket} 不存在或当前密钥无权查看")
+    if found is None:
+        raise ValueError(f"桶 {bucket} 不存在或当前密钥无权查看")
+    return found
+
+
+def native_test_connection(cfg: dict) -> str:
+    """native authorize 验证（主密钥/桶级密钥均可），并校验桶可见性。"""
+    bucket = (cfg.get("bucket") or "").strip()
+    api = _native_api(cfg.get("keyID"), cfg.get("applicationKey"))
+    if bucket:
+        _find_bucket(api, bucket)
+    return f"B2 native 授权正常（{bucket or '全部桶'}）"
+
+
+def native_create_bucket_key(master_key_id: str, master_key: str,
+                             bucket: str, key_name: str = "qtb-s3") -> dict:
+    """用主密钥创建桶级 S3 密钥（绕开网页 keyID 显示格式不一致的坑）。"""
+    api = _native_api(master_key_id, master_key)
+    target = _find_bucket(api, bucket)
+    result = api.create_key(_KEY_CAPABILITIES, key_name or "qtb-s3", bucket_ids=[target.id_])
+    data = result.as_dict()
+    return {
+        "keyID": data["applicationKeyId"],
+        "applicationKey": data["applicationKey"],
+        "bucket": bucket,
+        "keyName": key_name or "qtb-s3",
+    }
+
+
+def native_set_bucket_public(master_key_id: str, master_key: str, bucket: str) -> str:
+    """用主密钥把桶设为 allPublic（公开读）。"""
+    api = _native_api(master_key_id, master_key)
+    target = _find_bucket(api, bucket)
+    updated = target.update(bucket_type="allPublic")
+    return f"桶 {bucket} 已设为 {updated.type_}"
