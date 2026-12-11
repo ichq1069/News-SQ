@@ -2550,12 +2550,163 @@ def admin_link_schedule_run_stub(schedule_id: str, request: Request,
     raise HTTPException(status_code=501, detail="QTB 暂未接入网页收集任务，待后续接入")
 
 
+_REFRESH_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+_DIRECT_MEDIA_EXT_RE = re.compile(r"\.(jpe?g|png|gif|webp|bmp|avif|mp4|mov|webm|m4v|mkv)(\?|#|$)", re.I)
+
+
+def _canonical_media_url(value) -> str:
+    raw = str(value or "").strip()
+    try:
+        from urllib.parse import urlparse, unquote
+        parsed = urlparse(raw)
+        return f"{parsed.hostname.lower() if parsed.hostname else ''}{unquote(parsed.path)}"
+    except Exception:
+        return raw
+
+
+def _collect_file_hosts(config) -> set:
+    hosts = set()
+    site_url = (config.get("site") or {}).get("url")
+    if site_url:
+        try:
+            from urllib.parse import urlparse
+            hosts.add(urlparse(site_url).hostname.lower())
+        except Exception:
+            pass
+    storage = config.get("storage") or {}
+    for key in ("r2", "oss", "cos", "s3", "qiniu", "upyun", "webdav", "sftp", "ftp"):
+        bucket = storage.get(key) or {}
+        d = bucket.get("domain") or bucket.get("publicUrl") or bucket.get("endpoint")
+        if isinstance(d, str) and "." in d:
+            try:
+                from urllib.parse import urlparse
+                hosts.add(urlparse(d if "://" in d else f"https://{d}").hostname.lower())
+            except Exception:
+                pass
+    return hosts
+
+
+def _is_direct_media_url(value, file_hosts) -> bool:
+    raw = str(value or "").strip()
+    if not re.match(r"^https?://", raw, re.I):
+        return False
+    try:
+        from urllib.parse import urlparse
+        parsed = urlparse(raw)
+    except Exception:
+        return False
+    if _DIRECT_MEDIA_EXT_RE.search(parsed.path or ""):
+        return True
+    host = (parsed.hostname or "").lower()
+    return host in file_hosts or any(host.endswith(f".{h}") for h in file_hosts if h)
+
+
+def _media_reachable(url: str, referer: str | None) -> bool:
+    headers = {"User-Agent": _REFRESH_UA, "Range": "bytes=0-1023"}
+    if referer:
+        headers["Referer"] = referer
+    try:
+        resp = httpx.get(url, headers=headers, timeout=15, follow_redirects=True)
+    except Exception:
+        return False
+    if resp.status_code >= 400:
+        return False
+    ctype = (resp.headers.get("content-type") or "").lower()
+    return ctype.startswith("image/") or ctype.startswith("video/") or ctype == "application/octet-stream"
+
+
 @router.post("/admin/albums/{album_id}/images/{image_id}/refresh-source")
-def admin_refresh_source_stub(album_id: str, image_id: str, request: Request,
-                              authorization: str | None = Header(None),
-                              x_stb_service_token: str | None = Header(None)):
-    _admin(request, authorization, x_stb_service_token)
-    raise HTTPException(status_code=501, detail="QTB 暂未接入失效图片重新拉取，待后续接入")
+def admin_refresh_source(album_id: str, image_id: str, request: Request,
+                         authorization: str | None = Header(None),
+                         x_stb_service_token: str | None = Header(None)):
+    from backend.app.qtb.stb.routers.parse import _get_parse_base, _parse_share_url
+
+    user = _admin(request, authorization, x_stb_service_token)
+    if not re.match(r"^[0-9a-f]{24}$", album_id) or not re.match(r"^[0-9a-f]{24}$", image_id):
+        raise HTTPException(status_code=400, detail="参数格式错误")
+    image = get_collection("images").find_one({"_id": ObjectId(image_id), "album": ObjectId(album_id)})
+    if not image:
+        raise HTTPException(status_code=404, detail="图片不存在")
+
+    config, base = _get_parse_base()
+    file_hosts = _collect_file_hosts(config)
+    page_url = str(image.get("sourcePageUrl") or "").strip()
+    origin_url = str(image.get("originUrl") or "").strip()
+    page_is_media = _is_direct_media_url(page_url, file_hosts)
+    origin_is_media = _is_direct_media_url(origin_url, file_hosts)
+    page_usable = bool(re.match(r"^https?://", page_url, re.I)) and not page_is_media
+    origin_is_share = bool(re.match(r"^https?://", origin_url, re.I)) and not origin_is_media
+
+    parse_url = page_url if page_usable else (origin_url if origin_is_share else "")
+    if parse_url:
+        parse_cfg = config.get("parse") or {}
+        has_rules = any(r and r.get("enabled") is not False for r in (parse_cfg.get("rules") or []))
+        if not base and not has_rules:
+            raise HTTPException(status_code=501, detail="解析服务未配置")
+        result = _parse_share_url(parse_url, config, base)
+        candidates = []
+        for index, url in enumerate(result.get("images") or []):
+            candidates.append({"url": url, "origin": (result.get("origins") or [url] * (index + 1))[index]})
+        if result.get("videoUrl"):
+            candidates.append({"url": result["videoUrl"], "origin": result["videoUrl"]})
+        if not candidates:
+            raise HTTPException(status_code=404, detail="来源链接未解析到可用的图片或视频")
+        wanted = _canonical_media_url(origin_url or image.get("url"))
+        matched = None
+        for item in candidates:
+            if _canonical_media_url(item["origin"]) == wanted or _canonical_media_url(item["url"]) == wanted:
+                matched = item
+                break
+        if matched is None and len(candidates) == 1:
+            matched = candidates[0]
+        if matched is None:
+            raise HTTPException(status_code=404, detail="来源链接已找不到这张图片")
+        if not _media_reachable(matched["url"], parse_url):
+            raise HTTPException(status_code=502, detail="新地址仍无法访问，请稍后重试或删除")
+        get_collection("images").update_one(
+            {"_id": image["_id"]},
+            {"$set": {"url": matched["url"], "thumb": matched["url"],
+                      "originUrl": matched["origin"] or matched["url"],
+                      "broken": False, "brokenAt": None, "brokenReason": None,
+                      "updatedAt": _now()}}
+        )
+        return {"ok": True, "imageId": image_id, "url": matched["url"], "sourcePageUrl": parse_url}
+
+    probe_list = []
+    seen = set()
+    for raw in (image.get("url"), image.get("thumb"), origin_url, image.get("r2Url"),
+                image.get("originalUrl"), image.get("telegramUrl"), image.get("filePath")):
+        candidate = str(raw or "").strip()
+        if not re.match(r"^https?://", candidate, re.I):
+            continue
+        key = _canonical_media_url(candidate)
+        if key in seen:
+            continue
+        seen.add(key)
+        probe_list.append(candidate)
+    if not probe_list:
+        raise HTTPException(status_code=400, detail="该图片没有可重新拉取的来源页面，只能删除")
+
+    referer = page_url if page_url and page_usable else None
+    healthy = None
+    for candidate in probe_list:
+        if _media_reachable(candidate, referer):
+            healthy = candidate
+            break
+    if healthy is None:
+        raise HTTPException(status_code=404, detail="该图片没有可重新拉取的来源页面，媒体文件已失效，只能删除")
+
+    prev_url = str(image.get("url") or "")
+    updates = {"url": healthy, "broken": False, "brokenAt": None, "brokenReason": None, "updatedAt": _now()}
+    thumb = str(image.get("thumb") or "")
+    if not thumb or thumb == prev_url or thumb == healthy:
+        updates["thumb"] = healthy
+    elif not _media_reachable(thumb, referer):
+        updates["thumb"] = healthy
+    get_collection("images").update_one({"_id": image["_id"]}, {"$set": updates})
+    return {"ok": True, "imageId": image_id, "url": healthy,
+            "sourcePageUrl": page_url or healthy,
+            "restoredFrom": "primary" if healthy == prev_url else "mirror"}
 
 
 def _sq_admin_session(db):
