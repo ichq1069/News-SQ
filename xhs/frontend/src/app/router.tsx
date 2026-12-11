@@ -46,6 +46,8 @@ import { StbSettingsPage } from "../pages/stb/stb-settings-page";
 import { StbUploadPage } from "../pages/stb/stb-upload-page";
 import { StbDocsPage } from "../pages/stb/stb-docs-page";
 import { StbRegisterPage, StbResetPasswordPage } from "../pages/stb/stb-account-pages";
+import { StbMiniChannelsPage } from "../pages/stb/stb-minichannels-page";
+import { StbXhsImportPage } from "../pages/stb/stb-xhsimport-page";
 import { TrashPage } from "../pages/platforms/xhs/trash-page";
 import { TaskCenterPage } from "../pages/tasks/task-center-page";
 import { AutoOpsPage } from "../pages/platforms/xhs/auto-ops-page";
@@ -278,6 +280,8 @@ export function AppRouter() {
           <Route path="/stb/storage" element={<StbStoragePage />} />
           <Route path="/stb/config" element={<StbConfigPage />} />
           <Route path="/stb/logs" element={<StbLogsPage />} />
+          <Route path="/stb/minichannels" element={<StbMiniChannelsPage />} />
+          <Route path="/stb/xhsimport" element={<StbXhsImportPage />} />
         </Route>
         <Route path="/stb/site" element={<StbSitePage />} />
         <Route path="/stb/site/album/:albumId" element={<StbSiteAlbumPage />} />
