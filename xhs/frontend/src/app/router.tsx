@@ -36,6 +36,8 @@ import { StbAlbumsPage } from "../pages/stb/stb-albums-page";
 import { StbInvitePage } from "../pages/stb/stb-invite-page";
 import { StbLinksPage } from "../pages/stb/stb-links-page";
 import { StbAgentsPage } from "../pages/stb/stb-agents-page";
+import { StbSitePage } from "../pages/stb/stb-site-page";
+import { StbSiteAlbumPage } from "../pages/stb/stb-site-album-page";
 import { TrashPage } from "../pages/platforms/xhs/trash-page";
 import { TaskCenterPage } from "../pages/tasks/task-center-page";
 import { AutoOpsPage } from "../pages/platforms/xhs/auto-ops-page";
@@ -262,6 +264,8 @@ export function AppRouter() {
           <Route path="/stb/config" element={<StbConfigPage />} />
           <Route path="/stb/logs" element={<StbLogsPage />} />
         </Route>
+        <Route path="/stb/site" element={<StbSitePage />} />
+        <Route path="/stb/site/album/:albumId" element={<StbSiteAlbumPage />} />
         <Route path="/platforms/xhs/telegram-sync" element={<Navigate to="/telegram/sync" replace />} />
         <Route path="/platforms/douyin/telegram-sync" element={<Navigate to="/telegram/sync" replace />} />
         <Route path="/platforms/ins/telegram-sync" element={<Navigate to="/telegram/sync" replace />} />

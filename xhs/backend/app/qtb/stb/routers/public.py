@@ -47,11 +47,40 @@ def _jsonable(doc):
     return out
 
 
+def _public_album_summary(album):
+    out = _jsonable(album)
+    out.pop("accessPassword", None)
+    out.pop("whitelist", None)
+    return out
+
+
 def _int_param(value, default):
     try:
         return max(1, int(value))
     except (TypeError, ValueError):
         return default
+
+
+def _populate_cover_images(albums):
+    ids = []
+    for album in albums:
+        cover = album.get("coverImage")
+        if isinstance(cover, ObjectId):
+            ids.append(cover)
+    if not ids:
+        return albums
+    by_id = {
+        row["_id"]: row
+        for row in get_collection("images").find({"_id": {"$in": ids}}, {"thumb": 1, "url": 1})
+    }
+    for album in albums:
+        cover = album.get("coverImage")
+        if isinstance(cover, ObjectId):
+            row = by_id.get(cover)
+            album["coverImage"] = (
+                {"_id": str(cover), "thumb": row.get("thumb"), "url": row.get("url")} if row else None
+            )
+    return albums
 
 
 @router.post("/public/users/{userId}")
@@ -112,7 +141,9 @@ def user_public_albums(userId: str, body: Optional[UserAlbumsBody] = None):
     skip = (page - 1) * limit
     coll = get_collection("albums")
     cursor = coll.find({"user": oid, "permission": "public"}).sort("createdAt", -1).skip(skip).limit(limit)
-    albums = [_jsonable(a) for a in cursor]
+    raw = list(cursor)
+    _populate_cover_images(raw)
+    albums = [_public_album_summary(a) for a in raw]
     total = coll.count_documents({"user": oid, "permission": "public"})
     attach_cover_fallback(albums)
     return {"albums": albums, "total": total}
@@ -125,7 +156,9 @@ def allow_tourist_upload(page: int = 1, limit: int = 50):
     skip = (page - 1) * limit
     flt = {"allowTouristUpload": True, "permission": "public"}
     coll = get_collection("albums")
-    albums = [_jsonable(a) for a in coll.find(flt).sort("createdAt", -1).skip(skip).limit(limit)]
+    raw = list(coll.find(flt).sort("createdAt", -1).skip(skip).limit(limit))
+    _populate_cover_images(raw)
+    albums = [_public_album_summary(a) for a in raw]
     total = coll.count_documents(flt)
     attach_cover_fallback(albums)
     return {"albums": albums, "total": total}
@@ -170,7 +203,9 @@ def public_albums(body: Optional[AlbumsListBody] = None):
     ]
     result = list(get_collection("albums").aggregate(pipeline))
     aggregated = result[0] if result else {"list": [], "total": []}
-    albums = [_jsonable(a) for a in aggregated.get("list", [])]
+    raw = list(aggregated.get("list", []))
+    _populate_cover_images(raw)
+    albums = [_public_album_summary(a) for a in raw]
     total = (aggregated.get("total") or [{}])[0].get("count", 0) if aggregated.get("total") else 0
     attach_cover_fallback(albums)
     return {"albums": albums, "total": total}

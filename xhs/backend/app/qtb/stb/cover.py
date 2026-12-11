@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import List
 
+from bson import ObjectId
+
 from backend.app.qtb.stb.db import get_collection
 
 
@@ -17,7 +19,12 @@ def attach_cover_fallback(albums: List[dict]) -> List[dict]:
     pending = [a for a in albums if a and not a.get("coverImage")]
     if not pending:
         return albums
-    ids = [a["_id"] for a in pending]
+    ids = []
+    for album in pending:
+        try:
+            ids.append(ObjectId(str(album["_id"])))
+        except Exception:
+            continue
     rows = get_collection("images").aggregate([
         {"$match": {"album": {"$in": ids}, "mediaType": {"$ne": "video"},
                     "status": {"$nin": ["pending", "rejected"]}}},
@@ -30,7 +37,7 @@ def attach_cover_fallback(albums: List[dict]) -> List[dict]:
     for album in pending:
         row = by_album.get(str(album["_id"]))
         if row:
-            album["coverFallback"] = {"_id": row["imageId"], "thumb": row.get("thumb"), "url": row.get("url")}
+            album["coverFallback"] = {"_id": str(row["imageId"]), "thumb": row.get("thumb"), "url": row.get("url")}
     return albums
 
 

@@ -25,7 +25,7 @@ import { useAuth } from "../../hooks/use-auth";
 const { Sider, Content } = Layout;
 const { Text } = Typography;
 
-const LEGACY_URL = "/stb-app/";
+const LEGACY_URL = "/stb/site";
 
 const mainNavItems: MenuProps["items"] = [
   { key: "/stb", icon: <AppstoreOutlined />, label: "总览与相册" },
@@ -39,7 +39,7 @@ const mainNavItems: MenuProps["items"] = [
   { key: "/stb/storage", icon: <DatabaseOutlined />, label: "存储组" },
   { key: "/stb/config", icon: <SettingOutlined />, label: "配置" },
   { key: "/stb/logs", icon: <FileTextOutlined />, label: "上传日志" },
-  { key: "legacy", icon: <ExportOutlined />, label: "STB 对外站点" },
+  { key: "legacy", icon: <ExportOutlined />, label: "STB 公开站" },
 ];
 
 const footerNavItems: MenuProps["items"] = [
