@@ -154,7 +154,7 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 
 ## Backblaze B2 接入（2026-12-11）
 
-- QTB B2 图床已上线（提交 ba49fc3）：`b2storage.py`（boto3 S3 兼容客户端）+ upload.py b2 分支 + config.py b2 校验/测试 + delete_image.py 远端删除 + stb-storage-page.tsx 存储源管理页。桶 `xhs-down`（bucketId e61dfbf676896e5fa9290814，us-west-004）已设 allPublic，端到端验证通过：上传→url/thumb/originalUrl 落 B2→公网直读 200→删除同步删对象。publicBase 暂用 B2 直连域名，Cloudflare 前置域名 xhs-b2.wo58.cn 就绪后切换（仅 QTB 新上传使用，一代 R2 存量不动）。
+- QTB B2 图床已上线（提交 ba49fc3）：`b2storage.py`（boto3 S3 兼容客户端）+ upload.py b2 分支 + config.py b2 校验/测试 + delete_image.py 远端删除 + stb-storage-page.tsx 存储源管理页。桶 `xhs-down`（bucketId e61dfbf676896e5fa9290814，us-west-004）已设 allPublic，端到端验证通过：上传→url/thumb/originalUrl 落 B2→公网直读 200→删除同步删对象。publicBase 暂用 B2 直连域名，Cloudflare 前置域名 xhs-b2.wo58.cn 就绪后切换（仅 QTB 新上传使用，一代 R2 存量不动）。**（2026-12-12 核实：B2 源当前未在 storage.sources 启用、无图片落 B2，默认源已回 R2 `src_mutwagf0kcce63`；9792 张图全走 stbfile.wo58.cn。B2 直连域名 `https://xhs-down.s3.us-west-004.backblazeb2.com` 有效——403 为 list 被拒，对象可直读。）
 - **B2 key 陷阱**：网页控制台显示的 keyID 与真实 applicationKeyId 格式差一位（网页 26 位 vs API 25 位），网页复制的 keyID 全部无效（bad_auth_token/SignatureDoesNotMatch）；必须用 native API `b2_create_key` 创建桶级 key（S3 兼容 API 只认桶级 key，Master Application Key 不支持 S3）。
 - **B2 API 细节**：v3 authorize 响应 `apiUrl` 在 `apiInfo.storageApi.apiUrl`、token 在顶层；v2 端点（如 b2_update_bucket）必须请求 apiUrl 主机（用 api.backblazeb2.com 报 Wrong host name for request）且需带 accountId；设桶 public 用 v2 `bucketType: "allPublic"`（v3 无 public 字段，传了报 unknown field）。
 - **b2sdk v3 API 坑（2.13.6 实测）**：`authorize_account(application_key_id, application_key)`（realm 是第三参，与 v2 相反，传反会把 key 当主机名报 MissingSchema）；`create_key(capabilities, key_name, bucket_ids=[...])`（列表非单值）；返回的 FullApplicationKey 用 `as_dict()['applicationKeyId'/'applicationKey']` 取值（无 application_key_id 属性）；`get_bucket_by_name` 桶不存在抛 `b2sdk.v3.exception.NonExistentBucket` 非返回 None；设 public 用 `bucket.update(bucket_type='allPublic')`。b2sdk 要求 certifi>=2026.10.19，pinned 的 certifi 已升 2026.11.20；requirements.pinned.txt 只在服务器维护（本地仓只有 requirements.txt）。
@@ -162,3 +162,14 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 - **161 磁盘**：/opt/mag 是用户自己的 B2 图片服务（b2_images.py 常驻，data 102G + tmp_b2img 6.1G），不是垃圾勿清理；磁盘 91% 时 build 会极慢/卡死，清理只动可再生缓存（builder prune）。
 - **旧图缩略图丢失事件（2026-12-12）**：R2 默认源配置前（11 月中旬前）上传的 3110 张图 thumb 存相对路径 `/uploads/thumbnails/...`，本地文件在 qtb-app 容器重建时丢失（storage 目录非 volume），全站相册页破图。修复：容器内跑脚本从 R2 原图（filePath 为 key）/ Telegram url 重新生成缩略图（原图 1/2 尺寸、quality 80、格式按原 thumb 扩展）put 回 R2 `uploads/thumbnails/<名>` 并把 thumb 改写为 `https://stbfile.wo58.cn/...`；3057 张成功，53 张 Telegram 源原图已失效（下载非图片）无法恢复。容器内跑脚本要 `PYTHONPATH=/app`（脚本模式 sys.path[0] 是脚本目录）。默认源已切 B2，新上传落 B2 不受容器重建影响。
 
+
+## QTB 正式接管切流（2026-12-12）
+
+- 宝塔 nginx 改两处 proxy_pass 后 `nginx -s reload`（配置先备份到 161 `/root/nginx-backup-20261212/` 与沙箱 `.monkeycode-tmp-files/nginx-backup-20261212/`，含 stb/xhs-down/sq 三个 conf + nginx -T 全量 dump，回滚=覆盖 conf + reload）：
+  - `stb.wo58.cn.conf`（含 mpic.dhso.top、stb.dhso.top）：`location ^~ /` 25519 → **18003**（stbview）
+  - `xhs-down.wo58.cn.conf`（含 sqzh.wo58.cn、xhs-down.dhso.top）：`location ^~ /` 18000 → **18001**（qtb-preview）；`/mag/*`→18083、`/aria/`→6800 不动
+- 切流后线上验证：stb 首页 200（title「Stb图床」）、`/api/stb/public/albums/allow-tourist-upload` 200；xhs-down tabbar 200、/api/stb 200、/mag 200。sq.wo58.cn 本机 200（沙箱直连其 443 报 SSL_ERROR_SYSCALL 是沙箱网络问题，服务正常）。
+- **stbview 502 陷阱**：qtb-app 容器重启换 IP 后，stbview（2 天前启动）nginx 缓存旧 upstream IP → /api/ 502，`docker restart qtb-test-stbview` 即恢复；preview 同理。
+- 一代服务保留运行作回滚：`xhs-all-in-one`（18000，systemd，/opt/xhs）、`stb-app-1`（25519 容器，Express）+ `stb-proxy-1`（mihomo 7890/9090）。切流后已无外部流量。
+- 图床域名区分：`stbfile.wo58.cn`=R2 桶 stb（默认源，9792 张存量）；`xhs-b2.wo58.cn`=B2 规划前置域名（未生效）；B2 直连 `xhs-down.s3.us-west-004.backblazeb2.com`（有效未启用）。
+- 域名→后端速查：sq.wo58.cn→18001（直连无 CDN）；xhs-down.wo58.cn→EdgeOne→161 宝塔 nginx；stb.wo58.cn→EdgeOne→161 宝塔 nginx。

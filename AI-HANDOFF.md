@@ -43,6 +43,18 @@ cat .monkeycode/MEMORY.md
 
 关系：STB 与 SQ 的数据被 QTB 直接读取（STB Mongo 库 `stb`、SQ MySQL 库 `spider_xhs`）。QTB 是当前主力开发对象，SQ 仓同服务承载。
 
+生产部署（161.97.156.14，宝塔 nginx + EdgeOne CDN，2026-12-12 已完成 QTB 接管）：
+
+| 域名 | 回源 | 说明 |
+|------|------|------|
+| sq.wo58.cn | 127.0.0.1:18001（qtb-test-preview） | QTB 二代站，直连无 CDN |
+| xhs-down.wo58.cn / sqzh.wo58.cn / xhs-down.dhso.top | `/`→18001（QTB）、`/mag/*`→18083（独立图床）、`/aria/`→aria2 | 小程序 apiBase，已切 QTB |
+| stb.wo58.cn / mpic.dhso.top / stb.dhso.top | 127.0.0.1:18003（qtb-test-stbview） | STB 图床站，已切 QTB（/api/stb 前缀） |
+
+- 图片存储：R2 桶 `stb`，公开域名 `https://stbfile.wo58.cn`（存储源配置在 Mongo `stb.configs` 的 storage.sources）
+- 一代服务（xhs-all-in-one 18000、stb-app-1 25519）保留运行但已无外部流量，仅作回滚备份；nginx 配置备份在 161 `/root/nginx-backup-20261212/`
+- qtb-test 容器栈在 161 `/opt/qtb-test/`（compose：app/mongo/mysql/preview/stbview）；注意 qtb-app 重启换 IP 后需 `docker restart qtb-test-stbview qtb-test-preview` 刷新 nginx 对 upstream 的 DNS 缓存
+
 另有独立子仓 `gitee.com/tz520/news-qtb`（QTB 子集镜像，按需同步）。
 
 ## 第三步：启动开发环境
