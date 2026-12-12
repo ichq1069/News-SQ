@@ -1,0 +1,97 @@
+{
+  "metadata": {
+    "report_type": "operations",
+    "platform": "xhs",
+    "user_id": 1,
+    "generated_at": "2026-11-21T00:12:51.253235"
+  },
+  "summary": {
+    "note_count": 2,
+    "total_engagement": 41,
+    "comment_count": 0,
+    "top_topics": [
+      {
+        "keyword": "breakfast",
+        "notes": 1,
+        "engagement": 30
+      },
+      {
+        "keyword": "storage",
+        "notes": 1,
+        "engagement": 11
+      }
+    ],
+    "top_notes": [
+      {
+        "id": 1,
+        "note_id": "analytics-report-note-001",
+        "title": "Report note one",
+        "author_name": "creator-report",
+        "created_at": "2026-11-21T00:12:51.196369",
+        "likes": 20,
+        "collects": 5,
+        "comments": 3,
+        "shares": 2,
+        "engagement": 30
+      },
+      {
+        "id": 2,
+        "note_id": "analytics-report-note-002",
+        "title": "Report note two",
+        "author_name": "creator-report",
+        "created_at": "2026-11-21T00:12:51.203050",
+        "likes": 10,
+        "collects": 1,
+        "comments": 0,
+        "shares": 0,
+        "engagement": 11
+      }
+    ],
+    "benchmark_count": 0
+  },
+  "top_notes": [
+    {
+      "id": 1,
+      "note_id": "analytics-report-note-001",
+      "title": "Report note one",
+      "author_name": "creator-report",
+      "created_at": "2026-11-21T00:12:51.196369",
+      "likes": 20,
+      "collects": 5,
+      "comments": 3,
+      "shares": 2,
+      "engagement": 30
+    },
+    {
+      "id": 2,
+      "note_id": "analytics-report-note-002",
+      "title": "Report note two",
+      "author_name": "creator-report",
+      "created_at": "2026-11-21T00:12:51.203050",
+      "likes": 10,
+      "collects": 1,
+      "comments": 0,
+      "shares": 0,
+      "engagement": 11
+    }
+  ],
+  "hot_topics": [
+    {
+      "keyword": "breakfast",
+      "notes": 1,
+      "engagement": 30
+    },
+    {
+      "keyword": "storage",
+      "notes": 1,
+      "engagement": 11
+    }
+  ],
+  "comment_insights": {
+    "total_comments": 0,
+    "question_count": 0,
+    "top_terms": [],
+    "top_comments": []
+  },
+  "benchmarks": []
+}

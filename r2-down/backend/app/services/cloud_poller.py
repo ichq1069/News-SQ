@@ -1,0 +1,226 @@
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Optional
+
+from apscheduler.schedulers.background import BackgroundScheduler
+from sqlalchemy import select
+
+from backend.app.core.database import SessionLocal
+from backend.app.core.time import shanghai_now
+from backend.app.models import CloudAssetBatch, Note, NoteAsset
+from backend.app.services.r2down import get_status, query_r2_url, r2_enabled
+
+logger = logging.getLogger(__name__)
+
+MAX_POLL_FAILURES = 40  # 40 * 30s = 20min，覆盖大视频转存
+POLL_INTERVAL_SECONDS = 30
+
+DONE_STATES = {"done", "completed", "success", "succeeded", "duplicate"}
+FAILED_STATES = {"failed", "error", "cancelled"}
+
+
+def _status_counts(data: dict) -> tuple[int, int, int, int]:
+    return (
+        int(data.get("total") or 0),
+        int(data.get("completed") or 0),
+        int(data.get("pending") or 0),
+        int(data.get("failed") or 0),
+    )
+
+
+def _entries(batch: CloudAssetBatch) -> list[dict]:
+    result: list[dict] = []
+    for item in batch.urls or []:
+        if isinstance(item, dict) and item.get("submit_url"):
+            result.append(item)
+        elif isinstance(item, str):
+            result.append({"submit_url": item, "source_url": item})
+    return result
+
+
+def _split_task_urls(data: dict) -> tuple[list[str], list[str], dict[str, dict]]:
+    tasks = data.get("tasks") or data.get("items") or []
+    done: list[str] = []
+    failed: list[str] = []
+    meta: dict[str, dict] = {}
+    for task in tasks:
+        if not isinstance(task, dict):
+            continue
+        origin = str(task.get("original_url") or task.get("url") or "").strip()
+        state = str(task.get("status") or task.get("state") or "").lower()
+        if not origin:
+            continue
+        if state in DONE_STATES:
+            done.append(origin)
+            meta[origin] = {
+                "r2_url": str(task.get("r2_url") or ""),
+                "md5": str(task.get("md5") or ""),
+                "sha1": str(task.get("sha1") or ""),
+                "sha256": str(task.get("sha256") or ""),
+                "file_size": task.get("file_size"),
+            }
+        elif state in FAILED_STATES:
+            failed.append(origin)
+    return done, failed, meta
+
+
+def _delete_local_media(local_path: str) -> None:
+    from backend.app.core.config import get_settings
+
+    if not local_path or "/" in local_path or ".." in local_path:
+        return
+    base = Path(get_settings().storage_dir) / "media"
+    target = base / local_path
+    try:
+        if target.is_file():
+            target.unlink()
+    except OSError as exc:
+        logger.warning(f"failed to delete local media {local_path}: {exc}")
+
+
+def _apply_done_entries(db, batch: CloudAssetBatch, done_submit_urls: set[str], task_meta: dict[str, dict] | None = None) -> int:
+    from backend.app.services.r2down import query_asset
+
+    task_meta = task_meta or {}
+    updated = 0
+    touched_note_ids: set[int] = set()
+    for entry in _entries(batch):
+        submit_url = str(entry.get("submit_url") or "")
+        if submit_url not in done_submit_urls:
+            continue
+        asset_id = entry.get("asset_id")
+        asset = db.get(NoteAsset, int(asset_id)) if asset_id else None
+        if asset is None:
+            continue
+        meta = task_meta.get(submit_url) or {}
+        r2_url = str(meta.get("r2_url") or "").strip()
+        md5 = str(meta.get("md5") or "").strip()
+        sha1 = str(meta.get("sha1") or "").strip()
+        sha256 = str(meta.get("sha256") or "").strip()
+        file_size = meta.get("file_size")
+        if not (r2_url and md5):
+            try:
+                q = query_asset(submit_url)
+            except Exception as exc:
+                logger.warning(f"cloud poll: query_asset failed for {submit_url}: {exc}")
+                continue
+            r2_url = r2_url or str(q.get("r2_url") or "").strip()
+            md5 = md5 or str(q.get("md5") or "").strip()
+            sha1 = sha1 or str(q.get("sha1") or "").strip()
+            sha256 = sha256 or str(q.get("sha256") or "").strip()
+            if file_size is None:
+                file_size = q.get("file_size")
+        if not r2_url:
+            logger.warning(f"cloud poll: r2_url empty for {submit_url}")
+            continue
+        old_local = asset.local_path
+        asset.url = r2_url
+        asset.local_path = ""
+        asset.cloud_marked_at = shanghai_now()
+        if md5:
+            asset.md5 = md5
+        if sha1:
+            asset.sha1 = sha1
+        if sha256:
+            asset.sha256 = sha256
+        if file_size is not None:
+            try:
+                asset.file_size = int(file_size) or 0
+            except (TypeError, ValueError):
+                pass
+        updated += 1
+        touched_note_ids.add(asset.note_id)
+        logger.info(
+            f"cloud poll: asset {asset.id} -> r2 md5={md5[:12] or '-'} sha256={sha256[:12] or '-'} size={file_size}"
+        )
+        if old_local:
+            _delete_local_media(old_local)
+    for note_id in touched_note_ids:
+        note = db.get(Note, note_id)
+        if note is None:
+            continue
+        image_assets = [
+            a for a in db.scalars(
+                select(NoteAsset).where(NoteAsset.note_id == note.id)
+            ).all()
+            if a.asset_type == "image"
+        ]
+        if image_assets and all(a.cloud_marked_at for a in image_assets):
+            note.cloud_marked_at = shanghai_now()
+    return updated
+
+
+def _is_batch_finished(data: dict, done_count: int, failed_count: int) -> bool:
+    total, completed, pending, failed = _status_counts(data)
+    if total > 0 and pending == 0 and completed + failed >= total:
+        return True
+    task_total = len(data.get("tasks") or [])
+    if task_total and pending == 0 and done_count + failed_count >= task_total:
+        return True
+    return False
+
+
+def poll_cloud_batches_once() -> None:
+    if not r2_enabled():
+        return
+    db = SessionLocal()
+    try:
+        batches = db.scalars(
+            select(CloudAssetBatch).where(CloudAssetBatch.status.in_(["pending", "partial"]))
+        ).all()
+        for batch in batches:
+            try:
+                status_data = get_status(batch.batch_id)
+            except Exception as exc:
+                batch.poll_failures = (batch.poll_failures or 0) + 1
+                batch.last_polled_at = shanghai_now()
+                if batch.poll_failures >= MAX_POLL_FAILURES:
+                    batch.status = "failed"
+                    batch.error = f"poll failed {batch.poll_failures} times: {exc}"
+                    logger.error(f"cloud batch {batch.batch_id} marked failed: {exc}")
+                db.commit()
+                continue
+
+            done_urls, failed_urls, task_meta = _split_task_urls(status_data)
+            if done_urls:
+                _apply_done_entries(db, batch, set(done_urls), task_meta)
+            batch.failed_urls = failed_urls
+            batch.last_polled_at = shanghai_now()
+            if _is_batch_finished(status_data, len(done_urls), len(failed_urls)):
+                if failed_urls:
+                    batch.status = "partial" if done_urls else "failed"
+                    batch.error = f"{len(failed_urls)} urls failed in cloud batch"
+                else:
+                    batch.status = "completed"
+                    batch.error = None
+            db.commit()
+    except Exception as exc:
+        db.rollback()
+        logger.error(f"cloud batch poll failed: {exc}")
+    finally:
+        db.close()
+
+
+def start_cloud_poller() -> Optional[BackgroundScheduler]:
+    if not r2_enabled():
+        logger.info("r2-down not configured, cloud poller disabled")
+        return None
+    scheduler = BackgroundScheduler(timezone="UTC")
+    scheduler.add_job(
+        poll_cloud_batches_once,
+        "interval",
+        seconds=POLL_INTERVAL_SECONDS,
+        id="cloud_asset_batch_poller",
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.start()
+    logger.info("cloud asset batch poller started")
+    return scheduler
+
+
+def shutdown_cloud_poller(scheduler: Optional[BackgroundScheduler]) -> None:
+    if scheduler is not None and scheduler.running:
+        scheduler.shutdown(wait=False)

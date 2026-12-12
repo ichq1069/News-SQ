@@ -1,0 +1,40 @@
+{
+  "platforms": [
+    "xhs"
+  ],
+  "format": "json",
+  "exported_at": "2026-11-12T22:27:47.493220",
+  "total": 1,
+  "items": [
+    {
+      "id": 1,
+      "platform": "xhs",
+      "platform_account_id": 1,
+      "note_id": "export-note-001",
+      "title": "Exported note",
+      "content": "Export body",
+      "author_name": "Export author",
+      "author_id": "",
+      "raw_json": {
+        "source": "unit-test"
+      },
+      "asset_urls": [],
+      "assets": [],
+      "cover_url": "",
+      "video_url": "",
+      "video_addr": "",
+      "cloud_marked": false,
+      "cloud_marked_at": null,
+      "stb_pushed": false,
+      "stb_pushed_at": null,
+      "created_at": "2026-11-12T22:27:47.447533",
+      "tags": [
+        {
+          "id": 1,
+          "name": "Export",
+          "color": "#111111"
+        }
+      ]
+    }
+  ]
+}
