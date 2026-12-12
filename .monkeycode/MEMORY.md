@@ -181,3 +181,10 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 - 端到端验证通过：上传→url/thumb 落 xhs-b2.wo58.cn→公网直读 200→删除记录同步删 B2 对象。**注意**：CF 对 200 响应有边缘缓存（Cache-Control immutable 一年），删除对象后 CDN 侧仍可读到缓存直到过期，需立即下架得去 CF purge。
 - **修复线上 500**：`POST /api/stb/admin/config` 因 configs 子文档（storage.sources/smtp.templates/parse.rules）残留 mongo 自动生成的 ObjectId，FastAPI jsonable_encoder 序列化崩溃（`'ObjectId' object is not iterable`）。mongosh 读取后 delete 子文档 _id 再 replaceOne 修复。排查法：容器内 `-c` 单行用 FakeRequest 直调路由函数（heredoc 与 jump_run.sh stdin 冲突不可用）；TestClient 复现序列化栈最快。
 - 排障链：B2 404 JSON `{"code":"not_found"}` = native 节点路径缺 /file/前缀；S3 XML 404 = 桶/key 错。f004.backblazeb2.com/file/xhs-down/ 与 xhs-down.s3.us-west-004.backblazeb2.com/ 两种直连均可公开读（allPublic）。
+
+## 一刻同步 cookie 修复（2026-12-12）
+
+- 现象：yike 同步每 5 分钟报 `errno=-6`（认证失败）。根因：yike_sync_settings 表 id=2 的 cookie_encrypted 是**其他服务用不同密钥加密的 Fernet token**（gAAAAAB 前缀），xhs/QTB 的 decrypt_text 解不开 → get_cookie 异常返回空 cookie → errno=-6。用户口中的「在 mag 设置 cookie」与一刻同步无关（/opt/mag 代码无 yike）。
+- 修复：用一代 `backend.app.core.security.encrypt_text`（SECRET_KEY 派生 Fernet）加密用户新 cookie 写入系统 MySQL 与 qtb-mysql 的 yike_sync_settings（id=2，enabled=1），roundtrip 验证通过；get_album_detail 实测有效（「SQ相册库」album_id 3633993379688873735，list_albums 100 个相册）。
+- 修复后同步恢复，剩余告警为业务级：部分小红书源图 `ci.xiaohongshu.com/note_pre_post_uhdr/...` 404（素材本身失效，3 次重试后跳过），非机制问题。
+- cookie 等敏感值经 base64 包裹传输，不落代码仓/聊天输出。
