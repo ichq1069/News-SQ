@@ -13,6 +13,23 @@ val versionProps = Properties().apply {
 val appVersionCode = versionProps.getProperty("versionCode").toInt()
 val appVersionName = versionProps.getProperty("versionName")
 
+// 正式签名：本地读 keystore.properties，CI 读环境变量（GitHub Secrets 注入）。
+// 两者都没有时 release 仍可编译，但产物未签名（仅用于冒烟）。
+val keystoreProps = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+fun signingValue(key: String, env: String): String? =
+    (keystoreProps.getProperty(key) ?: System.getenv(env))?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = signingValue("storeFile", "ANDROID_KEYSTORE_PATH")
+val releaseStorePassword = signingValue("storePassword", "ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "ANDROID_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "ANDROID_KEY_PASSWORD")
+val hasReleaseSigning = releaseStoreFile != null && releaseStorePassword != null &&
+    releaseKeyAlias != null && releaseKeyPassword != null
+
 android {
     namespace = "com.shequn.quicksave"
     compileSdk = 35
@@ -26,6 +43,18 @@ android {
         versionName = appVersionName
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                storeType = "PKCS12"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -34,6 +63,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -101,6 +133,9 @@ tasks.register("bumpVersion") {
     }
 }
 
+// CI 里版本号由仓库维护（CI_SKIP_VERSION_BUMP=1），避免每次构建都改动工作区文件。
 tasks.matching { it.name == "preBuild" }.configureEach {
-    dependsOn("bumpVersion")
+    if (System.getenv("CI_SKIP_VERSION_BUMP") != "1") {
+        dependsOn("bumpVersion")
+    }
 }
