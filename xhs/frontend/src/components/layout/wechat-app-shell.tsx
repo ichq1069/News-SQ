@@ -52,6 +52,13 @@ const menuItems: MenuProps["items"] = [
   },
   {
     type: "submenu",
+    key: "sub-app",
+    icon: <MobileOutlined />,
+    label: "APP",
+    children: [{ key: "/wechat/app-admin", icon: <BellOutlined />, label: "APP 管理" }],
+  },
+  {
+    type: "submenu",
     key: "sub-growth",
     icon: <ThunderboltOutlined />,
     label: "增长运营",
@@ -125,6 +132,7 @@ const pageMeta: Record<string, { title: string; desc: string }> = {
   "/wechat/mini-profile": { title: "资料字段", desc: "配置小程序设置页的自定义资料项并管理用户填写内容" },
   "/wechat/mini-ui": { title: "界面配置", desc: "配置小程序主题色、圆角与页面边距，发布后由小程序实时拉取" },
   "/wechat/mini-notices": { title: "站内通知", desc: "向小程序用户发送站内通知、弹窗与相册横幅" },
+  "/wechat/app-admin": { title: "APP 管理", desc: "配置 App 启动页图片，以及弹窗 / 页面 / 机制三种投放方式的应用内通知" },
   "/wechat/qrcodes": { title: "渠道二维码", desc: "按渠道生成带参二维码并统计关注来源" },
   "/wechat/bindings": { title: "相册专属链接", desc: "把公众号与 STB 相册绑定并按天发放访问链接" },
   "/wechat/drafts": { title: "公众号草稿", desc: "从平台图库与 STB 相册组织图文内容" },

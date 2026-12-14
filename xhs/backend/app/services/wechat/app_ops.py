@@ -47,6 +47,7 @@ def _ensure_schema(db: Session) -> None:
               trigger_key VARCHAR(40) NOT NULL DEFAULT '',
               target VARCHAR(16) NOT NULL DEFAULT 'all',
               target_ref VARCHAR(64) NOT NULL DEFAULT '',
+              freq VARCHAR(16) NOT NULL DEFAULT 'once',
               active TINYINT(1) NOT NULL DEFAULT 1,
               start_at DATETIME NULL,
               end_at DATETIME NULL,
@@ -56,6 +57,10 @@ def _ensure_schema(db: Session) -> None:
             """
         )
     )
+    try:
+        db.execute(text("ALTER TABLE wechat_app_notices ADD COLUMN freq VARCHAR(16) NOT NULL DEFAULT 'once'"))
+    except Exception:  # noqa: BLE001 列已存在
+        db.rollback()
     db.commit()
     _SCHEMA_READY = True
 
@@ -117,6 +122,7 @@ def _serialize(row: Any) -> dict[str, Any]:
         "trigger_key": row.trigger_key or "",
         "target": row.target or "all",
         "target_ref": row.target_ref or "",
+        "freq": getattr(row, "freq", None) or "once",
         "active": bool(row.active),
         "start_at": row.start_at.strftime("%Y-%m-%d %H:%M:%S") if row.start_at else "",
         "end_at": row.end_at.strftime("%Y-%m-%d %H:%M:%S") if row.end_at else "",
@@ -137,10 +143,10 @@ def create_notice(db: Session, payload: dict[str, Any], *, created_by: Optional[
             """
             INSERT INTO wechat_app_notices
               (title, body, image_url, action_label, action_url, display_mode, page_key,
-               trigger_key, target, target_ref, active, start_at, end_at, created_at, created_by)
+               trigger_key, target, target_ref, freq, active, start_at, end_at, created_at, created_by)
             VALUES
               (:title, :body, :image_url, :action_label, :action_url, :display_mode, :page_key,
-               :trigger_key, :target, :target_ref, :active, :start_at, :end_at, :created_at, :created_by)
+               :trigger_key, :target, :target_ref, :freq, :active, :start_at, :end_at, :created_at, :created_by)
             """
         ),
         {
@@ -154,6 +160,7 @@ def create_notice(db: Session, payload: dict[str, Any], *, created_by: Optional[
             "trigger_key": (payload.get("trigger_key") or "").strip()[:40],
             "target": (payload.get("target") or "all").strip()[:16],
             "target_ref": (payload.get("target_ref") or "").strip()[:64],
+            "freq": (payload.get("freq") or "once").strip()[:16],
             "active": 1 if payload.get("active", True) else 0,
             "start_at": payload.get("start_at") or None,
             "end_at": payload.get("end_at") or None,
@@ -185,6 +192,7 @@ def update_notice(db: Session, notice_id: int, payload: dict[str, Any]) -> dict[
         "trigger_key": payload.get("trigger_key", row.trigger_key),
         "target": payload.get("target", row.target),
         "target_ref": payload.get("target_ref", row.target_ref),
+        "freq": payload.get("freq", getattr(row, "freq", "once")),
         "active": 1 if payload.get("active", bool(row.active)) else 0,
         "start_at": payload.get("start_at", row.start_at),
         "end_at": payload.get("end_at", row.end_at),
@@ -196,7 +204,7 @@ def update_notice(db: Session, notice_id: int, payload: dict[str, Any]) -> dict[
               title = :title, body = :body, image_url = :image_url,
               action_label = :action_label, action_url = :action_url,
               display_mode = :display_mode, page_key = :page_key, trigger_key = :trigger_key,
-              target = :target, target_ref = :target_ref, active = :active,
+              target = :target, target_ref = :target_ref, freq = :freq, active = :active,
               start_at = :start_at, end_at = :end_at
             WHERE id = :id
             """

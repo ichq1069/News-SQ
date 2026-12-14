@@ -4600,3 +4600,72 @@ export async function fetchQtbStbSessionToken(): Promise<{
   const response = await http.get("/qtb/stb/session-token");
   return response.data;
 }
+
+// ---------------------------------------------------------------------------
+// APP 管理：启动页 + App 内通知（弹窗 / 页面 / 机制）
+// ---------------------------------------------------------------------------
+
+export interface AppSplashConfig {
+  splash_url: string;
+  splash_enabled: boolean;
+}
+
+export interface AppNoticeItem {
+  id: number;
+  title: string;
+  body: string;
+  image_url: string;
+  action_label: string;
+  action_url: string;
+  display_mode: string;
+  page_key: string;
+  trigger_key: string;
+  target: string;
+  target_ref: string;
+  freq: string;
+  active: boolean;
+  start_at?: string;
+  end_at?: string;
+  created_at?: string;
+}
+
+export async function fetchAdminAppSplash(): Promise<AppSplashConfig> {
+  const response = await http.get("/wechat/app/splash");
+  return response.data;
+}
+
+export async function saveAdminAppSplash(payload: AppSplashConfig): Promise<AppSplashConfig> {
+  const response = await http.post("/wechat/app/splash", payload);
+  return response.data;
+}
+
+export async function uploadAdminAppSplash(file: File): Promise<AppSplashConfig> {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await http.post("/wechat/app/splash/upload", form, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return response.data;
+}
+
+export async function fetchAdminAppNotices(): Promise<{ items: AppNoticeItem[] }> {
+  const response = await http.get("/wechat/app/notices");
+  return response.data;
+}
+
+export async function createAdminAppNotice(payload: Partial<AppNoticeItem>): Promise<AppNoticeItem> {
+  const response = await http.post("/wechat/app/notices", payload);
+  return response.data;
+}
+
+export async function updateAdminAppNotice(
+  id: number,
+  payload: Partial<AppNoticeItem>
+): Promise<AppNoticeItem> {
+  const response = await http.put(`/wechat/app/notices/${id}`, payload);
+  return response.data;
+}
+
+export async function deleteAdminAppNotice(id: number): Promise<void> {
+  await http.delete(`/wechat/app/notices/${id}`);
+}

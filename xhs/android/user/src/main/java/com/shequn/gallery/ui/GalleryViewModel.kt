@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.shequn.gallery.data.AlbumItem
 import com.shequn.gallery.data.ApiClient
 import com.shequn.gallery.data.AppAnalytics
+import com.shequn.gallery.data.AppNoticeCenter
 import com.shequn.gallery.data.AppPageResponse
 import com.shequn.gallery.data.ChallengeRequest
 import com.shequn.gallery.data.ImageItem
@@ -147,6 +148,7 @@ class GalleryViewModel : ViewModel() {
             session?.save(resp.accessToken, name, resp.user?.id, resp.refreshToken)
             AppAnalytics.setPersonKeyProvider { session?.personKey() ?: "" }
             AppAnalytics.track("login", mapOf("method" to method, "name" to name))
+            AppNoticeCenter.trigger(trigger = "login")
             loggedIn = true
             username = name
             loadAlbums()
@@ -670,6 +672,7 @@ class GalleryViewModel : ViewModel() {
                     unlockMessage = null
                     loadImages(bindingId, page = 1)
                     AppAnalytics.track("unlock", mapOf("binding_id" to bindingId, "already" to false))
+                    AppNoticeCenter.trigger(trigger = "unlock")
                 } else {
                     unlockMessage = "尚未检测到解锁，请在小程序看完广告后点此刷新"
                 }
@@ -693,6 +696,7 @@ class GalleryViewModel : ViewModel() {
                         unlockMessage = null
                         loadImages(bindingId, page = 1)
                         AppAnalytics.track("unlock", mapOf("binding_id" to bindingId, "already" to false))
+                    AppNoticeCenter.trigger(trigger = "unlock")
                         return@launch
                     }
                 } catch (_: Exception) {

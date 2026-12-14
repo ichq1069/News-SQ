@@ -64,6 +64,8 @@ fun ImageViewerScreen(
         if (viewModel.imagesFor(bindingId).isEmpty()) {
             viewModel.loadImages(bindingId, page = 1)
         }
+        com.shequn.gallery.data.AppNoticeCenter.trigger(trigger = "image_view")
+        com.shequn.gallery.data.AppNoticeCenter.trigger(page = "image_viewer")
     }
 
     val images = viewModel.imagesFor(bindingId)

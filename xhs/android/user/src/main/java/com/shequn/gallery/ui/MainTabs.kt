@@ -33,6 +33,16 @@ fun MainTabs(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(tab) {
+        when (tab) {
+            0 -> com.shequn.gallery.data.AppNoticeCenter.trigger(page = "home")
+            1 -> {
+                com.shequn.gallery.data.AppNoticeCenter.trigger(page = "album_list")
+                com.shequn.gallery.data.AppNoticeCenter.trigger(trigger = "album_list_view")
+            }
+            else -> com.shequn.gallery.data.AppNoticeCenter.trigger(page = "mine")
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f)) {
