@@ -316,6 +316,42 @@ def privileges(
     }
 
 
+@router.get("/splash")
+def splash(request: Request, db: Session = Depends(get_db)):
+    """App 启动页配置（登录前可读）。"""
+    from backend.app.services.wechat import app_ops
+
+    data = app_ops.get_splash(db)
+    url = (data.get("splash_url") or "").strip()
+    enabled = bool(data.get("splash_enabled")) and bool(url)
+    if not enabled:
+        return {"splash_enabled": False, "splash_url": ""}
+    if url.startswith("/"):
+        url = link_service.public_base(request).rstrip("/") + url
+    return {"splash_enabled": True, "splash_url": url}
+
+
+@router.get("/notices/active")
+def notices_active(
+    page: str = Query("", max_length=40),
+    trigger: str = Query("", max_length=40),
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+):
+    """按页面/触发机制拉取需要展示的 App 通知（弹窗、页面提示、机制提醒）。"""
+    from backend.app.services.wechat import app_ops
+
+    items = app_ops.active_notices(db, page=page, trigger=trigger)
+    user_id = str(current_user.id)
+    return {
+        "items": [
+            item
+            for item in items
+            if item.get("target") != "user" or item.get("target_ref") == user_id
+        ]
+    }
+
+
 @router.get("/notices")
 def notices(
     page: int = Query(1, ge=1),

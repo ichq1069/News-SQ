@@ -2811,3 +2811,98 @@ def delete_mini_frame(
     except ValueError as exc:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+# ---------------------------------------------------------------------------
+# App 管理（后台）：启动页 + App 内通知（弹窗 / 页面 / 机制）
+# ---------------------------------------------------------------------------
+
+
+@router.get("/app/splash")
+def admin_app_splash(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import app_ops
+
+    data = app_ops.get_splash(db)
+    url = data.get("splash_url") or ""
+    if url.startswith("/"):
+        url = "/uploads" + url[len("/uploads"):] if url.startswith("/uploads") else url
+    return {"splash_url": data.get("splash_url") or "", "splash_enabled": bool(data.get("splash_enabled"))}
+
+
+@router.post("/app/splash")
+def admin_set_app_splash(
+    payload: dict[str, Any] = Body(default={}),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import app_ops
+
+    return app_ops.set_splash(
+        db,
+        url=str(payload.get("splash_url") or ""),
+        enabled=bool(payload.get("splash_enabled", True)),
+    )
+
+
+@router.post("/app/splash/upload")
+async def admin_upload_app_splash(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import app_ops
+
+    content = await file.read(8 * 1024 * 1024 + 1)
+    if len(content) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="图片不能超过 8MB")
+    path = app_ops.save_splash_image(content, file.filename or "")
+    return app_ops.set_splash(db, url=path, enabled=True)
+
+
+@router.get("/app/notices")
+def admin_app_notices(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import app_ops
+
+    return {"items": app_ops.list_notices(db)}
+
+
+@router.post("/app/notices")
+def admin_create_app_notice(
+    payload: dict[str, Any] = Body(default={}),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import app_ops
+
+    return app_ops.create_notice(db, payload, created_by=getattr(user, "id", None))
+
+
+@router.put("/app/notices/{notice_id}")
+def admin_update_app_notice(
+    notice_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import app_ops
+
+    try:
+        return app_ops.update_notice(db, notice_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.delete("/app/notices/{notice_id}")
+def admin_delete_app_notice(
+    notice_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import app_ops
+
+    return app_ops.delete_notice(db, notice_id)
