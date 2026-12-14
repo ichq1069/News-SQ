@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import threading
 import time
 import xml.etree.ElementTree as ET
@@ -375,6 +376,16 @@ def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *,
     message = record_inbound(db, account, data)
     from backend.app.services.wechat.album_menu import handle_album_message
     from backend.app.services.wechat.bridge import handle_bridge_message
+    from backend.app.services.wechat import mini as mini_service
+
+    # 公众号普通消息默认不带 UnionID：码类消息（6 位登录码 / U 开头失败码）缺 UnionID 时回查 user/info 补全
+    if not data.get("UnionID"):
+        _content = str(data.get("Content") or "").strip()
+        _openid = str(data.get("FromUserName") or "")
+        if _openid and (re.fullmatch(r"U[A-Za-z0-9]{6}", _content) or re.fullmatch(r"\d{6}", _content)):
+            _unionid = mini_service.capture_unionid(db, account, _openid, timeout=5.0)
+            if _unionid:
+                data = {**data, "UnionID": _unionid}
 
     bridge_reply = handle_bridge_message(db, account, message, base=base)
     if bridge_reply:
@@ -387,8 +398,6 @@ def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *,
             bridge_reply.bind_code,
             base=base,
         )
-    from backend.app.services.wechat import mini as mini_service
-
     ad_fail_reply = mini_service.handle_official_ad_fail_code(db, account, data)
     if ad_fail_reply is not None:
         card_sent, text = ad_fail_reply
