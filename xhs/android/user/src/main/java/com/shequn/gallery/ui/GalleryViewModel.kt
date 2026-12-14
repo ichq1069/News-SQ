@@ -106,6 +106,7 @@ class GalleryViewModel : ViewModel() {
     private var imagesBindingKey: String? = null
     private var qrPollJob: kotlinx.coroutines.Job? = null
     private var oaPollJob: kotlinx.coroutines.Job? = null
+    private var oaQrPollJob: kotlinx.coroutines.Job? = null
     private var unlockPollJob: kotlinx.coroutines.Job? = null
 
     fun bindSession(store: SessionStore) {
@@ -280,7 +281,7 @@ class GalleryViewModel : ViewModel() {
                 val resp = ApiClient.api.oaQrStart(OaQrStartRequest(challenge = oaQr?.challenge))
                 oaQr = resp
                 AppAnalytics.track("login_oa_qr_start")
-                startOaPoll(resp.challenge, resp.pollSeconds ?: 2)
+                startOaQrPoll(resp.challenge, resp.pollSeconds ?: 2)
             } catch (e: Exception) {
                 error = ApiClient.httpMessage(e)
                 oaQr = null
@@ -306,6 +307,7 @@ class GalleryViewModel : ViewModel() {
                     if (st.status == "confirmed") {
                         val resp = ApiClient.api.oaComplete(ChallengeRequest(challenge))
                         stopOaPoll()
+                        stopOaQrPoll()
                         oaStart = null
                         applyLogin(resp, "oa_code", "微信用户") {
                             // navigated by caller via loggedIn
@@ -328,9 +330,45 @@ class GalleryViewModel : ViewModel() {
         }
     }
 
+    fun stopOaQrPoll() {
+        oaQrPollJob?.cancel()
+        oaQrPollJob = null
+    }
+
+    private fun startOaQrPoll(challenge: String, intervalSec: Int) {
+        stopOaQrPoll()
+        oaQrPollJob = viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay((intervalSec.coerceIn(1, 10) * 1000L))
+                try {
+                    val st = ApiClient.api.oaStatus(challenge)
+                    oaStatus = st.status
+                    if (st.status == "confirmed") {
+                        val resp = ApiClient.api.oaComplete(ChallengeRequest(challenge))
+                        stopOaQrPoll()
+                        stopOaPoll()
+                        oaQr = null
+                        oaStart = null
+                        applyLogin(resp, "oa_qr", "微信用户") {
+                            // navigated by caller via loggedIn
+                        }
+                        return@launch
+                    }
+                    if (st.status == "expired" || st.status == "consumed" || st.status == "failed") {
+                        stopOaQrPoll()
+                        return@launch
+                    }
+                } catch (e: Exception) {
+                    oaStatus = "error:${ApiClient.httpMessage(e)}"
+                }
+            }
+        }
+    }
+
     fun logout(onDone: () -> Unit) {
         stopQrPoll()
         stopOaPoll()
+        stopOaQrPoll()
         viewModelScope.launch {
             AppAnalytics.track("logout")
             session?.clear()

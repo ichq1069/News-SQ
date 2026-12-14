@@ -352,8 +352,11 @@ private fun OaTab(
 ) {
     var copied by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
-    // 进入页面即预生成二维码，用户看到时基本已就绪
-    LaunchedEffect(Unit) { if (oaQr == null) onStartOaQr() }
+    // 进入页面即同时准备二维码与 6 位验证码，用户任选一种即可
+    LaunchedEffect(Unit) {
+        if (oaQr == null) onStartOaQr()
+        if (oaStart == null) onStartOa()
+    }
 
     Text(
         "微信扫码登录",
