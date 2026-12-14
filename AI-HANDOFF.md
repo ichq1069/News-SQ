@@ -2,6 +2,16 @@
 
 你（AI 助手）将在 DSH 开发环境中继续本项目的开发。按顺序完成下面步骤：获取代码、阅读上下文、启动服务，然后等待用户下达具体开发任务。
 
+## 2026-12-14 最新状态（务必先读）
+
+- 命名与代际：第二代系统已由 QTB/SQT 更名 **NEWSQT**。161 上 `/opt/newsqt`，容器 `newsqt-app` / `newsqt-preview`（内部 8000，对外 18001），镜像 `newsqt-app:latest`（旧文档里的 qtb-test 即此栈）。
+- 当前在手任务：公众号「码类消息（6 位登录码 / U 失败码）缺 UnionID」修复。已改为**同步回查 user/info（限 3 秒）+ 被动 XML 回复 + 进程启动预热**，热更新上线并 `docker commit` 固化，且已同步进 `gitee.com/tz520/news-qtb`（提交 `6d447ae`）。
+- **工作区有未提交改动**：`xhs/backend/app/services/wechat/messages.py`（即上述同步版）。接手前先 review，再提交 `fix(wechat): ...`。
+- 共用运行时：`backend/app/services/wechat/` 是线上第二代直接复用的共用运行时，源码在 stb 仓；`news-qtb` 仓只镜像 `backend/app/qtb/`，本次已把聊天运行时一并纳入 news-qtb。
+- 已知遗留：账号2「特控」缺 `user/info` 权限(48001)，需在公众号后台开「用户管理/网页授权」权限才能完成公众号登录；account5 图源缺失 + token IP 白名单；Docker 孤儿容器 `c44453d3` 清理待确认。
+- 访问与部署：161 通过跳板 SSH 访问，部署走热更新（`docker cp`+`restart`+`docker commit`），完整细节见 `.monkeycode/MEMORY.md`。
+- 注意：根目录 `HANDOFF.md` 目前**未被 git 跟踪**，从 Gitee 新克隆不含它。交接前请 `git add HANDOFF.md AI-HANDOFF.md && git commit && git push`。
+
 ## 第一步：获取代码
 
 优先 Gitee 克隆（需账号有 tz520/stb 权限）：
@@ -33,7 +43,7 @@ cat .monkeycode/MEMORY.md
 
 ## 项目全貌
 
-一个 Git 仓（`gitee.com/tz520/stb`，master 分支）承载三代系统：
+一个 Git 仓（`gitee.com/tz520/stb`，main 分支）承载三代系统：
 
 | 系统 | 位置 | 技术栈 | 端口 | 说明 |
 |------|------|--------|------|------|
@@ -95,7 +105,7 @@ pnpm dev
 
 - 提交信息格式：`type(scope): 中文描述`（如 `feat(qtb): 新增缩略图重建`）
 - 只 `git add` 目标文件，禁止 `git add .` 后整仓提交
-- 推送：`git -c credential.helper= push origin master`
+- 推送：`git -c credential.helper= push origin main`
 - 禁止修改 STB Mongo 与 SQ MySQL 的表结构（二代只读直连）
 - 首页必须对外可访问、非 iframe 嵌套
 - 前端构建统一放 GitHub Actions（如项目配了 CI），本地只做开发验证
