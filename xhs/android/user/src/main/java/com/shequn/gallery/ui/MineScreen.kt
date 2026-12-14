@@ -22,9 +22,11 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -41,9 +43,12 @@ fun MineScreen(
     profile: UserProfile?,
     points: PointState?,
     noticeUnread: Int,
+    versionName: String = "",
+    versionCode: Int = 0,
     onRefresh: () -> Unit,
     onOpenPrivileges: () -> Unit,
     onOpenNotices: () -> Unit,
+    onCheckUpdate: () -> Unit = {},
     onLogout: () -> Unit,
 ) {
     LaunchedEffect(Unit) { onRefresh() }
@@ -186,6 +191,30 @@ fun MineScreen(
                     titleColor = MaterialTheme.colorScheme.error,
                     showChevron = false,
                     onClick = onLogout,
+                )
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                TextButton(onClick = onCheckUpdate) {
+                    Icon(
+                        Icons.Filled.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.size(6.dp))
+                    Text("检查更新")
+                }
+                Text(
+                    "版本 $versionName ($versionCode)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

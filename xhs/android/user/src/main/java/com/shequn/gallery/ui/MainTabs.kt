@@ -19,6 +19,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Modifier
+import com.shequn.gallery.BuildConfig
+import com.shequn.gallery.data.AppUpdater
 
 @Composable
 fun MainTabs(
@@ -29,6 +31,7 @@ fun MainTabs(
     onOpenNotices: () -> Unit,
     onLogout: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -78,9 +81,12 @@ fun MainTabs(
                     profile = viewModel.profile,
                     points = viewModel.pointState,
                     noticeUnread = viewModel.noticeUnread,
+                    versionName = BuildConfig.VERSION_NAME,
+                    versionCode = BuildConfig.VERSION_CODE,
                     onRefresh = { viewModel.loadDashboard() },
                     onOpenPrivileges = onOpenPrivileges,
                     onOpenNotices = onOpenNotices,
+                    onCheckUpdate = { AppUpdater.check(context, manual = true) },
                     onLogout = onLogout,
                 )
             }

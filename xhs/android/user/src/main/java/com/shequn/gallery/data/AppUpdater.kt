@@ -157,6 +157,15 @@ object AppUpdater {
                     val resolved = rewriteHost(current.url, host)
                     downloadTo(resolved, target)
                     validateApk(appContext, target, expectedCode)
+                    if (signatureMismatch(appContext, target)) {
+                        runCatching { target.delete() }
+                        _state.value = _state.value.copy(
+                            downloading = false,
+                            progress = 0f,
+                            error = "新版本与本机已安装版本签名不一致，系统会拒绝覆盖安装：请先卸载旧版 App，再安装 " + current.versionName,
+                        )
+                        return@launch
+                    }
                     _state.value = _state.value.copy(
                         downloading = false,
                         progress = 1f,
@@ -243,6 +252,36 @@ object AppUpdater {
         val archiveCode = packageLongCode(archive)
         if (archiveCode != expectedCode.toLong()) {
             throw IOException("安装包版本不符 ($archiveCode，期望 $expectedCode)")
+        }
+    }
+
+    private fun signingBytes(info: android.content.pm.PackageInfo?): ByteArray? {
+        if (info == null) return null
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures?.firstOrNull()?.toByteArray()
+        }
+    }
+
+    /** 旧包与新包证书不同（换签名）时，系统会拒绝安装，提前给出可执行提示。 */
+    private fun signatureMismatch(context: Context, file: File): Boolean {
+        return try {
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                android.content.pm.PackageManager.GET_SIGNATURES
+            }
+            val pm = context.packageManager
+            val installed = pm.getPackageInfo(context.packageName, flags)
+            val archive = pm.getPackageArchiveInfo(file.absolutePath, flags)
+            val current = signingBytes(installed)
+            val incoming = signingBytes(archive)
+            current != null && incoming != null && !current.contentEquals(incoming)
+        } catch (_: Throwable) {
+            false
         }
     }
 
