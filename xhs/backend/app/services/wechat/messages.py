@@ -438,6 +438,20 @@ def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *,
     if (message.msg_type or "").lower() == "event":
         event = (message.event or "").lower()
         if event in ("subscribe", "scan"):
+            # 服务号扫码登录：scene=alogin:<public_id>，扫码即确认，不必回公众号打码
+            from backend.app.services.wechat import app_login as app_login_service
+
+            _login_qr_reply = app_login_service.handle_oa_qr_scan(
+                db,
+                account,
+                event_key=message.content or "",
+                unionid=str(data.get("UnionID") or ""),
+                openid=message.openid or str(data.get("FromUserName") or ""),
+            )
+            if _login_qr_reply:
+                return message, None, _build_reply(
+                    db, account, message, data, _login_qr_reply, base=base
+                )
             from backend.app.services.wechat.qrcodes import handle_scan_event
 
             _, qr_content = handle_scan_event(

@@ -1,15 +1,19 @@
-name: Android 正式包
+name: 安卓包（速存·管理员端）
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - 'xhs/android/**'
-      - '.github/workflows/android.yml'
+      - 'xhs/android/app/**'
+      - 'xhs/android/build.gradle.kts'
+      - 'xhs/android/settings.gradle.kts'
+      - 'xhs/android/version.properties'
+      - 'xhs/android/gradle.properties'
+      - '.github/workflows/android-admin.yml'
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-admin-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,7 +39,6 @@ jobs:
           echo "using $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" > /dev/null
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
 
       - name: Gradle 依赖缓存
         uses: gradle/actions/setup-gradle@v4
@@ -52,43 +55,36 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/release.p12"
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/signing/release.p12" >> "$GITHUB_ENV"
 
-      - name: 编译两个 release APK
+      - name: 编译 :app release APK
         working-directory: xhs/android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           CI_SKIP_VERSION_BUMP: '1'
-        run: ./gradlew :app:assembleRelease :user:assembleRelease --no-daemon --console=plain
+        run: ./gradlew :app:assembleRelease --no-daemon --console=plain
 
       - name: 校验证书与签名
         working-directory: xhs/android
         run: |
           BT="$ANDROID_HOME/build-tools/35.0.0"
-          for f in app/build/outputs/apk/release/app-release.apk user/build/outputs/apk/release/user-release.apk; do
-            echo "== $f"
-            "$BT/apksigner" verify --print-certs "$f" | sed -n '1,5p'
-          done
+          "$BT/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | sed -n '1,5p'
 
       - name: 按版本重命名产物
         working-directory: xhs/android
         run: |
           BT="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p dist
-          for pair in app:quicksave user:gallery; do
-            mod="${pair%%:*}"; name="${pair##*:}"
-            apk="$mod/build/outputs/apk/release/$mod-release.apk"
-            badging="$("$BT/aapt2" dump badging "$apk")"
-            ver="$(printf '%s' "$badging" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)"
-            code="$(printf '%s' "$badging" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -1)"
-            echo "$name -> $ver (code $code)"
-            cp "$apk" "dist/$name-$ver.apk"
-          done
+          badging="$("$BT/aapt2" dump badging app/build/outputs/apk/release/app-release.apk)"
+          ver="$(printf '%s' "$badging" | sed -n "s/.*versionName='\\([^']*\\)'.*/\\1/p" | head -1)"
+          code="$(printf '%s' "$badging" | sed -n "s/.*versionCode='\\([^']*\\)'.*/\\1/p" | head -1)"
+          echo "quicksave -> $ver (code $code)"
+          cp app/build/outputs/apk/release/app-release.apk "dist/quicksave-$ver.apk"
           ls -lh dist
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
-          name: apk-${{ github.sha }}
+          name: quicksave-${{ github.sha }}
           path: xhs/android/dist/*.apk
           retention-days: 30

@@ -40,6 +40,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import coil.compose.AsyncImage
+import com.shequn.gallery.data.OaQrStartResponse
 import com.shequn.gallery.data.OaStartResponse
 import com.shequn.gallery.data.QrcodeStartResponse
 
@@ -56,8 +60,10 @@ fun LoginScreen(
     onRefreshQrcode: () -> Unit = {},
     oaStart: OaStartResponse? = null,
     oaStatus: String? = null,
+    oaQr: OaQrStartResponse? = null,
     onStartOa: () -> Unit = {},
     onRefreshOa: () -> Unit = {},
+    onStartOaQr: () -> Unit = {},
     onScanInput: (String) -> Unit = {},
 ) {
     var username by remember { mutableStateOf("") }
@@ -153,10 +159,12 @@ fun LoginScreen(
                 else -> OaTab(
                     oaStart = oaStart,
                     oaStatus = oaStatus,
+                    oaQr = oaQr,
                     loading = loading,
                     error = error,
                     onStartOa = onStartOa,
                     onRefreshOa = onRefreshOa,
+                    onStartOaQr = onStartOaQr,
                 )
             }
         }
@@ -333,12 +341,58 @@ private fun QrcodeTab(
 private fun OaTab(
     oaStart: OaStartResponse?,
     oaStatus: String?,
+    oaQr: OaQrStartResponse?,
     loading: Boolean,
     error: String?,
     onStartOa: () -> Unit,
     onRefreshOa: () -> Unit,
+    onStartOaQr: () -> Unit,
 ) {
-    if (oaStart == null) {
+    var mode by remember { mutableStateOf("code") }
+    var copied by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { mode = "code" }, enabled = mode != "code") { Text("验证码") }
+        OutlinedButton(onClick = { mode = "qr" }, enabled = mode != "qr") { Text("扫码") }
+    }
+    Spacer(Modifier.height(12.dp))
+
+    if (mode == "qr") {
+        val qrUrl = oaQr?.qrUrl
+        if (qrUrl.isNullOrBlank()) {
+            Text(
+                "用微信扫描服务号二维码即可登录，不必回复验证码",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = onStartOaQr,
+                enabled = !loading,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (loading) "生成中…" else "生成服务号二维码")
+            }
+        } else {
+            AsyncImage(
+                model = qrUrl,
+                contentDescription = "服务号登录二维码",
+                modifier = Modifier.size(220.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            val statusText = when {
+                oaStatus == null || oaStatus == "pending" -> "打开微信扫一扫，扫码后自动登录"
+                oaStatus == "confirmed" -> "已确认，正在登录…"
+                oaStatus == "expired" -> "二维码已过期，请刷新"
+                else -> oaStatus ?: ""
+            }
+            Text(statusText, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = onStartOaQr, enabled = !loading) {
+                Text("刷新二维码")
+            }
+        }
+    } else if (oaStart == null) {
         Text(
             "在公众号回复 6 位登录码即可自动登录",
             style = MaterialTheme.typography.bodySmall,
@@ -358,12 +412,20 @@ private fun OaTab(
             style = MaterialTheme.typography.bodySmall,
         )
         Spacer(Modifier.height(16.dp))
-        Text(
-            code,
-            style = MaterialTheme.typography.headlineLarge,
-            color = MaterialTheme.colorScheme.primary,
-            letterSpacing = 6.sp,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                code,
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.primary,
+                letterSpacing = 6.sp,
+            )
+            TextButton(onClick = {
+                clipboard.setText(AnnotatedString(code))
+                copied = true
+            }) {
+                Text(if (copied) "已复制" else "复制")
+            }
+        }
         Spacer(Modifier.height(8.dp))
         val statusLabel = when (oaStatus) {
             "pending" -> "等待公众号回复…"

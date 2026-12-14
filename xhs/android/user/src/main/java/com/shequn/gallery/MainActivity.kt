@@ -134,8 +134,10 @@ fun GalleryRoot(
                 onRefreshQrcode = { viewModel.refreshQrcode() },
                 oaStart = viewModel.oaStart,
                 oaStatus = viewModel.oaStatus,
+                oaQr = viewModel.oaQr,
                 onStartOa = { viewModel.startOaLogin() },
                 onRefreshOa = { viewModel.startOaLogin() },
+                onStartOaQr = { viewModel.startOaQrLogin() },
                 onScanInput = { raw -> viewModel.completeQrcodeScanned(raw, navigateAlbums) },
             )
             LaunchedEffect(viewModel.loggedIn) {

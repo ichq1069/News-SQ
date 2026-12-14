@@ -46,6 +46,15 @@ data class OaStartResponse(
     @SerializedName("poll_seconds") val pollSeconds: Int? = null,
 )
 
+data class OaQrStartResponse(
+    val challenge: String,
+    @SerializedName("public_id") val publicId: String,
+    @SerializedName("qr_url") val qrUrl: String? = null,
+    @SerializedName("account_name") val accountName: String? = null,
+    @SerializedName("expires_in") val expiresIn: Int? = null,
+    @SerializedName("poll_seconds") val pollSeconds: Int? = null,
+)
+
 data class OaVerifyRequest(
     val challenge: String,
     val code: String,
@@ -274,6 +283,9 @@ interface GalleryApi {
 
     @POST("api/app/login/oa/start")
     suspend fun oaStart(): OaStartResponse
+
+    @POST("api/app/login/oa/qr")
+    suspend fun oaQrStart(): OaQrStartResponse
 
     @GET("api/app/login/oa/status")
     suspend fun oaStatus(@Query("challenge") challenge: String): QrcodeStatusResponse

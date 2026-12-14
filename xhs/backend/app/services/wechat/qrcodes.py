@@ -232,6 +232,11 @@ def _request_ticket(db: Session, account: WechatAccount, scene: str) -> str:
     return ticket
 
 
+def request_scene_ticket(db: Session, account: WechatAccount, scene: str) -> str:
+    """对外暴露带参二维码 ticket 申请（App 登录等非相册场景复用）。"""
+    return _request_ticket(db, account, scene)
+
+
 def create_qrcode(
     db: Session,
     account: WechatAccount,

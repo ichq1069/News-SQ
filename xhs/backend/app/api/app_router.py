@@ -171,6 +171,20 @@ def login_oa_start(request: Request, db: Session = Depends(get_db)):
     return app_login_service.start_oa(db, ip=ip, ua_hash=ua_hash)
 
 
+@router.post("/login/oa/qr")
+def login_oa_qr(request: Request, db: Session = Depends(get_db)):
+    from backend.app.services.wechat import app_login as app_login_service
+    from backend.app.services.wechat.errors import WechatError
+
+    ip = request.client.host if request.client else ""
+    ua = (request.headers.get("user-agent") or "")[:255]
+    ua_hash = link_service.hmac_hex(ua, "ua") if ua else ""
+    try:
+        return app_login_service.start_oa_qr(db, ip=ip, ua_hash=ua_hash)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
 @router.get("/login/oa/status")
 def login_oa_status(challenge: str = Query(min_length=8, max_length=256), db: Session = Depends(get_db)):
     from backend.app.services.wechat import app_login as app_login_service

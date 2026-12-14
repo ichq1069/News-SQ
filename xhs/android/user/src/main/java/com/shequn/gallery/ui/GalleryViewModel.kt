@@ -14,6 +14,7 @@ import com.shequn.gallery.data.ImageItem
 import com.shequn.gallery.data.LoginRequest
 import com.shequn.gallery.data.LoginResponse
 import com.shequn.gallery.data.NoticeItem
+import com.shequn.gallery.data.OaQrStartResponse
 import com.shequn.gallery.data.OaStartResponse
 import com.shequn.gallery.data.PointState
 import com.shequn.gallery.data.PrivilegesResponse
@@ -71,6 +72,8 @@ class GalleryViewModel : ViewModel() {
     var oaStart by mutableStateOf<OaStartResponse?>(null)
         private set
     var oaStatus by mutableStateOf<String?>(null)
+        private set
+    var oaQr by mutableStateOf<OaQrStartResponse?>(null)
         private set
     var profile by mutableStateOf<UserProfile?>(null)
         private set
@@ -260,6 +263,26 @@ class GalleryViewModel : ViewModel() {
             } catch (e: Exception) {
                 error = ApiClient.httpMessage(e)
                 oaStart = null
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    fun startOaQrLogin() {
+        viewModelScope.launch {
+            loading = true
+            error = null
+            oaStatus = null
+            stopOaPoll()
+            try {
+                val resp = ApiClient.api.oaQrStart()
+                oaQr = resp
+                AppAnalytics.track("login_oa_qr_start")
+                startOaPoll(resp.challenge, resp.pollSeconds ?: 2)
+            } catch (e: Exception) {
+                error = ApiClient.httpMessage(e)
+                oaQr = null
             } finally {
                 loading = false
             }

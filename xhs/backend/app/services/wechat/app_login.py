@@ -151,6 +151,81 @@ def start_oa(db: Session, *, ip: str = "", ua_hash: str = "") -> dict[str, Any]:
     }
 
 
+def start_oa_qr(db: Session, *, ip: str = "", ua_hash: str = "") -> dict[str, Any]:
+    """生成服务号带参二维码：扫码即确认登录，不用回公众号打 6 位码。"""
+    from urllib.parse import quote
+
+    from backend.app.services.wechat import bridge
+    from backend.app.services.wechat import qrcodes as qr_service
+
+    account = bridge.service_account(db)
+    if account is None:
+        raise WechatError(-1, "未配置可用的服务号，请改用验证码登录", retryable=False)
+
+    row, token = _create(db, method="oa_qr", ip=ip, ua_hash=ua_hash)
+    scene = f"alogin:{row.public_id}"
+    try:
+        ticket = qr_service.request_scene_ticket(db, account, scene)
+    except WechatError:
+        db.delete(row)
+        db.commit()
+        raise
+    except Exception as exc:  # noqa: BLE001
+        db.delete(row)
+        db.commit()
+        raise WechatError(-1, f"服务号二维码生成失败: {exc}", retryable=True) from exc
+
+    return {
+        "challenge": token,
+        "public_id": row.public_id,
+        "qr_url": f"https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket={quote(ticket, safe='')}",
+        "account_name": account.name or "",
+        "expires_in": CHALLENGE_TTL_SECONDS,
+        "poll_seconds": 2,
+    }
+
+
+def handle_oa_qr_scan(
+    db: Session,
+    account: Any,
+    *,
+    event_key: str,
+    unionid: str = "",
+    openid: str = "",
+) -> Optional[str]:
+    """公众号扫一扫：scene=alogin:<public_id> 时确认登录；非本场景返回 None。"""
+    scene = (event_key or "").strip()
+    if not scene.lower().startswith("alogin:"):
+        return None
+    public_id = scene.split(":", 1)[1].strip()
+    row = _load_by_public_id(db, public_id)
+    if row is None or row.method != "oa_qr":
+        return "登录二维码已失效，请回到 App 重新获取"
+    if row.status in ("confirmed", "consumed"):
+        return "登录已确认，请回到 App 继续。"
+    if row.status == "expired" or (row.expires_at and row.expires_at <= _now()):
+        return "登录二维码已过期，请回到 App 重新获取"
+
+    if not unionid and openid:
+        from backend.app.services.wechat import mini as mini_service
+
+        unionid = mini_service.capture_unionid(db, account, openid, timeout=3.0) or ""
+    if not unionid:
+        return NO_UNIONID_MSG
+
+    unionid_hash = link_service.hmac_hex(unionid, "unionid")
+    openid_hash = link_service.hmac_hex(openid, "mini_openid") if openid else ""
+    user = _find_or_create_by_unionid(db, unionid_hash=unionid_hash, openid_hash=openid_hash)
+    now = _now()
+    row.status = "confirmed"
+    row.bound_uid = int(user.id)
+    row.subject_hash = unionid_hash
+    row.confirmed_at = now
+    db.commit()
+    logger.info("app_login oa qr confirmed challenge=%s uid=%s", row.public_id, user.id)
+    return "登录已确认，请回到 App 继续。"
+
+
 def _load_by_token(db: Session, challenge: str) -> Optional[WechatAppLoginChallenge]:
     if not challenge:
         return None
@@ -388,14 +463,14 @@ def handle_oa_keyword(
 
 def oa_status(db: Session, challenge: str) -> dict[str, Any]:
     row = _load_by_token(db, challenge)
-    if row is None or row.method != "oa_code":
+    if row is None or row.method not in ("oa_code", "oa_qr"):
         raise HTTPExceptionInvalid("登录请求无效或已失效")
     return status_payload(row)
 
 
 def complete_oa(db: Session, challenge: str) -> WechatMiniUser:
     row = _load_by_token(db, challenge)
-    if row is None or row.method != "oa_code":
+    if row is None or row.method not in ("oa_code", "oa_qr"):
         raise HTTPExceptionInvalid("登录请求无效或已失效")
     if row.status == "expired":
         raise HTTPExceptionInvalid("登录已过期，请重新发起", 400)

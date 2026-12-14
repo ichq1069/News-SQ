@@ -46,9 +46,22 @@ object ApiClient {
 
     private val plainClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
             .build()
+    }
+
+    // 弱网 / 跨境线路偶发断流：GET 与登录类 POST 自动重试一次，避免直接抛 timeout。
+    private val retryInterceptor = Interceptor { chain: Interceptor.Chain ->
+        val request = chain.request()
+        try {
+            chain.proceed(request)
+        } catch (e: IOException) {
+            val path = request.url.encodedPath
+            val retryable = request.method == "GET" || path.contains("/api/app/login/")
+            if (!retryable) throw e
+            chain.proceed(request)
+        }
     }
 
     private val authInterceptor = Interceptor { chain: Interceptor.Chain ->
@@ -114,8 +127,9 @@ object ApiClient {
     }
 
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .addInterceptor(retryInterceptor)
         .addInterceptor(authInterceptor)
         .build()
 
@@ -158,6 +172,8 @@ object ApiClient {
             }
             return e.message() ?: "请求失败"
         }
+        if (e is java.net.SocketTimeoutException) return "网络超时，请检查网络后重试"
+        if (e is IOException) return "网络连接失败，请检查网络后重试"
         return e.message ?: "请求失败"
     }
 
