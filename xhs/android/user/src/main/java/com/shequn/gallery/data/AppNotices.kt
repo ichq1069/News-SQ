@@ -2,6 +2,7 @@ package com.shequn.gallery.data
 
 import android.content.Context
 import android.net.Uri
+import com.shequn.gallery.UserApp
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
