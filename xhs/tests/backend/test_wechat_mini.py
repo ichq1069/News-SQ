@@ -11,6 +11,7 @@ from backend.app.core.database import Base, get_db
 from backend.app.models import (
     WechatAccount,
     WechatAlbumBinding,
+    WechatMiniAdFailCode,
     WechatMiniUnlock,
     WechatMiniUpload,
     WechatMiniUser,
@@ -126,7 +127,9 @@ def test_unlock_requires_ad_click(db, binding, wx):
     assert result["already"] is False
 
 
-def test_unlock_flow_and_nonce_single_use(db, binding, wx):
+def test_unlock_flow_and_nonce_idempotent(db, binding, wx):
+    from backend.app.services.wechat import mini_ads
+
     session = mini.read_session(_login(db)["token"])
     nonce = mini.create_nonce(db, session, binding.id)["nonce"]
     mini.mark_ad_click(db, session, binding.id, nonce, ip="1.2.3.4", user_agent="MicroMessenger")
@@ -136,12 +139,51 @@ def test_unlock_flow_and_nonce_single_use(db, binding, wx):
     assert "t=" in result["url"]
     assert db.scalar(select(func.count()).select_from(WechatMiniUnlock)) == 1
 
-    with pytest.raises(WechatError):
-        mini.unlock(db, session, binding.id, nonce)
+    # 响应丢失后客户端用同一 nonce 重试：返回已解锁结果，且不重复消耗广告额度
+    replay = mini.unlock(db, session, binding.id, nonce)
+    assert replay["already"] is True
+    assert "/a/" in replay["url"]
+    assert db.scalar(select(func.count()).select_from(WechatMiniUnlock)) == 1
+    uid = int(session.get("uid") or 0)
+    assert mini_ads.ad_view_state(db, uid)["ad_views_used"] == 1
 
     again = _unlock(db, session, binding.id)
     assert again["already"] is True
     assert db.scalar(select(func.count()).select_from(WechatMiniUnlock)) == 1
+
+
+def test_ad_fail_code_after_watched_ad_request_failure(db, binding, wx):
+    session = mini.read_session(_login(db)["token"])
+    nonce = mini.create_nonce(db, session, binding.id)["nonce"]
+    mini.mark_ad_click(db, session, binding.id, nonce, ip="1.2.3.4", user_agent="MicroMessenger")
+
+    # 模拟看完广告后 /unlock 请求因 502/超时未到达后端，客户端改申请解锁码
+    issued = mini.issue_ad_fail_code(
+        db, session, binding.id, nonce, error="服务暂时不可用，请稍后重试"
+    )
+    assert issued["already"] is False
+    assert issued["code"].startswith("U") and len(issued["code"]) == 7
+    assert issued["expires_in"] >= 60
+    row = db.scalar(select(WechatMiniAdFailCode))
+    assert row is not None and row.status == "issued"
+    assert row.binding_id == binding.id
+
+    # nonce 已被失败码占用，原 /unlock 不能用它白拿一次解锁
+    with pytest.raises(WechatError):
+        mini.unlock(db, session, binding.id, nonce)
+    assert db.scalar(select(func.count()).select_from(WechatMiniUnlock)) == 0
+
+
+def test_ad_fail_code_after_unlock_success_returns_already(db, binding, wx):
+    session = mini.read_session(_login(db)["token"])
+    nonce = mini.create_nonce(db, session, binding.id)["nonce"]
+    mini.mark_ad_click(db, session, binding.id, nonce, ip="1.2.3.4", user_agent="MicroMessenger")
+    mini.unlock(db, session, binding.id, nonce)
+
+    # /unlock 已成功但响应丢失：再申请失败码时应返回 already，而不是重复发码
+    result = mini.issue_ad_fail_code(db, session, binding.id, nonce, error="request:fail timeout")
+    assert result["already"] is True
+    assert db.scalar(select(func.count()).select_from(WechatMiniAdFailCode)) == 0
 
 
 def test_unlock_daily_limit(db, account, binding, wx, monkeypatch):

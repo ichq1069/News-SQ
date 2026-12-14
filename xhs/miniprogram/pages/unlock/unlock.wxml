@@ -70,13 +70,20 @@
   </view>
 
   <view wx:if="{{adFailCode}}" class="ad-fail-card">
-    <view class="ad-fail-title">广告加载失败，可用解锁码免广告解锁</view>
+    <view class="ad-fail-title">{{adFailTitle}}</view>
     <view class="ad-fail-code">{{adFailCode}}</view>
     <view class="ad-fail-tip">复制该解锁码发送到公众号（{{adFailTtlMin}} 分钟内有效）；发送后点「我已发送」即可进入，返回本页也会自动检测。</view>
     <view class="ad-fail-actions">
       <button class="ad-fail-btn" bindtap="copyFailCode">复制解锁码</button>
       <button class="ad-fail-btn" bindtap="onRecheckTap">我已发送，点此进入</button>
       <button class="ad-fail-btn ad-fail-btn-ghost" bindtap="retryAd">重试广告</button>
+    </view>
+  </view>
+  <view wx:elif="{{unlockRetryable}}" class="ad-fail-card">
+    <view class="ad-fail-title">解锁未完成</view>
+    <view class="ad-fail-tip">广告已看完，但解锁请求没有成功。稍后点下方按钮重试即可，无需重新看广告。</view>
+    <view class="ad-fail-actions">
+      <button class="ad-fail-btn" bindtap="retryUnlock">重试解锁</button>
     </view>
   </view>
   <view wx:elif="{{adFailReason && !adFailRequesting}}" class="ad-fail-card">

@@ -43,8 +43,10 @@ Page({
       pointsUnlockLabel: '',
       adFailCode: '',
       adFailTtlMin: 30,
+      adFailTitle: '广告加载失败，可用解锁码免广告解锁',
       adFailReason: '',
       adFailRequesting: false,
+      unlockRetryable: false,
       noticeText: '',
     noticeType: '',
     validUntil: '',
@@ -160,8 +162,11 @@ Page({
   },
 
   prepare() {
+    this._failCodeRequested = false
+    this.adFailed = {}
     this.setData({
       loading: true,
+      unlocking: false,
       error: '',
       clicked: false,
       noChannel: false,
@@ -174,6 +179,11 @@ Page({
       unlockCost: 0,
       unlockBalance: 0,
       pointsUnlockLabel: '',
+      adFailCode: '',
+      adFailReason: '',
+      adFailTitle: '广告加载失败，可用解锁码免广告解锁',
+      adFailRequesting: false,
+      unlockRetryable: false,
       noticeText: '',
       noticeType: '',
       statusTitle: '相册内容需要解锁查看',
@@ -389,10 +399,11 @@ Page({
     })
   },
 
-  requestFailCode(errorText) {
-    if (this._failCodeRequested) return
-    if (this.data.adFailCode) return
-    if (!this.data.nonce) return
+  requestFailCode(errorText, options) {
+    const opts = options || {}
+    if (this._failCodeRequested) return Promise.resolve('pending')
+    if (this.data.adFailCode) return Promise.resolve('code')
+    if (!this.data.nonce) return Promise.resolve('failed')
     this._failCodeRequested = true
     this.setData({ adFailRequesting: true, adFailReason: String(errorText || '') })
     const payload = {
@@ -404,32 +415,43 @@ Page({
     if (this._scene) payload.scene = this._scene
     if (this._lt) payload.lt = this._lt
     if (this._qid) payload.qid = this._qid
-    request('/unlock/ad-failed', { method: 'POST', data: payload })
+    return request('/unlock/ad-failed', { method: 'POST', data: payload })
       .then((data) => {
         if (data && data.already) {
-          this.setData({ adFailRequesting: false })
+          this._failCodeRequested = false
+          this.setData({ unlocking: false, adFailRequesting: false, adFailReason: '' })
           this.accessAlreadyUnlocked()
-          return
+          return 'already'
         }
         if (data && data.code) {
           const ttlMin = Math.max(1, Math.round((Number(data.expires_in) || 600) / 60))
           this.setData({
+            unlocking: false,
             adFailRequesting: false,
+            adFailReason: '',
             adFailCode: data.code,
+            adFailTitle: opts.title || '广告加载失败，可用解锁码免广告解锁',
             adFailTtlMin: ttlMin,
-            statusTitle: '广告暂时无法加载',
+            statusTitle: opts.statusTitle || '广告暂时无法加载',
             statusHint: '复制下方解锁码发送到公众号，即可收到免广告进入相册的卡片'
           })
-          return
+          return 'code'
         }
         this._failCodeRequested = false
-        this.setData({ adFailRequesting: false })
+        this.setData({ unlocking: false, adFailRequesting: false, adFailReason: '' })
         this.setAdProblem('广告加载失败，可稍后重试或到公众号获取访问链接')
+        return 'failed'
       })
       .catch((error) => {
         this._failCodeRequested = false
-        this.setData({ adFailRequesting: false })
-        this.setAdProblem((error && error.message) || '广告加载失败，可稍后重试或到公众号获取访问链接')
+        this.setData({ unlocking: false, adFailRequesting: false })
+        if (opts.onError) {
+          this.setData({ adFailReason: '' })
+          opts.onError(error)
+        } else {
+          this.setAdProblem((error && error.message) || '广告加载失败，可稍后重试或到公众号获取访问链接')
+        }
+        return 'error'
       })
   },
 
@@ -438,8 +460,49 @@ Page({
     request(`/access/${this.data.bindingId}${query}`)
       .then((data) => this.openAlbum(data, true))
       .catch(() => {
-        this.setAdProblem('广告加载失败，可稍后重试或到公众号获取访问链接')
+        this.setAdProblem('解锁信息校验失败，请稍后重试或到公众号获取访问链接')
       })
+  },
+
+  recoverUnlockAfterFailure(errorText) {
+    return request(`/access/${this.data.bindingId}${this.accessQuery()}`)
+      .then((data) => {
+        this.openAlbum(data, true)
+        return 'opened'
+      })
+      .catch(() => {
+        return this.requestFailCode(errorText, {
+          title: '解锁请求失败，可用解锁码免广告解锁',
+          statusTitle: '解锁暂时失败',
+          onError: (error) => {
+            const transient = Boolean(error && (error.transient || !error.statusCode || error.statusCode >= 500))
+            if (!transient) {
+              this.setData({ unlocking: false, adFailReason: '', unlockRetryable: false })
+              this.setAdProblem((error && error.message) || '解锁失败，请稍后重试')
+              return
+            }
+            this.setData({
+              unlocking: false,
+              adFailReason: '',
+              unlockRetryable: true,
+              statusTitle: '解锁未完成',
+              statusHint: '广告已看完，但解锁服务暂时不可用。稍后点「重试解锁」即可，无需重看广告。'
+            })
+          }
+        })
+      })
+  },
+
+  retryUnlock() {
+    if (this.data.unlocking) return
+    this._failCodeRequested = false
+    this.setData({
+      unlockRetryable: false,
+      adFailReason: '',
+      statusTitle: '相册内容需要解锁查看',
+      statusHint: ''
+    })
+    this.confirmUnlock()
   },
 
   copyFailCode() {
@@ -481,12 +544,14 @@ Page({
   retryAd() {
     this._failCodeRequested = false
     this.adFailed = {}
-    this.setData({ adFailCode: '', adFailReason: '', statusTitle: '相册内容需要解锁查看', statusHint: '' })
-    if (!this.ad) {
-      this.rotateAd(-1)
-      return
-    }
-    this.watchAd()
+    this.setData({
+      adFailCode: '',
+      adFailReason: '',
+      adFailTitle: '广告加载失败，可用解锁码免广告解锁',
+      unlockRetryable: false
+    })
+    // 失败码/解锁重试可能已消耗旧 nonce，重新 prepare 获取新 nonce 再加载广告
+    this.prepare()
   },
 
   rotateAd(fromIndex) {
@@ -690,18 +755,17 @@ Page({
 
   confirmUnlock() {
     if (this.data.unlocking) return
-    this.setData({ unlocking: true, error: '' })
-    request('/unlock', {
-      method: 'POST',
-      data: {
-        binding_id: this.data.bindingId,
-        nonce: this.data.nonce,
-        ad_unit_id: this.data.adUnitId,
-        scene: this._scene || "",
-        lt: this._lt || "",
-        qid: this._qid || 0
-      }
-    })
+    this.setData({ unlocking: true, error: '', unlockRetryable: false })
+    const payload = {
+      binding_id: this.data.bindingId,
+      nonce: this.data.nonce,
+      ad_unit_id: this.data.adUnitId,
+      scene: this._scene || "",
+      lt: this._lt || "",
+      qid: this._qid || 0
+    }
+    const retryDelays = [800, 1600, 3000]
+    const attempt = (retryIndex) => request('/unlock', { method: 'POST', data: payload })
       .then((data) => {
         this.openAlbum(data)
       })
@@ -718,7 +782,18 @@ Page({
           this.loadPointsUnlockInfo()
           return
         }
+        const transient = Boolean(error && (error.transient || !error.statusCode || error.statusCode >= 500))
+        if (transient && retryIndex < retryDelays.length) {
+          this.setData({ statusHint: '网络波动，正在自动重试解锁…' })
+          return new Promise((resolve) => setTimeout(resolve, retryDelays[retryIndex]))
+            .then(() => attempt(retryIndex + 1))
+        }
+        this.setData({ unlocking: false })
+        if (transient) {
+          return this.recoverUnlockAfterFailure(message)
+        }
         this.setProblem(message)
       })
+    return attempt(0)
   }
 })

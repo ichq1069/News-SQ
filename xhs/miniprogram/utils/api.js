@@ -21,6 +21,17 @@ function ensureAuthLogin() {
   return authLoginPromise
 }
 
+// 把非 2xx 响应统一翻成可读文案：业务错误取 detail.message，网关错误/422 不再只显示“请求失败”
+function resolveErrorMessage(statusCode, body) {
+  const detail = body && typeof body === 'object' ? body.detail : ''
+  if (typeof detail === 'string' && detail) return detail
+  if (detail && detail.message) return String(detail.message)
+  if (statusCode === 422) return '请求参数异常，请稍后重试'
+  if (statusCode === 502 || statusCode === 503 || statusCode === 504) return '服务暂时不可用，请稍后重试'
+  if (statusCode >= 500) return '服务开小差了，请稍后重试'
+  return '请求失败'
+}
+
 function request(path, options = {}) {
   const { method = 'GET', data = {}, auth = true, timeout = 15000 } = options
   const send = (retried) =>
@@ -46,15 +57,19 @@ function request(path, options = {}) {
             }
           }
           const detail = res.data && res.data.detail
-          const message = (detail && (detail.message || detail)) || '请求失败'
-          const error = new Error(typeof message === 'string' ? message : '请求失败')
+          const message = resolveErrorMessage(res.statusCode, res.data)
+          const error = new Error(message)
           error.statusCode = res.statusCode
           error.detail = detail
+          error.transient = res.statusCode >= 500
           reject(error)
         },
         fail(error) {
           const message = (error && (error.errMsg || error.message)) || '网络请求失败'
-          reject(new Error(message))
+          const err = new Error(message)
+          err.statusCode = 0
+          err.transient = true
+          reject(err)
         }
       })
     })

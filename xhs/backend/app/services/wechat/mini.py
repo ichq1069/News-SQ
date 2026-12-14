@@ -1974,12 +1974,25 @@ def unlock(
             WechatMiniNonce.subject_hash == subject,
             WechatMiniNonce.binding_id == binding.id,
             WechatMiniNonce.nonce_hash == link_service.hmac_hex(nonce, "mini_nonce"),
-            WechatMiniNonce.used_at.is_(None),
-            WechatMiniNonce.expires_at > now,
         )
     )
-    if nonce_row is None:
+    if nonce_row is None or (nonce_row.used_at is None and nonce_row.expires_at <= now):
         raise WechatError(-1, "解锁凭证无效或已过期，请重新观看广告")
+    if nonce_row.used_at is not None:
+        # 幂等重放：上次请求已写入解锁记录但响应丢失（超时/502 等），客户端重试时直接返回结果
+        if _today_unlock(db, subject, binding.id) is not None:
+            return {
+                "already": True,
+                **access(
+                    db,
+                    session,
+                    binding.id,
+                    link_token=link_token,
+                    qrcode_id=qrcode_id,
+                    scene=scene,
+                ),
+            }
+        raise WechatError(-1, "解锁凭证已使用，请重新观看广告")
     if _require_ad_click() and nonce_row.clicked_at is None:
         raise WechatError(-1, "请先点击并看完激励视频后再解锁")
 
@@ -2001,6 +2014,19 @@ def unlock(
         db.rollback()
         if ad_consumed:
             mini_ads.release_ad_view(db, uid)
+        # 并发重试：另一请求已消费同一 nonce 并完成当日解锁时，同样按幂等成功返回
+        if _today_unlock(db, subject, binding.id) is not None:
+            return {
+                "already": True,
+                **access(
+                    db,
+                    session,
+                    binding.id,
+                    link_token=link_token,
+                    qrcode_id=qrcode_id,
+                    scene=scene,
+                ),
+            }
         raise WechatError(-1, "解锁凭证已使用，请重新观看广告")
 
     existing = _today_unlock(db, subject, binding.id)
@@ -2116,9 +2142,9 @@ def issue_ad_fail_code(
     ip: str = "",
     user_agent: str = "",
 ) -> dict[str, Any]:
-    """激励视频真实加载失败后签发一次性免广告解锁码。
+    """激励视频真实加载失败或看完广告后解锁请求失败时签发一次性免广告解锁码。
 
-    仅当客户端确实持有未使用的 nonce（即已走完 nonce 流程、准备播放广告）时才能签发，
+    仅当客户端确实持有未使用的 nonce（即已走完 nonce 流程、准备播放/已播放广告）时才能签发，
     并结合每日次数/额度上限约束，避免被用来绕过广告。
     """
     binding = _binding(db, binding_id, scene=scene)
@@ -2215,7 +2241,7 @@ def issue_ad_fail_code(
         "expires_in": _ad_fail_code_ttl(),
         "binding_id": binding.id,
         "album_name": binding.album_name or "",
-        "instructions": "在小程序广告加载失败时，复制该解锁码发送到公众号，即可收到免广告进入相册的卡片。",
+        "instructions": "在小程序广告加载失败或解锁请求失败时，复制该解锁码发送到公众号，即可收到免广告进入相册的卡片。",
     }
 
 
