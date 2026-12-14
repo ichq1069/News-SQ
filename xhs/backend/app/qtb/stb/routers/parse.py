@@ -23,6 +23,7 @@ from urllib.parse import urlparse
 
 from bson import ObjectId
 from fastapi import APIRouter, Header, HTTPException, Request
+from loguru import logger
 
 from backend.app.qtb.stb.auth import resolve_user_for_request
 from backend.app.qtb.stb.db import get_collection
@@ -166,10 +167,120 @@ def _url_ext(image_url: str) -> str:
         return "jpg"
 
 
+def _download_image_bytes(image_url: str) -> bytes | None:
+    import urllib.request
+
+    data = None
+    last_error = None
+    for candidate in xhs_ci_candidates(image_url):
+        req = urllib.request.Request(candidate, headers={"User-Agent": "Mozilla/5.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = resp.read()
+        except Exception as exc:
+            last_error = exc
+            continue
+        if data:
+            break
+    if not data:
+        logger.warning("xhs-import download failed {}: {}", image_url[:80], last_error)
+    return data
+
+
+def _b2_cfg_from_configs() -> dict:
+    """从 configs.storage.sources 中挑一个可用的 B2 源（默认源优先）。"""
+    conf = get_collection("configs").find_one() or {}
+    storage = conf.get("storage") or {}
+    base_b2 = storage.get("b2") if isinstance(storage.get("b2"), dict) else {}
+    default_id = storage.get("defaultSourceId")
+    sources = list(storage.get("sources") or [])
+    sources.sort(key=lambda s: 0 if s.get("id") == default_id else 1)
+    for source in sources:
+        if source.get("type") != "b2" or not source.get("enabled"):
+            continue
+        src_b2 = source.get("b2") if isinstance(source.get("b2"), dict) else {}
+        cfg = {**base_b2, **src_b2}
+        if (cfg.get("publicBase") or "").strip() and (cfg.get("applicationKey") or "").strip():
+            return cfg
+    return {}
+
+
+def _make_thumb_url(data: bytes, width: int, height: int, fallback: str) -> str:
+    """生成缩略图并上传到 B2 源（默认源优先）；失败时退化为原图链接。"""
+    try:
+        import io
+        import time
+
+        from PIL import Image
+
+        from backend.app.qtb.stb import b2storage
+
+        b2_cfg = _b2_cfg_from_configs()
+        if not b2_cfg:
+            return fallback
+        with Image.open(io.BytesIO(data)) as im:
+            thumb = im.convert("RGB") if im.mode not in ("RGB", "RGBA") else im
+            thumb.thumbnail((max(1, width // 2), max(1, height // 2)))
+            buf = io.BytesIO()
+            thumb.save(buf, "JPEG", quality=80)
+        key = f"thumbnails/thumb_{int(time.time() * 1000)}.jpg"
+        b2storage.upload_bytes(b2_cfg, key, buf.getvalue(), "image/jpeg")
+        return b2storage.public_url(b2_cfg, key)
+    except Exception as exc:
+        logger.warning("xhs-import thumb upload failed: {}", exc)
+        return fallback
+
+
 def _store_xhs_link(image_url, album, user, tags, note_title, note_url, index, source_index, remarks,
                     author_name, author_id):
-    md5 = _image_md5_by_url(image_url)
     images = get_collection("images")
+    existing_by_origin = images.find_one({"originUrl": image_url})
+    if existing_by_origin:
+        return {"status": "skipped", "reason": "该图片已导入过", "id": str(existing_by_origin.get("_id"))}
+
+    data = _download_image_bytes(image_url)
+    if data:
+        md5 = hashlib.md5(data).hexdigest()
+        if images.find_one({"md5": md5}):
+            return {"status": "skipped", "reason": "已存在相同图片"}
+        width = height = 0
+        try:
+            import io
+
+            from PIL import Image
+
+            with Image.open(io.BytesIO(data)) as im:
+                width, height = im.size
+        except Exception:
+            pass
+        thumb = _make_thumb_url(data, width or 400, height or 400, image_url)
+        ext = _url_ext(image_url)
+        try:
+            base_name = os.path.basename(urlparse(image_url).path)
+        except Exception:
+            base_name = ""
+        display_name = (base_name or f"xhs_{_ts36()}_{index}.{ext}")[:120]
+        doc = {
+            "name": display_name, "filename": display_name, "url": image_url, "thumb": thumb,
+            "md5": md5, "sha1": hashlib.sha1(data).hexdigest(), "type": "cloud",
+            "width": width, "height": height, "ip": user.get("_ip") or "", "size": len(data),
+            "filePath": image_url,
+            "user": user.get("_id"), "album": album.get("_id"), "isPublic": True, "status": "approved",
+            "source": "parse", "platform": "xhs", "originUrl": image_url,
+            "authorName": author_name or None, "authorId": author_id or None,
+            "sourcePageUrl": note_url or None, "sourcePageTitle": note_title or None,
+            "sourceIndex": source_index if isinstance(source_index, int) else (index if isinstance(index, int) else None),
+            "sourceImageId": extract_xhs_image_id(image_url) or None,
+            "originAlt": str(note_title)[:300] if note_title else None,
+            "tags": tags or [], "remarks": remarks or "", "capturedAt": _now(),
+            "mediaType": "image", "date": int(_now().timestamp() * 1000),
+        }
+        res = images.insert_one(doc)
+        doc["_id"] = res.inserted_id
+        return {"status": "success", "id": str(res.inserted_id), "name": display_name, "linkOnly": True,
+                "_doc": doc}
+
+    md5 = _image_md5_by_url(image_url)
     if images.find_one({"md5": md5}):
         return {"status": "skipped", "reason": "已存在相同链接"}
     ext = _url_ext(image_url)

@@ -460,6 +460,46 @@ def _external_original_url(value: Any) -> str:
     return raw if parsed.scheme in ("http", "https") else ""
 
 
+_OWN_STORAGE_SUFFIXES = ("wo58.cn", "dhso.top")
+
+
+def _is_own_storage_url(raw: str) -> bool:
+    value = (raw or "").strip()
+    if not value:
+        return False
+    if value.startswith("/"):
+        return True
+    parsed = urlsplit(value)
+    if parsed.scheme not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").lower()
+    return any(host == suffix or host.endswith("." + suffix) for suffix in _OWN_STORAGE_SUFFIXES)
+
+
+def _pick_original_by_priority(record: dict[str, Any], base: str) -> str:
+    """原图取体积最大的可用存档：telegram 原始文件 > r2/b2 副本 > telegram 转发图。
+
+    解析出来的平台母版在 _enrich_xhs_original_urls 里覆盖到这里的结果，因为
+    平台母版体积最大；一刻备份只有 fsid，由 /api/media/proxy 按需回读兜底。
+    """
+    stored, stored_raw = _stb_display_url(record.get("r2Url") or record.get("url"), base)
+    if stored and not _is_own_storage_url(stored_raw):
+        stored = ""
+    telegram_original = str(record.get("telegramOriginalUrl") or "").strip()
+    if telegram_original.startswith(("http://", "https://")):
+        return telegram_original
+    telegram = str(record.get("telegramUrl") or "").strip()
+    telegram_size = int(record.get("telegramOriginalSize") or 0)
+    stored_size = int(record.get("size") or 0)
+    if telegram.startswith(("http://", "https://")) and telegram_size > stored_size:
+        return telegram
+    if stored:
+        return stored
+    if telegram.startswith(("http://", "https://")):
+        return telegram
+    return ""
+
+
 def _proxy_original_url(url: str, api_base: str, platform: str) -> str:
     """防盗链 CDN 的原图统一走服务端代理，补齐 Referer 并缓存。"""
     if not url or not api_base:
@@ -662,10 +702,12 @@ def _enrich_xhs_original_urls(items: list[dict[str, Any]], api_base: str) -> Non
             token_by_url[str(url)] = tokens[idx]
     for item in items:
         token = token_by_url.get(str(item.get("raw_url") or ""))
-        if token:
-            item["original_url"] = (
-                f"{api_base}/api/media/xhs-original?token={quote(token, safe='')}"
-            )
+        if not token:
+            continue
+        # 平台母版体积最大：R2 只存了压缩 webp，解析原图优先覆盖
+        item["original_url"] = (
+            f"{api_base}/api/media/xhs-original?token={quote(token, safe='')}"
+        )
 
 
 def _stb_item(
@@ -684,6 +726,8 @@ def _stb_item(
     origin_external = str(record.get("originUrl") or "").strip()
     platform = str(record.get("platform") or record.get("source") or "")
     original_url, _original_raw = _stb_display_url(record.get("originalUrl"), base)
+    if not original_url:
+        original_url = _pick_original_by_priority(record, base)
     if not original_url:
         original_url = (
             _xhs_original_url(origin_external, api_base)

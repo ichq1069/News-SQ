@@ -52,6 +52,8 @@ def _jsonable(doc):
         return None
     if isinstance(doc, ObjectId):
         return str(doc)
+    if isinstance(doc, (_dt.datetime, _dt.date)):
+        return doc.isoformat()
     out = dict(doc)
     for key, val in list(out.items()):
         if isinstance(val, ObjectId):

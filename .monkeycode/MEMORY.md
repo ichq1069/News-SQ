@@ -61,11 +61,11 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 | **SQ-RED** | 社群 SQ 项目·小红书模块 | `/workspace/xhs`：`backend/app/api/platforms/xhs/`、`backend/app/adapters/xhs/`、`frontend/src/pages/platforms/xhs/` | `/opt/xhs`，`:18000`，`xhs-down.wo58.cn`；API `/api/xhs/*`、`/api/notes/*`；路由 `/platforms/xhs/*` |
 | **SQ-DY** | 社群 SQ 项目·抖音模块 | `/workspace/xhs`：`backend/app/api/platforms/douyin/`、`backend/app/platforms/douyin/`、`frontend/src/pages/platforms/douyin/` | 与 SQ-RED 同仓库、同 `/opt/xhs`、同 `:18000`；靠 `/api/douyin/*`、`/platforms/douyin/*`、`DouyinAppShell` 区分 |
 | **STB** | STB 项目（第一代图床系统） | `/workspace/server`（Express/Mongo `server/src/`）+ `/workspace/view`（vite，build→`server/public`） | `:25519`，`stb.wo58.cn`；MongoDB；推送端点 `/api/parse/xhs-import/receive` |
-| **SQT（QTB）** | 第二代融合系统：把 STB + SQ 融合进同一套 FastAPI 程序（用户口中的 SQT） | `/workspace/xhs/backend/app/qtb/` + `.../qtb/fusion/`，复用 SQ 运行时 | 与 SQ 同库同端口；mode=legacy/shadow/primary；子路由 `/api/qtb/*` 与挂载的 STB `/api/*` |
+| **NEWSQT（原 SQT/QTB）** | 第二代融合系统（**正式名 NEWSQT**）：把 STB + SQ 融合进同一套 FastAPI 程序 | `/workspace/xhs/backend/app/qtb/` + `.../qtb/fusion/`，复用 SQ 运行时 | 与 SQ 同库同端口；mode=legacy/shadow/primary；子路由 `/api/qtb/*` 与挂载的 STB `/api/*` |
 
 系统代际与兼容红线（2026-12-10）：
-- 现网并存三代：**STB**（第一代图床）、**SQ**（第一代社群，xhs 仓库）、**SQT/QTB**（第二代，STB+SQ 融合体）。
-- 目标：SQT 测试通过后上线，**替换掉第一代 STB+SQ**，此后由 SQT 单程序同时服务两者。
+- 现网并存两代：**第一代 = STB + SQ**（STB 图床 + SQ 社群，xhs 仓库）；**第二代 = NEWSQT**（原 SQT/QTB，STB+SQ 融合体，2026-12-13 正式更名）。
+- 目标：NEWSQT 测试通过后上线，**替换掉第一代 STB+SQ**，此后由 NEWSQT 单程序同时服务两者。
 - **第二代必须兼容第一代数据，不能断层**：融合层直接读 STB 的 MongoDB（库 `stb`，集合/字段名不变）与 SQ 的 MySQL（库 `spider_xhs`），沿用现有域名/端口/路径；禁止改库表结构或迁数据导致旧数据不可读。
 
 改动前自检：
@@ -188,3 +188,17 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 - 修复：用一代 `backend.app.core.security.encrypt_text`（SECRET_KEY 派生 Fernet）加密用户新 cookie 写入系统 MySQL 与 qtb-mysql 的 yike_sync_settings（id=2，enabled=1），roundtrip 验证通过；get_album_detail 实测有效（「SQ相册库」album_id 3633993379688873735，list_albums 100 个相册）。
 - 修复后同步恢复，剩余告警为业务级：部分小红书源图 `ci.xiaohongshu.com/note_pre_post_uhdr/...` 404（素材本身失效，3 次重试后跳过），非机制问题。
 - cookie 等敏感值经 base64 包裹传输，不落代码仓/聊天输出。
+
+## 第二代正式更名 NEWSQT（2026-12-13）
+
+- 代际定义（用户确认）：**第一代 = STB + SQ**（两者共同组成一代）；**第二代 = 原 QTB/SQT → 正式名 NEWSQT**。
+- 部署栈已整体更名，旧 `/opt/qtb-test` 目录已不存在，下文旧路径按映射替换：
+  - 目录 `/opt/qtb-test` → `/opt/newsqt`；compose 顶层 `name: newsqt`。
+  - 服务/容器 `qtb-app|qtb-mysql|qtb-mongo|qtb-preview|qtb-stbview` → `newsqt-app|newsqt-mysql|newsqt-mongo|newsqt-preview|newsqt-stbview`；镜像 `qtb-test-app` → `newsqt-app`。
+  - 配置 `qtb-override.yaml` → `newsqt-override.yaml`；`qtb-stbview.conf` → `newsqt-stbview.conf`；`CONFIG_FILE=/app/config/newsqt-override.yaml`。
+  - nginx 上游 `qtb-app:8000` → `newsqt-app:8000`（nginx.conf、newsqt-stbview.conf）；env `XHS_MEDIA_BASE`/`STB_BASE_URL` → `http://newsqt-app:8000`。
+  - 数据卷保留：compose 显式 `name: qtb-test_qtb_*` 复用原卷（uploads 17 文件等在）；`docker volume ls` 里仍是 `qtb-test_*` 名字属正常，勿重建。
+- 端口不变：preview 18001、stbview 18003；newsqt-app 连系统库 `172.20.0.1`、系统 mongo `mongodb:27017/stb`。
+- 域名与代际：`xhs-down.wo58.cn` 经 EdgeOne→161 反代 18001 = **NEWSQT（二代）**，页面构建 index-C4PDxmZY.js；`login.dhso.top` 已于 2026-12-13 由 18000 切到 **18001（NEWSQT）**，构建对齐 index-C4PDxmZY.js（备份 login.dhso.top.conf.bak.*，nginx -t 通过后 reload）。一代旧入口 18000（/opt/xhs，index-DMaAhTSR.js）仅留作回滚。
+- 小程序「AppSecret 解密失败」根因与修复（2026-12-13）：系统库 `wechat_accounts.app_secret_enc` 全部是用**默认密钥 `dev-only-change-me`** 加密的（5 条只能用该 key 解，NEWSQT 现用 override 的 `security.secret_key` 另一把解不开→InvalidToken→小程序 `/api/wechat/mini/login` 400）。已用「默认 key 解→NEWSQT 当前 key 重加密」修复 5 条并往返校验；旧密文备份在表 `wechat_accounts_secret_bak_20261213`。回验 `mini._config(db)` 返回 app_id wx65df39b8ac301dd3 / secret len 32。**加密密钥需统一**：get_fernet 取 `security.fernet_key` 或由 `security.secret_key` 派生（xhs/backend/app/core/security.py:138），换 key 会导致旧密文全 InvalidToken，改 key 前必须重加密受影响字段。
+- 内容库偶发「请求失败，请稍后重试」：前端全局拦截器 `frontend/src/lib/api.ts:265` 在错误体无字符串 detail 时回退此提示；触发源是缩略图 `/api/notes/assets/thumb`（`notes.py:1361` 远端抓图失败/超时→502）与「已推STB」`/api/xhs/crawl/stb-albums`（`crawl.py:1197` 自调用 STB 超时→502），经 EdgeOne 的 xhs-down 慢请求还会被边缘超时回 502。属上游偶发超时，重试可恢复。
