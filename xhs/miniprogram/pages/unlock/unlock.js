@@ -42,6 +42,7 @@ Page({
       unlockBalance: 0,
       pointsUnlockLabel: '',
       adFailCode: '',
+      adFailTtlMin: 30,
       adFailReason: '',
       adFailRequesting: false,
       noticeText: '',
@@ -97,6 +98,9 @@ Page({
 
   onShow() {
     secureCapture.enable()
+    if (this.data.adFailCode) {
+      this.recheckAfterSend(true)
+    }
   },
 
   onHide() {
@@ -408,9 +412,11 @@ Page({
           return
         }
         if (data && data.code) {
+          const ttlMin = Math.max(1, Math.round((Number(data.expires_in) || 600) / 60))
           this.setData({
             adFailRequesting: false,
             adFailCode: data.code,
+            adFailTtlMin: ttlMin,
             statusTitle: '广告暂时无法加载',
             statusHint: '复制下方解锁码发送到公众号，即可收到免广告进入相册的卡片'
           })
@@ -448,6 +454,28 @@ Page({
         wx.showToast({ title: '复制失败，请手动长按复制', icon: 'none' })
       }
     })
+  },
+
+  recheckAfterSend(silent) {
+    if (this._rechecking) return
+    if (!this.data.adFailCode || !this.data.bindingId) return
+    this._rechecking = true
+    request(`/access/${this.data.bindingId}${this.accessQuery()}`)
+      .then((data) => {
+        this._rechecking = false
+        this.setData({ adFailCode: '', adFailReason: '' })
+        this.openAlbum(data, true)
+      })
+      .catch(() => {
+        this._rechecking = false
+        if (silent !== true) {
+          wx.showToast({ title: '还没检测到核销，请确认已在公众号发送该解锁码', icon: 'none' })
+        }
+      })
+  },
+
+  onRecheckTap() {
+    this.recheckAfterSend(false)
   },
 
   retryAd() {

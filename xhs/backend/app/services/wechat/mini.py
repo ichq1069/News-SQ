@@ -2079,9 +2079,13 @@ def unlock(
     }
 
 
-AD_FAIL_CODE_TTL_SECONDS = 600
 _AD_FAIL_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _AD_FAIL_CODE_PATTERN = re.compile(r"^U[A-Z0-9]{6}$")
+
+
+def _ad_fail_code_ttl() -> int:
+    # 默认 30 分钟，足以覆盖「复制→切到公众号→粘贴发送→回来」；可用 env 覆盖
+    return max(60, _env_int("WECHAT_MINI_AD_FAIL_CODE_TTL", 1800))
 
 
 def _ad_fail_code_daily_limit() -> int:
@@ -2197,7 +2201,7 @@ def issue_ad_fail_code(
             error=(error or "").strip()[:200],
             ip_hash=link_service.hmac_hex(ip, "ip") if ip else "",
             ua_hash=link_service.hmac_hex(user_agent, "ua") if user_agent else "",
-            expires_at=now + timedelta(seconds=AD_FAIL_CODE_TTL_SECONDS),
+            expires_at=now + timedelta(seconds=_ad_fail_code_ttl()),
         )
     )
     db.commit()
@@ -2208,7 +2212,7 @@ def issue_ad_fail_code(
     return {
         "already": False,
         "code": code,
-        "expires_in": AD_FAIL_CODE_TTL_SECONDS,
+        "expires_in": _ad_fail_code_ttl(),
         "binding_id": binding.id,
         "album_name": binding.album_name or "",
         "instructions": "在小程序广告加载失败时，复制该解锁码发送到公众号，即可收到免广告进入相册的卡片。",
@@ -2230,6 +2234,9 @@ def handle_official_ad_fail_code(
     openid = str(data.get("FromUserName") or "")
     unionid = str(data.get("UnionID") or "")
     if not unionid:
+        logger.info(
+            f"广告失败码核销失败(无UnionID) openid={openid[:10]} code_hint={_ad_fail_code_hint(code)}"
+        )
         return False, "请先在小程序内登录后再获取解锁码，然后把解锁码发送到公众号。"
     unionid_hash = link_service.hmac_hex(unionid, "unionid")
     code_hash = link_service.hmac_hex(code, "ad_fail_code")

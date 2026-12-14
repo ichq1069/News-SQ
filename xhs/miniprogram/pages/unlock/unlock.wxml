@@ -72,9 +72,10 @@
   <view wx:if="{{adFailCode}}" class="ad-fail-card">
     <view class="ad-fail-title">广告加载失败，可用解锁码免广告解锁</view>
     <view class="ad-fail-code">{{adFailCode}}</view>
-    <view class="ad-fail-tip">复制该解锁码，发送到公众号，即可收到免广告进入相册的小程序卡片。</view>
+    <view class="ad-fail-tip">复制该解锁码发送到公众号（{{adFailTtlMin}} 分钟内有效）；发送后点「我已发送」即可进入，返回本页也会自动检测。</view>
     <view class="ad-fail-actions">
       <button class="ad-fail-btn" bindtap="copyFailCode">复制解锁码</button>
+      <button class="ad-fail-btn" bindtap="onRecheckTap">我已发送，点此进入</button>
       <button class="ad-fail-btn ad-fail-btn-ghost" bindtap="retryAd">重试广告</button>
     </view>
   </view>
