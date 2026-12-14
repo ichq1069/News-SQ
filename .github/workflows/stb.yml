@@ -5,11 +5,11 @@ on:
   push:
     branches: [main]
     paths:
-      - 'Dockerfile'
+      - 'Dockerfile.slim'
       - 'docker-compose.yml'
       - 'package.json'
-      - 'pnpm-workspace.yaml'
       - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
       - 'server/**'
       - 'view/**'
       - '.github/workflows/stb.yml'
@@ -22,33 +22,48 @@ env:
   IMAGE: ghcr.io/ichq1069/news-sq
 
 jobs:
-  build-amd64:
+  # 根 Dockerfile 依赖 view/，但 .dockerignore 排除了 view；
+  # 因此按生产做法：CI 先构建前端到 server/public，再用 Dockerfile.slim 打包。
+  frontend:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - name: 登录 GHCR
-        uses: docker/login-action@v3
+      - uses: pnpm/action-setup@v4
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: 构建并推送 amd64
-        uses: docker/build-push-action@v6
+          version: 10.8.1
+      - uses: actions/setup-node@v4
         with:
-          context: .
-          platforms: linux/amd64
-          push: true
-          tags: |
-            ${{ env.IMAGE }}:amd64
-            ${{ env.IMAGE }}:sha-${{ github.sha }}
-          cache-from: type=gha,scope=amd64
-          cache-to: type=gha,mode=max,scope=amd64
+          node-version: '20'
+          cache: pnpm
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+      - name: 构建前端
+        run: pnpm --filter ./view build
+      - name: 确认产物
+        run: ls -la server/public | head -10
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-public
+          path: server/public
+          retention-days: 3
 
-  build-arm64:
-    runs-on: ubuntu-22.04-arm
+  image:
+    needs: frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: server-public
+          path: server/public
       - uses: docker/setup-buildx-action@v3
       - name: 登录 GHCR
         uses: docker/login-action@v3
@@ -56,18 +71,21 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: 构建并推送 arm64
+      - name: 构建并推送 ${{ matrix.arch }}
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/arm64
+          file: Dockerfile.slim
+          platforms: linux/${{ matrix.arch }}
           push: true
-          tags: ${{ env.IMAGE }}:arm64
-          cache-from: type=gha,scope=arm64
-          cache-to: type=gha,mode=max,scope=arm64
+          tags: |
+            ${{ env.IMAGE }}:${{ matrix.arch }}
+            ${{ env.IMAGE }}:sha-${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
 
   manifest:
-    needs: [build-amd64, build-arm64]
+    needs: image
     runs-on: ubuntu-latest
     steps:
       - name: 登录 GHCR
