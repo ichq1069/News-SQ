@@ -18,6 +18,19 @@ from backend.app.services.wechat.client import WechatClient
 from backend.app.services.wechat.errors import WechatError
 
 
+def _warm_wechat_imports() -> None:
+    """进程启动即预热公众号子模块，避免首条消息回调因冷加载超出微信 5 秒被动回复窗口。"""
+    try:
+        from backend.app.services.wechat import mini as _mini  # noqa: F401
+        from backend.app.services.wechat.bridge import handle_bridge_message as _hb  # noqa: F401
+        from backend.app.services.wechat.album_menu import handle_album_message as _ha  # noqa: F401
+    except Exception:  # noqa: BLE001
+        pass
+
+
+_warm_wechat_imports()
+
+
 def verify_signature(token: str, signature: str, timestamp: str, nonce: str) -> bool:
     if not token:
         return False
@@ -378,12 +391,14 @@ def handle_inbound(db: Session, account: WechatAccount, data: dict[str, Any], *,
     from backend.app.services.wechat.bridge import handle_bridge_message
     from backend.app.services.wechat import mini as mini_service
 
-    # 公众号普通消息默认不带 UnionID：码类消息（6 位登录码 / U 开头失败码）缺 UnionID 时回查 user/info 补全
+    # 公众号普通消息默认不带 UnionID：码类消息（6 位登录码 / U 开头失败码）缺 UnionID 时回查 user/info 补全。
+    # 部分号（如账号2）无客服消息权限，只能用被动 XML 回复，故这里同步回查并设 3s 上限，
+    # 保证在微信 5 秒被动回复窗口内返回；重模块已在进程启动时预热，避免首条消息冷加载超时。
     if not data.get("UnionID"):
         _content = str(data.get("Content") or "").strip()
         _openid = str(data.get("FromUserName") or "")
         if _openid and (re.fullmatch(r"U[A-Za-z0-9]{6}", _content) or re.fullmatch(r"\d{6}", _content)):
-            _unionid = mini_service.capture_unionid(db, account, _openid, timeout=5.0)
+            _unionid = mini_service.capture_unionid(db, account, _openid, timeout=3.0)
             if _unionid:
                 data = {**data, "UnionID": _unionid}
 
