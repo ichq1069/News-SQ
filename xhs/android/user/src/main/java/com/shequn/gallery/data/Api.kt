@@ -46,6 +46,10 @@ data class OaStartResponse(
     @SerializedName("poll_seconds") val pollSeconds: Int? = null,
 )
 
+data class OaQrStartRequest(
+    val challenge: String? = null,
+)
+
 data class OaQrStartResponse(
     val challenge: String,
     @SerializedName("public_id") val publicId: String,
@@ -285,7 +289,7 @@ interface GalleryApi {
     suspend fun oaStart(): OaStartResponse
 
     @POST("api/app/login/oa/qr")
-    suspend fun oaQrStart(): OaQrStartResponse
+    suspend fun oaQrStart(@Body body: OaQrStartRequest): OaQrStartResponse
 
     @GET("api/app/login/oa/status")
     suspend fun oaStatus(@Query("challenge") challenge: String): QrcodeStatusResponse

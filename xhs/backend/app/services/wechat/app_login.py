@@ -151,16 +151,49 @@ def start_oa(db: Session, *, ip: str = "", ua_hash: str = "") -> dict[str, Any]:
     }
 
 
-def start_oa_qr(db: Session, *, ip: str = "", ua_hash: str = "") -> dict[str, Any]:
-    """生成服务号带参二维码：扫码即确认登录，不用回公众号打 6 位码。"""
+_QR_TICKET_CACHE: dict[str, str] = {}
+
+
+def _qr_image_url(ticket: str) -> str:
     from urllib.parse import quote
 
+    return f"https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket={quote(ticket, safe='')}"
+
+
+def start_oa_qr(
+    db: Session, *, ip: str = "", ua_hash: str = "", reuse: str = ""
+) -> dict[str, Any]:
+    """生成服务号带参二维码：扫码即确认登录，不用回公众号打 6 位码。
+
+    reuse 传入上一次的 challenge：仍在有效期内就直接复用，省掉一次微信接口往返。
+    """
     from backend.app.services.wechat import bridge
     from backend.app.services.wechat import qrcodes as qr_service
 
     account = bridge.service_account(db)
     if account is None:
         raise WechatError(-1, "未配置可用的服务号，请改用验证码登录", retryable=False)
+
+    if reuse:
+        cached_row = _load_by_token(db, reuse)
+        cached_ticket = _QR_TICKET_CACHE.get(cached_row.public_id) if cached_row else ""
+        if (
+            cached_row is not None
+            and cached_row.method == "oa_qr"
+            and cached_row.status == "pending"
+            and cached_ticket
+            and cached_row.expires_at
+            and cached_row.expires_at > _now()
+        ):
+            return {
+                "challenge": reuse,
+                "public_id": cached_row.public_id,
+                "qr_url": _qr_image_url(cached_ticket),
+                "account_name": account.name or "",
+                "expires_in": max(0, int((cached_row.expires_at - _now()).total_seconds())),
+                "poll_seconds": 2,
+                "reused": True,
+            }
 
     row, token = _create(db, method="oa_qr", ip=ip, ua_hash=ua_hash)
     scene = f"alogin:{row.public_id}"
@@ -175,10 +208,15 @@ def start_oa_qr(db: Session, *, ip: str = "", ua_hash: str = "") -> dict[str, An
         db.commit()
         raise WechatError(-1, f"服务号二维码生成失败: {exc}", retryable=True) from exc
 
+    _QR_TICKET_CACHE[row.public_id] = ticket
+    if len(_QR_TICKET_CACHE) > 500:
+        _QR_TICKET_CACHE.clear()
+        _QR_TICKET_CACHE[row.public_id] = ticket
+
     return {
         "challenge": token,
         "public_id": row.public_id,
-        "qr_url": f"https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket={quote(ticket, safe='')}",
+        "qr_url": _qr_image_url(ticket),
         "account_name": account.name or "",
         "expires_in": CHALLENGE_TTL_SECONDS,
         "poll_seconds": 2,

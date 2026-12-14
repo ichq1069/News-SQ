@@ -21,12 +21,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -348,56 +350,82 @@ private fun OaTab(
     onRefreshOa: () -> Unit,
     onStartOaQr: () -> Unit,
 ) {
-    var mode by remember { mutableStateOf("code") }
     var copied by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
+    // 进入页面即预生成二维码，用户看到时基本已就绪
+    LaunchedEffect(Unit) { if (oaQr == null) onStartOaQr() }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { mode = "code" }, enabled = mode != "code") { Text("验证码") }
-        OutlinedButton(onClick = { mode = "qr" }, enabled = mode != "qr") { Text("扫码") }
-    }
-    Spacer(Modifier.height(12.dp))
-
-    if (mode == "qr") {
+    Text(
+        "微信扫码登录",
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+    )
+    Spacer(Modifier.height(10.dp))
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val qrUrl = oaQr?.qrUrl
         if (qrUrl.isNullOrBlank()) {
-            Text(
-                "用微信扫描服务号二维码即可登录，不必回复验证码",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = onStartOaQr,
-                enabled = !loading,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(if (loading) "生成中…" else "生成服务号二维码")
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (loading) {
+                    CircularProgressIndicator(Modifier.size(26.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Text("正在生成二维码…", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    OutlinedButton(onClick = onStartOaQr) { Text("生成二维码") }
+                }
             }
         } else {
             AsyncImage(
                 model = qrUrl,
                 contentDescription = "服务号登录二维码",
-                modifier = Modifier.size(220.dp),
+                modifier = Modifier.size(200.dp),
             )
-            Spacer(Modifier.height(8.dp))
-            val statusText = when {
-                oaStatus == null || oaStatus == "pending" -> "打开微信扫一扫，扫码后自动登录"
-                oaStatus == "confirmed" -> "已确认，正在登录…"
-                oaStatus == "expired" -> "二维码已过期，请刷新"
-                else -> oaStatus ?: ""
-            }
-            Text(statusText, style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onStartOaQr, enabled = !loading) {
-                Text("刷新二维码")
-            }
         }
-    } else if (oaStart == null) {
+    }
+    Spacer(Modifier.height(10.dp))
+    if (oaStatus == "confirmed") {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "已扫码确认，正在登录…",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    } else {
+        Text(
+            when {
+                oaStatus == "expired" -> "二维码已过期，请点下方刷新"
+                (oaStatus ?: "").startsWith("error") -> "获取扫码状态失败，请刷新"
+                else -> "打开微信扫一扫，扫码后自动登录"
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    TextButton(onClick = onStartOaQr, enabled = !loading) { Text("刷新二维码") }
+
+    Spacer(Modifier.height(4.dp))
+    HorizontalDivider()
+    Spacer(Modifier.height(12.dp))
+
+    Text(
+        "或用 6 位验证码",
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+    )
+    Spacer(Modifier.height(6.dp))
+    if (oaStart == null) {
         Text(
             "在公众号回复 6 位登录码即可自动登录",
             style = MaterialTheme.typography.bodySmall,
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         OutlinedButton(
             onClick = onStartOa,
             enabled = !loading,

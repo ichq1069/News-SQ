@@ -14,6 +14,7 @@ import com.shequn.gallery.data.ImageItem
 import com.shequn.gallery.data.LoginRequest
 import com.shequn.gallery.data.LoginResponse
 import com.shequn.gallery.data.NoticeItem
+import com.shequn.gallery.data.OaQrStartRequest
 import com.shequn.gallery.data.OaQrStartResponse
 import com.shequn.gallery.data.OaStartResponse
 import com.shequn.gallery.data.PointState
@@ -276,7 +277,7 @@ class GalleryViewModel : ViewModel() {
             oaStatus = null
             stopOaPoll()
             try {
-                val resp = ApiClient.api.oaQrStart()
+                val resp = ApiClient.api.oaQrStart(OaQrStartRequest(challenge = oaQr?.challenge))
                 oaQr = resp
                 AppAnalytics.track("login_oa_qr_start")
                 startOaPoll(resp.challenge, resp.pollSeconds ?: 2)
