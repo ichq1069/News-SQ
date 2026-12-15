@@ -18,6 +18,7 @@ import {
 } from "antd";
 
 import { fetchAppReleases, updateAppRelease } from "../../lib/api";
+import { AppOpsPanel } from "../../components/app/app-ops-panel";
 import type { AppReleaseItem } from "../../lib/api";
 
 const { Text, Paragraph } = Typography;
@@ -244,6 +245,7 @@ export function AppManagePanel() {
           </Col>
         ))}
       </Row>
+      <AppOpsPanel />
       {!items.length && <Alert type="warning" showIcon message="未获取到发布渠道" />}
     </Space>
   );

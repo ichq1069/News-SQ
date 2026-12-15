@@ -52,13 +52,6 @@ const menuItems: MenuProps["items"] = [
   },
   {
     type: "submenu",
-    key: "sub-app",
-    icon: <MobileOutlined />,
-    label: "APP",
-    children: [{ key: "/wechat/app-admin", icon: <BellOutlined />, label: "APP 管理" }],
-  },
-  {
-    type: "submenu",
     key: "sub-growth",
     icon: <ThunderboltOutlined />,
     label: "增长运营",
