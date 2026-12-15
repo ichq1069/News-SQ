@@ -243,14 +243,14 @@
             <view class="notify-name">{{notifyLabel}}</view>
             <view class="notify-tip">可用 {{consentQuota}} 次 · 授权一次可接收一次</view>
           </view>
-          <button
-            class="notify-btn"
-            loading="{{notifyBusy}}"
-            disabled="{{!templates.length}}"
+          <view
+            class="notify-btn {{!templates.length ? 'is-disabled' : ''}}"
+            hover-class="notify-btn-hover"
+            hover-stay-time="60"
             bindtap="enableNotify"
           >
-            增加一次
-          </button>
+            {{notifyBusy ? '处理中' : '增加一次'}}
+          </view>
         </view>
         <view class="notify-actions">
           <view class="notify-reset {{consentQuota ? '' : 'is-disabled'}}" bindtap="resetNotify">

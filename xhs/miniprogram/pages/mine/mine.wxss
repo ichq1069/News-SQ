@@ -1111,21 +1111,30 @@
 }
 
 .mine-page .notify-btn {
-  flex: 0 0 144rpx !important;
-  width: 144rpx !important;
-  min-width: 0;
+  flex: 0 0 144rpx;
+  width: 144rpx;
   height: 58rpx;
-  line-height: 58rpx;
-  padding: 0 !important;
-  margin: 0 !important;
-  text-align: center;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   box-sizing: border-box;
   border-radius: 999rpx;
   font-size: 22rpx;
   font-weight: 500;
+  line-height: 1;
   color: #1878f3;
   background: #eef4ff;
   border: 1rpx solid #d9e6ff;
+}
+
+.mine-page .notify-btn.is-disabled {
+  opacity: 0.5;
+}
+
+.mine-page .notify-btn-hover {
+  opacity: 0.8;
 }
 
 .mine-page .notify-reset {
