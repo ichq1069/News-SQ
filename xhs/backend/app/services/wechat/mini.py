@@ -1365,7 +1365,7 @@ def upload_album_image(
     client_ip: str = "",
     qq: str = "",
 ) -> dict[str, Any]:
-    from backend.app.services.r2_direct import put_bytes, r2_direct_enabled
+    from backend.app.services.b2_direct import b2_direct_enabled, put_bytes
 
     binding = _binding(db, binding_id)
     _require_group(db, binding, session)
@@ -1397,7 +1397,7 @@ def upload_album_image(
         ext = _UPLOAD_EXT_BY_TYPE.get(kind, ".jpg")
         raw_name = f"{raw_name or default_name}{ext}"
 
-    if not r2_direct_enabled():
+    if not b2_direct_enabled():
         raise WechatError(-1, "上传服务暂不可用，请稍后重试")
 
     uid = int(session.get("uid") or 0)
@@ -3045,7 +3045,7 @@ def update_profile(
 
 
 def update_avatar(db: Session, session: dict[str, Any], content: bytes) -> dict[str, str]:
-    from backend.app.services.r2_direct import put_bytes, r2_direct_enabled
+    from backend.app.services.b2_direct import b2_direct_enabled, put_bytes
     from backend.app.services.wechat import mini_assets
 
     user = _require_mini_user(db, session)
@@ -3054,7 +3054,7 @@ def update_avatar(db: Session, session: dict[str, Any], content: bytes) -> dict[
         saved = mini_assets.validate_image(content)
     except mini_assets.AssetError as exc:
         raise WechatError(-1, str(exc)) from exc
-    if not r2_direct_enabled():
+    if not b2_direct_enabled():
         raise WechatError(-1, "上传服务暂不可用，请稍后重试")
     file_name = saved["file_name"]
     object_key = f"mini/avatar/{user.id}/{file_name}"
@@ -3070,7 +3070,7 @@ def update_avatar(db: Session, session: dict[str, Any], content: bytes) -> dict[
 
 
 def update_background(db: Session, session: dict[str, Any], content: bytes) -> dict[str, str]:
-    from backend.app.services.r2_direct import put_bytes, r2_direct_enabled
+    from backend.app.services.b2_direct import b2_direct_enabled, put_bytes
     from backend.app.services.wechat import mini_assets
 
     user = _require_mini_user(db, session)
@@ -3078,7 +3078,7 @@ def update_background(db: Session, session: dict[str, Any], content: bytes) -> d
         saved = mini_assets.validate_image(content)
     except mini_assets.AssetError as exc:
         raise WechatError(-1, str(exc)) from exc
-    if not r2_direct_enabled():
+    if not b2_direct_enabled():
         raise WechatError(-1, "上传服务暂不可用，请稍后重试")
     object_key = f"mini/background/{user.id}/{saved['file_name']}"
     try:
@@ -3899,7 +3899,7 @@ def admin_album_note_merge(
 def _delete_r2_upload_object(binding: Any, record: WechatMiniUpload) -> None:
     """尽力清理直传 R2 的对象存储文件，失败不影响删除结果。"""
     try:
-        from backend.app.services.r2_direct import delete_object
+        from backend.app.services.b2_direct import delete_object
 
         filename = str(record.filename or "")
         ext = os.path.splitext(filename)[1].lower() or ".jpg"
