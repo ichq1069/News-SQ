@@ -103,7 +103,7 @@ export function WechatQrcodesPage() {
       if (mini) {
         setMiniId(mini.id);
         void fetchWechatMiniGroups(mini.id).then((result) => setGroupOptions(result.items.map((group) => ({ value: group.id, label: group.name })))).catch(() => setGroupOptions([]));
-        void fetchWechatMiniPages(mini.id).then((result) => setPageOptions(result.items.map((page) => ({ value: page.page_key, label: `${page.title}（${page.page_key}）` })))).catch(() => setPageOptions([]));
+        void fetchWechatMiniPages(mini.id).then((result) => setPageOptions(result.items.filter((page) => page.page_key !== "app_home" && !page.page_key.startsWith("app_")).map((page) => ({ value: page.page_key, label: `${page.title}（${page.page_key}）` })))).catch(() => setPageOptions([]));
       }
       void load(undefined);
     });

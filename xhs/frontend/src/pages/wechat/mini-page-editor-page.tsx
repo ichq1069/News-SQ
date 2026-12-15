@@ -2139,12 +2139,22 @@ function PreviewTabs({
   );
 }
 
+// App 装修页面统一使用 app_ 前缀存储在小程序页面表里，微信小程序装修不应看到这些页面
+const isAppPageKey = (key: string) => {
+  const value = String(key || "").trim().toLowerCase();
+  return value === "app_home" || value.startsWith("app_");
+};
+
 export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolean } = {}) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const requestedPageKey =
-    (searchParams.get("page_key") || searchParams.get("page") || "").trim().toLowerCase() ||
-    (appMode ? "app_home" : "");
+  const rawRequestedPageKey =
+    (searchParams.get("page_key") || searchParams.get("page") || "").trim().toLowerCase();
+  const requestedPageKey = appMode
+    ? rawRequestedPageKey || "app_home"
+    : rawRequestedPageKey && !isAppPageKey(rawRequestedPageKey)
+      ? rawRequestedPageKey
+      : "";
   const [accounts, setAccounts] = useState<WechatAccount[]>([]);
   const [accountId, setAccountId] = useState<number>();
   const [doc, setDoc] = useState<WechatMiniPageDoc | null>(null);
@@ -2235,7 +2245,9 @@ export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolea
     setLoading(true);
     try {
       const pageList = await fetchWechatMiniPages(nextAccountId);
-      const items = [...pageList.items];
+      const items = pageList.items.filter((item) =>
+        isAppDecoration ? isAppPageKey(item.page_key) : !isAppPageKey(item.page_key)
+      );
       const exists = (key: string) => items.some((item) => item.page_key === key);
       const autoCreate = !!requestedPageKey && nextPageKey === requestedPageKey && !exists(nextPageKey);
       const fallbackPageKey = isAppDecoration ? "app_home" : "home";
@@ -2288,6 +2300,10 @@ export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolea
     }
     if (!/^[a-z][a-z0-9_]{1,30}$/.test(key)) {
       message.warning("页面标识需为 2-31 位小写字母、数字或下划线，并以字母开头");
+      return;
+    }
+    if (!isAppDecoration && isAppPageKey(key)) {
+      message.warning("页面标识不能以 app_ 开头，该前缀为 App 装修专用");
       return;
     }
     if (pages.some((item) => item.page_key === key)) {
@@ -2548,10 +2564,7 @@ export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolea
   };
 
   const pageOptions = useMemo(() => {
-    const source = isAppDecoration
-      ? pages.filter((item) => item.page_key === "app_home" || item.page_key.startsWith("app_"))
-      : pages;
-    const items = source.map((item) => ({ page_key: item.page_key, title: item.title }));
+    const items = pages.map((item) => ({ page_key: item.page_key, title: item.title }));
     if (!isAppDecoration && !items.some((item) => item.page_key === "mine")) {
       items.push({ page_key: "mine", title: "我的" });
     }

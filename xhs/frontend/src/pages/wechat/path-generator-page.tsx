@@ -87,7 +87,7 @@ export function PathGeneratorPage() {
         const mini = data.items.find((item) => item.enabled && item.account_type === "mini");
         return mini ? fetchWechatMiniPages(mini.id) : { items: [] as WechatMiniPageDoc[] };
       })
-      .then((data) => setPages(data.items || []))
+      .then((data) => setPages((data.items || []).filter((page) => page.page_key !== "app_home" && !page.page_key.startsWith("app_"))))
       .catch(() => setPages([]));
   }, [accountId]);
 
