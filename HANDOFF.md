@@ -27,10 +27,10 @@
 ### 凭据清单（均为用户自有，非平台资产）
 - **Gitee 推送令牌**：沙箱 `/root/.netrc`（已打包在 `root-files/` 内），push 用 `git -c credential.helper= push`
 - **Backblaze B2**：
-  - 主密钥：keyID `6db669ef9984` / applicationKey `00462c10a7d0bb5daff4add45006b0676005eb2424`（仅管理 API 用）
-  - QTB 在用桶级 key：keyID `0046db669ef99840000000021` / applicationKey `K004n0yLw8OZ6NO5UmWXakqOWjqWzKo`（桶 `xhs-down`，S3 兼容）
+  - 主密钥：keyID `<已脱敏>` / applicationKey `<已脱敏>`（仅管理 API 用；原值见本地密钥备份，不随仓库分发）
+  - QTB 在用桶级 key：keyID `<已脱敏>` / applicationKey `<已脱敏>`（桶 `xhs-down`，S3 兼容）
   - S3 端点：`https://s3.us-west-004.backblazeb2.com`，桶 `xhs-down` 已 allPublic
-- **Cloudflare R2（一代图床）**：accountId `77fc93b832a9f816ee841c3a321b57b5`，bucket `stb`，域名 `stbfile.wo58.cn`（凭据在 QTB configs.storage.sources 的 r2 源里）
+- **Cloudflare R2（一代图床）**：accountId `<已脱敏>`，bucket `stb`，域名 `stbfile.wo58.cn`（凭据在 QTB configs.storage.sources 的 r2 源里）
 - **XHS 解析服务**：`jxapi.wo58.cn/xhs`（161 可达，QTB env `XHS_API_BASE`）
 
 ### 平台边界

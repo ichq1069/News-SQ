@@ -24,8 +24,8 @@ cd ~/stb
 Gitee 不可用或需要完整交接历史时，用 B2 移交包（含完整 .git 与全部文档）：
 
 ```bash
-curl -o handoff.tar.gz.enc 'https://s3.us-east-005.backblaze.com/agent-handoff/workspace-handoff-v2.tar.gz.enc?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=0046db669ef99840000000026%2F20261212%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261212T110743Z&X-Amz-Expires=604800&X-Amz-SignedHeaders=host&X-Amz-Signature=d37b672189572418903f372ba6f4efc6dc4fed5334e64808920ef9260aa9587c'
-openssl enc -d -aes-256-cbc -pbkdf2 -pass pass:mm949389 -in handoff.tar.gz.enc | tar -xz
+curl -o handoff.tar.gz.enc '<B2 移交包预签名下载 URL，已脱敏：在 Backblaze 控制台用对应密钥重新生成>'
+openssl enc -d -aes-256-cbc -pbkdf2 -pass pass:<移交包密码> -in handoff.tar.gz.enc | tar -xz
 ```
 
 ## 第二步：阅读上下文（必须，按顺序）

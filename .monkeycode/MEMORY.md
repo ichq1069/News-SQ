@@ -177,7 +177,7 @@ MINI_VERSION=<version> MINI_DESC="<描述>" MINI_ROBOT=1 npm run upload
 ## B2 直链正式启用（2026-12-12）
 
 - **方案定型**：xhs-b2.wo58.cn 的 CF 回源是 B2 native 下载节点（fXXX.backblazeb2.com），URL 必须带 `/file/{桶名}/` 前缀。publicBase 设为 **`https://xhs-b2.wo58.cn/file/xhs-down`**，上传生成 `https://xhs-b2.wo58.cn/file/xhs-down/<key>`，CF→native 节点路径对齐 200。参考样例：`b2.wo58.cn/file/gay-photo/...`（同格式，且 b2.wo58.cn 也能读 xhs-down 桶——native 下载按路径桶名路由与域名无关）。
-- B2 源已设为**默认存储源**（`src_b2qtb01`，storage.type=b2），新上传走 B2；R2（stbfile.wo58.cn）保留为可选源，存量图不动。桶级密钥 `qtb-s3`（keyID 0046db669ef99840000000021）继续有效。
+- B2 源已设为**默认存储源**（`src_b2qtb01`，storage.type=b2），新上传走 B2；R2（stbfile.wo58.cn）保留为可选源，存量图不动。桶级密钥 `qtb-s3`（keyID 已脱敏）继续有效。
 - 端到端验证通过：上传→url/thumb 落 xhs-b2.wo58.cn→公网直读 200→删除记录同步删 B2 对象。**注意**：CF 对 200 响应有边缘缓存（Cache-Control immutable 一年），删除对象后 CDN 侧仍可读到缓存直到过期，需立即下架得去 CF purge。
 - **修复线上 500**：`POST /api/stb/admin/config` 因 configs 子文档（storage.sources/smtp.templates/parse.rules）残留 mongo 自动生成的 ObjectId，FastAPI jsonable_encoder 序列化崩溃（`'ObjectId' object is not iterable`）。mongosh 读取后 delete 子文档 _id 再 replaceOne 修复。排查法：容器内 `-c` 单行用 FakeRequest 直调路由函数（heredoc 与 jump_run.sh stdin 冲突不可用）；TestClient 复现序列化栈最快。
 - 排障链：B2 404 JSON `{"code":"not_found"}` = native 节点路径缺 /file/前缀；S3 XML 404 = 桶/key 错。f004.backblazeb2.com/file/xhs-down/ 与 xhs-down.s3.us-west-004.backblazeb2.com/ 两种直连均可公开读（allPublic）。

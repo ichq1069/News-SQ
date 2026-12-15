@@ -375,7 +375,7 @@ export function StbStoragePage() {
             message="B2 工具（可选）：网页复制的 keyID 格式与真实值差一位且主密钥不支持 S3 接口。填入主密钥可一键创建可用的桶级密钥或设置桶公开，主密钥不会保存。"
           />
           <Form.Item name="masterKeyId" label="主密钥 keyID（仅工具用，不保存）">
-            <Input placeholder="6db669ef9984" autoComplete="off" />
+            <Input placeholder="主密钥 keyID" autoComplete="off" />
           </Form.Item>
           <Form.Item name="masterKey" label="主密钥 applicationKey（仅工具用，不保存）">
             <Input.Password placeholder="0046..." autoComplete="new-password" />
