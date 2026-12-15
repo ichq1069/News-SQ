@@ -43,7 +43,10 @@ fun PrivilegesScreen(
     onBack: () -> Unit,
     onRefresh: () -> Unit,
 ) {
-    LaunchedEffect(Unit) { onRefresh() }
+    LaunchedEffect(Unit) {
+        onRefresh()
+        com.shequn.gallery.data.AppNoticeCenter.trigger(page = "privileges")
+    }
 
     Column(
         modifier = Modifier

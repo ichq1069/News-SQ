@@ -336,6 +336,7 @@ private fun saveImage(context: Context, item: ImageItem) {
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         manager.enqueue(request)
         Toast.makeText(context, "已开始下载", Toast.LENGTH_SHORT).show()
+                        com.shequn.gallery.data.AppNoticeCenter.trigger(trigger = "download_image")
     } catch (_: Exception) {
         Toast.makeText(context, "保存失败，请稍后重试", Toast.LENGTH_SHORT).show()
     }

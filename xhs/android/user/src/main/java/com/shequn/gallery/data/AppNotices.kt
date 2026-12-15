@@ -76,6 +76,17 @@ object AppNoticeCenter {
                 _splashUrl.value = ""
             }
         }
+        // 触发点：沉默回流（≥7 天未打开）
+        try {
+            val prefs = ctx.getSharedPreferences("app_notices", Context.MODE_PRIVATE)
+            val lastOpen = prefs.getLong("last_open_ms", 0L)
+            val now = System.currentTimeMillis()
+            if (lastOpen > 0L && now - lastOpen >= 7L * 24 * 3600 * 1000) {
+                trigger("inactive_return")
+            }
+            prefs.edit().putLong("last_open_ms", now).apply()
+        } catch (_: Exception) {
+        }
         // 触发点：升级后首次打开（与上次记录的版本号比较）
         scope.launch {
             try {
@@ -92,6 +103,19 @@ object AppNoticeCenter {
                 }
             } catch (_: Exception) {
             }
+        }
+    }
+
+    /** 登录成功后调用：本机首次登录视为新用户。 */
+    fun onLoginSuccess() {
+        val ctx = appContext ?: return
+        try {
+            val prefs = ctx.getSharedPreferences("app_notices", Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("first_login_done", false)) {
+                prefs.edit().putBoolean("first_login_done", true).apply()
+                trigger("new_user")
+            }
+        } catch (_: Exception) {
         }
     }
 

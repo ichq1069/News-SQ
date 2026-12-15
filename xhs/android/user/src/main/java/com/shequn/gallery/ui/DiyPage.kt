@@ -667,6 +667,7 @@ private fun handleDiyLink(
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     clipboard?.setPrimaryClip(ClipData.newPlainText("link", target))
     Toast.makeText(context, "链接已复制", Toast.LENGTH_SHORT).show()
+                    com.shequn.gallery.data.AppNoticeCenter.trigger(trigger = "copy_link")
 }
 
 private fun stripHtml(html: String): String {

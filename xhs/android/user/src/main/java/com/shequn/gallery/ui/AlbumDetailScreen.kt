@@ -67,6 +67,7 @@ fun AlbumDetailScreen(
 ) {
     LaunchedEffect(bindingId) {
         viewModel.loadImages(bindingId, page = 1)
+        com.shequn.gallery.data.AppNoticeCenter.trigger(page = "album_detail")
     }
 
     val images = viewModel.imagesFor(bindingId)
@@ -561,6 +562,7 @@ private fun UnlockState(
                             context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         clipboard?.setPrimaryClip(ClipData.newPlainText("相册解锁链接", linkUrl))
                         Toast.makeText(context, "链接已复制，去微信粘贴打开", Toast.LENGTH_SHORT).show()
+                    com.shequn.gallery.data.AppNoticeCenter.trigger(trigger = "copy_link")
                     }) { Text("复制链接，微信打开") }
                     Spacer(Modifier.height(4.dp))
                     Text(

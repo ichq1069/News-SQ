@@ -149,6 +149,7 @@ class GalleryViewModel : ViewModel() {
             AppAnalytics.setPersonKeyProvider { session?.personKey() ?: "" }
             AppAnalytics.track("login", mapOf("method" to method, "name" to name))
             AppNoticeCenter.trigger(trigger = "login")
+            AppNoticeCenter.onLoginSuccess()
             loggedIn = true
             username = name
             loadAlbums()
@@ -410,7 +411,11 @@ class GalleryViewModel : ViewModel() {
             }
             return "登录已过期，请重新登录"
         }
-        return ApiClient.httpMessage(e)
+        val message = ApiClient.httpMessage(e)
+        if (message.contains("额度") || message.contains("次数") || message.contains("上限") || message.contains("超过")) {
+            AppNoticeCenter.trigger(trigger = "quota_exhausted")
+        }
+        return message
     }
 
     fun openAlbumByLink(link: String) {
@@ -645,6 +650,7 @@ class GalleryViewModel : ViewModel() {
                 val url = if (path.isNullOrBlank()) "" else ApiClient.BASE_URL.trimEnd('/') + path
                 if (url.isBlank()) {
                     error = "暂未配置小程序广告码，请稍后重试"
+                    AppNoticeCenter.trigger(trigger = "ad_fail")
                     return@launch
                 }
                 unlockQrUrl = url
@@ -652,8 +658,10 @@ class GalleryViewModel : ViewModel() {
                 unlockQrBindingId = bindingId
                 startUnlockPoll(bindingId)
                 AppAnalytics.track("unlock_qr", mapOf("binding_id" to bindingId))
+                AppNoticeCenter.trigger(trigger = "unlock_qr")
             } catch (e: Exception) {
                 error = onApiError(e)
+                AppNoticeCenter.trigger(trigger = "ad_fail")
             } finally {
                 unlockQrLoading = false
             }

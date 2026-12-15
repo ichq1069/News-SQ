@@ -45,7 +45,10 @@ fun NoticesScreen(
     onOpen: (NoticeItem) -> Unit,
     onReadAll: () -> Unit,
 ) {
-    LaunchedEffect(Unit) { onRefresh() }
+    LaunchedEffect(Unit) {
+        onRefresh()
+        com.shequn.gallery.data.AppNoticeCenter.trigger(page = "notices")
+    }
 
     Column(
         modifier = Modifier
