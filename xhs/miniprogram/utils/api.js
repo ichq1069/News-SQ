@@ -32,9 +32,24 @@ function resolveErrorMessage(statusCode, body) {
   return '请求失败'
 }
 
+// 网络层错误（连接被中断/超时/DNS）翻成可读文案；原始 errMsg 保留在 err.rawMessage 便于排障
+function friendlyNetworkError(raw) {
+  const text = String(raw || '')
+  if (/ERR_CONNECTION_ABORTED|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE/i.test(text)) {
+    return '网络连接被中断，请检查网络后重试'
+  }
+  if (/timeout|timed out/i.test(text)) return '网络超时，请检查网络后重试'
+  if (/ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED/i.test(text)) {
+    return '网络不可用，请检查网络连接'
+  }
+  return text || '网络请求失败'
+}
+
 function request(path, options = {}) {
   const { method = 'GET', data = {}, auth = true, timeout = 15000 } = options
-  const send = (retried) =>
+  // GET 遇到连接被中断/瞬时失败自动重试一次（微信 Android 上 CDN 边缘偶发 abort）；POST 不自动重试避免重复提交
+  const retries = typeof options.retries === 'number' ? Math.max(0, options.retries) : (method === 'GET' ? 1 : 0)
+  const send = (retried, attempt = 0) =>
     new Promise((resolve, reject) => {
       const header = { 'content-type': 'application/json' }
       const token = wx.getStorageSync(TOKEN_KEY)
@@ -65,10 +80,15 @@ function request(path, options = {}) {
           reject(error)
         },
         fail(error) {
-          const message = (error && (error.errMsg || error.message)) || '网络请求失败'
-          const err = new Error(message)
+          const raw = (error && (error.errMsg || error.message)) || '网络请求失败'
+          if (attempt < retries) {
+            setTimeout(() => resolve(send(retried, attempt + 1)), 400 * (attempt + 1))
+            return
+          }
+          const err = new Error(friendlyNetworkError(raw))
           err.statusCode = 0
           err.transient = true
+          err.rawMessage = raw
           reject(err)
         }
       })

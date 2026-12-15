@@ -971,7 +971,11 @@ def prefetch_albums(
     该头的值由小程序端 setBackgroundFetchToken(token) 设置。
     此端点不做登录态校验，直接用该 token 解析会话并返回精简相册列表。
     """
-    token = request.headers.get("x-wechat-token", "").strip()
+    # 微信数据预拉取请求：token 既可能在 X-Wechat-Token 头，也可能在 URL 查询参数 token 里（实测日志为后者）
+    token = (
+        request.headers.get("x-wechat-token", "").strip()
+        or request.query_params.get("token", "").strip()
+    )
     if not token:
         raise HTTPException(status_code=400, detail="缺少 X-Wechat-Token")
     session = mini_service.read_session(token)
