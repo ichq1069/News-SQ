@@ -27,7 +27,11 @@ App({
     this.globalData.launchDebug = pageDebug.snapshotLaunch(options)
     this.globalData.appVersion = version || ''
     const query = (options && options.query) || {}
-    const scene = String(query.scene || (options && options.scene) || '')
+    // 小程序码进入时 query.scene 是 URL 编码的（如 alogin%3Axxx），需先解码才能识别 alogin 场景
+    let scene = String(query.scene || (options && options.scene) || '')
+    try {
+      scene = decodeURIComponent(scene)
+    } catch (e) { /* noop */ }
     this.globalData.launchScene = String((options && options.scene) || '')
     const alogin = isAloginScene(scene)
     this.globalData.entryScene =
