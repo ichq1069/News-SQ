@@ -1,5 +1,8 @@
 {
   "navigationBarTitleText": "相册解锁",
   "navigationStyle": "custom",
-  "disableScroll": true
+  "disableScroll": true,
+  "renderer": "webview",
+  "componentFramework": "glass-easel",
+  "glassEaselWebview": true
 }

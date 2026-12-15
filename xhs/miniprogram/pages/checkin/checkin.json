@@ -5,5 +5,8 @@
     "ui-sheet": "/components/ui-sheet/index"
   },
   "navigationStyle": "custom",
-  "disableScroll": true
+  "disableScroll": true,
+  "renderer": "webview",
+  "componentFramework": "glass-easel",
+  "glassEaselWebview": true
 }
