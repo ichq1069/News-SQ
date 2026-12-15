@@ -3291,21 +3291,24 @@ def my_uploads(db: Session, session: dict[str, Any], limit: int = 50) -> dict[st
         .order_by(WechatMiniUpload.id.desc())
         .limit(max(1, min(100, limit)))
     ).all()
-    items = [
-        {
+    from backend.app.services.wechat.sources import _thumb_proxy_url
+
+    api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/") or link_service.public_base()
+    items = []
+    for row in rows:
+        absolute_thumb = _absolute_asset(row.thumb)
+        items.append({
             "id": row.id,
             "album_id": row.album_id,
             "album_name": row.album_name,
             "image_id": row.image_id,
             "filename": row.filename,
-            "thumb": _absolute_asset(row.thumb),
+            "thumb": _thumb_proxy_url(absolute_thumb, api_base) or absolute_thumb,
             "status": row.status,
             "reason": row.reason,
             "created_at": row.created_at.isoformat() if row.created_at else None,
             "reviewed_at": row.reviewed_at.isoformat() if row.reviewed_at else None,
-        }
-        for row in rows
-    ]
+        })
     pending = sum(1 for item in items if item["status"] == "pending")
     return {"items": items, "pending": pending, "total": len(items)}
 
@@ -3365,6 +3368,8 @@ def admin_review_mode_set(
 
 def _local_r2_review_items(db: Session, status: str, limit: int) -> list[dict[str, Any]]:
     """直传 R2 的上传记录不进 STB 审核队列，从本地表读取。"""
+    from backend.app.services.wechat.sources import _thumb_proxy_url
+
     rows = db.scalars(
         select(WechatMiniUpload)
         .where(
@@ -3374,20 +3379,25 @@ def _local_r2_review_items(db: Session, status: str, limit: int) -> list[dict[st
         .order_by(WechatMiniUpload.id.desc())
         .limit(limit)
     ).all()
-    return [
-        {
-            "album_id": row.album_id,
-            "album_name": row.album_name,
-            "image_id": row.image_id,
-            "name": row.filename,
-            "thumb": _absolute_asset(row.thumb),
-            "url": _absolute_asset(row.thumb),
-            "status": row.status,
-            "created_at": row.created_at.isoformat() if row.created_at else None,
-            "source": "mini_r2",
-        }
-        for row in rows
-    ]
+    api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/") or link_service.public_base()
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        absolute_thumb = _absolute_asset(row.thumb)
+        thumb = _thumb_proxy_url(absolute_thumb, api_base) or absolute_thumb
+        items.append(
+            {
+                "album_id": row.album_id,
+                "album_name": row.album_name,
+                "image_id": row.image_id,
+                "name": row.filename,
+                "thumb": thumb,
+                "url": thumb,
+                "status": row.status,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "source": "mini_r2",
+            }
+        )
+    return items
 
 
 def _admin_review_raw(
