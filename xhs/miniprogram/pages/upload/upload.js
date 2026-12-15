@@ -26,6 +26,19 @@ function fileExt(path) {
   return match ? match[1].toLowerCase() : ''
 }
 
+function reviewTemplateId(result) {
+  const templates = (result && result.notification_templates) || {}
+  return templates.review || (result && result.review_template_id) || ''
+}
+
+function reviewConsentQuota(consents, templateId) {
+  if (!templateId) return 0
+  const list = Array.isArray(consents) ? consents : []
+  return list
+    .filter((item) => item && item.template_id === templateId && item.status === 'accept')
+    .reduce((sum, item) => sum + Number(item.quota || 0), 0)
+}
+
 const uiThemeBehavior = require('../../utils/ui-theme-behavior')
 
 Page({
@@ -52,31 +65,18 @@ Page({
     uploading: false,
     allDone: false,
     templates: [],
-    notifyEnabled: false,
-    notifyBusy: false,
-    qq: ''
+    notifyQuota: 0,
+    notifyBusy: false
   },
 
   onLoad(query) {
     const bindingId = Number(query.bindingId || 0)
     const albumName = decodeURIComponent(query.name || '')
     if (albumName) wx.setNavigationBarTitle({ title: '上传照片' })
-    this.loadQq()
+    try {
+      wx.removeStorageSync('user_qq')
+    } catch (e) {}
     this.loadAlbums(bindingId)
-  },
-
-  loadQq() {
-    try {
-      const saved = wx.getStorageSync('user_qq')
-      if (saved) this.setData({ qq: saved })
-    } catch (e) {}
-  },
-
-  onQqInput(event) {
-    this.setData({ qq: event.detail.value })
-    try {
-      wx.setStorageSync('user_qq', event.detail.value)
-    } catch (e) {}
   },
 
   onShow() {
@@ -94,14 +94,21 @@ Page({
         if (!loginResult) {
           throw new Error(getApp().globalData.loginError || '登录失败')
         }
-        const notifyTemplates = loginResult.notification_templates || {}
-        const reviewTemplate = notifyTemplates.review || loginResult.review_template_id || ''
+        const reviewTemplate = reviewTemplateId(loginResult)
         this.setData({
-          templates: reviewTemplate ? [reviewTemplate] : []
+          templates: reviewTemplate ? [reviewTemplate] : [],
+          notifyQuota: reviewConsentQuota(loginResult.subscribe_consents, reviewTemplate)
         })
-        return request('/albums')
+        return request('/status').catch(() => request('/albums'))
       })
       .then((data) => {
+        if (data && (data.notification_templates || data.review_template_id !== undefined)) {
+          const reviewTemplate = reviewTemplateId(data)
+          this.setData({
+            templates: reviewTemplate ? [reviewTemplate] : [],
+            notifyQuota: reviewConsentQuota(data.subscribe_consents, reviewTemplate)
+          })
+        }
         const all = data.albums || []
         const unlocked = all.filter((item) => item.unlocked)
         const preferred = preferredId
@@ -172,8 +179,7 @@ Page({
         reviewCount: 0,
         errorCount: 0,
         progress: 0,
-        allDone: false,
-        notifyEnabled: false
+        allDone: false
       })
       wx.setNavigationBarTitle({
         title: album.album_name ? `上传到${album.album_name}` : '上传照片'
@@ -204,13 +210,14 @@ Page({
       wx.showToast({ title: `一次最多上传 ${MAX_COUNT} 张`, icon: 'none' })
       return
     }
-    this.ensureReviewNotify(() => this.openPicker(remain))
+    this.openPicker(remain)
   },
 
   ensureReviewNotify(next) {
     const ids = this.data.templates || []
+    const done = typeof next === 'function' ? next : () => {}
     if (!ids.length) {
-      if (next) next()
+      done()
       return
     }
     wx.requestSubscribeMessage({
@@ -219,14 +226,20 @@ Page({
         const items = ids
           .map((id) => ({ template_id: id, status: res[id] }))
           .filter((item) => ['accept', 'reject', 'ban'].includes(item.status))
-        if (items.length) {
-          subscribe(items, 'pages/upload/upload').catch(() => {})
-        }
         const accepted = ids.some((id) => res[id] === 'accept')
-        this.setData({ notifyEnabled: accepted })
+        if (accepted) {
+          this.setData({ notifyQuota: Number(this.data.notifyQuota || 0) + 1 })
+        }
+        if (items.length) {
+          subscribe(items, 'pages/upload/upload')
+            .then((data) => {
+              if (data && Array.isArray(data.items)) this.applyConsents(data.items)
+            })
+            .catch(() => {})
+        }
       },
       complete: () => {
-        if (next) next()
+        done()
       }
     })
   },
@@ -398,7 +411,7 @@ Page({
       return
     }
     this.updateItem(id, { status: 'uploading', message: '' })
-    uploadAlbumImage(this.data.bindingId, item.path, this.data.qq)
+    uploadAlbumImage(this.data.bindingId, item.path)
       .then((data) => {
         if (data && data.duplicate) {
           this.updateItem(id, {
@@ -447,6 +460,11 @@ Page({
     })
   },
 
+  applyConsents(consents) {
+    const templateId = (this.data.templates && this.data.templates[0]) || ''
+    this.setData({ notifyQuota: reviewConsentQuota(consents, templateId) })
+  },
+
   enableNotify() {
     const ids = this.data.templates
     if (!ids.length) {
@@ -461,15 +479,19 @@ Page({
         const items = ids
           .map((id) => ({ template_id: id, status: res[id] }))
           .filter((item) => ['accept', 'reject', 'ban'].includes(item.status))
+        const accepted = ids.some((id) => res[id] === 'accept')
         const saving = items.length
           ? subscribe(items, 'pages/upload/upload')
           : Promise.resolve()
         saving
-          .then(() => {
-            const accepted = ids.some((id) => res[id] === 'accept')
-            this.setData({ notifyEnabled: accepted })
+          .then((data) => {
+            if (data && Array.isArray(data.items)) {
+              this.applyConsents(data.items)
+            } else if (accepted) {
+              this.setData({ notifyQuota: Number(this.data.notifyQuota || 0) + 1 })
+            }
             wx.showToast({
-              title: accepted ? '已开启审核结果通知' : '未开启通知',
+              title: accepted ? '已开启微信审核通知' : '未开启通知',
               icon: 'none'
             })
           })
@@ -480,7 +502,12 @@ Page({
       },
       fail: (error) => {
         this.setData({ notifyBusy: false })
-        wx.showToast({ title: error.errMsg || '开启失败', icon: 'none' })
+        const msg = (error && error.errMsg) || ''
+        if (msg.includes('main switch') || msg.includes('switch off') || msg.includes('全局开关')) {
+          wx.showToast({ title: '通知总开关未开启，请在微信设置中开启', icon: 'none' })
+          return
+        }
+        wx.showToast({ title: msg || '开启失败', icon: 'none' })
       }
     })
   },

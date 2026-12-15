@@ -1075,6 +1075,53 @@ def send_mini_review_result(
     return {"sent": False, "reason": errmsg or "send_failed", "notification_id": row.id}
 
 
+def notify_mini_review_result_for_user(
+    db: Session,
+    *,
+    user: Any,
+    binding: WechatAlbumBinding,
+    status: str,
+    image_name: str,
+    reason: str = "",
+) -> dict[str, Any]:
+    """按小程序登录用户 openid 投递审核结果订阅消息（本地直传审核使用）。"""
+    openid_hash = str(getattr(user, "mini_openid_hash", "") or "")
+    if not openid_hash:
+        return {"sent": False, "reason": "openid_missing"}
+    subscriber = db.scalar(
+        select(WechatSubscriber).where(
+            WechatSubscriber.channel == "mini",
+            WechatSubscriber.account_id == 0,
+            WechatSubscriber.openid_hash == openid_hash,
+        )
+    )
+    if subscriber is None:
+        return {"sent": False, "reason": "subscriber_missing"}
+    template_id = mini_review_template_id(db)
+    if not template_id:
+        return {"sent": False, "reason": "template_missing"}
+    consent = db.scalar(
+        select(WechatSubscribeConsent).where(
+            WechatSubscribeConsent.subscriber_id == subscriber.id,
+            WechatSubscribeConsent.channel == "mini",
+            WechatSubscribeConsent.template_id == template_id,
+            WechatSubscribeConsent.status == "accept",
+            WechatSubscribeConsent.quota > 0,
+        )
+    )
+    if consent is None:
+        return {"sent": False, "reason": "not_consented"}
+    return send_mini_review_result(
+        db,
+        subscriber=subscriber,
+        binding=binding,
+        template_id=template_id,
+        status=status,
+        image_name=image_name,
+        reason=reason,
+    )
+
+
 def _notification_detail(row: WechatNotification) -> dict[str, Any]:
     source = row.source or ("auto" if row.created_by is None else "manual")
     return {

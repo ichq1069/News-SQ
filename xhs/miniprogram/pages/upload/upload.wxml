@@ -42,17 +42,22 @@
         </picker>
         <view wx:else class="field-value">{{albumName || albumNames[0]}}</view>
       </view>
-      <view class="field">
-        <view class="field-label">QQ 号（用于接收审核通知）</view>
-        <input
-          class="field-input"
-          type="number"
-          value="{{qq}}"
-          placeholder="请输入QQ号，如12345678"
-          maxlength="20"
-          bindinput="onQqInput"
-        />
+      <view
+        class="field field-tap"
+        hover-class="field-hover"
+        hover-stay-time="60"
+        bindtap="enableNotify"
+      >
+        <view class="field-label">审核结果通知</view>
+        <view class="field-value notify-value {{notifyQuota > 0 ? 'on' : ''}}">
+          <text wx:if="{{!templates.length}}">后台未配置模板</text>
+          <text wx:elif="{{notifyBusy}}">处理中...</text>
+          <text wx:elif="{{notifyQuota > 0}}">微信服务通知 · 可收 {{notifyQuota}} 条</text>
+          <text wx:else>微信服务通知 · 点击开启</text>
+          <text wx:if="{{templates.length}}" class="field-arrow">→</text>
+        </view>
       </view>
+      <view class="field-note">审核通过或拒绝后会通过微信服务通知发到当前账号；每收到一条需重新授权。</view>
       <view class="field-note">单张不超过 20MB，一次最多 9 张</view>
       <view class="inline-link" bindtap="goReview">
         <text>查看审核进度</text>
@@ -140,6 +145,7 @@
     </view>
 
     <button
+      wx:if="{{items.length}}"
       class="btn-primary"
       loading="{{uploading}}"
       disabled="{{!selectedCount || uploading}}"
@@ -156,21 +162,22 @@
     </button>
 
     <view wx:if="{{allDone && (doneCount || reviewCount)}}" class="notify-alert">
-      <view class="notify-dot {{notifyEnabled ? 'on' : ''}}"></view>
+      <view class="notify-dot {{notifyQuota > 0 ? 'on' : ''}}"></view>
       <view class="notify-copy">
         <view class="notify-title">{{reviewCount ? '部分图片等待审核' : '上传完成'}}</view>
         <view class="notify-hint">
-          {{templates.length ? (notifyEnabled ? '审核结果会通过服务通知发送；每接收一条需重新开启。' : '开启后可接收审核结果。') : '后台未配置审核结果模板。'}}
+          {{templates.length ? (notifyQuota > 0 ? '已开启微信服务通知，可接收 ' + notifyQuota + ' 条审核结果；每接收一条需重新开启。' : '开启后审核结果会通过微信服务通知发到当前账号。') : '后台未配置审核结果通知模板。'}}
         </view>
       </view>
-      <button
+      <view
         wx:if="{{templates.length}}"
-        class="text-action"
-        loading="{{notifyBusy}}"
+        class="notify-action"
+        hover-class="notify-action-hover"
+        hover-stay-time="60"
         bindtap="enableNotify"
       >
-        {{notifyEnabled ? '再次开启' : '开启'}}
-      </button>
+        {{notifyBusy ? '处理中' : (notifyQuota > 0 ? '再次开启' : '开启')}}
+      </view>
     </view>
   </block>
 </view>

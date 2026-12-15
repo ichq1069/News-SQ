@@ -154,35 +154,32 @@ function encodeAlbumImage(filePath) {
   })
 }
 
-function uploadAlbumImageBase64(bindingId, filePath, qq) {
+function uploadAlbumImageBase64(bindingId, filePath) {
   return encodeAlbumImage(filePath).then((data) => {
     if (!data) throw new Error('读取图片失败')
     return request(`/albums/${bindingId}/upload-base64`, {
       method: 'POST',
-      data: { data, filename: '', qq: qq || '' },
+      data: { data, filename: '' },
       timeout: 180000
     })
   })
 }
 
-function uploadAlbumImage(bindingId, filePath, qq, retried) {
+function uploadAlbumImage(bindingId, filePath, retried) {
   if (uploadFileDisabled) {
-    return uploadAlbumImageBase64(bindingId, filePath, qq)
+    return uploadAlbumImageBase64(bindingId, filePath)
   }
   if (!wx.getStorageSync(TOKEN_KEY) && !retried) {
-    return ensureAuthLogin().then(() => uploadAlbumImage(bindingId, filePath, qq, true))
+    return ensureAuthLogin().then(() => uploadAlbumImage(bindingId, filePath, true))
   }
   return new Promise((resolve, reject) => {
     const token = wx.getStorageSync(TOKEN_KEY)
     const header = {}
     if (token) header['X-Mini-Token'] = token
-    const formData = {}
-    if (qq) formData.qq = qq
     wx.uploadFile({
       url: `${apiBase}/api/wechat/mini/albums/${bindingId}/upload`,
       filePath,
       name: 'file',
-      formData,
       header,
       timeout: 180000,
       success(res) {
@@ -197,7 +194,7 @@ function uploadAlbumImage(bindingId, filePath, qq, retried) {
           wx.removeStorageSync(TOKEN_KEY)
           if (!retried) {
             ensureAuthLogin()
-              .then(() => resolve(uploadAlbumImage(bindingId, filePath, qq, true)))
+              .then(() => resolve(uploadAlbumImage(bindingId, filePath, true)))
               .catch((error) => reject(error))
             return
           }
@@ -217,7 +214,7 @@ function uploadAlbumImage(bindingId, filePath, qq, retried) {
     if (!isUploadDomainError(error)) throw error
     // 未配置 uploadFile 合法域名时，回退到走 request 域名的 base64 上传
     uploadFileDisabled = true
-    return uploadAlbumImageBase64(bindingId, filePath, qq)
+    return uploadAlbumImageBase64(bindingId, filePath)
   })
 }
 

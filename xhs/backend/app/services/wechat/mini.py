@@ -3586,6 +3586,7 @@ def admin_review_upload(
     else:
         payload = {"reason": reason} if action == "reject" and reason else {}
         result = review_tourist_upload(album_id=album_id, image_id=image_id, action=action, payload=payload)
+    notification: dict[str, Any] = {}
     if record is not None:
         previous = record.status
         record.status = "approved" if action == "approve" else "rejected"
@@ -3602,7 +3603,30 @@ def admin_review_upload(
             if awarded > 0:
                 mini_growth.add_points(db, record.mini_user_id, awarded, "上传通过奖励")
         db.commit()
-    return {"ok": True, "action": action, "result": result if isinstance(result, dict) else {}}
+        if is_r2_local and record.mini_user_id and record.status != previous:
+            try:
+                from backend.app.services.wechat import notifications as notify_service
+
+                uploader = db.get(WechatMiniUser, record.mini_user_id)
+                binding = db.get(WechatAlbumBinding, record.binding_id)
+                if uploader is not None and binding is not None:
+                    notification = notify_service.notify_mini_review_result_for_user(
+                        db,
+                        user=uploader,
+                        binding=binding,
+                        status=record.status,
+                        image_name=record.filename or "",
+                        reason=reason or "",
+                    )
+            except Exception as exc:  # noqa: BLE001 - 通知失败不能影响审核结果
+                logger.warning("mini review notify failed upload={} err={}", record.id, exc)
+    return {
+        "ok": True,
+        "action": action,
+        "result": result if isinstance(result, dict) else {},
+        "notified": bool(notification.get("sent")),
+        "notify": notification,
+    }
 
 
 # ---------------------------------------------------------------------------

@@ -55,15 +55,28 @@
   color: var(--muted);
 }
 
-.field-input {
-  flex: 1;
-  height: 72rpx;
-  padding: 0 20rpx;
-  border-radius: 16rpx;
-  background: var(--surface);
-  border: 2rpx solid var(--line);
-  font-size: 28rpx;
-  color: var(--ink);
+.field-tap {
+  padding: 6rpx 0;
+}
+
+.field-hover {
+  opacity: 0.72;
+}
+
+.notify-value {
+  justify-content: flex-end;
+  max-width: 72%;
+  font-size: 24rpx;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.notify-value.on {
+  color: var(--primary);
+}
+
+.field-note + .field-note {
+  margin-top: 8rpx;
 }
 
 .inline-link {
@@ -287,4 +300,18 @@
   font-size: 22rpx;
   line-height: 1.5;
   color: var(--muted);
+}
+
+.notify-action {
+  flex: 0 0 auto;
+  padding: 10rpx 20rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  line-height: 1.4;
+  color: var(--primary);
+  background: rgba(24, 120, 243, 0.1);
+}
+
+.notify-action-hover {
+  opacity: 0.75;
 }
