@@ -320,7 +320,10 @@ App({
     const query = (options && options.query) || {}
     const inviter = String(query.inviter || '').trim()
     if (inviter) wx.setStorageSync('pending_inviter', inviter)
-    const scene = String(query.scene || (options && options.scene) || '')
+    let scene = String(query.scene || (options && options.scene) || '')
+    try {
+      scene = decodeURIComponent(scene)
+    } catch (e) { /* noop */ }
     this.globalData.launchScene = String((options && options.scene) || this.globalData.launchScene || '')
     if (isAloginScene(scene)) {
       this.globalData.pendingAloginScene = scene
