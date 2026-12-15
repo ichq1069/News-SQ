@@ -136,11 +136,12 @@ fun GalleryRoot(
     val loggedIn = viewModel.loggedIn
     val context = LocalContext.current
     val splashUrl by AppNoticeCenter.splashUrl.collectAsState()
+    val splashSeconds by AppNoticeCenter.splashSeconds.collectAsState()
     var splashFinished by remember { mutableStateOf(false) }
     LaunchedEffect(splashUrl) {
         val current = splashUrl
         if (current != null) {
-            if (current.isNotBlank()) kotlinx.coroutines.delay(1600)
+            if (current.isNotBlank()) kotlinx.coroutines.delay(splashSeconds * 1000L)
             splashFinished = true
         }
     }

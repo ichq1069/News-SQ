@@ -48,6 +48,9 @@ object AppNoticeCenter {
     private val _splashUrl = MutableStateFlow<String?>(null)
     val splashUrl: StateFlow<String?> = _splashUrl
 
+    private val _splashSeconds = MutableStateFlow(2)
+    val splashSeconds: StateFlow<Int> = _splashSeconds
+
     fun init(context: Context) {
         appContext = context.applicationContext
     }
@@ -70,6 +73,7 @@ object AppNoticeCenter {
                     val obj = JsonParser.parseString(resp.body?.string().orEmpty()).asJsonObject
                     val enabled = obj.get("splash_enabled")?.asBoolean ?: false
                     val url = obj.get("splash_url")?.asString.orEmpty()
+                    _splashSeconds.value = (obj.get("splash_seconds")?.asInt ?: 2).coerceIn(0, 15)
                     _splashUrl.value = if (enabled && url.isNotBlank()) url else ""
                 }
             } catch (_: Exception) {
