@@ -3,6 +3,7 @@ import {
   Card,
   Form,
   Input,
+  InputNumber,
   Modal,
   Popconfirm,
   Select,
@@ -74,6 +75,7 @@ const MODE_COLOR: Record<string, string> = { popup: "blue", page: "green", trigg
 export function AppOpsPanel() {
   const [splashUrl, setSplashUrl] = useState("");
   const [splashEnabled, setSplashEnabled] = useState(false);
+  const [splashSeconds, setSplashSeconds] = useState(2);
   const [savingSplash, setSavingSplash] = useState(false);
   const [notices, setNotices] = useState<AppNoticeItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -86,6 +88,7 @@ export function AppOpsPanel() {
       const data = await fetchAdminAppSplash();
       setSplashUrl(data.splash_url || "");
       setSplashEnabled(Boolean(data.splash_enabled));
+      setSplashSeconds(Number(data.splash_seconds ?? 2));
     } catch {
       message.error("读取启动页配置失败");
     }
@@ -111,9 +114,14 @@ export function AppOpsPanel() {
   const onSaveSplash = async () => {
     setSavingSplash(true);
     try {
-      const data = await saveAdminAppSplash({ splash_url: splashUrl.trim(), splash_enabled: splashEnabled });
+      const data = await saveAdminAppSplash({
+        splash_url: splashUrl.trim(),
+        splash_enabled: splashEnabled,
+        splash_seconds: splashSeconds,
+      });
       setSplashUrl(data.splash_url || "");
       setSplashEnabled(Boolean(data.splash_enabled));
+      setSplashSeconds(Number(data.splash_seconds ?? splashSeconds));
       message.success("启动页配置已保存");
     } catch {
       message.error("保存失败");
@@ -191,6 +199,18 @@ export function AppOpsPanel() {
           </Typography.Text>
           <Space align="center" wrap>
             <Switch checked={splashEnabled} onChange={setSplashEnabled} checkedChildren="启用" unCheckedChildren="停用" />
+            <Space size={4}>
+              <span style={{ color: "rgba(255,255,255,0.65)" }}>停留</span>
+              <InputNumber
+                min={0}
+                max={15}
+                step={1}
+                style={{ width: 80 }}
+                value={splashSeconds}
+                onChange={(value) => setSplashSeconds(Number(value ?? 0))}
+              />
+              <span style={{ color: "rgba(255,255,255,0.65)" }}>秒</span>
+            </Space>
             <Input
               style={{ width: 480, maxWidth: "100%" }}
               placeholder="https://... 或 /uploads/app/xxx.png"

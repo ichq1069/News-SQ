@@ -2828,7 +2828,11 @@ def admin_app_splash(
     url = data.get("splash_url") or ""
     if url.startswith("/"):
         url = "/uploads" + url[len("/uploads"):] if url.startswith("/uploads") else url
-    return {"splash_url": data.get("splash_url") or "", "splash_enabled": bool(data.get("splash_enabled"))}
+    return {
+        "splash_url": data.get("splash_url") or "",
+        "splash_enabled": bool(data.get("splash_enabled")),
+        "splash_seconds": int(data.get("splash_seconds") or 2),
+    }
 
 
 @router.post("/app/splash")
@@ -2843,6 +2847,7 @@ def admin_set_app_splash(
         db,
         url=str(payload.get("splash_url") or ""),
         enabled=bool(payload.get("splash_enabled", True)),
+        seconds=int(payload.get("splash_seconds") or 2),
     )
 
 

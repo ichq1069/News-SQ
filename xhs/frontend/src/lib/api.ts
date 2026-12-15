@@ -4608,6 +4608,7 @@ export async function fetchQtbStbSessionToken(): Promise<{
 export interface AppSplashConfig {
   splash_url: string;
   splash_enabled: boolean;
+  splash_seconds?: number;
 }
 
 export interface AppNoticeItem {

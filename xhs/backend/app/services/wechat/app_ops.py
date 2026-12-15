@@ -27,6 +27,7 @@ def _ensure_schema(db: Session) -> None:
               id INT NOT NULL PRIMARY KEY,
               splash_url TEXT NULL,
               splash_enabled TINYINT(1) NOT NULL DEFAULT 0,
+              splash_seconds INT NOT NULL DEFAULT 2,
               splash_updated_at DATETIME NULL
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
             """
@@ -61,6 +62,10 @@ def _ensure_schema(db: Session) -> None:
         db.execute(text("ALTER TABLE wechat_app_notices ADD COLUMN freq VARCHAR(16) NOT NULL DEFAULT 'once'"))
     except Exception:  # noqa: BLE001 列已存在
         db.rollback()
+    try:
+        db.execute(text("ALTER TABLE wechat_app_config ADD COLUMN splash_seconds INT NOT NULL DEFAULT 2"))
+    except Exception:  # noqa: BLE001 列已存在
+        db.rollback()
     db.commit()
     _SCHEMA_READY = True
 
@@ -68,27 +73,34 @@ def _ensure_schema(db: Session) -> None:
 def get_splash(db: Session) -> dict[str, Any]:
     _ensure_schema(db)
     row = db.execute(
-        text("SELECT splash_url, splash_enabled FROM wechat_app_config WHERE id = 1")
+        text("SELECT splash_url, splash_enabled, splash_seconds FROM wechat_app_config WHERE id = 1")
     ).first()
     if row is None:
-        return {"splash_url": "", "splash_enabled": False}
+        return {"splash_url": "", "splash_enabled": False, "splash_seconds": 2}
     return {
         "splash_url": row[0] or "",
         "splash_enabled": bool(row[1]),
+        "splash_seconds": int(row[2] or 2),
     }
 
 
-def set_splash(db: Session, *, url: str, enabled: bool) -> dict[str, Any]:
+def set_splash(db: Session, *, url: str, enabled: bool, seconds: int = 2) -> dict[str, Any]:
     _ensure_schema(db)
     db.execute(
         text(
             """
-            INSERT INTO wechat_app_config (id, splash_url, splash_enabled, splash_updated_at)
-            VALUES (1, :url, :enabled, :now)
-            ON DUPLICATE KEY UPDATE splash_url = :url, splash_enabled = :enabled, splash_updated_at = :now
+            INSERT INTO wechat_app_config (id, splash_url, splash_enabled, splash_seconds, splash_updated_at)
+            VALUES (1, :url, :enabled, :seconds, :now)
+            ON DUPLICATE KEY UPDATE splash_url = :url, splash_enabled = :enabled,
+              splash_seconds = :seconds, splash_updated_at = :now
             """
         ),
-        {"url": url or "", "enabled": 1 if enabled else 0, "now": shanghai_now()},
+        {
+            "url": url or "",
+            "enabled": 1 if enabled else 0,
+            "seconds": max(0, min(int(seconds or 0), 15)),
+            "now": shanghai_now(),
+        },
     )
     db.commit()
     return get_splash(db)

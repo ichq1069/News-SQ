@@ -324,11 +324,12 @@ def splash(request: Request, db: Session = Depends(get_db)):
     data = app_ops.get_splash(db)
     url = (data.get("splash_url") or "").strip()
     enabled = bool(data.get("splash_enabled")) and bool(url)
+    seconds = int(data.get("splash_seconds") or 2)
     if not enabled:
-        return {"splash_enabled": False, "splash_url": ""}
+        return {"splash_enabled": False, "splash_url": "", "splash_seconds": seconds}
     if url.startswith("/"):
         url = link_service.public_base(request).rstrip("/") + url
-    return {"splash_enabled": True, "splash_url": url}
+    return {"splash_enabled": True, "splash_url": url, "splash_seconds": seconds}
 
 
 @router.get("/notices/active")
