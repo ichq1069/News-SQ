@@ -1,8 +1,22 @@
 package com.shequn.gallery.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
@@ -101,28 +115,40 @@ fun MainTabs(
                 )
             }
         }
-        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-            NavigationBarItem(
-                selected = tab == 0,
-                onClick = { tab = 0 },
-                icon = { Icon(Icons.Filled.Home, contentDescription = "首页") },
-                label = { Text("首页") },
-                colors = barColors(),
-            )
-            NavigationBarItem(
-                selected = tab == 1,
-                onClick = { tab = 1 },
-                icon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = "相册") },
-                label = { Text("相册") },
-                colors = barColors(),
-            )
-            NavigationBarItem(
-                selected = tab == 2,
-                onClick = { tab = 2 },
-                icon = { Icon(Icons.Filled.Person, contentDescription = "我的") },
-                label = { Text("我的") },
-                colors = barColors(),
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .navigationBarsPadding()
+                .padding(top = 6.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val labels = listOf("相册集", "相册", "我的")
+            labels.forEachIndexed { index, label ->
+                val selected = tab == index
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { tab = index }
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        label,
+                        fontSize = 15.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(if (selected) 20.dp else 0.dp)
+                            .height(2.dp)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+            }
         }
     }
 }

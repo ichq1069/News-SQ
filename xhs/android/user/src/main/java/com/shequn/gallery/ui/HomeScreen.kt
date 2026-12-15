@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,23 +16,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CardGiftcard
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,6 +44,9 @@ import com.shequn.gallery.data.AlbumItem
 import com.shequn.gallery.data.AppPageResponse
 import com.shequn.gallery.data.PointState
 import com.shequn.gallery.data.UserProfile
+
+private val serif = FontFamily.Serif
+private val mono = FontFamily.Monospace
 
 @Composable
 fun HomeScreen(
@@ -72,36 +79,43 @@ fun HomeScreen(
         return
     }
 
+    var filter by remember { mutableStateOf("all") }
+    val filtered = when (filter) {
+        "unlocked" -> albums.filter { it.unlocked == true }
+        else -> albums
+    }
+    val hero = filtered.firstOrNull()
+    val rest = if (hero != null) filtered.drop(1) else filtered
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Bottom,
             ) {
-                AvatarCircle(url = profile?.avatarUrl, size = 52)
-                Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(
-                        text = profile?.nickname?.takeIf { it.isNotBlank() } ?: "相册用户",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = if (profile?.uid?.isNotBlank() == true) "ID ${profile.uid}" else "欢迎回来",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    "相册集",
+                    fontFamily = serif,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.size(10.dp))
+                Text(
+                    "${albums.size} 册",
+                    fontFamily = mono,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+                Spacer(Modifier.weight(1f))
                 IconRound(onClick = onRefresh) {
                     Icon(
                         Icons.Filled.Refresh,
@@ -113,55 +127,19 @@ fun HomeScreen(
             }
         }
 
+        if (hero != null) {
+            item { HeroAlbumCard(hero) { onOpenAlbum(hero.id) } }
+        }
+
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard(
-                    modifier = Modifier.weight(1f),
-                    label = "积分",
-                    value = (points?.balance ?: 0).toString(),
-                )
-                StatCard(
-                    modifier = Modifier.weight(1f),
-                    label = "勋章",
-                    value = (profile?.medalCount ?: 0).toString(),
-                )
-                StatCard(
-                    modifier = Modifier.weight(1f),
-                    label = "消息",
-                    value = noticeUnread.toString(),
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                FilterTab("全部", filter == "all") { filter = "all" }
+                FilterTab("最新", filter == "latest") { filter = "latest" }
+                FilterTab("已解锁", filter == "unlocked") { filter = "unlocked" }
             }
         }
 
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickEntry(
-                    modifier = Modifier.weight(1f),
-                    title = "我的权益",
-                    icon = { Icon(Icons.Filled.CardGiftcard, null, tint = MaterialTheme.colorScheme.primary) },
-                    onClick = onOpenPrivileges,
-                )
-                QuickEntry(
-                    modifier = Modifier.weight(1f),
-                    title = "消息中心",
-                    badge = noticeUnread,
-                    icon = { Icon(Icons.Filled.Notifications, null, tint = MaterialTheme.colorScheme.primary) },
-                    onClick = onOpenNotices,
-                )
-            }
-        }
-
-        item {
-            Text(
-                "最近相册",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-        }
-
-        if (albums.isEmpty()) {
+        if (filtered.isEmpty()) {
             item {
                 Box(
                     modifier = Modifier
@@ -179,10 +157,158 @@ fun HomeScreen(
                 }
             }
         } else {
-            itemsIndexed(albums, key = { _, album -> album.id }) { index, album ->
-                HomeAlbumRow(index = index + 1, album = album, onClick = { onOpenAlbum(album.id) })
+            items(rest.chunked(2)) { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    row.forEach { album ->
+                        AlbumCoverCard(
+                            album = album,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onOpenAlbum(album.id) },
+                        )
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun FilterTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier.clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            label,
+            fontSize = 15.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(4.dp))
+        Box(
+            modifier = Modifier
+                .size(width = if (selected) 20.dp else 0.dp, height = 2.dp)
+                .background(MaterialTheme.colorScheme.primary),
+        )
+    }
+}
+
+@Composable
+private fun HeroAlbumCard(album: AlbumItem, onClick: () -> Unit) {
+    val unlocked = album.unlocked == true
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(190.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick),
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "No.01",
+                    fontFamily = mono,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.weight(1f))
+                if (unlocked) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.primary)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    ) {
+                        Text("新", fontSize = 11.sp, color = MaterialTheme.colorScheme.onPrimary)
+                    }
+                } else {
+                    Icon(
+                        Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                album.albumName.takeIf { it.isNotBlank() } ?: "未命名相册",
+                fontFamily = serif,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            val meta = buildString {
+                album.accountName?.takeIf { it.isNotBlank() }?.let { append(it).append(" · ") }
+                append(if (unlocked) "已解锁" else "未解锁")
+            }
+            Text(meta, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun AlbumCoverCard(album: AlbumItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val unlocked = album.unlocked == true
+    Column(modifier = modifier.clickable(onClick = onClick)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.86f)
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            Text(
+                "No.",
+                fontFamily = mono,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(12.dp),
+            )
+            if (!unlocked) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(4.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Lock,
+                        contentDescription = "未解锁",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+            Text(
+                album.albumName.takeIf { it.isNotBlank() } ?: "未命名相册",
+                fontFamily = serif,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(12.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        val meta = buildString {
+            album.accountName?.takeIf { it.isNotBlank() }?.let { append(it).append(" · ") }
+            append(if (unlocked) "已解锁" else "未解锁")
+        }
+        Text(meta, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -206,139 +332,5 @@ fun AvatarCircle(url: String?, size: Int, frameUrl: String? = null) {
                 contentScale = androidx.compose.ui.layout.ContentScale.Fit,
             )
         }
-    }
-}
-
-@Composable
-private fun StatCard(modifier: Modifier = Modifier, label: String, value: String) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun QuickEntry(
-    modifier: Modifier = Modifier,
-    title: String,
-    badge: Int = 0,
-    icon: @Composable () -> Unit,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(contentAlignment = Alignment.TopEnd) {
-            icon()
-            if (badge > 0) {
-                Box(
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.error),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        if (badge > 99) "99" else badge.toString(),
-                        fontSize = 9.sp,
-                        color = MaterialTheme.colorScheme.onError,
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.size(10.dp))
-        Text(
-            title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.weight(1f),
-        )
-        Icon(
-            Icons.Filled.ChevronRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
-        )
-    }
-}
-
-@Composable
-private fun HomeAlbumRow(index: Int, album: AlbumItem, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(onClick = onClick)
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                index.toString().padStart(2, '0'),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-        }
-        Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(
-                album.albumName.takeIf { it.isNotBlank() } ?: "未命名相册",
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val subtitle = buildString {
-                album.accountName?.takeIf { it.isNotBlank() }?.let { append(it) }
-                if (album.unlocked == true) {
-                    if (isNotEmpty()) append(" · ")
-                    append("已解锁")
-                }
-            }
-            if (subtitle.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Icon(
-            Icons.Filled.Star,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.outline,
-            modifier = Modifier.size(16.dp),
-        )
     }
 }

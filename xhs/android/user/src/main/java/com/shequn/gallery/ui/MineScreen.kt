@@ -32,9 +32,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.shequn.gallery.data.PointState
 import com.shequn.gallery.data.UserProfile
 
@@ -78,8 +80,9 @@ fun MineScreen(
                 Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
                     Text(
                         profile?.nickname?.takeIf { it.isNotBlank() } ?: "相册用户",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -115,7 +118,8 @@ fun MineScreen(
                 ) {
                     Text(
                         (points?.balance ?: 0).toString(),
-                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
@@ -131,7 +135,8 @@ fun MineScreen(
                 ) {
                     Text(
                         (profile?.medalCount ?: 0).toString(),
-                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
@@ -147,7 +152,8 @@ fun MineScreen(
                 ) {
                     Text(
                         (points?.makeupCards ?: 0).toString(),
-                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
