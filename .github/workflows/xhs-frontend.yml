@@ -1,0 +1,57 @@
+name: 后台前端（XHS Admin）
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'xhs/frontend/**'
+      - '.github/workflows/xhs-frontend.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xhs-frontend-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: xhs/frontend
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: xhs/frontend/package-lock.json
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 构建
+        run: npm run build
+
+      - name: 写出产物信息
+        run: |
+          {
+            echo '### 后台前端构建产物'
+            echo ''
+            echo '入口 JS：'"$(grep -o 'assets/index-[A-Za-z0-9_-]*\.js' dist/index.html | head -n 1)"
+            echo ''
+            ls -lh dist/assets
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: xhs-frontend-dist
+          path: xhs/frontend/dist
+          retention-days: 7
