@@ -677,7 +677,7 @@
 .notify-actions {
   display: flex;
   justify-content: flex-end;
-  padding: 0 0 12rpx;
+  padding: 0 6rpx 12rpx;
 }
 
 .notify-reset {
@@ -1087,7 +1087,7 @@
 }
 
 .mine-page .notify-row {
-  padding: 22rpx 0 14rpx;
+  padding: 22rpx 6rpx 8rpx;
 }
 
 .mine-page .notify-name {
@@ -1098,7 +1098,11 @@
 .mine-page .notify-tip {
   margin-top: 4rpx;
   font-size: 21rpx;
+  line-height: 1.45;
   color: #888888;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .mine-page .notify-dot {
@@ -1107,11 +1111,18 @@
 }
 
 .mine-page .notify-btn {
+  flex: 0 0 144rpx !important;
+  width: 144rpx !important;
+  min-width: 0;
   height: 58rpx;
   line-height: 58rpx;
-  padding: 0 22rpx;
+  padding: 0 !important;
+  margin: 0 !important;
+  text-align: center;
+  box-sizing: border-box;
   border-radius: 999rpx;
   font-size: 22rpx;
+  font-weight: 500;
   color: #1878f3;
   background: #eef4ff;
   border: 1rpx solid #d9e6ff;
@@ -1134,24 +1145,22 @@
 
 .mine-page .row-btn {
   position: relative;
-  margin-top: 8rpx;
-  padding: 22rpx 20rpx !important;
-  background: linear-gradient(180deg, #ffffff 0%, #fafcff 100%) !important;
-  border: 1rpx solid #edf2ff;
-  border-radius: 16rpx !important;
+  padding: 20rpx 6rpx !important;
+  background: transparent !important;
+  border: none;
+  border-radius: 0 !important;
   box-shadow: none !important;
-  color: #333333 !important;
+  color: inherit !important;
+  font-weight: normal;
+  line-height: normal;
 }
 
-.mine-page .row-btn::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 18rpx;
-  bottom: 18rpx;
-  width: 5rpx;
-  border-radius: 8rpx;
-  background: linear-gradient(180deg, #9dbcff 0%, #c9b8ff 100%);
+.mine-page .row-btn.row-hover {
+  background: var(--surface-2, #f9fafb) !important;
+}
+
+.mine-page.theme-dark .row-btn.row-hover {
+  background: #1c1c1e !important;
 }
 
 .mine-page .row-icon {
@@ -1572,12 +1581,6 @@
 
 .mine-page.theme-dark .notify-reset.is-disabled {
   color: #4b5563 !important;
-}
-
-.mine-page.theme-dark .row-btn {
-  color: #f5f5f7 !important;
-  background: linear-gradient(180deg, #17171a 0%, #101013 100%) !important;
-  border-color: #26262a !important;
 }
 
 .mine-page.theme-dark .row-hover {
@@ -2161,14 +2164,28 @@
   background: #ffffff;
 }
 
-.avatar-frame-img {
+.avatar-frame-layer {
   position: absolute;
-  left: -8rpx;
-  top: -8rpx;
-  width: 168rpx;
-  height: 168rpx;
+  left: -24rpx;
+  top: -24rpx;
+  width: 200rpx;
+  height: 200rpx;
+  border-radius: 50%;
+  overflow: hidden;
   z-index: 2;
   pointer-events: none;
+}
+
+.avatar-frame-img {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.avatar-frame-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .mine-page .hero-bell {

@@ -2,6 +2,29 @@ const { fetchMedalWall, unlockFrame, equipFrame } = require('../../utils/api')
 const theme = require('../../utils/theme')
 const uiThemeBehavior = require('../../utils/ui-theme-behavior')
 
+const PREVIEW_LAYER_CENTER = 56
+const PREVIEW_HOLE_RADIUS = 44
+
+function framePreviewStyle(frame) {
+  if (!frame || frame.kind !== 'image' || !frame.image_url) return ''
+  const geometry = frame.image_geometry
+  const hasGeometry = geometry && Number(geometry.width) > 0 && Number(geometry.height) > 0 && Number(geometry.r) > 0
+  const width = hasGeometry ? Number(geometry.width) : 1
+  const height = hasGeometry ? Number(geometry.height) : 1
+  const cx = hasGeometry ? Number(geometry.cx) : width / 2
+  const cy = hasGeometry ? Number(geometry.cy) : height / 2
+  const radius = hasGeometry ? Number(geometry.r) : Math.min(width, height) * 0.38
+  const scale = PREVIEW_HOLE_RADIUS / radius
+  const left = PREVIEW_LAYER_CENTER - cx * scale
+  const top = PREVIEW_LAYER_CENTER - cy * scale
+  return `left:${left.toFixed(1)}rpx;top:${top.toFixed(1)}rpx;width:${(width * scale).toFixed(1)}rpx;height:${(height * scale).toFixed(1)}rpx;`
+}
+
+function decorateFrames(frames) {
+  if (!Array.isArray(frames)) return []
+  return frames.map((item) => Object.assign({}, item, { preview_style: framePreviewStyle(item) }))
+}
+
 Page({
   behaviors: [uiThemeBehavior],
   data: {
@@ -40,7 +63,7 @@ Page({
           error: '',
           balance: Number(data.balance || 0),
           medals: data.medals || [],
-          frames: data.frames || [],
+          frames: decorateFrames(data.frames || []),
           medalTotal: Number(data.medal_total || 0),
           medalUnlocked: Number(data.medal_unlocked || 0)
         })
@@ -147,7 +170,7 @@ Page({
     if (!data) return
     this.setData({
       balance: Number(data.balance || 0),
-      frames: data.frames || this.data.frames,
+      frames: data.frames ? decorateFrames(data.frames) : this.data.frames,
       medals: data.medals || this.data.medals,
       medalTotal: Number(data.medal_total || this.data.medalTotal),
       medalUnlocked: Number(data.medal_unlocked || this.data.medalUnlocked)

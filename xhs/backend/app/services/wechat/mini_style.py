@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.app.core.time import shanghai_now
+from backend.app.services.wechat.mini_frame_geometry import frame_image_geometry
 from backend.app.models import (
     WechatMiniCheckin,
     WechatMiniFrame,
@@ -417,6 +418,11 @@ def _frame_payload(
         "kind": frame.kind or "css",
         "css_class": frame.css_class or "",
         "image_url": frame.image_url or "",
+        "image_geometry": (
+            frame_image_geometry(frame.image_url)
+            if (frame.kind or "") == "image" and frame.image_url
+            else None
+        ),
         "price_points": int(frame.price_points or 0),
         "unlock_type": frame.unlock_type or "free",
         "unlock_label": UNLOCK_LABELS.get(frame.unlock_type or "free", "免费领取"),

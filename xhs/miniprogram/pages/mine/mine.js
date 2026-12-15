@@ -19,11 +19,31 @@ const {
   readFavorites
 } = require('../../utils/library')
 
+const FRAME_LAYER_CENTER = 100
+const FRAME_HOLE_RADIUS = 76
+
+function frameImageStyle(image, geometry) {
+  if (!image) return ''
+  const hasGeometry = geometry && Number(geometry.width) > 0 && Number(geometry.height) > 0 && Number(geometry.r) > 0
+  const width = hasGeometry ? Number(geometry.width) : 1
+  const height = hasGeometry ? Number(geometry.height) : 1
+  const cx = hasGeometry ? Number(geometry.cx) : width / 2
+  const cy = hasGeometry ? Number(geometry.cy) : height / 2
+  const radius = hasGeometry ? Number(geometry.r) : Math.min(width, height) * 0.38
+  const scale = FRAME_HOLE_RADIUS / radius
+  const left = FRAME_LAYER_CENTER - cx * scale
+  const top = FRAME_LAYER_CENTER - cy * scale
+  return `left:${left.toFixed(1)}rpx;top:${top.toFixed(1)}rpx;width:${(width * scale).toFixed(1)}rpx;height:${(height * scale).toFixed(1)}rpx;`
+}
+
 function frameParts(frame) {
-  if (!frame) return { css: '', image: '' }
-  if (frame.kind === 'image') return { css: '', image: String(frame.image_url || '') }
+  if (!frame) return { css: '', image: '', style: '' }
+  if (frame.kind === 'image') {
+    const image = String(frame.image_url || '')
+    return { css: '', image, style: frameImageStyle(image, frame.image_geometry) }
+  }
   const cls = String(frame.css_class || '')
-  return { css: /^frame-[a-z0-9-]+$/.test(cls) ? cls : '', image: '' }
+  return { css: /^frame-[a-z0-9-]+$/.test(cls) ? cls : '', image: '', style: '' }
 }
 
 function applyReviewMinimalSections(sections) {
@@ -111,6 +131,7 @@ Page({
     avatarText: '微',
     avatarFrameClass: '',
     avatarFrameImage: '',
+    avatarFrameStyle: '',
     avatarBadgeText: '',
     birthOpen: false,
     points: 0,
@@ -339,6 +360,7 @@ Page({
       const parts = frameParts(profile.avatar_frame)
       if (parts.css !== this.data.avatarFrameClass) patch.avatarFrameClass = parts.css
       if (parts.image !== this.data.avatarFrameImage) patch.avatarFrameImage = parts.image
+      if (parts.style !== this.data.avatarFrameStyle) patch.avatarFrameStyle = parts.style
     }
     if (Object.keys(patch).length) this.setData(patch)
   },
@@ -389,6 +411,7 @@ Page({
       avatarText: nickname ? nickname.slice(0, 1) : '微',
       avatarFrameClass: frame.css,
       avatarFrameImage: frame.image,
+      avatarFrameStyle: frame.style,
       officialUnsubscribed: unsubscribed.length > 0,
       officialFollowName: (followNameSource && followNameSource.name) || '',
       profileUid: profile.uid || this.data.profileUid,

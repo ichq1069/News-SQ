@@ -29,7 +29,11 @@
             <ui-blur-img wx:if="{{avatarUrl}}" class="avatar-img" src="{{avatarUrl}}" mode="aspectFill" />
             <view wx:else class="avatar">{{avatarText}}</view>
           </view>
-          <ui-blur-img wx:if="{{avatarFrameImage}}" plain class="avatar-frame-img" src="{{avatarFrameImage}}" mode="aspectFit" />
+          <view wx:if="{{avatarFrameImage}}" class="avatar-frame-layer">
+            <view class="avatar-frame-img" style="{{avatarFrameStyle}}">
+              <ui-blur-img plain class="avatar-frame-fill" src="{{avatarFrameImage}}" mode="aspectFit" />
+            </view>
+          </view>
           <view wx:if="{{avatarBadgeText}}" class="avatar-badge">{{avatarBadgeText}}</view>
         </view>
 
