@@ -12,7 +12,7 @@
     <view class="state-icon">!</view>
     <view class="state-title">资料加载失败</view>
     <view class="state-desc">{{error}}</view>
-    <button class="btn-primary" bindtap="load">重试</button>
+    <button class="btn-primary" hover-class="btn-primary-hover" bindtap="load">重试</button>
   </view>
 
   <block wx:else>
@@ -292,7 +292,7 @@
         <view class="row row-tap" hover-class="row-hover" hover-stay-time="60" bindtap="goSettings">
           <view class="row-icon tone-slate"><text class="cuIcon-info row-glyph"></text></view>
           <view class="row-main">
-            <view class="row-name">设置与帮助</view>
+            <view class="row-name">通用设置</view>
             <view class="row-meta">兑换码 · 反馈 · 隐私 · 关于</view>
           </view>
           <view class="row-chevron">›</view>

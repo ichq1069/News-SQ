@@ -9,7 +9,7 @@
     <view class="eyebrow">Upload</view>
     <view class="state-title">无法上传</view>
     <view class="state-desc">{{error}}</view>
-    <button class="btn-primary" bindtap="goUnlock">
+    <button class="btn-primary" hover-class="btn-primary-hover" bindtap="goUnlock">
       {{lockedBindingId ? '去解锁' : '返回首页'}}
     </button>
   </view>
@@ -21,7 +21,7 @@
           <view class="section-title">上传照片</view>
           <view class="head-meta">{{selectedCount}} 张 · {{totalSizeText}}</view>
         </view>
-        <button class="text-action accent" disabled="{{uploading}}" bindtap="chooseImages">选择图片</button>
+        <button class="text-action accent" hover-class="text-action-hover" disabled="{{uploading}}" bindtap="chooseImages">选择图片</button>
       </view>
     </view>
 
@@ -57,8 +57,7 @@
           <text wx:if="{{templates.length}}" class="field-arrow">→</text>
         </view>
       </view>
-      <view class="field-note">审核通过或拒绝后会通过微信服务通知发到当前账号；每收到一条需重新授权。</view>
-      <view class="field-note">单张不超过 20MB，一次最多 9 张</view>
+      <view class="field-note">审核结果通过微信服务通知发送，每收到一条需重新授权；单张不超过 20MB，一次最多 9 张。</view>
       <view class="inline-link" bindtap="goReview">
         <text>查看审核进度</text>
         <text class="arrow">→</text>
@@ -77,7 +76,7 @@
         <view class="empty-icon"></view>
         <view class="empty-title">还没有选择图片</view>
         <view class="empty-hint">从相册选择或拍照，上传到当前相册</view>
-        <button class="btn-primary" bindtap="chooseImages">选择图片</button>
+        <button class="btn-primary" hover-class="btn-primary-hover" bindtap="chooseImages">选择图片</button>
       </view>
 
       <view wx:else class="grid">
@@ -147,6 +146,7 @@
     <button
       wx:if="{{items.length}}"
       class="btn-primary"
+      hover-class="btn-primary-hover"
       loading="{{uploading}}"
       disabled="{{!selectedCount || uploading}}"
       bindtap="startUpload"
@@ -156,6 +156,7 @@
     <button
       wx:if="{{errorCount && !uploading}}"
       class="btn-secondary"
+      hover-class="btn-secondary-hover"
       bindtap="retryFailed"
     >
       全部重试

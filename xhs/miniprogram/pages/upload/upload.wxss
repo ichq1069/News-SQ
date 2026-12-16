@@ -27,7 +27,7 @@
 }
 
 .field-label {
-  font-size: 22rpx;
+  font-size: 24rpx;
   color: var(--muted);
 }
 

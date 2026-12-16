@@ -377,6 +377,19 @@ image {
   border: none;
 }
 
+.btn-primary-hover,
+.button-primary-hover {
+  opacity: 0.88;
+}
+
+.btn-secondary-hover {
+  opacity: 0.72;
+}
+
+.text-action-hover {
+  opacity: 0.6;
+}
+
 .btn-ghost {
   display: inline-flex;
   align-items: center;
