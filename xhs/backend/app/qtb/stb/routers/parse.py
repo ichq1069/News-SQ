@@ -272,7 +272,7 @@ def _store_xhs_link(image_url, album, user, tags, note_title, note_url, index, s
             "sourceIndex": source_index if isinstance(source_index, int) else (index if isinstance(index, int) else None),
             "sourceImageId": extract_xhs_image_id(image_url) or None,
             "originAlt": str(note_title)[:300] if note_title else None,
-            "tags": tags or [], "remarks": remarks or "", "capturedAt": _now(),
+            "tags": tags or [], "remarks": remarks or "", "capturedAt": _now(), "createdAt": _now(),
             "mediaType": "image", "date": int(_now().timestamp() * 1000),
         }
         res = images.insert_one(doc)
@@ -300,7 +300,7 @@ def _store_xhs_link(image_url, album, user, tags, note_title, note_url, index, s
         "sourceIndex": source_index if isinstance(source_index, int) else (index if isinstance(index, int) else None),
         "sourceImageId": extract_xhs_image_id(image_url) or None,
         "originAlt": str(note_title)[:300] if note_title else None,
-        "tags": tags or [], "remarks": remarks or "", "capturedAt": _now(),
+        "tags": tags or [], "remarks": remarks or "", "capturedAt": _now(), "createdAt": _now(),
         "mediaType": "image", "date": int(_now().timestamp() * 1000),
     }
     res = images.insert_one(doc)
@@ -350,7 +350,7 @@ def _store_xhs_backup(image_url, album, user, tags, note_title, note_url, index,
             "sourceIndex": source_index if isinstance(source_index, int) else (index if isinstance(index, int) else None),
             "sourceImageId": extract_xhs_image_id(image_url) or None,
             "originAlt": str(note_title)[:300] if note_title else None,
-            "tags": tags or [], "remarks": remarks or "", "capturedAt": _now(),
+            "tags": tags or [], "remarks": remarks or "", "capturedAt": _now(), "createdAt": _now(),
             "mediaType": "image", "date": int(_now().timestamp() * 1000),
         }
         res = images.insert_one(doc)

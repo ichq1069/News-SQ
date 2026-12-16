@@ -105,7 +105,16 @@ def _parse_dt(value):
 
 
 def _visible_at_or_upload(rng):
-    return [{"publishAt": None, "createdAt": rng}, {"publishAt": rng}]
+    return [
+        {
+            "publishAt": None,
+            "$or": [
+                {"createdAt": rng},
+                {"createdAt": None, "capturedAt": rng},
+            ],
+        },
+        {"publishAt": rng},
+    ]
 
 
 def build_album_cutoff(session: Optional[dict]) -> dict:

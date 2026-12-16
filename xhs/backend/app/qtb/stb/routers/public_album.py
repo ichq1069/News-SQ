@@ -353,10 +353,11 @@ def album_images(album_id: str, body: ImagesBody, request: Request):
     cutoff = sessions.build_album_cutoff(session)
     query = _album_images_query(album_id, body.mediaType, cutoff)
     images_coll = get_collection("images")
-    sort_field = f"${body.sortField}"
+    sort_key = "$createdAt" if body.sortField == "createdAt" else "$capturedAt"
+    sort_fallback = "$capturedAt" if body.sortField == "createdAt" else "$createdAt"
     pipeline = [
         {"$match": query},
-        {"$addFields": {"_sortTime": {"$ifNull": [sort_field, "$createdAt"]}}},
+        {"$addFields": {"_sortTime": {"$ifNull": [sort_key, sort_fallback]}}},
     ]
     if day_key:
         from_dt = _dt.datetime.fromisoformat(day_key + "T00:00:00+08:00")
@@ -472,7 +473,7 @@ def album_daily_counts(album_id: str, body: DailyCountsBody, request: Request):
         raise HTTPException(status_code=code, detail=payload)
     media = {"mediaType": body.mediaType} if body.mediaType in ("image", "video") else {}
     if body.sortField == "createdAt":
-        field = "$createdAt"
+        field = {"$ifNull": ["$createdAt", "$capturedAt"]}
     else:
         field = {"$ifNull": ["$capturedAt", {"$ifNull": ["$date", "$createdAt"]}]}
     cutoff = sessions.build_album_cutoff(session)
