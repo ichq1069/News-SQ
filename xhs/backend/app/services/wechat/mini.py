@@ -1529,8 +1529,75 @@ def _local_r2_uploads(
 
 
 _THUMB_WARM_TTL_SECONDS = 300
-_THUMB_WARMED: dict[tuple[int, int], float] = {}
+_THUMB_WARMED: dict[tuple[Any, ...], float] = {}
 _THUMB_WARM_LOCK = threading.Lock()
+
+
+def _thumb_warm_pairs(items: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """从列表项里取出（缩略图源地址, 代理地址），只处理走 /api/notes/assets/thumb 的图片。"""
+    from urllib.parse import parse_qs, urlsplit
+
+    pairs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for item in items or []:
+        if str(item.get("media_type") or "") == "video":
+            continue
+        proxy = str(item.get("thumb") or "").strip()
+        if "/api/notes/assets/thumb" not in proxy:
+            continue
+        inner = (parse_qs(urlsplit(proxy).query).get("url") or [""])[0]
+        if not inner or inner in seen:
+            continue
+        seen.add(inner)
+        pairs.append((inner, proxy))
+    return pairs
+
+
+def _warm_thumb_pairs(pairs: list[tuple[str, str]]) -> None:
+    """先在源站生成缩略图缓存，再经 EdgeOne 访问一次把边缘缓存填上。"""
+    if not pairs:
+        return
+    try:
+        from backend.app.api.notes import warm_thumbs
+        from backend.app.services.thumb_settings import load_thumb_settings
+
+        settings = load_thumb_settings()
+        if not settings.get("enabled", True):
+            return
+        warm_thumbs(
+            [pair[0] for pair in pairs],
+            width=int(settings.get("listWidth") or 480),
+            platform="x",
+            workers=4,
+        )
+        import urllib.request
+
+        for _inner, proxy in pairs:
+            try:
+                request = urllib.request.Request(proxy, headers={"User-Agent": "mini-thumb-warm"})
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    response.read(1024)
+            except Exception:  # noqa: BLE001 - 预热失败不影响主流程
+                continue
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _warm_thumb_urls_async(items: list[dict[str, Any]], key: tuple[Any, ...]) -> None:
+    """后台预热当前页缩略图，访客打开列表时边缘缓存已就绪。"""
+    pairs = _thumb_warm_pairs(items)
+    if not pairs:
+        return
+    now = time.time()
+    with _THUMB_WARM_LOCK:
+        if now - _THUMB_WARMED.get(key, 0.0) < _THUMB_WARM_TTL_SECONDS:
+            return
+        _THUMB_WARMED[key] = now
+        if len(_THUMB_WARMED) > 512:
+            _THUMB_WARMED.clear()
+    threading.Thread(
+        target=_warm_thumb_pairs, args=(pairs,), daemon=True, name="mini-thumb-warm"
+    ).start()
 
 
 def _warm_album_page_async(
@@ -1543,10 +1610,10 @@ def _warm_album_page_async(
     sort: str,
     sort_field: str,
 ) -> None:
-    """后台预生成下一页缩略图，用户继续下滑时列表已就绪。"""
+    """后台预热下一页缩略图，用户继续下滑时列表已就绪。"""
     if page < 1:
         return
-    key = (int(getattr(binding, "id", 0) or 0), page)
+    key = (int(getattr(binding, "id", 0) or 0), page, "next")
     now = time.time()
     with _THUMB_WARM_LOCK:
         if now - _THUMB_WARMED.get(key, 0.0) < _THUMB_WARM_TTL_SECONDS:
@@ -1560,8 +1627,6 @@ def _warm_album_page_async(
     def run() -> None:
         try:
             time.sleep(1.5)
-            from backend.app.api.notes import warm_thumbs
-            from backend.app.services.thumb_settings import load_thumb_settings
             from backend.app.services.wechat.sources import list_stb_media
 
             data = list_stb_media(
@@ -1573,22 +1638,11 @@ def _warm_album_page_async(
                 sort=sort,
                 sort_field=sort_field,
             )
-            urls = [
-                str(item.get("raw_url") or "")
-                for item in data.get("items") or []
-                if item.get("media_type") != "video"
-            ]
-            urls = [url for url in urls if url]
-            if not urls:
-                return
-            settings = load_thumb_settings()
-            if not settings.get("enabled", True):
-                return
-            warm_thumbs(urls, width=int(settings.get("listWidth") or 480), platform="x", workers=4)
+            _warm_thumb_pairs(_thumb_warm_pairs(data.get("items") or []))
         except Exception:
             pass
 
-    threading.Thread(target=run, daemon=True, name="mini-thumb-warm").start()
+    threading.Thread(target=run, daemon=True, name="mini-thumb-warm-next").start()
 
 
 def list_album_images(
@@ -1686,6 +1740,7 @@ def list_album_images(
         local_items = _local_r2_uploads(db, binding, subject, day_key)
         local_count = len(local_items)
         items.extend(local_items)
+    _warm_thumb_urls_async(items, (int(getattr(binding, "id", 0) or 0), page, "cur"))
     try:
         from backend.app.services.wechat.sources import enrich_source_page_urls
 

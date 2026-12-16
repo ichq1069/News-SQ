@@ -770,16 +770,17 @@ def _stb_item(
     if resolved_kind != "video":
         original_url = _proxy_original_url(original_url or raw_url, api_base, platform)
         direct_thumb = _direct_thumb_url(thumb_raw or raw_url)
-        if direct_thumb:
+        proxy_thumb = _thumb_proxy_url(thumb_raw or raw_url, api_base)
+        if proxy_thumb:
+            # 国内可达的 EdgeOne 代理优先（源站与边缘缓存均已预热），B2 直连仅作兜底
+            thumb = proxy_thumb
+            preview_thumb = proxy_thumb
+            preview_hd = raw_url or url or ""
+            fallback_thumb = direct_thumb
+        elif direct_thumb:
             thumb = direct_thumb
-            # 预览先用 B2 直连小图秒开，高清图（同源 640px webp）由前端后台尝试升级
             preview_thumb = direct_thumb
             preview_hd = raw_url or url or ""
-            fallback_thumb = _thumb_proxy_url(thumb_raw or raw_url, api_base)
-        else:
-            proxy_thumb = _thumb_proxy_url(thumb_raw or raw_url, api_base)
-            if proxy_thumb:
-                thumb = proxy_thumb
     if resolved_kind == "video" and api_base and _looks_like_video_url(thumb):
         thumb = f"{api_base}/api/notes/assets/video-thumb?url={quote(thumb, safe='')}&w=640"
     return {

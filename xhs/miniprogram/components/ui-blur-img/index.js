@@ -1,3 +1,6 @@
+// 单张图超过该时长仍未加载完成就换兜底源，避免弱网下一直转圈
+const LOAD_TIMEOUT = 8000
+
 Component({
   options: {
     styleIsolation: 'isolated'
@@ -9,6 +12,7 @@ Component({
       observer(value) {
         this._stage = 0
         this.setData({ loaded: false, failed: false, current: value || '' })
+        this._armTimer()
       }
     },
     fallback: {
@@ -41,13 +45,52 @@ Component({
     attached() {
       this._stage = 0
       this.setData({ current: this.properties.src || '' })
+      this._armTimer()
+    },
+    detached() {
+      this._clearTimer()
     }
   },
   methods: {
+    _clearTimer() {
+      if (this._timer) {
+        clearTimeout(this._timer)
+        this._timer = null
+      }
+    },
+    _armTimer() {
+      this._clearTimer()
+      if (!this.properties.src && !this.data.current) return
+      this._timer = setTimeout(() => this.onTimeout(), LOAD_TIMEOUT)
+    },
     onLoad() {
+      this._clearTimer()
       if (!this.data.loaded) this.setData({ loaded: true, failed: false })
     },
+    // 加载超时：先换兜底源，再给原地址一次带时间戳的重试，仍无结果才标记失败
+    onTimeout() {
+      const src = String(this.properties.src || '')
+      const fallback = String(this.properties.fallback || '')
+      const stage = Number(this._stage) || 0
+      if (this.data.loaded || this.data.failed) return
+      if (stage === 0 && fallback && fallback !== src) {
+        this._stage = 2
+        this.setData({ current: fallback, loaded: false, failed: false })
+        this._armTimer()
+        return
+      }
+      if (stage <= 1 && /^https?:\/\//i.test(src)) {
+        this._stage = 3
+        const sep = src.indexOf('?') >= 0 ? '&' : '?'
+        this.setData({ current: src + sep + '_r=' + Date.now(), loaded: false, failed: false })
+        this._armTimer()
+        return
+      }
+      if (!this.data.failed) this.setData({ loaded: false, failed: true })
+      this.triggerEvent('error')
+    },
     onError() {
+      this._clearTimer()
       const src = String(this.properties.src || '')
       const fallback = String(this.properties.fallback || '')
       const stage = Number(this._stage) || 0
@@ -55,11 +98,13 @@ Component({
         this._stage = 1
         const sep = src.indexOf('?') >= 0 ? '&' : '?'
         this.setData({ current: `${src}${sep}_r=${Date.now()}`, loaded: false, failed: false })
+        this._armTimer()
         return
       }
       if (stage <= 1 && fallback && fallback !== src) {
         this._stage = 2
         this.setData({ current: fallback, loaded: false, failed: false })
+        this._armTimer()
         return
       }
       if (!this.data.failed) this.setData({ loaded: false, failed: true })

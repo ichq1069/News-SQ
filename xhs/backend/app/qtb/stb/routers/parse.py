@@ -231,6 +231,42 @@ def _make_thumb_url(data: bytes, width: int, height: int, fallback: str) -> str:
         return fallback
 
 
+def _warm_thumb_async(thumb_url: str) -> None:
+    """入库后预热缩略图：源站缓存 + EdgeOne 边缘缓存，避免首个访客等冷回源。"""
+    url = str(thumb_url or "").strip()
+    if not url.startswith("http"):
+        return
+    base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
+    proxy = ""
+    if base:
+        from urllib.parse import quote
+
+        proxy = base + "/api/notes/assets/thumb?url=" + quote(url, safe="")
+
+    def run() -> None:
+        try:
+            from backend.app.api.notes import _ensure_thumb
+            from backend.app.services.thumb_settings import load_thumb_settings
+
+            settings = load_thumb_settings()
+            if settings.get("enabled", True):
+                width = int(settings.get("listWidth") or 480)
+                quality = max(50, min(85, int(settings.get("quality") or 80)))
+                _ensure_thumb(url, width, quality, "x")
+            if proxy:
+                import urllib.request
+
+                request = urllib.request.Request(proxy, headers={"User-Agent": "parse-thumb-warm"})
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    response.read(1024)
+        except Exception:  # noqa: BLE001 - 预热失败不影响入库
+            pass
+
+    import threading
+
+    threading.Thread(target=run, daemon=True, name="parse-thumb-warm").start()
+
+
 def _store_xhs_link(image_url, album, user, tags, note_title, note_url, index, source_index, remarks,
                     author_name, author_id):
     images = get_collection("images")
@@ -254,6 +290,7 @@ def _store_xhs_link(image_url, album, user, tags, note_title, note_url, index, s
         except Exception:
             pass
         thumb = _make_thumb_url(data, width or 400, height or 400, image_url)
+        _warm_thumb_async(thumb)
         ext = _url_ext(image_url)
         try:
             base_name = os.path.basename(urlparse(image_url).path)
