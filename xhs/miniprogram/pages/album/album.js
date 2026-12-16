@@ -447,6 +447,8 @@ const decorate = (item) => ({
   url: item.url || '',
   thumb: item.thumb || '',
   preview_thumb: item.preview_thumb || '',
+  preview_hd: item.preview_hd || '',
+  fallback_thumb: item.fallback_thumb || '',
   media_type: item.media_type || 'image',
   duration: Number(item.duration) || 0,
   width: Number(item.width) || 0,
@@ -513,6 +515,7 @@ Page({
     brokenJobState: 'idle',
     brokenStatusText: '',
     cover: '',
+    coverFallback: '',
     images: [],
     videos: [],
     activeList: [],
@@ -1271,7 +1274,8 @@ Page({
     }
     if (tab === 'photos' && !this.data.cover && len && !this.data.filterDay) {
       const first = reset ? items[0] : prev[0]
-      patch.cover = (first && (first.preview_thumb || first.thumb || first.url)) || ''
+      patch.cover = (first && (first.thumb || first.preview_thumb || first.url)) || ''
+      patch.coverFallback = (first && (first.fallback_thumb || first.url)) || ''
       patch.albumName = this.data.albumName || '相册'
     }
     if (typeof data.detail_enabled === 'boolean') patch.detailEnabled = data.detail_enabled
@@ -2113,19 +2117,29 @@ Page({
     const list = this.data.previewList || []
     const item = list[index]
     if (!item) return
-    const full = String(item.original_url || '').trim()
-    const current = String(item.thumb || item.url || '').trim()
-    if (!full || !/^https?:\/\//i.test(full) || full === current) return
-    const key = `${index}:${full}`
+    const current = String(this.data.previewUrl || '').trim()
+    const candidates = [item.preview_hd, item.original_url]
+      .map((value) => String(value || '').trim())
+      .filter((value, pos, arr) => /^https?:\/\//i.test(value) && value !== current && arr.indexOf(value) === pos)
+    if (!candidates.length) return
+    const key = String(index) + ':' + candidates.join('|')
     this._previewUpgradeKey = key
-    prefetchPreviewLocal(full).then((path) => {
-      if (!path) return
-      if (this._previewUpgradeKey !== key) return
-      if (Number(this.data.previewIndex) !== index) return
-      if (!this.data.previewOpen || this.data.previewFailed) return
-      this.setData({ previewUrl: path, previewIsThumb: false, previewLoaded: true })
-      pvLog('upgrade to original', { index, src: full.slice(0, 160) })
-    })
+    const tryNext = (pos) => {
+      if (pos >= candidates.length || this._previewUpgradeKey !== key) return
+      const full = candidates[pos]
+      prefetchPreviewLocal(full).then((path) => {
+        if (this._previewUpgradeKey !== key) return
+        if (!path) {
+          tryNext(pos + 1)
+          return
+        }
+        if (Number(this.data.previewIndex) !== index) return
+        if (!this.data.previewOpen || this.data.previewFailed) return
+        this.setData({ previewUrl: path, previewIsThumb: false, previewLoaded: true })
+        pvLog('upgrade preview', { index, src: full.slice(0, 160) })
+      }).catch(() => tryNext(pos + 1))
+    }
+    tryNext(0)
   },
 
   // 预热相邻预览图（前后各 2 张）到本地，滑动切换时直接命中本地文件
@@ -2220,7 +2234,7 @@ Page({
     const thumb = String(item.thumb || '')
     // 回退大图优先用 original_url（如经 /api/media/proxy 的 EdgeOne 缓存版，秒开），
     // 再退回原始 url，避免 RAW stbfile 直连几十秒才出图
-    const full = String(item.original_url || item.url || '')
+    const full = String(item.fallback_thumb || item.original_url || item.url || '')
     pvLog('image error', {
       errMsg: (event && event.detail && event.detail.errMsg) || '',
       src: current.slice(0, 160),

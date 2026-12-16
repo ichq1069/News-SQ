@@ -765,13 +765,17 @@ def _stb_item(
     is_video = record.get("mediaType") == "video"
     resolved_kind = "video" if is_video else ("image" if kind == "all" else kind)
     preview_thumb = ""
+    preview_hd = ""
+    fallback_thumb = ""
     if resolved_kind != "video":
         original_url = _proxy_original_url(original_url or raw_url, api_base, platform)
         direct_thumb = _direct_thumb_url(thumb_raw or raw_url)
         if direct_thumb:
             thumb = direct_thumb
-            # 预览用同源 640px webp（raw_url），比 320px 列表小图清晰且不绕 EdgeOne
-            preview_thumb = raw_url or url or direct_thumb
+            # 预览先用 B2 直连小图秒开，高清图（同源 640px webp）由前端后台尝试升级
+            preview_thumb = direct_thumb
+            preview_hd = raw_url or url or ""
+            fallback_thumb = _thumb_proxy_url(thumb_raw or raw_url, api_base)
         else:
             proxy_thumb = _thumb_proxy_url(thumb_raw or raw_url, api_base)
             if proxy_thumb:
@@ -783,6 +787,8 @@ def _stb_item(
         "url": url,
         "thumb": thumb,
         "preview_thumb": preview_thumb,
+        "preview_hd": preview_hd,
+        "fallback_thumb": fallback_thumb,
         "raw_url": raw_url,
         "original_url": original_url or raw_url,
         "origin_url": origin_url or "",
