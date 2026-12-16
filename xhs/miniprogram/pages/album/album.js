@@ -506,6 +506,9 @@ Page({
     brokenLoading: false,
     brokenItems: [],
     brokenTotal: 0,
+    brokenBusy: false,
+    brokenJobState: 'idle',
+    brokenStatusText: '',
     cover: '',
     images: [],
     videos: [],
@@ -691,11 +694,13 @@ Page({
     this.startAlbumSecondsTick()
     this.reportAlbumParticipate()
     secureCapture.enable()
+    if (this.data.brokenOpen) this.syncBrokenJob()
   },
 
   onHide() {
     this.stopAlbumSecondsTick()
     this.flushAlbumSeconds()
+    this._stopBrokenPolling()
     /* 截屏可能先触发 onHide，监听保持 App 级常驻，不在此卸载 */
   },
 
@@ -785,6 +790,7 @@ Page({
   onUnload() {
     this.stopAlbumSecondsTick()
     this.flushAlbumSeconds()
+    this._stopBrokenPolling()
     if (this._autoLoad) {
       try {
         this._autoLoad.disconnect()
@@ -2266,9 +2272,11 @@ Page({
     if (!this.data.canManage) return
     this.setData({ brokenOpen: true })
     this.loadBroken()
+    this.syncBrokenJob()
   },
 
   closeBroken() {
+    this._stopBrokenPolling()
     this.setData({ brokenOpen: false })
   },
 
@@ -2293,8 +2301,160 @@ Page({
       })
   },
 
+  _stopBrokenPolling() {
+    if (this._brokenTimer) {
+      clearInterval(this._brokenTimer)
+      this._brokenTimer = null
+    }
+  },
+
+  _startBrokenPolling() {
+    if (this._brokenTimer) return
+    this._brokenTimer = setInterval(() => this.pollBrokenJob(), 1500)
+  },
+
+  _applyBrokenJob(job, afterPoll) {
+    if (!job) return
+    const state = String(job.state || 'idle')
+    const total = Number(job.total || 0)
+    const processed = Number(job.processed || 0)
+    const restored = Number(job.restored || 0)
+    const failed = Number(job.failed || 0)
+    if (state === 'running') {
+      this.setData({
+        brokenBusy: true,
+        brokenJobState: 'running',
+        brokenStatusText: `正在恢复 ${processed}/${total}：成功 ${restored}，失败 ${failed}`
+      })
+      this._startBrokenPolling()
+      return
+    }
+    this._stopBrokenPolling()
+    if (state === 'done') {
+      const stamp = Number(job.finished_at || 0)
+      const isNew = Boolean(stamp) && stamp !== Number(this._brokenJobSeenAt || 0)
+      if (isNew) this._brokenJobSeenAt = stamp
+      const statusText = total
+        ? `恢复完成：成功 ${restored} 张，仍失败 ${failed} 张${failed ? '，可点击「清理全部」' : ''}`
+        : '暂无失效图片'
+      if (isNew || afterPoll) {
+        this.setData({
+          brokenBusy: false,
+          brokenJobState: 'done',
+          brokenStatusText: statusText
+        })
+      } else {
+        this.setData({ brokenBusy: false, brokenJobState: 'done' })
+      }
+      if (afterPoll && isNew) {
+        wx.showToast({ title: `恢复完成 ${restored}/${total}`, icon: 'none' })
+        this.load(this.data.tab, true)
+        this.loadBroken()
+      }
+      return
+    }
+    if (state === 'failed') {
+      this.setData({
+        brokenBusy: false,
+        brokenJobState: 'idle',
+        brokenStatusText: job.error ? `批量恢复中止：${job.error}` : '批量恢复中止，请重试'
+      })
+      return
+    }
+    this.setData({ brokenBusy: false, brokenJobState: 'idle' })
+  },
+
+  pollBrokenJob() {
+    if (!this.data.bindingId) return
+    request(`/admin/bindings/${this.data.bindingId}/broken-images/refresh-status`)
+      .then((data) => {
+        this._applyBrokenJob((data && data.job) || data || {}, true)
+      })
+      .catch(() => {})
+  },
+
+  syncBrokenJob() {
+    if (!this.data.bindingId) return
+    request(`/admin/bindings/${this.data.bindingId}/broken-images/refresh-status`)
+      .then((data) => {
+        this._applyBrokenJob((data && data.job) || data || {}, false)
+      })
+      .catch(() => {})
+  },
+
+  refreshAllBroken() {
+    if (this.data.brokenBusy || this.data.brokenJobState === 'running') {
+      wx.showToast({ title: '正在批量处理中', icon: 'none' })
+      return
+    }
+    if (!this.data.brokenTotal) {
+      wx.showToast({ title: '暂无失效图片', icon: 'none' })
+      return
+    }
+    wx.showModal({
+      title: '一键恢复失效图片',
+      content: `将自动尝试恢复全部 ${this.data.brokenTotal} 张失效图片，可能需要几分钟；期间可关闭弹层。完成后仍无法恢复的可一键清理。`,
+      confirmText: '开始恢复',
+      success: (res) => {
+        if (!res.confirm) return
+        wx.showLoading({ title: '启动中', mask: true })
+        request(`/admin/bindings/${this.data.bindingId}/broken-images/refresh-all`, { method: 'POST' })
+          .then((data) => {
+            wx.hideLoading()
+            this._applyBrokenJob((data && data.job) || {}, true)
+            if (data && data.already_running) {
+              wx.showToast({ title: '批量恢复已在进行中', icon: 'none' })
+            }
+          })
+          .catch((error) => {
+            wx.hideLoading()
+            wx.showToast({ title: error.message || '启动失败', icon: 'none' })
+          })
+      }
+    })
+  },
+
+  deleteAllBroken() {
+    if (this.data.brokenBusy || this.data.brokenJobState === 'running') {
+      wx.showToast({ title: '正在批量恢复中，请稍候', icon: 'none' })
+      return
+    }
+    const total = Number(this.data.brokenTotal || 0)
+    if (!total) {
+      wx.showToast({ title: '暂无失效图片', icon: 'none' })
+      return
+    }
+    wx.showModal({
+      title: '清理全部失效图片',
+      content: `确认永久删除全部 ${total} 张失效图片？删除后不可恢复，建议先「一键恢复」再清理剩余。`,
+      confirmText: '全部删除',
+      confirmColor: '#ff444f',
+      success: (res) => {
+        if (!res.confirm) return
+        wx.showLoading({ title: '清理中', mask: true })
+        request(`/admin/bindings/${this.data.bindingId}/broken-images/delete-all`, { method: 'POST' })
+          .then((data) => {
+            wx.hideLoading()
+            const deleted = Number((data && data.deleted) || 0)
+            wx.showToast({ title: `已清理 ${deleted} 张`, icon: 'none' })
+            this.setData({ brokenStatusText: '', brokenJobState: 'idle', brokenBusy: false })
+            this.load(this.data.tab, true)
+            this.loadBroken()
+          })
+          .catch((error) => {
+            wx.hideLoading()
+            wx.showToast({ title: error.message || '清理失败', icon: 'none' })
+          })
+      }
+    })
+  },
+
   // 重新拉取：回到来源链接解析，写回可访问的原图
   refreshBroken(event) {
+    if (this.data.brokenBusy) {
+      wx.showToast({ title: '正在批量处理中，请稍候', icon: 'none' })
+      return
+    }
     const imageId = String(event.currentTarget.dataset.id || '')
     if (!imageId) return
     wx.showLoading({ title: '重新拉取', mask: true })
@@ -2317,6 +2477,10 @@ Page({
   },
 
   deleteBroken(event) {
+    if (this.data.brokenBusy) {
+      wx.showToast({ title: '正在批量处理中，请稍候', icon: 'none' })
+      return
+    }
     const imageId = String(event.currentTarget.dataset.id || '')
     if (!imageId) return
     wx.showModal({

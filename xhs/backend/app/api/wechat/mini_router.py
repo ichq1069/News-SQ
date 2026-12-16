@@ -2336,6 +2336,45 @@ def admin_refresh_broken_image(
         raise _fail(exc)
 
 
+@router.post("/admin/bindings/{binding_id}/broken-images/refresh-all")
+def admin_refresh_all_broken_images(
+    binding_id: int,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_start_broken_refresh(db, session, binding_id)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/admin/bindings/{binding_id}/broken-images/refresh-status")
+def admin_broken_refresh_status(
+    binding_id: int,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_broken_refresh_status(db, session, binding_id)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/admin/bindings/{binding_id}/broken-images/delete-all")
+def admin_delete_all_broken_images(
+    binding_id: int,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_delete_broken_images(db, session, binding_id)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
 @router.post("/admin/bindings/{binding_id}/images/{image_id}/original-from-source")
 def admin_original_from_source(
     binding_id: int,

@@ -2079,6 +2079,62 @@
   height: 16rpx;
 }
 
+.broken-bulk {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 4rpx 0 16rpx;
+}
+
+.broken-bulk-meta {
+  flex: 0 0 auto;
+  font-size: 22rpx;
+  color: var(--muted);
+}
+
+.broken-bulk-actions {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex: 0 0 auto;
+}
+
+.broken-bulk-btn {
+  padding: 12rpx 22rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  line-height: 1.3;
+  font-weight: 500;
+  color: #ffffff;
+  background: linear-gradient(135deg, #5b6ef0 0%, #3b82f6 100%);
+}
+
+.broken-bulk-btn.danger {
+  color: #ff444f;
+  background: rgba(255, 68, 79, 0.1);
+}
+
+.broken-bulk-btn.disabled {
+  opacity: 0.45;
+}
+
+.broken-status {
+  margin-bottom: 12rpx;
+  padding: 14rpx 20rpx;
+  border-radius: 14rpx;
+  font-size: 22rpx;
+  line-height: 1.5;
+  color: var(--primary);
+  background: rgba(24, 120, 243, 0.08);
+  word-break: break-all;
+}
+
+.theme-dark .broken-status {
+  color: #8ab4ff;
+  background: rgba(24, 120, 243, 0.16);
+}
+
 /* Skyline：详情页独立滚动容器 */
 .album-scroll {
   height: 100vh;

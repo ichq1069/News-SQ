@@ -529,9 +529,17 @@
   >
     <ui-alert
       type="warning"
-      desc="原图地址已过期或打不开。可以回到来源链接重新拉取，或直接删除。"
+      desc="原图地址已过期或打不开。可一键批量尝试恢复，无法恢复的可清理全部；也可逐张重新拉取或删除。"
     ></ui-alert>
     <view class="broken-gap"></view>
+    <view class="broken-bulk">
+      <text class="broken-bulk-meta">共 {{brokenTotal}} 张</text>
+      <view class="broken-bulk-actions">
+        <view class="broken-bulk-btn {{brokenBusy ? 'disabled' : ''}}" bindtap="refreshAllBroken" hover-class="nav-hover">一键恢复</view>
+        <view class="broken-bulk-btn danger {{brokenBusy ? 'disabled' : ''}}" bindtap="deleteAllBroken" hover-class="nav-hover">清理全部</view>
+      </view>
+    </view>
+    <view wx:if="{{brokenStatusText}}" class="broken-status">{{brokenStatusText}}</view>
     <scroll-view scroll-y class="broken-list">
       <view wx:if="{{brokenLoading}}" class="cal-loading">加载中…</view>
       <view wx:elif="{{brokenItems.length === 0}}" class="broken-empty">暂无失效图片</view>

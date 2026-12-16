@@ -5331,9 +5331,14 @@ def admin_broken_summary(db: Session, session: dict[str, Any]) -> dict[str, Any]
     ).all()
     items: list[dict[str, Any]] = []
     total = 0
+    seen_albums: set[str] = set()
     for binding in rows[:100]:
+        album_id = str(binding.album_id or "")
+        if not album_id or album_id in seen_albums:
+            continue
+        seen_albums.add(album_id)
         try:
-            data = stb_sources.stb_broken_images(binding.album_id, page=1, limit=1)
+            data = stb_sources.stb_broken_images(album_id, page=1, limit=1)
         except Exception:  # noqa: BLE001
             continue
         count = int(data.get("total") or 0)
@@ -5370,6 +5375,172 @@ def admin_refresh_broken_image(
     except Exception as exc:  # noqa: BLE001
         raise WechatError(-1, f"重新拉取失败: {exc}") from exc
     return {"ok": True, "image_id": target, "url": data.get("url") or ""}
+
+
+_BROKEN_REFRESH_LOCK = threading.Lock()
+_BROKEN_REFRESH_JOBS: dict[str, dict[str, Any]] = {}
+_BROKEN_REFRESH_TTL = 6 * 3600.0
+
+
+def _broken_job_cleanup(now: float) -> None:
+    for key in list(_BROKEN_REFRESH_JOBS):
+        job = _BROKEN_REFRESH_JOBS.get(key) or {}
+        if job.get("state") != "running" and now - float(job.get("finished_at") or 0) > _BROKEN_REFRESH_TTL:
+            _BROKEN_REFRESH_JOBS.pop(key, None)
+
+
+def _broken_collect_ids(album_id: str, cap: int = 2000) -> list[str]:
+    from backend.app.services.wechat import sources as stb_sources
+
+    ids: list[str] = []
+    seen: set[str] = set()
+    page = 1
+    while len(ids) < cap:
+        data = stb_sources.stb_broken_images(album_id, page=page, limit=100)
+        rows = data.get("images") or []
+        if not isinstance(rows, list) or not rows:
+            break
+        total = int(data.get("total") or 0)
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            image_id = str(row.get("_id") or row.get("id") or "").strip()
+            if image_id and image_id not in seen and _ALBUM_OBJECT_ID.match(image_id):
+                seen.add(image_id)
+                ids.append(image_id)
+        if len(rows) < 100 or (total and len(ids) >= total):
+            break
+        page += 1
+    return ids[:cap]
+
+
+def _broken_refresh_worker(album_id: str, ids: list[str], job: dict[str, Any]) -> None:
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    from backend.app.services.wechat import sources as stb_sources
+
+    def one(image_id: str) -> tuple[bool, str]:
+        try:
+            stb_sources.refresh_stb_image(album_id, image_id)
+            return True, ""
+        except Exception as exc:  # noqa: BLE001
+            detail = getattr(exc, "detail", None)
+            return False, str(detail or exc)[:160]
+
+    try:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            futures = [pool.submit(one, image_id) for image_id in ids]
+            for future in as_completed(futures):
+                try:
+                    ok, message = future.result()
+                except Exception as exc:  # noqa: BLE001
+                    ok, message = False, str(exc)[:160]
+                with _BROKEN_REFRESH_LOCK:
+                    job["processed"] = int(job.get("processed") or 0) + 1
+                    if ok:
+                        job["restored"] = int(job.get("restored") or 0) + 1
+                    else:
+                        job["failed"] = int(job.get("failed") or 0) + 1
+                        if not job.get("last_error"):
+                            job["last_error"] = message
+        with _BROKEN_REFRESH_LOCK:
+            job["state"] = "done"
+            job["finished_at"] = time.time()
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("broken refresh job failed album={}", album_id)
+        with _BROKEN_REFRESH_LOCK:
+            job["state"] = "failed"
+            job["error"] = str(exc)[:200]
+            job["finished_at"] = time.time()
+
+
+def admin_start_broken_refresh(
+    db: Session, session: dict[str, Any], binding_id: int
+) -> dict[str, Any]:
+    """后台批量尝试恢复相册全部失效图片，完成后可再清理仍失败项。"""
+    binding = _admin_binding(db, session, binding_id)
+    now = time.time()
+    with _BROKEN_REFRESH_LOCK:
+        _broken_job_cleanup(now)
+        existing = _BROKEN_REFRESH_JOBS.get(binding.album_id)
+        if existing and existing.get("state") == "running":
+            return {"ok": True, "already_running": True, "job": dict(existing)}
+    ids = _broken_collect_ids(binding.album_id)
+    job: dict[str, Any] = {
+        "album_id": binding.album_id,
+        "state": "running",
+        "total": len(ids),
+        "processed": 0,
+        "restored": 0,
+        "failed": 0,
+        "started_at": time.time(),
+        "finished_at": 0.0,
+        "last_error": "",
+    }
+    if not ids:
+        job["state"] = "done"
+        job["finished_at"] = time.time()
+        with _BROKEN_REFRESH_LOCK:
+            _BROKEN_REFRESH_JOBS[binding.album_id] = job
+        return {"ok": True, "already_running": False, "job": dict(job)}
+    with _BROKEN_REFRESH_LOCK:
+        _BROKEN_REFRESH_JOBS[binding.album_id] = job
+    threading.Thread(
+        target=_broken_refresh_worker,
+        args=(binding.album_id, ids, job),
+        daemon=True,
+        name=f"broken-refresh-{binding.album_id[:8]}",
+    ).start()
+    with _BROKEN_REFRESH_LOCK:
+        return {"ok": True, "already_running": False, "job": dict(job)}
+
+
+def admin_broken_refresh_status(
+    db: Session, session: dict[str, Any], binding_id: int
+) -> dict[str, Any]:
+    binding = _admin_binding(db, session, binding_id)
+    now = time.time()
+    with _BROKEN_REFRESH_LOCK:
+        _broken_job_cleanup(now)
+        job = _BROKEN_REFRESH_JOBS.get(binding.album_id)
+        snapshot = dict(job) if job else {
+            "album_id": binding.album_id,
+            "state": "idle",
+            "total": 0,
+            "processed": 0,
+            "restored": 0,
+            "failed": 0,
+            "finished_at": 0.0,
+        }
+    return {"ok": True, "job": snapshot}
+
+
+def admin_delete_broken_images(
+    db: Session, session: dict[str, Any], binding_id: int
+) -> dict[str, Any]:
+    """批量清理相册内全部失效图片（复用 STB 批量删除）。"""
+    from backend.app.api import stb_admin
+
+    binding = _admin_binding(db, session, binding_id)
+    with _BROKEN_REFRESH_LOCK:
+        existing = _BROKEN_REFRESH_JOBS.get(binding.album_id)
+        if existing and existing.get("state") == "running":
+            raise WechatError(-1, "正在批量恢复中，请等待完成后再清理")
+    ids = _broken_collect_ids(binding.album_id)
+    if not ids:
+        return {"ok": True, "total": 0, "deleted": 0}
+    deleted = 0
+    for start in range(0, len(ids), 500):
+        chunk = ids[start:start + 500]
+        result = stb_admin._call(
+            "POST", "/api/admin/images/batch", json={"action": "delete", "ids": chunk}
+        )
+        if isinstance(result, dict):
+            deleted += int(result.get("affected") or 0)
+    with _BROKEN_REFRESH_LOCK:
+        _BROKEN_REFRESH_JOBS.pop(binding.album_id, None)
+    logger.info("broken images deleted album={} deleted={}/{}", binding.album_id, deleted, len(ids))
+    return {"ok": True, "total": len(ids), "deleted": deleted}
 
 
 def _stb_error_text(exc: Exception) -> str:
