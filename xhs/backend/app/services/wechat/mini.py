@@ -1104,10 +1104,13 @@ def resolve_visibility(
     moment = now or shanghai_now()
     scene_day = album_scenes.parse_scene_day(scene)
     mode = str(getattr(binding, "scene_cutoff_mode", "off") or "off")
-    if mode == "issue_day" and scene_day is not None:
-        cutoff, day_start, day_end = album_scenes.issue_day_cutoff(scene_day, now=moment)
+    if mode == "issue_day":
+        # 开启按文章日截止的绑定统一按「零点」切日：
+        # 文章码取业务日当天结束（次日 00:00），其它入口取今天结束，避免用解锁时刻把当天新图锁死。
+        day = scene_day or moment.date()
+        cutoff, day_start, day_end = album_scenes.issue_day_cutoff(day, now=moment)
         notice = ""
-        if moment.date() > scene_day:
+        if scene_day is not None and moment.date() > scene_day:
             notice = str(getattr(binding, "stale_notice", "") or "").strip() or DEFAULT_STALE_NOTICE
         return AlbumVisibility(
             date_mode="before_issue_keep",
@@ -1731,20 +1734,34 @@ def list_album_images(
             sort=sort,
             sort_field=sort_field,
         )
-    stats = stb_album_stats(album_id=binding.album_id, access_token=access_token) if page == 1 else None
+    stats = None
     if page == 1:
+        raw_stats = data.get("stats") if isinstance(data.get("stats"), dict) else {}
+        if raw_stats:
+            stats = {
+                "photos": int(raw_stats.get("photos") or 0),
+                "videos": int(raw_stats.get("videos") or 0),
+                "view_count": int(raw_stats.get("viewCount") or raw_stats.get("view_count") or 0),
+            }
+        else:
+            # 列表接口未带回 stats 时才单独补一次，避免首屏重复请求 STB
+            stats = stb_album_stats(album_id=binding.album_id, access_token=access_token)
         try:
             _touch_album_view(db, session, binding.id)
         except Exception:  # noqa: BLE001
             db.rollback()
-        if stats is None:
+        if not isinstance(stats, dict):
             stats = {"photos": 0, "videos": 0, "view_count": 0}
         stats = dict(stats)
         stats["mini_view_count"] = _mini_view_count(db, binding.id)
-    # 可见范围截止提示：文章码按场景日截止，否则与网页相册口径一致
+    # 可见范围截止提示：开启按文章日截止时统一按零点切日（文章码显示业务日，其它入口显示次日 00:00）
     cutoff = visibility.cutoff
-    if visibility.scene_day is not None and visibility.date_mode == "before_issue_keep" and str(getattr(binding, "scene_cutoff_mode", "off") or "off") == "issue_day":
-        cutoff_label = f"仅可查看 {visibility.scene_day.isoformat()} 及之前的内容"
+    scene_mode = str(getattr(binding, "scene_cutoff_mode", "off") or "off")
+    if scene_mode == "issue_day":
+        if visibility.scene_day is not None:
+            cutoff_label = f"仅可查看 {visibility.scene_day.isoformat()} 及之前的内容"
+        else:
+            cutoff_label = f"当前可见：截至 {cutoff.strftime('%m-%d %H:%M')}" if cutoff else ""
     elif binding.date_mode == "same_day_only":
         cutoff_label = "仅可查看当天上传的照片"
     elif binding.date_mode == "before_issue_keep":

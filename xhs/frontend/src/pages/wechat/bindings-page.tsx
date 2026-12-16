@@ -590,7 +590,7 @@ export function WechatBindingsPage() {
             <Form.Item
               name="scene_cutoff_mode"
               label="文章二维码截止"
-              extra="开启后带业务日的小程序码按该日 23:59 截止；其它入口沿用日期模式。"
+              extra="开启后统一按日零点切日：带业务日的小程序码按业务日当天截止，其它入口按当天（次日 00:00）截止。"
             >
               <Select
                 options={[

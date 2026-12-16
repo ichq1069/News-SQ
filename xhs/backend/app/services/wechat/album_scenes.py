@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from backend.app.core.time import shanghai_now
@@ -104,7 +104,12 @@ def parse_scene_day(scene: str) -> date | None:
 def issue_day_cutoff(
     day: date, *, now: datetime | None = None
 ) -> tuple[datetime, None, None]:
-    """把业务日换算成可见截止点：当日 23:59:59.999999，晚于当前时刻时取当前时刻。"""
+    """把业务日换算成可见截止点：该业务日次日 00:00（当日全天可见）。
+
+    今天及以前的业务日按次日零点截止；未来业务日不超过当前时刻，避免出现未来可见窗口。
+    """
     moment = now or shanghai_now()
-    end = datetime(day.year, day.month, day.day, 23, 59, 59, 999999)
-    return min(end, moment), None, None
+    end = datetime(day.year, day.month, day.day) + timedelta(days=1)
+    if day > moment.date():
+        return moment, None, None
+    return end, None, None

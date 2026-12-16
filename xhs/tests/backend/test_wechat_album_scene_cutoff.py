@@ -87,13 +87,18 @@ def test_issue_day_cutoff_end_of_day_and_clamp():
     cutoff, day_start, day_end = album_scenes.issue_day_cutoff(
         album_scenes.parse_scene_day("12.20251225"), now=datetime(2026, 12, 27, 10, 0)
     )
-    assert cutoff == datetime(2025, 12, 25, 23, 59, 59, 999999)
+    assert cutoff == datetime(2025, 12, 26, 0, 0)
     assert day_start is None and day_end is None
 
     same_day = album_scenes.issue_day_cutoff(
         album_scenes.parse_scene_day("12.20251225"), now=datetime(2025, 12, 25, 8, 30)
     )
-    assert same_day[0] == datetime(2025, 12, 25, 8, 30)
+    assert same_day[0] == datetime(2025, 12, 26, 0, 0)
+
+    future = album_scenes.issue_day_cutoff(
+        album_scenes.parse_scene_day("12.20251225"), now=datetime(2025, 12, 24, 8, 30)
+    )
+    assert future[0] == datetime(2025, 12, 24, 8, 30)
 
 
 def test_resolve_visibility_issue_day_and_notice(binding):
@@ -101,14 +106,23 @@ def test_resolve_visibility_issue_day_and_notice(binding):
         binding, "12.20251225", now=datetime(2026, 12, 27, 9, 0)
     )
     assert past.date_mode == "before_issue_keep"
-    assert past.cutoff == datetime(2025, 12, 25, 23, 59, 59, 999999)
+    assert past.cutoff == datetime(2025, 12, 26, 0, 0)
     assert past.stale_notice == mini.DEFAULT_STALE_NOTICE
 
     same_day = mini.resolve_visibility(
         binding, "12.20251225", now=datetime(2025, 12, 25, 9, 0)
     )
-    assert same_day.cutoff == datetime(2025, 12, 25, 9, 0)
+    assert same_day.cutoff == datetime(2025, 12, 26, 0, 0)
     assert same_day.stale_notice == ""
+
+
+def test_resolve_visibility_issue_day_without_scene_uses_today_end(binding):
+    binding.date_mode = "before_issue_keep"
+    result = mini.resolve_visibility(binding, "", now=datetime(2025, 12, 25, 14, 22))
+    assert result.date_mode == "before_issue_keep"
+    assert result.scene_day is None
+    assert result.cutoff == datetime(2025, 12, 26, 0, 0)
+    assert result.stale_notice == ""
 
 
 def test_resolve_visibility_falls_back_when_off(binding):
@@ -152,7 +166,8 @@ def test_list_images_uses_scene_day_cutoff(db, binding, wx, monkeypatch):
     assert captured
     payload = captured[-1]
     assert payload["dateMode"] == "before_issue_keep"
-    assert payload["cutoff"].startswith(f"{past_day[:4]}-{past_day[4:6]}-{past_day[6:]}T23:59:59.999999")
+    next_day = shanghai_now().date() - timedelta(days=1)
+    assert payload["cutoff"].startswith(f"{next_day.isoformat()}T00:00:00")
     assert payload["dayStart"] is None and payload["dayEnd"] is None
 
 
@@ -216,3 +231,25 @@ def test_session_cache_key_separates_scene_days(db, binding, wx, monkeypatch):
     assert len(calls) == 2
     cutoffs = {item["cutoff"] for item in calls}
     assert len(cutoffs) == 2
+
+def test_list_images_issue_day_without_scene_label_is_midnight(db, binding, wx, monkeypatch):
+    binding.date_mode = "before_issue_keep"
+    db.commit()
+    monkeypatch.setattr(
+        sources, "stb_album_session", lambda album_id, entry_token: {"token": "stb-token"}
+    )
+    monkeypatch.setattr(
+        sources,
+        "list_stb_images",
+        lambda **kwargs: {"total": 0, "page": 1, "page_size": 40, "items": []},
+    )
+    monkeypatch.setattr(sources, "stb_album_stats", lambda **kwargs: {"photos": 0, "videos": 0})
+
+    session = mini.read_session(_login(db)["token"])
+    _unlock(db, session, binding.id)
+    data = mini.list_album_images(db, session, binding.id)
+
+    assert data["scene_day"] == ""
+    assert data["cutoff"].endswith("T00:00:00+08:00")
+    assert data["cutoff_label"].startswith("当前可见：截至 ")
+    assert data["cutoff_label"].endswith(" 00:00")

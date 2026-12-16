@@ -25,6 +25,8 @@ const upgradeThumbWidth = (url, width) => {
 // 但用更高宽度的缩略图，避免小图铺满全屏发糊
 const previewSrc = (item) => {
   if (!item) return ''
+  const preview = String(item.preview_thumb || '').trim()
+  if (preview) return preview
   const thumb = String(item.thumb || '').trim()
   if (thumb) return upgradeThumbWidth(thumb, PREVIEW_THUMB_WIDTH)
   return String(item.url || '').trim()
@@ -444,6 +446,7 @@ const decorate = (item) => ({
   id: item.id || '',
   url: item.url || '',
   thumb: item.thumb || '',
+  preview_thumb: item.preview_thumb || '',
   media_type: item.media_type || 'image',
   duration: Number(item.duration) || 0,
   width: Number(item.width) || 0,
@@ -1268,7 +1271,7 @@ Page({
     }
     if (tab === 'photos' && !this.data.cover && len && !this.data.filterDay) {
       const first = reset ? items[0] : prev[0]
-      patch.cover = (first && (first.thumb || first.url)) || ''
+      patch.cover = (first && (first.preview_thumb || first.thumb || first.url)) || ''
       patch.albumName = this.data.albumName || '相册'
     }
     if (typeof data.detail_enabled === 'boolean') patch.detailEnabled = data.detail_enabled

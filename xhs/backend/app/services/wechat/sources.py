@@ -535,8 +535,25 @@ def _thumb_proxy_url(url: str, api_base: str) -> str:
     return f"{api_base}/api/notes/assets/thumb?url={quote(url, safe='')}"
 
 
+_B2_THUMB_HOST = "xhs-b2.wo58.cn"
+
+
+def _direct_thumb_url(url: str) -> str:
+    """B2 桶里 /thumbnails/ 已是 320px 小图，直接走公开域名（Cloudflare），
+    不再绕 EdgeOne 缩略图接口回源，避免冷缓存时整屏转圈。"""
+    parsed = urlsplit(str(url or ""))
+    if parsed.scheme not in ("http", "https"):
+        return ""
+    host = (parsed.hostname or "").lower()
+    if host != _B2_THUMB_HOST and not host.endswith("." + _B2_THUMB_HOST):
+        return ""
+    if "/thumbnails/" not in (parsed.path or ""):
+        return ""
+    return str(url or "").strip()
+
+
 _XHS_ASSET_TOKEN_RE = re.compile(r"/notes_pre_post/([^/!?]+)")
-_SOURCE_PAGE_TTL = 300.0
+_SOURCE_PAGE_TTL = 1800.0
 _source_page_cache: dict[str, Any] = {"at": 0.0, "map": {}}
 
 
@@ -592,6 +609,14 @@ def enrich_source_page_urls(db: Session, items: list[dict[str, Any]]) -> int:
         if not str(item.get("source_page_url") or "").strip()
     ]
     if not pending:
+        return 0
+    candidates: set[str] = set()
+    for item in pending:
+        for key in ("origin_url", "raw_url", "original_url", "url"):
+            token = _xhs_asset_token(str(item.get(key) or ""))
+            if token:
+                candidates.add(token)
+    if not candidates:
         return 0
     mapping = _source_page_map(db)
     if not mapping:
@@ -739,17 +764,25 @@ def _stb_item(
         )
     is_video = record.get("mediaType") == "video"
     resolved_kind = "video" if is_video else ("image" if kind == "all" else kind)
+    preview_thumb = ""
     if resolved_kind != "video":
         original_url = _proxy_original_url(original_url or raw_url, api_base, platform)
-        proxy_thumb = _thumb_proxy_url(thumb_raw or raw_url, api_base)
-        if proxy_thumb:
-            thumb = proxy_thumb
+        direct_thumb = _direct_thumb_url(thumb_raw or raw_url)
+        if direct_thumb:
+            thumb = direct_thumb
+            # 预览用同源 640px webp（raw_url），比 320px 列表小图清晰且不绕 EdgeOne
+            preview_thumb = raw_url or url or direct_thumb
+        else:
+            proxy_thumb = _thumb_proxy_url(thumb_raw or raw_url, api_base)
+            if proxy_thumb:
+                thumb = proxy_thumb
     if resolved_kind == "video" and api_base and _looks_like_video_url(thumb):
         thumb = f"{api_base}/api/notes/assets/video-thumb?url={quote(thumb, safe='')}&w=640"
     return {
         "id": str(record.get("_id") or ""),
         "url": url,
         "thumb": thumb,
+        "preview_thumb": preview_thumb,
         "raw_url": raw_url,
         "original_url": original_url or raw_url,
         "origin_url": origin_url or "",
