@@ -77,7 +77,7 @@ def ops_meta(current_user: User = Depends(get_current_user), db: Session = Depen
         ],
         "reward_types": [
             {"key": "points", "label": "积分"},
-            {"key": "unlock", "label": "今日解锁次数"},
+            {"key": "unlock", "label": "解锁次数"},
             {"key": "makeup", "label": "补签卡"},
             {"key": "group", "label": "试用用户组"},
             {"key": "item", "label": "积分商品"},

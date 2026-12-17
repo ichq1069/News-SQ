@@ -195,26 +195,23 @@ def _grant_item(db: Session, user_ids: list[int], item_id: str, quantity: int) -
     }
 
 
-def send_gift(
+def _send_gift_to_users(
     db: Session,
-    segment: str,
+    user_ids: list[int],
     payload: dict[str, Any],
     *,
     created_by: Optional[int] = None,
 ) -> dict[str, Any]:
-    """向分群用户发放积分 / 商品 / 兑换码，并同步发一条站内通知。"""
+    """向指定用户 ID 列表发放积分 / 解锁次数 / 补签卡 / 兑换码，并同步发一条站内通知。"""
     from backend.app.models import WechatMiniUserGroup
     from backend.app.services.wechat import mini_growth, mini_notices
 
     action = str(payload.get("action") or "").strip()
-    if action not in ("points", "item", "code"):
+    if action not in ("points", "unlock", "makeup", "item", "code"):
         raise ValueError("发放类型不支持")
-    user_ids = segment_user_ids(db, segment)
-    if not user_ids:
-        raise ValueError("该分群暂无用户")
     title = str(payload.get("title") or "").strip()
     body = str(payload.get("body") or "").strip()
-    quantity = max(1, min(int(payload.get("quantity") or 1), 100))
+    quantity = max(1, min(int(payload.get("quantity") or payload.get("amount") or 1), 100))
     meta: dict[str, Any] = {}
     if action == "points":
         amount = max(1, min(int(payload.get("amount") or 0), 100000))
@@ -227,6 +224,20 @@ def send_gift(
         if not body:
             body = f"你收到 {amount} 积分奖励，可在「积分兑换」中使用。"
         meta = {"amount": amount}
+    elif action == "unlock":
+        meta = _grant_item(db, user_ids, "extra_unlock", quantity)
+        db.commit()
+        if not title:
+            title = "解锁次数已到账"
+        if not body:
+            body = f"你收到 {quantity} 次解锁次数，可在相册解锁页使用。"
+    elif action == "makeup":
+        meta = _grant_item(db, user_ids, "makeup_card", quantity)
+        db.commit()
+        if not title:
+            title = "补签卡已到账"
+        if not body:
+            body = f"你收到补签卡 ×{quantity}，可在签到页补签使用。"
     elif action == "item":
         item_id = str(payload.get("item_id") or "").strip()
         if not item_id:
@@ -271,16 +282,74 @@ def send_gift(
         "level": payload.get("level") or "success",
         "scope": "users",
         "target_user_ids": user_ids,
-        "show_inbox": True,
-        "show_popup": bool(payload.get("show_popup", False)),
+        "show_inbox": bool(payload.get("show_inbox", True)),
+        "show_popup": bool(payload.get("show_popup", True)),
         "show_banner": bool(payload.get("show_banner", False)),
         "popup_policy": payload.get("popup_policy") or "once",
-        "action_type": payload.get("action_type") or ("privileges" if action == "item" else "none"),
+        "action_type": payload.get("action_type") or ("privileges" if action in ("item", "unlock", "makeup") else "none"),
         "action_value": payload.get("action_value") or "",
         "enabled": True,
     }
     result = mini_notices.create_notice(db, data, created_by=created_by)
     result.update({"recipients": len(user_ids), "granted": len(user_ids), "action": action, **meta})
+    return result
+
+
+def send_gift(
+    db: Session,
+    segment: str,
+    payload: dict[str, Any],
+    *,
+    created_by: Optional[int] = None,
+) -> dict[str, Any]:
+    """向分群用户发放积分 / 解锁次数 / 补签卡 / 兑换码，并同步发一条站内通知。"""
+    user_ids = segment_user_ids(db, segment)
+    if not user_ids:
+        raise ValueError("该分群暂无用户")
+    return _send_gift_to_users(db, user_ids, payload, created_by=created_by)
+
+
+def send_gift_to_users(
+    db: Session,
+    payload: dict[str, Any],
+    *,
+    created_by: Optional[int] = None,
+) -> dict[str, Any]:
+    """按 UID 或用户 ID 定向发放奖励（指定个别人）。"""
+    raw_uids = payload.get("uids") if isinstance(payload.get("uids"), list) else []
+    raw_ids = payload.get("user_ids") if isinstance(payload.get("user_ids"), list) else []
+    uids: list[str] = []
+    for value in raw_uids:
+        text = str(value or "").strip().upper()
+        if text and text not in uids:
+            uids.append(text[:32])
+    ids: list[int] = []
+    for value in raw_ids:
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            continue
+        if number > 0 and number not in ids:
+            ids.append(number)
+    if not uids and not ids:
+        raise ValueError("请填写要发放的用户 UID")
+    if len(uids) + len(ids) > 500:
+        raise ValueError("单次最多向 500 位用户发放")
+    clauses = []
+    if uids:
+        clauses.append(WechatMiniUser.uid.in_(uids))
+    if ids:
+        clauses.append(WechatMiniUser.id.in_(ids))
+    users = db.scalars(select(WechatMiniUser).where(or_(*clauses))).all()
+    if not users:
+        raise ValueError("未找到对应用户，请检查 UID")
+    user_ids = [int(user.id) for user in users]
+    result = _send_gift_to_users(db, user_ids, payload, created_by=created_by)
+    found_uids = {str(user.uid or "").upper() for user in users if user.uid}
+    missing = [uid for uid in uids if uid not in found_uids]
+    result["uids"] = [str(user.uid or "") for user in users if user.uid]
+    if missing:
+        result["missing"] = missing[:50]
     return result
 
 

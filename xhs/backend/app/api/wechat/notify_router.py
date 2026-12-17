@@ -46,7 +46,7 @@ class SegmentNoticePayload(BaseModel):
 
 
 class SegmentGiftPayload(BaseModel):
-    action: str = Field(pattern="^(points|item|code)$")
+    action: str = Field(pattern="^(points|unlock|makeup|item|code)$")
     amount: int = 0
     item_id: str = ""
     quantity: int = 1
@@ -56,9 +56,15 @@ class SegmentGiftPayload(BaseModel):
     title: str = ""
     body: str = ""
     level: str = "success"
-    show_popup: bool = False
+    show_inbox: bool = True
+    show_popup: bool = True
     show_banner: bool = False
     popup_policy: str = "once"
+
+
+class UserGiftPayload(SegmentGiftPayload):
+    uids: list[str] = Field(default_factory=list, max_length=500)
+    user_ids: list[int] = Field(default_factory=list, max_length=500)
 
 
 class TemplateSyncPayload(BaseModel):
@@ -164,6 +170,22 @@ def mini_segment_gift(
     try:
         return segment_service.send_gift(
             db, segment, payload.model_dump(), created_by=current_user.id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except notice_service.NoticeError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+
+
+@router.post("/mini-admin/users/gift")
+def mini_users_gift(
+    payload: UserGiftPayload,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return segment_service.send_gift_to_users(
+            db, payload.model_dump(), created_by=current_user.id
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

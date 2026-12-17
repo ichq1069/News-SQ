@@ -2018,7 +2018,7 @@ export type WechatMiniSegmentNoticePayload = {
 };
 
 export type WechatMiniSegmentGiftPayload = {
-  action: "points" | "item" | "code";
+  action: "points" | "unlock" | "makeup" | "item" | "code";
   amount?: number;
   item_id?: string;
   quantity?: number;
@@ -2028,9 +2028,15 @@ export type WechatMiniSegmentGiftPayload = {
   title?: string;
   body?: string;
   level?: string;
+  show_inbox?: boolean;
   show_popup?: boolean;
   show_banner?: boolean;
   popup_policy?: string;
+};
+
+export type WechatMiniUsersGiftPayload = WechatMiniSegmentGiftPayload & {
+  uids?: string[];
+  user_ids?: number[];
 };
 
 export type WechatMiniSegmentGiftResult = {
@@ -2038,6 +2044,8 @@ export type WechatMiniSegmentGiftResult = {
   recipients: number;
   granted: number;
   action: string;
+  uids?: string[];
+  missing?: string[];
   amount?: number;
   item_id?: string;
   item_name?: string;

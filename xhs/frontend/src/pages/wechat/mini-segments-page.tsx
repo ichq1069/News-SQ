@@ -29,6 +29,7 @@ import {
   fetchWechatMiniSegmentGiftGroups,
   sendWechatMiniSegmentGift,
   sendWechatMiniSegmentNotice,
+  sendWechatMiniUsersGift,
   type WechatMiniSegmentGiftGroup,
 } from "../../lib/api";
 import { formatDateTime } from "../../lib/datetime";
@@ -64,7 +65,7 @@ type NoticeForm = {
 };
 
 type GiftForm = {
-  action: "points" | "item" | "code";
+  action: "points" | "unlock" | "makeup" | "item" | "code";
   amount: number;
   item_id: string;
   quantity: number;
@@ -73,6 +74,9 @@ type GiftForm = {
   max_uses: number;
   title: string;
   body: string;
+  show_popup: boolean;
+  show_banner: boolean;
+  popup_policy: string;
 };
 
 export function WechatMiniSegmentsPage() {
@@ -88,6 +92,12 @@ export function WechatMiniSegmentsPage() {
   const [sending, setSending] = useState(false);
   const [form] = Form.useForm<NoticeForm>();
   const [giftSegment, setGiftSegment] = useState<WechatMiniSegment | null>(null);
+  const [giftOpen, setGiftOpen] = useState(false);
+  const [giftMode, setGiftMode] = useState<"segment" | "users" | "uids">("segment");
+  const [giftUsers, setGiftUsers] = useState<WechatMiniSegmentUser[]>([]);
+  const [giftUids, setGiftUids] = useState<string[]>([]);
+  const [selectedUserKeys, setSelectedUserKeys] = useState<number[]>([]);
+  const [selectedUsers, setSelectedUsers] = useState<WechatMiniSegmentUser[]>([]);
   const [giftSending, setGiftSending] = useState(false);
   const [giftResult, setGiftResult] = useState<WechatMiniSegmentGiftResult | null>(null);
   const [giftGroups, setGiftGroups] = useState<WechatMiniSegmentGiftGroup[]>([]);
@@ -112,6 +122,8 @@ export function WechatMiniSegmentsPage() {
 
   const loadUsers = async (segment: WechatMiniSegment, nextPage = 1) => {
     setCurrent(segment);
+    setSelectedUserKeys([]);
+    setSelectedUsers([]);
     setUsersLoading(true);
     try {
       const data = await fetchWechatMiniSegmentUsers(segment.key, nextPage, 20);
@@ -163,8 +175,17 @@ export function WechatMiniSegmentsPage() {
     }
   };
 
-  const openGift = async (segment: WechatMiniSegment) => {
-    setGiftSegment(segment);
+  const ensureGiftGroups = async () => {
+    if (giftGroups.length) return;
+    try {
+      const data = await fetchWechatMiniSegmentGiftGroups();
+      setGiftGroups(data.items || []);
+    } catch {
+      setGiftGroups([]);
+    }
+  };
+
+  const resetGiftForm = (maxUses: number) => {
     setGiftResult(null);
     giftForm.setFieldsValue({
       action: "points",
@@ -173,30 +194,77 @@ export function WechatMiniSegmentsPage() {
       quantity: 1,
       group_id: 0,
       expires_days: 0,
-      max_uses: segment.count,
+      max_uses: maxUses,
       title: "",
       body: "",
+      show_popup: true,
+      show_banner: false,
+      popup_policy: "once",
     });
-    if (!giftGroups.length) {
-      try {
-        const data = await fetchWechatMiniSegmentGiftGroups();
-        setGiftGroups(data.items || []);
-      } catch {
-        setGiftGroups([]);
-      }
-    }
+  };
+
+  const closeGift = () => {
+    setGiftOpen(false);
+    setGiftSegment(null);
+    setGiftMode("segment");
+    setGiftUsers([]);
+    setGiftUids([]);
+    setGiftResult(null);
+  };
+
+  const openGift = async (segment: WechatMiniSegment) => {
+    setGiftSegment(segment);
+    setGiftMode("segment");
+    setGiftUsers([]);
+    setGiftUids([]);
+    setGiftOpen(true);
+    resetGiftForm(segment.count);
+    await ensureGiftGroups();
+  };
+
+  const openGiftForUsers = async (users: WechatMiniSegmentUser[]) => {
+    if (!users.length) return;
+    setGiftSegment(null);
+    setGiftMode("users");
+    setGiftUsers(users);
+    setGiftUids([]);
+    setGiftOpen(true);
+    resetGiftForm(users.length);
+    await ensureGiftGroups();
+  };
+
+  const openGiftForUids = async () => {
+    setGiftSegment(null);
+    setGiftMode("uids");
+    setGiftUsers([]);
+    setGiftUids([]);
+    setGiftOpen(true);
+    resetGiftForm(1);
+    await ensureGiftGroups();
   };
 
   const submitGift = async () => {
-    if (!giftSegment) return;
     const values = await giftForm.validateFields();
+    if (!giftSegment && giftMode === "uids" && !giftUids.length) {
+      message.error("请填写至少一个用户 UID");
+      return;
+    }
+    if (!giftSegment && giftMode === "users" && !giftUsers.length) {
+      message.error("请选择要发放的用户");
+      return;
+    }
     const payload: WechatMiniSegmentGiftPayload = {
       action: values.action,
       title: values.title || undefined,
       body: values.body || undefined,
+      show_popup: values.show_popup !== false,
+      show_banner: !!values.show_banner,
+      popup_policy: values.popup_policy || "once",
     };
     if (values.action === "points") {
       payload.amount = values.amount;
+    } else if (values.action === "unlock" || values.action === "makeup") {
+      payload.quantity = values.quantity || 1;
     } else if (values.action === "item") {
       payload.item_id = values.item_id;
       payload.quantity = values.quantity;
@@ -207,9 +275,22 @@ export function WechatMiniSegmentsPage() {
     }
     setGiftSending(true);
     try {
-      const result = await sendWechatMiniSegmentGift(giftSegment.key, payload);
+      let result: WechatMiniSegmentGiftResult;
+      if (giftSegment) {
+        result = await sendWechatMiniSegmentGift(giftSegment.key, payload);
+      } else {
+        result = await sendWechatMiniUsersGift({
+          ...payload,
+          uids: giftMode === "uids" ? giftUids : [],
+          user_ids: giftMode === "users" ? giftUsers.map((user) => user.id) : [],
+        });
+      }
       setGiftResult(result);
-      message.success(`已向 ${result.recipients} 位用户发放`);
+      const missing =
+        result.missing && result.missing.length
+          ? "（未找到 UID：" + result.missing.join("、") + "）"
+          : "";
+      message.success("已向 " + result.recipients + " 位用户发放" + missing);
     } catch (error) {
       message.error(error instanceof Error ? error.message : "发放失败");
     } finally {
@@ -245,7 +326,14 @@ export function WechatMiniSegmentsPage() {
         </Text>
       </Card>
 
-      <Card title="分群列表">
+      <Card
+        title="分群列表"
+        extra={
+          <Button icon={<GiftOutlined />} onClick={() => void openGiftForUids()}>
+            指定用户发放
+          </Button>
+        }
+      >
         <Table<WechatMiniSegment>
           rowKey="key"
           size="small"
@@ -307,12 +395,31 @@ export function WechatMiniSegmentsPage() {
         footer={null}
         onCancel={() => setCurrent(null)}
       >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+          <Text type="secondary">可勾选多位用户批量发放，或点右侧按钮单独发放</Text>
+          <Button
+            size="small"
+            type="primary"
+            icon={<GiftOutlined />}
+            disabled={!selectedUsers.length}
+            onClick={() => void openGiftForUsers(selectedUsers)}
+          >
+            {"为选中用户发放（" + selectedUsers.length + "）"}
+          </Button>
+        </div>
         <Table<WechatMiniSegmentUser>
           rowKey="id"
           size="small"
           loading={usersLoading}
           dataSource={users}
           pagination={false}
+          rowSelection={{
+            selectedRowKeys: selectedUserKeys,
+            onChange: (keys, rows) => {
+              setSelectedUserKeys(keys.map((key) => Number(key)).filter(Boolean));
+              setSelectedUsers(rows as WechatMiniSegmentUser[]);
+            },
+          }}
           locale={{ emptyText: <Empty description="暂无用户" /> }}
           columns={[
             {
@@ -340,6 +447,15 @@ export function WechatMiniSegmentsPage() {
               dataIndex: "created_at",
               width: 170,
               render: (value?: string | null) => (value ? formatDateTime(value) : "-"),
+            },
+            {
+              title: "操作",
+              width: 120,
+              render: (_: unknown, row: WechatMiniSegmentUser) => (
+                <Button size="small" icon={<GiftOutlined />} onClick={() => void openGiftForUsers([row])}>
+                  发放奖励
+                </Button>
+              ),
             },
           ]}
         />
@@ -404,16 +520,26 @@ export function WechatMiniSegmentsPage() {
       </Modal>
 
       <Modal
-        open={Boolean(giftSegment)}
-        title={giftSegment ? `向「${giftSegment.label}」发放奖励` : "发放奖励"}
+        open={giftOpen}
+        title={
+          giftSegment
+            ? "向「" + giftSegment.label + "」发放奖励"
+            : giftMode === "uids"
+              ? "向指定用户发放奖励"
+              : "向 " +
+                (giftUsers.length === 1
+                  ? giftUsers[0].uid || giftUsers[0].nickname || "用户"
+                  : String(giftUsers.length) + " 位用户") +
+                " 发放奖励"
+        }
         confirmLoading={giftSending}
-        onCancel={() => setGiftSegment(null)}
+        onCancel={closeGift}
         onOk={() => void submitGift()}
         okText="确认发放"
         footer={
           giftResult
             ? [
-                <Button key="close" type="primary" onClick={() => setGiftSegment(null)}>
+                <Button key="close" type="primary" onClick={closeGift}>
                   完成
                 </Button>,
               ]
@@ -441,15 +567,36 @@ export function WechatMiniSegmentsPage() {
                 </Text>
               </Space>
             )}
+            {giftResult.missing && giftResult.missing.length ? (
+              <Text type="warning">未找到 UID：{giftResult.missing.join("、")}</Text>
+            ) : null}
             <Text type="secondary">已同步发送站内通知。</Text>
           </Space>
         ) : (
           <Form form={giftForm} layout="vertical">
+            {giftMode === "uids" ? (
+              <Form.Item label="用户 UID" required extra="输入用户 UID 后回车添加，可多个（如 GZ19559）">
+                <Select
+                  mode="tags"
+                  value={giftUids}
+                  onChange={(value) => {
+                    const list = (value || [])
+                      .map((item: string) => String(item || "").trim().toUpperCase())
+                      .filter(Boolean);
+                    setGiftUids(Array.from(new Set(list)));
+                  }}
+                  tokenSeparators={[",", "，", " ", "\n"]}
+                  placeholder="输入 UID 后回车添加"
+                />
+              </Form.Item>
+            ) : null}
             <Form.Item name="action" label="发放类型">
               <Select
                 options={[
                   { value: "points", label: "积分" },
-                  { value: "item", label: "商品（解锁次数 / 补签卡）" },
+                  { value: "unlock", label: "解锁次数" },
+                  { value: "makeup", label: "补签卡" },
+                  { value: "item", label: "其他商品" },
                   { value: "code", label: "用户组兑换码" },
                 ]}
               />
@@ -461,6 +608,15 @@ export function WechatMiniSegmentsPage() {
                 rules={[{ required: true, message: "请填写积分数量" }]}
               >
                 <InputNumber min={1} max={100000} style={{ width: "100%" }} />
+              </Form.Item>
+            )}
+            {(giftAction === "unlock" || giftAction === "makeup") && (
+              <Form.Item
+                name="quantity"
+                label={giftAction === "unlock" ? "每人解锁次数" : "每人补签卡数量"}
+                rules={[{ required: true, message: "请填写数量" }]}
+              >
+                <InputNumber min={1} max={100} style={{ width: "100%" }} />
               </Form.Item>
             )}
             {giftAction === "item" && (
@@ -510,8 +666,25 @@ export function WechatMiniSegmentsPage() {
             <Form.Item name="body" label="通知内容（可选）">
               <Input.TextArea rows={3} maxLength={2000} placeholder="留空自动生成" />
             </Form.Item>
+            <Space size="large">
+              <Form.Item name="show_popup" label="打开小程序弹窗通知" valuePropName="checked">
+                <Switch />
+              </Form.Item>
+              <Form.Item name="show_banner" label="相册横幅通知" valuePropName="checked">
+                <Switch />
+              </Form.Item>
+            </Space>
+            <Form.Item name="popup_policy" label="弹窗策略">
+              <Select
+                options={[
+                  { value: "once", label: "关闭/已读后不再弹" },
+                  { value: "until_read", label: "已读前每次打开都弹" },
+                  { value: "always", label: "每次打开都弹" },
+                ]}
+              />
+            </Form.Item>
             <Text type="secondary" style={{ fontSize: 12 }}>
-              兑换码为整批共享码，发放后同步发一条站内通知；积分/商品直接到账。
+              积分/解锁次数/补签卡直接到账；站内通知默认进消息中心，并可按上方开关在打开小程序时弹窗提醒；即时推送可另用「发订阅消息」。
             </Text>
           </Form>
         )}

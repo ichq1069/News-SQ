@@ -3494,6 +3494,16 @@ export async function sendWechatMiniSegmentGift(
   return response.data;
 }
 
+export async function sendWechatMiniUsersGift(
+  payload: import("../types").WechatMiniUsersGiftPayload
+) {
+  const response = await http.post<import("../types").WechatMiniSegmentGiftResult>(
+    "/wechat/mini-admin/users/gift",
+    payload
+  );
+  return response.data;
+}
+
 export async function fetchWechatMiniLive(): Promise<WechatMiniLive> {
   const response = await http.get<WechatMiniLive>("/wechat/mini-admin/live");
   return response.data;

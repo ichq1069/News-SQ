@@ -1,4 +1,5 @@
 const { request, spendPoints, redeemAlbumCode } = require('../../utils/api')
+const feedback = require('../../utils/feedback')
 const prefetch = require('../../utils/prefetch')
 const rewarded = require('../../utils/rewarded-ad')
 const config = require('../../config')
@@ -399,23 +400,53 @@ Page({
     })
   },
 
+  fetchFreshNonce() {
+    const data = { binding_id: this.data.bindingId }
+    if (this._scene) data.scene = this._scene
+    if (this._lt) data.lt = this._lt
+    if (this._qid) data.qid = this._qid
+    return request('/unlock/nonce', { method: 'POST', data })
+      .then((res) => {
+        const nonce = String((res && res.nonce) || '')
+        if (nonce) this.setData({ nonce })
+        return nonce
+      })
+      .catch(() => '')
+  },
+
   requestFailCode(errorText, options) {
     const opts = options || {}
     if (this._failCodeRequested) return Promise.resolve('pending')
     if (this.data.adFailCode) return Promise.resolve('code')
-    if (!this.data.nonce) return Promise.resolve('failed')
     this._failCodeRequested = true
     this.setData({ adFailRequesting: true, adFailReason: String(errorText || '') })
-    const payload = {
-      binding_id: this.data.bindingId,
-      nonce: this.data.nonce,
-      ad_unit_id: this.data.adUnitId || '',
-      error: String(errorText || '广告加载失败').slice(0, 200)
+    const trySend = (nonce, retried) => {
+      const payload = {
+        binding_id: this.data.bindingId,
+        nonce,
+        ad_unit_id: this.data.adUnitId || '',
+        error: String(errorText || '广告加载失败').slice(0, 200)
+      }
+      if (this._scene) payload.scene = this._scene
+      if (this._lt) payload.lt = this._lt
+      if (this._qid) payload.qid = this._qid
+      return request('/unlock/ad-failed', { method: 'POST', data: payload }).catch((error) => {
+        const message = String((error && error.message) || '')
+        if (!retried && error && error.statusCode === 400 && message.indexOf('凭证') >= 0) {
+          return this.fetchFreshNonce().then((fresh) => {
+            if (fresh) return trySend(fresh, true)
+            throw error
+          })
+        }
+        throw error
+      })
     }
-    if (this._scene) payload.scene = this._scene
-    if (this._lt) payload.lt = this._lt
-    if (this._qid) payload.qid = this._qid
-    return request('/unlock/ad-failed', { method: 'POST', data: payload })
+    const ready = this.data.nonce ? Promise.resolve(this.data.nonce) : this.fetchFreshNonce()
+    return ready
+      .then((nonce) => {
+        if (!nonce) throw new Error('获取解锁凭证失败，请稍后重试')
+        return trySend(nonce, false)
+      })
       .then((data) => {
         if (data && data.already) {
           this._failCodeRequested = false
@@ -556,11 +587,7 @@ Page({
 
   rotateAd(fromIndex) {
     const units = this.data.adUnits || []
-    if (units.length < 2) {
-      this.setAdProblem('广告加载失败，请稍后重试')
-      this.requestFailCode('广告加载失败')
-      return
-    }
+    if (units.length < 2) return false
     this.adFailed = this.adFailed || {}
     if (fromIndex >= 0) this.adFailed[fromIndex] = true
     let next = -1
@@ -571,24 +598,30 @@ Page({
         break
       }
     }
-    if (next < 0) {
-      this.setAdProblem('广告暂不可用，请稍后重试')
-      this.requestFailCode()
-      return
-    }
+    if (next < 0) return false
     this.setData({ adUnitId: units[next], adIndex: next, error: '' })
     this.initAd(units[next], next)
+    return true
   },
 
   initAd(adUnitId, index) {
     if (!rewarded.supported()) {
       this.setAdProblem('当前微信版本不支持激励视频')
+      this.requestFailCode('当前微信版本不支持激励视频', {
+        title: '当前版本无法播放广告，可用解锁码免广告解锁'
+      })
       return
     }
     if (this.adEntry) rewarded.release(this.adEntry)
     const entry = rewarded.bind(adUnitId)
     if (!entry) {
+      feedback.report('ad_error', '广告初始化失败', {
+        stage: 'bind',
+        ad_unit_id: adUnitId || '',
+        bindingId: this.data.bindingId
+      })
       this.setAdProblem('广告加载失败，请稍后重试')
+      this.requestFailCode('广告加载失败')
       return
     }
     this.adEntry = entry
@@ -600,9 +633,13 @@ Page({
         this.adEntry = null
         this.ad = null
         const errText = (error && error.errMsg) || '广告加载失败'
-        this.rotateAd(index)
-        this.setAdProblem(errText)
-        this.requestFailCode(errText)
+        feedback.report('ad_error', errText, {
+          stage: 'onError',
+          ad_unit_id: adUnitId || '',
+          bindingId: this.data.bindingId,
+          index
+        })
+        if (!this.rotateAd(index)) this.requestFailCode(errText)
       } catch (err) {
         this.setAdProblem('广告加载失败')
         this.requestFailCode('广告加载失败')
@@ -618,8 +655,13 @@ Page({
     entry.ad.load().catch(() => {
       this.adEntry = null
       this.ad = null
-      this.rotateAd(index)
-      this.requestFailCode('广告加载失败')
+      feedback.report('ad_error', '广告预加载失败', {
+        stage: 'load',
+        ad_unit_id: adUnitId || '',
+        bindingId: this.data.bindingId,
+        index
+      })
+      if (!this.rotateAd(index)) this.requestFailCode('广告加载失败')
     })
   },
 
@@ -736,7 +778,10 @@ Page({
   watchAd() {
     if (!this.ad) {
       this.adFailed = {}
-      this.rotateAd(-1)
+      if (!this.rotateAd(-1)) {
+        this.setAdProblem('广告加载失败，请稍后重试')
+        this.requestFailCode('广告加载失败')
+      }
       return
     }
     this.setData({ error: '', statusTitle: '相册内容需要解锁查看', statusHint: '' })
@@ -748,7 +793,12 @@ Page({
       })
       .catch((error) => {
         const message = (error && error.message) || '广告加载失败'
-        this.setProblem(message)
+        feedback.report('ad_error', message, {
+          stage: 'watchAd',
+          ad_unit_id: this.data.adUnitId || '',
+          bindingId: this.data.bindingId
+        })
+        this.setAdProblem(message)
         this.requestFailCode(message)
       })
   },

@@ -1,6 +1,7 @@
 import {
   Button,
   Card,
+  DatePicker,
   Form,
   Input,
   InputNumber,
@@ -17,6 +18,7 @@ import {
   message,
 } from "antd";
 import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import dayjs, { type Dayjs } from "dayjs";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
@@ -65,8 +67,8 @@ type RuleFormValues = {
   notify_button_key?: string;
   priority: number;
   enabled: boolean;
-  start_at?: string;
-  end_at?: string;
+  start_at?: Dayjs | null;
+  end_at?: Dayjs | null;
 };
 
 type BindingFormValues = {
@@ -223,8 +225,8 @@ export function WechatMiniOpsPage() {
       notify_button_key: row.notify_button_key || undefined,
       priority: row.priority,
       enabled: row.enabled,
-      start_at: row.start_at || undefined,
-      end_at: row.end_at || undefined,
+      start_at: row.start_at ? dayjs(row.start_at) : undefined,
+      end_at: row.end_at ? dayjs(row.end_at) : undefined,
     });
     setRuleOpen(true);
   };
@@ -266,8 +268,8 @@ export function WechatMiniOpsPage() {
         notify_button_key: values.notify_button_key || "",
         priority: values.priority,
         enabled: values.enabled,
-        start_at: values.start_at || null,
-        end_at: values.end_at || null,
+        start_at: values.start_at ? values.start_at.format("YYYY-MM-DD HH:mm") : null,
+        end_at: values.end_at ? values.end_at.format("YYYY-MM-DD HH:mm") : null,
       };
       if (editingRule) {
         await updateMiniOpsRule(editingRule.id, payload);
@@ -630,10 +632,20 @@ export function WechatMiniOpsPage() {
             <InputNumber min={0} max={1000} style={{ width: "100%" }} />
           </Form.Item>
           <Form.Item name="start_at" label="开始时间">
-            <Input placeholder="2026-12-04 09:00（可留空）" />
+            <DatePicker
+              showTime={{ format: "HH:mm" }}
+              format="YYYY-MM-DD HH:mm"
+              style={{ width: "100%" }}
+              placeholder="选择开始日期时间（可留空）"
+            />
           </Form.Item>
           <Form.Item name="end_at" label="结束时间">
-            <Input placeholder="2026-12-31 23:59（可留空）" />
+            <DatePicker
+              showTime={{ format: "HH:mm" }}
+              format="YYYY-MM-DD HH:mm"
+              style={{ width: "100%" }}
+              placeholder="选择结束日期时间（可留空）"
+            />
           </Form.Item>
           <Form.Item name="enabled" label="启用" valuePropName="checked">
             <Switch />
