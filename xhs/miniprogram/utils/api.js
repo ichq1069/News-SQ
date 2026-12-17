@@ -62,7 +62,18 @@ function request(path, options = {}) {
         header,
         timeout,
         success(res) {
-          if (res.statusCode >= 200 && res.statusCode < 300) return resolve(res.data)
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            feedback.flushMaintenanceHits()
+            return resolve(res.data)
+          }
+          if (
+            res.statusCode === 502 ||
+            res.statusCode === 503 ||
+            res.statusCode === 504 ||
+            (res.data && res.data.maintenance)
+          ) {
+            feedback.recordMaintenanceHit({ path, method, status: res.statusCode })
+          }
           if (res.statusCode === 401) {
             wx.removeStorageSync(TOKEN_KEY)
             if (auth && !retried) {

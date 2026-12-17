@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
@@ -479,6 +480,84 @@ def apply_login_campaigns(db: Session, user: WechatMiniUser) -> list[dict[str, A
             db.rollback()
             logger.warning(f"分群补发检查失败 campaign={campaign.id}: {exc}")
     return results
+
+
+def maintenance_affected_users(
+    db: Session, *, days: int = 7, limit: int = 100
+) -> dict[str, Any]:
+    """汇总系统升级/维护期间请求失败的小程序用户（来自 maintenance_hit 反馈上报）。"""
+    from backend.app.models import WechatMiniFeedback
+
+    days = max(1, min(90, int(days or 7)))
+    limit = max(1, min(500, int(limit or 100)))
+    since = shanghai_now() - timedelta(days=days)
+    rows = db.execute(
+        select(
+            WechatMiniFeedback.user_id,
+            WechatMiniFeedback.uid,
+            func.max(WechatMiniFeedback.nickname),
+            func.count(WechatMiniFeedback.id),
+            func.min(WechatMiniFeedback.created_at),
+            func.max(WechatMiniFeedback.created_at),
+        )
+        .where(
+            WechatMiniFeedback.error_type == "maintenance_hit",
+            WechatMiniFeedback.created_at >= since,
+        )
+        .group_by(WechatMiniFeedback.user_id, WechatMiniFeedback.uid)
+        .order_by(func.max(WechatMiniFeedback.created_at).desc())
+        .limit(limit)
+    ).all()
+    items: list[dict[str, Any]] = []
+    for user_id, uid, nickname, count, first_at, last_at in rows:
+        rows_detail = db.scalars(
+            select(WechatMiniFeedback)
+            .where(
+                WechatMiniFeedback.error_type == "maintenance_hit",
+                WechatMiniFeedback.user_id == int(user_id or 0),
+                WechatMiniFeedback.uid == (uid or ""),
+                WechatMiniFeedback.created_at >= since,
+            )
+            .order_by(WechatMiniFeedback.id.desc())
+            .limit(30)
+        ).all()
+        pages: list[str] = []
+        for row in rows_detail:
+            candidates: list[str] = []
+            if row.page:
+                candidates.append(str(row.page))
+            try:
+                detail = json.loads(row.error_detail or "{}")
+                if isinstance(detail, dict):
+                    for hit in detail.get("hits") or []:
+                        if not isinstance(hit, dict):
+                            continue
+                        if hit.get("page"):
+                            candidates.append(str(hit.get("page")))
+                        elif hit.get("path"):
+                            candidates.append(str(hit.get("path")))
+            except Exception:
+                pass
+            for value in candidates:
+                value = value.strip()[:120]
+                if value and value not in pages:
+                    pages.append(value)
+                if len(pages) >= 10:
+                    break
+            if len(pages) >= 10:
+                break
+        items.append(
+            {
+                "user_id": int(user_id or 0),
+                "uid": uid or "",
+                "nickname": nickname or "",
+                "hit_count": int(count or 0),
+                "first_at": _iso(first_at),
+                "last_at": _iso(last_at),
+                "pages": pages,
+            }
+        )
+    return {"items": items, "total": len(items), "days": days}
 
 
 def list_campaigns(db: Session, *, limit: int = 50) -> dict[str, Any]:

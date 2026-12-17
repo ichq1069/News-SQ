@@ -5,11 +5,15 @@ const { apiBase, version } = require('../config')
 const TOKEN_KEY = 'mini_token'
 const MAX_PER_SESSION = 40
 const DEDUPE_MS = 60000
+const MAINT_HITS_KEY = 'mini_maint_hits'
+const MAINT_MAX_HITS = 20
 
 let sentCount = 0
 let recent = {}
 let networkType = ''
 let inited = false
+let maintFlushing = false
+let lastMaintFlush = 0
 
 function safeCall(fn, fallback) {
   try {
@@ -180,11 +184,103 @@ function submitManual(content, extra) {
   return report('manual', text.slice(0, 1000), Object.assign({ source: 'manual' }, extra || {}))
 }
 
+function readMaintHits() {
+  return safeCall(() => {
+    const raw = wx.getStorageSync(MAINT_HITS_KEY)
+    return Array.isArray(raw) ? raw : []
+  }, [])
+}
+
+function writeMaintHits(list) {
+  safeCall(() => wx.setStorageSync(MAINT_HITS_KEY, (list || []).slice(-MAINT_MAX_HITS)))
+}
+
+// 维护/502/503/504 期间本地记录一次，等后端恢复后通过 feedback 上报给后台统计受影响用户
+function recordMaintenanceHit(info) {
+  try {
+    const page = currentPageInfo()
+    const hits = readMaintHits()
+    const path = String((info && info.path) || '').slice(0, 160)
+    const method = String((info && info.method) || 'GET').slice(0, 8)
+    const status = Number((info && info.status) || 0) || 0
+    const now = Date.now()
+    const last = hits[hits.length - 1]
+    if (last && last.path === path && now - Number(last.t || 0) < 5000) return
+    hits.push({ t: now, path, method, status, page: String(page.route || '').slice(0, 128) })
+    writeMaintHits(hits)
+  } catch (e) {
+    // ignore
+  }
+}
+
+function flushMaintenanceHits(force) {
+  try {
+    const hits = readMaintHits()
+    if (!hits.length || maintFlushing) return Promise.resolve(null)
+    const now = Date.now()
+    if (!force && now - lastMaintFlush < 10000) return Promise.resolve(null)
+    const token = safeCall(() => wx.getStorageSync(TOKEN_KEY), '')
+    if (!token) return Promise.resolve(null)
+    maintFlushing = true
+    lastMaintFlush = now
+    const page = currentPageInfo()
+    const device = deviceInfo()
+    const app = safeCall(() => getApp(), null)
+    const globalData = (app && app.globalData) || {}
+    const payload = {
+      type: 'maintenance_hit',
+      message: '系统升级维护期间请求失败',
+      detail: { hits, count: hits.length },
+      page: page.route,
+      query: page.options,
+      state: page.state,
+      scene: String(globalData.entryScene || '').slice(0, 128),
+      launch_scene: String(globalData.launchScene || ''),
+      app_version: String(version || globalData.appVersion || ''),
+      platform: device.platform || '',
+      system: device.system || '',
+      network: networkType || '',
+      client_time: String(now),
+      user: currentUser()
+    }
+    return new Promise((resolve) => {
+      const done = (ok) => {
+        maintFlushing = false
+        if (ok) {
+          const sent = {}
+          hits.forEach((item) => { sent[String(item.t) + '|' + String(item.path)] = 1 })
+          const remain = readMaintHits().filter((item) => !sent[String(item.t) + '|' + String(item.path)])
+          writeMaintHits(remain)
+        }
+        resolve(ok || null)
+      }
+      try {
+        wx.request({
+          url: apiBase + '/api/wechat/mini/feedback',
+          method: 'POST',
+          data: payload,
+          header: { 'content-type': 'application/json', 'X-Mini-Token': token },
+          timeout: 8000,
+          success: (res) => done(Boolean(res && res.statusCode >= 200 && res.statusCode < 300)),
+          fail: () => done(false)
+        })
+      } catch (e) {
+        done(false)
+      }
+    })
+  } catch (e) {
+    maintFlushing = false
+    return Promise.resolve(null)
+  }
+}
+
 module.exports = {
   init,
   report,
   reportRequest,
   submitManual,
+  recordMaintenanceHit,
+  flushMaintenanceHits,
   errorDetail,
   currentPageInfo
 }

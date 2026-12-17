@@ -3508,6 +3508,19 @@ export async function fetchWechatMiniSegmentCampaigns(): Promise<{
   return response.data;
 }
 
+export async function fetchWechatMiniMaintenanceUsers(params: { days?: number; limit?: number } = {}): Promise<{
+  items: import("../types").WechatMiniMaintenanceUser[];
+  total: number;
+  days: number;
+}> {
+  const response = await http.get<{
+    items: import("../types").WechatMiniMaintenanceUser[];
+    total: number;
+    days: number;
+  }>("/wechat/mini-admin/maintenance-users", { params });
+  return response.data;
+}
+
 export async function disableWechatMiniSegmentCampaign(campaignId: number) {
   const response = await http.post<import("../types").WechatMiniSegmentCampaign>(
     "/wechat/mini-admin/segments/campaigns/" + encodeURIComponent(String(campaignId)) + "/disable"

@@ -56,6 +56,7 @@ App({
         this.reportEntryScene()
         this.confirmPendingAlogin()
         secureCapture.refresh()
+        feedback.flushMaintenanceHits(true)
         return result
       })
       .catch((error) => {
@@ -69,6 +70,7 @@ App({
 
   onShow() {
     secureCapture.refresh()
+    feedback.flushMaintenanceHits(true)
   },
 
   confirmPendingAlogin() {

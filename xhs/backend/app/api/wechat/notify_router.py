@@ -214,6 +214,16 @@ def mini_users_gift(
         raise HTTPException(status_code=exc.status_code, detail=exc.message)
 
 
+@router.get("/mini-admin/maintenance-users")
+def mini_maintenance_users(
+    days: int = Query(default=7, ge=1, le=90),
+    limit: int = Query(default=100, ge=1, le=500),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return segment_service.maintenance_affected_users(db, days=days, limit=limit)
+
+
 @router.get("/mini-admin/live")
 def mini_live(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     from backend.app.services.wechat import mini as mini_service

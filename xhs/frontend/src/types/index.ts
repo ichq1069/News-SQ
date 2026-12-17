@@ -2061,6 +2061,16 @@ export type WechatMiniSegmentGiftResult = {
   max_uses?: number;
 };
 
+export type WechatMiniMaintenanceUser = {
+  user_id: number;
+  uid: string;
+  nickname: string;
+  hit_count: number;
+  first_at?: string | null;
+  last_at?: string | null;
+  pages: string[];
+};
+
 export type WechatMiniSegmentCampaign = {
   id: number;
   segment: string;

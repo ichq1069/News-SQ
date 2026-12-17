@@ -27,6 +27,7 @@ import {
   fetchWechatMiniSegments,
   fetchWechatMiniSegmentUsers,
   disableWechatMiniSegmentCampaign,
+  fetchWechatMiniMaintenanceUsers,
   fetchWechatMiniSegmentCampaigns,
   fetchWechatMiniSegmentGiftGroups,
   sendWechatMiniSegmentGift,
@@ -38,6 +39,7 @@ import { formatDateTime } from "../../lib/datetime";
 import type {
   WechatMiniSegment,
   WechatMiniSegmentCampaign,
+  WechatMiniMaintenanceUser,
   WechatMiniSegmentGiftPayload,
   WechatMiniSegmentGiftResult,
   WechatMiniSegmentNoticePayload,
@@ -108,6 +110,10 @@ export function WechatMiniSegmentsPage() {
   const [giftResult, setGiftResult] = useState<WechatMiniSegmentGiftResult | null>(null);
   const [giftGroups, setGiftGroups] = useState<WechatMiniSegmentGiftGroup[]>([]);
   const [campaigns, setCampaigns] = useState<WechatMiniSegmentCampaign[]>([]);
+  const [maintenanceUsers, setMaintenanceUsers] = useState<WechatMiniMaintenanceUser[]>([]);
+  const [maintenanceLoading, setMaintenanceLoading] = useState(false);
+  const [selectedMaintKeys, setSelectedMaintKeys] = useState<string[]>([]);
+  const [selectedMaintUsers, setSelectedMaintUsers] = useState<WechatMiniMaintenanceUser[]>([]);
   const [giftForm] = Form.useForm<GiftForm>();
   const giftAction = Form.useWatch("action", giftForm);
 
@@ -132,10 +138,25 @@ export function WechatMiniSegmentsPage() {
     }
   }, []);
 
+  const loadMaintenanceUsers = useCallback(async () => {
+    setMaintenanceLoading(true);
+    try {
+      const data = await fetchWechatMiniMaintenanceUsers({ days: 7, limit: 100 });
+      setMaintenanceUsers(data.items || []);
+      setSelectedMaintKeys([]);
+      setSelectedMaintUsers([]);
+    } catch {
+      // 拦截器已提示
+    } finally {
+      setMaintenanceLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadSegments();
     void loadCampaigns();
-  }, [loadSegments, loadCampaigns]);
+    void loadMaintenanceUsers();
+  }, [loadSegments, loadCampaigns, loadMaintenanceUsers]);
 
   const loadUsers = async (segment: WechatMiniSegment, nextPage = 1) => {
     setCurrent(segment);
@@ -240,7 +261,16 @@ export function WechatMiniSegmentsPage() {
     await ensureGiftGroups();
   };
 
-  const openGiftForUsers = async (users: WechatMiniSegmentUser[]) => {
+  const openGiftForUsers = async (
+    users: WechatMiniSegmentUser[],
+    preset?: {
+      action?: GiftForm["action"];
+      quantity?: number;
+      amount?: number;
+      title?: string;
+      body?: string;
+    }
+  ) => {
     if (!users.length) return;
     setGiftSegment(null);
     setGiftMode("users");
@@ -248,7 +278,42 @@ export function WechatMiniSegmentsPage() {
     setGiftUids([]);
     setGiftOpen(true);
     resetGiftForm(users.length);
+    if (preset) {
+      giftForm.setFieldsValue({
+        action: preset.action || "points",
+        amount: preset.amount || 50,
+        quantity: preset.quantity || 1,
+        title: preset.title || "",
+        body: preset.body || "",
+      });
+    }
     await ensureGiftGroups();
+  };
+
+  const openCompensation = async (rows: WechatMiniMaintenanceUser[]) => {
+    const users: WechatMiniSegmentUser[] = rows
+      .filter((row) => row.user_id > 0 || row.uid)
+      .map((row) => ({
+        id: row.user_id,
+        uid: row.uid,
+        nickname: row.nickname,
+        avatar_url: "",
+        account_id: null,
+        login_count: 0,
+        created_at: null,
+        last_login_at: null,
+        prev_login_at: null,
+      }));
+    if (!users.length) {
+      message.warning("没有可发放的已登录用户");
+      return;
+    }
+    await openGiftForUsers(users, {
+      action: "unlock",
+      quantity: 1,
+      title: "系统升级补偿",
+      body: "因系统升级维护给你带来不便，补偿 1 次解锁次数，请查收。",
+    });
   };
 
   const openGiftForUids = async () => {
@@ -441,6 +506,77 @@ export function WechatMiniSegmentsPage() {
             </Space>
           </div>
         ) : null}
+      </Card>
+
+      <Card
+        title="升级维护受影响用户"
+        extra={
+          <Button icon={<ReloadOutlined />} onClick={() => void loadMaintenanceUsers()}>
+            刷新
+          </Button>
+        }
+      >
+        <Text type="secondary" style={{ fontSize: 12, display: "block", marginBottom: 10 }}>
+          最近 7 天系统升级/维护期间请求失败的小程序用户（小程序恢复联网后自动上报）；可勾选后手动发放补偿奖励。
+        </Text>
+        <div style={{ marginBottom: 10 }}>
+          <Button
+            type="primary"
+            icon={<GiftOutlined />}
+            disabled={!selectedMaintUsers.length}
+            onClick={() => void openCompensation(selectedMaintUsers)}
+          >
+            {"为选中受影响用户发放补偿（" + selectedMaintUsers.length + "）"}
+          </Button>
+        </div>
+        <Table<WechatMiniMaintenanceUser>
+          rowKey={(row) => String(row.user_id || "0") + "-" + String(row.uid || "")}
+          size="small"
+          loading={maintenanceLoading}
+          dataSource={maintenanceUsers}
+          pagination={false}
+          rowSelection={{
+            selectedRowKeys: selectedMaintKeys,
+            onChange: (keys, rows) => {
+              setSelectedMaintKeys(keys.map((key) => String(key)));
+              setSelectedMaintUsers(rows as WechatMiniMaintenanceUser[]);
+            },
+          }}
+          locale={{ emptyText: <Empty description="暂无受影响用户" /> }}
+          columns={[
+            {
+              title: "用户",
+              dataIndex: "nickname",
+              render: (value: string, row: WechatMiniMaintenanceUser) => (
+                <Space>
+                  <span>{value || "未设置昵称"}</span>
+                  {row.uid ? <Text code>{row.uid}</Text> : null}
+                </Space>
+              ),
+            },
+            { title: "受影响次数", dataIndex: "hit_count", width: 110 },
+            {
+              title: "最近受影响",
+              dataIndex: "last_at",
+              width: 170,
+              render: (value?: string | null) => (value ? formatDateTime(value) : "-"),
+            },
+            {
+              title: "涉及页面/接口",
+              dataIndex: "pages",
+              render: (value: string[]) => (value && value.length ? value.slice(0, 4).join("、") : "-"),
+            },
+            {
+              title: "操作",
+              width: 120,
+              render: (_: unknown, row: WechatMiniMaintenanceUser) => (
+                <Button size="small" icon={<GiftOutlined />} onClick={() => void openCompensation([row])}>
+                  发放补偿
+                </Button>
+              ),
+            },
+          ]}
+        />
       </Card>
 
       <Modal
