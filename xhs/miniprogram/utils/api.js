@@ -28,7 +28,7 @@ function resolveErrorMessage(statusCode, body) {
   if (typeof detail === 'string' && detail) return detail
   if (detail && detail.message) return String(detail.message)
   if (statusCode === 422) return '请求参数异常，请稍后重试'
-  if (statusCode === 502 || statusCode === 503 || statusCode === 504) return '服务暂时不可用，请稍后重试'
+  if (statusCode === 502 || statusCode === 503 || statusCode === 504) return '系统正在升级维护中，请稍后再试'
   if (statusCode >= 500) return '服务开小差了，请稍后重试'
   return '请求失败'
 }

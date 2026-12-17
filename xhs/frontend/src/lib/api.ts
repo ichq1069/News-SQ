@@ -260,9 +260,14 @@ http.interceptors.response.use(
       isRefreshRequest(originalRequest) ||
       !(isImpersonating() ? getImpRefreshToken() : getRefreshToken())
     ) {
+      const status = error.response?.status;
+      const detail = error.response?.data?.detail;
+      let msg = typeof detail === "string" ? detail : "请求失败，请稍后重试";
+      if (status === 502 || status === 503 || status === 504) {
+        msg = typeof detail === "string" && detail ? detail : "系统正在升级维护中，请稍后再试";
+        error.message = msg;
+      }
       if (!originalRequest?._silent) {
-        const detail = error.response?.data?.detail;
-        const msg = typeof detail === "string" ? detail : "请求失败，请稍后重试";
         message.error(msg);
       }
       return Promise.reject(error);
