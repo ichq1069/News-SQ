@@ -4714,3 +4714,148 @@ export async function updateAdminAppNotice(
 export async function deleteAdminAppNotice(id: number): Promise<void> {
   await http.delete(`/wechat/app/notices/${id}`);
 }
+
+
+// ---------------------------------------------------------------------------
+// App 专区在线阅读
+// ---------------------------------------------------------------------------
+
+export type ReaderDocItem = {
+  id: number;
+  kind: "pdf" | "article";
+  title: string;
+  summary: string;
+  cover_url: string;
+  category: string;
+  content_html: string;
+  file_url: string;
+  file_name: string;
+  file_size: number;
+  enabled: boolean;
+  sort_order: number;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type UploadedMaterial = {
+  url: string;
+  file_name: string;
+  file_size: number;
+};
+
+export async function fetchAdminReaderDocs(): Promise<{ items: ReaderDocItem[] }> {
+  const response = await http.get<{ items: ReaderDocItem[] }>("/wechat/app/reader/docs");
+  return response.data;
+}
+
+export async function createAdminReaderDoc(payload: Partial<ReaderDocItem>): Promise<ReaderDocItem> {
+  const response = await http.post<ReaderDocItem>("/wechat/app/reader/docs", payload);
+  return response.data;
+}
+
+export async function updateAdminReaderDoc(
+  docId: number,
+  payload: Partial<ReaderDocItem>
+): Promise<ReaderDocItem> {
+  const response = await http.put<ReaderDocItem>(`/wechat/app/reader/docs/${docId}`, payload);
+  return response.data;
+}
+
+export async function deleteAdminReaderDoc(docId: number): Promise<void> {
+  await http.delete(`/wechat/app/reader/docs/${docId}`);
+}
+
+export async function uploadAdminReaderPdf(file: File): Promise<UploadedMaterial> {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await http.post<UploadedMaterial>("/wechat/app/reader/upload", form, {
+    headers: { "Content-Type": "multipart/form-data" },
+    timeout: 180000,
+  });
+  return response.data;
+}
+
+// ---------------------------------------------------------------------------
+// 小程序在线取件
+// ---------------------------------------------------------------------------
+
+export type PickupItem = {
+  id: number;
+  title: string;
+  description: string;
+  cover_url: string;
+  delivery_type: "file" | "link" | "code";
+  file_url: string;
+  file_name: string;
+  file_size: number;
+  link_url: string;
+  extract_code: string;
+  pickup_tip: string;
+  ad_enabled: boolean;
+  points_cost: number;
+  pay_enabled: boolean;
+  price_fen: number;
+  free: boolean;
+  enabled: boolean;
+  sort_order: number;
+  unlock_count: number;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type PickupUnlockRecord = {
+  id: number;
+  item_id: number;
+  item_title: string;
+  user_id: number;
+  uid: string;
+  nickname: string;
+  method: string;
+  created_at?: string;
+};
+
+export async function fetchAdminPickupItems(keyword = ""): Promise<{ items: PickupItem[] }> {
+  const response = await http.get<{ items: PickupItem[] }>("/wechat/app/pickup/items", {
+    params: keyword ? { keyword } : undefined,
+  });
+  return response.data;
+}
+
+export async function createAdminPickupItem(payload: Partial<PickupItem>): Promise<PickupItem> {
+  const response = await http.post<PickupItem>("/wechat/app/pickup/items", payload);
+  return response.data;
+}
+
+export async function updateAdminPickupItem(
+  itemId: number,
+  payload: Partial<PickupItem>
+): Promise<PickupItem> {
+  const response = await http.put<PickupItem>(`/wechat/app/pickup/items/${itemId}`, payload);
+  return response.data;
+}
+
+export async function deleteAdminPickupItem(itemId: number): Promise<void> {
+  await http.delete(`/wechat/app/pickup/items/${itemId}`);
+}
+
+export async function uploadAdminPickupFile(file: File): Promise<UploadedMaterial> {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await http.post<UploadedMaterial>("/wechat/app/pickup/upload", form, {
+    headers: { "Content-Type": "multipart/form-data" },
+    timeout: 180000,
+  });
+  return response.data;
+}
+
+export async function fetchAdminPickupUnlocks(params: {
+  page?: number;
+  page_size?: number;
+  item_id?: number;
+}): Promise<{ total: number; page: number; page_size: number; items: PickupUnlockRecord[] }> {
+  const response = await http.get<{ total: number; page: number; page_size: number; items: PickupUnlockRecord[] }>(
+    "/wechat/app/pickup/unlocks",
+    { params }
+  );
+  return response.data;
+}

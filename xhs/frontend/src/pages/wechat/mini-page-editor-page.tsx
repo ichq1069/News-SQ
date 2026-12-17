@@ -146,6 +146,7 @@ const PALETTE: { type: MiniPageBlockType; hint: string }[] = [
   { type: "profile", hint: "头像昵称" },
   { type: "tabs", hint: "多标签切换" },
   { type: "columns", hint: "左右分栏" },
+  { type: "reader", hint: "App 在线阅读" },
 ];
 
 const CONTAINER_CHILD_TYPES: MiniPageBlockType[] = [
@@ -1216,6 +1217,33 @@ function SortableBlockCard({
           </Space>
         ) : null}
 
+        {block.type === "reader" ? (
+          <Space direction="vertical" size={10} style={{ width: "100%" }}>
+            <Input
+              value={props.title || ""}
+              maxLength={24}
+              placeholder="标题，如 在线阅读"
+              onChange={(event) => patch({ title: event.target.value })}
+            />
+            <Input.TextArea
+              rows={2}
+              value={props.description || ""}
+              maxLength={120}
+              placeholder="说明文字"
+              onChange={(event) => patch({ description: event.target.value })}
+            />
+            <Input
+              value={props.buttonText || ""}
+              maxLength={16}
+              placeholder="按钮文字，如 进入阅读"
+              onChange={(event) => patch({ buttonText: event.target.value })}
+            />
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              仅 App 端展示；点击后打开 App 在线阅读专区（PDF 与图文文章）。
+            </Text>
+          </Space>
+        ) : null}
+
         {block.type === "card" ? (
           <Space direction="vertical" size={10} style={{ width: "100%" }}>
             <MiniAssetField value={props.url || ""} accountId={accountId} onChange={(url) => patch({ url })} />
@@ -1393,6 +1421,8 @@ function describeBlock(block: MiniPageBlock): string {
       return `标签页 · ${(props.tabs || []).length} 个标签`;
     case "columns":
       return `分栏 · ${(props.panes || []).length} 栏`;
+    case "reader":
+      return props.title || "在线阅读";
     default:
       return "";
   }
@@ -1934,6 +1964,41 @@ function PreviewBlock({
         style={{ padding: rpx(props.padding ?? 32), color: props.color || theme.text, fontSize: rpx(props.size ?? 28), lineHeight: 1.8, letterSpacing: 0.5, whiteSpace: "pre-wrap" }}
         dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(props.html || "") }}
       />
+    );
+  }
+
+  if (block.type === "reader") {
+    return (
+      <div style={{ padding: rpx(props.padding ?? 24) }}>
+        <div
+          style={{
+            background: theme.card,
+            borderRadius: previewRadius(props.radius ?? 20),
+            padding: "18px 18px",
+            boxShadow: "0 8px 24px rgba(20,20,20,0.06)",
+          }}
+        >
+          <div style={{ fontSize: rpx(30), fontWeight: 600, color: theme.text }}>
+            {props.title || "在线阅读"}
+          </div>
+          <div style={{ marginTop: 6, fontSize: rpx(24), color: theme.muted, lineHeight: 1.6 }}>
+            {props.description || "PDF 文档与图文文章在线阅读"}
+          </div>
+          <div
+            style={{
+              marginTop: 14,
+              display: "inline-block",
+              padding: "8px 18px",
+              borderRadius: 999,
+              background: theme.primary,
+              color: "#fff",
+              fontSize: rpx(24),
+            }}
+          >
+            {props.buttonText || "进入阅读"}
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -2571,7 +2636,11 @@ export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolea
     return items;
   }, [pages, isAppDecoration]);
   const isMinePage = pageKey === "mine";
-  const palette = isMinePage ? PALETTE.filter((item) => item.type !== "profile") : PALETTE;
+  const palette = isMinePage
+    ? PALETTE.filter((item) => item.type !== "profile" && item.type !== "reader")
+    : isAppDecoration
+      ? PALETTE
+      : PALETTE.filter((item) => item.type !== "reader");
 
   if (viewMode === "ui" && !isAppDecoration) {
     return (

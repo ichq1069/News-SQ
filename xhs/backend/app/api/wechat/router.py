@@ -2911,3 +2911,177 @@ def admin_delete_app_notice(
     from backend.app.services.wechat import app_ops
 
     return app_ops.delete_notice(db, notice_id)
+
+
+# ---------------------------------------------------------------------------
+# App 专区在线阅读（PDF / 图文文章）
+# ---------------------------------------------------------------------------
+
+
+@router.get("/app/reader/docs")
+def admin_reader_docs(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import reader_docs
+
+    return reader_docs.list_admin(db)
+
+
+@router.post("/app/reader/docs")
+def admin_create_reader_doc(
+    payload: dict[str, Any] = Body(default={}),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import reader_docs
+
+    try:
+        return reader_docs.create_admin(db, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/app/reader/docs/{doc_id}")
+def admin_update_reader_doc(
+    doc_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import reader_docs
+
+    try:
+        return reader_docs.update_admin(db, doc_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/app/reader/docs/{doc_id}")
+def admin_delete_reader_doc(
+    doc_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import reader_docs
+
+    try:
+        return reader_docs.delete_admin(db, doc_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/app/reader/upload")
+async def admin_upload_reader_pdf(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import content_files
+
+    content = await file.read(content_files.MAX_MATERIAL_BYTES + 1)
+    try:
+        saved = content_files.save_material(
+            content, file.filename or "document.pdf", allowed_exts=content_files.READER_EXTS, pdf_magic=True
+        )
+    except content_files.MaterialError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "url": content_files.abs_media_url(str(saved.get("url") or "")),
+        "file_name": str(saved.get("file_name") or ""),
+        "file_size": int(saved.get("file_size") or 0),
+    }
+
+
+# ---------------------------------------------------------------------------
+# 小程序在线取件管理
+# ---------------------------------------------------------------------------
+
+
+@router.get("/app/pickup/items")
+def admin_pickup_items(
+    keyword: str = Query(default="", max_length=100),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import mini_pickup
+
+    return mini_pickup.admin_list(db, keyword=keyword)
+
+
+@router.post("/app/pickup/items")
+def admin_create_pickup_item(
+    payload: dict[str, Any] = Body(default={}),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import mini_pickup
+
+    try:
+        return mini_pickup.admin_create(db, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.put("/app/pickup/items/{item_id}")
+def admin_update_pickup_item(
+    item_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import mini_pickup
+
+    try:
+        return mini_pickup.admin_update(db, item_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/app/pickup/items/{item_id}")
+def admin_delete_pickup_item(
+    item_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import mini_pickup
+
+    try:
+        return mini_pickup.admin_delete(db, item_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/app/pickup/upload")
+async def admin_upload_pickup_file(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import content_files
+
+    content = await file.read(content_files.MAX_MATERIAL_BYTES + 1)
+    try:
+        saved = content_files.save_material(
+            content, file.filename or "file", allowed_exts=content_files.PICKUP_EXTS
+        )
+    except content_files.MaterialError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "url": content_files.abs_media_url(str(saved.get("url") or "")),
+        "file_name": str(saved.get("file_name") or ""),
+        "file_size": int(saved.get("file_size") or 0),
+    }
+
+
+@router.get("/app/pickup/unlocks")
+def admin_pickup_unlocks(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    item_id: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import mini_pickup
+
+    return mini_pickup.admin_list_unlocks(db, page=page, page_size=page_size, item_id=item_id)

@@ -1,5 +1,6 @@
 package com.shequn.gallery.ui
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
@@ -32,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +57,7 @@ fun MineScreen(
     onLogout: () -> Unit,
 ) {
     LaunchedEffect(Unit) { onRefresh() }
+    val context = LocalContext.current
 
     LazyColumn(
         modifier = Modifier
@@ -173,6 +177,14 @@ fun MineScreen(
                     title = "我的权益",
                     icon = { Icon(Icons.Filled.CardGiftcard, null, tint = MaterialTheme.colorScheme.primary) },
                     onClick = onOpenPrivileges,
+                )
+                Divider()
+                MineRow(
+                    title = "在线阅读",
+                    icon = { Icon(Icons.Filled.MenuBook, null, tint = MaterialTheme.colorScheme.primary) },
+                    onClick = {
+                        context.startActivity(Intent(context, ReaderActivity::class.java))
+                    },
                 )
                 Divider()
                 MineRow(

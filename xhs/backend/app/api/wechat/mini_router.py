@@ -115,6 +115,11 @@ class SubscribePayload(BaseModel):
     button_key: str = Field(default="", max_length=32)
 
 
+class PickupUnlockPayload(BaseModel):
+    method: str = Field(pattern="^(ad|points|free)$")
+    nonce: str = Field(default="", max_length=256)
+
+
 class AlbumCodePayload(BaseModel):
     code: str = Field(min_length=1, max_length=32)
 
@@ -2205,6 +2210,65 @@ def access(
     try:
         return mini_service.access(
             db, session, binding_id, link_token=lt, qrcode_id=qid, scene=scene
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.get("/pickup")
+def pickup_list(
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import mini_pickup
+
+    session = _session(token, db)
+    return mini_pickup.list_public(db, session)
+
+
+@router.get("/pickup/{item_id}")
+def pickup_detail(
+    item_id: int,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import mini_pickup
+
+    session = _session(token, db)
+    try:
+        return mini_pickup.get_public(db, session, item_id)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/pickup/{item_id}/nonce")
+def pickup_ad_nonce(
+    item_id: int,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import mini_pickup
+
+    session = _session(token, db)
+    try:
+        return mini_pickup.create_ad_nonce(db, session, item_id)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/pickup/{item_id}/unlock")
+def pickup_unlock(
+    item_id: int,
+    payload: PickupUnlockPayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import mini_pickup
+
+    session = _session(token, db)
+    try:
+        return mini_pickup.unlock(
+            db, session, item_id, method=payload.method, nonce=payload.nonce
         )
     except WechatError as exc:
         raise _fail(exc)

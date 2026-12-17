@@ -272,6 +272,22 @@ data class AppPageResponse(
     val components: List<AppPageComponent>? = null,
 )
 
+data class ReaderDocItem(
+    val id: Int = 0,
+    val kind: String? = null,
+    val title: String? = null,
+    val summary: String? = null,
+    @SerializedName("cover_url") val coverUrl: String? = null,
+    val category: String? = null,
+    @SerializedName("content_html") val contentHtml: String? = null,
+    @SerializedName("file_url") val fileUrl: String? = null,
+    @SerializedName("file_name") val fileName: String? = null,
+    @SerializedName("file_size") val fileSize: Long = 0,
+    @SerializedName("updated_at") val updatedAt: String? = null,
+)
+
+data class ReaderDocsResponse(val items: List<ReaderDocItem>? = null)
+
 interface GalleryApi {
     @POST("api/app/login")
     suspend fun login(@Body body: LoginRequest): LoginResponse
@@ -311,6 +327,12 @@ interface GalleryApi {
 
     @GET("api/app/page")
     suspend fun page(@Query("page_key") pageKey: String = "home"): AppPageResponse
+
+    @GET("api/app/reader/docs")
+    suspend fun readerDocs(): ReaderDocsResponse
+
+    @GET("api/app/reader/docs/{id}")
+    suspend fun readerDoc(@Path("id") id: Int): ReaderDocItem
 
     @GET("api/app/points")
     suspend fun points(): PointState

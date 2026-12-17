@@ -11,6 +11,7 @@
     "pages/point-logs/point-logs",
     "pages/point-shop/point-shop",
     "pages/tasks/tasks",
+    "pages/pickup/pickup",
     "pages/checkin/checkin",
     "pages/settings/settings",
     "pages/comeback/comeback",

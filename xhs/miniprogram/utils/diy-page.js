@@ -120,7 +120,8 @@ const SERVICE_ITEMS = [
   { key: 'privacy', icon: '🛡️', label: '隐私保护指引', desc: '查看小程序隐私协议' },
   { key: 'about', icon: 'ℹ️', label: '关于', desc: '版本与使用说明' },
   { key: 'redeem', icon: '🎟️', label: '兑换码', desc: '输入兑换码加入专属用户组' },
-  { key: 'copy', icon: '🔗', label: '复制链接', desc: '复制本页链接分享给好友' }
+  { key: 'copy', icon: '🔗', label: '复制链接', desc: '复制本页链接分享给好友' },
+  { key: 'pickup', icon: '📦', label: '在线取件', desc: '获取资料与文件' }
 ]
 
 const FALLBACK_COMPONENTS = [
@@ -901,6 +902,8 @@ function createDiyPage(pageKey) {
         wx.navigateTo({ url: '/pages/redeem/redeem' })
       } else if (key === 'copy') {
         this.copyPageLink()
+      } else if (key === 'pickup') {
+        wx.navigateTo({ url: '/pages/pickup/pickup' })
       }
     },
 

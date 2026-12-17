@@ -154,6 +154,10 @@
           <view class="quick-icon-wrap"><text class="cuIcon-album quick-glyph"></text></view>
           <view class="quick-title">全部相册</view>
         </view>
+        <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goPickup">
+          <view class="quick-icon-wrap"><text class="cuIcon-goods quick-glyph"></text></view>
+          <view class="quick-title">在线取件</view>
+        </view>
         <view class="quick-cell" hover-class="card-hover" hover-stay-time="60" bindtap="goUpload">
           <view class="quick-icon-wrap"><text class="cuIcon-upload quick-glyph"></text></view>
           <view class="quick-title">上传照片</view>

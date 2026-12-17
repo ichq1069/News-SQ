@@ -50,6 +50,7 @@ COMPONENT_TYPES = {
     "profile",
     "tabs",
     "columns",
+    "reader",
 }
 CONTAINER_TYPES = {"tabs", "columns"}
 MAX_TABS = 6

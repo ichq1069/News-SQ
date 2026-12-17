@@ -297,6 +297,30 @@ def page(
     }
 
 
+@router.get("/reader/docs")
+def reader_docs_list(
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import reader_docs
+
+    return {"items": reader_docs.list_public(db)}
+
+
+@router.get("/reader/docs/{doc_id}")
+def reader_docs_detail(
+    doc_id: int,
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import reader_docs
+
+    try:
+        return reader_docs.get_public(db, doc_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.get("/points")
 def points(
     current_user: WechatMiniUser = Depends(get_current_gallery_user),

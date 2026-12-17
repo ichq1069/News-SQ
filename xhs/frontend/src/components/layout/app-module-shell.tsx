@@ -6,6 +6,7 @@ import {
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  ReadOutlined,
   UserOutlined,
 } from "@ant-design/icons";
 import { Avatar, Button, Layout, Menu, Space, Typography } from "antd";
@@ -21,6 +22,7 @@ const { Text } = Typography;
 const mainNavItems: MenuProps["items"] = [
   { key: "/app/manage", icon: <AppstoreOutlined />, label: "APP 管理" },
   { key: "/app/decoration", icon: <LayoutOutlined />, label: "APP 装修" },
+  { key: "/app/reader", icon: <ReadOutlined />, label: "在线阅读" },
   { key: "/app/stats", icon: <BarChartOutlined />, label: "APP 统计" },
   { key: "/app/download", icon: <DownloadOutlined />, label: "用户端下载" },
 ];

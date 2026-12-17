@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "在线取件",
+  "navigationStyle": "custom",
+  "disableScroll": true,
+  "enablePullDownRefresh": false
+}

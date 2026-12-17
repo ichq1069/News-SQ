@@ -194,6 +194,7 @@ private fun DiyBlockView(
         "profile" -> DiyProfile(props, profile)
         "tabs" -> DiyTabs(props, profile, albums, onAction, onOpenAlbum)
         "columns" -> DiyColumns(props, profile, albums, onAction, onOpenAlbum)
+        "reader" -> DiyReader(props, onAction)
         else -> Unit
     }
 }
@@ -471,6 +472,38 @@ private fun DiyCard(props: JsonObject?, onAction: (String) -> Unit) {
 }
 
 @Composable
+private fun DiyReader(props: JsonObject?, onAction: (String) -> Unit) {
+    val title = props.str("title").ifBlank { "在线阅读" }
+    val description = props.str("description").ifBlank { "PDF 文档与图文文章在线阅读" }
+    val buttonText = props.str("buttonText").ifBlank { "进入阅读" }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable { onAction("reader:open") }
+            .padding(16.dp),
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = { onAction("reader:open") }, shape = RoundedCornerShape(10.dp)) {
+            Text(buttonText)
+        }
+    }
+}
+
+@Composable
 private fun DiyRichText(props: JsonObject?) {
     val html = props.str("html").ifBlank { props.str("content") }
     val text = stripHtml(html)
@@ -649,6 +682,12 @@ private fun handleDiyLink(
             onOpenAlbum(id)
             return
         }
+    }
+    if (target == "reader" || target.startsWith("reader:")) {
+        runCatching {
+            context.startActivity(Intent(context, ReaderActivity::class.java))
+        }
+        return
     }
     if (target.startsWith("privileges")) {
         onOpenPrivileges()

@@ -18,7 +18,8 @@ export type MiniPageBlockType =
   | "search"
   | "profile"
   | "tabs"
-  | "columns";
+  | "columns"
+  | "reader";
 
 export type MiniPageImage = {
   url: string;
@@ -142,6 +143,7 @@ export const MINI_BLOCK_LABELS: Record<MiniPageBlockType, string> = {
   profile: "资料卡",
   tabs: "标签页",
   columns: "分栏",
+  reader: "在线阅读",
 };
 
 export type MiniServiceItem = {
@@ -158,6 +160,7 @@ export const MINI_SERVICE_ITEMS: MiniServiceItem[] = [
   { key: "about", icon: "ℹ️", label: "关于", desc: "版本与使用说明" },
   { key: "redeem", icon: "🎟️", label: "兑换码", desc: "输入兑换码加入专属用户组" },
   { key: "copy", icon: "🔗", label: "复制链接", desc: "复制本页链接分享给好友" },
+  { key: "pickup", icon: "📦", label: "在线取件", desc: "获取资料与文件" },
 ];
 
 export const MINI_SERVICE_KEYS = MINI_SERVICE_ITEMS.map((item) => item.key);
@@ -365,6 +368,13 @@ export function createMiniPageBlock(type: MiniPageBlockType): MiniPageBlock {
     Object.assign(props, {
       title: "我的",
       showUid: true,
+    });
+  }
+  if (type === "reader") {
+    Object.assign(props, {
+      title: "在线阅读",
+      description: "PDF 文档与图文文章在线阅读",
+      buttonText: "进入阅读",
     });
   }
   if (type === "tabs") {

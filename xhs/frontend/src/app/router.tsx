@@ -17,6 +17,8 @@ import { PlatformSelectPage } from "../pages/platform-select/platform-select-pag
 import { SettingsPage } from "../pages/settings/settings-page";
 import { AdminPage } from "../pages/admin/admin-page";
 import { AppManagePanel } from "../pages/admin/app-manage-panel";
+import { ReaderDocsPage } from "../pages/wechat/reader-docs-page";
+import { PickupPage } from "../pages/wechat/pickup-page";
 import { AppStatsPanel } from "../pages/admin/app-stats-panel";
 import { AppDownloadPage } from "../pages/admin/app-download-page";
 import { ApiLogsPage } from "../pages/logs/api-logs-page";
@@ -197,6 +199,7 @@ export function AppRouter() {
           <Route path="/app/stats" element={<AppStatsPanel />} />
           <Route path="/app/download" element={<AppDownloadPage />} />
           <Route path="/app/decoration" element={<WechatMiniPageEditorPage appMode />} />
+          <Route path="/app/reader" element={<ReaderDocsPage />} />
         </Route>
         <Route
           element={
@@ -315,6 +318,7 @@ export function AppRouter() {
           <Route path="/wechat/mini-profile" element={<WechatMiniProfilePage />} />
           <Route path="/wechat/mini-style" element={<WechatMiniStylePage />} />
           <Route path="/wechat/mini-ui" element={<WechatMiniUiPage />} />
+          <Route path="/wechat/pickup" element={<PickupPage />} />
           <Route path="/wechat/mini-notices" element={<MiniNoticesPage />} />
           <Route path="/wechat/qrcodes" element={<WechatQrcodesPage />} />
           <Route path="/wechat/qrcodes/:qrcodeId/stats" element={<WechatQrcodeStatsPage />} />

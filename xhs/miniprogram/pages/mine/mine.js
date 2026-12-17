@@ -632,6 +632,8 @@ Page({
       wx.navigateTo({ url: '/pages/redeem/redeem' })
     } else if (key === 'copy') {
       this.copyPageLink()
+    } else if (key === 'pickup') {
+      wx.navigateTo({ url: '/pages/pickup/pickup' })
     }
   },
 
@@ -762,6 +764,10 @@ Page({
 
   goMedals() {
     wx.navigateTo({ url: '/pages/medals/medals' })
+  },
+
+  goPickup() {
+    wx.navigateTo({ url: '/pages/pickup/pickup' })
   },
 
   goFavorites() {

@@ -1,0 +1,100 @@
+<page-meta page-style="{{uiStyle}}" />
+<view class="sky-shell {{themeClass}}">
+  <nav-bar title="在线取件" />
+  <scroll-view class="sky-scroll" scroll-y enhanced show-scrollbar="{{false}}">
+    <view class="pickup-page {{themeClass}}">
+      <view class="pickup-head">
+        <view class="pickup-head-title">资料取件</view>
+        <view class="pickup-head-desc">观看激励视频或使用积分兑换，即可取走资料文件、链接或提取码。</view>
+        <view class="pickup-balance">当前积分：{{balance}}</view>
+      </view>
+
+      <view wx:if="{{loading}}" class="pickup-state">
+        <ui-cube-loader />
+        <view class="pickup-state-text">加载中</view>
+      </view>
+
+      <view wx:elif="{{error}}" class="pickup-state">
+        <view class="pickup-state-text">{{error}}</view>
+        <view class="pickup-btn pickup-btn-primary" bindtap="retry">重新加载</view>
+      </view>
+
+      <view wx:elif="{{!items.length}}" class="pickup-state">
+        <view class="pickup-state-text">暂无可取件内容</view>
+      </view>
+
+      <view wx:else class="pickup-list">
+        <view
+          wx:for="{{items}}"
+          wx:key="id"
+          class="pickup-card"
+          hover-class="pickup-card-hover"
+          data-id="{{item.id}}"
+          bindtap="openDetail"
+        >
+          <view class="pickup-card-main">
+            <view class="pickup-card-title">{{item.title}}</view>
+            <view wx:if="{{item.description}}" class="pickup-card-desc">{{item.description}}</view>
+            <view class="pickup-card-tags">
+              <text class="pickup-tag">{{item.deliveryLabel}}</text>
+              <text wx:for="{{item.summaryTags}}" wx:for-item="tag" wx:key="*this" class="pickup-tag pickup-tag-soft">{{tag}}</text>
+              <text wx:if="{{item.unlocked}}" class="pickup-tag pickup-tag-done">已取件</text>
+            </view>
+          </view>
+          <view class="pickup-card-arrow">›</view>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+
+  <view wx:if="{{detailOpen}}" class="pickup-mask" bindtap="closeDetail">
+    <view class="pickup-sheet" catchtap="stopTap">
+      <view wx:if="{{detailLoading}}" class="pickup-state">
+        <ui-cube-loader />
+        <view class="pickup-state-text">加载中</view>
+      </view>
+      <block wx:elif="{{active}}">
+        <view class="pickup-sheet-title">{{active.title}}</view>
+        <view wx:if="{{active.description}}" class="pickup-sheet-desc">{{active.description}}</view>
+        <view class="pickup-card-tags">
+          <text class="pickup-tag">{{active.deliveryLabel}}</text>
+          <text wx:if="{{active.file_name}}" class="pickup-tag pickup-tag-soft">{{active.file_name}}</text>
+          <text wx:if="{{active.sizeText}}" class="pickup-tag pickup-tag-soft">{{active.sizeText}}</text>
+          <text wx:for="{{active.summaryTags}}" wx:for-item="tag" wx:key="*this" class="pickup-tag pickup-tag-soft">{{tag}}</text>
+        </view>
+
+        <block wx:if="{{active.unlocked}}">
+          <view class="pickup-delivery">
+            <view wx:if="{{active.delivery_type === 'file' && active.file_url}}" class="pickup-delivery-label">文件已可取</view>
+            <view wx:if="{{active.delivery_type === 'link' && active.link_url}}" class="pickup-delivery-value">{{active.link_url}}</view>
+            <view wx:if="{{active.extract_code}}" class="pickup-delivery-code">{{active.extract_code}}</view>
+            <view wx:if="{{active.pickup_tip}}" class="pickup-delivery-tip">{{active.pickup_tip}}</view>
+          </view>
+          <view class="pickup-actions">
+            <view wx:if="{{active.delivery_type === 'file' && active.file_url}}" class="pickup-btn pickup-btn-primary" bindtap="openFile">{{downloading ? '下载中...' : '打开文件'}}</view>
+            <view wx:if="{{active.link_url}}" class="pickup-btn {{active.delivery_type === 'file' ? 'pickup-btn-ghost' : 'pickup-btn-primary'}}" data-value="{{active.link_url}}" bindtap="copyText">复制链接</view>
+            <view wx:if="{{active.extract_code}}" class="pickup-btn pickup-btn-ghost" data-value="{{active.extract_code}}" bindtap="copyText">复制提取码</view>
+            <view wx:if="{{active.delivery_type === 'file' && active.file_url}}" class="pickup-btn pickup-btn-ghost" data-value="{{active.file_url}}" bindtap="copyText">复制文件链接</view>
+          </view>
+        </block>
+
+        <block wx:else>
+          <view class="pickup-actions pickup-actions-unlock">
+            <view wx:if="{{active.ad_enabled}}" class="pickup-btn pickup-btn-primary" bindtap="unlockByAd">
+              {{unlocking ? '处理中...' : '观看视频取件'}}
+            </view>
+            <view wx:if="{{active.points_cost > 0}}" class="pickup-btn {{active.ad_enabled ? 'pickup-btn-ghost' : 'pickup-btn-primary'}}" bindtap="unlockByPoints">
+              {{active.points_cost}} 积分兑换（余额 {{balance}}）
+            </view>
+            <view wx:if="{{active.free}}" class="pickup-btn pickup-btn-primary" bindtap="unlockByFree">
+              {{unlocking ? '处理中...' : '立即取件'}}
+            </view>
+            <view wx:if="{{active.pay_enabled}}" class="pickup-btn pickup-btn-disabled">付费取件即将开放</view>
+          </view>
+          <view class="pickup-sheet-tip">取件后本账号可长期查看和下载。</view>
+        </block>
+      </block>
+      <view class="pickup-close" bindtap="closeDetail">关闭</view>
+    </view>
+  </view>
+</view>
