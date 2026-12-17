@@ -368,8 +368,14 @@ export function WechatMiniSegmentsPage() {
       } else {
         result = await sendWechatMiniUsersGift({
           ...payload,
-          uids: giftMode === "uids" ? giftUids : [],
-          user_ids: giftMode === "users" ? giftUsers.map((user) => user.id) : [],
+          uids:
+            giftMode === "uids"
+              ? giftUids
+              : giftUsers.map((user) => user.uid).filter(Boolean),
+          user_ids:
+            giftMode === "users"
+              ? giftUsers.map((user) => user.id).filter((id) => id > 0)
+              : [],
         });
       }
       setGiftResult(result);
