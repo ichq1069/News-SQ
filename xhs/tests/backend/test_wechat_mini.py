@@ -1249,3 +1249,40 @@ def test_app_only_binding_listed_with_notice_and_blocked_for_mini(db, monkeypatc
 
     allowed = mini._binding(db, binding.id, allow_app_only=True)
     assert allowed.id == binding.id
+
+def test_official_ad_fail_code_without_unionid_uses_code_owner(db, binding, wx, monkeypatch):
+    session = mini.read_session(_login(db)["token"])
+    nonce = mini.create_nonce(db, session, binding.id)["nonce"]
+    mini.mark_ad_click(db, session, binding.id, nonce, ip="1.2.3.4", user_agent="MicroMessenger")
+    issued = mini.issue_ad_fail_code(db, session, binding.id, nonce, error="广告加载失败")
+    code = issued["code"]
+
+    from backend.app.services.wechat import album_reply
+
+    monkeypatch.setattr(album_reply, "send_miniapp_card", lambda *args, **kwargs: False)
+    account = db.get(WechatAccount, binding.account_id)
+    # 公众号普通消息不带 UnionID（订阅号也无法回查 UnionID），仍应完成核销
+    result = mini.handle_official_ad_fail_code(
+        db,
+        account,
+        {"MsgType": "text", "Content": code, "FromUserName": "oa-openid-1"},
+    )
+    assert result is not None
+    card_sent, text = result
+    assert card_sent is False
+    assert "已解锁" in text
+    unlock_row = db.scalar(select(WechatMiniUnlock))
+    assert unlock_row is not None
+    assert unlock_row.ad_unit_id == "ad_fail_code"
+    assert unlock_row.binding_id == binding.id
+    fail_row = db.scalar(select(WechatMiniAdFailCode))
+    assert fail_row.status == "consumed"
+    assert fail_row.consumed_account_id == account.id
+
+    again = mini.handle_official_ad_fail_code(
+        db,
+        account,
+        {"MsgType": "text", "Content": code, "FromUserName": "oa-openid-1"},
+    )
+    assert again is not None
+    assert "已使用" in again[1]

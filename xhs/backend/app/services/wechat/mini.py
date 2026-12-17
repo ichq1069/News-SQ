@@ -2331,38 +2331,46 @@ def handle_official_ad_fail_code(
     code = content
     openid = str(data.get("FromUserName") or "")
     unionid = str(data.get("UnionID") or "")
-    if not unionid:
-        logger.info(
-            f"广告失败码核销失败(无UnionID) openid={openid[:10]} code_hint={_ad_fail_code_hint(code)}"
-        )
-        return False, "请先在小程序内登录后再获取解锁码，然后把解锁码发送到公众号。"
-    unionid_hash = link_service.hmac_hex(unionid, "unionid")
+    sender_unionid_hash = link_service.hmac_hex(unionid, "unionid") if unionid else ""
     code_hash = link_service.hmac_hex(code, "ad_fail_code")
     now = shanghai_now()
 
+    # 解锁码是仅在生成者小程序里可见的一次性凭证（30 分钟内有效、每日限额），
+    # 订阅号拿不到 UnionID（user/info 48001，消息 XML 也不带 UnionID），
+    # 因此直接按 code_hash 核销，再用码记录里的 subject/unionid 给对应小程序用户解锁。
     row = db.scalar(
-        select(WechatMiniAdFailCode).where(
-            WechatMiniAdFailCode.code_hash == code_hash,
-            WechatMiniAdFailCode.subject_hash == unionid_hash,
-        )
+        select(WechatMiniAdFailCode).where(WechatMiniAdFailCode.code_hash == code_hash)
     )
     if row is None:
-        logger.info(f"广告失败码核销失败(未找到) unionid={unionid_hash[:10]} code_hint={_ad_fail_code_hint(code)}")
+        logger.info(
+            f"广告失败码核销失败(未找到) openid={openid[:10]} unionid={sender_unionid_hash[:10]} "
+            f"code_hint={_ad_fail_code_hint(code)}"
+        )
         return False, "解锁码无效，请在小程序重新获取后再试。"
+    subject_hash = str(row.subject_hash or row.unionid_hash or row.mini_openid_hash or "")
+    owner_unionid_hash = str(row.unionid_hash or "")
     if row.status != "issued":
-        logger.info(f"广告失败码核销失败(已使用) id={row.id} unionid={unionid_hash[:10]}")
+        logger.info(f"广告失败码核销失败(已使用) id={row.id} subject={subject_hash[:10]}")
         return False, "该解锁码已使用，请在小程序重新获取。"
     if row.expires_at <= now:
-        logger.info(f"广告失败码核销失败(过期) id={row.id} unionid={unionid_hash[:10]}")
+        logger.info(f"广告失败码核销失败(过期) id={row.id} subject={subject_hash[:10]}")
         return False, "解锁码已过期，请在小程序重新获取。"
 
     binding = db.get(WechatAlbumBinding, int(row.binding_id or 0))
     if binding is None:
         return False, "相册不存在或已下线，请稍后再试。"
 
-    mini_user = db.scalar(
-        select(WechatMiniUser).where(WechatMiniUser.unionid_hash == unionid_hash)
-    )
+    mini_user = None
+    if owner_unionid_hash:
+        mini_user = db.scalar(
+            select(WechatMiniUser).where(WechatMiniUser.unionid_hash == owner_unionid_hash)
+        )
+    if mini_user is None and row.mini_openid_hash:
+        mini_user = db.scalar(
+            select(WechatMiniUser).where(
+                WechatMiniUser.mini_openid_hash == str(row.mini_openid_hash or "")
+            )
+        )
     uid = int(mini_user.id) if mini_user is not None else 0
     day = link_service.day_key(now)
 
@@ -2375,12 +2383,12 @@ def handle_official_ad_fail_code(
         select(func.count())
         .select_from(WechatMiniUnlock)
         .where(
-            WechatMiniUnlock.subject_hash == unionid_hash,
+            WechatMiniUnlock.subject_hash == subject_hash,
             WechatMiniUnlock.day_key == day,
             WechatMiniUnlock.ad_unit_id.notin_(("privilege", "bonus", "direct")),
         )
     )
-    existing = _today_unlock(db, unionid_hash, binding.id)
+    existing = _today_unlock(db, subject_hash, binding.id)
     if existing is None and int(used_today or 0) >= _daily_limit():
         return False, "今日解锁次数已达上限，请明天再试。"
 
@@ -2412,8 +2420,8 @@ def handle_official_ad_fail_code(
     if existing is None:
         db.add(
             WechatMiniUnlock(
-                subject_hash=unionid_hash,
-                unionid_hash=unionid_hash,
+                subject_hash=subject_hash,
+                unionid_hash=owner_unionid_hash,
                 mini_openid_hash=str(row.mini_openid_hash or ""),
                 binding_id=binding.id,
                 day_key=day,
@@ -2431,8 +2439,8 @@ def handle_official_ad_fail_code(
         db.commit()
 
     logger.info(
-        f"广告失败码核销成功 id={row.id} binding={binding.id} unionid={unionid_hash[:10]} "
-        f"uid={uid} account={account.id}"
+        f"广告失败码核销成功 id={row.id} binding={binding.id} subject={subject_hash[:10]} "
+        f"uid={uid} account={account.id} sender_unionid={sender_unionid_hash[:10]}"
     )
 
     from backend.app.services.wechat import album_reply
