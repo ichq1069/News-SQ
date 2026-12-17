@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, Index, Integer, JSON, String, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Index, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.database import Base
@@ -253,4 +253,36 @@ class WechatMiniAdFailCode(Base):
     consumed_account_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     consumed_openid_hash: Mapped[str] = mapped_column(String(64), default="")
     attempts: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+class WechatMiniFeedback(Base):
+    """小程序报错与用户反馈上报，供管理后台查看与排查。"""
+
+    __tablename__ = "wechat_mini_feedbacks"
+    __table_args__ = (
+        Index("ix_wechat_mini_feedback_created", "created_at"),
+        Index("ix_wechat_mini_feedback_uid", "uid"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, default=0)
+    uid: Mapped[str] = mapped_column(String(32), default="", index=True)
+    nickname: Mapped[str] = mapped_column(String(64), default="")
+    subject_hash: Mapped[str] = mapped_column(String(64), default="")
+    openid_hash: Mapped[str] = mapped_column(String(64), default="")
+    unionid_hash: Mapped[str] = mapped_column(String(64), default="")
+    page: Mapped[str] = mapped_column(String(128), default="")
+    page_query: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    page_state: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    app_version: Mapped[str] = mapped_column(String(32), default="")
+    scene: Mapped[str] = mapped_column(String(128), default="")
+    launch_scene: Mapped[str] = mapped_column(String(32), default="")
+    platform: Mapped[str] = mapped_column(String(32), default="")
+    system: Mapped[str] = mapped_column(String(128), default="")
+    network: Mapped[str] = mapped_column(String(16), default="")
+    error_type: Mapped[str] = mapped_column(String(32), default="", index=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    error_detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    client_time: Mapped[str] = mapped_column(String(32), default="")
+    ip_hash: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)

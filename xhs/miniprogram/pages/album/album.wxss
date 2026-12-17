@@ -2396,3 +2396,11 @@
   background: #ff2e4d;
   transition: width 0.2s ease;
 }
+
+.state-feedback {
+  margin-top: 24rpx;
+  padding: 12rpx 0;
+  text-align: center;
+  font-size: 26rpx;
+  color: #5b8def;
+}

@@ -1,4 +1,5 @@
 const { apiBase, appId } = require('../config')
+const feedback = require('./feedback')
 
 const TOKEN_KEY = 'mini_token'
 
@@ -77,6 +78,9 @@ function request(path, options = {}) {
           error.statusCode = res.statusCode
           error.detail = detail
           error.transient = res.statusCode >= 500
+          if (path.indexOf('/feedback') !== 0) {
+            feedback.reportRequest(path, method, error, { response: detail })
+          }
           reject(error)
         },
         fail(error) {
@@ -89,6 +93,9 @@ function request(path, options = {}) {
           err.statusCode = 0
           err.transient = true
           err.rawMessage = raw
+          if (path.indexOf('/feedback') !== 0) {
+            feedback.reportRequest(path, method, err)
+          }
           reject(err)
         }
       })

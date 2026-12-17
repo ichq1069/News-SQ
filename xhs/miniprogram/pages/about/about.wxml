@@ -43,7 +43,7 @@
         <text>隐私保护指引</text>
         <text class="arrow">›</text>
       </button>
-      <button class="about-link" open-type="contact">
+      <button class="about-link" bindtap="openFeedback">
         <text>意见反馈</text>
         <text class="arrow">›</text>
       </button>

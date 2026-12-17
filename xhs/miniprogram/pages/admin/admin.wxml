@@ -17,6 +17,7 @@
       <view class="tab-item {{tab === 'channels' ? 'on' : ''}}" data-tab="channels" bindtap="switchTab">渠道码</view>
       <view class="tab-item {{tab === 'points' ? 'on' : ''}}" data-tab="points" bindtap="switchTab">积分</view>
       <view class="tab-item {{tab === 'logs' ? 'on' : ''}}" data-tab="logs" bindtap="switchTab">流水</view>
+      <view class="tab-item {{tab === 'feedbacks' ? 'on' : ''}}" data-tab="feedbacks" bindtap="switchTab">反馈</view>
     </view>
 
     <view wx:if="{{tab === 'overview'}}">
@@ -157,7 +158,40 @@
       </view>
     </view>
 
-    <view wx:if="{{(tab === 'users' && usersLoading && users.length) || (tab === 'points' && pointsLoading && points.length) || (tab === 'logs' && logsLoading && logs.length)}}" class="footer">加载中…</view>
+    <view wx:if="{{tab === 'feedbacks'}}">
+      <view class="search-row glass-card">
+        <text class="cuIcon-search search-icon"></text>
+        <input
+          class="search-input"
+          value="{{feedbacksKeyword}}"
+          placeholder="按 UID、昵称、页面或错误搜索"
+          confirm-type="search"
+          bindinput="onFeedbacksKeyword"
+          bindconfirm="searchFeedbacks"
+        />
+        <view class="search-btn" bindtap="searchFeedbacks">搜索</view>
+      </view>
+      <view class="list-meta" wx:if="{{feedbacksTotal}}">共 {{feedbacksTotal}} 条反馈</view>
+      <view wx:if="{{feedbacksLoading && !feedbacks.length}}" class="hint">加载中…</view>
+      <view wx:elif="{{feedbacksError}}" class="hint error">{{feedbacksError}}</view>
+      <view wx:elif="{{!feedbacks.length}}" class="hint">暂无反馈</view>
+      <view wx:else class="row-list">
+        <view wx:for="{{feedbacks}}" wx:key="id" class="row-card" data-index="{{index}}" bindtap="showFeedbackDetail">
+          <view class="row-top">
+            <text class="row-title">{{item.uid}}</text>
+            <text class="row-delta down">{{item.type}}</text>
+          </view>
+          <view class="row-sub" wx:if="{{item.nickname}}">{{item.nickname}}</view>
+          <view class="row-sub feedback-msg">{{item.message || '（无错误信息）'}}</view>
+          <view class="row-foot">
+            <text>{{item.page || '-'}} · {{item.app_version || '-'}}</text>
+            <text>{{item.created_text}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{(tab === 'users' && usersLoading && users.length) || (tab === 'points' && pointsLoading && points.length) || (tab === 'logs' && logsLoading && logs.length) || (tab === 'feedbacks' && feedbacksLoading && feedbacks.length)}}" class="footer">加载中…</view>
   </block>
 
   <view wx:if="{{editing}}" class="modal-mask" bindtap="closeAdjust">

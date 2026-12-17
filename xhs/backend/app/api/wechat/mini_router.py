@@ -87,6 +87,23 @@ class AdFailPayload(BaseModel):
     error: str = Field(default="", max_length=200)
 
 
+class FeedbackPayload(BaseModel):
+    type: str = Field(default="error", max_length=32)
+    message: str = Field(default="", max_length=2000)
+    detail: Any = None
+    page: str = Field(default="", max_length=128)
+    query: Any = None
+    state: Any = None
+    scene: str = Field(default="", max_length=128)
+    launch_scene: str = Field(default="", max_length=32)
+    app_version: str = Field(default="", max_length=32)
+    platform: str = Field(default="", max_length=32)
+    system: str = Field(default="", max_length=128)
+    network: str = Field(default="", max_length=16)
+    client_time: str = Field(default="", max_length=32)
+    user: Optional[dict[str, Any]] = None
+
+
 class SubscribeItem(BaseModel):
     template_id: str = Field(min_length=1, max_length=128)
     status: str = Field(pattern="^(accept|reject|ban)$")
@@ -888,6 +905,26 @@ def report_scene_scan(
     return {"ok": True, "matched": ok}
 
 
+
+@router.post("/feedback")
+def submit_feedback(
+    payload: FeedbackPayload,
+    request: Request,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """小程序报错 / 用户反馈上报：有效登录时附带身份，未登录也可上报。"""
+    try:
+        return mini_service.submit_mini_feedback(
+            db,
+            token=token,
+            payload=payload.model_dump(),
+            ip=_ip(request),
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
 @router.get("/path-map")
 def resolve_path_map(
     scene: str = Query(default="", max_length=64),
@@ -1491,6 +1528,30 @@ def admin_logs(
             keyword=keyword,
             date_from=date_from,
             date_to=date_to,
+        )
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+
+@router.get("/admin/feedbacks")
+def admin_feedbacks(
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+    keyword: str = Query(default="", max_length=64),
+    error_type: str = Query(default="", max_length=32, alias="type"),
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    session = _session(token, db)
+    try:
+        return mini_service.admin_mini_feedbacks(
+            db,
+            session,
+            page=page,
+            limit=limit,
+            keyword=keyword,
+            error_type=error_type,
         )
     except WechatError as exc:
         raise _fail(exc)

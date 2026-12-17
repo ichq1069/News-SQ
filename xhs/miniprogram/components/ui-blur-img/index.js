@@ -1,3 +1,5 @@
+const feedback = require('../../utils/feedback')
+
 // 单张图超过该时长仍未加载完成就换兜底源，避免弱网下一直转圈
 const LOAD_TIMEOUT = 8000
 
@@ -63,6 +65,16 @@ Component({
       if (!this.properties.src && !this.data.current) return
       this._timer = setTimeout(() => this.onTimeout(), LOAD_TIMEOUT)
     },
+    _finishFail() {
+      if (!this.data.failed) this.setData({ loaded: false, failed: true })
+      feedback.report('image_error', '图片加载失败', {
+        src: String(this.properties.src || '').slice(0, 500),
+        fallback: String(this.properties.fallback || '').slice(0, 500),
+        current: String(this.data.current || '').slice(0, 500),
+        stage: this._stage
+      })
+      this.triggerEvent('error')
+    },
     onLoad() {
       this._clearTimer()
       if (!this.data.loaded) this.setData({ loaded: true, failed: false })
@@ -86,8 +98,7 @@ Component({
         this._armTimer()
         return
       }
-      if (!this.data.failed) this.setData({ loaded: false, failed: true })
-      this.triggerEvent('error')
+      this._finishFail()
     },
     onError() {
       this._clearTimer()
@@ -107,8 +118,7 @@ Component({
         this._armTimer()
         return
       }
-      if (!this.data.failed) this.setData({ loaded: false, failed: true })
-      this.triggerEvent('error')
+      this._finishFail()
     }
   }
 })

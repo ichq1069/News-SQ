@@ -4,6 +4,7 @@ const prefetch = require('../../utils/prefetch')
 const theme = require('../../utils/theme')
 const { recordHistory, isFavorite, toggleFavorite } = require('../../utils/library')
 const { parseScene } = require('../../utils/scene')
+const feedback = require('../../utils/feedback')
 const pageDebug = require('../../utils/page-debug')
 
 const PAGE_SIZE = 30
@@ -1233,6 +1234,21 @@ Page({
     this.load(this.data.tab, true)
   },
 
+  submitErrorFeedback() {
+    const message = String(this.data.error || '相册加载失败')
+    feedback.report('page_error', message, {
+      action: 'album_error_state',
+      bindingId: this.data.bindingId,
+      albumName: this.data.albumName,
+      locked: !!this.data.locked,
+      scene: this._scene,
+      lt: this._lt,
+      qid: this._qid
+    }).then(() => {
+      wx.showToast({ title: '已提交反馈', icon: 'none' })
+    })
+  },
+
   maybeShowStaleNotice(data) {
     if (!data || !data.stale_article) return
     if (this._staleNoticeShown) return
@@ -2268,6 +2284,13 @@ Page({
     }
     this.setData({ previewLoaded: false, previewFailed: true })
     pvLog('preview failed', { id: item.id })
+    feedback.report('preview_error', '预览图加载失败', {
+      id: item.id,
+      src: current.slice(0, 500),
+      thumb: String(item.thumb || '').slice(0, 500),
+      original: String(item.original_url || '').slice(0, 500),
+      url: String(item.url || '').slice(0, 500)
+    })
     this.reportBrokenImage(item)
   },
 

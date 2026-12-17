@@ -1,7 +1,7 @@
 const { request } = require('../../utils/api')
 const theme = require('../../utils/theme')
 
-const TABS = ['overview', 'users', 'channels', 'points', 'logs']
+const TABS = ['overview', 'users', 'channels', 'points', 'logs', 'feedbacks']
 
 const CHANNEL_PAGES = [
   { value: 'pages/index/index', label: '首页' },
@@ -53,6 +53,12 @@ Page({
     logsLoading: false,
     logsError: '',
     logsKeyword: '',
+    feedbacks: [],
+    feedbacksPage: 1,
+    feedbacksTotal: 0,
+    feedbacksLoading: false,
+    feedbacksError: '',
+    feedbacksKeyword: '',
     editing: null,
     editDelta: '',
     editReason: '',
@@ -118,6 +124,7 @@ Page({
     if (tab === 'channels') return this.loadChannels()
     if (tab === 'points') return this.loadPoints(true)
     if (tab === 'logs') return this.loadLogs(true)
+    if (tab === 'feedbacks') return this.loadFeedbacks(true)
     return Promise.resolve()
   },
 
@@ -126,6 +133,7 @@ Page({
     if (tab === 'users' && this.data.users.length < this.data.usersTotal) return this.loadUsers(false)
     if (tab === 'points' && this.data.points.length < this.data.pointsTotal) return this.loadPoints(false)
     if (tab === 'logs' && this.data.logs.length < this.data.logsTotal) return this.loadLogs(false)
+    if (tab === 'feedbacks' && this.data.feedbacks.length < this.data.feedbacksTotal) return this.loadFeedbacks(false)
     return Promise.resolve()
   },
 
@@ -138,7 +146,8 @@ Page({
       (tab === 'users' && this.data.users.length) ||
       (tab === 'channels' && this.data.channels.length) ||
       (tab === 'points' && this.data.points.length) ||
-      (tab === 'logs' && this.data.logs.length)
+      (tab === 'logs' && this.data.logs.length) ||
+      (tab === 'feedbacks' && this.data.feedbacks.length)
     if (!loaded) this.reload(tab)
   },
 
@@ -614,5 +623,75 @@ Page({
       .catch((error) => {
         this.setData({ logsLoading: false, logsError: error.message || '加载失败' })
       })
+  },
+  onFeedbacksKeyword(event) {
+    this.setData({ feedbacksKeyword: this.readValue(event) })
+  },
+
+  searchFeedbacks() {
+    this.loadFeedbacks(true)
+  },
+
+  loadFeedbacks(reset) {
+    if (this.data.feedbacksLoading) return Promise.resolve()
+    const page = reset ? 1 : this.data.feedbacksPage + 1
+    this.setData({ feedbacksLoading: true, feedbacksError: '' })
+    const params = { page, limit: 20 }
+    if (this.data.feedbacksKeyword) params.keyword = this.data.feedbacksKeyword
+    return request('/admin/feedbacks', { data: params })
+      .then((data) => {
+        const rows = (data.items || []).map((item) => ({
+          id: item.id,
+          uid: item.uid || (item.user_id ? String(item.user_id) : '-'),
+          nickname: item.nickname || '',
+          type: item.type || 'error',
+          message: item.message || '',
+          page: item.page || '',
+          app_version: item.app_version || '',
+          network: item.network || '',
+          created_text: formatTime(item.created_at),
+          detail: item
+        }))
+        this.setData({
+          feedbacks: reset ? rows : this.data.feedbacks.concat(rows),
+          feedbacksPage: Number(data.page || page),
+          feedbacksTotal: Number(data.total || 0),
+          feedbacksLoading: false
+        })
+      })
+      .catch((error) => {
+        this.setData({ feedbacksLoading: false, feedbacksError: error.message || '加载失败' })
+      })
+  },
+
+  showFeedbackDetail(event) {
+    const index = Number(event.currentTarget.dataset.index)
+    const item = (this.data.feedbacks || [])[index]
+    if (!item) return
+    const detail = item.detail || {}
+    const lines = []
+    try {
+      const query = detail.query && typeof detail.query === 'object' && Object.keys(detail.query).length ? JSON.stringify(detail.query) : (typeof detail.query === 'string' ? detail.query : '')
+      const state = detail.state && typeof detail.state === 'object' && Object.keys(detail.state).length ? JSON.stringify(detail.state) : (typeof detail.state === 'string' ? detail.state : '')
+      const errDetail = detail.detail ? (typeof detail.detail === 'string' ? detail.detail : JSON.stringify(detail.detail)) : ''
+      if (query) lines.push('参数: ' + query)
+      if (state) lines.push('页面状态: ' + state)
+      if (errDetail) lines.push('详情: ' + errDetail)
+      if (detail.system) lines.push('设备: ' + detail.system)
+      if (detail.launch_scene || detail.scene) lines.push('场景: ' + (detail.scene || '-') + ' / ' + (detail.launch_scene || '-'))
+    } catch (e) {
+      // ignore
+    }
+    const content = [
+      ('#' + item.id + ' ' + item.uid + (item.nickname ? ' ' + item.nickname : '')).trim(),
+      '页面: ' + (item.page || '-'),
+      '版本: ' + (item.app_version || '-') + ' · 网络 ' + (item.network || '-'),
+      '类型: ' + item.type,
+      '错误: ' + (item.message || '-'),
+      '时间: ' + item.created_text,
+      lines.join('\n')
+    ].filter(Boolean).join('\n').slice(0, 1200)
+    wx.showModal({ title: '反馈详情', content, showCancel: false, confirmText: '知道了' })
   }
+
 })

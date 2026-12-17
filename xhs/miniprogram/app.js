@@ -1,5 +1,6 @@
 const { ensureAuthLogin, claimInvite, request, reportTask, confirmAppLogin, createAppLoginQrcode } = require('./utils/api')
 const prefetch = require('./utils/prefetch')
+const feedback = require('./utils/feedback')
 const theme = require('./utils/theme')
 const secureCapture = require('./utils/secure-capture')
 const pageDebug = require('./utils/page-debug')
@@ -22,6 +23,7 @@ App({
     launchDebug: null
   },
   onLaunch(options) {
+    feedback.init()
     this.setupUpdateManager()
     secureCapture.enable()
     this.globalData.launchDebug = pageDebug.snapshotLaunch(options)
@@ -58,6 +60,7 @@ App({
       })
       .catch((error) => {
         this.globalData.loginError = error.message || '登录失败'
+        feedback.report('login_error', this.globalData.loginError, feedback.errorDetail(error))
         this.reportEntryScene()
         this.confirmPendingAlogin()
         return null
@@ -308,6 +311,22 @@ App({
     } catch (err) {
       // ignore
     }
+    feedback.report(
+      'js_error',
+      (error && (error.message || error.errMsg)) || String(error || '未知异常'),
+      feedback.errorDetail(error)
+    )
+  },
+  onUnhandledRejection(res) {
+    const reason = res && res.reason
+    const message = (reason && (reason.message || reason.errMsg)) || String(reason || '未处理的 Promise 异常')
+    feedback.report('unhandled_rejection', message, feedback.errorDetail(reason))
+  },
+  onPageNotFound(res) {
+    feedback.report('page_not_found', '页面不存在：' + String((res && res.path) || ''), {
+      path: (res && res.path) || '',
+      query: (res && res.query) || {}
+    })
   },
   onShow(options) {
     if (this._updateManager) {

@@ -12,6 +12,7 @@
       <view class="state-desc">{{locked ? '观看一段激励视频，即可查看今日的相册内容。' : error}}</view>
       <button wx:if="{{locked}}" class="btn-primary" bindtap="goUnlock">去解锁</button>
       <button wx:else class="btn-primary" bindtap="retryLoad">重新加载</button>
+      <view wx:if="{{!locked}}" class="state-feedback" bindtap="submitErrorFeedback">反馈问题</view>
     </view>
   </view>
 

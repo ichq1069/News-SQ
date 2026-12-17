@@ -735,3 +735,9 @@
 .channel-binding-value.is-empty {
   color: var(--ink-3, #7a879c);
 }
+
+.feedback-msg {
+  word-break: break-all;
+  white-space: pre-wrap;
+  line-height: 1.45;
+}

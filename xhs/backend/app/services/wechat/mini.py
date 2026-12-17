@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -30,6 +31,7 @@ from backend.app.models import (
     WechatAccount,
     WechatAlbumBinding,
     WechatMiniAdFailCode,
+    WechatMiniFeedback,
     WechatMiniNonce,
     WechatMiniPointAccount,
     WechatMiniPointLog,
@@ -6351,3 +6353,181 @@ def admin_parse_store(
         "duplicate_items": duplicates,
         "errors": errors,
     }
+
+# ---------------------------------------------------------------------------
+# 小程序报错 / 用户反馈上报
+# ---------------------------------------------------------------------------
+_FEEDBACK_RATE: dict[str, list[float]] = {}
+_FEEDBACK_RATE_LOCK = threading.Lock()
+_FEEDBACK_RATE_WINDOW = 60.0
+_FEEDBACK_RATE_MAX = 30
+
+
+def _feedback_json(value: Any, limit: int = 4000) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        text = value
+    else:
+        try:
+            text = json.dumps(value, ensure_ascii=False, default=str)
+        except Exception:
+            text = str(value)
+    return text[: max(0, int(limit))]
+
+
+def _feedback_parse(value: Any) -> Any:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return json.loads(text)
+    except Exception:
+        return text
+
+
+def _feedback_rate_ok(key: str) -> bool:
+    now = time.time()
+    with _FEEDBACK_RATE_LOCK:
+        hits = [t for t in _FEEDBACK_RATE.get(key, []) if now - t < _FEEDBACK_RATE_WINDOW]
+        if len(hits) >= _FEEDBACK_RATE_MAX:
+            _FEEDBACK_RATE[key] = hits
+            return False
+        hits.append(now)
+        _FEEDBACK_RATE[key] = hits
+        if len(_FEEDBACK_RATE) > 2000:
+            for stale in list(_FEEDBACK_RATE.keys())[:500]:
+                _FEEDBACK_RATE.pop(stale, None)
+        return True
+
+
+def submit_mini_feedback(
+    db: Session,
+    *,
+    token: str = "",
+    payload: dict[str, Any] | None = None,
+    ip: str = "",
+) -> dict[str, Any]:
+    """接收小程序报错/用户反馈：带有效登录时附带用户身份，未登录也可上报。"""
+    data = payload or {}
+    session: Optional[dict[str, Any]] = None
+    if token:
+        try:
+            session = read_session(token)
+        except Exception:
+            session = None
+    user: Optional[WechatMiniUser] = None
+    if session:
+        try:
+            user = db.get(WechatMiniUser, int(session.get("uid") or 0))
+        except Exception:
+            user = None
+    client_user = data.get("user") if isinstance(data.get("user"), dict) else {}
+    uid = str((user.uid if user is not None else "") or client_user.get("uid") or "")[:32]
+    user_id = int(user.id) if user is not None else int(client_user.get("id") or 0)
+    nickname = str((user.nickname if user is not None else "") or client_user.get("nickname") or "")[:64]
+    subject_hash = str((session or {}).get("sh") or "")[:64]
+    openid_hash = str((session or {}).get("moh") or "")[:64]
+    unionid_hash = str((session or {}).get("uh") or "")[:64]
+    if subject_hash:
+        rate_key = subject_hash
+    elif ip:
+        rate_key = "ip:" + link_service.hmac_hex(ip, "ip")
+    else:
+        rate_key = "uid:" + (uid or "anon")
+    if not _feedback_rate_ok(rate_key):
+        return {"ok": True, "throttled": True}
+    row = WechatMiniFeedback(
+        user_id=user_id,
+        uid=uid,
+        nickname=nickname,
+        subject_hash=subject_hash,
+        openid_hash=openid_hash,
+        unionid_hash=unionid_hash,
+        page=str(data.get("page") or "")[:128],
+        page_query=_feedback_json(data.get("query") or {}),
+        page_state=_feedback_json(data.get("state") or {}),
+        app_version=str(data.get("app_version") or "")[:32],
+        scene=str(data.get("scene") or "")[:128],
+        launch_scene=str(data.get("launch_scene") or "")[:32],
+        platform=str(data.get("platform") or "")[:32],
+        system=str(data.get("system") or "")[:128],
+        network=str(data.get("network") or "")[:16],
+        error_type=str(data.get("type") or "error")[:32],
+        error_message=str(data.get("message") or "")[:2000],
+        error_detail=_feedback_json(data.get("detail") if data.get("detail") is not None else {}),
+        client_time=str(data.get("client_time") or "")[:32],
+        ip_hash=link_service.hmac_hex(ip, "ip") if ip else "",
+    )
+    try:
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+    except Exception:
+        db.rollback()
+        logger.exception("mini feedback save failed")
+        raise WechatError(-1, "反馈上报失败")
+    logger.warning(
+        f"mini feedback saved id={row.id} uid={row.uid or '-'} page={row.page} "
+        f"type={row.error_type} msg={row.error_message[:200] if row.error_message else ''}"
+    )
+    return {"ok": True, "id": row.id}
+
+
+def admin_mini_feedbacks(
+    db: Session,
+    session: dict[str, Any],
+    *,
+    page: int = 1,
+    limit: int = 20,
+    keyword: str = "",
+    error_type: str = "",
+) -> dict[str, Any]:
+    admin_guard(db, session)
+    page = max(1, int(page or 1))
+    limit = min(100, max(1, int(limit or 20)))
+    statement = select(WechatMiniFeedback)
+    kw = (keyword or "").strip()
+    if kw:
+        like = f"%{kw}%"
+        statement = statement.where(
+            or_(
+                WechatMiniFeedback.uid.like(like),
+                WechatMiniFeedback.nickname.like(like),
+                WechatMiniFeedback.page.like(like),
+                WechatMiniFeedback.error_message.like(like),
+            )
+        )
+    if error_type:
+        statement = statement.where(WechatMiniFeedback.error_type == error_type.strip()[:32])
+    total = int(db.scalar(select(func.count()).select_from(statement.subquery())) or 0)
+    rows = db.scalars(
+        statement.order_by(WechatMiniFeedback.id.desc())
+        .offset((page - 1) * limit)
+        .limit(limit)
+    ).all()
+    items = [
+        {
+            "id": row.id,
+            "user_id": int(row.user_id or 0),
+            "uid": row.uid or "",
+            "nickname": row.nickname or "",
+            "subject_hash": (row.subject_hash or "")[:12],
+            "page": row.page or "",
+            "query": _feedback_parse(row.page_query),
+            "state": _feedback_parse(row.page_state),
+            "app_version": row.app_version or "",
+            "scene": row.scene or "",
+            "launch_scene": row.launch_scene or "",
+            "platform": row.platform or "",
+            "system": row.system or "",
+            "network": row.network or "",
+            "type": row.error_type or "",
+            "message": row.error_message or "",
+            "detail": _feedback_parse(row.error_detail),
+            "client_time": row.client_time or "",
+            "created_at": row.created_at.isoformat() if row.created_at else "",
+        }
+        for row in rows
+    ]
+    return {"items": items, "total": total, "page": page, "limit": limit}
