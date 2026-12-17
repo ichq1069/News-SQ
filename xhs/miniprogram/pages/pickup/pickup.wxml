@@ -5,9 +5,23 @@
     <view class="pickup-page {{themeClass}}">
       <view class="pickup-head">
         <view class="pickup-head-title">资料取件</view>
-        <view class="pickup-head-desc">观看激励视频或使用积分兑换，即可取走资料文件、链接或提取码。</view>
+        <view class="pickup-head-desc">公开内容可直接观看激励视频或积分兑换；带取件码的内容需先输入取件码，再按提示取件。</view>
         <view class="pickup-balance">当前积分：{{balance}}</view>
       </view>
+
+      <scroll-view wx:if="{{showTabs}}" class="pickup-cats-scroll" scroll-x enhanced show-scrollbar="{{false}}">
+        <view class="pickup-cats">
+          <view
+            wx:for="{{categoryTabs}}"
+            wx:key="name"
+            class="pickup-cat {{item.name === activeCategory ? 'pickup-cat-active' : ''}}"
+            data-name="{{item.name}}"
+            bindtap="tapCategory"
+          >
+            {{item.label}}<text class="pickup-cat-count">{{item.count}}</text>
+          </view>
+        </view>
+      </scroll-view>
 
       <view wx:if="{{loading}}" class="pickup-state">
         <ui-cube-loader />
@@ -36,8 +50,11 @@
             <view class="pickup-card-title">{{item.title}}</view>
             <view wx:if="{{item.description}}" class="pickup-card-desc">{{item.description}}</view>
             <view class="pickup-card-tags">
+              <text wx:if="{{item.category}}" class="pickup-tag pickup-tag-cat">{{item.category}}</text>
               <text class="pickup-tag">{{item.deliveryLabel}}</text>
               <text wx:for="{{item.summaryTags}}" wx:for-item="tag" wx:key="*this" class="pickup-tag pickup-tag-soft">{{tag}}</text>
+              <text wx:if="{{item.validBadge}}" class="pickup-tag pickup-tag-soft">{{item.validBadge}}</text>
+              <text wx:if="{{item.expiresText}}" class="pickup-tag pickup-tag-warn">{{item.expiresText}}</text>
               <text wx:if="{{item.unlocked}}" class="pickup-tag pickup-tag-done">已取件</text>
             </view>
           </view>
@@ -55,6 +72,12 @@
       </view>
       <block wx:elif="{{active}}">
         <view class="pickup-sheet-title">{{active.title}}</view>
+        <view class="pickup-card-tags pickup-sheet-tags">
+          <text wx:if="{{active.category}}" class="pickup-tag pickup-tag-cat">{{active.category}}</text>
+          <text wx:if="{{active.requiresCode}}" class="pickup-tag pickup-tag-warn">私下取件 · 取件码</text>
+          <text wx:else class="pickup-tag">公开取件</text>
+          <text wx:if="{{active.expiresText}}" class="pickup-tag pickup-tag-warn">{{active.expiresText}}</text>
+        </view>
         <view wx:if="{{active.description}}" class="pickup-sheet-desc">{{active.description}}</view>
         <view class="pickup-card-tags">
           <text class="pickup-tag">{{active.deliveryLabel}}</text>
@@ -76,22 +99,42 @@
             <view wx:if="{{active.extract_code}}" class="pickup-btn pickup-btn-ghost" data-value="{{active.extract_code}}" bindtap="copyText">复制提取码</view>
             <view wx:if="{{active.delivery_type === 'file' && active.file_url}}" class="pickup-btn pickup-btn-ghost" data-value="{{active.file_url}}" bindtap="copyText">复制文件链接</view>
           </view>
+          <view wx:if="{{active.unlockExpiresText}}" class="pickup-sheet-tip">{{active.unlockExpiresText}}</view>
+        </block>
+
+        <block wx:elif="{{active.locked}}">
+          <view class="pickup-code-box">
+            <view class="pickup-code-title">请输入取件码</view>
+            <view class="pickup-code-desc">该内容为私下取件，验证正确取件码后才能继续取件。</view>
+            <input
+              class="pickup-code-input"
+              placeholder="请输入取件码"
+              placeholder-class="pickup-code-placeholder"
+              value="{{codeInput}}"
+              maxlength="64"
+              confirm-type="done"
+              bindinput="onCodeInput"
+              bindconfirm="verifyCode"
+            />
+            <view class="pickup-btn pickup-btn-primary" bindtap="verifyCode">{{codeVerifying ? '验证中...' : '验证取件码'}}</view>
+          </view>
         </block>
 
         <block wx:else>
+          <view wx:if="{{active.requiresCode}}" class="pickup-code-ok">取件码已验证，请选择取件方式</view>
           <view class="pickup-actions pickup-actions-unlock">
-            <view wx:if="{{active.ad_enabled}}" class="pickup-btn pickup-btn-primary" bindtap="unlockByAd">
+            <view wx:if="{{active.canAd}}" class="pickup-btn pickup-btn-primary" bindtap="unlockByAd">
               {{unlocking ? '处理中...' : '观看视频取件'}}
             </view>
-            <view wx:if="{{active.points_cost > 0}}" class="pickup-btn {{active.ad_enabled ? 'pickup-btn-ghost' : 'pickup-btn-primary'}}" bindtap="unlockByPoints">
+            <view wx:if="{{active.canPoints}}" class="pickup-btn {{active.canAd ? 'pickup-btn-ghost' : 'pickup-btn-primary'}}" bindtap="unlockByPoints">
               {{active.points_cost}} 积分兑换（余额 {{balance}}）
             </view>
-            <view wx:if="{{active.free}}" class="pickup-btn pickup-btn-primary" bindtap="unlockByFree">
+            <view wx:if="{{active.canFree}}" class="pickup-btn pickup-btn-primary" bindtap="unlockByFree">
               {{unlocking ? '处理中...' : '立即取件'}}
             </view>
             <view wx:if="{{active.pay_enabled}}" class="pickup-btn pickup-btn-disabled">付费取件即将开放</view>
           </view>
-          <view class="pickup-sheet-tip">取件后本账号可长期查看和下载。</view>
+          <view class="pickup-sheet-tip">{{active.unlockHint}}</view>
         </block>
       </block>
       <view class="pickup-close" bindtap="closeDetail">关闭</view>

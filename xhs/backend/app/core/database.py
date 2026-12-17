@@ -156,6 +156,26 @@ def _ensure_optional_columns(bind) -> None:
             with bind.begin() as conn:
                 conn.execute(text("ALTER TABLE wechat_subscribe_consents ADD COLUMN button_key VARCHAR(32) NOT NULL DEFAULT ''"))
 
+    if "wechat_mini_pickup_items" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_mini_pickup_items")}
+        additions = (
+            ("is_public", "BOOLEAN NOT NULL DEFAULT 1"),
+            ("pickup_code", "VARCHAR(64) NOT NULL DEFAULT ''"),
+            ("category", "VARCHAR(64) NOT NULL DEFAULT ''"),
+            ("valid_hours", "INTEGER NOT NULL DEFAULT 0"),
+            ("expires_at", "DATETIME NULL"),
+        )
+        with bind.begin() as conn:
+            for name, ddl in additions:
+                if name not in columns:
+                    conn.execute(text(f"ALTER TABLE wechat_mini_pickup_items ADD COLUMN {name} {ddl}"))
+
+    if "wechat_mini_pickup_unlocks" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_mini_pickup_unlocks")}
+        if "expires_at" not in columns:
+            with bind.begin() as conn:
+                conn.execute(text("ALTER TABLE wechat_mini_pickup_unlocks ADD COLUMN expires_at DATETIME NULL"))
+
     if "wechat_qrcodes" in tables:
         columns = {column["name"] for column in inspector.get_columns("wechat_qrcodes")}
         if "binding_id" not in columns:

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  AutoComplete,
   Button,
   Card,
+  DatePicker,
   Input,
   InputNumber,
   Modal,
@@ -17,6 +19,7 @@ import {
   message,
 } from "antd";
 import { DeleteOutlined, PlusOutlined, ReloadOutlined, UploadOutlined } from "@ant-design/icons";
+import dayjs from "dayjs";
 
 import {
   createAdminPickupItem,
@@ -36,6 +39,14 @@ const EMPTY_DRAFT: PickupItem = {
   title: "",
   description: "",
   cover_url: "",
+  category: "",
+  is_public: true,
+  pickup_code: "",
+  valid_hours: 0,
+  expires_at: "",
+  expired: false,
+  methods: [],
+  pickup_mode: "",
   delivery_type: "file",
   file_url: "",
   file_name: "",
@@ -63,6 +74,7 @@ const METHOD_LABELS: Record<string, string> = {
   ad: "看激励视频",
   points: "积分兑换",
   free: "免费取件",
+  code: "取件码取件",
   admin: "后台发放",
 };
 
@@ -76,6 +88,27 @@ function formatSize(bytes: number): string {
 
 function formatTime(value?: string): string {
   return value ? String(value).replace("T", " ").slice(0, 16) : "-";
+}
+
+function isExpiredValue(value?: string): boolean {
+  if (!value) return false;
+  const parsed = dayjs(value);
+  return parsed.isValid() && parsed.isBefore(dayjs());
+}
+
+function modeLabel(item: Pick<PickupItem, "is_public" | "ad_enabled" | "points_cost">): string {
+  const ad = Boolean(item.ad_enabled);
+  const cost = Number(item.points_cost || 0);
+  if (item.is_public) {
+    if (ad && cost > 0) return "公开取件 · 激励视频 / 积分";
+    if (ad) return "直接激励视频取件";
+    if (cost > 0) return "公开积分取件";
+    return "公开免费取件";
+  }
+  if (ad && cost > 0) return "取件码 + 激励视频 / 积分";
+  if (ad) return "取件码 + 激励视频取件";
+  if (cost > 0) return "取件码 + 积分取件";
+  return "取件码直接取件";
 }
 
 export function PickupPage() {
@@ -123,6 +156,13 @@ export function PickupPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const categoryOptions = useMemo(() => {
+    const names = Array.from(
+      new Set(items.map((item) => (item.category || "").trim()).filter(Boolean))
+    );
+    return names.map((value) => ({ value }));
+  }, [items]);
+
   const patch = (value: Partial<PickupItem>) => setDraft((prev) => ({ ...prev, ...value }));
 
   const openCreate = () => {
@@ -155,6 +195,10 @@ export function PickupPage() {
       message.warning("请填写取件标题");
       return;
     }
+    if (!draft.is_public && !draft.pickup_code.trim()) {
+      message.warning("私下取件请填写取件码");
+      return;
+    }
     if (draft.delivery_type === "file" && !draft.file_url.trim()) {
       message.warning("请上传取件文件或填写文件地址");
       return;
@@ -173,6 +217,11 @@ export function PickupPage() {
         title: draft.title.trim(),
         description: draft.description.trim(),
         cover_url: draft.cover_url.trim(),
+        category: draft.category.trim(),
+        is_public: draft.is_public,
+        pickup_code: draft.is_public ? "" : draft.pickup_code.trim(),
+        valid_hours: Number(draft.valid_hours || 0),
+        expires_at: draft.expires_at || "",
         delivery_type: draft.delivery_type,
         file_url: draft.file_url.trim(),
         file_name: draft.file_name,
@@ -210,13 +259,16 @@ export function PickupPage() {
     }
   };
 
+  const expiresPickerValue =
+    draft.expires_at && dayjs(draft.expires_at).isValid() ? dayjs(draft.expires_at) : null;
+
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       <Alert
         type="info"
         showIcon
         message="小程序在线取件管理"
-        description="管理小程序「在线取件」页面内容：支持文件、链接、提取码三种取件方式；用户可通过观看激励视频或积分兑换解锁，广告和积分都关闭时为免费取件。付费字段已预留，暂未接入微信支付。"
+        description="支持公开取件与私下取件：公开取件可直接激励视频、积分或免费取件；私下取件需先输入取件码，再按配置进行激励视频、积分取件，或取件码直接取件。支持取件分类、解锁后有效时长和限时截止；付费字段已预留，暂未接入微信支付。"
       />
       <Card
         title="取件内容"
@@ -235,14 +287,19 @@ export function PickupPage() {
           rowKey="id"
           loading={loading}
           dataSource={items}
+          scroll={{ x: 1120 }}
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
           columns={[
             {
               title: "标题",
               dataIndex: "title",
+              width: 220,
               render: (value: string, row) => (
                 <Space direction="vertical" size={0}>
-                  <Text strong>{value}</Text>
+                  <Space size={6} wrap>
+                    <Text strong>{value}</Text>
+                    {row.category ? <Tag color="purple">{row.category}</Tag> : null}
+                  </Space>
                   <Text type="secondary" style={{ fontSize: 12 }}>
                     {row.description || "-"}
                   </Text>
@@ -250,9 +307,9 @@ export function PickupPage() {
               ),
             },
             {
-              title: "取件方式",
+              title: "交付内容",
               key: "delivery",
-              width: 170,
+              width: 180,
               render: (_, row) => (
                 <Space direction="vertical" size={0}>
                   <Tag color="blue">{DELIVERY_LABELS[row.delivery_type] || row.delivery_type}</Tag>
@@ -267,15 +324,31 @@ export function PickupPage() {
               ),
             },
             {
-              title: "解锁方式",
+              title: "取件策略",
               key: "methods",
-              width: 190,
+              width: 260,
               render: (_, row) => (
-                <Space wrap size={4}>
-                  {row.ad_enabled ? <Tag color="green">看视频</Tag> : null}
-                  {row.points_cost > 0 ? <Tag color="gold">{row.points_cost} 积分</Tag> : null}
-                  {!row.ad_enabled && row.points_cost <= 0 ? <Tag color="cyan">免费</Tag> : null}
-                  {row.pay_enabled ? <Tag>付费预留</Tag> : null}
+                <Space direction="vertical" size={4}>
+                  <Space wrap size={4}>
+                    {row.is_public ? <Tag color="blue">公开</Tag> : <Tag color="orange">取件码</Tag>}
+                    {row.ad_enabled ? <Tag color="green">看视频</Tag> : null}
+                    {row.points_cost > 0 ? <Tag color="gold">{row.points_cost} 积分</Tag> : null}
+                    {!row.is_public && !row.ad_enabled && row.points_cost <= 0 ? (
+                      <Tag color="cyan">取件码直接取件</Tag>
+                    ) : null}
+                    {row.is_public && !row.ad_enabled && row.points_cost <= 0 ? (
+                      <Tag color="cyan">免费</Tag>
+                    ) : null}
+                    {row.pay_enabled ? <Tag>付费预留</Tag> : null}
+                  </Space>
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    {modeLabel(row)}
+                  </Text>
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    {row.valid_hours > 0 ? `取件后 ${row.valid_hours} 小时内有效` : "永久有效"}
+                    {row.expires_at ? ` · 限时至 ${formatTime(row.expires_at)}` : ""}
+                  </Text>
+                  {row.expired || isExpiredValue(row.expires_at) ? <Tag color="red">已过期</Tag> : null}
                 </Space>
               ),
             },
@@ -346,8 +419,21 @@ export function PickupPage() {
             {
               title: "方式",
               dataIndex: "method",
-              width: 120,
+              width: 110,
               render: (value: string) => METHOD_LABELS[value] || value,
+            },
+            {
+              title: "有效期至",
+              key: "expires",
+              width: 160,
+              render: (_, row) =>
+                row.expired || isExpiredValue(row.expires_at) ? (
+                  <Tag color="red">已过期</Tag>
+                ) : row.expires_at ? (
+                  formatTime(row.expires_at)
+                ) : (
+                  "永久"
+                ),
             },
           ]}
         />
@@ -359,7 +445,7 @@ export function PickupPage() {
         onCancel={() => setOpen(false)}
         onOk={() => void save()}
         confirmLoading={saving}
-        width={820}
+        width={860}
         destroyOnHidden
         styles={{ body: { maxHeight: "72vh", overflowY: "auto", paddingRight: 8 } }}
       >
@@ -383,6 +469,14 @@ export function PickupPage() {
               value={draft.sort_order}
               onChange={(value) => patch({ sort_order: Number(value ?? 0) })}
             />
+            <AutoComplete
+              style={{ width: 200 }}
+              placeholder="分类（如：教程 / 素材）"
+              value={draft.category}
+              onChange={(category) => patch({ category })}
+              options={categoryOptions}
+              allowClear
+            />
           </Space>
           <Input placeholder="标题" maxLength={128} value={draft.title} onChange={(event) => patch({ title: event.target.value })} />
           <Input.TextArea
@@ -397,6 +491,80 @@ export function PickupPage() {
             value={draft.cover_url}
             onChange={(event) => patch({ cover_url: event.target.value })}
           />
+
+          <Card size="small" title="取件策略">
+            <Space direction="vertical" size={12} style={{ width: "100%" }}>
+              <Space wrap size={16}>
+                <Space size={6}>
+                  <Switch
+                    checked={draft.is_public}
+                    checkedChildren="公开取件"
+                    unCheckedChildren="私下取件"
+                    onChange={(is_public) => patch({ is_public })}
+                  />
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    {draft.is_public
+                      ? "公开取件：列表直接展示取件内容，可直接观看视频、积分或免费取件"
+                      : "私下取件：需先输入正确取件码，再按下方配置取件"}
+                  </Text>
+                </Space>
+              </Space>
+              {!draft.is_public ? (
+                <Input
+                  addonBefore="取件码"
+                  placeholder="必填，用户凭此码进入取件"
+                  maxLength={64}
+                  autoComplete="off"
+                  value={draft.pickup_code}
+                  onChange={(event) => patch({ pickup_code: event.target.value })}
+                />
+              ) : null}
+              <Space wrap size={16}>
+                <Space size={6}>
+                  <Switch checked={draft.ad_enabled} onChange={(ad_enabled) => patch({ ad_enabled })} />
+                  <Text>观看激励视频</Text>
+                </Space>
+                <Space size={6}>
+                  <Text>积分兑换</Text>
+                  <InputNumber
+                    min={0}
+                    max={1000000}
+                    value={draft.points_cost}
+                    onChange={(value) => patch({ points_cost: Number(value ?? 0) })}
+                  />
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    0 表示关闭
+                  </Text>
+                </Space>
+              </Space>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                当前模式：{modeLabel(draft)}。{!draft.is_public && !draft.ad_enabled && Number(draft.points_cost || 0) <= 0 ? "取件码验证通过后直接解锁，无需看视频或扣积分。" : ""}付费取件字段已预留，暂未开放。
+              </Text>
+              <Space wrap size={16}>
+                <InputNumber
+                  addonBefore="取件有效期（小时）"
+                  min={0}
+                  max={87600}
+                  value={draft.valid_hours}
+                  onChange={(value) => patch({ valid_hours: Number(value ?? 0) })}
+                />
+                <DatePicker
+                  showTime
+                  format="YYYY-MM-DD HH:mm"
+                  style={{ width: 230 }}
+                  placeholder="限时取件截止（留空长期有效）"
+                  value={expiresPickerValue}
+                  onChange={(value) =>
+                    patch({ expires_at: value ? value.format("YYYY-MM-DDTHH:mm:ss") : "" })
+                  }
+                />
+              </Space>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                取件有效期 0 表示解锁后永久有效；超时后需重新取件。限时截止后该内容将从列表隐藏且无法取件。
+              </Text>
+            </Space>
+          </Card>
+
           {draft.delivery_type === "file" ? (
             <Card size="small" title="取件文件">
               <Space direction="vertical" size={8} style={{ width: "100%" }}>
@@ -453,31 +621,6 @@ export function PickupPage() {
             value={draft.pickup_tip}
             onChange={(event) => patch({ pickup_tip: event.target.value })}
           />
-          <Card size="small" title="解锁方式">
-            <Space wrap size={16}>
-              <Space size={6}>
-                <Switch checked={draft.ad_enabled} onChange={(ad_enabled) => patch({ ad_enabled })} />
-                <Text>观看激励视频</Text>
-              </Space>
-              <Space size={6}>
-                <Text>积分兑换</Text>
-                <InputNumber
-                  min={0}
-                  max={1000000}
-                  value={draft.points_cost}
-                  onChange={(value) => patch({ points_cost: Number(value ?? 0) })}
-                />
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  0 表示关闭
-                </Text>
-              </Space>
-            </Space>
-            <div style={{ marginTop: 8 }}>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                广告和积分都关闭时默认免费取件；付费取件字段已预留，暂未开放。
-              </Text>
-            </div>
-          </Card>
         </Space>
       </Modal>
     </Space>

@@ -116,8 +116,17 @@ class SubscribePayload(BaseModel):
 
 
 class PickupUnlockPayload(BaseModel):
-    method: str = Field(pattern="^(ad|points|free)$")
+    method: str = Field(pattern="^(ad|points|free|code)$")
     nonce: str = Field(default="", max_length=256)
+    code_token: str = Field(default="", max_length=512)
+
+
+class PickupNoncePayload(BaseModel):
+    code_token: str = Field(default="", max_length=512)
+
+
+class PickupVerifyPayload(BaseModel):
+    code: str = Field(min_length=1, max_length=64)
 
 
 class AlbumCodePayload(BaseModel):
@@ -2217,18 +2226,20 @@ def access(
 
 @router.get("/pickup")
 def pickup_list(
+    category: str = Query(default="", max_length=64),
     token: str = Depends(_mini_token),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     from backend.app.services.wechat import mini_pickup
 
     session = _session(token, db)
-    return mini_pickup.list_public(db, session)
+    return mini_pickup.list_public(db, session, category=category)
 
 
 @router.get("/pickup/{item_id}")
 def pickup_detail(
     item_id: int,
+    code_token: str = Query(default="", max_length=512),
     token: str = Depends(_mini_token),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -2236,7 +2247,23 @@ def pickup_detail(
 
     session = _session(token, db)
     try:
-        return mini_pickup.get_public(db, session, item_id)
+        return mini_pickup.get_public(db, session, item_id, code_token=code_token)
+    except WechatError as exc:
+        raise _fail(exc)
+
+
+@router.post("/pickup/{item_id}/verify")
+def pickup_verify_code(
+    item_id: int,
+    payload: PickupVerifyPayload,
+    token: str = Depends(_mini_token),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import mini_pickup
+
+    session = _session(token, db)
+    try:
+        return mini_pickup.verify_code(db, session, item_id, payload.code)
     except WechatError as exc:
         raise _fail(exc)
 
@@ -2244,6 +2271,7 @@ def pickup_detail(
 @router.post("/pickup/{item_id}/nonce")
 def pickup_ad_nonce(
     item_id: int,
+    payload: Optional[PickupNoncePayload] = None,
     token: str = Depends(_mini_token),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
@@ -2251,7 +2279,8 @@ def pickup_ad_nonce(
 
     session = _session(token, db)
     try:
-        return mini_pickup.create_ad_nonce(db, session, item_id)
+        code_token = payload.code_token if payload is not None else ""
+        return mini_pickup.create_ad_nonce(db, session, item_id, code_token=code_token)
     except WechatError as exc:
         raise _fail(exc)
 
@@ -2268,7 +2297,12 @@ def pickup_unlock(
     session = _session(token, db)
     try:
         return mini_pickup.unlock(
-            db, session, item_id, method=payload.method, nonce=payload.nonce
+            db,
+            session,
+            item_id,
+            method=payload.method,
+            nonce=payload.nonce,
+            code_token=payload.code_token,
         )
     except WechatError as exc:
         raise _fail(exc)

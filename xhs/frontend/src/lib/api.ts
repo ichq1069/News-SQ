@@ -4784,6 +4784,14 @@ export type PickupItem = {
   title: string;
   description: string;
   cover_url: string;
+  category: string;
+  is_public: boolean;
+  pickup_code: string;
+  valid_hours: number;
+  expires_at: string;
+  expired: boolean;
+  methods: string[];
+  pickup_mode: string;
   delivery_type: "file" | "link" | "code";
   file_url: string;
   file_name: string;
@@ -4812,6 +4820,8 @@ export type PickupUnlockRecord = {
   nickname: string;
   method: string;
   created_at?: string;
+  expires_at?: string;
+  expired?: boolean;
 };
 
 export async function fetchAdminPickupItems(keyword = ""): Promise<{ items: PickupItem[] }> {

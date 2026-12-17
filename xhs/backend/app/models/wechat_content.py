@@ -47,6 +47,14 @@ class WechatMiniPickupItem(Base):
     link_url: Mapped[str] = mapped_column(String(512), default="")
     extract_code: Mapped[str] = mapped_column(String(128), default="")
     pickup_tip: Mapped[str] = mapped_column(String(500), default="")
+    # 取件策略：公开取件直接按方式解锁；私下取件须先验证取件码
+    is_public: Mapped[bool] = mapped_column(Boolean, default=True)
+    pickup_code: Mapped[str] = mapped_column(String(64), default="")
+    category: Mapped[str] = mapped_column(String(64), default="")
+    # 解锁后的取件有效期（小时），0 表示永久有效
+    valid_hours: Mapped[int] = mapped_column(Integer, default=0)
+    # 限时截止时间，为空表示长期有效
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     ad_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     points_cost: Mapped[int] = mapped_column(Integer, default=0)
     # 付费取件预留字段：当前版本暂不接支付通道
@@ -74,6 +82,7 @@ class WechatMiniPickupUnlock(Base):
     user_id: Mapped[int] = mapped_column(Integer, default=0, index=True)
     item_id: Mapped[int] = mapped_column(Integer, index=True)
     method: Mapped[str] = mapped_column(String(16), default="ad")
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
 
 
@@ -91,4 +100,18 @@ class WechatMiniPickupNonce(Base):
     nonce_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+
+class WechatMiniPickupCodeAttempt(Base):
+    """在线取件取件码校验失败记录，用于限制暴力尝试。"""
+
+    __tablename__ = "wechat_mini_pickup_code_attempts"
+    __table_args__ = (
+        Index("ix_wechat_pickup_attempt_subject_item", "subject_hash", "item_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    subject_hash: Mapped[str] = mapped_column(String(64), index=True)
+    item_id: Mapped[int] = mapped_column(Integer, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
