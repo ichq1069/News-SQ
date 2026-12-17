@@ -1,30 +1,26 @@
-// 激励视频广告按 adUnitId 复用实例，onError/onClose 只绑定一次，
-// 避免重复创建同一广告位时基础库提示“绑定了多次 onError 事件”。
-const registry = {}
-const PRELOAD_LIMIT = 2
+// 激励视频广告实例按页面隔离：微信激励视频实例仅在当前页面有效，不允许跨页面复用。
+// 每个页面只保留一个广告实例，onError/onClose 只在创建实例时绑定一次，避免提示“已绑定多次”。
+const fallbackPage = {}
 
 function supported() {
-  return Boolean(wx.createRewardedVideoAd)
+  return Boolean(wx && wx.createRewardedVideoAd)
 }
 
-function bind(adUnitId) {
-  if (!supported()) return null
-  const id = String(adUnitId || '').trim()
-  if (!id) return null
-  let entry = registry[id]
-  if (entry) return entry
-  const ad = wx.createRewardedVideoAd({ adUnitId: id })
-  entry = { id, ad, loaded: false, loading: null, onError: null, onClose: null }
-  ad.onError((error) => {
-    const handler = entry.onError
-    if (handler) handler(error)
-  })
-  ad.onClose((result) => {
-    const handler = entry.onClose
-    if (handler) handler(result)
-  })
-  registry[id] = entry
-  return entry
+function currentPage(explicit) {
+  if (explicit) return explicit
+  try {
+    const pages = getCurrentPages()
+    if (pages && pages.length) return pages[pages.length - 1]
+  } catch (error) {
+    /* noop */
+  }
+  return fallbackPage
+}
+
+function pageState(page) {
+  const target = page || fallbackPage
+  if (!target.__rewardedAdEntry) target.__rewardedAdEntry = null
+  return target
 }
 
 function release(entry) {
@@ -33,17 +29,66 @@ function release(entry) {
   entry.onClose = null
 }
 
-function destroy(entry) {
-  if (!entry) return
-  release(entry)
-  if (registry[entry.id] === entry) {
-    delete registry[entry.id]
-  }
+function detach(entry) {
+  if (!entry || !entry.ad) return
   try {
-    entry.ad.destroy()
+    if (typeof entry.ad.offError === 'function') entry.ad.offError(entry._onError)
   } catch (error) {
     /* noop */
   }
+  try {
+    if (typeof entry.ad.offClose === 'function') entry.ad.offClose(entry._onClose)
+  } catch (error) {
+    /* noop */
+  }
+}
+
+function destroy(entry) {
+  if (!entry) return
+  release(entry)
+  detach(entry)
+  if (entry.page && entry.page.__rewardedAdEntry === entry) {
+    entry.page.__rewardedAdEntry = null
+  }
+  try {
+    if (typeof entry.ad.destroy === 'function') entry.ad.destroy()
+  } catch (error) {
+    /* noop */
+  }
+}
+
+function bind(adUnitId, explicitPage) {
+  if (!supported()) return null
+  const id = String(adUnitId || '').trim()
+  if (!id) return null
+  const page = pageState(currentPage(explicitPage))
+  const existing = page.__rewardedAdEntry
+  if (existing && existing.id === id) return existing
+  if (existing) destroy(existing)
+  const ad = wx.createRewardedVideoAd({ adUnitId: id })
+  const entry = {
+    id,
+    ad,
+    page,
+    loaded: false,
+    loading: null,
+    onError: null,
+    onClose: null
+  }
+  const errorListener = (error) => {
+    const handler = entry.onError
+    if (handler) handler(error)
+  }
+  const closeListener = (result) => {
+    const handler = entry.onClose
+    if (handler) handler(result)
+  }
+  entry._onError = errorListener
+  entry._onClose = closeListener
+  ad.onError(errorListener)
+  ad.onClose(closeListener)
+  page.__rewardedAdEntry = entry
+  return entry
 }
 
 // 拉取广告到实例缓存：同一实例并发只发一次 load，成功后标记 loaded，
@@ -66,19 +111,20 @@ function ensureLoaded(entry) {
   return pending
 }
 
-// 页面数据就绪/打开选择面板时后台预热前两个广告位，不等待结果。
-function preload(units) {
+// 页面数据就绪/打开面板时后台预热当前广告位，不等待结果；每页只预热一个实例。
+function preload(units, explicitPage) {
   if (!supported()) return
   const list = (units || [])
     .map((item) => String(item || '').trim())
     .filter(Boolean)
-    .slice(0, PRELOAD_LIMIT)
-  list.forEach((unit) => {
-    const entry = bind(unit)
-    if (entry && !entry.loaded && !entry.loading) {
-      ensureLoaded(entry).catch(() => null)
-    }
-  })
+  if (!list.length) return
+  const page = pageState(currentPage(explicitPage))
+  const current = page.__rewardedAdEntry
+  const unit = current && list.indexOf(current.id) >= 0 ? current.id : list[0]
+  const entry = bind(unit, explicitPage)
+  if (entry && !entry.loaded && !entry.loading) {
+    ensureLoaded(entry).catch(() => null)
+  }
 }
 
 function showLoading() {
@@ -97,9 +143,11 @@ function hideLoading() {
   }
 }
 
-function show(units) {
+function show(units, explicitPage) {
   return new Promise((resolve, reject) => {
-    const list = (units || []).map((item) => String(item || '').trim()).filter(Boolean)
+    const list = (units || [])
+      .map((item) => String(item || '').trim())
+      .filter(Boolean)
     if (!supported()) {
       reject(new Error('当前微信版本不支持激励视频'))
       return
@@ -111,8 +159,8 @@ function show(units) {
     showLoading()
     let index = 0
     const open = (unit) => {
-      // 同一广告位复用同一个实例，onError/onClose 只绑定一次
-      const entry = bind(unit)
+      // 同一页面同一广告位复用同一个实例，onError/onClose 只绑定一次
+      const entry = bind(unit, explicitPage)
       if (!entry) {
         fail(new Error('广告加载失败'))
         return
@@ -139,7 +187,7 @@ function show(units) {
         finish()
         hideLoading()
         // 本次广告已消耗，关屏后立刻补拉下一次，保证下次点击秒开
-        preload(list)
+        preload(list, explicitPage)
         resolve(!!(result && result.isEnded))
       }
       const play = () => {

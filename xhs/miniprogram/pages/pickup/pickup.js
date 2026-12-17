@@ -46,6 +46,7 @@ function decorate(item) {
   return Object.assign({}, src, {
     category,
     requiresCode,
+    codeVerified: !!src.code_verified,
     methods,
     summaryTags,
     sizeText: formatSize(src.file_size),
@@ -148,7 +149,7 @@ Page({
       .then((loginResult) => {
         if (!loginResult) throw new Error((getApp().globalData && getApp().globalData.loginError) || '登录失败')
         const units = this.adUnits()
-        rewardedAd.preload(units)
+        rewardedAd.preload(units, this)
         const query = category ? '?category=' + encodeURIComponent(category) : ''
         return request('/pickup' + query)
       })
@@ -335,7 +336,7 @@ Page({
         }
         const nonce = String((nonceData && nonceData.nonce) || '')
         if (!nonce) throw new Error('获取广告凭证失败')
-        return rewardedAd.show(units).then((isEnded) => {
+        return rewardedAd.show(units, this).then((isEnded) => {
           if (!isEnded) throw new Error('需要完整观看视频才能取件')
           return this.sendUnlock(Object.assign({ method: 'ad', nonce }, codePayload))
         })

@@ -613,7 +613,7 @@ Page({
       return
     }
     if (this.adEntry) rewarded.release(this.adEntry)
-    const entry = rewarded.bind(adUnitId)
+    const entry = rewarded.bind(adUnitId, this)
     if (!entry) {
       feedback.report('ad_error', '广告初始化失败', {
         stage: 'bind',

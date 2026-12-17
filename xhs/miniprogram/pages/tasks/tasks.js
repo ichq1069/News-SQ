@@ -63,7 +63,7 @@ Page({
           makeupDates: data.makeup_dates || [],
           tasks: data.tasks || []
         })
-        if (data.ad_double && !data.ad_reached) rewarded.preload(this.adUnits())
+        if (data.ad_double && !data.ad_reached) rewarded.preload(this.adUnits(), this)
       })
       .catch((error) => {
         if (silent) return
@@ -128,7 +128,7 @@ Page({
       this.submitCheckin(false)
       return
     }
-    rewarded.preload(this.adUnits())
+    rewarded.preload(this.adUnits(), this)
     wx.showActionSheet({
       itemList: ['普通签到 +' + base, '看视频签到 +' + base * 2 + ' 积分'],
       success: (res) => {
@@ -186,7 +186,7 @@ Page({
       })
       return
     }
-    if (hasAd) rewarded.preload(this.adUnits())
+    if (hasAd) rewarded.preload(this.adUnits(), this)
     wx.showActionSheet({
       itemList: choices,
       success: (res) => {
@@ -263,7 +263,7 @@ Page({
   },
 
   showRewardedAd() {
-    return rewarded.show(this.adUnits())
+    return rewarded.show(this.adUnits(), this)
   },
 
   findTask(id) {
