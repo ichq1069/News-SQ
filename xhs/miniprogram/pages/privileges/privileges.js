@@ -200,5 +200,13 @@ Page({
 
   goPointShop() {
     wx.navigateTo({ url: '/pages/point-shop/point-shop' })
+  },
+
+  onShareAppMessage() {
+    return { title: '会员权益', path: '/pages/privileges/privileges' }
+  },
+
+  onShareTimeline() {
+    return { title: '会员权益', query: '' }
   }
 })

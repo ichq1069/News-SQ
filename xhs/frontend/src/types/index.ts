@@ -1453,6 +1453,7 @@ export type WechatMiniPageConfig = {
   components: MiniPageComponent[];
   is_home?: boolean;
   single_page?: boolean;
+  share_enabled?: boolean;
 };
 
 export type WechatMiniTabItem = {

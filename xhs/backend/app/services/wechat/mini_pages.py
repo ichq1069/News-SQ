@@ -67,6 +67,7 @@ DEFAULT_THEME = {
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "title": "相册",
+    "share_enabled": True,
     "theme": dict(DEFAULT_THEME),
     "components": [
         {
@@ -276,6 +277,9 @@ def validate_config(config: Any) -> dict[str, Any]:
     single_page = config.get("single_page")
     if single_page is not None:
         clean["single_page"] = bool(single_page)
+    share_enabled = config.get("share_enabled")
+    if share_enabled is not None:
+        clean["share_enabled"] = bool(share_enabled)
     try:
         encoded = json.dumps(clean, ensure_ascii=False).encode("utf-8")
     except (TypeError, ValueError) as exc:
@@ -958,6 +962,30 @@ def _viewer_key(db: Session, session: Optional[dict[str, Any]]) -> str:
     if user is None:
         return ""
     return user.uid or f"id{user_id}"
+
+
+def page_link(db: Session, app_id: str = "", page_key: str = "home") -> dict[str, Any]:
+    """返回页面路径与可复制的小程序 URL Link（失败时 url_link 为空）。"""
+    try:
+        key = _page_key(page_key)
+    except ValueError:
+        key = "home"
+    if key == "home":
+        path = "pages/index/index"
+        query = ""
+    elif key == "mine":
+        path = "pages/mine/mine"
+        query = ""
+    else:
+        path = "pages/diy/diy"
+        query = f"pageKey={key}"
+    url_link = ""
+    try:
+        url_link = mini_service.page_url_link(db, path, query, app_id=app_id)
+    except Exception:
+        url_link = ""
+    full_path = f"{path}?{query}" if query else path
+    return {"page_key": key, "path": full_path, "url_link": url_link}
 
 
 def public_config(

@@ -1,4 +1,5 @@
 const { request, subscribe } = require('./api')
+const { applyShareMenu, copyPageLink: copyPageLinkAction } = require('./share')
 const prefetch = require('./prefetch')
 const notifyBindings = require('./notify-bindings')
 const themeUtil = require('./theme')
@@ -118,7 +119,8 @@ const SERVICE_ITEMS = [
   { key: 'contact', icon: '💬', label: '意见反馈', desc: '联系在线客服' },
   { key: 'privacy', icon: '🛡️', label: '隐私保护指引', desc: '查看小程序隐私协议' },
   { key: 'about', icon: 'ℹ️', label: '关于', desc: '版本与使用说明' },
-  { key: 'redeem', icon: '🎟️', label: '兑换码', desc: '输入兑换码加入专属用户组' }
+  { key: 'redeem', icon: '🎟️', label: '兑换码', desc: '输入兑换码加入专属用户组' },
+  { key: 'copy', icon: '🔗', label: '复制链接', desc: '复制本页链接分享给好友' }
 ]
 
 const FALLBACK_COMPONENTS = [
@@ -571,7 +573,9 @@ function createDiyPage(pageKey) {
       subscribeTemplates: [],
       hasSubscribeBlock: false,
       notifyEnabled: false,
-      notifyBusy: false
+      notifyBusy: false,
+      shareEnabled: true,
+      copyLinkBusy: false
     },
 
     onLoad(query) {
@@ -632,6 +636,7 @@ function createDiyPage(pageKey) {
 
     onShow() {
       this.startVersionPolling()
+      applyShareMenu(this.data.shareEnabled !== false)
       const nextClass = themeUtil.resolve(themeUtil.readMode()) === 'dark' ? 'theme-dark' : 'theme-light'
       if (this._pageData && this.data.diyThemeClass && this.data.diyThemeClass !== nextClass) {
         this.applyPage(this._pageData)
@@ -842,6 +847,7 @@ function createDiyPage(pageKey) {
       const hasSubscribeBlock = hasBlockType(components, 'subscribe')
       const isHome = this.data.pageKey === 'home'
       const singlePage = config.single_page === true
+      const shareEnabled = config.share_enabled !== false
       this._pageData = pageData
       this.setData({
         theme,
@@ -854,8 +860,10 @@ function createDiyPage(pageKey) {
             ? FALLBACK_COMPONENTS
             : [],
         hasSubscribeBlock,
-        showBack: !isHome && !singlePage
+        showBack: !isHome && !singlePage,
+        shareEnabled
       })
+      applyShareMenu(shareEnabled)
       wx.setNavigationBarTitle({ title })
     },
 
@@ -891,7 +899,17 @@ function createDiyPage(pageKey) {
         wx.navigateTo({ url: '/pages/about/about' })
       } else if (key === 'redeem') {
         wx.navigateTo({ url: '/pages/redeem/redeem' })
+      } else if (key === 'copy') {
+        this.copyPageLink()
       }
+    },
+
+    copyPageLink() {
+      if (this.data.shareEnabled === false || this.data.copyLinkBusy) return
+      this.setData({ copyLinkBusy: true })
+      copyPageLinkAction(this.data.pageKey, this.data.pagePath).then(() => {
+        this.setData({ copyLinkBusy: false })
+      })
     },
 
     enableNotify() {

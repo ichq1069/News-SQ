@@ -2875,6 +2875,23 @@ export function WechatMiniPageEditorPage({ appMode = false }: { appMode?: boolea
                     </div>
                   </>
                 )}
+                {!isAppDecoration ? (
+                  <div>
+                    <Text type="secondary" style={{ fontSize: 12 }}>允许分享</Text>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <Switch
+                        size="small"
+                        checked={config.share_enabled !== false}
+                        onChange={(checked) => patchConfig({ share_enabled: checked })}
+                      />
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        {isMinePage
+                          ? "关闭后隐藏右上角转发菜单、复制链接与「邀请好友」入口"
+                          : "关闭后隐藏右上角转发/朋友圈菜单与页面内复制链接入口"}
+                      </Text>
+                    </div>
+                  </div>
+                ) : null}
                 <Space wrap>
                   <ColorField label="页面背景" value={config.theme.background || DEFAULT_MINI_THEME.background} onChange={(value) => patchConfig({ theme: { ...config.theme, background: value } })} />
                   <ColorField label="正文颜色" value={config.theme.text || DEFAULT_MINI_THEME.text} onChange={(value) => patchConfig({ theme: { ...config.theme, text: value } })} />

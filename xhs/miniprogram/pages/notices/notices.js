@@ -110,5 +110,13 @@ Page({
       .catch(() => {
         wx.showToast({ title: '操作失败', icon: 'none' })
       })
+  },
+
+  onShareAppMessage() {
+    return { title: '消息通知', path: '/pages/notices/notices' }
+  },
+
+  onShareTimeline() {
+    return { title: '消息通知', query: '' }
   }
 })

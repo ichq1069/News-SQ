@@ -4,6 +4,7 @@ const { appId, version } = require('../../config')
 const theme = require('../../utils/theme')
 const notifyBindings = require('../../utils/notify-bindings')
 const prefetch = require('../../utils/prefetch')
+const { applyShareMenu, copyPageLink: copyPageLinkAction } = require('../../utils/share')
 const {
   decorateAlbums,
   attachBlockAlbums,
@@ -153,6 +154,8 @@ Page({
     diyComponents: [],
     diyPageVersion: 0,
     sections: {},
+    shareEnabled: true,
+    copyLinkBusy: false,
     isReviewer: false,
     brokenTotal: 0,
     brokenItems: [],
@@ -167,6 +170,7 @@ Page({
 
   onShow() {
     this.applyTheme()
+    applyShareMenu(this.data.shareEnabled !== false)
     this.syncTabBar()
     this.loadNoticeUnread()
     this.applyMineCache()
@@ -463,7 +467,9 @@ Page({
       if (cached.isReview) {
         applyReviewMinimalSections(sections)
       }
-      const patch = { sections, diyPageVersion: Number(cached.version || 0) }
+      const shareEnabled = cached.config.share_enabled !== false
+      const patch = { sections, shareEnabled, diyPageVersion: Number(cached.version || 0) }
+      applyShareMenu(shareEnabled)
       if (components.length && !(this.data.diyComponents && this.data.diyComponents.length)) {
         patch.diyComponents = attachBlockAlbums(components, albums)
       } else if (components.length) {
@@ -498,6 +504,8 @@ Page({
         }
         const hasContent = !!(this.data.diyComponents && this.data.diyComponents.length)
         const versionChanged = hasContent && remoteVersion !== renderedVersion
+        const shareEnabled = config.share_enabled !== false
+        applyShareMenu(shareEnabled)
         if (!hasContent || versionChanged || hashChanged) {
           const diyTheme = resolveTheme(config.theme)
           const components = normalizeComponents(config.components || [], diyTheme, 0)
@@ -505,7 +513,8 @@ Page({
             diyComponents: components.length ? attachBlockAlbums(components, albums) : [],
             diyPageVersion: remoteVersion,
             diyConfigHash: remoteHash,
-            sections
+            sections,
+            shareEnabled
           })
           if (components.length) prefetch.prefetchAccesses(this.data.albums || [])
         } else {
@@ -513,7 +522,8 @@ Page({
             diyComponents: attachBlockAlbums(this.data.diyComponents, albums),
             diyPageVersion: remoteVersion,
             diyConfigHash: remoteHash,
-            sections
+            sections,
+            shareEnabled
           })
         }
         try {
@@ -620,7 +630,17 @@ Page({
       wx.navigateTo({ url: '/pages/about/about' })
     } else if (key === 'redeem') {
       wx.navigateTo({ url: '/pages/redeem/redeem' })
+    } else if (key === 'copy') {
+      this.copyPageLink()
     }
+  },
+
+  copyPageLink() {
+    if (this.data.shareEnabled === false || this.data.copyLinkBusy) return
+    this.setData({ copyLinkBusy: true })
+    copyPageLinkAction('mine', 'pages/mine/mine').then(() => {
+      this.setData({ copyLinkBusy: false })
+    })
   },
 
   onSearchInput(event) {

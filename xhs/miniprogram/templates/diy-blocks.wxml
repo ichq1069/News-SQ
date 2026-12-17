@@ -144,22 +144,24 @@
         <view wx:if="{{item.title}}" style="{{item.titleStyle}}">{{item.title}}</view>
         <view class="svc-panel">
           <block wx:for="{{item.services}}" wx:for-item="svc" wx:key="key">
-            <button wx:if="{{svc.key == 'contact'}}" class="svc-row" hover-class="card-hover" hover-stay-time="60" open-type="contact">
-              <view class="svc-icon">{{svc.icon}}</view>
-              <view class="svc-main">
-                <view class="svc-name">{{svc.label}}</view>
-                <view class="svc-desc">{{svc.desc}}</view>
+            <block wx:if="{{svc.key != 'copy' || shareEnabled}}">
+              <button wx:if="{{svc.key == 'contact'}}" class="svc-row" hover-class="card-hover" hover-stay-time="60" open-type="contact">
+                <view class="svc-icon">{{svc.icon}}</view>
+                <view class="svc-main">
+                  <view class="svc-name">{{svc.label}}</view>
+                  <view class="svc-desc">{{svc.desc}}</view>
+                </view>
+                <view class="svc-arrow">›</view>
+              </button>
+              <view wx:else class="svc-row" hover-class="card-hover" hover-stay-time="60" data-key="{{svc.key}}" bindtap="handleService">
+                <view class="svc-icon">{{svc.icon}}</view>
+                <view class="svc-main">
+                  <view class="svc-name">{{svc.label}}</view>
+                  <view class="svc-desc">{{svc.desc}}</view>
+                </view>
+                <view class="svc-arrow">›</view>
               </view>
-              <view class="svc-arrow">›</view>
-            </button>
-            <view wx:else class="svc-row" hover-class="card-hover" hover-stay-time="60" data-key="{{svc.key}}" bindtap="handleService">
-              <view class="svc-icon">{{svc.icon}}</view>
-              <view class="svc-main">
-                <view class="svc-name">{{svc.label}}</view>
-                <view class="svc-desc">{{svc.desc}}</view>
-              </view>
-              <view class="svc-arrow">›</view>
-            </view>
+            </block>
           </block>
         </view>
       </view>

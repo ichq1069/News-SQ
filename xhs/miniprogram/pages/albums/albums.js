@@ -120,5 +120,13 @@ Page({
       return
     }
     wx.navigateTo({ url: `/pages/unlock/unlock?bindingId=${item.id}&name=${encodeURIComponent(item.album_name || '')}` })
+  },
+
+  onShareAppMessage() {
+    return { title: '全部相册', path: '/pages/albums/albums' }
+  },
+
+  onShareTimeline() {
+    return { title: '全部相册', query: '' }
   }
 })

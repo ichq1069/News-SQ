@@ -74,5 +74,13 @@ Page({
           })
       }
     })
+  },
+
+  onShareAppMessage() {
+    return { title: '积分兑换', path: '/pages/point-shop/point-shop' }
+  },
+
+  onShareTimeline() {
+    return { title: '积分兑换', query: '' }
   }
 })

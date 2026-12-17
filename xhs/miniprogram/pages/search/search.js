@@ -82,5 +82,16 @@ Page({
       return
     }
     wx.navigateTo({ url: `/pages/unlock/unlock?bindingId=${item.id}&name=${name}` })
+  },
+
+  onShareAppMessage() {
+    const keyword = String(this.data.keyword || '').trim()
+    const query = keyword ? `?keyword=${encodeURIComponent(keyword)}` : ''
+    return { title: keyword ? `搜索：${keyword}` : '搜索相册', path: `/pages/search/search${query}` }
+  },
+
+  onShareTimeline() {
+    const keyword = String(this.data.keyword || '').trim()
+    return { title: keyword ? `搜索：${keyword}` : '搜索相册', query: keyword ? `keyword=${encodeURIComponent(keyword)}` : '' }
   }
 })

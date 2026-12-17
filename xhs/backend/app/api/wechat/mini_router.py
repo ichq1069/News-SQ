@@ -385,6 +385,15 @@ def page_version(
     )
 
 
+@router.get("/page/link")
+def page_link(
+    page_key: str = "home",
+    app_id: str = "",
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return mini_page_service.page_link(db, app_id=app_id, page_key=page_key)
+
+
 @router.get("/ui")
 def ui_config(
     app_id: str = "",

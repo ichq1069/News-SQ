@@ -118,6 +118,7 @@ export type MiniPageDraftConfig = {
   };
   is_home?: boolean;
   single_page?: boolean;
+  share_enabled?: boolean;
 };
 
 export const MINI_BLOCK_LABELS: Record<MiniPageBlockType, string> = {
@@ -156,6 +157,7 @@ export const MINI_SERVICE_ITEMS: MiniServiceItem[] = [
   { key: "privacy", icon: "🛡️", label: "隐私保护指引", desc: "查看小程序隐私协议" },
   { key: "about", icon: "ℹ️", label: "关于", desc: "版本与使用说明" },
   { key: "redeem", icon: "🎟️", label: "兑换码", desc: "输入兑换码加入专属用户组" },
+  { key: "copy", icon: "🔗", label: "复制链接", desc: "复制本页链接分享给好友" },
 ];
 
 export const MINI_SERVICE_KEYS = MINI_SERVICE_ITEMS.map((item) => item.key);
@@ -393,6 +395,7 @@ export function ensureMiniPageDraft(config: {
   sections?: MiniPageDraftConfig["sections"];
   is_home?: boolean;
   single_page?: boolean;
+  share_enabled?: boolean;
 }): MiniPageDraftConfig {
   return {
     title: config.title || "相册",
@@ -407,5 +410,6 @@ export function ensureMiniPageDraft(config: {
     ...(config.sections ? { sections: config.sections } : {}),
     ...(config.is_home !== undefined ? { is_home: config.is_home } : {}),
     ...(config.single_page !== undefined ? { single_page: config.single_page } : {}),
+    ...(config.share_enabled !== undefined ? { share_enabled: config.share_enabled } : {}),
   };
 }

@@ -273,7 +273,7 @@
           </view>
           <view class="row-chevron">›</view>
         </view>
-        <button class="row row-btn" hover-class="row-hover" hover-stay-time="60" open-type="share">
+        <button wx:if="{{shareEnabled}}" class="row row-btn" hover-class="row-hover" hover-stay-time="60" open-type="share">
           <view class="row-icon tone-blue"><text class="cuIcon-friend row-glyph"></text></view>
           <view class="row-main">
             <view class="row-name">邀请好友</view>

@@ -2873,6 +2873,49 @@ def generate_unlock_url(
 
 _HOME_URL_CACHE: dict[str, tuple[str, float]] = {}
 _HOME_URL_FAIL_UNTIL: dict[str, float] = {}
+_PAGE_URL_LINK_CACHE: dict[str, tuple[str, float]] = {}
+_PAGE_URL_LINK_FAIL_UNTIL: dict[str, float] = {}
+
+
+def page_url_link(db: Session, path: str, query: str = "", app_id: str = "") -> str:
+    """生成指定小程序页面的 URL Link，缓存 1 小时；失败返回空串。"""
+    if not enabled(db, app_id):
+        return ""
+    account_id = appid(db, app_id)
+    clean_path = (path or "").strip().lstrip("/")
+    if not clean_path or "?" in clean_path:
+        return ""
+    clean_query = (query or "").strip()
+    cache_key = f"{account_id}:{clean_path}:{clean_query}"
+    now = time.time()
+    cached = _PAGE_URL_LINK_CACHE.get(cache_key)
+    if cached and cached[1] > now:
+        return cached[0]
+    if _PAGE_URL_LINK_FAIL_UNTIL.get(cache_key, 0) > now:
+        return ""
+    try:
+        payload = mini_client.request(
+            "POST",
+            "/wxa/generate_urllink",
+            json_body={
+                "path": clean_path,
+                "query": clean_query,
+                "expire_type": 0,
+                "env_version": "release",
+            },
+            account=_candidate_account(db, app_id),
+        )
+    except Exception:
+        _PAGE_URL_LINK_FAIL_UNTIL[cache_key] = now + 600
+        logger.warning(f"小程序页面链接生成失败 path={clean_path}")
+        return ""
+    url = str(payload.get("url_link") or "")
+    if not url:
+        _PAGE_URL_LINK_FAIL_UNTIL[cache_key] = now + 600
+        return ""
+    _PAGE_URL_LINK_FAIL_UNTIL.pop(cache_key, None)
+    _PAGE_URL_LINK_CACHE[cache_key] = (url, now + 3600)
+    return url
 
 
 def home_url(db: Session) -> str:
