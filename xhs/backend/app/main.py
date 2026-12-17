@@ -265,6 +265,44 @@ def create_app() -> FastAPI:
         frontend_dist = Path(settings.frontend_build_dir)
         if frontend_dist.is_dir():
             from starlette.responses import FileResponse
+            from fastapi.responses import HTMLResponse
+
+            def _frontend_version() -> str:
+                try:
+                    return str((frontend_dist / "index.html").stat().st_mtime_ns)
+                except OSError:
+                    return ""
+
+            @app.get("/api/frontend-version")
+            def frontend_version() -> dict[str, str]:
+                return {"version": _frontend_version()}
+
+            _clear_cache_html = """<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>清除缓存</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1220;color:#e5e7eb;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif}.box{width:86%;max-width:420px;padding:28px 24px;border-radius:18px;background:#111827;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.35)}h1{font-size:20px;margin:0 0 10px}p{font-size:14px;line-height:1.6;color:#9ca3af;margin:0 0 8px}a{color:#60a5fa}</style></head>
+<body><div class="box"><h1>正在清除缓存…</h1><p id="status">正在清理浏览器缓存并加载最新版本，请稍候。</p><p><a id="manual" href="/wechat/">如果没有自动跳转，点这里进入</a></p></div>
+<script>
+(async function(){
+  var status = document.getElementById('status');
+  try { if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) { var regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(function(r){ return r.unregister(); })); } } catch (e) {}
+  try { if (window.caches && caches.keys) { var keys = await caches.keys(); await Promise.all(keys.map(function(k){ return caches.delete(k); })); } } catch (e) {}
+  try { var keep = { spider_xhs_refresh_token: 1, spider_xhs_impersonation_token: 1 }; Object.keys(localStorage).forEach(function(k){ if (!keep[k]) localStorage.removeItem(k); }); if (window.sessionStorage) sessionStorage.clear(); } catch (e) {}
+  var url = '/wechat/?_v=' + Date.now();
+  var manual = document.getElementById('manual'); if (manual) manual.href = url;
+  if (status) status.textContent = '缓存已清理，正在打开最新版本…';
+  setTimeout(function(){ location.replace(url); }, 500);
+})();
+</script></body></html>"""
+
+            @app.get("/wechat/clear-cache", response_class=HTMLResponse)
+            def frontend_clear_cache() -> HTMLResponse:
+                return HTMLResponse(
+                    _clear_cache_html,
+                    headers={
+                        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+                        "Pragma": "no-cache",
+                    },
+                )
 
             # Serve index.html for SPA client-side routing (non-API, non-file paths)
             @app.middleware("http")
@@ -277,11 +315,13 @@ def create_app() -> FastAPI:
                     and "." not in path.split("/")[-1]
                 ):
                     response = FileResponse(str(frontend_dist / "index.html"))
-                # 带内容哈希的静态资源长缓存，HTML 保持协商缓存，降低回源与重新下载。
+                # 带内容哈希的静态资源长缓存；HTML 强制不缓存，保证部署后手机浏览器拿到新版本。
                 if path.startswith("/assets/"):
                     response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
                 elif response.headers.get("content-type", "").startswith("text/html"):
-                    response.headers["Cache-Control"] = "no-cache"
+                    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+                    response.headers["Pragma"] = "no-cache"
+                    response.headers["Expires"] = "0"
                 return response
 
             app.mount("/", StaticFiles(directory=str(frontend_dist), html=True), name="frontend")

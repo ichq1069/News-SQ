@@ -18,6 +18,7 @@ import {
   PictureOutlined,
   QrcodeOutlined,
   ThunderboltOutlined,
+  ReloadOutlined,
   LayoutOutlined,
   LinkOutlined,
   LineChartOutlined,
@@ -166,6 +167,47 @@ export function WechatAppShell() {
           : flatMenuKeys.find((key) => key === location.pathname) || "/wechat";
   const meta = pageMeta[active] || pageMeta["/wechat"];
 
+  useEffect(() => {
+    let currentVersion = "";
+    const checkVersion = async () => {
+      try {
+        const response = await fetch("/api/frontend-version", { cache: "no-store" });
+        if (!response.ok) return;
+        const data = (await response.json()) as { version?: string };
+        const version = String(data.version || "");
+        if (!version) return;
+        if (!currentVersion) {
+          currentVersion = version;
+          return;
+        }
+        if (version !== currentVersion) {
+          currentVersion = version;
+          window.location.replace(
+            window.location.pathname + "?_v=" + Date.now() + window.location.hash
+          );
+        }
+      } catch {
+        // ignore
+      }
+    };
+    void checkVersion();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void checkVersion();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", checkVersion);
+    const timer = window.setInterval(checkVersion, 300000);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", checkVersion);
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const clearCacheAndReload = () => {
+    window.location.href = "/wechat/clear-cache?t=" + Date.now();
+  };
+
   return (
     <Layout style={{ minHeight: "100vh", background: isDark ? "#0a0a0a" : "#f5f7fb" }}>
       <Sider
@@ -229,6 +271,9 @@ export function WechatAppShell() {
             <Text type="secondary" style={{ fontSize: 12 }}>{meta.desc}</Text>
           </div>
           <Space>
+            <Button type="text" icon={<ReloadOutlined />} onClick={clearCacheAndReload}>
+              清除缓存
+            </Button>
             <Button type="text" onClick={toggle}>{isDark ? "亮色" : "暗色"}</Button>
             <Tag color="green" style={{ borderRadius: 999, marginInlineEnd: 0 }}>微信服务</Tag>
           </Space>
