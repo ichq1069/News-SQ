@@ -126,3 +126,35 @@ class WechatMiniAlbumUnlockCode(Base):
     used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     used_subject_hash: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+class WechatMiniSegmentCampaign(Base):
+    """分群奖励持续补发活动：发放后今天后续进入分群的用户登录时自动补发。"""
+
+    __tablename__ = "wechat_mini_segment_campaigns"
+    __table_args__ = (
+        Index("ix_wechat_mini_campaign_segment_active", "segment", "enabled", "end_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    segment: Mapped[str] = mapped_column(String(32), default="", index=True)
+    payload: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    start_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+    end_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    created_by: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+
+class WechatMiniSegmentCampaignGrant(Base):
+    __tablename__ = "wechat_mini_segment_campaign_grants"
+    __table_args__ = (
+        UniqueConstraint("campaign_id", "user_id", name="uq_wechat_mini_campaign_grant_user"),
+        Index("ix_wechat_mini_campaign_grant_user_time", "user_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    campaign_id: Mapped[int] = mapped_column(Integer, index=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    status: Mapped[str] = mapped_column(String(16), default="granted", index=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)

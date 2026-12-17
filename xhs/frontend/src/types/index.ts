@@ -2032,6 +2032,8 @@ export type WechatMiniSegmentGiftPayload = {
   show_popup?: boolean;
   show_banner?: boolean;
   popup_policy?: string;
+  auto_repeat?: boolean;
+  end_at?: string;
 };
 
 export type WechatMiniUsersGiftPayload = WechatMiniSegmentGiftPayload & {
@@ -2046,6 +2048,9 @@ export type WechatMiniSegmentGiftResult = {
   action: string;
   uids?: string[];
   missing?: string[];
+  campaign_id?: number;
+  auto_repeat?: boolean;
+  auto_repeat_until?: string;
   amount?: number;
   item_id?: string;
   item_name?: string;
@@ -2054,6 +2059,21 @@ export type WechatMiniSegmentGiftResult = {
   group_id?: number;
   group_name?: string;
   max_uses?: number;
+};
+
+export type WechatMiniSegmentCampaign = {
+  id: number;
+  segment: string;
+  segment_label: string;
+  action: string;
+  action_label: string;
+  title: string;
+  body: string;
+  start_at?: string | null;
+  end_at?: string | null;
+  enabled: boolean;
+  granted_count: number;
+  created_at?: string | null;
 };
 
 export type WechatMiniLive = {

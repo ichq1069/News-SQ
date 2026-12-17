@@ -531,6 +531,13 @@ def login(
     except Exception as exc:  # noqa: BLE001
         db.rollback()
         logger.warning(f"分群自动奖励判定失败 user={user.id}: {exc}")
+    try:
+        from backend.app.services.wechat import mini_segments as mini_segments_service
+
+        mini_segments_service.apply_login_campaigns(db, user)
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        logger.warning(f"分群补发判定失败 user={user.id}: {exc}")
 
     session = {
         "uid": user.id,

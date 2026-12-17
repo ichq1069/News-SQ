@@ -1,13 +1,17 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Optional
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from backend.app.core.time import shanghai_now
-from backend.app.models import WechatMiniUser
+from backend.app.models import (
+    WechatMiniSegmentCampaign,
+    WechatMiniSegmentCampaignGrant,
+    WechatMiniUser,
+)
 
 SEGMENT_LABELS: dict[str, str] = {
     "total": "全部用户",
@@ -21,6 +25,15 @@ SEGMENT_LABELS: dict[str, str] = {
     "never_login": "从未登录",
 }
 SEGMENT_KEYS = tuple(SEGMENT_LABELS)
+# 今日登录类分群：支持发放后对今天后续进入分群的用户自动补发
+AUTO_REPEAT_SEGMENTS = ("new", "returning", "active", "dau")
+GIFT_ACTION_LABELS = {
+    "points": "积分",
+    "unlock": "解锁次数",
+    "makeup": "补签卡",
+    "item": "商品",
+    "code": "用户组兑换码",
+}
 # 可作为订阅消息受众的分群（排除 total）
 AUDIENCE_SEGMENTS = tuple(key for key in SEGMENT_KEYS if key != "total")
 
@@ -295,6 +308,52 @@ def _send_gift_to_users(
     return result
 
 
+def _campaign_end_at(now: datetime, raw: Any) -> datetime:
+    if raw:
+        text = str(raw).strip().replace("Z", "+00:00")
+        try:
+            value = datetime.fromisoformat(text)
+            if value.tzinfo is not None:
+                from backend.app.core.time import SHANGHAI_TZ
+
+                value = value.astimezone(SHANGHAI_TZ).replace(tzinfo=None)
+            if value > now:
+                return value
+        except ValueError:
+            pass
+    return now.replace(hour=23, minute=59, second=59, microsecond=999999)
+
+
+def _campaign_dict(db: Session, row: WechatMiniSegmentCampaign) -> dict[str, Any]:
+    payload = row.payload if isinstance(row.payload, dict) else {}
+    action = str(payload.get("action") or "")
+    granted = int(
+        db.scalar(
+            select(func.count())
+            .select_from(WechatMiniSegmentCampaignGrant)
+            .where(
+                WechatMiniSegmentCampaignGrant.campaign_id == row.id,
+                WechatMiniSegmentCampaignGrant.status == "granted",
+            )
+        )
+        or 0
+    )
+    return {
+        "id": row.id,
+        "segment": row.segment or "",
+        "segment_label": SEGMENT_LABELS.get(row.segment or "", row.segment or ""),
+        "action": action,
+        "action_label": GIFT_ACTION_LABELS.get(action, action),
+        "title": str(payload.get("title") or ""),
+        "body": str(payload.get("body") or ""),
+        "start_at": _iso(row.start_at),
+        "end_at": _iso(row.end_at),
+        "enabled": bool(row.enabled),
+        "granted_count": granted,
+        "created_at": _iso(row.created_at),
+    }
+
+
 def send_gift(
     db: Session,
     segment: str,
@@ -302,11 +361,142 @@ def send_gift(
     *,
     created_by: Optional[int] = None,
 ) -> dict[str, Any]:
-    """向分群用户发放积分 / 解锁次数 / 补签卡 / 兑换码，并同步发一条站内通知。"""
+    """向分群当前用户发放奖励；开启 auto_repeat 时，今天后续进入该分群的用户登录会自动补发。"""
+    auto_repeat = bool(payload.get("auto_repeat"))
+    if auto_repeat and segment not in AUTO_REPEAT_SEGMENTS:
+        raise ValueError("仅今日登录类分群（今日登录/新增/回流/活跃）支持后续登录自动补发")
     user_ids = segment_user_ids(db, segment)
-    if not user_ids:
+    if not user_ids and not auto_repeat:
         raise ValueError("该分群暂无用户")
-    return _send_gift_to_users(db, user_ids, payload, created_by=created_by)
+    if not auto_repeat:
+        return _send_gift_to_users(db, user_ids, payload, created_by=created_by)
+    action = str(payload.get("action") or "").strip()
+    if action not in ("points", "unlock", "makeup", "item", "code"):
+        raise ValueError("发放类型不支持")
+    now = shanghai_now()
+    end_at = _campaign_end_at(now, payload.get("end_at"))
+    stored_payload = {k: v for k, v in payload.items() if k not in ("auto_repeat", "end_at")}
+    campaign = WechatMiniSegmentCampaign(
+        segment=segment,
+        payload=stored_payload,
+        start_at=now,
+        end_at=end_at,
+        enabled=True,
+        created_by=created_by,
+    )
+    db.add(campaign)
+    try:
+        db.flush()
+        if user_ids:
+            result = _send_gift_to_users(db, user_ids, payload, created_by=created_by)
+        else:
+            result = {"recipients": 0, "granted": 0, "action": action}
+        for user_id in user_ids:
+            db.add(
+                WechatMiniSegmentCampaignGrant(
+                    campaign_id=campaign.id,
+                    user_id=int(user_id),
+                    status="granted",
+                    note="发放时已到账",
+                )
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    result.update({
+        "campaign_id": campaign.id,
+        "auto_repeat": True,
+        "auto_repeat_until": end_at.isoformat(),
+    })
+    return result
+
+
+def apply_login_campaigns(db: Session, user: WechatMiniUser) -> list[dict[str, Any]]:
+    """登录事件触发：今日登录类分群活动对今天后续登录的用户自动补发奖励和通知。"""
+    from loguru import logger
+
+    now = shanghai_now()
+    campaigns = db.scalars(
+        select(WechatMiniSegmentCampaign)
+        .where(
+            WechatMiniSegmentCampaign.enabled.is_(True),
+            WechatMiniSegmentCampaign.start_at <= now,
+            WechatMiniSegmentCampaign.end_at >= now,
+        )
+        .order_by(WechatMiniSegmentCampaign.id.asc())
+    ).all()
+    results: list[dict[str, Any]] = []
+    for campaign in campaigns:
+        try:
+            condition = segment_condition(campaign.segment, now)
+            if condition is None:
+                continue
+            matched = db.scalar(
+                select(WechatMiniUser.id).where(
+                    and_(WechatMiniUser.id == int(user.id), condition)
+                )
+            )
+            if not matched:
+                continue
+            existing = db.scalar(
+                select(WechatMiniSegmentCampaignGrant.id).where(
+                    WechatMiniSegmentCampaignGrant.campaign_id == campaign.id,
+                    WechatMiniSegmentCampaignGrant.user_id == int(user.id),
+                )
+            )
+            if existing:
+                continue
+            payload = dict(campaign.payload or {})
+            try:
+                _send_gift_to_users(db, [int(user.id)], payload, created_by=campaign.created_by)
+                db.add(
+                    WechatMiniSegmentCampaignGrant(
+                        campaign_id=campaign.id,
+                        user_id=int(user.id),
+                        status="granted",
+                    )
+                )
+                db.commit()
+                results.append({"campaign_id": campaign.id, "status": "granted"})
+            except Exception as exc:  # noqa: BLE001
+                db.rollback()
+                try:
+                    db.add(
+                        WechatMiniSegmentCampaignGrant(
+                            campaign_id=campaign.id,
+                            user_id=int(user.id),
+                            status="failed",
+                            note=str(exc)[:500],
+                        )
+                    )
+                    db.commit()
+                except Exception:  # noqa: BLE001
+                    db.rollback()
+                logger.warning(f"分群补发失败 campaign={campaign.id} user={user.id}: {exc}")
+                results.append({"campaign_id": campaign.id, "status": "failed"})
+        except Exception as exc:  # noqa: BLE001
+            db.rollback()
+            logger.warning(f"分群补发检查失败 campaign={campaign.id}: {exc}")
+    return results
+
+
+def list_campaigns(db: Session, *, limit: int = 50) -> dict[str, Any]:
+    rows = db.scalars(
+        select(WechatMiniSegmentCampaign)
+        .order_by(WechatMiniSegmentCampaign.id.desc())
+        .limit(max(1, min(200, int(limit or 50))))
+    ).all()
+    return {"items": [_campaign_dict(db, row) for row in rows]}
+
+
+def disable_campaign(db: Session, campaign_id: int) -> dict[str, Any]:
+    row = db.get(WechatMiniSegmentCampaign, int(campaign_id or 0))
+    if row is None:
+        raise ValueError("补发活动不存在")
+    row.enabled = False
+    db.commit()
+    return _campaign_dict(db, row)
 
 
 def send_gift_to_users(

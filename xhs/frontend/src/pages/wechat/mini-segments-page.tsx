@@ -26,6 +26,8 @@ import { useNavigate } from "react-router-dom";
 import {
   fetchWechatMiniSegments,
   fetchWechatMiniSegmentUsers,
+  disableWechatMiniSegmentCampaign,
+  fetchWechatMiniSegmentCampaigns,
   fetchWechatMiniSegmentGiftGroups,
   sendWechatMiniSegmentGift,
   sendWechatMiniSegmentNotice,
@@ -35,6 +37,7 @@ import {
 import { formatDateTime } from "../../lib/datetime";
 import type {
   WechatMiniSegment,
+  WechatMiniSegmentCampaign,
   WechatMiniSegmentGiftPayload,
   WechatMiniSegmentGiftResult,
   WechatMiniSegmentNoticePayload,
@@ -42,6 +45,8 @@ import type {
 } from "../../types";
 
 const { Text, Title } = Typography;
+
+const AUTO_REPEAT_SEGMENTS = ["new", "returning", "active", "dau"];
 
 const SEGMENT_COLORS: Record<string, string> = {
   total: "#1677ff",
@@ -77,6 +82,7 @@ type GiftForm = {
   show_popup: boolean;
   show_banner: boolean;
   popup_policy: string;
+  auto_repeat: boolean;
 };
 
 export function WechatMiniSegmentsPage() {
@@ -101,6 +107,7 @@ export function WechatMiniSegmentsPage() {
   const [giftSending, setGiftSending] = useState(false);
   const [giftResult, setGiftResult] = useState<WechatMiniSegmentGiftResult | null>(null);
   const [giftGroups, setGiftGroups] = useState<WechatMiniSegmentGiftGroup[]>([]);
+  const [campaigns, setCampaigns] = useState<WechatMiniSegmentCampaign[]>([]);
   const [giftForm] = Form.useForm<GiftForm>();
   const giftAction = Form.useWatch("action", giftForm);
 
@@ -116,9 +123,19 @@ export function WechatMiniSegmentsPage() {
     }
   }, []);
 
+  const loadCampaigns = useCallback(async () => {
+    try {
+      const data = await fetchWechatMiniSegmentCampaigns();
+      setCampaigns(data.items || []);
+    } catch {
+      // 拦截器已提示
+    }
+  }, []);
+
   useEffect(() => {
     void loadSegments();
-  }, [loadSegments]);
+    void loadCampaigns();
+  }, [loadSegments, loadCampaigns]);
 
   const loadUsers = async (segment: WechatMiniSegment, nextPage = 1) => {
     setCurrent(segment);
@@ -200,6 +217,7 @@ export function WechatMiniSegmentsPage() {
       show_popup: true,
       show_banner: false,
       popup_policy: "once",
+      auto_repeat: false,
     });
   };
 
@@ -260,6 +278,10 @@ export function WechatMiniSegmentsPage() {
       show_popup: values.show_popup !== false,
       show_banner: !!values.show_banner,
       popup_policy: values.popup_policy || "once",
+      auto_repeat:
+        values.auto_repeat === true &&
+        !!giftSegment &&
+        AUTO_REPEAT_SEGMENTS.includes(giftSegment.key),
     };
     if (values.action === "points") {
       payload.amount = values.amount;
@@ -290,11 +312,23 @@ export function WechatMiniSegmentsPage() {
         result.missing && result.missing.length
           ? "（未找到 UID：" + result.missing.join("、") + "）"
           : "";
-      message.success("已向 " + result.recipients + " 位用户发放" + missing);
+      const repeatTip = result.auto_repeat ? "，已开启今日后续登录自动补发" : "";
+      message.success("已向 " + result.recipients + " 位用户发放" + repeatTip + missing);
+      if (result.auto_repeat) void loadCampaigns();
     } catch (error) {
       message.error(error instanceof Error ? error.message : "发放失败");
     } finally {
       setGiftSending(false);
+    }
+  };
+
+  const disableCampaign = async (campaignId: number) => {
+    try {
+      await disableWechatMiniSegmentCampaign(campaignId);
+      message.success("已停止自动补发");
+      await loadCampaigns();
+    } catch {
+      // 拦截器已提示
     }
   };
 
@@ -386,6 +420,27 @@ export function WechatMiniSegmentsPage() {
             },
           ]}
         />
+        {campaigns.filter((item) => item.enabled).length ? (
+          <div style={{ marginTop: 14 }}>
+            <Text type="secondary">进行中的今日自动补发：</Text>
+            <Space direction="vertical" size={4} style={{ display: "block", marginTop: 6 }}>
+              {campaigns
+                .filter((item) => item.enabled)
+                .map((item) => (
+                  <Space key={item.id} wrap>
+                    <Tag color="green">进行中</Tag>
+                    <Text>
+                      {item.segment_label} · {item.action_label} · 截至{" "}
+                      {item.end_at ? formatDateTime(item.end_at) : "-"} · 已补发 {item.granted_count} 人
+                    </Text>
+                    <Button size="small" onClick={() => void disableCampaign(item.id)}>
+                      停止
+                    </Button>
+                  </Space>
+                ))}
+            </Space>
+          </div>
+        ) : null}
       </Card>
 
       <Modal
@@ -567,6 +622,13 @@ export function WechatMiniSegmentsPage() {
                 </Text>
               </Space>
             )}
+            {giftResult.auto_repeat ? (
+              <Text type="success">
+                已开启今日后续登录自动补发（截至{" "}
+                {giftResult.auto_repeat_until ? formatDateTime(giftResult.auto_repeat_until) : "今日 23:59"}
+                ，已发放用户不会重复发放）。
+              </Text>
+            ) : null}
             {giftResult.missing && giftResult.missing.length ? (
               <Text type="warning">未找到 UID：{giftResult.missing.join("、")}</Text>
             ) : null}
@@ -660,6 +722,16 @@ export function WechatMiniSegmentsPage() {
                 </Space>
               </>
             )}
+            {giftSegment && AUTO_REPEAT_SEGMENTS.includes(giftSegment.key) ? (
+              <Form.Item
+                name="auto_repeat"
+                label="今日后续登录用户自动补发"
+                valuePropName="checked"
+                extra="开启后，今天后续登录并进入该分群的用户会自动收到同样奖励和弹窗通知（截至今天 23:59）；当前已发放用户不会重复发放。"
+              >
+                <Switch />
+              </Form.Item>
+            ) : null}
             <Form.Item name="title" label="通知标题（可选）">
               <Input maxLength={128} placeholder="留空自动生成" />
             </Form.Item>

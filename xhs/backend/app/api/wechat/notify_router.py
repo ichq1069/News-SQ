@@ -138,6 +138,27 @@ def mini_segment_users(
         raise HTTPException(status_code=400, detail=str(exc))
 
 
+@router.get("/mini-admin/segments/campaigns")
+def mini_segment_campaigns(
+    limit: int = Query(default=50, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return segment_service.list_campaigns(db, limit=limit)
+
+
+@router.post("/mini-admin/segments/campaigns/{campaign_id}/disable")
+def mini_segment_campaign_disable(
+    campaign_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return segment_service.disable_campaign(db, campaign_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @router.post("/mini-admin/segments/{segment}/notice")
 def mini_segment_notice(
     segment: str,

@@ -3494,6 +3494,22 @@ export async function sendWechatMiniSegmentGift(
   return response.data;
 }
 
+export async function fetchWechatMiniSegmentCampaigns(): Promise<{
+  items: import("../types").WechatMiniSegmentCampaign[];
+}> {
+  const response = await http.get<{ items: import("../types").WechatMiniSegmentCampaign[] }>(
+    "/wechat/mini-admin/segments/campaigns"
+  );
+  return response.data;
+}
+
+export async function disableWechatMiniSegmentCampaign(campaignId: number) {
+  const response = await http.post<import("../types").WechatMiniSegmentCampaign>(
+    "/wechat/mini-admin/segments/campaigns/" + encodeURIComponent(String(campaignId)) + "/disable"
+  );
+  return response.data;
+}
+
 export async function sendWechatMiniUsersGift(
   payload: import("../types").WechatMiniUsersGiftPayload
 ) {

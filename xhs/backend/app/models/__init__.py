@@ -112,6 +112,8 @@ from backend.app.models.wechat_notify import (
 from backend.app.models.wechat_mini_ops import (
     WechatMiniAlbumUnlockCode,
     WechatMiniNotifyBinding,
+    WechatMiniSegmentCampaign,
+    WechatMiniSegmentCampaignGrant,
     WechatMiniSegmentGrant,
     WechatMiniSegmentRule,
     WechatMiniSegmentRun,
@@ -231,6 +233,8 @@ __all__ = [
     "WechatMiniSegmentRule",
     "WechatMiniSegmentGrant",
     "WechatMiniSegmentRun",
+    "WechatMiniSegmentCampaign",
+    "WechatMiniSegmentCampaignGrant",
     "WechatMiniNotifyBinding",
     "WechatMiniAlbumUnlockCode",
     "WechatNotification",
