@@ -64,7 +64,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.URL
 
 class ReaderActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -301,9 +300,8 @@ private fun ReaderDetailPane(doc: ReaderDocItem?, loading: Boolean, error: Strin
             ReaderMessage(error = error, onRetry = onRetry)
         } else if (current.kind == "pdf") {
             PdfViewer(
-                cacheKey = "${current.id}:${current.fileUrl.orEmpty()}",
-                url = current.fileUrl.orEmpty(),
-                fileName = current.fileName.orEmpty(),
+                cacheKey = "${current.id}:${current.updatedAt.orEmpty()}:${current.fileSize}",
+                docId = current.id,
             )
         } else {
             ArticleView(html = current.contentHtml.orEmpty())
@@ -332,7 +330,7 @@ private fun ArticleView(html: String) {
 }
 
 @Composable
-private fun PdfViewer(cacheKey: String, url: String, fileName: String) {
+private fun PdfViewer(cacheKey: String, docId: Int) {
     val context = LocalContext.current
     var file by remember(cacheKey) { mutableStateOf<File?>(null) }
     var pageCount by remember(cacheKey) { mutableStateOf(0) }
@@ -344,17 +342,30 @@ private fun PdfViewer(cacheKey: String, url: String, fileName: String) {
         error = ""
         file = null
         pageCount = 0
-        if (url.isBlank()) {
-            error = "PDF 文件地址为空"
-            loading = false
-            return@LaunchedEffect
-        }
         try {
-            val local = File(context.cacheDir, "reader_" + Math.abs(cacheKey.hashCode()) + ".pdf")
+            val local = File(context.cacheDir, "reader_" + docId + "_" + Math.abs(cacheKey.hashCode()) + ".pdf")
             if (!local.exists() || local.length() <= 0L) {
                 withContext(Dispatchers.IO) {
-                    URL(url).openStream().use { input ->
-                        local.outputStream().use { output -> input.copyTo(output) }
+                    val body = try {
+                        ApiClient.api.readerDocFile(docId)
+                    } catch (e: Exception) {
+                        throw IllegalStateException(ApiClient.httpMessage(e))
+                    }
+                    val temp = File(context.cacheDir, local.name + ".tmp")
+                    try {
+                        body.use { responseBody ->
+                            responseBody.byteStream().use { input ->
+                                temp.outputStream().use { output -> input.copyTo(output) }
+                            }
+                        }
+                        if (temp.length() <= 0L) throw IllegalStateException("PDF 下载失败")
+                        if (local.exists()) local.delete()
+                        if (!temp.renameTo(local)) {
+                            temp.copyTo(local, overwrite = true)
+                            temp.delete()
+                        }
+                    } finally {
+                        if (temp.exists()) temp.delete()
                     }
                 }
             }

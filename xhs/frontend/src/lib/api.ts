@@ -4741,7 +4741,26 @@ export type UploadedMaterial = {
   url: string;
   file_name: string;
   file_size: number;
+  encrypted?: boolean;
 };
+
+export type AppSettings = {
+  reader_pdf_password: string;
+  default_reader_pdf_password: string;
+  using_default: boolean;
+  reencrypted?: number;
+  skipped?: number;
+};
+
+export async function fetchAdminAppSettings(): Promise<AppSettings> {
+  const response = await http.get<AppSettings>("/wechat/app/settings");
+  return response.data;
+}
+
+export async function saveAdminAppSettings(payload: { reader_pdf_password: string }): Promise<AppSettings> {
+  const response = await http.put<AppSettings>("/wechat/app/settings", payload);
+  return response.data;
+}
 
 export async function fetchAdminReaderDocs(): Promise<{ items: ReaderDocItem[] }> {
   const response = await http.get<{ items: ReaderDocItem[] }>("/wechat/app/reader/docs");

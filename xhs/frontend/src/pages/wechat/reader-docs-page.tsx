@@ -97,7 +97,7 @@ export function ReaderDocsPage() {
     try {
       const data = await uploadAdminReaderPdf(file);
       patch({ file_url: data.url, file_name: data.file_name, file_size: data.file_size, kind: "pdf" });
-      message.success("PDF 已上传");
+      message.success("PDF 已加密上传");
     } catch (error) {
       message.error(error instanceof Error ? error.message : "PDF 上传失败");
     } finally {
@@ -161,7 +161,7 @@ export function ReaderDocsPage() {
         type="info"
         showIcon
         message="App 专区在线阅读"
-        description="管理 App 专区「在线阅读」独立页面与 DIY「在线阅读」组件读取的内容，支持 PDF 文档和图文文章。APP 端已登录用户可查看，停用后不再对 App 展示。"
+        description="管理 App 专区「在线阅读」独立页面与 DIY「在线阅读」组件读取的内容，支持 PDF 文档和图文文章。上传的 PDF 会自动使用 APP 设置里的密码加密存储，App 在线阅读时由后端在线解密；停用后不再对 App 展示。"
       />
       <Card
         title="阅读内容"

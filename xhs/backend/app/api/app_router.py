@@ -4,6 +4,7 @@ from typing import Any, Optional
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -319,6 +320,30 @@ def reader_docs_detail(
         return reader_docs.get_public(db, doc_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/reader/docs/{doc_id}/file")
+def reader_docs_file(
+    doc_id: int,
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    from backend.app.services.wechat import reader_docs
+
+    try:
+        data, _file_name = reader_docs.read_pdf_bytes(db, doc_id)
+    except ValueError as exc:
+        detail = str(exc)
+        status = 404 if "不存在" in detail else 400
+        raise HTTPException(status_code=status, detail=detail) from exc
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="reader-{int(doc_id)}.pdf"',
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @router.get("/points")

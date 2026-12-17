@@ -103,6 +103,16 @@ class WechatMiniPickupNonce(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
 
 
+class WechatAppSetting(Base):
+    """APP 模块设置（单行表，固定 id=1）。"""
+
+    __tablename__ = "wechat_app_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    reader_pdf_password: Mapped[str] = mapped_column(String(64), default="ichq1069")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)
+
+
 class WechatMiniPickupCodeAttempt(Base):
     """在线取件取件码校验失败记录，用于限制暴力尝试。"""
 

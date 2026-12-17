@@ -18,6 +18,7 @@ import { SettingsPage } from "../pages/settings/settings-page";
 import { AdminPage } from "../pages/admin/admin-page";
 import { AppManagePanel } from "../pages/admin/app-manage-panel";
 import { ReaderDocsPage } from "../pages/wechat/reader-docs-page";
+import { AppSettingsPage } from "../pages/wechat/app-settings-page";
 import { PickupPage } from "../pages/wechat/pickup-page";
 import { AppStatsPanel } from "../pages/admin/app-stats-panel";
 import { AppDownloadPage } from "../pages/admin/app-download-page";
@@ -200,6 +201,7 @@ export function AppRouter() {
           <Route path="/app/download" element={<AppDownloadPage />} />
           <Route path="/app/decoration" element={<WechatMiniPageEditorPage appMode />} />
           <Route path="/app/reader" element={<ReaderDocsPage />} />
+          <Route path="/app/settings" element={<AppSettingsPage />} />
         </Route>
         <Route
           element={

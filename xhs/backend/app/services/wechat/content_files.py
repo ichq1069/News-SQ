@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Optional
+from urllib.parse import urlparse
 from uuid import uuid4
 
 from backend.app.core.config import get_settings
@@ -61,6 +63,30 @@ def save_material(
         "file_name": original,
         "file_size": len(content),
     }
+
+
+def material_path_from_url(value: str) -> Optional[Path]:
+    """把 /uploads/materials/... 形式（含绝对 URL）解析为本地磁盘路径；外部地址返回 None。"""
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    path = raw
+    if raw.startswith("http://") or raw.startswith("https://"):
+        path = urlparse(raw).path or ""
+    path = path.split("?", 1)[0].split("#", 1)[0]
+    prefix = f"/uploads/{MATERIAL_DIR_NAME}/"
+    if not path.startswith(prefix):
+        return None
+    name = path[len(prefix):]
+    if not name or "/" in name or "\\" in name or name in (".", ".."):
+        return None
+    base = material_dir().resolve()
+    candidate = (base / name).resolve()
+    try:
+        candidate.relative_to(base)
+    except ValueError:
+        return None
+    return candidate
 
 
 def abs_media_url(value: str) -> str:

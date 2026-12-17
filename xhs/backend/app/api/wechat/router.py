@@ -2977,20 +2977,49 @@ async def admin_upload_reader_pdf(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
-    from backend.app.services.wechat import content_files
+    from backend.app.services.wechat import app_settings, content_files, pdf_crypto
 
     content = await file.read(content_files.MAX_MATERIAL_BYTES + 1)
+    password = app_settings.get_reader_pdf_password(db)
     try:
+        prepared = pdf_crypto.prepare_upload_pdf(content, password)
         saved = content_files.save_material(
-            content, file.filename or "document.pdf", allowed_exts=content_files.READER_EXTS, pdf_magic=True
+            prepared, file.filename or "document.pdf", allowed_exts=content_files.READER_EXTS, pdf_magic=True
         )
-    except content_files.MaterialError as exc:
+    except (content_files.MaterialError, pdf_crypto.PdfCryptoError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {
         "url": content_files.abs_media_url(str(saved.get("url") or "")),
         "file_name": str(saved.get("file_name") or ""),
         "file_size": int(saved.get("file_size") or 0),
+        "encrypted": True,
     }
+
+
+@router.get("/app/settings")
+def admin_app_settings(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import app_settings
+
+    return app_settings.get_settings(db)
+
+
+@router.put("/app/settings")
+def admin_update_app_settings(
+    payload: dict[str, Any] = Body(default={}),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import app_settings
+
+    try:
+        return app_settings.set_reader_pdf_password(
+            db, str(payload.get("reader_pdf_password") or "")
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 # ---------------------------------------------------------------------------

@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import os
+import tempfile
 from typing import Any, Optional
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from backend.app.models import WechatReaderDoc
-from backend.app.services.wechat import content_files
+from backend.app.services.wechat import app_settings, content_files, pdf_crypto
 
 KINDS = ("pdf", "article")
 MAX_CONTENT_CHARS = 200_000
+MAX_PDF_BYTES = content_files.MAX_MATERIAL_BYTES
 
 
 def _iso(value: Any) -> str:
@@ -128,8 +133,70 @@ def list_admin(db: Session) -> dict[str, Any]:
     return {"items": [serialize_admin(row) for row in rows]}
 
 
+def _atomic_write(path, data: bytes) -> None:
+    fd, name = tempfile.mkstemp(prefix=".pdf_", suffix=".tmp", dir=str(path.parent))
+    temp_path = path.__class__(name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.replace(temp_path, path)
+    finally:
+        if temp_path.exists():
+            try:
+                temp_path.unlink()
+            except OSError:
+                pass
+
+
+def _ensure_pdf_encrypted(
+    db: Session, file_url: str, file_name: str
+) -> tuple[str, str, int]:
+    """确保 PDF 以本地文件 + 当前 APP 密码加密存储；外部地址会下载后加密转存。"""
+    password = app_settings.get_reader_pdf_password(db)
+    path = content_files.material_path_from_url(file_url)
+    if path is not None:
+        if not path.exists():
+            raise ValueError("PDF 文件不存在")
+        original = path.read_bytes()
+        try:
+            prepared = pdf_crypto.prepare_upload_pdf(original, password)
+        except pdf_crypto.PdfCryptoError as exc:
+            raise ValueError(str(exc)) from exc
+        if prepared != original:
+            _atomic_write(path, prepared)
+        return file_url, file_name, len(prepared)
+    content = _load_pdf_content(file_url)
+    try:
+        prepared = pdf_crypto.prepare_upload_pdf(content, password)
+    except pdf_crypto.PdfCryptoError as exc:
+        raise ValueError(str(exc)) from exc
+    name = str(file_name or "").strip()
+    if not name:
+        name = os.path.basename(urlparse(str(file_url or "")).path or "") or "document.pdf"
+    if not name.lower().endswith(".pdf"):
+        name = name + ".pdf"
+    try:
+        saved = content_files.save_material(
+            prepared, name, allowed_exts=content_files.READER_EXTS, pdf_magic=True
+        )
+    except content_files.MaterialError as exc:
+        raise ValueError(str(exc)) from exc
+    return (
+        content_files.abs_media_url(str(saved.get("url") or "")),
+        str(saved.get("file_name") or name),
+        int(saved.get("file_size") or len(prepared)),
+    )
+
+
 def create_admin(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
     data = _clean(payload)
+    if data["kind"] == "pdf":
+        file_url, file_name, file_size = _ensure_pdf_encrypted(
+            db, data["file_url"], data["file_name"]
+        )
+        data["file_url"] = file_url
+        data["file_name"] = file_name
+        data["file_size"] = file_size
     row = WechatReaderDoc(**data)
     db.add(row)
     db.commit()
@@ -142,6 +209,13 @@ def update_admin(db: Session, doc_id: int, payload: dict[str, Any]) -> dict[str,
     if row is None:
         raise ValueError("文档不存在")
     data = _clean(payload, row)
+    if data["kind"] == "pdf":
+        file_url, file_name, file_size = _ensure_pdf_encrypted(
+            db, data["file_url"], data["file_name"]
+        )
+        data["file_url"] = file_url
+        data["file_name"] = file_name
+        data["file_size"] = file_size
     for key, value in data.items():
         setattr(row, key, value)
     db.commit()
@@ -172,3 +246,39 @@ def get_public(db: Session, doc_id: int) -> dict[str, Any]:
     if row is None or not row.enabled:
         raise ValueError("文档不存在或已下架")
     return serialize_public_detail(row)
+
+
+def _load_pdf_content(file_url: str) -> bytes:
+    path = content_files.material_path_from_url(file_url)
+    if path is not None:
+        if not path.exists():
+            raise ValueError("PDF 文件不存在")
+        return path.read_bytes()
+    raw = str(file_url or "").strip()
+    if raw.startswith("http://") or raw.startswith("https://"):
+        request = Request(raw, headers={"User-Agent": "Mozilla/5.0"})
+        try:
+            with urlopen(request, timeout=20) as response:  # noqa: S310
+                content = response.read(MAX_PDF_BYTES + 1)
+        except Exception as exc:
+            raise ValueError("PDF 文件读取失败") from exc
+        if len(content) > MAX_PDF_BYTES:
+            raise ValueError("PDF 文件过大")
+        return content
+    raise ValueError("PDF 文件地址无效")
+
+
+def read_pdf_bytes(db: Session, doc_id: int) -> tuple[bytes, str]:
+    """读取在线阅读 PDF 并用 APP 模块设置密码在线解密，返回可直接渲染的 PDF 字节。"""
+    row = db.get(WechatReaderDoc, int(doc_id))
+    if row is None or not row.enabled:
+        raise ValueError("文档不存在或已下架")
+    if (row.kind or "article") != "pdf":
+        raise ValueError("该内容不是 PDF 文档")
+    content = _load_pdf_content(row.file_url or "")
+    password = app_settings.get_reader_pdf_password(db)
+    try:
+        data = pdf_crypto.decrypt_pdf(content, password)
+    except pdf_crypto.PdfCryptoError as exc:
+        raise ValueError(str(exc)) from exc
+    return data, row.file_name or f"reader-{row.id}.pdf"

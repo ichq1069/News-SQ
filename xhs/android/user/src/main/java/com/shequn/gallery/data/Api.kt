@@ -1,11 +1,13 @@
 package com.shequn.gallery.data
 
 import com.google.gson.annotations.SerializedName
+import okhttp3.ResponseBody
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Streaming
 
 data class LoginRequest(
     @SerializedName("qq") val username: String,
@@ -333,6 +335,10 @@ interface GalleryApi {
 
     @GET("api/app/reader/docs/{id}")
     suspend fun readerDoc(@Path("id") id: Int): ReaderDocItem
+
+    @Streaming
+    @GET("api/app/reader/docs/{id}/file")
+    suspend fun readerDocFile(@Path("id") id: Int): ResponseBody
 
     @GET("api/app/points")
     suspend fun points(): PointState

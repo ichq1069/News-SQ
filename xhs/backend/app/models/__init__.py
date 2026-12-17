@@ -37,6 +37,7 @@ from backend.app.models.wechat_album import (
 )
 from backend.app.models.wechat_app_login import WechatAppLoginChallenge
 from backend.app.models.wechat_content import (
+    WechatAppSetting,
     WechatMiniPickupCodeAttempt,
     WechatMiniPickupItem,
     WechatMiniPickupNonce,
@@ -185,6 +186,7 @@ __all__ = [
     "WechatAlbumPendingSelection",
     "WechatAlbumShareSetting",
     "WechatAppLoginChallenge",
+    "WechatAppSetting",
     "WechatMiniPickupCodeAttempt",
     "WechatMiniPickupItem",
     "WechatMiniPickupNonce",
