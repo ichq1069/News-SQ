@@ -2285,6 +2285,7 @@ export type WechatAlbumBinding = {
   ad_enabled?: boolean;
   code_enabled?: boolean;
   code_max_attempts: number;
+  share_enabled?: boolean;
   enabled: boolean;
   created_at?: string | null;
   updated_at?: string | null;

@@ -33,6 +33,7 @@ from backend.app.models.wechat_album import (
     WechatAlbumLink,
     WechatAlbumLinkEvent,
     WechatAlbumPendingSelection,
+    WechatAlbumShareSetting,
 )
 from backend.app.models.wechat_app_login import WechatAppLoginChallenge
 from backend.app.models.wechat import (
@@ -175,6 +176,7 @@ __all__ = [
     "WechatAlbumLink",
     "WechatAlbumLinkEvent",
     "WechatAlbumPendingSelection",
+    "WechatAlbumShareSetting",
     "WechatAppLoginChallenge",
     "WechatCallbackConfig",
     "WechatDraft",

@@ -6,6 +6,7 @@ const { recordHistory, isFavorite, toggleFavorite } = require('../../utils/libra
 const { parseScene } = require('../../utils/scene')
 const feedback = require('../../utils/feedback')
 const pageDebug = require('../../utils/page-debug')
+const { applyShareMenu } = require('../../utils/share')
 
 const PAGE_SIZE = 30
 const NOTE_PAGE_SIZE = 20
@@ -543,6 +544,7 @@ Page({
     validUntil: '',
     cutoffLabel: '',
     canManage: false,
+    shareEnabled: false,
     manageMode: false,
     manageItems: [],
     selectedCount: 0,
@@ -694,6 +696,7 @@ Page({
 
   onShow() {
     this.setData({ themeClass: theme.apply(theme.readMode()) === 'dark' ? 'theme-dark' : 'theme-light' })
+    applyShareMenu(this.data.shareEnabled !== false)
     if (this.data.bindingId) {
       this.setData({ favorite: isFavorite(this.data.bindingId) })
     }
@@ -1297,6 +1300,10 @@ Page({
     if (typeof data.detail_enabled === 'boolean') patch.detailEnabled = data.detail_enabled
     if (data.valid_until) patch.validUntil = String(data.valid_until)
     if (data.cutoff_label) patch.cutoffLabel = String(data.cutoff_label)
+    if (typeof data.share_enabled === 'boolean' && data.share_enabled !== this.data.shareEnabled) {
+      patch.shareEnabled = data.share_enabled
+      applyShareMenu(data.share_enabled)
+    }
     if (tab === 'notes') {
       const full = prev.concat(items)
       patch.noteEvents = this.buildNoteEvents(full)
@@ -3135,7 +3142,9 @@ Page({
   },
 
   onShareAppMessage() {
-    reportTask('share', {}).catch(() => null)
+    if (this.data.shareEnabled !== false) {
+      reportTask('share', {}).catch(() => null)
+    }
     return {
       title: this.data.albumName || '相册',
       path: `/pages/album/album?bindingId=${this.data.bindingId}&name=${encodeURIComponent(this.data.albumName || '')}`

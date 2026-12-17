@@ -78,6 +78,7 @@ type BindingForm = {
   ad_exempt_group_ids: number[];
   ad_enabled: boolean;
   code_enabled: boolean;
+  share_enabled: boolean;
   enabled: boolean;
 };
 
@@ -205,6 +206,11 @@ export function WechatBindingsPage() {
     return Array.from(grouped.entries()).filter(([, rows]) => rows.length > 1);
   }, [items]);
 
+  const duplicateCounts = useMemo(
+    () => new Map(duplicateAlbums.map(([albumId, rows]) => [albumId, rows.length])),
+    [duplicateAlbums],
+  );
+
   const openCreate = () => {
     if (!accountId) {
       message.warning("请先绑定公众号");
@@ -239,6 +245,7 @@ export function WechatBindingsPage() {
       ad_exempt_group_ids: [],
       ad_enabled: true,
       code_enabled: true,
+      share_enabled: true,
       enabled: true,
     });
     setOpen(true);
@@ -274,6 +281,7 @@ export function WechatBindingsPage() {
       ad_exempt_group_ids: record.ad_exempt_group_ids || [],
       ad_enabled: record.ad_enabled !== false,
       code_enabled: record.code_enabled !== false,
+      share_enabled: record.share_enabled !== false,
       enabled: record.enabled,
     });
     setOpen(true);
@@ -428,8 +436,8 @@ export function WechatBindingsPage() {
             type="warning"
             showIcon
             style={{ marginBottom: 16 }}
-            message={`检测到 ${duplicateAlbums.length} 个相册重复绑定`}
-            description={`${duplicateAlbums.map(([, rows]) => rows[0].album_name || rows[0].album_id).join("、")}。同一相册建议只保留一条绑定，并把生效范围设为「全部公众号」；重复项请先停用，避免小程序出现多个入口。`}
+            message={`检测到 ${duplicateAlbums.length} 个相册在多个公众号下重复绑定`}
+            description={`${duplicateAlbums.map(([, rows]) => rows[0].album_name || rows[0].album_id).join("、")}。小程序相册列表会按相册自动合并展示；若各公众号配置一致，建议只保留一条并把生效范围设为「全部公众号」；若各公众号需要不同解锁方式、关键词或二维码，可保留多条并在后台按相册区分查看，历史二维码与统计仍按各自绑定保留。不要直接停用仍有公众号二维码或历史链接在用的绑定。`}
           />
         ) : null}
         <Table<WechatAlbumBinding>
@@ -443,7 +451,12 @@ export function WechatBindingsPage() {
               dataIndex: "album_name",
               render: (value: string, row) => (
                 <Space direction="vertical" size={0}>
-                  <Text strong>{value || row.album_id}</Text>
+                  <Space size={4} wrap>
+                    <Text strong>{value || row.album_id}</Text>
+                    {(duplicateCounts.get(row.album_id) || 0) > 1 ? (
+                      <Tag color="gold">同相册 {duplicateCounts.get(row.album_id)} 个公众号绑定</Tag>
+                    ) : null}
+                  </Space>
                   <Text type="secondary" style={{ fontSize: 12 }}>{row.album_id}</Text>
                 </Space>
               ),
@@ -504,6 +517,7 @@ export function WechatBindingsPage() {
               render: (_, row) => (
                 <Space direction="vertical" size={2}>
                   <Text style={{ fontSize: 12 }}>{row.account_scope === "all" ? "全部公众号" : "仅当前公众号"}</Text>
+                  {row.share_enabled === false ? <Tag color="red">禁止分享</Tag> : null}
                   <Text type="secondary" style={{ fontSize: 12 }}>
                     {row.access_mode === "qr_only"
                       ? "仅渠道二维码"
@@ -687,6 +701,14 @@ export function WechatBindingsPage() {
                   { value: "qr_only", label: "仅渠道二维码 / 带参小程序码" },
                 ]}
               />
+            </Form.Item>
+            <Form.Item
+              name="share_enabled"
+              label="允许分享"
+              valuePropName="checked"
+              extra="关闭后隐藏相册页转发/朋友圈菜单，并拒绝通过分享卡片进入；公众号、小程序内正常入口和扫码仍可进入。同一相册多个公众号绑定共用此开关。"
+            >
+              <Switch checkedChildren="允许" unCheckedChildren="禁止" />
             </Form.Item>
             <Form.Item
               name="app_only"

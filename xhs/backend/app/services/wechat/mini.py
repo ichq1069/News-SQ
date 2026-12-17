@@ -51,6 +51,7 @@ from backend.app.services.unified import links as identity
 from backend.app.services.wechat import album_links as link_service
 from backend.app.services.wechat import album_scenes
 from backend.app.services.wechat import album_clients
+from backend.app.services.wechat import album_share
 from backend.app.services.wechat import mini_client
 from backend.app.services.wechat import qrcodes as qrcode_service
 from backend.app.services.wechat.errors import WechatError
@@ -680,6 +681,7 @@ def list_albums(db: Session, session: dict[str, Any], *, client: str = "mini") -
         ).all()
     }
     has_channel = bool(primary_ad_unit(db))
+    share_map = album_share.share_enabled_map(db, [binding.album_id for binding in bindings])
     order: list[str] = []
     ranked: dict[str, tuple[tuple[bool, bool, bool], dict[str, Any]]] = {}
     for binding in bindings:
@@ -698,6 +700,7 @@ def list_albums(db: Session, session: dict[str, Any], *, client: str = "mini") -
             "searchable": bool(binding.searchable),
             "search_visible": bool(binding.search_visible),
             "account_scope": binding.account_scope or "single",
+            "share_enabled": share_map.get(binding.album_id, True),
             "entry_scenes": binding.entry_scenes or "",
             "clients": binding.clients or "",
             "app_only": bool(binding.app_only),
@@ -786,6 +789,11 @@ def _resolve_binding_id(db: Session, binding_id: int, scene: str = "") -> int:
     return _default_public_binding_id(db)
 
 
+SHARE_ENTRY_SCENES = frozenset(
+    {"1005", "1006", "1007", "1008", "1022", "1023", "1036", "1037", "1044"}
+)
+
+
 def _binding(db: Session, binding_id: int, *, scene: str = "", allow_app_only: bool = False, client: str = "") -> WechatAlbumBinding:
     if int(binding_id or 0) <= 0:
         binding_id = _resolve_binding_id(db, 0, scene)
@@ -803,6 +811,10 @@ def _binding(db: Session, binding_id: int, *, scene: str = "", allow_app_only: b
     account = db.get(WechatAccount, binding.account_id)
     if account is None or not account.enabled:
         raise WechatError(-1, "公众号账号已停用")
+    if str(scene or "").strip() in SHARE_ENTRY_SCENES and not album_share.is_share_enabled(
+        db, binding.album_id
+    ):
+        raise WechatError(-1, "该相册已关闭分享，请从公众号、小程序内正常进入或扫码查看")
     return binding
 
 
@@ -1272,6 +1284,7 @@ def access(
         "url": link_service.album_url(binding, token),
         "expires_in": 300,
         "open_mode": binding.unlock_open_mode or "miniapp",
+        "share_enabled": album_share.is_share_enabled(db, binding.album_id),
     }
 
 
@@ -1843,6 +1856,7 @@ def list_album_images(
         "detail_enabled": detail_enabled,
         "media_type": kind,
         "stats": stats,
+        "share_enabled": album_share.is_share_enabled(db, binding.album_id),
         # 解锁按自然日生效，今日解锁今日有效
         "valid_until": shanghai_now().strftime("%Y-%m-%d"),
         "cutoff": _iso_sh(cutoff),
@@ -3788,7 +3802,7 @@ def _admin_binding(
     return binding
 
 
-def _binding_admin_item(binding: WechatAlbumBinding) -> dict[str, Any]:
+def _binding_admin_item(binding: WechatAlbumBinding, share_enabled: bool = True) -> dict[str, Any]:
     return {
         "id": binding.id,
         "account_id": binding.account_id,
@@ -3815,6 +3829,7 @@ def _binding_admin_item(binding: WechatAlbumBinding) -> dict[str, Any]:
         "app_only": bool(binding.app_only),
         "photo_api_base": getattr(binding, "photo_api_base", "") or "",
         "photo_api_mode": getattr(binding, "photo_api_mode", "off") or "off",
+        "share_enabled": bool(share_enabled),
         "share_url": link_service.album_base(binding),
     }
 
@@ -3869,14 +3884,15 @@ def admin_bindings(
             )
         )
     rows = db.scalars(statement.limit(200)).all()
-    return {"items": [_binding_admin_item(row) for row in rows]}
+    share_map = album_share.share_enabled_map(db, [row.album_id for row in rows])
+    return {"items": [_binding_admin_item(row, share_map.get(row.album_id, True)) for row in rows]}
 
 
 def admin_binding_detail(
     db: Session, session: dict[str, Any], binding_id: int
 ) -> dict[str, Any]:
     binding = _admin_binding(db, session, binding_id)
-    item = _binding_admin_item(binding)
+    item = _binding_admin_item(binding, album_share.is_share_enabled(db, binding.album_id))
     item["album"] = _stb_album_info(binding)
     return item
 
@@ -3889,6 +3905,7 @@ def admin_binding_update(
 ) -> dict[str, Any]:
     binding = _admin_binding(db, session, binding_id)
     data = dict(payload or {})
+    share_enabled = data.pop("share_enabled", None)
     if data.get("album_name") is not None:
         binding.album_name = str(data["album_name"]).strip()[:128]
     if data.get("keyword") is not None:
@@ -3951,6 +3968,8 @@ def admin_binding_update(
         raise WechatError(-1, str(exc)) from exc
     binding.link_mode = link_mode
     binding.date_mode = date_mode
+    if share_enabled is not None:
+        album_share.set_share_enabled(db, binding.album_id, bool(share_enabled))
     db.commit()
     db.refresh(binding)
     return admin_binding_detail(db, session, binding_id)

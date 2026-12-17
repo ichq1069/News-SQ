@@ -157,6 +157,7 @@ class AdminBindingUpdatePayload(BaseModel):
     app_only: Optional[bool] = None
     photo_api_base: Optional[str] = Field(default=None, max_length=255)
     photo_api_mode: Optional[str] = Field(default=None, pattern="^(off|proxy|album)$")
+    share_enabled: Optional[bool] = None
 
 
 class AdminAlbumUpdatePayload(BaseModel):

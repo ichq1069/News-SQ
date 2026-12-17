@@ -57,6 +57,7 @@ Page({
       searchVisible: true,
       inWechatBrowsing: true,
       unlockOpenMode: 'miniapp',
+      shareEnabled: true,
       permission: 'public',
       accessPassword: '',
       allowTouristUpload: false,
@@ -170,6 +171,7 @@ Page({
         searchVisible: !!data.search_visible,
         inWechatBrowsing: !!data.in_wechat_browsing,
         unlockOpenMode: data.unlock_open_mode || 'miniapp',
+        shareEnabled: data.share_enabled !== false,
         permission: album.permission || 'public',
         accessPassword: '',
         allowTouristUpload: !!album.allow_tourist_upload,
@@ -246,7 +248,8 @@ Page({
       searchable: form.searchable,
       search_visible: form.searchVisible,
       in_wechat_browsing: form.inWechatBrowsing,
-      unlock_open_mode: form.unlockOpenMode
+      unlock_open_mode: form.unlockOpenMode,
+      share_enabled: form.shareEnabled !== false
     }
     const albumPayload = {
       name: form.albumName.trim(),

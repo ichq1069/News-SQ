@@ -153,3 +153,14 @@ class WechatAlbumPendingSelection(Base):
     options_json: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+
+class WechatAlbumShareSetting(Base):
+    """相册级分享设置：按 STB album_id 控制该相册所有公众号绑定是否允许分享。"""
+
+    __tablename__ = "wechat_album_share_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    album_id: Mapped[str] = mapped_column(String(24), unique=True, index=True)
+    share_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now, onupdate=shanghai_now)

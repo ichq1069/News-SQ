@@ -33,6 +33,7 @@ from backend.app.services.unified import stb as stb_client
 from backend.app.services.wechat import album_entry as entry_service
 from backend.app.services.wechat import album_scenes
 from backend.app.services.wechat import album_clients
+from backend.app.services.wechat import album_share
 from backend.app.services.wechat import album_links as link_service
 from backend.app.services.wechat import jsapi as jsapi_service
 from backend.app.services.wechat import mini as mini_service
@@ -66,7 +67,7 @@ def _scope(db: Session, user: User):
     return statement
 
 
-def _detail(binding: WechatAlbumBinding) -> dict[str, Any]:
+def _detail(binding: WechatAlbumBinding, share_enabled: bool = True) -> dict[str, Any]:
     return {
         "id": binding.id,
         "account_id": binding.account_id,
@@ -102,6 +103,7 @@ def _detail(binding: WechatAlbumBinding) -> dict[str, Any]:
         "ad_enabled": bool(binding.ad_enabled),
         "code_enabled": bool(binding.code_enabled),
         "code_max_attempts": binding.code_max_attempts,
+        "share_enabled": bool(share_enabled),
         "enabled": bool(binding.enabled),
         "created_at": binding.created_at.isoformat() if binding.created_at else None,
         "updated_at": binding.updated_at.isoformat() if binding.updated_at else None,
@@ -167,6 +169,7 @@ class BindingPayload(BaseModel):
     ad_enabled: bool = True
     code_enabled: bool = True
     code_max_attempts: int = Field(default=5, ge=1, le=20)
+    share_enabled: bool = True
     enabled: bool = True
 
 
@@ -203,6 +206,7 @@ class BindingUpdatePayload(BaseModel):
     ad_enabled: Optional[bool] = None
     code_enabled: Optional[bool] = None
     code_max_attempts: Optional[int] = Field(default=None, ge=1, le=20)
+    share_enabled: Optional[bool] = None
     enabled: Optional[bool] = None
 
 
@@ -225,7 +229,8 @@ def list_bindings(
     if enabled is not None:
         statement = statement.where(WechatAlbumBinding.enabled.is_(enabled))
     rows = db.scalars(statement.order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id.desc())).all()
-    return {"items": [_detail(row) for row in rows]}
+    share_map = album_share.share_enabled_map(db, [row.album_id for row in rows])
+    return {"items": [_detail(row, share_map.get(row.album_id, True)) for row in rows]}
 
 
 def _ensure_album_unique(db: Session, album_id: str, account_id: int, exclude_id: int = 0) -> None:
@@ -276,15 +281,17 @@ def create_binding(payload: BindingPayload, current_user: User = Depends(get_cur
         raise HTTPException(status_code=400, detail="该相册已绑定此公众号")
     _ensure_album_unique(db, payload.album_id, payload.account_id)
     data = payload.model_dump()
+    share_enabled = bool(data.pop("share_enabled", True))
     data["group_ids"] = sorted({int(value) for value in data.get("group_ids") or [] if int(value) > 0})
     data["ad_exempt_group_ids"] = sorted({int(value) for value in data.get("ad_exempt_group_ids") or [] if int(value) > 0})
     binding = WechatAlbumBinding(**{**data, "entry_scenes": scenes, "clients": clients})
     if not binding.album_base_url:
         binding.album_base_url = (os.getenv("STB_PUBLIC_URL") or "https://mpic.dhso.top").rstrip("/")
     db.add(binding)
+    album_share.set_share_enabled(db, binding.album_id, share_enabled)
     db.commit()
     db.refresh(binding)
-    return _detail(binding)
+    return _detail(binding, share_enabled)
 
 
 @router.put("/wechat/album-bindings/{binding_id}")
@@ -296,6 +303,7 @@ def update_binding(
 ):
     binding = _binding(db, current_user, binding_id)
     data = payload.model_dump(exclude_unset=True)
+    share_enabled = data.pop("share_enabled", None)
     if "group_ids" in data:
         data["group_ids"] = sorted({int(value) for value in data.get("group_ids") or [] if int(value) > 0})
     if "ad_exempt_group_ids" in data:
@@ -326,9 +334,11 @@ def update_binding(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     for key, value in data.items():
         setattr(binding, key, value)
+    if share_enabled is not None:
+        album_share.set_share_enabled(db, next_album, bool(share_enabled))
     db.commit()
     db.refresh(binding)
-    return _detail(binding)
+    return _detail(binding, album_share.is_share_enabled(db, binding.album_id))
 
 
 @router.delete("/wechat/album-bindings/{binding_id}")

@@ -70,6 +70,10 @@
           <switch checked="{{form.enabled}}" data-field="enabled" bindchange="onSwitch" color="#1878f3" />
         </view>
         <view class="row">
+          <view class="row-label">允许分享</view>
+          <switch checked="{{form.shareEnabled}}" data-field="shareEnabled" bindchange="onSwitch" color="#1878f3" />
+        </view>
+        <view class="row">
           <view class="row-label">日期模式</view>
           <picker mode="selector" range="{{dateModeLabels}}" value="{{dateModeIndex}}" bindchange="onDateModeChange">
             <view class="picker-value">{{dateModeLabel}}</view>
