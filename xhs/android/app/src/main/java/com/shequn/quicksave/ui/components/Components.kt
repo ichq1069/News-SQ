@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
-import coil.request.Priority
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -143,7 +142,6 @@ fun preloadThumbnail(
     context: Context,
     url: String,
     kind: ThumbKind = ThumbKind.Cover,
-    priority: Priority = Priority.LOW,
 ) {
     if (url.isBlank()) return
     val requestUrl = thumbnailUrl(url, kind)
@@ -154,7 +152,6 @@ fun preloadThumbnail(
         .data(resolved)
         .memoryCacheKey(cacheKey)
         .diskCacheKey(cacheKey)
-        .priority(priority)
         .crossfade(0)
         .build()
     context.imageLoader.enqueue(request)
