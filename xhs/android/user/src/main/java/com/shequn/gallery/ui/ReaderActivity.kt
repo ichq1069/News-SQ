@@ -1,5 +1,6 @@
 package com.shequn.gallery.ui
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
@@ -64,6 +65,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
 
 class ReaderActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -329,6 +332,122 @@ private fun ArticleView(html: String) {
     )
 }
 
+private const val PDF_DOWNLOAD_CHUNK = 4 * 1024 * 1024
+
+private fun readerPdfCacheFile(context: Context, docId: Int, cacheKey: String): File =
+    File(context.cacheDir, "reader_" + docId + "_" + Math.abs(cacheKey.hashCode()) + ".pdf")
+
+private fun parseContentRangeTotal(value: String): Long {
+    val slash = value.lastIndexOf('/')
+    if (slash < 0) return -1L
+    return value.substring(slash + 1).trim().toLongOrNull() ?: -1L
+}
+
+private fun friendlyPdfError(error: Throwable?): String {
+    if (error == null) return "PDF 加载失败"
+    if (error is java.net.SocketTimeoutException) return "PDF 下载超时，请检查网络后重试"
+    val raw = error.message.orEmpty()
+    if (raw.contains("timeout", ignoreCase = true) || raw.contains("timed out", ignoreCase = true)) {
+        return "PDF 下载超时，请检查网络后重试"
+    }
+    if (error is java.io.IOException) return "PDF 下载失败，请检查网络后重试"
+    return if (raw.isNotBlank()) raw else "PDF 加载失败"
+}
+
+private suspend fun downloadReaderPdf(
+    context: Context,
+    docId: Int,
+    cacheKey: String,
+    onProgress: suspend (Int) -> Unit,
+): File {
+    val local = readerPdfCacheFile(context, docId, cacheKey)
+    if (local.exists() && local.length() > 0L) return local
+    val temp = File(context.cacheDir, local.name + ".tmp")
+    try {
+        RandomAccessFile(temp, "rw").use { it.setLength(0) }
+        var offset = 0L
+        var total = -1L
+        var lastError: Throwable? = null
+        onProgress(0)
+        while (total < 0L || offset < total) {
+            val end = if (total > 0L) minOf(offset + PDF_DOWNLOAD_CHUNK - 1, total - 1) else offset + PDF_DOWNLOAD_CHUNK - 1
+            var advanced = false
+            var attempt = 0
+            while (!advanced && attempt < 3) {
+                attempt += 1
+                try {
+                    val response = ApiClient.api.readerDocFile(docId, "bytes=" + offset + "-" + end)
+                    if (!response.isSuccessful) {
+                        if (response.code() == 416) throw IllegalStateException("PDF 下载范围无效")
+                        if (response.code() == 401) throw IllegalStateException("登录状态已失效，请重新进入 APP")
+                        throw IllegalStateException("PDF 下载失败（" + response.code() + "）")
+                    }
+                    val body = response.body() ?: throw IllegalStateException("PDF 下载失败")
+                    if (response.code() == 200) {
+                        temp.outputStream().use { output ->
+                            body.use { responseBody ->
+                                responseBody.byteStream().use { input -> input.copyTo(output) }
+                            }
+                        }
+                        total = temp.length()
+                        offset = total
+                        if (total <= 0L) throw IllegalStateException("PDF 下载失败")
+                        onProgress(100)
+                        advanced = true
+                        continue
+                    }
+                    val parsedTotal = parseContentRangeTotal(response.headers().get("Content-Range").orEmpty())
+                    if (parsedTotal > 0L) total = parsedTotal
+                    RandomAccessFile(temp, "rw").use { it.setLength(offset) }
+                    var written = 0L
+                    FileOutputStream(temp, true).use { output ->
+                        body.use { responseBody ->
+                            responseBody.byteStream().use { input ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    val read = input.read(buffer)
+                                    if (read <= 0) break
+                                    output.write(buffer, 0, read)
+                                    written += read
+                                }
+                            }
+                        }
+                    }
+                    if (written <= 0L) throw IllegalStateException("PDF 下载失败")
+                    offset = temp.length()
+                    if (total > 0L) {
+                        if (offset > total) throw IllegalStateException("PDF 数据长度异常")
+                        onProgress(((offset * 100L) / total).toInt().coerceIn(0, 100))
+                    }
+                    advanced = true
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastError = e
+                    try {
+                        RandomAccessFile(temp, "rw").use { it.setLength(offset) }
+                    } catch (_: Exception) {
+                    }
+                    if (attempt < 3) kotlinx.coroutines.delay(800L * attempt)
+                }
+            }
+            if (!advanced) throw IllegalStateException(friendlyPdfError(lastError))
+        }
+        if (temp.length() <= 0L || (total > 0L && temp.length() != total)) {
+            throw IllegalStateException("PDF 下载不完整，请稍后重试")
+        }
+        if (local.exists()) local.delete()
+        if (!temp.renameTo(local)) {
+            temp.copyTo(local, overwrite = true)
+            temp.delete()
+        }
+        onProgress(100)
+        return local
+    } finally {
+        if (temp.exists()) temp.delete()
+    }
+}
+
 @Composable
 private fun PdfViewer(cacheKey: String, docId: Int) {
     val context = LocalContext.current
@@ -336,37 +455,19 @@ private fun PdfViewer(cacheKey: String, docId: Int) {
     var pageCount by remember(cacheKey) { mutableStateOf(0) }
     var error by remember(cacheKey) { mutableStateOf("") }
     var loading by remember(cacheKey) { mutableStateOf(true) }
+    var progress by remember(cacheKey) { mutableStateOf(0) }
+    var retryTick by remember(cacheKey) { mutableStateOf(0) }
 
-    LaunchedEffect(cacheKey) {
+    LaunchedEffect(cacheKey, retryTick) {
         loading = true
         error = ""
         file = null
         pageCount = 0
+        progress = 0
         try {
-            val local = File(context.cacheDir, "reader_" + docId + "_" + Math.abs(cacheKey.hashCode()) + ".pdf")
-            if (!local.exists() || local.length() <= 0L) {
-                withContext(Dispatchers.IO) {
-                    val body = try {
-                        ApiClient.api.readerDocFile(docId)
-                    } catch (e: Exception) {
-                        throw IllegalStateException(ApiClient.httpMessage(e))
-                    }
-                    val temp = File(context.cacheDir, local.name + ".tmp")
-                    try {
-                        body.use { responseBody ->
-                            responseBody.byteStream().use { input ->
-                                temp.outputStream().use { output -> input.copyTo(output) }
-                            }
-                        }
-                        if (temp.length() <= 0L) throw IllegalStateException("PDF 下载失败")
-                        if (local.exists()) local.delete()
-                        if (!temp.renameTo(local)) {
-                            temp.copyTo(local, overwrite = true)
-                            temp.delete()
-                        }
-                    } finally {
-                        if (temp.exists()) temp.delete()
-                    }
+            val local = withContext(Dispatchers.IO) {
+                downloadReaderPdf(context, docId, cacheKey) { pct ->
+                    withContext(Dispatchers.Main) { progress = pct }
                 }
             }
             val count = withContext(Dispatchers.IO) {
@@ -385,17 +486,31 @@ private fun PdfViewer(cacheKey: String, docId: Int) {
             file = local
             pageCount = count
         } catch (e: Exception) {
-            error = e.message ?: "PDF 加载失败"
+            error = friendlyPdfError(e)
+            try {
+                readerPdfCacheFile(context, docId, cacheKey).delete()
+            } catch (_: Exception) {
+            }
         } finally {
             loading = false
         }
     }
 
     when {
-        loading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        loading -> Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
             CircularProgressIndicator()
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = if (progress in 1..99) "PDF 下载中 " + progress + "%" else "PDF 加载中...",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 14.sp,
+            )
         }
-        error.isNotBlank() -> ReaderMessage(error = error, onRetry = {})
+        error.isNotBlank() -> ReaderMessage(error = error, onRetry = { retryTick += 1 })
         file != null && pageCount > 0 -> LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),

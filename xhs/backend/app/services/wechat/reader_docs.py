@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import tempfile
+import time
+from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -15,6 +18,9 @@ from backend.app.services.wechat import app_settings, content_files, pdf_crypto
 KINDS = ("pdf", "article")
 MAX_CONTENT_CHARS = 200_000
 MAX_PDF_BYTES = content_files.MAX_MATERIAL_BYTES
+DECRYPT_CACHE_DIR_NAME = "newsqt_reader_pdf_cache"
+DECRYPT_CACHE_MAX_AGE = 12 * 3600
+DECRYPT_CACHE_MAX_FILES = 8
 
 
 def _iso(value: Any) -> str:
@@ -268,6 +274,83 @@ def _load_pdf_content(file_url: str) -> bytes:
     raise ValueError("PDF 文件地址无效")
 
 
+def _prune_decrypt_cache(cache_dir: Path, keep_name: str = "") -> None:
+    try:
+        entries: list[tuple[float, Path]] = []
+        now = time.time()
+        for item in cache_dir.iterdir():
+            if not item.is_file() or item.name == keep_name:
+                continue
+            try:
+                stat = item.stat()
+            except OSError:
+                continue
+            if now - stat.st_mtime > DECRYPT_CACHE_MAX_AGE:
+                try:
+                    item.unlink()
+                except OSError:
+                    pass
+                continue
+            entries.append((stat.st_mtime, item))
+        entries.sort(key=lambda pair: pair[0])
+        while len(entries) > DECRYPT_CACHE_MAX_FILES:
+            _, item = entries.pop(0)
+            try:
+                item.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def _decrypt_local_pdf(path: Path, password: str) -> bytes:
+    cache_dir = Path(tempfile.gettempdir()) / DECRYPT_CACHE_DIR_NAME
+    cache_path: Optional[Path] = None
+    try:
+        stat = path.stat()
+        password_digest = hashlib.sha256(password.encode("utf-8")).hexdigest()[:24]
+        raw_key = f"{path.resolve()}|{stat.st_mtime_ns}|{stat.st_size}|{password_digest}"
+        cache_key = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cache_path = cache_dir / f"{cache_key}.pdf"
+        if cache_path.exists():
+            try:
+                cached = cache_path.read_bytes()
+                if cached.startswith(b"%PDF"):
+                    os.utime(cache_path, None)
+                    return cached
+            except OSError:
+                pass
+    except OSError:
+        cache_dir = Path(tempfile.gettempdir()) / DECRYPT_CACHE_DIR_NAME
+        cache_path = None
+    content = path.read_bytes()
+    try:
+        data = pdf_crypto.decrypt_pdf(content, password)
+    except pdf_crypto.PdfCryptoError as exc:
+        raise ValueError(str(exc)) from exc
+    if cache_path is not None and data.startswith(b"%PDF"):
+        temp_path: Optional[Path] = None
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            fd, temp_name = tempfile.mkstemp(prefix=".dec_", suffix=".tmp", dir=str(cache_dir))
+            temp_path = Path(temp_name)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+            os.replace(temp_path, cache_path)
+            temp_path = None
+            _prune_decrypt_cache(cache_dir, keep_name=cache_path.name)
+        except OSError:
+            pass
+        finally:
+            if temp_path is not None and temp_path.exists():
+                try:
+                    temp_path.unlink()
+                except OSError:
+                    pass
+    return data
+
+
 def read_pdf_bytes(db: Session, doc_id: int) -> tuple[bytes, str]:
     """读取在线阅读 PDF 并用 APP 模块设置密码在线解密，返回可直接渲染的 PDF 字节。"""
     row = db.get(WechatReaderDoc, int(doc_id))
@@ -275,10 +358,16 @@ def read_pdf_bytes(db: Session, doc_id: int) -> tuple[bytes, str]:
         raise ValueError("文档不存在或已下架")
     if (row.kind or "article") != "pdf":
         raise ValueError("该内容不是 PDF 文档")
-    content = _load_pdf_content(row.file_url or "")
     password = app_settings.get_reader_pdf_password(db)
-    try:
-        data = pdf_crypto.decrypt_pdf(content, password)
-    except pdf_crypto.PdfCryptoError as exc:
-        raise ValueError(str(exc)) from exc
+    path = content_files.material_path_from_url(row.file_url or "")
+    if path is not None:
+        if not path.exists():
+            raise ValueError("PDF 文件不存在")
+        data = _decrypt_local_pdf(path, password)
+    else:
+        content = _load_pdf_content(row.file_url or "")
+        try:
+            data = pdf_crypto.decrypt_pdf(content, password)
+        except pdf_crypto.PdfCryptoError as exc:
+            raise ValueError(str(exc)) from exc
     return data, row.file_name or f"reader-{row.id}.pdf"

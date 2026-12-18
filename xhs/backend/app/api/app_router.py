@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any, Optional
 from urllib.parse import urlencode
 
@@ -325,6 +326,7 @@ def reader_docs_detail(
 @router.get("/reader/docs/{doc_id}/file")
 def reader_docs_file(
     doc_id: int,
+    request: Request,
     current_user: WechatMiniUser = Depends(get_current_gallery_user),
     db: Session = Depends(get_db),
 ) -> Response:
@@ -336,13 +338,54 @@ def reader_docs_file(
         detail = str(exc)
         status = 404 if "不存在" in detail else 400
         raise HTTPException(status_code=status, detail=detail) from exc
+    total = len(data)
+    range_header = (request.headers.get("range") or "").strip()
+    start = 0
+    end = total - 1
+    partial = False
+    if range_header:
+        match = re.match(r"^bytes=(\d*)-(\d*)$", range_header)
+        if match is None or (not match.group(1) and not match.group(2)):
+            raise HTTPException(
+                status_code=416,
+                detail="Range 请求无效",
+                headers={"Content-Range": f"bytes */{total}"},
+            )
+        start_text, end_text = match.group(1), match.group(2)
+        if start_text:
+            start = int(start_text)
+            end = int(end_text) if end_text else total - 1
+        else:
+            suffix = int(end_text)
+            if suffix <= 0:
+                raise HTTPException(
+                    status_code=416,
+                    detail="Range 请求无效",
+                    headers={"Content-Range": f"bytes */{total}"},
+                )
+            start = max(0, total - suffix)
+            end = total - 1
+        if start >= total or end < start:
+            raise HTTPException(
+                status_code=416,
+                detail="Range 超出范围",
+                headers={"Content-Range": f"bytes */{total}"},
+            )
+        end = min(end, total - 1)
+        partial = True
+    body = data[start:end + 1] if partial else data
+    headers = {
+        "Content-Disposition": f'inline; filename="reader-{int(doc_id)}.pdf"',
+        "Cache-Control": "private, no-store",
+        "Accept-Ranges": "bytes",
+    }
+    if partial:
+        headers["Content-Range"] = f"bytes {start}-{end}/{total}"
     return Response(
-        content=data,
+        content=body,
+        status_code=206 if partial else 200,
         media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'inline; filename="reader-{int(doc_id)}.pdf"',
-            "Cache-Control": "private, no-store",
-        },
+        headers=headers,
     )
 
 
