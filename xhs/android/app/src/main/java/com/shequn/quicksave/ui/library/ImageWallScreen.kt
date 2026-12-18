@@ -2,6 +2,11 @@ package com.shequn.quicksave.ui.library
 
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -219,11 +224,22 @@ private fun ImageWallScreen(
     LaunchedEffect(shouldLoadMore, state.items.size) {
         if (shouldLoadMore && state.items.isNotEmpty()) onLoadMore()
     }
-    LaunchedEffect(state.items.size) {
-        state.items.take(state.items.size.coerceAtMost(20)).forEach { asset ->
+    var preloadedFirstId by remember { mutableStateOf<Long?>(null) }
+    var preloadedCount by remember { mutableStateOf(0) }
+    LaunchedEffect(state.items.firstOrNull()?.id, state.items.size) {
+        val firstId = state.items.firstOrNull()?.id
+        if (firstId != preloadedFirstId) {
+            preloadedFirstId = firstId
+            preloadedCount = 0
+        }
+        // 只预取首屏附近 18 张，分页追加时不再重复预加载前 20 张
+        val target = minOf(state.items.size, 18)
+        while (preloadedCount < target) {
+            val asset = state.items[preloadedCount]
             if (asset.url.isNotBlank()) {
                 preloadThumbnail(context, asset.url, ThumbKind.List)
             }
+            preloadedCount += 1
         }
     }
     LaunchedEffect(pushIds) {
@@ -272,7 +288,7 @@ private fun ImageWallScreen(
                         Text("整理", style = MaterialTheme.typography.labelLarge, color = AccentMint)
                     }
                     Text(
-                        text = "共 ${state.total} 张",
+                        text = if (state.loading && state.items.isEmpty()) "加载中…" else "共 ${state.total} 张",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextMuted,
                         modifier = Modifier.padding(end = 16.dp),
@@ -280,6 +296,17 @@ private fun ImageWallScreen(
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
             )
+
+            if (state.loading && state.items.isNotEmpty()) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .height(2.dp),
+                    color = PrimaryBlue,
+                    trackColor = Color.Transparent,
+                )
+            }
 
             Row(
                 modifier = Modifier
@@ -469,12 +496,20 @@ private fun ImageWallScreen(
                     },
             ) {
                 when {
-                    state.loading && state.items.isEmpty() -> CenterLoading(Modifier.padding(top = 70.dp))
-                    state.items.isEmpty() && !state.error.isNullOrBlank() -> EmptyState(
-                        title = "图片墙加载失败",
-                        description = state.error,
-                        modifier = Modifier.clickable(onClick = onRetry),
-                    )
+                    state.loading && state.items.isEmpty() -> WallLoadingGrid()
+                    state.items.isEmpty() && !state.error.isNullOrBlank() -> Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        EmptyState(
+                            title = "图片墙加载失败",
+                            description = state.error,
+                            modifier = Modifier.clickable(onClick = onRetry),
+                        )
+                        TextButton(onClick = onRetry) {
+                            Text("重新加载", color = PrimaryBlue)
+                        }
+                    }
                     state.items.isEmpty() -> EmptyState(
                         title = "还没有图片",
                         description = "保存内容后，笔记里的所有图片会在这里展示。",
@@ -854,6 +889,38 @@ private fun WallChip(label: String, selected: Boolean, onClick: () -> Unit) {
             selectedBorderColor = PrimaryBlue.copy(alpha = 0.55f),
         ),
     )
+}
+
+@Composable
+private fun WallLoadingGrid() {
+    val transition = rememberInfiniteTransition(label = "wallSkeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.75f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "wallSkeletonAlpha",
+    )
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        userScrollEnabled = false,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        gridItems(List(12) { it }) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(PanelRaised.copy(alpha = alpha)),
+            )
+        }
+    }
 }
 
 @Composable

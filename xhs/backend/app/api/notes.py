@@ -1139,13 +1139,21 @@ _THUMB_HOST_SUFFIXES = (
     "xiaohongshu.com",
     "weibocdn.com",
     "sinaimg.cn",
+    "sinaimg.com",
     "douyinpic.com",
+    "douyincdn.com",
     "byteimg.com",
     "twimg.com",
     "cdninstagram.com",
+    "fbcdn.net",
     "hdslb.com",
     "mmbiz.qpic.cn",
     "mmbiz.qpic.com",
+    "tiktokcdn.com",
+    "tiktokcdn-us.com",
+    "postimg.cc",
+    "googleusercontent.com",
+    "gstatic.com",
 )
 
 
@@ -1166,18 +1174,24 @@ def _thumb_allowed(url: str) -> bool:
 def _thumb_referer(host: str) -> str:
     if host.endswith("xhscdn.com") or host.endswith("xiaohongshu.com"):
         return "https://www.xiaohongshu.com/"
-    if host.endswith("weibocdn.com") or host.endswith("sinaimg.cn"):
+    if host.endswith("weibocdn.com") or host.endswith("sinaimg.cn") or host.endswith("sinaimg.com"):
         return "https://weibo.com/"
-    if host.endswith("douyinpic.com") or host.endswith("byteimg.com"):
+    if host.endswith("douyinpic.com") or host.endswith("douyincdn.com") or host.endswith("byteimg.com"):
         return "https://www.douyin.com/"
     if host.endswith("twimg.com"):
         return "https://x.com/"
-    if host.endswith("cdninstagram.com"):
+    if host.endswith("cdninstagram.com") or host.endswith("fbcdn.net"):
         return "https://www.instagram.com/"
     if host.endswith("hdslb.com"):
         return "https://www.bilibili.com/"
     if host.endswith("mmbiz.qpic.cn") or host.endswith("mmbiz.qpic.com"):
         return "https://mp.weixin.qq.com/"
+    if host.endswith("tiktokcdn.com") or host.endswith("tiktokcdn-us.com"):
+        return "https://www.tiktok.com/"
+    if host.endswith("postimg.cc"):
+        return "https://postimages.org/"
+    if host.endswith("googleusercontent.com") or host.endswith("gstatic.com"):
+        return "https://photos.google.com/"
     return ""
 
 
@@ -1295,6 +1309,42 @@ def _thumb_lock(key: str) -> threading.Lock:
         return lock
 
 
+def _unwrap_media_url(url: str) -> str:
+    """把 /api/media/proxy 与 /api/files/remote-image 包装地址还原成真实远端链接。"""
+    if not url:
+        return ""
+    parsed = urlsplit(url)
+    path = parsed.path or ""
+    if path.startswith("/api/media/proxy") or path.startswith("/api/files/remote-image"):
+        inner = (parse_qs(parsed.query).get("url") or [""])[0]
+        if inner.startswith("http://") or inner.startswith("https://"):
+            return inner
+    return url
+
+
+def _thumb_platform(url: str, fallback: str = "") -> str:
+    """按图片域名（或代理链接的 platform 参数）判断 x/ins 代理线路。"""
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    if host.endswith("twimg.com"):
+        return "x"
+    if host.endswith("cdninstagram.com") or host.endswith("fbcdn.net"):
+        return "ins"
+    params = parse_qs(parsed.query)
+    value = ((params.get("platform") or [fallback or ""])[0] or "").strip().lower()
+    return value if value in ("x", "ins") else ""
+
+
+def _thumb_remote_url(url: str, width: int) -> str:
+    """支持尺寸参数的源站直接请求接近缩略图宽度的变体，避免下载数 MB 原图再压缩。"""
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    query = parsed.query or ""
+    if (host.endswith("xhscdn.com") or host.endswith("xiaohongshu.com")) and "imageview2" in query.lower():
+        return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, f"imageView2/2/w/{int(width)}/format/jpg", ""))
+    return url
+
+
 def _thumb_cache_source(url: str) -> str:
     """缓存键归一化：去掉每次签名都会变的 exp/sig，避免本地图永远未命中。"""
     parsed = urlsplit(url)
@@ -1342,8 +1392,12 @@ def _ensure_thumb(url: str, width: int, quality: int, platform: str) -> Path:
         if target.exists() and target.stat().st_size > 0:
             return target
         try:
-            data = local if local is not None else _fetch_remote_media(url, platform)
+            fetch_url = url if local is not None else _thumb_remote_url(url, width)
+            data = local if local is not None else _fetch_remote_media(fetch_url, platform)
             image = Image.open(io.BytesIO(data))
+            if image.format == "JPEG":
+                # JPEG 直接按 1/2、1/4、1/8 降采样解码，避免大原图整张解入内存
+                image.draft("RGB", (width, width))
             image = ImageOps.exif_transpose(image)
             image.thumbnail((width, width), Image.LANCZOS)
             if image.mode not in ("RGB", "L"):
@@ -1362,8 +1416,8 @@ def _ensure_thumb(url: str, width: int, quality: int, platform: str) -> Path:
     return target
 
 
-def warm_thumbs(urls: list[str], width: int | None = None, platform: str = "x", workers: int = 6) -> None:
-    """后台预生成封面缩略图，避免列表页首屏同时等待远程拉图。"""
+def warm_thumbs(urls: list[str], width: int | None = None, platform: str = "", workers: int = 6) -> None:
+    """后台预生成缩略图；自动还原代理包装链接并按域名选择 x/ins 代理线路。"""
     from concurrent.futures import ThreadPoolExecutor
 
     from backend.app.services.thumb_settings import load_thumb_settings
@@ -1375,10 +1429,14 @@ def warm_thumbs(urls: list[str], width: int | None = None, platform: str = "x", 
     target_width = max(96, min(1600, target_width))
     quality = max(50, min(85, int(settings.get("quality") or 80)))
     unique = list(dict.fromkeys(url for url in urls if url))
+    if not unique:
+        return
 
     def run(url: str) -> None:
         try:
-            _ensure_thumb(url, target_width, quality, platform)
+            target = _unwrap_media_url(url)
+            resolved_platform = _thumb_platform(target, platform) if target.startswith("http") else ""
+            _ensure_thumb(target, target_width, quality, resolved_platform)
         except Exception:
             pass
 
@@ -1388,12 +1446,11 @@ def warm_thumbs(urls: list[str], width: int | None = None, platform: str = "x", 
 
 @router.get("/assets/thumb")
 def asset_thumb(
-    background_tasks: BackgroundTasks,
     url: str = Query(..., max_length=4096),
     w: int | None = Query(None, ge=96, le=1600),
     platform: str = Query("", max_length=16),
 ):
-    """按展示位宽度生成并缓存缩略图；本地图同步出图，远端未命中先回原图并后台预热。"""
+    """按展示位宽度生成并缓存缩略图；兼容代理包装链接，冷缓存同步生成小图，失败再回退代理/原图。"""
     from backend.app.services.thumb_settings import load_thumb_settings
 
     settings = load_thumb_settings()
@@ -1403,51 +1460,40 @@ def asset_thumb(
     width = max(96, min(1600, width))
     quality = int(settings.get("quality") or 80)
     quality = max(50, min(85, quality))
-    target = _thumb_cache_path(url, width, quality)
+    target_url = _unwrap_media_url(url)
+    platform_value = (platform or "").strip().lower()
+    if platform_value not in ("x", "ins"):
+        platform_value = _thumb_platform(target_url) or _thumb_platform(url)
+    target = _thumb_cache_path(target_url, width, quality)
     if target.exists() and target.stat().st_size > 0:
         return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
-    # 本地媒体：同步生成（无外网下载），首屏直接出小图，避免 302 拉全尺寸原图
-    parsed = urlsplit(url)
-    if not parsed.scheme and (parsed.path or "").startswith("/api/files/media/"):
-        try:
-            target = _ensure_thumb(url, width, quality, platform)
-            return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
-        except HTTPException:
-            pass
-        except Exception as exc:
-            logger.debug(f"local thumb sync failed: {exc}")
+    # 本地媒体与远端 CDN 都在服务端同步生成：_fetch_remote_media 会带站点 Referer 和对应代理，
+    # 小红书等支持尺寸参数的源站直接拉小图变体，避免把数 MB 原图传给客户端。
+    try:
+        target = _ensure_thumb(target_url, width, quality, platform_value)
+        return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+    except HTTPException:
+        pass
+    except Exception as exc:
+        logger.debug(f"sync thumb failed: {exc}")
 
-    # 冷缓存：自有/直连源（无需 Referer，如 stbfile.wo58.cn 的 R2 原图）同步生成小图，
-    # 避免 302 回原图——把几 MB 的原图塞进列表格会被滚动取消，表现为缩略图闪现即空白。
-    # 服务端一次性生成后即为长缓存小图，后续格子和预览都直接命中。
+    # 生成失败兜底：需要 Referer 的 CDN 走 media/proxy（自带 yike 回源与缓存），否则直连原图
+    parsed = urlsplit(target_url)
     host = (parsed.hostname or "").lower()
-    if not _thumb_referer(host):
-        try:
-            target = _ensure_thumb(url, width, quality, platform)
-            return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
-        except HTTPException:
-            pass
-        except Exception as exc:
-            logger.debug(f"sync thumb failed: {exc}")
-
-    # 需要站点 Referer 的 CDN（抖音/小红书等）不能同步直连：客户端不带 Referer 必 403。
-    # 后台生成缩略图供下次命中，本次改走服务端 media/proxy（带正确 Referer 并缓存）出图。
-    background_tasks.add_task(_warm_thumb_quietly, url, width, quality, platform)
     if _thumb_referer(host):
         from urllib.parse import quote
 
-        proxy_path = f"/api/media/proxy?url={quote(url, safe='')}"
-        if platform:
-            proxy_path += f"&platform={quote(platform, safe='')}"
+        proxy_path = f"/api/media/proxy?url={quote(target_url, safe='')}"
+        if platform_value:
+            proxy_path += f"&platform={quote(platform_value, safe='')}"
         return RedirectResponse(
             url=proxy_path,
             status_code=302,
             headers={"Cache-Control": "public, max-age=120"},
         )
-    # 无 Referer 要求的源可直连原图（与直开同速）
     return RedirectResponse(
-        url=url,
+        url=target_url,
         status_code=302,
         headers={"Cache-Control": "public, max-age=120"},
     )
@@ -1541,36 +1587,27 @@ def get_asset_wall(
     db: Session = Depends(get_db),
 ):
     """图片墙：跨笔记返回图片资产，支持云存/推送状态筛选。"""
-    statement = (
-        select(NoteAsset, Note)
-        .join(Note, Note.id == NoteAsset.note_id)
-        .where(
-            Note.user_id == current_user.id,
-            Note.deleted_at.is_(None),
-            NoteAsset.deleted_at.is_(None),
-            NoteAsset.asset_type == "image",
-            NoteAsset.private_at.is_(None),
-        )
-    )
-    video_exists = (
-        select(NoteAsset.id)
-        .where(
-            NoteAsset.note_id == Note.id,
-            NoteAsset.asset_type == "video",
-            NoteAsset.deleted_at.is_(None),
-        )
-        .correlate(Note)
-        .exists()
+    filters = [
+        Note.user_id == current_user.id,
+        Note.deleted_at.is_(None),
+        NoteAsset.deleted_at.is_(None),
+        NoteAsset.asset_type == "image",
+        NoteAsset.private_at.is_(None),
+    ]
+    # 含视频的笔记集合：IN/NOT IN 子查询比逐行相关 EXISTS 快 3-4 倍
+    video_note_ids = select(NoteAsset.note_id).where(
+        NoteAsset.asset_type == "video",
+        NoteAsset.deleted_at.is_(None),
     )
     if platform:
-        statement = statement.where(Note.platform == platform)
+        filters.append(Note.platform == platform)
     if platforms:
         platform_values = [item.strip() for item in platforms.split(",") if item.strip()]
         if platform_values:
-            statement = statement.where(Note.platform.in_(platform_values))
+            filters.append(Note.platform.in_(platform_values))
     if q:
         keyword = f"%{q.strip()}%"
-        statement = statement.where(
+        filters.append(
             or_(
                 Note.title.ilike(keyword),
                 Note.content.ilike(keyword),
@@ -1579,32 +1616,59 @@ def get_asset_wall(
             )
         )
     if cloud_marked is not None:
-        statement = statement.where(
+        filters.append(
             NoteAsset.cloud_marked_at.is_not(None) if cloud_marked else NoteAsset.cloud_marked_at.is_(None)
         )
     if telegram_synced is not None:
-        statement = statement.where(
+        filters.append(
             NoteAsset.telegram_synced_at.is_not(None) if telegram_synced else NoteAsset.telegram_synced_at.is_(None)
         )
     if stb_pushed is not None:
-        statement = statement.where(
-            Note.stb_pushed_at.is_not(None) if stb_pushed else Note.stb_pushed_at.is_(None)
-        )
+        filters.append(Note.stb_pushed_at.is_not(None) if stb_pushed else Note.stb_pushed_at.is_(None))
     if media == "video":
-        statement = statement.where(video_exists)
+        filters.append(NoteAsset.note_id.in_(video_note_ids))
     elif media == "image":
-        statement = statement.where(~video_exists)
+        filters.append(NoteAsset.note_id.notin_(video_note_ids))
     if exclude_tidied:
-        statement = statement.where(NoteAsset.tidied_at.is_(None))
+        filters.append(NoteAsset.tidied_at.is_(None))
     if tidied is not None:
-        statement = statement.where(
-            NoteAsset.tidied_at.is_not(None) if tidied else NoteAsset.tidied_at.is_(None)
+        filters.append(NoteAsset.tidied_at.is_not(None) if tidied else NoteAsset.tidied_at.is_(None))
+    # 直接 count(NoteAsset.id)，避免把整段分页查询包成 subquery 重复排序
+    total = int(
+        db.scalar(
+            select(func.count(NoteAsset.id))
+            .select_from(NoteAsset)
+            .join(Note, Note.id == NoteAsset.note_id)
+            .where(*filters)
         )
-    total = int(db.scalar(select(func.count()).select_from(statement.subquery())) or 0)
+        or 0
+    )
     created_order = Note.created_at.asc() if order == "oldest" else Note.created_at.desc()
     note_order = Note.id.asc() if order == "oldest" else Note.id.desc()
+    # 只取渲染所需列并截断正文，避免分页 60 行整表 ORM 实体与全文内容反复水合/传输
     rows = db.execute(
-        statement.order_by(
+        select(
+            NoteAsset.id.label("asset_id"),
+            NoteAsset.local_path.label("local_path"),
+            NoteAsset.url.label("url"),
+            NoteAsset.asset_type.label("asset_type"),
+            NoteAsset.sort_order.label("sort_order"),
+            NoteAsset.cloud_marked_at.label("cloud_marked_at"),
+            NoteAsset.telegram_synced_at.label("telegram_synced_at"),
+            NoteAsset.tidied_at.label("tidied_at"),
+            Note.id.label("note_db_id"),
+            Note.note_id.label("note_id"),
+            Note.platform.label("platform"),
+            Note.title.label("title"),
+            func.substr(Note.content, 1, 400).label("content_head"),
+            Note.author_name.label("author_name"),
+            Note.stb_pushed_at.label("stb_pushed_at"),
+            Note.created_at.label("created_at"),
+        )
+        .select_from(NoteAsset)
+        .join(Note, Note.id == NoteAsset.note_id)
+        .where(*filters)
+        .order_by(
             created_order,
             note_order,
             NoteAsset.sort_order.asc(),
@@ -1613,23 +1677,27 @@ def get_asset_wall(
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
+    from types import SimpleNamespace
+
     items = [
         {
-            "id": asset.id,
-            "note_db_id": note.id,
-            "note_id": note.note_id,
-            "platform": note.platform,
-            "title": note.title or _first_content_line(note.content),
-            "author_name": note.author_name or "",
-            "url": _asset_display_url(asset),
-            "sort_order": asset.sort_order,
-            "cloud_marked": asset.cloud_marked_at is not None,
-            "telegram_synced": asset.telegram_synced_at is not None,
-            "stb_pushed": note.stb_pushed_at is not None,
-            "tidied": asset.tidied_at is not None,
-            "created_at": note.created_at.isoformat(),
+            "id": row.asset_id,
+            "note_db_id": row.note_db_id,
+            "note_id": row.note_id,
+            "platform": row.platform,
+            "title": row.title or _first_content_line(row.content_head or ""),
+            "author_name": row.author_name or "",
+            "url": _asset_display_url(
+                SimpleNamespace(local_path=row.local_path, url=row.url, asset_type=row.asset_type)
+            ),
+            "sort_order": row.sort_order,
+            "cloud_marked": row.cloud_marked_at is not None,
+            "telegram_synced": row.telegram_synced_at is not None,
+            "stb_pushed": row.stb_pushed_at is not None,
+            "tidied": row.tidied_at is not None,
+            "created_at": row.created_at.isoformat() if row.created_at else "",
         }
-        for asset, note in rows
+        for row in rows
     ]
     wall_urls = [
         item["url"]
@@ -1637,7 +1705,11 @@ def get_asset_wall(
         if item.get("url") and not item["url"].endswith((".mp4", ".mov", ".m4v", ".webm"))
     ]
     if wall_urls:
-        background_tasks.add_task(warm_thumbs, wall_urls, None, "x", 6)
+        from backend.app.services.thumb_settings import load_thumb_settings
+
+        thumb_settings = load_thumb_settings()
+        list_width = max(96, min(1600, int(thumb_settings.get("listWidth") or 480)))
+        background_tasks.add_task(warm_thumbs, wall_urls, list_width, "", 6)
     return {"total": total, "page": page, "page_size": page_size, "items": items}
 
 

@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.imageLoader
 import coil.request.ImageRequest
+import coil.request.Priority
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -94,17 +95,9 @@ fun NetworkImage(
     val context = LocalContext.current
     val placeholder = remember { ColorPainter(PanelRaised) }
     val revision = ThumbSettings.revision
-    var proxyFallback by remember(url) { mutableStateOf(false) }
-    val requestUrl = remember(url, kind, widthOverride, revision, proxyFallback) {
-        val isRemote = url.startsWith("http://") || url.startsWith("https://")
-        val isLocalMedia = url.contains("/api/files/media/")
-        when {
-            proxyFallback && isRemote -> mediaProxyUrl(url)
-            // 本地签名媒体：缩略图失败后直接用带 exp/sig 的原 URL（proxy 不认本地路径）
-            proxyFallback && isLocalMedia -> resolveMediaUrl(url)
-            else -> thumbnailUrl(url, kind, widthOverride)
-        }
-    }
+    val primaryUrl = remember(url, kind, widthOverride, revision) { thumbnailUrl(url, kind, widthOverride) }
+    var fallbackUrl by remember(url, kind, widthOverride, revision) { mutableStateOf<String?>(null) }
+    val requestUrl = fallbackUrl ?: primaryUrl
     val resolved = remember(requestUrl) { resolveMediaUrl(requestUrl) }
     val cacheKey = remember(resolved) { mediaCacheKey(resolved) }
     val request = remember(resolved, cacheKey, context) {
@@ -135,9 +128,12 @@ fun NetworkImage(
             }
         },
         onError = {
-            // 冷缩略图/防盗链失败时回退：远端走服务端代理，本地签名媒体直接用原签名 URL
-            if (!proxyFallback) {
-                proxyFallback = true
+            // 缩略图生成/代理失败时回退：代理包装链接回原代理地址，远端裸链走服务端代理，本地签名图用原签名 URL
+            if (fallbackUrl == null) {
+                val next = fallbackRequestUrl(url, primaryUrl)
+                if (next.isNotBlank() && resolveMediaUrl(next) != resolved) {
+                    fallbackUrl = next
+                }
             }
         },
     )
@@ -147,6 +143,7 @@ fun preloadThumbnail(
     context: Context,
     url: String,
     kind: ThumbKind = ThumbKind.Cover,
+    priority: Priority = Priority.LOW,
 ) {
     if (url.isBlank()) return
     val requestUrl = thumbnailUrl(url, kind)
@@ -157,6 +154,8 @@ fun preloadThumbnail(
         .data(resolved)
         .memoryCacheKey(cacheKey)
         .diskCacheKey(cacheKey)
+        .priority(priority)
+        .crossfade(0)
         .build()
     context.imageLoader.enqueue(request)
 }
@@ -167,10 +166,13 @@ private val thumbHosts = listOf(
     "xhscdn.com",
     "weibocdn.com",
     "sinaimg.cn",
+    "sinaimg.com",
     "douyinpic.com",
+    "douyincdn.com",
     "byteimg.com",
     "twimg.com",
     "cdninstagram.com",
+    "fbcdn.net",
     "hdslb.com",
 )
 
@@ -184,9 +186,53 @@ private fun localMediaPath(url: String): String? {
     return url.substring(index)
 }
 
+private fun hostOf(url: String): String {
+    val withoutScheme = url.substringAfter("://", url)
+    val authority = withoutScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+    return authority.substringAfterLast('@').substringBefore(':').lowercase()
+}
+
+private fun rawQueryParam(url: String, key: String): String? = runCatching {
+    val query = url.substringAfter('?', "")
+    if (query.isBlank()) return@runCatching null
+    query.split('&')
+        .firstOrNull { it == key || it.startsWith("$key=") }
+        ?.substringAfter('=', "")
+        ?.takeIf { it.isNotBlank() }
+        ?.let { URLDecoder.decode(it, "UTF-8") }
+}.getOrNull()
+
+/** 从 /api/media/proxy 或 /api/files/remote-image 包装链接里取出真实远端图片地址。 */
+private fun unwrapMediaTarget(url: String): String? {
+    val lower = url.lowercase()
+    if (!lower.contains("/api/media/proxy") && !lower.contains("/api/files/remote-image")) return null
+    return rawQueryParam(url, "url")
+        ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+}
+
+private fun platformForProxyUrl(url: String): String? =
+    rawQueryParam(url, "platform")?.trim()?.lowercase()?.takeIf { it == "x" || it == "ins" }
+
+private fun fallbackRequestUrl(url: String, primary: String): String {
+    val direct = resolveMediaUrl(url)
+    val candidate = when {
+        url.isBlank() -> direct
+        url.contains("/api/files/media/") -> direct
+        url.contains("/api/media/proxy") || url.contains("/api/files/remote-image") -> direct
+        url.startsWith("http://") || url.startsWith("https://") -> mediaProxyUrl(url)
+        else -> direct
+    }
+    return if (resolveMediaUrl(candidate) == resolveMediaUrl(primary)) {
+        if (url.startsWith("http://") || url.startsWith("https://")) direct else ""
+    } else {
+        candidate
+    }
+}
+
 private fun platformForHost(host: String): String? = when {
     host == "twimg.com" || host.endsWith(".twimg.com") -> "x"
     host == "cdninstagram.com" || host.endsWith(".cdninstagram.com") -> "ins"
+    host == "fbcdn.net" || host.endsWith(".fbcdn.net") -> "ins"
     else -> null
 }
 
@@ -201,15 +247,14 @@ fun thumbnailUrl(
     }
     val original = resolveMediaUrl(url)
     if (!ThumbSettings.enabled) return original
-    val localPath = localMediaPath(url)
-    val lower = url.lowercase().substringBefore("?")
+    // 代理/中转包装链接先还原真实图片地址，否则会漏走缩略图、直接拉原图
+    val unwrapped = unwrapMediaTarget(url)
+    val sourceUrl = unwrapped ?: url
+    val localPath = if (unwrapped == null) localMediaPath(url) else null
+    val lower = sourceUrl.lowercase().substringBefore("?")
     val isVideo = videoExtensions.any { lower.endsWith(it) }
     if (localPath != null && isVideo) return original
-    val host = if (localPath == null) {
-        runCatching { URI(url).host.orEmpty().lowercase() }.getOrDefault("")
-    } else {
-        ""
-    }
+    val host = if (localPath == null) hostOf(sourceUrl) else ""
     if (localPath == null) {
         if (host.isBlank()) return original
         if (thumbHosts.none { host == it || host.endsWith(".$it") }) return original
@@ -219,13 +264,13 @@ fun thumbnailUrl(
     } else {
         ThumbSettings.width(kind)
     }.coerceIn(96, 1600)
-    val target = localPath ?: url
+    val target = localPath ?: sourceUrl
     val encoded = URLEncoder.encode(target, "UTF-8")
     val base = ApiHost.baseUrl().trimEnd('/')
     if (isVideo) {
         return "$base/api/notes/assets/video-thumb?url=$encoded&w=$width"
     }
-    val platform = platformForHost(host)
+    val platform = platformForHost(host) ?: platformForProxyUrl(url)
     val suffix = platform?.let { "&platform=$it" }.orEmpty()
     return "$base/api/notes/assets/thumb?url=$encoded&w=$width$suffix"
 }
@@ -240,9 +285,7 @@ fun resolveMediaUrl(url: String): String {
 fun mediaProxyUrl(url: String): String {
     if (url.isBlank()) return url
     val encoded = URLEncoder.encode(url, "UTF-8")
-    val platform = platformForHost(
-        runCatching { URI(url).host.orEmpty().lowercase() }.getOrDefault(""),
-    )
+    val platform = platformForHost(hostOf(url)) ?: platformForProxyUrl(url)
     val suffix = platform?.let { "&platform=$it" }.orEmpty()
     return "${ApiHost.baseUrl().trimEnd('/')}/api/media/proxy?url=$encoded$suffix"
 }
@@ -270,7 +313,8 @@ private fun mediaCacheKey(url: String): String {
         // 本机缩略图/代理：去掉 scheme+host，避免 dhso/wo58 线路切换导致缓存键全部失效
         if (path.startsWith("/api/notes/assets/thumb") ||
             path.startsWith("/api/notes/assets/video-thumb") ||
-            path.startsWith("/api/media/proxy")
+            path.startsWith("/api/media/proxy") ||
+            path.startsWith("/api/files/remote-image")
         ) {
             return path + (parts.joinToString("&").takeIf { it.isNotBlank() }?.let { "?$it" } ?: "")
         }

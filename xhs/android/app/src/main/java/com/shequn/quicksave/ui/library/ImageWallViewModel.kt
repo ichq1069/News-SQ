@@ -9,6 +9,8 @@ import com.shequn.quicksave.data.StbAlbum
 import com.shequn.quicksave.data.StbPreferences
 import com.shequn.quicksave.data.WallAsset
 import com.shequn.quicksave.data.userMessage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -65,6 +67,8 @@ class ImageWallViewModel(
     )
     val state: StateFlow<ImageWallUiState> = _state.asStateFlow()
     private var ignoreRevision = 0
+    private var loadJob: Job? = null
+    private var requestSeq = 0
 
     init {
         load(reset = true)
@@ -162,8 +166,9 @@ class ImageWallViewModel(
     }
 
     fun addToVault(assetId: Long) {
+        if (_state.value.busy) return
+        cancelLoad()
         val current = _state.value
-        if (current.busy) return
         _state.value = current.copy(busy = true, error = null)
         viewModelScope.launch {
             try {
@@ -182,9 +187,11 @@ class ImageWallViewModel(
     }
 
     fun addSelectedToVault() {
+        if (_state.value.busy) return
+        val ids = _state.value.selected
+        if (ids.isEmpty()) return
+        cancelLoad()
         val current = _state.value
-        val ids = current.selected
-        if (current.busy || ids.isEmpty()) return
         ignoreRevision += 1
         _state.value = current.copy(busy = true, error = null)
         viewModelScope.launch {
@@ -241,45 +248,89 @@ class ImageWallViewModel(
         load(reset = false)
     }
 
+    private fun cancelLoad() {
+        requestSeq += 1
+        loadJob?.cancel()
+        loadJob = null
+        val current = _state.value
+        if (current.loading || current.loadingMore) {
+            _state.value = current.copy(loading = false, loadingMore = false)
+        }
+    }
+
     fun load(reset: Boolean) {
         val current = _state.value
-        if (current.loading || current.loadingMore) return
+        if (!reset && (current.loading || current.loadingMore)) return
+        if (!reset && current.items.size >= current.total) return
+        // 新请求取消旧请求：加载中切换筛选/排序不会被丢弃，旧响应也不会覆盖新筛选结果
+        loadJob?.cancel()
+        val seq = ++requestSeq
         val nextPage = if (reset) 1 else current.page + 1
-        _state.value = current.copy(loading = reset, loadingMore = !reset, error = null)
-        viewModelScope.launch {
+        val filters = current
+        _state.value = current.copy(
+            loading = reset,
+            loadingMore = !reset,
+            error = null,
+        )
+        loadJob = viewModelScope.launch {
             try {
+                // 60ms 合并连续快速点击筛选
+                if (reset) delay(60)
                 val response = repository.wallAssets(
                     page = nextPage,
                     query = "",
-                    platforms = current.platforms,
-                    cloudMarked = current.cloudMarked,
-                    telegramSynced = current.telegramSynced,
-                    stbPushed = current.stbPushed,
-                    media = current.media,
-                    tidied = current.tidiedFilter,
-                    order = current.sortOrder,
+                    platforms = filters.platforms,
+                    cloudMarked = filters.cloudMarked,
+                    telegramSynced = filters.telegramSynced,
+                    stbPushed = filters.stbPushed,
+                    media = filters.media,
+                    tidied = filters.tidiedFilter,
+                    order = filters.sortOrder,
                 )
-                val merged = if (reset) response.items else current.items + response.items
-                _state.value = _state.value.copy(
+                if (seq != requestSeq) return@launch
+                val latest = _state.value
+                val merged = if (reset) {
+                    response.items.distinctBy { it.id }
+                } else {
+                    (latest.items + response.items).distinctBy { it.id }
+                }
+                _state.value = latest.copy(
                     items = merged,
                     total = response.total,
                     page = nextPage,
                     loading = false,
                     loadingMore = false,
+                    error = null,
                 )
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Throwable) {
-                _state.value = _state.value.copy(
-                    loading = false,
-                    loadingMore = false,
-                    error = error.userMessage(),
-                )
+                if (seq != requestSeq) return@launch
+                val latest = _state.value
+                _state.value = if (reset) {
+                    latest.copy(
+                        items = emptyList(),
+                        total = 0,
+                        page = 1,
+                        loading = false,
+                        loadingMore = false,
+                        error = error.userMessage(),
+                    )
+                } else {
+                    latest.copy(
+                        loading = false,
+                        loadingMore = false,
+                        error = error.userMessage(),
+                    )
+                }
             }
         }
     }
 
     fun deleteAssets(ids: Set<Long>) {
+        if (_state.value.busy || ids.isEmpty()) return
+        cancelLoad()
         val current = _state.value
-        if (current.busy || ids.isEmpty()) return
         ignoreRevision += 1
         _state.value = current.copy(busy = true, error = null)
         viewModelScope.launch {
@@ -302,8 +353,9 @@ class ImageWallViewModel(
     }
 
     fun tidySelected(ids: Set<Long>) {
+        if (_state.value.busy || ids.isEmpty()) return
+        cancelLoad()
         val current = _state.value
-        if (current.busy || ids.isEmpty()) return
         ignoreRevision += 1
         _state.value = current.copy(busy = true, error = null)
         viewModelScope.launch {
@@ -326,8 +378,10 @@ class ImageWallViewModel(
     }
 
     fun pushAssets(ids: Set<Long>, albumName: String, albumId: String) {
+        if (_state.value.busy || ids.isEmpty()) return
+        // 推送在途时不允许列表重新加载覆盖选中快照，先取消分页请求
+        cancelLoad()
         val current = _state.value
-        if (current.busy || ids.isEmpty()) return
         val picked = current.items.filter { it.id in ids }
         if (picked.isEmpty()) return
         val name = albumName.trim()

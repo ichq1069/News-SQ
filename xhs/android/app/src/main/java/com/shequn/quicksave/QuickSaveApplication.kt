@@ -19,6 +19,7 @@ import com.shequn.quicksave.data.TidyPreferences
 import com.shequn.quicksave.data.ThumbSettings
 import com.shequn.quicksave.data.UiVersionStore
 import java.util.concurrent.TimeUnit
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 
 class AppContainer(application: Application) {
@@ -69,12 +70,18 @@ class QuickSaveApplication : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader {
+        // 图片全部走同一域名：提高每主机并发（默认 5 会把 60 张首屏缩略图排成长队）
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 64
+            maxRequestsPerHost = 16
+        }
         val client = OkHttpClient.Builder()
+            .dispatcher(dispatcher)
             .connectionPool(ApiFactory.connectionPool)
             .pingInterval(60, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
             .addInterceptor(ApiFactory.hostFallback())
             .addInterceptor { chain ->

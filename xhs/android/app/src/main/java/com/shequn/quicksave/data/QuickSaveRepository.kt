@@ -3,15 +3,26 @@ package com.shequn.quicksave.data
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
+private const val WALL_CACHE_TTL_MS = 15_000L
+
 class QuickSaveRepository(
     private val api: ApiService,
 ) {
     val notesRevision = MutableStateFlow(0)
 
+    private data class WallCacheEntry(val at: Long, val page: Page<WallAsset>)
+
+    private val wallCache = java.util.concurrent.ConcurrentHashMap<String, WallCacheEntry>()
+
+    private fun bumpNotesRevision() {
+        wallCache.clear()
+        notesRevision.update { it + 1 }
+    }
+
     suspend fun quickSave(text: String, accountIds: Map<String, Long> = emptyMap()): QuickSaveResponse =
         api.quickSave(QuickSaveRequest(text = text, accountIds = accountIds)).also { response ->
             AdminAppAnalytics.track("album_publish", mapOf("result" to (response.message ?: "ok")))
-            if (response.saved > 0) notesRevision.update { it + 1 }
+            if (response.saved > 0) bumpNotesRevision()
         }
 
     suspend fun quickAccounts(): List<QuickAccount> = api.quickAccounts().items
@@ -45,19 +56,45 @@ class QuickSaveRepository(
         excludeTidied: Boolean? = null,
         tidied: Boolean? = null,
         order: String? = null,
-    ): Page<WallAsset> = api.wallAssets(
-        page = page,
-        pageSize = pageSize,
-        query = query.trim().takeIf { it.isNotBlank() },
-        platforms = platforms.joinToString(",").ifBlank { null },
-        cloudMarked = cloudMarked,
-        telegramSynced = telegramSynced,
-        stbPushed = stbPushed,
-        media = media,
-        excludeTidied = excludeTidied,
-        tidied = tidied,
-        order = order,
-    )
+    ): Page<WallAsset> {
+        val trimmed = query.trim()
+        // 15 秒短缓存：来回切换筛选/返回图片墙秒开；notesRevision 变化后 key 自然失效
+        val key = listOf(
+            notesRevision.value,
+            page,
+            pageSize,
+            trimmed,
+            platforms.sorted().joinToString(","),
+            cloudMarked,
+            telegramSynced,
+            stbPushed,
+            media,
+            excludeTidied,
+            tidied,
+            order,
+        ).joinToString("|")
+        val now = System.currentTimeMillis()
+        wallCache[key]?.let { entry ->
+            if (now - entry.at <= WALL_CACHE_TTL_MS) return entry.page
+            wallCache.remove(key)
+        }
+        if (wallCache.size > 48) wallCache.clear()
+        val result = api.wallAssets(
+            page = page,
+            pageSize = pageSize,
+            query = trimmed.takeIf { it.isNotBlank() },
+            platforms = platforms.joinToString(",").ifBlank { null },
+            cloudMarked = cloudMarked,
+            telegramSynced = telegramSynced,
+            stbPushed = stbPushed,
+            media = media,
+            excludeTidied = excludeTidied,
+            tidied = tidied,
+            order = order,
+        )
+        wallCache[key] = WallCacheEntry(now, result)
+        return result
+    }
 
     suspend fun startExpiredScan(limit: Int = 300): ExpiredScanResult =
         api.startExpiredScan(limit)
@@ -74,7 +111,7 @@ class QuickSaveRepository(
     suspend fun repairExpiredAssets(noteIds: List<Long>): RepairExpiredResult {
         val started = api.repairExpiredAssets(RepairExpiredRequest(noteIds))
         if (started.taskId.isBlank() || started.status == "done" || started.status == "failed") {
-            notesRevision.update { it + 1 }
+            bumpNotesRevision()
             return started
         }
         var latest = started
@@ -94,19 +131,19 @@ class QuickSaveRepository(
         if (!completed && latest.progressComplete && latest.status == "running") {
             latest = latest.copy(status = "done")
         }
-        notesRevision.update { it + 1 }
+        bumpNotesRevision()
         return latest
     }
 
     suspend fun deleteAssets(assetIds: List<Long>): BatchDeleteAssetsResponse {
         val response = api.batchDeleteAssets(BatchDeleteAssetsRequest(assetIds))
-        notesRevision.update { it + 1 }
+        bumpNotesRevision()
         return response
     }
 
     suspend fun tidyAssets(assetIds: List<Long>): BatchTidyAssetsResponse {
         val response = api.batchTidyAssets(BatchTidyAssetsRequest(assetIds))
-        notesRevision.update { it + 1 }
+        bumpNotesRevision()
         return response
     }
 
@@ -117,13 +154,13 @@ class QuickSaveRepository(
 
     suspend fun setAssetPrivate(assetId: Long, private: Boolean): AssetPrivateResponse {
         val response = api.setAssetPrivate(assetId, AssetPrivateRequest(private))
-        notesRevision.update { it + 1 }
+        bumpNotesRevision()
         return response
     }
 
     suspend fun setAssetsPrivate(assetIds: List<Long>, private: Boolean): BatchPrivateAssetsResponse {
         val response = api.batchSetAssetsPrivate(BatchPrivateAssetsRequest(assetIds, private))
-        notesRevision.update { it + 1 }
+        bumpNotesRevision()
         return response
     }
 
@@ -148,7 +185,7 @@ class QuickSaveRepository(
         val response = api.pushNoteToStb(
             PushStbRequest(images = grouped, albumName = albumName, albumId = albumId),
         )
-        notesRevision.update { it + 1 }
+        bumpNotesRevision()
         return response
     }
 
@@ -159,12 +196,12 @@ class QuickSaveRepository(
 
     suspend fun deleteNote(id: Long) {
         api.deleteNote(id)
-        notesRevision.update { it + 1 }
+        bumpNotesRevision()
     }
 
     suspend fun deleteNoteAsset(noteId: Long, assetId: Long) {
         api.deleteNoteAsset(noteId, assetId)
-        notesRevision.update { it + 1 }
+        bumpNotesRevision()
     }
 
     suspend fun trash(kind: String, page: Int = 1, pageSize: Int = 30): Page<TrashItem> =
@@ -172,27 +209,27 @@ class QuickSaveRepository(
 
     suspend fun restoreNote(id: Long) {
         api.restoreNote(id)
-        notesRevision.update { it + 1 }
+        bumpNotesRevision()
     }
 
     suspend fun restoreAsset(id: Long) {
         api.restoreAsset(id)
-        notesRevision.update { it + 1 }
+        bumpNotesRevision()
     }
 
     suspend fun purgeNote(id: Long) {
         api.purgeNote(id)
-        notesRevision.update { it + 1 }
+        bumpNotesRevision()
     }
 
     suspend fun purgeAsset(id: Long) {
         api.purgeAsset(id)
-        notesRevision.update { it + 1 }
+        bumpNotesRevision()
     }
 
     suspend fun clearTrash(): ClearTrashResponse {
         val response = api.clearTrash()
-        notesRevision.update { it + 1 }
+        bumpNotesRevision()
         return response
     }
 
@@ -205,7 +242,7 @@ class QuickSaveRepository(
         val response = api.pushNoteToStb(
             PushStbRequest(noteIds = listOf(noteId), albumName = albumName, albumId = albumId),
         )
-        notesRevision.update { it + 1 }
+        bumpNotesRevision()
         return response
     }
 
