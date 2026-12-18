@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import tempfile
 import time
@@ -21,6 +22,8 @@ MAX_PDF_BYTES = content_files.MAX_MATERIAL_BYTES
 DECRYPT_CACHE_DIR_NAME = "newsqt_reader_pdf_cache"
 DECRYPT_CACHE_MAX_AGE = 12 * 3600
 DECRYPT_CACHE_MAX_FILES = 8
+PDF_META_CACHE_MAX = 64
+_PDF_META_CACHE: dict[str, dict[str, Any]] = {}
 
 
 def _iso(value: Any) -> str:
@@ -247,11 +250,74 @@ def list_public(db: Session) -> list[dict[str, Any]]:
     return [serialize_public_list(row) for row in rows]
 
 
+def _extract_pdf_meta(data: bytes) -> dict[str, Any]:
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        return {"page_count": 0, "toc": []}
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        pages = len(reader.pages)
+        toc: list[dict[str, Any]] = []
+
+        def walk(items: Any, depth: int = 0) -> None:
+            for item in items or []:
+                if isinstance(item, list):
+                    walk(item, depth + 1)
+                    continue
+                title = str(getattr(item, "title", "") or "").strip()
+                if not title:
+                    continue
+                try:
+                    page_index = int(reader.get_destination_page_number(item))
+                except Exception:
+                    page_index = 0
+                if pages > 0:
+                    page_index = max(0, min(pages - 1, page_index))
+                toc.append(
+                    {
+                        "title": title[:120],
+                        "page_index": page_index,
+                        "depth": max(0, min(4, depth)),
+                    }
+                )
+                if len(toc) >= 300:
+                    return
+
+        walk(getattr(reader, "outline", None) or [])
+        return {"page_count": pages, "toc": toc}
+    except Exception:
+        return {"page_count": 0, "toc": []}
+
+
+def get_pdf_meta(db: Session, row: WechatReaderDoc) -> dict[str, Any]:
+    updated = row.updated_at.isoformat() if row.updated_at else ""
+    cache_key = f"{row.id}:{updated}:{row.file_url or ''}:{int(row.file_size or 0)}"
+    cached = _PDF_META_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    try:
+        data, _ = read_pdf_bytes(db, int(row.id))
+        meta = _extract_pdf_meta(data)
+    except Exception:
+        meta = {"page_count": 0, "toc": []}
+    if len(_PDF_META_CACHE) >= PDF_META_CACHE_MAX:
+        try:
+            _PDF_META_CACHE.pop(next(iter(_PDF_META_CACHE)))
+        except (StopIteration, KeyError):
+            pass
+    _PDF_META_CACHE[cache_key] = meta
+    return meta
+
+
 def get_public(db: Session, doc_id: int) -> dict[str, Any]:
     row = db.get(WechatReaderDoc, int(doc_id))
     if row is None or not row.enabled:
         raise ValueError("文档不存在或已下架")
-    return serialize_public_detail(row)
+    data = serialize_public_detail(row)
+    if (row.kind or "article") == "pdf":
+        data.update(get_pdf_meta(db, row))
+    return data
 
 
 def _load_pdf_content(file_url: str) -> bytes:

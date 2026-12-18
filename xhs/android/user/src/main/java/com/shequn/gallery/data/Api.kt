@@ -276,6 +276,12 @@ data class AppPageResponse(
     val components: List<AppPageComponent>? = null,
 )
 
+data class ReaderTocItem(
+    val title: String? = null,
+    @SerializedName("page_index") val pageIndex: Int = 0,
+    val depth: Int = 0,
+)
+
 data class ReaderDocItem(
     val id: Int = 0,
     val kind: String? = null,
@@ -287,6 +293,8 @@ data class ReaderDocItem(
     @SerializedName("file_url") val fileUrl: String? = null,
     @SerializedName("file_name") val fileName: String? = null,
     @SerializedName("file_size") val fileSize: Long = 0,
+    @SerializedName("page_count") val pageCount: Int = 0,
+    val toc: List<ReaderTocItem>? = null,
     @SerializedName("updated_at") val updatedAt: String? = null,
 )
 
