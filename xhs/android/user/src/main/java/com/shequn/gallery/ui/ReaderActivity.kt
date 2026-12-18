@@ -13,6 +13,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,14 +66,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -788,6 +796,7 @@ private fun PdfViewer(doc: ReaderDocItem, toc: List<ReaderTocItem>) {
     var retryTick by remember(cacheKey) { mutableStateOf(0) }
     var restored by remember(cacheKey) { mutableStateOf(false) }
     var tocOpen by remember(cacheKey) { mutableStateOf(false) }
+    var zoomPage by remember(cacheKey) { mutableStateOf<Int?>(null) }
     val initialPage = remember(docId, progressVersion) { store.get(docId, progressVersion)?.page ?: 0 }
     val currentPage = if (pageCount > 0) listState.firstVisibleItemIndex.coerceIn(0, pageCount - 1) else 0
 
@@ -798,6 +807,7 @@ private fun PdfViewer(doc: ReaderDocItem, toc: List<ReaderTocItem>) {
         pageCount = 0
         progress = 0
         restored = false
+        zoomPage = null
         try {
             val local = withContext(Dispatchers.IO) {
                 downloadReaderPdf(context, docId, cacheKey) { pct ->
@@ -862,11 +872,14 @@ private fun PdfViewer(doc: ReaderDocItem, toc: List<ReaderTocItem>) {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(count = pageCount, key = { it }) { index ->
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().clickable { zoomPage = index },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
                             PdfPageView(file = file!!, pageIndex = index)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "第 " + (index + 1) + " 页",
+                                "第 " + (index + 1) + " 页 · 点击放大",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -923,6 +936,20 @@ private fun PdfViewer(doc: ReaderDocItem, toc: List<ReaderTocItem>) {
                     },
                 )
             }
+        }
+        val zoomIndex = zoomPage
+        if (zoomIndex != null && file != null && pageCount > 0) {
+            PdfZoomOverlay(
+                file = file!!,
+                pageIndex = zoomIndex.coerceIn(0, pageCount - 1),
+                pageCount = pageCount,
+                onClose = { zoomPage = null },
+                onPageChange = { next ->
+                    val target = next.coerceIn(0, pageCount - 1)
+                    zoomPage = target
+                    scope.launch { listState.scrollToItem(target) }
+                },
+            )
         }
     }
 }
@@ -1024,35 +1051,42 @@ private fun TocTab(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+private const val PDF_PAGE_RENDER_WIDTH = 1200
+private const val PDF_ZOOM_RENDER_WIDTH = 2200
+private const val PDF_MAX_ZOOM = 4f
+
+private fun renderPdfPageBitmap(file: File, pageIndex: Int, width: Int): Bitmap? {
+    return runCatching {
+        val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        try {
+            val renderer = PdfRenderer(fd)
+            try {
+                val page = renderer.openPage(pageIndex)
+                try {
+                    val height = maxOf(1, (width * page.height.toFloat() / page.width.toFloat()).toInt())
+                    val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(AndroidColor.WHITE)
+                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    bmp
+                } finally {
+                    page.close()
+                }
+            } finally {
+                renderer.close()
+            }
+        } finally {
+            fd.close()
+        }
+    }.getOrNull()
+}
+
 @Composable
 private fun PdfPageView(file: File, pageIndex: Int) {
     var bitmap by remember(file, pageIndex) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(file, pageIndex) { mutableStateOf(false) }
     LaunchedEffect(file, pageIndex) {
         val rendered = withContext(Dispatchers.IO) {
-            runCatching {
-                val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-                try {
-                    val renderer = PdfRenderer(fd)
-                    try {
-                        val page = renderer.openPage(pageIndex)
-                        try {
-                            val width = 900
-                            val height = maxOf(1, (width * page.height.toFloat() / page.width.toFloat()).toInt())
-                            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                            bmp.eraseColor(AndroidColor.WHITE)
-                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            bmp
-                        } finally {
-                            page.close()
-                        }
-                    } finally {
-                        renderer.close()
-                    }
-                } finally {
-                    fd.close()
-                }
-            }.getOrNull()
+            renderPdfPageBitmap(file, pageIndex, PDF_PAGE_RENDER_WIDTH)
         }
         if (rendered != null) bitmap = rendered else failed = true
     }
@@ -1081,6 +1115,168 @@ private fun PdfPageView(file: File, pageIndex: Int) {
             Box(modifier = Modifier.height(360.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(modifier = Modifier.size(28.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun PdfZoomOverlay(
+    file: File,
+    pageIndex: Int,
+    pageCount: Int,
+    onClose: () -> Unit,
+    onPageChange: (Int) -> Unit,
+) {
+    BackHandler(onBack = onClose)
+    var resetTick by remember(pageIndex) { mutableStateOf(0) }
+    Surface(
+        modifier = Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } },
+        color = Color.Black,
+        contentColor = Color.White,
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp, start = 4.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onClose) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
+                }
+                Text(
+                    text = "第 " + (pageIndex + 1) + " / " + pageCount + " 页",
+                    modifier = Modifier.weight(1f),
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp,
+                )
+                TextButton(onClick = { resetTick += 1 }) {
+                    Text("复位", color = Color.White)
+                }
+            }
+            ZoomablePdfPage(
+                file = file,
+                pageIndex = pageIndex,
+                resetTick = resetTick,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                TextButton(
+                    onClick = { if (pageIndex > 0) onPageChange(pageIndex - 1) },
+                    enabled = pageIndex > 0,
+                ) {
+                    Text("上一页", color = if (pageIndex > 0) Color.White else Color.White.copy(alpha = 0.35f))
+                }
+                Text(
+                    "双指缩放 · 双击放大 · 拖动查看",
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+                TextButton(
+                    onClick = { if (pageIndex < pageCount - 1) onPageChange(pageIndex + 1) },
+                    enabled = pageIndex < pageCount - 1,
+                ) {
+                    Text("下一页", color = if (pageIndex < pageCount - 1) Color.White else Color.White.copy(alpha = 0.35f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZoomablePdfPage(file: File, pageIndex: Int, resetTick: Int, modifier: Modifier = Modifier) {
+    var bitmap by remember(file, pageIndex) { mutableStateOf<Bitmap?>(null) }
+    var failed by remember(file, pageIndex) { mutableStateOf(false) }
+    var scale by remember(file, pageIndex, resetTick) { mutableStateOf(1f) }
+    var offset by remember(file, pageIndex, resetTick) { mutableStateOf(Offset.Zero) }
+    var containerSize by remember(file, pageIndex) { mutableStateOf(IntSize.Zero) }
+
+    LaunchedEffect(file, pageIndex) {
+        bitmap = null
+        failed = false
+        val rendered = withContext(Dispatchers.IO) {
+            renderPdfPageBitmap(file, pageIndex, PDF_ZOOM_RENDER_WIDTH)
+        }
+        if (rendered != null) bitmap = rendered else failed = true
+    }
+
+    fun clampOffset(value: Offset, currentScale: Float): Offset {
+        val bmp = bitmap ?: return Offset.Zero
+        if (containerSize.width <= 0 || containerSize.height <= 0) return Offset.Zero
+        val fit = minOf(
+            containerSize.width.toFloat() / bmp.width.toFloat(),
+            containerSize.height.toFloat() / bmp.height.toFloat(),
+        )
+        val maxX = ((bmp.width * fit * currentScale - containerSize.width) / 2f).coerceAtLeast(0f)
+        val maxY = ((bmp.height * fit * currentScale - containerSize.height) / 2f).coerceAtLeast(0f)
+        return Offset(value.x.coerceIn(-maxX, maxX), value.y.coerceIn(-maxY, maxY))
+    }
+
+    Box(
+        modifier = modifier
+            .background(Color.Black)
+            .clipToBounds()
+            .onSizeChanged { containerSize = it }
+            .pointerInput(file, pageIndex, resetTick) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    val newScale = (scale * zoom).coerceIn(1f, PDF_MAX_ZOOM)
+                    scale = newScale
+                    val nextOffset = if (newScale <= 1.001f) Offset.Zero else offset + pan
+                    offset = clampOffset(nextOffset, newScale)
+                }
+            }
+            .pointerInput(file, pageIndex, resetTick) {
+                detectTapGestures(
+                    onDoubleTap = {
+                        if (scale > 1.05f) {
+                            scale = 1f
+                            offset = Offset.Zero
+                        } else {
+                            val newScale = 2.5f
+                            scale = newScale
+                            offset = clampOffset(Offset.Zero, newScale)
+                        }
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        val image = bitmap
+        if (image != null) {
+            Image(
+                bitmap = image.asImageBitmap(),
+                contentDescription = "第 " + (pageIndex + 1) + " 页放大查看",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    },
+                contentScale = ContentScale.Fit,
+            )
+        } else if (failed) {
+            Text("第 " + (pageIndex + 1) + " 页渲染失败", color = Color.White)
+        } else {
+            CircularProgressIndicator(color = Color.White)
+        }
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = Color.Black.copy(alpha = 0.55f),
+            contentColor = Color.White,
+            modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+        ) {
+            Text(
+                text = (scale * 100).toInt().toString() + "%",
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
         }
     }
 }
