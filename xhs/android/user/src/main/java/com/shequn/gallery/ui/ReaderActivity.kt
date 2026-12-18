@@ -935,6 +935,7 @@ private fun ReaderTocSheet(
     onSelectPage: (Int) -> Unit,
 ) {
     var tab by remember { mutableStateOf(if (toc.isEmpty()) 1 else 0) }
+    val pageNumbers = remember(pageCount) { (1..pageCount).toList() }
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Text("目录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(10.dp))
@@ -983,7 +984,8 @@ private fun ReaderTocSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                gridItems(count = pageCount, key = { it }) { index ->
+                gridItems(pageNumbers, key = { it }) { pageNumber ->
+                    val index = pageNumber - 1
                     val active = index == currentPage
                     Surface(
                         shape = RoundedCornerShape(10.dp),
@@ -993,7 +995,7 @@ private fun ReaderTocSheet(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
-                                text = (index + 1).toString(),
+                                text = pageNumber.toString(),
                                 fontSize = 13.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                             )
