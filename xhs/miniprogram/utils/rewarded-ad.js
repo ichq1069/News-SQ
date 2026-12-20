@@ -45,6 +45,9 @@ function detach(entry) {
 
 function destroy(entry) {
   if (!entry) return
+  entry.destroyed = true
+  entry.loaded = false
+  entry.loading = null
   release(entry)
   detach(entry)
   if (entry.page && entry.page.__rewardedAdEntry === entry) {
@@ -72,6 +75,8 @@ function bind(adUnitId, explicitPage) {
     page,
     loaded: false,
     loading: null,
+    showing: false,
+    destroyed: false,
     onError: null,
     onClose: null
   }
@@ -94,12 +99,21 @@ function bind(adUnitId, explicitPage) {
 // 拉取广告到实例缓存：同一实例并发只发一次 load，成功后标记 loaded，
 // show 时命中缓存可直接弹出，消除点击到播放之间的空白。
 function ensureLoaded(entry) {
-  if (!entry) return Promise.reject(new Error('广告加载失败'))
+  if (!entry || entry.destroyed) {
+    const error = new Error('广告实例已销毁')
+    error.silent = true
+    return Promise.reject(error)
+  }
   if (entry.loaded) return Promise.resolve()
   if (entry.loading) return entry.loading
   const pending = entry.ad.load().then(
     () => {
       entry.loading = null
+      if (entry.destroyed) {
+        const error = new Error('广告实例已销毁')
+        error.silent = true
+        throw error
+      }
       entry.loaded = true
     },
     (error) => {
@@ -144,7 +158,9 @@ function hideLoading() {
 }
 
 function show(units, explicitPage) {
-  return new Promise((resolve, reject) => {
+  const page = pageState(currentPage(explicitPage))
+  if (page.__rewardedAdPromise) return page.__rewardedAdPromise
+  const promise = new Promise((resolve, reject) => {
     const list = (units || [])
       .map((item) => String(item || '').trim())
       .filter(Boolean)
@@ -168,6 +184,7 @@ function show(units, explicitPage) {
       let settled = false
       const finish = () => {
         settled = true
+        entry.showing = false
         release(entry)
       }
       const fail = (error) => {
@@ -181,7 +198,16 @@ function show(units, explicitPage) {
         }
         reject(error || new Error('广告加载失败'))
       }
-      entry.onError = () => fail(new Error('广告加载失败'))
+      entry.onError = (error) => {
+        const msg = String((error && (error.errMsg || error.message)) || '')
+        if (/正在播放/.test(msg)) {
+          const busy = new Error('当前正在播放激励视频广告，请稍候')
+          busy.silent = true
+          fail(busy)
+          return
+        }
+        fail(new Error('广告加载失败'))
+      }
       entry.onClose = (result) => {
         if (settled) return
         finish()
@@ -191,8 +217,9 @@ function show(units, explicitPage) {
         resolve(!!(result && result.isEnded))
       }
       const play = () => {
-        if (settled) return Promise.resolve()
+        if (settled || entry.destroyed) return Promise.resolve()
         entry.loaded = false
+        entry.showing = true
         return entry.ad.show()
       }
       ensureLoaded(entry)
@@ -201,8 +228,17 @@ function show(units, explicitPage) {
           // 广告窗口已弹出，撤掉加载层；结算仍等 onClose
           hideLoading()
         })
-        .catch(() => {
+        .catch((error) => {
           if (settled) return
+          const msg = String((error && (error.errMsg || error.message)) || '')
+          if (/正在播放|实例已销毁/.test(msg)) {
+            const busy = new Error(
+              /正在播放/.test(msg) ? '当前正在播放激励视频广告，请稍候' : '广告实例已销毁'
+            )
+            busy.silent = true
+            fail(busy)
+            return
+          }
           // 缓存的广告拉起失败时强制重新加载一次
           entry.loading = null
           entry.loaded = false
@@ -214,6 +250,12 @@ function show(units, explicitPage) {
     }
     open(list[0])
   })
+  page.__rewardedAdPromise = promise
+  const clear = () => {
+    if (page.__rewardedAdPromise === promise) page.__rewardedAdPromise = null
+  }
+  promise.then(clear, clear)
+  return promise
 }
 
 module.exports = {

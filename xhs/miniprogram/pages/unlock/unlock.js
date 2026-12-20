@@ -111,7 +111,9 @@ Page({
   },
 
   onUnload() {
-    if (this.adEntry) rewarded.release(this.adEntry)
+    this._unloaded = true
+    this._adShowing = false
+    if (this.adEntry) rewarded.destroy(this.adEntry)
     this.adEntry = null
     this.ad = null
   },
@@ -605,6 +607,7 @@ Page({
   },
 
   initAd(adUnitId, index) {
+    if (this._unloaded) return
     if (!rewarded.supported()) {
       this.setAdProblem('当前微信版本不支持激励视频')
       this.requestFailCode('当前微信版本不支持激励视频', {
@@ -630,9 +633,15 @@ Page({
       // 广告失败回调里不要再抛出，否则基础库调试桥缺失时会二次报
       // "__debuggerMessager__?.sendCustomMessage is not a function"
       try {
+        this._adShowing = false
+        if (this._unloaded) return
+        const errText = (error && error.errMsg) || '广告加载失败'
+        if (errText.indexOf('正在播放') >= 0) {
+          wx.showToast({ title: '广告播放中，请稍候', icon: 'none' })
+          return
+        }
         this.adEntry = null
         this.ad = null
-        const errText = (error && error.errMsg) || '广告加载失败'
         feedback.report('ad_error', errText, {
           stage: 'onError',
           ad_unit_id: adUnitId || '',
@@ -646,23 +655,38 @@ Page({
       }
     }
     entry.onClose = (result) => {
+      this._adShowing = false
+      if (this._unloaded) return
       if (result && result.isEnded) {
         this.confirmUnlock()
         return
       }
       wx.showToast({ title: '需看完广告才能解锁', icon: 'none' })
     }
-    entry.ad.load().catch(() => {
-      this.adEntry = null
-      this.ad = null
-      feedback.report('ad_error', '广告预加载失败', {
-        stage: 'load',
-        ad_unit_id: adUnitId || '',
-        bindingId: this.data.bindingId,
-        index
-      })
-      if (!this.rotateAd(index)) this.requestFailCode('广告加载失败')
-    })
+    if (!entry.loaded) {
+      const loadPromise = entry.loading || entry.ad.load()
+      loadPromise.then(
+        () => {
+          entry.loaded = true
+          entry.loading = null
+        },
+        (error) => {
+          entry.loading = null
+          if (this._unloaded || this._adShowing) return
+          const msg = String((error && (error.errMsg || error.message)) || '')
+          if (msg.indexOf('实例已销毁') >= 0) return
+          this.adEntry = null
+          this.ad = null
+          feedback.report('ad_error', '广告预加载失败', {
+            stage: 'load',
+            ad_unit_id: adUnitId || '',
+            bindingId: this.data.bindingId,
+            index
+          })
+          if (!this.rotateAd(index)) this.requestFailCode('广告加载失败')
+        }
+      )
+    }
   },
 
   markClick() {
@@ -776,6 +800,7 @@ Page({
   },
 
   watchAd() {
+    if (this._unloaded || this._adShowing || this.data.unlocking) return
     if (!this.ad) {
       this.adFailed = {}
       if (!this.rotateAd(-1)) {
@@ -784,15 +809,38 @@ Page({
       }
       return
     }
+    this._adShowing = true
     this.setData({ error: '', statusTitle: '相册内容需要解锁查看', statusHint: '' })
     this.markClick()
       .then(() => {
-        return this.ad.show().catch(() => {
+        if (this._unloaded || !this.ad) {
+          const gone = new Error('广告实例已销毁')
+          gone.silent = true
+          return Promise.reject(gone)
+        }
+        return this.ad.show().catch((error) => {
+          const msg = String((error && (error.errMsg || error.message)) || '')
+          if (/正在播放|实例已销毁/.test(msg)) {
+            const busy = new Error(msg)
+            busy.silent = true
+            return Promise.reject(busy)
+          }
+          if (this._unloaded || !this.ad) {
+            const gone = new Error('广告实例已销毁')
+            gone.silent = true
+            return Promise.reject(gone)
+          }
           return this.ad.load().then(() => this.ad.show())
         })
       })
       .catch((error) => {
+        this._adShowing = false
+        if (this._unloaded || (error && error.silent)) return
         const message = (error && error.message) || '广告加载失败'
+        if (message.indexOf('正在播放') >= 0) {
+          wx.showToast({ title: '广告播放中，请稍候', icon: 'none' })
+          return
+        }
         feedback.report('ad_error', message, {
           stage: 'watchAd',
           ad_unit_id: this.data.adUnitId || '',

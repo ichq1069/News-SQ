@@ -49,6 +49,45 @@ _UA = (
     "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 "
     "Chrome/124 Mobile Safari/537.36"
 )
+_RUN_LOCK = threading.Lock()
+
+
+def _referer_for_host(host: str) -> str:
+    host = (host or "").lower()
+    if host.endswith("xhscdn.com") or host.endswith("xiaohongshu.com"):
+        return "https://www.xiaohongshu.com/"
+    if host.endswith("weibocdn.com") or host.endswith("sinaimg.cn") or host.endswith("sinaimg.com"):
+        return "https://weibo.com/"
+    if host.endswith("douyinpic.com") or host.endswith("douyincdn.com") or host.endswith("byteimg.com"):
+        return "https://www.douyin.com/"
+    if host.endswith("hdslb.com"):
+        return "https://www.bilibili.com/"
+    if host.endswith("qpic.cn") or host.endswith("qpic.com"):
+        return "https://mp.weixin.qq.com/"
+    if host.endswith("cdninstagram.com") or host.endswith("fbcdn.net"):
+        return "https://www.instagram.com/"
+    if host.endswith("googleusercontent.com") or host.endswith("gstatic.com"):
+        return "https://photos.google.com/"
+    if host.endswith("postimg.cc"):
+        return "https://postimages.org/"
+    return ""
+
+
+def _is_permanent_error(exc: Exception) -> bool:
+    """404/403/超限等不可恢复失败不再做 3 次重试或进入自动重试队列。"""
+    if isinstance(exc, LookupError):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        try:
+            code = int(exc.response.status_code)
+        except Exception:  # noqa: BLE001
+            code = 0
+        if code in (400, 401, 403, 404, 410, 413, 415):
+            return True
+    text = str(exc or "")
+    if any(token in text for token in ("image too large", "原图已失效", "404 Not Found", "403 Forbidden", "410 Gone")):
+        return True
+    return False
 
 
 def mask_cookie(value: str) -> str:
@@ -666,7 +705,10 @@ def _shrink_image(body: bytes, max_bytes: int = YIKE_MAX_IMAGE_BYTES) -> bytes:
 
 
 def _download(url: str, *, timeout: int = 45) -> bytes:
-    headers = {"User-Agent": _UA, "Accept": "image/*,*/*"}
+    headers = {
+        "User-Agent": _UA,
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    }
     # 历史数据里存在 ci.xiaohongshu.com 裸 token（缺品类目录）链接，会 404；
     # 用带 notes_pre_post/spectrum 等前缀的候选逐个探测，取第一个可用者。
     from backend.app.services.url_clean import extract_xhs_token, xhs_ci_fallback_urls
@@ -683,7 +725,7 @@ def _download(url: str, *, timeout: int = 45) -> bytes:
             if data:
                 body = data
         except Exception as exc:  # noqa: BLE001
-            logger.warning("yike xhs original fetch failed token={}: {}", token[:24], exc)
+            logger.debug("yike xhs original fetch failed token={}: {}", token[:24], exc)
 
     if body is None:
         candidates = xhs_ci_fallback_urls(url)
@@ -691,8 +733,9 @@ def _download(url: str, *, timeout: int = 45) -> bytes:
         for candidate in candidates:
             host = (httpx.URL(candidate).host or "").lower()
             req_headers = dict(headers)
-            if "xhscdn" in host or "xiaohongshu" in host:
-                req_headers["Referer"] = "https://www.xiaohongshu.com/"
+            referer = _referer_for_host(host)
+            if referer:
+                req_headers["Referer"] = referer
             try:
                 with httpx.Client(timeout=timeout, follow_redirects=True) as client:
                     resp = client.get(candidate, headers=req_headers)
@@ -750,7 +793,12 @@ def _ensure_item(
 
 
 def _iter_note_targets(
-    db: Session, user_id: Optional[int], note_ids: Optional[list[int]]
+    db: Session,
+    user_id: Optional[int],
+    note_ids: Optional[list[int]],
+    *,
+    after_id: Optional[int] = None,
+    limit: int = 500,
 ) -> list[NoteAsset]:
     # X 平台笔记不进一刻（内容库其余平台照常备份）
     stmt = (
@@ -767,12 +815,20 @@ def _iter_note_targets(
         stmt = stmt.where(Note.user_id == user_id)
     if note_ids:
         stmt = stmt.where(NoteAsset.note_id.in_(note_ids))
-    stmt = stmt.order_by(NoteAsset.id.desc()).limit(500)
+    if after_id is not None:
+        stmt = stmt.where(NoteAsset.id < int(after_id))
+    stmt = stmt.order_by(NoteAsset.id.desc()).limit(max(1, int(limit)))
     return list(db.scalars(stmt).all())
 
 
-def _stb_image_urls(db: Session) -> list[str]:
-    """从已绑定 STB 相册拉取最新图片 URL（source_type=stb）。"""
+def _stb_image_urls(
+    db: Session,
+    *,
+    skip_keys: Optional[set[str]] = None,
+    target: int = 60,
+    request_budget: int = 24,
+) -> list[str]:
+    """从 STB 相册分页拉取未同步/未永久失败的图片 URL（source_type=stb）。"""
     from backend.app.services.wechat.sources import list_stb_albums, list_stb_images
 
     urls: list[str] = []
@@ -781,29 +837,42 @@ def _stb_image_urls(db: Session) -> list[str]:
     except Exception as exc:  # noqa: BLE001
         logger.warning("yike list_stb_albums failed: {}", exc)
         return urls
-    for album in albums[:10]:
+    budget = max(1, int(request_budget))
+    for album in albums[:30]:
         album_id = str(album.get("id") or album.get("_id") or album.get("album_id") or "")
         if not album_id:
             continue
-        try:
-            data = list_stb_images(
-                album_id=album_id, page=1, page_size=30, media_type="image"
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("yike list_stb_images failed {}: {}", album_id, exc)
-            continue
-        for item in data.get("items") or []:
-            url = str(item.get("url") or "").strip()
-            if not url:
-                continue
-            platform = str(item.get("platform") or "").strip().lower()
-            if platform in STB_MIRROR_EXCLUDED_PLATFORMS:
-                continue
-            urls.append(url)
+        page = 1
+        while budget > 0:
+            budget -= 1
+            try:
+                data = list_stb_images(
+                    album_id=album_id, page=page, page_size=50, media_type="image"
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("yike list_stb_images failed {}: {}", album_id, str(exc)[:160])
+                break
+            items = data.get("items") or []
+            for item in items:
+                url = str(item.get("url") or "").strip()
+                if not url:
+                    continue
+                platform = str(item.get("platform") or "").strip().lower()
+                if platform in STB_MIRROR_EXCLUDED_PLATFORMS:
+                    continue
+                key = "stb:" + hashlib.md5(url.encode("utf-8")).hexdigest()[:32]
+                if skip_keys and f"stb:{key}" in skip_keys:
+                    continue
+                urls.append(url)
+                if len(urls) >= target:
+                    return urls
+            if len(items) < 50 or budget <= 0:
+                break
+            page += 1
     return urls
 
 
-def run_sync(
+def _run_sync_impl(
     db: Session,
     *,
     user_id: Optional[int] = None,
@@ -853,6 +922,20 @@ def run_sync(
     errors: list[str] = []
     last_error = ""
     attempted: set[str] = set()
+    done_keys: set[str] = set()
+    if not force:
+        for src_type, src_key, src_status, src_attempts in db.execute(
+            select(
+                YikeSyncItem.source_type,
+                YikeSyncItem.source_key,
+                YikeSyncItem.status,
+                YikeSyncItem.attempts,
+            ).where(YikeSyncItem.setting_id == setting.id)
+        ).all():
+            if src_status == "synced" or (
+                src_status == "failed" and int(src_attempts or 0) >= MAX_ATTEMPTS
+            ):
+                done_keys.add(f"{src_type}:{src_key}")
 
     def _source_name(source_type: str, source_key: str) -> str:
         if source_type == "note":
@@ -899,6 +982,7 @@ def run_sync(
         item.source_url = url
         last_exc: Exception | None = None
         fsid: int | None = None
+        permanent_failure = False
         for attempt in range(1, IN_RUN_ATTEMPTS + 1):
             try:
                 body = payload if payload is not None else _download(url)
@@ -908,13 +992,22 @@ def run_sync(
                 )
             except Exception as exc:  # noqa: BLE001
                 last_exc = exc
+                permanent_failure = _is_permanent_error(exc)
+                if permanent_failure:
+                    logger.warning(
+                        "yike sync permanent fail type={} key={}: {}",
+                        source_type,
+                        source_key,
+                        str(exc)[:180],
+                    )
+                    break
                 logger.warning(
                     "yike sync attempt {}/{} fail type={} key={}: {}",
                     attempt,
                     IN_RUN_ATTEMPTS,
                     source_type,
                     source_key,
-                    exc,
+                    str(exc)[:180],
                 )
                 if attempt < IN_RUN_ATTEMPTS:
                     time.sleep(RETRY_BACKOFF_SECONDS * attempt)
@@ -935,7 +1028,10 @@ def run_sync(
         item = _ensure_item(db, setting, source_type, source_key, source_url=url)
         item.status = "failed"
         item.source_url = url
-        item.attempts = (item.attempts or 0) + 1
+        if permanent_failure:
+            item.attempts = MAX_ATTEMPTS
+        else:
+            item.attempts = min(MAX_ATTEMPTS, (item.attempts or 0) + 1)
         item.error = str(last_exc)[:500]
         item.updated_at = shanghai_now()
         db.commit()
@@ -1002,27 +1098,50 @@ def run_sync(
                 payload=payload,
             )
 
-    # SQ / 内容库图片
+    # SQ / 内容库图片：分批向后扫描并跳过已同步/永久失败项，避免最新 30 条已同步后永远不前进
     if setting.sync_sq:
-        assets = _iter_note_targets(db, user_id, note_ids)
-        for asset in assets[:limit]:
-            url = str(asset.url or "").strip()
-            payload: bytes | None = None
-            # tg://file/... 等标记链接改读本地文件，避免 httpx 不支持协议报错
-            if not url or not (
-                url.lower().startswith("http://") or url.lower().startswith("https://")
-            ):
-                payload = _asset_local_bytes(asset)
-                if payload is None:
+        scanned = 0
+        after_id: Optional[int] = None
+        while scanned < limit:
+            assets = _iter_note_targets(
+                db, user_id, note_ids, after_id=after_id, limit=500
+            )
+            if not assets:
+                break
+            after_id = assets[-1].id
+            progressed = False
+            for asset in assets:
+                if scanned >= limit:
+                    break
+                key = f"asset:{asset.id}"
+                if not force and f"note:{key}" in done_keys:
                     continue
-            key = f"asset:{asset.id}"
-            name = f"sq_{asset.id}.jpg"
-            _try_upload("note", key, url, name, payload=payload)
+                url = str(asset.url or "").strip()
+                payload: bytes | None = None
+                # tg://file/... 等标记链接改读本地文件，避免 httpx 不支持协议报错
+                if not url or not (
+                    url.lower().startswith("http://") or url.lower().startswith("https://")
+                ):
+                    payload = _asset_local_bytes(asset)
+                    if payload is None:
+                        continue
+                scanned += 1
+                progressed = True
+                name = f"sq_{asset.id}.jpg"
+                _try_upload("note", key, url, name, payload=payload)
+            if not progressed and len(assets) < 500:
+                break
 
     # STB 相册图片
     if setting.sync_stb and not note_ids:
-        for url in _stb_image_urls(db)[:limit]:
+        tried_stb = 0
+        for url in _stb_image_urls(db, skip_keys=None if force else done_keys, target=max(limit * 2, 60)):
+            if tried_stb >= limit:
+                break
             key = "stb:" + hashlib.md5(url.encode("utf-8")).hexdigest()[:32]
+            if not force and f"stb:{key}" in done_keys:
+                continue
+            tried_stb += 1
             name = f"stb_{key[-12:]}.jpg"
             _try_upload("stb", key, url, name)
 
@@ -1044,6 +1163,42 @@ def run_sync(
         "last_error": setting.last_error or "",
         "album_id": album_id,
     }
+
+
+def run_sync(
+    db: Session,
+    *,
+    user_id: Optional[int] = None,
+    trigger: str = "manual",
+    note_ids: Optional[list[int]] = None,
+    force: bool = False,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """串行化同步入口：后台自动/手动/重试并发时直接跳过，避免唯一键冲突。"""
+    if not _RUN_LOCK.acquire(blocking=False):
+        logger.info("yike sync already running, skip trigger={}", trigger)
+        return {
+            "ok": True,
+            "busy": True,
+            "trigger": trigger,
+            "synced": 0,
+            "failed": 0,
+            "skipped": 0,
+            "errors": [],
+            "last_error": "同步进行中，请稍后",
+            "album_id": "",
+        }
+    try:
+        return _run_sync_impl(
+            db,
+            user_id=user_id,
+            trigger=trigger,
+            note_ids=note_ids,
+            force=force,
+            limit=limit,
+        )
+    finally:
+        _RUN_LOCK.release()
 
 
 def pending_count(db: Session, setting: Optional[YikeSyncSetting]) -> dict[str, int]:

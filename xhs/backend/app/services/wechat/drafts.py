@@ -2476,22 +2476,45 @@ def _schedule_items(
         .where(WechatAlbumBinding.account_id == row.account_id, WechatAlbumBinding.enabled.is_(True))
         .order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id)
     ).all()
-    seen: set[str] = set()
-    candidates: list[dict[str, Any]] = []
-    for binding in bindings:
-        try:
-            data = source_service.list_stb_images(album_id=binding.album_id, page=1, page_size=100, day=day)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("wechat draft schedule list_stb_images failed album_id={}: {}", binding.album_id, exc)
-            continue
-        for item in data.get("items") or []:
-            url = str(item.get("url") or "")
-            if not url or url in seen:
+    def _collect_binding_images(use_day: bool) -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = []
+        seen_urls: set[str] = set()
+        for binding in bindings:
+            try:
+                data = source_service.list_stb_images(
+                    album_id=binding.album_id,
+                    page=1,
+                    page_size=100,
+                    day=day if use_day else "",
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "wechat draft schedule list_stb_images failed album_id={}: {}",
+                    binding.album_id,
+                    exc,
+                )
                 continue
-            seen.add(url)
-            candidates.append(item)
-        if len(candidates) >= target * 3:
-            break
+            for item in data.get("items") or []:
+                url = str(item.get("url") or "")
+                if not url or url in seen_urls:
+                    continue
+                seen_urls.add(url)
+                found.append(item)
+            if len(found) >= target * 3:
+                break
+        return found
+
+    candidates = _collect_binding_images(True)
+    if not candidates and bindings:
+        # 绑定相册当日无新图时回退到相册最新图片，避免定时草稿每天直接失败
+        candidates = _collect_binding_images(False)
+        if candidates:
+            logger.info(
+                "wechat draft schedule fallback to recent images account={} schedule={} count={}",
+                row.account_id,
+                row.id,
+                len(candidates),
+            )
     if not candidates:
         raise WechatError(-1, "当日无可用图片")
     picked = _random.sample(candidates, min(target, len(candidates)))

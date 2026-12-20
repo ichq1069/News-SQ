@@ -972,6 +972,52 @@ def _get_path(doc: dict, path: str):
     return cur
 
 
+def _timestamp_value(value) -> float:
+    """把历史混合存储的日期值（datetime / 毫秒 Int64 / 秒 / ISO 字符串）统一成比较用时间戳。"""
+    if isinstance(value, datetime):
+        dt = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    if isinstance(value, (int, float)):
+        num = float(value)
+        return num / 1000.0 if abs(num) > 1e11 else num
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return 0.0
+        try:
+            num = float(text)
+            return num / 1000.0 if abs(num) > 1e11 else num
+        except ValueError:
+            pass
+        try:
+            dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.timestamp()
+        except ValueError:
+            return 0.0
+    try:
+        num = float(value)
+        return num / 1000.0 if abs(num) > 1e11 else num
+    except Exception:
+        return 0.0
+
+
+def _cmp_value(actual, bound) -> int:
+    if isinstance(actual, (datetime, int, float)) or isinstance(bound, (datetime, int, float)):
+        left, right = _timestamp_value(actual), _timestamp_value(bound)
+    else:
+        left, right = actual, bound
+    try:
+        if left < right:
+            return -1
+        if left > right:
+            return 1
+        return 0
+    except TypeError:
+        return 0
+
+
 def _match_cond(doc: dict, cond: dict) -> bool:
     for k, v in cond.items():
         if k == "$or":
@@ -994,16 +1040,16 @@ def _match_cond(doc: dict, cond: dict) -> bool:
                 if bool(v["$exists"]) != present:
                     return False
             if "$gte" in v:
-                if actual is None or actual < v["$gte"]:
+                if actual is None or _cmp_value(actual, v["$gte"]) < 0:
                     return False
             if "$gt" in v:
-                if actual is None or actual <= v["$gt"]:
+                if actual is None or _cmp_value(actual, v["$gt"]) <= 0:
                     return False
             if "$lte" in v:
-                if actual is None or actual > v["$lte"]:
+                if actual is None or _cmp_value(actual, v["$lte"]) > 0:
                     return False
             if "$lt" in v:
-                if actual is None or actual >= v["$lt"]:
+                if actual is None or _cmp_value(actual, v["$lt"]) >= 0:
                     return False
             if not any(key.startswith("$") for key in v):
                 if actual != v:
@@ -1062,13 +1108,19 @@ def _build_image_conditions(body: dict):
             return [], True
         conditions.append({"user": owner.get("_id")})
     if date_from or date_to:
-        rng = {}
+        # 历史数据里 date 既有毫秒整数也有 datetime，两种范围都要匹配，否则会漏图
+        int_rng = {}
+        dt_rng = {}
         if date_from:
-            rng["$gte"] = _bj_date_int(f"{date_from}T00:00:00+08:00")
+            start_dt = datetime.fromisoformat(f"{date_from}T00:00:00+08:00")
+            int_rng["$gte"] = int(start_dt.timestamp() * 1000)
+            dt_rng["$gte"] = start_dt
         if date_to:
-            rng["$lte"] = _bj_date_int(f"{date_to}T23:59:59.999+08:00")
-        if rng:
-            conditions.append({"date": rng})
+            end_dt = datetime.fromisoformat(f"{date_to}T23:59:59.999000+08:00")
+            int_rng["$lte"] = int(end_dt.timestamp() * 1000)
+            dt_rng["$lte"] = end_dt
+        if int_rng:
+            conditions.append({"$or": [{"date": int_rng}, {"date": dt_rng}]})
     if search_query:
         sq = str(search_query)
         lowered = sq.lower()
@@ -1148,7 +1200,22 @@ def admin_images(body: dict, request: Request, authorization: str | None = Heade
     if not_found:
         return {"images": [], "total": 0}
     matched = _query_images(conditions)
-    matched.sort(key=lambda d: d.get("date") or 0, reverse=True)
+    sort_field = str(body.get("sortField") or "date")
+    if sort_field not in ("date", "capturedAt", "createdAt"):
+        sort_field = "date"
+    sort_desc = str(body.get("sort") or "desc").lower() != "asc"
+
+    def _image_sort_value(doc: dict) -> float:
+        value = doc.get(sort_field)
+        if value is None and sort_field != "date":
+            value = doc.get("date")
+        if value is None:
+            value = doc.get("capturedAt")
+        if value is None:
+            value = doc.get("createdAt")
+        return _timestamp_value(value)
+
+    matched.sort(key=_image_sort_value, reverse=sort_desc)
     total = len(matched)
     paged = matched[skip:skip + limit]
     return {"images": [_populate_image(d) for d in paged], "total": total}
