@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import random
 import re
 from html import escape
@@ -32,6 +33,7 @@ DEFAULT_COPYRIGHT_TEXTS: list[dict[str, Any]] = [
         "id": 1,
         "text": "本文使用素材均来源于公开社交平台，请谨慎识别。",
         "enabled": True,
+        "mode": "image",
     },
     {
         "id": 2,
@@ -42,6 +44,7 @@ DEFAULT_COPYRIGHT_TEXTS: list[dict[str, Any]] = [
             "请理性看待、谨慎使用，切勿将画面形象与账号主体混淆。"
         ),
         "enabled": True,
+        "mode": "image",
     },
 ]
 
@@ -1007,7 +1010,9 @@ def create_auto_from_albums(
         }
     ]
     articles, _qr = attach_date_qr_to_articles(db, account, user, articles, day)
-    articles = attach_copyright_to_articles(articles, _strategy_for(db, account))
+    articles = attach_copyright_to_articles(
+        articles, _strategy_for(db, account), db=db, account=account, user=user
+    )
     articles[0]["thumb_media_id"] = media_ids[0]
     articles[0]["image_urls"] = image_urls
     draft = create_draft(db, account, user, article_type="news", articles=articles, source_note_ids=[], submit=False)
@@ -1223,11 +1228,29 @@ def get_draft_config(db: Session, account: WechatAccount) -> dict[str, Any]:
     }
 
 
+def _normalize_copyright_texts(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list) or not value:
+        return [dict(item) for item in DEFAULT_COPYRIGHT_TEXTS]
+    out: list[dict[str, Any]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        entry = dict(item)
+        text = str(entry.get("text") or "").strip()
+        if not text:
+            continue
+        mode = str(entry.get("mode") or entry.get("display") or "image").strip().lower()
+        if mode not in ("image", "text"):
+            mode = "image"
+        entry["text"] = text
+        entry["mode"] = mode
+        out.append(entry)
+    return out or [dict(item) for item in DEFAULT_COPYRIGHT_TEXTS]
+
+
 def _ensure_strategy_defaults(strategy: dict[str, Any]) -> dict[str, Any]:
     out = dict(strategy or {})
-    texts = out.get("copyright_texts")
-    if not isinstance(texts, list) or not texts:
-        out["copyright_texts"] = [dict(item) for item in DEFAULT_COPYRIGHT_TEXTS]
+    out["copyright_texts"] = _normalize_copyright_texts(out.get("copyright_texts"))
     if "copyright_enabled" not in out:
         out["copyright_enabled"] = True
     if not out.get("mockup_mode"):
@@ -1268,37 +1291,157 @@ def _strategy_for(db: Session, account: WechatAccount) -> dict[str, Any]:
     return _ensure_strategy_defaults(base)
 
 
+_COPYRIGHT_IMAGE_WIDTH = 750
+_COPYRIGHT_IMAGE_FONT_SIZE = 24
+_COPYRIGHT_IMAGE_LINE_HEIGHT = 38
+_COPYRIGHT_IMAGE_PADDING_X = 48
+_COPYRIGHT_IMAGE_PADDING_Y = 28
+
+
+def _copyright_cache_key(text: str) -> str:
+    digest = hashlib.sha256(f"copyright-image-v1|{text}".encode("utf-8")).hexdigest()[:32]
+    return f"copyright-image:{digest}"
+
+
+def render_copyright_image(text: str) -> bytes:
+    """把文末版权说明渲染为居中灰字白底 PNG，供草稿正文以图片形式展示。"""
+    from io import BytesIO
+
+    from PIL import Image, ImageDraw
+
+    from backend.app.services.image_util import _font, _wrap_text
+
+    raw = str(text or "").strip()
+    if not raw:
+        raise ValueError("empty copyright text")
+    probe = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+    font = _font(_COPYRIGHT_IMAGE_FONT_SIZE)
+    max_text_width = _COPYRIGHT_IMAGE_WIDTH - _COPYRIGHT_IMAGE_PADDING_X * 2
+    lines: list[str] = []
+    for paragraph in [part.strip() for part in raw.splitlines() if part.strip()] or [raw]:
+        lines.extend(_wrap_text(probe, paragraph, font, max_text_width))
+    if not lines:
+        raise ValueError("empty copyright text")
+    height = _COPYRIGHT_IMAGE_PADDING_Y * 2 + len(lines) * _COPYRIGHT_IMAGE_LINE_HEIGHT
+    image = Image.new("RGB", (_COPYRIGHT_IMAGE_WIDTH, height), (255, 255, 255))
+    draw = ImageDraw.Draw(image)
+    y = _COPYRIGHT_IMAGE_PADDING_Y
+    for line in lines:
+        box = draw.textbbox((0, 0), line, font=font)
+        text_width = box[2] - box[0]
+        x = max(_COPYRIGHT_IMAGE_PADDING_X, (_COPYRIGHT_IMAGE_WIDTH - text_width) // 2)
+        draw.text((x, y), line, font=font, fill=(138, 143, 153))
+        y += _COPYRIGHT_IMAGE_LINE_HEIGHT
+    buffer = BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
+
+
+def _copyright_material(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    text: str,
+) -> WechatMaterial:
+    cache_key = _copyright_cache_key(text)
+    existing = db.scalar(
+        select(WechatMaterial)
+        .where(
+            WechatMaterial.account_id == account.id,
+            WechatMaterial.source_url == cache_key,
+            WechatMaterial.usage == "cover",
+            WechatMaterial.status == "active",
+        )
+        .order_by(WechatMaterial.id.desc())
+    )
+    if (
+        existing is not None
+        and str(existing.media_id or "").strip()
+        and str(existing.wx_url or "").strip()
+    ):
+        return existing
+    content = render_copyright_image(text)
+    filename = f"copyright_{hashlib.sha256(text.encode('utf-8')).hexdigest()[:8]}.png"
+    material = upload_material(
+        db,
+        account,
+        user,
+        filename=filename,
+        content=content,
+        usage="cover",
+        media_type="image",
+    )
+    material.source_url = cache_key
+    db.commit()
+    db.refresh(material)
+    return material
+
+
 def attach_copyright_to_articles(
     articles: list[dict[str, Any]],
     strategy: dict[str, Any],
+    *,
+    db: Optional[Session] = None,
+    account: Optional[WechatAccount] = None,
+    user: Optional[User] = None,
 ) -> list[dict[str, Any]]:
-    """文末按启用列表插入居中版权说明（在日期码之后调用）。"""
+    """文末按启用列表插入版权说明；每条支持图片/文字模式，默认图片（上传失败回退文字）。"""
     if not strategy.get("copyright_enabled", True):
         return articles
-    texts = strategy.get("copyright_texts") or []
-    selected: list[str] = []
+    texts = _normalize_copyright_texts(strategy.get("copyright_texts"))
+    selected: list[dict[str, str]] = []
     enabled_ids = strategy.get("copyright_ids")
+    id_filter: Optional[set[int]] = None
+    if isinstance(enabled_ids, list):
+        try:
+            id_filter = {int(x) for x in enabled_ids}
+        except (TypeError, ValueError):
+            id_filter = set()
     for item in texts:
         if not isinstance(item, dict):
             continue
-        text = str(item.get("text") or "").strip()
-        if not text:
-            continue
-        if isinstance(enabled_ids, list) and enabled_ids:
-            try:
-                if int(item.get("id") or 0) not in {int(x) for x in enabled_ids}:
-                    continue
-            except (TypeError, ValueError):
+        try:
+            item_id = int(item.get("id") or 0)
+        except (TypeError, ValueError):
+            item_id = 0
+        if id_filter is not None:
+            if item_id not in id_filter:
                 continue
         elif not item.get("enabled", True):
             continue
-        selected.append(text)
+        selected.append({"text": str(item.get("text") or "").strip(), "mode": str(item.get("mode") or "image")})
     if not selected:
         return articles
+    image_context = db is not None and account is not None and user is not None
     for art in articles:
         html_parts: list[str] = []
         block_parts: list[dict[str, Any]] = []
-        for text in selected:
+        for entry in selected:
+            text = entry["text"]
+            if not text:
+                continue
+            if entry["mode"] == "image" and image_context:
+                try:
+                    material = _copyright_material(db, account, user, text)
+                    wx_url = str(material.wx_url or "").strip()
+                    media_id = str(material.media_id or "").strip()
+                    if wx_url and media_id:
+                        html_parts.append(
+                            '<p style="text-align:center;margin:12px 0 0;">'
+                            f'<img src="{escape(wx_url, quote=True)}" '
+                            'style="width:100%;max-width:100%;height:auto;display:block;margin:0 auto;" '
+                            'alt="版权说明" /></p>'
+                        )
+                        block_parts.append(
+                            {
+                                "id": f"block_copyright_{len(block_parts)}",
+                                "type": "image",
+                                "images": [{"mediaId": media_id, "url": wx_url, "caption": "版权说明"}],
+                            }
+                        )
+                        continue
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("copyright image upload failed, fallback to text: {}", exc)
             safe = escape(text)
             html_parts.append(
                 f'<p style="text-align:center;margin:12px 0 0;color:#8a8f99;'
@@ -2138,7 +2281,9 @@ def create_from_image_items(
         articles, _qr = attach_date_qr_to_articles(
             db, account, user, articles, day, preferred, qr_mode=qr_mode, qr_material_id=qr_material_id
         )
-        articles = attach_copyright_to_articles(articles, _strategy_for(db, account))
+        articles = attach_copyright_to_articles(
+            articles, _strategy_for(db, account), db=db, account=account, user=user
+        )
         articles[0]["image_media_ids"] = media_ids
         articles[0]["image_urls"] = urls
     else:
@@ -2175,7 +2320,9 @@ def create_from_image_items(
         articles, _qr = attach_date_qr_to_articles(
             db, account, user, articles, day, preferred, qr_mode=qr_mode, qr_material_id=qr_material_id
         )
-        articles = attach_copyright_to_articles(articles, _strategy_for(db, account))
+        articles = attach_copyright_to_articles(
+            articles, _strategy_for(db, account), db=db, account=account, user=user
+        )
         articles[0]["thumb_media_id"] = media_ids[0]
         articles[0]["image_urls"] = urls
 

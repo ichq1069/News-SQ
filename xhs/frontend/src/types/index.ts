@@ -1683,7 +1683,7 @@ export type WechatDraftStrategy = {
   last_url?: string;
   copyright_enabled?: boolean;
   copyright_ids?: number[];
-  copyright_texts?: { id: number; text: string; enabled?: boolean }[];
+  copyright_texts?: { id: number; text: string; enabled?: boolean; mode?: "image" | "text" }[];
   mockup_mode?: string;
   mockup_enabled?: boolean;
   delete_local_after_draft?: boolean;

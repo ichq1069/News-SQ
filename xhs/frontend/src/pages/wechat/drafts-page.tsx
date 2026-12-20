@@ -99,7 +99,7 @@ export function WechatDraftsPage() {
   const [copyrightEnabled, setCopyrightEnabled] = useState(true);
   const [copyrightIds, setCopyrightIds] = useState<number[]>([]);
   const [copyrightTexts, setCopyrightTexts] = useState<
-    { id: number; text: string; enabled?: boolean }[]
+    { id: number; text: string; enabled?: boolean; mode?: "image" | "text" }[]
   >([]);
   const [newCopyright, setNewCopyright] = useState("");
   const [mockupEnabled, setMockupEnabled] = useState(true);
@@ -121,15 +121,17 @@ export function WechatDraftsPage() {
       setCfg(data);
       const strategy = data.strategy || {};
       setCopyrightEnabled(strategy.copyright_enabled !== false);
-      setCopyrightTexts(
-        Array.isArray(strategy.copyright_texts) && strategy.copyright_texts.length
-          ? strategy.copyright_texts
-          : []
-      );
+      const loadedTexts = Array.isArray(strategy.copyright_texts)
+        ? strategy.copyright_texts.map((item) => ({
+            ...item,
+            mode: item.mode === "text" ? ("text" as const) : ("image" as const),
+          }))
+        : [];
+      setCopyrightTexts(loadedTexts);
       setCopyrightIds(
-        Array.isArray(strategy.copyright_ids) && strategy.copyright_ids.length
+        Array.isArray(strategy.copyright_ids)
           ? strategy.copyright_ids
-          : (strategy.copyright_texts || []).filter((t) => t.enabled !== false).map((t) => t.id)
+          : loadedTexts.filter((t) => t.enabled !== false).map((t) => t.id)
       );
       setMockupEnabled(strategy.mockup_enabled !== false);
       setMockupMode(strategy.mockup_mode || "lock");
@@ -174,10 +176,20 @@ export function WechatDraftsPage() {
       return;
     }
     const id = Math.max(0, ...copyrightTexts.map((item) => item.id)) + 1;
-    const list = [...copyrightTexts, { id, text, enabled: true }];
+    const list = [...copyrightTexts, { id, text, enabled: true, mode: "image" as const }];
     setCopyrightTexts(list);
     setCopyrightIds((prev) => [...prev, id]);
     setNewCopyright("");
+  };
+
+  const toggleCopyrightId = (id: number, checked: boolean) => {
+    setCopyrightIds((prev) =>
+      checked ? Array.from(new Set([...prev, id])) : prev.filter((item) => item !== id)
+    );
+  };
+
+  const updateCopyrightMode = (id: number, mode: "image" | "text") => {
+    setCopyrightTexts((prev) => prev.map((item) => (item.id === id ? { ...item, mode } : item)));
   };
 
   const load = async () => {
@@ -586,24 +598,40 @@ export function WechatDraftsPage() {
               <Switch checked={copyrightEnabled} onChange={setCopyrightEnabled} />
             </Space>
             <div>
-              <Text type="secondary">生成草稿时按勾选顺序插入到日期码之后，居中显示。</Text>
+              <Text type="secondary">
+                生成草稿时按勾选顺序插入到日期码之后，居中显示；图片模式会自动生成版权说明图并上传微信素材，尽量减少正文文字。
+              </Text>
             </div>
           </div>
-          <Checkbox.Group
-            value={copyrightIds}
-            onChange={(values) => setCopyrightIds(values as number[])}
-            disabled={!copyrightEnabled}
-            style={{ display: "flex", flexDirection: "column", gap: 10 }}
-          >
-            {copyrightTexts.map((item) => (
-              <Checkbox key={item.id} value={item.id}>
-                <span style={{ whiteSpace: "pre-wrap" }}>{item.text}</span>
-              </Checkbox>
-            ))}
-          </Checkbox.Group>
+          <Space direction="vertical" size={10} style={{ width: "100%" }}>
+            {copyrightTexts.map((item) => {
+              const mode = item.mode === "text" ? "text" : "image";
+              return (
+                <div key={item.id} style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+                  <Checkbox
+                    checked={copyrightIds.includes(item.id)}
+                    disabled={!copyrightEnabled}
+                    onChange={(event) => toggleCopyrightId(item.id, event.target.checked)}
+                  />
+                  <span style={{ whiteSpace: "pre-wrap", flex: 1, lineHeight: 1.6 }}>{item.text}</span>
+                  <Select
+                    size="small"
+                    value={mode}
+                    disabled={!copyrightEnabled}
+                    style={{ width: 86, flexShrink: 0 }}
+                    onChange={(value) => updateCopyrightMode(item.id, value as "image" | "text")}
+                    options={[
+                      { value: "image", label: "图片" },
+                      { value: "text", label: "文字" },
+                    ]}
+                  />
+                </div>
+              );
+            })}
+          </Space>
           <Space.Compact style={{ width: "100%" }}>
             <Input
-              placeholder="新增版权说明文案"
+              placeholder="新增版权说明文案（默认图片显示）"
               value={newCopyright}
               onChange={(event) => setNewCopyright(event.target.value)}
               onPressEnter={addCopyright}
