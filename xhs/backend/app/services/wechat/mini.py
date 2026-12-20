@@ -829,6 +829,21 @@ def _check_entry_scene(binding: WechatAlbumBinding, scene: str) -> None:
         raise WechatError(-1, "该相册仅支持指定入口进入，请回到公众号或对应二维码重新打开")
 
 
+def _qr_matches_binding(db: Session, row: WechatQrcode, binding: WechatAlbumBinding) -> bool:
+    """渠道码是否适用于当前绑定：同账号，或不同账号但指向同一个公共相册。"""
+    if row.account_id == binding.account_id:
+        return True
+    if not row.binding_id:
+        return False
+    qr_binding = db.get(WechatAlbumBinding, int(row.binding_id))
+    if qr_binding is None:
+        return False
+    return bool(
+        str(qr_binding.album_id or "").strip()
+        and str(qr_binding.album_id or "").strip() == str(binding.album_id or "").strip()
+    )
+
+
 def _resolve_qr_source(
     db: Session,
     binding: WechatAlbumBinding,
@@ -836,10 +851,11 @@ def _resolve_qr_source(
     link_token: str = "",
     qrcode_id: int = 0,
     scene: str = "",
+    subject_hash: str = "",
 ) -> tuple[Optional[Any], int, str]:
     """解析本次访问的扫码来源，返回 (链接记录, 渠道码 id, 渠道标识)。
 
-    链接 token 由服务端签发，优先作为扫码凭证；qrcode_id、scene 依次兜底。
+    链接 token 由服务端签发，优先作为扫码凭证；qrcode_id、scene、最近扫码事件依次兜底。
     """
     link = None
     token = (link_token or "").strip()
@@ -860,7 +876,7 @@ def _resolve_qr_source(
         candidate_qid = int(qrcode_id or 0)
         if candidate_qid:
             row = db.get(WechatQrcode, candidate_qid)
-            if row is not None and row.account_id == binding.account_id:
+            if row is not None and _qr_matches_binding(db, row, binding):
                 qid = candidate_qid
                 channel = row.channel or ""
     if not qid:
@@ -875,10 +891,41 @@ def _resolve_qr_source(
                     WechatQrcode.enabled.is_(True),
                 )
             )
+            if row is None:
+                candidate = db.scalar(
+                    select(WechatQrcode).where(
+                        WechatQrcode.scene_str == clean_scene,
+                        WechatQrcode.enabled.is_(True),
+                    )
+                )
+                if candidate is not None and _qr_matches_binding(db, candidate, binding):
+                    row = candidate
             if row is not None:
                 qid = int(row.id)
                 channel = str(row.channel or "")
-    elif not channel:
+    if not qid:
+        subject = str(subject_hash or "").strip()
+        if subject:
+            since = shanghai_now() - timedelta(hours=24)
+            events = db.scalars(
+                select(WechatQrcodeEvent)
+                .where(
+                    WechatQrcodeEvent.subject_hash == subject,
+                    WechatQrcodeEvent.event_type == "scan",
+                    WechatQrcodeEvent.created_at >= since,
+                )
+                .order_by(WechatQrcodeEvent.created_at.desc(), WechatQrcodeEvent.id.desc())
+                .limit(12)
+            ).all()
+            for event in events:
+                row = db.get(WechatQrcode, int(event.qrcode_id or 0))
+                if row is None or not row.enabled:
+                    continue
+                if _qr_matches_binding(db, row, binding):
+                    qid = int(row.id)
+                    channel = str(row.channel or "")
+                    break
+    if qid and not channel:
         row = db.get(WechatQrcode, qid)
         if row is not None:
             channel = row.channel or ""
@@ -908,8 +955,14 @@ def _check_access_mode(
     session: Optional[dict[str, Any]] = None,
     scene: str = "",
 ) -> tuple[Optional[Any], int, str]:
+    subject_hash = _session_subject(session) if session else ""
     link, qid, channel = _resolve_qr_source(
-        db, binding, link_token=link_token, qrcode_id=qrcode_id, scene=scene
+        db,
+        binding,
+        link_token=link_token,
+        qrcode_id=qrcode_id,
+        scene=scene,
+        subject_hash=subject_hash,
     )
     if (binding.access_mode or "any") == "qr_only" and link is None:
         if session is None or not _unlocked_by_qr_today(db, session, binding.id):
