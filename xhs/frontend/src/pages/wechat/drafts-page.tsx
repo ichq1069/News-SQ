@@ -750,14 +750,14 @@ export function WechatDraftsPage() {
           </div>
           <div>
             <Space style={{ width: "100%", justifyContent: "space-between" }}>
-              <Text strong>默认摘要</Text>
+              <Text strong>默认摘要（仅关闭 AI 自动摘要时使用）</Text>
               <Space>
                 <Tag
                   color={aiDigestEnabled ? "green" : "default"}
                   style={{ cursor: "pointer" }}
                   onClick={() => setAiDigestEnabled((value) => !value)}
                 >
-                  AI 自动摘要：{aiDigestEnabled ? "已开启" : "已关闭"}
+                  AI 自动摘要（每篇实时）：{aiDigestEnabled ? "已开启" : "已关闭"}
                 </Tag>
                 <Button
                   size="small"
@@ -774,15 +774,23 @@ export function WechatDraftsPage() {
               maxLength={120}
               autoSize={{ minRows: 1, maxRows: 3 }}
               showCount
-              placeholder="草稿摘要为空时优先用 AI 自动生成；失败时回退这里的默认摘要（支持 {date}、{title}、{tags}）"
+              disabled={aiDigestEnabled}
+              placeholder="开启 AI 自动摘要时，每篇草稿生成时按当篇图片实时生成摘要；关闭后可在这里填写固定默认摘要（支持 {date}、{title}、{tags}）"
               style={{ marginTop: 6 }}
             />
+            <div style={{ marginTop: 4 }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                {aiDigestEnabled
+                  ? "开启后每篇草稿生成时都会按当篇图片、标题和标签实时调用 AI 生成独立摘要，不使用下面的固定默认摘要。"
+                  : "关闭 AI 自动摘要后，草稿会使用下面填写的固定默认摘要（支持 {date}、{title}、{tags}）。"}
+              </Text>
+            </div>
             {aiError ? (
               <div style={{ marginTop: 4 }}>
                 <Text type="warning" style={{ fontSize: 12 }}>{aiError}</Text>
               </div>
             ) : null}
-            {aiSuggestions?.digests?.length ? (
+            {!aiDigestEnabled && aiSuggestions?.digests?.length ? (
               <div style={{ marginTop: 8 }}>
                 <Text type="secondary" style={{ fontSize: 12 }}>
                   AI 摘要候选（点击填入，参考图片 {aiSuggestions.sample_images || 0} 张）：
@@ -806,14 +814,16 @@ export function WechatDraftsPage() {
                 <Text type="secondary" style={{ fontSize: 12 }}>正在根据相册最近图片生成候选…</Text>
               </div>
             ) : null}
-            <Space wrap size={6} style={{ marginTop: 8 }}>
-              <Text type="secondary" style={{ fontSize: 12 }}>预设模板：</Text>
-              {DIGEST_TEMPLATES.map((tpl, index) => (
-                <Tag key={tpl} style={{ cursor: "pointer" }} onClick={() => setDefaultDigest(tpl)}>
-                  模板{index + 1}
-                </Tag>
-              ))}
-            </Space>
+            {!aiDigestEnabled ? (
+              <Space wrap size={6} style={{ marginTop: 8 }}>
+                <Text type="secondary" style={{ fontSize: 12 }}>预设模板：</Text>
+                {DIGEST_TEMPLATES.map((tpl, index) => (
+                  <Tag key={tpl} style={{ cursor: "pointer" }} onClick={() => setDefaultDigest(tpl)}>
+                    模板{index + 1}
+                  </Tag>
+                ))}
+              </Space>
+            ) : null}
           </div>
           <div>
             <Text strong>标题关键词</Text>

@@ -1001,6 +1001,7 @@ def create_auto_from_albums(
 
     media_ids: list[str] = []
     image_urls: list[str] = []
+    origin_urls: list[str] = []
     source_album_ids: list[str] = []
     for item in picked:
         url = str(item.get("url") or "")
@@ -1013,6 +1014,7 @@ def create_auto_from_albums(
         if material.media_id:
             media_ids.append(material.media_id)
             image_urls.append(material.wx_url or url)
+            origin_urls.append(url)
             album_id = str(item.get("album_id") or "")
             if album_id and album_id not in source_album_ids:
                 source_album_ids.append(album_id)
@@ -1020,7 +1022,7 @@ def create_auto_from_albums(
     if not media_ids:
         raise WechatError(-1, "图片上传失败，请稍后重试")
 
-    subtitle = generate_ai_subtitle(db, user, image_urls[:3], day)
+    subtitle = generate_ai_subtitle(db, user, (origin_urls or image_urls)[:2], day)
     articles = [
         {
             "title": compose_title(f"每日精选{_mmdd(day)}", subtitle, day),
@@ -1030,6 +1032,7 @@ def create_auto_from_albums(
             "thumb_media_id": media_ids[0],
             "need_open_comment": True,
             "image_urls": image_urls,
+            "_ai_image_urls": list(origin_urls or image_urls),
             "blocks": [
                 {
                     "id": f"block_{shanghai_now().timestamp():.0f}",
@@ -1396,16 +1399,59 @@ def _ai_chat_raw(
     return str(payload["choices"][0]["message"]["content"] or "").strip()
 
 
+_AI_IMAGE_DATA_CACHE: dict[str, str] = {}
+
+
+def _ai_image_data_url(url: str) -> str:
+    """下载图片并压缩成 base64 data URL，避免模型拉取远程图片超时。"""
+    clean = str(url or "").strip()
+    if not clean:
+        return ""
+    cached = _AI_IMAGE_DATA_CACHE.get(clean)
+    if cached:
+        return cached
+    try:
+        import base64
+        from io import BytesIO
+
+        import httpx as _httpx
+        from PIL import Image
+
+        response = _httpx.get(clean, timeout=12, follow_redirects=True)
+        response.raise_for_status()
+        raw = response.content or b""
+        if not raw or len(raw) > 15 * 1024 * 1024:
+            return ""
+        image = Image.open(BytesIO(raw)).convert("RGB")
+        image.thumbnail((512, 512))
+        buf = BytesIO()
+        image.save(buf, format="JPEG", quality=72, optimize=True)
+        data_url = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+        if len(_AI_IMAGE_DATA_CACHE) >= 80:
+            _AI_IMAGE_DATA_CACHE.clear()
+        _AI_IMAGE_DATA_CACHE[clean] = data_url
+        return data_url
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("wechat ai image encode failed {}: {}", clean[:80], exc)
+        return ""
+
+
 def _ai_chat_with_images(config: Any, api_key: str, prompt: str, image_urls: list[str], **kwargs) -> str:
-    urls = [str(u or "").strip() for u in (image_urls or []) if str(u or "").strip()][:3]
-    if urls:
-        content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
-        for url in urls:
-            content.append({"type": "image_url", "image_url": {"url": url}})
-        try:
-            return _ai_chat_raw(config, api_key, content, **kwargs)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("wechat ai vision call failed, fallback to text: {}", exc)
+    urls = [str(u or "").strip() for u in (image_urls or []) if str(u or "").strip()][:2]
+    image_parts: list[dict[str, Any]] = []
+    for url in urls:
+        data_url = _ai_image_data_url(url)
+        if data_url:
+            image_parts.append({"type": "image_url", "image_url": {"url": data_url}})
+    if image_parts:
+        attempts: list[list[dict[str, Any]]] = [[{"type": "text", "text": prompt}] + image_parts]
+        if len(image_parts) > 1:
+            attempts.append([{"type": "text", "text": prompt}, image_parts[0]])
+        for content in attempts:
+            try:
+                return _ai_chat_raw(config, api_key, content, **kwargs)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("wechat ai vision call failed images={}: {}", len(content) - 1, exc)
     return _ai_chat_raw(config, api_key, prompt, **kwargs)
 
 
@@ -1530,14 +1576,15 @@ def generate_ai_digest(
     if config is None:
         return ""
     title = str(article.get("title") or "").strip()
-    image_urls = [str(u or "").strip() for u in (article.get("image_urls") or []) if str(u or "").strip()][:3]
+    raw_urls = article.get("_ai_image_urls") or article.get("image_urls") or []
+    image_urls = [str(u or "").strip() for u in raw_urls if str(u or "").strip()][:2]
     prompt = (
         "你是微信公众号「男生壁纸 / 型男摄影」类账号的内容编辑，账号定位：分享高清男生壁纸、型男写真、体育生与氛围感壁纸，适配手机与电脑。请根据标题、关键词和图片写一条公众号文章摘要（digest），只输出摘要正文，不要引号、解释或换行。\n"
-        "要求：40-100 字（最多 120 字），自然克制、有吸引力，围绕每日精选男生壁纸合集，自然包含搜索关键词，不夸张、不低俗、不引导遐想，不绑定博主本人；不要虚构看不清的具体人物、数量、风景或颜色。\n"
+        "要求：40-100 字（最多 120 字），自然克制、有吸引力，结合图片里的具体场景、人物气质或风格来写（不要虚构看不清的细节），围绕每日精选男生壁纸合集，自然包含搜索关键词，不夸张、不低俗、不引导遐想，不绑定博主本人。\n"
         f"标题：{title}；标题关键词：{keyword or '无'}；标签：{'、'.join(tags or []) or '无'}；业务日：{business_day}。"
     )
     try:
-        raw = _ai_chat_with_images(config, api_key, prompt, image_urls, max_tokens=220, temperature=0.5, timeout=45)
+        raw = _ai_chat_with_images(config, api_key, prompt, image_urls, max_tokens=260, temperature=0.55, timeout=45)
     except Exception as exc:  # noqa: BLE001
         logger.warning("wechat ai digest failed day={}: {}", business_day, exc)
         return ""
@@ -1577,13 +1624,14 @@ def apply_draft_defaults(
             digest = ""
             if ai_enabled and ai_user is not None:
                 digest = generate_ai_digest(db, ai_user, art, business_day, keyword=keyword, tags=tags)
-            if not digest and digest_template:
+            if not digest and not ai_enabled and digest_template:
                 digest = render_title_template(digest_template, business_day=business_day)
                 digest = digest.replace("{title}", str(art.get("title") or ""))
                 digest = digest.replace("{tags}", " ".join(tags))
                 digest = digest.strip()
             if digest:
                 art["digest"] = digest[:MAX_DIGEST]
+        art.pop("_ai_image_urls", None)
     return articles
 
 
@@ -1988,60 +2036,24 @@ def generate_ai_subtitle(
     business_day: str,
 ) -> Optional[str]:
     """按当日图片生成 ≤7 字中文副标题（允许标点）；失败返回 None。"""
-    urls = [str(u or "").strip() for u in (image_urls or []) if str(u or "").strip()][:3]
+    urls = [str(u or "").strip() for u in (image_urls or []) if str(u or "").strip()][:2]
     if not urls:
         return None
     try:
-        from backend.app.core.net import build_openai_headers
-        from backend.app.core.security import decrypt_text
-        from backend.app.models import ModelConfig
-
-        config = db.scalar(
-            select(ModelConfig)
-            .where(
-                ModelConfig.user_id == user.id,
-                ModelConfig.model_type == "text",
-                ModelConfig.is_default.is_(True),
-            )
-        )
-        if config is None or not config.base_url or not config.model_name:
+        config, api_key = _get_default_text_model(db, user)
+        if config is None:
             logger.info("wechat subtitle skip: no default text model user_id={}", user.id)
             return None
-        api_key = decrypt_text(config.encrypted_api_key) if config.encrypted_api_key else ""
-        if not api_key:
-            return None
-        content: list[dict[str, Any]] = [
-            {
-                "type": "text",
-                "text": (
-                    f"业务日 {business_day}。根据这些图片，写一个不超过7个字的中文副标题"
-                    "（可含标点如？！。，），用于微信文章标题结尾。"
-                    "可用词：型男、体育生、荷尔蒙等；措辞克制、不引导遐想、不绑定博主本人。"
-                    "风格二选一：短句清爽款 或 柔和氛围感款。"
-                    f"不得与以下标题模板重复：{_collect_title_templates(db, user.id) or '（无）'}。"
-                    "只输出副标题本身，不要引号、解释或换行。"
-                ),
-            }
-        ]
-        for url in urls:
-            content.append({"type": "image_url", "image_url": {"url": url}})
-        import requests as _requests
-
-        response = _requests.post(
-            f"{config.base_url.rstrip('/')}/chat/completions",
-            headers=build_openai_headers(config.base_url, api_key),
-            json={
-                "model": config.model_name,
-                "messages": [{"role": "user", "content": content}],
-                "max_tokens": 32,
-                "temperature": 0.4,
-            },
-            timeout=45,
+        prompt = (
+            f"业务日 {business_day}。根据这些图片，写一个不超过7个字的中文副标题"
+            "（可含标点如？！。，），用于微信文章标题结尾。"
+            "可用词：型男、体育生、荷尔蒙等；措辞克制、不引导遐想、不绑定博主本人。"
+            "风格二选一：短句清爽款 或 柔和氛围感款。"
+            f"不得与以下标题模板重复：{_collect_title_templates(db, user.id) or '（无）'}。"
+            "只输出副标题本身，不要引号、解释或换行。"
         )
-        response.raise_for_status()
-        payload = response.json()
-        raw = str(payload["choices"][0]["message"]["content"] or "").strip()
-        line = next((ln.strip() for ln in raw.splitlines() if ln.strip()), "")
+        raw = _ai_chat_with_images(config, api_key, prompt, urls, max_tokens=32, temperature=0.4, timeout=45)
+        line = next((ln.strip() for ln in str(raw or "").splitlines() if ln.strip()), "")
         line = line.strip("\"'「」『』“”‘’").strip()
         if not line:
             return None
@@ -2870,6 +2882,8 @@ def create_from_image_items(
         articles[0]["thumb_media_id"] = media_ids[0]
         articles[0]["image_urls"] = urls
 
+    if origin_urls:
+        articles[0]["_ai_image_urls"] = list(origin_urls)
     articles = apply_draft_defaults(db, account, articles, day, user=user)
     draft = create_draft(
         db,
