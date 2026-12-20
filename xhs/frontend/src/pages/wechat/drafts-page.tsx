@@ -1,4 +1,4 @@
-import { Button, Card, Checkbox, Col, DatePicker, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Switch, Table, Tabs, Tag, Typography, message } from "antd";
+import { AutoComplete, Button, Card, Checkbox, Col, DatePicker, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Switch, Table, Tabs, Tag, Typography, message } from "antd";
 import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, SendOutlined, SettingOutlined, SyncOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -15,9 +15,11 @@ import {
   fetchWechatDraft,
   fetchWechatDraftConfig,
   fetchWechatDrafts,
+  suggestWechatDraftConfig,
   syncWechatDraftStatus,
   updateWechatDraftConfig,
 } from "../../lib/api";
+import type { WechatDraftAiSuggest } from "../../lib/api";
 import { WechatDraftPool } from "../../components/wechat/draft-pool";
 import { WechatDraftSchedulePanel } from "../../components/wechat/draft-schedule";
 import { WechatDraftUsed } from "../../components/wechat/draft-used";
@@ -25,6 +27,13 @@ import { formatDateTime } from "../../lib/datetime";
 import type { SavedNote, WechatAccount, WechatDraft, WechatDraftConfig } from "../../types";
 
 const { Text, Title } = Typography;
+
+const KEYWORD_PRESETS = ["男生壁纸", "型男壁纸", "高清壁纸", "锁屏壁纸", "氛围感壁纸", "体育生壁纸"];
+const TAG_PRESETS = ["男生壁纸", "型男", "体育生", "锁屏壁纸", "高清壁纸", "氛围感", "手机壁纸", "电脑壁纸"];
+const DIGEST_TEMPLATES = [
+  "每日精选{date}｜{title}，高清男生壁纸合集，适配手机与电脑，喜欢欢迎关注收藏。",
+  "今日份{title}，一组氛围感男生壁纸分享，喜欢自取。",
+];
 
 type FromNotesForm = {
   account_id: number;
@@ -107,10 +116,64 @@ export function WechatDraftsPage() {
   const [defaultAuthor, setDefaultAuthor] = useState("");
   const [defaultDigest, setDefaultDigest] = useState("");
   const [titleKeyword, setTitleKeyword] = useState("");
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [aiDigestEnabled, setAiDigestEnabled] = useState(true);
+  const [aiSuggestions, setAiSuggestions] = useState<WechatDraftAiSuggest | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState("");
+  const aiCacheRef = useRef<Record<number, WechatDraftAiSuggest>>({});
   const [mockupEnabled, setMockupEnabled] = useState(true);
   const [mockupMode, setMockupMode] = useState("lock");
   const [deleteLocal, setDeleteLocal] = useState(true);
   const articleType = Form.useWatch("article_type", form) ?? "news";
+
+  const loadAiSuggestions = async (
+    accountId?: number,
+    keyword?: string,
+    tags?: string[],
+    force = false
+  ) => {
+    const targetId = accountId ?? cfgAccountId;
+    if (!targetId) return;
+    if (!force && aiCacheRef.current[targetId]) {
+      setAiSuggestions(aiCacheRef.current[targetId]);
+      setAiError("");
+      return;
+    }
+    setAiLoading(true);
+    setAiError("");
+    try {
+      const data = await suggestWechatDraftConfig(targetId, {
+        title_keyword: keyword ?? titleKeyword,
+        tags: tags ?? selectedTags,
+      });
+      const normalized: WechatDraftAiSuggest = {
+        digests: Array.isArray(data.digests) ? data.digests : [],
+        title_keywords: Array.isArray(data.title_keywords) ? data.title_keywords : [],
+        tags: Array.isArray(data.tags) ? data.tags : [],
+        sample_images: data.sample_images || 0,
+      };
+      aiCacheRef.current[targetId] = normalized;
+      setAiSuggestions(normalized);
+    } catch {
+      delete aiCacheRef.current[targetId];
+      setAiSuggestions(null);
+      setAiError("AI 生成失败，请确认已配置默认文本模型，或直接点击下方预设选项。");
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const toggleTag = (tag: string) => {
+    setSelectedTags((prev) => {
+      if (prev.includes(tag)) return prev.filter((item) => item !== tag);
+      if (prev.length >= 10) {
+        message.warning("最多选择 10 个标签");
+        return prev;
+      }
+      return [...prev, tag];
+    });
+  };
 
   const openCfg = async (accountIdOverride?: number) => {
     const accountId =
@@ -144,8 +207,24 @@ export function WechatDraftsPage() {
       setDefaultAuthor(data.default_author || "");
       setDefaultDigest(data.default_digest || "");
       setTitleKeyword(strategy.title_keyword || "");
+      const loadedTags = Array.isArray(strategy.tags)
+        ? strategy.tags
+            .map((tag) => String(tag || "").trim().replace(/^#/, ""))
+            .filter((tag) => tag)
+            .slice(0, 10)
+        : [];
+      setSelectedTags(loadedTags);
+      setAiDigestEnabled(strategy.ai_digest_enabled !== false);
       setEditingCopyrightId(null);
       setEditingCopyrightText("");
+      setAiError("");
+      const cached = aiCacheRef.current[accountId];
+      if (cached) {
+        setAiSuggestions(cached);
+      } else {
+        setAiSuggestions(null);
+        void loadAiSuggestions(accountId, strategy.title_keyword || "", loadedTags);
+      }
     } catch {
       message.error("加载草稿设置失败");
     }
@@ -165,6 +244,8 @@ export function WechatDraftsPage() {
           mockup_mode: mockupMode,
           delete_local_after_draft: deleteLocal,
           title_keyword: titleKeyword.trim(),
+          tags: selectedTags,
+          ai_digest_enabled: aiDigestEnabled,
         },
         default_author: defaultAuthor.trim(),
         default_digest: defaultDigest.trim(),
@@ -631,7 +712,7 @@ export function WechatDraftsPage() {
         ]}
       />
       <Modal
-        title="草稿设置（版权 / 套壳）"
+        title="草稿设置（作者 / 摘要 / 关键词 / 标签 / 版权）"
         open={cfgOpen}
         onOk={() => void saveCfg()}
         onCancel={() => setCfgOpen(false)}
@@ -642,25 +723,97 @@ export function WechatDraftsPage() {
         <Space direction="vertical" size={16} style={{ width: "100%" }}>
           <div>
             <Text strong>默认作者</Text>
-            <Input
+            <AutoComplete
               value={defaultAuthor}
-              onChange={(event) => setDefaultAuthor(event.target.value)}
-              maxLength={16}
-              placeholder="生成草稿时自动填入作者；留空则保持原样"
-              style={{ marginTop: 6 }}
+              onChange={(value) => setDefaultAuthor(String(value || "").slice(0, 16))}
+              options={Array.from(
+                new Set([...accounts.map((item) => item.name || item.app_id || ""), defaultAuthor].filter((v) => v))
+              ).map((value) => ({ value }))}
+              placeholder="点击选择账号名称作为作者，也可手动输入"
+              style={{ marginTop: 6, width: "100%" }}
             />
+            <Space wrap size={6} style={{ marginTop: 6 }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>点击选择：</Text>
+              {accounts
+                .filter((item) => item.enabled)
+                .map((item) => (
+                  <Tag
+                    key={item.id}
+                    color={defaultAuthor === (item.name || "") ? "blue" : "default"}
+                    style={{ cursor: "pointer" }}
+                    onClick={() => setDefaultAuthor(item.name || "")}
+                  >
+                    {item.name || item.app_id}
+                  </Tag>
+                ))}
+            </Space>
           </div>
           <div>
-            <Text strong>默认摘要</Text>
+            <Space style={{ width: "100%", justifyContent: "space-between" }}>
+              <Text strong>默认摘要</Text>
+              <Space>
+                <Tag
+                  color={aiDigestEnabled ? "green" : "default"}
+                  style={{ cursor: "pointer" }}
+                  onClick={() => setAiDigestEnabled((value) => !value)}
+                >
+                  AI 自动摘要：{aiDigestEnabled ? "已开启" : "已关闭"}
+                </Tag>
+                <Button
+                  size="small"
+                  loading={aiLoading}
+                  onClick={() => void loadAiSuggestions(undefined, undefined, undefined, true)}
+                >
+                  AI 重新生成
+                </Button>
+              </Space>
+            </Space>
             <Input.TextArea
               value={defaultDigest}
               onChange={(event) => setDefaultDigest(event.target.value)}
               maxLength={120}
               autoSize={{ minRows: 1, maxRows: 3 }}
               showCount
-              placeholder="草稿摘要为空时自动填入，支持 {date}、{title}；建议包含搜索关键词"
+              placeholder="草稿摘要为空时优先用 AI 自动生成；失败时回退这里的默认摘要（支持 {date}、{title}、{tags}）"
               style={{ marginTop: 6 }}
             />
+            {aiError ? (
+              <div style={{ marginTop: 4 }}>
+                <Text type="warning" style={{ fontSize: 12 }}>{aiError}</Text>
+              </div>
+            ) : null}
+            {aiSuggestions?.digests?.length ? (
+              <div style={{ marginTop: 8 }}>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  AI 摘要候选（点击填入，参考图片 {aiSuggestions.sample_images || 0} 张）：
+                </Text>
+                <Space direction="vertical" size={6} style={{ width: "100%", marginTop: 6 }}>
+                  {aiSuggestions.digests.map((digest) => (
+                    <Button
+                      key={digest}
+                      size="small"
+                      type={defaultDigest === digest ? "primary" : "default"}
+                      style={{ width: "100%", height: "auto", whiteSpace: "normal", textAlign: "left", padding: "6px 8px" }}
+                      onClick={() => setDefaultDigest(digest.slice(0, 120))}
+                    >
+                      {digest}
+                    </Button>
+                  ))}
+                </Space>
+              </div>
+            ) : aiLoading ? (
+              <div style={{ marginTop: 6 }}>
+                <Text type="secondary" style={{ fontSize: 12 }}>正在根据相册最近图片生成候选…</Text>
+              </div>
+            ) : null}
+            <Space wrap size={6} style={{ marginTop: 8 }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>预设模板：</Text>
+              {DIGEST_TEMPLATES.map((tpl, index) => (
+                <Tag key={tpl} style={{ cursor: "pointer" }} onClick={() => setDefaultDigest(tpl)}>
+                  模板{index + 1}
+                </Tag>
+              ))}
+            </Space>
           </div>
           <div>
             <Text strong>标题关键词</Text>
@@ -669,9 +822,47 @@ export function WechatDraftsPage() {
               onChange={(event) => setTitleKeyword(event.target.value)}
               maxLength={16}
               showCount
-              placeholder="如：男生壁纸（自动放在标题最前，已包含则不重复）"
+              placeholder="点击下方候选项选择，也可手动微调"
               style={{ marginTop: 6 }}
             />
+            <Space wrap size={6} style={{ marginTop: 6 }}>
+              <Text type="secondary" style={{ fontSize: 12 }}>点击选择（再点取消）：</Text>
+              {Array.from(new Set([...(aiSuggestions?.title_keywords || []), ...KEYWORD_PRESETS]))
+                .slice(0, 12)
+                .map((keyword) => (
+                  <Tag
+                    key={keyword}
+                    color={titleKeyword === keyword ? "blue" : "default"}
+                    style={{ cursor: "pointer" }}
+                    onClick={() => setTitleKeyword(titleKeyword === keyword ? "" : keyword)}
+                  >
+                    {keyword}
+                  </Tag>
+                ))}
+            </Space>
+          </div>
+          <div>
+            <Space style={{ width: "100%", justifyContent: "space-between" }}>
+              <Text strong>搜索标签</Text>
+              <Text type="secondary" style={{ fontSize: 12 }}>已选 {selectedTags.length}/10</Text>
+            </Space>
+            <div>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                点击多选，用于 AI 摘要和标题关键词参考；默认摘要模板可用 {"{tags}"} 插入。标签仅作草稿文案参考，不会写入正文。
+              </Text>
+            </div>
+            <Space wrap size={6} style={{ marginTop: 6 }}>
+              {Array.from(new Set([...(aiSuggestions?.tags || []), ...TAG_PRESETS, ...selectedTags])).map((tag) => (
+                <Tag
+                  key={tag}
+                  color={selectedTags.includes(tag) ? "blue" : "default"}
+                  style={{ cursor: "pointer" }}
+                  onClick={() => toggleTag(tag)}
+                >
+                  {tag}
+                </Tag>
+              ))}
+            </Space>
           </div>
           <div>
             <Space>

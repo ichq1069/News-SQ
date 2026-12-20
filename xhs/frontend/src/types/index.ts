@@ -1686,6 +1686,8 @@ export type WechatDraftStrategy = {
   copyright_ids?: number[];
   copyright_texts?: { id: number; text: string; enabled?: boolean; mode?: "image" | "text" }[];
   title_keyword?: string;
+  tags?: string[];
+  ai_digest_enabled?: boolean;
   mockup_mode?: string;
   mockup_enabled?: boolean;
   delete_local_after_draft?: boolean;

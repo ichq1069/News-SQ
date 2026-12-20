@@ -3031,6 +3031,23 @@ export async function updateWechatDraftConfig(
   return response.data;
 }
 
+export type WechatDraftAiSuggest = {
+  digests: string[];
+  title_keywords: string[];
+  tags: string[];
+  sample_images?: number;
+};
+
+export async function suggestWechatDraftConfig(
+  accountId: number,
+  payload: { title_keyword?: string; tags?: string[] }
+): Promise<WechatDraftAiSuggest> {
+  const response = await http.post<WechatDraftAiSuggest>("/wechat/drafts/config/ai-suggest", payload, {
+    params: { account_id: accountId },
+  });
+  return response.data;
+}
+
 export async function adoptWechatDraft(draftId: number, isAdopted: boolean): Promise<WechatDraft> {
   const response = await http.post<WechatDraft>(`/wechat/drafts/${draftId}/adopt`, {
     is_adopted: isAdopted,

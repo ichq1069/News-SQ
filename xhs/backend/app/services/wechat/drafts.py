@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import random
 import re
 import secrets
@@ -797,7 +798,7 @@ def create_from_notes(
         raise WechatError(-1, "所选笔记的图片均不可用，请先在内容库下载图片或同步到 STB 后重试")
     subtitle = generate_ai_subtitle(db, user, list(articles[0].get("image_urls") or [])[:3], day)
     articles[0]["title"] = compose_title(str(articles[0].get("title") or ""), subtitle, day)
-    articles = apply_draft_defaults(db, account, articles, day)
+    articles = apply_draft_defaults(db, account, articles, day, user=user)
     tracking_id = _make_tracking_id()
     articles, _qrs = attach_date_qr_to_articles(
         db, account, user, articles, day, tracking_id=tracking_id
@@ -930,7 +931,7 @@ def create_from_assets(
         raise WechatError(-1, "所选图片均不可用，请先在内容库下载图片或同步到 STB 后重试")
     subtitle = generate_ai_subtitle(db, user, list(articles[0].get("image_urls") or [])[:3], day)
     articles[0]["title"] = compose_title(str(articles[0].get("title") or ""), subtitle, day)
-    articles = apply_draft_defaults(db, account, articles, day)
+    articles = apply_draft_defaults(db, account, articles, day, user=user)
     tracking_id = _make_tracking_id()
     articles, _qrs = attach_date_qr_to_articles(
         db, account, user, articles, day, tracking_id=tracking_id
@@ -1042,7 +1043,7 @@ def create_auto_from_albums(
             ],
         }
     ]
-    articles = apply_draft_defaults(db, account, articles, day)
+    articles = apply_draft_defaults(db, account, articles, day, user=user)
     tracking_id = _make_tracking_id()
     articles, _qrs = attach_date_qr_to_articles(
         db, account, user, articles, day, tracking_id=tracking_id
@@ -1307,6 +1308,17 @@ def _ensure_strategy_defaults(strategy: dict[str, Any]) -> dict[str, Any]:
         out["mockup_enabled"] = True
     if "delete_local_after_draft" not in out:
         out["delete_local_after_draft"] = True
+    raw_tags = out.get("tags")
+    tags: list[str] = []
+    if isinstance(raw_tags, list):
+        for item in raw_tags:
+            tag = str(item or "").strip().lstrip("#")[:12]
+            if tag and tag not in tags:
+                tags.append(tag)
+    out["tags"] = tags[:10]
+    out["title_keyword"] = str(out.get("title_keyword") or "").strip()[:16]
+    if "ai_digest_enabled" not in out:
+        out["ai_digest_enabled"] = True
     return out
 
 
@@ -1339,29 +1351,237 @@ def _strategy_for(db: Session, account: WechatAccount) -> dict[str, Any]:
     return _ensure_strategy_defaults(base)
 
 
+def _get_default_text_model(db: Session, user: User):
+    from backend.app.core.security import decrypt_text
+    from backend.app.models import ModelConfig
+
+    config = db.scalar(
+        select(ModelConfig).where(
+            ModelConfig.user_id == user.id,
+            ModelConfig.model_type == "text",
+            ModelConfig.is_default.is_(True),
+        )
+    )
+    if config is None or not config.base_url or not config.model_name or not config.encrypted_api_key:
+        return None, ""
+    return config, decrypt_text(config.encrypted_api_key)
+
+
+def _ai_chat_raw(
+    config: Any,
+    api_key: str,
+    content: Any,
+    *,
+    max_tokens: int = 800,
+    temperature: float = 0.5,
+    timeout: int = 45,
+) -> str:
+    import requests as _requests
+
+    from backend.app.core.net import build_openai_headers
+
+    response = _requests.post(
+        f"{str(config.base_url).rstrip('/')}/chat/completions",
+        headers=build_openai_headers(config.base_url, api_key),
+        json={
+            "model": config.model_name,
+            "messages": [{"role": "user", "content": content}],
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        },
+        timeout=timeout,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    return str(payload["choices"][0]["message"]["content"] or "").strip()
+
+
+def _ai_chat_with_images(config: Any, api_key: str, prompt: str, image_urls: list[str], **kwargs) -> str:
+    urls = [str(u or "").strip() for u in (image_urls or []) if str(u or "").strip()][:3]
+    if urls:
+        content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
+        for url in urls:
+            content.append({"type": "image_url", "image_url": {"url": url}})
+        try:
+            return _ai_chat_raw(config, api_key, content, **kwargs)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("wechat ai vision call failed, fallback to text: {}", exc)
+    return _ai_chat_raw(config, api_key, prompt, **kwargs)
+
+
+def _parse_ai_json_object(raw: str) -> dict[str, Any]:
+    text = str(raw or "").strip()
+    if not text:
+        return {}
+    text = re.sub(r"^```[a-zA-Z0-9_-]*\s*", "", text)
+    text = re.sub(r"\s*```$", "", text).strip()
+    candidates = [text]
+    start = text.find("{")
+    end = text.rfind("}")
+    if start >= 0 and end > start:
+        candidates.append(text[start : end + 1])
+    for item in candidates:
+        try:
+            data = json.loads(item)
+            if isinstance(data, dict):
+                return data
+        except Exception:  # noqa: BLE001
+            continue
+    return {}
+
+
+def _clean_ai_list(value: Any, *, limit: int, max_len: int, strip_hash: bool = False) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    for raw in value:
+        text = re.sub(r"\s+", " ", str(raw or "")).strip()
+        text = text.strip('"\'“”‘’「」『』')
+        if strip_hash:
+            text = text.lstrip("#").strip()
+        if not text:
+            continue
+        text = text[:max_len]
+        if text not in out:
+            out.append(text)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _sample_image_urls_for_account(db: Session, account: WechatAccount, limit: int = 3) -> list[str]:
+    from backend.app.services.wechat.sources import list_stb_images
+
+    urls: list[str] = []
+    bindings = db.scalars(
+        select(WechatAlbumBinding)
+        .where(WechatAlbumBinding.account_id == account.id, WechatAlbumBinding.enabled.is_(True))
+        .order_by(WechatAlbumBinding.priority.desc(), WechatAlbumBinding.id)
+    ).all()
+    for binding in bindings:
+        try:
+            data = list_stb_images(album_id=binding.album_id, page=1, page_size=8, media_type="image")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("wechat ai suggestion list_stb_images failed album={}: {}", binding.album_id, exc)
+            continue
+        for item in data.get("items") or []:
+            url = str(item.get("url") or "").strip()
+            if url and url not in urls:
+                urls.append(url)
+            if len(urls) >= limit:
+                return urls
+    return urls
+
+
+def generate_ai_draft_suggestions(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    *,
+    title_keyword: str = "",
+    tags: Optional[list[str]] = None,
+) -> dict[str, Any]:
+    """调用默认文本模型生成草稿设置的点击候选项：摘要、标题关键词、搜索标签。"""
+    config, api_key = _get_default_text_model(db, user)
+    if config is None:
+        raise WechatError(-1, "未配置默认文本模型，无法 AI 生成")
+    image_urls = _sample_image_urls_for_account(db, account, 3)
+    clean_tags = [str(t or "").strip().lstrip("#")[:12] for t in (tags or []) if str(t or "").strip()][:10]
+    keyword = str(title_keyword or "").strip()[:16]
+    prompt = (
+        "你是微信公众号「男生壁纸 / 型男摄影」类账号的内容运营，账号定位：分享高清男生壁纸、型男写真、体育生与氛围感壁纸，适配手机与电脑。请参考图片（若有）和账号信息，生成可直接填入公众号草稿设置的候选项。\n"
+        "只输出一个 JSON 对象，不要代码块或解释，格式："
+        '{"digests":["摘要1","摘要2","摘要3"],"title_keywords":["关键词1","关键词2","关键词3","关键词4","关键词5"],"tags":["标签1","标签2","标签3","标签4","标签5","标签6","标签7","标签8"]}\n'
+        "要求：\n"
+        "1. digests 给 3 条公众号文章摘要，每条 40-90 字且不超过 120 字，自然克制、有吸引力，围绕每日精选男生壁纸合集与账号定位，自然包含标题关键词和搜索标签，不夸张、不低俗、不引导遐想；不要虚构看不清的具体人物、数量、风景或颜色；\n"
+        "2. title_keywords 给 5 个短关键词，每个 2-8 个字，适合放在文章标题最前面，优先从「男生壁纸、型男壁纸、高清壁纸、锁屏壁纸、氛围感壁纸、体育生壁纸」中选；\n"
+        "3. tags 给 8 个搜索标签，每个 2-10 个字，不带 # 号、不重复，优先从「男生壁纸、型男、体育生、荷尔蒙、锁屏壁纸、高清壁纸、氛围感、手机壁纸、电脑壁纸」中选；\n"
+        f"账号名称：{account.name}；当前标题关键词：{keyword or '无'}；当前标签：{'、'.join(clean_tags) or '无'}。"
+    )
+    try:
+        raw = _ai_chat_with_images(config, api_key, prompt, image_urls, max_tokens=900, temperature=0.6, timeout=45)
+    except Exception as exc:  # noqa: BLE001
+        raise WechatError(-1, f"AI 生成失败：{exc}") from exc
+    data = _parse_ai_json_object(raw)
+    digests = _clean_ai_list(data.get("digests"), limit=3, max_len=MAX_DIGEST)
+    keywords = _clean_ai_list(data.get("title_keywords") or data.get("keywords"), limit=6, max_len=16)
+    ai_tags = _clean_ai_list(data.get("tags"), limit=10, max_len=12, strip_hash=True)
+    if not digests and not keywords and not ai_tags:
+        raise WechatError(-1, "AI 未返回有效的摘要或标签，请稍后重试")
+    return {
+        "digests": digests,
+        "title_keywords": keywords,
+        "tags": ai_tags,
+        "sample_images": len(image_urls),
+    }
+
+
+def generate_ai_digest(
+    db: Session,
+    user: User,
+    article: dict[str, Any],
+    business_day: str,
+    *,
+    keyword: str = "",
+    tags: Optional[list[str]] = None,
+) -> str:
+    """按草稿图片/标题生成一条公众号摘要；失败或无模型时返回空串。"""
+    config, api_key = _get_default_text_model(db, user)
+    if config is None:
+        return ""
+    title = str(article.get("title") or "").strip()
+    image_urls = [str(u or "").strip() for u in (article.get("image_urls") or []) if str(u or "").strip()][:3]
+    prompt = (
+        "你是微信公众号「男生壁纸 / 型男摄影」类账号的内容编辑，账号定位：分享高清男生壁纸、型男写真、体育生与氛围感壁纸，适配手机与电脑。请根据标题、关键词和图片写一条公众号文章摘要（digest），只输出摘要正文，不要引号、解释或换行。\n"
+        "要求：40-100 字（最多 120 字），自然克制、有吸引力，围绕每日精选男生壁纸合集，自然包含搜索关键词，不夸张、不低俗、不引导遐想，不绑定博主本人；不要虚构看不清的具体人物、数量、风景或颜色。\n"
+        f"标题：{title}；标题关键词：{keyword or '无'}；标签：{'、'.join(tags or []) or '无'}；业务日：{business_day}。"
+    )
+    try:
+        raw = _ai_chat_with_images(config, api_key, prompt, image_urls, max_tokens=220, temperature=0.5, timeout=45)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("wechat ai digest failed day={}: {}", business_day, exc)
+        return ""
+    for line in str(raw or "").splitlines():
+        line = line.strip().strip('"\'“”‘’「」『』').strip()
+        if line:
+            return line[:MAX_DIGEST]
+    return ""
+
+
 def apply_draft_defaults(
     db: Session,
     account: WechatAccount,
     articles: list[dict[str, Any]],
     business_day: str,
+    *,
+    user: Optional[User] = None,
 ) -> list[dict[str, Any]]:
-    """应用草稿默认作者、默认摘要和标题关键词（标题关键词放最前，未包含时才加）。"""
+    """应用默认作者、默认摘要、标题关键词与标签；摘要为空时优先自动 AI 生成。"""
     row = _config_row(db, account)
     if row is None:
         return articles
     author = str(row.default_author or "").strip()[:16]
     digest_template = str(row.default_digest or "").strip()
-    strategy = dict(row.strategy) if isinstance(row.strategy, dict) else {}
+    strategy = _ensure_strategy_defaults(dict(row.strategy) if isinstance(row.strategy, dict) else {})
     keyword = str(strategy.get("title_keyword") or "").strip()[:16]
+    tags = [str(t) for t in (strategy.get("tags") or []) if str(t).strip()][:10]
+    ai_enabled = strategy.get("ai_digest_enabled", True) is not False
+    ai_user = user if user is not None else db.get(User, account.user_id)
     for art in articles:
         title = str(art.get("title") or "").strip()
         if keyword and keyword not in title:
             art["title"] = (f"{keyword}｜{title}" if title else keyword)[:MAX_TITLE]
         if author:
             art["author"] = author
-        if not str(art.get("digest") or "").strip() and digest_template:
-            digest = render_title_template(digest_template, business_day=business_day)
-            digest = digest.replace("{title}", str(art.get("title") or "")).strip()
+        if not str(art.get("digest") or "").strip():
+            digest = ""
+            if ai_enabled and ai_user is not None:
+                digest = generate_ai_digest(db, ai_user, art, business_day, keyword=keyword, tags=tags)
+            if not digest and digest_template:
+                digest = render_title_template(digest_template, business_day=business_day)
+                digest = digest.replace("{title}", str(art.get("title") or ""))
+                digest = digest.replace("{tags}", " ".join(tags))
+                digest = digest.strip()
             if digest:
                 art["digest"] = digest[:MAX_DIGEST]
     return articles
@@ -2650,7 +2870,7 @@ def create_from_image_items(
         articles[0]["thumb_media_id"] = media_ids[0]
         articles[0]["image_urls"] = urls
 
-    articles = apply_draft_defaults(db, account, articles, day)
+    articles = apply_draft_defaults(db, account, articles, day, user=user)
     draft = create_draft(
         db,
         account,

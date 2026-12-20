@@ -1051,7 +1051,7 @@ def create_draft(payload: DraftPayload, current_user: User = Depends(get_current
     try:
         day = draft_service.normalize_business_day(payload.business_day)
         articles = [item.model_dump() for item in payload.articles]
-        articles = draft_service.apply_draft_defaults(db, account, articles, day)
+        articles = draft_service.apply_draft_defaults(db, account, articles, day, user=current_user)
         tracking_id = draft_service._make_tracking_id()
         articles, _qrs = draft_service.attach_date_qr_to_articles(
             db, account, current_user, articles, day, tracking_id=tracking_id
@@ -1394,6 +1394,11 @@ class DraftConfigPayload(BaseModel):
     default_digest: str = ""
 
 
+class DraftAiSuggestPayload(BaseModel):
+    title_keyword: str = ""
+    tags: list[str] = []
+
+
 @router.get("/drafts/config")
 def get_draft_config(
     account_id: int,
@@ -1420,6 +1425,26 @@ def update_draft_config(
         default_author=payload.default_author,
         default_digest=payload.default_digest,
     )
+
+
+@router.post("/drafts/config/ai-suggest")
+def suggest_draft_config(
+    payload: DraftAiSuggestPayload,
+    account_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    account = _account(db, current_user, account_id)
+    try:
+        return draft_service.generate_ai_draft_suggestions(
+            db,
+            account,
+            current_user,
+            title_keyword=payload.title_keyword,
+            tags=payload.tags,
+        )
+    except WechatError as exc:
+        raise _fail(exc) from exc
 
 
 class DraftAdoptPayload(BaseModel):
