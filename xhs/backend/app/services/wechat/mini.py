@@ -736,11 +736,14 @@ def app_scene_binding_id(scene: str) -> int:
 
 
 def _binding_id_from_scene(scene: str) -> int:
-    """从扫码 scene 解析 bindingId：{id}.{YYYYMMDD} / {id}.{nonce} / a{id}.{YYYYMMDD}；渠道/纯日期返回 0。"""
+    """从扫码 scene 解析 bindingId：{id}.{YYYYMMDD}[.{token}] / {id}.{nonce} / a{id}.{YYYYMMDD}；渠道/纯日期返回 0。"""
     value = (scene or "").strip()
     if not value:
         return 0
     match = re.match(r"^(\d{1,10})\.(\d{8})$", value)
+    if match:
+        return int(match.group(1))
+    match = re.match(r"^(\d{1,10})\.(\d{8})\.[A-Za-z0-9]{1,12}$", value)
     if match:
         return int(match.group(1))
     match = re.match(r"^(\d{1,10})\.([A-Za-z0-9_-]{16,})$", value)
@@ -832,10 +835,11 @@ def _resolve_qr_source(
     *,
     link_token: str = "",
     qrcode_id: int = 0,
+    scene: str = "",
 ) -> tuple[Optional[Any], int, str]:
     """解析本次访问的扫码来源，返回 (链接记录, 渠道码 id, 渠道标识)。
 
-    链接 token 由服务端签发，优先作为扫码凭证；qrcode_id 仅在缺少凭证时兜底。
+    链接 token 由服务端签发，优先作为扫码凭证；qrcode_id、scene 依次兜底。
     """
     link = None
     token = (link_token or "").strip()
@@ -859,6 +863,21 @@ def _resolve_qr_source(
             if row is not None and row.account_id == binding.account_id:
                 qid = candidate_qid
                 channel = row.channel or ""
+    if not qid:
+        clean_scene = (scene or "").strip()
+        if clean_scene.startswith("qrscene_"):
+            clean_scene = clean_scene[len("qrscene_"):]
+        if clean_scene:
+            row = db.scalar(
+                select(WechatQrcode).where(
+                    WechatQrcode.account_id == binding.account_id,
+                    WechatQrcode.scene_str == clean_scene,
+                    WechatQrcode.enabled.is_(True),
+                )
+            )
+            if row is not None:
+                qid = int(row.id)
+                channel = str(row.channel or "")
     elif not channel:
         row = db.get(WechatQrcode, qid)
         if row is not None:
@@ -887,9 +906,10 @@ def _check_access_mode(
     link_token: str = "",
     qrcode_id: int = 0,
     session: Optional[dict[str, Any]] = None,
+    scene: str = "",
 ) -> tuple[Optional[Any], int, str]:
     link, qid, channel = _resolve_qr_source(
-        db, binding, link_token=link_token, qrcode_id=qrcode_id
+        db, binding, link_token=link_token, qrcode_id=qrcode_id, scene=scene
     )
     if (binding.access_mode or "any") == "qr_only" and link is None:
         if session is None or not _unlocked_by_qr_today(db, session, binding.id):
@@ -950,7 +970,7 @@ def create_nonce(
     _check_entry_scene(binding, scene)
     _require_group(db, binding, session)
     source_link, source_qrcode_id, source_channel = _check_access_mode(
-        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session, scene=scene
     )
     subject = _session_subject(session)
     now = shanghai_now()
@@ -1246,7 +1266,7 @@ def access(
     binding = _binding(db, binding_id, scene=scene)
     _require_group(db, binding, session)
     source_link, source_qrcode_id, source_channel = _check_access_mode(
-        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session, scene=scene
     )
     subject = _session_subject(session)
     unlock = _today_unlock(db, subject, binding.id)
@@ -1690,7 +1710,7 @@ def list_album_images(
     if client != "app":
         _check_entry_scene(binding, scene)
         source_link, source_qrcode_id, source_channel = _check_access_mode(
-            db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+            db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session, scene=scene
         )
     else:
         source_link, source_qrcode_id, source_channel = None, 0, ""
@@ -1886,7 +1906,7 @@ def album_daily_counts(
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
     source_link, source_qrcode_id, source_channel = _check_access_mode(
-        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session, scene=scene
     )
     subject = _session_subject(session)
     unlock = _today_unlock(db, subject, binding.id)
@@ -1985,7 +2005,7 @@ def list_album_notes(
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
     source_link, source_qrcode_id, source_channel = _check_access_mode(
-        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session, scene=scene
     )
     subject = _session_subject(session)
     unlock = _today_unlock(db, subject, binding.id)
@@ -2058,7 +2078,7 @@ def unlock(
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
     source_link, source_qrcode_id, source_channel = _check_access_mode(
-        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session, scene=scene
     )
     subject = _session_subject(session)
     now = shanghai_now()
@@ -2245,7 +2265,7 @@ def issue_ad_fail_code(
     binding = _binding(db, binding_id, scene=scene)
     _check_entry_scene(binding, scene)
     _require_group(db, binding, session)
-    _check_access_mode(db, binding, session=session)
+    _check_access_mode(db, binding, session=session, scene=scene)
     subject = _session_subject(session)
     now = shanghai_now()
     day = link_service.day_key(now)
@@ -2745,7 +2765,7 @@ def privileged_unlock(
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
     source_link, source_qrcode_id, source_channel = _check_access_mode(
-        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session, scene=scene
     )
     subject = _session_subject(session)
     user_id = int(session.get("uid") or 0)
@@ -5333,7 +5353,7 @@ def mark_album_image_broken(
     _require_group(db, binding, session)
     _check_entry_scene(binding, scene)
     source_link, source_qrcode_id, source_channel = _check_access_mode(
-        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session
+        db, binding, link_token=link_token, qrcode_id=qrcode_id, session=session, scene=scene
     )
     subject = _session_subject(session)
     unlock = _today_unlock(db, subject, binding.id)

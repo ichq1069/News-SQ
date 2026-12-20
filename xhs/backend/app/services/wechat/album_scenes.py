@@ -82,7 +82,9 @@ def scene_labels(raw: str) -> list[str]:
 
 
 _DATED_BINDING = re.compile(r"^\d{1,10}\.(\d{8})$")
+_DATED_BINDING_TOKEN = re.compile(r"^\d{1,10}\.(\d{8})\.[A-Za-z0-9]{1,12}$")
 _DATED_CHANNEL = re.compile(r"^[A-Za-z0-9_-]{1,16}_(\d{8})$")
+_DATED_CHANNEL_TOKEN = re.compile(r"^[A-Za-z0-9_-]{1,16}_(\d{8})_[A-Za-z0-9]{1,12}$")
 _PLAIN_DAY = re.compile(r"^(\d{8})$")
 
 
@@ -91,7 +93,13 @@ def parse_scene_day(scene: str) -> date | None:
     text = str(scene or "").strip()
     if not text:
         return None
-    matched = _DATED_BINDING.match(text) or _DATED_CHANNEL.match(text) or _PLAIN_DAY.match(text)
+    matched = (
+        _DATED_BINDING.match(text)
+        or _DATED_BINDING_TOKEN.match(text)
+        or _DATED_CHANNEL.match(text)
+        or _DATED_CHANNEL_TOKEN.match(text)
+        or _PLAIN_DAY.match(text)
+    )
     if matched is None:
         return None
     raw = matched.group(1)

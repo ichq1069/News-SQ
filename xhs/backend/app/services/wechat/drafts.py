@@ -3,20 +3,21 @@ from __future__ import annotations
 import hashlib
 import random
 import re
+import secrets
 from html import escape
 from pathlib import Path
 from typing import Any, Optional
 
 import httpx
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from loguru import logger
 
 from backend.app.core.time import shanghai_now
 from backend.app.core.config import get_settings
-from backend.app.models import Note, NoteAsset, User, WechatAccount, WechatAlbumBinding, WechatDraft, WechatDraftArticle, WechatDraftImage, WechatMaterial, WechatPublishRecord, WechatQrcode
+from backend.app.models import Note, NoteAsset, User, WechatAccount, WechatAlbumBinding, WechatDraft, WechatDraftArticle, WechatDraftImage, WechatMaterial, WechatMiniUnlock, WechatPublishRecord, WechatQrcode
 from backend.app.services.wechat.client import WechatClient
 from backend.app.services.wechat.errors import WechatError
 from backend.app.services.wechat.materials import upload_material, upload_material_from_url
@@ -281,6 +282,7 @@ def create_draft(
     articles: list[dict[str, Any]],
     source_note_ids: Optional[list[int]] = None,
     submit: bool = True,
+    tracking_id: str = "",
 ) -> WechatDraft:
     wechat_articles = build_wechat_articles(article_type, articles, strict=False)
     draft = WechatDraft(
@@ -290,6 +292,7 @@ def create_draft(
         status="local",
         payload_json={"articles": wechat_articles},
         source_note_ids=source_note_ids or [],
+        tracking_id=str(tracking_id or ""),
     )
     db.add(draft)
     db.flush()
@@ -386,6 +389,7 @@ def list_drafts(
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
+    qr_map = _draft_qr_summaries(db, rows)
     return {
         "total": total,
         "page": page,
@@ -405,6 +409,7 @@ def list_drafts(
                 "published_url": row.published_url,
                 "layout": row.layout or "",
                 "tracking_id": row.tracking_id or "",
+                "qr": _draft_qr_for(row, qr_map),
                 "is_adopted": bool(row.is_adopted),
                 "sync_status": row.sync_status or "",
                 "progress": (row.payload_json or {}).get("progress") if isinstance(row.payload_json, dict) else None,
@@ -421,6 +426,7 @@ def draft_detail(db: Session, draft: WechatDraft) -> dict[str, Any]:
         .where(WechatDraftArticle.draft_id == draft.id)
         .order_by(WechatDraftArticle.sort_order.asc())
     ).all()
+    qr_map = _draft_qr_summaries(db, [draft])
     return {
         "id": draft.id,
         "account_id": draft.account_id,
@@ -436,6 +442,7 @@ def draft_detail(db: Session, draft: WechatDraft) -> dict[str, Any]:
         "source_note_ids": draft.source_note_ids or [],
         "layout": draft.layout or "",
         "tracking_id": draft.tracking_id or "",
+        "qr": _draft_qr_for(draft, qr_map),
         "is_adopted": bool(draft.is_adopted),
         "sync_status": draft.sync_status or "",
         "progress": (draft.payload_json or {}).get("progress") if isinstance(draft.payload_json, dict) else None,
@@ -790,11 +797,24 @@ def create_from_notes(
         raise WechatError(-1, "所选笔记的图片均不可用，请先在内容库下载图片或同步到 STB 后重试")
     subtitle = generate_ai_subtitle(db, user, list(articles[0].get("image_urls") or [])[:3], day)
     articles[0]["title"] = compose_title(str(articles[0].get("title") or ""), subtitle, day)
-    articles, _qr = attach_date_qr_to_articles(db, account, user, articles, day)
+    articles = apply_draft_defaults(db, account, articles, day)
+    tracking_id = _make_tracking_id()
+    articles, _qrs = attach_date_qr_to_articles(
+        db, account, user, articles, day, tracking_id=tracking_id
+    )
     if article_type == "single_multi":
         articles[0]["image_media_ids"] = articles[0].get("image_media_ids") or []
         articles[0]["image_urls"] = articles[0].get("image_urls") or []
-    return create_draft(db, account, user, article_type=article_type, articles=articles, source_note_ids=note_ids, submit=False)
+    return create_draft(
+        db,
+        account,
+        user,
+        article_type=article_type,
+        articles=articles,
+        source_note_ids=note_ids,
+        submit=False,
+        tracking_id=tracking_id,
+    )
 
 
 def create_from_assets(
@@ -910,11 +930,24 @@ def create_from_assets(
         raise WechatError(-1, "所选图片均不可用，请先在内容库下载图片或同步到 STB 后重试")
     subtitle = generate_ai_subtitle(db, user, list(articles[0].get("image_urls") or [])[:3], day)
     articles[0]["title"] = compose_title(str(articles[0].get("title") or ""), subtitle, day)
-    articles, _qr = attach_date_qr_to_articles(db, account, user, articles, day)
+    articles = apply_draft_defaults(db, account, articles, day)
+    tracking_id = _make_tracking_id()
+    articles, _qrs = attach_date_qr_to_articles(
+        db, account, user, articles, day, tracking_id=tracking_id
+    )
     if article_type == "single_multi":
         articles[0]["image_media_ids"] = articles[0].get("image_media_ids") or []
         articles[0]["image_urls"] = articles[0].get("image_urls") or []
-    return create_draft(db, account, user, article_type=article_type, articles=articles, source_note_ids=source_ids, submit=False)
+    return create_draft(
+        db,
+        account,
+        user,
+        article_type=article_type,
+        articles=articles,
+        source_note_ids=source_ids,
+        submit=False,
+        tracking_id=tracking_id,
+    )
 
 
 def create_auto_from_albums(
@@ -1009,13 +1042,26 @@ def create_auto_from_albums(
             ],
         }
     ]
-    articles, _qr = attach_date_qr_to_articles(db, account, user, articles, day)
+    articles = apply_draft_defaults(db, account, articles, day)
+    tracking_id = _make_tracking_id()
+    articles, _qrs = attach_date_qr_to_articles(
+        db, account, user, articles, day, tracking_id=tracking_id
+    )
     articles = attach_copyright_to_articles(
         articles, _strategy_for(db, account), db=db, account=account, user=user
     )
     articles[0]["thumb_media_id"] = media_ids[0]
     articles[0]["image_urls"] = image_urls
-    draft = create_draft(db, account, user, article_type="news", articles=articles, source_note_ids=[], submit=False)
+    draft = create_draft(
+        db,
+        account,
+        user,
+        article_type="news",
+        articles=articles,
+        source_note_ids=[],
+        submit=False,
+        tracking_id=tracking_id,
+    )
     _finish_draft_local_cleanup(db, account, [])
     return draft
 
@@ -1229,8 +1275,10 @@ def get_draft_config(db: Session, account: WechatAccount) -> dict[str, Any]:
 
 
 def _normalize_copyright_texts(value: Any) -> list[dict[str, Any]]:
-    if not isinstance(value, list) or not value:
+    if value is None or not isinstance(value, list):
         return [dict(item) for item in DEFAULT_COPYRIGHT_TEXTS]
+    if not value:
+        return []
     out: list[dict[str, Any]] = []
     for item in value:
         if not isinstance(item, dict):
@@ -1245,7 +1293,7 @@ def _normalize_copyright_texts(value: Any) -> list[dict[str, Any]]:
         entry["text"] = text
         entry["mode"] = mode
         out.append(entry)
-    return out or [dict(item) for item in DEFAULT_COPYRIGHT_TEXTS]
+    return out
 
 
 def _ensure_strategy_defaults(strategy: dict[str, Any]) -> dict[str, Any]:
@@ -1289,6 +1337,34 @@ def _strategy_for(db: Session, account: WechatAccount) -> dict[str, Any]:
     row = _config_row(db, account)
     base = dict(row.strategy) if row is not None and isinstance(row.strategy, dict) else {}
     return _ensure_strategy_defaults(base)
+
+
+def apply_draft_defaults(
+    db: Session,
+    account: WechatAccount,
+    articles: list[dict[str, Any]],
+    business_day: str,
+) -> list[dict[str, Any]]:
+    """应用草稿默认作者、默认摘要和标题关键词（标题关键词放最前，未包含时才加）。"""
+    row = _config_row(db, account)
+    if row is None:
+        return articles
+    author = str(row.default_author or "").strip()[:16]
+    digest_template = str(row.default_digest or "").strip()
+    strategy = dict(row.strategy) if isinstance(row.strategy, dict) else {}
+    keyword = str(strategy.get("title_keyword") or "").strip()[:16]
+    for art in articles:
+        title = str(art.get("title") or "").strip()
+        if keyword and keyword not in title:
+            art["title"] = (f"{keyword}｜{title}" if title else keyword)[:MAX_TITLE]
+        if author:
+            art["author"] = author
+        if not str(art.get("digest") or "").strip() and digest_template:
+            digest = render_title_template(digest_template, business_day=business_day)
+            digest = digest.replace("{title}", str(art.get("title") or "")).strip()
+            if digest:
+                art["digest"] = digest[:MAX_DIGEST]
+    return articles
 
 
 _COPYRIGHT_IMAGE_WIDTH = 750
@@ -1811,6 +1887,74 @@ def _clean_generated_channel_name(text: str) -> str:
     return cleaned or "channel"
 
 
+def _qr_base_from_tracking(tracking_id: str) -> str:
+    raw = str(tracking_id or "").strip()
+    if raw.startswith("trk_"):
+        raw = raw[4:]
+    hexchars = re.sub(r"[^0-9a-fA-F]", "", raw)
+    return hexchars[-10:] if len(hexchars) >= 10 else ""
+
+
+def _draft_qr_token(tracking_id: str, index: int = 0, count: int = 1) -> str:
+    base = _qr_base_from_tracking(tracking_id)
+    if not base:
+        base = secrets.token_hex(5)
+    return f"{base}{index}" if count > 1 else base
+
+
+def _draft_qr_summaries(db: Session, drafts: list[WechatDraft]) -> dict[tuple[int, str], dict[str, Any]]:
+    pairs: dict[tuple[int, str], str] = {}
+    for row in drafts:
+        base = _qr_base_from_tracking(row.tracking_id)
+        if base:
+            pairs[(row.account_id, base)] = base
+    if not pairs:
+        return {}
+    account_ids = {account_id for account_id, _ in pairs}
+    bases = set(pairs.values())
+    qr_rows = db.scalars(
+        select(WechatQrcode).where(
+            WechatQrcode.account_id.in_(account_ids),
+            or_(*[WechatQrcode.channel.like(f"d{base}%") for base in bases]),
+        )
+    ).all()
+    grouped: dict[tuple[int, str], list[WechatQrcode]] = {}
+    for qr in qr_rows:
+        channel = str(qr.channel or "")
+        if not channel.startswith("d") or len(channel) < 11:
+            continue
+        base = channel[1:11]
+        if base not in bases:
+            continue
+        grouped.setdefault((qr.account_id, base), []).append(qr)
+    ids = [qr.id for items in grouped.values() for qr in items]
+    unlock_map: dict[int, int] = {}
+    if ids:
+        counts = db.execute(
+            select(WechatMiniUnlock.qrcode_id, func.count())
+            .where(WechatMiniUnlock.qrcode_id.in_(ids))
+            .group_by(WechatMiniUnlock.qrcode_id)
+        ).all()
+        unlock_map = {int(qid): int(cnt) for qid, cnt in counts if qid}
+    result: dict[tuple[int, str], dict[str, Any]] = {}
+    for key, items in grouped.items():
+        result[key] = {
+            "count": len(items),
+            "scan_count": sum(int(item.scan_count or 0) for item in items),
+            "unlock_count": sum(unlock_map.get(item.id, 0) for item in items),
+            "qrcode_ids": [item.id for item in items],
+        }
+    return result
+
+
+def _draft_qr_for(row: WechatDraft, qr_map: dict[tuple[int, str], dict[str, Any]]) -> dict[str, Any]:
+    base = _qr_base_from_tracking(row.tracking_id)
+    return qr_map.get(
+        (row.account_id, base),
+        {"count": 0, "scan_count": 0, "unlock_count": 0, "qrcode_ids": []},
+    )
+
+
 def ensure_dated_channel_qr(
     db: Session,
     account: WechatAccount,
@@ -1950,6 +2094,147 @@ def ensure_dated_channel_qr(
     return existing
 
 
+def ensure_draft_channel_qr(
+    db: Session,
+    account: WechatAccount,
+    user: User,
+    business_day: str,
+    preferred_qrcode_id: Optional[int] = None,
+    *,
+    tracking_id: str = "",
+    article_index: int = 0,
+    article_count: int = 1,
+    label: str = "",
+) -> WechatQrcode:
+    """为一篇文章生成独立渠道码：scene 带唯一 token，用于按草稿/文章统计扫码与解锁。"""
+    from urllib.parse import quote
+
+    from backend.app.services.wechat import mini_qr
+
+    yyyymmdd = business_day.replace("-", "")
+    base: Optional[WechatQrcode] = None
+    if preferred_qrcode_id:
+        base = db.get(WechatQrcode, int(preferred_qrcode_id))
+        if base is not None and base.account_id != account.id:
+            base = None
+    if base is None:
+        rows = db.scalars(
+            select(WechatQrcode)
+            .where(WechatQrcode.account_id == account.id, WechatQrcode.enabled.is_(True))
+            .order_by(WechatQrcode.id)
+        ).all()
+        for row in rows:
+            cfg = row.action_config if isinstance(row.action_config, dict) else {}
+            if cfg.get("per_draft"):
+                continue
+            if cfg.get("code_type") == "miniprogram" or "brandcode" in str(row.qr_url or ""):
+                base = row
+                break
+        if base is None:
+            base = next(
+                (
+                    row
+                    for row in rows
+                    if str(row.channel or "").strip()
+                    and not (isinstance(row.action_config, dict) and row.action_config.get("per_draft"))
+                ),
+                None,
+            )
+    if base is None:
+        raise WechatError(-1, "未配置小程序渠道码，无法生成文章渠道码")
+
+    cfg = base.action_config if isinstance(base.action_config, dict) else {}
+    binding_id = _resolve_dated_binding_id(db, account, base)
+    base_ch = re.sub(r"[^A-Za-z0-9_-]", "", str(base.channel or "home"))[:10] or "home"
+    page = str(cfg.get("page") or "").strip() or "pages/index/index"
+
+    from backend.app.services.wechat import album_links as _album_links
+
+    try:
+        link_base = (_album_links.public_base() or "").rstrip("/")
+    except Exception:  # noqa: BLE001
+        link_base = ""
+    if not link_base:
+        link_base = "https://xhs-down.wo58.cn"
+
+    token = _draft_qr_token(tracking_id, article_index, article_count)
+    scene = ""
+    channel = ""
+    for _attempt in range(5):
+        if binding_id:
+            scene = f"{int(binding_id)}.{yyyymmdd}.{token}"[:32]
+            channel = f"d{token}"[:64]
+            page = "pages/album/album"
+        else:
+            scene = f"{base_ch}_{yyyymmdd}_{token}"[:32]
+            channel = f"d{token}"[:64]
+        dup = db.scalar(
+            select(WechatQrcode.id).where(
+                WechatQrcode.account_id == account.id,
+                WechatQrcode.channel == channel,
+            )
+        )
+        if dup is None:
+            break
+        token = f"{token}{secrets.token_hex(1)}"[:12]
+    else:
+        raise WechatError(-1, "生成文章渠道码失败：渠道标识重复")
+
+    qr_url = f"{link_base}/api/wechat/mini/brandcode?scene={quote(scene, safe='')}&page={quote(page, safe='')}"
+    try:
+        from backend.app.services.wechat import mini as mini_service
+
+        mini_account = mini_service.runtime_account(db)
+        if mini_account is not None:
+            from backend.app.services.wechat import mini_client
+
+            access_token = mini_client.get_access_token(account=mini_account)
+            from backend.app.services.wechat.mini_qr import _request_code
+
+            _request_code(scene, page, 430, access_token)
+        else:
+            mini_qr.brand_code(scene=scene, page=page)
+    except WechatError as exc:
+        raise WechatError(-1, f"小程序码生成失败：{exc.message}") from exc
+    except Exception as exc:  # noqa: BLE001
+        raise WechatError(-1, f"小程序码生成失败：{exc}") from exc
+
+    clean_label = _clean_generated_channel_name(label or base.name or base.channel or "channel")
+    name = f"{clean_label[:36]}_{_mmdd(business_day)}_{token}"[:64]
+    action_config = {
+        **cfg,
+        "code_type": "miniprogram",
+        "page": page,
+        "business_day": business_day,
+        "base_qrcode_id": base.id,
+        "base_channel": base_ch,
+        "per_draft": True,
+        "draft_tracking_id": str(tracking_id or ""),
+        "draft_token": token,
+        "article_index": int(article_index),
+    }
+    if binding_id:
+        action_config["binding_id"] = int(binding_id)
+    else:
+        action_config.pop("binding_id", None)
+    row = WechatQrcode(
+        account_id=account.id,
+        user_id=user.id,
+        name=name,
+        channel=channel,
+        scene_str=scene,
+        ticket="",
+        qr_url=qr_url,
+        binding_id=int(binding_id) if binding_id else None,
+        action_type="album",
+        action_config=action_config,
+        enabled=True,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
 def attach_date_qr_to_articles(
     db: Session,
     account: WechatAccount,
@@ -1959,38 +2244,60 @@ def attach_date_qr_to_articles(
     preferred_qrcode_id: Optional[int] = None,
     qr_mode: str = "auto",
     qr_material_id: Optional[int] = None,
-) -> tuple[list[dict[str, Any]], Optional[WechatQrcode]]:
-    """草稿文末插入小程序码：auto=业务日期码，manual=管理员上传替换图。"""
+    tracking_id: str = "",
+) -> tuple[list[dict[str, Any]], list[WechatQrcode]]:
+    """草稿文末插入小程序码：auto=每篇文章独立渠道码（可统计扫码/解锁），manual=管理员上传替换图。"""
     if str(qr_mode or "auto") == "manual":
-        return _attach_manual_qr_to_articles(db, account, user, articles, qr_material_id), None
-    qr = ensure_dated_channel_qr(db, account, user, business_day, preferred_qrcode_id)
-    try:
-        material = upload_material_from_url(
-            db, account, user, url=str(qr.qr_url), usage="cover", filename=f"qrcode_{qr.id}.jpg"
+        return _attach_manual_qr_to_articles(db, account, user, articles, qr_material_id), []
+    if not str(tracking_id or "").strip():
+        tracking_id = _make_tracking_id()
+    qrs: list[WechatQrcode] = []
+    total = len(articles)
+    ts = int(shanghai_now().timestamp())
+    for index, art in enumerate(articles):
+        label = str(art.get("title") or "").strip() or "每日精选"
+        qr = ensure_draft_channel_qr(
+            db,
+            account,
+            user,
+            business_day,
+            preferred_qrcode_id,
+            tracking_id=tracking_id,
+            article_index=index,
+            article_count=total,
+            label=label,
         )
-    except WechatError as exc:
-        raise WechatError(-1, f"日期小程序码上传失败：{exc.message}") from exc
-    if not material.media_id:
-        raise WechatError(-1, "日期小程序码上传失败")
-    wx_url = material.wx_url or str(qr.qr_url)
-    caption = qr.name or f"扫码看 {_mmdd(business_day)} 内容"
-    img_html = (
-        f'<p style="text-align:center;margin:0;">'
-        f'<img src="{escape(wx_url, quote=True)}" style="width:160px;max-width:40%;" alt="{escape(caption, quote=True)}" /></p>'
-    )
-    block = {
-        "id": f"block_qr_{int(shanghai_now().timestamp())}",
-        "type": "image",
-        "images": [{"mediaId": material.media_id, "url": wx_url, "caption": caption}],
-    }
-    for art in articles:
+        try:
+            material = upload_material_from_url(
+                db, account, user, url=str(qr.qr_url), usage="cover", filename=f"qrcode_{qr.id}.jpg"
+            )
+        except WechatError as exc:
+            qr.enabled = False
+            db.flush()
+            raise WechatError(-1, f"日期小程序码上传失败：{exc.message}") from exc
+        if not material.media_id:
+            qr.enabled = False
+            db.flush()
+            raise WechatError(-1, "日期小程序码上传失败")
+        wx_url = material.wx_url or str(qr.qr_url)
+        caption = f"扫码看 {_mmdd(business_day)} 内容"
+        img_html = (
+            f'<p style="text-align:center;margin:0;">'
+            f'<img src="{escape(wx_url, quote=True)}" style="width:160px;max-width:40%;" alt="{escape(caption, quote=True)}" /></p>'
+        )
+        block = {
+            "id": f"block_qr_{ts}_{index}",
+            "type": "image",
+            "images": [{"mediaId": material.media_id, "url": wx_url, "caption": caption}],
+        }
         art["content_html"] = (str(art.get("content_html") or "") + img_html).strip()
         blocks = art.get("blocks")
         if isinstance(blocks, list):
             blocks.append({**block, "id": f"{block['id']}_{len(blocks)}"})
         else:
             art["blocks"] = [{**block}]
-    return articles, qr
+        qrs.append(qr)
+    return articles, qrs
 
 
 def _attach_manual_qr_to_articles(
@@ -2263,6 +2570,7 @@ def create_from_image_items(
     digest = (description or "").strip()[:MAX_DIGEST]
     preferred = preferred_qrcode_id if preferred_qrcode_id is not None else qrcode_id
     qr_block_holder: list[dict[str, Any]] = []
+    tracking_id = _make_tracking_id()
 
     if layout == "single_multi":
         article_type = "single_multi"
@@ -2278,8 +2586,16 @@ def create_from_image_items(
                 "need_open_comment": True,
             }
         ]
-        articles, _qr = attach_date_qr_to_articles(
-            db, account, user, articles, day, preferred, qr_mode=qr_mode, qr_material_id=qr_material_id
+        articles, _qrs = attach_date_qr_to_articles(
+            db,
+            account,
+            user,
+            articles,
+            day,
+            preferred,
+            qr_mode=qr_mode,
+            qr_material_id=qr_material_id,
+            tracking_id=tracking_id,
         )
         articles = attach_copyright_to_articles(
             articles, _strategy_for(db, account), db=db, account=account, user=user
@@ -2317,8 +2633,16 @@ def create_from_image_items(
                 "blocks": blocks,
             }
         ]
-        articles, _qr = attach_date_qr_to_articles(
-            db, account, user, articles, day, preferred, qr_mode=qr_mode, qr_material_id=qr_material_id
+        articles, _qrs = attach_date_qr_to_articles(
+            db,
+            account,
+            user,
+            articles,
+            day,
+            preferred,
+            qr_mode=qr_mode,
+            qr_material_id=qr_material_id,
+            tracking_id=tracking_id,
         )
         articles = attach_copyright_to_articles(
             articles, _strategy_for(db, account), db=db, account=account, user=user
@@ -2326,6 +2650,7 @@ def create_from_image_items(
         articles[0]["thumb_media_id"] = media_ids[0]
         articles[0]["image_urls"] = urls
 
+    articles = apply_draft_defaults(db, account, articles, day)
     draft = create_draft(
         db,
         account,
@@ -2334,6 +2659,7 @@ def create_from_image_items(
         articles=articles,
         source_note_ids=source_note_ids or [],
         submit=submit,
+        tracking_id=tracking_id,
     )
     draft.layout = layout
     if not draft.tracking_id:

@@ -1051,7 +1051,11 @@ def create_draft(payload: DraftPayload, current_user: User = Depends(get_current
     try:
         day = draft_service.normalize_business_day(payload.business_day)
         articles = [item.model_dump() for item in payload.articles]
-        articles, _qr = draft_service.attach_date_qr_to_articles(db, account, current_user, articles, day)
+        articles = draft_service.apply_draft_defaults(db, account, articles, day)
+        tracking_id = draft_service._make_tracking_id()
+        articles, _qrs = draft_service.attach_date_qr_to_articles(
+            db, account, current_user, articles, day, tracking_id=tracking_id
+        )
         draft = draft_service.create_draft(
             db,
             account,
@@ -1060,6 +1064,7 @@ def create_draft(payload: DraftPayload, current_user: User = Depends(get_current
             articles=articles,
             source_note_ids=payload.source_note_ids,
             submit=payload.submit,
+            tracking_id=tracking_id,
         )
     except WechatError as exc:
         db.rollback()

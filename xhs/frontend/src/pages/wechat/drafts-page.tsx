@@ -1,5 +1,5 @@
 import { Button, Card, Checkbox, Col, DatePicker, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Spin, Switch, Table, Tabs, Tag, Typography, message } from "antd";
-import { PlusOutlined, ReloadOutlined, SendOutlined, SettingOutlined, SyncOutlined } from "@ant-design/icons";
+import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, SendOutlined, SettingOutlined, SyncOutlined } from "@ant-design/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import dayjs from "dayjs";
@@ -102,6 +102,11 @@ export function WechatDraftsPage() {
     { id: number; text: string; enabled?: boolean; mode?: "image" | "text" }[]
   >([]);
   const [newCopyright, setNewCopyright] = useState("");
+  const [editingCopyrightId, setEditingCopyrightId] = useState<number | null>(null);
+  const [editingCopyrightText, setEditingCopyrightText] = useState("");
+  const [defaultAuthor, setDefaultAuthor] = useState("");
+  const [defaultDigest, setDefaultDigest] = useState("");
+  const [titleKeyword, setTitleKeyword] = useState("");
   const [mockupEnabled, setMockupEnabled] = useState(true);
   const [mockupMode, setMockupMode] = useState("lock");
   const [deleteLocal, setDeleteLocal] = useState(true);
@@ -136,6 +141,11 @@ export function WechatDraftsPage() {
       setMockupEnabled(strategy.mockup_enabled !== false);
       setMockupMode(strategy.mockup_mode || "lock");
       setDeleteLocal(strategy.delete_local_after_draft !== false);
+      setDefaultAuthor(data.default_author || "");
+      setDefaultDigest(data.default_digest || "");
+      setTitleKeyword(strategy.title_keyword || "");
+      setEditingCopyrightId(null);
+      setEditingCopyrightText("");
     } catch {
       message.error("加载草稿设置失败");
     }
@@ -154,9 +164,10 @@ export function WechatDraftsPage() {
           mockup_enabled: mockupEnabled,
           mockup_mode: mockupMode,
           delete_local_after_draft: deleteLocal,
+          title_keyword: titleKeyword.trim(),
         },
-        default_author: cfg?.default_author || "",
-        default_digest: cfg?.default_digest || "",
+        default_author: defaultAuthor.trim(),
+        default_digest: defaultDigest.trim(),
       });
       setCfg(next);
       message.success("草稿设置已保存");
@@ -190,6 +201,36 @@ export function WechatDraftsPage() {
 
   const updateCopyrightMode = (id: number, mode: "image" | "text") => {
     setCopyrightTexts((prev) => prev.map((item) => (item.id === id ? { ...item, mode } : item)));
+  };
+
+  const startCopyrightEdit = (item: { id: number; text: string }) => {
+    setEditingCopyrightId(item.id);
+    setEditingCopyrightText(item.text);
+  };
+
+  const cancelCopyrightEdit = () => {
+    setEditingCopyrightId(null);
+    setEditingCopyrightText("");
+  };
+
+  const saveCopyrightEdit = (id: number) => {
+    const text = editingCopyrightText.trim();
+    if (!text) {
+      message.warning("版权说明文案不能为空");
+      return;
+    }
+    if (copyrightTexts.some((item) => item.id !== id && item.text === text)) {
+      message.warning("该版权说明已存在");
+      return;
+    }
+    setCopyrightTexts((prev) => prev.map((item) => (item.id === id ? { ...item, text } : item)));
+    cancelCopyrightEdit();
+  };
+
+  const removeCopyright = (id: number) => {
+    setCopyrightTexts((prev) => prev.filter((item) => item.id !== id));
+    setCopyrightIds((prev) => prev.filter((item) => item !== id));
+    if (editingCopyrightId === id) cancelCopyrightEdit();
   };
 
   const load = async () => {
@@ -488,6 +529,13 @@ export function WechatDraftsPage() {
           },
           { title: "篇数", dataIndex: "article_count", width: 70 },
           {
+            title: "渠道码",
+            dataIndex: "qr",
+            width: 140,
+            render: (qr?: WechatDraft["qr"]) =>
+              qr && qr.count ? `扫码 ${qr.scan_count} / 解锁 ${qr.unlock_count}` : "-",
+          },
+          {
             title: "状态",
             dataIndex: "status",
             width: 100,
@@ -593,13 +641,46 @@ export function WechatDraftsPage() {
       >
         <Space direction="vertical" size={16} style={{ width: "100%" }}>
           <div>
+            <Text strong>默认作者</Text>
+            <Input
+              value={defaultAuthor}
+              onChange={(event) => setDefaultAuthor(event.target.value)}
+              maxLength={16}
+              placeholder="生成草稿时自动填入作者；留空则保持原样"
+              style={{ marginTop: 6 }}
+            />
+          </div>
+          <div>
+            <Text strong>默认摘要</Text>
+            <Input.TextArea
+              value={defaultDigest}
+              onChange={(event) => setDefaultDigest(event.target.value)}
+              maxLength={120}
+              autoSize={{ minRows: 1, maxRows: 3 }}
+              showCount
+              placeholder="草稿摘要为空时自动填入，支持 {date}、{title}；建议包含搜索关键词"
+              style={{ marginTop: 6 }}
+            />
+          </div>
+          <div>
+            <Text strong>标题关键词</Text>
+            <Input
+              value={titleKeyword}
+              onChange={(event) => setTitleKeyword(event.target.value)}
+              maxLength={16}
+              showCount
+              placeholder="如：男生壁纸（自动放在标题最前，已包含则不重复）"
+              style={{ marginTop: 6 }}
+            />
+          </div>
+          <div>
             <Space>
               <Text strong>文末版权说明</Text>
               <Switch checked={copyrightEnabled} onChange={setCopyrightEnabled} />
             </Space>
             <div>
               <Text type="secondary">
-                生成草稿时按勾选顺序插入到日期码之后，居中显示；图片模式会自动生成版权说明图并上传微信素材，尽量减少正文文字。
+                生成草稿时按勾选顺序插入到日期码之后，居中显示；图片模式会自动生成版权说明图并上传微信素材，尽量减少正文文字。修改文案后，下次生成草稿会自动重新生成版权图片。
               </Text>
             </div>
           </div>
@@ -607,24 +688,62 @@ export function WechatDraftsPage() {
             {copyrightTexts.map((item) => {
               const mode = item.mode === "text" ? "text" : "image";
               return (
-                <div key={item.id} style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+                <div key={item.id} style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
                   <Checkbox
                     checked={copyrightIds.includes(item.id)}
                     disabled={!copyrightEnabled}
                     onChange={(event) => toggleCopyrightId(item.id, event.target.checked)}
                   />
-                  <span style={{ whiteSpace: "pre-wrap", flex: 1, lineHeight: 1.6 }}>{item.text}</span>
+                  {editingCopyrightId === item.id ? (
+                    <Input
+                      size="small"
+                      value={editingCopyrightText}
+                      onChange={(event) => setEditingCopyrightText(event.target.value)}
+                      onPressEnter={() => saveCopyrightEdit(item.id)}
+                      style={{ flex: 1 }}
+                    />
+                  ) : (
+                    <span style={{ whiteSpace: "pre-wrap", flex: 1, lineHeight: 1.6 }}>{item.text}</span>
+                  )}
                   <Select
                     size="small"
                     value={mode}
                     disabled={!copyrightEnabled}
-                    style={{ width: 86, flexShrink: 0 }}
+                    style={{ width: 82, flexShrink: 0 }}
                     onChange={(value) => updateCopyrightMode(item.id, value as "image" | "text")}
                     options={[
                       { value: "image", label: "图片" },
                       { value: "text", label: "文字" },
                     ]}
                   />
+                  {editingCopyrightId === item.id ? (
+                    <>
+                      <Button size="small" type="primary" onClick={() => saveCopyrightEdit(item.id)}>
+                        保存
+                      </Button>
+                      <Button size="small" onClick={cancelCopyrightEdit}>
+                        取消
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Button
+                        size="small"
+                        icon={<EditOutlined />}
+                        title="编辑版权说明"
+                        onClick={() => startCopyrightEdit(item)}
+                        disabled={!copyrightEnabled}
+                      />
+                      <Button
+                        size="small"
+                        danger
+                        icon={<DeleteOutlined />}
+                        title="删除版权说明"
+                        onClick={() => removeCopyright(item.id)}
+                        disabled={!copyrightEnabled}
+                      />
+                    </>
+                  )}
                 </div>
               );
             })}

@@ -233,12 +233,12 @@ def test_attach_date_qr_appends_image_block(monkeypatch):
     user = MagicMock(id=1)
     qr = MagicMock(id=5, name="b_2026-11-27", qr_url="https://x/qr.png")
     material = MagicMock(media_id="m1", wx_url="https://wx/qr.jpg")
-    monkeypatch.setattr(drafts, "ensure_dated_channel_qr", lambda *a, **k: qr)
+    monkeypatch.setattr(drafts, "ensure_draft_channel_qr", lambda *a, **k: qr)
     monkeypatch.setattr(drafts, "upload_material_from_url", lambda *a, **k: material)
 
     articles = [{"title": "t", "content_html": "<p>hi</p>", "blocks": [{"id": "b1", "type": "text"}]}]
     out, used = drafts.attach_date_qr_to_articles(db, account, user, articles, "2026-11-27")
-    assert used is qr
+    assert used == [qr]
     assert "qr" in out[0]["content_html"] or "wx/qr.jpg" in out[0]["content_html"]
     assert any(b.get("type") == "image" for b in out[0]["blocks"])
 
@@ -263,15 +263,15 @@ def test_attach_date_qr_manual_uses_material_and_skips_dated(monkeypatch):
     db.get.return_value = material
     monkeypatch.setattr(
         drafts,
-        "ensure_dated_channel_qr",
-        lambda *a, **k: pytest.fail("manual mode must not call ensure_dated_channel_qr"),
+        "ensure_draft_channel_qr",
+        lambda *a, **k: pytest.fail("manual mode must not call ensure_draft_channel_qr"),
     )
 
     articles = [{"title": "t", "content_html": "<p>hi</p>", "blocks": []}]
     out, used = drafts.attach_date_qr_to_articles(
         db, account, user, articles, "2026-11-27", qr_mode="manual", qr_material_id=7
     )
-    assert used is None
+    assert used == []
     assert "manual.jpg" in out[0]["content_html"]
     assert any(b.get("type") == "image" for b in out[0]["blocks"])
     db.get.assert_called()

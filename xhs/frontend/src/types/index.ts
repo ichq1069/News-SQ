@@ -1667,6 +1667,7 @@ export type WechatDraft = {
   source_note_ids: number[];
   layout?: string;
   tracking_id?: string;
+  qr?: { count: number; scan_count: number; unlock_count: number; qrcode_ids?: number[] };
   is_adopted?: boolean;
   sync_status?: string;
   progress?: WechatDraftProgress | null;
@@ -1684,6 +1685,7 @@ export type WechatDraftStrategy = {
   copyright_enabled?: boolean;
   copyright_ids?: number[];
   copyright_texts?: { id: number; text: string; enabled?: boolean; mode?: "image" | "text" }[];
+  title_keyword?: string;
   mockup_mode?: string;
   mockup_enabled?: boolean;
   delete_local_after_draft?: boolean;
