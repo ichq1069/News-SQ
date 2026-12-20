@@ -445,6 +445,19 @@ def record_download(
     )
     db.add(row)
     db.commit()
+    # 首次下载后后台转存 Telegram 冷备，不阻塞下载响应；已转存过会直接跳过
+    try:
+        from backend.app.services import telegram_archive
+
+        telegram_archive.schedule_archive_stb_download(
+            album_id=str(album_id or ""),
+            image_id=str(image_id or ""),
+            image_url=str(image_url or ""),
+            thumb=str(thumb or ""),
+            filename=str(filename or ""),
+        )
+    except Exception:  # noqa: BLE001
+        pass
     return {"ok": True, "id": row.id}
 
 

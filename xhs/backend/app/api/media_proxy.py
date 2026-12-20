@@ -32,6 +32,7 @@ _ALLOWED_SUFFIXES = (
     "tiktokcdn.com",
     "tiktokcdn-us.com",
     "stbfile.wo58.cn",
+    "xhs-b2.wo58.cn",
     "mmbiz.qpic.cn",
     "mmbiz.qpic.com",
     "postimg.cc",
@@ -103,11 +104,21 @@ def _cache_dir() -> Path:
 
 
 def public_probe_size(url: str) -> int:
-    """对外暴露的体积探测：HEAD/Range 只取 Content-Length，失败返回 0。"""
-    try:
-        return max(int(_probe_content_length(url) or 0), 0)
-    except Exception:  # noqa: BLE001
+    """对外暴露的体积探测：HEAD/Range 只取 Content-Length，失败返回 0。结果短缓存 1 小时。"""
+    if not url:
         return 0
+    key = hashlib.sha256(url.encode("utf-8")).hexdigest()
+    now = time.time()
+    hit = _size_cache.get(key)
+    if hit and now - hit[0] < _SIZE_TTL_SECONDS:
+        return hit[1]
+    try:
+        size = max(int(_probe_content_length(url) or 0), 0)
+    except Exception:  # noqa: BLE001
+        size = 0
+    if size > 0:
+        _size_cache[key] = (now, size)
+    return size
 
 
 def remote_cache_info(kind: str, ident: str) -> dict[str, Any]:
@@ -316,6 +327,18 @@ def _probe_content_length(url: str) -> int:
         inner = (parse_qs(parsed.query).get("url") or [""])[0]
         if inner:
             return _probe_content_length(inner)
+    if parsed.path.startswith("/api/notes/assets/thumb") or parsed.path.startswith("/api/notes/assets/video-thumb"):
+        inner = (parse_qs(parsed.query).get("url") or [""])[0]
+        if inner:
+            return _probe_content_length(inner)
+    if parsed.path.endswith("/api/media/xhs-original"):
+        token = (parse_qs(parsed.query).get("token") or [""])[0].strip()
+        if token and _XHS_TOKEN_RE.match(token):
+            cached = _cached_xhs_original(
+                hashlib.sha256(f"xhs-original:{token}".encode("utf-8")).hexdigest()
+            )
+            return cached.stat().st_size if cached is not None else 0
+        return 0
     if parsed.scheme not in ("http", "https") or not _host_allowed(host):
         return 0
     headers = {

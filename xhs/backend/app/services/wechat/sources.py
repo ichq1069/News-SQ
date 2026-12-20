@@ -527,6 +527,15 @@ def _thumb_proxy_url(url: str, api_base: str) -> str:
     parsed = urlsplit(url)
     if parsed.scheme not in ("http", "https"):
         return ""
+    path = parsed.path or ""
+    # 已是 SQ 缩略图/代理地址时不再二次包装（例如下载记录里存的 thumb 已经是缩略图接口）
+    if (
+        path.startswith("/api/notes/assets/thumb")
+        or path.startswith("/api/notes/assets/video-thumb")
+        or path.startswith("/api/media/proxy")
+        or path.startswith("/api/files/remote-image")
+    ):
+        return ""
     host = (parsed.hostname or "").lower()
     if not any(host == suffix or host.endswith("." + suffix) for suffix in _THUMB_PROXY_SUFFIXES):
         return ""

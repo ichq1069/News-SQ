@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import urlparse
@@ -225,3 +227,122 @@ def fetch_original_bytes(
     except Exception as exc:  # noqa: BLE001
         logger.warning("telegram original fetch failed image={} err={}", image_id, _scrub(str(exc)))
         return None
+
+
+_STB_ARCHIVE_COOLDOWN_SECONDS = 1800
+_stb_attempt_lock = threading.Lock()
+_stb_attempt_at: dict[tuple[str, str], float] = {}
+
+
+def _download_limited(url: str, max_bytes: int = _MAX_ARCHIVE_BYTES) -> bytes | None:
+    """下载原图字节并限制体积，超限/非图片直接跳过。"""
+    try:
+        with requests.get(
+            url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 "
+                "(KHTML, like Gecko) Chrome/124 Mobile Safari/537.36",
+                "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+            },
+            timeout=(8, 45),
+            stream=True,
+            allow_redirects=True,
+        ) as resp:
+            if resp.status_code >= 400:
+                return None
+            ctype = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+            if ctype.startswith("text/"):
+                return None
+            buffer = bytearray()
+            for chunk in resp.iter_content(chunk_size=64 * 1024):
+                if not chunk:
+                    continue
+                buffer.extend(chunk)
+                if len(buffer) > max_bytes:
+                    logger.info("telegram original download skipped over_limit url={}", url[:100])
+                    return None
+        return bytes(buffer) if buffer else None
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("telegram original download failed url={} err={}", url[:100], _scrub(str(exc)))
+        return None
+
+
+def _run_stb_download_job(
+    album_id: str,
+    image_id: str,
+    image_url: str,
+    thumb: str,
+    filename: str,
+) -> dict[str, Any]:
+    db = SessionLocal()
+    try:
+        meta = sources.get_stb_image_original(album_id, image_id) or {}
+        if str(meta.get("telegramOriginalFileId") or "").strip():
+            return {"ok": True, "skipped": True}
+        from backend.app.services.wechat.download_info import build_lookup_item
+
+        item, _api_base = build_lookup_item(
+            meta,
+            album_id=album_id,
+            image_id=image_id,
+            image_url=image_url,
+            thumb=thumb,
+            filename=filename,
+        )
+        target = str(item.get("original_url") or image_url or "").strip()
+        if not target.startswith(("http://", "https://")):
+            return {"ok": False, "error": "missing_url"}
+        content = _download_limited(target)
+        if not content:
+            return {"ok": False, "error": "download_failed_or_too_large"}
+        return archive_original_bytes(
+            db,
+            album_id=album_id,
+            image_id=image_id,
+            content=content,
+            platform=str(item.get("platform") or meta.get("platform") or ""),
+            url=target,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "telegram original download-trigger failed image={} err={}",
+            image_id,
+            _scrub(str(exc)),
+        )
+        return {"ok": False, "error": "unexpected"}
+    finally:
+        db.close()
+
+
+def schedule_archive_stb_download(
+    *,
+    album_id: str,
+    image_id: str,
+    image_url: str = "",
+    thumb: str = "",
+    filename: str = "",
+) -> None:
+    """用户首次下载原图后后台转存 Telegram 冷备，后续按 file_id 直接复用。"""
+    album_id = str(album_id or "").strip()
+    image_id = str(image_id or "").strip()
+    if not album_id or not image_id:
+        return
+    key = (album_id, image_id)
+    now = time.time()
+    with _stb_attempt_lock:
+        if now - float(_stb_attempt_at.get(key) or 0.0) < _STB_ARCHIVE_COOLDOWN_SECONDS:
+            return
+        _stb_attempt_at[key] = now
+        if len(_stb_attempt_at) > 2048:
+            cutoff = now - _STB_ARCHIVE_COOLDOWN_SECONDS
+            stale = [k for k, ts in _stb_attempt_at.items() if ts < cutoff]
+            for stale_key in stale:
+                _stb_attempt_at.pop(stale_key, None)
+    _ARCHIVE_POOL.submit(
+        _run_stb_download_job,
+        album_id,
+        image_id,
+        str(image_url or ""),
+        str(thumb or ""),
+        str(filename or ""),
+    )

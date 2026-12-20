@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from backend.app.api import media_proxy
 from backend.app.models import WechatMiniImageDownload
 from backend.app.services.wechat.sources import (
+    _enrich_xhs_original_urls,
     _stb_item,
     get_stb_image_original,
     stb_public_base,
@@ -102,6 +103,43 @@ def _looks_r2(url: str) -> bool:
         return False
 
 
+def build_lookup_item(
+    meta: dict[str, Any],
+    *,
+    album_id: str,
+    image_id: str,
+    image_url: str,
+    thumb: str,
+    filename: str = "",
+) -> tuple[dict[str, Any], str]:
+    """按相册列表同一套规则还原图片地址（含小红书原图解析），供下载信息与转存共用。"""
+    api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
+    pseudo = {
+        "_id": image_id,
+        "url": image_url,
+        "r2Url": image_url if _looks_r2(image_url) else "",
+        "thumb": thumb,
+        "originUrl": str(meta.get("originUrl") or "").strip(),
+        "originalUrl": str(meta.get("originalUrl") or "").strip(),
+        "sourceImageId": str(meta.get("sourceImageId") or "").strip(),
+        "sourcePageUrl": str(meta.get("sourcePageUrl") or "").strip(),
+        "source": str(meta.get("platform") or meta.get("source") or "").strip(),
+        "platform": str(meta.get("platform") or "").strip(),
+        "name": filename,
+        "filename": filename,
+        "mediaType": meta.get("mediaType"),
+    }
+    item = _stb_item(
+        pseudo,
+        album_id=album_id,
+        kind="image",
+        base=stb_public_base(),
+        api_base=api_base,
+    )
+    _enrich_xhs_original_urls([item], api_base)
+    return item, api_base
+
+
 def lookup_download(
     db: Session,
     *,
@@ -143,28 +181,13 @@ def lookup_download(
         except Exception:  # noqa: BLE001
             meta = {}
 
-    api_base = (os.getenv("SQ_PUBLIC_BASE") or "").strip().rstrip("/")
-    pseudo = {
-        "_id": image_id,
-        "url": image_url,
-        "r2Url": image_url if _looks_r2(image_url) else "",
-        "thumb": thumb_stored,
-        "originUrl": str(meta.get("originUrl") or "").strip(),
-        "originalUrl": str(meta.get("originalUrl") or "").strip(),
-        "sourceImageId": str(meta.get("sourceImageId") or "").strip(),
-        "sourcePageUrl": str(meta.get("sourcePageUrl") or "").strip(),
-        "source": str(meta.get("platform") or meta.get("source") or "").strip(),
-        "platform": str(meta.get("platform") or "").strip(),
-        "name": filename,
-        "filename": filename,
-        "mediaType": meta.get("mediaType"),
-    }
-    item = _stb_item(
-        pseudo,
+    item, api_base = build_lookup_item(
+        meta,
         album_id=album,
-        kind="image",
-        base=stb_public_base(),
-        api_base=api_base,
+        image_id=image_id,
+        image_url=image_url,
+        thumb=thumb_stored,
+        filename=filename,
     )
 
     original_url = str(item.get("original_url") or "").strip()
@@ -178,7 +201,11 @@ def lookup_download(
     yike_fsid = str(
         meta.get("fsid") or meta.get("assetFsid") or meta.get("yikeFsid") or ""
     ).strip()
-    xhs_token = source_image_id or _xhs_token(str(meta.get("originUrl") or ""))
+    xhs_token = (
+        _query_param(original_url, "token")
+        or source_image_id
+        or _xhs_token(str(meta.get("originUrl") or ""))
+    )
 
     sources: list[dict[str, Any]] = []
 
@@ -265,16 +292,19 @@ def lookup_download(
     thumb_size = 0
     if thumb_url and thumb_url != original_url:
         thumb_size = media_proxy.public_probe_size(thumb_url)
-    if not thumb_size and preview_url:
-        thumb_size = media_proxy.public_probe_size(preview_url)
     if not thumb_size and thumb_url == original_url:
         thumb_size = original_size
 
     distinct_original = bool(
         original_url and thumb_url and original_url != thumb_url
     )
+    is_xhs_original = "/api/media/xhs-original" in original_url
     is_original = bool(
-        distinct_original and (not thumb_size or original_size > thumb_size * 1.05)
+        original_url
+        and (
+            is_xhs_original
+            or (distinct_original and (not thumb_size or original_size > thumb_size * 1.05))
+        )
     )
 
     return {
