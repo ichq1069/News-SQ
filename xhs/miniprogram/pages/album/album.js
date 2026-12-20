@@ -1733,7 +1733,11 @@ Page({
   },
 
   // 下载原图：显示进度、允许离开大图后继续下载，完成后自动保存
-  startOriginalDownload(index, item, url, options) {
+  startOriginalDownload(index, item, rawUrl, options) {
+    let url = String(rawUrl || '')
+    if (url.indexOf('/api/media/xhs-original?token=') >= 0 && url.indexOf('fmt=jpg') < 0) {
+      url += (url.indexOf('?') >= 0 ? '&' : '?') + 'fmt=jpg&v=2'
+    }
     const label = String((options && options.label) || '正在下载原图')
     if (!url) {
       wx.showToast({ title: '原图地址不可用', icon: 'none' })
@@ -1813,6 +1817,7 @@ Page({
         this.finishDownloadSuccess(item)
       },
       fail: (err) => {
+        if (this._origFileCache && url) delete this._origFileCache[url]
         this.setData({ previewSaving: false, downloadBusy: false })
         const msg = String((err && err.errMsg) || '')
         if (msg.indexOf('auth') >= 0 || msg.indexOf('denied') >= 0) {

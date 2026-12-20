@@ -388,8 +388,8 @@ def _xhs_original_url(value: Any, api_base: str = "") -> str:
     if len(token) < 16:
         return ""
     if api_base:
-        return f"{api_base}/api/media/xhs-original?token={quote(token, safe='')}"
-    return f"https://ci.xiaohongshu.com/notes_pre_post/{token}"
+        return f"{api_base}/api/media/xhs-original?token={quote(token, safe='')}&fmt=jpg&v=2"
+    return f"https://ci.xiaohongshu.com/notes_pre_post/{token}?imageView2/2/w/0/format/jpg"
 
 
 _WEIBO_HOSTS = ("sinaimg.cn", "sinaimg.com", "weibocdn.com")
@@ -740,7 +740,7 @@ def _enrich_xhs_original_urls(items: list[dict[str, Any]], api_base: str) -> Non
             continue
         # 平台母版体积最大：R2 只存了压缩 webp，解析原图优先覆盖
         item["original_url"] = (
-            f"{api_base}/api/media/xhs-original?token={quote(token, safe='')}"
+            f"{api_base}/api/media/xhs-original?token={quote(token, safe='')}&fmt=jpg&v=2"
         )
 
 

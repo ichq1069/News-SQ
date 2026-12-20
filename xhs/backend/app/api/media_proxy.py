@@ -432,6 +432,18 @@ def _xhs_candidates(token: str) -> tuple[list[dict[str, str]], list[dict[str, st
     )
     jpg = [
         {
+            "url": f"https://ci.xiaohongshu.com/notes_pre_post/{token}?imageView2/2/w/0/format/jpg",
+            "kind": "jpg",
+        },
+        {
+            "url": f"https://ci.xiaohongshu.com/notes_pre_post/{token}?imageView2/2/w/3000/format/jpg",
+            "kind": "jpg",
+        },
+        {
+            "url": f"https://ci.xiaohongshu.com/notes_pre_post/{token}?imageView2/0/format/jpg",
+            "kind": "jpg",
+        },
+        {
             "url": f"https://ci.xiaohongshu.com/note_pre_post_uhdr/{token}"
             "?imageView2/2/w/0/format/jpg/q/95",
             "kind": "jpg",
@@ -488,30 +500,36 @@ def _probe_xhs(url: str) -> dict[str, Any] | None:
 
 
 def _ranked_xhs_candidates(token: str) -> list[dict[str, Any]]:
-    """按可用体积排序所有候选，供下载失败时逐个回退到其他 CDN。"""
+    """按兼容格式优先、体积其次排序候选，尽量返回手机可直接保存的 JPEG/PNG。"""
     raw, jpg = _xhs_candidates(token)
     raw_hits = [hit for hit in (_probe_xhs(item["url"]) for item in raw) if hit]
     jpg_hits = [hit for hit in (_probe_xhs(item["url"]) for item in jpg) if hit]
-    hits = [
-        hit
-        for hit in raw_hits
-        if hit["content_type"] not in ("image/heic", "image/avif")
-    ] + jpg_hits
-    if not hits:
-        hits = raw_hits + jpg_hits
     seen: set[str] = set()
-    ranked: list[dict[str, Any]] = []
-    for hit in hits:
+    hits: list[dict[str, Any]] = []
+    for hit in raw_hits + jpg_hits:
         if hit["url"] in seen:
             continue
         seen.add(hit["url"])
-        ranked.append(hit)
-    ranked.sort(key=lambda item: item["size"], reverse=True)
-    return ranked
+        hits.append(hit)
+
+    def _tier(hit: dict[str, Any]) -> int:
+        ct = str(hit.get("content_type") or "").lower()
+        if ct in ("image/jpeg", "image/png"):
+            return 0
+        if ct.startswith("image/") and ct not in ("image/heic", "image/avif"):
+            return 1
+        return 2
+
+    if any(_tier(hit) < 2 for hit in hits):
+        hits = [hit for hit in hits if _tier(hit) < 2]
+    hits.sort(key=lambda item: (_tier(item), -int(item.get("size") or 0)))
+    return hits
 
 
 def _cached_xhs_original(key: str) -> Path | None:
     for cached in _cache_dir().glob(f"{key}.*"):
+        if cached.suffix.lower() not in (".jpg", ".jpeg", ".png"):
+            continue
         if time.time() - cached.stat().st_mtime < _CACHE_TTL_SECONDS and cached.stat().st_size > 0:
             return cached
     return None
@@ -664,7 +682,7 @@ def xhs_original(token: str = Query(..., min_length=16, max_length=80)):
     return Response(
         content=content,
         media_type=media_type,
-        headers={"Cache-Control": "public, max-age=604800, immutable"},
+        headers={"Cache-Control": "public, max-age=86400"},
     )
 
 

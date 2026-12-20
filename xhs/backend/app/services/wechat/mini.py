@@ -6169,7 +6169,7 @@ def admin_original_from_source(
         if api_base:
             return _cached_response(
                 "xhs-original",
-                f"{api_base}/api/media/xhs-original?token={quote(xhs_token, safe='')}",
+                f"{api_base}/api/media/xhs-original?token={quote(xhs_token, safe='')}&fmt=jpg&v=2",
             )
 
     cached_origin = str(cached_original.get("originUrl") or "").strip()
@@ -6378,7 +6378,7 @@ def admin_parse_store(
             origin_url = entry["url"]
             if download_token and api_base:
                 origin_url = (
-                    f"{api_base}/api/media/xhs-original?token={quote(download_token, safe='')}"
+                    f"{api_base}/api/media/xhs-original?token={quote(download_token, safe='')}&fmt=jpg&v=2"
                 )
             source_meta = {
                 "source": "parse",
