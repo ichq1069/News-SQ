@@ -3,12 +3,14 @@ from __future__ import annotations
 from typing import Optional
 
 from pydantic import BaseModel, Field
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.app.core.config import get_settings
 from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_admin, get_current_user
+from backend.app.core.login_throttle import ensure_login_allowed, record_login_failure, record_login_success
 from backend.app.core.security import (
     create_access_token,
     create_impersonation_access_token,
@@ -68,7 +70,13 @@ def _token_response(user: User) -> dict:
 
 @router.post("/register")
 def register(credentials: AuthCredentials, db: Session = Depends(get_db)):
+    settings = get_settings()
+    if not settings.public_registration_enabled:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="公开注册已关闭")
     username = credentials.username.strip()
+    reserved = (settings.admin_username or "").strip().casefold()
+    if reserved and username.casefold() == reserved:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="该用户名不可用")
     existing_user = db.scalar(select(User).where(User.username == username))
     if existing_user is not None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username already exists")
@@ -81,11 +89,14 @@ def register(credentials: AuthCredentials, db: Session = Depends(get_db)):
 
 
 @router.post("/login")
-def login(credentials: AuthCredentials, db: Session = Depends(get_db)):
+def login(credentials: AuthCredentials, request: Request, db: Session = Depends(get_db)):
     username = credentials.username.strip()
+    ensure_login_allowed(request, username, scope="admin")
     user = db.scalar(select(User).where(User.username == username))
     if user is None or not verify_password(credentials.password, user.password_hash):
+        record_login_failure(request, username, scope="admin")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
+    record_login_success(request, username, scope="admin")
     return _token_response(user)
 
 
@@ -129,11 +140,14 @@ def impersonate_refresh(payload: ImpersonateRefreshRequest, db: Session = Depend
     decoded = decode_token(payload.refresh_token)
     if decoded.get("token_type") != "refresh" or not isinstance(decoded.get("imp"), int):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid impersonation refresh token")
+    actor = db.get(User, int(decoded["imp"]))
+    if actor is None or (actor.role or "user") != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Impersonator is no longer an administrator")
     target = db.get(User, decoded["user_id"])
     if target is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
     return {
-        "access_token": create_impersonation_access_token(target.id, int(decoded["imp"])),
+        "access_token": create_impersonation_access_token(target.id, actor.id),
         "token_type": "bearer",
     }
 

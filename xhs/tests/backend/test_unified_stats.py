@@ -460,9 +460,9 @@ def test_admin_permissions_and_login_required(app_client):
     assert http.get(f"/api/wechat/audience/{uid}", headers=None).status_code == 401
     assert http.get(f"/api/wechat/audience/{uid}/records?type=messages", headers=None).status_code == 401
 
-    assert http.get("/api/wechat/stats/overview", headers=_headers(normal)).status_code == 200
-    assert http.get(f"/api/wechat/audience/{uid}", headers=_headers(normal)).status_code == 200
-    assert http.get(f"/api/wechat/audience/{uid}/records?type=messages", headers=_headers(normal)).status_code == 200
+    assert http.get("/api/wechat/stats/overview", headers=_headers(normal)).status_code == 403
+    assert http.get(f"/api/wechat/audience/{uid}", headers=_headers(normal)).status_code == 403
+    assert http.get(f"/api/wechat/audience/{uid}/records?type=messages", headers=_headers(normal)).status_code == 403
 
     link_id = data["link"].id
     attach = http.post(
@@ -525,8 +525,8 @@ def test_wechat_users_endpoint_backfills_uid(app_client):
     payload = first.json()
     assert payload["total"] == 1
     source = payload["items"][0]["sources"][0]
-    assert source["uid"].startswith("U")
-    assert len(source["uid"]) == 9
+    assert source["uid"].startswith("GZ")
+    assert len(source["uid"]) == 7
     assert payload["items"][0]["uid"] == source["uid"]
 
     second = http.get("/api/wechat/users", headers=_headers(admin))

@@ -167,7 +167,13 @@ class FormToJSONMiddleware:
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title=settings.api_title, lifespan=lifespan)
+    app = FastAPI(
+        title=settings.api_title,
+        lifespan=lifespan,
+        docs_url="/docs" if settings.enable_api_docs else None,
+        redoc_url="/redoc" if settings.enable_api_docs else None,
+        openapi_url="/openapi.json" if settings.enable_api_docs else None,
+    )
 
     origins = [origin.strip() for origin in settings.backend_cors_origins.split(",") if origin.strip()]
     app.add_middleware(ApiLogMiddleware)

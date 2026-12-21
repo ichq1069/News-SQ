@@ -97,6 +97,10 @@ class Settings(BaseSettings):
     secret_key: str = "dev-only-change-me"
     admin_username: str = "boy"
     fernet_key: str = ""
+    # 公开注册默认关闭；需要时显式设置 PUBLIC_REGISTRATION_ENABLED=true
+    public_registration_enabled: bool = False
+    # Swagger/OpenAPI 文档默认关闭；本地/预发需要时显式设置 ENABLE_API_DOCS=true
+    enable_api_docs: bool = False
 
     # Server
     server_host: str = "0.0.0.0"

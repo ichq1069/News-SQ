@@ -62,6 +62,9 @@ mongodb_data
 # 部署时生成的构建版本标识
 .buildver
 
+# 本地备份文件（可能含旧凭据，禁止提交）
+*.bak*
+
 # 本地构建缓存与发布产物
 view/node-compile-cache/
 view-next/

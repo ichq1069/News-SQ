@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_admin, get_current_user
-from backend.app.models import User, WechatAlbumBinding, WechatMiniAd, WechatMiniCaptureEvent, WechatMiniUser
+from backend.app.models import User, WechatAccount, WechatAlbumBinding, WechatMiniAd, WechatMiniCaptureEvent, WechatMiniUser
 from backend.app.services.wechat import image_detail as image_detail_service
 from backend.app.services.wechat import mini as mini_service
 from backend.app.services.wechat import mini_ads
@@ -1847,12 +1847,24 @@ def update_profile(
         raise _fail(exc)
 
 
+def _owned_mini_account(db: Session, user: User, account_id: int) -> WechatAccount:
+    account = db.get(WechatAccount, int(account_id or 0))
+    if account is None:
+        raise HTTPException(status_code=404, detail="小程序账号不存在")
+    if account.user_id != user.id and (user.role or "user") != "admin":
+        raise HTTPException(status_code=403, detail="无权操作该小程序账号")
+    if account.account_type != "mini":
+        raise HTTPException(status_code=400, detail="该账号不是小程序账号")
+    return account
+
+
 @router.get("/accounts/{account_id}/profile-fields")
 def list_profile_fields(
     account_id: int,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _owned_mini_account(db, current_user, account_id)
     return {"items": mini_profile.list_fields(db, account_id)}
 
 
@@ -1863,6 +1875,7 @@ def create_profile_field(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _owned_mini_account(db, current_user, account_id)
     try:
         return mini_profile.create_field(db, account_id, payload.model_dump())
     except ValueError as exc:
@@ -1878,6 +1891,7 @@ def update_profile_field(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _owned_mini_account(db, current_user, account_id)
     try:
         return mini_profile.update_field(db, account_id, field_id, payload.model_dump())
     except ValueError as exc:
@@ -1892,6 +1906,7 @@ def delete_profile_field(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _owned_mini_account(db, current_user, account_id)
     try:
         mini_profile.delete_field(db, account_id, field_id)
         return {"ok": True}

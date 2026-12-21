@@ -29,7 +29,7 @@ from backend.app.models import (
 # STB 现网种子默认（管理员可在后台覆盖；env 可再覆盖）
 _SEED = {
     "bot_token": "",
-    "chat_id": "-1003848996181",
+    "chat_id": "",
     "proxy": "",
     "timeout": 30,
 }

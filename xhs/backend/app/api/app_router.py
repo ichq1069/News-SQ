@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_gallery_user
+from backend.app.core.login_throttle import ensure_login_allowed, record_login_failure, record_login_success
 from backend.app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -98,11 +99,14 @@ def _token_response(user: WechatMiniUser) -> dict:
 
 
 @router.post("/login")
-def login(payload: AppLoginPayload, db: Session = Depends(get_db)):
+def login(payload: AppLoginPayload, request: Request, db: Session = Depends(get_db)):
     qq = payload.qq.strip()
+    ensure_login_allowed(request, qq, scope="app")
     user = db.scalar(select(WechatMiniUser).where(WechatMiniUser.qq == qq))
     if user is None or not user.password_hash or not verify_password(payload.password, user.password_hash):
+        record_login_failure(request, qq, scope="app")
         raise HTTPException(status_code=401, detail="QQ 号或密码不正确")
+    record_login_success(request, qq, scope="app")
     return _token_response(user)
 
 

@@ -240,6 +240,33 @@ def download_export(file_name: str, current_user: User = Depends(get_current_use
 
 ALLOWED_UPLOAD_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".mp4", ".mov", ".avi", ".mkv"}
 MAX_UPLOAD_SIZE = 100 * 1024 * 1024
+_UPLOAD_CHUNK_SIZE = 1024 * 1024
+
+
+async def _write_upload_limited(file: UploadFile, output_path: Path, max_bytes: int) -> int:
+    """Stream an upload to disk while enforcing max_bytes before buffering/writing more."""
+    size = 0
+    try:
+        with output_path.open("wb") as target:
+            while True:
+                chunk = await file.read(_UPLOAD_CHUNK_SIZE)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > max_bytes:
+                    limit_mb = max(1, max_bytes // (1024 * 1024))
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail=f"文件大小超过 {limit_mb}MB 限制",
+                    )
+                target.write(chunk)
+    except BaseException:
+        try:
+            output_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    return size
 
 
 @router.post("/upload")
@@ -250,21 +277,17 @@ async def upload_file(file: UploadFile, current_user: User = Depends(get_current
     if ext not in ALLOWED_UPLOAD_EXTENSIONS:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"不支持的文件格式: {ext}")
 
-    content = await file.read()
-    if len(content) > MAX_UPLOAD_SIZE:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="文件大小超过 100MB 限制")
-
     asset_type = "video" if ext in {".mp4", ".mov", ".avi", ".mkv"} else "image"
     file_name = f"xhs-upload-u{current_user.id}-{uuid4().hex}{ext}"
     media_dir = _media_dir()
     media_dir.mkdir(parents=True, exist_ok=True)
     output_path = media_dir / file_name
-    output_path.write_bytes(content)
+    size = await _write_upload_limited(file, output_path, MAX_UPLOAD_SIZE)
 
     return {
         "file_name": file_name,
         "file_path": str(output_path.resolve()),
         "download_url": sign_media_url(file_name),
         "asset_type": asset_type,
-        "size": len(content),
+        "size": size,
     }

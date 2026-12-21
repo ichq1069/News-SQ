@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
-from backend.app.core.deps import get_current_user
+from backend.app.core.deps import get_current_admin
 from backend.app.models import UnifiedUserLink, User
 from backend.app.services.unified import audience as audience_service
 from backend.app.services.unified import links as identity
@@ -37,7 +37,7 @@ def _require_admin(user: User) -> None:
 def stats_overview(
     days: int = Query(7),
     refresh: int = Query(0, ge=0, le=1),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     return stats_service.overview(db, days=days, refresh=bool(refresh))
@@ -50,7 +50,7 @@ def list_audience(
     page_size: int = Query(20, ge=1, le=100),
     sort: str = Query("last_seen", pattern="^(last_seen|first_seen)$"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     return audience_service.list_audience(
@@ -61,7 +61,7 @@ def list_audience(
 @router.post("/audience/merge")
 def merge_audience(
     payload: MergePayload,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     _require_admin(current_user)
@@ -78,7 +78,7 @@ def merge_audience(
 
 @router.post("/audience/sync")
 def sync_audience(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     _require_admin(current_user)
@@ -88,7 +88,7 @@ def sync_audience(
 @router.get("/audience/{uid}")
 def get_audience(
     uid: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     payload = audience_service.get_audience(db, uid)
@@ -101,7 +101,7 @@ def get_audience(
 def rename_audience(
     uid: str,
     payload: RenamePayload,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     _require_admin(current_user)
@@ -120,7 +120,7 @@ def rename_audience(
 def attach_audience_link(
     uid: str,
     payload: LinkPayload,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     _require_admin(current_user)
@@ -139,7 +139,7 @@ def attach_audience_link(
 def detach_audience_link(
     uid: str,
     link_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     _require_admin(current_user)
@@ -165,7 +165,7 @@ def audience_records(
     type: str = Query(..., pattern="^(messages|scans|consents|unlocks|bindcodes|albums)$"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     try:

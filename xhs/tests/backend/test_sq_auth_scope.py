@@ -1,4 +1,6 @@
+import pytest
 from fastapi.testclient import TestClient
+from backend.app.core.config import get_settings
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -6,6 +8,14 @@ from backend.app.main import app
 
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _allow_public_registration(monkeypatch):
+    monkeypatch.setenv("PUBLIC_REGISTRATION_ENABLED", "true")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 def _override_database(tmp_path):

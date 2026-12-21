@@ -14,7 +14,6 @@ import {
   Form,
   Input,
   Row,
-  Segmented,
   Space,
   Statistic,
   Typography,
@@ -26,8 +25,6 @@ import { z } from "zod";
 import { useAuth } from "../../hooks/use-auth";
 
 const { Title, Text, Paragraph } = Typography;
-
-type AuthMode = "login" | "register";
 
 const credentialsSchema = z.object({
   username: z
@@ -49,10 +46,8 @@ export function LoginPage() {
   const auth = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [mode, setMode] = useState<AuthMode>("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -66,30 +61,16 @@ export function LoginPage() {
       return;
     }
 
-    if (mode === "register" && password !== confirmPassword) {
-      setError("两次输入的密码不一致。");
-      return;
-    }
-
     setIsSubmitting(true);
     try {
-      if (mode === "login") {
-        await auth.login(parsed.data);
-      } else {
-        await auth.register(parsed.data);
-      }
+      await auth.login(parsed.data);
       const from = (
         location.state as { from?: { pathname?: string } } | null
       )?.from?.pathname;
       navigate(from || "/platform-select", { replace: true });
     } catch (caughtError) {
       setError(
-        errorMessage(
-          caughtError,
-          mode === "login"
-            ? "账号不存在或密码错误，请检查后重试。"
-            : "注册失败，该平台账号可能已存在。"
-        )
+        errorMessage(caughtError, "账号不存在或密码错误，请检查后重试。")
       );
     } finally {
       setIsSubmitting(false);
@@ -230,24 +211,9 @@ export function LoginPage() {
                 style={{ fontSize: 16, color: "rgba(255,255,255,0.65)" }}
               />
               <Text strong style={{ fontSize: 15 }}>
-                {mode === "login" ? "平台登录" : "注册平台账号"}
+                平台登录
               </Text>
             </Space>
-
-            <div style={{ marginBottom: 24 }}>
-              <Segmented
-                value={mode}
-                onChange={(val) => {
-                  setMode(val as AuthMode);
-                  setError(null);
-                }}
-                options={[
-                  { label: "登录", value: "login" },
-                  { label: "注册", value: "register" },
-                ]}
-                block
-              />
-            </div>
 
             <form onSubmit={handleSubmit}>
               <Form layout="vertical" component="div">
@@ -266,27 +232,12 @@ export function LoginPage() {
                   <Input.Password
                     prefix={<LockOutlined />}
                     placeholder="请输入密码"
-                    autoComplete={
-                      mode === "login" ? "current-password" : "new-password"
-                    }
+                    autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     size="large"
                   />
                 </Form.Item>
-
-                {mode === "register" && (
-                  <Form.Item label="确认密码" style={{ marginBottom: 16 }}>
-                    <Input.Password
-                      prefix={<LockOutlined />}
-                      placeholder="请再次输入密码"
-                      autoComplete="new-password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      size="large"
-                    />
-                  </Form.Item>
-                )}
 
                 {error && (
                   <Alert
@@ -307,7 +258,7 @@ export function LoginPage() {
                   icon={<ArrowRightOutlined />}
                   iconPosition="end"
                 >
-                  {mode === "login" ? "进入工作台" : "创建并进入"}
+                  进入工作台
                 </Button>
               </Form>
             </form>
@@ -321,9 +272,7 @@ export function LoginPage() {
                 fontSize: 12,
               }}
             >
-              {mode === "login"
-                ? "登录后选择工作区开始运营。"
-                : "注册后会自动进入平台选择页。"}
+              登录后选择工作区开始运营。
             </Text>
           </Card>
         </Col>

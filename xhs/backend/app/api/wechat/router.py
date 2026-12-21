@@ -10,7 +10,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
-from backend.app.core.deps import get_current_user
+from backend.app.core.deps import get_current_admin, get_current_user
 from backend.app.core.time import shanghai_now
 from backend.app.models import (
     NoteAsset,
@@ -2682,7 +2682,7 @@ def mini_leaderboard(
     period: str = Query("7d", pattern="^(today|7d|30d|all)$"),
     limit: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_current_admin),
 ) -> dict[str, Any]:
     try:
         return leaderboard_service.list_leaderboard(db, kind, period=period, limit=limit)

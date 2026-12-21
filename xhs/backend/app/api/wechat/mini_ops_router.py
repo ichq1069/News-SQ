@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
-from backend.app.core.deps import get_current_user
+from backend.app.core.deps import get_current_admin
 from backend.app.models import User, WechatAlbumBinding
 from backend.app.services.wechat import mini_growth
 from backend.app.services.wechat import mini_ops as ops_service
@@ -51,7 +51,7 @@ class BindingPayload(BaseModel):
 
 
 @router.get("/mini-admin/ops/meta")
-def ops_meta(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def ops_meta(current_user: User = Depends(get_current_admin), db: Session = Depends(get_db)):
     groups = segment_service.list_gift_groups(db).get("items", [])
     items = [
         {"id": item["id"], "name": item.get("name") or item["id"], "category": item.get("category") or ""}
@@ -100,14 +100,14 @@ def ops_meta(current_user: User = Depends(get_current_user), db: Session = Depen
 
 
 @router.get("/mini-admin/ops/rules")
-def list_rules(account_id: int = 0, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_rules(account_id: int = 0, current_user: User = Depends(get_current_admin), db: Session = Depends(get_db)):
     return ops_service.list_rules(db, account_id=account_id)
 
 
 @router.post("/mini-admin/ops/rules")
 def create_rule(
     payload: RulePayload,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     try:
@@ -122,7 +122,7 @@ def create_rule(
 def update_rule(
     rule_id: int,
     payload: RulePayload,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     try:
@@ -136,7 +136,7 @@ def update_rule(
 @router.post("/mini-admin/ops/rules/{rule_id}/toggle")
 def toggle_rule(
     rule_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     try:
@@ -148,7 +148,7 @@ def toggle_rule(
 @router.delete("/mini-admin/ops/rules/{rule_id}")
 def delete_rule(
     rule_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     try:
@@ -163,7 +163,7 @@ def list_grants(
     rule_id: Optional[int] = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     return ops_service.list_grants(db, rule_id=rule_id, page=page, page_size=page_size)
@@ -172,7 +172,7 @@ def list_grants(
 @router.get("/mini-admin/ops/bindings")
 def list_bindings(
     account_id: int = 0,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     return ops_service.list_bindings(db, account_id=account_id)
@@ -181,7 +181,7 @@ def list_bindings(
 @router.post("/mini-admin/ops/bindings")
 def create_binding(
     payload: BindingPayload,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     try:
@@ -194,7 +194,7 @@ def create_binding(
 def update_binding(
     binding_id: int,
     payload: BindingPayload,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     try:
@@ -206,7 +206,7 @@ def update_binding(
 @router.post("/mini-admin/ops/bindings/{binding_id}/toggle")
 def toggle_binding(
     binding_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     try:

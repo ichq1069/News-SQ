@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import time
 from typing import Callable
+from urllib.parse import parse_qsl, urlencode
 
 from loguru import logger
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -18,6 +19,47 @@ _SKIP_PREFIX = ("/api/health", "/docs", "/openapi.json", "/redoc")
 _MAX_ROWS = 200_000
 _RETENTION_DAYS = 1
 _MAX_BYTES = 100 * 1024 * 1024
+_SENSITIVE_QUERY_KEYS = {
+    "token",
+    "sig",
+    "signature",
+    "challenge",
+    "code",
+    "key",
+    "api_key",
+    "apikey",
+    "password",
+    "secret",
+    "access_token",
+    "refresh_token",
+    "auth",
+    "session",
+}
+
+
+def _is_sensitive_query_key(name: str) -> bool:
+    key = (name or "").strip().lower()
+    if key in _SENSITIVE_QUERY_KEYS:
+        return True
+    if key.endswith(("_token", "_sig", "_signature", "_secret", "_key", "_password")):
+        return True
+    return "password" in key
+
+
+def redact_query_string(raw: str) -> str:
+    """Remove credential-like query values before persisting request logs."""
+    text = str(raw or "")
+    if not text:
+        return ""
+    try:
+        pairs = parse_qsl(text, keep_blank_values=True)
+    except Exception:
+        return "<redacted>"
+    redacted = [
+        (key, "<redacted>" if _is_sensitive_query_key(key) else value)
+        for key, value in pairs
+    ]
+    return urlencode(redacted, doseq=True)[:500]
 
 
 def _estimate_row_bytes(row: ApiLog) -> int:
@@ -115,7 +157,7 @@ class ApiLogMiddleware(BaseHTTPMiddleware):
                             meta={
                                 "status_code": status_code,
                                 "duration_ms": duration_ms,
-                                "query": str(request.url.query or "")[:500],
+                                "query": redact_query_string(request.url.query or ""),
                                 "ip": request.client.host if request.client else "",
                                 "user_agent": (request.headers.get("user-agent") or "")[:300],
                                 "error": body_snip,

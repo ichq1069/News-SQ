@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
-from backend.app.core.deps import get_current_user
+from backend.app.core.deps import get_current_admin
 from backend.app.models import User, WechatAccount
 from backend.app.services.unified import audience as audience_service
 from backend.app.services.wechat import mini_notices as notice_service
@@ -96,7 +96,7 @@ def users(
     page_size: int = Query(20, ge=1, le=100),
     sort: str = Query("last_seen", pattern="^(last_seen|first_seen)$"),
     order: str = Query("desc", pattern="^(asc|desc)$"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     payload = users_service.list_users(
@@ -113,13 +113,13 @@ def users(
 
 
 @router.get("/mini-admin/overview")
-def mini_overview(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def mini_overview(current_user: User = Depends(get_current_admin), db: Session = Depends(get_db)):
     return notify_service.mini_overview(db)
 
 
 @router.get("/mini-admin/segments")
 def mini_segments_overview(
-    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+    current_user: User = Depends(get_current_admin), db: Session = Depends(get_db)
 ):
     return {"items": segment_service.counts(db)}
 
@@ -129,7 +129,7 @@ def mini_segment_users(
     segment: str,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     try:
@@ -141,7 +141,7 @@ def mini_segment_users(
 @router.get("/mini-admin/segments/campaigns")
 def mini_segment_campaigns(
     limit: int = Query(default=50, ge=1, le=200),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     return segment_service.list_campaigns(db, limit=limit)
@@ -150,7 +150,7 @@ def mini_segment_campaigns(
 @router.post("/mini-admin/segments/campaigns/{campaign_id}/disable")
 def mini_segment_campaign_disable(
     campaign_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     try:
@@ -163,7 +163,7 @@ def mini_segment_campaign_disable(
 def mini_segment_notice(
     segment: str,
     payload: SegmentNoticePayload,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     try:
@@ -177,7 +177,7 @@ def mini_segment_notice(
 
 
 @router.get("/mini-admin/segments/gift-groups")
-def mini_gift_groups(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def mini_gift_groups(current_user: User = Depends(get_current_admin), db: Session = Depends(get_db)):
     return segment_service.list_gift_groups(db)
 
 
@@ -185,7 +185,7 @@ def mini_gift_groups(current_user: User = Depends(get_current_user), db: Session
 def mini_segment_gift(
     segment: str,
     payload: SegmentGiftPayload,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     try:
@@ -201,7 +201,7 @@ def mini_segment_gift(
 @router.post("/mini-admin/users/gift")
 def mini_users_gift(
     payload: UserGiftPayload,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     try:
@@ -218,14 +218,14 @@ def mini_users_gift(
 def mini_maintenance_users(
     days: int = Query(default=7, ge=1, le=90),
     limit: int = Query(default=100, ge=1, le=500),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     return segment_service.maintenance_affected_users(db, days=days, limit=limit)
 
 
 @router.get("/mini-admin/live")
-def mini_live(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def mini_live(current_user: User = Depends(get_current_admin), db: Session = Depends(get_db)):
     from backend.app.services.wechat import mini as mini_service
 
     return mini_service.live_status(db)
@@ -236,7 +236,7 @@ def mini_users(
     keyword: str = "",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     return notify_service.mini_users(db, keyword=keyword, page=page, page_size=page_size)
@@ -247,19 +247,19 @@ def mini_unlocks(
     day: str = "",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     return notify_service.mini_unlocks(db, day=day, page=page, page_size=page_size)
 
 
 @router.get("/mini-admin/templates")
-def mini_templates(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def mini_templates(current_user: User = Depends(get_current_admin), db: Session = Depends(get_db)):
     return {"items": notify_service.list_templates(db, channel="mini", account_id=0)}
 
 
 @router.post("/mini-admin/templates/sync")
-def mini_templates_sync(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def mini_templates_sync(current_user: User = Depends(get_current_admin), db: Session = Depends(get_db)):
     try:
         items = notify_service.sync_templates(db, "mini")
     except WechatError as exc:
@@ -271,7 +271,7 @@ def mini_templates_sync(current_user: User = Depends(get_current_user), db: Sess
 def list_templates(
     channel: str = "official",
     account_id: int = 0,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     if channel == "official" and account_id:
@@ -282,7 +282,7 @@ def list_templates(
 @router.post("/notifications/templates/sync")
 def sync_templates(
     payload: TemplateSyncPayload,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     account = _account(db, current_user, payload.account_id) if payload.channel == "official" and payload.account_id else None
@@ -299,7 +299,7 @@ def sync_templates(
 def set_template_primary(
     template_pk: int,
     payload: TemplatePrimaryPayload,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     try:
@@ -315,7 +315,7 @@ def list_subscribers(
     keyword: str = "",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     if channel == "official" and account_id:
@@ -334,7 +334,7 @@ def list_subscribers(
 def subscriber_tags(
     channel: str = "official",
     account_id: int = 0,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     if channel == "official" and account_id:
@@ -345,7 +345,7 @@ def subscriber_tags(
 @router.post("/notifications/preview")
 def preview_notification(
     payload: NotificationPayload,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     account = _account(db, current_user, payload.account_id) if payload.channel == "official" and payload.account_id else None
@@ -379,7 +379,7 @@ def preview_notification(
 @router.post("/notifications")
 def create_notification(
     payload: NotificationPayload,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     account = _account(db, current_user, payload.account_id) if payload.channel == "official" and payload.account_id else None
@@ -408,7 +408,7 @@ def list_notifications(
     source: str = "",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     return notify_service.list_notifications(db, channel=channel, source=source, page=page, page_size=page_size)
@@ -417,7 +417,7 @@ def list_notifications(
 @router.get("/notifications/{notification_id}")
 def get_notification(
     notification_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     from backend.app.models import WechatNotification
@@ -432,7 +432,7 @@ def get_notification(
 def sync_account_subscribers(
     account_id: int,
     limit: int = Query(2000, ge=1, le=10000),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ):
     account = _account(db, current_user, account_id)
