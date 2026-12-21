@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import JSON, BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.database import Base
@@ -58,6 +58,10 @@ class TelegramSyncBatch(Base):
 
 class TelegramSyncItem(Base):
     __tablename__ = "telegram_sync_items"
+    __table_args__ = (
+        Index("ix_telegram_sync_items_status_created_at", "status", "created_at"),
+        Index("ix_telegram_sync_items_asset_status", "asset_id", "status"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     batch_id: Mapped[int] = mapped_column(ForeignKey("telegram_sync_batches.id"), index=True)

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, Integer, JSON, String, Table, Text, Column, UniqueConstraint, event
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, JSON, String, Table, Text, Column, UniqueConstraint, event
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.database import Base
@@ -20,6 +20,9 @@ note_tags = Table(
 
 class Note(Base):
     __tablename__ = "notes"
+    __table_args__ = (
+        Index("ix_notes_user_deleted_created", "user_id", "deleted_at", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True, default=0)
