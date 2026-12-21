@@ -63,9 +63,22 @@ from backend.app.services.telegram_ingest import shutdown_telegram_ingest_schedu
 from backend.app.services.yike_sync import shutdown_yike_sweep_scheduler, start_yike_sweep_scheduler
 
 
+def _raise_threadpool_limit(target: int = 160) -> None:
+    try:
+        import anyio.to_thread
+
+        limiter = anyio.to_thread.current_default_thread_limiter()
+        if limiter.total_tokens < target:
+            limiter.total_tokens = target
+            logger.info(f"API threadpool limit raised to {target}")
+    except Exception as exc:
+        logger.warning(f"raise threadpool limit failed: {exc}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     prefer_ipv4()
+    _raise_threadpool_limit()
     init_db()
     try:
         from backend.app.core.database import SessionLocal

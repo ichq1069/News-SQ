@@ -207,7 +207,7 @@ def code2session(db: Optional[Session], code: str, app_id: str = "") -> dict[str
                 "js_code": code,
                 "grant_type": "authorization_code",
             },
-            timeout=20,
+            timeout=httpx.Timeout(9.0, connect=4.0),
         )
         payload = response.json()
     except Exception as exc:

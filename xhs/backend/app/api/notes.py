@@ -549,14 +549,7 @@ def get_notes(
         )
         for note in notes
     ]
-    cover_urls = [
-        url
-        for item in items
-        for url in (item.get("asset_urls") or [])
-        if url and not url.endswith((".mp4", ".mov", ".m4v", ".webm"))
-    ]
-    if cover_urls:
-        background_tasks.add_task(warm_thumbs, cover_urls, None, "x", 8)
+    # 缩略图由浏览器进入可视区后按需请求生成，避免列表接口每次加载都启动后台预热线程占用 CPU/上游连接。
     return {"total": total, "page": page, "page_size": page_size, "items": items}
 
 
@@ -1256,7 +1249,7 @@ def _fetch_remote_media(url: str, platform: str) -> bytes:
         headers["Referer"] = referer
     with _media_session().get(
         url,
-        timeout=(8, 20),
+        timeout=(4, 10),
         headers=headers,
         proxies=_proxy_for(platform),
         allow_redirects=True,
@@ -1309,6 +1302,39 @@ def _thumb_lock(key: str) -> threading.Lock:
         return lock
 
 
+_THUMB_FAIL_TTL_SECONDS = 120.0
+_thumb_fail_cache: dict[str, float] = {}
+_thumb_fail_guard = threading.Lock()
+_THUMB_CPU_SEMAPHORE = threading.Semaphore(max(2, min(4, os.cpu_count() or 2)))
+_REMOTE_FETCH_SEMAPHORE = threading.Semaphore(12)
+
+
+def _thumb_failed_recently(key: str) -> bool:
+    now = time.time()
+    with _thumb_fail_guard:
+        expires = _thumb_fail_cache.get(key)
+        if expires is None:
+            return False
+        if expires <= now:
+            _thumb_fail_cache.pop(key, None)
+            return False
+        return True
+
+
+def _mark_thumb_failed(key: str) -> None:
+    now = time.time()
+    with _thumb_fail_guard:
+        if len(_thumb_fail_cache) > 4096:
+            for stale in [name for name, expires in _thumb_fail_cache.items() if expires <= now]:
+                _thumb_fail_cache.pop(stale, None)
+        _thumb_fail_cache[key] = now + _THUMB_FAIL_TTL_SECONDS
+
+
+def _clear_thumb_failed(key: str) -> None:
+    with _thumb_fail_guard:
+        _thumb_fail_cache.pop(key, None)
+
+
 def _unwrap_media_url(url: str) -> str:
     """把 /api/media/proxy 与 /api/files/remote-image 包装地址还原成真实远端链接。"""
     if not url:
@@ -1331,7 +1357,9 @@ def _thumb_platform(url: str, fallback: str = "") -> str:
     if host.endswith("cdninstagram.com") or host.endswith("fbcdn.net"):
         return "ins"
     params = parse_qs(parsed.query)
-    value = ((params.get("platform") or [fallback or ""])[0] or "").strip().lower()
+    value = ((params.get("platform") or [""])[0] or "").strip().lower()
+    if value not in ("x", "ins") and not host and fallback in ("x", "ins"):
+        value = fallback
     return value if value in ("x", "ins") else ""
 
 
@@ -1377,13 +1405,15 @@ def _warm_thumb_quietly(url: str, width: int, quality: int, platform: str) -> No
 
 
 def _ensure_thumb(url: str, width: int, quality: int, platform: str) -> Path:
-    local = _read_local_media(url)
-    if local is None and not _thumb_allowed(url):
-        raise HTTPException(status_code=400, detail="unsupported thumb host")
     target = _thumb_cache_path(url, width, quality)
     if target.exists() and target.stat().st_size > 0:
         return target
     key = target.stem
+    if _thumb_failed_recently(key):
+        raise HTTPException(status_code=502, detail="thumb recently failed")
+    local = _read_local_media(url)
+    if local is None and not _thumb_allowed(url):
+        raise HTTPException(status_code=400, detail="unsupported thumb host")
 
     from PIL import Image, ImageOps
 
@@ -1391,26 +1421,35 @@ def _ensure_thumb(url: str, width: int, quality: int, platform: str) -> Path:
     with _thumb_lock(key):
         if target.exists() and target.stat().st_size > 0:
             return target
+        if _thumb_failed_recently(key):
+            raise HTTPException(status_code=502, detail="thumb recently failed")
         try:
             fetch_url = url if local is not None else _thumb_remote_url(url, width)
-            data = local if local is not None else _fetch_remote_media(fetch_url, platform)
-            image = Image.open(io.BytesIO(data))
-            if image.format == "JPEG":
-                # JPEG 直接按 1/2、1/4、1/8 降采样解码，避免大原图整张解入内存
-                image.draft("RGB", (width, width))
-            image = ImageOps.exif_transpose(image)
-            image.thumbnail((width, width), Image.LANCZOS)
-            if image.mode not in ("RGB", "L"):
-                background = Image.new("RGB", image.size, (255, 255, 255))
-                rgba = image.convert("RGBA")
-                background.paste(rgba, mask=rgba.getchannel("A"))
-                image = background
-            tmp = target.with_name(f"{target.stem}.{uuid4().hex}.tmp")
-            image.save(tmp, format="JPEG", quality=quality, optimize=True, progressive=True)
-            tmp.replace(target)
+            if local is not None:
+                data = local
+            else:
+                with _REMOTE_FETCH_SEMAPHORE:
+                    data = _fetch_remote_media(fetch_url, platform)
+            with _THUMB_CPU_SEMAPHORE:
+                image = Image.open(io.BytesIO(data))
+                if image.format == "JPEG":
+                    # JPEG 直接按 1/2、1/4、1/8 降采样解码，避免大原图整张解入内存
+                    image.draft("RGB", (width, width))
+                image = ImageOps.exif_transpose(image)
+                image.thumbnail((width, width), Image.LANCZOS)
+                if image.mode not in ("RGB", "L"):
+                    background = Image.new("RGB", image.size, (255, 255, 255))
+                    rgba = image.convert("RGBA")
+                    background.paste(rgba, mask=rgba.getchannel("A"))
+                    image = background
+                tmp = target.with_name(f"{target.stem}.{uuid4().hex}.tmp")
+                image.save(tmp, format="JPEG", quality=quality, optimize=True, progressive=True)
+                tmp.replace(target)
+            _clear_thumb_failed(key)
         except HTTPException:
             raise
         except Exception as exc:
+            _mark_thumb_failed(key)
             logger.warning(f"thumb failed: {exc}")
             raise HTTPException(status_code=502, detail="thumb generation failed")
     return target
@@ -1440,7 +1479,7 @@ def warm_thumbs(urls: list[str], width: int | None = None, platform: str = "", w
         except Exception:
             pass
 
-    with ThreadPoolExecutor(max_workers=max(1, min(8, workers))) as pool:
+    with ThreadPoolExecutor(max_workers=max(1, min(4, workers))) as pool:
         list(pool.map(run, unique[:600]))
 
 
@@ -1709,7 +1748,7 @@ def get_asset_wall(
 
         thumb_settings = load_thumb_settings()
         list_width = max(96, min(1600, int(thumb_settings.get("listWidth") or 480)))
-        background_tasks.add_task(warm_thumbs, wall_urls, list_width, "", 6)
+        background_tasks.add_task(warm_thumbs, wall_urls, list_width, "", 4)
     return {"total": total, "page": page, "page_size": page_size, "items": items}
 
 
