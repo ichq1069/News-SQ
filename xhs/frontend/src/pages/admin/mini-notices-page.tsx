@@ -1,4 +1,5 @@
 import {
+  Alert,
   Button,
   Card,
   Checkbox,
@@ -18,6 +19,7 @@ import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { NoticeAiAssist } from "../../components/notice-ai-assist";
 import {
   createMiniNotice,
   deleteMiniNotice,
@@ -36,6 +38,7 @@ type NoticeForm = {
   level: string;
   scope: string;
   target_group_ids?: number[];
+  target_segments?: string[];
   target_user_ids?: number[];
   binding_id?: number;
   channels: string[];
@@ -49,6 +52,7 @@ type NoticeForm = {
 
 const scopeOptions = [
   { value: "all", label: "全体用户" },
+  { value: "segment", label: "用户分群" },
   { value: "group", label: "指定用户组" },
   { value: "users", label: "指定用户" },
   { value: "album", label: "指定相册" },
@@ -56,10 +60,13 @@ const scopeOptions = [
 
 const scopeLabel: Record<string, string> = {
   all: "全体用户",
+  segment: "用户分群",
   group: "用户组",
   users: "指定用户",
   album: "指定相册",
 };
+
+const TODAY_SEGMENT_KEYS = ["new", "returning", "active", "dau"];
 
 const levelLabel: Record<string, { label: string; color: string }> = {
   info: { label: "普通", color: "blue" },
@@ -106,12 +113,15 @@ export function MiniNoticesPage() {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<MiniNotice | null>(null);
-  const [targets, setTargets] = useState<MiniNoticeTargets>({ groups: [], albums: [] });
+  const [targets, setTargets] = useState<MiniNoticeTargets>({ segments: [], groups: [], albums: [] });
   const [userOptions, setUserOptions] = useState<{ value: number; label: string }[]>([]);
   const [form] = Form.useForm<NoticeForm>();
   const scope = Form.useWatch("scope", form);
   const channels = Form.useWatch("channels", form) ?? [];
   const actionType = Form.useWatch("action_type", form);
+  const titleValue = Form.useWatch("title", form);
+  const bodyValue = Form.useWatch("body", form);
+  const selectedSegments = Form.useWatch("target_segments", form) ?? [];
 
   const load = useCallback(async (nextPage = page, nextSize = pageSize) => {
     setLoading(true);
@@ -204,6 +214,7 @@ export function MiniNoticesPage() {
       level: "info",
       scope: "all",
       target_group_ids: [],
+      target_segments: [],
       target_user_ids: [],
       binding_id: undefined,
       channels: ["inbox"],
@@ -231,6 +242,7 @@ export function MiniNoticesPage() {
       level: row.level,
       scope: row.scope,
       target_group_ids: row.target_group_ids ?? [],
+      target_segments: row.target_segments ?? [],
       target_user_ids: row.target_user_ids ?? [],
       binding_id: row.binding_id ?? undefined,
       channels: channelList.length ? channelList : ["inbox"],
@@ -259,6 +271,7 @@ export function MiniNoticesPage() {
       level: values.level,
       scope: values.scope,
       target_group_ids: values.scope === "group" ? values.target_group_ids ?? [] : null,
+      target_segments: values.scope === "segment" ? values.target_segments ?? [] : null,
       target_user_ids: values.scope === "users" ? values.target_user_ids ?? [] : null,
       binding_id: values.scope === "album" ? values.binding_id ?? null : null,
       show_inbox: channelList.includes("inbox"),
@@ -340,7 +353,7 @@ export function MiniNoticesPage() {
         extra={<Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新建通知</Button>}
       >
         <Text type="secondary">
-          支持全体用户、用户组、指定用户与指定相册；相册通知展示在该相册页 hero 下方横幅。弹窗会在用户打开小程序（或进入相册）时展示。
+          支持全体用户、用户分群、用户组、指定用户与指定相册；用户分群按用户打开小程序时的最新状态实时判定（今日登录等分群会覆盖今天后续登录的用户）。相册通知展示在该相册页 hero 下方横幅，弹窗会在用户打开小程序（或进入相册）时展示。
         </Text>
         <Table<MiniNotice>
           style={{ marginTop: 16 }}
@@ -376,11 +389,16 @@ export function MiniNoticesPage() {
               render: (value: string, row) =>
                 value === "album"
                   ? `相册：${row.album_name || `#${row.binding_id}`}`
-                  : value === "group"
-                    ? `用户组 × ${row.target_group_ids.length}`
-                    : value === "users"
-                      ? `用户 × ${row.target_user_ids.length}`
-                      : scopeLabel[value] ?? value,
+                  : value === "segment"
+                    ? `用户分群：${(row.target_segment_labels?.length
+                        ? row.target_segment_labels
+                        : row.target_segments ?? []
+                      ).join("、") || "-"}`
+                    : value === "group"
+                      ? `用户组 × ${row.target_group_ids.length}`
+                      : value === "users"
+                        ? `用户 × ${row.target_user_ids.length}`
+                        : scopeLabel[value] ?? value,
             },
             {
               title: "送达位置",
@@ -447,6 +465,27 @@ export function MiniNoticesPage() {
         width={640}
       >
         <Form form={form} layout="vertical">
+          <NoticeAiAssist
+            context={
+              scope === "segment"
+                ? `用户分群：${targets.segments
+                    .filter((item) => (selectedSegments || []).includes(item.key))
+                    .map((item) => item.label)
+                    .join("、")}`
+                : scope === "all"
+                  ? "全体用户"
+                  : scope === "group"
+                    ? "指定用户组"
+                    : scope === "users"
+                      ? "指定用户"
+                      : scope === "album"
+                        ? "指定相册"
+                        : undefined
+            }
+            currentTitle={titleValue}
+            currentBody={bodyValue}
+            onApply={(result) => form.setFieldsValue({ title: result.title, body: result.body })}
+          />
           <Form.Item name="title" label="通知标题" rules={[{ required: true, message: "请填写通知标题" }]}>
             <Input maxLength={128} showCount />
           </Form.Item>
@@ -472,6 +511,38 @@ export function MiniNoticesPage() {
             </Form.Item>
           </Space>
 
+          {scope === "segment" && (
+            <>
+              <Form.Item
+                name="target_segments"
+                label="选择用户分群"
+                rules={[{ required: true, message: "请选择用户分群" }]}
+              >
+                <Select
+                  mode="multiple"
+                  allowClear
+                  placeholder="可多选"
+                  options={targets.segments
+                    .filter((item) => item.key !== "total")
+                    .map((item) => ({
+                      value: item.key,
+                      label: `${item.label}（${item.count} 人）`,
+                    }))}
+                />
+              </Form.Item>
+              <Alert
+                type="info"
+                showIcon
+                style={{ marginBottom: 16 }}
+                message={
+                  (selectedSegments || []).some((key: string) => TODAY_SEGMENT_KEYS.includes(key))
+                    ? "今日分群动态覆盖：今天后续登录并进入该分群的小程序用户也会收到本通知。"
+                    : "分群范围实时判定：通知生效期间，后续满足所选分群条件的小程序用户也会收到本通知。"
+                }
+                description="分群按用户打开小程序时的最新状态判断，无需重新发送。"
+              />
+            </>
+          )}
           {scope === "group" && (
             <Form.Item name="target_group_ids" label="选择用户组" rules={[{ required: true, message: "请选择用户组" }]}>
               <Select mode="multiple" allowClear placeholder="可多选" options={groupOptions} />

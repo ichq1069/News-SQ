@@ -43,6 +43,8 @@ class SegmentNoticePayload(BaseModel):
     action_type: str = "none"
     action_value: str = ""
     enabled: bool = True
+    # 今日类分群：true 时通知按动态分群生效，今天后续登录的用户也会收到
+    auto_repeat: bool = False
 
 
 class SegmentGiftPayload(BaseModel):

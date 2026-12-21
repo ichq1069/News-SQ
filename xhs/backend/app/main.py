@@ -31,7 +31,7 @@ from backend.app.api import admin, app_analytics, app_releases, blogger, api_log
 from backend.app.qtb.admin import router as qtb_router
 from backend.app.qtb.stb.router import router as qtb_stb_router
 from backend.app.qtb.stb.fusion_api import router as qtb_stb_fusion_router
-from backend.app.api.wechat import album_router, audience_router, mini_notice_router, mini_ops_router, mini_router, notify_router
+from backend.app.api.wechat import album_router, audience_router, broken_router, mini_notice_router, mini_ops_router, mini_router, notify_router
 from backend.app.core.config import get_settings
 from backend.app.core.database import init_db
 from backend.app.core.net import prefer_ipv4
@@ -40,6 +40,10 @@ from backend.app.services.wechat.drafts import shutdown_draft_schedule_scheduler
 from backend.app.services.wechat.mini_ops import (
     shutdown_segment_ops_scheduler,
     start_segment_ops_scheduler,
+)
+from backend.app.services.wechat.broken_images import (
+    shutdown_broken_image_scheduler,
+    start_broken_image_scheduler,
 )
 from backend.app.services.stb_intermediate import shutdown_scheduler as shutdown_stb_intermediate_scheduler
 from backend.app.services.stb_intermediate import start_scheduler as start_stb_intermediate_scheduler
@@ -93,6 +97,7 @@ async def lifespan(app: FastAPI):
     telegram_ingest_thread = start_telegram_ingest_scheduler()
     yike_sweep_scheduler = start_yike_sweep_scheduler()
     segment_ops_stop = start_segment_ops_scheduler(60)
+    broken_scan_stop = start_broken_image_scheduler()
     app.state.scheduler = scheduler
     app.state.cloud_poller = cloud_poller
     app.state.keyword_poller = keyword_poller
@@ -108,6 +113,7 @@ async def lifespan(app: FastAPI):
     app.state.telegram_ingest_thread = telegram_ingest_thread
     app.state.yike_sweep_scheduler = yike_sweep_scheduler
     app.state.segment_ops_stop = segment_ops_stop
+    app.state.broken_scan_stop = broken_scan_stop
     try:
         yield
     finally:
@@ -125,6 +131,7 @@ async def lifespan(app: FastAPI):
         shutdown_telegram_ingest_scheduler()
         shutdown_yike_sweep_scheduler(yike_sweep_scheduler)
         shutdown_segment_ops_scheduler(segment_ops_stop)
+        shutdown_broken_image_scheduler(broken_scan_stop)
         if api_log_stop is not None:
             api_log_stop.set()
         if keyword_poller is not None and keyword_poller.running:
@@ -228,6 +235,7 @@ def create_app() -> FastAPI:
     app.include_router(mini_notice_router.router, prefix="/api")
     app.include_router(notify_router.router, prefix="/api")
     app.include_router(mini_ops_router.router, prefix="/api")
+    app.include_router(broken_router.router, prefix="/api")
     app.include_router(audience_router.router, prefix="/api")
     app.include_router(pc.router, prefix="/api")
     app.include_router(creator.router, prefix="/api")

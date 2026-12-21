@@ -268,7 +268,12 @@ def mark_stb_image_broken(
 
 
 def stb_broken_images(
-    album_id: str, *, access_token: str = "", page: int = 1, limit: int = 50
+    album_id: str,
+    *,
+    access_token: str = "",
+    page: int = 1,
+    limit: int = 50,
+    raise_on_error: bool = False,
 ) -> dict[str, Any]:
     """读取相册内失效图片清单，供管理员重新拉取或删除。"""
     from backend.app.api.stb_admin import _call
@@ -285,6 +290,8 @@ def stb_broken_images(
             service_token=not bool(access_token),
         )
     except Exception:
+        if raise_on_error:
+            raise
         return {}
     return data if isinstance(data, dict) else {}
 

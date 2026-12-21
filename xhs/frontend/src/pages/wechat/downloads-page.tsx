@@ -2,6 +2,7 @@ import { Alert, Button, Card, Col, DatePicker, Descriptions, Empty, Image, Input
 import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { useEffect, useRef, useState } from "react";
 import type { Dayjs } from "dayjs";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
 
 import {
   fetchWechatAccounts,
@@ -333,6 +334,25 @@ export function WechatDownloadsPage() {
               </Row>
 
               <div>
+                <Text strong>下载次数趋势</Text>
+                <div style={{ width: "100%", height: 260, marginTop: 8 }}>
+                  {data.trend && data.trend.length ? (
+                    <ResponsiveContainer>
+                      <LineChart data={data.trend} margin={{ top: 8, right: 16, left: -12, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
+                        <XAxis dataKey="day" tickFormatter={(value: string) => String(value).slice(5)} />
+                        <YAxis allowDecimals={false} />
+                        <ChartTooltip />
+                        <Line type="monotone" dataKey="count" name="下载次数" stroke="#1677ff" strokeWidth={2} dot={false} />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <Text type="secondary">暂无趋势数据</Text>
+                  )}
+                </div>
+              </div>
+
+              <div>
                 <Text type="secondary">按用户组：</Text>
                 {data.by_group.length ? (
                   <Space wrap style={{ marginLeft: 8 }}>
@@ -438,8 +458,19 @@ export function WechatDownloadsPage() {
                   {
                     title: "用户",
                     dataIndex: "user_uid",
-                    width: 130,
-                    render: (value: string, row) => value || (row.uid ? `#${row.uid}` : "-"),
+                    width: 160,
+                    render: (value: string, row) => {
+                      const uidText = value || (row.uid ? `#${row.uid}` : "");
+                      if (row.user_nickname && uidText) {
+                        return (
+                          <Space direction="vertical" size={0}>
+                            <Text>{row.user_nickname}</Text>
+                            <Text type="secondary" style={{ fontSize: 11 }}>{uidText}</Text>
+                          </Space>
+                        );
+                      }
+                      return row.user_nickname || uidText || "-";
+                    },
                   },
                   {
                     title: "用户组",

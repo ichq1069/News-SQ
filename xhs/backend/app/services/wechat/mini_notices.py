@@ -17,7 +17,7 @@ from backend.app.models import (
     WechatMiniUserGroupMember,
 )
 
-SCOPES = ("all", "group", "users", "album")
+SCOPES = ("all", "group", "users", "album", "segment")
 LEVELS = ("info", "success", "warning")
 POPUP_POLICIES = ("once", "until_read", "always")
 ACTION_TYPES = ("none", "album", "url", "inbox", "pickup", "privileges")
@@ -60,7 +60,17 @@ def _group_ids(db: Session, user_id: int) -> set[int]:
     return {int(value) for value in rows if value is not None}
 
 
-def _matches_audience(notice: WechatMiniNotice, user_id: int, group_ids: set[int], binding_id: Optional[int] = None) -> bool:
+def _segment_keys(notice: WechatMiniNotice) -> list[str]:
+    return [str(value) for value in (notice.target_group_ids or []) if isinstance(value, str) and value]
+
+
+def _matches_audience(
+    db: Session,
+    notice: WechatMiniNotice,
+    user_id: int,
+    group_ids: set[int],
+    binding_id: Optional[int] = None,
+) -> bool:
     if notice.scope == "all":
         return True
     if notice.scope == "group":
@@ -69,6 +79,13 @@ def _matches_audience(notice: WechatMiniNotice, user_id: int, group_ids: set[int
     if notice.scope == "users":
         targets = {int(value) for value in (notice.target_user_ids or []) if value is not None}
         return user_id in targets
+    if notice.scope == "segment":
+        keys = _segment_keys(notice)
+        if not keys:
+            return False
+        from backend.app.services.wechat import mini_segments
+
+        return mini_segments.user_matches_segments(db, user_id, keys)
     if notice.scope == "album":
         return binding_id is not None and notice.binding_id == binding_id
     return False
@@ -111,9 +128,23 @@ def _serialize(notice: WechatMiniNotice, read: Optional[WechatMiniNoticeRead] = 
 
 def _admin_serialize(notice: WechatMiniNotice, album_name: str = "", account_name: str = "") -> dict[str, Any]:
     payload = _serialize(notice)
+    if notice.scope == "segment":
+        from backend.app.services.wechat import mini_segments
+
+        target_segments = _segment_keys(notice)
+        target_segment_labels = [
+            mini_segments.SEGMENT_LABELS.get(key, key) for key in target_segments
+        ]
+        target_group_ids: list[int] = []
+    else:
+        target_segments = []
+        target_segment_labels = []
+        target_group_ids = [int(value) for value in (notice.target_group_ids or []) if value is not None]
     payload.update(
         {
-            "target_group_ids": [int(value) for value in (notice.target_group_ids or []) if value is not None],
+            "target_group_ids": target_group_ids,
+            "target_segments": target_segments,
+            "target_segment_labels": target_segment_labels,
             "target_user_ids": [int(value) for value in (notice.target_user_ids or []) if value is not None],
             "binding_id": notice.binding_id,
             "album_name": album_name,
@@ -130,11 +161,11 @@ def list_inbox(db: Session, user_id: int, *, page: int = 1, page_size: int = 20)
         select(WechatMiniNotice).where(
             *_active_clause(now),
             WechatMiniNotice.show_inbox.is_(True),
-            WechatMiniNotice.scope.in_(("all", "group", "users")),
+            WechatMiniNotice.scope.in_(("all", "group", "users", "segment")),
         )
     ).all()
     groups = _group_ids(db, user_id)
-    visible = [row for row in rows if _matches_audience(row, user_id, groups)]
+    visible = [row for row in rows if _matches_audience(db, row, user_id, groups)]
     visible.sort(key=lambda item: (item.created_at or now, item.id), reverse=True)
     page = max(int(page or 1), 1)
     page_size = min(max(int(page_size or 20), 1), 100)
@@ -156,11 +187,11 @@ def unread_count(db: Session, user_id: int) -> dict[str, Any]:
         select(WechatMiniNotice).where(
             *_active_clause(now),
             WechatMiniNotice.show_inbox.is_(True),
-            WechatMiniNotice.scope.in_(("all", "group", "users")),
+            WechatMiniNotice.scope.in_(("all", "group", "users", "segment")),
         )
     ).all()
     groups = _group_ids(db, user_id)
-    visible = [row for row in rows if _matches_audience(row, user_id, groups)]
+    visible = [row for row in rows if _matches_audience(db, row, user_id, groups)]
     reads = _read_map(db, user_id, [row.id for row in visible])
     unread = sum(1 for row in visible if not (reads.get(row.id) and reads[row.id].read_at))
     return {"unread": unread, "total": len(visible)}
@@ -176,7 +207,7 @@ def list_popup(db: Session, user_id: int, *, binding_id: Optional[int] = None) -
         )
     ).all()
     groups = _group_ids(db, user_id)
-    visible = [row for row in rows if _matches_audience(row, user_id, groups, binding_id)]
+    visible = [row for row in rows if _matches_audience(db, row, user_id, groups, binding_id)]
     reads = _read_map(db, user_id, [row.id for row in visible])
     picked: list[WechatMiniNotice] = []
     for row in sorted(visible, key=lambda item: (item.created_at or now, item.id), reverse=True):
@@ -256,11 +287,11 @@ def mark_all_read(db: Session, user_id: int) -> dict[str, Any]:
         select(WechatMiniNotice).where(
             *_active_clause(now),
             WechatMiniNotice.show_inbox.is_(True),
-            WechatMiniNotice.scope.in_(("all", "group", "users")),
+            WechatMiniNotice.scope.in_(("all", "group", "users", "segment")),
         )
     ).all()
     groups = _group_ids(db, user_id)
-    visible = [row for row in rows if _matches_audience(row, user_id, groups)]
+    visible = [row for row in rows if _matches_audience(db, row, user_id, groups)]
     reads = _read_map(db, user_id, [row.id for row in visible])
     count = 0
     for notice in visible:
@@ -372,6 +403,22 @@ def _validate_payload(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
         data["target_user_ids"] = user_ids
         data["target_group_ids"] = None
         data["binding_id"] = None
+    elif scope == "segment":
+        raw_segments = payload.get("target_segments")
+        if raw_segments is None:
+            raw_segments = payload.get("target_group_ids")
+        from backend.app.services.wechat import mini_segments
+
+        segments: list[str] = []
+        for value in raw_segments or []:
+            key = str(value or "").strip()
+            if key in mini_segments.SEGMENT_KEYS and key not in segments:
+                segments.append(key)
+        if not segments:
+            raise NoticeError("请选择用户分群")
+        data["target_group_ids"] = segments
+        data["target_user_ids"] = None
+        data["binding_id"] = None
     elif scope == "album":
         binding_id = payload.get("binding_id")
         try:
@@ -443,7 +490,10 @@ def admin_targets(db: Session) -> dict[str, Any]:
         .where(WechatAlbumBinding.enabled.is_(True))
         .order_by(WechatAlbumBinding.id.desc())
     ).all()
+    from backend.app.services.wechat import mini_segments
+
     return {
+        "segments": mini_segments.counts(db),
         "groups": [
             {
                 "id": group.id,

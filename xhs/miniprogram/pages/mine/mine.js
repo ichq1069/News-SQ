@@ -157,8 +157,6 @@ Page({
     shareEnabled: true,
     copyLinkBusy: false,
     isReviewer: false,
-    brokenTotal: 0,
-    brokenItems: [],
     appVersion: version || ''
   },
 
@@ -698,7 +696,6 @@ Page({
           loading: false
         })
         this.loadDiy()
-        this.loadBroken(Boolean(data.is_reviewer))
         return request('/points').catch(() => null)
       })
       .then((points) => {
@@ -1011,29 +1008,6 @@ Page({
 
   goReview() {
     wx.navigateTo({ url: '/pages/review/review' })
-  },
-
-  // 管理员通知中心：汇总各相册失效图片，点进去可直接重新拉取或删除
-  loadBroken(isReviewer) {
-    if (!isReviewer) {
-      this.setData({ brokenTotal: 0, brokenItems: [] })
-      return
-    }
-    request('/admin/broken-images')
-      .then((data) => {
-        this.setData({
-          brokenTotal: Number((data && data.total) || 0),
-          brokenItems: (data && data.items) || []
-        })
-      })
-      .catch(() => {})
-  },
-
-  goBroken(event) {
-    const bindingId = Number(event.currentTarget.dataset.binding || 0)
-    if (!bindingId) return
-    const name = encodeURIComponent(event.currentTarget.dataset.name || '')
-    wx.navigateTo({ url: `/pages/album/album?bindingId=${bindingId}&name=${name}&broken=1` })
   },
 
   goParse() {

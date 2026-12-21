@@ -297,11 +297,23 @@ def list_grants(
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
+    items = [_grant_dict(grant, name or "") for grant, name in rows]
+    user_ids = {int(item["user_id"] or 0) for item in items if int(item.get("user_id") or 0) > 0}
+    user_map: dict[int, WechatMiniUser] = {}
+    if user_ids:
+        for user in db.scalars(
+            select(WechatMiniUser).where(WechatMiniUser.id.in_(list(user_ids)))
+        ).all():
+            user_map[int(user.id)] = user
+    for item in items:
+        user = user_map.get(int(item.get("user_id") or 0))
+        item["user_uid"] = str(user.uid or "") if user is not None else ""
+        item["user_nickname"] = str(user.nickname or "") if user is not None else ""
     return {
         "total": int(total),
         "page": page,
         "page_size": page_size,
-        "items": [_grant_dict(grant, name or "") for grant, name in rows],
+        "items": items,
     }
 
 

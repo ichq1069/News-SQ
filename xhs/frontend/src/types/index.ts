@@ -1520,6 +1520,7 @@ export type WechatMiniImageDetailStats = {
   by_image: { image_id: string; count: number }[];
   by_group: { group_id: number; name: string; count: number }[];
   by_day: { day: string; count: number }[];
+  trend: { day: string; count: number }[];
   records: {
     id: number;
     binding_id: number;
@@ -1533,6 +1534,7 @@ export type WechatMiniImageDetailStats = {
     filename: string;
     uid: number;
     user_uid: string;
+    user_nickname: string;
     groups: string[];
     created_at: string;
   }[];
@@ -1863,6 +1865,7 @@ export type WechatQrcodeEvent = {
   event_type: "scan" | "subscribe" | string;
   openid_masked: string;
   uid?: string | null;
+  nickname?: string;
   created_at?: string | null;
 };
 
@@ -2020,6 +2023,7 @@ export type WechatMiniSegmentNoticePayload = {
   action_type?: string;
   action_value?: string;
   enabled?: boolean;
+  auto_repeat?: boolean;
 };
 
 export type WechatMiniSegmentGiftPayload = {
@@ -2874,8 +2878,10 @@ export type MiniNotice = {
   title: string;
   body: string;
   level: "info" | "success" | "warning" | string;
-  scope: "all" | "group" | "users" | "album" | string;
+  scope: "all" | "group" | "users" | "album" | "segment" | string;
   target_group_ids: number[];
+  target_segments?: string[];
+  target_segment_labels?: string[];
   target_user_ids: number[];
   binding_id: number | null;
   album_name?: string;
@@ -2895,6 +2901,7 @@ export type MiniNotice = {
 };
 
 export type MiniNoticeTargets = {
+  segments: { key: string; label: string; count: number }[];
   groups: { id: number; name: string; account_id: number; account_name: string }[];
   albums: { id: number; album_id: string; album_name: string; account_id: number; account_name: string }[];
 };
@@ -2905,6 +2912,7 @@ export type MiniNoticePayload = {
   level: string;
   scope: string;
   target_group_ids?: number[] | null;
+  target_segments?: string[] | null;
   target_user_ids?: number[] | null;
   binding_id?: number | null;
   show_inbox: boolean;
@@ -3064,4 +3072,52 @@ export type UnifiedCreatePayload = {
   body_markdown?: string;
   media_urls?: string[];
   targets: { platform: string; account_id: string; account_ref?: string }[];
+};
+
+export type WechatBrokenImageItem = {
+  _id?: string;
+  id?: string;
+  name?: string;
+  url?: string;
+  thumb?: string;
+  brokenAt?: string;
+  brokenReason?: string;
+  [key: string]: unknown;
+};
+
+export type WechatBrokenScanItem = {
+  binding_id: number;
+  album_id: string;
+  album_name: string;
+  count: number;
+};
+
+export type WechatBrokenScan = {
+  items: WechatBrokenScanItem[];
+  total: number;
+  scanned_bindings: number;
+  failed_bindings: number;
+  started_at: string;
+  finished_at: string;
+};
+
+export type WechatBackgroundTask = {
+  id: string;
+  kind: string;
+  title: string;
+  state: "running" | "done" | "failed" | string;
+  total: number;
+  processed: number;
+  success: number;
+  failed: number;
+  message: string;
+  error: string;
+  last_error: string;
+  meta: Record<string, unknown>;
+  key: string;
+  result: Record<string, unknown>;
+  created_at: string;
+  started_at: string;
+  finished_at: string;
+  updated_at: string;
 };

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Protocol
 
 import requests
@@ -62,6 +63,18 @@ class TextAiClient(Protocol):
         text: str,
         instruction: str,
     ) -> str:
+        ...
+
+    def compose_mini_notice(
+        self,
+        *,
+        model_config: ModelConfig,
+        api_key: str,
+        prompt: str,
+        title: str = "",
+        body: str = "",
+        segment_label: str = "",
+    ) -> dict[str, str]:
         ...
 
     def describe_image(
@@ -132,6 +145,43 @@ def _load_json_response(response: requests.Response) -> Any:
         last_error = exc
 
     raise ValueError("AI response is not valid JSON") from last_error
+
+
+def _parse_mini_notice_content(content: str) -> dict[str, str]:
+    text = (content or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-zA-Z]*\s*", "", text)
+        text = re.sub(r"\s*```$", "", text).strip()
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end > start:
+        try:
+            payload = json.loads(text[start : end + 1])
+            if isinstance(payload, dict):
+                title = str(payload.get("title") or "").strip()
+                body = str(payload.get("body") or "").strip()
+                if title and body:
+                    return {"title": title[:128], "body": body[:2000]}
+        except json.JSONDecodeError:
+            pass
+    title = ""
+    body = text
+    lines = text.splitlines()
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith(("标题：", "标题:")):
+            title = stripped.split("：", 1)[-1].split(":", 1)[-1].strip()
+            break
+    if "正文：" in text or "正文:" in text:
+        sep = "正文：" if "正文：" in text else "正文:"
+        body = text.split(sep, 1)[1].strip()
+    elif title:
+        body = "\n".join(line for line in lines if not line.strip().startswith(("标题：", "标题:"))).strip()
+    title = title[:128]
+    body = body[:2000]
+    if not title or not body:
+        raise ValueError("AI 未返回有效的通知标题和内容")
+    return {"title": title, "body": body}
 
 
 class OpenAICompatibleTextClient:
@@ -272,6 +322,36 @@ class OpenAICompatibleTextClient:
             user_prompt=f"润色要求：{instruction or '更自然、清晰、有种草感'}\n\n原文：\n{text}",
         )
 
+
+    def compose_mini_notice(
+        self,
+        *,
+        model_config: ModelConfig,
+        api_key: str,
+        prompt: str,
+        title: str = "",
+        body: str = "",
+        segment_label: str = "",
+    ) -> dict[str, str]:
+        content = self._complete(
+            model_config=model_config,
+            api_key=api_key,
+            system_prompt=(
+                "你是微信小程序站内通知文案编辑。请把用户输入整理成一条清晰、友好、可信的站内通知，"
+                "只保留用户提供的信息，不得编造活动、金额、日期或承诺。"
+                "只输出 JSON 对象，格式：{\"title\":\"标题\",\"body\":\"正文\"}。"
+                "标题不超过 24 个字，正文 1-3 句、不超过 180 个字。"
+            ),
+            user_prompt=(
+                f"用户输入：{prompt}\n"
+                f"当前标题：{title or '（空）'}\n"
+                f"当前内容：{body or '（空）'}\n"
+                f"发送对象：{segment_label or '全体用户'}\n"
+                "请基于用户输入完善标题和正文；如果当前标题或内容已有可用信息，请保留原意并润色。"
+            ),
+            temperature=0.5,
+        )
+        return _parse_mini_notice_content(content)
 
     def describe_image(
         self,

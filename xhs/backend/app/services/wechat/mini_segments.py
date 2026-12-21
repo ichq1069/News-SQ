@@ -162,6 +162,36 @@ def segment_user_ids(db: Session, segment: str) -> list[int]:
     return [int(value) for value in db.scalars(statement).all()]
 
 
+def user_matches_segments(
+    db: Session,
+    user_id: int,
+    segment_keys: list[str],
+    *,
+    now: Optional[datetime] = None,
+) -> bool:
+    """按用户当前状态实时判断是否属于任一分群（用于动态分群站内通知）。"""
+    keys = [str(key or "").strip() for key in (segment_keys or []) if str(key or "").strip()]
+    keys = [key for key in keys if key in SEGMENT_KEYS]
+    if not keys:
+        return False
+    if "total" in keys:
+        return True
+    moment = now or shanghai_now()
+    clauses = []
+    for key in keys:
+        condition = segment_condition(key, moment)
+        if condition is None:
+            return True
+        clauses.append(condition)
+    matched = db.scalar(
+        select(WechatMiniUser.id).where(
+            WechatMiniUser.id == int(user_id),
+            or_(*clauses),
+        )
+    )
+    return matched is not None
+
+
 def send_notice(
     db: Session,
     segment: str,
@@ -169,17 +199,24 @@ def send_notice(
     *,
     created_by: Optional[int] = None,
 ) -> dict[str, Any]:
+    """向分群发送站内通知；今日类分群可开启覆盖今天后续登录的用户（动态分群）。"""
     from backend.app.services.wechat import mini_notices
 
+    if segment not in SEGMENT_KEYS or segment == "total":
+        raise ValueError("不支持的分群")
+    auto_repeat = bool(payload.get("auto_repeat"))
+    if auto_repeat and segment not in AUTO_REPEAT_SEGMENTS:
+        raise ValueError("仅今日登录类分群（今日登录/新增/回流/活跃）支持覆盖今天后续登录用户")
     user_ids = segment_user_ids(db, segment)
-    if not user_ids:
+    if not user_ids and not auto_repeat:
         raise ValueError("该分群暂无用户")
     data = {
         "title": payload.get("title") or "",
         "body": payload.get("body") or "",
         "level": payload.get("level") or "info",
-        "scope": "users",
-        "target_user_ids": user_ids,
+        "scope": "segment" if auto_repeat else "users",
+        "target_segments": [segment] if auto_repeat else None,
+        "target_user_ids": None if auto_repeat else user_ids,
         "show_inbox": bool(payload.get("show_inbox", True)),
         "show_popup": bool(payload.get("show_popup", False)),
         "show_banner": bool(payload.get("show_banner", False)),
@@ -190,6 +227,8 @@ def send_notice(
     }
     result = mini_notices.create_notice(db, data, created_by=created_by)
     result["recipients"] = len(user_ids)
+    result["auto_repeat"] = auto_repeat
+    result["covers_later_today"] = auto_repeat
     return result
 
 

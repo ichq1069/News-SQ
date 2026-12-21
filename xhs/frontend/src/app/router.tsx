@@ -121,6 +121,7 @@ const WechatMiniProfilePage = lazy(() => import("../pages/wechat/mini-profile-pa
 const WechatMiniStylePage = lazy(() => import("../pages/wechat/mini-style-page").then((m) => ({ default: m.WechatMiniStylePage })));
 const WechatMiniUiPage = lazy(() => import("../pages/wechat/mini-ui-page").then((m) => ({ default: m.WechatMiniUiPage })));
 const MiniNoticesPage = lazy(() => import("../pages/admin/mini-notices-page").then((m) => ({ default: m.MiniNoticesPage })));
+const WechatBrokenImagesPage = lazy(() => import("../pages/wechat/broken-images-page").then((m) => ({ default: m.WechatBrokenImagesPage })));
 const WechatNotificationsPage = lazy(() => import("../pages/wechat/notifications-page").then((m) => ({ default: m.WechatNotificationsPage })));
 const WechatAppAdminPage = lazy(() => import("../pages/wechat/app-admin-page").then((m) => ({ default: m.WechatAppAdminPage })));
 const WechatUsersPage = lazy(() => import("../pages/wechat/users-page").then((m) => ({ default: m.WechatUsersPage })));
@@ -325,6 +326,7 @@ export function AppRouter() {
           <Route path="/wechat/mini-ui" element={<WechatMiniUiPage />} />
           <Route path="/wechat/pickup" element={<PickupPage />} />
           <Route path="/wechat/mini-notices" element={<MiniNoticesPage />} />
+          <Route path="/wechat/broken-images" element={<WechatBrokenImagesPage />} />
           <Route path="/wechat/qrcodes" element={<WechatQrcodesPage />} />
           <Route path="/wechat/qrcodes/:qrcodeId/stats" element={<WechatQrcodeStatsPage />} />
           <Route path="/wechat/bindings" element={<WechatBindingsPage />} />

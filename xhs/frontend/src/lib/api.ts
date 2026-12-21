@@ -3482,7 +3482,13 @@ export async function sendWechatMiniSegmentNotice(
   segment: string,
   payload: import("../types").WechatMiniSegmentNoticePayload
 ) {
-  const response = await http.post<{ id: number; recipients: number }>(
+  const response = await http.post<{
+    id: number;
+    recipients: number;
+    scope?: string;
+    auto_repeat?: boolean;
+    covers_later_today?: boolean;
+  }>(
     `/wechat/mini-admin/segments/${encodeURIComponent(segment)}/notice`,
     payload
   );
@@ -4166,6 +4172,105 @@ export async function deleteMiniNotice(noticeId: number): Promise<{ id: number; 
   return response.data;
 }
 
+export async function aiComposeMiniNotice(payload: {
+  prompt: string;
+  title?: string;
+  body?: string;
+  segment_label?: string;
+}): Promise<{ title: string; body: string }> {
+  const response = await http.post<{ title: string; body: string }>(
+    "/wechat/mini-admin/notices/ai-compose",
+    payload
+  );
+  return response.data;
+}
+
+export async function fetchWechatBrokenOverview(): Promise<{
+  scan: import("../types").WechatBrokenScan;
+  running_scan: import("../types").WechatBackgroundTask | null;
+  tasks: import("../types").WechatBackgroundTask[];
+}> {
+  const response = await http.get<{
+    scan: import("../types").WechatBrokenScan;
+    running_scan: import("../types").WechatBackgroundTask | null;
+    tasks: import("../types").WechatBackgroundTask[];
+  }>("/wechat/mini-admin/broken-images");
+  return response.data;
+}
+
+export async function startWechatBrokenScan(): Promise<{
+  already_running: boolean;
+  task: import("../types").WechatBackgroundTask;
+}> {
+  const response = await http.post<{
+    already_running: boolean;
+    task: import("../types").WechatBackgroundTask;
+  }>("/wechat/mini-admin/broken-images/scan");
+  return response.data;
+}
+
+export async function fetchWechatBrokenTask(
+  taskId: string
+): Promise<{ task: import("../types").WechatBackgroundTask }> {
+  const response = await http.get<{ task: import("../types").WechatBackgroundTask }>(
+    `/wechat/mini-admin/broken-images/tasks/${encodeURIComponent(taskId)}`
+  );
+  return response.data;
+}
+
+export async function fetchWechatBindingBrokenImages(
+  bindingId: number,
+  params: { page?: number; limit?: number } = {}
+): Promise<{
+  binding_id: number;
+  album_id: string;
+  album_name: string;
+  total: number;
+  page: number;
+  limit: number;
+  items: import("../types").WechatBrokenImageItem[];
+}> {
+  const response = await http.get<{
+    binding_id: number;
+    album_id: string;
+    album_name: string;
+    total: number;
+    page: number;
+    limit: number;
+    items: import("../types").WechatBrokenImageItem[];
+  }>(`/wechat/mini-admin/bindings/${bindingId}/broken-images`, { params });
+  return response.data;
+}
+
+export async function refreshWechatBrokenImage(bindingId: number, imageId: string) {
+  const response = await http.post<{ ok: boolean; image_id: string; url?: string }>(
+    `/wechat/mini-admin/bindings/${bindingId}/broken-images/${encodeURIComponent(imageId)}/refresh`
+  );
+  return response.data;
+}
+
+export async function deleteWechatBrokenImage(bindingId: number, imageId: string) {
+  const response = await http.post<{ ok: boolean; image_id: string; deleted: number }>(
+    `/wechat/mini-admin/bindings/${bindingId}/broken-images/${encodeURIComponent(imageId)}/delete`
+  );
+  return response.data;
+}
+
+export async function startWechatBindingBrokenRefresh(bindingId: number) {
+  const response = await http.post<{
+    already_running: boolean;
+    task: import("../types").WechatBackgroundTask;
+  }>(`/wechat/mini-admin/bindings/${bindingId}/broken-images/refresh-all`);
+  return response.data;
+}
+
+export async function deleteAllWechatBindingBrokenImages(bindingId: number) {
+  const response = await http.post<{ ok: boolean; total: number; deleted: number }>(
+    `/wechat/mini-admin/bindings/${bindingId}/broken-images/delete-all`
+  );
+  return response.data;
+}
+
 export type PublicRandomImageField = {
   source: string;
   target: string;
@@ -4441,6 +4546,8 @@ export type MiniOpsGrant = {
   rule_id: number;
   rule_name: string;
   user_id: number;
+  user_uid?: string;
+  user_nickname?: string;
   segment: string;
   grant_date: string;
   reward_type: string;

@@ -11,6 +11,8 @@ from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_admin
 from backend.app.core.time import SHANGHAI_TZ
 from backend.app.models import User
+from backend.app.api.ai import get_text_ai_client
+from backend.app.services.ai_service import TextAiClient
 from backend.app.services.wechat import mini as mini_service
 from backend.app.services.wechat import mini_notices as notice_service
 
@@ -23,6 +25,7 @@ class NoticePayload(BaseModel):
     level: str = "info"
     scope: str = "all"
     target_group_ids: Optional[list[int]] = None
+    target_segments: Optional[list[str]] = None
     target_user_ids: Optional[list[int]] = None
     binding_id: Optional[int] = None
     show_inbox: bool = True
@@ -34,6 +37,52 @@ class NoticePayload(BaseModel):
     enabled: bool = True
     start_at: Optional[datetime] = None
     end_at: Optional[datetime] = None
+
+
+class NoticeAiComposePayload(BaseModel):
+    prompt: str = ""
+    title: str = ""
+    body: str = ""
+    segment_label: str = ""
+
+
+def _text_model_context(db: Session, current_user: User):
+    from sqlalchemy import select
+
+    from backend.app.core.security import decrypt_text
+    from backend.app.models import ModelConfig
+
+    config = db.scalars(
+        select(ModelConfig).where(
+            ModelConfig.user_id == current_user.id,
+            ModelConfig.model_type == "text",
+            ModelConfig.is_default.is_(True),
+        )
+    ).first()
+    if config is None:
+        config = db.scalars(
+            select(ModelConfig)
+            .join(User, User.id == ModelConfig.user_id)
+            .where(
+                User.role == "admin",
+                ModelConfig.model_type == "text",
+                ModelConfig.is_default.is_(True),
+            )
+            .order_by(ModelConfig.id.asc())
+        ).first()
+    if config is None:
+        config = db.scalars(
+            select(ModelConfig)
+            .where(
+                ModelConfig.user_id == current_user.id,
+                ModelConfig.model_type == "text",
+            )
+            .order_by(ModelConfig.id.desc())
+        ).first()
+    if config is None:
+        raise HTTPException(status_code=400, detail="尚未配置默认文本模型，请先在「模型配置」中设置默认文本模型")
+    api_key = decrypt_text(config.encrypted_api_key) if config.encrypted_api_key else ""
+    return config, api_key
 
 
 def _fail(exc: notice_service.NoticeError) -> HTTPException:
@@ -100,6 +149,36 @@ def admin_targets(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     return notice_service.admin_targets(db)
+
+
+@router.post("/mini-admin/notices/ai-compose")
+def admin_ai_compose(
+    payload: NoticeAiComposePayload,
+    current_user: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+    text_ai_client: TextAiClient = Depends(get_text_ai_client),
+) -> dict[str, Any]:
+    prompt = (payload.prompt or "").strip()
+    title = (payload.title or "").strip()
+    body = (payload.body or "").strip()
+    if not prompt and not title and not body:
+        raise HTTPException(status_code=400, detail="请先输入通知要点或填写标题/内容")
+    if len(prompt) > 2000:
+        raise HTTPException(status_code=400, detail="输入内容过长，请精简到 2000 字以内")
+    model_config, api_key = _text_model_context(db, current_user)
+    try:
+        return text_ai_client.compose_mini_notice(
+            model_config=model_config,
+            api_key=api_key,
+            prompt=prompt or "请根据当前标题和内容润色完善通知",
+            title=title,
+            body=body,
+            segment_label=(payload.segment_label or "").strip()[:64],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502, detail=f"AI 生成通知失败: {exc}") from exc
 
 
 @router.post("/mini-admin/notices")

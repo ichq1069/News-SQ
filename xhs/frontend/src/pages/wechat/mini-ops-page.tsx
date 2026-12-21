@@ -419,7 +419,22 @@ export function WechatMiniOpsPage() {
 
   const grantColumns = [
     { title: "规则", dataIndex: "rule_name" },
-    { title: "用户", dataIndex: "user_id" },
+    {
+      title: "用户",
+      dataIndex: "user_id",
+      render: (value: number, row: MiniOpsGrant) => {
+        const uidText = row.user_uid || (value ? `#${value}` : "");
+        if (row.user_nickname && uidText) {
+          return (
+            <Space direction="vertical" size={0}>
+              <Text>{row.user_nickname}</Text>
+              <Text type="secondary" style={{ fontSize: 11 }}>{uidText}</Text>
+            </Space>
+          );
+        }
+        return row.user_nickname || uidText || "-";
+      },
+    },
     { title: "分群", dataIndex: "segment" },
     { title: "奖励", dataIndex: "reward_type", render: (value: string) => REWARD_LABEL[value] || value },
     { title: "日期", dataIndex: "grant_date" },

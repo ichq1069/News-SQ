@@ -53,6 +53,7 @@ const menuItems: MenuProps["items"] = [
       { key: "/wechat/mini-ui", icon: <BgColorsOutlined />, label: "界面配置" },
       { key: "/wechat/pickup", icon: <InboxOutlined />, label: "在线取件" },
       { key: "/wechat/mini-notices", icon: <BellOutlined />, label: "站内通知" },
+      { key: "/wechat/broken-images", icon: <PictureOutlined />, label: "失效图片" },
     ],
   },
   {
@@ -131,6 +132,7 @@ const pageMeta: Record<string, { title: string; desc: string }> = {
   "/wechat/mini-ui": { title: "界面配置", desc: "配置小程序主题色、圆角与页面边距，发布后由小程序实时拉取" },
   "/wechat/pickup": { title: "在线取件", desc: "管理小程序在线取件内容，支持文件、链接、提取码及看视频/积分解锁" },
   "/wechat/mini-notices": { title: "站内通知", desc: "向小程序用户发送站内通知、弹窗与相册横幅" },
+  "/wechat/broken-images": { title: "失效图片", desc: "后台定时检测各相册失效图片，并支持批量恢复与清理" },
   "/wechat/app-admin": { title: "APP 管理", desc: "配置 App 启动页图片，以及弹窗 / 页面 / 机制三种投放方式的应用内通知" },
   "/wechat/qrcodes": { title: "渠道二维码", desc: "按渠道生成带参二维码并统计关注来源" },
   "/wechat/bindings": { title: "相册专属链接", desc: "把公众号与 STB 相册绑定并按天发放访问链接" },

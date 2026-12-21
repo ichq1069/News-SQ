@@ -799,6 +799,43 @@ def qrcode_stats(
     ) or 0
     scan_count = int(row.scan_count or 0) or total_events
     subscribe_count = int(row.subscribe_count or 0)
+    event_items: list[dict[str, Any]] = []
+    for event in event_rows:
+        resolved_uid = (
+            uid_map.get(event.openid_hash)
+            or subject_uid_map.get(event.subject_hash)
+            or (event.uid if event.uid in valid_stored_uids else "")
+        ) or None
+        event_items.append(
+            {
+                "id": event.id,
+                "event_type": event.event_type,
+                "openid_masked": event.openid_masked,
+                "uid": resolved_uid,
+                "subject_hash": event.subject_hash or "",
+                "created_at": event.created_at.isoformat() if event.created_at else None,
+            }
+        )
+    nickname_map: dict[str, str] = {}
+    resolved_uids = {str(item["uid"]) for item in event_items if item.get("uid")}
+    if resolved_uids:
+        try:
+            from backend.app.models import UnifiedUser, UnifiedUserLink
+
+            name_rows = db.execute(
+                select(UnifiedUser.uid, UnifiedUser.display_name, UnifiedUserLink.username)
+                .outerjoin(UnifiedUserLink, UnifiedUserLink.unified_id == UnifiedUser.id)
+                .where(UnifiedUser.uid.in_(list(resolved_uids)))
+            ).all()
+            for uid_value, display_name, link_username in name_rows:
+                name = str(display_name or link_username or "").strip()
+                if uid_value and name and str(uid_value) not in nickname_map:
+                    nickname_map[str(uid_value)] = name
+        except Exception:  # noqa: BLE001
+            logger.warning("扫码统计解析用户昵称失败", exc_info=True)
+    for item in event_items:
+        item["nickname"] = nickname_map.get(str(item.get("uid") or ""), "")
+
     return {
         "qrcode": _detail(row, account, unlock_total),
         "range": {"date_from": start_date.isoformat(), "date_to": end_date.isoformat()},
@@ -819,20 +856,6 @@ def qrcode_stats(
             "total": total_range,
             "page": page,
             "page_size": page_size,
-            "items": [
-                {
-                    "id": event.id,
-                    "event_type": event.event_type,
-                    "openid_masked": event.openid_masked,
-                    "uid": (
-                        uid_map.get(event.openid_hash)
-                        or subject_uid_map.get(event.subject_hash)
-                        or (event.uid if event.uid in valid_stored_uids else "")
-                    ) or None,
-                    "subject_hash": event.subject_hash or "",
-                    "created_at": event.created_at.isoformat() if event.created_at else None,
-                }
-                for event in event_rows
-            ],
+            "items": event_items,
         },
     }

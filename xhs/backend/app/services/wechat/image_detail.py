@@ -576,6 +576,7 @@ def download_stats(
         .limit(100)
     ).scalars().all()
     uid_map: dict[int, str] = {}
+    nickname_map: dict[int, str] = {}
     record_uids = {int(row.uid or 0) for row in record_rows if row.uid}
     if record_uids:
         try:
@@ -585,8 +586,34 @@ def download_stats(
                 select(WechatMiniUser).where(WechatMiniUser.id.in_(list(record_uids)))
             ).all():
                 uid_map[int(mini_user.id)] = str(getattr(mini_user, "uid", "") or "")
+                nickname_map[int(mini_user.id)] = str(getattr(mini_user, "nickname", "") or "")
         except Exception:  # noqa: BLE001
             uid_map = {}
+            nickname_map = {}
+
+    now_cst = datetime.now(_CST)
+    trend_start = lower.date()
+    trend_end = end_dt.date() if end_dt is not None else now_cst.date()
+    if trend_end < trend_start:
+        trend_start, trend_end = trend_end, trend_start
+    if (trend_end - trend_start).days > 366:
+        trend_start = trend_end - timedelta(days=366)
+    day_counts: dict[str, int] = {}
+    for day_row in db.execute(
+        select(
+            func.date(WechatMiniImageDownload.created_at).label("day"),
+            func.count(WechatMiniImageDownload.id).label("count"),
+        )
+        .where(and_(*filters))
+        .group_by(func.date(WechatMiniImageDownload.created_at))
+    ).all():
+        day_counts[str(day_row[0])[:10]] = int(day_row[1] or 0)
+    trend: list[dict[str, Any]] = []
+    cursor_day = trend_start
+    while cursor_day <= trend_end:
+        day_key = cursor_day.isoformat()
+        trend.append({"day": day_key, "count": day_counts.get(day_key, 0)})
+        cursor_day += timedelta(days=1)
     binding_ids = {int(row.binding_id or 0) for row in record_rows if row.binding_id}
     binding_names: dict[int, str] = {}
     if binding_ids:
@@ -614,6 +641,7 @@ def download_stats(
             "filename": str(row.filename or ""),
             "uid": int(row.uid or 0),
             "user_uid": uid_map.get(int(row.uid or 0), ""),
+            "user_nickname": nickname_map.get(int(row.uid or 0), ""),
             "groups": [
                 names.get(int(gid), f"#{gid}")
                 for gid in (row.group_ids or [])
@@ -631,5 +659,6 @@ def download_stats(
         "by_image": by_image,
         "by_group": by_group,
         "by_day": by_day,
+        "trend": trend,
         "records": records,
     }

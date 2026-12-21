@@ -1,4 +1,5 @@
 import {
+  Alert,
   Avatar,
   Button,
   Card,
@@ -23,6 +24,7 @@ import { ReloadOutlined, SendOutlined, TeamOutlined, GiftOutlined } from "@ant-d
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import { NoticeAiAssist } from "../../components/notice-ai-assist";
 import {
   fetchWechatMiniSegments,
   fetchWechatMiniSegmentUsers,
@@ -70,6 +72,7 @@ type NoticeForm = {
   show_popup: boolean;
   show_banner: boolean;
   popup_policy: string;
+  auto_repeat: boolean;
 };
 
 type GiftForm = {
@@ -100,6 +103,8 @@ export function WechatMiniSegmentsPage() {
   const [noticeSegment, setNoticeSegment] = useState<WechatMiniSegment | null>(null);
   const [sending, setSending] = useState(false);
   const [form] = Form.useForm<NoticeForm>();
+  const noticeTitle = Form.useWatch("title", form);
+  const noticeBody = Form.useWatch("body", form);
   const [giftSegment, setGiftSegment] = useState<WechatMiniSegment | null>(null);
   const [giftOpen, setGiftOpen] = useState(false);
   const [giftMode, setGiftMode] = useState<"segment" | "users" | "uids">("segment");
@@ -201,12 +206,14 @@ export function WechatMiniSegmentsPage() {
       show_popup: true,
       show_banner: false,
       popup_policy: "once",
+      auto_repeat: AUTO_REPEAT_SEGMENTS.includes(segment.key),
     });
   };
 
   const submitNotice = async () => {
     if (!noticeSegment) return;
     const values = await form.validateFields();
+    const todaySegment = AUTO_REPEAT_SEGMENTS.includes(noticeSegment.key);
     const payload: WechatMiniSegmentNoticePayload = {
       title: values.title,
       body: values.body,
@@ -217,11 +224,16 @@ export function WechatMiniSegmentsPage() {
       popup_policy: values.popup_policy,
       action_type: "none",
       enabled: true,
+      auto_repeat: todaySegment ? Boolean(values.auto_repeat) : false,
     };
     setSending(true);
     try {
       const result = await sendWechatMiniSegmentNotice(noticeSegment.key, payload);
-      message.success(`已向 ${result.recipients} 位用户发送站内通知`);
+      message.success(
+        result.covers_later_today || result.auto_repeat
+          ? `已向当前 ${result.recipients} 位用户发送站内通知，今天后续登录的用户也会收到`
+          : `已向 ${result.recipients} 位用户发送站内通知`
+      );
       setNoticeSegment(null);
     } catch (error) {
       message.error(error instanceof Error ? error.message : "发送失败");
@@ -805,6 +817,12 @@ export function WechatMiniSegmentsPage() {
         okText="发送"
       >
         <Form form={form} layout="vertical">
+          <NoticeAiAssist
+            context={noticeSegment?.label}
+            currentTitle={noticeTitle}
+            currentBody={noticeBody}
+            onApply={(result) => form.setFieldsValue({ title: result.title, body: result.body })}
+          />
           <Form.Item name="title" label="标题" rules={[{ required: true, message: "请填写标题" }]}>
             <Input maxLength={128} />
           </Form.Item>
@@ -837,6 +855,24 @@ export function WechatMiniSegmentsPage() {
               ]}
             />
           </Form.Item>
+          {noticeSegment && AUTO_REPEAT_SEGMENTS.includes(noticeSegment.key) ? (
+            <>
+              <Form.Item
+                name="auto_repeat"
+                label="覆盖后续登录用户"
+                valuePropName="checked"
+                extra="开启后，今天稍后登录并进入该分群的用户也会收到这条通知；关闭则只发给发送时该分群内的当前用户。"
+              >
+                <Switch />
+              </Form.Item>
+              <Alert
+                type="info"
+                showIcon
+                style={{ marginBottom: 8 }}
+                message={`「${noticeSegment.label}」属于今日动态分群：开启覆盖后，今天后续登录的用户同样符合通知范围。`}
+              />
+            </>
+          ) : null}
           <Text type="secondary" style={{ fontSize: 12 }}>
             站内通知在用户下次打开小程序时展示；如需即时推送，请使用「发订阅消息」。
           </Text>

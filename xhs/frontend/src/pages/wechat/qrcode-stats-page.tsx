@@ -144,10 +144,19 @@ export function WechatQrcodeStatsPage() {
             {
               title: "扫码人",
               dataIndex: "openid_masked",
-              width: 200,
+              width: 220,
               render: (value: string, row) => {
-                const label = row.uid || value || "";
-                return label || <Text type="secondary">未知</Text>;
+                const uidText = row.uid || value || "";
+                if (row.nickname && uidText) {
+                  return (
+                    <Space direction="vertical" size={0}>
+                      <Text>{row.nickname}</Text>
+                      <Text type="secondary" style={{ fontSize: 11 }}>{uidText}</Text>
+                    </Space>
+                  );
+                }
+                const label = uidText;
+                return row.nickname || label || <Text type="secondary">未知</Text>;
               },
             },
             {
