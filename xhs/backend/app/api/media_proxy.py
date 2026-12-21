@@ -3,9 +3,12 @@ from __future__ import annotations
 import hashlib
 import mimetypes
 import re
+import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urljoin, urlparse
 
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import FileResponse, Response
@@ -101,6 +104,139 @@ def _cache_dir() -> Path:
     path = Path(get_settings().storage_dir) / "media_cache"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+_cache_prune_lock = threading.RLock()
+
+
+def _prune_media_cache_locked(*, incoming_bytes: int = 0, max_bytes: int | None = None, now: float | None = None) -> int:
+    cache_dir = _cache_dir()
+    limit = int(get_settings().media_cache_max_bytes if max_bytes is None else max_bytes)
+    if limit <= 0:
+        return 0
+    current_time = time.time() if now is None else float(now)
+    entries: list[tuple[float, Path, int]] = []
+    total = 0
+    removed = 0
+    for path in cache_dir.iterdir():
+        if not path.is_file() or path.name.endswith(".part"):
+            continue
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        if current_time - stat.st_mtime > _CACHE_TTL_SECONDS:
+            try:
+                path.unlink()
+                removed += 1
+                continue
+            except OSError:
+                pass
+        entries.append((stat.st_mtime, path, int(stat.st_size)))
+        total += int(stat.st_size)
+    target_limit = max(0, limit - max(0, int(incoming_bytes)))
+    if total <= target_limit:
+        return removed
+    entries.sort(key=lambda item: item[0])
+    for _mtime, path, size in entries:
+        if total <= target_limit:
+            break
+        try:
+            path.unlink()
+            total -= size
+            removed += 1
+        except OSError:
+            continue
+    return removed
+
+
+def _prune_media_cache(*, incoming_bytes: int = 0, max_bytes: int | None = None, now: float | None = None) -> int:
+    with _cache_prune_lock:
+        return _prune_media_cache_locked(incoming_bytes=incoming_bytes, max_bytes=max_bytes, now=now)
+
+
+def _store_cache(target: Path, data: bytes) -> None:
+    with _cache_prune_lock:
+        _prune_media_cache_locked(incoming_bytes=len(data))
+        tmp = target.with_suffix(target.suffix + ".part")
+        tmp.write_bytes(data)
+        tmp.replace(target)
+
+
+def _validate_upstream_url(url: str) -> str:
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="unsupported scheme")
+    if parsed.username or parsed.password:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="userinfo not allowed")
+    if not _host_allowed(parsed.hostname or ""):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="host not allowed")
+    return parsed.geturl()
+
+
+@contextmanager
+def _guarded_get(
+    url: str,
+    *,
+    headers: dict[str, str],
+    timeout: tuple[float, float],
+    proxies: dict[str, str] | None = None,
+    max_redirects: int = 3,
+):
+    import requests
+
+    current = _validate_upstream_url(url)
+    response = None
+    try:
+        for _ in range(max_redirects + 1):
+            response = requests.get(
+                current,
+                headers=headers,
+                timeout=timeout,
+                proxies=proxies,
+                allow_redirects=False,
+                stream=True,
+            )
+            if response.status_code in (301, 302, 303, 307, 308):
+                location = (response.headers.get("location") or "").strip()
+                if not location:
+                    response.close()
+                    response = None
+                    raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="redirect missing location")
+                response.close()
+                response = None
+                current = _validate_upstream_url(urljoin(current, location))
+                continue
+            break
+        else:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="too many redirects")
+        yield response
+    finally:
+        if response is not None:
+            response.close()
+
+
+def _guarded_head(
+    url: str,
+    *,
+    headers: dict[str, str],
+    timeout: tuple[float, float],
+    max_redirects: int = 3,
+):
+    import requests
+
+    current = _validate_upstream_url(url)
+    for _ in range(max_redirects + 1):
+        response = requests.head(current, headers=headers, timeout=timeout, allow_redirects=False)
+        if response.status_code in (301, 302, 303, 307, 308):
+            location = (response.headers.get("location") or "").strip()
+            response.close()
+            if not location:
+                raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="redirect missing location")
+            current = _validate_upstream_url(urljoin(current, location))
+            continue
+        return response
+    raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="too many redirects")
 
 
 def public_probe_size(url: str) -> int:
@@ -233,13 +369,11 @@ def proxy_media(
     for fetch_url in fetch_urls:
         for attempt in range(2):
             try:
-                with requests.get(
+                with _guarded_get(
                     fetch_url,
                     timeout=(8, 20),
                     headers=headers,
                     proxies=_proxy_for(platform),
-                    allow_redirects=True,
-                    stream=True,
                 ) as resp:
                     if resp.status_code in (403, 404, 410):
                         fallback_eligible = True
@@ -288,9 +422,7 @@ def proxy_media(
                 content, content_type = backup
                 ext = _guess_ext(content_type, url)
                 target = _cache_dir() / f"{key}{ext}"
-                tmp = target.with_suffix(target.suffix + ".part")
-                tmp.write_bytes(content)
-                tmp.replace(target)
+                _store_cache(target, content)
                 logger.info(f"yike fallback served for {url[:80]} {len(content)}B")
                 return Response(
                     content=content,
@@ -301,9 +433,7 @@ def proxy_media(
             raise origin_error
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="empty media")
     target = _cache_dir() / f"{key}{_guess_ext(content_type, url)}"
-    tmp = target.with_suffix(target.suffix + ".part")
-    tmp.write_bytes(bytes(buffer))
-    tmp.replace(target)
+    _store_cache(target, bytes(buffer))
     return Response(
         content=bytes(buffer),
         media_type=content_type,
@@ -347,15 +477,17 @@ def _probe_content_length(url: str) -> int:
         "Referer": _site_referer(host),
     }
     try:
-        resp = requests.head(url, timeout=(6, 12), headers=headers, allow_redirects=True)
-        size = int(resp.headers.get("content-length") or 0)
-        if size <= 0 and resp.status_code >= 400:
-            with requests.get(
+        head_resp = _guarded_head(url, headers=headers, timeout=(6, 12))
+        try:
+            size = int(head_resp.headers.get("content-length") or 0)
+            status_code = head_resp.status_code
+        finally:
+            head_resp.close()
+        if size <= 0 and status_code >= 400:
+            with _guarded_get(
                 url,
                 timeout=(6, 12),
                 headers={**headers, "Range": "bytes=0-0"},
-                allow_redirects=True,
-                stream=True,
             ) as ranged:
                 match = re.search(r"/(\d+)\s*$", ranged.headers.get("content-range") or "")
                 size = int(match.group(1)) if match else int(ranged.headers.get("content-length") or 0)
@@ -471,12 +603,10 @@ def _probe_xhs(url: str) -> dict[str, Any] | None:
     import requests
 
     try:
-        with requests.get(
+        with _guarded_get(
             url,
             headers={**_XHS_HEADERS, "Range": "bytes=0-0"},
             timeout=(5, 12),
-            stream=True,
-            allow_redirects=True,
         ) as resp:
             if resp.status_code not in (200, 206):
                 return None
@@ -563,12 +693,10 @@ def fetch_xhs_original(token: str) -> tuple[bytes, str]:
         )
         for attempt in range(2):
             try:
-                with requests.get(
+                with _guarded_get(
                     chosen["url"],
                     timeout=(8, 30),
                     headers=_XHS_HEADERS,
-                    allow_redirects=True,
-                    stream=True,
                 ) as resp:
                     if resp.status_code in (404, 410):
                         last_error = f"upstream {resp.status_code}"
@@ -597,9 +725,7 @@ def fetch_xhs_original(token: str) -> tuple[bytes, str]:
                 if not buffer:
                     raise IOError("empty media")
                 target = _cache_dir() / f"{key}{_guess_ext(content_type, chosen['url'])}"
-                tmp = target.with_suffix(target.suffix + ".part")
-                tmp.write_bytes(bytes(buffer))
-                tmp.replace(target)
+                _store_cache(target, bytes(buffer))
                 logger.info(
                     f"xhs original {token[:16]}… {len(buffer)}B {content_type} <- {chosen['url'][:80]}"
                 )
@@ -655,9 +781,7 @@ def yike_original(asset_id: int = Query(..., gt=0)):
     if not content_type.startswith(_ALLOWED_CONTENT_PREFIX):
         _ext, content_type = _sniff_image_type(content)
     target = _cache_dir() / f"{key}{_guess_ext(content_type, f'asset{asset_id}')}"
-    tmp = target.with_suffix(target.suffix + ".part")
-    tmp.write_bytes(content)
-    tmp.replace(target)
+    _store_cache(target, content)
     logger.info(f"yike original asset={asset_id} fsid={fsid} {len(content)}B {content_type}")
     return Response(
         content=content,
@@ -745,9 +869,7 @@ def telegram_original(
     content, _ = fetched
     ext, media_type = _sniff_image_type(content)
     target = _cache_dir() / f"{key}{ext}"
-    tmp = target.with_suffix(target.suffix + ".part")
-    tmp.write_bytes(content)
-    tmp.replace(target)
+    _store_cache(target, content)
     logger.info(f"telegram original {album_id}/{image_id} {len(content)}B {media_type}")
     return Response(
         content=content,

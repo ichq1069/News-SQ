@@ -206,19 +206,121 @@ def test_upload_streams_and_removes_partial_file_when_over_limit(app_env, tmp_pa
     monkeypatch.setattr(files, "MAX_UPLOAD_SIZE", 16)
     monkeypatch.setattr(files, "_media_dir", lambda: media_dir)
 
+    png = b"\x89PNG\r\n\x1a\n"
     too_large = client.post(
         "/api/files/upload",
         headers=headers,
-        files={"file": ("large.png", b"x" * 32, "image/png")},
+        files={"file": ("large.png", png + b"x" * 24, "image/png")},
     )
     assert too_large.status_code == 413, too_large.text
+    assert list(media_dir.iterdir()) == []
+
+    disguised = client.post(
+        "/api/files/upload",
+        headers=headers,
+        files={"file": ("evil.png", b"not-an-image", "image/png")},
+    )
+    assert disguised.status_code == 400, disguised.text
     assert list(media_dir.iterdir()) == []
 
     ok = client.post(
         "/api/files/upload",
         headers=headers,
-        files={"file": ("small.png", b"x" * 10, "image/png")},
+        files={"file": ("small.png", png + b"xx", "image/png")},
     )
     assert ok.status_code == 200, ok.text
     assert ok.json()["size"] == 10
     assert len(list(media_dir.iterdir())) == 1
+
+
+
+def test_security_headers_on_api_responses(app_env):
+    client, _ = app_env
+    response = client.get("/api/health")
+    assert response.status_code == 200
+    assert response.headers.get("x-content-type-options") == "nosniff"
+    assert response.headers.get("x-frame-options") == "SAMEORIGIN"
+    assert response.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+    assert "camera=()" in response.headers.get("permissions-policy", "")
+
+
+def test_media_proxy_rejects_disallowed_redirect_and_hosts(monkeypatch):
+    import requests
+    from fastapi import HTTPException
+
+    from backend.app.api import media_proxy
+
+    with pytest.raises(HTTPException) as bad_host:
+        media_proxy._validate_upstream_url("https://evil.example/image.jpg")
+    assert bad_host.value.status_code == 403
+    with pytest.raises(HTTPException):
+        media_proxy._validate_upstream_url("https://user:pass@ci.xiaohongshu.com/x")
+    assert media_proxy._validate_upstream_url("https://ci.xiaohongshu.com/x") == "https://ci.xiaohongshu.com/x"
+
+    class RedirectResponse:
+        status_code = 302
+        headers = {"location": "http://127.0.0.1/internal"}
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr(requests, "get", lambda *args, **kwargs: RedirectResponse())
+    with pytest.raises(HTTPException) as redirected:
+        with media_proxy._guarded_get(
+            "https://ci.xiaohongshu.com/start",
+            headers={},
+            timeout=(1, 1),
+        ):
+            pass
+    assert redirected.value.status_code == 403
+
+
+def test_media_cache_prunes_oldest_and_expired_files(tmp_path, monkeypatch):
+    import os
+    import time
+
+    from backend.app.api import media_proxy
+
+    monkeypatch.setattr(media_proxy, "_cache_dir", lambda: tmp_path)
+    now = 2_000_000_000.0
+    old = tmp_path / "old.bin"
+    fresh = tmp_path / "fresh.bin"
+    expired = tmp_path / "expired.bin"
+    old.write_bytes(b"a" * 60)
+    fresh.write_bytes(b"b" * 40)
+    expired.write_bytes(b"c" * 5)
+    os.utime(old, (now - 20, now - 20))
+    os.utime(fresh, (now - 5, now - 5))
+    os.utime(expired, (now - media_proxy._CACHE_TTL_SECONDS - 5, now - media_proxy._CACHE_TTL_SECONDS - 5))
+
+    removed = media_proxy._prune_media_cache(incoming_bytes=30, max_bytes=100, now=now)
+    assert removed >= 2
+    assert not old.exists()
+    assert not expired.exists()
+    assert fresh.exists()
+
+    # A .part file being written by another request must never be pruned.
+    part = tmp_path / "active.part"
+    part.write_bytes(b"z" * 20)
+    media_proxy._prune_media_cache(incoming_bytes=0, max_bytes=1, now=time.time())
+    assert part.exists()
+
+
+def test_security_headers_apply_to_html_responses():
+    from fastapi import FastAPI
+    from fastapi.responses import HTMLResponse
+
+    from backend.app.security_headers import SecurityHeadersMiddleware
+
+    tiny = FastAPI()
+    tiny.add_middleware(SecurityHeadersMiddleware)
+
+    @tiny.get("/page")
+    def page():
+        return HTMLResponse("<html><body>ok</body></html>")
+
+    response = TestClient(tiny).get("/page")
+    assert response.status_code == 200
+    assert "default-src 'self'" in response.headers.get("content-security-policy", "")
+    assert response.headers.get("x-frame-options") == "SAMEORIGIN"
+    assert response.headers.get("x-content-type-options") == "nosniff"

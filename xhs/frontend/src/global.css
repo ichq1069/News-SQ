@@ -441,3 +441,60 @@ img[data-img-state="error"] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* ===== 移动端/窄屏适配 ===== */
+@media (max-width: 767px) {
+  .ant-modal {
+    max-width: calc(100vw - 16px) !important;
+    margin: 8px auto !important;
+    top: 8px !important;
+  }
+
+  .ant-modal-content {
+    padding: 16px !important;
+  }
+
+  .ant-modal-header {
+    margin-bottom: 12px !important;
+  }
+
+  .ant-modal-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .ant-drawer-content-wrapper {
+    max-width: 100vw !important;
+  }
+
+  .ant-card-body {
+    padding: 14px !important;
+  }
+
+  .ant-form-item {
+    margin-bottom: 14px !important;
+  }
+
+  .ant-btn {
+    min-height: 36px;
+  }
+
+  .ant-tabs-tab {
+    padding: 10px 8px !important;
+  }
+
+  .ant-table-wrapper {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ant-table-wrapper .ant-table table {
+    min-width: 640px;
+  }
+
+  .ant-space-wrap {
+    row-gap: 8px;
+  }
+}

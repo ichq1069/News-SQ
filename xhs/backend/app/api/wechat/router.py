@@ -987,7 +987,16 @@ async def upload_material(
     db: Session = Depends(get_db),
 ):
     account = _account(db, current_user, account_id)
-    content = await file.read()
+    max_material_bytes = 20 * 1024 * 1024
+    content_buf = bytearray()
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        content_buf.extend(chunk)
+        if len(content_buf) > max_material_bytes:
+            raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="素材文件大小超过 20MB 限制")
+    content = bytes(content_buf)
     try:
         material = material_service.upload_material(
             db,

@@ -136,6 +136,9 @@ class Settings(BaseSettings):
     # QTB / STB 上传文件根目录（静态托管在 /uploads）
     qtb_uploads_dir: str = os.getenv("QTB_UPLOADS_ROOT", "/workspace/uploads")
 
+    # 媒体代理本地缓存上限（字节）；0 表示关闭配额清理
+    media_cache_max_bytes: int = 2 * 1024 * 1024 * 1024
+
     if hasattr(BaseSettings, "model_config"):
         model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

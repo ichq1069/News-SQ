@@ -241,17 +241,40 @@ def download_export(file_name: str, current_user: User = Depends(get_current_use
 ALLOWED_UPLOAD_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".mp4", ".mov", ".avi", ".mkv"}
 MAX_UPLOAD_SIZE = 100 * 1024 * 1024
 _UPLOAD_CHUNK_SIZE = 1024 * 1024
+_UPLOAD_MAGIC_BYTES = 32
 
 
-async def _write_upload_limited(file: UploadFile, output_path: Path, max_bytes: int) -> int:
-    """Stream an upload to disk while enforcing max_bytes before buffering/writing more."""
+def _upload_magic_matches(ext: str, head: bytes) -> bool:
+    ext = ext.lower()
+    if ext in (".jpg", ".jpeg"):
+        return head.startswith(b"\xff\xd8\xff")
+    if ext == ".png":
+        return head.startswith(b"\x89PNG\r\n\x1a\n")
+    if ext == ".gif":
+        return head[:6] in (b"GIF87a", b"GIF89a")
+    if ext == ".webp":
+        return len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP"
+    if ext in (".mp4", ".mov"):
+        return len(head) >= 8 and head[4:8] == b"ftyp"
+    if ext == ".avi":
+        return len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"AVI "
+    if ext == ".mkv":
+        return head.startswith(b"\x1a\x45\xdf\xa3")
+    return False
+
+
+async def _write_upload_limited(file: UploadFile, output_path: Path, max_bytes: int, ext: str) -> int:
+    """Stream an upload to disk while enforcing size and basic file-signature checks."""
     size = 0
+    head = bytearray()
     try:
         with output_path.open("wb") as target:
             while True:
                 chunk = await file.read(_UPLOAD_CHUNK_SIZE)
                 if not chunk:
                     break
+                if len(head) < _UPLOAD_MAGIC_BYTES:
+                    head.extend(chunk[: _UPLOAD_MAGIC_BYTES - len(head)])
                 size += len(chunk)
                 if size > max_bytes:
                     limit_mb = max(1, max_bytes // (1024 * 1024))
@@ -260,6 +283,11 @@ async def _write_upload_limited(file: UploadFile, output_path: Path, max_bytes: 
                         detail=f"文件大小超过 {limit_mb}MB 限制",
                     )
                 target.write(chunk)
+        if not _upload_magic_matches(ext, bytes(head)):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="文件内容与扩展名不匹配",
+            )
     except BaseException:
         try:
             output_path.unlink(missing_ok=True)
@@ -282,7 +310,7 @@ async def upload_file(file: UploadFile, current_user: User = Depends(get_current
     media_dir = _media_dir()
     media_dir.mkdir(parents=True, exist_ok=True)
     output_path = media_dir / file_name
-    size = await _write_upload_limited(file, output_path, MAX_UPLOAD_SIZE)
+    size = await _write_upload_limited(file, output_path, MAX_UPLOAD_SIZE, ext)
 
     return {
         "file_name": file_name,

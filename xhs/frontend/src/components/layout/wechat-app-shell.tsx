@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Layout, Menu, Space, Tag, Typography, Button } from "antd";
+import { Layout, Menu, Space, Tag, Typography, Button, Drawer } from "antd";
 import type { MenuProps } from "antd";
 import {
   ArrowLeftOutlined,
@@ -15,6 +15,7 @@ import {
   GiftOutlined,
   InboxOutlined,
   MessageOutlined,
+  MenuOutlined,
   MobileOutlined,
   PictureOutlined,
   QrcodeOutlined,
@@ -31,6 +32,7 @@ import {
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { useThemeMode } from "../../app/providers";
+import { useIsMobile } from "../../hooks/use-is-mobile";
 
 const { Sider, Header, Content } = Layout;
 const { Text, Title } = Typography;
@@ -147,6 +149,8 @@ export function WechatAppShell() {
   const location = useLocation();
   const { mode, toggle } = useThemeMode();
   const isDark = mode === "dark";
+  const isMobile = useIsMobile();
+  const [navOpen, setNavOpen] = useState(false);
   const [openKeys, setOpenKeys] = useState<string[]>(() => {
     const parent = parentKeyOf(location.pathname);
     return parent ? [parent] : [];
@@ -211,80 +215,164 @@ export function WechatAppShell() {
     window.location.href = "/wechat/clear-cache?t=" + Date.now();
   };
 
-  return (
-    <Layout style={{ minHeight: "100vh", background: isDark ? "#0a0a0a" : "#f5f7fb" }}>
-      <Sider
-        width={224}
-        theme="dark"
-        style={{ background: "linear-gradient(180deg, #071b10 0%, #0d2a19 100%)", borderRight: "1px solid rgba(255,255,255,0.06)" }}
-      >
-        <div style={{ padding: "22px 18px 18px" }}>
-          <Space size={10} align="center">
-            <div
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: 10,
-                display: "grid",
-                placeItems: "center",
-                background: "linear-gradient(135deg, #16a34a 0%, #4ade80 100%)",
-                boxShadow: "0 8px 20px rgba(34,197,94,0.3)",
-              }}
-            >
-              <WechatOutlined style={{ color: "#fff", fontSize: 18 }} />
-            </div>
-            <div>
-              <div style={{ color: "#fff", fontWeight: 700, fontSize: 15, letterSpacing: 0.3 }}>微信服务</div>
-              <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 11 }}>公众号与小程序运营</div>
-            </div>
-          </Space>
-        </div>
 
-        <Menu
-          theme="dark"
-          mode="inline"
-          selectedKeys={[active]}
-          openKeys={openKeys}
-          onOpenChange={setOpenKeys}
-          onClick={({ key }) => navigate(key)}
-          items={menuItems}
-          style={{ background: "transparent", borderRight: 0, padding: "0 10px" }}
-        />
+  useEffect(() => {
+    setNavOpen(false);
+  }, [location.pathname]);
 
-        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 14 }}>
-          <Button block icon={<ArrowLeftOutlined />} onClick={() => navigate("/platform-select")}>
-            返回工作台
-          </Button>
-        </div>
-      </Sider>
-
-      <Layout style={{ background: "transparent" }}>
-        <Header
+  const siderBackground = "linear-gradient(180deg, #071b10 0%, #0d2a19 100%)";
+  const brandBlock = (
+    <div style={{ padding: "22px 18px 18px" }}>
+      <Space size={10} align="center">
+        <div
           style={{
-            background: isDark ? "#141414" : "#fff",
-            borderBottom: `1px solid ${isDark ? "#262626" : "#eef1f6"}`,
-            padding: "0 28px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
+            width: 34,
+            height: 34,
+            borderRadius: 10,
+            display: "grid",
+            placeItems: "center",
+            background: "linear-gradient(135deg, #16a34a 0%, #4ade80 100%)",
+            boxShadow: "0 8px 20px rgba(34,197,94,0.3)",
           }}
         >
-          <div>
-            <Title level={4} style={{ margin: 0 }}>{meta.title}</Title>
-            <Text type="secondary" style={{ fontSize: 12 }}>{meta.desc}</Text>
-          </div>
-          <Space>
-            <Button type="text" icon={<ReloadOutlined />} onClick={clearCacheAndReload}>
-              清除缓存
-            </Button>
-            <Button type="text" onClick={toggle}>{isDark ? "亮色" : "暗色"}</Button>
-            <Tag color="green" style={{ borderRadius: 999, marginInlineEnd: 0 }}>微信服务</Tag>
-          </Space>
-        </Header>
-        <Content style={{ padding: 24 }}>
-          <Outlet />
-        </Content>
+          <WechatOutlined style={{ color: "#fff", fontSize: 18 }} />
+        </div>
+        <div>
+          <div style={{ color: "#fff", fontWeight: 700, fontSize: 15, letterSpacing: 0.3 }}>微信服务</div>
+          <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 11 }}>公众号与小程序运营</div>
+        </div>
+      </Space>
+    </div>
+  );
+  const navMenu = (
+    <Menu
+      theme="dark"
+      mode="inline"
+      selectedKeys={[active]}
+      openKeys={openKeys}
+      onOpenChange={setOpenKeys}
+      onClick={({ key }) => {
+        navigate(key);
+        setNavOpen(false);
+      }}
+      items={menuItems}
+      style={{ background: "transparent", borderRight: 0, padding: "0 10px" }}
+    />
+  );
+  const backButton = (
+    <Button
+      block
+      icon={<ArrowLeftOutlined />}
+      onClick={() => {
+        setNavOpen(false);
+        navigate("/platform-select");
+      }}
+    >
+      返回工作台
+    </Button>
+  );
+
+  return (
+    <>
+      <Layout style={{ minHeight: "100vh", background: isDark ? "#0a0a0a" : "#f5f7fb" }}>
+        {!isMobile && (
+          <Sider
+            width={224}
+            theme="dark"
+            style={{ background: siderBackground, borderRight: "1px solid rgba(255,255,255,0.06)" }}
+          >
+            {brandBlock}
+            {navMenu}
+            <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 14 }}>
+              {backButton}
+            </div>
+          </Sider>
+        )}
+
+        <Layout style={{ background: "transparent" }}>
+          <Header
+            style={{
+              background: isDark ? "#141414" : "#fff",
+              borderBottom: `1px solid ${isDark ? "#262626" : "#eef1f6"}`,
+              padding: isMobile ? "10px 12px" : "0 28px",
+              minHeight: 64,
+              height: "auto",
+              lineHeight: 1.4,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+            }}
+          >
+            {isMobile && (
+              <Button
+                type="text"
+                aria-label="打开导航"
+                icon={<MenuOutlined />}
+                onClick={() => setNavOpen(true)}
+                style={{ color: isDark ? "#fff" : "#17171A", flexShrink: 0 }}
+              />
+            )}
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <Title
+                level={4}
+                style={{
+                  margin: 0,
+                  fontSize: isMobile ? 16 : undefined,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {meta.title}
+              </Title>
+              {!isMobile && <Text type="secondary" style={{ fontSize: 12 }}>{meta.desc}</Text>}
+            </div>
+            <Space size={isMobile ? 4 : 8} style={{ flexShrink: 0 }}>
+              {isMobile ? (
+                <Button
+                  type="text"
+                  icon={<ReloadOutlined />}
+                  aria-label="清除缓存并刷新"
+                  onClick={clearCacheAndReload}
+                />
+              ) : (
+                <Button type="text" icon={<ReloadOutlined />} onClick={clearCacheAndReload}>
+                  清除缓存
+                </Button>
+              )}
+              <Button type="text" onClick={toggle}>{isDark ? "亮色" : "暗色"}</Button>
+              {!isMobile && (
+                <Tag color="green" style={{ borderRadius: 999, marginInlineEnd: 0 }}>微信服务</Tag>
+              )}
+            </Space>
+          </Header>
+          <Content style={{ padding: isMobile ? 12 : 24 }}>
+            <Outlet />
+          </Content>
+        </Layout>
       </Layout>
-    </Layout>
+
+      <Drawer
+        placement="left"
+        width={280}
+        open={navOpen}
+        onClose={() => setNavOpen(false)}
+        closable={false}
+        styles={{
+          body: {
+            padding: 0,
+            background: siderBackground,
+            display: "flex",
+            flexDirection: "column",
+            height: "100%",
+          },
+        }}
+      >
+        {brandBlock}
+        <div style={{ flex: 1, overflowY: "auto", paddingBottom: 8 }}>{navMenu}</div>
+        <div style={{ padding: 14, borderTop: "1px solid rgba(255,255,255,0.06)" }}>{backButton}</div>
+      </Drawer>
+    </>
   );
 }

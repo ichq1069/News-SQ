@@ -1,4 +1,5 @@
-import { Layout, Menu, Space, Tag, Typography, Button } from "antd";
+import { useEffect, useState } from "react";
+import { Layout, Menu, Space, Tag, Typography, Button, Drawer } from "antd";
 import type { MenuProps } from "antd";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
@@ -12,6 +13,7 @@ import {
   FileTextOutlined,
   InboxOutlined,
   LogoutOutlined,
+  MenuOutlined,
   PictureOutlined,
   SettingOutlined,
   TeamOutlined,
@@ -19,6 +21,7 @@ import {
 
 import { useThemeMode } from "../../app/providers";
 import { useAuth } from "../../hooks/use-auth";
+import { useIsMobile } from "../../hooks/use-is-mobile";
 
 const { Sider, Header, Content } = Layout;
 const { Text, Title } = Typography;
@@ -53,105 +56,183 @@ export function AdminShell() {
   const auth = useAuth();
   const { mode, toggle: toggleTheme } = useThemeMode();
   const isDark = mode === "dark";
+  const isMobile = useIsMobile();
+  const [navOpen, setNavOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const active = params.get("tab") || "overview";
   const meta = sectionTitles[active] ?? sectionTitles.overview;
 
-  return (
-    <Layout style={{ minHeight: "100vh", background: isDark ? "#0a0a0a" : "#f5f7fb" }}>
-      <Sider
-        width={224}
-        theme="dark"
-        style={{
-          background: "linear-gradient(180deg, #0b1020 0%, #101a33 100%)",
-          borderRight: "1px solid rgba(255,255,255,0.06)",
-        }}
-      >
-        <div style={{ padding: "22px 18px 18px" }}>
-          <Space size={10} align="center">
-            <div
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: 10,
-                display: "grid",
-                placeItems: "center",
-                background: "linear-gradient(135deg, #4f8cff 0%, #7c5cff 100%)",
-                boxShadow: "0 8px 20px rgba(79,140,255,0.35)",
-              }}
-            >
-              <CrownOutlined style={{ color: "#fff", fontSize: 17 }} />
-            </div>
-            <div>
-              <div style={{ color: "#fff", fontWeight: 700, fontSize: 15, letterSpacing: 0.3 }}>SQ ADMIN</div>
-              <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 11 }}>总管理后台</div>
-            </div>
-          </Space>
-        </div>
 
-        <Menu
-          theme="dark"
-          mode="inline"
-          selectedKeys={[active]}
-          onClick={({ key }) => navigate(`/admin?tab=${key}`)}
-          items={menuItems}
-          style={{ background: "transparent", borderRight: 0, padding: "0 10px" }}
-        />
+  useEffect(() => {
+    setNavOpen(false);
+  }, [location.search]);
 
-        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 14 }}>
-          <Button
-            block
-            icon={<DatabaseOutlined />}
-            onClick={() => navigate("/platform-select")}
-            style={{ marginBottom: 8 }}
-          >
-            返回工作台
-          </Button>
-          <Button
-            block
-            type="text"
-            icon={<LogoutOutlined />}
-            onClick={() => void auth.logout()}
-            style={{ color: "rgba(255,255,255,0.5)" }}
-          >
-            退出登录
-          </Button>
-        </div>
-      </Sider>
-
-      <Layout style={{ background: "transparent" }}>
-        <Header
+  const siderBackground = "linear-gradient(180deg, #0b1020 0%, #101a33 100%)";
+  const brandBlock = (
+    <div style={{ padding: "22px 18px 18px" }}>
+      <Space size={10} align="center">
+        <div
           style={{
-            background: isDark ? "#141414" : "#fff",
-            borderBottom: `1px solid ${isDark ? "#262626" : "#eef1f6"}`,
-            padding: "0 28px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
+            width: 34,
+            height: 34,
+            borderRadius: 10,
+            display: "grid",
+            placeItems: "center",
+            background: "linear-gradient(135deg, #4f8cff 0%, #7c5cff 100%)",
+            boxShadow: "0 8px 20px rgba(79,140,255,0.35)",
           }}
         >
-          <div>
-            <Title level={4} style={{ margin: 0 }}>{meta.title}</Title>
-            <Text type="secondary" style={{ fontSize: 12 }}>{meta.desc}</Text>
-          </div>
-          <Space>
-            <Button
-              type="text"
-              icon={isDark ? <SunOutlined /> : <MoonOutlined />}
-              onClick={toggleTheme}
-            >
-              {isDark ? "亮色" : "暗色"}
-            </Button>
-            <Tag color="blue" style={{ borderRadius: 999, marginInlineEnd: 0 }}>管理员</Tag>
-            <Text>{auth.user?.username || "admin"}</Text>
-          </Space>
-        </Header>
-        <Content style={{ padding: 24 }}>
-          <Outlet />
-        </Content>
+          <CrownOutlined style={{ color: "#fff", fontSize: 17 }} />
+        </div>
+        <div>
+          <div style={{ color: "#fff", fontWeight: 700, fontSize: 15, letterSpacing: 0.3 }}>SQ ADMIN</div>
+          <div style={{ color: "rgba(255,255,255,0.45)", fontSize: 11 }}>总管理后台</div>
+        </div>
+      </Space>
+    </div>
+  );
+  const navMenu = (
+    <Menu
+      theme="dark"
+      mode="inline"
+      selectedKeys={[active]}
+      onClick={({ key }) => {
+        navigate(`/admin?tab=${key}`);
+        setNavOpen(false);
+      }}
+      items={menuItems}
+      style={{ background: "transparent", borderRight: 0, padding: "0 10px" }}
+    />
+  );
+  const footerButtons = (
+    <>
+      <Button
+        block
+        icon={<DatabaseOutlined />}
+        onClick={() => {
+          setNavOpen(false);
+          navigate("/platform-select");
+        }}
+        style={{ marginBottom: 8 }}
+      >
+        返回工作台
+      </Button>
+      <Button
+        block
+        type="text"
+        icon={<LogoutOutlined />}
+        onClick={() => void auth.logout()}
+        style={{ color: "rgba(255,255,255,0.5)" }}
+      >
+        退出登录
+      </Button>
+    </>
+  );
+
+  return (
+    <>
+      <Layout style={{ minHeight: "100vh", background: isDark ? "#0a0a0a" : "#f5f7fb" }}>
+        {!isMobile && (
+          <Sider
+            width={224}
+            theme="dark"
+            style={{
+              background: siderBackground,
+              borderRight: "1px solid rgba(255,255,255,0.06)",
+            }}
+          >
+            {brandBlock}
+            {navMenu}
+            <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: 14 }}>
+              {footerButtons}
+            </div>
+          </Sider>
+        )}
+
+        <Layout style={{ background: "transparent" }}>
+          <Header
+            style={{
+              background: isDark ? "#141414" : "#fff",
+              borderBottom: `1px solid ${isDark ? "#262626" : "#eef1f6"}`,
+              padding: isMobile ? "10px 12px" : "0 28px",
+              minHeight: 64,
+              height: "auto",
+              lineHeight: 1.4,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+            }}
+          >
+            {isMobile && (
+              <Button
+                type="text"
+                aria-label="打开导航"
+                icon={<MenuOutlined />}
+                onClick={() => setNavOpen(true)}
+                style={{ color: isDark ? "#fff" : "#17171A", flexShrink: 0 }}
+              />
+            )}
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <Title
+                level={4}
+                style={{
+                  margin: 0,
+                  fontSize: isMobile ? 16 : undefined,
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {meta.title}
+              </Title>
+              {!isMobile && <Text type="secondary" style={{ fontSize: 12 }}>{meta.desc}</Text>}
+            </div>
+            <Space size={isMobile ? 4 : 8} style={{ flexShrink: 0 }}>
+              <Button
+                type="text"
+                aria-label={isDark ? "切换亮色模式" : "切换暗色模式"}
+                icon={isDark ? <SunOutlined /> : <MoonOutlined />}
+                onClick={toggleTheme}
+              >
+                {isMobile ? null : isDark ? "亮色" : "暗色"}
+              </Button>
+              {!isMobile && (
+                <Tag color="blue" style={{ borderRadius: 999, marginInlineEnd: 0 }}>管理员</Tag>
+              )}
+              {!isMobile && <Text>{auth.user?.username || "admin"}</Text>}
+            </Space>
+          </Header>
+          <Content style={{ padding: isMobile ? 12 : 24 }}>
+            <Outlet />
+          </Content>
+        </Layout>
       </Layout>
-    </Layout>
+
+      <Drawer
+        placement="left"
+        width={280}
+        open={navOpen}
+        onClose={() => setNavOpen(false)}
+        closable={false}
+        styles={{
+          body: {
+            padding: 0,
+            background: siderBackground,
+            display: "flex",
+            flexDirection: "column",
+            height: "100%",
+          },
+        }}
+      >
+        {brandBlock}
+        <div style={{ flex: 1, overflowY: "auto", paddingBottom: 8 }}>{navMenu}</div>
+        <div style={{ padding: 14, borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+          {footerButtons}
+        </div>
+      </Drawer>
+    </>
   );
 }

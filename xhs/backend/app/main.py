@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.app.api_log_middleware import ApiLogMiddleware, start_api_log_pruner
 from backend.app.gzip_middleware import SelectiveGZipMiddleware
+from backend.app.security_headers import SecurityHeadersMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from backend.app.api import accounts, ai, app_router, auth, auto_tasks, drafts, files, keyword_collect, keyword_groups, login_sessions, model_configs, notes, notifications, publish, quick_save, r2_browser, tags, tasks
@@ -332,6 +333,8 @@ def create_app() -> FastAPI:
 
             app.mount("/", StaticFiles(directory=str(frontend_dist), html=True), name="frontend")
 
+    # 最后注册安全头中间件，确保位于 SPA fallback / CORS 等外层，HTML 响应也带安全头。
+    app.add_middleware(SecurityHeadersMiddleware)
     return app
 
 
