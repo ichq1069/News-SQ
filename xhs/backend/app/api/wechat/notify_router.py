@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_admin
+from backend.app.core.ttl_cache import TTLCache
 from backend.app.models import User, WechatAccount
 from backend.app.services.unified import audience as audience_service
 from backend.app.services.wechat import mini_notices as notice_service
@@ -17,6 +18,7 @@ from backend.app.services.wechat import users as users_service
 from backend.app.services.wechat.errors import WechatError
 
 router = APIRouter(prefix="/wechat", tags=["wechat-notify"])
+_ADMIN_STATS_CACHE = TTLCache(ttl_seconds=15.0, max_items=64)
 
 
 def _fail(exc: WechatError) -> HTTPException:
@@ -127,14 +129,16 @@ def users(
 
 @router.get("/mini-admin/overview")
 def mini_overview(current_user: User = Depends(get_current_admin), db: Session = Depends(get_db)):
-    return notify_service.mini_overview(db)
+    return _ADMIN_STATS_CACHE.get_or_set("mini_overview", lambda: notify_service.mini_overview(db))
 
 
 @router.get("/mini-admin/segments")
 def mini_segments_overview(
     current_user: User = Depends(get_current_admin), db: Session = Depends(get_db)
 ):
-    return {"items": segment_service.counts(db)}
+    return _ADMIN_STATS_CACHE.get_or_set(
+        "segment_counts", lambda: {"items": segment_service.counts(db)}
+    )
 
 
 @router.get("/mini-admin/segments/{segment}/users")
@@ -255,7 +259,7 @@ def mini_maintenance_ignore(
 def mini_live(current_user: User = Depends(get_current_admin), db: Session = Depends(get_db)):
     from backend.app.services.wechat import mini as mini_service
 
-    return mini_service.live_status(db)
+    return _ADMIN_STATS_CACHE.get_or_set("mini_live", lambda: mini_service.live_status(db))
 
 
 @router.get("/mini-admin/users")

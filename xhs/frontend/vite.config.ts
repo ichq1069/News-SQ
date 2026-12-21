@@ -8,11 +8,6 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;
-          if (id.includes("antd") || id.includes("@ant-design") || id.includes("/rc-") || id.includes("/@rc-component/")) {
-            return "vendor-antd";
-          }
-          if (id.includes("@tiptap") || id.includes("prosemirror")) return "vendor-editor";
-          if (id.includes("recharts") || id.includes("/d3-")) return "vendor-charts";
           if (
             id.includes("react-router") ||
             id.includes("@remix-run") ||
