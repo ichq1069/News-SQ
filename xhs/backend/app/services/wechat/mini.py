@@ -2572,9 +2572,25 @@ def list_ad_fail_codes(
         statement = statement.where(WechatMiniAdFailCode.day_key == day_key)
     statement = statement.order_by(WechatMiniAdFailCode.id.desc()).limit(max(1, min(int(limit or 100), 500)))
     rows = list(db.scalars(statement).all())
+    subject_hashes = {str(row.subject_hash or "") for row in rows if row.subject_hash}
+    user_by_subject: dict[str, WechatMiniUser] = {}
+    if subject_hashes:
+        for user in db.scalars(
+            select(WechatMiniUser).where(
+                or_(
+                    WechatMiniUser.mini_openid_hash.in_(list(subject_hashes)),
+                    WechatMiniUser.unionid_hash.in_(list(subject_hashes)),
+                )
+            )
+        ).all():
+            if user.mini_openid_hash:
+                user_by_subject.setdefault(str(user.mini_openid_hash), user)
+            if user.unionid_hash:
+                user_by_subject.setdefault(str(user.unionid_hash), user)
     items: list[dict[str, Any]] = []
     for row in rows:
         binding = db.get(WechatAlbumBinding, int(row.binding_id or 0))
+        user = user_by_subject.get(str(row.subject_hash or ""))
         items.append(
             {
                 "id": row.id,
@@ -2587,6 +2603,8 @@ def list_ad_fail_codes(
                 "scene": row.scene,
                 "error": row.error,
                 "subject": (row.subject_hash or "")[:10],
+                "user_uid": str(user.uid or "") if user is not None else "",
+                "user_nickname": str(user.nickname or "") if user is not None else "",
                 "expires_at": row.expires_at.strftime("%Y-%m-%d %H:%M:%S") if row.expires_at else "",
                 "consumed_at": row.consumed_at.strftime("%Y-%m-%d %H:%M:%S") if row.consumed_at else "",
                 "created_at": row.created_at.strftime("%Y-%m-%d %H:%M:%S") if row.created_at else "",

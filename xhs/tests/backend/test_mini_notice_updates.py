@@ -18,12 +18,13 @@ from backend.app.models import (
     ModelConfig,
     User,
     WechatAlbumBinding,
+    WechatMiniAdFailCode,
     WechatMiniImageDownload,
     WechatMiniUser,
 )
 from backend.app.services import ai_service
 from backend.app.services.background_tasks import task_manager
-from backend.app.services.wechat import broken_images, image_detail, mini_notices, mini_segments
+from backend.app.services.wechat import broken_images, image_detail, mini as mini_service, mini_notices, mini_segments
 from backend.app.services.wechat import sources as stb_sources
 
 
@@ -323,3 +324,29 @@ def test_broken_scan_and_refresh_background_tasks(db, monkeypatch):
     assert refresh_task["state"] == "done"
     assert refresh_task["result"] == {"restored": 1, "failed": 1}
     assert set(calls["refresh"]) == {"b" * 24, "c" * 24}
+
+def test_ad_fail_codes_include_user_nickname(db):
+    binding = WechatAlbumBinding(account_id=1, album_id="d" * 24, album_name="测试相册", enabled=True)
+    db.add(binding)
+    db.commit()
+    db.refresh(binding)
+    user = _mini_user(db, "GZ93401", last_login_at=shanghai_now())
+    db.add(
+        WechatMiniAdFailCode(
+            subject_hash=user.mini_openid_hash,
+            binding_id=binding.id,
+            day_key="2026-12-21",
+            code_hint="ab12",
+            status="issued",
+            ad_unit_id="ad-unit",
+            scene="",
+            error="",
+            code_hash="codehash-001",
+            expires_at=shanghai_now() + timedelta(hours=1),
+        )
+    )
+    db.commit()
+    items = mini_service.list_ad_fail_codes(db, 1, day_key="2026-12-21")
+    assert items
+    assert items[0]["user_uid"] == user.uid
+    assert items[0]["user_nickname"] == user.nickname

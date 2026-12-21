@@ -309,7 +309,23 @@ export function WechatDownloadsPage() {
               { title: "解锁码", dataIndex: "code_hint", width: 90 },
               { title: "状态", dataIndex: "status", width: 90, render: (v: string) => <Tag color={v === "consumed" ? "green" : "blue"}>{v === "consumed" ? "已核销" : "未使用"}</Tag> },
               { title: "相册", dataIndex: "album_name", ellipsis: true },
-              { title: "用户", dataIndex: "subject", width: 90 },
+              {
+                title: "用户",
+                dataIndex: "subject",
+                width: 140,
+                render: (value: string, row) => {
+                  const fallback = row.user_uid || value || "";
+                  if (row.user_nickname && fallback) {
+                    return (
+                      <Space direction="vertical" size={0}>
+                        <Text>{row.user_nickname}</Text>
+                        <Text type="secondary" style={{ fontSize: 11 }}>{fallback}</Text>
+                      </Space>
+                    );
+                  }
+                  return row.user_nickname || fallback || "-";
+                },
+              },
               { title: "广告位", dataIndex: "ad_unit_id", ellipsis: true, width: 150 },
               { title: "签发时间", dataIndex: "created_at", width: 160 },
               { title: "核销时间", dataIndex: "consumed_at", width: 160, render: (v: string) => v || "-" },

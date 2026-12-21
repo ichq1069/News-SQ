@@ -1585,6 +1585,8 @@ export type WechatMiniAdFailCode = {
   scene: string;
   error: string;
   subject: string;
+  user_uid?: string;
+  user_nickname?: string;
   expires_at: string;
   consumed_at: string;
   created_at: string;
