@@ -23,10 +23,15 @@ CHAT_COLUMNS = ("chat_id_xhs", "chat_id_douyin", "chat_id_ins", "chat_id_x", "ch
 
 def _has_column(table: str, column: str) -> bool:
     inspector = sa.inspect(op.get_bind())
+    if table not in inspector.get_table_names():
+        return False
     return any(col["name"] == column for col in inspector.get_columns(table))
 
 
 def upgrade() -> None:
+    inspector = sa.inspect(op.get_bind())
+    if "telegram_settings" not in inspector.get_table_names():
+        return
     if not _has_column("telegram_settings", "user_id"):
         op.add_column("telegram_settings", sa.Column("user_id", sa.Integer(), nullable=True))
         op.create_index(
@@ -44,6 +49,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    inspector = sa.inspect(op.get_bind())
+    if "telegram_settings" not in inspector.get_table_names():
+        return
     for name in CHAT_COLUMNS:
         if _has_column("telegram_settings", name):
             op.drop_column("telegram_settings", name)

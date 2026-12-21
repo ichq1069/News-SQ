@@ -24,6 +24,8 @@ def _uid(has_unionid: bool) -> str:
 
 
 def upgrade() -> None:
+    if "wechat_mini_users" not in sa.inspect(op.get_bind()).get_table_names():
+        return
     op.add_column("wechat_mini_users", sa.Column("uid", sa.String(length=16), nullable=False, server_default=""))
     op.create_index("ix_wechat_mini_users_uid", "wechat_mini_users", ["uid"], unique=False)
 
@@ -49,5 +51,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if "wechat_mini_users" not in sa.inspect(op.get_bind()).get_table_names():
+        return
     op.drop_index("ix_wechat_mini_users_uid", table_name="wechat_mini_users")
     op.drop_column("wechat_mini_users", "uid")

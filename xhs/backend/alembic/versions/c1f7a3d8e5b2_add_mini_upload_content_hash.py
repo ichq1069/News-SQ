@@ -19,6 +19,8 @@ depends_on = None
 def upgrade() -> None:
     bind = op.get_bind()
     inspector = sa.inspect(bind)
+    if "wechat_mini_uploads" not in inspector.get_table_names():
+        return
     columns = {column["name"] for column in inspector.get_columns("wechat_mini_uploads")}
     if "content_hash" not in columns:
         op.add_column(
@@ -35,5 +37,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if "wechat_mini_uploads" not in sa.inspect(op.get_bind()).get_table_names():
+        return
     op.drop_index("ix_wechat_mini_upload_content", table_name="wechat_mini_uploads")
     op.drop_column("wechat_mini_uploads", "content_hash")

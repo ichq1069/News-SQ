@@ -82,6 +82,11 @@ def _run_alembic_migrations() -> None:
 
         if has_tables and not has_alembic:
             command.stamp(alembic_cfg, "head")
+        elif not has_tables:
+            import backend.app.models  # noqa: F401
+
+            Base.metadata.create_all(bind=engine)
+            command.stamp(alembic_cfg, "head")
         else:
             command.upgrade(alembic_cfg, "head")
     except ImportError:
@@ -450,7 +455,8 @@ def _normalize_model_config_names(bind) -> None:
 
 
 def _normalize_sqlite_datetime_storage(bind) -> None:
-    if not settings.database_url.startswith("sqlite"):
+    dialect_name = getattr(getattr(bind, "dialect", None), "name", "")
+    if dialect_name != "sqlite":
         return
 
     datetime_columns = {

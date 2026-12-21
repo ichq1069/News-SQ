@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from loguru import logger
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from backend.app.api.platforms.xhs.pc import (
     _cookies_to_string,
@@ -2257,13 +2257,17 @@ def _track_author(
     row.last_seen_at = shanghai_now()
 
 
-def _run_note_jobs(jobs: list[dict[str, Any]]) -> None:
+def _run_note_jobs(
+    jobs: list[dict[str, Any]],
+    adapter_factory=None,
+    session_factory=None,
+) -> None:
     """保存后的后台队列：串行下载素材、拉取评论，保存请求立即返回不被拒绝"""
     from backend.app.core.database import SessionLocal
 
     if not jobs:
         return
-    db = SessionLocal()
+    db = (session_factory or SessionLocal)()
     active_ids: set[int] = set()
     try:
         for job in jobs:
@@ -2355,9 +2359,8 @@ def _run_note_jobs(jobs: list[dict[str, Any]]) -> None:
                 account = db.get(PlatformAccount, job["account_id"])
                 if account is not None:
                     try:
-                        adapter = get_xhs_pc_api_adapter_factory()(
-                            _get_latest_account_cookies(db, account)
-                        )
+                        factory = adapter_factory or get_xhs_pc_api_adapter_factory
+                        adapter = factory(_get_latest_account_cookies(db, account))
                         success, message, raw_payload = adapter.get_note_comments(job["note_url"])
                         if success:
                             db.execute(delete(NoteComment).where(NoteComment.note_id == note.id))
@@ -2426,9 +2429,12 @@ def batch_save_notes(
     background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    adapter_factory=Depends(get_xhs_pc_api_adapter_factory),
 ):
     with _WRITE_LOCK:
-        return _batch_save_notes_locked(payload, background_tasks, current_user, db)
+        return _batch_save_notes_locked(
+            payload, background_tasks, current_user, db, adapter_factory
+        )
 
 
 def _batch_save_notes_locked(
@@ -2436,6 +2442,7 @@ def _batch_save_notes_locked(
     background_tasks: BackgroundTasks,
     current_user: User,
     db: Session,
+    adapter_factory=None,
 ):
     account = _get_owned_account(db, current_user, payload.account_id)
     if payload.fetch_comments and account.sub_type != "pc":
@@ -2548,7 +2555,8 @@ def _batch_save_notes_locked(
     db.commit()
     for note in saved_notes:
         db.refresh(note)
-    background_tasks.add_task(_run_note_jobs, jobs)
+    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=db.get_bind())
+    background_tasks.add_task(_run_note_jobs, jobs, adapter_factory, session_factory)
 
     return {
         "saved_count": len(saved_notes),

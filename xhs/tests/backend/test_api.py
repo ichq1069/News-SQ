@@ -31,13 +31,16 @@ def test_platforms_endpoint_exposes_product_registry():
     response = client.get("/api/platforms")
     assert response.status_code == 200
     payload = response.json()
-    assert payload["total"] == 6
+    assert payload["total"] == 9
     assert payload["items"][0]["id"] == "xhs"
     assert payload["items"][0]["enabled"] is True
     assert payload["items"][1]["id"] == "douyin"
     assert payload["items"][1]["enabled"] is True
     assert payload["items"][1]["status"] == "enabled"
+    assert payload["items"][2]["id"] == "kuaishou"
     assert payload["items"][2]["status"] == "coming_soon"
+    enabled_ids = {item["id"] for item in payload["items"] if item["status"] == "enabled"}
+    assert {"xhs", "douyin", "weibo", "ins", "x", "stb"}.issubset(enabled_ids)
 
 
 def test_xhs_analytics_overview_requires_authentication(tmp_path):
@@ -4659,7 +4662,7 @@ def test_ai_image_routes_require_authentication(tmp_path):
 
 
 def test_ai_image_routes_use_default_model_store_assets_and_enforce_scope(tmp_path):
-    from backend.app.api.ai import get_image_ai_client
+    from backend.app.api.ai import get_image_ai_client, get_text_ai_client
 
     class FakeImageAiClient:
         def __init__(self):
@@ -4679,6 +4682,7 @@ def test_ai_image_routes_use_default_model_store_assets_and_enforce_scope(tmp_pa
     intruder_token = _register_and_get_access_token("ai-image-intruder")
     try:
         app.dependency_overrides[get_image_ai_client] = lambda: fake_client
+        app.dependency_overrides[get_text_ai_client] = lambda: fake_client
         model_response = client.post(
             "/api/model-configs",
             headers={"Authorization": f"Bearer {owner_token}"},
@@ -4693,6 +4697,20 @@ def test_ai_image_routes_use_default_model_store_assets_and_enforce_scope(tmp_pa
             },
         )
         assert model_response.status_code == 200
+        text_model_response = client.post(
+            "/api/model-configs",
+            headers={"Authorization": f"Bearer {owner_token}"},
+            json={
+                "name": "Default Text",
+                "model_type": "text",
+                "provider": "openai-compatible",
+                "model_name": "text-describe-test",
+                "base_url": "https://api.example.test/v1",
+                "api_key": "sk-text-secret",
+                "is_default": True,
+            },
+        )
+        assert text_model_response.status_code == 200
 
         generate_response = client.post(
             "/api/ai/images/generate-cover",
@@ -4728,10 +4746,11 @@ def test_ai_image_routes_use_default_model_store_assets_and_enforce_scope(tmp_pa
         assert task_types == ["ai_image_describe", "ai_image_generate_cover"]
         assert fake_client.calls == [
             ("generate_cover", "image-generate-test", "sk-image-secret", "低卡早餐封面", "1024x1024", "clean"),
-            ("describe_image", "image-generate-test", "sk-image-secret", "https://cdn.example.test/cover.png", "描述卖点"),
+            ("describe_image", "text-describe-test", "sk-text-secret", "https://cdn.example.test/cover.png", "描述卖点"),
         ]
     finally:
         app.dependency_overrides.pop(get_image_ai_client, None)
+        app.dependency_overrides.pop(get_text_ai_client, None)
         app.dependency_overrides.pop(db_dependency, None)
 
 
@@ -5952,10 +5971,14 @@ def test_image_utility_routes_require_authentication(tmp_path):
             json={"source_file_name": "xhs-image-u1-missing.png", "width": 320, "height": 320},
         )
         download_response = client.get("/api/files/media/xhs-image-u1-missing.png")
+        from backend.app.core.signed_url import sign_media_url
+
+        signed_missing_response = client.get(sign_media_url("xhs-image-u1-missing.png"))
 
         assert compose_response.status_code == 401
         assert resize_response.status_code == 401
-        assert download_response.status_code == 404
+        assert download_response.status_code == 401
+        assert signed_missing_response.status_code == 404
     finally:
         app.dependency_overrides.pop(db_dependency, None)
 
@@ -5982,7 +6005,8 @@ def test_image_utilities_compose_resize_download_and_enforce_scope(tmp_path):
         composed = compose_response.json()
         assert composed["file_name"].startswith("xhs-image-u1-")
         assert composed["file_name"].endswith(".png")
-        assert composed["download_url"] == f"/api/files/media/{composed['file_name']}"
+        assert composed["download_url"].startswith(f"/api/files/media/{composed['file_name']}?")
+        assert "exp=" in composed["download_url"] and "sig=" in composed["download_url"]
         assert composed["width"] == 720
         assert composed["height"] == 960
         assert composed["media_type"] == "image/png"

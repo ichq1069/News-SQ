@@ -30,14 +30,21 @@ def _generate(prefix: str, used: set[str]) -> str:
 
 def upgrade() -> None:
     bind = op.get_bind()
+    tables = set(sa.inspect(bind).get_table_names())
+    if "unified_users" not in tables:
+        return
     users = bind.execute(sa.text("SELECT id, uid FROM unified_users")).fetchall()
     if not users:
         return
-    source_rows = bind.execute(
-        sa.text(
-            "SELECT unified_id, source FROM unified_user_links ORDER BY id"
-        )
-    ).fetchall()
+    source_rows = (
+        bind.execute(
+            sa.text(
+                "SELECT unified_id, source FROM unified_user_links ORDER BY id"
+            )
+        ).fetchall()
+        if "unified_user_links" in tables
+        else []
+    )
     first_source: dict[int, str] = {}
     for unified_id, source in source_rows:
         first_source.setdefault(int(unified_id), source or "")
@@ -55,6 +62,8 @@ def upgrade() -> None:
             sa.text("UPDATE unified_users SET uid = :new WHERE id = :id"),
             {"new": new_uid, "id": user_id},
         )
+    if "unified_user_actions" not in tables:
+        return
     for _user_id, old_uid, new_uid in mapping:
         if not old_uid or old_uid == new_uid:
             continue

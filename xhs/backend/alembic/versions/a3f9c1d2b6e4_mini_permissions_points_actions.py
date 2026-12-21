@@ -17,11 +17,16 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("wechat_subscribe_consents", sa.Column("quota", sa.Integer(), nullable=False, server_default="0"))
-    op.add_column("wechat_album_bindings", sa.Column("group_ids", sa.JSON(), nullable=True))
-    op.add_column("wechat_mini_pages", sa.Column("access_groups", sa.JSON(), nullable=True))
-    op.add_column("wechat_qrcodes", sa.Column("action_type", sa.String(length=24), nullable=False, server_default="album"))
-    op.add_column("wechat_qrcodes", sa.Column("action_config", sa.JSON(), nullable=True))
+    tables = set(sa.inspect(op.get_bind()).get_table_names())
+    if "wechat_subscribe_consents" in tables:
+        op.add_column("wechat_subscribe_consents", sa.Column("quota", sa.Integer(), nullable=False, server_default="0"))
+    if "wechat_album_bindings" in tables:
+        op.add_column("wechat_album_bindings", sa.Column("group_ids", sa.JSON(), nullable=True))
+    if "wechat_mini_pages" in tables:
+        op.add_column("wechat_mini_pages", sa.Column("access_groups", sa.JSON(), nullable=True))
+    if "wechat_qrcodes" in tables:
+        op.add_column("wechat_qrcodes", sa.Column("action_type", sa.String(length=24), nullable=False, server_default="album"))
+        op.add_column("wechat_qrcodes", sa.Column("action_config", sa.JSON(), nullable=True))
     op.create_table(
         "wechat_mini_growth_configs",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -44,13 +49,20 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("ix_wechat_mini_invites_invitee_id", table_name="wechat_mini_invites")
-    op.drop_index("ix_wechat_mini_invites_inviter_id", table_name="wechat_mini_invites")
-    op.drop_table("wechat_mini_invites")
-    op.drop_index("ix_wechat_mini_growth_configs_account_id", table_name="wechat_mini_growth_configs")
-    op.drop_table("wechat_mini_growth_configs")
-    op.drop_column("wechat_qrcodes", "action_config")
-    op.drop_column("wechat_qrcodes", "action_type")
-    op.drop_column("wechat_mini_pages", "access_groups")
-    op.drop_column("wechat_album_bindings", "group_ids")
-    op.drop_column("wechat_subscribe_consents", "quota")
+    tables = set(sa.inspect(op.get_bind()).get_table_names())
+    if "wechat_mini_invites" in tables:
+        op.drop_index("ix_wechat_mini_invites_invitee_id", table_name="wechat_mini_invites")
+        op.drop_index("ix_wechat_mini_invites_inviter_id", table_name="wechat_mini_invites")
+        op.drop_table("wechat_mini_invites")
+    if "wechat_mini_growth_configs" in tables:
+        op.drop_index("ix_wechat_mini_growth_configs_account_id", table_name="wechat_mini_growth_configs")
+        op.drop_table("wechat_mini_growth_configs")
+    if "wechat_qrcodes" in tables:
+        op.drop_column("wechat_qrcodes", "action_config")
+        op.drop_column("wechat_qrcodes", "action_type")
+    if "wechat_mini_pages" in tables:
+        op.drop_column("wechat_mini_pages", "access_groups")
+    if "wechat_album_bindings" in tables:
+        op.drop_column("wechat_album_bindings", "group_ids")
+    if "wechat_subscribe_consents" in tables:
+        op.drop_column("wechat_subscribe_consents", "quota")

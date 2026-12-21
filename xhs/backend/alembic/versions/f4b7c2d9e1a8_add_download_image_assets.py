@@ -21,6 +21,8 @@ depends_on: Union[str, Sequence[str], None] = None
 def upgrade() -> None:
     bind = op.get_bind()
     inspector = sa.inspect(bind)
+    if "wechat_mini_image_downloads" not in inspector.get_table_names():
+        return
     existing = {col["name"] for col in inspector.get_columns("wechat_mini_image_downloads")}
     with op.batch_alter_table('wechat_mini_image_downloads', schema=None) as batch_op:
         if "album_name" not in existing:
@@ -34,6 +36,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if "wechat_mini_image_downloads" not in sa.inspect(op.get_bind()).get_table_names():
+        return
     with op.batch_alter_table('wechat_mini_image_downloads', schema=None) as batch_op:
         batch_op.drop_column('filename')
         batch_op.drop_column('thumb')

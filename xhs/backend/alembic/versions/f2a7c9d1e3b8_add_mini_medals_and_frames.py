@@ -86,20 +86,22 @@ def upgrade() -> None:
         op.create_index("ix_wechat_mini_user_frames_user_id", "wechat_mini_user_frames", ["user_id"])
         op.create_index("ix_wechat_mini_user_frames_frame_id", "wechat_mini_user_frames", ["frame_id"])
 
-    columns = {column["name"] for column in inspector.get_columns("wechat_mini_users")}
-    if "avatar_frame_id" not in columns:
-        op.add_column(
-            "wechat_mini_users",
-            sa.Column("avatar_frame_id", sa.Integer(), nullable=False, server_default="0"),
-        )
+    if "wechat_mini_users" in tables:
+        columns = {column["name"] for column in inspector.get_columns("wechat_mini_users")}
+        if "avatar_frame_id" not in columns:
+            op.add_column(
+                "wechat_mini_users",
+                sa.Column("avatar_frame_id", sa.Integer(), nullable=False, server_default="0"),
+            )
 
 
 def downgrade() -> None:
     bind = op.get_bind()
     inspector = sa.inspect(bind)
-    columns = {column["name"] for column in inspector.get_columns("wechat_mini_users")}
-    if "avatar_frame_id" in columns:
-        op.drop_column("wechat_mini_users", "avatar_frame_id")
+    if "wechat_mini_users" in set(inspector.get_table_names()):
+        columns = {column["name"] for column in inspector.get_columns("wechat_mini_users")}
+        if "avatar_frame_id" in columns:
+            op.drop_column("wechat_mini_users", "avatar_frame_id")
     for table in (
         "wechat_mini_user_frames",
         "wechat_mini_frames",
