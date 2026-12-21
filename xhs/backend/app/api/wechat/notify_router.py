@@ -60,11 +60,22 @@ class SegmentGiftPayload(BaseModel):
     show_popup: bool = True
     show_banner: bool = False
     popup_policy: str = "once"
+    maintenance_compensation: bool = False
 
 
 class UserGiftPayload(SegmentGiftPayload):
     uids: list[str] = Field(default_factory=list, max_length=500)
     user_ids: list[int] = Field(default_factory=list, max_length=500)
+
+
+class MaintenanceTargetPayload(BaseModel):
+    user_id: int = 0
+    uid: str = Field(default="", max_length=32)
+    nickname: str = Field(default="", max_length=64)
+
+
+class MaintenanceIgnorePayload(BaseModel):
+    targets: list[MaintenanceTargetPayload] = Field(default_factory=list, max_length=500)
 
 
 class TemplateSyncPayload(BaseModel):
@@ -222,6 +233,20 @@ def mini_maintenance_users(
     db: Session = Depends(get_db),
 ):
     return segment_service.maintenance_affected_users(db, days=days, limit=limit)
+
+
+@router.post("/mini-admin/maintenance-users/ignore")
+def mini_maintenance_ignore(
+    payload: MaintenanceIgnorePayload,
+    current_user: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    try:
+        return segment_service.ignore_maintenance_users(
+            db, [item.model_dump() for item in payload.targets], created_by=current_user.id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @router.get("/mini-admin/live")

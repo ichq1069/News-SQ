@@ -2927,6 +2927,10 @@ Page({
       wx.navigateTo({ url: '/pages/notices/notices' })
       return
     }
+    if (item.action_type === 'pickup') {
+      wx.navigateTo({ url: '/pages/pickup/pickup' })
+      return
+    }
     if (item.action_type === 'album' && item.action_value && Number(item.action_value) !== this.data.bindingId) {
       wx.navigateTo({ url: `/pages/album/album?bindingId=${item.action_value}` })
     }

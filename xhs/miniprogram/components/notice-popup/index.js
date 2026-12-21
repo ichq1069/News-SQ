@@ -82,6 +82,10 @@ Component({
       }
       if (type === 'inbox') {
         wx.navigateTo({ url: '/pages/notices/notices' })
+        return
+      }
+      if (type === 'pickup') {
+        wx.navigateTo({ url: '/pages/pickup/pickup' })
       }
     }
   }

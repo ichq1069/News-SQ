@@ -3529,12 +3529,24 @@ export async function fetchWechatMiniMaintenanceUsers(params: { days?: number; l
   items: import("../types").WechatMiniMaintenanceUser[];
   total: number;
   days: number;
+  status_counts?: { pending: number; issued: number; ignored: number };
 }> {
   const response = await http.get<{
     items: import("../types").WechatMiniMaintenanceUser[];
     total: number;
     days: number;
+    status_counts?: { pending: number; issued: number; ignored: number };
   }>("/wechat/mini-admin/maintenance-users", { params });
+  return response.data;
+}
+
+export async function ignoreWechatMiniMaintenanceUsers(payload: {
+  targets: Array<{ user_id: number; uid: string; nickname?: string }>;
+}): Promise<{ ignored: number }> {
+  const response = await http.post<{ ignored: number }>(
+    "/wechat/mini-admin/maintenance-users/ignore",
+    payload
+  );
   return response.data;
 }
 

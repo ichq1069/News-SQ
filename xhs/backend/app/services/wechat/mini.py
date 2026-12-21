@@ -6642,6 +6642,10 @@ def admin_mini_feedbacks(
         )
     if error_type:
         statement = statement.where(WechatMiniFeedback.error_type == error_type.strip()[:32])
+    else:
+        statement = statement.where(
+            WechatMiniFeedback.error_type.not_in(("maintenance_compensation", "maintenance_ignored"))
+        )
     total = int(db.scalar(select(func.count()).select_from(statement.subquery())) or 0)
     rows = db.scalars(
         statement.order_by(WechatMiniFeedback.id.desc())

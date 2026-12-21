@@ -28,6 +28,7 @@ import {
   fetchWechatMiniSegmentUsers,
   disableWechatMiniSegmentCampaign,
   fetchWechatMiniMaintenanceUsers,
+  ignoreWechatMiniMaintenanceUsers,
   fetchWechatMiniSegmentCampaigns,
   fetchWechatMiniSegmentGiftGroups,
   sendWechatMiniSegmentGift,
@@ -114,6 +115,10 @@ export function WechatMiniSegmentsPage() {
   const [maintenanceLoading, setMaintenanceLoading] = useState(false);
   const [selectedMaintKeys, setSelectedMaintKeys] = useState<string[]>([]);
   const [selectedMaintUsers, setSelectedMaintUsers] = useState<WechatMiniMaintenanceUser[]>([]);
+  const [maintFilter, setMaintFilter] = useState<"all" | "pending" | "issued" | "ignored">("all");
+  const [maintCounts, setMaintCounts] = useState({ pending: 0, issued: 0, ignored: 0 });
+  const [ignoringMaint, setIgnoringMaint] = useState(false);
+  const [maintenanceGift, setMaintenanceGift] = useState(false);
   const [giftForm] = Form.useForm<GiftForm>();
   const giftAction = Form.useWatch("action", giftForm);
 
@@ -141,8 +146,20 @@ export function WechatMiniSegmentsPage() {
   const loadMaintenanceUsers = useCallback(async () => {
     setMaintenanceLoading(true);
     try {
-      const data = await fetchWechatMiniMaintenanceUsers({ days: 7, limit: 100 });
-      setMaintenanceUsers(data.items || []);
+      const data = await fetchWechatMiniMaintenanceUsers({ days: 7, limit: 200 });
+      const items = data.items || [];
+      setMaintenanceUsers(items);
+      const computed = items.reduce(
+        (acc, item) => {
+          const status = item.status || "pending";
+          if (status === "issued") acc.issued += 1;
+          else if (status === "ignored") acc.ignored += 1;
+          else acc.pending += 1;
+          return acc;
+        },
+        { pending: 0, issued: 0, ignored: 0 }
+      );
+      setMaintCounts(data.status_counts || computed);
       setSelectedMaintKeys([]);
       setSelectedMaintUsers([]);
     } catch {
@@ -249,6 +266,7 @@ export function WechatMiniSegmentsPage() {
     setGiftUsers([]);
     setGiftUids([]);
     setGiftResult(null);
+    setMaintenanceGift(false);
   };
 
   const openGift = async (segment: WechatMiniSegment) => {
@@ -256,6 +274,7 @@ export function WechatMiniSegmentsPage() {
     setGiftMode("segment");
     setGiftUsers([]);
     setGiftUids([]);
+    setMaintenanceGift(false);
     setGiftOpen(true);
     resetGiftForm(segment.count);
     await ensureGiftGroups();
@@ -269,13 +288,15 @@ export function WechatMiniSegmentsPage() {
       amount?: number;
       title?: string;
       body?: string;
-    }
+    },
+    maintenance = false
   ) => {
     if (!users.length) return;
     setGiftSegment(null);
     setGiftMode("users");
     setGiftUsers(users);
     setGiftUids([]);
+    setMaintenanceGift(maintenance);
     setGiftOpen(true);
     resetGiftForm(users.length);
     if (preset) {
@@ -308,12 +329,16 @@ export function WechatMiniSegmentsPage() {
       message.warning("没有可发放的已登录用户");
       return;
     }
-    await openGiftForUsers(users, {
-      action: "unlock",
-      quantity: 1,
-      title: "系统升级补偿",
-      body: "因系统升级维护给你带来不便，补偿 1 次解锁次数，请查收。",
-    });
+    await openGiftForUsers(
+      users,
+      {
+        action: "unlock",
+        quantity: 1,
+        title: "系统升级补偿",
+        body: "因系统升级维护给你带来不便，补偿 1 次解锁次数，请查收。",
+      },
+      true
+    );
   };
 
   const openGiftForUids = async () => {
@@ -321,6 +346,7 @@ export function WechatMiniSegmentsPage() {
     setGiftMode("uids");
     setGiftUsers([]);
     setGiftUids([]);
+    setMaintenanceGift(false);
     setGiftOpen(true);
     resetGiftForm(1);
     await ensureGiftGroups();
@@ -348,6 +374,7 @@ export function WechatMiniSegmentsPage() {
         !!giftSegment &&
         AUTO_REPEAT_SEGMENTS.includes(giftSegment.key),
     };
+    if (maintenanceGift) payload.maintenance_compensation = true;
     if (values.action === "points") {
       payload.amount = values.amount;
     } else if (values.action === "unlock" || values.action === "makeup") {
@@ -386,6 +413,7 @@ export function WechatMiniSegmentsPage() {
       const repeatTip = result.auto_repeat ? "，已开启今日后续登录自动补发" : "";
       message.success("已向 " + result.recipients + " 位用户发放" + repeatTip + missing);
       if (result.auto_repeat) void loadCampaigns();
+      if (maintenanceGift) await loadMaintenanceUsers();
     } catch (error) {
       message.error(error instanceof Error ? error.message : "发放失败");
     } finally {
@@ -402,6 +430,43 @@ export function WechatMiniSegmentsPage() {
       // 拦截器已提示
     }
   };
+
+  const ignoreMaintenance = async (rows: WechatMiniMaintenanceUser[]) => {
+    const targets = rows.filter(
+      (row) => (row.status || "pending") === "pending" && (row.user_id > 0 || row.uid)
+    );
+    if (!targets.length) {
+      message.warning("没有未发放用户可忽略");
+      return;
+    }
+    setIgnoringMaint(true);
+    try {
+      const result = await ignoreWechatMiniMaintenanceUsers({
+        targets: targets.map((row) => ({
+          user_id: row.user_id,
+          uid: row.uid,
+          nickname: row.nickname,
+        })),
+      });
+      message.success(`已忽略 ${result.ignored} 位受影响用户`);
+      await loadMaintenanceUsers();
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "忽略失败");
+    } finally {
+      setIgnoringMaint(false);
+    }
+  };
+
+  const maintStatus = (row: WechatMiniMaintenanceUser) => row.status || "pending";
+  const visibleMaintenanceUsers = maintenanceUsers.filter(
+    (row) => maintFilter === "all" || maintStatus(row) === maintFilter
+  );
+  const selectedPendingMaint = selectedMaintUsers.filter(
+    (row) => maintStatus(row) === "pending"
+  );
+  const selectedCompensableMaint = selectedMaintUsers.filter(
+    (row) => maintStatus(row) !== "issued"
+  );
 
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
@@ -523,23 +588,46 @@ export function WechatMiniSegmentsPage() {
         }
       >
         <Text type="secondary" style={{ fontSize: 12, display: "block", marginBottom: 10 }}>
-          最近 7 天系统升级/维护期间请求失败的小程序用户（小程序恢复联网后自动上报）；可勾选后手动发放补偿奖励。
+          最近 7 天系统升级/维护期间请求失败的小程序用户（小程序恢复联网后自动上报）；可勾选后发放补偿或标记忽略，发放后状态自动更新为已发放。
         </Text>
-        <div style={{ marginBottom: 10 }}>
+        <div style={{ marginBottom: 10, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <Select
+            value={maintFilter}
+            onChange={(value) => {
+              setMaintFilter(value as "all" | "pending" | "issued" | "ignored");
+              setSelectedMaintKeys([]);
+              setSelectedMaintUsers([]);
+            }}
+            style={{ width: 180 }}
+            options={[
+              { value: "all", label: `全部 (${maintenanceUsers.length})` },
+              { value: "pending", label: `未发放 (${maintCounts.pending})` },
+              { value: "issued", label: `已发放 (${maintCounts.issued})` },
+              { value: "ignored", label: `已忽略 (${maintCounts.ignored})` },
+            ]}
+          />
           <Button
             type="primary"
             icon={<GiftOutlined />}
-            disabled={!selectedMaintUsers.length}
-            onClick={() => void openCompensation(selectedMaintUsers)}
+            disabled={!selectedCompensableMaint.length}
+            onClick={() => void openCompensation(selectedCompensableMaint)}
           >
-            {"为选中受影响用户发放补偿（" + selectedMaintUsers.length + "）"}
+            {"为选中受影响用户发放补偿（" + selectedCompensableMaint.length + "）"}
+          </Button>
+          <Button
+            danger
+            loading={ignoringMaint}
+            disabled={!selectedPendingMaint.length}
+            onClick={() => void ignoreMaintenance(selectedPendingMaint)}
+          >
+            {"忽略选中未发放（" + selectedPendingMaint.length + "）"}
           </Button>
         </div>
         <Table<WechatMiniMaintenanceUser>
           rowKey={(row) => String(row.user_id || "0") + "-" + String(row.uid || "")}
           size="small"
           loading={maintenanceLoading}
-          dataSource={maintenanceUsers}
+          dataSource={visibleMaintenanceUsers}
           pagination={false}
           rowSelection={{
             selectedRowKeys: selectedMaintKeys,
@@ -547,6 +635,7 @@ export function WechatMiniSegmentsPage() {
               setSelectedMaintKeys(keys.map((key) => String(key)));
               setSelectedMaintUsers(rows as WechatMiniMaintenanceUser[]);
             },
+            getCheckboxProps: (row) => ({ disabled: maintStatus(row) === "issued" }),
           }}
           locale={{ emptyText: <Empty description="暂无受影响用户" /> }}
           columns={[
@@ -559,6 +648,24 @@ export function WechatMiniSegmentsPage() {
                   {row.uid ? <Text code>{row.uid}</Text> : null}
                 </Space>
               ),
+            },
+            {
+              title: "状态",
+              dataIndex: "status",
+              width: 120,
+              render: (value: string | undefined, row: WechatMiniMaintenanceUser) => {
+                const status = value || "pending";
+                const color = status === "issued" ? "green" : status === "ignored" ? "default" : "orange";
+                const label = row.status_label || (status === "issued" ? "已发放" : status === "ignored" ? "已忽略" : "未发放");
+                return (
+                  <Space direction="vertical" size={0}>
+                    <Tag color={color} style={{ marginInlineEnd: 0 }}>{label}</Tag>
+                    {row.handled_at ? (
+                      <Text type="secondary" style={{ fontSize: 11 }}>{formatDateTime(row.handled_at)}</Text>
+                    ) : null}
+                  </Space>
+                );
+              },
             },
             { title: "受影响次数", dataIndex: "hit_count", width: 110 },
             {
@@ -574,12 +681,32 @@ export function WechatMiniSegmentsPage() {
             },
             {
               title: "操作",
-              width: 120,
-              render: (_: unknown, row: WechatMiniMaintenanceUser) => (
-                <Button size="small" icon={<GiftOutlined />} onClick={() => void openCompensation([row])}>
-                  发放补偿
-                </Button>
-              ),
+              width: 190,
+              render: (_: unknown, row: WechatMiniMaintenanceUser) => {
+                const status = maintStatus(row);
+                return (
+                  <Space size={4}>
+                    {status !== "issued" ? (
+                      <Button size="small" icon={<GiftOutlined />} onClick={() => void openCompensation([row])}>
+                        发放补偿
+                      </Button>
+                    ) : (
+                      <Button size="small" disabled>已发放</Button>
+                    )}
+                    {status === "pending" ? (
+                      <Button
+                        size="small"
+                        type="text"
+                        danger
+                        loading={ignoringMaint}
+                        onClick={() => void ignoreMaintenance([row])}
+                      >
+                        忽略
+                      </Button>
+                    ) : null}
+                  </Space>
+                );
+              },
             },
           ]}
         />

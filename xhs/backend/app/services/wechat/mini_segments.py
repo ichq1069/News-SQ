@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
+from loguru import logger
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -37,6 +38,12 @@ GIFT_ACTION_LABELS = {
 }
 # 可作为订阅消息受众的分群（排除 total）
 AUDIENCE_SEGMENTS = tuple(key for key in SEGMENT_KEYS if key != "total")
+
+# 升级维护受影响用户处理状态：复用反馈事件表记录“已发放/已忽略”标记，避免新增表结构
+_MAINTENANCE_ISSUED_MARKER = "maintenance_compensation"
+_MAINTENANCE_IGNORED_MARKER = "maintenance_ignored"
+_MAINTENANCE_MARKER_TYPES = (_MAINTENANCE_ISSUED_MARKER, _MAINTENANCE_IGNORED_MARKER)
+MAINTENANCE_STATUS_LABELS = {"pending": "未发放", "issued": "已发放", "ignored": "已忽略"}
 
 
 def _day_start(now):
@@ -482,11 +489,131 @@ def apply_login_campaigns(db: Session, user: WechatMiniUser) -> list[dict[str, A
     return results
 
 
+def _record_maintenance_markers(
+    db: Session,
+    targets: list[dict[str, Any]],
+    marker_type: str,
+    *,
+    created_by: Optional[int] = None,
+    note: str = "",
+) -> int:
+    """在既有反馈表中写入升级补偿处理标记，避免新增表结构。"""
+    from backend.app.models import WechatMiniFeedback
+
+    now = shanghai_now()
+    seen: set[tuple[int, str]] = set()
+    count = 0
+    for item in targets or []:
+        uid = str(item.get("uid") or "").strip()[:32]
+        try:
+            user_id = max(0, int(item.get("user_id") or 0))
+        except (TypeError, ValueError):
+            user_id = 0
+        if not user_id and not uid:
+            continue
+        key = (user_id, uid)
+        if key in seen:
+            continue
+        seen.add(key)
+        db.add(
+            WechatMiniFeedback(
+                user_id=user_id,
+                uid=uid,
+                nickname=str(item.get("nickname") or "")[:64],
+                page="admin:maintenance",
+                error_type=marker_type,
+                error_message=str(note or "")[:200],
+                error_detail=json.dumps({"created_by": created_by}, ensure_ascii=False),
+                created_at=now,
+            )
+        )
+        count += 1
+    return count
+
+
+def ignore_maintenance_users(
+    db: Session,
+    targets: list[dict[str, Any]],
+    *,
+    created_by: Optional[int] = None,
+) -> dict[str, Any]:
+    from backend.app.models import WechatMiniUser
+
+    normalized: list[dict[str, Any]] = []
+    seen: set[tuple[int, str]] = set()
+    for item in targets if isinstance(targets, list) else []:
+        if not isinstance(item, dict):
+            continue
+        uid = str(item.get("uid") or "").strip()[:32]
+        try:
+            user_id = max(0, int(item.get("user_id") or 0))
+        except (TypeError, ValueError):
+            user_id = 0
+        if not user_id and not uid:
+            continue
+        key = (user_id, uid)
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append(
+            {
+                "user_id": user_id,
+                "uid": uid,
+                "nickname": str(item.get("nickname") or "")[:64],
+            }
+        )
+    if not normalized:
+        raise ValueError("请选择要忽略的用户")
+    if len(normalized) > 500:
+        raise ValueError("单次最多处理 500 位用户")
+    ids = [item["user_id"] for item in normalized if item["user_id"] > 0]
+    uids = [item["uid"].upper() for item in normalized if item["uid"]]
+    by_id: dict[int, WechatMiniUser] = {}
+    by_uid: dict[str, WechatMiniUser] = {}
+    if ids:
+        for user in db.scalars(select(WechatMiniUser).where(WechatMiniUser.id.in_(ids))).all():
+            by_id[int(user.id)] = user
+    if uids:
+        for user in db.scalars(
+            select(WechatMiniUser).where(func.upper(WechatMiniUser.uid).in_(uids))
+        ).all():
+            by_uid[str(user.uid or "").upper()] = user
+    for item in normalized:
+        user = by_id.get(item["user_id"]) if item["user_id"] else None
+        if user is None and item["uid"]:
+            user = by_uid.get(item["uid"].upper())
+        if user is None:
+            continue
+        if item["user_id"] <= 0:
+            item["user_id"] = int(user.id)
+        if not item["uid"]:
+            item["uid"] = str(user.uid or "")
+        if not item["nickname"]:
+            item["nickname"] = str(user.nickname or "")[:64]
+    count = _record_maintenance_markers(
+        db,
+        normalized,
+        _MAINTENANCE_IGNORED_MARKER,
+        created_by=created_by,
+        note="管理员已忽略升级补偿",
+    )
+    db.commit()
+    return {"ignored": count}
+
+
+def _looks_like_maintenance_compensation(notice: Any) -> bool:
+    title = str(getattr(notice, "title", "") or "").strip()
+    body = str(getattr(notice, "body", "") or "")
+    if "系统升级补偿" in title:
+        return True
+    return ("升级维护" in body and "补偿" in body) or ("系统升级" in body and "补偿" in body)
+
+
 def maintenance_affected_users(
     db: Session, *, days: int = 7, limit: int = 100
 ) -> dict[str, Any]:
-    """汇总系统升级/维护期间请求失败的小程序用户（来自 maintenance_hit 反馈上报）。"""
-    from backend.app.models import WechatMiniFeedback
+    """汇总系统升级/维护期间请求失败的小程序用户，并附带未发放/已发放/已忽略状态。"""
+    from backend.app.models import WechatMiniFeedback, WechatMiniNotice
 
     days = max(1, min(90, int(days or 7)))
     limit = max(1, min(500, int(limit or 100)))
@@ -508,7 +635,64 @@ def maintenance_affected_users(
         .order_by(func.max(WechatMiniFeedback.created_at).desc())
         .limit(limit)
     ).all()
+
+    by_id: dict[int, tuple[Any, int, int, str]] = {}
+    by_uid: dict[str, tuple[Any, int, int, str]] = {}
+
+    def put_event(user_id: int, uid: str, status: str, when: Any, priority: int, event_id: int) -> None:
+        if when is None:
+            return
+        event = (when, priority, int(event_id or 0), status)
+
+        def is_newer(candidate: tuple[Any, int, int, str], current: Optional[tuple[Any, int, int, str]]) -> bool:
+            if current is None:
+                return True
+            return (candidate[0], candidate[1], candidate[2]) > (current[0], current[1], current[2])
+
+        if user_id > 0:
+            old = by_id.get(user_id)
+            if is_newer(event, old):
+                by_id[user_id] = event
+        uid_text = str(uid or "").strip()
+        if uid_text:
+            old = by_uid.get(uid_text)
+            if is_newer(event, old):
+                by_uid[uid_text] = event
+
+    marker_rows = db.scalars(
+        select(WechatMiniFeedback)
+        .where(
+            WechatMiniFeedback.error_type.in_(_MAINTENANCE_MARKER_TYPES),
+            WechatMiniFeedback.created_at >= since,
+        )
+        .order_by(WechatMiniFeedback.created_at.asc(), WechatMiniFeedback.id.asc())
+    ).all()
+    for row in marker_rows:
+        status_value = "issued" if row.error_type == _MAINTENANCE_ISSUED_MARKER else "ignored"
+        put_event(int(row.user_id or 0), row.uid or "", status_value, row.created_at, 2, int(row.id or 0))
+
+    notices = db.scalars(
+        select(WechatMiniNotice)
+        .where(
+            WechatMiniNotice.created_at >= since,
+            WechatMiniNotice.scope == "users",
+        )
+        .order_by(WechatMiniNotice.created_at.asc(), WechatMiniNotice.id.asc())
+        .limit(1000)
+    ).all()
+    for notice in notices:
+        if not _looks_like_maintenance_compensation(notice):
+            continue
+        for value in notice.target_user_ids or []:
+            try:
+                target_id = int(value)
+            except (TypeError, ValueError):
+                continue
+            if target_id > 0:
+                put_event(target_id, "", "issued", notice.created_at, 1, int(notice.id or 0))
+
     items: list[dict[str, Any]] = []
+    status_counts = {"pending": 0, "issued": 0, "ignored": 0}
     for user_id, uid, nickname, count, first_at, last_at in rows:
         rows_detail = db.scalars(
             select(WechatMiniFeedback)
@@ -546,6 +730,22 @@ def maintenance_affected_users(
                     break
             if len(pages) >= 10:
                 break
+        candidates_event: list[tuple[Any, int, int, str]] = []
+        if int(user_id or 0) > 0:
+            event = by_id.get(int(user_id or 0))
+            if event is not None:
+                candidates_event.append(event)
+        if uid:
+            event = by_uid.get(str(uid))
+            if event is not None:
+                candidates_event.append(event)
+        latest_event = max(candidates_event, key=lambda item: (item[0], item[1], item[2])) if candidates_event else None
+        status_value = "pending"
+        handled_at = None
+        if latest_event is not None and last_at is not None and latest_event[0] >= last_at:
+            status_value = latest_event[3]
+            handled_at = _iso(latest_event[0])
+        status_counts[status_value] = status_counts.get(status_value, 0) + 1
         items.append(
             {
                 "user_id": int(user_id or 0),
@@ -555,9 +755,12 @@ def maintenance_affected_users(
                 "first_at": _iso(first_at),
                 "last_at": _iso(last_at),
                 "pages": pages,
+                "status": status_value,
+                "status_label": MAINTENANCE_STATUS_LABELS.get(status_value, status_value),
+                "handled_at": handled_at,
             }
         )
-    return {"items": items, "total": len(items), "days": days}
+    return {"items": items, "total": len(items), "days": days, "status_counts": status_counts}
 
 
 def list_campaigns(db: Session, *, limit: int = 50) -> dict[str, Any]:
@@ -614,6 +817,26 @@ def send_gift_to_users(
         raise ValueError("未找到对应用户，请检查 UID")
     user_ids = [int(user.id) for user in users]
     result = _send_gift_to_users(db, user_ids, payload, created_by=created_by)
+    if payload.get("maintenance_compensation"):
+        try:
+            _record_maintenance_markers(
+                db,
+                [
+                    {
+                        "user_id": int(user.id),
+                        "uid": str(user.uid or ""),
+                        "nickname": str(user.nickname or ""),
+                    }
+                    for user in users
+                ],
+                _MAINTENANCE_ISSUED_MARKER,
+                created_by=created_by,
+                note="系统升级补偿已发放",
+            )
+            db.commit()
+        except Exception as exc:  # noqa: BLE001
+            db.rollback()
+            logger.warning(f"maintenance compensation marker failed: {exc}")
     found_uids = {str(user.uid or "").upper() for user in users if user.uid}
     missing = [uid for uid in uids if uid not in found_uids]
     result["uids"] = [str(user.uid or "") for user in users if user.uid]

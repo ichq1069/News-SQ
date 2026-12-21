@@ -2039,6 +2039,7 @@ export type WechatMiniSegmentGiftPayload = {
   popup_policy?: string;
   auto_repeat?: boolean;
   end_at?: string;
+  maintenance_compensation?: boolean;
 };
 
 export type WechatMiniUsersGiftPayload = WechatMiniSegmentGiftPayload & {
@@ -2074,6 +2075,9 @@ export type WechatMiniMaintenanceUser = {
   first_at?: string | null;
   last_at?: string | null;
   pages: string[];
+  status: "pending" | "issued" | "ignored";
+  status_label?: string;
+  handled_at?: string | null;
 };
 
 export type WechatMiniSegmentCampaign = {

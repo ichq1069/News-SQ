@@ -96,6 +96,10 @@ Page({
       wx.navigateTo({ url: '/pages/privileges/privileges' })
       return
     }
+    if (type === 'pickup') {
+      wx.navigateTo({ url: '/pages/pickup/pickup' })
+      return
+    }
     if (!item.read) return
   },
 
