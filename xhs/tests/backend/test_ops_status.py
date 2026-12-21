@@ -64,6 +64,8 @@ def test_ops_status_returns_runtime_overview(client):
     assert payload["features"]["public_registration_enabled"] is False
     assert "running" in payload["tasks"]
     assert "broken_image_scan" in payload
+    assert "web_vitals" in payload
+    assert "total_samples" in payload["web_vitals"]
     body = response.text.lower()
     for forbidden in ("password", "secret", "api_key", "token"):
         assert forbidden not in body

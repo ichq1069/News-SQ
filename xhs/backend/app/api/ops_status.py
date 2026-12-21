@@ -13,6 +13,7 @@ from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_admin
 from backend.app.core.time import shanghai_now
 from backend.app.models import User
+from backend.app.services import web_vitals
 from backend.app.services.background_tasks import task_manager
 from backend.app.services.wechat import broken_images
 
@@ -98,4 +99,5 @@ def ops_status(
             "scanned_bindings": int(broken.get("scanned_bindings") or 0),
             "failed_bindings": int(broken.get("failed_bindings") or 0),
         },
+        "web_vitals": web_vitals.store.snapshot(limit=20),
     }

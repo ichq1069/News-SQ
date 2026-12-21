@@ -27,7 +27,7 @@ from backend.app.api.platforms.weibo import collector as weibo_collector
 from backend.app.api.platforms.weibo import publisher as weibo_publisher
 from backend.app.api.platforms.ins import router as ins_router
 from backend.app.api.platforms.x import router as x_router
-from backend.app.api import admin, app_analytics, app_releases, blogger, api_logs, app_logs, hub, matrix, media_proxy, ops_status, public_admin, public_api, stb_admin, telegram_sync, trash, unified_publish, wechat, yike_sync
+from backend.app.api import admin, app_analytics, app_releases, blogger, api_logs, app_logs, client_metrics, hub, matrix, media_proxy, ops_status, public_admin, public_api, stb_admin, telegram_sync, trash, unified_publish, wechat, yike_sync
 from backend.app.qtb.admin import router as qtb_router
 from backend.app.qtb.stb.router import router as qtb_stb_router
 from backend.app.qtb.stb.fusion_api import router as qtb_stb_fusion_router
@@ -265,6 +265,7 @@ def create_app() -> FastAPI:
     app.include_router(yike_sync.router, prefix="/api")
     app.include_router(matrix.router, prefix="/api")
     app.include_router(ops_status.router, prefix="/api")
+    app.include_router(client_metrics.router, prefix="/api")
     app.include_router(unified_publish.router, prefix="/api")
 
     # QTB / STB 上传文件静态托管（与原 Express /uploads 一致：长缓存 immutable）

@@ -59,4 +59,5 @@ jobs:
             tests/backend/test_maintenance_status.py \
             tests/backend/test_mini_notice_updates.py \
             tests/backend/test_ttl_cache.py \
+            tests/backend/test_web_vitals.py \
             -q --disable-warnings --maxfail=20

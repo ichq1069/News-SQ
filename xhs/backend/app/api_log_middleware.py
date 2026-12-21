@@ -14,7 +14,7 @@ from backend.app.core.database import SessionLocal
 from backend.app.core.time import shanghai_now
 from backend.app.models import ApiLog
 
-_SKIP_PREFIX = ("/api/health", "/docs", "/openapi.json", "/redoc")
+_SKIP_PREFIX = ("/api/health", "/api/client-metrics", "/docs", "/openapi.json", "/redoc")
 
 _MAX_ROWS = 200_000
 _RETENTION_DAYS = 1
