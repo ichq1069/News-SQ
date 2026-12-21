@@ -70,6 +70,7 @@ def _matches_audience(
     user_id: int,
     group_ids: set[int],
     binding_id: Optional[int] = None,
+    segment_cache: Optional[dict[str, bool]] = None,
 ) -> bool:
     if notice.scope == "all":
         return True
@@ -85,6 +86,11 @@ def _matches_audience(
             return False
         from backend.app.services.wechat import mini_segments
 
+        if segment_cache is not None:
+            missing = [key for key in keys if key not in segment_cache]
+            if missing:
+                segment_cache.update(mini_segments.user_segment_map(db, user_id, missing))
+            return any(segment_cache.get(key) for key in keys)
         return mini_segments.user_matches_segments(db, user_id, keys)
     if notice.scope == "album":
         return binding_id is not None and notice.binding_id == binding_id
@@ -165,7 +171,10 @@ def list_inbox(db: Session, user_id: int, *, page: int = 1, page_size: int = 20)
         )
     ).all()
     groups = _group_ids(db, user_id)
-    visible = [row for row in rows if _matches_audience(db, row, user_id, groups)]
+    segment_cache: dict[str, bool] = {}
+    visible = [
+        row for row in rows if _matches_audience(db, row, user_id, groups, segment_cache=segment_cache)
+    ]
     visible.sort(key=lambda item: (item.created_at or now, item.id), reverse=True)
     page = max(int(page or 1), 1)
     page_size = min(max(int(page_size or 20), 1), 100)
@@ -191,7 +200,10 @@ def unread_count(db: Session, user_id: int) -> dict[str, Any]:
         )
     ).all()
     groups = _group_ids(db, user_id)
-    visible = [row for row in rows if _matches_audience(db, row, user_id, groups)]
+    segment_cache: dict[str, bool] = {}
+    visible = [
+        row for row in rows if _matches_audience(db, row, user_id, groups, segment_cache=segment_cache)
+    ]
     reads = _read_map(db, user_id, [row.id for row in visible])
     unread = sum(1 for row in visible if not (reads.get(row.id) and reads[row.id].read_at))
     return {"unread": unread, "total": len(visible)}
@@ -207,7 +219,12 @@ def list_popup(db: Session, user_id: int, *, binding_id: Optional[int] = None) -
         )
     ).all()
     groups = _group_ids(db, user_id)
-    visible = [row for row in rows if _matches_audience(db, row, user_id, groups, binding_id)]
+    segment_cache: dict[str, bool] = {}
+    visible = [
+        row
+        for row in rows
+        if _matches_audience(db, row, user_id, groups, binding_id, segment_cache=segment_cache)
+    ]
     reads = _read_map(db, user_id, [row.id for row in visible])
     picked: list[WechatMiniNotice] = []
     for row in sorted(visible, key=lambda item: (item.created_at or now, item.id), reverse=True):
@@ -291,7 +308,10 @@ def mark_all_read(db: Session, user_id: int) -> dict[str, Any]:
         )
     ).all()
     groups = _group_ids(db, user_id)
-    visible = [row for row in rows if _matches_audience(db, row, user_id, groups)]
+    segment_cache: dict[str, bool] = {}
+    visible = [
+        row for row in rows if _matches_audience(db, row, user_id, groups, segment_cache=segment_cache)
+    ]
     reads = _read_map(db, user_id, [row.id for row in visible])
     count = 0
     for notice in visible:

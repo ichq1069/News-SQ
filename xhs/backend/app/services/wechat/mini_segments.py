@@ -162,6 +162,65 @@ def segment_user_ids(db: Session, segment: str) -> list[int]:
     return [int(value) for value in db.scalars(statement).all()]
 
 
+def user_segment_map(
+    db: Session,
+    user_id: int,
+    segment_keys: list[str],
+    *,
+    now: Optional[datetime] = None,
+) -> dict[str, bool]:
+    """一次查询用户后，在内存中按当前状态判断多个分群归属。"""
+    keys = [str(key or "").strip() for key in (segment_keys or []) if str(key or "").strip()]
+    keys = [key for key in keys if key in SEGMENT_KEYS]
+    result = {key: False for key in keys}
+    if not keys:
+        return result
+    if "total" in result:
+        result["total"] = True
+        if len(keys) == 1:
+            return result
+    try:
+        user = db.get(WechatMiniUser, int(user_id)) if int(user_id or 0) > 0 else None
+    except (TypeError, ValueError):
+        user = None
+    if user is None:
+        return result
+    moment = now or shanghai_now()
+    day_start = _day_start(moment)
+    cutoff_7 = moment - timedelta(days=7)
+    created_at = getattr(user, "created_at", None)
+    last_login_at = getattr(user, "last_login_at", None)
+    prev_login_at = getattr(user, "prev_login_at", None)
+    for key in keys:
+        if key == "total":
+            result[key] = True
+        elif key == "new":
+            result[key] = bool(created_at and created_at >= day_start)
+        elif key == "returning":
+            result[key] = bool(
+                last_login_at
+                and last_login_at >= day_start
+                and prev_login_at is not None
+                and prev_login_at <= cutoff_7
+            )
+        elif key == "active":
+            result[key] = bool(
+                last_login_at
+                and last_login_at >= day_start
+                and created_at
+                and created_at < day_start
+                and (prev_login_at is None or prev_login_at > cutoff_7)
+            )
+        elif key == "dau":
+            result[key] = bool(last_login_at and last_login_at >= day_start)
+        elif key in ("silent_7", "silent_14", "silent_30"):
+            days = int(key.split("_")[1])
+            result[key] = bool(last_login_at is not None and last_login_at < moment - timedelta(days=days))
+        elif key == "never_login":
+            result[key] = last_login_at is None
+    return result
+
+
 def user_matches_segments(
     db: Session,
     user_id: int,
@@ -170,26 +229,8 @@ def user_matches_segments(
     now: Optional[datetime] = None,
 ) -> bool:
     """按用户当前状态实时判断是否属于任一分群（用于动态分群站内通知）。"""
-    keys = [str(key or "").strip() for key in (segment_keys or []) if str(key or "").strip()]
-    keys = [key for key in keys if key in SEGMENT_KEYS]
-    if not keys:
-        return False
-    if "total" in keys:
-        return True
-    moment = now or shanghai_now()
-    clauses = []
-    for key in keys:
-        condition = segment_condition(key, moment)
-        if condition is None:
-            return True
-        clauses.append(condition)
-    matched = db.scalar(
-        select(WechatMiniUser.id).where(
-            WechatMiniUser.id == int(user_id),
-            or_(*clauses),
-        )
-    )
-    return matched is not None
+    result = user_segment_map(db, user_id, segment_keys, now=now)
+    return any(result.values())
 
 
 def send_notice(

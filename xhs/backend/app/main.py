@@ -9,7 +9,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from backend.app.api_log_middleware import ApiLogMiddleware, start_api_log_pruner
+from backend.app.api_log_middleware import ApiLogMiddleware, flush_api_logs, start_api_log_pruner
 from backend.app.gzip_middleware import SelectiveGZipMiddleware
 from backend.app.security_headers import SecurityHeadersMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -134,6 +134,7 @@ async def lifespan(app: FastAPI):
         shutdown_broken_image_scheduler(broken_scan_stop)
         if api_log_stop is not None:
             api_log_stop.set()
+        flush_api_logs(2.0)
         if keyword_poller is not None and keyword_poller.running:
             keyword_poller.shutdown(wait=False)
 

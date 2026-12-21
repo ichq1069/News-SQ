@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_admin
 from backend.app.core.time import SHANGHAI_TZ
+from backend.app.core.ttl_cache import TTLCache
 from backend.app.models import User
 from backend.app.api.ai import get_text_ai_client
 from backend.app.services.ai_service import TextAiClient
@@ -17,6 +18,7 @@ from backend.app.services.wechat import mini as mini_service
 from backend.app.services.wechat import mini_notices as notice_service
 
 router = APIRouter(prefix="/wechat", tags=["wechat-mini-notice"])
+_TARGETS_CACHE = TTLCache(ttl_seconds=30.0, max_items=16)
 
 
 class NoticePayload(BaseModel):
@@ -148,7 +150,7 @@ def admin_targets(
     current_user: User = Depends(get_current_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    return notice_service.admin_targets(db)
+    return _TARGETS_CACHE.get_or_set("notice_targets", lambda: notice_service.admin_targets(db))
 
 
 @router.post("/mini-admin/notices/ai-compose")
