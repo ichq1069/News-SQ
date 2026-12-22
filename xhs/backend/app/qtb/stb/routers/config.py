@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,6 +30,7 @@ from backend.app.qtb.stb.db import get_collection
 from backend.app.qtb.stb.domain import normalize_host
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 SOURCE_TYPES = ["local", "oss", "cos", "r2", "s3", "qiniu", "upyun", "sftp",
                 "ftp", "webdav", "telegram", "github", "b2"]
@@ -140,6 +142,63 @@ def _jsonable(value):
     return value
 
 
+_B2_IMAGE_URL_FIELDS = ("url", "thumb", "originalUrl", "filePath", "originalPath")
+
+
+def _normalize_b2_cdn(storage: dict) -> dict:
+    """归一化 B2 源的 CDN 线路，并返回 {sourceId: 生效 publicBase}。"""
+    bases_by_id = {}
+    sources = storage.get("sources") if isinstance(storage, dict) else None
+    if not isinstance(sources, list):
+        return bases_by_id
+    for source in sources:
+        if not isinstance(source, dict) or source.get("type") != "b2":
+            continue
+        b2 = source.get("b2")
+        if not isinstance(b2, dict):
+            continue
+        cdn_bases = b2.get("cdnBases")
+        if isinstance(cdn_bases, dict):
+            clean = {}
+            for key, value in cdn_bases.items():
+                base = str(value or "").strip().rstrip("/")
+                if base:
+                    clean[str(key)] = base
+            b2["cdnBases"] = clean
+            provider = str(b2.get("cdnProvider") or "").strip()
+            if provider and clean.get(provider):
+                b2["publicBase"] = clean[provider]
+        b2["publicBase"] = str(b2.get("publicBase") or "").strip().rstrip("/")
+        bases_by_id[str(source.get("id") or "")] = b2["publicBase"]
+    return bases_by_id
+
+
+def _rewrite_image_base(old_base: str, new_base: str) -> int:
+    old_prefix = str(old_base or "").strip().rstrip("/")
+    new_prefix = str(new_base or "").strip().rstrip("/")
+    if not old_prefix or not new_prefix or old_prefix == new_prefix:
+        return 0
+    old_prefix += "/"
+    new_prefix += "/"
+    from pymongo import UpdateOne
+    coll = get_collection("images")
+    projection = {"_id": 1, **{field: 1 for field in _B2_IMAGE_URL_FIELDS}}
+    ops = []
+    for doc in coll.find({}, projection):
+        updates = {}
+        for field in _B2_IMAGE_URL_FIELDS:
+            value = doc.get(field)
+            if isinstance(value, str) and value.startswith(old_prefix):
+                updates[field] = new_prefix + value[len(old_prefix):]
+        if updates:
+            ops.append(UpdateOne({"_id": doc["_id"]}, {"$set": updates}))
+    modified = 0
+    for start in range(0, len(ops), 500):
+        result = coll.bulk_write(ops[start:start + 500], ordered=False)
+        modified += result.modified_count
+    return modified
+
+
 def _validate_storage_sources(storage: dict) -> Optional[str]:
     sources = storage.get("sources")
     if not isinstance(sources, list) or len(sources) == 0:
@@ -197,8 +256,12 @@ def save_config(request: Request, body: dict,
                 x_stb_service_token: str | None = Header(None)):
     _admin(request, authorization, x_stb_service_token)
     body = dict(body or {})
+    coll = _config_coll()
+    existing = coll.find_one()
+    switched_images = 0
 
     if "storage" in body and body["storage"] is not None:
+        new_b2_bases = _normalize_b2_cdn(body["storage"])
         err = _validate_storage_sources(body["storage"])
         if err:
             raise HTTPException(status_code=400, detail=err)
@@ -209,6 +272,19 @@ def save_config(request: Request, body: dict,
             storage["type"] = default_source.get("type")
             if default_source.get(default_source.get("type")) is not None:
                 storage[default_source["type"]] = default_source[default_source["type"]]
+        old_storage = (existing or {}).get("storage") or {}
+        old_b2_bases = {}
+        if isinstance(old_storage, dict):
+            for old_source in old_storage.get("sources") or []:
+                if isinstance(old_source, dict) and old_source.get("type") == "b2":
+                    old_b2_bases[str(old_source.get("id") or "")] = str(((old_source.get("b2") or {}).get("publicBase")) or "").strip().rstrip("/")
+        for source_id, new_base in new_b2_bases.items():
+            old_base = old_b2_bases.get(source_id, "")
+            if old_base and new_base and old_base != new_base:
+                try:
+                    switched_images += _rewrite_image_base(old_base, new_base)
+                except Exception as exc:
+                    logger.warning("切换 B2 CDN 图片 URL 失败(%s): %s", source_id, exc)
 
     if body.get("parse") and body["parse"].get("rules") is not None:
         err = _validate_parse_rules(body["parse"]["rules"])
@@ -277,15 +353,13 @@ def save_config(request: Request, body: dict,
             reg["mode"] = "invite_code" if site["inviteCodeRequired"] else "verify_code"
         body["registration"] = reg
 
-    coll = _config_coll()
-    existing = coll.find_one()
     set_fields = dict(body)
     if existing:
         coll.update_one({"_id": existing["_id"]}, {"$set": set_fields})
     else:
         set_fields["createdAt"] = _now()
         coll.insert_one(set_fields)
-    return {"message": "站点配置保存成功"}
+    return {"message": "站点配置保存成功", "switchedImages": switched_images}
 
 
 @router.patch("/admin/config/default-source")

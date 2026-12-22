@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Card, Form, Input, Modal, Popconfirm, Space, Table, Tag, Typography, message } from "antd";
+import { Alert, Button, Card, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography, message } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { CloudUploadOutlined, DatabaseOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
 
@@ -24,6 +24,8 @@ type StorageSource = {
     applicationKey?: string;
     bucket?: string;
     publicBase?: string;
+    cdnProvider?: string;
+    cdnBases?: Record<string, string>;
   };
 };
 
@@ -36,6 +38,29 @@ const B2_FORM_DEFAULTS = {
   endpoint: "https://s3.us-west-004.backblazeb2.com",
   region: "us-west-004",
 };
+
+const B2_CDN_PROVIDERS = [
+  { value: "gcore", label: "Gcore" },
+  { value: "cf", label: "Cloudflare (CF)" },
+  { value: "custom", label: "自定义" },
+];
+
+function b2CdnBase(provider: string, bucket: string) {
+  const name = (bucket || "").trim();
+  if (!name) return "";
+  if (provider === "gcore") return "https://b2.gcore.dhso.top/file/" + name;
+  if (provider === "cf") return "https://xhs-b2.wo58.cn/file/" + name;
+  return "";
+}
+
+function inferB2Provider(source: StorageSource) {
+  const bucket = (source.b2?.bucket || "").trim();
+  const base = (source.b2?.publicBase || "").trim().replace(/\/+$/, "");
+  if (source.b2?.cdnProvider) return source.b2.cdnProvider;
+  if (bucket && base === b2CdnBase("gcore", bucket)) return "gcore";
+  if (bucket && base === b2CdnBase("cf", bucket)) return "cf";
+  return "custom";
+}
 
 function makeSourceId() {
   return `src_b2_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -53,6 +78,8 @@ export function StbStoragePage() {
   const [testingId, setTestingId] = useState("");
   const [toolLoading, setToolLoading] = useState("");
   const [form] = Form.useForm();
+  const cdnProviderWatch = Form.useWatch("cdnProvider", form);
+  const bucketWatch = Form.useWatch("bucket", form);
 
   const loadGroups = useCallback(async () => {
     setLoading(true);
@@ -86,7 +113,7 @@ export function StbStoragePage() {
 
   const openCreate = () => {
     setEditing(null);
-    form.setFieldsValue({ name: "", ...B2_FORM_DEFAULTS, keyID: "", applicationKey: "", bucket: "", publicBase: "" });
+    form.setFieldsValue({ name: "", ...B2_FORM_DEFAULTS, keyID: "", applicationKey: "", bucket: "", cdnProvider: "gcore", publicBase: "" });
     setEditorOpen(true);
   };
 
@@ -99,6 +126,7 @@ export function StbStoragePage() {
       keyID: source.b2?.keyID || "",
       applicationKey: source.b2?.applicationKey || "",
       bucket: source.b2?.bucket || "",
+      cdnProvider: inferB2Provider(source),
       publicBase: source.b2?.publicBase || "",
     });
     setEditorOpen(true);
@@ -107,8 +135,8 @@ export function StbStoragePage() {
   const persist = async (next: StorageConfig) => {
     setSaving(true);
     try {
-      await stbPut("/admin/config", { storage: next });
-      message.success("存储配置已保存");
+      const saved = await stbPut<{ switchedImages?: number }>("/admin/config", { storage: next });
+      message.success(saved.switchedImages ? "存储配置已保存，已同步切换 " + saved.switchedImages + " 条图片链接" : "存储配置已保存");
       setEditorOpen(false);
       await loadStorage();
     } catch (err) {
@@ -152,13 +180,27 @@ export function StbStoragePage() {
 
   const handleSave = async () => {
     const values = await form.validateFields();
+    const bucket = (values.bucket || "").trim();
+    const provider = values.cdnProvider || "gcore";
+    const cdnBases: Record<string, string> = {};
+    let publicBase = "";
+    if (provider === "custom") {
+      publicBase = (values.publicBase || "").trim().replace(/\/+$/, "");
+      if (editing?.b2?.cdnBases) Object.assign(cdnBases, editing.b2.cdnBases);
+    } else {
+      cdnBases.gcore = b2CdnBase("gcore", bucket);
+      cdnBases.cf = b2CdnBase("cf", bucket);
+      publicBase = cdnBases[provider] || "";
+    }
     const b2Cfg = {
       endpoint: (values.endpoint || B2_FORM_DEFAULTS.endpoint).trim(),
       region: (values.region || B2_FORM_DEFAULTS.region).trim(),
       keyID: (values.keyID || "").trim(),
       applicationKey: (values.applicationKey || "").trim(),
-      bucket: (values.bucket || "").trim(),
-      publicBase: (values.publicBase || "").trim().replace(/\/+$/, ""),
+      bucket,
+      publicBase,
+      cdnProvider: provider,
+      cdnBases,
     };
     if (!/^https?:\/\//.test(b2Cfg.publicBase)) {
       message.error("公开访问域名需以 http(s):// 开头");
@@ -234,7 +276,14 @@ export function StbStoragePage() {
         return (
           <Space direction="vertical" size={0}>
             <Text style={{ fontSize: 12 }}>{record.b2?.bucket || "-"}</Text>
-            <Text type="secondary" style={{ fontSize: 12 }}>{record.b2?.publicBase || "-"}</Text>
+            <Space size={4}>
+              <Text type="secondary" style={{ fontSize: 12 }}>{record.b2?.publicBase || "-"}</Text>
+              {record.b2?.cdnProvider && record.b2.cdnProvider !== "custom" && (
+                <Tag color={record.b2.cdnProvider === "cf" ? "orange" : "purple"}>
+                  {record.b2.cdnProvider === "cf" ? "CF" : "Gcore"}
+                </Tag>
+              )}
+            </Space>
           </Space>
         );
       },
@@ -308,7 +357,7 @@ export function StbStoragePage() {
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message="B2 源通过 Cloudflare 前置域名公开读取（如 https://xhs-b2.wo58.cn），上传走 S3 兼容 API。"
+          message="B2 源支持在 Gcore / Cloudflare 之间切换 CDN 线路；切换并保存后会同步改写现有图片 URL，上传走 S3 兼容 API。"
         />
         <Table<StorageSource>
           rowKey="id"
@@ -396,13 +445,22 @@ export function StbStoragePage() {
           <Form.Item name="bucket" label="桶名" rules={[{ required: true, message: "请输入桶名" }]}>
             <Input placeholder="xhs-down" />
           </Form.Item>
-          <Form.Item
-            name="publicBase"
-            label="公开访问域名（Cloudflare 前置）"
-            rules={[{ required: true, message: "请输入公开访问域名" }]}
-          >
-            <Input placeholder="https://xhs-b2.wo58.cn" />
+          <Form.Item name="cdnProvider" label="CDN 线路" rules={[{ required: true, message: "请选择 CDN 线路" }]}>
+            <Select options={B2_CDN_PROVIDERS} />
           </Form.Item>
+          {cdnProviderWatch && cdnProviderWatch !== "custom" ? (
+            <Form.Item label="公开访问域名（自动生成）">
+              <Input value={b2CdnBase(cdnProviderWatch, bucketWatch || "")} readOnly />
+            </Form.Item>
+          ) : (
+            <Form.Item
+              name="publicBase"
+              label="公开访问域名（自定义）"
+              rules={[{ required: true, message: "请输入公开访问域名" }]}
+            >
+              <Input placeholder="https://xhs-b2.wo58.cn/file/桶名" />
+            </Form.Item>
+          )}
         </Form>
       </Modal>
     </Space>

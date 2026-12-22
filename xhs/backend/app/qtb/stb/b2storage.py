@@ -52,16 +52,42 @@ def _client(cfg: dict):
     )
 
 
+def _clean_base(value) -> str:
+    return str(value or "").strip().rstrip("/")
+
+
+def public_base(cfg: dict) -> str:
+    provider = str(cfg.get("cdnProvider") or "").strip()
+    bases = cfg.get("cdnBases")
+    if provider and isinstance(bases, dict):
+        chosen = _clean_base(bases.get(provider))
+        if chosen:
+            return chosen
+    return _clean_base(cfg.get("publicBase"))
+
+
+def configured_public_bases(cfg: dict) -> list[str]:
+    bases = [_clean_base(cfg.get("publicBase"))]
+    raw = cfg.get("cdnBases")
+    if isinstance(raw, dict):
+        bases.extend(_clean_base(value) for value in raw.values())
+    out = []
+    for base in bases:
+        if base and base not in out:
+            out.append(base)
+    return out
+
+
 def public_url(cfg: dict, key: str) -> str:
-    base = (cfg.get("publicBase") or "").strip().rstrip("/")
+    base = public_base(cfg)
     return f"{base}/{key.lstrip('/')}"
 
 
 def key_from_url(cfg: dict, url: str) -> str:
-    base = (cfg.get("publicBase") or "").strip().rstrip("/")
     text = str(url or "")
-    if base and text.startswith(base + "/"):
-        return text[len(base) + 1:]
+    for base in sorted(configured_public_bases(cfg), key=len, reverse=True):
+        if text.startswith(base + "/"):
+            return text[len(base) + 1:]
     return ""
 
 
