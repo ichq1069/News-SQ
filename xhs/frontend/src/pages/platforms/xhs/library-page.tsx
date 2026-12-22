@@ -40,6 +40,7 @@ import {
   Modal,
   Pagination,
   Popconfirm,
+  Progress,
   Row,
   Segmented,
   Select,
@@ -343,18 +344,76 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
   }
   const [imgUrlOverrides, setImgUrlOverrides] = useState<Record<string, string>>({});
   const [refreshingKeys, setRefreshingKeys] = useState<Set<string>>(new Set());
+  const [failedKeys, setFailedKeys] = useState<Set<string>>(new Set());
+  const [imageProgress, setImageProgress] = useState({ loaded: 0, failed: 0 });
+  const loadedKeysRef = useRef<Set<string>>(new Set());
+  const failedKeysRef = useRef<Set<string>>(new Set());
+  const refreshAttemptedRef = useRef<Set<string>>(new Set());
+  const progressTimerRef = useRef<number | null>(null);
+  const scheduleProgress = () => {
+    if (progressTimerRef.current !== null) return;
+    progressTimerRef.current = window.setTimeout(() => {
+      progressTimerRef.current = null;
+      setImageProgress({ loaded: loadedKeysRef.current.size, failed: failedKeysRef.current.size });
+    }, 80);
+  };
+  const prevNotesRef = useRef<SavedNote[]>(notes);
+  useEffect(() => {
+    if (prevNotesRef.current === notes) return;
+    prevNotesRef.current = notes;
+    loadedKeysRef.current = new Set();
+    failedKeysRef.current = new Set();
+    refreshAttemptedRef.current = new Set();
+    if (progressTimerRef.current !== null) {
+      window.clearTimeout(progressTimerRef.current);
+      progressTimerRef.current = null;
+    }
+    setImgUrlOverrides({});
+    setFailedKeys(new Set());
+    setImageProgress({ loaded: 0, failed: 0 });
+  }, [notes]);
+  useEffect(() => () => {
+    if (progressTimerRef.current !== null) {
+      window.clearTimeout(progressTimerRef.current);
+      progressTimerRef.current = null;
+    }
+  }, []);
+  const markImageLoaded = (key: string) => {
+    if (loadedKeysRef.current.has(key) || failedKeysRef.current.has(key)) return;
+    loadedKeysRef.current.add(key);
+    scheduleProgress();
+  };
+  const markImageFailed = (key: string) => {
+    if (failedKeysRef.current.has(key)) return;
+    loadedKeysRef.current.delete(key);
+    failedKeysRef.current.add(key);
+    setFailedKeys((s) => new Set(s).add(key));
+    setImageProgress({ loaded: loadedKeysRef.current.size, failed: failedKeysRef.current.size });
+  };
   async function refreshBrokenImage(img: { key: string; url: string; assetId?: number }) {
-    if (!img.assetId || refreshingKeys.has(img.key)) return;
+    if (!img.assetId || refreshingKeys.has(img.key) || refreshAttemptedRef.current.has(img.key)) return;
+    refreshAttemptedRef.current.add(img.key);
     setRefreshingKeys((s) => new Set(s).add(img.key));
     try {
       const r = await refreshAssetUrl(img.assetId);
       const nextUrl = r.ok && r.url ? r.url : "";
       if (nextUrl) {
         setImgUrlOverrides((o) => ({ ...o, [img.key]: nextUrl }));
+        loadedKeysRef.current.delete(img.key);
+        failedKeysRef.current.delete(img.key);
+        setFailedKeys((s) => {
+          if (!s.has(img.key)) return s;
+          const next = new Set(s);
+          next.delete(img.key);
+          return next;
+        });
+        setImageProgress({ loaded: loadedKeysRef.current.size, failed: failedKeysRef.current.size });
         message.success("图片链接已刷新");
+      } else {
+        markImageFailed(img.key);
       }
     } catch {
-      /* ignore */
+      markImageFailed(img.key);
     } finally {
       setRefreshingKeys((s) => {
         const n = new Set(s);
@@ -533,10 +592,22 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
     }
   };
   if (!images.length) return <Empty description="暂无图片素材" />;
+  const loadedCount = imageProgress.loaded;
+  const failedCount = imageProgress.failed;
+  const finishedCount = loadedCount + failedCount;
+  const loadPercent = images.length ? Math.round((finishedCount / images.length) * 100) : 0;
   return (
     <div>
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
         <Text type="secondary">共 {images.length} 张图片（来自 {notes.length} 篇笔记）</Text>
+        <Text type="secondary">加载进度 {finishedCount}/{images.length}（{loadPercent}%）{failedCount ? `，失败 ${failedCount}` : ""}</Text>
+        <Progress
+          percent={loadPercent}
+          size="small"
+          showInfo={false}
+          status={loadPercent < 100 ? "active" : failedCount ? "exception" : "success"}
+          style={{ width: 140, margin: 0 }}
+        />
         <Text type="secondary">已选 {selectedKeys.size} 张</Text>
         <Text type="secondary" style={{ fontSize: 12 }}>Shift+点击区间选 · 按住拖动框选</Text>
         <Button size="small" onClick={selectAll}>全选</Button>
@@ -591,6 +662,7 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
           const sourceColor = img.cloud ? "green" : img.source === "本地" || img.source === "本地服务" ? "blue" : "default";
           const displayUrl = imgUrlOverrides[img.key] || img.url;
           const originalUrl = img.original || displayUrl;
+          const thumbSrc = thumbMediaUrl(displayUrl, "", thumbWidth("list"));
           return (
           <div key={img.key} data-ds-key={img.key} style={{ position: "relative", borderRadius: 6, overflow: "hidden", background: "#1a1a1a" }}>
             <Checkbox checked={selectedKeys.has(img.key)} onChange={() => { anchorKeyRef.current = img.key; toggleImage(img.key); }}
@@ -621,10 +693,15 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
               </div>
             ) : null}
             <img
-              src={thumbMediaUrl(displayUrl, "", thumbWidth("list"))}
+              key={thumbSrc}
+              src={thumbSrc}
               alt={img.title}
               referrerPolicy="no-referrer"
-              loading="lazy"
+              decoding="async"
+              onLoad={(e) => {
+                (e.currentTarget as HTMLImageElement).style.opacity = "1";
+                markImageLoaded(img.key);
+              }}
               onError={(e) => {
                 const el = e.currentTarget as HTMLImageElement;
                 if (el.dataset.thumbTried !== "1") {
@@ -633,6 +710,7 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
                   return;
                 }
                 el.style.opacity = "0.35";
+                markImageFailed(img.key);
                 void refreshBrokenImage(img);
               }}
               style={{ width: "100%", aspectRatio: "1/1", objectFit: "cover", display: "block", cursor: "pointer" }}
@@ -653,6 +731,9 @@ function GalleryView({ notes, onAssetsMutated, onRefreshed }: { notes: SavedNote
             />
             {refreshingKeys.has(img.key) ? (
               <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", background: "rgba(0,0,0,.35)" }}>解析中…</div>
+            ) : null}
+            {failedKeys.has(img.key) && !refreshingKeys.has(img.key) ? (
+              <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 12, background: "rgba(0,0,0,.45)", pointerEvents: "none" }}>加载失败</div>
             ) : null}
             <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, padding: "4px 8px", background: "linear-gradient(transparent, rgba(0,0,0,.8))", display: "flex", alignItems: "center", gap: 6 }}>
               <Text ellipsis style={{ color: "#fff", fontSize: 12, flex: 1 }}>{img.title}</Text>
