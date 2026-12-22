@@ -105,7 +105,7 @@ def _client(cfg: dict[str, Any]):
         region_name=(cfg.get("region") or "us-west-004").strip() or "us-west-004",
         aws_access_key_id=(cfg.get("keyID") or "").strip(),
         aws_secret_access_key=(decrypt_secret(cfg.get("applicationKey")) or "").strip(),
-        config=BotoConfig(signature_version="s3v4", retries={"max_attempts": 3}),
+        config=BotoConfig(signature_version="s3v4", connect_timeout=10, retries={"max_attempts": 2}),
     )
 
 
