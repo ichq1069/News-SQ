@@ -39,6 +39,7 @@ import { StbFusionPage } from "./stb-fusion-page";
 import { IntermediatePage } from "./intermediate-page";
 import { RandomImagePage } from "./random-image-page";
 import { ThumbSettingsPanel } from "./thumb-settings-panel";
+import { StbStoragePage } from "../stb/stb-storage-page";
 import {
   deleteAdminAsset,
   adminBatchTidyAssets,
@@ -861,6 +862,7 @@ export function AdminPage() {
       {tab === "fusion" && <StbFusionPage />}
       {tab === "intermediate" && <IntermediatePage />}
       {tab === "random-image" && <RandomImagePage />}
+      {tab === "storage" && <StbStoragePage />}
       {tab === "logs" && logsTab}
       {tab === "settings" && <ThumbSettingsPanel />}
 

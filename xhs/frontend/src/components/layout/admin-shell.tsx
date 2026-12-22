@@ -35,6 +35,7 @@ const menuItems: MenuProps["items"] = [
   { key: "fusion", icon: <BlockOutlined />, label: "融合视图" },
   { key: "intermediate", icon: <InboxOutlined />, label: "中间库" },
   { key: "random-image", icon: <ApiOutlined />, label: "随机图片接口" },
+  { key: "storage", icon: <DatabaseOutlined />, label: "存储与 CDN" },
   { key: "logs", icon: <FileTextOutlined />, label: "日志分析" },
   { key: "settings", icon: <SettingOutlined />, label: "缩略图设置" },
 ];
@@ -48,6 +49,7 @@ const sectionTitles: Record<string, { title: string; desc: string }> = {
   fusion: { title: "融合视图", desc: "第二代 QTB 单程序内直读 STB 相册域：总览、相册与图片" },
   intermediate: { title: "中间库", desc: "公共分享推送暂存内容与每日自动补入记录" },
   "random-image": { title: "随机图片接口", desc: "配置对外随机图片接口、返回字段与调用 Key" },
+  storage: { title: "存储与 CDN", desc: "配置对象存储源与图片加速线路（Gcore / Cloudflare）" },
   logs: { title: "日志分析", desc: "查看并导出 APP 最近操作与运行日志，含崩溃记录" },
   settings: { title: "缩略图设置", desc: "调整各展示位的缩略图尺寸与输出质量" },
 };
