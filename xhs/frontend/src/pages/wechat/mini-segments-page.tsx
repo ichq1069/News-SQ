@@ -80,6 +80,7 @@ type GiftForm = {
   amount: number;
   item_id: string;
   quantity: number;
+  unlock_validity: "day" | "permanent";
   group_id: number;
   expires_days: number;
   max_uses: number;
@@ -126,6 +127,7 @@ export function WechatMiniSegmentsPage() {
   const [maintenanceGift, setMaintenanceGift] = useState(false);
   const [giftForm] = Form.useForm<GiftForm>();
   const giftAction = Form.useWatch("action", giftForm);
+  const giftItemId = Form.useWatch("item_id", giftForm);
 
   const loadSegments = useCallback(async () => {
     setLoading(true);
@@ -259,6 +261,7 @@ export function WechatMiniSegmentsPage() {
       amount: 50,
       item_id: "extra_unlock",
       quantity: 1,
+      unlock_validity: "permanent",
       group_id: 0,
       expires_days: 0,
       max_uses: maxUses,
@@ -391,9 +394,11 @@ export function WechatMiniSegmentsPage() {
       payload.amount = values.amount;
     } else if (values.action === "unlock" || values.action === "makeup") {
       payload.quantity = values.quantity || 1;
+      if (values.action === "unlock") payload.unlock_validity = values.unlock_validity || "permanent";
     } else if (values.action === "item") {
       payload.item_id = values.item_id;
       payload.quantity = values.quantity;
+      if (values.item_id === "extra_unlock") payload.unlock_validity = values.unlock_validity || "permanent";
     } else {
       payload.group_id = values.group_id;
       payload.expires_days = values.expires_days;
@@ -912,9 +917,18 @@ export function WechatMiniSegmentsPage() {
             {giftResult.action === "points" && (
               <Text>每人获得 {giftResult.amount} 积分</Text>
             )}
+            {giftResult.action === "unlock" && (
+              <Text>
+                每人获得 {giftResult.quantity || 1} 次解锁次数（
+                {giftResult.unlock_validity === "day" ? "仅限当日" : "永久有效"}）
+              </Text>
+            )}
             {giftResult.action === "item" && (
               <Text>
                 每人获得「{giftResult.item_name}」×{giftResult.quantity}
+                {giftResult.item_id === "extra_unlock"
+                  ? `（${giftResult.unlock_validity === "day" ? "仅限当日" : "永久有效"}）`
+                  : ""}
               </Text>
             )}
             {giftResult.action === "code" && (
@@ -984,6 +998,20 @@ export function WechatMiniSegmentsPage() {
                 rules={[{ required: true, message: "请填写数量" }]}
               >
                 <InputNumber min={1} max={100} style={{ width: "100%" }} />
+              </Form.Item>
+            )}
+            {(giftAction === "unlock" || (giftAction === "item" && giftItemId === "extra_unlock")) && (
+              <Form.Item
+                name="unlock_validity"
+                label="解锁次数有效期"
+                extra="永久有效不会过期；仅限当日会在次日 00:00 自动失效"
+              >
+                <Select
+                  options={[
+                    { value: "permanent", label: "永久有效" },
+                    { value: "day", label: "仅限当日" },
+                  ]}
+                />
               </Form.Item>
             )}
             {giftAction === "item" && (

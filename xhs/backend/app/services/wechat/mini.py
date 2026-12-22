@@ -976,6 +976,8 @@ def _unlock_rules(
     has_channel: bool,
     base_limit: int = 0,
     bonus: int = 0,
+    bonus_today: int = 0,
+    bonus_permanent: int = 0,
     ad_view_limit: int = 0,
     ad_reached: bool = False,
     unlock_reached: bool = False,
@@ -1000,7 +1002,14 @@ def _unlock_rules(
             rules.append("今日看广告次数已用完，明天可继续观看")
         rules.append("也可用积分兑换解锁次数，兑换后直接进入相册")
     if bonus > 0:
-        rules.append(f"已兑换的 {bonus} 次可直接解锁，不占用广告次数")
+        if bonus_permanent > 0 and bonus_today > 0:
+            rules.append(
+                f"可用解锁次数 {bonus} 次可直接解锁（永久 {bonus_permanent} 次、仅限当日 {bonus_today} 次），不占用广告次数"
+            )
+        elif bonus_permanent > 0:
+            rules.append(f"可用永久解锁次数 {bonus} 次，不占用广告次数")
+        else:
+            rules.append(f"已兑换的 {bonus} 次今日解锁次数可直接解锁，不占用广告次数，次日失效")
     if not ad_reached and not unlock_reached:
         if has_channel:
             rules.append("观看完整激励视频即可解锁全部相册内容")
@@ -1052,7 +1061,10 @@ def create_nonce(
     from backend.app.services.wechat import mini_ads, mini_growth
 
     uid = int(session.get("uid") or 0)
-    bonus = mini_growth.unlock_bonus_today(db, uid)
+    bonus_balance = mini_growth.unlock_bonus_balance(db, uid)
+    bonus = int(bonus_balance["total"])
+    bonus_today = int(bonus_balance["day"])
+    bonus_permanent = int(bonus_balance["permanent"])
     base_limit = _daily_limit()
     ad_used = db.scalar(
         select(func.count())
@@ -1079,6 +1091,8 @@ def create_nonce(
             has_channel=bool(primary_ad_unit(db)),
             base_limit=base_limit,
             bonus=bonus,
+            bonus_today=bonus_today,
+            bonus_permanent=bonus_permanent,
             ad_view_limit=int(ad_state["ad_view_limit"]),
             ad_reached=bool(ad_state["ad_reached"]),
             unlock_reached=unlock_reached,
@@ -1091,6 +1105,8 @@ def create_nonce(
             "unlock_remaining": unlock_remaining,
             "unlock_reached": unlock_reached,
             "bonus": bonus,
+            "bonus_day": bonus_today,
+            "bonus_permanent": bonus_permanent,
             "ad_used": ad_used,
             "ad_remaining": unlock_remaining,
             "remaining": unlock_remaining + bonus,
@@ -2863,7 +2879,7 @@ def privileged_unlock(
     source = "privilege" if skip_ad else "bonus"
     remaining = -1
     if not skip_ad:
-        bonus = mini_growth.unlock_bonus_today(db, user_id)
+        bonus = mini_growth.unlock_bonus_total(db, user_id)
         if bonus <= 0:
             raise WechatError(-1, "没有可用的解锁次数，请观看广告解锁")
         remaining = bonus - 1

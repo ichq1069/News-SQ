@@ -273,27 +273,42 @@ def send_notice(
     return result
 
 
-def _grant_item(db: Session, user_ids: list[int], item_id: str, quantity: int) -> dict[str, Any]:
+def _grant_item(
+    db: Session,
+    user_ids: list[int],
+    item_id: str,
+    quantity: int,
+    *,
+    unlock_validity: str = "",
+) -> dict[str, Any]:
     """按积分商品能力给分群用户直接发放：解锁次数 / 补签卡。"""
     from backend.app.services.wechat import mini_growth
 
     meta = mini_growth.DEFAULT_SPEND_BY_ID.get(item_id) or {}
     category = str(meta.get("category") or mini_growth.LEGACY_SPEND_CATEGORY.get(item_id) or "")
+    validity = ""
     if category == "unlock":
+        validity = mini_growth.normalize_unlock_validity(
+            unlock_validity or meta.get("unlock_validity"),
+            mini_growth.UNLOCK_VALIDITY_PERMANENT,
+        )
         for user_id in user_ids:
-            mini_growth.grant_unlock_bonus(db, user_id, quantity)
+            mini_growth.grant_unlock_bonus(db, user_id, quantity, validity=validity)
     elif category == "checkin":
         for user_id in user_ids:
             account = mini_growth._point_account(db, user_id)
             account.makeup_cards = int(account.makeup_cards or 0) + quantity
     else:
         raise ValueError("该商品暂不支持分群发放，请选择解锁次数或补签卡")
-    return {
+    result = {
         "item_id": item_id,
         "item_name": str(meta.get("name") or item_id),
         "category": category,
         "quantity": quantity,
     }
+    if validity:
+        result["unlock_validity"] = validity
+    return result
 
 
 def _send_gift_to_users(
@@ -326,12 +341,20 @@ def _send_gift_to_users(
             body = f"你收到 {amount} 积分奖励，可在「积分兑换」中使用。"
         meta = {"amount": amount}
     elif action == "unlock":
-        meta = _grant_item(db, user_ids, "extra_unlock", quantity)
+        validity = mini_growth.normalize_unlock_validity(
+            payload.get("unlock_validity"), mini_growth.UNLOCK_VALIDITY_PERMANENT
+        )
+        meta = _grant_item(db, user_ids, "extra_unlock", quantity, unlock_validity=validity)
         db.commit()
+        validity_text = (
+            "永久有效"
+            if validity == mini_growth.UNLOCK_VALIDITY_PERMANENT
+            else "仅限当日使用，次日失效"
+        )
         if not title:
             title = "解锁次数已到账"
         if not body:
-            body = f"你收到 {quantity} 次解锁次数，可在相册解锁页使用。"
+            body = f"你收到 {quantity} 次解锁次数（{validity_text}），可在相册解锁页使用。"
     elif action == "makeup":
         meta = _grant_item(db, user_ids, "makeup_card", quantity)
         db.commit()
@@ -343,12 +366,26 @@ def _send_gift_to_users(
         item_id = str(payload.get("item_id") or "").strip()
         if not item_id:
             raise ValueError("请选择要发放的商品")
-        meta = _grant_item(db, user_ids, item_id, quantity)
+        meta = _grant_item(
+            db,
+            user_ids,
+            item_id,
+            quantity,
+            unlock_validity=str(payload.get("unlock_validity") or ""),
+        )
         db.commit()
         if not title:
             title = "赠品已到账"
         if not body:
-            body = f"你收到「{meta['item_name']}」×{quantity}，可到「我的权益」查看当前权益。"
+            if meta.get("category") == "unlock":
+                validity_text = (
+                    "永久有效"
+                    if meta.get("unlock_validity") == mini_growth.UNLOCK_VALIDITY_PERMANENT
+                    else "仅限当日使用，次日失效"
+                )
+                body = f"你收到「{meta['item_name']}」×{quantity}（{validity_text}），可在相册解锁页使用。"
+            else:
+                body = f"你收到「{meta['item_name']}」×{quantity}，可到「我的权益」查看当前权益。"
     else:
         group_id = int(payload.get("group_id") or 0)
         if group_id <= 0:

@@ -2033,6 +2033,7 @@ export type WechatMiniSegmentGiftPayload = {
   amount?: number;
   item_id?: string;
   quantity?: number;
+  unlock_validity?: "day" | "permanent";
   group_id?: number;
   expires_days?: number;
   max_uses?: number;
@@ -2067,6 +2068,7 @@ export type WechatMiniSegmentGiftResult = {
   item_id?: string;
   item_name?: string;
   quantity?: number;
+  unlock_validity?: "day" | "permanent" | string;
   code?: string;
   group_id?: number;
   group_name?: string;
@@ -2781,6 +2783,7 @@ export type WechatMiniSpendItem = {
   category: string;
   group_id?: number;
   days?: number;
+  unlock_validity?: "day" | "permanent";
   enabled: boolean;
 };
 

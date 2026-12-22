@@ -201,7 +201,13 @@ def _validate_rule(payload: dict[str, Any]) -> dict[str, Any]:
     reward_payload = payload.get("reward_payload") or {}
     if not isinstance(reward_payload, dict):
         raise ValueError("奖励参数格式不正确")
+    reward_payload = dict(reward_payload)
     _validate_reward(reward_type, reward_payload)
+    if reward_type == "unlock" or "unlock_validity" in reward_payload:
+        validity = str(reward_payload.get("unlock_validity") or "permanent").strip().lower()
+        if validity not in ("day", "permanent"):
+            raise ValueError("解锁次数有效期仅支持 day 或 permanent")
+        reward_payload["unlock_validity"] = validity
     start_at = _parse_dt(payload.get("start_at"))
     end_at = _parse_dt(payload.get("end_at"))
     if start_at and end_at and end_at <= start_at:
@@ -390,8 +396,11 @@ def grant_reward(db: Session, user_id: int, rule: WechatMiniSegmentRule) -> dict
         return {"amount": amount}
     if reward_type == "unlock":
         amount = max(1, min(int(payload.get("amount") or 0), 100))
-        mini_growth.grant_unlock_bonus(db, user_id, amount)
-        return {"amount": amount}
+        validity = mini_growth.normalize_unlock_validity(
+            payload.get("unlock_validity"), mini_growth.UNLOCK_VALIDITY_PERMANENT
+        )
+        mini_growth.grant_unlock_bonus(db, user_id, amount, validity=validity)
+        return {"amount": amount, "unlock_validity": validity}
     if reward_type == "makeup":
         amount = max(1, min(int(payload.get("amount") or 0), 100))
         account = mini_growth._point_account(db, user_id)
@@ -408,8 +417,17 @@ def grant_reward(db: Session, user_id: int, rule: WechatMiniSegmentRule) -> dict
         meta = mini_growth.DEFAULT_SPEND_BY_ID.get(item_id) or {}
         category = str(meta.get("category") or mini_growth.LEGACY_SPEND_CATEGORY.get(item_id) or "")
         if category == "unlock":
-            mini_growth.grant_unlock_bonus(db, user_id, quantity)
-            return {"item_id": item_id, "quantity": quantity, "category": category}
+            validity = mini_growth.normalize_unlock_validity(
+                payload.get("unlock_validity") or meta.get("unlock_validity"),
+                mini_growth.UNLOCK_VALIDITY_PERMANENT,
+            )
+            mini_growth.grant_unlock_bonus(db, user_id, quantity, validity=validity)
+            return {
+                "item_id": item_id,
+                "quantity": quantity,
+                "category": category,
+                "unlock_validity": validity,
+            }
         if category == "checkin":
             account = mini_growth._point_account(db, user_id)
             account.makeup_cards = int(account.makeup_cards or 0) + quantity

@@ -33,7 +33,7 @@
     </view>
     <block wx:elif="{{!noticeText}}">
       <view wx:if="{{bonus > 0}}" class="quota-tip">
-        今日剩余 {{quotaRemaining}} 次，其中兑换次数 {{bonus}} 次
+        {{bonusText || ('可用解锁次数 ' + bonus + ' 次')}}
       </view>
       <view wx:elif="{{adReached || unlockReached}}" class="quota-tip">
         今日免费解锁次数已用完，可用积分兑换解锁次数

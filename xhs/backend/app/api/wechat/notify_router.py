@@ -54,6 +54,7 @@ class SegmentGiftPayload(BaseModel):
     amount: int = 0
     item_id: str = ""
     quantity: int = 1
+    unlock_validity: str = Field(default="permanent", pattern="^(day|permanent)$")
     group_id: int = 0
     expires_days: int = 0
     max_uses: int = 0

@@ -43,6 +43,24 @@ PRIVILEGE_DEFAULTS = {
     "badge": "",
 }
 PRIVILEGE_DAILY_LIMIT = 3
+UNLOCK_VALIDITY_DAY = "day"
+UNLOCK_VALIDITY_PERMANENT = "permanent"
+UNLOCK_VALIDITY_OPTIONS = {
+    UNLOCK_VALIDITY_PERMANENT: "永久有效",
+    UNLOCK_VALIDITY_DAY: "仅限当日",
+}
+UNLOCK_BONUS_PERMANENT_KEY = "permanent"
+
+
+def normalize_unlock_validity(value: Any, default: str = UNLOCK_VALIDITY_PERMANENT) -> str:
+    text = str(value or "").strip().lower()
+    if text in ("day", "today", "daily", "same_day"):
+        return UNLOCK_VALIDITY_DAY
+    if text in ("permanent", "forever", "forever_effective"):
+        return UNLOCK_VALIDITY_PERMANENT
+    return default if default in UNLOCK_VALIDITY_OPTIONS else UNLOCK_VALIDITY_PERMANENT
+
+
 DURATION_DAYS = {
     "hour": 1 / 24,
     "day": 1,
@@ -87,8 +105,8 @@ ENTRY_SOURCE_TYPES = {
 }
 DEFAULT_SPEND_ITEMS = [
     {"id": "extra_unlock", "name": "赠送解锁次数", "cost": 50, "unit": "次",
-     "desc": "兑换后今日解锁上限增加 1 次，立即生效", "category": "unlock",
-     "group_id": 0, "days": 0, "enabled": True},
+     "desc": "兑换后获得 1 次解锁次数，永久有效", "category": "unlock",
+     "group_id": 0, "days": 0, "enabled": True, "unlock_validity": "permanent"},
     {"id": "makeup_card", "name": "补签卡", "cost": 80, "unit": "张",
      "desc": "补签最近漏签的一天，签到记录与连签同步恢复", "category": "checkin",
      "group_id": 0, "days": 0, "enabled": True},
@@ -130,6 +148,21 @@ def normalize_spend_items(raw: Any, default_group_id: int = 0) -> list[dict[str,
         default = DEFAULT_SPEND_BY_ID.get(item_id, {})
         name = str(item.get("name") or default.get("name") or "积分兑换").strip()[:32]
         desc = str(item.get("desc") or default.get("desc") or "").strip()[:80]
+        unlock_validity = UNLOCK_VALIDITY_PERMANENT
+        if category == "unlock":
+            unlock_validity = normalize_unlock_validity(item.get("unlock_validity"), UNLOCK_VALIDITY_PERMANENT)
+            raw_desc = str(item.get("desc") or "").strip()
+            standard_descs = (
+                "兑换后今日解锁上限增加 1 次，立即生效",
+                "兑换后获得 1 次解锁次数，永久有效",
+                "兑换后获得 1 次解锁次数，仅限当日有效",
+            )
+            if not raw_desc or desc in standard_descs:
+                desc = (
+                    "兑换后获得 1 次解锁次数，永久有效"
+                    if unlock_validity == UNLOCK_VALIDITY_PERMANENT
+                    else "兑换后获得 1 次解锁次数，仅限当日有效"
+                )
         try:
             cost = int(item.get("cost", default.get("cost", 0)))
         except (TypeError, ValueError):
@@ -159,6 +192,7 @@ def normalize_spend_items(raw: Any, default_group_id: int = 0) -> list[dict[str,
                 "category": category,
                 "group_id": group_id,
                 "days": days,
+                "unlock_validity": unlock_validity if category == "unlock" else "",
                 "enabled": bool(item.get("enabled", True)),
             }
         )
@@ -598,29 +632,50 @@ def _today_key() -> str:
     return shanghai_now().strftime("%Y-%m-%d")
 
 
-def unlock_bonus_today(db: Session, user_id: int) -> int:
+def _unlock_bonus_row(db: Session, user_id: int, day_key: str) -> Optional[WechatMiniUnlockBonus]:
     if not user_id:
-        return 0
-    row = db.scalar(
+        return None
+    return db.scalar(
         select(WechatMiniUnlockBonus).where(
             WechatMiniUnlockBonus.user_id == user_id,
-            WechatMiniUnlockBonus.day_key == _today_key(),
+            WechatMiniUnlockBonus.day_key == day_key,
         )
     )
+
+
+def unlock_bonus_today(db: Session, user_id: int) -> int:
+    row = _unlock_bonus_row(db, user_id, _today_key())
     return max(0, int(row.count or 0)) if row is not None else 0
 
 
-def grant_unlock_bonus(db: Session, user_id: int, count: int) -> int:
+def unlock_bonus_permanent(db: Session, user_id: int) -> int:
+    row = _unlock_bonus_row(db, user_id, UNLOCK_BONUS_PERMANENT_KEY)
+    return max(0, int(row.count or 0)) if row is not None else 0
+
+
+def unlock_bonus_balance(db: Session, user_id: int) -> dict[str, int]:
+    day = unlock_bonus_today(db, user_id)
+    permanent = unlock_bonus_permanent(db, user_id)
+    return {"day": day, "permanent": permanent, "total": day + permanent}
+
+
+def unlock_bonus_total(db: Session, user_id: int) -> int:
+    return int(unlock_bonus_balance(db, user_id)["total"])
+
+
+def grant_unlock_bonus(
+    db: Session,
+    user_id: int,
+    count: int,
+    *,
+    validity: str = UNLOCK_VALIDITY_PERMANENT,
+) -> int:
     amount = max(1, int(count or 1))
-    day = _today_key()
-    row = db.scalar(
-        select(WechatMiniUnlockBonus).where(
-            WechatMiniUnlockBonus.user_id == user_id,
-            WechatMiniUnlockBonus.day_key == day,
-        )
-    )
+    mode = normalize_unlock_validity(validity, UNLOCK_VALIDITY_PERMANENT)
+    day_key = _today_key() if mode == UNLOCK_VALIDITY_DAY else UNLOCK_BONUS_PERMANENT_KEY
+    row = _unlock_bonus_row(db, user_id, day_key)
     if row is None:
-        row = WechatMiniUnlockBonus(user_id=user_id, day_key=day, count=amount)
+        row = WechatMiniUnlockBonus(user_id=user_id, day_key=day_key, count=amount)
         db.add(row)
     else:
         row.count = int(row.count or 0) + amount
@@ -628,19 +683,29 @@ def grant_unlock_bonus(db: Session, user_id: int, count: int) -> int:
     return int(row.count or 0)
 
 
-def consume_unlock_bonus(db: Session, user_id: int, count: int = 1) -> bool:
-    amount = max(1, int(count or 1))
-    row = db.scalar(
-        select(WechatMiniUnlockBonus).where(
-            WechatMiniUnlockBonus.user_id == user_id,
-            WechatMiniUnlockBonus.day_key == _today_key(),
-        )
-    )
-    if row is None or int(row.count or 0) < amount:
-        return False
-    row.count = int(row.count or 0) - amount
-    if row.count <= 0:
+def _debit_unlock_bonus_row(db: Session, row: WechatMiniUnlockBonus, amount: int) -> None:
+    left = int(row.count or 0) - amount
+    if left <= 0:
         db.delete(row)
+    else:
+        row.count = left
+
+
+def consume_unlock_bonus(db: Session, user_id: int, count: int = 1) -> bool:
+    """优先消耗当日有效的赠送次数，再消耗永久次数。"""
+    amount = max(1, int(count or 1))
+    day_row = _unlock_bonus_row(db, user_id, _today_key())
+    perm_row = _unlock_bonus_row(db, user_id, UNLOCK_BONUS_PERMANENT_KEY)
+    day_count = max(0, int(day_row.count or 0)) if day_row is not None else 0
+    perm_count = max(0, int(perm_row.count or 0)) if perm_row is not None else 0
+    if day_count + perm_count < amount:
+        return False
+    use_day = min(amount, day_count)
+    if use_day and day_row is not None:
+        _debit_unlock_bonus_row(db, day_row, use_day)
+    use_perm = amount - use_day
+    if use_perm and perm_row is not None:
+        _debit_unlock_bonus_row(db, perm_row, use_perm)
     db.flush()
     return True
 
@@ -1482,12 +1547,7 @@ def point_state(db: Session, user_id: int) -> dict[str, Any]:
         .order_by(WechatMiniPointLog.id.desc())
         .limit(20)
     ).all()
-    bonus = db.scalar(
-        select(WechatMiniUnlockBonus).where(
-            WechatMiniUnlockBonus.user_id == user_id,
-            WechatMiniUnlockBonus.day_key == today,
-        )
-    )
+    bonus_balance = unlock_bonus_balance(db, user_id)
     units = [
         str(item.get("ad_unit_id") or "").strip()
         for item in mini_ads.ad_units(db, "rewarded")
@@ -1507,7 +1567,11 @@ def point_state(db: Session, user_id: int) -> dict[str, Any]:
         **mini_ads.ad_view_state(db, user_id),
         "makeup_cards": int(account.makeup_cards or 0),
         "makeup_days": int(config.get("makeup_days") or 7),
-        "extra_unlock_today": int(bonus.count or 0) if bonus is not None else 0,
+        # 兼容旧版小程序：extra_unlock_today 返回可用总数；新字段区分当日与永久
+        "extra_unlock_today": int(bonus_balance["total"]),
+        "extra_unlock_day": int(bonus_balance["day"]),
+        "extra_unlock_permanent": int(bonus_balance["permanent"]),
+        "extra_unlock_total": int(bonus_balance["total"]),
         "logs": [
             {
                 "id": log.id,
@@ -2094,6 +2158,8 @@ def list_spend_items(db: Session, user_id: int) -> dict[str, Any]:
         if category == "unlock" and privileges["skip_ad"]:
             continue
         row = dict(item, affordable=account.balance >= int(item["cost"]))
+        if category == "unlock":
+            row["owned"] = int(unlock_bonus_total(db, user_id))
         if category == "group":
             group = groups.get(int(item.get("group_id") or 0))
             if group is None:
@@ -2169,7 +2235,12 @@ def spend_points(db: Session, user_id: int, item_id: str, quantity: int = 1) -> 
     )
     account = _point_account(db, user_id)
     if category == "unlock":
-        grant_unlock_bonus(db, user_id, qty)
+        grant_unlock_bonus(
+            db,
+            user_id,
+            qty,
+            validity=item.get("unlock_validity") or UNLOCK_VALIDITY_PERMANENT,
+        )
     elif category == "checkin":
         card_result = db.execute(
             update(WechatMiniPointAccount)

@@ -131,6 +131,7 @@ const emptyShopItem = (): WechatMiniSpendItem => ({
   category: "unlock",
   group_id: 0,
   days: 7,
+  unlock_validity: "permanent",
   enabled: true,
 });
 
@@ -277,7 +278,12 @@ export function WechatMiniGrowthPage() {
   const openShopItem = (item?: WechatMiniSpendItem) => {
     setShopDraft(
       item
-        ? { ...item, group_id: item.group_id || 0, days: item.days || 7 }
+        ? {
+            ...item,
+            group_id: item.group_id || 0,
+            days: item.days || 7,
+            unlock_validity: item.unlock_validity || "permanent",
+          }
         : { ...emptyShopItem(), group_id: groups[0]?.id || 0 }
     );
     setShopModal(true);
@@ -303,6 +309,7 @@ export function WechatMiniGrowthPage() {
       unit: category === "group" ? "天" : shopDraft.unit || SPEND_CATEGORY_UNITS[category] || "次",
       group_id: category === "group" ? Number(shopDraft.group_id || 0) : 0,
       days: category === "group" ? Math.max(1, Number(shopDraft.days || 7)) : 0,
+      unlock_validity: category === "unlock" ? shopDraft.unlock_validity || "permanent" : undefined,
     };
     setGrowthRules((prev) => {
       if (!prev) return prev;
@@ -1470,6 +1477,7 @@ export function WechatMiniGrowthPage() {
                   unit: SPEND_CATEGORY_UNITS[value] || prev.unit,
                   group_id: value === "group" ? prev.group_id || groups[0]?.id || 0 : 0,
                   days: value === "group" ? prev.days || 7 : 0,
+                  unlock_validity: value === "unlock" ? prev.unlock_validity || "permanent" : undefined,
                 }))
               }
             />
@@ -1508,6 +1516,20 @@ export function WechatMiniGrowthPage() {
               onChange={(checked) => setShopDraft((prev) => ({ ...prev, enabled: checked }))}
             />
           </Space>
+          {shopDraft.category === "unlock" ? (
+            <div>
+              <Text strong>解锁次数有效期</Text>
+              <Select
+                style={{ width: "100%", marginTop: 6 }}
+                value={shopDraft.unlock_validity || "permanent"}
+                options={[
+                  { value: "permanent", label: "永久有效" },
+                  { value: "day", label: "仅限当日（次日 00:00 失效）" },
+                ]}
+                onChange={(value) => setShopDraft((prev) => ({ ...prev, unlock_validity: value }))}
+              />
+            </div>
+          ) : null}
           {shopDraft.category === "group" ? (
             <Space wrap>
               <Text>绑定用户组</Text>

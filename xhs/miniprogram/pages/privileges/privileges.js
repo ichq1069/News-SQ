@@ -22,6 +22,8 @@ Page({
     entitlements: [],
     makeupCards: 0,
     extraUnlockToday: 0,
+    extraUnlockDay: 0,
+    extraUnlockPermanent: 0,
     redemptions: []
   },
 
@@ -116,9 +118,16 @@ Page({
         delta: log.delta,
         date: String(log.created_at || '').slice(0, 10)
       }))
+    const extraPermanent = Number(state.extra_unlock_permanent || 0)
+    const extraDay =
+      state.extra_unlock_day !== undefined && state.extra_unlock_day !== null
+        ? Number(state.extra_unlock_day || 0)
+        : Math.max(0, Number(state.extra_unlock_today || 0) - extraPermanent)
     this.setData({
       makeupCards: Number(state.makeup_cards || 0),
       extraUnlockToday: Number(state.extra_unlock_today || 0),
+      extraUnlockDay: extraDay,
+      extraUnlockPermanent: extraPermanent,
       redemptions,
       balance: Number(state.balance || 0)
     })
@@ -136,25 +145,30 @@ Page({
         action: '去补签'
       })
     }
-    const extra = Number(this.data.extraUnlockToday || 0)
+    const extraDay = Number(this.data.extraUnlockDay || 0)
+    const extraPermanent = Number(this.data.extraUnlockPermanent || 0)
     const skipAd = Boolean((this.data.privileges || {}).skip_ad)
-    if (extra > 0) {
-      entitlements.push(
-        skipAd
-          ? {
-              key: 'unlock',
-              title: '兑换解锁次数 ×' + extra,
-              desc: '当前用户组已免广告解锁，此次数会在切换到其他用户组后继续可用',
-              action: '',
-              muted: true
-            }
-          : {
-              key: 'unlock',
-              title: '今日解锁次数 ×' + extra,
-              desc: '相册解锁页可直接使用，不占用广告次数，次日重置',
-              action: '去相册'
-            }
-      )
+    if (extraPermanent > 0) {
+      entitlements.push({
+        key: 'unlock_permanent',
+        title: '永久解锁次数 ×' + extraPermanent,
+        desc: skipAd
+          ? '永久有效，当前用户组已免广告解锁，切换其他用户组后可用'
+          : '永久有效，相册解锁页可直接使用，不占用广告次数',
+        action: skipAd ? '' : '去相册',
+        muted: skipAd
+      })
+    }
+    if (extraDay > 0) {
+      entitlements.push({
+        key: 'unlock_day',
+        title: '今日解锁次数 ×' + extraDay,
+        desc: skipAd
+          ? '仅限当日，次日 00:00 失效；当前用户组已免广告解锁，切换其他用户组后可用'
+          : '仅限当日，相册解锁页可直接使用，不占用广告次数，次日 00:00 失效',
+        action: skipAd ? '' : '去相册',
+        muted: skipAd
+      })
     }
     this.setData({ entitlements })
   },

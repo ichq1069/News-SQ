@@ -54,6 +54,7 @@ type RuleFormValues = {
   segments: string[];
   reward_type: string;
   amount?: number;
+  unlock_validity?: "day" | "permanent";
   group_id?: number;
   days?: number;
   expires_days?: number;
@@ -193,6 +194,7 @@ export function WechatMiniOpsPage() {
       trigger_mode: "login",
       reward_type: "points",
       amount: 10,
+      unlock_validity: "permanent",
       return_days: 7,
       cooldown_days: 0,
       daily_cap: 0,
@@ -212,6 +214,7 @@ export function WechatMiniOpsPage() {
       segments: row.segments,
       reward_type: row.reward_type,
       amount: Number(row.reward_payload?.amount || 0) || undefined,
+      unlock_validity: row.reward_payload?.unlock_validity === "day" ? "day" : "permanent",
       group_id: Number(row.reward_payload?.group_id || 0) || undefined,
       days: Number(row.reward_payload?.days || 0) || undefined,
       expires_days: Number(row.reward_payload?.expires_days || 0) || undefined,
@@ -234,7 +237,9 @@ export function WechatMiniOpsPage() {
   const buildRewardPayload = (values: RuleFormValues) => {
     const type = values.reward_type;
     if (type === "points" || type === "unlock" || type === "makeup") {
-      return { amount: Number(values.amount || 0) };
+      const payload: Record<string, unknown> = { amount: Number(values.amount || 0) };
+      if (type === "unlock") payload.unlock_validity = values.unlock_validity || "permanent";
+      return payload;
     }
     if (type === "group") {
       return { group_id: Number(values.group_id || 0), days: Number(values.days || 7) };
@@ -587,6 +592,20 @@ export function WechatMiniOpsPage() {
           {["points", "unlock", "makeup"].includes(rewardType) ? (
             <Form.Item name="amount" label="数量" rules={[{ required: true, message: "请填写数量" }]}>
               <InputNumber min={1} max={100000} style={{ width: "100%" }} />
+            </Form.Item>
+          ) : null}
+          {rewardType === "unlock" ? (
+            <Form.Item
+              name="unlock_validity"
+              label="解锁次数有效期"
+              extra="永久有效不会过期；仅限当日会在次日 00:00 自动失效"
+            >
+              <Select
+                options={[
+                  { value: "permanent", label: "永久有效" },
+                  { value: "day", label: "仅限当日" },
+                ]}
+              />
             </Form.Item>
           ) : null}
           {["group", "group_code"].includes(rewardType) ? (

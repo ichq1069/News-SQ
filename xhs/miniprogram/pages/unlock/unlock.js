@@ -34,6 +34,9 @@ Page({
       clicked: false,
       noChannel: false,
       bonus: 0,
+      bonusDay: 0,
+      bonusPermanent: 0,
+      bonusText: '',
       quotaRemaining: 0,
       adReached: false,
       unlockReached: false,
@@ -174,6 +177,9 @@ Page({
       clicked: false,
       noChannel: false,
       bonus: 0,
+      bonusDay: 0,
+      bonusPermanent: 0,
+      bonusText: '',
       quotaRemaining: 0,
       adReached: false,
       unlockReached: false,
@@ -240,6 +246,14 @@ Page({
         this.adFailed = {}
         const quota = (result.nonce && result.nonce.quota) || {}
         const bonus = Number(quota.bonus || 0)
+        const bonusDay = Number(quota.bonus_day || 0)
+        const bonusPermanent = Number(quota.bonus_permanent || 0)
+        const bonusParts = []
+        if (bonusPermanent > 0) bonusParts.push(`永久 ${bonusPermanent} 次`)
+        if (bonusDay > 0) bonusParts.push(`仅限当日 ${bonusDay} 次`)
+        const bonusText = bonus > 0
+          ? `可用解锁次数 ${bonus} 次${bonusParts.length ? '（' + bonusParts.join('、') + '）' : ''}`
+          : ''
         const adReached = Boolean(quota.ad_reached)
         const unlockReached = Boolean(quota.unlock_reached)
         const freeReached = adReached || unlockReached
@@ -256,6 +270,9 @@ Page({
           loading: false,
           noChannel,
           bonus,
+          bonusDay,
+          bonusPermanent,
+          bonusText,
           adReached,
           unlockReached,
           albumKeyword: String(result.album_keyword || ''),
