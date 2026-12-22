@@ -19,7 +19,7 @@ export const MENU_MODULES: MenuModule[] = ["xhs", "douyin", "weibo", "hub", "ins
 export const MODULE_MENUS: Record<MenuModule, MenuEntry[]> = {
   xhs: [
     { key: "/platforms/xhs/dashboard", label: "总览" },
-    { key: "/platforms/xhs/accounts", label: "账号矩阵" },
+    { key: "/platforms/xhs/accounts", label: "小红书账号" },
     { key: "/platforms/xhs/discovery", label: "笔记发现" },
     { key: "/platforms/xhs/crawler", label: "数据抓取" },
     { key: "/platforms/xhs/keywords", label: "关键词组" },
@@ -33,14 +33,14 @@ export const MODULE_MENUS: Record<MenuModule, MenuEntry[]> = {
     { key: "/platforms/xhs/drafts", label: "草稿工坊" },
     { key: "/platforms/xhs/publish", label: "发布中心" },
     { key: "/unified-publish", label: "统发中心" },
-    { key: "/matrix/admin", label: "账号矩阵" },
+    { key: "/matrix/admin", label: "跨平台账号矩阵" },
     { key: "/platforms/xhs/auto-ops", label: "自动运营" },
     { key: "/hub", label: "统管平台" },
     { key: "/tasks", label: "任务中心" },
-    { key: "/models", label: "模型配置" },
-    { key: "/trash", label: "回收站" },
-    { key: "/logs", label: "操作日志" },
-    { key: "/settings", label: "设置" },
+    { key: "/hub/models", label: "模型配置" },
+    { key: "/hub/trash", label: "回收站" },
+    { key: "/hub/logs", label: "操作日志" },
+    { key: "/hub/settings", label: "设置" },
   ],
   douyin: [
     { key: "/platforms/douyin/dashboard", label: "总览" },
@@ -55,10 +55,10 @@ export const MODULE_MENUS: Record<MenuModule, MenuEntry[]> = {
     { key: "/platforms/douyin/video-studio", label: "视频工坊" },
     { key: "/hub", label: "统管平台" },
     { key: "/tasks", label: "任务中心" },
-    { key: "/models", label: "模型配置" },
-    { key: "/trash", label: "回收站" },
-    { key: "/logs", label: "操作日志" },
-    { key: "/settings", label: "设置" },
+    { key: "/hub/models", label: "模型配置" },
+    { key: "/hub/trash", label: "回收站" },
+    { key: "/hub/logs", label: "操作日志" },
+    { key: "/hub/settings", label: "设置" },
   ],
   weibo: [
     { key: "/platforms/weibo/dashboard", label: "总览" },
@@ -70,13 +70,13 @@ export const MODULE_MENUS: Record<MenuModule, MenuEntry[]> = {
     { key: "/platforms/weibo/author-hall", label: "名人堂" },
     { key: "/platforms/weibo/download-queue", label: "下载队列" },
     { key: "/platforms/weibo/library", label: "内容库" },
-    { key: "/platforms/weibo/publish", label: "发布" },
+    { key: "/platforms/weibo/publish", label: "发布中心" },
     { key: "/hub", label: "统管平台" },
     { key: "/tasks", label: "任务中心" },
-    { key: "/models", label: "模型配置" },
-    { key: "/trash", label: "回收站" },
-    { key: "/logs", label: "操作日志" },
-    { key: "/settings", label: "设置" },
+    { key: "/hub/models", label: "模型配置" },
+    { key: "/hub/trash", label: "回收站" },
+    { key: "/hub/logs", label: "操作日志" },
+    { key: "/hub/settings", label: "设置" },
   ],
   ins: [
     { key: "/platforms/ins/dashboard", label: "总览" },
@@ -88,10 +88,10 @@ export const MODULE_MENUS: Record<MenuModule, MenuEntry[]> = {
     { key: "/platforms/ins/library", label: "内容库" },
     { key: "/hub", label: "统管平台" },
     { key: "/tasks", label: "任务中心" },
-    { key: "/models", label: "模型配置" },
-    { key: "/trash", label: "回收站" },
-    { key: "/logs", label: "操作日志" },
-    { key: "/settings", label: "设置" },
+    { key: "/hub/models", label: "模型配置" },
+    { key: "/hub/trash", label: "回收站" },
+    { key: "/hub/logs", label: "操作日志" },
+    { key: "/hub/settings", label: "设置" },
   ],
   x: [
     { key: "/platforms/x/dashboard", label: "总览" },
@@ -103,14 +103,14 @@ export const MODULE_MENUS: Record<MenuModule, MenuEntry[]> = {
     { key: "/platforms/x/library", label: "内容库" },
     { key: "/hub", label: "统管平台" },
     { key: "/tasks", label: "任务中心" },
-    { key: "/models", label: "模型配置" },
-    { key: "/trash", label: "回收站" },
-    { key: "/logs", label: "操作日志" },
-    { key: "/settings", label: "设置" },
+    { key: "/hub/models", label: "模型配置" },
+    { key: "/hub/trash", label: "回收站" },
+    { key: "/hub/logs", label: "操作日志" },
+    { key: "/hub/settings", label: "设置" },
   ],
   hub: [
     { key: "/hub", label: "统管平台" },
-    { key: "/hub/tasks", label: "任务中心（聚合）" },
+    { key: "/hub/tasks", label: "任务中心（统管）" },
     { key: "/hub/r2", label: "R2 文件目录" },
     { key: "/hub/trash", label: "回收站" },
     { key: "/hub/models", label: "模型配置" },
@@ -169,8 +169,17 @@ export function resetMenus(module: MenuModule): void {
 }
 
 export function filterNavItems<T>(items: T[] | undefined, module: MenuModule): T[] {
-  return (items || []).filter(
-    (item) => item != null && typeof item === "object" && "key" in item && (item as { key?: unknown }).key != null
-      && isMenuVisible(module, String((item as { key?: unknown }).key))
-  );
+  const result: T[] = [];
+  for (const item of items || []) {
+    if (item == null || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    const children = record.children;
+    if (Array.isArray(children)) {
+      const filtered = filterNavItems(children as T[], module);
+      if (filtered.length) result.push({ ...record, children: filtered } as unknown as T);
+    } else if (record.key != null && isMenuVisible(module, String(record.key))) {
+      result.push(item);
+    }
+  }
+  return result;
 }

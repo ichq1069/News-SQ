@@ -62,32 +62,56 @@ const { Title, Text } = Typography;
 const mainNavItems: MenuProps["items"] = [
   { key: "/platforms/xhs/dashboard", icon: <DashboardOutlined />, label: "总览" },
   { key: "/quick-save", icon: <LinkOutlined />, label: "链接速存" },
-  { key: "/platforms/xhs/accounts", icon: <SafetyCertificateOutlined />, label: "账号矩阵" },
-  { key: "/platforms/xhs/discovery", icon: <SearchOutlined />, label: "笔记发现" },
-  { key: "/platforms/xhs/crawler", icon: <CloudDownloadOutlined />, label: "数据抓取" },
-  { key: "/platforms/xhs/keywords", icon: <KeyOutlined />, label: "关键词组" },
-  { key: "/platforms/xhs/download-queue", icon: <CloudDownloadOutlined />, label: "下载队列" },
-  { key: "/platforms/xhs/user-hall", icon: <TeamOutlined />, label: "名人堂" },
-  { key: "/platforms/xhs/analytics", icon: <BarChartOutlined />, label: "数据洞察" },
-  { key: "/platforms/xhs/benchmarks", icon: <AimOutlined />, label: "竞品监控" },
-  { key: "/platforms/xhs/image-studio", icon: <StarOutlined />, label: "图片工坊" },
-  { key: "/platforms/xhs/mockup", icon: <MobileOutlined />, label: "样机工坊" },
-  { key: "/platforms/xhs/video-studio", icon: <VideoCameraOutlined />, label: "视频工坊" },
-  { key: "/platforms/xhs/library", icon: <DatabaseOutlined />, label: "内容库" },
-  { key: "/platforms/xhs/drafts", icon: <FileTextOutlined />, label: "草稿工坊" },
-  { key: "/platforms/xhs/publish", icon: <SendOutlined />, label: "发布中心" },
-  { key: "/unified-publish", icon: <ShareAltOutlined />, label: "统发中心" },
-  { key: "/matrix/admin", icon: <ApartmentOutlined />, label: "账号矩阵" },
-  { key: "/platforms/xhs/auto-ops", icon: <ThunderboltOutlined />, label: "自动运营" },
+  {
+    key: "grp-xhs-collect",
+    label: "采集与内容",
+    children: [
+      { key: "/platforms/xhs/discovery", icon: <SearchOutlined />, label: "笔记发现" },
+      { key: "/platforms/xhs/crawler", icon: <CloudDownloadOutlined />, label: "数据抓取" },
+      { key: "/platforms/xhs/keywords", icon: <KeyOutlined />, label: "关键词组" },
+      { key: "/platforms/xhs/download-queue", icon: <CloudDownloadOutlined />, label: "下载队列" },
+      { key: "/platforms/xhs/user-hall", icon: <TeamOutlined />, label: "名人堂" },
+      { key: "/platforms/xhs/library", icon: <DatabaseOutlined />, label: "内容库" },
+    ],
+  },
+  {
+    key: "grp-xhs-create",
+    label: "创作工坊",
+    children: [
+      { key: "/platforms/xhs/image-studio", icon: <StarOutlined />, label: "图片工坊" },
+      { key: "/platforms/xhs/mockup", icon: <MobileOutlined />, label: "样机工坊" },
+      { key: "/platforms/xhs/video-studio", icon: <VideoCameraOutlined />, label: "视频工坊" },
+      { key: "/platforms/xhs/drafts", icon: <FileTextOutlined />, label: "草稿工坊" },
+    ],
+  },
+  {
+    key: "grp-xhs-publish",
+    label: "发布与账号",
+    children: [
+      { key: "/platforms/xhs/publish", icon: <SendOutlined />, label: "发布中心" },
+      { key: "/unified-publish", icon: <ShareAltOutlined />, label: "统发中心" },
+      { key: "/platforms/xhs/accounts", icon: <SafetyCertificateOutlined />, label: "小红书账号" },
+      { key: "/matrix/admin", icon: <ApartmentOutlined />, label: "跨平台账号矩阵" },
+      { key: "/platforms/xhs/auto-ops", icon: <ThunderboltOutlined />, label: "自动运营" },
+    ],
+  },
+  {
+    key: "grp-xhs-insight",
+    label: "数据与洞察",
+    children: [
+      { key: "/platforms/xhs/analytics", icon: <BarChartOutlined />, label: "数据洞察" },
+      { key: "/platforms/xhs/benchmarks", icon: <AimOutlined />, label: "竞品监控" },
+    ],
+  },
 ];
 
 const footerNavItems: MenuProps["items"] = [
   { key: "/hub", icon: <DatabaseOutlined />, label: "统管平台" },
   { key: "/tasks", icon: <ScheduleOutlined />, label: "任务中心" },
-  { key: "/models", icon: <RobotOutlined />, label: "模型配置" },
-  { key: "/trash", icon: <DeleteOutlined />, label: "回收站" },
-  { key: "/logs", icon: <FileTextOutlined />, label: "操作日志" },
-  { key: "/settings", icon: <SettingOutlined />, label: "设置" },
+  { key: "/hub/models", icon: <RobotOutlined />, label: "模型配置" },
+  { key: "/hub/trash", icon: <DeleteOutlined />, label: "回收站" },
+  { key: "/hub/logs", icon: <FileTextOutlined />, label: "操作日志" },
+  { key: "/hub/settings", icon: <SettingOutlined />, label: "设置" },
 ];
 
 function levelColor(level: string): string {
@@ -191,7 +215,7 @@ export function AppShell() {
 
           {/* Main nav — scrollable */}
           <div style={{ flex: 1, overflowY: "auto", overflowX: "hidden" }}>
-            <Menu theme="dark" mode="inline" selectedKeys={selectedKeys} onClick={handleMenuClick} items={filterNavItems(mainNavItems, "xhs")} style={{ borderRight: 0 }} />
+            <Menu theme="dark" mode="inline" selectedKeys={selectedKeys} onClick={handleMenuClick} items={filterNavItems(mainNavItems, "xhs")} defaultOpenKeys={["grp-xhs-collect", "grp-xhs-create", "grp-xhs-publish", "grp-xhs-insight"]} style={{ borderRight: 0 }} />
           </div>
 
           {/* Footer — pinned to bottom */}

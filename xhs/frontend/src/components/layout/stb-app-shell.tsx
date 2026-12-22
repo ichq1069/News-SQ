@@ -36,23 +36,35 @@ const LEGACY_URL = "/stb/site";
 const mainNavItems: MenuProps["items"] = [
   { key: "/stb", icon: <AppstoreOutlined />, label: "总览与相册" },
   { key: "/stb/upload", icon: <CloudUploadOutlined />, label: "上传中心" },
-  { key: "/stb/docs", icon: <BookOutlined />, label: "API 文档" },
-  { key: "/stb/dashboard", icon: <DashboardOutlined />, label: "运营概览" },
   { key: "/stb/images", icon: <PictureOutlined />, label: "图片管理" },
   { key: "/stb/gallery", icon: <FileImageOutlined />, label: "图片广场" },
-  { key: "/stb/feed", icon: <BulbOutlined />, label: "我的动态" },
   { key: "/stb/albums", icon: <AppstoreOutlined />, label: "相册管理" },
-  { key: "/stb/invite", icon: <SafetyOutlined />, label: "邀请码" },
-  { key: "/stb/links", icon: <LinkOutlined />, label: "链接库" },
-  { key: "/stb/xhsimport", icon: <ImportOutlined />, label: "小红书导入" },
-  { key: "/stb/agents", icon: <RobotOutlined />, label: "智能体与模型" },
-  { key: "/stb/minichannels", icon: <QrcodeOutlined />, label: "渠道码" },
-  { key: "/stb/users", icon: <TeamOutlined />, label: "用户" },
-  { key: "/stb/storage", icon: <DatabaseOutlined />, label: "存储组" },
-  { key: "/stb/config", icon: <SettingOutlined />, label: "配置" },
-  { key: "/stb/settings", icon: <UserOutlined />, label: "账号设置" },
-  { key: "/stb/logs", icon: <FileTextOutlined />, label: "上传日志" },
-  { key: "legacy", icon: <ExportOutlined />, label: "STB 公开站" },
+  {
+    key: "grp-stb-ext",
+    label: "运营与扩展",
+    children: [
+      { key: "/stb/dashboard", icon: <DashboardOutlined />, label: "运营概览" },
+      { key: "/stb/feed", icon: <BulbOutlined />, label: "我的动态" },
+      { key: "/stb/invite", icon: <SafetyOutlined />, label: "邀请码" },
+      { key: "/stb/links", icon: <LinkOutlined />, label: "链接库" },
+      { key: "/stb/xhsimport", icon: <ImportOutlined />, label: "小红书导入" },
+      { key: "/stb/agents", icon: <RobotOutlined />, label: "智能体与模型" },
+      { key: "/stb/minichannels", icon: <QrcodeOutlined />, label: "渠道码" },
+      { key: "legacy", icon: <ExportOutlined />, label: "STB 公开站" },
+    ],
+  },
+  {
+    key: "grp-stb-sys",
+    label: "系统与文档",
+    children: [
+      { key: "/stb/docs", icon: <BookOutlined />, label: "API 文档" },
+      { key: "/stb/users", icon: <TeamOutlined />, label: "用户" },
+      { key: "/stb/storage", icon: <DatabaseOutlined />, label: "存储与 CDN" },
+      { key: "/stb/config", icon: <SettingOutlined />, label: "站点配置" },
+      { key: "/stb/settings", icon: <UserOutlined />, label: "账号设置" },
+      { key: "/stb/logs", icon: <FileTextOutlined />, label: "上传日志" },
+    ],
+  },
 ];
 
 const footerNavItems: MenuProps["items"] = [
@@ -171,6 +183,7 @@ export function StbAppShell() {
               selectedKeys={selectedKeys}
               onClick={handleMainClick}
               items={mainNavItems}
+              defaultOpenKeys={["grp-stb-ext", "grp-stb-sys"]}
               style={{ borderRight: 0 }}
             />
           </div>

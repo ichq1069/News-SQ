@@ -46,7 +46,7 @@ const menuItems: MenuProps["items"] = [
     icon: <MobileOutlined />,
     label: "小程序",
     children: [
-      { key: "/wechat/miniprogram", icon: <MobileOutlined />, label: "小程序" },
+      { key: "/wechat/miniprogram", icon: <MobileOutlined />, label: "小程序总览" },
       { key: "/wechat/mini-pages", icon: <LayoutOutlined />, label: "小程序装修" },
       { key: "/wechat/mini-style", icon: <GiftOutlined />, label: "勋章与头像框" },
       { key: "/wechat/mini-profile", icon: <IdcardOutlined />, label: "资料字段" },

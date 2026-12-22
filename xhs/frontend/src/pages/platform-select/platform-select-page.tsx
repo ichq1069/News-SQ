@@ -123,7 +123,7 @@ export function PlatformSelectPage() {
               <Space align="start">
                 <SendOutlined style={{ color: "#72b6ff", fontSize: 20, marginTop: 2 }} />
                 <div>
-                  <Text strong>账户统发</Text>
+                  <Text strong>统发中心</Text>
                   <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
                     公众号 / 小红书 / 微博 / 抖音多平台同步发布
                   </Text>
@@ -141,7 +141,7 @@ export function PlatformSelectPage() {
               <Space align="start">
                 <ApartmentOutlined style={{ color: "#5fe3c0", fontSize: 20, marginTop: 2 }} />
                 <div>
-                  <Text strong>账号矩阵</Text>
+                  <Text strong>跨平台账号矩阵</Text>
                   <Text type="secondary" style={{ display: "block", fontSize: 12 }}>
                     从现有平台提取账户、主页链接生成与互绑统计
                   </Text>

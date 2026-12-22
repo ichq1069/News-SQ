@@ -44,10 +44,10 @@ const mainNavItems: MenuProps["items"] = [
 const footerNavItems: MenuProps["items"] = [
   { key: "/hub", icon: <DatabaseOutlined />, label: "统管平台" },
   { key: "/tasks", icon: <ScheduleOutlined />, label: "任务中心" },
-  { key: "/models", icon: <RobotOutlined />, label: "模型配置" },
-  { key: "/trash", icon: <DeleteOutlined />, label: "回收站" },
-  { key: "/logs", icon: <FileTextOutlined />, label: "操作日志" },
-  { key: "/settings", icon: <SettingOutlined />, label: "设置" },
+  { key: "/hub/models", icon: <RobotOutlined />, label: "模型配置" },
+  { key: "/hub/trash", icon: <DeleteOutlined />, label: "回收站" },
+  { key: "/hub/logs", icon: <FileTextOutlined />, label: "操作日志" },
+  { key: "/hub/settings", icon: <SettingOutlined />, label: "设置" },
 ];
 
 export function DouyinAppShell() {

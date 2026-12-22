@@ -236,12 +236,12 @@ export function AppRouter() {
           <Route path="/platforms/xhs/auto-ops" element={<AutoOpsPage />} />
           <Route path="/platforms/xhs/:section" element={<XhsSectionPage />} />
           <Route path="/tasks" element={<TaskCenterPage />} />
-          <Route path="/models" element={<ModelConfigPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/models" element={<Navigate to="/hub/models" replace />} />
+          <Route path="/settings" element={<Navigate to="/hub/settings" replace />} />
           <Route path="/matrix/admin" element={<MatrixAdminPage />} />
           <Route path="/unified-publish" element={<UnifiedPublishPage />} />
-          <Route path="/logs" element={<ApiLogsPage />} />
-          <Route path="/trash" element={<TrashPage />} />
+          <Route path="/logs" element={<Navigate to="/hub/logs" replace />} />
+          <Route path="/trash" element={<Navigate to="/hub/trash" replace />} />
         </Route>
         <Route
           element={
