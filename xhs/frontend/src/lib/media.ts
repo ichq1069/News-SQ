@@ -1,4 +1,11 @@
 const DIRECT_MEDIA_HOSTS = ["stbfile.wo58.cn", "wo58.cn"];
+const THUMB_CDN_BASE = "https://xhs-down.dhso.top";
+
+function thumbCdnPath(path: string): string {
+  if (!THUMB_CDN_BASE) return path;
+  if (typeof window !== "undefined" && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)) return path;
+  return `${THUMB_CDN_BASE}${path}`;
+}
 
 export type ThumbKind = "small" | "select" | "list" | "cover" | "detail" | "large";
 
@@ -78,12 +85,12 @@ export function thumbMediaUrl(
   const key = String(platform || "").toLowerCase();
   const w = Math.min(1600, Math.max(96, Math.round(width)));
   if (value.startsWith("/api/files/media/")) {
-    return `/api/notes/assets/thumb?url=${encodeURIComponent(value)}&w=${w}`;
+    return thumbCdnPath(`/api/notes/assets/thumb?url=${encodeURIComponent(value)}&w=${w}`);
   }
   if (!/^https?:\/\//i.test(value)) return value;
   const params = new URLSearchParams({ url: value, w: String(w) });
   if (key === "x" || key === "ins") params.set("platform", key);
-  return `/api/notes/assets/thumb?${params.toString()}`;
+  return thumbCdnPath(`/api/notes/assets/thumb?${params.toString()}`);
 }
 
 
@@ -92,5 +99,5 @@ export function videoThumbMediaUrl(url?: string | null, width = 480): string {
   if (!value || !/^https?:\/\//i.test(value)) return "";
   if (!thumbEnabled()) return "";
   const w = Math.min(1200, Math.max(160, Math.round(width)));
-  return `/api/notes/assets/video-thumb?url=${encodeURIComponent(value)}&w=${w}`;
+  return thumbCdnPath(`/api/notes/assets/video-thumb?url=${encodeURIComponent(value)}&w=${w}`);
 }
