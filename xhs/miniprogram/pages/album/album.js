@@ -1,4 +1,5 @@
 const { request, reportTask, fetchAlbumNotices, mediaSize } = require('../../utils/api')
+const { apiBase } = require('../../config')
 const secureCapture = require('../../utils/secure-capture')
 const prefetch = require('../../utils/prefetch')
 const theme = require('../../utils/theme')
@@ -32,6 +33,17 @@ const previewSrc = (item) => {
   const thumb = String(item.thumb || '').trim()
   if (thumb) return upgradeThumbWidth(thumb, PREVIEW_THUMB_WIDTH)
   return String(item.url || '').trim()
+}
+
+// B2 直链不在小程序 downloadFile 合法域名内，统一改走 API 媒体代理域名
+const B2_MEDIA_HOSTS = ['b2.gcore.dhso.top', 'b2img.dhso.top', 'xhs-b2.wo58.cn', 'b2.wo58.cn']
+const apiMediaUrl = (url) => {
+  const raw = String(url || '').trim()
+  if (!raw || !/^https?:\/\//i.test(raw)) return raw
+  const host = String((raw.match(/^https?:\/\/([^/?#:]+)/i) || [])[1] || '').toLowerCase()
+  if (!host || B2_MEDIA_HOSTS.indexOf(host) < 0) return raw
+  if (!apiBase) return raw
+  return `${apiBase}/api/media/proxy?url=${encodeURIComponent(raw)}`
 }
 
 // 预览本地缓存：远程预览地址 -> 本地临时文件路径，滑动时直接读本地秒开
@@ -324,14 +336,16 @@ const probeImageBytes = (url, retries = 1) =>
   })
 
 // 先问服务端要体积（HEAD，秒级），失败再退回整包下载探测，避免大图卡几十秒
-const probeBytes = (url) =>
-  mediaSize(url).then((size) => {
+const probeBytes = (url) => {
+  const target = apiMediaUrl(url)
+  return mediaSize(target).then((size) => {
     if (size > 0) {
-      pvLog('probe api ok', size, String(url || '').slice(0, 120))
+      pvLog('probe api ok', size, String(target || '').slice(0, 120))
       return size
     }
-    return probeImageBytes(url, 0)
+    return probeImageBytes(target, 0)
   })
+}
 
 const durationLabel = (value) => {
   const total = Math.round(Number(value) || 0)
@@ -1476,7 +1490,7 @@ Page({
   // 缺宽高时向微信图片组件要一次真实尺寸，只补详情里的尺寸行
   fillPreviewDims(item) {
     // 用预览地址（优先缩略图）取尺寸，避免为补宽高再拉一遍几 MB 的大图
-    const url = previewSrc(item)
+    const url = apiMediaUrl(previewSrc(item))
     if (!url || (Number(item.width) > 0 && Number(item.height) > 0)) return
     wx.getImageInfo({
       src: url,
@@ -1507,21 +1521,22 @@ Page({
     }
     if (!this._sizeCache) this._sizeCache = {}
     const original = String((item && item.original_url) || '')
-    // 实际展示的预览图是压缩后的缩略图（thumb），不是 item.url（R2 原图）
+    // 实际展示的预览图是压缩后的缩略图（thumb），不是 item.url（R2/B2 存储原图）
     const previewUrl = previewSrc(item) || url
+    const originalTarget = original || url
+    const originalProbe = originalTarget && originalTarget !== previewUrl ? originalTarget : ''
     const cached = this._sizeCache[key]
-    pvLog('sizes start', key.slice(0, 120), { previewUrl: previewUrl.slice(0, 120), thumb: thumb.slice(0, 120), original: original.slice(0, 120), cached: !!cached })
-    if (cached && (!original || Number(cached.original) > 0)) {
+    pvLog('sizes start', key.slice(0, 120), { previewUrl: previewUrl.slice(0, 120), thumb: thumb.slice(0, 120), original: original.slice(0, 160), originalProbe: originalProbe.slice(0, 160), cached: !!cached })
+    if (cached && (!originalProbe || Number(cached.original) > 0)) {
       pvLog('sizes cache hit', cached)
       this.setData({ previewSizes: cached, previewSizeText: cached.previewSizeText })
       this.applyDetailSize(cached)
       return Promise.resolve(cached)
     }
     this.setData({ previewSizes: { orig: 0, thumb: 0, origText: '', thumbText: '', loading: true }, previewSizeText: '' })
-    // 无 thumb 时预览即原图，此时两者同源
-    const same = !thumb || thumb === url
-    const probeOriginal = original && original !== url && original !== previewUrl ? probeBytes(original) : Promise.resolve(0)
-    const probePreview = same ? probeBytes(url) : probeBytes(previewUrl)
+    // 预览与存储原图不同地址时分别探测体积；旧逻辑在 original_url === url 时直接放弃探测，导致原图体积按预览图显示
+    const probeOriginal = originalProbe ? probeBytes(originalProbe) : Promise.resolve(0)
+    const probePreview = probeBytes(previewUrl || url)
     return Promise.all([probePreview, probeOriginal]).then(
       ([previewBytes, originalBytes]) => {
         const origText = formatBytes(previewBytes)
@@ -1533,13 +1548,14 @@ Page({
           orig: previewBytes,
           thumb: previewBytes,
           original: originalBytes,
+          previewIsOriginal: !originalProbe,
           origText,
           thumbText: origText,
           originalText,
           loading: false,
           previewSizeText: parts.join(' · ')
         }
-        if (!original || originalBytes > 0) this._sizeCache[key] = payload
+        if (!originalProbe || originalBytes > 0) this._sizeCache[key] = payload
         pvLog('sizes done', payload)
         if (this._sizeKey === key) {
           this.setData({ previewSizes: payload, previewSizeText: payload.previewSizeText })
@@ -1576,7 +1592,8 @@ Page({
       return
     }
     const originalUrl = String(item.original_url || '')
-    const targetUrl = String(originalUrl || item.url || '')
+    const storedUrl = String(item.url || '')
+    const targetUrl = apiMediaUrl(String(originalUrl || storedUrl || ''))
     const sizeKey = String(item.url || item.thumb || '')
     const sizesFresh =
       Boolean(this.data.previewSizes) &&
@@ -1597,14 +1614,26 @@ Page({
     const proceed = (sizes) => {
       const payload = sizes || {}
       const originalSize = Number(payload.original) || 0
-      const fallbackSize = originalSize || Number(payload.orig) || 0
-      const thumbSize = Number(payload.thumb) || 0
+      const previewSize = Number(payload.orig) || Number(payload.thumb) || 0
+      const previewIsOriginal = Boolean(payload.previewIsOriginal)
+      const effectiveOriginalSize = originalSize || (previewIsOriginal ? previewSize : 0)
+      const thumbSize = previewSize
       const originalExpected =
         Boolean(originalUrl) || Boolean(item.source_page_url || item.source_image_id)
-      const hasOriginal = originalExpected && (originalUrl === item.url || originalSize > 0)
+      const hasOriginal =
+        Boolean(targetUrl) &&
+        (originalSize > 0 || Boolean(originalUrl) && originalUrl === storedUrl || previewIsOriginal)
       const tooSmall =
-        thumbSize > 0 && fallbackSize > 0 && fallbackSize <= thumbSize * 1.05
-      pvLog('save proceed', { originalExpected, hasOriginal, tooSmall, targetUrl: targetUrl.slice(0, 160) })
+        thumbSize > 0 && effectiveOriginalSize > 0 && effectiveOriginalSize <= thumbSize * 1.05
+      pvLog('save proceed', {
+        originalExpected,
+        hasOriginal,
+        tooSmall,
+        originalSize,
+        previewSize,
+        previewIsOriginal,
+        targetUrl: targetUrl.slice(0, 160)
+      })
       if (this.data.canManage && item.source_page_url && (!hasOriginal || tooSmall)) {
         wx.showModal({
           title: '仅有缩略图',
@@ -1613,7 +1642,7 @@ Page({
           cancelText: '存缩略图',
           success: (res) => {
             if (!res.confirm) {
-              this.confirmSaveOriginal(index, item, String(item.url || targetUrl), fallbackSize, payload)
+              this.confirmSaveOriginal(index, item, apiMediaUrl(String(item.url || targetUrl)), effectiveOriginalSize, payload)
               return
             }
             this.resolveSourceOriginal(item).then((result) => {
@@ -1633,7 +1662,7 @@ Page({
         this.promptOriginalUnavailable(index, item)
         return
       }
-      this.confirmSaveOriginal(index, item, targetUrl, fallbackSize, payload)
+      this.confirmSaveOriginal(index, item, targetUrl, effectiveOriginalSize, payload)
     }
     if (!sizesFresh) {
       wx.showLoading({ title: '读取原图信息', mask: true })
@@ -1734,7 +1763,7 @@ Page({
 
   // 下载原图：显示进度、允许离开大图后继续下载，完成后自动保存
   startOriginalDownload(index, item, rawUrl, options) {
-    let url = String(rawUrl || '')
+    let url = apiMediaUrl(String(rawUrl || ''))
     if (url.indexOf('/api/media/xhs-original?token=') >= 0 && url.indexOf('fmt=jpg') < 0) {
       url += (url.indexOf('?') >= 0 ? '&' : '?') + 'fmt=jpg&v=2'
     }
@@ -2147,7 +2176,7 @@ Page({
     if (!item) return
     const current = String(this.data.previewUrl || '').trim()
     const candidates = [item.preview_hd, item.original_url]
-      .map((value) => String(value || '').trim())
+      .map((value) => apiMediaUrl(String(value || '').trim()))
       .filter((value, pos, arr) => /^https?:\/\//i.test(value) && value !== current && arr.indexOf(value) === pos)
     if (!candidates.length) return
     const key = String(index) + ':' + candidates.join('|')
@@ -2262,7 +2291,7 @@ Page({
     const thumb = String(item.thumb || '')
     // 回退大图优先用 original_url（如经 /api/media/proxy 的 EdgeOne 缓存版，秒开），
     // 再退回原始 url，避免 RAW stbfile 直连几十秒才出图
-    const full = String(item.fallback_thumb || item.original_url || item.url || '')
+    const full = apiMediaUrl(String(item.fallback_thumb || item.original_url || item.url || ''))
     pvLog('image error', {
       errMsg: (event && event.detail && event.detail.errMsg) || '',
       src: current.slice(0, 160),

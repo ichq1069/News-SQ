@@ -412,6 +412,9 @@ _ORIGINAL_PROXY_SUFFIXES = (
     # cf-cache-status 为 DYNAMIC、不缓存，大图从国内拉要几十秒；改走 /api/media/proxy
     # 由 EdgeOne 边缘缓存后回源，TTFB 从 60s+ 降到 1s 级。
     "stbfile.wo58.cn",
+    "b2.gcore.dhso.top",
+    "xhs-b2.wo58.cn",
+    "b2.wo58.cn",
     "sinaimg.cn",
     "sinaimg.com",
     "weibocdn.com",
@@ -679,6 +682,31 @@ def _xhs_image_list_tokens(raw: Any) -> list[str]:
     return tokens
 
 
+_STB_B2_FILE_MARKER = "/file/xhs-stb/"
+_B2_MEDIA_HOSTS = ("b2.gcore.dhso.top", "xhs-b2.wo58.cn", "b2.wo58.cn")
+
+
+def _legacy_stb_r2_url(value: Any) -> str:
+    """把 B2 迁移后的 STB 资源地址还原成旧 R2 地址，用于查笔记原图映射。"""
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    if "stbfile.wo58.cn/xhs/" in raw:
+        return raw.split("?", 1)[0]
+    parsed = urlsplit(raw)
+    host = (parsed.hostname or "").lower()
+    if host not in _B2_MEDIA_HOSTS:
+        return ""
+    path = parsed.path or ""
+    index = path.find(_STB_B2_FILE_MARKER)
+    if index < 0:
+        return ""
+    key = path[index + len(_STB_B2_FILE_MARKER):].lstrip("/")
+    if not key:
+        return ""
+    return f"https://stbfile.wo58.cn/{key}"
+
+
 def _enrich_xhs_original_urls(items: list[dict[str, Any]], api_base: str) -> None:
     """把 STB 已入库 R2 图片的 original_url 指回小红书原图（按需直取，不落库）。
 
@@ -688,12 +716,12 @@ def _enrich_xhs_original_urls(items: list[dict[str, Any]], api_base: str) -> Non
     """
     if not api_base:
         return
-    raws = {
-        str(item.get("raw_url") or "")
-        for item in items
-        if "stbfile.wo58.cn/xhs/" in str(item.get("raw_url") or "")
-    }
-    raws.discard("")
+    raws: set[str] = set()
+    for item in items:
+        for key in ("raw_url", "url", "origin_url", "original_url"):
+            legacy = _legacy_stb_r2_url(item.get(key))
+            if legacy:
+                raws.add(legacy)
     if not raws:
         return
     from backend.app.core.database import SessionLocal
@@ -742,7 +770,12 @@ def _enrich_xhs_original_urls(items: list[dict[str, Any]], api_base: str) -> Non
         if 0 <= idx < len(tokens) and tokens[idx]:
             token_by_url[str(url)] = tokens[idx]
     for item in items:
-        token = token_by_url.get(str(item.get("raw_url") or ""))
+        token = ""
+        for key in ("raw_url", "url", "origin_url", "original_url"):
+            candidate = _legacy_stb_r2_url(item.get(key))
+            if candidate and candidate in token_by_url:
+                token = token_by_url[candidate]
+                break
         if not token:
             continue
         # 平台母版体积最大：R2 只存了压缩 webp，解析原图优先覆盖
@@ -783,20 +816,23 @@ def _stb_item(
     preview_thumb = ""
     preview_hd = ""
     fallback_thumb = ""
+    stored_proxy = ""
     if resolved_kind != "video":
         original_url = _proxy_original_url(original_url or raw_url, api_base, platform)
+        # 预览大图走 API 代理域名，小程序 wx.getImageInfo/downloadFile 可直接访问
+        stored_proxy = _proxy_original_url(raw_url or url, api_base, platform)
         direct_thumb = _direct_thumb_url(thumb_raw or raw_url)
         proxy_thumb = _thumb_proxy_url(thumb_raw or raw_url, api_base)
         if proxy_thumb:
             # 国内可达的 EdgeOne 代理优先（源站与边缘缓存均已预热），B2 直连仅作兜底
             thumb = proxy_thumb
             preview_thumb = proxy_thumb
-            preview_hd = raw_url or url or ""
+            preview_hd = stored_proxy or original_url or raw_url or url or ""
             fallback_thumb = direct_thumb
         elif direct_thumb:
             thumb = direct_thumb
             preview_thumb = direct_thumb
-            preview_hd = raw_url or url or ""
+            preview_hd = stored_proxy or original_url or raw_url or url or ""
     if resolved_kind == "video" and api_base and _looks_like_video_url(thumb):
         thumb = f"{api_base}/api/notes/assets/video-thumb?url={quote(thumb, safe='')}&w=640"
     return {

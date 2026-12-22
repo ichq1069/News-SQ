@@ -36,6 +36,8 @@ _ALLOWED_SUFFIXES = (
     "tiktokcdn-us.com",
     "stbfile.wo58.cn",
     "xhs-b2.wo58.cn",
+    "b2.gcore.dhso.top",
+    "b2.wo58.cn",
     "mmbiz.qpic.cn",
     "mmbiz.qpic.com",
     "postimg.cc",
@@ -468,6 +470,13 @@ def proxy_media(
                 break
         if buffer:
             break
+
+    if buffer and content_type == "application/octet-stream":
+        guessed = (mimetypes.guess_type(url.split("?")[0])[0] or "").strip().lower()
+        if guessed.startswith(("image/", "video/")):
+            content_type = guessed
+        else:
+            _sniff_ext, content_type = _sniff_image_type(bytes(buffer))
 
     if not buffer:
         # 源图失效/拉取失败 → 一刻相册回读兜底（fsid→dlink）
