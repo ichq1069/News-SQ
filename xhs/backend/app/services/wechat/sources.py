@@ -778,7 +778,15 @@ def _enrich_xhs_original_urls(items: list[dict[str, Any]], api_base: str) -> Non
                 break
         if not token:
             continue
-        # 平台母版体积最大：R2 只存了压缩 webp，解析原图优先覆盖
+        # 存图已是完整尺寸的 JPG/PNG 且体积充足时保留存图原图，避免被平台转码版（更小）覆盖；
+        # 只有压缩 webp/小图才回退平台母版。
+        stored_url = str(item.get("url") or item.get("raw_url") or "").split("?", 1)[0].lower()
+        try:
+            stored_size = int(item.get("size") or 0)
+        except (TypeError, ValueError):
+            stored_size = 0
+        if stored_size >= 300 * 1024 and stored_url.endswith((".jpg", ".jpeg", ".png")):
+            continue
         item["original_url"] = (
             f"{api_base}/api/media/xhs-original?token={quote(token, safe='')}&fmt=jpg&v=2"
         )
