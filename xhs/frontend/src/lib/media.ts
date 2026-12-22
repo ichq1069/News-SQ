@@ -1,5 +1,5 @@
 const DIRECT_MEDIA_HOSTS = ["stbfile.wo58.cn", "wo58.cn"];
-const THUMB_CDN_BASE = "https://xhs-down.dhso.top";
+const THUMB_CDN_BASE = "https://img.dhso.top";
 
 function thumbCdnPath(path: string): string {
   if (!THUMB_CDN_BASE) return path;
