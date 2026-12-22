@@ -129,7 +129,7 @@ def xhs_import_config(request: Request, authorization: str | None = Header(None)
         config = get_collection("configs").find_one({}) or {}
         sources = (config.get("storage") or {}).get("sources") or []
         for s in sources:
-            if s and s.get("enabled") and s.get("type") not in ("local", "notion"):
+            if s and s.get("enabled") and s.get("type") == "b2":
                 storage_sources.append({"id": s.get("id"), "name": s.get("name") or s.get("type"),
                                         "type": s.get("type")})
     return {"configured": configured, "storageSources": storage_sources}
@@ -187,26 +187,51 @@ def _download_image_bytes(image_url: str) -> bytes | None:
     return data
 
 
-def _b2_cfg_from_configs() -> dict:
-    """从 configs.storage.sources 中挑一个可用的 B2 源（默认源优先）。"""
+def _b2_cfg_from_configs(source_id: str | None = None) -> dict:
+    """从 configs.storage.sources 中挑一个可用的 B2 源（指定源 > 默认源 > 首个可用 B2）。"""
     conf = get_collection("configs").find_one() or {}
     storage = conf.get("storage") or {}
     base_b2 = storage.get("b2") if isinstance(storage.get("b2"), dict) else {}
     default_id = storage.get("defaultSourceId")
-    sources = list(storage.get("sources") or [])
-    sources.sort(key=lambda s: 0 if s.get("id") == default_id else 1)
-    for source in sources:
+    sources = [s for s in (storage.get("sources") or []) if isinstance(s, dict)]
+    wanted: list[dict] = []
+    want_id = str(source_id or "").strip()
+    if want_id:
+        wanted.extend(s for s in sources if str(s.get("id") or "") == want_id)
+    if default_id:
+        wanted.extend(s for s in sources if s.get("id") == default_id)
+    wanted.extend(sources)
+    seen: set[str] = set()
+    for source in wanted:
+        sid = str(source.get("id") or "")
+        if sid in seen:
+            continue
+        seen.add(sid)
         if source.get("type") != "b2" or not source.get("enabled"):
             continue
         src_b2 = source.get("b2") if isinstance(source.get("b2"), dict) else {}
-        cfg = {**base_b2, **src_b2}
+        # 源自身配置完整时不再混入顶层 legacy b2，避免 cdnProvider/cdnBases 串到别的桶
+        cfg = {**src_b2, "sourceId": sid} if src_b2 else {**base_b2, "sourceId": sid}
         if (cfg.get("publicBase") or "").strip() and (cfg.get("applicationKey") or "").strip():
             return cfg
     return {}
 
 
-def _make_thumb_url(data: bytes, width: int, height: int, fallback: str) -> str:
-    """生成缩略图并上传到 B2 源（默认源优先）；失败时退化为原图链接。"""
+def _upload_xhs_original_b2(data: bytes, ext: str, b2_cfg: dict) -> str:
+    """把小红书导入的原图字节上传到 B2，返回公开原图 URL（按内容 md5 命名）。"""
+    from backend.app.qtb.stb import b2storage
+
+    safe_ext = (ext or "jpg").lower()
+    if safe_ext not in ("jpg", "jpeg", "png", "webp", "gif"):
+        safe_ext = "jpg"
+    key = f"xhs/xhs-import-{hashlib.md5(data).hexdigest()}.{safe_ext}"
+    b2storage.upload_bytes(b2_cfg, key, data, b2storage.content_type_for(safe_ext))
+    return b2storage.public_url(b2_cfg, key)
+
+
+def _make_thumb_url(data: bytes, width: int, height: int, fallback: str,
+                    b2_cfg: dict | None = None) -> str:
+    """生成缩略图并上传到指定/B2 源（默认源优先）；失败时退化为回退链接。"""
     try:
         import io
         import time
@@ -215,8 +240,8 @@ def _make_thumb_url(data: bytes, width: int, height: int, fallback: str) -> str:
 
         from backend.app.qtb.stb import b2storage
 
-        b2_cfg = _b2_cfg_from_configs()
-        if not b2_cfg:
+        cfg = b2_cfg if b2_cfg is not None else _b2_cfg_from_configs()
+        if not cfg:
             return fallback
         with Image.open(io.BytesIO(data)) as im:
             thumb = im.convert("RGB") if im.mode not in ("RGB", "RGBA") else im
@@ -224,8 +249,8 @@ def _make_thumb_url(data: bytes, width: int, height: int, fallback: str) -> str:
             buf = io.BytesIO()
             thumb.save(buf, "JPEG", quality=80)
         key = f"thumbnails/thumb_{int(time.time() * 1000)}.jpg"
-        b2storage.upload_bytes(b2_cfg, key, buf.getvalue(), "image/jpeg")
-        return b2storage.public_url(b2_cfg, key)
+        b2storage.upload_bytes(cfg, key, buf.getvalue(), "image/jpeg")
+        return b2storage.public_url(cfg, key)
     except Exception as exc:
         logger.warning("xhs-import thumb upload failed: {}", exc)
         return fallback
@@ -268,7 +293,7 @@ def _warm_thumb_async(thumb_url: str) -> None:
 
 
 def _store_xhs_link(image_url, album, user, tags, note_title, note_url, index, source_index, remarks,
-                    author_name, author_id):
+                    author_name, author_id, source_id=None):
     images = get_collection("images")
     existing_by_origin = images.find_one({"originUrl": image_url})
     if existing_by_origin:
@@ -289,19 +314,26 @@ def _store_xhs_link(image_url, album, user, tags, note_title, note_url, index, s
                 width, height = im.size
         except Exception:
             pass
-        thumb = _make_thumb_url(data, width or 400, height or 400, image_url)
-        _warm_thumb_async(thumb)
         ext = _url_ext(image_url)
         try:
             base_name = os.path.basename(urlparse(image_url).path)
         except Exception:
             base_name = ""
         display_name = (base_name or f"xhs_{_ts36()}_{index}.{ext}")[:120]
+        b2_cfg = _b2_cfg_from_configs(source_id)
+        stored_url = ""
+        if b2_cfg:
+            try:
+                stored_url = _upload_xhs_original_b2(data, ext, b2_cfg)
+            except Exception as exc:
+                logger.warning("xhs-import original upload failed {}: {}", image_url[:80], exc)
+        thumb = _make_thumb_url(data, width or 400, height or 400, stored_url or image_url, b2_cfg=b2_cfg)
+        _warm_thumb_async(thumb)
         doc = {
-            "name": display_name, "filename": display_name, "url": image_url, "thumb": thumb,
-            "md5": md5, "sha1": hashlib.sha1(data).hexdigest(), "type": "cloud",
+            "name": display_name, "filename": display_name, "url": stored_url or image_url, "thumb": thumb,
+            "md5": md5, "sha1": hashlib.sha1(data).hexdigest(), "type": "b2" if stored_url else "cloud",
             "width": width, "height": height, "ip": user.get("_ip") or "", "size": len(data),
-            "filePath": image_url,
+            "filePath": stored_url or image_url,
             "user": user.get("_id"), "album": album.get("_id"), "isPublic": True, "status": "approved",
             "source": "parse", "platform": "xhs", "originUrl": image_url,
             "authorName": author_name or None, "authorId": author_id or None,
@@ -312,10 +344,12 @@ def _store_xhs_link(image_url, album, user, tags, note_title, note_url, index, s
             "tags": tags or [], "remarks": remarks or "", "capturedAt": _now(), "createdAt": _now(),
             "mediaType": "image", "date": int(_now().timestamp() * 1000),
         }
+        if stored_url:
+            doc["storageSourceId"] = b2_cfg.get("sourceId")
         res = images.insert_one(doc)
         doc["_id"] = res.inserted_id
-        return {"status": "success", "id": str(res.inserted_id), "name": display_name, "linkOnly": True,
-                "_doc": doc}
+        return {"status": "success", "id": str(res.inserted_id), "name": display_name,
+                "linkOnly": not bool(stored_url), "_doc": doc}
 
     md5 = _image_md5_by_url(image_url)
     if images.find_one({"md5": md5}):
@@ -347,57 +381,72 @@ def _store_xhs_link(image_url, album, user, tags, note_title, note_url, index, s
 
 
 def _store_xhs_backup(image_url, album, user, tags, note_title, note_url, index, source_index,
-                      remarks, author_name, author_id):
-    import urllib.request
-    md5 = _image_md5_by_url(image_url)
+                      remarks, author_name, author_id, source_id=None):
     images = get_collection("images")
-    existing = images.find_one({"md5": md5})
+    url_md5 = _image_md5_by_url(image_url)
+    existing = images.find_one({"md5": url_md5})
     if existing:
         return {"status": "skipped", "reason": "已存在相同链接", "id": str(existing.get("_id"))}
     ext = _url_ext(image_url)
     filename = f"xhs_{_ts36()}_{index}.{ext}"
-    root = _uploads_root()
-    root.mkdir(parents=True, exist_ok=True)
-    dest = root / filename
-    data = None
-    last_error = None
-    for candidate in xhs_ci_candidates(image_url):
-        req = urllib.request.Request(candidate, headers={"User-Agent": "Mozilla/5.0"})
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                data = resp.read()
-        except Exception as exc:
-            last_error = exc
-            continue
-        if data:
-            break
+    data = _download_image_bytes(image_url)
     if not data:
-        return {"status": "failed", "error": f"图片下载失败 {last_error}"}
+        return {"status": "failed", "error": "图片下载失败"}
+    md5 = hashlib.md5(data).hexdigest()
+    if md5 != url_md5:
+        existing = images.find_one({"md5": md5})
+        if existing:
+            return {"status": "skipped", "reason": "已存在相同图片", "id": str(existing.get("_id"))}
+    width = height = 0
     try:
-        dest.write_bytes(data)
-        url = f"/uploads/{filename}"
-        doc = {
-            "name": filename, "filename": filename, "url": url, "thumb": url,
-            "md5": md5, "sha1": hashlib.sha1(data).hexdigest(), "type": "local",
-            "width": 0, "height": 0, "ip": user.get("_ip") or "", "size": len(data),
-            "filePath": url, "user": user.get("_id"), "album": album.get("_id"),
-            "isPublic": True, "status": "approved", "source": "parse", "platform": "xhs",
-            "originUrl": image_url, "authorName": author_name or None, "authorId": author_id or None,
-            "sourcePageUrl": note_url or None, "sourcePageTitle": note_title or None,
-            "sourceIndex": source_index if isinstance(source_index, int) else (index if isinstance(index, int) else None),
-            "sourceImageId": extract_xhs_image_id(image_url) or None,
-            "originAlt": str(note_title)[:300] if note_title else None,
-            "tags": tags or [], "remarks": remarks or "", "capturedAt": _now(), "createdAt": _now(),
-            "mediaType": "image", "date": int(_now().timestamp() * 1000),
-        }
-        res = images.insert_one(doc)
-        doc["_id"] = res.inserted_id
-        return {"status": "success", "id": str(res.inserted_id), "_doc": doc}
-    finally:
+        import io
+
+        from PIL import Image
+
+        with Image.open(io.BytesIO(data)) as im:
+            width, height = im.size
+    except Exception:
+        pass
+    b2_cfg = _b2_cfg_from_configs(source_id)
+    if b2_cfg:
         try:
-            dest.unlink()
-        except OSError:
-            pass
+            url = _upload_xhs_original_b2(data, ext, b2_cfg)
+        except Exception as exc:
+            logger.warning("xhs-import backup upload failed {}: {}", image_url[:80], exc)
+            return {"status": "failed", "error": f"B2 上传失败 {exc}"}
+        thumb = _make_thumb_url(data, width or 400, height or 400, url, b2_cfg=b2_cfg)
+        _warm_thumb_async(thumb)
+        stored_type = "b2"
+    else:
+        root = _uploads_root()
+        root.mkdir(parents=True, exist_ok=True)
+        dest = root / filename
+        try:
+            dest.write_bytes(data)
+        except OSError as exc:
+            return {"status": "failed", "error": f"保存失败 {exc}"}
+        url = f"/uploads/{filename}"
+        thumb = url
+        stored_type = "local"
+    doc = {
+        "name": filename, "filename": filename, "url": url, "thumb": thumb,
+        "md5": md5, "sha1": hashlib.sha1(data).hexdigest(), "type": stored_type,
+        "width": width, "height": height, "ip": user.get("_ip") or "", "size": len(data),
+        "filePath": url, "user": user.get("_id"), "album": album.get("_id"),
+        "isPublic": True, "status": "approved", "source": "parse", "platform": "xhs",
+        "originUrl": image_url, "authorName": author_name or None, "authorId": author_id or None,
+        "sourcePageUrl": note_url or None, "sourcePageTitle": note_title or None,
+        "sourceIndex": source_index if isinstance(source_index, int) else (index if isinstance(index, int) else None),
+        "sourceImageId": extract_xhs_image_id(image_url) or None,
+        "originAlt": str(note_title)[:300] if note_title else None,
+        "tags": tags or [], "remarks": remarks or "", "capturedAt": _now(), "createdAt": _now(),
+        "mediaType": "image", "date": int(_now().timestamp() * 1000),
+    }
+    if stored_type == "b2":
+        doc["storageSourceId"] = b2_cfg.get("sourceId")
+    res = images.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    return {"status": "success", "id": str(res.inserted_id), "_doc": doc}
 
 
 def _ts36() -> str:
@@ -431,6 +480,7 @@ def xhs_import_commit(body: dict, request: Request,
     album_name = _str(body.get("albumName"))
     mode = "all" if body.get("mode") == "all" else "select"
     storage_mode = "backup" if body.get("storageMode") == "backup" else "link"
+    backup_source_id = _str(body.get("backupSourceId"))
     if not notes:
         raise HTTPException(status_code=400, detail="没有可导入的笔记")
 
@@ -474,7 +524,7 @@ def xhs_import_commit(body: dict, request: Request,
                           author_name=note.get("author_name"), author_id=note.get("author_id"))
             try:
                 if storage_mode == "backup":
-                    outcome = _store_xhs_backup(image_url, album, user, **kwargs)
+                    outcome = _store_xhs_backup(image_url, album, user, source_id=backup_source_id, **kwargs)
                 else:
                     outcome = _store_xhs_link(image_url, album, user, **kwargs)
             except Exception as exc:

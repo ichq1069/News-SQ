@@ -2153,15 +2153,24 @@ def _download_asset(url: str, user_id: int, asset_type: str, platform: str = "xh
 
 
 def _submit_cloud_assets(db: Session, pending_assets: list[NoteAsset], user_id: int) -> bool:
-    """云存入口：R2 直传可用时直传桶；否则回退把公网 URL 提交 r2-down。"""
-    from backend.app.services.r2_direct import r2_direct_enabled
+    """云存入口：优先 B2 直传，其次 R2 直传；都不可用时回退把公网 URL 提交 r2-down。"""
+    from backend.app.services.b2_direct import b2_direct_enabled, put_local_media as b2_put_local_media
+    from backend.app.services.r2_direct import r2_direct_enabled, put_local_media as r2_put_local_media
     from backend.app.services.r2down import r2_enabled, submit_batch
 
-    if r2_direct_enabled():
-        direct_ok, fallback = _submit_cloud_assets_direct(db, pending_assets)
+    uploader = None
+    backend = ""
+    if b2_direct_enabled():
+        uploader, backend = b2_put_local_media, "b2"
+    elif r2_direct_enabled():
+        uploader, backend = r2_put_local_media, "r2"
+    if uploader is not None:
+        direct_ok, fallback = _submit_cloud_assets_direct(
+            db, pending_assets, uploader=uploader, backend=backend
+        )
         if direct_ok:
             if fallback:
-                logger.warning(f"r2 direct: {len(fallback)} assets left for r2-down fallback")
+                logger.warning(f"{backend} direct: {len(fallback)} assets left for r2-down fallback")
                 return _submit_cloud_via_r2down(db, fallback, user_id)
             return True
         # 直传整体不可用（凭证/桶问题以外的全失败）时走 r2-down 兜底
@@ -2173,12 +2182,20 @@ def _submit_cloud_assets(db: Session, pending_assets: list[NoteAsset], user_id: 
     return _submit_cloud_via_r2down(db, pending_assets, user_id)
 
 
-def _submit_cloud_assets_direct(db: Session, pending_assets: list[NoteAsset]) -> tuple[bool, list[NoteAsset]]:
-    """逐个本地文件直传 R2；成功即刻标记 asset/note 并清 local_path。
+def _submit_cloud_assets_direct(
+    db: Session,
+    pending_assets: list[NoteAsset],
+    uploader=None,
+    backend: str = "r2",
+) -> tuple[bool, list[NoteAsset]]:
+    """逐个本地文件直传对象存储（默认 B2，可传 uploader 指定 R2）；成功即刻标记 asset/note 并清 local_path。
     返回 (是否有成功, 失败待回退列表)。"""
     from backend.app.core.time import shanghai_now
     from backend.app.services.cloud_poller import mark_notes_cloud_ready, _delete_local_media
-    from backend.app.services.r2_direct import put_local_media
+
+    if uploader is None:
+        from backend.app.services.r2_direct import put_local_media as uploader
+    label = backend or "r2"
 
     seen: set[str] = set()
     touched: set[int] = set()
@@ -2202,22 +2219,32 @@ def _submit_cloud_assets_direct(db: Session, pending_assets: list[NoteAsset]) ->
                     md5_hex = hashlib.md5(fp.read_bytes()).hexdigest()
             except Exception:
                 pass
-            r2_url = put_local_media(asset.local_path)
+            old_url = asset.url
+            stored_url = uploader(asset.local_path)
             old_local = asset.local_path
-            asset.url = r2_url
+            asset.url = stored_url
             asset.local_path = ""
             asset.cloud_marked_at = shanghai_now()
             if md5_hex:
                 asset.md5 = md5_hex
+            if not (asset.xhs_token or "").strip() and old_url:
+                try:
+                    from backend.app.services.url_clean import extract_xhs_token
+
+                    token = extract_xhs_token(old_url)
+                    if token:
+                        asset.xhs_token = token
+                except Exception:
+                    pass
             any_ok = True
             touched.add(asset.note_id)
             try:
                 _delete_local_media(old_local)
             except Exception as del_exc:
-                logger.warning(f"r2 direct: delete local failed {old_local}: {del_exc}")
+                logger.warning(f"{label} direct: delete local failed {old_local}: {del_exc}")
             db.commit()
         except Exception as exc:
-            logger.error(f"r2 direct upload failed asset={asset.id}: {exc}")
+            logger.error(f"{label} direct upload failed asset={asset.id}: {exc}")
             failed.append(asset)
             db.rollback()
     if touched:
@@ -2225,7 +2252,7 @@ def _submit_cloud_assets_direct(db: Session, pending_assets: list[NoteAsset]) ->
             mark_notes_cloud_ready(db, touched)
             db.commit()
         except Exception as exc:
-            logger.warning(f"r2 direct: mark note cloud failed: {exc}")
+            logger.warning(f"{label} direct: mark note cloud failed: {exc}")
             db.rollback()
     return any_ok, failed
 

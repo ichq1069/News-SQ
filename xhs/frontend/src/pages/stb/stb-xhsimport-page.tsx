@@ -349,14 +349,14 @@ export function StbXhsImportPage() {
                     value={storageMode}
                     onChange={setStorageMode}
                     options={[
-                      { label: "直链导入（推荐）", value: "link" },
-                      { label: "备用存储下载", value: "backup" },
+                      { label: "保存到 B2（推荐）", value: "link" },
+                      { label: "指定 B2 存储源", value: "backup" },
                     ]}
                   />
                   {storageMode === "backup" && (
                     <Select
                       style={{ width: 200 }}
-                      placeholder="选择备用存储源"
+                      placeholder="选择 B2 存储源"
                       value={backupSourceId}
                       onChange={setBackupSourceId}
                       options={(config.storageSources || []).map((source) => ({

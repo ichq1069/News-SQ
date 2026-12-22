@@ -4,6 +4,7 @@ import logging
 import mimetypes
 import threading
 import time
+from pathlib import Path
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,16 @@ def _content_type(name: str) -> str:
     return "application/octet-stream"
 
 
+def _resolve_public_base(raw: dict[str, Any]) -> str:
+    provider = str(raw.get("cdnProvider") or "").strip()
+    bases = raw.get("cdnBases")
+    if provider and isinstance(bases, dict):
+        chosen = str(bases.get(provider) or "").strip().rstrip("/")
+        if chosen:
+            return chosen
+    return str(raw.get("publicBase") or "").strip().rstrip("/")
+
+
 def _read_b2_source_cfg() -> Optional[dict[str, Any]]:
     from backend.app.qtb.stb.db import get_collection
 
@@ -41,7 +52,7 @@ def _read_b2_source_cfg() -> Optional[dict[str, Any]]:
         bucket = str(raw.get("bucket") or "").strip()
         key_id = str(raw.get("keyID") or "").strip()
         app_key = str(raw.get("applicationKey") or "").strip()
-        public_base = str(raw.get("publicBase") or "").strip().rstrip("/")
+        public_base = _resolve_public_base(raw)
         if not (bucket and key_id and app_key and public_base):
             continue
         candidate = {
@@ -127,6 +138,34 @@ def put_bytes(key: str, content: bytes, content_type: str = "") -> str:
     _client(cfg).put_object(**kwargs)
     url = f"{cfg['publicBase']}/{clean_key}"
     logger.info("b2 put_bytes ok: %s (%sB) -> %s", clean_key, len(content), url)
+    return url
+
+
+def put_local_media(local_path: str) -> str:
+    """上传内容库本地素材（{storage_dir}/media/<name>）到 B2，返回公开访问 URL。"""
+    from backend.app.core.config import get_settings
+
+    cfg = _b2_cfg()
+    if cfg is None:
+        raise RuntimeError("B2 direct storage is not configured")
+    raw = str(local_path or "").strip()
+    if not raw or "/" in raw or "\\" in raw or ".." in raw:
+        raise ValueError(f"invalid local media path: {local_path}")
+    fp = Path(get_settings().storage_dir) / "media" / raw
+    if not fp.is_file():
+        raise FileNotFoundError(f"local media missing: {raw}")
+    platform = raw.split("-asset-")[0] if "-asset-" in raw else "xhs"
+    platform = platform.strip().lower() or "xhs"
+    key = f"{platform}/{raw}"
+    content_type = _content_type(raw)
+    _client(cfg).upload_file(
+        str(fp),
+        cfg["bucket"],
+        key,
+        ExtraArgs={"ContentType": content_type, "CacheControl": _CACHE_CONTROL},
+    )
+    url = f"{cfg['publicBase']}/{key}"
+    logger.info("b2 put_local_media ok: %s -> %s", key, url)
     return url
 
 
