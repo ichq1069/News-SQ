@@ -47,7 +47,7 @@ function friendlyNetworkError(raw) {
 }
 
 function request(path, options = {}) {
-  const { method = 'GET', data = {}, auth = true, timeout = 15000 } = options
+  const { method = 'GET', data = {}, auth = true, timeout = 15000, silent = false } = options
   // GET 遇到连接被中断/瞬时失败自动重试一次（微信 Android 上 CDN 边缘偶发 abort）；POST 不自动重试避免重复提交
   const retries = typeof options.retries === 'number' ? Math.max(0, options.retries) : (method === 'GET' ? 1 : 0)
   const send = (retried, attempt = 0) =>
@@ -89,7 +89,7 @@ function request(path, options = {}) {
           error.statusCode = res.statusCode
           error.detail = detail
           error.transient = res.statusCode >= 500
-          if (path.indexOf('/feedback') !== 0) {
+          if (!silent && path.indexOf('/feedback') !== 0) {
             feedback.reportRequest(path, method, error, { response: detail })
           }
           reject(error)
@@ -104,7 +104,7 @@ function request(path, options = {}) {
           err.statusCode = 0
           err.transient = true
           err.rawMessage = raw
-          if (path.indexOf('/feedback') !== 0) {
+          if (!silent && path.indexOf('/feedback') !== 0) {
             feedback.reportRequest(path, method, err)
           }
           reject(err)

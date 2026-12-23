@@ -7,6 +7,14 @@ const MAX_PER_SESSION = 40
 const DEDUPE_MS = 60000
 const MAINT_HITS_KEY = 'mini_maint_hits'
 const MAINT_MAX_HITS = 20
+// 预期内的业务提示（如未解锁、App 专属、无审核权限）不当作异常上报，避免日志噪音
+const EXPECTED_BUSINESS_MESSAGES = [
+  '今日尚未解锁该相册',
+  '该相册仅限 App 查看',
+  '当前账号无审核权限'
+]
+// 后台统计类请求的网络失败不打扰用户，也不上报
+const QUIET_NETWORK_PATHS = ['/tasks/report', '/heartbeat', '/album-stay']
 
 let sentCount = 0
 let recent = {}
@@ -167,6 +175,18 @@ function report(type, message, detail, extra) {
 }
 
 function reportRequest(path, method, error, extra) {
+  const requestPath = String(path || '')
+  const message = String((error && error.message) || '')
+  if (EXPECTED_BUSINESS_MESSAGES.some((text) => message.indexOf(text) >= 0)) {
+    return Promise.resolve(null)
+  }
+  if (
+    error &&
+    error.statusCode === 0 &&
+    QUIET_NETWORK_PATHS.some((item) => requestPath === item || requestPath.indexOf(item + '?') === 0)
+  ) {
+    return Promise.resolve(null)
+  }
   const detail = {
     path: String(path || '').slice(0, 200),
     method: String(method || 'GET'),

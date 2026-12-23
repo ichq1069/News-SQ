@@ -1,4 +1,5 @@
 const { request } = require('../../utils/api')
+const reviewer = require('../../utils/reviewer')
 const theme = require('../../utils/theme')
 
 const DATE_MODE_OPTIONS = [
@@ -91,6 +92,21 @@ Page({
 
   loadList() {
     this.setData({ loading: true, error: '' })
+    return reviewer
+      .isReviewer()
+      .then((ok) => {
+        if (!ok) {
+          this.setData({ items: [], loading: false, error: '当前账号无审核权限' })
+          return null
+        }
+        return this.fetchList()
+      })
+      .catch((error) => {
+        this.setData({ items: [], loading: false, error: (error && error.message) || '加载失败' })
+      })
+  },
+
+  fetchList() {
     return getApp()
       .whenReady()
       .then((loginResult) => {

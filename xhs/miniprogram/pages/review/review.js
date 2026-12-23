@@ -1,4 +1,5 @@
 const { request } = require('../../utils/api')
+const reviewer = require('../../utils/reviewer')
 const theme = require('../../utils/theme')
 
 const STATUS_TEXT = {
@@ -58,17 +59,46 @@ Page({
   onShow() {
     this.setData({ themeClass: theme.apply(theme.readMode()) === 'dark' ? 'theme-dark' : 'theme-light' })
     this.loadMine()
-    this.loadAdmin()
-      .then(() => this.loadStats())
-      .then(() => this.loadDuplicates())
+    this.loadAdminArea()
   },
 
   onPullDownRefresh() {
     const done = () => wx.stopPullDownRefresh()
-    Promise.all([this.loadMine(), this.loadAdmin()])
-      .then(() => this.loadStats())
-      .then(() => this.loadDuplicates())
-      .then(done, done)
+    Promise.all([this.loadMine(), this.loadAdminArea()]).then(done, done)
+  },
+
+  // 普通用户只看自己的上传进度；仅审核员加载审核队列/统计/重复素材
+  loadAdminArea() {
+    return reviewer
+      .isReviewer()
+      .then((ok) => {
+        if (!ok) {
+          this.setData({
+            admin: false,
+            adminLoading: false,
+            adminError: '',
+            adminItems: [],
+            adminTotal: 0,
+            adminStats: { pending: 0, approved: 0, rejected: 0 },
+            albumFilterOptions: ['全部相册'],
+            albumFilterIds: [''],
+            albumFilterIndex: 0,
+            albumFilterName: '全部相册',
+            selection: {},
+            selectedCount: 0,
+            dupItems: [],
+            dupTotal: 0,
+            dupError: ''
+          })
+          return null
+        }
+        return this.loadAdmin()
+          .then(() => this.loadStats())
+          .then(() => this.loadDuplicates())
+      })
+      .catch(() => {
+        this.setData({ admin: false, adminLoading: false })
+      })
   },
 
   loadMine() {

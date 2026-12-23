@@ -1,4 +1,5 @@
 const { request } = require('../../utils/api')
+const reviewer = require('../../utils/reviewer')
 const theme = require('../../utils/theme')
 const uiThemeBehavior = require('../../utils/ui-theme-behavior')
 
@@ -39,9 +40,18 @@ Page({
     }
     const albumId = String(this.data.albumId || '').trim()
     this.setData({ loading: true, error: '' })
-    request('/admin/download-lookup', { data: { image_id: imageId, album_id: albumId } })
+    reviewer
+      .isReviewer()
+      .then((ok) => {
+        if (!ok) {
+          this.setData({ loading: false, result: null, sources: [], error: '当前账号无审核权限' })
+          return null
+        }
+        return request('/admin/download-lookup', { data: { image_id: imageId, album_id: albumId } })
+      })
       .then((data) => {
-        if (!data || data.found === false) {
+        if (!data) return
+        if (data.found === false) {
           this.setData({
             result: null,
             sources: [],

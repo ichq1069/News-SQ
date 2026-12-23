@@ -1,4 +1,5 @@
 const { request } = require('../../utils/api')
+const reviewer = require('../../utils/reviewer')
 const theme = require('../../utils/theme')
 
 const PLATFORM_LABELS = {
@@ -60,7 +61,18 @@ Page({
 
   onLoad() {
     this.setData({ themeClass: theme.apply(theme.readMode()) === 'dark' ? 'theme-dark' : 'theme-light' })
-    this.loadBindings()
+    reviewer
+      .isReviewer()
+      .then((ok) => {
+        if (!ok) {
+          wx.showToast({ title: '当前账号无审核权限', icon: 'none' })
+          return
+        }
+        this.loadBindings()
+      })
+      .catch(() => {
+        wx.showToast({ title: '权限校验失败，请稍后重试', icon: 'none' })
+      })
   },
 
   loadBindings() {
