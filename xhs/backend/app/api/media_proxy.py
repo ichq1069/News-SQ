@@ -913,12 +913,63 @@ def _sniff_image_type(content: bytes) -> tuple[str, str]:
     return ".jpg", "image/jpeg"
 
 
+_TELEGRAM_BOT_FILE_RE = re.compile(r"^https?://api\.telegram\.org/file/bot[^/]+/", re.I)
+
+
+def _stb_image_telegram_url(album_id: str, image_id: str) -> str:
+    """从 STB 图片记录取 Telegram 直链，仅服务端使用，不返回给客户端。"""
+    try:
+        from bson import ObjectId
+
+        from backend.app.qtb.stb.db import get_collection
+
+        doc = get_collection("images").find_one(
+            {"_id": ObjectId(image_id), "album": ObjectId(album_id)},
+            {"telegramUrl": 1, "url": 1, "originalUrl": 1, "r2Url": 1},
+        )
+    except Exception:
+        return ""
+    if not doc:
+        return ""
+    for field in ("telegramUrl", "url", "originalUrl", "r2Url"):
+        raw = str(doc.get(field) or "").strip()
+        if raw and _TELEGRAM_BOT_FILE_RE.match(raw):
+            return raw
+    return ""
+
+
+def _fetch_telegram_bot_url(url: str) -> bytes:
+    import requests
+
+    if not _TELEGRAM_BOT_FILE_RE.match(str(url or "").strip()):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid telegram file url")
+    try:
+        with requests.get(url, timeout=(5, 30), stream=True, allow_redirects=False) as resp:
+            if resp.status_code != 200:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="telegram file unavailable")
+            buffer = bytearray()
+            for chunk in resp.iter_content(chunk_size=64 * 1024):
+                if not chunk:
+                    continue
+                buffer.extend(chunk)
+                if len(buffer) > _MAX_BYTES:
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="media too large"
+                    )
+            return bytes(buffer)
+    except HTTPException:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("telegram file proxy failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="telegram fetch failed")
+
+
 @router.get("/telegram-original")
 def telegram_original(
     album_id: str = Query(..., min_length=8, max_length=64),
     image_id: str = Query(..., min_length=8, max_length=64),
 ):
-    """原图缺失时从 Telegram document 冷备按需拉取，并落本地缓存。"""
+    """原图缺失时从 Telegram document 冷备/历史直链按需拉取并落本地缓存；bot token 仅在服务端使用。"""
     from backend.app.core.database import SessionLocal
     from backend.app.services.telegram_archive import fetch_original_bytes
     from backend.app.services.wechat.sources import get_stb_image_original
@@ -929,10 +980,12 @@ def telegram_original(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="invalid id")
     meta = get_stb_image_original(album_id, image_id)
     file_id = str(meta.get("telegramOriginalFileId") or "").strip()
-    if not file_id:
+    source_url = "" if file_id else _stb_image_telegram_url(album_id, image_id)
+    if not file_id and not source_url:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="原图备份不存在")
 
-    key = hashlib.sha256(f"telegram-original:{file_id}".encode("utf-8")).hexdigest()
+    cache_ident = f"telegram-original:{file_id}" if file_id else f"telegram-url:{album_id}:{image_id}"
+    key = hashlib.sha256(cache_ident.encode("utf-8")).hexdigest()
     for cached in _cache_dir().glob(f"{key}.*"):
         if time.time() - cached.stat().st_mtime < _CACHE_TTL_SECONDS and cached.stat().st_size > 0:
             media_type = mimetypes.guess_type(cached.name)[0] or "image/jpeg"
@@ -944,14 +997,19 @@ def telegram_original(
                 headers={"Cache-Control": "public, max-age=604800, immutable"},
             )
 
-    db = SessionLocal()
-    try:
-        fetched = fetch_original_bytes(db, album_id=album_id, image_id=image_id)
-    finally:
-        db.close()
-    if not fetched:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="原图备份拉取失败")
-    content, _ = fetched
+    if file_id:
+        db = SessionLocal()
+        try:
+            fetched = fetch_original_bytes(db, album_id=album_id, image_id=image_id)
+        finally:
+            db.close()
+        if not fetched:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="原图备份拉取失败")
+        content, _ = fetched
+    else:
+        content = _fetch_telegram_bot_url(source_url)
+        if not content:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="telegram file empty")
     ext, media_type = _sniff_image_type(content)
     target = _cache_dir() / f"{key}{ext}"
     _store_cache(target, content)

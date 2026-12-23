@@ -31,6 +31,7 @@ from backend.app.qtb.stb import album_session as sessions
 from backend.app.qtb.stb.auth import resolve_user_for_request, sign_access_token, verify_access_token
 from backend.app.qtb.stb.cover import attach_cover_fallback_one
 from backend.app.qtb.stb.db import get_collection
+from backend.app.qtb.stb.public_sanitize import sanitize_public_album, sanitize_public_image
 
 router = APIRouter()
 
@@ -161,10 +162,7 @@ def _populate_album_owner(album: dict):
 
 
 def _public_album(album: dict):
-    out = _jsonable(album)
-    out.pop("accessPassword", None)
-    out.pop("whitelist", None)
-    return out
+    return sanitize_public_album(_jsonable(album))
 
 
 class SessionBody(BaseModel):
@@ -365,7 +363,7 @@ def album_images(album_id: str, body: ImagesBody, request: Request):
         pipeline.append({"$match": {"_sortTime": {"$gte": from_dt, "$lt": to_dt}}})
     pipeline += [{"$sort": {"_sortTime": sort_dir}}, {"$skip": skip}, {"$limit": limit},
                  {"$project": {"_sortTime": 0, "__v": 0}}]
-    images = [_jsonable(i) for i in images_coll.aggregate(pipeline)]
+    images = [_jsonable(sanitize_public_image(i)) for i in images_coll.aggregate(pipeline)]
     total = images_coll.count_documents(query) if not day_key else len(images)
     stats = None
     if page == 1:
@@ -429,7 +427,7 @@ def album_notes(album_id: str, body: NotesBody, request: Request):
         {"$sort": {"_sortTime": sort_dir}}, {"$skip": skip}, {"$limit": limit},
         {"$project": {"_sortTime": 0, "__v": 0}},
     ]
-    notes = [_jsonable(n) for n in images_coll.aggregate(pipeline)]
+    notes = [_jsonable(sanitize_public_image(n)) for n in images_coll.aggregate(pipeline)]
     total = images_coll.count_documents(query)
     stats = None
     if page == 1:
@@ -566,6 +564,6 @@ def broken_images(album_id: str, body: BrokenImagesBody, request: Request):
     limit = min(100, _parse_int(body.limit, 50))
     base = {"album": _oid(album_id), "broken": True}
     images_coll = get_collection("images")
-    rows = [_jsonable(r) for r in images_coll.find(base).sort("brokenAt", -1).skip((page - 1) * limit).limit(limit)]
+    rows = [_jsonable(sanitize_public_image(r)) for r in images_coll.find(base).sort("brokenAt", -1).skip((page - 1) * limit).limit(limit)]
     total = images_coll.count_documents(base)
     return {"albumId": str(album_id), "images": rows, "total": total}

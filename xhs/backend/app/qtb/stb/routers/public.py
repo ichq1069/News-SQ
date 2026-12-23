@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from backend.app.qtb.stb.cover import attach_cover_fallback
 from backend.app.qtb.stb.db import get_collection
 from backend.app.qtb.stb.domain import normalize_host, normalize_slug
+from backend.app.qtb.stb.public_sanitize import sanitize_public_album
 
 router = APIRouter()
 
@@ -48,10 +49,7 @@ def _jsonable(doc):
 
 
 def _public_album_summary(album):
-    out = _jsonable(album)
-    out.pop("accessPassword", None)
-    out.pop("whitelist", None)
-    return out
+    return sanitize_public_album(_jsonable(album))
 
 
 def _int_param(value, default):
@@ -146,6 +144,7 @@ def user_public_albums(userId: str, body: Optional[UserAlbumsBody] = None):
     albums = [_public_album_summary(a) for a in raw]
     total = coll.count_documents({"user": oid, "permission": "public"})
     attach_cover_fallback(albums)
+    albums = [sanitize_public_album(a) for a in albums]
     return {"albums": albums, "total": total}
 
 
@@ -161,6 +160,7 @@ def allow_tourist_upload(page: int = 1, limit: int = 50):
     albums = [_public_album_summary(a) for a in raw]
     total = coll.count_documents(flt)
     attach_cover_fallback(albums)
+    albums = [sanitize_public_album(a) for a in albums]
     return {"albums": albums, "total": total}
 
 
@@ -208,4 +208,5 @@ def public_albums(body: Optional[AlbumsListBody] = None):
     albums = [_public_album_summary(a) for a in raw]
     total = (aggregated.get("total") or [{}])[0].get("count", 0) if aggregated.get("total") else 0
     attach_cover_fallback(albums)
+    albums = [sanitize_public_album(a) for a in albums]
     return {"albums": albums, "total": total}
