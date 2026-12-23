@@ -526,6 +526,32 @@ def _proxy_original_url(url: str, api_base: str, platform: str) -> str:
     return target
 
 
+def _preview_hd_url(source_url: str, api_base: str, width: Any) -> str:
+    """宽 >1600px 的原图返回 1600 宽压缩预览地址；否则返回空串保留原图预览。"""
+    try:
+        raw_width = int(width or 0)
+    except (TypeError, ValueError):
+        raw_width = 0
+    if raw_width <= 1600 or not api_base or not source_url:
+        return ""
+    parsed = urlsplit(source_url)
+    if parsed.scheme not in ("http", "https") or _looks_like_video_url(source_url):
+        return ""
+    path = parsed.path or ""
+    if (
+        path.startswith("/api/notes/assets/thumb")
+        or path.startswith("/api/notes/assets/video-thumb")
+        or path.startswith("/api/media/proxy")
+        or path.startswith("/api/files/remote-image")
+    ):
+        return ""
+    host = (parsed.hostname or "").lower()
+    allowed = _THUMB_PROXY_SUFFIXES + _ORIGINAL_PROXY_SUFFIXES
+    if not any(host == suffix or host.endswith("." + suffix) for suffix in allowed):
+        return ""
+    return f"{api_base}/api/notes/assets/thumb?url={quote(source_url, safe='')}&w=1600"
+
+
 def _thumb_proxy_url(url: str, api_base: str) -> str:
     """把原图地址换成按展示宽度压缩并缓存的缩略图地址。
 
@@ -829,18 +855,20 @@ def _stb_item(
         original_url = _proxy_original_url(original_url or raw_url, api_base, platform)
         # 预览大图走 API 代理域名，小程序 wx.getImageInfo/downloadFile 可直接访问
         stored_proxy = _proxy_original_url(raw_url or url, api_base, platform)
+        # 宽 >1600px 的高清预览改为 1600 宽压缩缓存图；≤1600px 保留原图，下载仍用 original_url/url
+        compressed_hd = _preview_hd_url(raw_url or url, api_base, record.get("width"))
         direct_thumb = _direct_thumb_url(thumb_raw or raw_url)
         proxy_thumb = _thumb_proxy_url(thumb_raw or raw_url, api_base)
         if proxy_thumb:
             # 国内可达的 EdgeOne 代理优先（源站与边缘缓存均已预热），B2 直连仅作兜底
             thumb = proxy_thumb
             preview_thumb = proxy_thumb
-            preview_hd = stored_proxy or original_url or raw_url or url or ""
+            preview_hd = compressed_hd or stored_proxy or original_url or raw_url or url or ""
             fallback_thumb = direct_thumb
         elif direct_thumb:
             thumb = direct_thumb
             preview_thumb = direct_thumb
-            preview_hd = stored_proxy or original_url or raw_url or url or ""
+            preview_hd = compressed_hd or stored_proxy or original_url or raw_url or url or ""
     if resolved_kind == "video" and api_base and _looks_like_video_url(thumb):
         thumb = f"{api_base}/api/notes/assets/video-thumb?url={quote(thumb, safe='')}&w=640"
     return {
