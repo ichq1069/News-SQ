@@ -92,25 +92,42 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logger.warning(f"recover stale drafts failed: {exc}")
     settings = get_settings()
+    background_jobs = bool(getattr(settings, "background_jobs_enabled", True))
     scheduler = None
     if settings.scheduler_enabled:
         scheduler = start_due_publish_scheduler(settings.scheduler_interval_seconds)
-    cloud_poller = start_cloud_poller()
-    keyword_poller = start_keyword_collect_poller()
-    autotrack_poller = start_author_autotrack_scheduler()
-    download_stop = start_download_scheduler()
-    unified_sync_poller = start_unified_sync_scheduler()
-    x_watchdog_stop = start_x_job_watchdog()
-    ins_watchdog_stop = start_ins_job_watchdog()
-    start_quick_save_worker()
-    api_log_stop = start_api_log_pruner()
-    draft_schedule_stop = start_draft_schedule_scheduler(60)
-    stb_intermediate_scheduler = start_stb_intermediate_scheduler()
-    telegram_backlog_scheduler = start_telegram_backlog_scheduler()
-    telegram_ingest_thread = start_telegram_ingest_scheduler()
-    yike_sweep_scheduler = start_yike_sweep_scheduler()
-    segment_ops_stop = start_segment_ops_scheduler(60)
-    broken_scan_stop = start_broken_image_scheduler()
+    cloud_poller = None
+    keyword_poller = None
+    autotrack_poller = None
+    download_stop = None
+    unified_sync_poller = None
+    x_watchdog_stop = None
+    ins_watchdog_stop = None
+    api_log_stop = None
+    draft_schedule_stop = None
+    stb_intermediate_scheduler = None
+    telegram_backlog_scheduler = None
+    telegram_ingest_thread = None
+    yike_sweep_scheduler = None
+    segment_ops_stop = None
+    broken_scan_stop = None
+    if background_jobs:
+        cloud_poller = start_cloud_poller()
+        keyword_poller = start_keyword_collect_poller()
+        autotrack_poller = start_author_autotrack_scheduler()
+        download_stop = start_download_scheduler()
+        unified_sync_poller = start_unified_sync_scheduler()
+        x_watchdog_stop = start_x_job_watchdog()
+        ins_watchdog_stop = start_ins_job_watchdog()
+        start_quick_save_worker()
+        api_log_stop = start_api_log_pruner()
+        draft_schedule_stop = start_draft_schedule_scheduler(60)
+        stb_intermediate_scheduler = start_stb_intermediate_scheduler()
+        telegram_backlog_scheduler = start_telegram_backlog_scheduler()
+        telegram_ingest_thread = start_telegram_ingest_scheduler()
+        yike_sweep_scheduler = start_yike_sweep_scheduler()
+        segment_ops_stop = start_segment_ops_scheduler(60)
+        broken_scan_stop = start_broken_image_scheduler()
     app.state.scheduler = scheduler
     app.state.cloud_poller = cloud_poller
     app.state.keyword_poller = keyword_poller
@@ -131,20 +148,21 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         shutdown_due_publish_scheduler(scheduler)
-        shutdown_cloud_poller(cloud_poller)
-        shutdown_author_autotrack_scheduler(autotrack_poller)
-        shutdown_download_scheduler(download_stop)
-        shutdown_unified_sync_scheduler(unified_sync_poller)
-        shutdown_x_job_watchdog(x_watchdog_stop)
-        shutdown_ins_job_watchdog(ins_watchdog_stop)
-        shutdown_quick_save_worker()
-        shutdown_draft_schedule_scheduler(draft_schedule_stop)
-        shutdown_stb_intermediate_scheduler(stb_intermediate_scheduler)
-        shutdown_telegram_backlog_scheduler(telegram_backlog_scheduler)
-        shutdown_telegram_ingest_scheduler()
-        shutdown_yike_sweep_scheduler(yike_sweep_scheduler)
-        shutdown_segment_ops_scheduler(segment_ops_stop)
-        shutdown_broken_image_scheduler(broken_scan_stop)
+        if background_jobs:
+            shutdown_cloud_poller(cloud_poller)
+            shutdown_author_autotrack_scheduler(autotrack_poller)
+            shutdown_download_scheduler(download_stop)
+            shutdown_unified_sync_scheduler(unified_sync_poller)
+            shutdown_x_job_watchdog(x_watchdog_stop)
+            shutdown_ins_job_watchdog(ins_watchdog_stop)
+            shutdown_quick_save_worker()
+            shutdown_draft_schedule_scheduler(draft_schedule_stop)
+            shutdown_stb_intermediate_scheduler(stb_intermediate_scheduler)
+            shutdown_telegram_backlog_scheduler(telegram_backlog_scheduler)
+            shutdown_telegram_ingest_scheduler()
+            shutdown_yike_sweep_scheduler(yike_sweep_scheduler)
+            shutdown_segment_ops_scheduler(segment_ops_stop)
+            shutdown_broken_image_scheduler(broken_scan_stop)
         if api_log_stop is not None:
             api_log_stop.set()
         flush_api_logs(2.0)

@@ -1235,39 +1235,69 @@ def _media_session():
     return session
 
 
+_THUMB_REDIRECT_STATUSES = (301, 302, 303, 307, 308)
+_THUMB_MAX_REDIRECTS = 3
+_MAX_IMAGE_BYTES = 30 * 1024 * 1024
+_MAX_VIDEO_BYTES = 160 * 1024 * 1024
+
+
+def _resolve_thumb_redirect(current: str, location: str) -> str:
+    """校验缩略图/视频抓取的每一跳跳转：只允许白名单域名，且禁止 https 降级为 http。"""
+    from urllib.parse import urljoin
+
+    next_url = urljoin(current, (location or "").strip())
+    if not _thumb_allowed(next_url):
+        raise ValueError("redirect host not allowed")
+    if urlsplit(current).scheme == "https" and urlsplit(next_url).scheme == "http":
+        raise ValueError("redirect downgrade not allowed")
+    return next_url
+
+
 def _fetch_remote_media(url: str, platform: str) -> bytes:
     from backend.app.api.media_proxy import _proxy_for
 
-    parsed = urlsplit(url)
-    host = (parsed.hostname or "").lower()
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36",
-        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-    }
-    referer = _thumb_referer(host)
-    if referer:
-        headers["Referer"] = referer
-    with _media_session().get(
-        url,
-        timeout=(4, 10),
-        headers=headers,
-        proxies=_proxy_for(platform),
-        allow_redirects=True,
-        stream=True,
-    ) as response:
-        if response.status_code >= 400:
-            raise ValueError(f"upstream {response.status_code}")
-        declared = int(response.headers.get("content-length") or 0)
-        if declared > 30 * 1024 * 1024:
-            raise ValueError("image too large")
-        buffer = bytearray()
-        for chunk in response.iter_content(chunk_size=64 * 1024):
-            if not chunk:
+    current = url
+    for hop in range(_THUMB_MAX_REDIRECTS + 1):
+        if not _thumb_allowed(current):
+            raise ValueError("unsupported thumb host")
+        host = (urlsplit(current).hostname or "").lower()
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36",
+            "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        }
+        referer = _thumb_referer(host)
+        if referer:
+            headers["Referer"] = referer
+        with _media_session().get(
+            current,
+            timeout=(4, 10),
+            headers=headers,
+            proxies=_proxy_for(platform),
+            allow_redirects=False,
+            stream=True,
+        ) as response:
+            if response.status_code in _THUMB_REDIRECT_STATUSES:
+                location = response.headers.get("location") or ""
+                if not location:
+                    raise ValueError("redirect without location")
+                if hop >= _THUMB_MAX_REDIRECTS:
+                    raise ValueError("too many redirects")
+                current = _resolve_thumb_redirect(current, location)
                 continue
-            buffer.extend(chunk)
-            if len(buffer) > 30 * 1024 * 1024:
+            if response.status_code >= 400:
+                raise ValueError(f"upstream {response.status_code}")
+            declared = int(response.headers.get("content-length") or 0)
+            if declared > _MAX_IMAGE_BYTES:
                 raise ValueError("image too large")
-    return bytes(buffer)
+            buffer = bytearray()
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                if not chunk:
+                    continue
+                buffer.extend(chunk)
+                if len(buffer) > _MAX_IMAGE_BYTES:
+                    raise ValueError("image too large")
+            return bytes(buffer)
+    raise ValueError("too many redirects")
 
 
 @router.get("/thumb-settings")
@@ -1397,6 +1427,62 @@ def _thumb_cache_path(url: str, width: int, quality: int) -> Path:
     return _thumb_dir() / f"{key}.jpg"
 
 
+_THUMB_CACHE_MAX_BYTES = max(0, int(os.environ.get("THUMB_CACHE_MAX_BYTES", str(2 * 1024 * 1024 * 1024))))
+_THUMB_CACHE_TTL_SECONDS = max(3600.0, float(os.environ.get("THUMB_CACHE_TTL_SECONDS", str(30 * 86400))))
+_THUMB_PRUNE_INTERVAL_SECONDS = 6 * 3600.0
+_THUMB_PRUNE_MIN_AGE_SECONDS = 3600.0
+_thumb_prune_guard = threading.Lock()
+_thumb_prune_state = {"last": 0.0}
+
+
+def _prune_thumb_cache(*, force: bool = False, now: float | None = None) -> int:
+    """节流清理缩略图缓存：删除过期/临时文件，超容量时按最久未用淘汰；跳过最近 1 小时写入的文件。"""
+    current = time.time() if now is None else float(now)
+    if not force and current - _thumb_prune_state["last"] < _THUMB_PRUNE_INTERVAL_SECONDS:
+        return 0
+    if not _thumb_prune_guard.acquire(blocking=False):
+        return 0
+    try:
+        _thumb_prune_state["last"] = current
+        cache_dir = _thumb_dir()
+        entries: list[tuple[float, Path, int]] = []
+        total = 0
+        removed = 0
+        for path in cache_dir.iterdir():
+            if not path.is_file():
+                continue
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            age = current - stat.st_mtime
+            if age < _THUMB_PRUNE_MIN_AGE_SECONDS:
+                continue
+            if age > _THUMB_CACHE_TTL_SECONDS or ".tmp" in path.name:
+                try:
+                    path.unlink()
+                    removed += 1
+                except OSError:
+                    pass
+                continue
+            entries.append((stat.st_mtime, path, int(stat.st_size)))
+            total += int(stat.st_size)
+        if _THUMB_CACHE_MAX_BYTES > 0 and total > _THUMB_CACHE_MAX_BYTES:
+            entries.sort(key=lambda item: item[0])
+            for _mtime, path, size in entries:
+                if total <= _THUMB_CACHE_MAX_BYTES:
+                    break
+                try:
+                    path.unlink()
+                    total -= size
+                    removed += 1
+                except OSError:
+                    continue
+        return removed
+    finally:
+        _thumb_prune_guard.release()
+
+
 def _warm_thumb_quietly(url: str, width: int, quality: int, platform: str) -> None:
     try:
         _ensure_thumb(url, width, quality, platform)
@@ -1445,6 +1531,7 @@ def _ensure_thumb(url: str, width: int, quality: int, platform: str) -> Path:
                 tmp = target.with_name(f"{target.stem}.{uuid4().hex}.tmp")
                 image.save(tmp, format="JPEG", quality=quality, optimize=True, progressive=True)
                 tmp.replace(target)
+            _prune_thumb_cache()
             _clear_thumb_failed(key)
         except HTTPException:
             raise
@@ -1490,6 +1577,9 @@ def asset_thumb(
     platform: str = Query("", max_length=16),
 ):
     """按展示位宽度生成并缓存缩略图；兼容代理包装链接，冷缓存同步生成小图，失败再回退代理/原图。"""
+    target_url = _unwrap_media_url(url)
+    if not target_url.startswith("/api/files/media/") and not _thumb_allowed(target_url):
+        raise HTTPException(status_code=400, detail="unsupported thumb host")
     from backend.app.services.thumb_settings import load_thumb_settings
 
     settings = load_thumb_settings()
@@ -1499,7 +1589,6 @@ def asset_thumb(
     width = max(96, min(1600, width))
     quality = int(settings.get("quality") or 80)
     quality = max(50, min(85, quality))
-    target_url = _unwrap_media_url(url)
     platform_value = (platform or "").strip().lower()
     if platform_value not in ("x", "ins"):
         platform_value = _thumb_platform(target_url) or _thumb_platform(url)
@@ -1538,12 +1627,58 @@ def asset_thumb(
     )
 
 
+def _download_remote_video(url: str, temp) -> int:
+    """按白名单逐跳校验下载远端视频到临时文件，返回字节数。"""
+    current = url
+    downloaded = 0
+    with _REMOTE_FETCH_SEMAPHORE:
+        for hop in range(_THUMB_MAX_REDIRECTS + 1):
+            if not _thumb_allowed(current):
+                raise ValueError("unsupported thumb host")
+            host = (urlsplit(current).hostname or "").lower()
+            headers = {
+                "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36",
+                "Accept": "video/*,*/*;q=0.8",
+            }
+            referer = _thumb_referer(host)
+            if referer:
+                headers["Referer"] = referer
+            with _media_session().get(
+                current,
+                timeout=(4, 20),
+                headers=headers,
+                allow_redirects=False,
+                stream=True,
+            ) as response:
+                if response.status_code in _THUMB_REDIRECT_STATUSES:
+                    location = response.headers.get("location") or ""
+                    if not location:
+                        raise ValueError("redirect without location")
+                    if hop >= _THUMB_MAX_REDIRECTS:
+                        raise ValueError("too many redirects")
+                    current = _resolve_thumb_redirect(current, location)
+                    continue
+                if response.status_code >= 400:
+                    raise ValueError(f"upstream {response.status_code}")
+                declared = int(response.headers.get("content-length") or 0)
+                if declared > _MAX_VIDEO_BYTES:
+                    raise ValueError("video too large")
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    if not chunk:
+                        continue
+                    downloaded += len(chunk)
+                    if downloaded > _MAX_VIDEO_BYTES:
+                        raise ValueError("video too large")
+                    temp.write(chunk)
+                return downloaded
+    raise ValueError("too many redirects")
+
+
 @router.get("/assets/video-thumb")
 def asset_video_thumb(url: str = Query(..., max_length=2048), w: int = Query(480, ge=160, le=1200)):
     """Extract and cache a JPEG poster frame from a remote video asset."""
     if not _thumb_allowed(url):
         raise HTTPException(status_code=400, detail="unsupported thumb host")
-    parsed = urlsplit(url)
     cache_dir = _thumb_dir()
     key = hashlib.sha256(f"{url}|video|{w}".encode("utf-8")).hexdigest()
     target = cache_dir / f"{key}.jpg"
@@ -1551,33 +1686,14 @@ def asset_video_thumb(url: str = Query(..., max_length=2048), w: int = Query(480
         return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000"})
 
     import tempfile
-    import urllib.request
 
-    host = (parsed.hostname or "").lower()
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36",
-        "Accept": "video/*,*/*;q=0.8",
-    }
-    referer = _thumb_referer(host)
-    if referer:
-        headers["Referer"] = referer
     temp_path = ""
     try:
         import cv2
 
-        request = urllib.request.Request(url, headers=headers)
         with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as temp:
             temp_path = temp.name
-            with urllib.request.urlopen(request, timeout=40) as response:
-                downloaded = 0
-                while True:
-                    chunk = response.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    downloaded += len(chunk)
-                    if downloaded > 160 * 1024 * 1024:
-                        raise ValueError("video too large")
-                    temp.write(chunk)
+            _download_remote_video(url, temp)
         capture = cv2.VideoCapture(temp_path)
         if not capture.isOpened():
             raise ValueError("video not decodable")
@@ -1595,6 +1711,7 @@ def asset_video_thumb(url: str = Query(..., max_length=2048), w: int = Query(480
             raise ValueError("no frame extracted")
         capture.release()
         Path(str(target) + ".tmp.jpg").replace(target)
+        _prune_thumb_cache()
     except Exception as exc:
         logger.warning(f"video thumb failed: {exc}")
         raise HTTPException(status_code=502, detail="video thumb generation failed")

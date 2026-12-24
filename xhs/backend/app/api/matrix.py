@@ -8,10 +8,13 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_user
+from backend.app.core.login_throttle import client_ip_from_request
 from backend.app.models import MatrixAccount, MatrixBinding, MatrixEvent, User
 from backend.app.services import matrix as matrix_service
+from backend.app.services.web_vitals import SlidingWindowLimiter
 
 router = APIRouter(prefix="/matrix", tags=["matrix"])
+_EVENT_LIMITER = SlidingWindowLimiter(limit=120, window_seconds=60.0)
 
 
 class AccountPayload(BaseModel):
@@ -178,6 +181,8 @@ def push_events(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    if not _EVENT_LIMITER.allow(client_ip_from_request(request)):
+        raise HTTPException(status_code=429, detail="请求过于频繁，请稍后再试", headers={"Retry-After": "60"})
     visitor = matrix_service._visitor_key(request, payload.visitor_key)
     matrix_service.record_event(
         db,

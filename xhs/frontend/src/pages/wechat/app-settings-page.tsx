@@ -61,7 +61,13 @@ export function AppSettingsPage() {
         <Space direction="vertical" size={12} style={{ width: "100%", maxWidth: 620 }}>
           <Space wrap size={8}>
             <Text strong>PDF 密码</Text>
-            {settings?.using_default ? <Tag color="orange">当前为默认密码</Tag> : <Tag color="green">已自定义</Tag>}
+            {!password ? (
+              <Tag color="red">未设置</Tag>
+            ) : settings?.using_default ? (
+              <Tag color="orange">当前为默认密码</Tag>
+            ) : (
+              <Tag color="green">已自定义</Tag>
+            )}
           </Space>
           <Input.Password
             value={password}
@@ -75,18 +81,17 @@ export function AppSettingsPage() {
             <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={() => void save()}>
               保存设置
             </Button>
-            <Button
-              onClick={() => setPassword(settings?.default_reader_pdf_password || "ichq1069")}
-              disabled={saving}
-            >
-              填入默认密码（{settings?.default_reader_pdf_password || "ichq1069"}）
-            </Button>
+            {settings?.default_reader_pdf_password ? (
+              <Button onClick={() => setPassword(settings.default_reader_pdf_password)} disabled={saving}>
+                填入默认密码
+              </Button>
+            ) : null}
             <Button icon={<ReloadOutlined />} onClick={() => void load()} disabled={saving}>
               刷新
             </Button>
           </Space>
           <Text type="secondary" style={{ fontSize: 12 }}>
-            默认初始密码为 ichq1069。修改密码时会自动把已上传的本地 PDF 重新加密为新密码；密码留空不允许保存。外部 URL 的 PDF
+            请设置仅自己知晓的强密码。修改密码时会自动把已上传的本地 PDF 重新加密为新密码；密码留空不允许保存。外部 URL 的 PDF
             不会被重新加密，但在线解密仍使用这里的密码。
           </Text>
         </Space>

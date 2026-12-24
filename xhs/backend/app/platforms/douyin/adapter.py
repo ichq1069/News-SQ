@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import uuid
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 from backend.app.platforms.douyin.loader import load_apis
 
@@ -63,12 +64,28 @@ def normalize_work_url(url: str) -> str:
     return f"https://www.douyin.com/video/{aweme_id}"
 
 
+_DOUYIN_HOST_SUFFIXES = ("douyin.com", "iesdouyin.com")
+
+
+def _is_douyin_host(url: str) -> bool:
+    parsed = urlsplit(url)
+    if parsed.scheme not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").lower()
+    return any(host == suffix or host.endswith("." + suffix) for suffix in _DOUYIN_HOST_SUFFIXES)
+
+
 def _resolve_short_url(url: str) -> str:
+    if not _is_douyin_host(url):
+        raise DouyinAdapterError("仅支持解析抖音域名短链")
     _, _, _, DouyinAuth = _apis()
     try:
         from utils import http_client as dy_requests
-        resp = dy_requests.get(url, allow_redirects=True, verify=False, timeout=20)
-        return str(resp.url)
+        resp = dy_requests.get(url, allow_redirects=True, verify=True, timeout=20)
+        final_url = str(resp.url)
+        if not _is_douyin_host(final_url):
+            raise DouyinAdapterError("短链跳转到了非抖音域名")
+        return final_url
     except Exception as exc:
         raise _translate(exc) from exc
 

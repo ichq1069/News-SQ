@@ -1,9 +1,4 @@
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
-
-from app.services.url_clean import (
+from backend.app.services.url_clean import (
     clean_media_url,
     extract_xhs_token,
     xhs_ci_fallback_urls,

@@ -1,6 +1,6 @@
 """移植 server/src/utils/crypto.js —— AES-256-GCM 对称加解密。
 
-密钥取 AGENT_KEY_SECRET / JWT_SECRET / 默认，pad 到 32 字节。
+密钥取 AGENT_KEY_SECRET / JWT_SECRET / SECRET_KEY / 应用配置密钥，pad 到 32 字节。
 输出格式 iv:authTag:cipher（十六进制），与 STB 保持一致，可互通历史密文。
 """
 
@@ -12,7 +12,14 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 
 def _key() -> bytes:
-    raw = os.getenv("AGENT_KEY_SECRET") or os.getenv("JWT_SECRET") or "default-agent-key"
+    raw = os.getenv("AGENT_KEY_SECRET") or os.getenv("JWT_SECRET") or os.getenv("SECRET_KEY")
+    if not raw:
+        try:
+            from backend.app.core.config import get_settings
+
+            raw = get_settings().secret_key
+        except Exception:
+            raw = "default-agent-key"
     return raw.ljust(32)[:32].encode("utf-8")
 
 

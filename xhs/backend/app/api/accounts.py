@@ -466,11 +466,6 @@ def check_account(
     return serialize_account(account)
 
 
-@router.patch("/{account_id}")
-def update_account(account_id: int):
-    return {"id": account_id, "status": "updated"}
-
-
 @router.delete("/{account_id}")
 def delete_account(
     account_id: int,

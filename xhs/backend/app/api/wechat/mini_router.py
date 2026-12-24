@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_admin, get_current_user
+from backend.app.core.login_throttle import client_ip_from_request
 from backend.app.models import User, WechatAccount, WechatAlbumBinding, WechatMiniAd, WechatMiniCaptureEvent, WechatMiniUser
 from backend.app.services.wechat import image_detail as image_detail_service
 from backend.app.services.wechat import mini as mini_service
@@ -30,8 +31,11 @@ from backend.app.services.wechat import mini_ui as mini_ui_service
 from backend.app.services.wechat import mini_qr
 from backend.app.services.wechat import notifications as notify_service
 from backend.app.services.wechat.errors import WechatError
+from backend.app.services.web_vitals import SlidingWindowLimiter
 
 router = APIRouter(prefix="/wechat/mini", tags=["wechat-mini"])
+_PAGE_LINK_LIMITER = SlidingWindowLimiter(limit=300, window_seconds=60.0)
+_BRANDCODE_LIMITER = SlidingWindowLimiter(limit=120, window_seconds=60.0)
 
 
 class LoginPayload(BaseModel):
@@ -402,10 +406,13 @@ def page_version(
 
 @router.get("/page/link")
 def page_link(
+    request: Request,
     page_key: str = "home",
     app_id: str = "",
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    if not _PAGE_LINK_LIMITER.allow(client_ip_from_request(request)):
+        raise HTTPException(status_code=429, detail="请求过于频繁，请稍后再试", headers={"Retry-After": "60"})
     return mini_page_service.page_link(db, app_id=app_id, page_key=page_key)
 
 
@@ -613,11 +620,14 @@ def report_daily_task(
 
 @router.get("/brandcode")
 def brand_code_image(
+    request: Request,
     scene: str = Query(default="home", max_length=32),
     page: str = Query(default="", max_length=128),
     width: int = Query(default=430, ge=280, le=1280),
 ) -> Response:
     """样机导出用小程序码 PNG。免鉴权，进程内缓存 12 小时。"""
+    if not _BRANDCODE_LIMITER.allow(client_ip_from_request(request)):
+        raise HTTPException(status_code=429, detail="请求过于频繁，请稍后再试", headers={"Retry-After": "60"})
     try:
         data = mini_qr.brand_code(scene=scene, page=page, width=width)
     except WechatError as exc:

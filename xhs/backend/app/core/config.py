@@ -112,6 +112,8 @@ class Settings(BaseSettings):
     # Scheduler
     scheduler_enabled: bool = False
     scheduler_interval_seconds: int = 60
+    # 后台线程总开关；多实例部署时可设为 false，只保留主 API 进程
+    background_jobs_enabled: bool = True
 
     # Asset storage
     asset_storage_type: str = "local"
@@ -178,4 +180,13 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     yaml_values = _load_yaml_config()
-    return Settings(**yaml_values)
+    settings = Settings(**yaml_values)
+    config_file = (os.environ.get("CONFIG_FILE") or "").strip()
+    is_default_config = Path(config_file).name in ("default.yaml", "default.example.yaml") if config_file else False
+    if (
+        settings.secret_key in ("", "dev-only-change-me")
+        and not is_default_config
+        and (settings.database_type or "").lower() != "sqlite"
+    ):
+        raise RuntimeError("非 SQLite/生产环境必须配置独立的 security.secret_key，禁止使用默认密钥")
+    return settings

@@ -1,5 +1,6 @@
 import os
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -223,7 +224,11 @@ def test_database_initialization_creates_user_table(tmp_path):
     from alembic.config import Config
 
     db_url = f"sqlite:///{tmp_path / 'init-test.db'}"
-    cfg = Config(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "backend", "alembic.ini")))
+    import backend
+
+    backend_dir = Path(backend.__file__).resolve().parent
+    cfg = Config(str(backend_dir / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend_dir / "alembic"))
     cfg.set_main_option("sqlalchemy.url", db_url)
     command.upgrade(cfg, "head")
 
@@ -239,7 +244,11 @@ def test_alembic_initial_migration_creates_all_product_tables(tmp_path):
     from alembic.config import Config
 
     db_url = f"sqlite:///{tmp_path / 'alembic-tables-test.db'}"
-    cfg = Config(os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "backend", "alembic.ini")))
+    import backend
+
+    backend_dir = Path(backend.__file__).resolve().parent
+    cfg = Config(str(backend_dir / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend_dir / "alembic"))
     cfg.set_main_option("sqlalchemy.url", db_url)
     command.upgrade(cfg, "head")
 

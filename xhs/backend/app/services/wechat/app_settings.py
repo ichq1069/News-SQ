@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from backend.app.models import WechatAppSetting, WechatReaderDoc
 from backend.app.services.wechat import content_files, pdf_crypto
 
-DEFAULT_READER_PDF_PASSWORD = "ichq1069"
+# 不再内置硬编码默认密码；如需初始默认值，通过环境变量显式注入。
+DEFAULT_READER_PDF_PASSWORD = os.environ.get("READER_PDF_DEFAULT_PASSWORD", "").strip()
 MAX_PASSWORD_LENGTH = 64
 
 
@@ -30,7 +31,7 @@ def get_settings(db: Session) -> dict[str, Any]:
     return {
         "reader_pdf_password": password,
         "default_reader_pdf_password": DEFAULT_READER_PDF_PASSWORD,
-        "using_default": password == DEFAULT_READER_PDF_PASSWORD,
+        "using_default": bool(password) and password == DEFAULT_READER_PDF_PASSWORD,
     }
 
 

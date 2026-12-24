@@ -4,15 +4,17 @@ import json
 from datetime import datetime, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_admin
+from backend.app.core.login_throttle import client_ip_from_request
 from backend.app.core.time import SHANGHAI_TZ, shanghai_day_start, shanghai_now, to_shanghai_iso
 from backend.app.models import AppEvent
+from backend.app.services.web_vitals import SlidingWindowLimiter
 
 router = APIRouter(tags=["app-analytics"])
 
@@ -42,6 +44,7 @@ EVENT_DICTIONARY: dict[str, dict] = {
 
 MAX_BATCH = 100
 DEFAULT_RANGE_DAYS = 7
+_INGEST_LIMITER = SlidingWindowLimiter(limit=60, window_seconds=60.0)
 
 
 class EventIn(BaseModel):
@@ -105,7 +108,9 @@ def _parse_range(start: Optional[str], end: Optional[str], days: int) -> tuple[d
 
 
 @router.post("/app-analytics/events")
-def ingest_events(payload: IngestPayload, db: Session = Depends(get_db)):
+def ingest_events(payload: IngestPayload, request: Request, db: Session = Depends(get_db)):
+    if not _INGEST_LIMITER.allow(client_ip_from_request(request)):
+        raise HTTPException(status_code=429, detail="事件上报过于频繁，请稍后再试", headers={"Retry-After": "60"})
     app_id = payload.app_id.strip()
     if app_id not in ALLOWED_APP_IDS:
         raise HTTPException(status_code=400, detail="非法 app_id")
