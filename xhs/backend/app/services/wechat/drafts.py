@@ -52,6 +52,16 @@ DEFAULT_COPYRIGHT_TEXTS: list[dict[str, Any]] = [
 
 DEFAULT_MOCKUP_MODE = "lock"
 
+# 文末关键词区域的兜底关键词（AI 生成不足或不可用时补齐 5-6 个）
+DEFAULT_KEYWORDS = [
+    "男生壁纸",
+    "型男壁纸",
+    "高清壁纸",
+    "锁屏壁纸",
+    "氛围感壁纸",
+    "体育生壁纸",
+]
+
 _SCRIPT_RE = re.compile(r"<(script|iframe|object|embed)[^>]*>.*?</\1>", re.I | re.S)
 _EVENT_ATTR_RE = re.compile(r"\son\w+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.I)
 
@@ -799,6 +809,7 @@ def create_from_notes(
     subtitle = generate_ai_subtitle(db, user, list(articles[0].get("image_urls") or [])[:3], day)
     articles[0]["title"] = compose_title(str(articles[0].get("title") or ""), subtitle, day)
     articles = apply_draft_defaults(db, account, articles, day, user=user)
+    articles = attach_generated_extras_to_articles(db, account, user, articles, day)
     tracking_id = _make_tracking_id()
     articles, _qrs = attach_date_qr_to_articles(
         db, account, user, articles, day, tracking_id=tracking_id
@@ -932,6 +943,7 @@ def create_from_assets(
     subtitle = generate_ai_subtitle(db, user, list(articles[0].get("image_urls") or [])[:3], day)
     articles[0]["title"] = compose_title(str(articles[0].get("title") or ""), subtitle, day)
     articles = apply_draft_defaults(db, account, articles, day, user=user)
+    articles = attach_generated_extras_to_articles(db, account, user, articles, day)
     tracking_id = _make_tracking_id()
     articles, _qrs = attach_date_qr_to_articles(
         db, account, user, articles, day, tracking_id=tracking_id
@@ -1047,6 +1059,7 @@ def create_auto_from_albums(
         }
     ]
     articles = apply_draft_defaults(db, account, articles, day, user=user)
+    articles = attach_generated_extras_to_articles(db, account, user, articles, day)
     tracking_id = _make_tracking_id()
     articles, _qrs = attach_date_qr_to_articles(
         db, account, user, articles, day, tracking_id=tracking_id
@@ -1593,6 +1606,295 @@ def generate_ai_digest(
         if line:
             return line[:MAX_DIGEST]
     return ""
+
+
+def _fallback_keywords(keyword: str, tags: list[str]) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in [keyword, *(tags or []), *DEFAULT_KEYWORDS]:
+        value = re.sub(r"\s+", "", str(raw or "")).lstrip("#").strip("，,、;；")
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        out.append(value[:16])
+        if len(out) >= 6:
+            break
+    return out
+
+
+def generate_ai_keywords(
+    db: Session,
+    user: User,
+    article: dict[str, Any],
+    business_day: str,
+    *,
+    keyword: str = "",
+    tags: Optional[list[str]] = None,
+) -> list[str]:
+    """按当篇标题/摘要/图片生成 5-6 个文末关键词；AI 不可用时回退标签与预设。"""
+    tag_list = [str(t or "").strip() for t in (tags or []) if str(t or "").strip()][:10]
+    fallback = _fallback_keywords(keyword, tag_list)
+    config, api_key = _get_default_text_model(db, user)
+    if config is None:
+        return fallback
+    title = str(article.get("title") or "").strip()
+    digest = str(article.get("digest") or "").strip()
+    body_text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(article.get("content_html") or ""))).strip()[:260]
+    raw_urls = article.get("_ai_image_urls") or article.get("image_urls") or []
+    image_urls = [str(u or "").strip() for u in raw_urls if str(u or "").strip()][:2]
+    prompt = (
+        "你是微信公众号「男生壁纸 / 型男摄影」类账号的内容编辑，账号定位：分享高清男生壁纸、型男写真、体育生与氛围感壁纸，适配手机与电脑。"
+        "请根据标题、摘要和图片，生成 5-6 个用于文章文末「关键词」区域的搜索关键词，只输出一个 JSON 对象，不要代码块或解释，格式："
+        '{"keywords":["关键词1","关键词2","关键词3","关键词4","关键词5","关键词6"]}\n'
+        "要求：5-6 个，每个 2-8 个字，不带 # 号、不重复、不含标点；围绕图片风格、人物气质和账号定位，优先使用"
+        "「男生壁纸、型男壁纸、高清壁纸、锁屏壁纸、氛围感壁纸、体育生壁纸」等搜索词；不夸张、不低俗、不引导遐想。\n"
+        f"标题：{title or '无'}；摘要：{digest or '无'}；标题关键词：{keyword or '无'}；标签：{'、'.join(tag_list) or '无'}；业务日：{business_day}。"
+    )
+    if body_text:
+        prompt += f"；正文摘录：{body_text}"
+    try:
+        raw = _ai_chat_with_images(config, api_key, prompt, image_urls, max_tokens=240, temperature=0.5, timeout=45)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("wechat ai keywords failed day={}: {}", business_day, exc)
+        return fallback
+    data = _parse_ai_json_object(raw)
+    items = _clean_ai_list(data.get("keywords") or data.get("关键词"), limit=6, max_len=16, strip_hash=True)
+    items = [item for item in items if 1 < len(item) <= 16 and " " not in item]
+    if len(items) >= 5:
+        return items[:6]
+    merged: list[str] = []
+    for item in items + fallback:
+        if item and item not in merged:
+            merged.append(item)
+        if len(merged) >= 6:
+            break
+    return merged[:6]
+
+
+def _normalize_title_for_match(value: str) -> str:
+    return re.sub(r"[\s\W_]+", "", str(value or "").lower(), flags=re.UNICODE)
+
+
+def _title_date_token(value: str) -> str:
+    match = re.search(r"(?<!\d)(\d{4})(?!\d)", str(value or ""))
+    return match.group(1) if match else ""
+
+
+def _valid_article_url(url: str) -> bool:
+    text = str(url or "").strip()
+    return text.startswith(("http://", "https://")) and "mp.weixin.qq.com" in text
+
+
+def _wechat_published_latest(db: Session, account: WechatAccount) -> Optional[dict[str, str]]:
+    """读取公众号最近一篇已发布文章（需要账号开通发布能力接口）。"""
+    try:
+        payload = WechatClient(db, account).post(
+            "/cgi-bin/freepublish/batchget",
+            {"offset": 0, "count": 1, "no_content": 1},
+            timeout=12,
+        )
+    except WechatError as exc:
+        logger.info(
+            "wechat previous article api unavailable account={} code={}",
+            account.id,
+            getattr(exc, "code", None),
+        )
+        return None
+    except Exception as exc:  # noqa: BLE001
+        logger.info("wechat previous article api failed account={}: {}", account.id, exc)
+        return None
+    for item in payload.get("item") or []:
+        content = item.get("content") if isinstance(item, dict) else None
+        news_list = content.get("news_item") if isinstance(content, dict) else None
+        for news in news_list or []:
+            if not isinstance(news, dict):
+                continue
+            url = str(news.get("url") or "").strip()
+            if not _valid_article_url(url):
+                continue
+            if url.startswith("http://"):
+                url = "https://" + url[len("http://"):]
+            title = str(news.get("title") or "").strip()[:80] or "上一篇文章"
+            return {"url": url, "title": title, "source": "freepublish"}
+    return None
+
+
+def _local_previous_article(db: Session, account: WechatAccount) -> Optional[dict[str, str]]:
+    """读取本系统内该公众号最近一次发布记录里的文章链接。"""
+    row = db.execute(
+        select(WechatPublishRecord.article_url, WechatDraftArticle.title)
+        .join(WechatDraft, WechatDraft.id == WechatPublishRecord.draft_id)
+        .join(WechatDraftArticle, WechatDraftArticle.draft_id == WechatDraft.id)
+        .where(
+            WechatPublishRecord.account_id == account.id,
+            WechatPublishRecord.article_url != "",
+            WechatDraft.deleted_at.is_(None),
+        )
+        .order_by(WechatPublishRecord.id.desc(), WechatDraftArticle.sort_order.asc())
+        .limit(1)
+    ).first()
+    if row and _valid_article_url(row[0]):
+        return {"url": str(row[0]), "title": str(row[1] or "上一篇文章")[:80], "source": "publish_record"}
+    draft = db.scalar(
+        select(WechatDraft)
+        .where(
+            WechatDraft.account_id == account.id,
+            WechatDraft.published_url != "",
+            WechatDraft.deleted_at.is_(None),
+        )
+        .order_by(WechatDraft.published_at.desc(), WechatDraft.id.desc())
+        .limit(1)
+    )
+    if draft is not None and _valid_article_url(draft.published_url):
+        art = db.scalar(
+            select(WechatDraftArticle)
+            .where(WechatDraftArticle.draft_id == draft.id)
+            .order_by(WechatDraftArticle.sort_order.asc())
+            .limit(1)
+        )
+        title = str((art.title if art else draft.title) or "上一篇文章")[:80]
+        return {"url": str(draft.published_url), "title": title, "source": "draft_published"}
+    return None
+
+
+def _message_previous_article(db: Session, account: WechatAccount) -> Optional[dict[str, str]]:
+    """无发布接口权限时的兜底：匹配公众号收到的同日期文章链接消息。"""
+    from difflib import SequenceMatcher
+
+    from backend.app.models import WechatMessage
+
+    last_draft = db.execute(
+        select(WechatDraft.id, WechatDraft.created_at)
+        .join(WechatDraftArticle, WechatDraftArticle.draft_id == WechatDraft.id)
+        .where(
+            WechatDraft.account_id == account.id,
+            WechatDraft.deleted_at.is_(None),
+            WechatDraft.status.in_(("local", "submitted", "published")),
+        )
+        .order_by(WechatDraft.id.desc())
+        .limit(1)
+    ).first()
+    if not last_draft:
+        return None
+    last_draft_id, draft_created_at = last_draft
+    article_titles = [
+        str(t or "").strip()
+        for t in db.scalars(
+            select(WechatDraftArticle.title).where(WechatDraftArticle.draft_id == last_draft_id)
+        ).all()
+        if str(t or "").strip()
+    ]
+    if not article_titles:
+        return None
+    messages = db.scalars(
+        select(WechatMessage)
+        .where(WechatMessage.account_id == account.id, WechatMessage.msg_type == "link")
+        .order_by(WechatMessage.id.desc())
+        .limit(120)
+    ).all()
+    best: Optional[tuple[float, dict[str, str]]] = None
+    for msg in messages:
+        if draft_created_at and getattr(msg, "created_at", None) and msg.created_at < draft_created_at:
+            continue
+        raw = msg.raw_json if isinstance(msg.raw_json, dict) else {}
+        title = str(raw.get("Title") or raw.get("title") or "").strip()
+        url = str(raw.get("Url") or raw.get("url") or "").strip()
+        if not title or not _valid_article_url(url):
+            continue
+        norm_msg = _normalize_title_for_match(title)
+        if not norm_msg:
+            continue
+        token_msg = _title_date_token(title)
+        score = 0.0
+        for art_title in article_titles:
+            norm_art = _normalize_title_for_match(art_title)
+            if not norm_art:
+                continue
+            token_art = _title_date_token(art_title)
+            if token_msg and token_art and token_msg != token_art:
+                continue
+            ratio = SequenceMatcher(None, norm_art, norm_msg).ratio()
+            if norm_art in norm_msg or norm_msg in norm_art:
+                ratio = max(ratio, 0.92)
+            if ratio > score:
+                score = ratio
+        if score >= 0.55 and (best is None or score > best[0]):
+            if url.startswith("http://"):
+                url = "https://" + url[len("http://"):]
+            best = (score, {"url": url, "title": title[:80], "source": "link_message"})
+    return best[1] if best else None
+
+
+def find_previous_published_article(db: Session, account: WechatAccount) -> Optional[dict[str, str]]:
+    """查找同一公众号的上一篇文章：微信已发布接口 → 本系统发布记录 → 公众号链接消息。"""
+    return (
+        _wechat_published_latest(db, account)
+        or _local_previous_article(db, account)
+        or _message_previous_article(db, account)
+    )
+
+
+def attach_generated_extras_to_articles(
+    db: Session,
+    account: WechatAccount,
+    user: Optional[User],
+    articles: list[dict[str, Any]],
+    business_day: str,
+    *,
+    strategy: Optional[dict[str, Any]] = None,
+) -> list[dict[str, Any]]:
+    """为生成的草稿追加「关键词」区域和同一公众号「上一篇」链接。"""
+    if not articles:
+        return articles
+    strat = strategy if isinstance(strategy, dict) else _strategy_for(db, account)
+    keyword = str(strat.get("title_keyword") or "").strip()[:16]
+    tags = [str(t or "").strip() for t in (strat.get("tags") or []) if str(t or "").strip()][:10]
+    previous = find_previous_published_article(db, account)
+    ai_user = user if user is not None else db.get(User, account.user_id)
+    ts = int(shanghai_now().timestamp())
+    for index, art in enumerate(articles):
+        keywords = (
+            generate_ai_keywords(db, ai_user, art, business_day, keyword=keyword, tags=tags)
+            if ai_user is not None
+            else _fallback_keywords(keyword, tags)
+        )
+        if keywords:
+            kw_html = (
+                '<section style="margin:16px 0 0;padding:10px 12px;background:#f7f8fa;'
+                'border-radius:6px;line-height:1.8;font-size:13px;color:#576b95;">'
+                f'<span style="color:#8a8f99;">关键词：</span>{escape(" · ".join(keywords))}'
+                "</section>"
+            )
+            art["content_html"] = (str(art.get("content_html") or "") + kw_html).strip()
+            blocks = art.get("blocks")
+            if isinstance(blocks, list):
+                blocks.append(
+                    {
+                        "id": f"block_keywords_{ts}_{index}_{len(blocks)}",
+                        "type": "raw_html",
+                        "html": kw_html,
+                    }
+                )
+        if previous and str(previous.get("url") or "").strip():
+            prev_url = str(previous.get("url") or "").strip()
+            prev_title = str(previous.get("title") or "上一篇文章").strip()[:80] or "上一篇文章"
+            link_html = (
+                '<p style="margin:16px 0 0;font-size:14px;line-height:1.8;">'
+                '<span style="color:#8a8f99;">上一篇：</span>'
+                f'<a href="{escape(prev_url, quote=True)}" style="color:#576b95;text-decoration:none;">'
+                f"{escape(prev_title)}</a></p>"
+            )
+            art["content_html"] = (str(art.get("content_html") or "") + link_html).strip()
+            blocks = art.get("blocks")
+            if isinstance(blocks, list):
+                blocks.append(
+                    {
+                        "id": f"block_prev_{ts}_{index}_{len(blocks)}",
+                        "type": "raw_html",
+                        "html": link_html,
+                    }
+                )
+    return articles
 
 
 def apply_draft_defaults(
@@ -2818,6 +3120,9 @@ def create_from_image_items(
                 "need_open_comment": True,
             }
         ]
+        if origin_urls:
+            articles[0]["_ai_image_urls"] = list(origin_urls)
+        articles = attach_generated_extras_to_articles(db, account, user, articles, day)
         articles, _qrs = attach_date_qr_to_articles(
             db,
             account,
@@ -2865,6 +3170,9 @@ def create_from_image_items(
                 "blocks": blocks,
             }
         ]
+        if origin_urls:
+            articles[0]["_ai_image_urls"] = list(origin_urls)
+        articles = attach_generated_extras_to_articles(db, account, user, articles, day)
         articles, _qrs = attach_date_qr_to_articles(
             db,
             account,
