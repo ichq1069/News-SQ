@@ -1934,33 +1934,40 @@ def _local_previous_article(db: Session, account: WechatAccount) -> Optional[dic
 
 
 def _message_previous_article(db: Session, account: WechatAccount) -> Optional[dict[str, str]]:
-    """无发布接口权限时的兜底：匹配公众号收到的同日期文章链接消息。"""
+    """无发布接口权限时的兜底：匹配公众号收到的同日期文章链接消息（支持当天多篇草稿）。"""
+    from datetime import timedelta
     from difflib import SequenceMatcher
 
     from backend.app.models import WechatMessage
 
-    last_draft = db.execute(
+    cutoff = shanghai_now() - timedelta(days=4)
+    recent_drafts = db.execute(
         select(WechatDraft.id, WechatDraft.created_at)
         .join(WechatDraftArticle, WechatDraftArticle.draft_id == WechatDraft.id)
         .where(
             WechatDraft.account_id == account.id,
             WechatDraft.deleted_at.is_(None),
             WechatDraft.status.in_(("local", "submitted", "published")),
+            WechatDraft.created_at >= cutoff,
         )
+        .group_by(WechatDraft.id, WechatDraft.created_at)
         .order_by(WechatDraft.id.desc())
-        .limit(1)
-    ).first()
-    if not last_draft:
+        .limit(8)
+    ).all()
+    if not recent_drafts:
         return None
-    last_draft_id, draft_created_at = last_draft
-    article_titles = [
-        str(t or "").strip()
-        for t in db.scalars(
-            select(WechatDraftArticle.title).where(WechatDraftArticle.draft_id == last_draft_id)
-        ).all()
-        if str(t or "").strip()
-    ]
-    if not article_titles:
+    titles_by_draft: dict[int, list[str]] = {}
+    for draft_id, _created in recent_drafts:
+        titles = [
+            str(t or "").strip()
+            for t in db.scalars(
+                select(WechatDraftArticle.title).where(WechatDraftArticle.draft_id == draft_id)
+            ).all()
+            if str(t or "").strip()
+        ]
+        if titles:
+            titles_by_draft[int(draft_id)] = titles
+    if not titles_by_draft:
         return None
     messages = db.scalars(
         select(WechatMessage)
@@ -1968,10 +1975,8 @@ def _message_previous_article(db: Session, account: WechatAccount) -> Optional[d
         .order_by(WechatMessage.id.desc())
         .limit(120)
     ).all()
-    best: Optional[tuple[float, dict[str, str]]] = None
+    best: Optional[tuple[int, float, dict[str, str]]] = None
     for msg in messages:
-        if draft_created_at and getattr(msg, "created_at", None) and msg.created_at < draft_created_at:
-            continue
         raw = msg.raw_json if isinstance(msg.raw_json, dict) else {}
         title = str(raw.get("Title") or raw.get("title") or "").strip()
         url = str(raw.get("Url") or raw.get("url") or "").strip()
@@ -1981,24 +1986,34 @@ def _message_previous_article(db: Session, account: WechatAccount) -> Optional[d
         if not norm_msg:
             continue
         token_msg = _title_date_token(title)
-        score = 0.0
-        for art_title in article_titles:
-            norm_art = _normalize_title_for_match(art_title)
-            if not norm_art:
+        msg_created_at = getattr(msg, "created_at", None)
+        for draft_id, draft_created_at in recent_drafts:
+            article_titles = titles_by_draft.get(int(draft_id))
+            if not article_titles:
                 continue
-            token_art = _title_date_token(art_title)
-            if token_msg and token_art and token_msg != token_art:
+            if msg_created_at and draft_created_at and msg_created_at < draft_created_at:
                 continue
-            ratio = SequenceMatcher(None, norm_art, norm_msg).ratio()
-            if norm_art in norm_msg or norm_msg in norm_art:
-                ratio = max(ratio, 0.92)
-            if ratio > score:
-                score = ratio
-        if score >= 0.55 and (best is None or score > best[0]):
-            if url.startswith("http://"):
-                url = "https://" + url[len("http://"):]
-            best = (score, {"url": url, "title": title[:80], "source": "link_message"})
-    return best[1] if best else None
+            score = 0.0
+            for art_title in article_titles:
+                norm_art = _normalize_title_for_match(art_title)
+                if not norm_art:
+                    continue
+                token_art = _title_date_token(art_title)
+                if token_msg and token_art and token_msg != token_art:
+                    continue
+                ratio = SequenceMatcher(None, norm_art, norm_msg).ratio()
+                if norm_art in norm_msg or norm_msg in norm_art:
+                    ratio = max(ratio, 0.92)
+                if ratio > score:
+                    score = ratio
+            if score < 0.55:
+                continue
+            candidate = (int(draft_id), score)
+            if best is None or candidate[0] > best[0] or (candidate[0] == best[0] and score > best[1]):
+                if url.startswith("http://"):
+                    url = "https://" + url[len("http://"):]
+                best = (int(draft_id), score, {"url": url, "title": title[:80], "source": "link_message"})
+    return best[2] if best else None
 
 
 def find_previous_published_article(db: Session, account: WechatAccount) -> Optional[dict[str, str]]:
@@ -2008,6 +2023,40 @@ def find_previous_published_article(db: Session, account: WechatAccount) -> Opti
         or _local_previous_article(db, account)
         or _message_previous_article(db, account)
     )
+
+
+def _strategy_has_cta(strategy: dict[str, Any]) -> bool:
+    """判断已选版权文案中是否已包含点赞/在看/转发等互动引导，避免重复追加。"""
+    if not strategy.get("copyright_enabled", True):
+        return False
+    raw_texts = strategy.get("copyright_texts")
+    if not isinstance(raw_texts, list) or not raw_texts:
+        return False
+    texts = _normalize_copyright_texts(raw_texts)
+    enabled_ids = strategy.get("copyright_ids")
+    id_filter: Optional[set[int]] = None
+    if isinstance(enabled_ids, list):
+        try:
+            id_filter = {int(x) for x in enabled_ids}
+        except (TypeError, ValueError):
+            id_filter = set()
+    markers = ("在看", "转发", "点赞", "星标", "三连")
+    for item in texts:
+        if not isinstance(item, dict):
+            continue
+        try:
+            item_id = int(item.get("id") or 0)
+        except (TypeError, ValueError):
+            item_id = 0
+        if id_filter is not None:
+            if item_id not in id_filter:
+                continue
+        elif not item.get("enabled", True):
+            continue
+        text = str(item.get("text") or "")
+        if any(marker in text for marker in markers):
+            return True
+    return False
 
 
 def attach_generated_extras_to_articles(
@@ -2025,13 +2074,16 @@ def attach_generated_extras_to_articles(
     strat = strategy if isinstance(strategy, dict) else _strategy_for(db, account)
     keyword = str(strat.get("title_keyword") or "").strip()[:16]
     tags = [str(t or "").strip() for t in (strat.get("tags") or []) if str(t or "").strip()][:10]
-    cta_text = str(strat.get("footer_cta") or "").strip() or DEFAULT_FOOTER_CTA_TEXT
+    explicit_cta = str(strat.get("footer_cta") or "").strip()
+    cta_text = explicit_cta or ("" if _strategy_has_cta(strat) else DEFAULT_FOOTER_CTA_TEXT)
     previous = find_previous_published_article(db, account)
     ai_user = user if user is not None else db.get(User, account.user_id)
     ts = int(shanghai_now().timestamp())
     cta_html = (
-        '<p style="margin:20px 0 0;font-size:15px;line-height:1.8;text-align:center;color:#3c4043;">'
+        '<p style="margin:14px 0 0;font-size:15px;line-height:1.8;text-align:center;color:#3c4043;">'
         f"{escape(cta_text)}</p>"
+        if cta_text
+        else ""
     )
     for index, art in enumerate(articles):
         keywords = (
@@ -2040,21 +2092,22 @@ def attach_generated_extras_to_articles(
             else _fallback_keywords(keyword, tags)
         )
         art["_generated_keywords"] = keywords
-        art["content_html"] = (str(art.get("content_html") or "") + cta_html).strip()
-        blocks = art.get("blocks")
-        if isinstance(blocks, list):
-            blocks.append(
-                {
-                    "id": f"block_cta_{ts}_{index}_{len(blocks)}",
-                    "type": "raw_html",
-                    "html": cta_html,
-                }
-            )
+        if cta_html:
+            art["content_html"] = (str(art.get("content_html") or "") + cta_html).strip()
+            blocks = art.get("blocks")
+            if isinstance(blocks, list):
+                blocks.append(
+                    {
+                        "id": f"block_cta_{ts}_{index}_{len(blocks)}",
+                        "type": "raw_html",
+                        "html": cta_html,
+                    }
+                )
         if previous and str(previous.get("url") or "").strip():
             prev_url = str(previous.get("url") or "").strip()
             prev_title = str(previous.get("title") or "上一篇文章").strip()[:80] or "上一篇文章"
             link_html = (
-                '<p style="margin:16px 0 0;font-size:14px;line-height:1.8;text-align:center;">'
+                '<p style="margin:10px 0 0;font-size:14px;line-height:1.8;text-align:center;">'
                 '<span style="color:#8a8f99;">上一篇：</span>'
                 f'<a href="{escape(prev_url, quote=True)}" style="color:#576b95;text-decoration:none;">'
                 f"{escape(prev_title)}</a></p>"
@@ -2081,7 +2134,7 @@ def attach_keywords_to_articles(articles: list[dict[str, Any]]) -> list[dict[str
         if not kw_text:
             continue
         kw_html = (
-            '<p style="margin:16px 0 0;font-size:12px;line-height:1.8;color:#9aa0a6;text-align:center;">'
+            '<p style="margin:10px 0 0;font-size:12px;line-height:1.7;color:#9aa0a6;text-align:center;">'
             f'<span style="color:#b0b5ba;">关键词：</span>{escape(kw_text)}</p>'
         )
         art["content_html"] = (str(art.get("content_html") or "") + kw_html).strip()
@@ -2137,15 +2190,15 @@ def apply_draft_defaults(
     return articles
 
 
-_COPYRIGHT_IMAGE_WIDTH = 600
-_COPYRIGHT_IMAGE_FONT_SIZE = 24
-_COPYRIGHT_IMAGE_LINE_HEIGHT = 36
-_COPYRIGHT_IMAGE_PADDING_X = 32
-_COPYRIGHT_IMAGE_PADDING_Y = 20
+_COPYRIGHT_IMAGE_WIDTH = 640
+_COPYRIGHT_IMAGE_FONT_SIZE = 22
+_COPYRIGHT_IMAGE_LINE_HEIGHT = 30
+_COPYRIGHT_IMAGE_PADDING_X = 18
+_COPYRIGHT_IMAGE_PADDING_Y = 6
 
 
 def _copyright_cache_key(text: str) -> str:
-    digest = hashlib.sha256(f"copyright-image-v2|{text}".encode("utf-8")).hexdigest()[:32]
+    digest = hashlib.sha256(f"copyright-image-v3|{text}".encode("utf-8")).hexdigest()[:32]
     return f"copyright-image:{digest}"
 
 
@@ -2168,6 +2221,15 @@ def render_copyright_image(text: str) -> bytes:
         lines.extend(_wrap_text(probe, paragraph, font, max_text_width))
     if not lines:
         raise ValueError("empty copyright text")
+    # 避免句号/逗号等标点单独占一行，减少图片空白高度
+    merged_lines: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if merged_lines and stripped and all(ch in "。，,.！？；;：:、" for ch in stripped):
+            merged_lines[-1] = merged_lines[-1] + stripped
+        else:
+            merged_lines.append(line)
+    lines = merged_lines
     height = _COPYRIGHT_IMAGE_PADDING_Y * 2 + len(lines) * _COPYRIGHT_IMAGE_LINE_HEIGHT
     image = Image.new("RGB", (_COPYRIGHT_IMAGE_WIDTH, height), (255, 255, 255))
     draw = ImageDraw.Draw(image)
@@ -2273,9 +2335,9 @@ def attach_copyright_to_articles(
                     media_id = str(material.media_id or "").strip()
                     if wx_url and media_id:
                         html_parts.append(
-                            '<p style="text-align:center;margin:14px 0 0;">'
+                            '<p style="text-align:center;margin:8px 0 0;">'
                             f'<img src="{escape(wx_url, quote=True)}" '
-                            'style="width:86%;max-width:86%;height:auto;display:block;margin:0 auto;" '
+                            'style="width:94%;max-width:94%;height:auto;display:block;margin:0 auto;" '
                             'alt="版权说明" /></p>'
                         )
                         block_parts.append(
@@ -2290,7 +2352,7 @@ def attach_copyright_to_articles(
                     logger.warning("copyright image upload failed, fallback to text: {}", exc)
             safe = escape(text)
             html_parts.append(
-                f'<p style="text-align:center;margin:14px 0 0;color:#9aa0a6;'
+                f'<p style="text-align:center;margin:8px 0 0;color:#9aa0a6;'
                 f'font-size:12px;line-height:1.6;">{safe}</p>'
             )
             block_parts.append(
@@ -3016,8 +3078,8 @@ def attach_date_qr_to_articles(
         wx_url = material.wx_url or str(qr.qr_url)
         caption = f"扫码看 {_mmdd(business_day)} 内容"
         img_html = (
-            f'<p style="text-align:center;margin:16px 0 0;">'
-            f'<img src="{escape(wx_url, quote=True)}" style="width:160px;max-width:40%;" alt="{escape(caption, quote=True)}" /></p>'
+            f'<p style="text-align:center;margin:12px 0 0;">'
+            f'<img src="{escape(wx_url, quote=True)}" style="width:140px;max-width:36%;" alt="{escape(caption, quote=True)}" /></p>'
         )
         block = {
             "id": f"block_qr_{ts}_{index}",
@@ -3069,8 +3131,8 @@ def _attach_manual_qr_to_articles(
         wx_url = uploaded.wx_url or wx_url
     caption = str(material.filename or "小程序码")
     img_html = (
-        f'<p style="text-align:center;margin:16px 0 0;">'
-        f'<img src="{escape(wx_url, quote=True)}" style="width:160px;max-width:40%;" alt="{escape(caption, quote=True)}" /></p>'
+        f'<p style="text-align:center;margin:12px 0 0;">'
+        f'<img src="{escape(wx_url, quote=True)}" style="width:140px;max-width:36%;" alt="{escape(caption, quote=True)}" /></p>'
     )
     block = {
         "id": f"block_qr_{int(shanghai_now().timestamp())}",

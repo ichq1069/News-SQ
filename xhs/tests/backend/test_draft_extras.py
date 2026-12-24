@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+from io import BytesIO
 from types import SimpleNamespace
+
+from PIL import Image
 
 from backend.app.services.wechat import drafts
 from backend.app.services.wechat.drafts import (
     DEFAULT_FOOTER_CTA_TEXT,
     _fallback_keywords,
     _normalize_exposure_level,
+    _strategy_has_cta,
     _title_date_token,
     _valid_article_url,
     attach_generated_extras_to_articles,
@@ -14,6 +18,7 @@ from backend.app.services.wechat.drafts import (
     build_graded_article_layout,
     find_previous_published_article,
     generate_ai_keywords,
+    render_copyright_image,
 )
 
 
@@ -175,3 +180,43 @@ def test_build_graded_layout_skips_visible_layouts(monkeypatch):
     monkeypatch.setattr(drafts, "classify_images_exposure", lambda db, user, urls: called.append(1) or [0])
     assert build_graded_article_layout(None, None, "grid", ["m1"], ["u1"]) is None
     assert called == []
+
+
+def test_strategy_has_cta_detects_copyright_cta():
+    strategy = {
+        "copyright_enabled": True,
+        "copyright_texts": [
+            {"id": 1, "text": "本文使用素材均来源于公开社交平台。", "enabled": True, "mode": "image"},
+            {"id": 2, "text": "觉得不错请点赞、在看、转发。", "enabled": True, "mode": "image"},
+        ],
+        "copyright_ids": [1, 2],
+    }
+    assert _strategy_has_cta(strategy) is True
+    strategy["copyright_ids"] = [1]
+    assert _strategy_has_cta(strategy) is False
+    strategy["copyright_enabled"] = False
+    strategy["copyright_ids"] = [1, 2]
+    assert _strategy_has_cta(strategy) is False
+
+
+def test_attach_extras_skips_duplicate_cta(monkeypatch):
+    strategy = {
+        "copyright_enabled": True,
+        "copyright_texts": [{"id": 1, "text": "喜欢请点赞、在看、转发。", "enabled": True, "mode": "text"}],
+        "copyright_ids": [1],
+    }
+    monkeypatch.setattr(drafts, "_strategy_for", lambda db, account: strategy)
+    monkeypatch.setattr(drafts, "generate_ai_keywords", lambda db, user, article, day, **kwargs: ["男生壁纸"])
+    monkeypatch.setattr(drafts, "find_previous_published_article", lambda db, account: None)
+    out = attach_generated_extras_to_articles(None, SimpleNamespace(id=1, user_id=2), SimpleNamespace(id=2), [{"content_html": "<p>body</p>", "blocks": []}], "2026-12-24")
+    html = out[0]["content_html"]
+    assert DEFAULT_FOOTER_CTA_TEXT not in html
+    assert "关键词：" not in html
+    assert out[0]["blocks"] == []
+
+
+def test_copyright_image_is_compact():
+    raw = render_copyright_image("本文使用素材均来源于公开社交平台，请谨慎识别。")
+    img = Image.open(BytesIO(raw))
+    assert img.width == 640
+    assert img.height <= 60
