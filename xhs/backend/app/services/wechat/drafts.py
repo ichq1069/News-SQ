@@ -782,26 +782,34 @@ def create_from_notes(
             raise WechatError(-1, "所选笔记的图片均不可用，请先在内容库下载图片或同步到 STB 后重试")
         title = (notes[0].title or "图文")[:MAX_TITLE]
         description = (notes[0].content or "")[:MAX_CONTENT]
+        graded_layout = build_graded_article_layout(
+            db, user, "big_multi", media_ids, image_urls, columns=3, description=description
+        )
+        if graded_layout is not None:
+            content_html, blocks = graded_layout
+        else:
+            content_html = render_layout_html("big_multi", image_urls, columns=3, description=description)
+            blocks = [
+                {
+                    "id": f"block_{shanghai_now().timestamp():.0f}",
+                    "type": "big_multi",
+                    "images": [
+                        {"mediaId": media_id, "url": url}
+                        for media_id, url in zip(media_ids, image_urls)
+                    ],
+                    "columns": 3,
+                }
+            ]
         articles.append(
             {
                 "title": title,
                 "author": notes[0].author_name or "",
                 "digest": (notes[0].content or "")[:MAX_DIGEST],
-                "content_html": render_layout_html("big_multi", image_urls, columns=3, description=description),
+                "content_html": content_html,
                 "thumb_media_id": media_ids[0],
                 "need_open_comment": True,
                 "image_urls": image_urls,
-                "blocks": [
-                    {
-                        "id": f"block_{shanghai_now().timestamp():.0f}",
-                        "type": "big_multi",
-                        "images": [
-                            {"mediaId": media_id, "url": url}
-                            for media_id, url in zip(media_ids, image_urls)
-                        ],
-                        "columns": 3,
-                    }
-                ],
+                "blocks": blocks,
             }
         )
     if not articles:
@@ -814,6 +822,7 @@ def create_from_notes(
     articles, _qrs = attach_date_qr_to_articles(
         db, account, user, articles, day, tracking_id=tracking_id
     )
+    articles = attach_keywords_to_articles(articles)
     if article_type == "single_multi":
         articles[0]["image_media_ids"] = articles[0].get("image_media_ids") or []
         articles[0]["image_urls"] = articles[0].get("image_urls") or []
@@ -915,26 +924,34 @@ def create_from_assets(
         first_note = entries[0][1]
         title = (first_note.title or "图文")[:MAX_TITLE]
         description = (first_note.content or "")[:MAX_CONTENT]
+        graded_layout = build_graded_article_layout(
+            db, user, "big_multi", media_ids, image_urls, columns=3, description=description
+        )
+        if graded_layout is not None:
+            content_html, blocks = graded_layout
+        else:
+            content_html = render_layout_html("big_multi", image_urls, columns=3, description=description)
+            blocks = [
+                {
+                    "id": f"block_{shanghai_now().timestamp():.0f}",
+                    "type": "big_multi",
+                    "images": [
+                        {"mediaId": media_id, "url": url}
+                        for media_id, url in zip(media_ids, image_urls)
+                    ],
+                    "columns": 3,
+                }
+            ]
         articles = [
             {
                 "title": title,
                 "author": first_note.author_name or "",
                 "digest": (first_note.content or "")[:MAX_DIGEST],
-                "content_html": render_layout_html("big_multi", image_urls, columns=3, description=description),
+                "content_html": content_html,
                 "thumb_media_id": media_ids[0],
                 "need_open_comment": True,
                 "image_urls": image_urls,
-                "blocks": [
-                    {
-                        "id": f"block_{shanghai_now().timestamp():.0f}",
-                        "type": "big_multi",
-                        "images": [
-                            {"mediaId": media_id, "url": url}
-                            for media_id, url in zip(media_ids, image_urls)
-                        ],
-                        "columns": 3,
-                    }
-                ],
+                "blocks": blocks,
             }
         ]
 
@@ -948,6 +965,7 @@ def create_from_assets(
     articles, _qrs = attach_date_qr_to_articles(
         db, account, user, articles, day, tracking_id=tracking_id
     )
+    articles = attach_keywords_to_articles(articles)
     if article_type == "single_multi":
         articles[0]["image_media_ids"] = articles[0].get("image_media_ids") or []
         articles[0]["image_urls"] = articles[0].get("image_urls") or []
@@ -1035,27 +1053,35 @@ def create_auto_from_albums(
         raise WechatError(-1, "图片上传失败，请稍后重试")
 
     subtitle = generate_ai_subtitle(db, user, (origin_urls or image_urls)[:2], day)
+    graded_layout = build_graded_article_layout(
+        db, user, "big_multi", media_ids, image_urls, columns=3, description=""
+    )
+    if graded_layout is not None:
+        auto_content_html, auto_blocks = graded_layout
+    else:
+        auto_content_html = render_layout_html("big_multi", image_urls, columns=3, description="")
+        auto_blocks = [
+            {
+                "id": f"block_{shanghai_now().timestamp():.0f}",
+                "type": "big_multi",
+                "images": [
+                    {"mediaId": media_id, "url": url}
+                    for media_id, url in zip(media_ids, image_urls)
+                ],
+                "columns": 3,
+            }
+        ]
     articles = [
         {
             "title": compose_title(f"每日精选{_mmdd(day)}", subtitle, day),
             "author": "",
             "digest": "",
-            "content_html": render_layout_html("big_multi", image_urls, columns=3, description=""),
+            "content_html": auto_content_html,
             "thumb_media_id": media_ids[0],
             "need_open_comment": True,
             "image_urls": image_urls,
             "_ai_image_urls": list(origin_urls or image_urls),
-            "blocks": [
-                {
-                    "id": f"block_{shanghai_now().timestamp():.0f}",
-                    "type": "big_multi",
-                    "images": [
-                        {"mediaId": media_id, "url": url}
-                        for media_id, url in zip(media_ids, image_urls)
-                    ],
-                    "columns": 3,
-                }
-            ],
+            "blocks": auto_blocks,
         }
     ]
     articles = apply_draft_defaults(db, account, articles, day, user=user)
@@ -1064,6 +1090,7 @@ def create_auto_from_albums(
     articles, _qrs = attach_date_qr_to_articles(
         db, account, user, articles, day, tracking_id=tracking_id
     )
+    articles = attach_keywords_to_articles(articles)
     articles = attach_copyright_to_articles(
         articles, _strategy_for(db, account), db=db, account=account, user=user
     )
@@ -1234,6 +1261,155 @@ def render_layout_html(
     else:
         parts.append(_layout_table_images(clean, columns))
     return "".join(parts)
+
+
+_EXPOSURE_HIDE_LAYOUTS = {"newspic", "big_multi", "sliding"}
+_IMAGE_EXPOSURE_CACHE: dict[str, int] = {}
+DEFAULT_FOOTER_CTA_TEXT = "喜欢今天这组壁纸，点个「在看」或转发给朋友，明天同一时间继续更新。"
+
+
+def _normalize_exposure_level(value: Any) -> int:
+    try:
+        level = int(value)
+    except (TypeError, ValueError):
+        return 1
+    if level <= 0:
+        return 0
+    if level == 1:
+        return 1
+    return 2
+
+
+def _classify_image_exposure(config: Any, api_key: str, image_url: str) -> int:
+    url = str(image_url or "").strip()
+    if not url:
+        return 1
+    cached = _IMAGE_EXPOSURE_CACHE.get(url)
+    if cached is not None:
+        return cached
+    if config is None or not api_key:
+        return 1
+    if not _ai_image_data_url(url):
+        return 1
+    prompt = (
+        "你是内容安全分级助手。请只根据图片判断人物裸露程度，输出 JSON 对象：{\"level\":0|1|2}。\n"
+        "0=无裸露：人物衣着完整，胸腹、臀部和大腿根均未裸露，正常穿搭写真、人像或风景；\n"
+        "1=轻度暴露：赤膊、无袖/背心、泳装、短裤、明显肌肉裸露，但无敏感部位；\n"
+        "2=明显暴露：半裸/仅内衣、敏感部位或性暗示姿势，容易被微信判定色情。\n"
+        "无法判断时输出 1。只输出 JSON 对象，不要解释。"
+    )
+    level = 1
+    try:
+        raw = _ai_chat_with_images(config, api_key, prompt, [url], max_tokens=80, temperature=0, timeout=30)
+        data = _parse_ai_json_object(raw)
+        if "level" in data:
+            level = _normalize_exposure_level(data.get("level"))
+        else:
+            match = re.search(r'"?level"?\s*[:：]\s*([012])', str(raw))
+            if match:
+                level = int(match.group(1))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("wechat image exposure classify failed {}: {}", url[:80], exc)
+        level = 1
+    if len(_IMAGE_EXPOSURE_CACHE) > 800:
+        _IMAGE_EXPOSURE_CACHE.clear()
+    _IMAGE_EXPOSURE_CACHE[url] = level
+    return level
+
+
+def classify_images_exposure(db: Session, user: Optional[User], image_urls: list[str]) -> list[int]:
+    """并发调用视觉模型给图片分级：0 无裸露，1 轻度暴露，2 明显暴露；无法判断按 1 处理。"""
+    urls = [str(u or "").strip() for u in (image_urls or [])]
+    if not urls:
+        return []
+    config, api_key = _get_default_text_model(db, user) if user is not None else (None, "")
+    if config is None or not api_key:
+        return [1] * len(urls)
+    unique: list[str] = []
+    for url in urls:
+        if url and url not in unique:
+            unique.append(url)
+    if not unique:
+        return [1] * len(urls)
+    from concurrent.futures import ThreadPoolExecutor
+
+    results: dict[str, int] = {}
+    with ThreadPoolExecutor(max_workers=min(3, len(unique))) as pool:
+        futures = {pool.submit(_classify_image_exposure, config, api_key, url): url for url in unique}
+        for future, url in futures.items():
+            try:
+                results[url] = int(future.result())
+            except Exception:  # noqa: BLE001
+                results[url] = 1
+    return [results.get(url, 1) for url in urls]
+
+
+def _description_html(description: str) -> str:
+    text = str(description or "").strip()
+    if not text:
+        return ""
+    if "<" in text:
+        return sanitize_html(text)
+    return f'<p style="margin:0 0 16px;line-height:1.8;">{escape(text).replace(chr(10), "<br/>")}</p>'
+
+
+def _spread_image_html(url: str) -> str:
+    return (
+        '<p style="text-align:center;margin:0 0 8px;">'
+        f'<img src="{escape(str(url or ""), quote=True)}" '
+        'style="width:100%;max-width:100%;height:auto;display:block;margin:0 auto;" />'
+        "</p>"
+    )
+
+
+def build_graded_article_layout(
+    db: Session,
+    user: Optional[User],
+    layout: str,
+    media_ids: list[str],
+    urls: list[str],
+    *,
+    columns: int = 3,
+    description: str = "",
+) -> Optional[tuple[str, list[dict[str, Any]]]]:
+    """隐藏/滑动类布局按裸露等级展开：无裸露图片全宽铺开，有裸露图片仍放 1px 隐藏相册供左右滑动。"""
+    if layout not in _EXPOSURE_HIDE_LAYOUTS:
+        return None
+    clean_pairs = [
+        (str(mid or ""), str(url or "").strip())
+        for mid, url in zip(media_ids or [], urls or [])
+        if str(url or "").strip()
+    ]
+    if not clean_pairs:
+        return None
+    levels = classify_images_exposure(db, user, [url for _mid, url in clean_pairs])
+    safe_pairs = [pair for pair, level in zip(clean_pairs, levels) if level == 0]
+    risky_urls = [pair[1] for pair, level in zip(clean_pairs, levels) if level != 0]
+    if not safe_pairs:
+        return None
+    ts = int(shanghai_now().timestamp())
+    parts: list[str] = [_description_html(description)]
+    blocks: list[dict[str, Any]] = []
+    for index, (mid, url) in enumerate(safe_pairs):
+        parts.append(_spread_image_html(url))
+        blocks.append(
+            {
+                "id": f"block_spread_{ts}_{index}",
+                "type": "image",
+                "images": [{"mediaId": mid, "url": url, "caption": ""}],
+            }
+        )
+    if risky_urls:
+        hidden_html = _hidden_gallery_images(risky_urls)
+        parts.append(hidden_html)
+        blocks.append(
+            {
+                "id": f"block_swipe_{ts}",
+                "type": "raw_html",
+                "html": hidden_html,
+            }
+        )
+    return "".join(part for part in parts if part), blocks
 
 
 def apply_layout_strategy(urls: list[str], layout: str, strategy: Optional[dict[str, Any]]) -> list[str]:
@@ -1843,43 +2019,42 @@ def attach_generated_extras_to_articles(
     *,
     strategy: Optional[dict[str, Any]] = None,
 ) -> list[dict[str, Any]]:
-    """为生成的草稿追加「关键词」区域和同一公众号「上一篇」链接。"""
+    """为生成的草稿追加互动引导和上一篇链接，并预备关键词（二维码之后由 attach_keywords_to_articles 插入）。"""
     if not articles:
         return articles
     strat = strategy if isinstance(strategy, dict) else _strategy_for(db, account)
     keyword = str(strat.get("title_keyword") or "").strip()[:16]
     tags = [str(t or "").strip() for t in (strat.get("tags") or []) if str(t or "").strip()][:10]
+    cta_text = str(strat.get("footer_cta") or "").strip() or DEFAULT_FOOTER_CTA_TEXT
     previous = find_previous_published_article(db, account)
     ai_user = user if user is not None else db.get(User, account.user_id)
     ts = int(shanghai_now().timestamp())
+    cta_html = (
+        '<p style="margin:20px 0 0;font-size:15px;line-height:1.8;text-align:center;color:#3c4043;">'
+        f"{escape(cta_text)}</p>"
+    )
     for index, art in enumerate(articles):
         keywords = (
             generate_ai_keywords(db, ai_user, art, business_day, keyword=keyword, tags=tags)
             if ai_user is not None
             else _fallback_keywords(keyword, tags)
         )
-        if keywords:
-            kw_html = (
-                '<section style="margin:16px 0 0;padding:10px 12px;background:#f7f8fa;'
-                'border-radius:6px;line-height:1.8;font-size:13px;color:#576b95;">'
-                f'<span style="color:#8a8f99;">关键词：</span>{escape(" · ".join(keywords))}'
-                "</section>"
+        art["_generated_keywords"] = keywords
+        art["content_html"] = (str(art.get("content_html") or "") + cta_html).strip()
+        blocks = art.get("blocks")
+        if isinstance(blocks, list):
+            blocks.append(
+                {
+                    "id": f"block_cta_{ts}_{index}_{len(blocks)}",
+                    "type": "raw_html",
+                    "html": cta_html,
+                }
             )
-            art["content_html"] = (str(art.get("content_html") or "") + kw_html).strip()
-            blocks = art.get("blocks")
-            if isinstance(blocks, list):
-                blocks.append(
-                    {
-                        "id": f"block_keywords_{ts}_{index}_{len(blocks)}",
-                        "type": "raw_html",
-                        "html": kw_html,
-                    }
-                )
         if previous and str(previous.get("url") or "").strip():
             prev_url = str(previous.get("url") or "").strip()
             prev_title = str(previous.get("title") or "上一篇文章").strip()[:80] or "上一篇文章"
             link_html = (
-                '<p style="margin:16px 0 0;font-size:14px;line-height:1.8;">'
+                '<p style="margin:16px 0 0;font-size:14px;line-height:1.8;text-align:center;">'
                 '<span style="color:#8a8f99;">上一篇：</span>'
                 f'<a href="{escape(prev_url, quote=True)}" style="color:#576b95;text-decoration:none;">'
                 f"{escape(prev_title)}</a></p>"
@@ -1894,6 +2069,31 @@ def attach_generated_extras_to_articles(
                         "html": link_html,
                     }
                 )
+    return articles
+
+
+def attach_keywords_to_articles(articles: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """在二维码之后、版权说明之前插入低视觉重量的关键词一行（无底色、浅灰小字）。"""
+    ts = int(shanghai_now().timestamp())
+    for index, art in enumerate(articles):
+        keywords = art.pop("_generated_keywords", None) or []
+        kw_text = " · ".join(str(item).strip() for item in keywords if str(item or "").strip())
+        if not kw_text:
+            continue
+        kw_html = (
+            '<p style="margin:16px 0 0;font-size:12px;line-height:1.8;color:#9aa0a6;text-align:center;">'
+            f'<span style="color:#b0b5ba;">关键词：</span>{escape(kw_text)}</p>'
+        )
+        art["content_html"] = (str(art.get("content_html") or "") + kw_html).strip()
+        blocks = art.get("blocks")
+        if isinstance(blocks, list):
+            blocks.append(
+                {
+                    "id": f"block_keywords_{ts}_{index}_{len(blocks)}",
+                    "type": "raw_html",
+                    "html": kw_html,
+                }
+            )
     return articles
 
 
@@ -1937,15 +2137,15 @@ def apply_draft_defaults(
     return articles
 
 
-_COPYRIGHT_IMAGE_WIDTH = 750
+_COPYRIGHT_IMAGE_WIDTH = 600
 _COPYRIGHT_IMAGE_FONT_SIZE = 24
-_COPYRIGHT_IMAGE_LINE_HEIGHT = 38
-_COPYRIGHT_IMAGE_PADDING_X = 48
-_COPYRIGHT_IMAGE_PADDING_Y = 28
+_COPYRIGHT_IMAGE_LINE_HEIGHT = 36
+_COPYRIGHT_IMAGE_PADDING_X = 32
+_COPYRIGHT_IMAGE_PADDING_Y = 20
 
 
 def _copyright_cache_key(text: str) -> str:
-    digest = hashlib.sha256(f"copyright-image-v1|{text}".encode("utf-8")).hexdigest()[:32]
+    digest = hashlib.sha256(f"copyright-image-v2|{text}".encode("utf-8")).hexdigest()[:32]
     return f"copyright-image:{digest}"
 
 
@@ -2073,9 +2273,9 @@ def attach_copyright_to_articles(
                     media_id = str(material.media_id or "").strip()
                     if wx_url and media_id:
                         html_parts.append(
-                            '<p style="text-align:center;margin:12px 0 0;">'
+                            '<p style="text-align:center;margin:14px 0 0;">'
                             f'<img src="{escape(wx_url, quote=True)}" '
-                            'style="width:100%;max-width:100%;height:auto;display:block;margin:0 auto;" '
+                            'style="width:86%;max-width:86%;height:auto;display:block;margin:0 auto;" '
                             'alt="版权说明" /></p>'
                         )
                         block_parts.append(
@@ -2090,7 +2290,7 @@ def attach_copyright_to_articles(
                     logger.warning("copyright image upload failed, fallback to text: {}", exc)
             safe = escape(text)
             html_parts.append(
-                f'<p style="text-align:center;margin:12px 0 0;color:#8a8f99;'
+                f'<p style="text-align:center;margin:14px 0 0;color:#9aa0a6;'
                 f'font-size:12px;line-height:1.6;">{safe}</p>'
             )
             block_parts.append(
@@ -2816,7 +3016,7 @@ def attach_date_qr_to_articles(
         wx_url = material.wx_url or str(qr.qr_url)
         caption = f"扫码看 {_mmdd(business_day)} 内容"
         img_html = (
-            f'<p style="text-align:center;margin:0;">'
+            f'<p style="text-align:center;margin:16px 0 0;">'
             f'<img src="{escape(wx_url, quote=True)}" style="width:160px;max-width:40%;" alt="{escape(caption, quote=True)}" /></p>'
         )
         block = {
@@ -2869,7 +3069,7 @@ def _attach_manual_qr_to_articles(
         wx_url = uploaded.wx_url or wx_url
     caption = str(material.filename or "小程序码")
     img_html = (
-        f'<p style="text-align:center;margin:0;">'
+        f'<p style="text-align:center;margin:16px 0 0;">'
         f'<img src="{escape(wx_url, quote=True)}" style="width:160px;max-width:40%;" alt="{escape(caption, quote=True)}" /></p>'
     )
     block = {
@@ -3134,6 +3334,7 @@ def create_from_image_items(
             qr_material_id=qr_material_id,
             tracking_id=tracking_id,
         )
+        articles = attach_keywords_to_articles(articles)
         articles = attach_copyright_to_articles(
             articles, _strategy_for(db, account), db=db, account=account, user=user
         )
@@ -3146,18 +3347,24 @@ def create_from_image_items(
             blocks = _fill_template_images(template_blocks, media_pairs)
             content_html = _blocks_to_html(blocks) or render_layout_html(layout, final_urls, columns=columns, description=description)
         else:
-            content_html = render_layout_html(layout, final_urls, columns=columns, description=description)
-            blocks = [
-                {
-                    "id": f"block_{shanghai_now().timestamp():.0f}",
-                    "type": layout,
-                    "images": [
-                        {"mediaId": media_id, "url": url}
-                        for media_id, url in zip(media_ids, urls)
-                    ],
-                    "columns": columns,
-                }
-            ]
+            graded_layout = build_graded_article_layout(
+                db, user, layout, media_ids, urls, columns=columns, description=description
+            )
+            if graded_layout is not None:
+                content_html, blocks = graded_layout
+            else:
+                content_html = render_layout_html(layout, final_urls, columns=columns, description=description)
+                blocks = [
+                    {
+                        "id": f"block_{shanghai_now().timestamp():.0f}",
+                        "type": layout,
+                        "images": [
+                            {"mediaId": media_id, "url": url}
+                            for media_id, url in zip(media_ids, urls)
+                        ],
+                        "columns": columns,
+                    }
+                ]
         articles = [
             {
                 "title": final_title,
@@ -3184,6 +3391,7 @@ def create_from_image_items(
             qr_material_id=qr_material_id,
             tracking_id=tracking_id,
         )
+        articles = attach_keywords_to_articles(articles)
         articles = attach_copyright_to_articles(
             articles, _strategy_for(db, account), db=db, account=account, user=user
         )
