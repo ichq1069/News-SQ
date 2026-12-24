@@ -62,6 +62,92 @@ DEFAULT_KEYWORDS = [
     "体育生壁纸",
 ]
 
+# 标题/关键词 v2 灰度池：只有 strategy.headline_v2_enabled=True 的公众号会用到
+VIRAL_KEYWORD_CORE = (
+    "男生壁纸",
+    "型男壁纸",
+    "体育生壁纸",
+    "锁屏壁纸",
+    "高清壁纸",
+    "手机壁纸",
+    "氛围感壁纸",
+)
+VIRAL_KEYWORD_BENEFITS = (
+    "iOS锁屏壁纸",
+    "iPhone壁纸",
+    "4K高清壁纸",
+    "高清无水印",
+    "可直存壁纸",
+    "不撞款壁纸",
+    "手机锁屏壁纸",
+    "电脑壁纸",
+)
+VIRAL_KEYWORD_SCENE_RULES = (
+    ("体育生", "体育生写真"),
+    ("球场", "球场男生壁纸"),
+    ("篮球", "篮球少年壁纸"),
+    ("白衬衫", "白衬衫男生"),
+    ("看海", "看海少年"),
+    ("海边", "海边少年壁纸"),
+    ("泳池", "泳池少年"),
+    ("窗边", "窗边逆光"),
+    ("逆光", "逆光少年"),
+    ("黑皮", "黑皮体育生"),
+    ("肌肉", "肌肉线条"),
+    ("极简黑", "极简黑壁纸"),
+    ("黑色", "黑色系壁纸"),
+    ("运动", "运动型男壁纸"),
+    ("少年感", "少年感壁纸"),
+    ("松弛感", "松弛感氛围"),
+    ("氛围感", "氛围感壁纸"),
+    ("荷尔蒙", "荷尔蒙壁纸"),
+)
+VIRAL_KEYWORD_SCENE_POOL = ("运动型男", "氛围感壁纸", "型男写真")
+VIRAL_TITLE_SCENE_WORDS = (
+    "男生",
+    "型男",
+    "体育生",
+    "球场",
+    "篮球",
+    "白衬衫",
+    "看海",
+    "海边",
+    "泳池",
+    "窗边",
+    "逆光",
+    "黑皮",
+    "肌肉",
+    "运动",
+    "少年感",
+    "松弛感",
+    "氛围感",
+    "极简黑",
+    "黑色",
+    "夜景",
+    "荷尔蒙",
+    "男友感",
+    "阳光",
+)
+VIRAL_TITLE_BENEFIT_WORDS = (
+    "高清",
+    "锁屏",
+    "可直存",
+    "无水印",
+    "不撞款",
+    "氛围感",
+    "拉满",
+    "耐看",
+    "高级感",
+    "清爽",
+    "合集",
+    "每天",
+    "适配",
+    "一张比一张",
+    "绝了",
+)
+VIRAL_TITLE_BANNED_WORDS = ("最佳", "最强", "最好", "最帅", "第一", "唯一", "100%", "顶级", "极品", "神器", "必看", "震惊")
+VIRAL_TITLE_MAX_LEN = 32
+
 _SCRIPT_RE = re.compile(r"<(script|iframe|object|embed)[^>]*>.*?</\1>", re.I | re.S)
 _EVENT_ATTR_RE = re.compile(r"\son\w+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.I)
 
@@ -1511,6 +1597,8 @@ def _ensure_strategy_defaults(strategy: dict[str, Any]) -> dict[str, Any]:
     out["title_keyword"] = str(out.get("title_keyword") or "").strip()[:16]
     if "ai_digest_enabled" not in out:
         out["ai_digest_enabled"] = True
+    # 标题/关键词 v2 灰度开关：默认关闭，仅显式开启的公众号生效
+    out["headline_v2_enabled"] = out.get("headline_v2_enabled") is True
     return out
 
 
@@ -1784,6 +1872,198 @@ def generate_ai_digest(
     return ""
 
 
+def _clean_keyword_text(value: Any) -> str:
+    text = re.sub(r"\s+", "", str(value or "")).lstrip("#").strip("，,、;；。.")
+    return text[:16]
+
+
+def _is_viral_benefit_keyword(value: str) -> bool:
+    item = str(value or "").strip()
+    if not item:
+        return False
+    if item in VIRAL_KEYWORD_BENEFITS:
+        return True
+    if item in VIRAL_KEYWORD_CORE:
+        return False
+    return any(token in item for token in ("无水印", "可直存", "不撞款", "iPhone", "iOS", "4K", "电脑壁纸"))
+
+
+def _pick_viral_core_keyword(title: str, keyword: str, tags: list[str]) -> str:
+    clean = _clean_keyword_text(keyword)
+    if clean in VIRAL_KEYWORD_CORE:
+        return clean
+    if clean.endswith("壁纸") and 2 <= len(clean) <= 8:
+        return clean
+    text = str(title or "")
+    if "体育生" in text:
+        return "体育生壁纸"
+    if "型男" in text:
+        return "型男壁纸"
+    if "锁屏" in text:
+        return "锁屏壁纸"
+    for tag in tags or []:
+        item = _clean_keyword_text(tag)
+        if item in VIRAL_KEYWORD_CORE:
+            return item
+    return "男生壁纸"
+
+
+def _extract_viral_scene_keywords(title: str, tags: list[str]) -> list[str]:
+    text = f"{title or ''} {' '.join(tags or [])}"
+    out: list[str] = []
+    for needle, word in VIRAL_KEYWORD_SCENE_RULES:
+        if needle in text and word not in out:
+            out.append(word)
+    return out
+
+
+def _compose_viral_keywords(
+    ai_items: list[str],
+    *,
+    title: str = "",
+    keyword: str = "",
+    tags: Optional[list[str]] = None,
+) -> list[str]:
+    """按 1 个核心大词 + 3 个当篇具体长尾 + 2 个设备/利益词组装 6 个关键词。"""
+    tag_list = [str(t or "").strip().lstrip("#")[:12] for t in (tags or []) if str(t or "").strip()][:10]
+    cleaned: list[str] = []
+    for raw in ai_items or []:
+        value = _clean_keyword_text(raw)
+        if not value or value in cleaned or "#" in value or " " in value:
+            continue
+        if 1 < len(value) <= 8:
+            cleaned.append(value)
+    core = _pick_viral_core_keyword(title, keyword, tag_list)
+    used = {core}
+    scenes: list[str] = []
+    benefits: list[str] = []
+    for item in cleaned:
+        if item in used or not _is_viral_benefit_keyword(item):
+            continue
+        benefits.append(item)
+        used.add(item)
+        if len(benefits) >= 2:
+            break
+    for item in cleaned:
+        if len(scenes) >= 3:
+            break
+        if item in used or item in VIRAL_KEYWORD_CORE or _is_viral_benefit_keyword(item):
+            continue
+        scenes.append(item)
+        used.add(item)
+    for word in _extract_viral_scene_keywords(title, tag_list):
+        if len(scenes) >= 3:
+            break
+        if word not in used:
+            scenes.append(word)
+            used.add(word)
+    for word in VIRAL_KEYWORD_SCENE_POOL:
+        if len(scenes) >= 3:
+            break
+        if word not in used:
+            scenes.append(word)
+            used.add(word)
+    for word in VIRAL_KEYWORD_BENEFITS:
+        if len(benefits) >= 2:
+            break
+        if word not in used:
+            benefits.append(word)
+            used.add(word)
+    return [core, *scenes[:3], *benefits[:2]]
+
+
+def _fallback_viral_keywords(keyword: str, tags: list[str], title: str = "") -> list[str]:
+    return _compose_viral_keywords([], title=title, keyword=keyword, tags=tags)
+
+
+def _is_valid_viral_title(value: str) -> bool:
+    title = str(value or "").strip()
+    if not title or len(title) < 10 or len(title) > VIRAL_TITLE_MAX_LEN:
+        return False
+    if "壁纸" not in title[:12] and "锁屏" not in title[:12]:
+        return False
+    if "每日精选" in title or "特控荷尔蒙" in title or title.startswith("【"):
+        return False
+    if "{" in title or "}" in title or "#" in title:
+        return False
+    if any(word in title for word in VIRAL_TITLE_BANNED_WORDS):
+        return False
+    parts = [part.strip() for part in re.split(r"[｜|]", title) if part.strip()]
+    if len(parts) < 2:
+        return False
+    if not any(word in title for word in VIRAL_TITLE_SCENE_WORDS):
+        return False
+    if not any(word in title for word in VIRAL_TITLE_BENEFIT_WORDS):
+        return False
+    return True
+
+
+def _normalize_viral_title(value: str) -> str:
+    title = str(value or "").strip().strip('"\'“”‘’「」『』')
+    return re.sub(r"\s+", " ", title).replace("|", "｜")
+
+
+def _build_viral_fallback_title(
+    base_title: str,
+    keyword: str,
+    tags: Optional[list[str]],
+    business_day: str,
+) -> str:
+    tag_list = [str(t or "").strip() for t in (tags or []) if str(t or "").strip()]
+    core = _pick_viral_core_keyword(base_title, keyword, tag_list)
+    mmdd = _mmdd(business_day) if business_day and len(str(business_day)) >= 10 else ""
+    suffix = f"{mmdd} 高清锁屏，可直存".strip()
+    return _normalize_viral_title(f"{core}｜{suffix}")
+
+
+def generate_viral_title(
+    db: Session,
+    user: Optional[User],
+    image_urls: list[str],
+    business_day: str,
+    *,
+    base_title: str = "",
+    keyword: str = "",
+    tags: Optional[list[str]] = None,
+) -> str:
+    """v2 灰度标题：具体场景词 + 壁纸｜日期 + 情绪/利益钩子，失败时退回规则标题。"""
+    tag_list = [str(t or "").strip() for t in (tags or []) if str(t or "").strip()][:10]
+    fallback = _build_viral_fallback_title(base_title, keyword, tag_list, business_day)
+    if user is None:
+        return fallback
+    try:
+        config, api_key = _get_default_text_model(db, user)
+        if config is None:
+            return fallback
+        urls = [str(u or "").strip() for u in (image_urls or []) if str(u or "").strip()][:2]
+        mmdd = _mmdd(business_day) if business_day and len(str(business_day)) >= 10 else ""
+        prompt = (
+            "你是微信公众号「男生壁纸 / 型男摄影」类账号的标题编辑，账号定位：分享高清男生壁纸、型男写真、体育生与氛围感壁纸，适配手机与电脑。"
+            "请根据图片和业务日，生成 3 条可直接用于公众号文章的标题候选，只输出一个 JSON 对象，不要代码块或解释，格式："
+            '{"titles":["标题1","标题2","标题3"]}\n'
+            "要求：\n"
+            "1. 每条 16-32 字；标题前 10 个字内必须出现「壁纸」或「锁屏壁纸」；用「｜」分成两段：前半段放具体人物/场景/风格搜索词，后半段放日期和情绪或利益钩子。\n"
+            "2. 三条分别覆盖：A 搜索型（具体人物/场景壁纸｜日期+钩子，如「球场型男壁纸｜1207 荷尔蒙拉满，高清锁屏」）；"
+            "B 合集型（N张+风格+男生壁纸｜结果承诺，如「6张黑皮体育生壁纸｜高清无水印，锁屏不撞款」）；"
+            "C 从众/好奇型（具体画面壁纸｜情绪钩子，如「白衬衫男生壁纸｜1223 松弛感拉满，可直存」）。\n"
+            "3. 必须先看图片里真实可见的特征来写具体场景词（如 体育生、球场、白衬衫、看海、泳池、窗边逆光、黑皮、肌肉、极简黑、运动、少年感、松弛感），不要虚构看不清的细节；每条至少一个具体场景词和一个情绪/利益词（高清、锁屏、可直存、无水印、不撞款、耐看、氛围感等）。\n"
+            "4. 禁止用「【特控荷尔蒙壁纸】」「每日精选」开头或作为前缀；禁止「最佳、最强、最好、最帅、第一、唯一、100%、顶级、极品、神器、必看、震惊」等绝对化/标题党用语；不低俗、不引导遐想、不绑定博主本人。\n"
+            f"5. 日期使用「{mmdd}」；不要输出模板变量或占位符。\n"
+        )
+        raw = _ai_chat_with_images(config, api_key, prompt, urls, max_tokens=320, temperature=0.6, timeout=45)
+        data = _parse_ai_json_object(raw)
+        titles = _clean_ai_list(data.get("titles") or data.get("标题"), limit=6, max_len=VIRAL_TITLE_MAX_LEN + 8)
+        for item in titles:
+            candidate = _normalize_viral_title(item)
+            if _is_valid_viral_title(candidate):
+                return candidate
+        logger.warning("wechat viral title candidates invalid day=%s raw=%s", business_day, str(raw)[:200])
+        return fallback
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("wechat viral title failed day=%s: %s", business_day, exc)
+        return fallback
+
+
 def _fallback_keywords(keyword: str, tags: list[str]) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
@@ -1806,36 +2086,55 @@ def generate_ai_keywords(
     *,
     keyword: str = "",
     tags: Optional[list[str]] = None,
+    viral: bool = False,
 ) -> list[str]:
-    """按当篇标题/摘要/图片生成 5-6 个文末关键词；AI 不可用时回退标签与预设。"""
+    """按当篇标题/摘要/图片生成 5-6 个文末关键词；viral=True 时按 1+3+2 分层。"""
     tag_list = [str(t or "").strip() for t in (tags or []) if str(t or "").strip()][:10]
-    fallback = _fallback_keywords(keyword, tag_list)
+    title = str(article.get("title") or "").strip()
+    if viral:
+        fallback = _compose_viral_keywords([], title=title, keyword=keyword, tags=tag_list)
+    else:
+        fallback = _fallback_keywords(keyword, tag_list)
     config, api_key = _get_default_text_model(db, user)
     if config is None:
         return fallback
-    title = str(article.get("title") or "").strip()
     digest = str(article.get("digest") or "").strip()
     body_text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(article.get("content_html") or ""))).strip()[:260]
     raw_urls = article.get("_ai_image_urls") or article.get("image_urls") or []
     image_urls = [str(u or "").strip() for u in raw_urls if str(u or "").strip()][:2]
-    prompt = (
-        "你是微信公众号「男生壁纸 / 型男摄影」类账号的内容编辑，账号定位：分享高清男生壁纸、型男写真、体育生与氛围感壁纸，适配手机与电脑。"
-        "请根据标题、摘要和图片，生成 5-6 个用于文章文末「关键词」区域的搜索关键词，只输出一个 JSON 对象，不要代码块或解释，格式："
-        '{"keywords":["关键词1","关键词2","关键词3","关键词4","关键词5","关键词6"]}\n'
-        "要求：5-6 个，每个 2-8 个字，不带 # 号、不重复、不含标点；围绕图片风格、人物气质和账号定位，优先使用"
-        "「男生壁纸、型男壁纸、高清壁纸、锁屏壁纸、氛围感壁纸、体育生壁纸」等搜索词；不夸张、不低俗、不引导遐想。\n"
-        f"标题：{title or '无'}；摘要：{digest or '无'}；标题关键词：{keyword or '无'}；标签：{'、'.join(tag_list) or '无'}；业务日：{business_day}。"
-    )
+    if viral:
+        prompt = (
+            "你是微信公众号「男生壁纸 / 型男摄影」类账号的内容编辑，账号定位：分享高清男生壁纸、型男写真、体育生与氛围感壁纸，适配手机与电脑。"
+            "请根据标题、摘要和图片，生成 6 个用于文章文末「关键词」区域的搜索关键词，按 1+3+2 分层；只输出一个 JSON 对象，不要代码块或解释，格式："
+            '{"keywords":["关键词1","关键词2","关键词3","关键词4","关键词5","关键词6"]}\n'
+            "要求：\n"
+            "1. 1 个核心大词：从「男生壁纸、型男壁纸、体育生壁纸、锁屏壁纸」中选 1 个；\n"
+            "2. 3 个当篇具体长尾：根据图片和标题里真实可见的特征写，如 球场男生壁纸、白衬衫男生、看海少年、窗边逆光、黑皮体育生、泳池少年、极简黑壁纸、运动型男壁纸、少年感壁纸、松弛感氛围；不能与核心大词重复；\n"
+            "3. 2 个设备或利益词：从「iOS锁屏壁纸、iPhone壁纸、4K高清壁纸、高清无水印、可直存壁纸、不撞款壁纸、手机锁屏壁纸」中选；\n"
+            "4. 每个 2-8 个字，不带 # 号、不重复、不含标点；禁止 6 个都是通用大词；不夸张、不低俗、不引导遐想。\n"
+            f"标题：{title or '无'}；摘要：{digest or '无'}；标题关键词：{keyword or '无'}；标签：{'、'.join(tag_list) or '无'}；业务日：{business_day}。"
+        )
+    else:
+        prompt = (
+            "你是微信公众号「男生壁纸 / 型男摄影」类账号的内容编辑，账号定位：分享高清男生壁纸、型男写真、体育生与氛围感壁纸，适配手机与电脑。"
+            "请根据标题、摘要和图片，生成 5-6 个用于文章文末「关键词」区域的搜索关键词，只输出一个 JSON 对象，不要代码块或解释，格式："
+            '{"keywords":["关键词1","关键词2","关键词3","关键词4","关键词5","关键词6"]}\n'
+            "要求：5-6 个，每个 2-8 个字，不带 # 号、不重复、不含标点；围绕图片风格、人物气质和账号定位，优先使用"
+            "「男生壁纸、型男壁纸、高清壁纸、锁屏壁纸、氛围感壁纸、体育生壁纸」等搜索词；不夸张、不低俗、不引导遐想。\n"
+            f"标题：{title or '无'}；摘要：{digest or '无'}；标题关键词：{keyword or '无'}；标签：{'、'.join(tag_list) or '无'}；业务日：{business_day}。"
+        )
     if body_text:
         prompt += f"；正文摘录：{body_text}"
     try:
-        raw = _ai_chat_with_images(config, api_key, prompt, image_urls, max_tokens=240, temperature=0.5, timeout=45)
+        raw = _ai_chat_with_images(config, api_key, prompt, image_urls, max_tokens=260 if viral else 240, temperature=0.5, timeout=45)
     except Exception as exc:  # noqa: BLE001
         logger.warning("wechat ai keywords failed day={}: {}", business_day, exc)
         return fallback
     data = _parse_ai_json_object(raw)
     items = _clean_ai_list(data.get("keywords") or data.get("关键词"), limit=6, max_len=16, strip_hash=True)
     items = [item for item in items if 1 < len(item) <= 16 and " " not in item]
+    if viral:
+        return _compose_viral_keywords(items, title=title, keyword=keyword, tags=tag_list)
     if len(items) >= 5:
         return items[:6]
     merged: list[str] = []
@@ -2071,7 +2370,8 @@ def attach_generated_extras_to_articles(
     """为生成的草稿追加互动引导和上一篇链接，并预备关键词（二维码之后由 attach_keywords_to_articles 插入）。"""
     if not articles:
         return articles
-    strat = strategy if isinstance(strategy, dict) else _strategy_for(db, account)
+    strat = _ensure_strategy_defaults(strategy) if isinstance(strategy, dict) else _strategy_for(db, account)
+    viral = strat.get("headline_v2_enabled") is True
     keyword = str(strat.get("title_keyword") or "").strip()[:16]
     tags = [str(t or "").strip() for t in (strat.get("tags") or []) if str(t or "").strip()][:10]
     explicit_cta = str(strat.get("footer_cta") or "").strip()
@@ -2086,11 +2386,31 @@ def attach_generated_extras_to_articles(
         else ""
     )
     for index, art in enumerate(articles):
-        keywords = (
-            generate_ai_keywords(db, ai_user, art, business_day, keyword=keyword, tags=tags)
-            if ai_user is not None
-            else _fallback_keywords(keyword, tags)
-        )
+        if viral:
+            raw_urls = art.get("_ai_image_urls") or art.get("image_urls") or []
+            art["title"] = generate_viral_title(
+                db,
+                ai_user,
+                [str(u or "") for u in raw_urls],
+                business_day,
+                base_title=str(art.get("title") or ""),
+                keyword=keyword,
+                tags=tags,
+            )
+            art["_viral_title_applied"] = True
+        if ai_user is not None:
+            if viral:
+                keywords = generate_ai_keywords(
+                    db, ai_user, art, business_day, keyword=keyword, tags=tags, viral=True
+                )
+            else:
+                keywords = generate_ai_keywords(db, ai_user, art, business_day, keyword=keyword, tags=tags)
+        else:
+            keywords = (
+                _compose_viral_keywords([], title=str(art.get("title") or ""), keyword=keyword, tags=tags)
+                if viral
+                else _fallback_keywords(keyword, tags)
+            )
         art["_generated_keywords"] = keywords
         if cta_html:
             art["content_html"] = (str(art.get("content_html") or "") + cta_html).strip()
@@ -2171,7 +2491,8 @@ def apply_draft_defaults(
     ai_user = user if user is not None else db.get(User, account.user_id)
     for art in articles:
         title = str(art.get("title") or "").strip()
-        if keyword and keyword not in title:
+        viral_title_applied = bool(art.pop("_viral_title_applied", False))
+        if keyword and keyword not in title and not viral_title_applied:
             art["title"] = (f"{keyword}｜{title}" if title else keyword)[:MAX_TITLE]
         if author:
             art["author"] = author
