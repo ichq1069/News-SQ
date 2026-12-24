@@ -83,9 +83,31 @@ Page({
     downloading: false
   },
 
-  onLoad() {
+  onLoad(options) {
     this._codeTokens = {}
-    this.load()
+    const deepId = this.parseDeepLinkId(options)
+    this._pendingDetailId = deepId
+    const loading = this.load()
+    if (!deepId) return loading
+    return loading.then(() => {
+      if (this._pendingDetailId === deepId) this.openDetailById(deepId)
+    })
+  },
+
+  parseDeepLinkId(options) {
+    const opts = options || {}
+    let raw = ''
+    if (opts.id) raw = opts.id
+    else if (opts.item_id) raw = opts.item_id
+    else if (opts.scene) {
+      raw = String(opts.scene)
+      try {
+        raw = decodeURIComponent(raw)
+      } catch (e) {}
+    }
+    const text = String(raw || '').trim()
+    const match = text.match(/^(?:p|pickup[_-]?)?(\d+)$/i)
+    return match ? Number(match[1]) : 0
   },
 
   onShow() {
@@ -213,8 +235,12 @@ Page({
   },
 
   openDetail(event) {
-    const id = Number(event.currentTarget.dataset.id || 0)
-    if (!id) return
+    return this.openDetailById(Number(event.currentTarget.dataset.id || 0))
+  },
+
+  openDetailById(id) {
+    const itemId = Number(id || 0)
+    if (!itemId) return Promise.resolve()
     this.setData({
       detailOpen: true,
       detailLoading: true,
@@ -223,7 +249,7 @@ Page({
       codeVerifying: false,
       codeVerified: false
     })
-    return this.fetchDetail(id).catch((error) => {
+    return this.fetchDetail(itemId).catch((error) => {
       this.setData({ detailOpen: false, detailLoading: false })
       wx.showToast({ title: (error && error.message) || '加载失败', icon: 'none' })
     })

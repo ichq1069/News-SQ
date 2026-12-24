@@ -3120,6 +3120,27 @@ def admin_delete_pickup_item(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+@router.get("/app/pickup/items/{item_id}/share")
+def admin_pickup_item_share(
+    item_id: int,
+    request: Request,
+    width: int = Query(default=430, ge=280, le=1280),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    from backend.app.services.wechat import mini_pickup
+
+    try:
+        return mini_pickup.admin_share(
+            db,
+            item_id,
+            base_url=link_service.public_base(request),
+            width=width,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.post("/app/pickup/upload")
 async def admin_upload_pickup_file(
     file: UploadFile = File(...),

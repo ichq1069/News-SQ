@@ -4979,6 +4979,28 @@ export type PickupUnlockRecord = {
   expired?: boolean;
 };
 
+export type PickupShareInfo = {
+  item_id: number;
+  title: string;
+  page: string;
+  scene: string;
+  path: string;
+  qr_path: string;
+  qr_url: string;
+  qr_width: number;
+  url_link: string;
+  url_link_error: string;
+  enabled: boolean;
+  expired: boolean;
+};
+
+export async function fetchAdminPickupShare(itemId: number, width = 430): Promise<PickupShareInfo> {
+  const response = await http.get<PickupShareInfo>(`/wechat/app/pickup/items/${itemId}/share`, {
+    params: { width },
+  });
+  return response.data;
+}
+
 export async function fetchAdminPickupItems(keyword = ""): Promise<{ items: PickupItem[] }> {
   const response = await http.get<{ items: PickupItem[] }>("/wechat/app/pickup/items", {
     params: keyword ? { keyword } : undefined,

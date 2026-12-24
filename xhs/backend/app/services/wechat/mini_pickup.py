@@ -6,6 +6,7 @@ import hmac
 import secrets
 from datetime import datetime, timedelta
 from typing import Any, Optional
+from urllib.parse import quote
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -664,6 +665,52 @@ def _clean_payload(
         "price_fen": price_fen,
         "enabled": enabled,
         "sort_order": sort_order,
+    }
+
+
+def admin_share(
+    db: Session,
+    item_id: int,
+    *,
+    base_url: str = "",
+    width: int = 430,
+) -> dict[str, Any]:
+    """生成在线取件的直达小程序码与 URL Link 信息。"""
+    row = db.get(WechatMiniPickupItem, int(item_id or 0))
+    if row is None:
+        raise ValueError("取件内容不存在")
+    from backend.app.services.wechat import mini as mini_service
+
+    page = "pages/pickup/pickup"
+    scene = f"p{int(row.id)}"
+    clean_width = max(280, min(1280, int(width or 430)))
+    qr_path = (
+        f"/api/wechat/mini/brandcode?scene={quote(scene, safe='')}"
+        f"&page={quote(page, safe='')}&width={clean_width}"
+    )
+    url_link = ""
+    try:
+        url_link = mini_service.page_url_link(db, page, f"id={int(row.id)}") or ""
+    except Exception:
+        url_link = ""
+    base = str(base_url or "").strip().rstrip("/")
+    return {
+        "item_id": int(row.id),
+        "title": row.title or "",
+        "page": page,
+        "scene": scene,
+        "path": f"{page}?id={int(row.id)}",
+        "qr_path": qr_path,
+        "qr_url": f"{base}{qr_path}" if base else qr_path,
+        "qr_width": clean_width,
+        "url_link": url_link,
+        "url_link_error": (
+            ""
+            if url_link
+            else "小程序链接生成失败：请确认小程序已发布且已开通 URL Link 能力"
+        ),
+        "enabled": bool(row.enabled),
+        "expired": _item_expired(row),
     }
 
 

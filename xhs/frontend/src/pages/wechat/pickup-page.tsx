@@ -11,6 +11,7 @@ import {
   Popconfirm,
   Select,
   Space,
+  Spin,
   Switch,
   Table,
   Tag,
@@ -18,17 +19,26 @@ import {
   Upload,
   message,
 } from "antd";
-import { DeleteOutlined, PlusOutlined, ReloadOutlined, UploadOutlined } from "@ant-design/icons";
+import {
+  DeleteOutlined,
+  DownloadOutlined,
+  PlusOutlined,
+  QrcodeOutlined,
+  ReloadOutlined,
+  UploadOutlined,
+} from "@ant-design/icons";
 import dayjs from "dayjs";
 
 import {
   createAdminPickupItem,
   deleteAdminPickupItem,
   fetchAdminPickupItems,
+  fetchAdminPickupShare,
   fetchAdminPickupUnlocks,
   updateAdminPickupItem,
   uploadAdminPickupFile,
   type PickupItem,
+  type PickupShareInfo,
   type PickupUnlockRecord,
 } from "../../lib/api";
 
@@ -123,6 +133,10 @@ export function PickupPage() {
   const [unlockTotal, setUnlockTotal] = useState(0);
   const [unlockPage, setUnlockPage] = useState(1);
   const [unlockLoading, setUnlockLoading] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareLoading, setShareLoading] = useState(false);
+  const [shareError, setShareError] = useState("");
+  const [shareData, setShareData] = useState<PickupShareInfo | null>(null);
 
   const loadUnlocks = useCallback(async (page = unlockPage) => {
     setUnlockLoading(true);
@@ -259,6 +273,53 @@ export function PickupPage() {
     }
   };
 
+  const openShare = async (row: PickupItem) => {
+    setShareOpen(true);
+    setShareData(null);
+    setShareError("");
+    setShareLoading(true);
+    try {
+      const data = await fetchAdminPickupShare(row.id);
+      setShareData(data);
+    } catch (error) {
+      setShareError(error instanceof Error && error.message ? error.message : "生成小程序直达信息失败");
+    } finally {
+      setShareLoading(false);
+    }
+  };
+
+  const copyShareText = async (value?: string) => {
+    const text = String(value || "").trim();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      message.success("已复制");
+    } catch {
+      message.error("复制失败，请手动选择复制");
+    }
+  };
+
+  const downloadShareQr = async () => {
+    const path = shareData?.qr_path;
+    if (!path) return;
+    try {
+      const response = await fetch(path, { credentials: "include" });
+      if (!response.ok) throw new Error("小程序码下载失败");
+      const blob = await response.blob();
+      const ext = blob.type.includes("png") ? "png" : blob.type.includes("jpeg") ? "jpg" : "img";
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `pickup-${shareData?.item_id || "item"}-qrcode.${ext}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      message.error(error instanceof Error && error.message ? error.message : "小程序码下载失败");
+    }
+  };
+
   const expiresPickerValue =
     draft.expires_at && dayjs(draft.expires_at).isValid() ? dayjs(draft.expires_at) : null;
 
@@ -366,9 +427,12 @@ export function PickupPage() {
             {
               title: "操作",
               key: "actions",
-              width: 150,
+              width: 240,
               render: (_, row) => (
-                <Space>
+                <Space wrap>
+                  <Button size="small" icon={<QrcodeOutlined />} onClick={() => void openShare(row)}>
+                    直达
+                  </Button>
                   <Button size="small" onClick={() => openEdit(row)}>
                     编辑
                   </Button>
@@ -622,6 +686,83 @@ export function PickupPage() {
             onChange={(event) => patch({ pickup_tip: event.target.value })}
           />
         </Space>
+      </Modal>
+
+      <Modal
+        title="小程序直达"
+        open={shareOpen}
+        onCancel={() => setShareOpen(false)}
+        footer={<Button onClick={() => setShareOpen(false)}>关闭</Button>}
+        width={720}
+        destroyOnHidden
+      >
+        {shareLoading ? (
+          <div style={{ display: "flex", justifyContent: "center", padding: "48px 0" }}>
+            <Spin />
+          </div>
+        ) : shareError ? (
+          <Alert type="error" showIcon message="生成失败" description={shareError} />
+        ) : shareData ? (
+          <Space direction="vertical" size={14} style={{ width: "100%" }}>
+            <Text>
+              取件内容：<Text strong>{shareData.title}</Text>
+            </Text>
+            {shareData.expired ? (
+              <Alert type="warning" showIcon message="该取件内容已过期，扫码或打开后可能无法取件" />
+            ) : null}
+            {!shareData.enabled ? (
+              <Alert type="warning" showIcon message="该取件内容已停用" />
+            ) : null}
+            <div style={{ display: "flex", gap: 20, flexWrap: "wrap", alignItems: "flex-start" }}>
+              <div style={{ textAlign: "center" }}>
+                <img
+                  src={shareData.qr_path || shareData.qr_url}
+                  alt="小程序码"
+                  style={{
+                    width: 200,
+                    height: 200,
+                    objectFit: "contain",
+                    border: "1px solid #f0f0f0",
+                    borderRadius: 8,
+                    background: "#fff",
+                  }}
+                />
+                <div style={{ marginTop: 8 }}>
+                  <Button size="small" icon={<DownloadOutlined />} onClick={() => void downloadShareQr()}>
+                    下载小程序码
+                  </Button>
+                </div>
+              </div>
+              <Space direction="vertical" size={12} style={{ flex: 1, minWidth: 300 }}>
+                <Text type="secondary">微信扫码可直接打开该取件详情页</Text>
+                <div>
+                  <Text type="secondary">小程序链接（URL Link）</Text>
+                  <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                    <Input readOnly value={shareData.url_link || "暂未生成"} />
+                    <Button disabled={!shareData.url_link} onClick={() => void copyShareText(shareData.url_link)}>
+                      复制
+                    </Button>
+                  </div>
+                  {!shareData.url_link ? (
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {shareData.url_link_error || "小程序链接生成失败"}
+                    </Text>
+                  ) : null}
+                </div>
+                <div>
+                  <Text type="secondary">页面路径</Text>
+                  <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+                    <Input readOnly value={shareData.path} />
+                    <Button onClick={() => void copyShareText(shareData.path)}>复制</Button>
+                  </div>
+                </div>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  小程序码 scene：{shareData.scene}；打开后自动进入该取件详情。需使用已发布的小程序版本。
+                </Text>
+              </Space>
+            </div>
+          </Space>
+        ) : null}
       </Modal>
     </Space>
   );
