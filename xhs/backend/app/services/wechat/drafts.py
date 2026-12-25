@@ -62,6 +62,9 @@ DEFAULT_KEYWORDS = [
     "体育生壁纸",
 ]
 
+# 文末关键词逐图取词：最多分析前 N 张图（超出时均匀抽样），避免图片过多时调用过久
+MAX_KEYWORD_IMAGES = 9
+
 # 标题/关键词 v2 灰度池：只有 strategy.headline_v2_enabled=True 的公众号会用到
 VIRAL_KEYWORD_CORE = (
     "男生壁纸",
@@ -790,6 +793,33 @@ def _asset_material(
     return material
 
 
+def _note_tag_map(db: Session, note_ids: list[int]) -> dict[int, list[str]]:
+    ids = [int(note_id) for note_id in note_ids if note_id]
+    if not ids or db is None:
+        return {}
+    from backend.app.models.note import Tag, note_tags
+
+    rows = db.execute(
+        select(note_tags.c.note_id, Tag.name)
+        .join(Tag, Tag.id == note_tags.c.tag_id)
+        .where(note_tags.c.note_id.in_(ids))
+    ).all()
+    result: dict[int, list[str]] = {}
+    for note_id, name in rows:
+        value = str(name or "").strip()
+        if value:
+            result.setdefault(int(note_id), []).append(value)
+    return result
+
+
+def _note_image_meta(note: Note, tag_map: dict[int, list[str]]) -> dict[str, Any]:
+    return {
+        "title": str(note.title or "").strip()[:120],
+        "content": str(note.content or "").strip()[:160],
+        "tags": [str(tag).strip() for tag in tag_map.get(int(note.id), []) if str(tag).strip()][:8],
+    }
+
+
 def create_from_notes(
     db: Session,
     account: WechatAccount,
@@ -809,9 +839,11 @@ def create_from_notes(
     if article_type not in {"news", "newspic", "single_multi"}:
         raise WechatError(-1, "不支持的草稿类型")
     articles: list[dict[str, Any]] = []
+    note_tag_map = _note_tag_map(db, [note.id for note in notes])
     if article_type == "single_multi":
         media_ids: list[str] = []
         image_urls: list[str] = []
+        image_meta: list[dict[str, Any]] = []
         cap = min(limit, MAX_SINGLE_MULTI_IMAGES)
         for note in notes:
             assets = db.scalars(
@@ -826,6 +858,7 @@ def create_from_notes(
                 if material and material.media_id:
                     media_ids.append(material.media_id)
                     image_urls.append(material.wx_url or "")
+                    image_meta.append(_note_image_meta(note, note_tag_map))
                 if len(media_ids) >= cap:
                     break
             if len(media_ids) >= cap:
@@ -840,6 +873,7 @@ def create_from_notes(
                 "content_html": (notes[0].content or "")[:MAX_CONTENT],
                 "image_media_ids": media_ids,
                 "image_urls": image_urls,
+                "_image_meta": image_meta,
                 "need_open_comment": True,
             }
         )
@@ -847,6 +881,7 @@ def create_from_notes(
         article_type = "news"
         media_ids: list[str] = []
         image_urls: list[str] = []
+        image_meta: list[dict[str, Any]] = []
         for note in notes:
             assets = db.scalars(
                 select(NoteAsset).where(
@@ -860,6 +895,7 @@ def create_from_notes(
                 if material and material.media_id:
                     media_ids.append(material.media_id)
                     image_urls.append(material.wx_url or "")
+                    image_meta.append(_note_image_meta(note, note_tag_map))
                 if len(media_ids) >= min(limit, MAX_NEWSPIC_IMAGES):
                     break
             if len(media_ids) >= min(limit, MAX_NEWSPIC_IMAGES):
@@ -895,6 +931,7 @@ def create_from_notes(
                 "thumb_media_id": media_ids[0],
                 "need_open_comment": True,
                 "image_urls": image_urls,
+                "_image_meta": image_meta,
                 "blocks": blocks,
             }
         )
@@ -963,17 +1000,21 @@ def create_from_assets(
         if note.id not in source_ids:
             source_ids.append(note.id)
 
+    note_tag_map = _note_tag_map(db, source_ids)
+
     if article_type == "single_multi":
         usage = "newspic"
         cap = min(limit, MAX_SINGLE_MULTI_IMAGES)
         media_ids: list[str] = []
         image_urls: list[str] = []
-        for asset, _ in entries:
+        image_meta: list[dict[str, Any]] = []
+        for asset, note in entries:
             material = _asset_material(db, account, user, asset, usage)
             if material is None or not material.media_id:
                 continue
             media_ids.append(material.media_id)
             image_urls.append(material.wx_url or "")
+            image_meta.append(_note_image_meta(note, note_tag_map))
             if len(media_ids) >= cap:
                 break
         if not media_ids:
@@ -988,6 +1029,7 @@ def create_from_assets(
                 "content_html": (first_note.content or "")[:MAX_CONTENT],
                 "image_media_ids": media_ids,
                 "image_urls": image_urls,
+                "_image_meta": image_meta,
                 "need_open_comment": True,
             }
         ]
@@ -997,12 +1039,14 @@ def create_from_assets(
         cap = min(limit, MAX_NEWSPIC_IMAGES)
         media_ids: list[str] = []
         image_urls: list[str] = []
-        for asset, _ in entries:
+        image_meta: list[dict[str, Any]] = []
+        for asset, note in entries:
             material = _asset_material(db, account, user, asset, usage)
             if material is None or not material.media_id:
                 continue
             media_ids.append(material.media_id)
             image_urls.append(material.wx_url or "")
+            image_meta.append(_note_image_meta(note, note_tag_map))
             if len(media_ids) >= cap:
                 break
         if not media_ids:
@@ -1037,6 +1081,7 @@ def create_from_assets(
                 "thumb_media_id": media_ids[0],
                 "need_open_comment": True,
                 "image_urls": image_urls,
+                "_image_meta": image_meta,
                 "blocks": blocks,
             }
         ]
@@ -1118,6 +1163,7 @@ def create_auto_from_albums(
     media_ids: list[str] = []
     image_urls: list[str] = []
     origin_urls: list[str] = []
+    image_meta: list[dict[str, Any]] = []
     source_album_ids: list[str] = []
     for item in picked:
         url = str(item.get("url") or "")
@@ -1131,6 +1177,15 @@ def create_auto_from_albums(
             media_ids.append(material.media_id)
             image_urls.append(material.wx_url or url)
             origin_urls.append(url)
+            image_meta.append(
+                {
+                    "title": str(item.get("title") or item.get("name") or "").strip()[:120],
+                    "content": str(item.get("description") or item.get("caption") or "").strip()[:160],
+                    "tags": [str(tag).strip() for tag in (item.get("tags") or []) if str(tag).strip()][:8]
+                    if isinstance(item.get("tags"), list)
+                    else [],
+                }
+            )
             album_id = str(item.get("album_id") or "")
             if album_id and album_id not in source_album_ids:
                 source_album_ids.append(album_id)
@@ -1167,6 +1222,7 @@ def create_auto_from_albums(
             "need_open_comment": True,
             "image_urls": image_urls,
             "_ai_image_urls": list(origin_urls or image_urls),
+            "_image_meta": image_meta,
             "blocks": auto_blocks,
         }
     ]
@@ -2078,6 +2134,309 @@ def _fallback_keywords(keyword: str, tags: list[str]) -> list[str]:
     return out
 
 
+def _select_keyword_image_indices(total: int, limit: int = MAX_KEYWORD_IMAGES) -> list[int]:
+    if total <= 0:
+        return []
+    if total <= limit:
+        return list(range(total))
+    if limit <= 1:
+        return [0]
+    step = (total - 1) / float(limit - 1)
+    indices = sorted({int(round(i * step)) for i in range(limit)})
+    return [max(0, min(total - 1, index)) for index in indices]
+
+
+def _round_robin_keywords(lists: list[list[str]]):
+    max_len = max((len(items) for items in lists), default=0)
+    for position in range(max_len):
+        for items in lists:
+            if position < len(items):
+                yield items[position]
+
+
+def _coerce_keyword_list(value: Any, *, limit: int = 2) -> list[str]:
+    if isinstance(value, str):
+        raw_items: list[Any] = re.split(r"[,，、;；\n]+", value)
+    elif isinstance(value, (list, tuple)):
+        raw_items = list(value)
+    else:
+        return []
+    out: list[str] = []
+    for raw in raw_items:
+        item = _clean_keyword_text(raw)
+        if not item or len(item) < 2 or len(item) > 8 or " " in item or "#" in item:
+            continue
+        if item not in out:
+            out.append(item)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _normalize_image_meta(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        return {"title": "", "content": "", "tags": []}
+    tags = value.get("tags") or []
+    if isinstance(tags, str):
+        tags = re.split(r"[,，、;；\s]+", tags)
+    if not isinstance(tags, list):
+        tags = []
+    clean_tags: list[str] = []
+    for raw in tags[:8]:
+        item = str(raw or "").strip().lstrip("#")[:16]
+        if item and item not in clean_tags:
+            clean_tags.append(item)
+    return {
+        "title": str(value.get("title") or value.get("name") or "").strip()[:120],
+        "content": str(value.get("content") or value.get("description") or "").strip()[:160],
+        "tags": clean_tags,
+    }
+
+
+def _fallback_image_keywords_from_meta(value: Any) -> list[str]:
+    info = _normalize_image_meta(value)
+    text = f"{info['title']} {info['content']}"
+    out: list[str] = []
+    for word in _extract_viral_scene_keywords(text, info["tags"]):
+        item = _clean_keyword_text(word)
+        if item and item not in out:
+            out.append(item)
+        if len(out) >= 2:
+            return out
+    for tag in info["tags"]:
+        item = _clean_keyword_text(tag)
+        if not item or len(item) < 2 or len(item) > 8 or item in out:
+            continue
+        if item in VIRAL_KEYWORD_CORE or _is_viral_benefit_keyword(item):
+            continue
+        out.append(item)
+        if len(out) >= 2:
+            break
+    return out
+
+
+def _compose_per_image_keywords(
+    per_image: list[list[str]],
+    *,
+    title: str = "",
+    keyword: str = "",
+    tags: Optional[list[str]] = None,
+    viral: bool = False,
+) -> list[str]:
+    """把每张图各自选的 1-2 个词去重汇总成文末关键词；viral 仍保持 1+3+2 分层。"""
+    tag_list = [str(t or "").strip() for t in (tags or []) if str(t or "").strip()][:10]
+    lists: list[list[str]] = []
+    for raw_list in per_image or []:
+        cleaned: list[str] = []
+        for raw in raw_list or []:
+            item = _clean_keyword_text(raw)
+            if not item or len(item) < 2 or len(item) > 16 or " " in item or "#" in item:
+                continue
+            if item not in cleaned:
+                cleaned.append(item)
+        if cleaned:
+            lists.append(cleaned)
+    if viral:
+        core = _pick_viral_core_keyword(title, keyword, tag_list)
+        used = {core}
+        benefits: list[str] = []
+        scenes: list[str] = []
+        for item in _round_robin_keywords(lists):
+            if len(benefits) >= 2:
+                break
+            if len(item) > 8 or item in used or not _is_viral_benefit_keyword(item):
+                continue
+            benefits.append(item)
+            used.add(item)
+        for item in _round_robin_keywords(lists):
+            if len(scenes) >= 3:
+                break
+            if len(item) > 8 or item in used or item in VIRAL_KEYWORD_CORE or _is_viral_benefit_keyword(item):
+                continue
+            scenes.append(item)
+            used.add(item)
+        for word in _extract_viral_scene_keywords(title, tag_list):
+            if len(scenes) >= 3:
+                break
+            item = _clean_keyword_text(word)
+            if not item or len(item) > 8 or item in used or item in VIRAL_KEYWORD_CORE or _is_viral_benefit_keyword(item):
+                continue
+            scenes.append(item)
+            used.add(item)
+        for word in VIRAL_KEYWORD_SCENE_POOL:
+            if len(scenes) >= 3:
+                break
+            item = _clean_keyword_text(word)
+            if not item or item in used or item in VIRAL_KEYWORD_CORE or _is_viral_benefit_keyword(item):
+                continue
+            scenes.append(item)
+            used.add(item)
+        for word in VIRAL_KEYWORD_BENEFITS:
+            if len(benefits) >= 2:
+                break
+            item = _clean_keyword_text(word)
+            if not item or item in used:
+                continue
+            benefits.append(item)
+            used.add(item)
+        return [core, *scenes[:3], *benefits[:2]]
+    merged: list[str] = []
+    seen: set[str] = set()
+    for item in _round_robin_keywords(lists):
+        if item in seen:
+            continue
+        seen.add(item)
+        merged.append(item[:16])
+        if len(merged) >= 6:
+            return merged
+    for raw in [keyword, *tag_list, *DEFAULT_KEYWORDS]:
+        item = _clean_keyword_text(raw)
+        if not item or item in seen:
+            continue
+        seen.add(item)
+        merged.append(item[:16])
+        if len(merged) >= 6:
+            break
+    return merged[:6]
+
+
+def _per_image_keywords_prompt(
+    hints: list[Any],
+    *,
+    business_day: str,
+    title: str = "",
+    keyword: str = "",
+    tags: Optional[list[str]] = None,
+    viral: bool = False,
+) -> str:
+    lines = [
+        "你是微信公众号「男生壁纸 / 型男摄影」类账号的内容编辑，账号定位：分享高清男生壁纸、型男写真、体育生与氛围感壁纸，适配手机与电脑。",
+        f"请分别观察下面 {len(hints)} 张图片，为每张图片选 1-2 个关键词（用于文章文末「关键词」区域汇总）；只输出一个 JSON 对象，不要代码块或解释，格式：",
+        '{"items":[{"index":1,"keywords":["关键词1","关键词2"]},{"index":2,"keywords":["关键词3"]}]}',
+        "要求：",
+        "1. 每张图 1-2 个词，每个 2-8 个字，不带 # 号、不重复、不含标点；",
+        "2. 根据该图真实可见的人物/场景/风格来写，如 球场男生壁纸、白衬衫男生、看海少年、窗边逆光、黑皮体育生、泳池少年、极简黑壁纸、运动型男壁纸、少年感壁纸、松弛感氛围；不要虚构看不清的细节；",
+        "3. 避免每张图都选同一个通用大词（男生壁纸、型男壁纸、锁屏壁纸等由系统统一补核心词）；不夸张、不低俗、不引导遐想。",
+    ]
+    if viral:
+        lines.append("4. 这是标题/关键词 v2 账号，关键词需能补充当篇具体长尾（1 个核心大词 + 3 个当篇长尾 + 2 个设备/利益词由系统汇总）。")
+    clue_lines: list[str] = []
+    for position, hint in enumerate(hints, start=1):
+        info = _normalize_image_meta(hint)
+        parts: list[str] = []
+        if info["title"]:
+            parts.append(f"标题：{info['title'][:40]}")
+        if info["tags"]:
+            parts.append(f"标签：{'、'.join(info['tags'][:5])}")
+        if parts:
+            clue_lines.append(f"图{position}线索：" + "；".join(parts))
+    if clue_lines:
+        lines.append("图片线索：" + " | ".join(clue_lines))
+    lines.append(
+        f"标题：{title or '无'}；标题关键词：{keyword or '无'}；标签：{'、'.join(tags or []) or '无'}；业务日：{business_day}。"
+    )
+    return "\n".join(lines)
+
+
+def _parse_per_image_keyword_response(raw: str, expected_count: int) -> dict[int, list[str]]:
+    data = _parse_ai_json_object(raw)
+    if not data:
+        return {}
+    parsed: dict[int, list[str]] = {}
+    items = data.get("items") or data.get("images") or data.get("results")
+    if isinstance(items, dict):
+        items = [items]
+    if isinstance(items, list):
+        for position, entry in enumerate(items, start=1):
+            if not isinstance(entry, dict):
+                continue
+            raw_index = entry.get("index", entry.get("i", position))
+            try:
+                index = int(raw_index)
+            except (TypeError, ValueError):
+                index = position
+            if index < 1 or index > expected_count:
+                index = position
+            keywords = _coerce_keyword_list(
+                entry.get("keywords", entry.get("关键词", entry.get("words"))), limit=2
+            )
+            if keywords:
+                parsed[index] = keywords
+    if not parsed:
+        legacy = _coerce_keyword_list(data.get("keywords", data.get("关键词")), limit=2)
+        if legacy and expected_count == 1:
+            parsed[1] = legacy
+    return parsed
+
+
+def _generate_per_image_keywords(
+    article: dict[str, Any],
+    image_urls: list[str],
+    *,
+    config: Any,
+    api_key: str,
+    business_day: str,
+    keyword: str = "",
+    tags: Optional[list[str]] = None,
+    viral: bool = False,
+) -> list[str]:
+    title = str(article.get("title") or "").strip()
+    tag_list = [str(t or "").strip() for t in (tags or []) if str(t or "").strip()][:10]
+    selected_indices = _select_keyword_image_indices(len(image_urls))
+    if not selected_indices:
+        return _compose_viral_keywords([], title=title, keyword=keyword, tags=tag_list) if viral else _fallback_keywords(keyword, tag_list)
+    raw_meta = article.get("_image_meta") or []
+    meta_list = raw_meta if isinstance(raw_meta, list) else []
+    def meta_for(index: int) -> Any:
+        return meta_list[index] if index < len(meta_list) else {}
+    fallback_per_image = [_fallback_image_keywords_from_meta(meta_for(index)) for index in selected_indices]
+    per_image: list[list[str]] = [[] for _ in selected_indices]
+    if config is None:
+        per_image = [list(items) for items in fallback_per_image]
+    else:
+        groups: list[tuple[int, list[int]]] = [
+            (start, selected_indices[start : start + 2]) for start in range(0, len(selected_indices), 2)
+        ]
+
+        def run_group(group: tuple[int, list[int]]) -> tuple[int, list[int], str]:
+            start, chunk = group
+            hints = [meta_for(index) for index in chunk]
+            prompt = _per_image_keywords_prompt(
+                hints,
+                business_day=business_day,
+                title=title,
+                keyword=keyword,
+                tags=tag_list,
+                viral=viral,
+            )
+            urls = [image_urls[index] for index in chunk]
+            try:
+                raw = _ai_chat_with_images(
+                    config, api_key, prompt, urls, max_tokens=220, temperature=0.45, timeout=35
+                )
+                return start, chunk, raw
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("wechat per-image keywords failed images={}: {}", len(urls), exc)
+                return start, chunk, ""
+
+        if len(groups) > 1:
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=min(3, len(groups))) as pool:
+                group_results = list(pool.map(run_group, groups))
+        else:
+            group_results = [run_group(group) for group in groups]
+        for start, chunk, raw in group_results:
+            parsed = _parse_per_image_keyword_response(raw, len(chunk))
+            for offset, _index in enumerate(chunk):
+                keywords = parsed.get(offset + 1) or []
+                per_image[start + offset] = keywords
+        for position, keywords in enumerate(per_image):
+            if not keywords:
+                per_image[position] = fallback_per_image[position]
+    return _compose_per_image_keywords(per_image, title=title, keyword=keyword, tags=tag_list, viral=viral)
+
+
 def generate_ai_keywords(
     db: Session,
     user: User,
@@ -2096,12 +2455,24 @@ def generate_ai_keywords(
     else:
         fallback = _fallback_keywords(keyword, tag_list)
     config, api_key = _get_default_text_model(db, user)
+    raw_urls = article.get("_ai_image_urls") or article.get("image_urls") or []
+    all_image_urls = [str(u or "").strip() for u in raw_urls if str(u or "").strip()]
+    if len(all_image_urls) >= 2:
+        return _generate_per_image_keywords(
+            article,
+            all_image_urls,
+            config=config,
+            api_key=api_key,
+            business_day=business_day,
+            keyword=keyword,
+            tags=tag_list,
+            viral=viral,
+        )
     if config is None:
         return fallback
     digest = str(article.get("digest") or "").strip()
     body_text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", str(article.get("content_html") or ""))).strip()[:260]
-    raw_urls = article.get("_ai_image_urls") or article.get("image_urls") or []
-    image_urls = [str(u or "").strip() for u in raw_urls if str(u or "").strip()][:2]
+    image_urls = all_image_urls[:2]
     if viral:
         prompt = (
             "你是微信公众号「男生壁纸 / 型男摄影」类账号的内容编辑，账号定位：分享高清男生壁纸、型男写真、体育生与氛围感壁纸，适配手机与电脑。"
@@ -2412,6 +2783,7 @@ def attach_generated_extras_to_articles(
                 else _fallback_keywords(keyword, tags)
             )
         art["_generated_keywords"] = keywords
+        art.pop("_image_meta", None)
         if cta_html:
             art["content_html"] = (str(art.get("content_html") or "") + cta_html).strip()
             blocks = art.get("blocks")
@@ -2449,6 +2821,7 @@ def attach_keywords_to_articles(articles: list[dict[str, Any]]) -> list[dict[str
     """在二维码之后、版权说明之前插入低视觉重量的关键词一行（无底色、浅灰小字）。"""
     ts = int(shanghai_now().timestamp())
     for index, art in enumerate(articles):
+        art.pop("_image_meta", None)
         keywords = art.pop("_generated_keywords", None) or []
         kw_text = " · ".join(str(item).strip() for item in keywords if str(item or "").strip())
         if not kw_text:
