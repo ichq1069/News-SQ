@@ -149,7 +149,7 @@
 .frame-sakura { border-color: #f472b6; box-shadow: 0 0 16rpx rgba(244, 114, 182, 0.45); }
 .frame-ocean { border-color: #22d3ee; box-shadow: 0 0 16rpx rgba(34, 211, 238, 0.45); }
 .frame-star { border-color: #facc15; box-shadow: 0 0 18rpx rgba(250, 204, 21, 0.5); }
-.frame-ring {
+.frame-glow {
   position: absolute;
   left: 0;
   top: 0;
@@ -160,39 +160,63 @@
   pointer-events: none;
   box-sizing: border-box;
 }
+.frame-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  z-index: 1;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.frame-sheen {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  z-index: 2;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.frame-param .frame-avatar {
+  position: relative;
+  z-index: 3;
+  box-sizing: border-box;
+}
 .frame-emblem {
   position: absolute;
-  z-index: 3;
+  z-index: 4;
   pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   line-height: 1;
+  font-weight: 700;
+  box-sizing: border-box;
 }
 @keyframes frame-spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
-@keyframes frame-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.72; transform: scale(1.05); }
+@keyframes frame-breathe {
+  0%, 100% { opacity: 0.55; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1.06); }
 }
-@keyframes frame-glow {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.65; }
-}
-.frame-ring.frame-anim-spin {
+.frame-ring.frame-anim-spin,
+.frame-ring.frame-anim-spin-pulse {
   animation-name: frame-spin;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
 }
-.frame-ring.frame-anim-pulse {
-  animation-name: frame-pulse;
+.frame-glow.frame-anim-pulse {
+  animation-name: frame-breathe;
   animation-timing-function: ease-in-out;
   animation-iteration-count: infinite;
-}
-.frame-ring.frame-anim-spin-pulse {
-  animation-name: frame-spin, frame-glow;
-  animation-timing-function: linear, ease-in-out;
-  animation-iteration-count: infinite, infinite;
 }
 
 .frame-name { font-size: 26rpx; font-weight: 600; color: var(--ink); }

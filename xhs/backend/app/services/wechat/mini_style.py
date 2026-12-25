@@ -978,18 +978,18 @@ def generate_ai_frame_style(
     prompt = (
         "你是小程序头像框视觉设计师。请根据头像框名称和补充描述，生成一组圆形头像框的 CSS 参数，"
         "只输出一个 JSON 对象，不要代码块或解释，格式："
-        '{"mode":"solid|gradient","colors":["#RRGGBB"],"angle":135,"width":6,'
-        '"glow":"#RRGGBB","glow_blur":24,"glow_alpha":55,"dashed":false,'
+        '{"mode":"solid|gradient","colors":["#RRGGBB"],"angle":135,"width":9,'
+        '"glow":"#RRGGBB","glow_blur":24,"glow_alpha":42,"dashed":false,'
         '"anim":"none|spin|pulse|spin_pulse","anim_speed":6,'
         '"emblem":"","emblem_pos":"top|top-right|right|bottom-right|bottom|bottom-left|left|top-left|all",'
-        '"emblem_size":36,"emblem_color":"#RRGGBB","emblem_bg":""}\n'
+        '"emblem_size":40,"emblem_color":"#ffffff","emblem_bg":""}\n'
         "要求：\n"
-        "1. mode=solid 时 colors 只给 1 个主色；mode=gradient 时 colors 给 2-3 个渐变颜色（按顺序）；颜色必须是 #RRGGBB；\n"
-        "2. angle 为渐变角度 0-360；width 为环宽 2-20（默认 6）；\n"
-        "3. glow 为光晕颜色（#RRGGBB，可为空字符串表示不要光晕）；glow_blur 0-80；glow_alpha 0-100；\n"
-        "4. dashed 仅纯色模式可为 true；anim 为动效（none/spin/pulse/spin_pulse），anim_speed 1-20 秒；\n"
-        "5. emblem 为可选的图标或单字（如 ✦、❀、墨、⚔、🖌、🔥 等，留空表示不加图标）；emblem_pos 为图标位置（all 表示上下左右四个）；emblem_size 20-60；emblem_color 为图标文字颜色；emblem_bg 为图标圆形底色（可为空字符串）；\n"
-        "6. 整体风格要精致、有质感、颜色对比清晰，可按名称气质选择合适动效与图标。\n"
+        "1. 优先 mode=gradient，colors 给 2-3 个同色系、有明显明暗层次的 #RRGGBB 颜色（例如鎏金 #b8860b、#ffd700、#fff1a8；星夜 #4c1d95、#7c3aed、#a5b4fc；青蓝 #0e7490、#22d3ee、#cffafe），避免两种颜色过于接近；mode=solid 时只给 1 个主色；\n"
+        "2. angle 为渐变角度 0-360（常用 120-150）；width 为环宽 2-20，推荐 7-11；\n"
+        "3. glow 为光晕颜色（#RRGGBB，可为空字符串表示不要光晕）；glow_blur 0-80，推荐 18-28；glow_alpha 0-100，推荐 32-48，不要做刺眼的大红大橙光晕；\n"
+        "4. dashed 仅纯色模式可为 true；anim 为动效（none/spin/pulse/spin_pulse），anim_speed 1-20 秒，推荐 4-8；\n"
+        "5. emblem 为可选徽章文字（推荐单个汉字或简洁符号，如 龙、凤、星、月、花、墨、冠、王、✦、❀、⚔、✧，不要用 ☀ 之类天气 emoji，留空表示不加徽章）；emblem_pos 推荐 top 或 bottom-right（all 为四向环绕，通常过于花哨）；emblem_size 20-60，推荐 34-42；emblem_color 推荐 #ffffff 或 #fff8dc；emblem_bg 保持空字符串（前端会用主色生成深色金属徽章底，保证白字清晰）；\n"
+        "6. 整体风格要精致、有质感、高级：避免平涂纯色加刺眼光晕；可按名称气质选择合适动效与徽章。\n"
         f"头像框名称：{label}；补充描述：{_clean_text(hint, 80) or '无'}。"
     )
     try:

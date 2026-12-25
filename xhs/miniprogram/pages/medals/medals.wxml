@@ -70,9 +70,11 @@
                 </view>
               </block>
               <block wx:else>
+                <view wx:if="{{item.preview_glow_style}}" class="frame-glow {{item.preview_glow_anim_class}}" style="{{item.preview_glow_style}}"></view>
                 <view wx:if="{{item.preview_ring_style}}" class="frame-ring {{item.preview_anim_class}}" style="{{item.preview_ring_style}}"></view>
+                <view wx:if="{{item.preview_sheen_style}}" class="frame-sheen" style="{{item.preview_sheen_style}}"></view>
                 <view class="frame-avatar" style="{{item.preview_inner_style}}">微</view>
-                <text wx:for="{{item.preview_emblems}}" wx:key="index" class="frame-emblem" style="{{item.style}}">{{item.text}}</text>
+                <view wx:for="{{item.preview_emblems}}" wx:key="index" class="frame-emblem" style="{{item.style}}">{{item.text}}</view>
               </block>
             </view>
             <text class="frame-name">{{item.name}}</text>

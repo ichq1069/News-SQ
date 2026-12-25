@@ -157,34 +157,89 @@ const EMBLEM_POSITION_OPTIONS = [
 ];
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const FRAME_SHEEN_BG =
+  "conic-gradient(from 205deg, rgba(255,255,255,0) 0deg, rgba(255,255,255,0.9) 30deg, rgba(255,255,255,0.18) 62deg, rgba(255,255,255,0) 100deg, rgba(255,255,255,0) 218deg, rgba(255,255,255,0.32) 248deg, rgba(255,255,255,0) 288deg)";
+
+function hexToRgb(hex: string): [number, number, number] {
+  return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+}
+
+function hex2(value: number): string {
+  const text = Math.max(0, Math.min(255, Math.round(value))).toString(16);
+  return text.length < 2 ? `0${text}` : text;
+}
+
+function mixHex(a: string, b: string, t: number): string {
+  const A = hexToRgb(a);
+  const B = hexToRgb(b);
+  return `#${hex2(A[0] + (B[0] - A[0]) * t)}${hex2(A[1] + (B[1] - A[1]) * t)}${hex2(A[2] + (B[2] - A[2]) * t)}`;
+}
+
+const lightenHex = (color: string, t: number) => mixHex(color, "#ffffff", t);
+const darkenHex = (color: string, t: number) => mixHex(color, "#000000", t);
 
 function hexToRgba(hex: string, alpha: number): string {
   const raw = String(hex || "").trim();
   if (!HEX_COLOR_RE.test(raw)) return `rgba(148, 163, 184, ${alpha})`;
-  const r = parseInt(raw.slice(1, 3), 16);
-  const g = parseInt(raw.slice(3, 5), 16);
-  const b = parseInt(raw.slice(5, 7), 16);
+  const [r, g, b] = hexToRgb(raw);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+function metallicGradient(colors: string[], angle: number): string {
+  if (colors.length === 1) return colors[0];
+  const stops: string[] = [];
+  if (colors.length === 2) {
+    stops.push(
+      `${colors[0]} 0%`,
+      `${lightenHex(colors[0], 0.55)} 16%`,
+      `${colors[1]} 40%`,
+      `${lightenHex(colors[1], 0.38)} 54%`,
+      `${darkenHex(colors[0], 0.12)} 74%`,
+      `${colors[0]} 100%`,
+    );
+  } else {
+    stops.push(
+      `${colors[0]} 0%`,
+      `${lightenHex(colors[0], 0.5)} 12%`,
+      `${colors[1]} 34%`,
+      `${lightenHex(colors[1], 0.5)} 48%`,
+      `${colors[2]} 68%`,
+      `${lightenHex(colors[2], 0.35)} 82%`,
+      `${colors[0]} 100%`,
+    );
+  }
+  return `linear-gradient(${angle}deg, ${stops.join(", ")})`;
+}
+
+function emblemGradient(colors: string[], angle: number): string {
+  if (colors.length === 1) return `linear-gradient(135deg, ${darkenHex(colors[0], 0.18)}, ${darkenHex(colors[0], 0.42)})`;
+  const dark = colors.map((color) => darkenHex(color, 0.34));
+  if (dark.length === 2) {
+    return `linear-gradient(${angle}deg, ${dark[0]} 0%, ${mixHex(dark[0], "#ffffff", 0.16)} 42%, ${dark[1]} 100%)`;
+  }
+  return `linear-gradient(${angle}deg, ${dark[0]} 0%, ${dark[1]} 52%, ${dark[2]} 100%)`;
+}
+
 const EMBLEM_OFFSET_STYLES: Record<string, (s: number) => CSSProperties> = {
-  top: (s) => ({ left: "50%", top: -s * 0.18, transform: "translateX(-50%)" }),
-  "top-right": (s) => ({ right: -s * 0.12, top: -s * 0.12 }),
-  right: (s) => ({ right: -s * 0.18, top: "50%", transform: "translateY(-50%)" }),
-  "bottom-right": (s) => ({ right: -s * 0.12, bottom: -s * 0.12 }),
-  bottom: (s) => ({ left: "50%", bottom: -s * 0.18, transform: "translateX(-50%)" }),
-  "bottom-left": (s) => ({ left: -s * 0.12, bottom: -s * 0.12 }),
-  left: (s) => ({ left: -s * 0.18, top: "50%", transform: "translateY(-50%)" }),
-  "top-left": (s) => ({ left: -s * 0.12, top: -s * 0.12 }),
+  top: (s) => ({ left: "50%", top: -Math.round(s * 0.4), transform: "translateX(-50%)" }),
+  "top-right": (s) => ({ right: Math.round(s * 0.12), top: Math.round(s * 0.12) }),
+  right: (s) => ({ right: -Math.round(s * 0.4), top: "50%", transform: "translateY(-50%)" }),
+  "bottom-right": (s) => ({ right: Math.round(s * 0.12), bottom: Math.round(s * 0.12) }),
+  bottom: (s) => ({ left: "50%", bottom: -Math.round(s * 0.4), transform: "translateX(-50%)" }),
+  "bottom-left": (s) => ({ left: Math.round(s * 0.12), bottom: Math.round(s * 0.12) }),
+  left: (s) => ({ left: -Math.round(s * 0.4), top: "50%", transform: "translateY(-50%)" }),
+  "top-left": (s) => ({ left: Math.round(s * 0.12), top: Math.round(s * 0.12) }),
 };
 
-function frameAnimCss(anim?: string, speed?: number): string | undefined {
+function frameRingAnimCss(anim?: string, speed?: number): string | undefined {
   const sec = Math.max(1, Math.min(20, Number(speed) || 6));
-  if (anim === "spin") return `mini-frame-spin ${sec}s linear infinite`;
-  if (anim === "pulse") return `mini-frame-pulse ${sec}s ease-in-out infinite`;
-  if (anim === "spin_pulse") {
-    return `mini-frame-spin ${sec}s linear infinite, mini-frame-glow ${sec}s ease-in-out infinite`;
-  }
+  if (anim === "spin" || anim === "spin_pulse") return `mini-frame-spin ${sec}s linear infinite`;
+  return undefined;
+}
+
+function frameGlowAnimCss(anim?: string, speed?: number): string | undefined {
+  const sec = Math.max(1, Math.min(20, Number(speed) || 6));
+  if (anim === "pulse" || anim === "spin_pulse") return `mini-frame-breathe ${sec}s ease-in-out infinite`;
   return undefined;
 }
 
@@ -263,11 +318,40 @@ function FrameVisualPreview({
     ? (Array.isArray(style.colors) ? style.colors : []).filter((item) => HEX_COLOR_RE.test(String(item || "")))
     : [];
   if (style && colors.length) {
+    const width = Math.max(2, Math.min(20, Number(style.width) || 6));
+    const paramRingWidth = Math.max(1, Math.round(width * scale));
     const gradient = style.mode === "gradient" && colors.length >= 2;
+    const angle = Math.max(0, Math.min(360, Number(style.angle) || 135));
     const glow = HEX_COLOR_RE.test(String(style.glow || "")) ? String(style.glow) : "";
-    const alpha = Math.max(0, Math.min(100, Number(style.glow_alpha ?? 55))) / 100;
-    const blur = Math.max(0, Math.min(80, Number(style.glow_blur) || 0));
-    const boxShadow = glow ? `0 0 ${Math.max(2, Math.round(blur * scale))}px ${hexToRgba(glow, alpha)}` : undefined;
+    const glowAlphaRaw = Number(style.glow_alpha);
+    let alpha = Math.max(0, Math.min(100, Number.isNaN(glowAlphaRaw) ? 55 : glowAlphaRaw)) / 100;
+    let blur = Math.max(0, Math.min(80, Number(style.glow_blur) || 0));
+    const anim = String(style.anim || "none");
+    const wantsPulse = anim === "pulse" || anim === "spin_pulse";
+    let glowColor = glow;
+    if (wantsPulse) {
+      if (!glowColor) glowColor = colors[0];
+      if (!blur) blur = 24;
+      if (Number.isNaN(glowAlphaRaw)) alpha = 0.36;
+    }
+    const glowShadow =
+      glowColor && blur > 0
+        ? `0 0 ${Math.max(1, Math.round(blur * 0.55 * scale))}px ${hexToRgba(glowColor, Math.min(1, alpha * 0.85))}, 0 0 ${Math.max(2, Math.round(blur * 1.35 * scale))}px ${hexToRgba(glowColor, Math.min(1, alpha * 0.45))}`
+        : undefined;
+    const glowStyle: CSSProperties | null = glowShadow
+      ? {
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: size,
+          height: size,
+          borderRadius: "50%",
+          boxShadow: glowShadow,
+          zIndex: 0,
+          pointerEvents: "none",
+          animation: animate ? frameGlowAnimCss(anim, style.anim_speed) : undefined,
+        }
+      : null;
     const ringStyle: CSSProperties = {
       position: "absolute",
       left: 0,
@@ -277,42 +361,61 @@ function FrameVisualPreview({
       borderRadius: "50%",
       boxSizing: "border-box",
       pointerEvents: "none",
-      background: gradient
-        ? `linear-gradient(${Math.max(0, Math.min(360, Number(style.angle) || 135))}deg, ${colors.join(", ")})`
-        : colors[0],
-      boxShadow,
+      zIndex: 1,
+      background: gradient ? metallicGradient(colors, angle) : colors[0],
+      boxShadow: `inset 0 0 0 ${Math.max(1, Math.round(1.5 * scale))}px rgba(255,255,255,0.38), inset 0 -${Math.max(1, Math.round(4 * scale))}px ${Math.max(2, Math.round(9 * scale))}px rgba(0,0,0,0.2), 0 ${Math.round(2 * scale)}px ${Math.max(1, Math.round(6 * scale))}px rgba(15,23,42,0.22)`,
     };
     if (!gradient && style.dashed) {
       ringStyle.background = "transparent";
-      ringStyle.border = `${ringWidth}px dashed ${colors[0]}`;
+      ringStyle.border = `${paramRingWidth}px dashed ${colors[0]}`;
+      ringStyle.boxShadow = undefined;
     }
     if (animate) {
-      const anim = frameAnimCss(style.anim, style.anim_speed);
-      if (anim) ringStyle.animation = anim;
+      const ringAnim = frameRingAnimCss(anim, style.anim_speed);
+      if (ringAnim) ringStyle.animation = ringAnim;
     }
-    const innerSize = Math.max(8, size - ringWidth * 2);
-    const inset = (size - innerSize) / 2;
+    const innerSize = Math.max(8, size - paramRingWidth * 2);
+    const borderW = Math.max(1, Math.round(2 * scale));
     const emblemText = String(style.emblem || "").trim();
-    const emblemSize = Math.max(14, Math.round((Number(style.emblem_size) || 36) * scale));
+    const emblemSize = Math.max(10, Math.round((Number(style.emblem_size) || 36) * scale));
     const emblemColor = HEX_COLOR_RE.test(String(style.emblem_color || "")) ? String(style.emblem_color) : "#ffffff";
     const emblemBg = HEX_COLOR_RE.test(String(style.emblem_bg || "")) ? String(style.emblem_bg) : "";
+    const emblemBgCss = emblemBg || (gradient ? emblemGradient(colors, angle) : emblemGradient([colors[0]], angle));
     const positions =
       style.emblem_pos === "all"
         ? ["top", "right", "bottom", "left"]
         : [String(style.emblem_pos || "bottom-right")];
     return (
       <div style={{ position: "relative", width: size, height: size }}>
+        {glowStyle ? <div style={glowStyle} /> : null}
         <div style={ringStyle} />
+        {!style.dashed ? (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 0,
+              width: size,
+              height: size,
+              borderRadius: "50%",
+              zIndex: 2,
+              pointerEvents: "none",
+              background: FRAME_SHEEN_BG,
+            }}
+          />
+        ) : null}
         <div
           style={{
             position: "absolute",
-            left: inset,
-            top: inset,
+            left: paramRingWidth,
+            top: paramRingWidth,
             width: innerSize,
             height: innerSize,
             borderRadius: "50%",
             overflow: "hidden",
-            zIndex: 1,
+            zIndex: 3,
+            boxSizing: "border-box",
+            border: `${borderW}px solid rgba(255,255,255,0.92)`,
           }}
         >
           {mockAvatar}
@@ -325,27 +428,23 @@ function FrameVisualPreview({
                   key={`${pos}-${index}`}
                   style={{
                     position: "absolute",
-                    zIndex: 3,
+                    zIndex: 4,
                     pointerEvents: "none",
+                    width: emblemSize,
+                    height: emblemSize,
+                    borderRadius: "50%",
+                    background: emblemBgCss,
+                    border: `${borderW}px solid rgba(255,255,255,0.92)`,
+                    color: emblemColor,
+                    fontSize: Math.max(8, Math.round(emblemSize * 0.55)),
+                    fontWeight: 700,
                     lineHeight: 1,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    ...(emblemBg
-                      ? {
-                          width: emblemSize,
-                          height: emblemSize,
-                          borderRadius: "50%",
-                          background: emblemBg,
-                          color: emblemColor,
-                          fontSize: Math.max(8, Math.round(emblemSize * 0.5)),
-                          boxShadow: "0 1px 4px rgba(0,0,0,0.25)",
-                        }
-                      : {
-                          color: emblemColor,
-                          fontSize: emblemSize,
-                          textShadow: "0 1px 4px rgba(0,0,0,0.35)",
-                        }),
+                    boxSizing: "border-box",
+                    boxShadow: `0 ${Math.max(1, Math.round(2 * scale))}px ${Math.max(2, Math.round(8 * scale))}px rgba(0,0,0,0.32)`,
+                    textShadow: "0 1px 2px rgba(0,0,0,0.3)",
                     ...offset,
                   }}
                 >

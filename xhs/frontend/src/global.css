@@ -129,14 +129,9 @@ img[data-img-state="error"] {
   to { transform: rotate(360deg); }
 }
 
-@keyframes mini-frame-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.72; transform: scale(1.05); }
-}
-
-@keyframes mini-frame-glow {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.65; }
+@keyframes mini-frame-breathe {
+  0%, 100% { opacity: 0.55; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1.06); }
 }
 
 /* ===== STB 图库页 ===== */

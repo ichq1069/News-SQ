@@ -4,6 +4,7 @@ const { appId, version } = require('../../config')
 const theme = require('../../utils/theme')
 const notifyBindings = require('../../utils/notify-bindings')
 const prefetch = require('../../utils/prefetch')
+const avatarFrame = require('../../utils/avatar-frame')
 const { applyShareMenu, copyPageLink: copyPageLinkAction } = require('../../utils/share')
 const {
   decorateAlbums,
@@ -23,76 +24,6 @@ const {
 const FRAME_LAYER_CENTER = 100
 const FRAME_HOLE_RADIUS = 76
 const AVATAR_WRAP_SIZE = 152
-const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/
-
-function hexToRgba(hex, alpha) {
-  const raw = String(hex || '').trim()
-  if (!HEX_COLOR_RE.test(raw)) return `rgba(148, 163, 184, ${alpha})`
-  const r = parseInt(raw.slice(1, 3), 16)
-  const g = parseInt(raw.slice(3, 5), 16)
-  const b = parseInt(raw.slice(5, 7), 16)
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`
-}
-
-function emblemStyleFor(pos, size, color, bg, scale) {
-  const k = scale || 1
-  const s = Math.max(14, Math.round(size * k))
-  const inner = Math.max(8, Math.round(s * 0.5))
-  const offsets = {
-    top: `left:50%;top:${-Math.round(s * 0.18)}rpx;transform:translateX(-50%);`,
-    'top-right': `right:${-Math.round(s * 0.12)}rpx;top:${-Math.round(s * 0.12)}rpx;`,
-    right: `right:${-Math.round(s * 0.18)}rpx;top:50%;transform:translateY(-50%);`,
-    'bottom-right': `right:${-Math.round(s * 0.12)}rpx;bottom:${-Math.round(s * 0.12)}rpx;`,
-    bottom: `left:50%;bottom:${-Math.round(s * 0.18)}rpx;transform:translateX(-50%);`,
-    'bottom-left': `left:${-Math.round(s * 0.12)}rpx;bottom:${-Math.round(s * 0.12)}rpx;`,
-    left: `left:${-Math.round(s * 0.18)}rpx;top:50%;transform:translateY(-50%);`,
-    'top-left': `left:${-Math.round(s * 0.12)}rpx;top:${-Math.round(s * 0.12)}rpx;`
-  }
-  const posStyle = offsets[pos] || offsets['bottom-right']
-  const badge = bg
-    ? `width:${s}rpx;height:${s}rpx;border-radius:50%;background:${bg};color:${color};font-size:${inner}rpx;display:flex;align-items:center;justify-content:center;line-height:1;box-shadow:0 2rpx 8rpx rgba(0,0,0,0.25);`
-    : `color:${color};font-size:${inner}rpx;line-height:1;text-shadow:0 2rpx 8rpx rgba(0,0,0,0.35);`
-  return `${posStyle}${badge}`
-}
-
-function frameStyleParts(style) {
-  const empty = { ring: '', inner: '', anim: '', emblems: [] }
-  if (!style || typeof style !== 'object') return empty
-  const colors = (Array.isArray(style.colors) ? style.colors : []).filter((c) => HEX_COLOR_RE.test(String(c || '')))
-  if (!colors.length) return empty
-  const width = Math.max(2, Math.min(20, Number(style.width) || 6))
-  const glow = HEX_COLOR_RE.test(String(style.glow || '')) ? String(style.glow) : ''
-  const glowBlur = Math.max(0, Math.min(80, Number(style.glow_blur) || 0))
-  const glowAlpha = Number(style.glow_alpha)
-  const alpha = (isNaN(glowAlpha) ? 55 : Math.max(0, Math.min(100, glowAlpha))) / 100
-  const shadow = glow ? `box-shadow:0 0 ${glowBlur}rpx ${hexToRgba(glow, alpha)};` : ''
-  const gradient = style.mode === 'gradient' && colors.length >= 2
-  const animMap = { spin: 'frame-anim-spin', pulse: 'frame-anim-pulse', spin_pulse: 'frame-anim-spin-pulse' }
-  const anim = animMap[style.anim] || ''
-  const speed = Math.max(1, Math.min(20, Number(style.anim_speed) || 6))
-  const animStyle = anim ? `animation-duration:${speed}s;` : ''
-  let ring
-  if (gradient) {
-    const angle = Math.max(0, Math.min(360, Number(style.angle) || 135))
-    ring = `background:linear-gradient(${angle}deg, ${colors.join(', ')});${shadow}${animStyle}`
-  } else if (style.dashed) {
-    ring = `border:${width}rpx dashed ${colors[0]};box-sizing:border-box;background:transparent;${shadow}${animStyle}`
-  } else {
-    ring = `background:${colors[0]};${shadow}${animStyle}`
-  }
-  const innerSize = AVATAR_WRAP_SIZE - width * 2
-  const inner = `top:${width}rpx;left:${width}rpx;width:${innerSize}rpx;height:${innerSize}rpx;`
-  const emblems = []
-  const emblemText = String(style.emblem || '').trim()
-  if (emblemText) {
-    const size = Math.max(20, Math.min(60, Number(style.emblem_size) || 36))
-    const color = HEX_COLOR_RE.test(String(style.emblem_color || '')) ? String(style.emblem_color) : '#ffffff'
-    const bg = HEX_COLOR_RE.test(String(style.emblem_bg || '')) ? String(style.emblem_bg) : ''
-    const positions = style.emblem_pos === 'all' ? ['top', 'right', 'bottom', 'left'] : [String(style.emblem_pos || 'bottom-right')]
-    positions.forEach((pos) => emblems.push({ text: emblemText, style: emblemStyleFor(pos, size, color, bg, 1) }))
-  }
-  return { ring, inner, anim, emblems }
-}
 
 function frameImageStyle(image, geometry) {
   if (!image) return ''
@@ -109,20 +40,23 @@ function frameImageStyle(image, geometry) {
 }
 
 function frameParts(frame) {
-  const empty = { css: '', image: '', style: '', ring: '', inner: '', anim: '', emblems: [] }
+  const empty = { css: '', image: '', style: '', ring: '', sheen: '', glow: '', inner: '', anim: '', glowAnim: '', emblems: [] }
   if (!frame) return empty
   if (frame.kind === 'image') {
     const image = String(frame.image_url || '')
-    return { css: '', image, style: frameImageStyle(image, frame.image_geometry), ring: '', inner: '', anim: '', emblems: [] }
+    return { css: '', image, style: frameImageStyle(image, frame.image_geometry), ring: '', sheen: '', glow: '', inner: '', anim: '', glowAnim: '', emblems: [] }
   }
   if (frame.style) {
-    const parts = frameStyleParts(frame.style)
+    const parts = avatarFrame.frameStyleParts(frame.style, AVATAR_WRAP_SIZE)
     if (parts.ring) {
-      return { css: '', image: '', style: '', ring: parts.ring, inner: parts.inner, anim: parts.anim, emblems: parts.emblems }
+      return {
+        css: '', image: '', style: '', ring: parts.ring, sheen: parts.sheen, glow: parts.glow,
+        inner: parts.slot + parts.inner, anim: parts.anim, glowAnim: parts.glowAnim, emblems: parts.emblems
+      }
     }
   }
   const cls = String(frame.css_class || '')
-  return { css: /^frame-[a-z0-9-]+$/.test(cls) ? cls : '', image: '', style: '', ring: '', inner: '', anim: '', emblems: [] }
+  return { css: /^frame-[a-z0-9-]+$/.test(cls) ? cls : '', image: '', style: '', ring: '', sheen: '', glow: '', inner: '', anim: '', glowAnim: '', emblems: [] }
 }
 
 function applyReviewMinimalSections(sections) {
@@ -212,7 +146,10 @@ Page({
     avatarFrameImage: '',
     avatarFrameStyle: '',
     avatarFrameRing: '',
+    avatarFrameSheen: '',
+    avatarFrameGlow: '',
     avatarFrameAnim: '',
+    avatarFrameGlowAnim: '',
     avatarFrameInnerStyle: '',
     avatarFrameEmblems: [],
     avatarBadgeText: '',
@@ -446,7 +383,10 @@ Page({
       if (parts.image !== this.data.avatarFrameImage) patch.avatarFrameImage = parts.image
       if (parts.style !== this.data.avatarFrameStyle) patch.avatarFrameStyle = parts.style
       if (parts.ring !== this.data.avatarFrameRing) patch.avatarFrameRing = parts.ring
+      if (parts.sheen !== this.data.avatarFrameSheen) patch.avatarFrameSheen = parts.sheen
+      if (parts.glow !== this.data.avatarFrameGlow) patch.avatarFrameGlow = parts.glow
       if (parts.anim !== this.data.avatarFrameAnim) patch.avatarFrameAnim = parts.anim
+      if (parts.glowAnim !== this.data.avatarFrameGlowAnim) patch.avatarFrameGlowAnim = parts.glowAnim
       if (parts.inner !== this.data.avatarFrameInnerStyle) patch.avatarFrameInnerStyle = parts.inner
       if (JSON.stringify(parts.emblems) !== JSON.stringify(this.data.avatarFrameEmblems || [])) {
         patch.avatarFrameEmblems = parts.emblems
@@ -503,7 +443,10 @@ Page({
       avatarFrameImage: frame.image,
       avatarFrameStyle: frame.style,
       avatarFrameRing: frame.ring,
+      avatarFrameSheen: frame.sheen,
+      avatarFrameGlow: frame.glow,
       avatarFrameAnim: frame.anim,
+      avatarFrameGlowAnim: frame.glowAnim,
       avatarFrameInnerStyle: frame.inner,
       avatarFrameEmblems: frame.emblems,
       officialUnsubscribed: unsubscribed.length > 0,

@@ -24,13 +24,15 @@
           <text class="cuIcon-pic"></text>
           <view class="hero-bg-text">{{backgroundUrl ? '换背景' : '设背景'}}</view>
         </view>
-        <view class="avatar-wrap {{avatarFrameClass}} {{avatarFrameImage ? 'has-frame-image' : ''}}">
+        <view class="avatar-wrap {{avatarFrameClass}} {{avatarFrameImage ? 'has-frame-image' : ''}} {{avatarFrameRing ? 'has-param-frame' : ''}}">
+          <view wx:if="{{avatarFrameGlow}}" class="avatar-frame-glow {{avatarFrameGlowAnim}}" style="{{avatarFrameGlow}}"></view>
           <view wx:if="{{avatarFrameRing}}" class="avatar-frame-ring {{avatarFrameAnim}}" style="{{avatarFrameRing}}"></view>
+          <view wx:if="{{avatarFrameSheen}}" class="avatar-frame-sheen" style="{{avatarFrameSheen}}"></view>
           <view class="avatar-static" bindtap="openProfilePage" hover-class="avatar-hover" style="{{avatarFrameInnerStyle}}">
             <ui-blur-img wx:if="{{avatarUrl}}" class="avatar-img" src="{{avatarUrl}}" mode="aspectFill" />
             <view wx:else class="avatar">{{avatarText}}</view>
           </view>
-          <text wx:for="{{avatarFrameEmblems}}" wx:key="index" class="avatar-frame-emblem" style="{{item.style}}">{{item.text}}</text>
+          <view wx:for="{{avatarFrameEmblems}}" wx:key="index" class="avatar-frame-emblem" style="{{item.style}}">{{item.text}}</view>
           <view wx:if="{{avatarFrameImage}}" class="avatar-frame-layer">
             <view class="avatar-frame-img" style="{{avatarFrameStyle}}">
               <ui-blur-img plain class="avatar-frame-fill" src="{{avatarFrameImage}}" mode="aspectFit" />

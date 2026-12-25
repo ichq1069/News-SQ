@@ -2069,6 +2069,7 @@
 
 .avatar-badge {
   position: absolute;
+  z-index: 5;
   right: -4rpx;
   bottom: -4rpx;
   min-width: 40rpx;
@@ -2116,6 +2117,19 @@
   box-shadow: none;
 }
 
+.mine-page .avatar-wrap.has-param-frame {
+  overflow: visible;
+  border-width: 0;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.mine-page .avatar-wrap.has-param-frame .avatar-static {
+  z-index: 3;
+  background: #ffffff;
+}
+
 .mine-page .avatar-wrap.has-frame-image .avatar-static {
   background: #ffffff;
 }
@@ -2144,7 +2158,7 @@
   height: 100%;
 }
 
-.mine-page .avatar-frame-ring {
+.mine-page .avatar-frame-glow {
   position: absolute;
   left: 0;
   top: 0;
@@ -2156,12 +2170,41 @@
   box-sizing: border-box;
 }
 
+.mine-page .avatar-frame-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  z-index: 1;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.mine-page .avatar-frame-sheen {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  z-index: 2;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
 .mine-page .avatar-frame-emblem {
   position: absolute;
-  z-index: 3;
+  z-index: 4;
   pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
   line-height: 1;
+  font-weight: 700;
+  box-sizing: border-box;
 }
 
 @keyframes frame-spin {
@@ -2169,32 +2212,22 @@
   to { transform: rotate(360deg); }
 }
 
-@keyframes frame-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.72; transform: scale(1.05); }
+@keyframes frame-breathe {
+  0%, 100% { opacity: 0.55; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1.06); }
 }
 
-@keyframes frame-glow {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.65; }
-}
-
-.mine-page .avatar-frame-ring.frame-anim-spin {
+.mine-page .avatar-frame-ring.frame-anim-spin,
+.mine-page .avatar-frame-ring.frame-anim-spin-pulse {
   animation-name: frame-spin;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
 }
 
-.mine-page .avatar-frame-ring.frame-anim-pulse {
-  animation-name: frame-pulse;
+.mine-page .avatar-frame-glow.frame-anim-pulse {
+  animation-name: frame-breathe;
   animation-timing-function: ease-in-out;
   animation-iteration-count: infinite;
-}
-
-.mine-page .avatar-frame-ring.frame-anim-spin-pulse {
-  animation-name: frame-spin, frame-glow;
-  animation-timing-function: linear, ease-in-out;
-  animation-iteration-count: infinite, infinite;
 }
 
 .mine-page .hero-bell {
