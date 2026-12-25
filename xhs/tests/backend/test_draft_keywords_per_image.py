@@ -78,6 +78,25 @@ def test_generate_ai_keywords_per_image_batches_and_aggregates(monkeypatch):
     assert out[4:] == ["iOS锁屏壁纸", "iPhone壁纸"]
 
 
+def test_keyword_prompts_include_attractive_words():
+    prompt = drafts._per_image_keywords_prompt(
+        [{"title": "白袜少年", "tags": ["肌肉"]}],
+        business_day="2026-12-25",
+        title="【特控荷尔蒙壁纸】1225 清冷感",
+        tags=["白袜", "肌肉", "诱惑"],
+    )
+    for word in ("雄性", "雄性激素", "白袜", "肌肉", "胸肌", "运动", "野性", "帅哥", "诱惑"):
+        assert word in prompt
+    scenes = drafts._extract_viral_scene_keywords("白袜胸肌少年", ["雄性激素", "野性"])
+    assert "白袜男生" in scenes
+    assert "胸肌线条" in scenes
+    assert "雄性激素" in scenes
+    assert "野性氛围" in scenes
+    assert {"雄性激素", "白袜", "肌肉", "胸肌", "运动", "野性", "帅哥", "诱惑"}.issubset(
+        set(drafts.ATTRACTIVE_KEYWORD_HINTS)
+    )
+
+
 def test_generate_ai_keywords_per_image_falls_back_when_ai_fails(monkeypatch):
     monkeypatch.setattr(drafts, "_get_default_text_model", lambda db, user: (SimpleNamespace(), "key"))
 

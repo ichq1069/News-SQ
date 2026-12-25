@@ -28,8 +28,8 @@ import type { SavedNote, WechatAccount, WechatDraft, WechatDraftConfig } from ".
 
 const { Text, Title } = Typography;
 
-const KEYWORD_PRESETS = ["男生壁纸", "型男壁纸", "高清壁纸", "锁屏壁纸", "氛围感壁纸", "体育生壁纸"];
-const TAG_PRESETS = ["男生壁纸", "型男", "体育生", "锁屏壁纸", "高清壁纸", "氛围感", "手机壁纸", "电脑壁纸"];
+const KEYWORD_PRESETS = ["男生壁纸", "型男壁纸", "高清壁纸", "锁屏壁纸", "氛围感壁纸", "体育生壁纸", "肌肉壁纸", "白袜男生", "雄性荷尔蒙"];
+const TAG_PRESETS = ["男生壁纸", "型男", "体育生", "荷尔蒙", "雄性", "雄性激素", "白袜", "肌肉", "胸肌", "运动", "野性", "帅哥", "诱惑", "锁屏壁纸", "高清壁纸", "氛围感", "手机壁纸", "电脑壁纸"];
 const DIGEST_TEMPLATES = [
   "每日精选{date}｜{title}，高清男生壁纸合集，适配手机与电脑，喜欢欢迎关注收藏。",
   "今日份{title}，一组氛围感男生壁纸分享，喜欢自取。",
