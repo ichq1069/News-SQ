@@ -41,6 +41,18 @@ UNLOCK_LABELS = {
 FRAME_KINDS = {"css", "image"}
 CSS_CLASS_PATTERN = re.compile(r"^[a-z0-9-]{1,32}$")
 FRAME_STYLE_MODES = {"solid", "gradient"}
+FRAME_STYLE_ANIMS = {"none", "spin", "pulse", "spin_pulse"}
+FRAME_EMBLEM_POSITIONS = {
+    "top",
+    "top-right",
+    "right",
+    "bottom-right",
+    "bottom",
+    "bottom-left",
+    "left",
+    "top-left",
+    "all",
+}
 HEX_COLOR_PATTERN = re.compile(r"^#[0-9a-f]{6}$")
 
 DEFAULT_MEDALS = [
@@ -247,6 +259,18 @@ def _normalize_frame_style(raw: Any, *, strict: bool = True) -> Optional[dict[st
     glow = _clean_hex_color(glow_input)
     if strict and str(glow_input or "").strip() and not glow:
         _fail("光晕颜色格式应为 #RRGGBB 或留空")
+    anim = str(raw.get("anim") or "none").strip().lower()
+    if anim not in FRAME_STYLE_ANIMS:
+        anim = "none"
+    emblem = _clean_text(raw.get("emblem"), 12)
+    emblem_pos = str(raw.get("emblem_pos") or "bottom-right").strip().lower()
+    if emblem_pos not in FRAME_EMBLEM_POSITIONS:
+        emblem_pos = "bottom-right"
+    emblem_color = _clean_hex_color(raw.get("emblem_color"), "#ffffff")
+    emblem_bg_input = raw.get("emblem_bg")
+    emblem_bg = _clean_hex_color(emblem_bg_input)
+    if strict and str(emblem_bg_input or "").strip() and not emblem_bg:
+        _fail("徽章底色格式应为 #RRGGBB 或留空")
     return {
         "mode": mode,
         "colors": colors[:3],
@@ -256,6 +280,13 @@ def _normalize_frame_style(raw: Any, *, strict: bool = True) -> Optional[dict[st
         "glow_blur": _clean_int(raw.get("glow_blur"), 24, 0, 80),
         "glow_alpha": _clean_int(raw.get("glow_alpha"), 55, 0, 100),
         "dashed": bool(raw.get("dashed")) and mode == "solid",
+        "anim": anim,
+        "anim_speed": _clean_int(raw.get("anim_speed"), 6, 1, 20),
+        "emblem": emblem,
+        "emblem_pos": emblem_pos,
+        "emblem_size": _clean_int(raw.get("emblem_size"), 36, 20, 60),
+        "emblem_color": emblem_color,
+        "emblem_bg": emblem_bg,
     }
 
 
@@ -948,12 +979,17 @@ def generate_ai_frame_style(
         "你是小程序头像框视觉设计师。请根据头像框名称和补充描述，生成一组圆形头像框的 CSS 参数，"
         "只输出一个 JSON 对象，不要代码块或解释，格式："
         '{"mode":"solid|gradient","colors":["#RRGGBB"],"angle":135,"width":6,'
-        '"glow":"#RRGGBB","glow_blur":24,"glow_alpha":55,"dashed":false}\n'
+        '"glow":"#RRGGBB","glow_blur":24,"glow_alpha":55,"dashed":false,'
+        '"anim":"none|spin|pulse|spin_pulse","anim_speed":6,'
+        '"emblem":"","emblem_pos":"top|top-right|right|bottom-right|bottom|bottom-left|left|top-left|all",'
+        '"emblem_size":36,"emblem_color":"#RRGGBB","emblem_bg":""}\n'
         "要求：\n"
         "1. mode=solid 时 colors 只给 1 个主色；mode=gradient 时 colors 给 2-3 个渐变颜色（按顺序）；颜色必须是 #RRGGBB；\n"
         "2. angle 为渐变角度 0-360；width 为环宽 2-20（默认 6）；\n"
         "3. glow 为光晕颜色（#RRGGBB，可为空字符串表示不要光晕）；glow_blur 0-80；glow_alpha 0-100；\n"
-        "4. dashed 仅纯色模式可为 true；整体风格要精致、有质感、颜色对比清晰。\n"
+        "4. dashed 仅纯色模式可为 true；anim 为动效（none/spin/pulse/spin_pulse），anim_speed 1-20 秒；\n"
+        "5. emblem 为可选的图标或单字（如 ✦、❀、墨、⚔、🖌、🔥 等，留空表示不加图标）；emblem_pos 为图标位置（all 表示上下左右四个）；emblem_size 20-60；emblem_color 为图标文字颜色；emblem_bg 为图标圆形底色（可为空字符串）；\n"
+        "6. 整体风格要精致、有质感、颜色对比清晰，可按名称气质选择合适动效与图标。\n"
         f"头像框名称：{label}；补充描述：{_clean_text(hint, 80) or '无'}。"
     )
     try:

@@ -27,7 +27,41 @@ def test_normalize_frame_style_solid_and_clamp():
         "glow_blur": 80,
         "glow_alpha": 0,
         "dashed": True,
+        "anim": "none",
+        "anim_speed": 6,
+        "emblem": "",
+        "emblem_pos": "bottom-right",
+        "emblem_size": 36,
+        "emblem_color": "#ffffff",
+        "emblem_bg": "",
     }
+
+
+def test_normalize_frame_style_anim_and_emblem():
+    style = mini_style._normalize_frame_style({
+        "colors": ["#111111"],
+        "anim": "spin_pulse",
+        "anim_speed": 99,
+        "emblem": "墨",
+        "emblem_pos": "all",
+        "emblem_size": 5,
+        "emblem_color": "#ABC",
+        "emblem_bg": "#123456",
+    })
+    assert style["anim"] == "spin_pulse"
+    assert style["anim_speed"] == 20
+    assert style["emblem"] == "墨"
+    assert style["emblem_pos"] == "all"
+    assert style["emblem_size"] == 20
+    assert style["emblem_color"] == "#aabbcc"
+    assert style["emblem_bg"] == "#123456"
+    fallback = mini_style._normalize_frame_style(
+        {"colors": ["#111111"], "anim": "fly", "emblem_pos": "center"}
+    )
+    assert fallback["anim"] == "none"
+    assert fallback["emblem_pos"] == "bottom-right"
+    with pytest.raises(ValueError):
+        mini_style._normalize_frame_style({"colors": ["#111111"], "emblem_bg": "red"})
 
 
 def test_normalize_frame_style_gradient_downgrades_single_color():

@@ -69,7 +69,11 @@
                   </view>
                 </view>
               </block>
-              <view wx:else class="frame-avatar" style="{{item.preview_inner_style}}">微</view>
+              <block wx:else>
+                <view wx:if="{{item.preview_ring_style}}" class="frame-ring {{item.preview_anim_class}}" style="{{item.preview_ring_style}}"></view>
+                <view class="frame-avatar" style="{{item.preview_inner_style}}">微</view>
+                <text wx:for="{{item.preview_emblems}}" wx:key="index" class="frame-emblem" style="{{item.style}}">{{item.text}}</text>
+              </block>
             </view>
             <text class="frame-name">{{item.name}}</text>
             <text wx:if="{{item.equipped}}" class="frame-tag equipped-tag">佩戴中</text>

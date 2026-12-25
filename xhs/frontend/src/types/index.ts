@@ -2859,6 +2859,13 @@ export type WechatMiniFrameStyle = {
   glow_blur: number;
   glow_alpha: number;
   dashed: boolean;
+  anim: "none" | "spin" | "pulse" | "spin_pulse";
+  anim_speed: number;
+  emblem: string;
+  emblem_pos: string;
+  emblem_size: number;
+  emblem_color: string;
+  emblem_bg: string;
 };
 
 export type WechatMiniFrameAdmin = {

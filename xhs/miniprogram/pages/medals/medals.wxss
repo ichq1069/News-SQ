@@ -149,6 +149,51 @@
 .frame-sakura { border-color: #f472b6; box-shadow: 0 0 16rpx rgba(244, 114, 182, 0.45); }
 .frame-ocean { border-color: #22d3ee; box-shadow: 0 0 16rpx rgba(34, 211, 238, 0.45); }
 .frame-star { border-color: #facc15; box-shadow: 0 0 18rpx rgba(250, 204, 21, 0.5); }
+.frame-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  z-index: 0;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.frame-emblem {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  text-align: center;
+  line-height: 1;
+}
+@keyframes frame-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes frame-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.72; transform: scale(1.05); }
+}
+@keyframes frame-glow {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.65; }
+}
+.frame-ring.frame-anim-spin {
+  animation-name: frame-spin;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+.frame-ring.frame-anim-pulse {
+  animation-name: frame-pulse;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+.frame-ring.frame-anim-spin-pulse {
+  animation-name: frame-spin, frame-glow;
+  animation-timing-function: linear, ease-in-out;
+  animation-iteration-count: infinite, infinite;
+}
 
 .frame-name { font-size: 26rpx; font-weight: 600; color: var(--ink); }
 .frame-tag { font-size: 22rpx; color: var(--ink-muted); margin-top: 6rpx; }

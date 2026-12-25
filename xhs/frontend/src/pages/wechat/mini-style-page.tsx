@@ -134,7 +134,26 @@ const DEFAULT_FRAME_STYLE: WechatMiniFrameStyle = {
   glow_blur: 24,
   glow_alpha: 55,
   dashed: false,
+  anim: "none",
+  anim_speed: 6,
+  emblem: "",
+  emblem_pos: "bottom-right",
+  emblem_size: 36,
+  emblem_color: "#ffffff",
+  emblem_bg: "",
 };
+
+const EMBLEM_POSITION_OPTIONS = [
+  { value: "bottom-right", label: "右下" },
+  { value: "top-right", label: "右上" },
+  { value: "top", label: "顶部" },
+  { value: "bottom", label: "底部" },
+  { value: "left", label: "左侧" },
+  { value: "right", label: "右侧" },
+  { value: "top-left", label: "左上" },
+  { value: "bottom-left", label: "左下" },
+  { value: "all", label: "四向环绕" },
+];
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
@@ -182,29 +201,57 @@ function FramePreview({ frame }: { frame: WechatMiniFrameAdmin }) {
   }
   const params = frameStylePreview(frame.style);
   if (params) {
+    const emblem = String(frame.style?.emblem || "").trim();
+    const emblemColor = HEX_COLOR_RE.test(String(frame.style?.emblem_color || ""))
+      ? String(frame.style?.emblem_color)
+      : "#ffffff";
+    const emblemBg = HEX_COLOR_RE.test(String(frame.style?.emblem_bg || "")) ? String(frame.style?.emblem_bg) : "";
     return (
-      <div
-        style={{
-          width: 44,
-          height: 44,
-          borderRadius: "50%",
-          background: params.background,
-          boxShadow: params.boxShadow,
-          border: params.border,
-          boxSizing: "border-box",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
+      <div style={{ position: "relative", width: 44, height: 44 }}>
         <div
           style={{
-            width: params.innerSize,
-            height: params.innerSize,
+            width: 44,
+            height: 44,
             borderRadius: "50%",
-            background: "#f1f5f9",
+            background: params.background,
+            boxShadow: params.boxShadow,
+            border: params.border,
+            boxSizing: "border-box",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
           }}
-        />
+        >
+          <div
+            style={{
+              width: params.innerSize,
+              height: params.innerSize,
+              borderRadius: "50%",
+              background: "#f1f5f9",
+            }}
+          />
+        </div>
+        {emblem && (
+          <span
+            style={{
+              position: "absolute",
+              right: -2,
+              bottom: -2,
+              width: emblemBg ? 16 : undefined,
+              height: emblemBg ? 16 : undefined,
+              borderRadius: "50%",
+              background: emblemBg || "transparent",
+              color: emblemColor,
+              fontSize: 12,
+              lineHeight: 1,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            {emblem}
+          </span>
+        )}
       </div>
     );
   }
@@ -416,7 +463,11 @@ export function WechatMiniStylePage() {
       css_class: frame.css_class || "frame-classic",
       image_url: frame.image_url,
       style: frame.style
-        ? { ...frame.style, colors: Array.isArray(frame.style.colors) ? [...frame.style.colors] : [] }
+        ? {
+            ...DEFAULT_FRAME_STYLE,
+            ...frame.style,
+            colors: Array.isArray(frame.style.colors) ? [...frame.style.colors] : [...DEFAULT_FRAME_STYLE.colors],
+          }
         : null,
       price_points: frame.price_points,
       unlock_type: frame.unlock_type,
@@ -468,6 +519,14 @@ export function WechatMiniStylePage() {
           message.warning("光晕颜色格式应为 #RRGGBB 或留空");
           return;
         }
+        if (String(frameDraft.style.emblem_color || "").trim() && !HEX_COLOR_RE.test(String(frameDraft.style.emblem_color))) {
+          message.warning("图标颜色格式应为 #RRGGBB");
+          return;
+        }
+        if (String(frameDraft.style.emblem_bg || "").trim() && !HEX_COLOR_RE.test(String(frameDraft.style.emblem_bg))) {
+          message.warning("图标底色格式应为 #RRGGBB 或留空");
+          return;
+        }
       } else if (!String(frameDraft.css_class || "").trim()) {
         message.warning("请填写样式类名或改用参数样式");
         return;
@@ -497,6 +556,13 @@ export function WechatMiniStylePage() {
               glow_blur: Number(frameDraft.style.glow_blur ?? 24),
               glow_alpha: Number(frameDraft.style.glow_alpha ?? 55),
               dashed: Boolean(frameDraft.style.dashed),
+              anim: frameDraft.style.anim || "none",
+              anim_speed: Number(frameDraft.style.anim_speed ?? 6),
+              emblem: String(frameDraft.style.emblem || "").trim().slice(0, 12),
+              emblem_pos: frameDraft.style.emblem_pos || "bottom-right",
+              emblem_size: Number(frameDraft.style.emblem_size ?? 36),
+              emblem_color: String(frameDraft.style.emblem_color || "#ffffff").trim().toLowerCase(),
+              emblem_bg: String(frameDraft.style.emblem_bg || "").trim().toLowerCase(),
             }
           : null;
       const payload: WechatMiniFrameInput = {
@@ -556,7 +622,7 @@ export function WechatMiniStylePage() {
   const patchFrameStyle = (patch: Partial<WechatMiniFrameStyle>) => {
     setFrameDraft((prev) => {
       const base = prev.style || { ...DEFAULT_FRAME_STYLE, colors: [...DEFAULT_FRAME_STYLE.colors] };
-      return { ...prev, style: { ...base, ...patch } };
+      return { ...prev, style: { ...DEFAULT_FRAME_STYLE, ...base, ...patch } };
     });
   };
 
@@ -566,7 +632,7 @@ export function WechatMiniStylePage() {
       const colors = Array.isArray(base.colors) ? [...base.colors] : [];
       while (colors.length < 2) colors.push(colors[0] || "");
       colors[index] = value;
-      return { ...prev, style: { ...base, colors } };
+      return { ...prev, style: { ...DEFAULT_FRAME_STYLE, ...base, colors } };
     });
   };
 
@@ -1171,8 +1237,91 @@ export function WechatMiniStylePage() {
                         style={{ width: 84 }}
                       />
                     </Space>
+                    <Space wrap size={8} align="center">
+                      <Text type="secondary">动画</Text>
+                      <Segmented
+                        size="small"
+                        value={frameDraft.style.anim || "none"}
+                        onChange={(value) => patchFrameStyle({ anim: value as WechatMiniFrameStyle["anim"] })}
+                        options={[
+                          { label: "无", value: "none" },
+                          { label: "旋转", value: "spin" },
+                          { label: "呼吸", value: "pulse" },
+                          { label: "旋转+呼吸", value: "spin_pulse" },
+                        ]}
+                      />
+                      <Text type="secondary">周期(s)</Text>
+                      <InputNumber
+                        size="small"
+                        min={1}
+                        max={20}
+                        value={frameDraft.style.anim_speed}
+                        onChange={(value) => patchFrameStyle({ anim_speed: Number(value ?? 6) })}
+                        style={{ width: 80 }}
+                      />
+                    </Space>
+                    <Space wrap size={8} align="center">
+                      <Text type="secondary">图标/文字</Text>
+                      <Input
+                        size="small"
+                        value={frameDraft.style.emblem || ""}
+                        onChange={(event) => patchFrameStyle({ emblem: event.target.value })}
+                        placeholder="emoji 或单字，如 ✦ / ❀ / 墨"
+                        maxLength={12}
+                        style={{ width: 160 }}
+                      />
+                      <Text type="secondary">位置</Text>
+                      <Select
+                        size="small"
+                        style={{ width: 110 }}
+                        value={frameDraft.style.emblem_pos || "bottom-right"}
+                        options={EMBLEM_POSITION_OPTIONS}
+                        onChange={(value) => patchFrameStyle({ emblem_pos: String(value || "bottom-right") })}
+                      />
+                      <Text type="secondary">大小(rpx)</Text>
+                      <InputNumber
+                        size="small"
+                        min={20}
+                        max={60}
+                        value={frameDraft.style.emblem_size}
+                        onChange={(value) => patchFrameStyle({ emblem_size: Number(value ?? 36) })}
+                        style={{ width: 80 }}
+                      />
+                    </Space>
+                    <Space wrap size={8} align="center">
+                      <Text type="secondary">图标颜色</Text>
+                      <input
+                        type="color"
+                        value={HEX_COLOR_RE.test(frameDraft.style.emblem_color || "") ? frameDraft.style.emblem_color : "#ffffff"}
+                        onChange={(event) => patchFrameStyle({ emblem_color: event.target.value })}
+                        style={{ width: 34, height: 28, padding: 0, border: "none", background: "none" }}
+                      />
+                      <Input
+                        size="small"
+                        value={frameDraft.style.emblem_color || ""}
+                        onChange={(event) => patchFrameStyle({ emblem_color: event.target.value })}
+                        placeholder="#ffffff"
+                        maxLength={7}
+                        style={{ width: 100 }}
+                      />
+                      <Text type="secondary">图标底色</Text>
+                      <input
+                        type="color"
+                        value={HEX_COLOR_RE.test(frameDraft.style.emblem_bg || "") ? frameDraft.style.emblem_bg : "#1878f3"}
+                        onChange={(event) => patchFrameStyle({ emblem_bg: event.target.value })}
+                        style={{ width: 34, height: 28, padding: 0, border: "none", background: "none" }}
+                      />
+                      <Input
+                        size="small"
+                        value={frameDraft.style.emblem_bg || ""}
+                        onChange={(event) => patchFrameStyle({ emblem_bg: event.target.value })}
+                        placeholder="留空=无底色"
+                        maxLength={7}
+                        style={{ width: 110 }}
+                      />
+                    </Space>
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                      参数由小程序内联样式渲染：无需上传图片，也无需为每个新样式改 wxss 发版；用户端需更新到支持参数样式的小程序版本。
+                      参数由小程序内联样式渲染：无需上传图片，也无需为每个新样式改 wxss 发版；用户端需更新到支持参数样式的小程序版本（3.0.5+）。动效与图标在小程序中生效。
                     </Text>
                   </Space>
                 </div>
