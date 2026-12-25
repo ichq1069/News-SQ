@@ -2485,6 +2485,16 @@ def _generate_per_image_keywords(
         existing = article.get("_image_descriptions")
         merged = dict(existing) if isinstance(existing, dict) else {}
         merged.update(descriptions_by_url)
+        display_urls = article.get("image_urls") or []
+        if isinstance(display_urls, list):
+            for ai_index, ai_url in enumerate(image_urls):
+                desc = descriptions_by_url.get(ai_url)
+                if not desc:
+                    continue
+                if ai_index < len(display_urls):
+                    display_url = str(display_urls[ai_index] or "").strip()
+                    if display_url:
+                        merged[display_url] = desc
         article["_image_descriptions"] = merged
     return _compose_per_image_keywords(per_image, title=title, keyword=keyword, tags=tag_list, viral=viral)
 
