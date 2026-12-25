@@ -123,6 +123,22 @@ img[data-img-state="error"] {
   50% { background-color: rgba(127, 127, 127, 0.16); }
 }
 
+/* ===== 小程序头像框参数预览动效 ===== */
+@keyframes mini-frame-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes mini-frame-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.72; transform: scale(1.05); }
+}
+
+@keyframes mini-frame-glow {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.65; }
+}
+
 /* ===== STB 图库页 ===== */
 .qtb-media-cell {
   position: relative;

@@ -28,6 +28,7 @@ import {
   UploadOutlined,
 } from "@ant-design/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 
 import { PageHeader } from "../../components/layout/app-shell";
 import {
@@ -166,106 +167,239 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-function frameStylePreview(style?: WechatMiniFrameStyle | null) {
-  if (!style) return null;
-  const colors = (Array.isArray(style.colors) ? style.colors : []).filter((item) =>
-    HEX_COLOR_RE.test(String(item || ""))
-  );
-  if (!colors.length) return null;
-  const width = Math.max(2, Math.min(20, Number(style.width) || 6));
-  const glow = HEX_COLOR_RE.test(String(style.glow || "")) ? String(style.glow) : "";
-  const alpha = Math.max(0, Math.min(100, Number(style.glow_alpha ?? 55))) / 100;
-  const blur = Math.max(0, Math.min(80, Number(style.glow_blur) || 0));
-  const boxShadow = glow ? `0 0 ${Math.max(4, Math.round(blur / 2))}px ${hexToRgba(glow, alpha)}` : undefined;
-  const gradient = style.mode === "gradient" && colors.length >= 2;
-  const background = gradient
-    ? `linear-gradient(${Math.max(0, Math.min(360, Number(style.angle) || 135))}deg, ${colors.join(", ")})`
-    : colors[0];
-  return {
-    background,
-    boxShadow,
-    border: !gradient && style.dashed ? `2px dashed ${colors[0]}` : undefined,
-    innerSize: Math.max(14, 44 - Math.max(2, Math.round(width / 2)) * 2),
-  };
+const EMBLEM_OFFSET_STYLES: Record<string, (s: number) => CSSProperties> = {
+  top: (s) => ({ left: "50%", top: -s * 0.18, transform: "translateX(-50%)" }),
+  "top-right": (s) => ({ right: -s * 0.12, top: -s * 0.12 }),
+  right: (s) => ({ right: -s * 0.18, top: "50%", transform: "translateY(-50%)" }),
+  "bottom-right": (s) => ({ right: -s * 0.12, bottom: -s * 0.12 }),
+  bottom: (s) => ({ left: "50%", bottom: -s * 0.18, transform: "translateX(-50%)" }),
+  "bottom-left": (s) => ({ left: -s * 0.12, bottom: -s * 0.12 }),
+  left: (s) => ({ left: -s * 0.18, top: "50%", transform: "translateY(-50%)" }),
+  "top-left": (s) => ({ left: -s * 0.12, top: -s * 0.12 }),
+};
+
+function frameAnimCss(anim?: string, speed?: number): string | undefined {
+  const sec = Math.max(1, Math.min(20, Number(speed) || 6));
+  if (anim === "spin") return `mini-frame-spin ${sec}s linear infinite`;
+  if (anim === "pulse") return `mini-frame-pulse ${sec}s ease-in-out infinite`;
+  if (anim === "spin_pulse") {
+    return `mini-frame-spin ${sec}s linear infinite, mini-frame-glow ${sec}s ease-in-out infinite`;
+  }
+  return undefined;
 }
 
-function FramePreview({ frame }: { frame: WechatMiniFrameAdmin }) {
-  if (frame.kind === "image" && frame.image_url) {
+function FrameVisualPreview({
+  kind,
+  cssClass,
+  imageUrl,
+  style,
+  size = 120,
+  animate = false,
+}: {
+  kind: WechatMiniFrameKind;
+  cssClass?: string;
+  imageUrl?: string;
+  style?: WechatMiniFrameStyle | null;
+  size?: number;
+  animate?: boolean;
+}) {
+  const scale = size / 152;
+  const ringWidth = style
+    ? Math.max(2, Math.round((Number(style.width) || 6) * scale))
+    : Math.max(2, Math.round(6 * scale));
+  const mockAvatar = (
+    <div
+      style={{
+        width: "100%",
+        height: "100%",
+        borderRadius: "50%",
+        background: "linear-gradient(135deg, #eaf1ff 0%, #f2eeff 100%)",
+        color: "#1878f3",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        fontSize: Math.max(10, Math.round(size * 0.3)),
+        fontWeight: 600,
+      }}
+    >
+      微
+    </div>
+  );
+  if (kind === "image") {
     return (
-      <img
-        src={frame.image_url}
-        alt={frame.name}
-        style={{ width: 44, height: 44, borderRadius: "50%", objectFit: "cover" }}
-      />
-    );
-  }
-  const params = frameStylePreview(frame.style);
-  if (params) {
-    const emblem = String(frame.style?.emblem || "").trim();
-    const emblemColor = HEX_COLOR_RE.test(String(frame.style?.emblem_color || ""))
-      ? String(frame.style?.emblem_color)
-      : "#ffffff";
-    const emblemBg = HEX_COLOR_RE.test(String(frame.style?.emblem_bg || "")) ? String(frame.style?.emblem_bg) : "";
-    return (
-      <div style={{ position: "relative", width: 44, height: 44 }}>
+      <div style={{ position: "relative", width: size, height: size }}>
         <div
           style={{
-            width: 44,
-            height: 44,
+            position: "absolute",
+            left: size * 0.1,
+            top: size * 0.1,
+            width: size * 0.8,
+            height: size * 0.8,
             borderRadius: "50%",
-            background: params.background,
-            boxShadow: params.boxShadow,
-            border: params.border,
-            boxSizing: "border-box",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
+            overflow: "hidden",
           }}
         >
-          <div
-            style={{
-              width: params.innerSize,
-              height: params.innerSize,
-              borderRadius: "50%",
-              background: "#f1f5f9",
-            }}
-          />
+          {mockAvatar}
         </div>
-        {emblem && (
-          <span
+        {imageUrl ? (
+          <img
+            src={imageUrl}
+            alt=""
             style={{
               position: "absolute",
-              right: -2,
-              bottom: -2,
-              width: emblemBg ? 16 : undefined,
-              height: emblemBg ? 16 : undefined,
-              borderRadius: "50%",
-              background: emblemBg || "transparent",
-              color: emblemColor,
-              fontSize: 12,
-              lineHeight: 1,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
+              left: 0,
+              top: 0,
+              width: size,
+              height: size,
+              objectFit: "contain",
+              display: "block",
             }}
-          >
-            {emblem}
-          </span>
-        )}
+          />
+        ) : null}
       </div>
     );
   }
-  const preset = CSS_PRESET.find((item) => item.value === frame.css_class);
+  const colors = style
+    ? (Array.isArray(style.colors) ? style.colors : []).filter((item) => HEX_COLOR_RE.test(String(item || "")))
+    : [];
+  if (style && colors.length) {
+    const gradient = style.mode === "gradient" && colors.length >= 2;
+    const glow = HEX_COLOR_RE.test(String(style.glow || "")) ? String(style.glow) : "";
+    const alpha = Math.max(0, Math.min(100, Number(style.glow_alpha ?? 55))) / 100;
+    const blur = Math.max(0, Math.min(80, Number(style.glow_blur) || 0));
+    const boxShadow = glow ? `0 0 ${Math.max(2, Math.round(blur * scale))}px ${hexToRgba(glow, alpha)}` : undefined;
+    const ringStyle: CSSProperties = {
+      position: "absolute",
+      left: 0,
+      top: 0,
+      width: size,
+      height: size,
+      borderRadius: "50%",
+      boxSizing: "border-box",
+      pointerEvents: "none",
+      background: gradient
+        ? `linear-gradient(${Math.max(0, Math.min(360, Number(style.angle) || 135))}deg, ${colors.join(", ")})`
+        : colors[0],
+      boxShadow,
+    };
+    if (!gradient && style.dashed) {
+      ringStyle.background = "transparent";
+      ringStyle.border = `${ringWidth}px dashed ${colors[0]}`;
+    }
+    if (animate) {
+      const anim = frameAnimCss(style.anim, style.anim_speed);
+      if (anim) ringStyle.animation = anim;
+    }
+    const innerSize = Math.max(8, size - ringWidth * 2);
+    const inset = (size - innerSize) / 2;
+    const emblemText = String(style.emblem || "").trim();
+    const emblemSize = Math.max(14, Math.round((Number(style.emblem_size) || 36) * scale));
+    const emblemColor = HEX_COLOR_RE.test(String(style.emblem_color || "")) ? String(style.emblem_color) : "#ffffff";
+    const emblemBg = HEX_COLOR_RE.test(String(style.emblem_bg || "")) ? String(style.emblem_bg) : "";
+    const positions =
+      style.emblem_pos === "all"
+        ? ["top", "right", "bottom", "left"]
+        : [String(style.emblem_pos || "bottom-right")];
+    return (
+      <div style={{ position: "relative", width: size, height: size }}>
+        <div style={ringStyle} />
+        <div
+          style={{
+            position: "absolute",
+            left: inset,
+            top: inset,
+            width: innerSize,
+            height: innerSize,
+            borderRadius: "50%",
+            overflow: "hidden",
+            zIndex: 1,
+          }}
+        >
+          {mockAvatar}
+        </div>
+        {emblemText
+          ? positions.map((pos, index) => {
+              const offset = (EMBLEM_OFFSET_STYLES[pos] || EMBLEM_OFFSET_STYLES["bottom-right"])(emblemSize);
+              return (
+                <span
+                  key={`${pos}-${index}`}
+                  style={{
+                    position: "absolute",
+                    zIndex: 3,
+                    pointerEvents: "none",
+                    lineHeight: 1,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    ...(emblemBg
+                      ? {
+                          width: emblemSize,
+                          height: emblemSize,
+                          borderRadius: "50%",
+                          background: emblemBg,
+                          color: emblemColor,
+                          fontSize: Math.max(8, Math.round(emblemSize * 0.5)),
+                          boxShadow: "0 1px 4px rgba(0,0,0,0.25)",
+                        }
+                      : {
+                          color: emblemColor,
+                          fontSize: emblemSize,
+                          textShadow: "0 1px 4px rgba(0,0,0,0.35)",
+                        }),
+                    ...offset,
+                  }}
+                >
+                  {emblemText}
+                </span>
+              );
+            })
+          : null}
+      </div>
+    );
+  }
+  const preset = CSS_PRESET.find((item) => item.value === cssClass);
+  const ringColor = preset?.ring || "#94a3b8";
   return (
-    <div
-      style={{
-        width: 44,
-        height: 44,
-        borderRadius: "50%",
-        border: `3px solid ${preset?.ring || "#94a3b8"}`,
-        background: "#f1f5f9",
-        boxShadow: `0 0 10px ${preset?.ring || "#94a3b8"}55`,
-      }}
+    <div style={{ position: "relative", width: size, height: size }}>
+      <div
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: size,
+          height: size,
+          borderRadius: "50%",
+          boxSizing: "border-box",
+          border: `${ringWidth}px solid ${ringColor}`,
+          boxShadow: `0 0 ${Math.max(2, Math.round(16 * scale))}px ${ringColor}88`,
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          left: ringWidth,
+          top: ringWidth,
+          width: size - ringWidth * 2,
+          height: size - ringWidth * 2,
+          borderRadius: "50%",
+          overflow: "hidden",
+        }}
+      >
+        {mockAvatar}
+      </div>
+    </div>
+  );
+}
+
+function FramePreview({ frame }: { frame: WechatMiniFrameAdmin }) {
+  return (
+    <FrameVisualPreview
+      kind={frame.kind}
+      cssClass={frame.css_class}
+      imageUrl={frame.image_url}
+      style={frame.style}
+      size={44}
+      animate={false}
     />
   );
 }
@@ -1052,6 +1186,54 @@ export function WechatMiniStylePage() {
         width={560}
       >
         <Space direction="vertical" size={12} style={{ width: "100%" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 20,
+              padding: "14px 16px",
+              borderRadius: 12,
+              border: "1px solid rgba(148, 163, 184, 0.25)",
+              background: "radial-gradient(circle at 50% 40%, #1c2433 0%, #10151f 100%)",
+            }}
+          >
+            <FrameVisualPreview
+              kind={frameDraft.kind}
+              cssClass={frameDraft.css_class}
+              imageUrl={frameDraft.image_url}
+              style={frameDraft.style}
+              size={120}
+              animate
+            />
+            <div style={{ flex: 1, minWidth: 0, color: "#cbd5e1" }}>
+              <Text strong style={{ color: "#e2e8f0" }}>实时预览</Text>
+              <div style={{ marginTop: 6, fontSize: 12, lineHeight: 1.8, color: "#9aa4b8" }}>
+                <div>
+                  样式：{frameDraft.kind === "image"
+                    ? "上传图片"
+                    : frameDraft.style
+                      ? frameDraft.style.mode === "gradient"
+                        ? "参数样式 · 渐变环"
+                        : "参数样式 · 纯色环"
+                      : "内置 class"}
+                </div>
+                {frameDraft.kind === "css" && frameDraft.style ? (
+                  <>
+                    <div>
+                      环宽 {frameDraft.style.width}rpx · 光晕 {frameDraft.style.glow ? `${frameDraft.style.glow_blur}rpx` : "无"}
+                    </div>
+                    <div>
+                      动画：{frameDraft.style.anim && frameDraft.style.anim !== "none"
+                        ? `${({ spin: "旋转", pulse: "呼吸", spin_pulse: "旋转+呼吸" } as Record<string, string>)[frameDraft.style.anim] || frameDraft.style.anim} / ${frameDraft.style.anim_speed}s`
+                        : "无"}
+                      {frameDraft.style.emblem ? ` · 图标「${frameDraft.style.emblem}」` : ""}
+                    </div>
+                  </>
+                ) : null}
+                <div style={{ marginTop: 4, opacity: 0.85 }}>修改下方参数会实时反映到预览（含动效与图标位置）。</div>
+              </div>
+            </div>
+          </div>
           <div>
             <Text type="secondary">头像框名称</Text>
             <Input
