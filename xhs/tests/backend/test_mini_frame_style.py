@@ -155,3 +155,24 @@ def test_generate_ai_frame_style_normalizes_model_output(monkeypatch):
     assert result["style"]["mode"] == "gradient"
     assert result["style"]["colors"] == ["#f6b23f", "#fff1c1"]
     assert result["style"]["angle"] == 120
+
+
+def test_process_ai_frame_image_removes_magenta_and_keeps_ring():
+    import io
+
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", (300, 300), (255, 0, 255))
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((30, 30, 270, 270), fill=(255, 200, 50))
+    draw.ellipse((90, 90, 210, 210), fill=(255, 0, 255))
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    png = mini_style._process_ai_frame_image(buffer.getvalue())
+    result = Image.open(io.BytesIO(png)).convert("RGBA")
+    width, height = result.size
+    assert result.getpixel((2, 2))[3] == 0
+    assert result.getpixel((width // 2, height // 2))[3] == 0
+    bbox = result.getchannel("A").getbbox()
+    assert bbox is not None
+    assert result.getpixel((width // 2, bbox[1] + 3))[3] > 200

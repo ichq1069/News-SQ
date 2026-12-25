@@ -121,6 +121,7 @@ import type {
   WechatMiniMedalAdmin,
   WechatMiniMedalInput,
   WechatMiniFrameAdmin,
+  WechatMiniFrameAiImageResult,
   WechatMiniFrameInput,
   WechatMiniFrameStyle,
   WechatMiniProfileField,
@@ -4082,6 +4083,18 @@ export async function generateWechatMiniFrameStyle(
     `/wechat/accounts/${accountId}/miniprogram/frames/ai-style`,
     payload,
     { timeout: 60000 }
+  );
+  return response.data;
+}
+
+export async function generateWechatMiniFrameImage(
+  accountId: number,
+  payload: { name: string; hint?: string }
+): Promise<WechatMiniFrameAiImageResult> {
+  const response = await http.post<WechatMiniFrameAiImageResult>(
+    `/wechat/accounts/${accountId}/miniprogram/frames/ai-image`,
+    payload,
+    { timeout: 240000 }
   );
   return response.data;
 }

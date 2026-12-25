@@ -2141,7 +2141,7 @@
   width: 200rpx;
   height: 200rpx;
   border-radius: 50%;
-  overflow: hidden;
+  overflow: visible;
   z-index: 2;
   pointer-events: none;
 }

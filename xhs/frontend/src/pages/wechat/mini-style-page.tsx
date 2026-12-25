@@ -40,6 +40,7 @@ import {
   fetchWechatMiniAccountUsers,
   fetchWechatMiniFrames,
   fetchWechatMiniMedals,
+  generateWechatMiniFrameImage,
   generateWechatMiniFrameStyle,
   grantWechatMiniMedal,
   updateWechatMiniFrame,
@@ -49,6 +50,7 @@ import {
 import type {
   WechatAccount,
   WechatMiniFrameAdmin,
+  WechatMiniFrameGeometry,
   WechatMiniFrameInput,
   WechatMiniFrameKind,
   WechatMiniFrameStyle,
@@ -248,6 +250,7 @@ function FrameVisualPreview({
   cssClass,
   imageUrl,
   style,
+  geometry,
   size = 120,
   animate = false,
 }: {
@@ -255,6 +258,7 @@ function FrameVisualPreview({
   cssClass?: string;
   imageUrl?: string;
   style?: WechatMiniFrameStyle | null;
+  geometry?: WechatMiniFrameGeometry | null;
   size?: number;
   animate?: boolean;
 }) {
@@ -281,17 +285,25 @@ function FrameVisualPreview({
     </div>
   );
   if (kind === "image") {
+    const geo = geometry && geometry.width > 0 && geometry.height > 0 && geometry.r > 0 ? geometry : null;
+    const imgW = geo ? geo.width : 1;
+    const imgH = geo ? geo.height : 1;
+    const cx = geo ? geo.cx : imgW / 2;
+    const cy = geo ? geo.cy : imgH / 2;
+    const holeR = geo ? geo.r : Math.min(imgW, imgH) * 0.38;
+    const imgScale = (size / 2) / holeR;
     return (
-      <div style={{ position: "relative", width: size, height: size }}>
+      <div style={{ position: "relative", width: size, height: size, overflow: "visible" }}>
         <div
           style={{
             position: "absolute",
-            left: size * 0.1,
-            top: size * 0.1,
-            width: size * 0.8,
-            height: size * 0.8,
+            left: 0,
+            top: 0,
+            width: size,
+            height: size,
             borderRadius: "50%",
             overflow: "hidden",
+            zIndex: 1,
           }}
         >
           {mockAvatar}
@@ -302,12 +314,14 @@ function FrameVisualPreview({
             alt=""
             style={{
               position: "absolute",
-              left: 0,
-              top: 0,
-              width: size,
-              height: size,
+              left: size / 2 - cx * imgScale,
+              top: size / 2 - cy * imgScale,
+              width: imgW * imgScale,
+              height: imgH * imgScale,
               objectFit: "contain",
               display: "block",
+              zIndex: 2,
+              pointerEvents: "none",
             }}
           />
         ) : null}
@@ -497,6 +511,7 @@ function FramePreview({ frame }: { frame: WechatMiniFrameAdmin }) {
       cssClass={frame.css_class}
       imageUrl={frame.image_url}
       style={frame.style}
+      geometry={frame.image_geometry}
       size={44}
       animate={false}
     />
@@ -521,6 +536,8 @@ export function WechatMiniStylePage() {
   const [frameDraft, setFrameDraft] = useState<WechatMiniFrameInput>(EMPTY_FRAME);
   const [uploading, setUploading] = useState(false);
   const [aiStyleLoading, setAiStyleLoading] = useState(false);
+  const [aiImageLoading, setAiImageLoading] = useState(false);
+  const [frameImageGeometry, setFrameImageGeometry] = useState<WechatMiniFrameGeometry | null>(null);
   const [frameStyleHint, setFrameStyleHint] = useState("");
 
   const [grantTarget, setGrantTarget] = useState<WechatMiniMedalAdmin | null>(null);
@@ -684,6 +701,7 @@ export function WechatMiniStylePage() {
     setEditingFrame(null);
     setFrameDraft({ ...EMPTY_FRAME });
     setFrameStyleHint("");
+    setFrameImageGeometry(null);
     setFrameModal(true);
   };
 
@@ -709,6 +727,7 @@ export function WechatMiniStylePage() {
       sort_order: frame.sort_order,
     });
     setFrameStyleHint("");
+    setFrameImageGeometry(frame.image_geometry || null);
     setFrameModal(true);
   };
 
@@ -901,6 +920,36 @@ export function WechatMiniStylePage() {
       message.error(error instanceof Error && error.message ? error.message : "AI 生成失败");
     } finally {
       setAiStyleLoading(false);
+    }
+  };
+
+  const aiGenerateFrameImage = async () => {
+    if (!accountId) return;
+    if (!frameDraft.name.trim()) {
+      message.warning("请先填写头像框名称");
+      return;
+    }
+    setAiImageLoading(true);
+    try {
+      const result = await generateWechatMiniFrameImage(accountId, {
+        name: frameDraft.name.trim(),
+        hint: frameStyleHint.trim(),
+      });
+      if (!result.image_url) {
+        message.error("AI 未返回有效头像框图片，请重试");
+        return;
+      }
+      setFrameDraft((prev) => ({
+        ...prev,
+        kind: "image",
+        image_url: result.image_url,
+      }));
+      setFrameImageGeometry(result.geometry || null);
+      message.success("AI 头像框图片已生成，确认后点击保存");
+    } catch (error) {
+      message.error(error instanceof Error && error.message ? error.message : "AI 生成图片框失败");
+    } finally {
+      setAiImageLoading(false);
     }
   };
 
@@ -1296,14 +1345,17 @@ export function WechatMiniStylePage() {
               background: "radial-gradient(circle at 50% 40%, #1c2433 0%, #10151f 100%)",
             }}
           >
-            <FrameVisualPreview
-              kind={frameDraft.kind}
-              cssClass={frameDraft.css_class}
-              imageUrl={frameDraft.image_url}
-              style={frameDraft.style}
-              size={120}
-              animate
-            />
+            <div style={{ width: 200, height: 200, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <FrameVisualPreview
+                kind={frameDraft.kind}
+                cssClass={frameDraft.css_class}
+                imageUrl={frameDraft.image_url}
+                style={frameDraft.style}
+                geometry={frameImageGeometry}
+                size={120}
+                animate
+              />
+            </div>
             <div style={{ flex: 1, minWidth: 0, color: "#cbd5e1" }}>
               <Text strong style={{ color: "#e2e8f0" }}>实时预览</Text>
               <div style={{ marginTop: 6, fontSize: 12, lineHeight: 1.8, color: "#9aa4b8" }}>
@@ -1602,7 +1654,7 @@ export function WechatMiniStylePage() {
                       />
                     </Space>
                     <Text type="secondary" style={{ fontSize: 12 }}>
-                      参数由小程序内联样式渲染：无需上传图片，也无需为每个新样式改 wxss 发版；用户端需更新到支持参数样式的小程序版本（3.0.5+）。动效与图标在小程序中生效。
+                      参数样式由小程序内联样式渲染，只生成颜色、渐变、光晕与徽章文字，不能画出具象图案；需要「上方飞龙、下方海水」这类图案请把样式来源切到「上传图片」使用 AI 生成图片框。用户端需 3.0.5+ 支持参数样式。
                     </Text>
                   </Space>
                 </div>
@@ -1624,9 +1676,36 @@ export function WechatMiniStylePage() {
             </div>
           ) : (
             <div>
-              <Text type="secondary">头像框图片（建议正方形透明 PNG）</Text>
+              <Text type="secondary">头像框图片（正方形透明 PNG，中心圆形镂空）</Text>
+              <div style={{ marginTop: 8, marginBottom: 8 }}>
+                <Space wrap size={8}>
+                  <Button
+                    size="small"
+                    icon={<ThunderboltOutlined />}
+                    loading={aiImageLoading}
+                    onClick={() => void aiGenerateFrameImage()}
+                  >
+                    AI 生成图片框
+                  </Button>
+                  <Input
+                    size="small"
+                    value={frameStyleHint}
+                    onChange={(event) => setFrameStyleHint(event.target.value)}
+                    placeholder="描述画面（如：上方是飞龙 下方是海水）"
+                    style={{ width: 300 }}
+                  />
+                </Space>
+                <Text type="secondary" style={{ fontSize: 12, display: "block", marginTop: 6 }}>
+                  用图片模型按名称/描述生成图案（约 10-40 秒），自动抠掉背景并识别中间透明圆，生成后可直接保存或改用下方手动上传。
+                </Text>
+              </div>
               <Space size={12} align="center">
-                <Upload {...styleUpload((url) => patchFrame("image_url", url), "头像框")}>
+                <Upload
+                  {...styleUpload((url) => {
+                    patchFrame("image_url", url);
+                    setFrameImageGeometry(null);
+                  }, "头像框")}
+                >
                   <Button icon={<UploadOutlined />} loading={uploading}>
                     上传图片
                   </Button>

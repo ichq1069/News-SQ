@@ -1,6 +1,6 @@
 {
   "name": "xhs-album-miniprogram",
-  "version": "3.0.6",
+  "version": "3.0.7",
   "private": true,
   "description": "公众号相册小程序端",
   "scripts": {

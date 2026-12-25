@@ -110,7 +110,7 @@
   width: 112rpx;
   height: 112rpx;
   border-radius: 50%;
-  overflow: hidden;
+  overflow: visible;
   display: flex;
   align-items: center;
   justify-content: center;

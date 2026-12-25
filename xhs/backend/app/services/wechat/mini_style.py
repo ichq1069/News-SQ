@@ -815,6 +815,11 @@ def list_frames(db: Session, account_id: int) -> dict[str, Any]:
                 "css_class": row.css_class or "",
                 "image_url": row.image_url or "",
                 "style": row.style_params or None,
+                "image_geometry": (
+                    frame_image_geometry(row.image_url)
+                    if (row.kind or "") == "image" and row.image_url
+                    else None
+                ),
                 "price_points": int(row.price_points or 0),
                 "unlock_type": row.unlock_type,
                 "unlock_medal_id": int(row.unlock_medal_id or 0),
@@ -1001,6 +1006,143 @@ def generate_ai_frame_style(
         _fail("AI 返回内容无法解析，请重试")
     style = _normalize_frame_style(data, strict=False)
     return {"style": style, "raw": str(raw or "").strip()[:300]}
+
+
+def _process_ai_frame_image(content: bytes) -> bytes:
+    """把 AI 生成的洋红底圆环图处理成透明 PNG，并裁成居中的正方形 512px 素材。"""
+    import io
+
+    from PIL import Image, ImageChops, ImageDraw
+
+    image = Image.open(io.BytesIO(content))
+    image.load()
+    rgba = image.convert("RGBA")
+    r, g, b, a = rgba.split()
+    min_rb = ImageChops.darker(r, b)
+    magenta = ImageChops.subtract(min_rb, g)
+    lut = [
+        255 if i <= 55 else (0 if i > 85 else int(round((85 - i) / 30 * 255)))
+        for i in range(256)
+    ]
+    alpha = ImageChops.multiply(a, magenta.point(lut))
+    width, height = rgba.size
+    center_x, center_y = width // 2, height // 2
+    if alpha.getpixel((center_x, center_y)) > 32:
+        radius = int(round(min(width, height) * 0.30))
+        ImageDraw.Draw(alpha).ellipse(
+            (center_x - radius, center_y - radius, center_x + radius, center_y + radius),
+            fill=0,
+        )
+    bbox = alpha.getbbox()
+    if not bbox:
+        raise ValueError("未识别到有效的头像框图案")
+    content_w, content_h = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    pad = max(8, int(round(max(content_w, content_h) * 0.02)))
+    side = max(content_w, content_h) + pad * 2
+    cleaned = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    cropped_rgba = Image.merge("RGBA", (r.crop(bbox), g.crop(bbox), b.crop(bbox), alpha.crop(bbox)))
+    cleaned.paste(cropped_rgba, ((side - content_w) // 2, (side - content_h) // 2))
+    max_side = 512
+    if max(cleaned.size) > max_side:
+        cleaned = cleaned.resize((max_side, max_side), Image.LANCZOS)
+    out = io.BytesIO()
+    cleaned.save(out, format="PNG", optimize=True)
+    data = out.getvalue()
+    if len(data) > 2 * 1024 * 1024:
+        cleaned = cleaned.resize((384, 384), Image.LANCZOS)
+        out = io.BytesIO()
+        cleaned.save(out, format="PNG", optimize=True)
+        data = out.getvalue()
+    return data
+
+
+def generate_ai_frame_image(
+    db: Session,
+    account_id: int,
+    *,
+    name: str,
+    hint: str = "",
+) -> dict[str, Any]:
+    """用默认图片模型按名称/描述生成圆形头像框 PNG（自动抠图 + 透明中心圆）。"""
+    import base64
+    import os
+
+    import requests
+    from backend.app.core.security import decrypt_text
+    from backend.app.models import ModelConfig, User, WechatAccount
+    from backend.app.services.ai_service import OpenAICompatibleImageClient
+    from backend.app.services.wechat import mini_assets
+
+    label = _clean_text(name, 32)
+    if not label:
+        _fail("请先填写头像框名称")
+    account = db.get(WechatAccount, int(account_id or 0))
+    user = db.get(User, account.user_id) if account is not None else None
+    if user is None:
+        _fail("小程序账号不存在")
+    config = db.scalars(
+        select(ModelConfig)
+        .where(ModelConfig.user_id == user.id, ModelConfig.model_type == "image")
+        .order_by(ModelConfig.is_default.desc(), ModelConfig.id.asc())
+    ).first()
+    if config is None:
+        _fail("未配置图片模型，无法 AI 生成图片框")
+    api_key = decrypt_text(config.encrypted_api_key) if config.encrypted_api_key else ""
+    hint_text = _clean_text(hint, 200)
+    prompt = (
+        "设计一枚圆形头像框装饰素材，正面平视：整体是占满正方形画面的完整环形边框，"
+        "圆环外缘接近画面边缘，内缘留出一个大的圆形镂空（内圆直径约为画面直径的 62%）。"
+    )
+    if hint_text:
+        prompt += (
+            f"圆环的画面设计要求：{hint_text}。请把这些元素沿圆环自然排布成完整闭环"
+            "（提到上方/下方时对应圆环顶部/底部），左右两侧用同风格纹样衔接。"
+        )
+    else:
+        prompt += f"圆环装饰主题：{label}，请把主题元素沿圆环排布成完整闭环。"
+    prompt += (
+        "镂空内部完全空白，环外空白，背景为纯洋红色 #FF00FF 便于抠图；高清插画，质感细腻，"
+        "无文字、无水印、无人物，构图严格居中对称。"
+    )
+    try:
+        result = OpenAICompatibleImageClient().generate_image(
+            model_config=config,
+            api_key=api_key,
+            prompt=prompt,
+        )
+    except Exception as exc:  # noqa: BLE001
+        _fail(f"AI 生成图片失败：{exc}")
+    image_ref = str((result or {}).get("url") or "")
+    if not image_ref:
+        _fail("AI 未返回有效图片")
+    try:
+        if image_ref.startswith("data:"):
+            raw = base64.b64decode(image_ref.split(",", 1)[1])
+        else:
+            response = requests.get(image_ref, timeout=90)
+            response.raise_for_status()
+            raw = response.content
+    except Exception as exc:  # noqa: BLE001
+        _fail(f"下载 AI 图片失败：{exc}")
+    if not raw:
+        _fail("AI 返回图片为空")
+    if len(raw) > 20 * 1024 * 1024:
+        _fail("AI 返回图片过大")
+    try:
+        png = _process_ai_frame_image(raw)
+        saved = mini_assets.save_style_image(account_id, png)
+    except mini_assets.AssetError as exc:
+        _fail(str(exc))
+    except Exception as exc:  # noqa: BLE001
+        _fail(f"头像框图片处理失败：{exc}")
+    base = (os.getenv("SQ_PUBLIC_BASE") or "https://xhs-down.wo58.cn").strip().rstrip("/")
+    url = f"{base}/api/wechat/mini/assets/{account_id}/{saved['file_name']}"
+    return {
+        "image_url": url,
+        "width": int(saved.get("width") or 0),
+        "height": int(saved.get("height") or 0),
+        "geometry": frame_image_geometry(url),
+    }
 
 
 def grant_medal_to_user(

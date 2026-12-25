@@ -2868,6 +2868,21 @@ export type WechatMiniFrameStyle = {
   emblem_bg: string;
 };
 
+export type WechatMiniFrameGeometry = {
+  width: number;
+  height: number;
+  cx: number;
+  cy: number;
+  r: number;
+};
+
+export type WechatMiniFrameAiImageResult = {
+  image_url: string;
+  width: number;
+  height: number;
+  geometry?: WechatMiniFrameGeometry | null;
+};
+
 export type WechatMiniFrameAdmin = {
   id: number;
   code: string;
@@ -2876,6 +2891,7 @@ export type WechatMiniFrameAdmin = {
   css_class: string;
   image_url: string;
   style?: WechatMiniFrameStyle | null;
+  image_geometry?: WechatMiniFrameGeometry | null;
   price_points: number;
   unlock_type: WechatMiniFrameUnlockType;
   unlock_medal_id: number;
