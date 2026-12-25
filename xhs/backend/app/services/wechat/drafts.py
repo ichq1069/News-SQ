@@ -946,6 +946,7 @@ def create_from_notes(
         db, account, user, articles, day, tracking_id=tracking_id
     )
     articles = attach_keywords_to_articles(articles)
+    articles = attach_image_captions_to_articles(articles, _strategy_for(db, account))
     if article_type == "single_multi":
         articles[0]["image_media_ids"] = articles[0].get("image_media_ids") or []
         articles[0]["image_urls"] = articles[0].get("image_urls") or []
@@ -1097,6 +1098,7 @@ def create_from_assets(
         db, account, user, articles, day, tracking_id=tracking_id
     )
     articles = attach_keywords_to_articles(articles)
+    articles = attach_image_captions_to_articles(articles, _strategy_for(db, account))
     if article_type == "single_multi":
         articles[0]["image_media_ids"] = articles[0].get("image_media_ids") or []
         articles[0]["image_urls"] = articles[0].get("image_urls") or []
@@ -1236,6 +1238,7 @@ def create_auto_from_albums(
     articles = attach_copyright_to_articles(
         articles, _strategy_for(db, account), db=db, account=account, user=user
     )
+    articles = attach_image_captions_to_articles(articles, _strategy_for(db, account))
     articles[0]["thumb_media_id"] = media_ids[0]
     articles[0]["image_urls"] = image_urls
     draft = create_draft(
@@ -1655,6 +1658,10 @@ def _ensure_strategy_defaults(strategy: dict[str, Any]) -> dict[str, Any]:
         out["ai_digest_enabled"] = True
     # 标题/关键词 v2 灰度开关：默认关闭，仅显式开启的公众号生效
     out["headline_v2_enabled"] = out.get("headline_v2_enabled") is True
+    # 每图描述词开关：默认关闭，开启后在每张正文图片下方显示灰色小字描述词
+    if "image_caption_enabled" not in out:
+        out["image_caption_enabled"] = False
+    out["image_caption_enabled"] = out.get("image_caption_enabled") is True
     return out
 
 
@@ -2308,18 +2315,31 @@ def _per_image_keywords_prompt(
     keyword: str = "",
     tags: Optional[list[str]] = None,
     viral: bool = False,
+    include_descriptions: bool = False,
 ) -> str:
+    if include_descriptions:
+        format_line = '{"items":[{"index":1,"keywords":["关键词1","关键词2"],"desc":"描述词"},{"index":2,"keywords":["关键词3"],"desc":"描述词"}]}'
+    else:
+        format_line = '{"items":[{"index":1,"keywords":["关键词1","关键词2"]},{"index":2,"keywords":["关键词3"]}]}'
     lines = [
         "你是微信公众号「男生壁纸 / 型男摄影」类账号的内容编辑，账号定位：分享高清男生壁纸、型男写真、体育生与氛围感壁纸，适配手机与电脑。",
-        f"请分别观察下面 {len(hints)} 张图片，为每张图片选 1-2 个关键词（用于文章文末「关键词」区域汇总）；只输出一个 JSON 对象，不要代码块或解释，格式：",
-        '{"items":[{"index":1,"keywords":["关键词1","关键词2"]},{"index":2,"keywords":["关键词3"]}]}',
+        f"请分别观察下面 {len(hints)} 张图片，为每张图片选 1-2 个关键词"
+        + ("，并为每张图片写一段描述词" if include_descriptions else "")
+        + "（用于文章正文/文末展示）；只输出一个 JSON 对象，不要代码块或解释，格式：",
+        format_line,
         "要求：",
-        "1. 每张图 1-2 个词，每个 2-8 个字，不带 # 号、不重复、不含标点；",
-        "2. 根据该图真实可见的人物/场景/风格来写，如 球场男生壁纸、白衬衫男生、看海少年、窗边逆光、黑皮体育生、泳池少年、极简黑壁纸、运动型男壁纸、少年感壁纸、松弛感氛围；不要虚构看不清的细节；",
+        "1. 每张图 1-2 个关键词，每个 2-8 个字，不带 # 号、不重复、不含标点；",
+        "2. 关键词根据该图真实可见的人物/场景/风格来写，如 球场男生壁纸、白衬衫男生、看海少年、窗边逆光、黑皮体育生、泳池少年、极简黑壁纸、运动型男壁纸、少年感壁纸、松弛感氛围；不要虚构看不清的细节；",
         "3. 避免每张图都选同一个通用大词（男生壁纸、型男壁纸、锁屏壁纸等由系统统一补核心词）；不夸张、不低俗、不引导遐想。",
     ]
+    req_no = 4
+    if include_descriptions:
+        lines.append(
+            f"{req_no}. 同时为每张图写一段 90-120 字的中文描述词 desc：具体描写画面中可见的人物状态、穿搭、动作、场景、光影与整体风格，自然带出适合做手机壁纸的卖点；语句通顺，不夸张、不低俗、不引导遐想、不绑定博主本人，每张图的描述不要重复，也不要出现序号或引号。"
+        )
+        req_no += 1
     if viral:
-        lines.append("4. 这是标题/关键词 v2 账号，关键词需能补充当篇具体长尾（1 个核心大词 + 3 个当篇长尾 + 2 个设备/利益词由系统汇总）。")
+        lines.append(f"{req_no}. 这是标题/关键词 v2 账号，关键词需能补充当篇具体长尾（1 个核心大词 + 3 个当篇长尾 + 2 个设备/利益词由系统汇总）。")
     clue_lines: list[str] = []
     for position, hint in enumerate(hints, start=1):
         info = _normalize_image_meta(hint)
@@ -2338,11 +2358,12 @@ def _per_image_keywords_prompt(
     return "\n".join(lines)
 
 
-def _parse_per_image_keyword_response(raw: str, expected_count: int) -> dict[int, list[str]]:
+def _parse_per_image_keyword_response(raw: str, expected_count: int) -> tuple[dict[int, list[str]], dict[int, str]]:
     data = _parse_ai_json_object(raw)
-    if not data:
-        return {}
     parsed: dict[int, list[str]] = {}
+    descriptions: dict[int, str] = {}
+    if not data:
+        return parsed, descriptions
     items = data.get("items") or data.get("images") or data.get("results")
     if isinstance(items, dict):
         items = [items]
@@ -2362,11 +2383,24 @@ def _parse_per_image_keyword_response(raw: str, expected_count: int) -> dict[int
             )
             if keywords:
                 parsed[index] = keywords
+            raw_desc = entry.get("desc", entry.get("description", entry.get("描述", entry.get("描述词"))))
+            if isinstance(raw_desc, (list, tuple)):
+                raw_desc = "".join(str(item) for item in raw_desc)
+            desc = re.sub(r"\s+", " ", str(raw_desc or "")).strip().strip('"\'“”‘’「」『』')
+            if len(desc) >= 20:
+                descriptions[index] = desc[:200]
     if not parsed:
         legacy = _coerce_keyword_list(data.get("keywords", data.get("关键词")), limit=2)
         if legacy and expected_count == 1:
             parsed[1] = legacy
-    return parsed
+    if not descriptions:
+        legacy_desc = data.get("desc", data.get("description", data.get("描述")))
+        if isinstance(legacy_desc, (list, tuple)):
+            legacy_desc = "".join(str(item) for item in legacy_desc)
+        desc_text = re.sub(r"\s+", " ", str(legacy_desc or "")).strip()
+        if desc_text and expected_count == 1 and len(desc_text) >= 20:
+            descriptions[1] = desc_text[:200]
+    return parsed, descriptions
 
 
 def _generate_per_image_keywords(
@@ -2379,6 +2413,7 @@ def _generate_per_image_keywords(
     keyword: str = "",
     tags: Optional[list[str]] = None,
     viral: bool = False,
+    include_descriptions: bool = False,
 ) -> list[str]:
     title = str(article.get("title") or "").strip()
     tag_list = [str(t or "").strip() for t in (tags or []) if str(t or "").strip()][:10]
@@ -2391,6 +2426,7 @@ def _generate_per_image_keywords(
         return meta_list[index] if index < len(meta_list) else {}
     fallback_per_image = [_fallback_image_keywords_from_meta(meta_for(index)) for index in selected_indices]
     per_image: list[list[str]] = [[] for _ in selected_indices]
+    descriptions_by_url: dict[str, str] = {}
     if config is None:
         per_image = [list(items) for items in fallback_per_image]
     else:
@@ -2408,11 +2444,18 @@ def _generate_per_image_keywords(
                 keyword=keyword,
                 tags=tag_list,
                 viral=viral,
+                include_descriptions=include_descriptions,
             )
             urls = [image_urls[index] for index in chunk]
             try:
                 raw = _ai_chat_with_images(
-                    config, api_key, prompt, urls, max_tokens=220, temperature=0.45, timeout=35
+                    config,
+                    api_key,
+                    prompt,
+                    urls,
+                    max_tokens=700 if include_descriptions else 220,
+                    temperature=0.45,
+                    timeout=45,
                 )
                 return start, chunk, raw
             except Exception as exc:  # noqa: BLE001
@@ -2427,13 +2470,22 @@ def _generate_per_image_keywords(
         else:
             group_results = [run_group(group) for group in groups]
         for start, chunk, raw in group_results:
-            parsed = _parse_per_image_keyword_response(raw, len(chunk))
-            for offset, _index in enumerate(chunk):
+            parsed, descs = _parse_per_image_keyword_response(raw, len(chunk))
+            for offset, image_index in enumerate(chunk):
                 keywords = parsed.get(offset + 1) or []
                 per_image[start + offset] = keywords
+                if include_descriptions:
+                    desc = descs.get(offset + 1) or ""
+                    if desc:
+                        descriptions_by_url[image_urls[image_index]] = desc
         for position, keywords in enumerate(per_image):
             if not keywords:
                 per_image[position] = fallback_per_image[position]
+    if include_descriptions and descriptions_by_url:
+        existing = article.get("_image_descriptions")
+        merged = dict(existing) if isinstance(existing, dict) else {}
+        merged.update(descriptions_by_url)
+        article["_image_descriptions"] = merged
     return _compose_per_image_keywords(per_image, title=title, keyword=keyword, tags=tag_list, viral=viral)
 
 
@@ -2446,6 +2498,7 @@ def generate_ai_keywords(
     keyword: str = "",
     tags: Optional[list[str]] = None,
     viral: bool = False,
+    include_descriptions: bool = False,
 ) -> list[str]:
     """按当篇标题/摘要/图片生成 5-6 个文末关键词；viral=True 时按 1+3+2 分层。"""
     tag_list = [str(t or "").strip() for t in (tags or []) if str(t or "").strip()][:10]
@@ -2467,6 +2520,7 @@ def generate_ai_keywords(
             keyword=keyword,
             tags=tag_list,
             viral=viral,
+            include_descriptions=include_descriptions,
         )
     if config is None:
         return fallback
@@ -2743,6 +2797,7 @@ def attach_generated_extras_to_articles(
         return articles
     strat = _ensure_strategy_defaults(strategy) if isinstance(strategy, dict) else _strategy_for(db, account)
     viral = strat.get("headline_v2_enabled") is True
+    captions_enabled = strat.get("image_caption_enabled") is True
     keyword = str(strat.get("title_keyword") or "").strip()[:16]
     tags = [str(t or "").strip() for t in (strat.get("tags") or []) if str(t or "").strip()][:10]
     explicit_cta = str(strat.get("footer_cta") or "").strip()
@@ -2772,10 +2827,25 @@ def attach_generated_extras_to_articles(
         if ai_user is not None:
             if viral:
                 keywords = generate_ai_keywords(
-                    db, ai_user, art, business_day, keyword=keyword, tags=tags, viral=True
+                    db,
+                    ai_user,
+                    art,
+                    business_day,
+                    keyword=keyword,
+                    tags=tags,
+                    viral=True,
+                    include_descriptions=captions_enabled,
                 )
             else:
-                keywords = generate_ai_keywords(db, ai_user, art, business_day, keyword=keyword, tags=tags)
+                keywords = generate_ai_keywords(
+                    db,
+                    ai_user,
+                    art,
+                    business_day,
+                    keyword=keyword,
+                    tags=tags,
+                    include_descriptions=captions_enabled,
+                )
         else:
             keywords = (
                 _compose_viral_keywords([], title=str(art.get("title") or ""), keyword=keyword, tags=tags)
@@ -2814,6 +2884,134 @@ def attach_generated_extras_to_articles(
                         "html": link_html,
                     }
                 )
+    return articles
+
+
+_CAPTION_FALLBACK_TEMPLATES = (
+    "画面以{scene}为主体，构图干净利落，柔和光影与低饱和色调自然呼应，人物气质松弛又耐看；整体不挑屏幕尺寸，适合设为每日换新的手机锁屏壁纸，每天换一张也不容易看腻，喜欢的话可以直接保存使用。",
+    "这一张聚焦{scene}的瞬间，背景层次清爽、主体线条自然，冷暖色调搭配克制，放在手机桌面或锁屏里都很协调；日常换壁纸不容易看腻，整体风格干净耐看，用来做日常锁屏或桌面背景都很合适。",
+    "镜头记录下{scene}的画面，人物神态与周围环境自然融合，光线柔和、细节耐看，既保留少年感又不显张扬；适配常见手机屏幕比例，作为锁屏壁纸能突出时间区域，喜欢这种氛围感壁纸的读者可以收藏后慢慢挑选使用。",
+)
+
+
+def _image_caption_html(desc: str) -> str:
+    text_value = re.sub(r"\s+", " ", str(desc or "")).strip()
+    if not text_value:
+        return ""
+    return (
+        '<section style="margin:6px 0 14px;padding:0 6px;overflow-x:auto;white-space:nowrap;'
+        '-webkit-overflow-scrolling:touch;line-height:1.7;">'
+        '<span style="display:inline-block;font-size:12px;color:#9aa0a6;letter-spacing:0.2px;">'
+        f"{escape(text_value)}</span></section>"
+    )
+
+
+def _fallback_image_description(
+    article: dict[str, Any],
+    index: int,
+    keyword: str = "",
+    tags: Optional[list[str]] = None,
+) -> str:
+    title = str(article.get("title") or "").strip()
+    tag_list = [str(t or "").strip() for t in (tags or []) if str(t or "").strip()][:10]
+    scenes = _extract_viral_scene_keywords(title, tag_list)
+    scene = scenes[index % len(scenes)] if scenes else (str(keyword or "").strip() or "少年感画面")
+    template = _CAPTION_FALLBACK_TEMPLATES[index % len(_CAPTION_FALLBACK_TEMPLATES)]
+    return template.format(scene=scene)
+
+
+def _insert_image_caption_html(content_html: str, url: str, caption_html: str) -> str:
+    if not content_html or not url or not caption_html:
+        return content_html
+    escaped_url = escape(str(url), quote=True)
+    spread = _spread_image_html(url)
+    if spread and spread in content_html:
+        return content_html.replace(spread, spread + caption_html, 1)
+    pattern_p = re.compile(
+        r'<p[^>]*>\s*<img[^>]+src="' + re.escape(escaped_url) + r'"[^>]*/?>\s*</p>'
+    )
+    match = pattern_p.search(content_html)
+    if match:
+        return content_html[: match.end()] + caption_html + content_html[match.end():]
+    pattern_td = re.compile(
+        r'(<td[^>]*>\s*<img[^>]+src="' + re.escape(escaped_url) + r'"[^>]*/?>\s*)(</td>)'
+    )
+    match = pattern_td.search(content_html)
+    if match:
+        return content_html[: match.start(2)] + caption_html + content_html[match.start(2):]
+    sliding_img = (
+        f'<img src="{escaped_url}" style="display:inline-block;width:72%;margin-right:8px;vertical-align:top;" />'
+    )
+    if sliding_img in content_html:
+        replacement = (
+            '<section style="display:inline-block;width:72%;margin-right:8px;vertical-align:top;">'
+            f'<img src="{escaped_url}" style="width:100%;display:block;" />'
+            f'{caption_html}</section>'
+        )
+        return content_html.replace(sliding_img, replacement, 1)
+    return content_html
+
+
+def attach_image_captions_to_articles(
+    articles: list[dict[str, Any]],
+    strategy: Optional[dict[str, Any]] = None,
+) -> list[dict[str, Any]]:
+    """开启「每图描述词」时，在每张正文图片下方插入灰色小字描述词（单行可左右滑动）。"""
+    strat = strategy or {}
+    if strat.get("image_caption_enabled") is not True:
+        for art in articles:
+            art.pop("_image_descriptions", None)
+        return articles
+    keyword = str(strat.get("title_keyword") or "").strip()[:16]
+    tags = [str(t or "").strip() for t in (strat.get("tags") or []) if str(t or "").strip()][:10]
+    ts = int(shanghai_now().timestamp())
+    for index, art in enumerate(articles):
+        raw_descs = art.pop("_image_descriptions", None) or {}
+        descs = raw_descs if isinstance(raw_descs, dict) else {}
+        blocks = art.get("blocks")
+        if not isinstance(blocks, list) or not blocks:
+            continue
+        content_html = str(art.get("content_html") or "")
+        caption_index = 0
+        for block in blocks:
+            if not isinstance(block, dict):
+                continue
+            btype = str(block.get("type") or "")
+            block_id = str(block.get("id") or "")
+            if block_id.startswith("block_qr") or block_id.startswith("block_copyright"):
+                continue
+            images = [
+                img
+                for img in (block.get("images") or [])
+                if isinstance(img, dict) and str(img.get("url") or "").strip()
+            ]
+            if not images:
+                continue
+            if btype in {"image", "big_multi", "newspic", "single"}:
+                targets = images[:1]
+            elif btype in {"grid", "concatenated", "sliding"}:
+                targets = images
+            else:
+                continue
+            for image in targets:
+                url = str(image.get("url") or "").strip()
+                existing = str(image.get("caption") or "").strip()
+                if existing and (existing in {"版权说明"} or existing.startswith("扫码") or existing.startswith("侵权删除")):
+                    continue
+                desc = existing or str(descs.get(url) or "").strip()
+                if not desc:
+                    desc = _fallback_image_description(art, caption_index, keyword=keyword, tags=tags)
+                desc = re.sub(r"\s+", " ", desc).strip()[:200]
+                if not desc:
+                    continue
+                cap_html = _image_caption_html(desc)
+                if not cap_html:
+                    continue
+                image["caption"] = desc
+                if not (existing and cap_html in content_html):
+                    content_html = _insert_image_caption_html(content_html, url, cap_html)
+                caption_index += 1
+        art["content_html"] = content_html
     return articles
 
 
@@ -3863,6 +4061,9 @@ def _blocks_to_html(blocks: list[dict[str, Any]]) -> str:
                 f'<p style="text-align:center;margin:0;">'
                 f'{_layout_image_tag(str(image.get("url") or ""))}</p>'
             )
+            caption_html = _image_caption_html(str(image.get("caption") or ""))
+            if caption_html:
+                parts.append(caption_html)
         elif btype == "concatenated":
             if not images:
                 continue
@@ -4156,6 +4357,7 @@ def create_from_image_items(
 
     if origin_urls:
         articles[0]["_ai_image_urls"] = list(origin_urls)
+    articles = attach_image_captions_to_articles(articles, _strategy_for(db, account))
     articles = apply_draft_defaults(db, account, articles, day, user=user)
     draft = create_draft(
         db,

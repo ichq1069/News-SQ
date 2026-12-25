@@ -1692,6 +1692,7 @@ export type WechatDraftStrategy = {
   title_keyword?: string;
   tags?: string[];
   ai_digest_enabled?: boolean;
+  image_caption_enabled?: boolean;
   mockup_mode?: string;
   mockup_enabled?: boolean;
   delete_local_after_draft?: boolean;

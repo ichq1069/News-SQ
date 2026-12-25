@@ -108,7 +108,7 @@ export function blocksToHtml(blocks: DraftBlock[]): string {
           const image = images[0];
           if (!image) return "";
           const caption = image.caption
-            ? `<p style="text-align:center;color:#888;font-size:14px;margin:8px 0 16px;">${escapeHtml(image.caption)}</p>`
+            ? `<section style="margin:6px 0 14px;padding:0 6px;overflow-x:auto;white-space:nowrap;-webkit-overflow-scrolling:touch;line-height:1.7;"><span style="display:inline-block;font-size:12px;color:#9aa0a6;letter-spacing:0.2px;">${escapeHtml(image.caption)}</span></section>`
             : "";
           return `<p style="text-align:center;margin:0;">${imageTag(image)}</p>${caption}`;
         }

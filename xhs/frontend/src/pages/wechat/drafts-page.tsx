@@ -118,6 +118,7 @@ export function WechatDraftsPage() {
   const [titleKeyword, setTitleKeyword] = useState("");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [aiDigestEnabled, setAiDigestEnabled] = useState(true);
+  const [imageCaptionEnabled, setImageCaptionEnabled] = useState(false);
   const [aiSuggestions, setAiSuggestions] = useState<WechatDraftAiSuggest | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState("");
@@ -215,6 +216,7 @@ export function WechatDraftsPage() {
         : [];
       setSelectedTags(loadedTags);
       setAiDigestEnabled(strategy.ai_digest_enabled !== false);
+      setImageCaptionEnabled(strategy.image_caption_enabled === true);
       setEditingCopyrightId(null);
       setEditingCopyrightText("");
       setAiError("");
@@ -246,6 +248,7 @@ export function WechatDraftsPage() {
           title_keyword: titleKeyword.trim(),
           tags: selectedTags,
           ai_digest_enabled: aiDigestEnabled,
+          image_caption_enabled: imageCaptionEnabled,
         },
         default_author: defaultAuthor.trim(),
         default_digest: defaultDigest.trim(),
@@ -873,6 +876,17 @@ export function WechatDraftsPage() {
                 </Tag>
               ))}
             </Space>
+          </div>
+          <div>
+            <Space>
+              <Text strong>每图描述词</Text>
+              <Switch checked={imageCaptionEnabled} onChange={setImageCaptionEnabled} />
+            </Space>
+            <div>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                开启后每张正文图片下方显示灰色小字描述词（每张约 90–120 字，9 张图合计可超过 600 字）；采用单行左右滑动，不占高度。
+              </Text>
+            </div>
           </div>
           <div>
             <Space>
