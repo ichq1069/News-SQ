@@ -139,3 +139,85 @@ def test_list_stb_media_public_unmappable_items_falls_back(monkeypatch):
 
     assert len(result["items"]) == 1
     assert result["total"] == 10
+
+
+def test_list_stb_media_public_path_backfills_origin_meta(monkeypatch):
+    monkeypatch.setenv("SQ_PUBLIC_BASE", "https://xhs-down.wo58.cn")
+    monkeypatch.setenv("STB_PUBLIC_BASE", "https://stb.wo58.cn")
+    public_images = [
+        {
+            "_id": "b2-img-1",
+            "name": "xhs-import-4a2f6d222e6d6d66543c623831597fea.webp",
+            "url": "https://b2.gcore.dhso.top/file/xhs-stb/xhs/xhs-import-4a2f6d222e6d6d66543c623831597fea.webp",
+            "thumb": "https://b2.gcore.dhso.top/file/xhs-stb/thumbnails/thumb_1.jpg",
+            "width": 640,
+            "height": 1138,
+            "mediaType": "image",
+        }
+    ]
+    monkeypatch.setattr(sources, "stb_public_album", lambda *a, **k: {"total": 1, "images": public_images})
+
+    calls = []
+
+    def _call(method, path, **kwargs):
+        calls.append((method, path, kwargs.get("json")))
+        assert path == "/api/admin/images/origin-meta"
+        return {
+            "items": {
+                "b2-img-1": {
+                    "originUrl": "https://stbfile.wo58.cn/xhs/xhs-asset-u3-e1641d01220242e2aa36ca692fba3fd4.webp",
+                    "sourceImageId": "1040g3k83202hbvoq2iog5p0dad1aafmmev9075g",
+                    "sourcePageUrl": "https://www.xiaohongshu.com/explore/981",
+                    "platform": "xhs",
+                }
+            }
+        }
+
+    monkeypatch.setattr("backend.app.api.stb_admin._call", _call)
+
+    def _fake_enrich(items, api_base):
+        for item in items:
+            if str(item.get("origin_url") or "").startswith("https://stbfile.wo58.cn/xhs/"):
+                item["original_url"] = (
+                    f"{api_base}/api/media/xhs-original?token=1040g3k83202hbvoq2iog5p0dad1aafmmev9075g&fmt=jpg&v=2"
+                )
+
+    monkeypatch.setattr(sources, "_enrich_xhs_original_urls", _fake_enrich)
+
+    result = sources.list_stb_media(album_id="album-1", access_token="ok-token")
+
+    item = result["items"][0]
+    assert calls == [("POST", "/api/admin/images/origin-meta", {"ids": ["b2-img-1"]})]
+    assert item["origin_url"] == "https://stbfile.wo58.cn/xhs/xhs-asset-u3-e1641d01220242e2aa36ca692fba3fd4.webp"
+    assert item["source_image_id"] == "1040g3k83202hbvoq2iog5p0dad1aafmmev9075g"
+    assert item["source_page_url"] == "https://www.xiaohongshu.com/explore/981"
+    assert item["original_url"] == (
+        "https://xhs-down.wo58.cn/api/media/xhs-original"
+        "?token=1040g3k83202hbvoq2iog5p0dad1aafmmev9075g&fmt=jpg&v=2"
+    )
+
+
+def test_list_stb_media_origin_meta_failure_keeps_items(monkeypatch):
+    monkeypatch.setenv("SQ_PUBLIC_BASE", "https://xhs-down.wo58.cn")
+    monkeypatch.setenv("STB_PUBLIC_BASE", "https://stb.wo58.cn")
+    public_images = [
+        {
+            "_id": "b2-img-2",
+            "name": "x.webp",
+            "url": "https://b2.gcore.dhso.top/file/xhs-stb/xhs/xhs-import-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp",
+            "thumb": "https://b2.gcore.dhso.top/file/xhs-stb/thumbnails/thumb_2.jpg",
+            "mediaType": "image",
+        }
+    ]
+    monkeypatch.setattr(sources, "stb_public_album", lambda *a, **k: {"total": 1, "images": public_images})
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("stb admin down")
+
+    monkeypatch.setattr("backend.app.api.stb_admin._call", _boom)
+    monkeypatch.setattr(sources, "_enrich_xhs_original_urls", lambda items, api_base: None)
+
+    result = sources.list_stb_media(album_id="album-1", access_token="ok-token")
+
+    assert len(result["items"]) == 1
+    assert result["items"][0]["origin_url"] == ""

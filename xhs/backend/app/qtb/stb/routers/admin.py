@@ -1221,6 +1221,34 @@ def admin_images(body: dict, request: Request, authorization: str | None = Heade
     return {"images": [_populate_image(d) for d in paged], "total": total}
 
 
+@router.post("/admin/images/origin-meta")
+def admin_images_origin_meta(body: dict, request: Request, authorization: str | None = Header(None),
+                             x_stb_service_token: str | None = Header(None)):
+    """批量读取图片的原图来源地址与唯一标识。
+
+    公开相册接口按安全策略不下发 originUrl；服务端内部按 id 批量回查，
+    供 SQ 侧把压缩副本的 original_url 还原为平台原图。
+    """
+    _admin(request, authorization, x_stb_service_token)
+    raw_ids = body.get("ids") if isinstance(body, dict) else None
+    oids = [ObjectId(str(i)) for i in (raw_ids or []) if _is_oid_str(i)][:500]
+    if not oids:
+        return {"items": {}}
+    docs = get_collection("images").find(
+        {"_id": {"$in": oids}},
+        {"originUrl": 1, "sourceImageId": 1, "sourcePageUrl": 1, "platform": 1, "source": 1},
+    )
+    items: dict[str, dict[str, str]] = {}
+    for doc in docs:
+        items[str(doc.get("_id") or "")] = {
+            "originUrl": str(doc.get("originUrl") or "").strip(),
+            "sourceImageId": str(doc.get("sourceImageId") or "").strip(),
+            "sourcePageUrl": str(doc.get("sourcePageUrl") or "").strip(),
+            "platform": str(doc.get("platform") or doc.get("source") or "").strip(),
+        }
+    return {"items": items}
+
+
 @router.post("/admin/images/check-md5")
 def admin_images_check_md5(body: dict, request: Request, authorization: str | None = Header(None),
                            x_stb_service_token: str | None = Header(None)):

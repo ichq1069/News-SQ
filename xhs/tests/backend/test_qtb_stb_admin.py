@@ -766,6 +766,31 @@ def test_telegram_original_set_and_get(monkeypatch):
     assert g.json()["original"]["telegramOriginalFileId"] == "file_abc"
 
 
+def test_images_origin_meta_batch(monkeypatch):
+    iid = ObjectId("64b0000000000000000000e1")
+    _wire_d(monkeypatch, store={"images": [{
+        "_id": iid,
+        "originUrl": "https://stbfile.wo58.cn/xhs/xhs-asset-u3-e1641d01220242e2aa36ca692fba3fd4.webp",
+        "sourceImageId": "1040g3k83202hbvoq2iog5p0dad1aafmmev9075g",
+        "sourcePageUrl": "https://www.xiaohongshu.com/explore/981",
+        "platform": "xhs",
+    }]})
+    r = _client().post("/api/admin/images/origin-meta", json={"ids": [str(iid), "bad-id"]})
+    assert r.status_code == 200, r.text
+    item = r.json()["items"][str(iid)]
+    assert item["originUrl"].startswith("https://stbfile.wo58.cn/xhs/")
+    assert item["sourceImageId"] == "1040g3k83202hbvoq2iog5p0dad1aafmmev9075g"
+    assert item["sourcePageUrl"].endswith("/981")
+    assert item["platform"] == "xhs"
+
+
+def test_images_origin_meta_empty_ids(monkeypatch):
+    _wire_d(monkeypatch)
+    r = _client().post("/api/admin/images/origin-meta", json={"ids": []})
+    assert r.status_code == 200
+    assert r.json() == {"items": {}}
+
+
 def test_telegram_original_missing_fileid(monkeypatch):
     aid = ObjectId("64b0000000000000000000d3")
     iid = ObjectId("64b0000000000000000000d4")

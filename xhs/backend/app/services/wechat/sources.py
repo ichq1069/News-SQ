@@ -6,6 +6,7 @@ import time
 from typing import Any
 from urllib.parse import quote, urlparse, urlsplit
 
+from loguru import logger
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -967,6 +968,38 @@ def _looks_like_video_url(value: str) -> bool:
     return path.endswith(_VIDEO_SUFFIXES)
 
 
+def _fill_stb_origin_meta(items: list[dict[str, Any]]) -> None:
+    """公开相册接口不下发 originUrl；按图片 id 向 STB 批量回查，供原图映射使用。"""
+    pending = [
+        str(item.get("id") or "").strip()
+        for item in items
+        if str(item.get("id") or "").strip() and not str(item.get("origin_url") or "").strip()
+    ]
+    if not pending:
+        return
+    from backend.app.api.stb_admin import _call
+
+    try:
+        data = _call("POST", "/api/admin/images/origin-meta", json={"ids": pending})
+    except Exception:
+        logger.warning("fill stb origin meta failed for {} image(s)", len(pending))
+        return
+    meta = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(meta, dict):
+        return
+    for item in items:
+        info = meta.get(str(item.get("id") or "").strip())
+        if not isinstance(info, dict):
+            continue
+        origin = str(info.get("originUrl") or "").strip()
+        if origin.startswith(("http://", "https://")) and not str(item.get("origin_url") or "").strip():
+            item["origin_url"] = origin
+        if not str(item.get("source_image_id") or "").strip():
+            item["source_image_id"] = str(info.get("sourceImageId") or "").strip()
+        if not str(item.get("source_page_url") or "").strip():
+            item["source_page_url"] = str(info.get("sourcePageUrl") or "").strip()
+
+
 def list_stb_media(
     *,
     album_id: str = "",
@@ -1081,6 +1114,8 @@ def list_stb_media(
                 continue
             items.append(item)
 
+    if public_used and items:
+        _fill_stb_origin_meta(items)
     _enrich_xhs_original_urls(items, api_base)
 
     stats = data.get("stats") if isinstance(data.get("stats"), dict) else None
