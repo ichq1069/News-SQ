@@ -36,6 +36,20 @@ function framePreviewStyle(frame) {
   return `left:${left.toFixed(1)}rpx;top:${top.toFixed(1)}rpx;width:${(width * scale).toFixed(1)}rpx;height:${(height * scale).toFixed(1)}rpx;`
 }
 
+function frameImagePreviewPads(frame) {
+  const geometry = frame && frame.image_geometry
+  const hasGeometry = geometry && Number(geometry.width) > 0 && Number(geometry.height) > 0 && Number(geometry.r) > 0
+  const width = hasGeometry ? Number(geometry.width) : 1
+  const height = hasGeometry ? Number(geometry.height) : 1
+  const cy = hasGeometry ? Number(geometry.cy) : height / 2
+  const radius = hasGeometry ? Number(geometry.r) : Math.min(width, height) * 0.38
+  const scale = PREVIEW_HOLE_RADIUS / radius
+  return {
+    topPad: Math.max(0, Math.round(cy * scale - PREVIEW_SIZE / 2)),
+    bottomPad: Math.max(0, Math.round((height - cy) * scale - PREVIEW_SIZE / 2))
+  }
+}
+
 function decorateFrames(frames) {
   if (!Array.isArray(frames)) return []
   return frames.map((item) => {
@@ -47,10 +61,16 @@ function decorateFrames(frames) {
         : preview
           ? 'frame-param'
           : String(item.css_class || '')
+    const imagePads = item && item.kind === 'image' ? frameImagePreviewPads(item) : null
+    const wrapStyle = preview
+      ? 'border:0;background:transparent;box-shadow:none;position:relative;overflow:visible;'
+      : imagePads
+        ? 'border:0;overflow:visible;margin-top:' + imagePads.topPad + 'rpx;margin-bottom:' + (12 + imagePads.bottomPad) + 'rpx;'
+        : ''
     return Object.assign({}, item, {
       preview_style: framePreviewStyle(item),
       preview_class: previewClass,
-      preview_wrap_style: preview ? 'border:0;background:transparent;box-shadow:none;position:relative;overflow:visible;' : '',
+      preview_wrap_style: wrapStyle,
       preview_ring_style: preview ? preview.ring : '',
       preview_sheen_style: preview ? preview.sheen : '',
       preview_glow_style: preview ? preview.glow : '',

@@ -25,8 +25,8 @@ const FRAME_LAYER_CENTER = 100
 const FRAME_HOLE_RADIUS = 76
 const AVATAR_WRAP_SIZE = 152
 
-function frameImageStyle(image, geometry) {
-  if (!image) return ''
+function frameImageParts(image, geometry) {
+  if (!image) return { style: '', wrapStyle: '' }
   const hasGeometry = geometry && Number(geometry.width) > 0 && Number(geometry.height) > 0 && Number(geometry.r) > 0
   const width = hasGeometry ? Number(geometry.width) : 1
   const height = hasGeometry ? Number(geometry.height) : 1
@@ -36,27 +36,33 @@ function frameImageStyle(image, geometry) {
   const scale = FRAME_HOLE_RADIUS / radius
   const left = FRAME_LAYER_CENTER - cx * scale
   const top = FRAME_LAYER_CENTER - cy * scale
-  return `left:${left.toFixed(1)}rpx;top:${top.toFixed(1)}rpx;width:${(width * scale).toFixed(1)}rpx;height:${(height * scale).toFixed(1)}rpx;`
+  const topPad = Math.max(0, Math.round(cy * scale - FRAME_HOLE_RADIUS))
+  const bottomPad = Math.max(0, Math.round((height - cy) * scale - FRAME_HOLE_RADIUS))
+  return {
+    style: `left:${left.toFixed(1)}rpx;top:${top.toFixed(1)}rpx;width:${(width * scale).toFixed(1)}rpx;height:${(height * scale).toFixed(1)}rpx;`,
+    wrapStyle: `margin-top:${4 + Math.max(0, topPad - 20)}rpx;margin-bottom:${24 + bottomPad}rpx;`
+  }
 }
 
 function frameParts(frame) {
-  const empty = { css: '', image: '', style: '', ring: '', sheen: '', glow: '', inner: '', anim: '', glowAnim: '', emblems: [] }
+  const empty = { css: '', image: '', style: '', wrapStyle: '', ring: '', sheen: '', glow: '', inner: '', anim: '', glowAnim: '', emblems: [] }
   if (!frame) return empty
   if (frame.kind === 'image') {
     const image = String(frame.image_url || '')
-    return { css: '', image, style: frameImageStyle(image, frame.image_geometry), ring: '', sheen: '', glow: '', inner: '', anim: '', glowAnim: '', emblems: [] }
+    const imageParts = frameImageParts(image, frame.image_geometry)
+    return { css: '', image, style: imageParts.style, wrapStyle: imageParts.wrapStyle, ring: '', sheen: '', glow: '', inner: '', anim: '', glowAnim: '', emblems: [] }
   }
   if (frame.style) {
     const parts = avatarFrame.frameStyleParts(frame.style, AVATAR_WRAP_SIZE)
     if (parts.ring) {
       return {
-        css: '', image: '', style: '', ring: parts.ring, sheen: parts.sheen, glow: parts.glow,
+        css: '', image: '', style: '', wrapStyle: '', ring: parts.ring, sheen: parts.sheen, glow: parts.glow,
         inner: parts.slot + parts.inner, anim: parts.anim, glowAnim: parts.glowAnim, emblems: parts.emblems
       }
     }
   }
   const cls = String(frame.css_class || '')
-  return { css: /^frame-[a-z0-9-]+$/.test(cls) ? cls : '', image: '', style: '', ring: '', sheen: '', glow: '', inner: '', anim: '', glowAnim: '', emblems: [] }
+  return { css: /^frame-[a-z0-9-]+$/.test(cls) ? cls : '', image: '', style: '', wrapStyle: '', ring: '', sheen: '', glow: '', inner: '', anim: '', glowAnim: '', emblems: [] }
 }
 
 function applyReviewMinimalSections(sections) {
@@ -145,6 +151,7 @@ Page({
     avatarFrameClass: '',
     avatarFrameImage: '',
     avatarFrameStyle: '',
+    avatarFrameWrapStyle: '',
     avatarFrameRing: '',
     avatarFrameSheen: '',
     avatarFrameGlow: '',
@@ -382,6 +389,7 @@ Page({
       if (parts.css !== this.data.avatarFrameClass) patch.avatarFrameClass = parts.css
       if (parts.image !== this.data.avatarFrameImage) patch.avatarFrameImage = parts.image
       if (parts.style !== this.data.avatarFrameStyle) patch.avatarFrameStyle = parts.style
+      if (parts.wrapStyle !== this.data.avatarFrameWrapStyle) patch.avatarFrameWrapStyle = parts.wrapStyle
       if (parts.ring !== this.data.avatarFrameRing) patch.avatarFrameRing = parts.ring
       if (parts.sheen !== this.data.avatarFrameSheen) patch.avatarFrameSheen = parts.sheen
       if (parts.glow !== this.data.avatarFrameGlow) patch.avatarFrameGlow = parts.glow
@@ -442,6 +450,7 @@ Page({
       avatarFrameClass: frame.css,
       avatarFrameImage: frame.image,
       avatarFrameStyle: frame.style,
+      avatarFrameWrapStyle: frame.wrapStyle,
       avatarFrameRing: frame.ring,
       avatarFrameSheen: frame.sheen,
       avatarFrameGlow: frame.glow,

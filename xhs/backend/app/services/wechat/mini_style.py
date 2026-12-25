@@ -1091,7 +1091,7 @@ def generate_ai_frame_image(
     hint_text = _clean_text(hint, 200)
     prompt = (
         "设计一枚圆形头像框装饰素材，正面平视：整体是占满正方形画面的完整环形边框，"
-        "圆环外缘接近画面边缘，内缘留出一个大的圆形镂空（内圆直径约为画面直径的 62%）。"
+        "圆环外缘接近画面边缘，内缘留出一个大的圆形镂空（内圆直径约为画面直径的 70%，环宽适中偏细，避免过厚显笨重）。"
     )
     if hint_text:
         prompt += (
@@ -1102,7 +1102,7 @@ def generate_ai_frame_image(
         prompt += f"圆环装饰主题：{label}，请把主题元素沿圆环排布成完整闭环。"
     prompt += (
         "镂空内部完全空白，环外空白，背景为纯洋红色 #FF00FF 便于抠图；高清插画，质感细腻，"
-        "无文字、无水印、无人物，构图严格居中对称。"
+        "配色与浅色页面背景协调，无文字、无水印、无人物，构图严格居中对称。"
     )
     try:
         result = OpenAICompatibleImageClient().generate_image(

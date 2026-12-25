@@ -322,6 +322,7 @@ function FrameVisualPreview({
               display: "block",
               zIndex: 2,
               pointerEvents: "none",
+              filter: "drop-shadow(0 4px 10px rgba(15, 23, 42, 0.28))",
             }}
           />
         ) : null}
@@ -1345,7 +1346,7 @@ export function WechatMiniStylePage() {
               background: "radial-gradient(circle at 50% 40%, #1c2433 0%, #10151f 100%)",
             }}
           >
-            <div style={{ width: 200, height: 200, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <div style={{ width: 240, height: 240, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
               <FrameVisualPreview
                 kind={frameDraft.kind}
                 cssClass={frameDraft.css_class}
