@@ -6,6 +6,7 @@ import {
   Input,
   InputNumber,
   Modal,
+  Segmented,
   Select,
   Space,
   Switch,
@@ -23,6 +24,7 @@ import {
   GiftOutlined,
   PlusOutlined,
   ReloadOutlined,
+  ThunderboltOutlined,
   UploadOutlined,
 } from "@ant-design/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -37,6 +39,7 @@ import {
   fetchWechatMiniAccountUsers,
   fetchWechatMiniFrames,
   fetchWechatMiniMedals,
+  generateWechatMiniFrameStyle,
   grantWechatMiniMedal,
   updateWechatMiniFrame,
   updateWechatMiniMedal,
@@ -47,6 +50,7 @@ import type {
   WechatMiniFrameAdmin,
   WechatMiniFrameInput,
   WechatMiniFrameKind,
+  WechatMiniFrameStyle,
   WechatMiniFrameUnlockType,
   WechatMiniMedalAdmin,
   WechatMiniMedalInput,
@@ -113,12 +117,58 @@ const EMPTY_FRAME: WechatMiniFrameInput = {
   kind: "css",
   css_class: "frame-classic",
   image_url: "",
+  style: null,
   price_points: 0,
   unlock_type: "free",
   unlock_medal_id: 0,
   enabled: true,
   sort_order: 0,
 };
+
+const DEFAULT_FRAME_STYLE: WechatMiniFrameStyle = {
+  mode: "solid",
+  colors: ["#f6b23f"],
+  angle: 135,
+  width: 6,
+  glow: "#f6b23f",
+  glow_blur: 24,
+  glow_alpha: 55,
+  dashed: false,
+};
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function hexToRgba(hex: string, alpha: number): string {
+  const raw = String(hex || "").trim();
+  if (!HEX_COLOR_RE.test(raw)) return `rgba(148, 163, 184, ${alpha})`;
+  const r = parseInt(raw.slice(1, 3), 16);
+  const g = parseInt(raw.slice(3, 5), 16);
+  const b = parseInt(raw.slice(5, 7), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function frameStylePreview(style?: WechatMiniFrameStyle | null) {
+  if (!style) return null;
+  const colors = (Array.isArray(style.colors) ? style.colors : []).filter((item) =>
+    HEX_COLOR_RE.test(String(item || ""))
+  );
+  if (!colors.length) return null;
+  const width = Math.max(2, Math.min(20, Number(style.width) || 6));
+  const glow = HEX_COLOR_RE.test(String(style.glow || "")) ? String(style.glow) : "";
+  const alpha = Math.max(0, Math.min(100, Number(style.glow_alpha ?? 55))) / 100;
+  const blur = Math.max(0, Math.min(80, Number(style.glow_blur) || 0));
+  const boxShadow = glow ? `0 0 ${Math.max(4, Math.round(blur / 2))}px ${hexToRgba(glow, alpha)}` : undefined;
+  const gradient = style.mode === "gradient" && colors.length >= 2;
+  const background = gradient
+    ? `linear-gradient(${Math.max(0, Math.min(360, Number(style.angle) || 135))}deg, ${colors.join(", ")})`
+    : colors[0];
+  return {
+    background,
+    boxShadow,
+    border: !gradient && style.dashed ? `2px dashed ${colors[0]}` : undefined,
+    innerSize: Math.max(14, 44 - Math.max(2, Math.round(width / 2)) * 2),
+  };
+}
 
 function FramePreview({ frame }: { frame: WechatMiniFrameAdmin }) {
   if (frame.kind === "image" && frame.image_url) {
@@ -128,6 +178,34 @@ function FramePreview({ frame }: { frame: WechatMiniFrameAdmin }) {
         alt={frame.name}
         style={{ width: 44, height: 44, borderRadius: "50%", objectFit: "cover" }}
       />
+    );
+  }
+  const params = frameStylePreview(frame.style);
+  if (params) {
+    return (
+      <div
+        style={{
+          width: 44,
+          height: 44,
+          borderRadius: "50%",
+          background: params.background,
+          boxShadow: params.boxShadow,
+          border: params.border,
+          boxSizing: "border-box",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <div
+          style={{
+            width: params.innerSize,
+            height: params.innerSize,
+            borderRadius: "50%",
+            background: "#f1f5f9",
+          }}
+        />
+      </div>
     );
   }
   const preset = CSS_PRESET.find((item) => item.value === frame.css_class);
@@ -162,6 +240,8 @@ export function WechatMiniStylePage() {
   const [editingFrame, setEditingFrame] = useState<WechatMiniFrameAdmin | null>(null);
   const [frameDraft, setFrameDraft] = useState<WechatMiniFrameInput>(EMPTY_FRAME);
   const [uploading, setUploading] = useState(false);
+  const [aiStyleLoading, setAiStyleLoading] = useState(false);
+  const [frameStyleHint, setFrameStyleHint] = useState("");
 
   const [grantTarget, setGrantTarget] = useState<WechatMiniMedalAdmin | null>(null);
   const [grantUserId, setGrantUserId] = useState<number | undefined>(undefined);
@@ -323,6 +403,7 @@ export function WechatMiniStylePage() {
   const openCreateFrame = () => {
     setEditingFrame(null);
     setFrameDraft({ ...EMPTY_FRAME });
+    setFrameStyleHint("");
     setFrameModal(true);
   };
 
@@ -334,12 +415,16 @@ export function WechatMiniStylePage() {
       kind: frame.kind,
       css_class: frame.css_class || "frame-classic",
       image_url: frame.image_url,
+      style: frame.style
+        ? { ...frame.style, colors: Array.isArray(frame.style.colors) ? [...frame.style.colors] : [] }
+        : null,
       price_points: frame.price_points,
       unlock_type: frame.unlock_type,
       unlock_medal_id: frame.unlock_medal_id,
       enabled: frame.enabled,
       sort_order: frame.sort_order,
     });
+    setFrameStyleHint("");
     setFrameModal(true);
   };
 
@@ -368,9 +453,25 @@ export function WechatMiniStylePage() {
       message.warning("请填写头像框名称");
       return;
     }
-    if (frameDraft.kind === "css" && !String(frameDraft.css_class || "").trim()) {
-      message.warning("请填写样式类名");
-      return;
+    if (frameDraft.kind === "css") {
+      if (frameDraft.style) {
+        const colors = frameDraft.style.colors || [];
+        if (!colors[0] || !HEX_COLOR_RE.test(String(colors[0]))) {
+          message.warning("请设置有效的主色（#RRGGBB）");
+          return;
+        }
+        if (frameDraft.style.mode === "gradient" && (!colors[1] || !HEX_COLOR_RE.test(String(colors[1])))) {
+          message.warning("请设置有效的渐变第二色（#RRGGBB）");
+          return;
+        }
+        if (String(frameDraft.style.glow || "").trim() && !HEX_COLOR_RE.test(String(frameDraft.style.glow))) {
+          message.warning("光晕颜色格式应为 #RRGGBB 或留空");
+          return;
+        }
+      } else if (!String(frameDraft.css_class || "").trim()) {
+        message.warning("请填写样式类名或改用参数样式");
+        return;
+      }
     }
     if (frameDraft.kind === "image" && !String(frameDraft.image_url || "").trim()) {
       message.warning("请上传头像框图片");
@@ -382,9 +483,28 @@ export function WechatMiniStylePage() {
     }
     setSaving(true);
     try {
+      const stylePayload =
+        frameDraft.kind === "css" && frameDraft.style
+          ? {
+              mode: frameDraft.style.mode === "gradient" ? ("gradient" as const) : ("solid" as const),
+              colors: (frameDraft.style.mode === "gradient"
+                ? [frameDraft.style.colors[0], frameDraft.style.colors[1]]
+                : [frameDraft.style.colors[0]]
+              ).map((item) => String(item || "").trim().toLowerCase()),
+              angle: Number(frameDraft.style.angle ?? 135),
+              width: Number(frameDraft.style.width ?? 6),
+              glow: String(frameDraft.style.glow || "").trim().toLowerCase(),
+              glow_blur: Number(frameDraft.style.glow_blur ?? 24),
+              glow_alpha: Number(frameDraft.style.glow_alpha ?? 55),
+              dashed: Boolean(frameDraft.style.dashed),
+            }
+          : null;
       const payload: WechatMiniFrameInput = {
         ...frameDraft,
         name: frameDraft.name.trim(),
+        css_class: frameDraft.kind === "css" && !stylePayload ? frameDraft.css_class : "",
+        image_url: frameDraft.kind === "image" ? frameDraft.image_url : "",
+        style: stylePayload,
         price_points: frameDraft.unlock_type === "points" ? frameDraft.price_points : 0,
         unlock_medal_id:
           frameDraft.unlock_type === "medal" ? frameDraft.unlock_medal_id : 0,
@@ -431,6 +551,58 @@ export function WechatMiniStylePage() {
 
   const patchFrame = (key: keyof WechatMiniFrameInput, value: unknown) => {
     setFrameDraft((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const patchFrameStyle = (patch: Partial<WechatMiniFrameStyle>) => {
+    setFrameDraft((prev) => {
+      const base = prev.style || { ...DEFAULT_FRAME_STYLE, colors: [...DEFAULT_FRAME_STYLE.colors] };
+      return { ...prev, style: { ...base, ...patch } };
+    });
+  };
+
+  const patchFrameStyleColor = (index: number, value: string) => {
+    setFrameDraft((prev) => {
+      const base = prev.style || { ...DEFAULT_FRAME_STYLE, colors: [...DEFAULT_FRAME_STYLE.colors] };
+      const colors = Array.isArray(base.colors) ? [...base.colors] : [];
+      while (colors.length < 2) colors.push(colors[0] || "");
+      colors[index] = value;
+      return { ...prev, style: { ...base, colors } };
+    });
+  };
+
+  const aiGenerateFrameStyle = async () => {
+    if (!accountId) return;
+    if (!frameDraft.name.trim()) {
+      message.warning("请先填写头像框名称");
+      return;
+    }
+    setAiStyleLoading(true);
+    try {
+      const result = await generateWechatMiniFrameStyle(accountId, {
+        name: frameDraft.name.trim(),
+        hint: frameStyleHint.trim(),
+      });
+      if (!result.style) {
+        message.error("AI 未返回有效样式参数，请重试");
+        return;
+      }
+      const style = result.style;
+      setFrameDraft((prev) => ({
+        ...prev,
+        kind: "css",
+        css_class: "",
+        style: {
+          ...DEFAULT_FRAME_STYLE,
+          ...style,
+          colors: Array.isArray(style.colors) && style.colors.length ? [...style.colors] : [DEFAULT_FRAME_STYLE.colors[0]],
+        },
+      }));
+      message.success("已生成样式参数，可继续微调后保存");
+    } catch (error) {
+      message.error(error instanceof Error && error.message ? error.message : "AI 生成失败");
+    } finally {
+      setAiStyleLoading(false);
+    }
   };
 
   const medalTable = (
@@ -549,8 +721,8 @@ export function WechatMiniStylePage() {
             <Space size={6}>
               <Text strong>{name}</Text>
               {!row.enabled && <Tag>已停用</Tag>}
-              <Tag color={row.kind === "css" ? "default" : "purple"}>
-                {row.kind === "css" ? "内置样式" : "上传图片"}
+              <Tag color={row.kind === "css" ? (row.style ? "blue" : "default") : "purple"}>
+                {row.kind === "css" ? (row.style ? "参数样式" : "内置样式") : "上传图片"}
               </Tag>
             </Space>
           ),
@@ -837,7 +1009,7 @@ export function WechatMiniStylePage() {
               style={{ width: "100%" }}
               value={frameDraft.kind}
               options={[
-                { value: "css", label: "内置样式（无需素材）" },
+                { value: "css", label: "CSS 样式（无需图片）" },
                 { value: "image", label: "上传图片" },
               ]}
               onChange={(value: WechatMiniFrameKind) => patchFrame("kind", value)}
@@ -845,17 +1017,180 @@ export function WechatMiniStylePage() {
           </div>
           {frameDraft.kind === "css" ? (
             <div>
-              <Text type="secondary">内置样式</Text>
-              <AutoComplete
-                style={{ width: "100%" }}
-                value={frameDraft.css_class}
-                options={CSS_PRESET.map((item) => ({ value: item.value }))}
-                onChange={(value) => patchFrame("css_class", value)}
-                placeholder="frame-xxx"
+              <Text type="secondary">样式方式</Text>
+              <Segmented
+                block
+                style={{ marginTop: 6 }}
+                value={frameDraft.style ? "params" : "preset"}
+                onChange={(value) =>
+                  patchFrame(
+                    "style",
+                    value === "params"
+                      ? { ...DEFAULT_FRAME_STYLE, colors: [...DEFAULT_FRAME_STYLE.colors] }
+                      : null
+                  )
+                }
+                options={[
+                  { label: "内置 class", value: "preset" },
+                  { label: "参数样式（颜色/渐变/光晕）", value: "params" },
+                ]}
               />
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                可填任意 frame-* 类名，需在小程序 wxss 中已存在，随版本发布生效
-              </Text>
+              {frameDraft.style ? (
+                <div style={{ marginTop: 10 }}>
+                  <Space wrap size={8} style={{ marginBottom: 8 }}>
+                    <Button
+                      size="small"
+                      icon={<ThunderboltOutlined />}
+                      loading={aiStyleLoading}
+                      onClick={() => void aiGenerateFrameStyle()}
+                    >
+                      AI 生成参数
+                    </Button>
+                    <Input
+                      size="small"
+                      value={frameStyleHint}
+                      onChange={(event) => setFrameStyleHint(event.target.value)}
+                      placeholder="AI 描述（可选，如 鎏金流光 / 赛博霓虹）"
+                      style={{ width: 240 }}
+                    />
+                  </Space>
+                  <Space direction="vertical" size={10} style={{ width: "100%" }}>
+                    <Space size={8} align="center">
+                      <Text type="secondary">样式类型</Text>
+                      <Segmented
+                        value={frameDraft.style.mode}
+                        onChange={(value) => patchFrameStyle({ mode: value as "solid" | "gradient" })}
+                        options={[
+                          { label: "纯色环", value: "solid" },
+                          { label: "渐变环", value: "gradient" },
+                        ]}
+                      />
+                    </Space>
+                    <Space wrap size={8} align="center">
+                      <Text type="secondary">主色</Text>
+                      <input
+                        type="color"
+                        value={HEX_COLOR_RE.test(frameDraft.style.colors[0] || "") ? frameDraft.style.colors[0] : "#f6b23f"}
+                        onChange={(event) => patchFrameStyleColor(0, event.target.value)}
+                        style={{ width: 34, height: 28, padding: 0, border: "none", background: "none" }}
+                      />
+                      <Input
+                        size="small"
+                        value={frameDraft.style.colors[0] || ""}
+                        onChange={(event) => patchFrameStyleColor(0, event.target.value)}
+                        placeholder="#f6b23f"
+                        maxLength={7}
+                        style={{ width: 96 }}
+                      />
+                      {frameDraft.style.mode === "gradient" && (
+                        <>
+                          <Text type="secondary">第二色</Text>
+                          <input
+                            type="color"
+                            value={HEX_COLOR_RE.test(frameDraft.style.colors[1] || "") ? frameDraft.style.colors[1] : "#fff1c1"}
+                            onChange={(event) => patchFrameStyleColor(1, event.target.value)}
+                            style={{ width: 34, height: 28, padding: 0, border: "none", background: "none" }}
+                          />
+                          <Input
+                            size="small"
+                            value={frameDraft.style.colors[1] || ""}
+                            onChange={(event) => patchFrameStyleColor(1, event.target.value)}
+                            placeholder="#fff1c1"
+                            maxLength={7}
+                            style={{ width: 96 }}
+                          />
+                        </>
+                      )}
+                    </Space>
+                    <Space wrap size={8} align="center">
+                      {frameDraft.style.mode === "gradient" && (
+                        <>
+                          <Text type="secondary">角度</Text>
+                          <InputNumber
+                            size="small"
+                            min={0}
+                            max={360}
+                            value={frameDraft.style.angle}
+                            onChange={(value) => patchFrameStyle({ angle: Number(value ?? 135) })}
+                            style={{ width: 84 }}
+                          />
+                        </>
+                      )}
+                      <Text type="secondary">环宽(rpx)</Text>
+                      <InputNumber
+                        size="small"
+                        min={2}
+                        max={20}
+                        value={frameDraft.style.width}
+                        onChange={(value) => patchFrameStyle({ width: Number(value ?? 6) })}
+                        style={{ width: 84 }}
+                      />
+                      {frameDraft.style.mode === "solid" && (
+                        <>
+                          <Text type="secondary">虚线</Text>
+                          <Switch
+                            size="small"
+                            checked={Boolean(frameDraft.style.dashed)}
+                            onChange={(checked) => patchFrameStyle({ dashed: checked })}
+                          />
+                        </>
+                      )}
+                    </Space>
+                    <Space wrap size={8} align="center">
+                      <Text type="secondary">光晕色</Text>
+                      <input
+                        type="color"
+                        value={HEX_COLOR_RE.test(frameDraft.style.glow || "") ? frameDraft.style.glow : "#f6b23f"}
+                        onChange={(event) => patchFrameStyle({ glow: event.target.value })}
+                        style={{ width: 34, height: 28, padding: 0, border: "none", background: "none" }}
+                      />
+                      <Input
+                        size="small"
+                        value={frameDraft.style.glow || ""}
+                        onChange={(event) => patchFrameStyle({ glow: event.target.value })}
+                        placeholder="留空=无光晕"
+                        maxLength={7}
+                        style={{ width: 110 }}
+                      />
+                      <Text type="secondary">模糊(rpx)</Text>
+                      <InputNumber
+                        size="small"
+                        min={0}
+                        max={80}
+                        value={frameDraft.style.glow_blur}
+                        onChange={(value) => patchFrameStyle({ glow_blur: Number(value ?? 24) })}
+                        style={{ width: 84 }}
+                      />
+                      <Text type="secondary">透明度(%)</Text>
+                      <InputNumber
+                        size="small"
+                        min={0}
+                        max={100}
+                        value={frameDraft.style.glow_alpha}
+                        onChange={(value) => patchFrameStyle({ glow_alpha: Number(value ?? 55) })}
+                        style={{ width: 84 }}
+                      />
+                    </Space>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      参数由小程序内联样式渲染：无需上传图片，也无需为每个新样式改 wxss 发版；用户端需更新到支持参数样式的小程序版本。
+                    </Text>
+                  </Space>
+                </div>
+              ) : (
+                <div style={{ marginTop: 8 }}>
+                  <Text type="secondary">内置样式</Text>
+                  <AutoComplete
+                    style={{ width: "100%" }}
+                    value={frameDraft.css_class}
+                    options={CSS_PRESET.map((item) => ({ value: item.value }))}
+                    onChange={(value) => patchFrame("css_class", value)}
+                    placeholder="frame-xxx"
+                  />
+                  <Text type="secondary" style={{ fontSize: 12 }}>
+                    可填任意 frame-* 类名，需在小程序 wxss 中已存在，随版本发布生效
+                  </Text>
+                </div>
+              )}
             </div>
           ) : (
             <div>

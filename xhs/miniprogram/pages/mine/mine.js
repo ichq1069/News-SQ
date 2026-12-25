@@ -22,6 +22,43 @@ const {
 
 const FRAME_LAYER_CENTER = 100
 const FRAME_HOLE_RADIUS = 76
+const AVATAR_WRAP_SIZE = 152
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/
+
+function hexToRgba(hex, alpha) {
+  const raw = String(hex || '').trim()
+  if (!HEX_COLOR_RE.test(raw)) return `rgba(148, 163, 184, ${alpha})`
+  const r = parseInt(raw.slice(1, 3), 16)
+  const g = parseInt(raw.slice(3, 5), 16)
+  const b = parseInt(raw.slice(5, 7), 16)
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+function frameStyleParts(style) {
+  if (!style || typeof style !== 'object') return { wrap: '', inner: '' }
+  const colors = (Array.isArray(style.colors) ? style.colors : []).filter((c) => HEX_COLOR_RE.test(String(c || '')))
+  if (!colors.length) return { wrap: '', inner: '' }
+  const width = Math.max(2, Math.min(20, Number(style.width) || 6))
+  const glow = HEX_COLOR_RE.test(String(style.glow || '')) ? String(style.glow) : ''
+  const glowBlur = Math.max(0, Math.min(80, Number(style.glow_blur) || 0))
+  const glowAlpha = Number(style.glow_alpha)
+  const alpha = (isNaN(glowAlpha) ? 55 : Math.max(0, Math.min(100, glowAlpha))) / 100
+  const shadow = glow ? `box-shadow:0 0 ${glowBlur}rpx ${hexToRgba(glow, alpha)};` : ''
+  const gradient = style.mode === 'gradient' && colors.length >= 2
+  if (gradient) {
+    const angle = Math.max(0, Math.min(360, Number(style.angle) || 135))
+    const innerSize = AVATAR_WRAP_SIZE - width * 2
+    return {
+      wrap: `border:0;background:linear-gradient(${angle}deg, ${colors.join(', ')});${shadow}`,
+      inner: `top:${width}rpx;left:${width}rpx;width:${innerSize}rpx;height:${innerSize}rpx;`
+    }
+  }
+  const dashed = style.dashed ? 'dashed' : 'solid'
+  return {
+    wrap: `border:${width}rpx ${dashed} ${colors[0]};${shadow}`,
+    inner: ''
+  }
+}
 
 function frameImageStyle(image, geometry) {
   if (!image) return ''
@@ -38,13 +75,17 @@ function frameImageStyle(image, geometry) {
 }
 
 function frameParts(frame) {
-  if (!frame) return { css: '', image: '', style: '' }
+  if (!frame) return { css: '', image: '', style: '', wrap: '', inner: '' }
   if (frame.kind === 'image') {
     const image = String(frame.image_url || '')
-    return { css: '', image, style: frameImageStyle(image, frame.image_geometry) }
+    return { css: '', image, style: frameImageStyle(image, frame.image_geometry), wrap: '', inner: '' }
+  }
+  if (frame.style) {
+    const parts = frameStyleParts(frame.style)
+    if (parts.wrap) return { css: '', image: '', style: '', wrap: parts.wrap, inner: parts.inner }
   }
   const cls = String(frame.css_class || '')
-  return { css: /^frame-[a-z0-9-]+$/.test(cls) ? cls : '', image: '', style: '' }
+  return { css: /^frame-[a-z0-9-]+$/.test(cls) ? cls : '', image: '', style: '', wrap: '', inner: '' }
 }
 
 function applyReviewMinimalSections(sections) {
@@ -133,6 +174,8 @@ Page({
     avatarFrameClass: '',
     avatarFrameImage: '',
     avatarFrameStyle: '',
+    avatarFrameWrapStyle: '',
+    avatarFrameInnerStyle: '',
     avatarBadgeText: '',
     birthOpen: false,
     points: 0,
@@ -363,6 +406,8 @@ Page({
       if (parts.css !== this.data.avatarFrameClass) patch.avatarFrameClass = parts.css
       if (parts.image !== this.data.avatarFrameImage) patch.avatarFrameImage = parts.image
       if (parts.style !== this.data.avatarFrameStyle) patch.avatarFrameStyle = parts.style
+      if (parts.wrap !== this.data.avatarFrameWrapStyle) patch.avatarFrameWrapStyle = parts.wrap
+      if (parts.inner !== this.data.avatarFrameInnerStyle) patch.avatarFrameInnerStyle = parts.inner
     }
     if (Object.keys(patch).length) this.setData(patch)
   },
@@ -414,6 +459,8 @@ Page({
       avatarFrameClass: frame.css,
       avatarFrameImage: frame.image,
       avatarFrameStyle: frame.style,
+      avatarFrameWrapStyle: frame.wrap,
+      avatarFrameInnerStyle: frame.inner,
       officialUnsubscribed: unsubscribed.length > 0,
       officialFollowName: (followNameSource && followNameSource.name) || '',
       profileUid: profile.uid || this.data.profileUid,

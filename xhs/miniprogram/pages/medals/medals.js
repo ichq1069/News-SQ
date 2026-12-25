@@ -4,6 +4,44 @@ const uiThemeBehavior = require('../../utils/ui-theme-behavior')
 
 const PREVIEW_LAYER_CENTER = 56
 const PREVIEW_HOLE_RADIUS = 44
+const PREVIEW_SIZE = 112
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/
+
+function hexToRgba(hex, alpha) {
+  const raw = String(hex || '').trim()
+  if (!HEX_COLOR_RE.test(raw)) return `rgba(148, 163, 184, ${alpha})`
+  const r = parseInt(raw.slice(1, 3), 16)
+  const g = parseInt(raw.slice(3, 5), 16)
+  const b = parseInt(raw.slice(5, 7), 16)
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+function frameStylePreview(style) {
+  if (!style || typeof style !== 'object') return null
+  const colors = (Array.isArray(style.colors) ? style.colors : []).filter((c) => HEX_COLOR_RE.test(String(c || '')))
+  if (!colors.length) return null
+  const width = Math.max(2, Math.min(20, Number(style.width) || 6))
+  const glow = HEX_COLOR_RE.test(String(style.glow || '')) ? String(style.glow) : ''
+  const glowBlur = Math.max(0, Math.min(80, Number(style.glow_blur) || 0))
+  const glowAlpha = Number(style.glow_alpha)
+  const alpha = (isNaN(glowAlpha) ? 55 : Math.max(0, Math.min(100, glowAlpha))) / 100
+  const shadow = glow ? `box-shadow:0 0 ${Math.max(1, Math.round(glowBlur / 2))}rpx ${hexToRgba(glow, alpha)};` : ''
+  const innerSize = Math.max(40, PREVIEW_SIZE - width * 2)
+  const inner = `width:${innerSize}rpx;height:${innerSize}rpx;`
+  const gradient = style.mode === 'gradient' && colors.length >= 2
+  if (gradient) {
+    const angle = Math.max(0, Math.min(360, Number(style.angle) || 135))
+    return {
+      wrap: `border:0;background:linear-gradient(${angle}deg, ${colors.join(', ')});${shadow}`,
+      inner
+    }
+  }
+  const dashed = style.dashed ? 'dashed' : 'solid'
+  return {
+    wrap: `border:${width}rpx ${dashed} ${colors[0]};${shadow}`,
+    inner
+  }
+}
 
 function framePreviewStyle(frame) {
   if (!frame || frame.kind !== 'image' || !frame.image_url) return ''
@@ -22,7 +60,22 @@ function framePreviewStyle(frame) {
 
 function decorateFrames(frames) {
   if (!Array.isArray(frames)) return []
-  return frames.map((item) => Object.assign({}, item, { preview_style: framePreviewStyle(item) }))
+  return frames.map((item) => {
+    const preview = item && item.style ? frameStylePreview(item.style) : null
+    const previewClass = !item
+      ? ''
+      : item.kind === 'image'
+        ? 'frame-image'
+        : preview
+          ? 'frame-param'
+          : String(item.css_class || '')
+    return Object.assign({}, item, {
+      preview_style: framePreviewStyle(item),
+      preview_class: previewClass,
+      preview_wrap_style: preview ? preview.wrap : '',
+      preview_inner_style: preview ? preview.inner : ''
+    })
+  })
 }
 
 Page({

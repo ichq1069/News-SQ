@@ -2850,6 +2850,17 @@ export type WechatMiniMedalInput = {
 export type WechatMiniFrameKind = "css" | "image";
 export type WechatMiniFrameUnlockType = "free" | "points" | "medal";
 
+export type WechatMiniFrameStyle = {
+  mode: "solid" | "gradient";
+  colors: string[];
+  angle: number;
+  width: number;
+  glow: string;
+  glow_blur: number;
+  glow_alpha: number;
+  dashed: boolean;
+};
+
 export type WechatMiniFrameAdmin = {
   id: number;
   code: string;
@@ -2857,6 +2868,7 @@ export type WechatMiniFrameAdmin = {
   kind: WechatMiniFrameKind;
   css_class: string;
   image_url: string;
+  style?: WechatMiniFrameStyle | null;
   price_points: number;
   unlock_type: WechatMiniFrameUnlockType;
   unlock_medal_id: number;
@@ -2872,6 +2884,7 @@ export type WechatMiniFrameInput = {
   kind: WechatMiniFrameKind;
   css_class?: string;
   image_url?: string;
+  style?: WechatMiniFrameStyle | null;
   price_points?: number;
   unlock_type: WechatMiniFrameUnlockType;
   unlock_medal_id?: number;

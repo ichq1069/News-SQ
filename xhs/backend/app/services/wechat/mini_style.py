@@ -40,6 +40,8 @@ UNLOCK_LABELS = {
 }
 FRAME_KINDS = {"css", "image"}
 CSS_CLASS_PATTERN = re.compile(r"^[a-z0-9-]{1,32}$")
+FRAME_STYLE_MODES = {"solid", "gradient"}
+HEX_COLOR_PATTERN = re.compile(r"^#[0-9a-f]{6}$")
 
 DEFAULT_MEDALS = [
     {
@@ -195,6 +197,66 @@ def _clean_css_class(value: Any) -> str:
     if not CSS_CLASS_PATTERN.fullmatch(raw):
         _fail("样式类名只能包含小写字母、数字和连字符")
     return raw
+
+
+def _clean_hex_color(value: Any, default: str = "") -> str:
+    text = str(value or "").strip().lower()
+    if len(text) == 4 and text.startswith("#"):
+        text = "#" + "".join(ch * 2 for ch in text[1:])
+    if HEX_COLOR_PATTERN.fullmatch(text):
+        return text
+    return default
+
+
+def _clean_int(value: Any, default: int, low: int, high: int) -> int:
+    try:
+        number = int(float(value))
+    except (TypeError, ValueError):
+        number = default
+    return max(low, min(high, number))
+
+
+def _normalize_frame_style(raw: Any, *, strict: bool = True) -> Optional[dict[str, Any]]:
+    """规范化头像框 CSS 参数：纯色/渐变环 + 光晕，全部由小程序内联样式渲染。"""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        if strict:
+            _fail("样式参数格式不正确")
+        return None
+    raw_colors = raw.get("colors")
+    if not isinstance(raw_colors, list):
+        raw_colors = [raw.get("color")] if raw.get("color") else []
+    colors: list[str] = []
+    for item in raw_colors:
+        color = _clean_hex_color(item)
+        if color and color not in colors:
+            colors.append(color)
+        if len(colors) >= 3:
+            break
+    if not colors:
+        if strict:
+            _fail("请设置有效的头像框颜色（#RRGGBB）")
+        colors = ["#f6b23f"]
+    mode = str(raw.get("mode") or "solid").strip().lower()
+    if mode not in FRAME_STYLE_MODES:
+        mode = "solid"
+    if mode == "gradient" and len(colors) < 2:
+        mode = "solid"
+    glow_input = raw.get("glow")
+    glow = _clean_hex_color(glow_input)
+    if strict and str(glow_input or "").strip() and not glow:
+        _fail("光晕颜色格式应为 #RRGGBB 或留空")
+    return {
+        "mode": mode,
+        "colors": colors[:3],
+        "angle": _clean_int(raw.get("angle"), 135, 0, 360),
+        "width": _clean_int(raw.get("width"), 6, 2, 20),
+        "glow": glow,
+        "glow_blur": _clean_int(raw.get("glow_blur"), 24, 0, 80),
+        "glow_alpha": _clean_int(raw.get("glow_alpha"), 55, 0, 100),
+        "dashed": bool(raw.get("dashed")) and mode == "solid",
+    }
 
 
 def _account_id_for_user(db: Session, user: WechatMiniUser) -> int:
@@ -418,6 +480,7 @@ def _frame_payload(
         "kind": frame.kind or "css",
         "css_class": frame.css_class or "",
         "image_url": frame.image_url or "",
+        "style": frame.style_params or None,
         "image_geometry": (
             frame_image_geometry(frame.image_url)
             if (frame.kind or "") == "image" and frame.image_url
@@ -720,6 +783,7 @@ def list_frames(db: Session, account_id: int) -> dict[str, Any]:
                 "kind": row.kind,
                 "css_class": row.css_class or "",
                 "image_url": row.image_url or "",
+                "style": row.style_params or None,
                 "price_points": int(row.price_points or 0),
                 "unlock_type": row.unlock_type,
                 "unlock_medal_id": int(row.unlock_medal_id or 0),
@@ -756,14 +820,18 @@ def _validate_frame_payload(db: Session, account_id: int, payload: dict[str, Any
         unlock_medal_id = 0
     css_class = _clean_css_class(payload.get("css_class")) if kind == "css" else ""
     image_url = _clean_text(payload.get("image_url"), 512) if kind == "image" else ""
-    if kind == "css" and not css_class:
-        _fail("请填写 CSS 样式类名")
+    style_params = _normalize_frame_style(payload.get("style")) if kind == "css" else None
+    if style_params is not None:
+        css_class = ""
+    if kind == "css" and not css_class and style_params is None:
+        _fail("请填写 CSS 样式类名或设置样式参数")
     if kind == "image" and not image_url:
         _fail("请上传头像框图片")
     return {
         "kind": kind,
         "css_class": css_class,
         "image_url": image_url,
+        "style_params": style_params,
         "unlock_type": unlock_type,
         "unlock_medal_id": unlock_medal_id,
         "price_points": max(0, int(payload.get("price_points") or 0)),
@@ -813,6 +881,7 @@ def update_frame(db: Session, account_id: int, frame_id: int, payload: dict[str,
             "kind": payload.get("kind", row.kind),
             "css_class": payload.get("css_class", row.css_class),
             "image_url": payload.get("image_url", row.image_url),
+            "style": payload.get("style", row.style_params),
             "unlock_type": payload.get("unlock_type", row.unlock_type),
             "unlock_medal_id": payload.get("unlock_medal_id", row.unlock_medal_id),
             "price_points": payload.get("price_points", row.price_points),
@@ -852,6 +921,50 @@ def delete_frame(db: Session, account_id: int, frame_id: int) -> None:
         user.avatar_frame_id = 0
     db.delete(row)
     db.commit()
+
+
+def generate_ai_frame_style(
+    db: Session,
+    account_id: int,
+    *,
+    name: str,
+    hint: str = "",
+) -> dict[str, Any]:
+    """用默认文本模型按名称/描述生成头像框 CSS 参数（不生成图片）。"""
+    from backend.app.models import User, WechatAccount
+    from backend.app.services.wechat import drafts
+
+    label = _clean_text(name, 32)
+    if not label:
+        _fail("请先填写头像框名称")
+    account = db.get(WechatAccount, int(account_id or 0))
+    user = db.get(User, account.user_id) if account is not None else None
+    if user is None:
+        _fail("小程序账号不存在")
+    config, api_key = drafts._get_default_text_model(db, user)
+    if config is None:
+        _fail("未配置默认文本模型，无法 AI 生成")
+    prompt = (
+        "你是小程序头像框视觉设计师。请根据头像框名称和补充描述，生成一组圆形头像框的 CSS 参数，"
+        "只输出一个 JSON 对象，不要代码块或解释，格式："
+        '{"mode":"solid|gradient","colors":["#RRGGBB"],"angle":135,"width":6,'
+        '"glow":"#RRGGBB","glow_blur":24,"glow_alpha":55,"dashed":false}\n'
+        "要求：\n"
+        "1. mode=solid 时 colors 只给 1 个主色；mode=gradient 时 colors 给 2-3 个渐变颜色（按顺序）；颜色必须是 #RRGGBB；\n"
+        "2. angle 为渐变角度 0-360；width 为环宽 2-20（默认 6）；\n"
+        "3. glow 为光晕颜色（#RRGGBB，可为空字符串表示不要光晕）；glow_blur 0-80；glow_alpha 0-100；\n"
+        "4. dashed 仅纯色模式可为 true；整体风格要精致、有质感、颜色对比清晰。\n"
+        f"头像框名称：{label}；补充描述：{_clean_text(hint, 80) or '无'}。"
+    )
+    try:
+        raw = drafts._ai_chat_raw(config, api_key, prompt, max_tokens=240, temperature=0.6, timeout=45)
+    except Exception as exc:  # noqa: BLE001
+        _fail(f"AI 生成失败：{exc}")
+    data = drafts._parse_ai_json_object(str(raw or ""))
+    if not isinstance(data, dict) or not data:
+        _fail("AI 返回内容无法解析，请重试")
+    style = _normalize_frame_style(data, strict=False)
+    return {"style": style, "raw": str(raw or "").strip()[:300]}
 
 
 def grant_medal_to_user(

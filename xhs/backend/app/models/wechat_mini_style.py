@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Integer, JSON, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.database import Base
@@ -56,6 +57,7 @@ class WechatMiniFrame(Base):
     kind: Mapped[str] = mapped_column(String(8), default="css")
     css_class: Mapped[str] = mapped_column(String(32), default="")
     image_url: Mapped[str] = mapped_column(String(512), default="")
+    style_params: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     price_points: Mapped[int] = mapped_column(Integer, default=0)
     unlock_type: Mapped[str] = mapped_column(String(8), default="free")
     unlock_medal_id: Mapped[int] = mapped_column(Integer, default=0)

@@ -2836,6 +2836,25 @@ def update_mini_frame(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.post("/accounts/{account_id}/miniprogram/frames/ai-style")
+def generate_mini_frame_style(
+    account_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    _mini_account(db, user, account_id)
+    try:
+        return mini_style.generate_ai_frame_style(
+            db,
+            account_id,
+            name=str(payload.get("name") or ""),
+            hint=str(payload.get("hint") or ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.delete("/accounts/{account_id}/miniprogram/frames/{frame_id}")
 def delete_mini_frame(
     account_id: int,
