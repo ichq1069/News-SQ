@@ -120,7 +120,7 @@ export function WechatMiniPage() {
       const status = await fetchWechatMiniProgramStatus(record.id);
       setCodeStatus(status);
       const savedVersion = localStorage.getItem(versionKey(record.id));
-      codeForm.setFieldsValue({ version: savedVersion || status.version || "0.1.0", desc: "", robot: 1 });
+      codeForm.setFieldsValue({ version: status.version || savedVersion || "0.1.0", desc: "", robot: 1 });
     } catch (error) {
       message.error(error instanceof Error ? error.message : "加载小程序信息失败");
     } finally {

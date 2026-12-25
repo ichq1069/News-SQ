@@ -95,8 +95,20 @@ def key_path(account: WechatAccount) -> Path:
     return Path(configured or DEFAULT_KEY_PATH)
 
 
+_CONFIG_VERSION_RE = re.compile(r"""version\s*:\s*['"]([0-9A-Za-z._-]{1,32})['"]""")
+
+
 def package_version() -> str:
-    package = project_root() / "package.json"
+    """Prefer config.js (displayed by the mini program) and fall back to package.json."""
+    root = project_root()
+    try:
+        config_text = (root / "config.js").read_text(encoding="utf-8", errors="ignore")
+    except Exception:
+        config_text = ""
+    match = _CONFIG_VERSION_RE.search(config_text)
+    if match:
+        return match.group(1)
+    package = root / "package.json"
     try:
         data = json.loads(package.read_text(encoding="utf-8"))
     except Exception:
