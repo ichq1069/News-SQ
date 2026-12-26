@@ -1004,6 +1004,25 @@ export function WechatMiniGrowthPage() {
                     />
                   </Space>
                   <Space>
+                    <Text style={{ width: 140 }}>在线取件奖励积分</Text>
+                    <InputNumber
+                      min={0}
+                      max={1000}
+                      value={growthRules?.pickup_points}
+                      onChange={(value) => setGrowthRules((prev) => (prev ? { ...prev, pickup_points: Number(value || 0) } : prev))}
+                    />
+                  </Space>
+                  <Space>
+                    <Text style={{ width: 140 }}>在线取件每日奖励次数</Text>
+                    <InputNumber
+                      min={1}
+                      max={100}
+                      value={growthRules?.pickup_limit}
+                      onChange={(value) => setGrowthRules((prev) => (prev ? { ...prev, pickup_limit: Number(value || 1) } : prev))}
+                    />
+                    <Text type="secondary">每次取件自动到账</Text>
+                  </Space>
+                  <Space>
                     <Text style={{ width: 140 }}>邀请好友积分</Text>
                     <InputNumber
                       min={0}

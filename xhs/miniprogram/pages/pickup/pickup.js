@@ -34,9 +34,16 @@ function decorate(item) {
   if (methods.indexOf('ad') >= 0) summaryTags.push('看视频')
   if (methods.indexOf('points') >= 0) summaryTags.push(pointsCost + '积分')
   if (methods.indexOf('free') >= 0) summaryTags.push('免费')
-  const unlockHint = validHours > 0
+  const baseHint = validHours > 0
     ? '取件后 ' + validHours + ' 小时内有效，超时需重新取件。'
     : '取件后本账号可长期查看和下载。'
+  let ruleHint = ''
+  if (methods.indexOf('ad') >= 0) {
+    ruleHint = methods.indexOf('points') >= 0
+      ? '观看视频需完整播放、不可跳过；使用积分兑换可跳过视频。'
+      : '观看视频需完整播放、不可跳过。'
+  }
+  const unlockHint = ruleHint ? ruleHint + baseHint : baseHint
   let unlockExpiresText = ''
   if (src.unlocked) {
     unlockExpiresText = unlockExpiresAt
@@ -282,8 +289,9 @@ Page({
         delete cleaned.code_token
         this.refreshActive(cleaned)
         this.setData({ codeInput: '', codeVerifying: false, codeVerified: true })
+        const reward = Number((data && data.pickup_reward_points) || 0)
         wx.showToast({
-          title: data && data.unlocked ? '取件成功' : '取件码已验证',
+          title: data && data.unlocked ? (reward > 0 ? '取件成功，积分 +' + reward : '取件成功') : '取件码已验证',
           icon: data && data.unlocked ? 'success' : 'none'
         })
       })
@@ -382,7 +390,8 @@ Page({
     })
       .then((data) => {
         this.refreshActive(data)
-        wx.showToast({ title: '取件成功', icon: 'success' })
+        const reward = Number((data && data.pickup_reward_points) || 0)
+        wx.showToast({ title: reward > 0 ? '取件成功，积分 +' + reward : '取件成功', icon: 'success' })
       })
       .catch((error) => {
         wx.showToast({ title: (error && error.message) || '取件失败', icon: 'none' })

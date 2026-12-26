@@ -2794,6 +2794,8 @@ export type WechatMiniGrowthConfig = {
   streak_bonus_max_days: number;
   upload_points: number;
   invite_points: number;
+  pickup_points?: number;
+  pickup_limit?: number;
   browse_limit?: number;
   share_limit?: number;
   upload_limit?: number;

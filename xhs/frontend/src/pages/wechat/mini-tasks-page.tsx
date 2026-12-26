@@ -35,6 +35,8 @@ const { Text, Paragraph } = Typography;
 type TaskConfig = WechatMiniGrowthConfig & {
   browse_points?: number;
   share_points?: number;
+  pickup_points?: number;
+  pickup_limit?: number;
   ad_double?: number;
 };
 
@@ -70,6 +72,7 @@ const SYSTEM_TASKS: Array<{
   { id: "browse", title: "逛逛相册", desc: "浏览不同相册", icon: "🖼", behavior: "浏览相册", limit: 3, limitKey: "browse_limit", limitUnit: "个相册", pointsKey: "browse_points" },
   { id: "share", title: "分享给好友", desc: "把小程序分享给好友", icon: "🔗", behavior: "分享好友", limit: 1, limitKey: "share_limit", limitUnit: "次", pointsKey: "share_points" },
   { id: "upload", title: "上传素材", desc: "素材审核通过后自动到账", icon: "⬆", behavior: "上传素材", limit: 1, limitKey: "upload_limit", limitUnit: "个", pointsKey: "upload_points" },
+  { id: "pickup", title: "在线取件", desc: "完成在线取件后自动到账（看视频需完整播放，积分兑换可跳过视频）", icon: "📦", behavior: "在线取件", limit: 1, limitKey: "pickup_limit", limitUnit: "次", pointsKey: "pickup_points" },
   { id: "view_images", title: "浏览图片", desc: "浏览图片", icon: "👀", behavior: "浏览图片", limit: 10, limitKey: "view_images_limit", limitUnit: "张", pointsKey: "view_images_points" },
   { id: "album_seconds", title: "相册停留", desc: "在相册内停留", icon: "⏱", behavior: "相册停留时长", limit: 60, limitKey: "album_seconds_target", limitUnit: "秒", pointsKey: "album_seconds_points" },
   { id: "app_duration", title: "使用小程序", desc: "使用小程序", icon: "📱", behavior: "使用小程序时长", limit: 300, limitKey: "app_duration_target", limitUnit: "秒", pointsKey: "app_duration_points" },
@@ -87,6 +90,7 @@ const BEHAVIOR_OPTIONS = [
   { value: "app_duration", label: "使用小程序时长", desc: "当天使用小程序累计达到指定秒数后可领取" },
   { value: "ad", label: "观看激励视频", desc: "当天观看激励视频后自动达成" },
   { value: "unlock", label: "解锁相册", desc: "当天解锁任意相册后自动达成" },
+  { value: "pickup", label: "在线取件", desc: "当天完成在线取件后自动达成" },
   { value: "profile_complete", label: "完善资料", desc: "填写完成全部必填资料后自动达成" },
 ];
 
@@ -100,6 +104,7 @@ const TARGET_UNITS: Record<string, string> = {
   app_duration: "秒",
   ad: "次",
   unlock: "次",
+  pickup: "次",
 };
 
 const EXTRA_FIELDS: Array<{ key: keyof TaskConfig; title: string; desc: string; max: number }> = [

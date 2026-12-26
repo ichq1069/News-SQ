@@ -429,8 +429,10 @@ def verify_code(db: Session, session: dict[str, Any], item_id: int, code: str) -
         )
     )
     unlock_row = _find_unlock(db, subject, item.id, now)
+    reward_points = 0
     if unlock_row is None and not bool(item.ad_enabled) and int(item.points_cost or 0) <= 0:
         _save_unlock(db, session, item, subject, uid, "code", now)
+        reward_points = _grant_unlock_reward(db, uid)
         try:
             db.commit()
         except IntegrityError:
@@ -442,7 +444,16 @@ def verify_code(db: Session, session: dict[str, Any], item_id: int, code: str) -
     data = _public_detail(db, item, unlock_row, uid, code_verified=True)
     data["code_token"] = _make_code_token(item, subject)
     data["code_expires_in"] = CODE_TOKEN_TTL_SECONDS
+    data["pickup_reward_points"] = reward_points
     return data
+
+
+def _grant_unlock_reward(db: Session, uid: int) -> int:
+    if int(uid or 0) <= 0:
+        return 0
+    from backend.app.services.wechat import mini_growth
+
+    return mini_growth.grant_pickup_reward(db, int(uid))
 
 
 def create_ad_nonce(
@@ -569,6 +580,7 @@ def unlock(
         raise WechatError(-1, "不支持的取件方式")
 
     _save_unlock(db, session, item, subject, uid, mode, now)
+    reward_points = _grant_unlock_reward(db, uid)
     try:
         db.commit()
     except IntegrityError:
@@ -578,7 +590,11 @@ def unlock(
             return {"already": True, **_public_detail(db, item, existing, uid, code_verified=True)}
         raise WechatError(-1, "取件记录冲突，请重试")
     unlock_row = _find_unlock(db, subject, item.id)
-    return {"already": False, **_public_detail(db, item, unlock_row, uid, code_verified=True)}
+    return {
+        "already": False,
+        "pickup_reward_points": reward_points,
+        **_public_detail(db, item, unlock_row, uid, code_verified=True),
+    }
 
 
 def _clean_payload(

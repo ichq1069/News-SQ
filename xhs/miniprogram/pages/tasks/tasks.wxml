@@ -90,7 +90,7 @@
 
     <view class="tips">
       <view class="tips-title">积分怎么用</view>
-      <view class="tips-item">签到、逛相册、分享、上传素材都能攒积分</view>
+      <view class="tips-item">签到、逛相册、分享、上传素材、在线取件都能攒积分</view>
       <view class="tips-item">积分可在"积分兑换"换解锁次数、样机高清导出、用户组体验</view>
       <view class="tips-item">签到时可选普通签到或看激励视频双倍签到</view>
       <view class="tips-item">漏签可使用补签卡或看激励视频补签</view>

@@ -5,7 +5,7 @@
     <view class="pickup-page {{themeClass}}">
       <view class="pickup-head">
         <view class="pickup-head-title">资料取件</view>
-        <view class="pickup-head-desc">公开内容可直接观看激励视频或积分兑换；带取件码的内容需先输入取件码，再按提示取件。</view>
+        <view class="pickup-head-desc">公开内容可直接观看激励视频或积分兑换；观看视频需完整播放不可跳过，积分兑换可直接跳过视频；带取件码的内容需先输入取件码，再按提示取件。</view>
         <view class="pickup-balance">当前积分：{{balance}}</view>
       </view>
 

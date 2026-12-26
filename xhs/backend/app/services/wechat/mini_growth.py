@@ -84,6 +84,8 @@ DEFAULT_GROWTH_CONFIG = {
     "invite_points": 5,
     "browse_points": 5,
     "share_points": 3,
+    "pickup_points": 5,
+    "pickup_limit": 1,
     "ad_double": 1,
     "trial_group_id": 0,
     "browse_limit": 3,
@@ -211,6 +213,9 @@ DAILY_TASKS = [
     {"id": "upload", "kind": "passive", "title": "上传素材",
      "desc": "素材通过审核后自动到账", "limit_key": "upload_limit", "points_key": "upload_points",
      "route": "/pages/upload/upload", "cta": "去上传", "icon": "⬆"},
+    {"id": "pickup", "kind": "passive", "title": "在线取件",
+     "desc": "完成在线取件后自动到账", "limit_key": "pickup_limit", "points_key": "pickup_points",
+     "route": "/pages/pickup/pickup", "cta": "去取件", "icon": "📦"},
     {"id": "view_images", "kind": "progress", "title": "浏览图片",
      "desc": "浏览图片", "limit_key": "view_images_limit", "points_key": "view_images_points",
      "route": "/pages/albums/albums", "cta": "去看看", "icon": "👀"},
@@ -227,6 +232,7 @@ TASK_REASON_PREFIX = {
     "browse": "浏览相册奖励",
     "share": "分享好友奖励",
     "upload": "上传通过奖励",
+    "pickup": "在线取件奖励",
 }
 CUSTOM_TASK_BEHAVIORS = {
     "manual": "手动领取",
@@ -240,6 +246,7 @@ CUSTOM_TASK_BEHAVIORS = {
     "app_duration": "使用小程序时长",
     "ad": "观看激励视频",
     "unlock": "解锁相册",
+    "pickup": "在线取件",
     "profile_complete": "完善资料",
 }
 CUSTOM_TASK_TARGETS = {
@@ -254,12 +261,14 @@ CUSTOM_TASK_TARGETS = {
     "app_duration": 300,
     "ad": 1,
     "unlock": 1,
+    "pickup": 1,
     "profile_complete": 1,
 }
 CUSTOM_TASK_ROUTES = {
     "checkin": "/pages/tasks/tasks",
     "browse": "/pages/albums/albums",
     "upload": "/pages/upload/upload",
+    "pickup": "/pages/pickup/pickup",
 }
 
 
@@ -1809,6 +1818,8 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
             desc = f"在相册内停留 {limit} 秒"
         elif task["id"] == "app_duration":
             desc = f"使用小程序满 {limit} 秒"
+        elif task["id"] == "pickup":
+            desc = f"完成 {limit} 次在线取件后自动到账" if limit > 1 else "完成在线取件后自动到账"
         progress = 0
         claimed = False
         done = False
@@ -1821,10 +1832,16 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
             points = apply_point_multiplier(db, user_id, streak_points)
             limit = 1
         elif task["kind"] == "passive":
-            earned = _today_earned(db, user_id, TASK_REASON_PREFIX.get(task["id"], task["title"]))
-            progress = min(limit, 1 if earned > 0 else 0)
-            done = earned > 0
-            claimed = done
+            if task["id"] == "pickup":
+                row = progress_map.get("pickup")
+                progress = min(limit, int(row.progress or 0) if row else 0)
+                done = progress >= limit
+                claimed = done
+            else:
+                earned = _today_earned(db, user_id, TASK_REASON_PREFIX.get(task["id"], task["title"]))
+                progress = min(limit, 1 if earned > 0 else 0)
+                done = earned > 0
+                claimed = done
         else:
             row = progress_map.get(task["id"])
             progress = int(row.progress or 0) if row else 0
@@ -1899,6 +1916,36 @@ def list_tasks(db: Session, user_id: int) -> dict[str, Any]:
         "makeup_dates": _makeup_dates(db, user_id, makeup_days),
         "tasks": tasks,
     }
+
+
+def grant_pickup_reward(db: Session, user_id: int) -> int:
+    """在线取件解锁成功后推进自定义任务，并发放每日在线取件奖励（自动到账）。"""
+    if user_id <= 0:
+        return 0
+    user = db.get(WechatMiniUser, user_id)
+    if user is None:
+        return 0
+    config = get_config(db, user.account_id if user else 0)
+    today = shanghai_now().strftime("%Y-%m-%d")
+    _advance_custom_tasks(db, user_id, "pickup", {})
+    limit = max(1, int(config.get("pickup_limit") or 1))
+    row = _task_row(db, user_id, "pickup", today)
+    current = int(row.progress or 0)
+    if row.claimed or current >= limit:
+        return 0
+    points = apply_point_multiplier(db, user_id, int(config.get("pickup_points") or 0))
+    row.progress = min(limit, current + 1)
+    if row.progress >= limit:
+        row.claimed = True
+    if points > 0:
+        _apply_point_delta(
+            db,
+            user_id,
+            points,
+            (TASK_REASON_PREFIX["pickup"] + f" +{points}")[:64],
+        )
+    db.flush()
+    return points
 
 
 def report_task(db: Session, user_id: int, task_id: str, payload: Optional[dict[str, Any]] = None) -> dict[str, Any]:
@@ -2021,6 +2068,18 @@ def _custom_task_reached(
         return True
     if behavior == "manual":
         return True
+    if behavior == "pickup":
+        from backend.app.models.wechat_content import WechatMiniPickupUnlock
+
+        start = shanghai_day_start()
+        count = db.scalar(
+            select(func.count(WechatMiniPickupUnlock.id)).where(
+                WechatMiniPickupUnlock.user_id == user_id,
+                WechatMiniPickupUnlock.created_at >= start,
+                WechatMiniPickupUnlock.created_at < start + timedelta(days=1),
+            )
+        )
+        return int(count or 0) >= target
     if task is not None and target > int(CUSTOM_TASK_TARGETS.get(behavior, 1)):
         return False
     if behavior == "checkin":
