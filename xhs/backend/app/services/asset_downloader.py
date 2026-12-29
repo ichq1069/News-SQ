@@ -145,6 +145,11 @@ def _stream_download_once(
             "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
             "(KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
         )
+    # 微博视频/图片 CDN 校验来源页，缺 Referer 会返回 403 HTML（视频下载必带）
+    if any(host == suffix or host.endswith("." + suffix) for suffix in ("weibocdn.com", "weibo.com", "weibo.cn", "sinaimg.cn", "sinaimg.com")):
+        headers.setdefault("Referer", "https://weibo.com/")
+    if asset_type == "video":
+        headers["Accept"] = "video/*,*/*;q=0.8"
     if extra_headers:
         headers.update(extra_headers)
     # (connect, read)：连接快速失败；读超时是"两次数据块之间"的间隔，非总时长

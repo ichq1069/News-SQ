@@ -120,8 +120,8 @@ def upsert_works(
 
         video_url = str(row.get("video_url") or "")
         if video_url:
-            # Weibo video URLs stay valid for extended periods; keep the remote
-            # link only and download on demand via the shared asset pipeline.
+            # 微博视频链接约 1 小时过期：留空 local_path，由 DownloadScheduler 下载到本地并云存
+            # （asset_downloader 会为 weibo CDN 自动带 Referer，否则返回 403）。
             db.add(
                 NoteAsset(
                     note_id=note.id,
