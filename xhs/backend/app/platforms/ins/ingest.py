@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from sqlalchemy import select
@@ -101,6 +102,15 @@ def upsert_works(
         for url in row.get("image_urls") or []:
             if url and url not in image_urls:
                 image_urls.append(str(url))
+        # 纯视频作品没有配图：把视频封面作为图片资产入库，图片墙才能展示
+        cover_url = str(row.get("cover_url") or "").strip()
+        if (
+            cover_url
+            and cover_url.startswith(("http://", "https://"))
+            and not re.search(r"\.(?:mp4|m3u8|webm|mov|flv)(?:\?|$)", cover_url, re.IGNORECASE)
+            and cover_url not in image_urls
+        ):
+            image_urls.insert(0, cover_url)
         for index, url in enumerate(image_urls):
             local_path = ""
             if download_media:

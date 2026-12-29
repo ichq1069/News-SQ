@@ -15,7 +15,7 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, HTTPExcepti
 from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from loguru import logger
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy import delete, func, or_, select, union, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.app.api.platforms.xhs.pc import (
@@ -1750,10 +1750,17 @@ def get_asset_wall(
         NoteAsset.asset_type == "image",
         NoteAsset.private_at.is_(None),
     ]
-    # 含视频的笔记集合：IN/NOT IN 子查询比逐行相关 EXISTS 快 3-4 倍
-    video_note_ids = select(NoteAsset.note_id).where(
-        NoteAsset.asset_type == "video",
-        NoteAsset.deleted_at.is_(None),
+    # 含视频的笔记集合：有视频资产，或作品类型标记为 video（抖音等不落视频资产、仅存封面图）。
+    # IN/NOT IN 子查询比逐行相关 EXISTS 快 3-4 倍
+    video_note_ids = union(
+        select(NoteAsset.note_id).where(
+            NoteAsset.asset_type == "video",
+            NoteAsset.deleted_at.is_(None),
+        ),
+        select(Note.id).where(
+            Note.deleted_at.is_(None),
+            Note.raw_json["work_type"].as_string() == "video",
+        ),
     )
     if platform:
         filters.append(Note.platform == platform)

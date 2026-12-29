@@ -45,9 +45,7 @@ def normalize_x_work(item: dict[str, Any], source_url: str = "") -> dict[str, An
         if value and value not in video_urls:
             video_urls.append(value)
 
-    cover_url = image_urls[0] if image_urls else ""
-    if not cover_url and video_urls:
-        cover_url = video_urls[0]
+    cover_url = image_urls[0] if image_urls else str(item.get("cover_url") or "")
 
     work_type = str(item.get("work_type") or "")
     if video_urls:

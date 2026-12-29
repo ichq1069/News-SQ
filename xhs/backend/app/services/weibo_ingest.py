@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from sqlalchemy import select
@@ -10,6 +11,14 @@ from backend.app.models import Note, NoteAsset, PlatformAccount
 from backend.app.services.note_exclusions import excluded_note_ids
 
 _WEIBO_REFERER = {"Referer": "https://weibo.com/"}
+_VIDEO_URL_RE = re.compile(r"\.(?:mp4|m3u8|webm|mov|flv)(?:\?|$)", re.IGNORECASE)
+
+
+def _is_image_url(url: str) -> bool:
+    value = str(url or "").strip()
+    if not value.startswith(("http://", "https://")):
+        return False
+    return not _VIDEO_URL_RE.search(value)
 
 
 def _download_image(url: str, user_id: int) -> str:
@@ -89,6 +98,10 @@ def upsert_works(
         for url in row.get("image_urls") or []:
             if url and url not in image_urls:
                 image_urls.append(str(url))
+        # 纯视频微博没有配图：把视频封面作为图片资产入库，图片墙才能展示这条视频
+        cover_url = str(row.get("cover_url") or "").strip()
+        if cover_url and _is_image_url(cover_url) and cover_url not in image_urls:
+            image_urls.insert(0, cover_url)
         for index, url in enumerate(image_urls):
             local_path = ""
             if download_media:

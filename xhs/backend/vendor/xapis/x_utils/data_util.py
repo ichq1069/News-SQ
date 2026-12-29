@@ -37,7 +37,7 @@ def handle_work_info(result: dict) -> dict:
     user = (((result.get('core') or {}).get('user_results') or {}).get('result')) or {}
     user_core = user.get('core') or {}
 
-    images, videos = [], []
+    images, videos, cover = [], [], ''
     for media in _media_of(legacy):
         if media.get('type') == 'photo':
             images.append(media.get('media_url_https'))
@@ -46,6 +46,9 @@ def handle_work_info(result: dict) -> dict:
             mp4 = [v for v in variants if v.get('content_type') == 'video/mp4']
             if mp4:
                 videos.append(max(mp4, key=lambda v: v.get('bitrate') or 0)['url'])
+            poster = media.get('media_url_https') or ''
+            if poster and not cover:
+                cover = poster
 
     # 长推（note tweet）的 legacy.full_text 只是截断的预览，全文在 note_tweet 里
     note = (((result.get('note_tweet') or {}).get('note_tweet_results') or {})
@@ -71,6 +74,7 @@ def handle_work_info(result: dict) -> dict:
         'view_count': (result.get('views') or {}).get('count', ''),
         'image_urls': images,
         'video_urls': videos,
+        'cover_url': cover,
     }
 
 

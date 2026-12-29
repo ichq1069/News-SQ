@@ -192,6 +192,51 @@ def test_asset_wall_media_image_paginates_with_consistent_total(tmp_path):
         app.dependency_overrides.pop(db_dependency, None)
 
 
+def test_asset_wall_media_video_includes_work_type_video_notes(tmp_path):
+    from backend.app.core.database import get_db
+    from backend.app.models import Note, NoteAsset, PlatformAccount
+
+    db_dependency, token, note_ids = _seed_wall_notes(tmp_path)
+    try:
+        db = next(app.dependency_overrides[db_dependency]())
+        try:
+            user_id = db.get(Note, note_ids["single"]).user_id
+            account = db.query(PlatformAccount).filter(PlatformAccount.user_id == user_id).first()
+            note = Note(
+                user_id=user_id,
+                platform_account_id=account.id,
+                platform="douyin",
+                note_id="wall-douyin-video",
+                title="抖音纯视频（仅封面）",
+                raw_json={"work_type": "video", "video_url": "https://example.test/dy.mp4"},
+            )
+            db.add(note)
+            db.flush()
+            db.add(NoteAsset(note_id=note.id, asset_type="image", url="https://example.test/dy-cover.webp"))
+            db.commit()
+            douyin_note_id = note.id
+        finally:
+            db.close()
+
+        video_response = client.get(
+            "/api/notes/assets/wall?media=video",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        image_response = client.get(
+            "/api/notes/assets/wall?media=image",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        assert video_response.status_code == 200
+        video_items = video_response.json()["items"]
+        assert douyin_note_id in {item["note_db_id"] for item in video_items}
+        assert note_ids["video"] in {item["note_db_id"] for item in video_items}
+        assert image_response.status_code == 200
+        assert douyin_note_id not in {item["note_db_id"] for item in image_response.json()["items"]}
+    finally:
+        app.dependency_overrides.pop(db_dependency, None)
+
+
 def test_asset_wall_media_ignores_deleted_video_assets(tmp_path):
     from backend.app.core.time import shanghai_now
     from backend.app.models import NoteAsset

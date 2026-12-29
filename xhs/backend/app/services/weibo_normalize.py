@@ -191,6 +191,7 @@ def normalize_status(status: dict[str, Any]) -> dict[str, Any]:
     # 原博媒体可通过 retweeted_note_id 与 work_url 到达。
     image_urls = _image_urls(status)
     video_url = _video_url(status)
+    video_cover = _rewrite_sinaimg_no_watermark(_video_cover(status)) if video_url else ""
 
     work_type = "video" if video_url else ("image" if image_urls else "text")
 
@@ -204,7 +205,7 @@ def normalize_status(status: dict[str, Any]) -> dict[str, Any]:
         "user_url": f"https://weibo.com/u/{author_id}" if author_id else "",
         "work_url": _work_url(status, author_id),
         "work_type": work_type,
-        "cover_url": image_urls[0] if image_urls else _video_cover(status),
+        "cover_url": image_urls[0] if image_urls else video_cover,
         "video_url": video_url,
         "image_urls": image_urls,
         "topics": _topics(text),
