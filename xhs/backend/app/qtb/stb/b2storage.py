@@ -31,6 +31,12 @@ _CONTENT_TYPES = {
     "gif": "image/gif",
     "webp": "image/webp",
     "bmp": "image/bmp",
+    "mp4": "video/mp4",
+    "m4v": "video/x-m4v",
+    "mov": "video/quicktime",
+    "webm": "video/webm",
+    "mkv": "video/x-matroska",
+    "avi": "video/x-msvideo",
 }
 
 
@@ -95,6 +101,16 @@ def upload_bytes(cfg: dict, key: str, data: bytes, content_type: str) -> None:
     _client(cfg).put_object(
         Bucket=cfg.get("bucket"), Key=key, Body=data,
         ContentType=content_type, CacheControl=_CACHE_CONTROL,
+    )
+
+
+def upload_file(cfg: dict, key: str, path, content_type: str) -> None:
+    """上传本地文件（大视频走分片/流式，不一次性读入内存）。"""
+    _client(cfg).upload_file(
+        str(path),
+        cfg.get("bucket"),
+        key,
+        ExtraArgs={"ContentType": content_type, "CacheControl": _CACHE_CONTROL},
     )
 
 

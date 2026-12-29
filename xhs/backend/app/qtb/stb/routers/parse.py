@@ -292,6 +292,179 @@ def _warm_thumb_async(thumb_url: str) -> None:
     threading.Thread(target=run, daemon=True, name="parse-thumb-warm").start()
 
 
+_VIDEO_EXTS = ("mp4", "mov", "m4v", "webm", "mkv", "avi")
+
+
+def _download_video_file(video_url: str, dest: Path, *, max_bytes: int, referer: str = "", timeout: int = 120) -> int:
+    """流式下载视频到本地文件，返回字节数；超过上限抛 ValueError。"""
+    import urllib.request
+
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36",
+        "Accept": "video/*,*/*;q=0.8",
+    }
+    if referer:
+        headers["Referer"] = referer
+    req = urllib.request.Request(video_url, headers=headers)
+    total = 0
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        declared = int(resp.headers.get("Content-Length") or 0)
+        if declared and declared > max_bytes:
+            raise ValueError("视频大小超过上限")
+        with open(dest, "wb") as fh:
+            while True:
+                chunk = resp.read(1 << 20)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise ValueError("视频大小超过上限")
+                fh.write(chunk)
+    return total
+
+
+def _file_md5_sha1(path: Path) -> tuple[str, str]:
+    md5 = hashlib.md5()
+    sha1 = hashlib.sha1()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            md5.update(chunk)
+            sha1.update(chunk)
+    return md5.hexdigest(), sha1.hexdigest()
+
+
+def _probe_video_and_poster(path: Path, poster_path: Path) -> tuple[int, int, int]:
+    """用 OpenCV 探测视频宽高/时长并抽取首帧保存为 JPEG 封面；失败返回 0。"""
+    try:
+        import cv2
+    except Exception:
+        return 0, 0, 0
+    capture = None
+    try:
+        capture = cv2.VideoCapture(str(path))
+        if not capture.isOpened():
+            return 0, 0, 0
+        width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+        height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+        fps = float(capture.get(cv2.CAP_PROP_FPS) or 0)
+        frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        duration = int(round(frames / fps)) if fps > 0 and frames > 0 else 0
+        for position in (1, max(0, frames // 10), 0):
+            capture.set(cv2.CAP_PROP_POS_FRAMES, position)
+            ok, frame = capture.read()
+            if ok and frame is not None and frame.size:
+                fh, fw = frame.shape[:2]
+                if fw > 640:
+                    frame = cv2.resize(frame, (640, max(1, int(fh * 640 / fw))), interpolation=cv2.INTER_AREA)
+                cv2.imwrite(str(poster_path), frame, [int(cv2.IMWRITE_JPEG_QUALITY), 82])
+                break
+        return width, height, duration
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("xhs-import video probe failed: {}", exc)
+        return 0, 0, 0
+    finally:
+        if capture is not None:
+            capture.release()
+
+
+def _store_xhs_video(video_url, album, user, tags, note_title, note_url, index, remarks,
+                     author_name, author_id, source_id=None):
+    """下载并保存推送的视频到 STB 相册（B2 优先，失败回退本地 /uploads）。"""
+    import shutil
+    import uuid
+
+    images = get_collection("images")
+    config = get_collection("configs").find_one({}) or {}
+    max_video_mb = int((config.get("parse") or {}).get("maxVideoSizeMb") or 500)
+    max_bytes = max(1, max_video_mb) * 1024 * 1024
+    root = _uploads_root()
+    tmp_dir = root / "tmp"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    token = uuid.uuid4().hex
+    tmp_path = tmp_dir / f"xhs_video_{token}.bin"
+    poster_path = tmp_dir / f"xhs_video_{token}.jpg"
+    try:
+        try:
+            size = _download_video_file(
+                video_url, tmp_path, max_bytes=max_bytes, referer=note_url or video_url
+            )
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "failed", "error": f"视频下载失败：{exc}"}
+        if not size:
+            return {"status": "failed", "error": "视频下载失败"}
+        md5, sha1 = _file_md5_sha1(tmp_path)
+        existing = images.find_one({"md5": md5})
+        if existing:
+            return {"status": "skipped", "reason": "已存在相同视频", "id": str(existing.get("_id"))}
+        ext = _url_ext(video_url)
+        if ext not in _VIDEO_EXTS:
+            ext = "mp4"
+        try:
+            base_name = os.path.basename(urlparse(video_url).path)
+        except Exception:
+            base_name = ""
+        display_name = (base_name or f"xhs_{_ts36()}_{index}.{ext}")[:120]
+        width, height, duration = _probe_video_and_poster(tmp_path, poster_path)
+        has_poster = poster_path.is_file() and poster_path.stat().st_size > 0
+        b2_cfg = _b2_cfg_from_configs(source_id)
+        stored_url = ""
+        thumb = ""
+        stored_type = "local"
+        source_key = ""
+        if b2_cfg:
+            from backend.app.qtb.stb import b2storage
+
+            try:
+                source_key = f"xhs/xhs-video-{md5}.{ext}"
+                b2storage.upload_file(b2_cfg, source_key, tmp_path, b2storage.content_type_for(ext))
+                stored_url = b2storage.public_url(b2_cfg, source_key)
+                if has_poster:
+                    thumb_key = f"thumbnails/video-{md5}.jpg"
+                    b2storage.upload_file(b2_cfg, thumb_key, poster_path, "image/jpeg")
+                    thumb = b2storage.public_url(b2_cfg, thumb_key)
+                stored_type = "b2"
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("xhs-import video upload failed {}: {}", video_url[:80], exc)
+                stored_url = ""
+        if not stored_url:
+            video_dir = root / "videos"
+            video_dir.mkdir(parents=True, exist_ok=True)
+            filename = f"xhs_video_{md5}.{ext}"
+            shutil.copyfile(tmp_path, video_dir / filename)
+            stored_url = f"/uploads/videos/{filename}"
+            if has_poster:
+                thumb_dir = root / "thumbnails"
+                thumb_dir.mkdir(parents=True, exist_ok=True)
+                thumb_name = f"video_{md5}.jpg"
+                shutil.copyfile(poster_path, thumb_dir / thumb_name)
+                thumb = f"/uploads/thumbnails/{thumb_name}"
+            stored_type = "local"
+        doc = {
+            "name": display_name, "filename": display_name, "url": stored_url, "thumb": thumb,
+            "md5": md5, "sha1": sha1, "type": stored_type,
+            "width": width, "height": height, "duration": duration,
+            "size": size, "ip": user.get("_ip") or "", "filePath": stored_url,
+            "user": user.get("_id"), "album": album.get("_id"), "isPublic": True, "status": "approved",
+            "source": "parse", "platform": "xhs", "originUrl": video_url,
+            "authorName": author_name or None, "authorId": author_id or None,
+            "sourcePageUrl": note_url or None, "sourcePageTitle": note_title or None,
+            "originAlt": str(note_title)[:300] if note_title else None,
+            "tags": tags or [], "remarks": remarks or "", "capturedAt": _now(), "createdAt": _now(),
+            "mediaType": "video", "date": int(_now().timestamp() * 1000),
+        }
+        if stored_type == "b2" and b2_cfg:
+            doc["storageSourceId"] = b2_cfg.get("sourceId")
+        res = images.insert_one(doc)
+        doc["_id"] = res.inserted_id
+        return {"status": "success", "id": str(res.inserted_id), "name": display_name, "_doc": doc}
+    finally:
+        for path in (tmp_path, poster_path):
+            try:
+                path.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+
 def _store_xhs_link(image_url, album, user, tags, note_title, note_url, index, source_index, remarks,
                     author_name, author_id, source_id=None):
     images = get_collection("images")
@@ -663,6 +836,32 @@ def receive_xhs_notes(body: dict, *, ip: str = "") -> dict:
                 else:
                     outcome = _store_xhs_backup(image_url, album, owner, **kwargs)
             except Exception as exc:
+                outcome = {"status": "failed", "error": str(exc)}
+            if outcome.get("status") == "success":
+                created += 1
+            elif outcome.get("status") == "skipped":
+                skipped += 1
+            else:
+                failed += 1
+
+        # 视频作品：图片墙/推送里选的视频也一并存入 STB 相册（mediaType=video）
+        video_urls = note.get("video_urls") if isinstance(note.get("video_urls"), list) else []
+        for v_index, raw_video in enumerate(video_urls):
+            video_url = str(raw_video or "").strip()
+            if not video_url.startswith(("http://", "https://")) or video_url in seen:
+                if video_url:
+                    skipped += 1
+                continue
+            seen.add(video_url)
+            try:
+                outcome = _store_xhs_video(
+                    video_url, album, owner,
+                    tags=note_tags, note_title=note.get("title"), note_url=note.get("note_url"),
+                    index=len(urls) + v_index,
+                    remarks=str(note.get("content") or note.get("title") or "")[:2000],
+                    author_name=note.get("author_name"), author_id=note.get("author_id"),
+                )
+            except Exception as exc:  # noqa: BLE001
                 outcome = {"status": "failed", "error": str(exc)}
             if outcome.get("status") == "success":
                 created += 1

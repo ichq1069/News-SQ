@@ -253,6 +253,44 @@ def test_receive_link_self_hosted(monkeypatch):
     assert len(colls["xhsreceiverecords"].docs) == 1
 
 
+def test_receive_video_saved_to_album(monkeypatch, tmp_path):
+    from backend.app.qtb.stb.routers import parse as parse_mod
+
+    monkeypatch.setenv("XHS_PUSH_SECRET", "right")
+    admin = ObjectId("64b0000000000000000000f1")
+    aid = ObjectId("64b0000000000000000000f2")
+    colls = _wire(monkeypatch, store={
+        "users": [{"_id": admin, "role": "admin", "status": "active"}],
+        "albums": [{"_id": aid, "name": "A", "user": admin}],
+    })
+    monkeypatch.setattr(parse_mod, "_uploads_root", lambda: tmp_path)
+
+    def fake_download(url, dest, **kwargs):
+        dest.write_bytes(b"fake-video-bytes")
+        return len(b"fake-video-bytes")
+
+    monkeypatch.setattr(parse_mod, "_download_video_file", fake_download)
+    payload = {
+        "secret": "right", "album_id": str(aid),
+        "notes": [{"note_id": "v1", "title": "测试视频", "video_urls": ["https://example.test/v.mp4"]}],
+    }
+    r = _client().post("/api/parse/xhs-import/receive", json=payload)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["created"] == 1
+    assert body["failed"] == 0
+    doc = colls["images"].docs[0]
+    assert doc["mediaType"] == "video"
+    assert doc["type"] == "local"
+    assert doc["url"].startswith("/uploads/videos/")
+    assert doc["originUrl"] == "https://example.test/v.mp4"
+
+    repeat = _client().post("/api/parse/xhs-import/receive", json=payload)
+    assert repeat.status_code == 200
+    assert repeat.json()["skipped"] == 1
+    assert len(colls["images"].docs) == 1
+
+
 def test_albums_secret_guard(monkeypatch):
     monkeypatch.setenv("XHS_PUSH_SECRET", "right")
     _wire(monkeypatch)
