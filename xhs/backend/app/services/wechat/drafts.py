@@ -4734,6 +4734,73 @@ def _schedule_items(
     return [{"url": str(item.get("url")), "filename": str(item.get("title") or "")} for item in picked]
 
 
+def _schedule_account_issue(db: Session, account: Optional[WechatAccount]) -> str:
+    """定时草稿执行前校验对应公众号：未设置/已停用/非公众号/缺凭证/取 token 失败时返回原因。"""
+    if account is None:
+        return "未设置对应公众号"
+    if (account.account_type or "") not in ("subscription", "service"):
+        return f"对应账号不是公众号（类型：{account.account_type or '未知'}）"
+    if not account.enabled:
+        return "对应公众号已停用"
+    if not str(account.app_id or "").strip() or not str(account.app_secret_enc or "").strip():
+        return "对应公众号未配置 AppID/AppSecret"
+    from backend.app.services.wechat import token as token_service
+
+    try:
+        token_service.get_access_token(db, account, timeout=10)
+    except WechatError as exc:
+        return f"对应公众号凭证不可用：{exc}"
+    except Exception as exc:  # noqa: BLE001
+        return f"对应公众号凭证校验失败：{exc}"
+    return ""
+
+
+_PERMANENT_ACCOUNT_ISSUE_MARKERS = (
+    "未设置对应公众号",
+    "不是公众号",
+    "已停用",
+    "未配置 AppID",
+    "invalid ip",
+    "not in whitelist",
+    "invalid appid",
+    "invalid appsecret",
+    "IP 不在公众号白名单",
+)
+
+
+def _is_permanent_account_issue(issue: str) -> bool:
+    """配置类问题（未设置/停用/凭证或 IP 白名单错误）才自动停用定时任务，瞬时网络错误只跳过本次。"""
+    text = str(issue or "")
+    return any(marker in text for marker in _PERMANENT_ACCOUNT_ISSUE_MARKERS)
+
+
+def _notify_schedule_alert(
+    db: Session,
+    row: "WechatDraftSchedule",
+    account: Optional[WechatAccount],
+    message: str,
+) -> None:
+    """定时草稿失败或自动停用时发送邮件报警（默认 23144229716@qq.com）。
+
+    调度器每天每个定时任务只会触发一次，因此无需额外去重；手动/HTTP 触发不在此报警。
+    """
+    from backend.app.services.wechat import alert_mailer
+
+    label = (account.name if account is not None else "") or f"账号 #{row.account_id}"
+    app_id = (account.app_id if account is not None else "") or "-"
+    stopped = row.enabled is False
+    state = "已自动停用定时任务" if stopped else "执行失败"
+    subject = f"【SQ 定时草稿】{label} {state}"
+    body = (
+        f"定时任务：#{row.id}（账号 {label} / {app_id}）\n"
+        f"每日执行时间：{row.generate_time}\n"
+        f"结果：{state}\n"
+        f"详情：{message}\n"
+        f"时间：{shanghai_now().strftime('%Y-%m-%d %H:%M:%S')}\n"
+    )
+    alert_mailer.send_alert_async(subject, body)
+
+
 def run_schedule(db: Session, row: "WechatDraftSchedule", *, task_name: str = "scheduled_draft") -> dict[str, Any]:
     """执行一次定时草稿生成并写任务日志。"""
     import time as _time
@@ -4749,7 +4816,18 @@ def run_schedule(db: Session, row: "WechatDraftSchedule", *, task_name: str = "s
     business_day = normalize_business_day()
     subtitle_note = ""
     qr_scene = ""
-    if account is not None and user is not None:
+    account_issue = _schedule_account_issue(db, account) if user is not None else ""
+    if user is None:
+        message = "定时任务所属用户不存在"
+    elif account_issue:
+        # 未设置对应公众号或公众号不可用：不执行定时生成；定时任务自动停用并邮件报警
+        status = "skipped"
+        message = f"未设置可用的对应公众号，已跳过定时生成：{account_issue}"
+        if task_name == "scheduled_draft":
+            if _is_permanent_account_issue(account_issue):
+                row.enabled = False
+            _notify_schedule_alert(db, row, account, message)
+    else:
         try:
             items = _schedule_items(db, user, row, business_day=business_day)
             if not items:
@@ -4818,6 +4896,8 @@ def run_schedule(db: Session, row: "WechatDraftSchedule", *, task_name: str = "s
         except Exception as exc:
             db.rollback()
             message = f"生成失败：{exc}"
+        if status == "failed" and task_name == "scheduled_draft":
+            _notify_schedule_alert(db, row, account, message)
     duration_ms = int((_time.monotonic() - started) * 1000)
     row.last_run_date = shanghai_now().strftime("%Y-%m-%d")
     row.last_status = status
