@@ -6,12 +6,25 @@ const uiThemeBehavior = require('../../utils/ui-theme-behavior')
 
 const TASK_PROGRESS_IDS = ['browse', 'view_images', 'album_seconds']
 
+function formatActivityRange(startAt, endAt) {
+  const fmt = (text) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(text || ''))
+    if (!m) return ''
+    return Number(m[2]) + '月' + Number(m[3]) + '日'
+  }
+  const a = fmt(startAt)
+  const b = fmt(endAt)
+  if (a && b) return a === b ? a : a + ' - ' + b
+  return a || b || ''
+}
+
 Page({
   behaviors: [uiThemeBehavior],
   data: {
     loading: true,
     error: '',
     albums: [],
+    activityBanner: null,
     taskItems: [],
     statusBarHeight: 20,
     themeClass: theme.initialClass()
@@ -42,7 +55,12 @@ Page({
     const opts = options || {}
     const cached = prefetch.peekAlbums()
     if (cached && !opts.pull) {
-      this.setData({ albums: this.decorate(cached.albums), loading: false, error: '' })
+      this.setData({
+        albums: this.decorate(cached.albums),
+        activityBanner: this.pickBanner(cached.albums),
+        loading: false,
+        error: ''
+      })
     } else if (!opts.silent) {
       this.setData({ loading: true, error: '' })
     }
@@ -51,6 +69,7 @@ Page({
         const albums = (result && result.albums) || []
         this.setData({
           albums: this.decorate(albums),
+          activityBanner: this.pickBanner(albums),
           loading: false,
           error: ''
         })
@@ -65,8 +84,22 @@ Page({
 
   decorate(albums) {
     return (albums || []).map((album, index) => Object.assign({}, album, {
-      no: index + 1 < 10 ? `0${index + 1}` : String(index + 1)
+      no: index + 1 < 10 ? `0${index + 1}` : String(index + 1),
+      activity_text: album && album.activity ? (album.activity.banner_text || album.activity.name || '活动免广告') : ''
     }))
+  },
+
+  pickBanner(albums) {
+    const hit = (albums || []).find((item) => item && item.activity)
+    if (!hit) return null
+    const act = hit.activity || {}
+    const range = formatActivityRange(act.start_at, act.end_at)
+    const title = act.banner_text || act.name || '限时活动'
+    const desc = act.description || '活动期间相册免广告，点击直接进入查看'
+    return Object.assign({}, act, {
+      title,
+      desc_text: range ? desc + ' · ' + range : desc
+    })
   },
 
   retry() {

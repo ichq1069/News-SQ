@@ -1059,6 +1059,8 @@ def prefetch_albums(
             "album_name": a["album_name"],
             "account_name": a.get("account_name", ""),
             "unlocked": a.get("unlocked", False),
+            "direct": a.get("direct", False),
+            "activity": a.get("activity"),
         }
         for a in albums
     ]

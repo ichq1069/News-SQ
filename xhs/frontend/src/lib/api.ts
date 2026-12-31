@@ -4651,6 +4651,63 @@ export async function toggleMiniOpsBinding(id: number): Promise<MiniOpsBinding> 
   return r.data;
 }
 
+// ---- 小程序活动（限时免广告等）----
+
+export type MiniActivity = {
+  id: number;
+  name: string;
+  description: string;
+  effect: string;
+  effect_label: string;
+  album_ids: string[];
+  album_names: string[];
+  banner_text: string;
+  start_at: string | null;
+  end_at: string | null;
+  enabled: boolean;
+  status: "active" | "pending" | "ended" | "disabled" | string;
+  active: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type MiniActivityInput = {
+  name: string;
+  description?: string;
+  effect?: string;
+  album_ids?: string[];
+  album_names?: string[];
+  banner_text?: string;
+  start_at?: string;
+  end_at?: string;
+  enabled?: boolean;
+};
+
+export async function fetchMiniActivities(): Promise<{ items: MiniActivity[] }> {
+  const r = await http.get("/wechat/mini-admin/activities");
+  return r.data;
+}
+
+export async function createMiniActivity(payload: MiniActivityInput): Promise<MiniActivity> {
+  const r = await http.post("/wechat/mini-admin/activities", payload);
+  return r.data;
+}
+
+export async function updateMiniActivity(id: number, payload: MiniActivityInput): Promise<MiniActivity> {
+  const r = await http.put(`/wechat/mini-admin/activities/${id}`, payload);
+  return r.data;
+}
+
+export async function toggleMiniActivity(id: number): Promise<MiniActivity> {
+  const r = await http.post(`/wechat/mini-admin/activities/${id}/toggle`);
+  return r.data;
+}
+
+export async function deleteMiniActivity(id: number): Promise<{ ok: boolean }> {
+  const r = await http.delete(`/wechat/mini-admin/activities/${id}`);
+  return r.data;
+}
+
 // ---- QTB 融合视图（第二代 STB 融合页面）----
 
 export type QtbStbOverview = {

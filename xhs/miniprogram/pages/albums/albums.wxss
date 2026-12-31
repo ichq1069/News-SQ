@@ -81,6 +81,61 @@
   color: #6aa9ff;
 }
 
+.activity-banner {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  margin-bottom: 20rpx;
+  padding: 22rpx 24rpx;
+  border-radius: 24rpx;
+  background: linear-gradient(135deg, #fff4e0 0%, #ffe7c2 100%);
+  border: 2rpx solid #ffd48a;
+  box-shadow: 0 10rpx 24rpx -18rpx rgba(217, 119, 6, 0.55);
+}
+
+.activity-banner-tag {
+  flex: 0 0 auto;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  background: #e8590c;
+  color: #ffffff;
+  font-size: 20rpx;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.activity-banner-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.activity-banner-title {
+  font-size: 27rpx;
+  font-weight: 700;
+  color: #7c2d12;
+  line-height: 1.35;
+}
+
+.activity-banner-desc {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: #9a3412;
+  line-height: 1.4;
+}
+
+.theme-dark .activity-banner {
+  background: linear-gradient(135deg, #3b2a12 0%, #2c1f0d 100%);
+  border-color: #7a5320;
+}
+
+.theme-dark .activity-banner-title {
+  color: #ffd8a8;
+}
+
+.theme-dark .activity-banner-desc {
+  color: #f0b37a;
+}
+
 .task-card {
   margin-bottom: 20rpx;
   padding: 24rpx;

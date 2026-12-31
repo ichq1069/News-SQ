@@ -603,9 +603,22 @@ def _ad_exempt(db: Session, binding: WechatAlbumBinding, session: dict[str, Any]
     return _in_groups(db, binding, session, binding.ad_exempt_group_ids)
 
 
+def _activity_ad_free(db: Session, binding: WechatAlbumBinding, now=None) -> Optional[Any]:
+    """限时活动免广告：命中进行中的活动时返回活动行，否则 None。"""
+    from backend.app.services.wechat import mini_activities
+
+    try:
+        return mini_activities.active_for_binding(db, binding, now=now)
+    except Exception as exc:  # noqa: BLE001 - 活动查询异常不影响正常解锁
+        logger.warning(f"mini activity lookup failed binding={binding.id}: {exc}")
+        return None
+
+
 def _direct_access(db: Session, binding: WechatAlbumBinding, session: dict[str, Any]) -> bool:
-    """免广告直通：指定用户组，或后台关闭广告（含仅开验证码/全部关闭）。"""
-    return _ad_exempt(db, binding, session) or not bool(binding.ad_enabled)
+    """免广告直通：指定用户组、限时活动免广告，或后台关闭广告（含仅开验证码/全部关闭）。"""
+    if _ad_exempt(db, binding, session) or not bool(binding.ad_enabled):
+        return True
+    return _activity_ad_free(db, binding) is not None
 
 
 def _visible_bindings(db: Session, session: dict[str, Any], *, client: str = "mini") -> list[WechatAlbumBinding]:
@@ -682,9 +695,14 @@ def list_albums(db: Session, session: dict[str, Any], *, client: str = "mini") -
     }
     has_channel = bool(primary_ad_unit(db))
     share_map = album_share.share_enabled_map(db, [binding.album_id for binding in bindings])
+    from backend.app.services.wechat import mini_activities
+
     order: list[str] = []
     ranked: dict[str, tuple[tuple[bool, bool, bool], dict[str, Any]]] = {}
     for binding in bindings:
+        activity_row = _activity_ad_free(db, binding)
+        activity_payload = mini_activities.public_payload(activity_row) if activity_row is not None else None
+        direct = _direct_access(db, binding, session)
         item = {
             "id": binding.id,
             "account_id": binding.account_id,
@@ -696,7 +714,8 @@ def list_albums(db: Session, session: dict[str, Any], *, client: str = "mini") -
             "unlock_open_mode": binding.unlock_open_mode or "miniapp",
             "ad_enabled": bool(binding.ad_enabled),
             "code_enabled": bool(binding.code_enabled),
-            "direct": _direct_access(db, binding, session),
+            "direct": direct,
+            "activity": activity_payload,
             "searchable": bool(binding.searchable),
             "search_visible": bool(binding.search_visible),
             "account_scope": binding.account_scope or "single",
@@ -712,7 +731,11 @@ def list_albums(db: Session, session: dict[str, Any], *, client: str = "mini") -
                 else (
                     "今日已解锁"
                     if binding.id in unlocks
-                    else ("直接进入" if _direct_access(db, binding, session) else ("观看广告解锁" if has_channel else "暂未配置解锁渠道"))
+                    else (
+                        (activity_payload.get("banner_text") or "活动免广告")
+                        if activity_payload
+                        else ("直接进入" if direct else ("观看广告解锁" if has_channel else "暂未配置解锁渠道"))
+                    )
                 )
             ),
         }

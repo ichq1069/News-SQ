@@ -116,6 +116,7 @@ const WechatMiniGrowthPage = lazy(() => import("../pages/wechat/mini-growth-page
 const WechatLeaderboardPage = lazy(() => import("../pages/wechat/leaderboard-page").then((m) => ({ default: m.WechatLeaderboardPage })));
 const WechatMiniSegmentsPage = lazy(() => import("../pages/wechat/mini-segments-page").then((m) => ({ default: m.WechatMiniSegmentsPage })));
 const WechatMiniOpsPage = lazy(() => import("../pages/wechat/mini-ops-page").then((m) => ({ default: m.WechatMiniOpsPage })));
+const WechatMiniActivitiesPage = lazy(() => import("../pages/wechat/mini-activities-page").then((m) => ({ default: m.WechatMiniActivitiesPage })));
 const WechatMiniTasksPage = lazy(() => import("../pages/wechat/mini-tasks-page").then((m) => ({ default: m.WechatMiniTasksPage })));
 const WechatMiniProfilePage = lazy(() => import("../pages/wechat/mini-profile-page").then((m) => ({ default: m.WechatMiniProfilePage })));
 const WechatMiniStylePage = lazy(() => import("../pages/wechat/mini-style-page").then((m) => ({ default: m.WechatMiniStylePage })));
@@ -320,6 +321,7 @@ export function AppRouter() {
           <Route path="/wechat/leaderboard" element={<WechatLeaderboardPage />} />
           <Route path="/wechat/mini-segments" element={<WechatMiniSegmentsPage />} />
           <Route path="/wechat/mini-ops" element={<WechatMiniOpsPage />} />
+          <Route path="/wechat/mini-activities" element={<WechatMiniActivitiesPage />} />
           <Route path="/wechat/mini-tasks" element={<WechatMiniTasksPage />} />
           <Route path="/wechat/mini-profile" element={<WechatMiniProfilePage />} />
           <Route path="/wechat/mini-style" element={<WechatMiniStylePage />} />

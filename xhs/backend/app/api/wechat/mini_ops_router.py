@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from backend.app.core.database import get_db
 from backend.app.core.deps import get_current_admin
 from backend.app.models import User, WechatAlbumBinding
+from backend.app.services.wechat import mini_activities as activity_service
 from backend.app.services.wechat import mini_growth
 from backend.app.services.wechat import mini_ops as ops_service
 from backend.app.services.wechat import mini_segments as segment_service
@@ -213,3 +214,71 @@ def toggle_binding(
         return ops_service.toggle_binding(db, binding_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+class ActivityPayload(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    description: str = ""
+    effect: str = "ad_free"
+    album_ids: list[str] = Field(default_factory=list)
+    album_names: list[str] = Field(default_factory=list)
+    banner_text: str = ""
+    start_at: str = ""
+    end_at: str = ""
+    enabled: bool = True
+
+
+@router.get("/mini-admin/activities")
+def list_activities(
+    current_user: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    return {"items": activity_service.list_activities(db)}
+
+
+@router.post("/mini-admin/activities")
+def create_activity(
+    payload: ActivityPayload,
+    current_user: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    try:
+        return activity_service.create_activity(db, payload.model_dump(), user_id=current_user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.put("/mini-admin/activities/{activity_id}")
+def update_activity(
+    activity_id: int,
+    payload: ActivityPayload,
+    current_user: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    try:
+        return activity_service.update_activity(db, activity_id, payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/mini-admin/activities/{activity_id}/toggle")
+def toggle_activity(
+    activity_id: int,
+    current_user: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    try:
+        return activity_service.toggle_activity(db, activity_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.delete("/mini-admin/activities/{activity_id}")
+def delete_activity(
+    activity_id: int,
+    current_user: User = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    if not activity_service.delete_activity(db, activity_id):
+        raise HTTPException(status_code=404, detail="活动不存在")
+    return {"ok": True}

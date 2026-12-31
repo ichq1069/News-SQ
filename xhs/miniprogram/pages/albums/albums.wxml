@@ -26,6 +26,14 @@
         </view>
       </view>
 
+      <view wx:if="{{activityBanner}}" class="activity-banner">
+        <view class="activity-banner-tag">限时活动</view>
+        <view class="activity-banner-main">
+          <view class="activity-banner-title">{{activityBanner.title}}</view>
+          <view class="activity-banner-desc">{{activityBanner.desc_text}}</view>
+        </view>
+      </view>
+
       <view wx:if="{{loading}}" class="loading-block">
         <ui-loading />
       </view>
@@ -54,9 +62,9 @@
           <view class="album-no">{{item.no}}</view>
           <view class="album-main">
             <view class="album-name">{{item.album_name || '未命名相册'}}</view>
-            <view class="album-meta">{{item.account_name}} · {{item.unlocked ? '今日已解锁' : '观看广告解锁'}}</view>
+            <view class="album-meta">{{item.account_name}} · {{item.activity ? '活动免广告 · 直接进入' : (item.unlocked ? '今日已解锁' : '观看广告解锁')}}</view>
           </view>
-          <view class="album-action">{{item.unlocked ? '打开' : '解锁'}} ›</view>
+          <view class="album-action">{{item.activity ? '进入' : (item.unlocked ? '打开' : '解锁')}} ›</view>
         </view>
       </view>
     </view>

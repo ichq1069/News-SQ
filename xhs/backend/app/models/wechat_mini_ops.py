@@ -158,3 +158,28 @@ class WechatMiniSegmentCampaignGrant(Base):
     status: Mapped[str] = mapped_column(String(16), default="granted", index=True)
     note: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+
+class WechatMiniActivity(Base):
+    """小程序运营活动（限时权益，如元旦 3 天公共相册免广告）。"""
+
+    __tablename__ = "wechat_mini_activities"
+    __table_args__ = (
+        Index("ix_wechat_mini_activity_enabled_time", "enabled", "start_at", "end_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    effect: Mapped[str] = mapped_column(String(16), default="ad_free")
+    album_ids: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    album_names: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    banner_text: Mapped[str] = mapped_column(String(128), default="")
+    start_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+    end_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    created_by: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=shanghai_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=shanghai_now, onupdate=shanghai_now
+    )
+
