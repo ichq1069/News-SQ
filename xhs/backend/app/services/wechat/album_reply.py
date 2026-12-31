@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from pathlib import Path
 from urllib.parse import quote
@@ -46,7 +47,7 @@ def _cover_bytes(binding: WechatAlbumBinding) -> tuple[bytes, str]:
     if not url:
         return b"", ""
     try:
-        response = requests.get(url, timeout=15)
+        response = requests.get(url, timeout=6)
     except requests.RequestException as exc:
         logger.warning(f"下载相册封面失败 binding={binding.id}: {exc}")
         return b"", ""
@@ -88,7 +89,7 @@ def thumb_media_id(db: Session, account: WechatAccount, binding: WechatAlbumBind
             content=content,
             content_type=content_type,
             params={"type": "image"},
-            timeout=40,
+            timeout=12,
         )
     except WechatError as exc:
         logger.warning(f"上传小程序卡片缩略图失败 binding={binding.id}: {exc}")
@@ -184,26 +185,15 @@ def send_page_card(
     return True, media_id
 
 
-def send_miniapp_card(
+def _post_miniapp_card(
     db: Session,
     account: WechatAccount,
     binding: WechatAlbumBinding,
     openid: str,
-    *,
-    force: bool = False,
+    media_id: str,
 ) -> bool:
-    """公众号关键词/菜单触发后改发小程序卡片，失败返回 False 由调用方回落文本回复。"""
-    if not force and not binding.miniapp_reply:
-        return False
-    if not str(openid or "").strip():
-        return False
-    if (account.account_type or "") != "service":
-        return False
     appid = mini_appid(db)
     if not appid:
-        return False
-    media_id = thumb_media_id(db, account, binding)
-    if not media_id:
         return False
     name = quote(binding.album_name or "相册")
     page = f"pages/unlock/unlock?bindingId={binding.id}&name={name}"
@@ -226,6 +216,62 @@ def send_miniapp_card(
         logger.warning(f"发送小程序卡片异常 binding={binding.id}: {exc}")
         return False
     return True
+
+
+def _send_miniapp_card_async(account_id: int, binding_id: int, openid: str) -> None:
+    """后台线程：首次回复时上传封面缩略图并发送卡片，避免阻塞微信 5 秒被动回复窗口。"""
+
+    def job() -> None:
+        from backend.app.core.database import SessionLocal
+
+        session = SessionLocal()
+        try:
+            account = session.get(WechatAccount, int(account_id or 0))
+            binding = session.get(WechatAlbumBinding, int(binding_id or 0))
+            if account is None or binding is None:
+                return
+            media_id = thumb_media_id(session, account, binding)
+            if not media_id:
+                return
+            ok = _post_miniapp_card(session, account, binding, openid, media_id)
+            logger.info(f"后台发送小程序卡片 binding={binding_id} ok={ok}")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"后台发送小程序卡片失败 binding={binding_id}: {exc}")
+        finally:
+            session.close()
+
+    threading.Thread(target=job, name=f"mini-card-{binding_id}", daemon=True).start()
+
+
+def send_miniapp_card(
+    db: Session,
+    account: WechatAccount,
+    binding: WechatAlbumBinding,
+    openid: str,
+    *,
+    force: bool = False,
+) -> bool:
+    """公众号关键词/菜单触发后改发小程序卡片，失败返回 False 由调用方回落文本回复。
+
+    首次回复（reply_thumb_media_id 为空）需要下载相册封面并上传为微信素材，耗时可能超过
+    微信 5 秒被动回复窗口：此时改为后台发送卡片并立即返回 False，让调用方先回文字链接。
+    """
+    if not force and not binding.miniapp_reply:
+        return False
+    if not str(openid or "").strip():
+        return False
+    if (account.account_type or "") != "service":
+        return False
+    appid = mini_appid(db)
+    if not appid:
+        return False
+    if not (binding.reply_thumb_media_id or "").strip():
+        _send_miniapp_card_async(account.id, binding.id, openid)
+        return False
+    media_id = thumb_media_id(db, account, binding)
+    if not media_id:
+        return False
+    return _post_miniapp_card(db, account, binding, openid, media_id)
 
 
 # 临时素材有效期 3 天，本地缓存 2 天，避免每次回复都重新上传二维码图片

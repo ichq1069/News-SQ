@@ -70,6 +70,20 @@ def test_miniapp_mode_forces_card(session, monkeypatch):
     assert calls and calls[0]["force"] is True
 
 
+def test_first_card_reply_sends_async_and_falls_back_to_text(session, monkeypatch):
+    account, binding = _binding(session, unlock_open_mode="miniapp", miniapp_reply=True)
+    monkeypatch.setattr(album_reply, "mini_appid", lambda db: "wx-mini")
+    calls = []
+    monkeypatch.setattr(
+        album_reply,
+        "_send_miniapp_card_async",
+        lambda aid, bid, oid: calls.append((aid, bid, oid)),
+    )
+    # 首次没有缩略图缓存：不阻塞同步流程，先回落文字链接，卡片后台补发
+    assert album_reply.send_miniapp_card(session, account, binding, "openid-1", force=True) is False
+    assert calls and calls[0][1] == binding.id and calls[0][2] == "openid-1"
+
+
 def test_qr_only_binding_replies_with_qrcode_image(session, monkeypatch):
     account, binding = _binding(session, access_mode="qr_only")
     monkeypatch.setattr(album_reply, "send_qrcode_image", lambda *a, **k: True)
