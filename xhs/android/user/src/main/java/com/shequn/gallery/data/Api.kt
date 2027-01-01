@@ -137,6 +137,39 @@ data class UserGroup(
     @SerializedName("expires_at") val expiresAt: String = "",
 )
 
+data class CheckinRequest(val double: Boolean = false)
+
+data class MakeupRequest(
+    val date: String,
+    val source: String = "card",
+)
+
+data class PointCalendarCheckin(
+    val date: String = "",
+    val points: Int = 0,
+    val makeup: Boolean = false,
+)
+
+data class PointCalendarMakeupDate(
+    val date: String = "",
+    @SerializedName("ad_nonce") val adNonce: String = "",
+)
+
+data class PointCalendar(
+    val balance: Int = 0,
+    val streak: Int = 0,
+    @SerializedName("today_checked") val todayChecked: Boolean = false,
+    @SerializedName("checkin_points") val checkinPoints: Int = 0,
+    @SerializedName("makeup_cards") val makeupCards: Int = 0,
+    @SerializedName("makeup_days") val makeupDays: Int = 7,
+    val month: String = "",
+    val today: String = "",
+    @SerializedName("first_weekday") val firstWeekday: Int = 0,
+    @SerializedName("days_in_month") val daysInMonth: Int = 0,
+    val checkins: List<PointCalendarCheckin> = emptyList(),
+    @SerializedName("makeup_dates") val makeupDates: List<PointCalendarMakeupDate> = emptyList(),
+)
+
 data class PointLogEntry(
     val id: Long? = null,
     val delta: Int = 0,
@@ -355,6 +388,15 @@ interface GalleryApi {
 
     @GET("api/app/points")
     suspend fun points(): PointState
+
+    @POST("api/app/points/checkin")
+    suspend fun checkin(@Body body: CheckinRequest): PointState
+
+    @POST("api/app/points/makeup")
+    suspend fun makeupCheckin(@Body body: MakeupRequest): PointState
+
+    @GET("api/app/points/calendar")
+    suspend fun pointCalendar(@Query("month") month: String = ""): PointCalendar
 
     @GET("api/app/privileges")
     suspend fun privileges(): PrivilegesResponse

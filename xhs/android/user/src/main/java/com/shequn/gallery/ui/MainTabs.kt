@@ -112,6 +112,13 @@ fun MainTabs(
                     onOpenNotices = onOpenNotices,
                     onCheckUpdate = { AppUpdater.check(context, manual = true) },
                     onLogout = onLogout,
+                    calendar = viewModel.calendar,
+                    checkinBusy = viewModel.checkinBusy,
+                    checkinMessage = viewModel.checkinMessage,
+                    onCheckin = { viewModel.doCheckin() },
+                    onMakeup = { viewModel.doMakeupCheckin(it) },
+                    onLoadCalendar = { viewModel.loadCalendar(quiet = true) },
+                    onConsumeCheckinMessage = { viewModel.consumeCheckinMessage() },
                 )
             }
         }

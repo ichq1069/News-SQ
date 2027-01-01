@@ -18,7 +18,12 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
 object ApiClient {
-    const val BASE_URL = "https://xhs-down.wo58.cn/"
+    /** 兼容旧引用；运行时以 GalleryApiHost.baseUrl() 为准。 */
+    const val BASE_URL = "https://xhs-down.dhso.top/"
+
+    fun baseUrl(): String = GalleryApiHost.baseUrl()
+
+    private val hostFallback = GalleryHostFallbackInterceptor()
 
     private val gson = Gson()
     private var tokenProvider: suspend () -> String? = { null }
@@ -105,7 +110,7 @@ object ApiClient {
             if (refresh.isNullOrBlank()) return null
             val body = gson.toJson(mapOf("refresh_token" to refresh))
             val req = Request.Builder()
-                .url(BASE_URL + "api/app/refresh")
+                .url(baseUrl() + "api/app/refresh")
                 .post(body.toRequestBody("application/json".toMediaType()))
                 .build()
             try {
@@ -130,6 +135,7 @@ object ApiClient {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .addInterceptor(retryInterceptor)
+        .addInterceptor(hostFallback)
         .addInterceptor(authInterceptor)
         .build()
 

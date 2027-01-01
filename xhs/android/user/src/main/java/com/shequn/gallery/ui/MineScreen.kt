@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -55,8 +56,24 @@ fun MineScreen(
     onOpenNotices: () -> Unit,
     onCheckUpdate: () -> Unit = {},
     onLogout: () -> Unit,
+    calendar: com.shequn.gallery.data.PointCalendar? = null,
+    checkinBusy: Boolean = false,
+    checkinMessage: String? = null,
+    onCheckin: () -> Unit = {},
+    onMakeup: (String) -> Unit = {},
+    onLoadCalendar: () -> Unit = {},
+    onConsumeCheckinMessage: () -> Unit = {},
 ) {
-    LaunchedEffect(Unit) { onRefresh() }
+    LaunchedEffect(Unit) {
+        onRefresh()
+        onLoadCalendar()
+    }
+    LaunchedEffect(checkinMessage) {
+        if (!checkinMessage.isNullOrBlank()) {
+            android.widget.Toast.makeText(context, checkinMessage, android.widget.Toast.LENGTH_SHORT).show()
+            onConsumeCheckinMessage()
+        }
+    }
     val context = LocalContext.current
 
     LazyColumn(
@@ -108,6 +125,16 @@ fun MineScreen(
                     }
                 }
             }
+        }
+
+        item {
+            CheckinCard(
+                points = points,
+                calendar = calendar,
+                busy = checkinBusy,
+                onCheckin = onCheckin,
+                onMakeup = onMakeup,
+            )
         }
 
         item {
@@ -297,4 +324,66 @@ private fun Divider() {
             .height(1.dp)
             .background(MaterialTheme.colorScheme.outline),
     )
+}
+
+@Composable
+private fun CheckinCard(
+    points: PointState?,
+    calendar: com.shequn.gallery.data.PointCalendar?,
+    busy: Boolean,
+    onCheckin: () -> Unit,
+    onMakeup: (String) -> Unit,
+) {
+    val todayChecked = points?.todayChecked ?: calendar?.todayChecked ?: false
+    val streak = points?.streak ?: calendar?.streak ?: 0
+    val makeupCards = points?.makeupCards ?: calendar?.makeupCards ?: 0
+    // 最近一个可补签日（服务端 makeup_dates 倒序第一个）
+    val makeupDate = calendar?.makeupDates?.firstOrNull()?.date.orEmpty()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    if (todayChecked) "今日已签到" else "今日还没签到",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp,
+                )
+                Text(
+                    buildString {
+                        append("连签 $streak 天")
+                        if (makeupCards > 0) append(" · 补签卡 $makeupCards 张")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Button(
+                onClick = onCheckin,
+                enabled = !busy && !todayChecked,
+            ) {
+                Text(if (busy) "签到中…" else if (todayChecked) "已签到" else "签到")
+            }
+        }
+        // 可补签时给一行快捷补签入口；无日历数据时点一下加载
+        if (!todayChecked && makeupDate.isNotBlank() && makeupCards > 0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "漏签 $makeupDate 可补",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { onMakeup(makeupDate) }, enabled = !busy) {
+                    Text(if (busy) "处理中…" else "补签")
+                }
+            }
+        }
+    }
 }

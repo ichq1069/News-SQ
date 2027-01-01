@@ -10,6 +10,7 @@ import android.widget.VideoView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +44,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -205,6 +208,8 @@ private fun ViewerPage(
     onLongPress: () -> Unit,
 ) {
     val url = item.rawUrl ?: item.url ?: item.thumb
+    var scale by remember(item.id, item.url) { mutableStateOf(1f) }
+    var offset by remember(item.id, item.url) { mutableStateOf(Offset.Zero) }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -212,7 +217,28 @@ private fun ViewerPage(
                 detectTapGestures(
                     onTap = { onTap() },
                     onLongPress = { onLongPress() },
+                    onDoubleTap = {
+                        // 双击在 1x 与 2.5x 之间切换，回到 1x 时同时复位平移
+                        if (scale > 1.01f) {
+                            scale = 1f
+                            offset = Offset.Zero
+                        } else {
+                            scale = 2.5f
+                        }
+                    },
                 )
+            }
+            .pointerInput(item.id, item.url) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    val next = (scale * zoom).coerceIn(1f, 5f)
+                    if (next <= 1.01f) {
+                        scale = 1f
+                        offset = Offset.Zero
+                    } else {
+                        offset += pan
+                        scale = next
+                    }
+                }
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -225,7 +251,14 @@ private fun ViewerPage(
                 model = url,
                 contentDescription = item.title,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = scale,
+                        scaleY = scale,
+                        translationX = offset.x,
+                        translationY = offset.y,
+                    ),
                 indicatorSize = 32.dp,
             )
         }
@@ -325,8 +358,10 @@ private fun saveImage(context: Context, item: ImageItem) {
         Toast.makeText(context, "暂无可保存的图片", Toast.LENGTH_SHORT).show()
         return
     }
-    val rawName = item.filename?.takeIf { it.isNotBlank() } ?: "gallery-${item.id ?: System.currentTimeMillis()}.jpg"
-    val fileName = if (rawName.contains(".")) rawName else "$rawName.jpg"
+    val fallbackExt = if (item.isVideo) ".mp4" else ".jpg"
+    val rawName = item.filename?.takeIf { it.isNotBlank() }
+        ?: "gallery-${item.id ?: System.currentTimeMillis()}$fallbackExt"
+    val fileName = if (rawName.contains(".")) rawName else "$rawName$fallbackExt"
     try {
         val request = DownloadManager.Request(Uri.parse(url))
             .setMimeType(if (item.isVideo) "video/*" else "image/*")

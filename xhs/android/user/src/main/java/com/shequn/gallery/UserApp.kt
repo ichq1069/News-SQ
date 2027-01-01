@@ -10,6 +10,7 @@ class UserApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.shequn.gallery.data.GalleryApiHost.init(this)
         session = SessionStore(this)
         val version = runCatching {
             packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.0"

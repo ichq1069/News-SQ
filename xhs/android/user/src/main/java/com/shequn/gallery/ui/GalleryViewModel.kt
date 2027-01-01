@@ -101,6 +101,14 @@ class GalleryViewModel : ViewModel() {
         private set
     var openLinkLoading by mutableStateOf(false)
         private set
+    var checkinBusy by mutableStateOf(false)
+        private set
+    var checkinMessage by mutableStateOf<String?>(null)
+        private set
+    var calendar by mutableStateOf<com.shequn.gallery.data.PointCalendar?>(null)
+        private set
+    var calendarBusy by mutableStateOf(false)
+        private set
 
     private var session: SessionStore? = null
     private var imagesBindingId: Int? = null
@@ -392,6 +400,8 @@ class GalleryViewModel : ViewModel() {
             privileges = null
             notices = emptyList()
             noticeUnread = 0
+            calendar = null
+            checkinMessage = null
             error = null
             onDone()
         }
@@ -457,6 +467,63 @@ class GalleryViewModel : ViewModel() {
                 loading = false
             }
         }
+    }
+
+    /** 今日签到：连签加成由服务端计算，成功后刷新积分与日历。 */
+    fun doCheckin() {
+        if (checkinBusy) return
+        viewModelScope.launch {
+            checkinBusy = true
+            try {
+                val state = ApiClient.api.checkin(com.shequn.gallery.data.CheckinRequest())
+                pointState = state
+                checkinMessage = "签到成功 +${state.logs.firstOrNull { it.delta > 0 }?.delta ?: 1} 积分"
+                loadCalendar(quiet = true)
+                AppAnalytics.track("checkin", mapOf("streak" to state.streak))
+            } catch (e: Exception) {
+                checkinMessage = ApiClient.httpMessage(e)
+            } finally {
+                checkinBusy = false
+            }
+        }
+    }
+
+    /** 补签指定日期（用补签卡）。 */
+    fun doMakeupCheckin(date: String) {
+        if (checkinBusy) return
+        viewModelScope.launch {
+            checkinBusy = true
+            try {
+                val state = ApiClient.api.makeupCheckin(com.shequn.gallery.data.MakeupRequest(date))
+                pointState = state
+                checkinMessage = "补签成功 +${state.logs.firstOrNull { it.delta > 0 }?.delta ?: 1} 积分"
+                loadCalendar(quiet = true)
+            } catch (e: Exception) {
+                checkinMessage = ApiClient.httpMessage(e)
+            } finally {
+                checkinBusy = false
+            }
+        }
+    }
+
+    fun loadCalendar(quiet: Boolean = false) {
+        if (calendarBusy) return
+        viewModelScope.launch {
+            calendarBusy = true
+            if (!quiet) loading = true
+            try {
+                calendar = ApiClient.api.pointCalendar()
+            } catch (_: Exception) {
+                if (!quiet) checkinMessage = "日历加载失败，请稍后重试"
+            } finally {
+                calendarBusy = false
+                if (!quiet) loading = false
+            }
+        }
+    }
+
+    fun consumeCheckinMessage() {
+        checkinMessage = null
     }
 
     fun loadDashboard() {
@@ -647,7 +714,7 @@ class GalleryViewModel : ViewModel() {
                     return@launch
                 }
                 val path = resp.qrPath
-                val url = if (path.isNullOrBlank()) "" else ApiClient.BASE_URL.trimEnd('/') + path
+                val url = if (path.isNullOrBlank()) "" else ApiClient.baseUrl().trimEnd('/') + path
                 if (url.isBlank()) {
                     error = "暂未配置小程序广告码，请稍后重试"
                     AppNoticeCenter.trigger(trigger = "ad_fail")
