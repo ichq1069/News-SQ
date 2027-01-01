@@ -5,9 +5,9 @@ import {
 import { InfoCircleOutlined, PlusOutlined, ReloadOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import {
-  createKeywordCollectTask, deleteKeywordCollectTask, fetchAccounts, fetchKeywordCollectHomefeedChannels, fetchKeywordCollectTasks, runKeywordCollectTask, updateKeywordCollectTask,
+  createKeywordCollectTask, deleteKeywordCollectTask, fetchAccounts, fetchCollectPreference, fetchKeywordCollectHomefeedChannels, fetchKeywordCollectTasks, refreshCollectPreference, runKeywordCollectTask, updateCollectPreference, updateKeywordCollectTask,
 } from "../../../lib/api";
-import type { KeywordCollectRun, KeywordCollectTask, PlatformAccount } from "../../../types";
+import type { CollectPreference, KeywordCollectRun, KeywordCollectTask, PlatformAccount } from "../../../types";
 
 const { Title, Text } = Typography;
 
@@ -18,6 +18,9 @@ const SKIP_REASON_LABELS: Record<string, string> = {
   missing_note_id: "缺少笔记 ID",
   save_conflict: "入库唯一键冲突",
   save_error: "入库失败",
+  preference_blocked: "偏好过滤（规则：作者/负向词）",
+  low_relevance: "偏好过滤（AI 判定低相关）",
+  keyword_mismatch: "与关键词不相关",
 };
 
 const STOP_REASON_LABELS: Record<string, { label: string; color: string }> = {
@@ -53,6 +56,10 @@ export function XhsKeywordCollectPage() {
   const [detailTask, setDetailTask] = useState<KeywordCollectTask | null>(null);
   const [channels, setChannels] = useState<{ id: string; name: string }[]>([{ id: "homefeed_recommend", name: "推荐" }]);
   const [channelsLoading, setChannelsLoading] = useState(false);
+  const [pref, setPref] = useState<CollectPreference | null>(null);
+  const [prefLoading, setPrefLoading] = useState(false);
+  const [prefSaving, setPrefSaving] = useState(false);
+  const [prefRefreshing, setPrefRefreshing] = useState(false);
   const navigate = useNavigate();
   const collectMode = Form.useWatch("collect_mode", form) || "keyword";
   const needKeywords = collectMode === "keyword" || collectMode === "both";
@@ -83,10 +90,58 @@ export function XhsKeywordCollectPage() {
     }
   }, [page, pageSize]);
 
+  const loadPref = useCallback(async () => {
+    setPrefLoading(true);
+    try {
+      setPref(await fetchCollectPreference());
+    } catch {
+      /* interceptor shows the error */
+    } finally {
+      setPrefLoading(false);
+    }
+  }, []);
+
+  const savePref = async () => {
+    if (!pref) return;
+    setPrefSaving(true);
+    try {
+      const saved = await updateCollectPreference({
+        enabled: pref.enabled,
+        rule_enabled: pref.rule_enabled,
+        ai_enabled: pref.ai_enabled,
+        min_score: pref.min_score,
+        ai_max_calls_per_run: pref.ai_max_calls_per_run,
+        manual_blocked_authors: pref.manual_blocked_authors,
+        manual_negative_terms: pref.manual_negative_terms,
+        manual_positive_terms: pref.manual_positive_terms,
+      });
+      setPref(saved);
+      message.success("采集偏好设置已保存");
+    } catch {
+      /* interceptor shows the error */
+    } finally {
+      setPrefSaving(false);
+    }
+  };
+
+  const refreshPref = async () => {
+    setPrefRefreshing(true);
+    try {
+      const refreshed = await refreshCollectPreference();
+      setPref(refreshed);
+      message.success("已重新学习规则并重建偏好画像");
+    } catch {
+      /* interceptor shows the error */
+    } finally {
+      setPrefRefreshing(false);
+    }
+  };
+
   useEffect(() => {
     void load();
+    void loadPref();
     fetchAccounts("xhs").then((list) => setAccounts(list || [])).catch(() => {});
-  }, [load]);
+  }, [load, loadPref]);
 
   const openCreate = () => {
     setEditing(null);
@@ -285,6 +340,22 @@ export function XhsKeywordCollectPage() {
             </Tag>
           )) : <Text type="secondary">无</Text>}
         </div>
+        {d.added_samples && d.added_samples.length > 0 ? (
+          <div style={{ marginBottom: 8 }}>
+            <Text type="secondary" style={{ display: "block", marginBottom: 4 }}>新增笔记：</Text>
+            <Table
+              size="small"
+              pagination={false}
+              rowKey={(row) => `added-${row.note_id}`}
+              dataSource={d.added_samples}
+              columns={[
+                { title: "笔记 ID", dataIndex: "note_id", width: 150, ellipsis: true },
+                { title: "标题", dataIndex: "title", ellipsis: true },
+                { title: "作者", dataIndex: "author_name", width: 120, ellipsis: true, render: (v?: string) => v || "-" },
+              ]}
+            />
+          </div>
+        ) : null}
         {d.samples && d.samples.length > 0 ? (
           <Table
             size="small"
@@ -308,7 +379,7 @@ export function XhsKeywordCollectPage() {
       <Row justify="space-between" align="middle" style={{ marginBottom: 16 }}>
         <Col>
           <Title level={4} style={{ margin: 0 }}>关键词采集任务</Title>
-          <Text type="secondary">按周期自动采集：支持搜索关键词与账号首页推荐（推荐流更贴近同赛道内容）；最小间隔 30 分钟；不自动推 STB</Text>
+          <Text type="secondary">按周期自动采集：支持搜索关键词与账号首页推荐（两者都采时首页推荐只保留与关键词相关的笔记）；最小间隔 30 分钟；不自动推 STB</Text>
         </Col>
         <Col>
           <Space>
@@ -326,6 +397,82 @@ export function XhsKeywordCollectPage() {
         scroll={{ x: 1150 }}
         pagination={{ current: page, pageSize, total, onChange: (p, ps) => { setPage(p); setPageSize(ps); void load(p, ps); } }}
       />
+      <Card
+        size="small"
+        title="采集偏好学习（规则 + AI 文本判别）"
+        style={{ marginTop: 16 }}
+        extra={
+          <Space wrap>
+            <Button size="small" loading={prefLoading} onClick={() => void loadPref()}>刷新</Button>
+            <Button size="small" type="primary" loading={prefSaving} disabled={!pref} onClick={() => void savePref()}>保存设置</Button>
+            <Button size="small" loading={prefRefreshing} disabled={!pref} onClick={() => void refreshPref()}>重新学习规则并重建画像</Button>
+          </Space>
+        }
+      >
+        {!pref ? <Text type="secondary">加载中…</Text> : (
+          <Space direction="vertical" size={12} style={{ width: "100%" }}>
+            <Space wrap size={16}>
+              <Space><Text>启用偏好过滤</Text><Switch checked={pref.enabled} onChange={(v) => setPref({ ...pref, enabled: v })} /></Space>
+              <Space><Text>规则学习（作者/负向词）</Text><Switch checked={pref.rule_enabled} onChange={(v) => setPref({ ...pref, rule_enabled: v })} /></Space>
+              <Space><Text>AI 文本判别</Text><Switch checked={pref.ai_enabled} onChange={(v) => setPref({ ...pref, ai_enabled: v })} /></Space>
+              <Space><Text>AI 匹配度阈值（低于则跳过）</Text><InputNumber min={0} max={100} value={pref.min_score} onChange={(v) => setPref({ ...pref, min_score: Number(v || 0) })} /></Space>
+              <Space><Text>每轮最多 AI 判定</Text><InputNumber min={1} max={200} value={pref.ai_max_calls_per_run} onChange={(v) => setPref({ ...pref, ai_max_calls_per_run: Number(v || 25) })} /></Space>
+            </Space>
+            <Text type="secondary">
+              学习样本：小红书笔记 {pref.stats?.xhs_notes ?? 0} 篇（保留 {pref.stats?.kept ?? 0} / 删除 {pref.stats?.deleted ?? 0}）；反馈计数 {pref.feedback_count}（画像生成后新增 {pref.pending_feedback}）；规则更新 {pref.rules_updated_at ? pref.rules_updated_at.slice(0, 16).replace("T", " ") : "-"}
+            </Text>
+            <Row gutter={[16, 12]}>
+              <Col xs={24} md={8}>
+                <Text strong>学到的屏蔽作者（{pref.blocked_authors?.length ?? 0}）</Text>
+                <div style={{ marginTop: 6 }}>
+                  <Space wrap size={4}>
+                    {(pref.blocked_authors || []).map((a) => <Tag key={a.name} color="red">{a.name}（删{a.deleted}/留{a.kept}）</Tag>)}
+                    {!(pref.blocked_authors || []).length ? <Text type="secondary">暂无</Text> : null}
+                  </Space>
+                </div>
+              </Col>
+              <Col xs={24} md={8}>
+                <Text strong>学到的负向词（{pref.negative_terms?.length ?? 0}）</Text>
+                <div style={{ marginTop: 6 }}>
+                  <Space wrap size={4}>
+                    {(pref.negative_terms || []).map((t) => <Tag key={t.term} color="volcano">{t.term}（删{t.deleted}/留{t.kept}）</Tag>)}
+                    {!(pref.negative_terms || []).length ? <Text type="secondary">暂无</Text> : null}
+                  </Space>
+                </div>
+              </Col>
+              <Col xs={24} md={8}>
+                <Text strong>学到的正向词（{pref.positive_terms?.length ?? 0}）</Text>
+                <div style={{ marginTop: 6 }}>
+                  <Space wrap size={4}>
+                    {(pref.positive_terms || []).slice(0, 15).map((t) => <Tag key={t.term} color="green">{t.term}</Tag>)}
+                    {!(pref.positive_terms || []).length ? <Text type="secondary">暂无</Text> : null}
+                  </Space>
+                </div>
+              </Col>
+            </Row>
+            <Row gutter={[16, 12]}>
+              <Col xs={24} md={8}>
+                <Text strong>手动屏蔽作者</Text>
+                <Select mode="tags" style={{ width: "100%", marginTop: 6 }} placeholder="输入作者名回车" value={pref.manual_blocked_authors} onChange={(v: string[]) => setPref({ ...pref, manual_blocked_authors: v })} tokenSeparators={[",", "，", "\n"]} />
+              </Col>
+              <Col xs={24} md={8}>
+                <Text strong>手动负向词</Text>
+                <Select mode="tags" style={{ width: "100%", marginTop: 6 }} placeholder="输入词回车" value={pref.manual_negative_terms} onChange={(v: string[]) => setPref({ ...pref, manual_negative_terms: v })} tokenSeparators={[",", "，", "\n"]} />
+              </Col>
+              <Col xs={24} md={8}>
+                <Text strong>手动正向词</Text>
+                <Select mode="tags" style={{ width: "100%", marginTop: 6 }} placeholder="输入词回车" value={pref.manual_positive_terms} onChange={(v: string[]) => setPref({ ...pref, manual_positive_terms: v })} tokenSeparators={[",", "，", "\n"]} />
+              </Col>
+            </Row>
+            <div>
+              <Text strong>AI 偏好画像（版本 {pref.profile_version}，更新 {pref.profile_updated_at ? pref.profile_updated_at.slice(0, 16).replace("T", " ") : "-"}）</Text>
+              <div style={{ marginTop: 6 }}>
+                {pref.profile_text ? <Text style={{ whiteSpace: "pre-wrap" }}>{pref.profile_text}</Text> : <Text type="secondary">尚未生成，点击「重新学习规则并重建画像」或下一轮采集时自动生成</Text>}
+              </div>
+            </div>
+          </Space>
+        )}
+      </Card>
       <Modal
         title={editing ? "编辑采集任务" : "新建采集任务"}
         open={modalOpen}
@@ -345,7 +492,12 @@ export function XhsKeywordCollectPage() {
               }))}
             />
           </Form.Item>
-          <Form.Item name="collect_mode" label="采集来源" rules={[{ required: true }]}>
+          <Form.Item
+            name="collect_mode"
+            label="采集来源"
+            rules={[{ required: true }]}
+            extra={collectMode === "both" ? "两者都采时，首页推荐只保留标题/正文/标签/作者与关键词相关的笔记，避免通用推荐流混入内容库" : undefined}
+          >
             <Select
               options={[
                 { value: "keyword", label: "关键词搜索" },
@@ -355,7 +507,7 @@ export function XhsKeywordCollectPage() {
             />
           </Form.Item>
           {collectMode === "homefeed" || collectMode === "both" ? (
-            <Form.Item name="homefeed_category" label="首页推荐频道" extra="「推荐」为账号个性化首页；也可选垂类频道">
+            <Form.Item name="homefeed_category" label="首页推荐频道" extra="「推荐」为账号个性化首页（受账号兴趣影响）；体育/健身可选「健身」，写真/穿搭可选「穿搭」等">
               <Select loading={channelsLoading} options={channels.map((c) => ({ value: c.id, label: c.name }))} />
             </Form.Item>
           ) : null}
@@ -428,12 +580,13 @@ export function XhsKeywordCollectPage() {
             ) : (
               <Collapse
                 size="small"
-                defaultActiveKey={[String(detailTask.runs[0].id)]}
+                defaultActiveKey={detailTask.runs.slice(0, 3).map((r) => String(r.id))}
                 items={detailTask.runs.map((r) => ({
                   key: String(r.id),
                   label: (
                     <Space wrap size={4}>
                       <Text strong>{r.keyword}</Text>
+                      {r.details?.collect_kind === "homefeed" ? <Tag color="purple">首页推荐</Tag> : null}
                       <Tag color="blue">+{r.added}</Tag>
                       <Tag color="orange">跳过 {r.skipped}</Tag>
                       <Tag color={r.failed ? "red" : "default"}>失败 {r.failed}</Tag>

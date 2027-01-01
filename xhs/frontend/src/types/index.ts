@@ -811,6 +811,12 @@ export type KeywordCollectSkipSample = {
   reason: string;
 };
 
+export type KeywordCollectAddedSample = {
+  note_id: string;
+  title: string;
+  author_name?: string;
+};
+
 export type KeywordCollectRunDetails = {
   fetched?: number;
   raw_total?: number;
@@ -822,6 +828,7 @@ export type KeywordCollectRunDetails = {
   category?: string;
   skip_reasons?: Record<string, number>;
   samples?: KeywordCollectSkipSample[];
+  added_samples?: KeywordCollectAddedSample[];
   account_id?: number;
   account_nickname?: string;
   account_status?: string;
@@ -879,6 +886,52 @@ export type KeywordCollectTaskPayload = {
   max_notes_per_keyword?: number;
   fetch_comments?: boolean;
   enabled?: boolean;
+};
+
+export type CollectPreferenceTerm = {
+  term: string;
+  kept: number;
+  deleted: number;
+};
+
+export type CollectPreferenceAuthor = {
+  name: string;
+  kept: number;
+  deleted: number;
+  ratio: number;
+};
+
+export type CollectPreference = {
+  enabled: boolean;
+  rule_enabled: boolean;
+  ai_enabled: boolean;
+  min_score: number;
+  ai_max_calls_per_run: number;
+  profile_text: string;
+  profile_json: { summary?: string; positive_themes?: string[]; negative_themes?: string[] };
+  profile_version: number;
+  profile_updated_at: string | null;
+  blocked_authors: CollectPreferenceAuthor[];
+  negative_terms: CollectPreferenceTerm[];
+  positive_terms: CollectPreferenceTerm[];
+  manual_blocked_authors: string[];
+  manual_negative_terms: string[];
+  manual_positive_terms: string[];
+  stats: Record<string, number>;
+  rules_updated_at: string | null;
+  feedback_count: number;
+  pending_feedback: number;
+};
+
+export type CollectPreferenceUpdatePayload = {
+  enabled?: boolean;
+  rule_enabled?: boolean;
+  ai_enabled?: boolean;
+  min_score?: number;
+  ai_max_calls_per_run?: number;
+  manual_blocked_authors?: string[];
+  manual_negative_terms?: string[];
+  manual_positive_terms?: string[];
 };
 
 export type StbAlbumOption = {

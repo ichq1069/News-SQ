@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -33,6 +34,51 @@ HOME_FEED_CHANNELS: dict[str, str] = {
 def homefeed_channel_name(category: str) -> str:
     value = str(category or "").strip() or "homefeed_recommend"
     return HOME_FEED_CHANNELS.get(value, value)
+
+
+def _keyword_terms(keywords: list[str]) -> list[str]:
+    """把任务关键词拆成匹配词：完整关键词 + 分词 + 中文二元组，避免首页推荐混入无关内容。"""
+    terms: list[str] = []
+
+    def add(value: str) -> None:
+        text = str(value or "").strip().lower()
+        if len(text) >= 2 and text not in terms:
+            terms.append(text)
+
+    for keyword in keywords or []:
+        text = str(keyword or "").strip().lower()
+        if not text:
+            continue
+        add(text)
+        for word in re.split(r"[\s,，、;；/|]+", text):
+            add(word)
+            for run in re.findall(r"[\u4e00-\u9fff]+", word):
+                if len(run) >= 3:
+                    for index in range(len(run) - 1):
+                        add(run[index:index + 2])
+    return terms
+
+
+def _matches_keywords(note: dict, terms: list[str]) -> bool:
+    if not terms:
+        return True
+    raw = note.get("raw") if isinstance(note.get("raw"), dict) else {}
+    card = raw.get("note_card") if isinstance(raw.get("note_card"), dict) else raw
+    parts = [
+        str(note.get("title") or ""),
+        str(note.get("content") or ""),
+        str(note.get("author_name") or ""),
+    ]
+    for key in ("tag_list", "tags", "topics"):
+        value = card.get(key)
+        if isinstance(value, list):
+            for item in value:
+                if isinstance(item, dict):
+                    parts.append(str(item.get("name") or item.get("tag") or item.get("title") or ""))
+                else:
+                    parts.append(str(item or ""))
+    haystack = " ".join(parts).lower()
+    return any(term in haystack for term in terms)
 
 
 def _normalize_item(raw: dict) -> dict:
@@ -171,6 +217,8 @@ def run_keyword_task_once(task_id: int) -> dict:
         if mode in ("keyword", "both"):
             for keyword in keywords:
                 units.append({"kind": "keyword", "label": keyword, "keyword": keyword, "category": ""})
+        # 两者都采时，首页推荐只保留与关键词相关的内容，避免通用推荐流污染内容库
+        homefeed_terms = _keyword_terms(keywords) if mode == "both" else []
 
         if not candidates:
             message = _all_expired_message()
@@ -220,6 +268,18 @@ def run_keyword_task_once(task_id: int) -> dict:
             db.commit()
             return summary
 
+        pref = None
+        ai_budget: dict[str, int] = {"remaining": 0}
+        try:
+            from backend.app.services.collect_preference import prepare_for_run
+
+            pref = prepare_for_run(db, task.user_id)
+            if pref is not None and pref.enabled:
+                ai_budget["remaining"] = max(1, int(pref.ai_max_calls_per_run or 25))
+        except Exception as pref_exc:  # noqa: BLE001
+            logger.warning(f"collect preference prepare failed user={task.user_id}: {pref_exc}")
+            pref = None
+
         for unit in units:
             keyword = unit["label"]
             is_homefeed = unit["kind"] == "homefeed"
@@ -237,8 +297,12 @@ def run_keyword_task_once(task_id: int) -> dict:
                 "missing_note_id": 0,
                 "save_conflict": 0,
                 "save_error": 0,
+                "preference_blocked": 0,
+                "low_relevance": 0,
+                "keyword_mismatch": 0,
             }
             samples: list[dict] = []
+            added_samples: list[dict] = []
             accounts_tried: list[dict] = []
             tried_ids: set[int] = set()
             current_account: Optional[PlatformAccount] = None
@@ -380,6 +444,10 @@ def run_keyword_task_once(task_id: int) -> dict:
                             skipped += 1
                             mark_skip(nid, str(note.get("title") or "")[:120], "excluded")
                             continue
+                        if is_homefeed and homefeed_terms and not _matches_keywords(note, homefeed_terms):
+                            skipped += 1
+                            mark_skip(nid, str(note.get("title") or "")[:120], "keyword_mismatch")
+                            continue
                         if is_homefeed:
                             # 首页推荐卡片只带封面图，补拉详情以拿到完整图片列表/正文/作者
                             xsec_token = str(raw_item.get("xsec_token") or "").strip()
@@ -403,10 +471,63 @@ def run_keyword_task_once(task_id: int) -> dict:
                                             note["content"] = detail.get("content")
                                         if detail.get("author_name"):
                                             note["author_name"] = detail.get("author_name")
-                                        note["raw"] = detail.get("raw") or note.get("raw") or {}
+                                        detail_item = None
+                                        if isinstance(dp, dict):
+                                            data_obj = dp.get("data") if isinstance(dp.get("data"), dict) else {}
+                                            items_obj = data_obj.get("items") if isinstance(data_obj.get("items"), list) else []
+                                            if items_obj and isinstance(items_obj[0], dict):
+                                                detail_item = items_obj[0]
+                                        base_raw = note.get("raw") if isinstance(note.get("raw"), dict) else {}
+                                        merged_raw = dict(detail_item) if detail_item else dict(base_raw)
+                                        for key in ("xsec_token", "xsec_source"):
+                                            if not merged_raw.get(key) and base_raw.get(key):
+                                                merged_raw[key] = base_raw.get(key)
+                                        merged_raw["_collect_kind"] = "homefeed"
+                                        merged_raw["_homefeed_category"] = unit.get("category") or ""
+                                        note["raw"] = merged_raw
                                 except Exception as detail_exc:  # noqa: BLE001
                                     logger.debug(f"homefeed detail fetch skipped {nid}: {detail_exc}")
+                        if pref is not None and getattr(pref, "enabled", False):
+                            try:
+                                from backend.app.services.collect_preference import evaluate_candidate
+
+                                raw_note = note.get("raw") if isinstance(note.get("raw"), dict) else {}
+                                card = raw_note.get("note_card") if isinstance(raw_note.get("note_card"), dict) else raw_note
+                                if not isinstance(card, dict):
+                                    card = {}
+                                if not card.get("type"):
+                                    items_in_raw = ((raw_note.get("data") or {}).get("items") if isinstance(raw_note.get("data"), dict) else None) or []
+                                    if items_in_raw and isinstance(items_in_raw[0], dict):
+                                        inner = items_in_raw[0].get("note_card")
+                                        card = inner if isinstance(inner, dict) else {}
+                                verdict = evaluate_candidate(
+                                    db,
+                                    pref,
+                                    note={
+                                        "note_id": nid,
+                                        "title": note.get("title") or "",
+                                        "content": note.get("content") or "",
+                                        "author_name": note.get("author_name") or "",
+                                        "platform": current_account.platform,
+                                        "media_type": str(card.get("type") or ""),
+                                    },
+                                    ai_budget=ai_budget,
+                                )
+                                if verdict.get("decision") == "reject":
+                                    skipped += 1
+                                    reason_key = "preference_blocked" if verdict.get("source") == "rule" else "low_relevance"
+                                    mark_skip(nid, str(note.get("title") or "")[:120], reason_key)
+                                    continue
+                            except Exception as pref_eval_exc:  # noqa: BLE001
+                                logger.debug(f"collect preference evaluate skipped {nid}: {pref_eval_exc}")
                         try:
+                            raw_payload = note.get("raw") if isinstance(note.get("raw"), dict) else {}
+                            if is_homefeed:
+                                raw_payload = {
+                                    **raw_payload,
+                                    "_collect_kind": "homefeed",
+                                    "_homefeed_category": unit.get("category") or "",
+                                }
                             n = Note(
                                 user_id=task.user_id,
                                 platform_account_id=current_account.id,
@@ -416,7 +537,7 @@ def run_keyword_task_once(task_id: int) -> dict:
                                 content=note.get("content", ""),
                                 author_name=note.get("author_name", ""),
                                 source="keyword",
-                                raw_json=note.get("raw") or {},
+                                raw_json=raw_payload,
                             )
                             db.add(n)
                             db.flush()
@@ -433,6 +554,14 @@ def run_keyword_task_once(task_id: int) -> dict:
                                 logger.warning(f"keyword enqueue storage failed: {enq_exc}")
                                 db.rollback()
                             added += 1
+                            if len(added_samples) < 10:
+                                added_samples.append(
+                                    {
+                                        "note_id": nid,
+                                        "title": str(note.get("title") or "")[:120],
+                                        "author_name": str(note.get("author_name") or "")[:60],
+                                    }
+                                )
                         except IntegrityError:
                             db.rollback()
                             skipped += 1
@@ -501,6 +630,7 @@ def run_keyword_task_once(task_id: int) -> dict:
                         "message": search_message,
                         "skip_reasons": skip_reasons,
                         "samples": samples,
+                        "added_samples": added_samples,
                         "collect_kind": unit["kind"],
                         "category": unit["category"],
                         "account_id": used_account.id,

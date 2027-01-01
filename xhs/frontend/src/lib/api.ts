@@ -97,6 +97,8 @@ import type {
   UserHallAuthor,
   KeywordCollectTask,
   KeywordCollectTaskPayload,
+  CollectPreference,
+  CollectPreferenceUpdatePayload,
   StbAlbumOption,
   QuickSaveResponse,
   WechatAccount,
@@ -1338,6 +1340,21 @@ export async function updateKeywordCollectTask(taskId: number, payload: KeywordC
 
 export async function deleteKeywordCollectTask(taskId: number): Promise<{ ok: boolean }> {
   const r = await http.delete(`/keyword-collect/${taskId}`);
+  return r.data;
+}
+
+export async function fetchCollectPreference(): Promise<CollectPreference> {
+  const r = await http.get("/keyword-collect/preference");
+  return r.data;
+}
+
+export async function updateCollectPreference(payload: CollectPreferenceUpdatePayload): Promise<CollectPreference> {
+  const r = await http.put("/keyword-collect/preference", payload);
+  return r.data;
+}
+
+export async function refreshCollectPreference(): Promise<CollectPreference> {
+  const r = await http.post("/keyword-collect/preference/refresh", {}, { timeout: 120000 });
   return r.data;
 }
 

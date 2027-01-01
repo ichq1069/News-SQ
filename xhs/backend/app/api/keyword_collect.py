@@ -29,6 +29,17 @@ class KeywordCollectTaskUpsert(BaseModel):
     enabled: bool = True
 
 
+class CollectPreferenceUpdate(BaseModel):
+    enabled: Optional[bool] = None
+    rule_enabled: Optional[bool] = None
+    ai_enabled: Optional[bool] = None
+    min_score: Optional[int] = Field(default=None, ge=0, le=100)
+    ai_max_calls_per_run: Optional[int] = Field(default=None, ge=1, le=200)
+    manual_blocked_authors: Optional[list[str]] = Field(default=None, max_length=100)
+    manual_negative_terms: Optional[list[str]] = Field(default=None, max_length=100)
+    manual_positive_terms: Optional[list[str]] = Field(default=None, max_length=100)
+
+
 def _serialize_task(t: KeywordCollectTask, db: Session) -> dict:
     last_runs = db.scalars(
         select(KeywordCollectRun)
@@ -117,6 +128,43 @@ def create_task(
     db.commit()
     db.refresh(task)
     return _serialize_task(task, db)
+
+
+@router.get("/preference")
+def get_collect_preference(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """采集偏好学习：开关、学到的规则、AI 偏好画像与反馈统计。"""
+    from backend.app.services import collect_preference as pref_service
+
+    pref = pref_service.get_or_create_preference(db, current_user.id)
+    return pref_service.serialize_preference(db, pref)
+
+
+@router.put("/preference")
+def update_collect_preference(
+    payload: CollectPreferenceUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from backend.app.services import collect_preference as pref_service
+
+    pref = pref_service.get_or_create_preference(db, current_user.id)
+    pref = pref_service.update_preference(db, pref, payload.model_dump(exclude_unset=True))
+    return pref_service.serialize_preference(db, pref)
+
+
+@router.post("/preference/refresh")
+def refresh_collect_preference(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """立即重新学习规则并用文本模型重建偏好画像。"""
+    from backend.app.services import collect_preference as pref_service
+
+    pref = pref_service.get_or_create_preference(db, current_user.id)
+    return pref_service.refresh_preference(db, pref, rebuild_profile=True)
 
 
 @router.put("/{task_id}")
