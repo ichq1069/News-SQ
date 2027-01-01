@@ -621,7 +621,6 @@ private fun ImageWallScreen(
     }
 
     actionAsset?.let { asset ->
-        AlertDialog(    actionAsset?.let { asset ->
         AlertDialog(
             onDismissRequest = { actionAsset = null },
             containerColor = Panel,

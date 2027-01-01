@@ -68,13 +68,13 @@ fun MineScreen(
         onRefresh()
         onLoadCalendar()
     }
+    val context = LocalContext.current
     LaunchedEffect(checkinMessage) {
         if (!checkinMessage.isNullOrBlank()) {
             android.widget.Toast.makeText(context, checkinMessage, android.widget.Toast.LENGTH_SHORT).show()
             onConsumeCheckinMessage()
         }
     }
-    val context = LocalContext.current
 
     LazyColumn(
         modifier = Modifier
