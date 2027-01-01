@@ -207,7 +207,12 @@ private fun ViewerPage(
     onTap: () -> Unit,
     onLongPress: () -> Unit,
 ) {
-    val url = item.rawUrl ?: item.url ?: item.thumb
+    // 图片预览和小程序一致：先 1080 缩略图/1600 压缩图，避免一进来就拉原图；视频仍用视频直链
+    val url = if (item.isVideo) {
+        listOf(item.rawUrl, item.url).firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
+    } else {
+        item.previewImageUrl()
+    }
     var scale by remember(item.id, item.url) { mutableStateOf(1f) }
     var offset by remember(item.id, item.url) { mutableStateOf(Offset.Zero) }
     Box(
@@ -353,7 +358,7 @@ private fun InfoRow(key: String, value: String, maxLines: Int = 2) {
 }
 
 private fun saveImage(context: Context, item: ImageItem) {
-    val url = item.rawUrl ?: item.url
+    val url = item.originalImageUrl()
     if (url.isNullOrBlank()) {
         Toast.makeText(context, "暂无可保存的图片", Toast.LENGTH_SHORT).show()
         return

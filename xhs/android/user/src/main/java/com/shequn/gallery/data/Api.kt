@@ -225,6 +225,10 @@ data class ImageItem(
     val url: String? = null,
     val thumb: String? = null,
     @SerializedName("raw_url") val rawUrl: String? = null,
+    @SerializedName("preview_thumb") val previewThumb: String? = null,
+    @SerializedName("preview_hd") val previewHd: String? = null,
+    @SerializedName("fallback_thumb") val fallbackThumb: String? = null,
+    @SerializedName("original_url") val originalUrl: String? = null,
     val title: String? = null,
     @SerializedName("media_type") val mediaType: String? = null,
     @SerializedName("created_at") val createdAt: String? = null,
@@ -236,6 +240,31 @@ data class ImageItem(
     val remarks: String? = null,
 ) {
     val isVideo: Boolean get() = mediaType == "video"
+
+    /** 列表缩略图：优先 thumb（服务端 480 宽压缩代理），空串也要回退。 */
+    fun listImageUrl(): String = firstNonBlank(thumb, fallbackThumb, url, rawUrl)
+
+    /** 预览大图：和小程序一致，先 preview_thumb（1080 宽），再 preview_hd，最后才回退原图。 */
+    fun previewImageUrl(): String {
+        firstNonBlank(previewThumb, previewHd).takeIf { it.isNotBlank() }?.let { return it }
+        val upgraded = thumb?.trim()?.takeIf { it.isNotBlank() }?.let { upgradeThumbWidth(it, 1080) }
+        return firstNonBlank(upgraded, url, rawUrl)
+    }
+
+    /** 下载/保存用原图地址。 */
+    fun originalImageUrl(): String = firstNonBlank(originalUrl, rawUrl, url, thumb)
+
+    private fun firstNonBlank(vararg values: String?): String =
+        values.firstOrNull { !it.isNullOrBlank() }?.trim().orEmpty()
+}
+
+private fun upgradeThumbWidth(url: String, width: Int): String {
+    if (url.isBlank() || !url.contains("/api/notes/assets/thumb")) return url
+    val cleaned = Regex("([?&])w=\\d+(&|$)").replace(url) { m ->
+        if (m.groupValues[2].isNotEmpty()) m.groupValues[1] else ""
+    }
+    val sep = if (cleaned.contains("?")) "&" else "?"
+    return cleaned + sep + "w=" + width
 }
 
 data class ImagesResponse(
