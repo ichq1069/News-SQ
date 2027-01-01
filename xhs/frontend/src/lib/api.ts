@@ -1341,6 +1341,11 @@ export async function deleteKeywordCollectTask(taskId: number): Promise<{ ok: bo
   return r.data;
 }
 
+export async function fetchKeywordCollectHomefeedChannels(accountId: number): Promise<{ items: { id: string; name: string }[]; ok: boolean; error: string }> {
+  const r = await http.get("/keyword-collect/homefeed/channels", { params: { account_id: accountId } });
+  return r.data;
+}
+
 export async function runKeywordCollectTask(taskId: number): Promise<{ ok: boolean; summary: Record<string, unknown>; task: KeywordCollectTask }> {
   const r = await http.post(`/keyword-collect/${taskId}/run-now`);
   return r.data;
@@ -4601,6 +4606,98 @@ export async function fetchWechatDailyReportLogs(limit = 14): Promise<{
   const response = await http.get<{ items: Array<{ id: number; report_date: string; to: string; ok: boolean; error: string; created_at?: string | null }> }>("/wechat/stats/daily/report-logs", {
     params: { limit },
   });
+  return response.data;
+}
+
+export type WechatTitleVariant = {
+  id: number;
+  experiment_id: number;
+  draft_id?: number | null;
+  account_id: number;
+  title: string;
+  is_control: boolean;
+  read_count: number;
+  share_count: number;
+  fav_count: number;
+  fans_total: number;
+  read_rate: number;
+  synced_at?: string | null;
+  draft_title: string;
+  draft_status: string;
+  published_at?: string | null;
+  lift_vs_control?: number | null;
+  is_winner: boolean;
+};
+
+export type WechatTitleExperiment = {
+  id: number;
+  name: string;
+  note: string;
+  metric: string;
+  status: string;
+  start_at?: string | null;
+  end_at?: string | null;
+  winner_variant_id?: number | null;
+  variant_count: number;
+  created_at?: string | null;
+  updated_at?: string | null;
+  variants?: WechatTitleVariant[];
+  winner?: { variant_id: number; title: string } | null;
+  computed_winner_variant_id?: number | null;
+};
+
+export async function fetchTitleExperiments(): Promise<{ items: WechatTitleExperiment[] }> {
+  const response = await http.get<{ items: WechatTitleExperiment[] }>("/wechat/titles/ab");
+  return response.data;
+}
+
+export async function createTitleExperiment(payload: {
+  name?: string;
+  note?: string;
+  metric?: string;
+}): Promise<WechatTitleExperiment> {
+  const response = await http.post<WechatTitleExperiment>("/wechat/titles/ab", payload);
+  return response.data;
+}
+
+export async function fetchTitleExperiment(id: number): Promise<WechatTitleExperiment> {
+  const response = await http.get<WechatTitleExperiment>(`/wechat/titles/ab/${id}`);
+  return response.data;
+}
+
+export async function updateTitleExperiment(
+  id: number,
+  payload: { name?: string; note?: string; metric?: string; status?: string }
+): Promise<WechatTitleExperiment> {
+  const response = await http.put<WechatTitleExperiment>(`/wechat/titles/ab/${id}`, payload);
+  return response.data;
+}
+
+export async function deleteTitleExperiment(id: number): Promise<{ ok: boolean }> {
+  const response = await http.delete<{ ok: boolean }>(`/wechat/titles/ab/${id}`);
+  return response.data;
+}
+
+export async function addTitleVariant(
+  id: number,
+  payload: { draft_id?: number; title?: string; is_control?: boolean }
+): Promise<WechatTitleExperiment> {
+  const response = await http.post<WechatTitleExperiment>(`/wechat/titles/ab/${id}/variants`, payload);
+  return response.data;
+}
+
+export async function deleteTitleVariant(id: number, variantId: number): Promise<WechatTitleExperiment> {
+  const response = await http.delete<WechatTitleExperiment>(`/wechat/titles/ab/${id}/variants/${variantId}`);
+  return response.data;
+}
+
+export async function refreshTitleExperiment(id: number): Promise<WechatTitleExperiment> {
+  const response = await http.post<WechatTitleExperiment>(`/wechat/titles/ab/${id}/refresh`, {});
+  return response.data;
+}
+
+export async function finishTitleExperiment(id: number): Promise<WechatTitleExperiment> {
+  const response = await http.post<WechatTitleExperiment>(`/wechat/titles/ab/${id}/finish`, {});
   return response.data;
 }
 

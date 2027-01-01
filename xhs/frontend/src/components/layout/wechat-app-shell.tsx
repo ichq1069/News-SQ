@@ -79,6 +79,7 @@ const menuItems: MenuProps["items"] = [
       { key: "/wechat/accounts", icon: <SafetyCertificateOutlined />, label: "账号绑定" },
       { key: "/wechat/qrcodes", icon: <QrcodeOutlined />, label: "渠道二维码" },
       { key: "/wechat/drafts", icon: <FileTextOutlined />, label: "公众号草稿" },
+      { key: "/wechat/title-ab", icon: <FileTextOutlined />, label: "标题 A/B 实验" },
       { key: "/wechat/gallery", icon: <PictureOutlined />, label: "公众号图库" },
       { key: "/wechat/keywords", icon: <TagsOutlined />, label: "关键词回复" },
       { key: "/wechat/messages", icon: <MessageOutlined />, label: "消息中心" },
@@ -146,6 +147,7 @@ const pageMeta: Record<string, { title: string; desc: string }> = {
   "/wechat/notifications": { title: "通知中心", desc: "向粉丝或小程序用户发送订阅通知" },
   "/wechat/stats": { title: "统一统计", desc: "微信观众、SQ 内容与 STB 素材的统一指标与趋势" },
   "/wechat/daily-report": { title: "公众号日报", desc: "每日阅读/分享/涨粉数据、趋势与邮件日报推送" },
+  "/wechat/title-ab": { title: "标题 A/B 实验", desc: "同内容不同标题的阅读对比、相对对照提升与胜出评选" },
   "/wechat/downloads": { title: "原图下载统计", desc: "按相册、图片、用户与用户组查看原图下载记录" },
   "/wechat/users": { title: "观众档案", desc: "按统一 UID 检索微信观众并进入跨端档案" },
 };

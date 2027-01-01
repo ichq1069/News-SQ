@@ -31,7 +31,7 @@ from backend.app.api import admin, app_analytics, app_releases, blogger, api_log
 from backend.app.qtb.admin import router as qtb_router
 from backend.app.qtb.stb.router import router as qtb_stb_router
 from backend.app.qtb.stb.fusion_api import router as qtb_stb_fusion_router
-from backend.app.api.wechat import album_router, audience_router, broken_router, mini_notice_router, mini_ops_router, mini_router, notify_router, stats_router
+from backend.app.api.wechat import album_router, audience_router, broken_router, mini_notice_router, mini_ops_router, mini_router, notify_router, stats_router, title_ab_router
 from backend.app.core.config import get_settings
 from backend.app.core.database import init_db
 from backend.app.core.net import prefer_ipv4
@@ -280,6 +280,7 @@ def create_app() -> FastAPI:
     app.include_router(broken_router.router, prefix="/api")
     app.include_router(audience_router.router, prefix="/api")
     app.include_router(stats_router.router, prefix="/api")
+    app.include_router(title_ab_router.router, prefix="/api")
     app.include_router(pc.router, prefix="/api")
     app.include_router(creator.router, prefix="/api")
     app.include_router(crawl.router, prefix="/api")

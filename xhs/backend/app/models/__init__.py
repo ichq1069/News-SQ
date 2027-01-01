@@ -133,6 +133,7 @@ from backend.app.models.stb_intermediate import StbIntermediateImage, StbInterme
 from backend.app.models.public_api import PublicApiKey, PublicRandomImageConfig
 from backend.app.models.openapi import OpenApiKey, OpenApiUsageLog
 from backend.app.models.wechat_daily import WechatAccountStatsDaily, WechatArticleStatsDaily, WechatDailyReportLog
+from backend.app.models.wechat_title_ab import WechatTitleExperiment, WechatTitleVariant
 
 __all__ = [
     "AccountCookieVersion",
@@ -273,5 +274,7 @@ __all__ = [
     "WechatAccountStatsDaily",
     "WechatArticleStatsDaily",
     "WechatDailyReportLog",
+    "WechatTitleExperiment",
+    "WechatTitleVariant",
     "note_tags",
 ]
