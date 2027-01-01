@@ -5,7 +5,7 @@ import {
 import { InfoCircleOutlined, PlusOutlined, ReloadOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import {
-  createKeywordCollectTask, deleteKeywordCollectTask, fetchAccounts, fetchKeywordCollectTasks, runKeywordCollectTask, updateKeywordCollectTask,
+  createKeywordCollectTask, deleteKeywordCollectTask, fetchAccounts, fetchKeywordCollectHomefeedChannels, fetchKeywordCollectTasks, runKeywordCollectTask, updateKeywordCollectTask,
 } from "../../../lib/api";
 import type { KeywordCollectRun, KeywordCollectTask, PlatformAccount } from "../../../types";
 
@@ -51,7 +51,24 @@ export function XhsKeywordCollectPage() {
   const [form] = Form.useForm();
   const [runningId, setRunningId] = useState<number | null>(null);
   const [detailTask, setDetailTask] = useState<KeywordCollectTask | null>(null);
+  const [channels, setChannels] = useState<{ id: string; name: string }[]>([{ id: "homefeed_recommend", name: "推荐" }]);
+  const [channelsLoading, setChannelsLoading] = useState(false);
   const navigate = useNavigate();
+  const collectMode = Form.useWatch("collect_mode", form) || "keyword";
+  const needKeywords = collectMode === "keyword" || collectMode === "both";
+
+  const loadChannels = useCallback(async (accountId?: number) => {
+    if (!accountId) return;
+    setChannelsLoading(true);
+    try {
+      const data = await fetchKeywordCollectHomefeedChannels(accountId);
+      if (data.items && data.items.length) setChannels(data.items);
+    } catch {
+      /* 频道列表失败时保留兜底频道 */
+    } finally {
+      setChannelsLoading(false);
+    }
+  }, []);
 
   const load = useCallback(async (p = page, ps = pageSize) => {
     setLoading(true);
@@ -74,7 +91,15 @@ export function XhsKeywordCollectPage() {
   const openCreate = () => {
     setEditing(null);
     form.resetFields();
-    form.setFieldsValue({ interval_minutes: 60, max_notes_per_keyword: 20, enabled: true, fetch_comments: false });
+    form.setFieldsValue({
+      interval_minutes: 60,
+      max_notes_per_keyword: 20,
+      enabled: true,
+      fetch_comments: false,
+      collect_mode: "keyword",
+      homefeed_category: "homefeed_recommend",
+    });
+    setChannels([{ id: "homefeed_recommend", name: "推荐" }]);
     setModalOpen(true);
   };
 
@@ -84,20 +109,31 @@ export function XhsKeywordCollectPage() {
       name: t.name,
       platform_account_id: t.platform_account_id,
       keywords: t.keywords,
+      collect_mode: t.collect_mode || "keyword",
+      homefeed_category: t.homefeed_category || "homefeed_recommend",
       interval_minutes: t.interval_minutes,
       max_notes_per_keyword: t.max_notes_per_keyword,
       enabled: t.enabled,
       fetch_comments: t.fetch_comments,
     });
+    void loadChannels(t.platform_account_id);
     setModalOpen(true);
   };
 
   const submit = async () => {
     const values = await form.validateFields();
+    const mode = values.collect_mode || "keyword";
+    const keywords = String(values.keywords || "").split(/[\n,]/).map((s: string) => s.trim()).filter(Boolean);
+    if ((mode === "keyword" || mode === "both") && !keywords.length) {
+      message.error("请输入至少一个关键词");
+      return;
+    }
     const payload = {
       name: values.name || "",
       platform_account_id: values.platform_account_id,
-      keywords: String(values.keywords || "").split(/[\n,]/).map((s: string) => s.trim()).filter(Boolean),
+      keywords,
+      collect_mode: mode,
+      homefeed_category: values.homefeed_category || "homefeed_recommend",
       interval_minutes: values.interval_minutes,
       max_notes_per_keyword: values.max_notes_per_keyword,
       fetch_comments: !!values.fetch_comments,
@@ -163,9 +199,20 @@ export function XhsKeywordCollectPage() {
       },
     },
     {
-      title: "关键词", dataIndex: "keywords", render: (ks: string[]) => (
-        <Space wrap size={4}>{(ks || []).slice(0, 5).map((k) => <Tag key={k}>{k}</Tag>)}{(ks || []).length > 5 && <Tag>+{ks.length - 5}</Tag>}</Space>
-      ),
+      title: "采集来源 / 关键词",
+      dataIndex: "keywords",
+      render: (ks: string[], t: KeywordCollectTask) => {
+        const mode = t.collect_mode || "keyword";
+        const channelName = channels.find((c) => c.id === (t.homefeed_category || "homefeed_recommend"))?.name
+          || (t.homefeed_category === "homefeed_recommend" || !t.homefeed_category ? "推荐" : t.homefeed_category);
+        return (
+          <Space wrap size={4}>
+            {mode === "homefeed" || mode === "both" ? <Tag color="purple">首页推荐·{channelName}</Tag> : null}
+            {mode === "keyword" || mode === "both" ? (ks || []).slice(0, 5).map((k) => <Tag key={k}>{k}</Tag>) : null}
+            {(ks || []).length > 5 && <Tag>+{ks.length - 5}</Tag>}
+          </Space>
+        );
+      },
     },
     { title: "间隔", dataIndex: "interval_minutes", width: 90, render: (v: number) => `${v} 分钟` },
     {
@@ -261,7 +308,7 @@ export function XhsKeywordCollectPage() {
       <Row justify="space-between" align="middle" style={{ marginBottom: 16 }}>
         <Col>
           <Title level={4} style={{ margin: 0 }}>关键词采集任务</Title>
-          <Text type="secondary">按周期自动搜索关键词并保存新笔记到内容库；最小间隔 30 分钟；不自动推 STB</Text>
+          <Text type="secondary">按周期自动采集：支持搜索关键词与账号首页推荐（推荐流更贴近同赛道内容）；最小间隔 30 分钟；不自动推 STB</Text>
         </Col>
         <Col>
           <Space>
@@ -291,19 +338,38 @@ export function XhsKeywordCollectPage() {
           <Form.Item name="platform_account_id" label="PC 账号" rules={[{ required: true, message: "请选择账号" }]}>
             <Select
               placeholder="选择小红书账号"
+              onChange={(value: number) => void loadChannels(value)}
               options={pcAccounts.map((a) => ({
                 value: a.id,
                 label: `${a.nickname || `#${a.id}`}${a.status === "expired" ? "（已过期）" : ""}`,
               }))}
             />
           </Form.Item>
-          <Form.Item name="keywords" label="关键词列表" rules={[{ required: true, message: "请输入至少一个关键词" }]}>
-            <Input.TextArea rows={3} placeholder="每行一个，或用逗号分隔" />
+          <Form.Item name="collect_mode" label="采集来源" rules={[{ required: true }]}>
+            <Select
+              options={[
+                { value: "keyword", label: "关键词搜索" },
+                { value: "homefeed", label: "账号首页推荐" },
+                { value: "both", label: "两者都采（首页推荐 + 关键词）" },
+              ]}
+            />
+          </Form.Item>
+          {collectMode === "homefeed" || collectMode === "both" ? (
+            <Form.Item name="homefeed_category" label="首页推荐频道" extra="「推荐」为账号个性化首页；也可选垂类频道">
+              <Select loading={channelsLoading} options={channels.map((c) => ({ value: c.id, label: c.name }))} />
+            </Form.Item>
+          ) : null}
+          <Form.Item
+            name="keywords"
+            label={collectMode === "homefeed" ? "关键词列表（首页推荐模式不使用）" : "关键词列表"}
+            rules={needKeywords ? [{ required: true, message: "请输入至少一个关键词" }] : []}
+          >
+            <Input.TextArea rows={3} placeholder="每行一个，或用逗号分隔" disabled={collectMode === "homefeed"} />
           </Form.Item>
           <Form.Item name="interval_minutes" label="采集间隔（分钟，最小 30）" rules={[{ required: true }]}>
             <InputNumber min={30} max={1440} style={{ width: "100%" }} />
           </Form.Item>
-          <Form.Item name="max_notes_per_keyword" label="每轮每关键词最多笔记数" rules={[{ required: true }]}>
+          <Form.Item name="max_notes_per_keyword" label="每轮每个来源最多笔记数" rules={[{ required: true }]}>
             <InputNumber min={1} max={100} style={{ width: "100%" }} />
           </Form.Item>
           <Form.Item name="fetch_comments" label="保存时抓取评论" valuePropName="checked"><Switch /></Form.Item>

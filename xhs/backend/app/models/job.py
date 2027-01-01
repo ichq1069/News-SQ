@@ -55,6 +55,10 @@ class KeywordCollectTask(Base):
     name: Mapped[str] = mapped_column(String(128), default="")
     platform_account_id: Mapped[int] = mapped_column(ForeignKey("platform_accounts.id"), index=True)
     keywords: Mapped[list] = mapped_column(JSON, default=list)
+    # 采集来源：keyword=关键词搜索；homefeed=账号首页推荐；both=两者都采
+    collect_mode: Mapped[str] = mapped_column(String(16), default="keyword")
+    # 首页推荐频道 id：homefeed_recommend=推荐，或 homefeed.fitness_v3 等垂类频道
+    homefeed_category: Mapped[str] = mapped_column(String(64), default="homefeed_recommend")
     interval_minutes: Mapped[int] = mapped_column(Integer, default=60)
     max_notes_per_keyword: Mapped[int] = mapped_column(Integer, default=20)
     fetch_comments: Mapped[int] = mapped_column(Integer, default=0)

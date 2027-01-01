@@ -13,6 +13,27 @@ from backend.app.models import KeywordCollectRun, KeywordCollectTask, Note, Plat
 from backend.app.services.note_exclusions import is_note_excluded
 from backend.app.services.url_clean import clean_media_url
 
+# 首页推荐频道兜底名称（频道列表接口失败时用于展示）
+HOME_FEED_CHANNELS: dict[str, str] = {
+    "homefeed_recommend": "推荐",
+    "homefeed.fashion_v3": "穿搭",
+    "homefeed.food_v3": "美食",
+    "homefeed.cosmetics_v3": "彩妆",
+    "homefeed.movie_and_tv_v3": "影视",
+    "homefeed.career_v3": "职场",
+    "homefeed.love_v3": "情感",
+    "homefeed.household_product_v3": "家居",
+    "homefeed.gaming_v3": "游戏",
+    "homefeed.travel_v3": "旅行",
+    "homefeed.fitness_v3": "健身",
+    "homefeed.video_v3": "视频",
+}
+
+
+def homefeed_channel_name(category: str) -> str:
+    value = str(category or "").strip() or "homefeed_recommend"
+    return HOME_FEED_CHANNELS.get(value, value)
+
 
 def _normalize_item(raw: dict) -> dict:
     card = raw.get("note_card") if isinstance(raw.get("note_card"), dict) else None
@@ -133,14 +154,31 @@ def run_keyword_task_once(task_id: int) -> dict:
 
         keywords = [str(k).strip() for k in (task.keywords or []) if str(k).strip()]
         max_notes = int(task.max_notes_per_keyword or 20)
+        mode = str(getattr(task, "collect_mode", "") or "keyword").strip().lower()
+        if mode not in ("keyword", "homefeed", "both"):
+            mode = "keyword"
+        homefeed_category = str(getattr(task, "homefeed_category", "") or "homefeed_recommend").strip() or "homefeed_recommend"
+        units: list[dict[str, str]] = []
+        if mode in ("homefeed", "both"):
+            units.append(
+                {
+                    "kind": "homefeed",
+                    "label": f"首页推荐·{homefeed_channel_name(homefeed_category)}",
+                    "keyword": "",
+                    "category": homefeed_category,
+                }
+            )
+        if mode in ("keyword", "both"):
+            for keyword in keywords:
+                units.append({"kind": "keyword", "label": keyword, "keyword": keyword, "category": ""})
 
         if not candidates:
             message = _all_expired_message()
-            for keyword in keywords:
+            for unit in units:
                 db.add(
                     KeywordCollectRun(
                         task_id=task.id,
-                        keyword=keyword,
+                        keyword=unit["label"],
                         added=0,
                         skipped=0,
                         failed=1,
@@ -154,6 +192,8 @@ def run_keyword_task_once(task_id: int) -> dict:
                             "message": message,
                             "skip_reasons": {},
                             "samples": [],
+                            "collect_kind": unit["kind"],
+                            "category": unit["category"],
                             "account_id": primary_account.id,
                             "account_nickname": primary_account.nickname or "",
                             "account_status": primary_account.status or "",
@@ -166,7 +206,7 @@ def run_keyword_task_once(task_id: int) -> dict:
                 summary["failed"] += 1
                 summary["keywords"].append(
                     {
-                        "keyword": keyword,
+                        "keyword": unit["label"],
                         "added": 0,
                         "skipped": 0,
                         "failed": 1,
@@ -180,7 +220,9 @@ def run_keyword_task_once(task_id: int) -> dict:
             db.commit()
             return summary
 
-        for keyword in keywords:
+        for unit in units:
+            keyword = unit["label"]
+            is_homefeed = unit["kind"] == "homefeed"
             added = skipped = failed = 0
             error = ""
             fetched = 0
@@ -217,6 +259,9 @@ def run_keyword_task_once(task_id: int) -> dict:
             try:
                 seen = set()
                 page = 1
+                cursor_score = ""
+                refresh_type = 1
+                note_index = 0
                 while page <= 3:
                     if added + skipped >= max_notes:
                         stop_reason = "limit_reached"
@@ -240,9 +285,17 @@ def run_keyword_task_once(task_id: int) -> dict:
                         current_account = next_account()
                         continue
 
-                    ok, msg, raw = adapter.search_note(keyword, page=page)
+                    if is_homefeed:
+                        ok, msg, raw = adapter.get_homefeed_recommend(
+                            unit["category"],
+                            cursor_score,
+                            refresh_type,
+                            note_index,
+                        )
+                    else:
+                        ok, msg, raw = adapter.search_note(keyword, page=page)
                     if not ok:
-                        msg_text = str(msg or "search failed")
+                        msg_text = str(msg or ("homefeed failed" if is_homefeed else "search failed"))
                         if _is_login_error(msg_text):
                             current_account.status = "expired"
                             current_account.status_message = f"采集时检测到登录失效：{msg_text}"[:500]
@@ -266,11 +319,13 @@ def run_keyword_task_once(task_id: int) -> dict:
                         error = msg_text
                         failed += 1
                         stop_reason = "search_failed"
-                        search_message = f"搜索「{keyword}」失败：{error}"
+                        search_message = (
+                            f"首页推荐采集失败：{error}" if is_homefeed else f"搜索「{keyword}」失败：{error}"
+                        )
                         break
 
                     pages += 1
-                    data = raw.get("data") if isinstance(raw.get("data"), dict) else {}
+                    data = raw.get("data") if isinstance(raw, dict) and isinstance(raw.get("data"), dict) else {}
                     items = data.get("items") or data.get("notes") or []
                     if not isinstance(items, list):
                         items = []
@@ -278,7 +333,9 @@ def run_keyword_task_once(task_id: int) -> dict:
                     if not items:
                         stop_reason = "empty_result"
                         search_message = (
-                            f"搜索「{keyword}」返回 0 条结果，可能该关键词暂无内容、账号登录失效或触发平台风控"
+                            "首页推荐返回 0 条结果，可能账号登录失效或触发平台风控"
+                            if is_homefeed
+                            else f"搜索「{keyword}」返回 0 条结果，可能该关键词暂无内容、账号登录失效或触发平台风控"
                         )
                         break
                     from backend.app.api.platforms.xhs.pc import is_note_card
@@ -323,6 +380,32 @@ def run_keyword_task_once(task_id: int) -> dict:
                             skipped += 1
                             mark_skip(nid, str(note.get("title") or "")[:120], "excluded")
                             continue
+                        if is_homefeed:
+                            # 首页推荐卡片只带封面图，补拉详情以拿到完整图片列表/正文/作者
+                            xsec_token = str(raw_item.get("xsec_token") or "").strip()
+                            if xsec_token:
+                                try:
+                                    from backend.app.api.platforms.xhs.pc import _normalize_detail_payload
+
+                                    detail_url = (
+                                        f"https://www.xiaohongshu.com/explore/{nid}"
+                                        f"?xsec_token={xsec_token}&xsec_source=pc_feed"
+                                    )
+                                    ds, _dm, dp = adapter.get_note_info(detail_url)
+                                    if ds:
+                                        detail = _normalize_detail_payload(dp or {}, source_url=detail_url)
+                                        detail_images = [u for u in (detail.get("image_urls") or []) if u]
+                                        if detail_images:
+                                            note["image_urls"] = detail_images
+                                        if detail.get("title"):
+                                            note["title"] = detail.get("title")
+                                        if detail.get("content"):
+                                            note["content"] = detail.get("content")
+                                        if detail.get("author_name"):
+                                            note["author_name"] = detail.get("author_name")
+                                        note["raw"] = detail.get("raw") or note.get("raw") or {}
+                                except Exception as detail_exc:  # noqa: BLE001
+                                    logger.debug(f"homefeed detail fetch skipped {nid}: {detail_exc}")
                         try:
                             n = Note(
                                 user_id=task.user_id,
@@ -361,10 +444,20 @@ def run_keyword_task_once(task_id: int) -> dict:
                             mark_skip(nid, str(note.get("title") or "")[:120], "save_error")
                     if stop_reason in ("limit_reached", "search_failed", "empty_result", "all_accounts_expired"):
                         break
-                    if not data.get("has_more"):
-                        stop_reason = "no_more"
-                        break
-                    page += 1
+                    if is_homefeed:
+                        next_cursor = str(data.get("cursor_score") or "")
+                        if not next_cursor or next_cursor == cursor_score:
+                            stop_reason = "no_more"
+                            break
+                        cursor_score = next_cursor
+                        refresh_type = 3
+                        note_index += len(items)
+                        page += 1
+                    else:
+                        if not data.get("has_more"):
+                            stop_reason = "no_more"
+                            break
+                        page += 1
                 if page > 3 and stop_reason == "completed":
                     stop_reason = "page_limit"
                     search_message = "已抓取 3 页，达到单轮翻页上限"
@@ -408,6 +501,8 @@ def run_keyword_task_once(task_id: int) -> dict:
                         "message": search_message,
                         "skip_reasons": skip_reasons,
                         "samples": samples,
+                        "collect_kind": unit["kind"],
+                        "category": unit["category"],
                         "account_id": used_account.id,
                         "account_nickname": used_account.nickname or "",
                         "account_status": used_account.status or "",

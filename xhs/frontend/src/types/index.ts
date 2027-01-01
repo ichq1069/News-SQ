@@ -818,6 +818,8 @@ export type KeywordCollectRunDetails = {
   max_notes?: number;
   stop_reason?: string;
   message?: string;
+  collect_kind?: string;
+  category?: string;
   skip_reasons?: Record<string, number>;
   samples?: KeywordCollectSkipSample[];
   account_id?: number;
@@ -855,6 +857,8 @@ export type KeywordCollectTask = {
   platform_account_id: number;
   account: KeywordCollectAccount | null;
   keywords: string[];
+  collect_mode?: string;
+  homefeed_category?: string;
   interval_minutes: number;
   max_notes_per_keyword: number;
   fetch_comments: boolean;
@@ -869,6 +873,8 @@ export type KeywordCollectTaskPayload = {
   name?: string;
   platform_account_id: number;
   keywords: string[];
+  collect_mode?: "keyword" | "homefeed" | "both";
+  homefeed_category?: string;
   interval_minutes?: number;
   max_notes_per_keyword?: number;
   fetch_comments?: boolean;

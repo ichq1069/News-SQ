@@ -403,6 +403,14 @@ def _ensure_optional_columns(bind) -> None:
             if "attempts" not in columns:
                 conn.execute(text("ALTER TABLE yike_sync_items ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0"))
 
+    if "keyword_collect_tasks" in tables:
+        columns = {column["name"] for column in inspector.get_columns("keyword_collect_tasks")}
+        with bind.begin() as conn:
+            if "collect_mode" not in columns:
+                conn.execute(text("ALTER TABLE keyword_collect_tasks ADD COLUMN collect_mode VARCHAR(16) NOT NULL DEFAULT 'keyword'"))
+            if "homefeed_category" not in columns:
+                conn.execute(text("ALTER TABLE keyword_collect_tasks ADD COLUMN homefeed_category VARCHAR(64) NOT NULL DEFAULT 'homefeed_recommend'"))
+
 
 def _bootstrap_admin(bind) -> None:
     """把配置指定的用户提升为总管理员（幂等，便于首次部署）。"""

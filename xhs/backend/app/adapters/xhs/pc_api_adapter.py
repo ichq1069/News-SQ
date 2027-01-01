@@ -99,6 +99,52 @@ class XhsPcApiAdapter:
         except (TypeError, ValueError):
             return None
 
+    def get_homefeed_channels(self) -> tuple[bool, str, list[dict[str, str]]]:
+        """Fetch homefeed channel list: 推荐 + vertical channels (穿搭/美食/健身...)."""
+        crawl_guard.pace("xhs", self._guard_key)
+        try:
+            with direct_xhs_request_env():
+                success, message, res_json = self._api().get_homefeed_all_channel()
+        except Exception as exc:  # noqa: BLE001
+            return False, str(exc), []
+        if not success or not isinstance(res_json, dict):
+            return False, str(message or "homefeed channels failed"), []
+        data = res_json.get("data") if isinstance(res_json.get("data"), dict) else {}
+        categories = data.get("categories") if isinstance(data.get("categories"), list) else []
+        channels: list[dict[str, str]] = [{"id": "homefeed_recommend", "name": "推荐"}]
+        seen = {"homefeed_recommend"}
+        for item in categories:
+            if not isinstance(item, dict):
+                continue
+            cid = str(item.get("id") or "").strip()
+            cname = str(item.get("name") or "").strip()
+            if cid and cname and cid not in seen:
+                seen.add(cid)
+                channels.append({"id": cid, "name": cname})
+        return True, str(message or ""), channels
+
+    def get_homefeed_recommend(
+        self,
+        category: str = "homefeed_recommend",
+        cursor_score: str = "",
+        refresh_type: int = 1,
+        note_index: int = 0,
+        *,
+        num: int = 20,
+        need_num: int = 10,
+    ) -> Any:
+        """Fetch one page of the logged-in account's home feed (recommendations)."""
+        crawl_guard.pace("xhs", self._guard_key)
+        with direct_xhs_request_env():
+            return self._api().get_homefeed_recommend(
+                category or "homefeed_recommend",
+                cursor_score or "",
+                int(refresh_type or 1),
+                int(note_index or 0),
+                num=int(num or 20),
+                need_num=int(need_num or 10),
+            )
+
     def get_self_info(self) -> Any:
         with direct_xhs_request_env():
             success, message, res_json = self._api().get_user_me()

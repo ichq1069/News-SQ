@@ -19,6 +19,10 @@ class KeywordCollectTaskUpsert(BaseModel):
     name: str = Field(default="", max_length=128)
     platform_account_id: int
     keywords: list[str] = Field(default_factory=list, max_length=50)
+    # 采集来源：keyword=关键词搜索；homefeed=账号首页推荐；both=两者都采
+    collect_mode: str = Field(default="keyword", pattern="^(keyword|homefeed|both)$")
+    # 首页推荐频道：homefeed_recommend=推荐，或 homefeed.fitness_v3 等垂类频道
+    homefeed_category: str = Field(default="homefeed_recommend", max_length=64)
     interval_minutes: int = Field(default=60, ge=30, le=1440)
     max_notes_per_keyword: int = Field(default=20, ge=1, le=100)
     fetch_comments: bool = False
@@ -45,6 +49,8 @@ def _serialize_task(t: KeywordCollectTask, db: Session) -> dict:
             "status_message": account.status_message or "",
         } if account is not None else None,
         "keywords": t.keywords or [],
+        "collect_mode": t.collect_mode or "keyword",
+        "homefeed_category": t.homefeed_category or "homefeed_recommend",
         "interval_minutes": t.interval_minutes,
         "max_notes_per_keyword": t.max_notes_per_keyword,
         "fetch_comments": bool(t.fetch_comments),
@@ -92,13 +98,16 @@ def create_task(
 ):
     _owned_account(db, current_user, payload.platform_account_id)
     keywords = [k.strip() for k in payload.keywords if k and k.strip()]
-    if not keywords:
+    if payload.collect_mode in ("keyword", "both") and not keywords:
         raise HTTPException(status_code=400, detail="keywords required")
+    default_name = keywords[0] if keywords else ("首页推荐" if payload.collect_mode == "homefeed" else "")
     task = KeywordCollectTask(
         user_id=current_user.id,
-        name=payload.name or keywords[0],
+        name=payload.name or default_name,
         platform_account_id=payload.platform_account_id,
         keywords=keywords,
+        collect_mode=payload.collect_mode,
+        homefeed_category=(payload.homefeed_category or "homefeed_recommend").strip() or "homefeed_recommend",
         interval_minutes=max(payload.interval_minutes, 30),
         max_notes_per_keyword=payload.max_notes_per_keyword,
         fetch_comments=1 if payload.fetch_comments else 0,
@@ -127,11 +136,14 @@ def update_task(
         raise HTTPException(status_code=404, detail="Task not found")
     _owned_account(db, current_user, payload.platform_account_id)
     keywords = [k.strip() for k in payload.keywords if k and k.strip()]
-    if not keywords:
+    if payload.collect_mode in ("keyword", "both") and not keywords:
         raise HTTPException(status_code=400, detail="keywords required")
-    task.name = payload.name or keywords[0]
+    default_name = keywords[0] if keywords else ("首页推荐" if payload.collect_mode == "homefeed" else "")
+    task.name = payload.name or default_name
     task.platform_account_id = payload.platform_account_id
     task.keywords = keywords
+    task.collect_mode = payload.collect_mode
+    task.homefeed_category = (payload.homefeed_category or "homefeed_recommend").strip() or "homefeed_recommend"
     task.interval_minutes = max(payload.interval_minutes, 30)
     task.max_notes_per_keyword = payload.max_notes_per_keyword
     task.fetch_comments = 1 if payload.fetch_comments else 0
@@ -160,6 +172,39 @@ def delete_task(
     db.delete(task)
     db.commit()
     return {"ok": True}
+
+
+@router.get("/homefeed/channels")
+def list_homefeed_channels(
+    account_id: int = Query(..., ge=1),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """返回首页推荐可选频道（推荐 + 穿搭/美食/健身等垂类）；接口失败时回退内置列表。"""
+    from backend.app.services.keyword_collect_service import HOME_FEED_CHANNELS
+
+    account = _owned_account(db, current_user, account_id)
+    fallback = [{"id": cid, "name": name} for cid, name in HOME_FEED_CHANNELS.items()]
+    from backend.app.models import AccountCookieVersion
+    from backend.app.core.security import decrypt_text
+    from backend.app.api.platforms.xhs.pc import _cookies_to_string, get_xhs_pc_api_adapter_factory
+
+    cookie_version = db.scalars(
+        select(AccountCookieVersion)
+        .where(AccountCookieVersion.platform_account_id == account.id)
+        .order_by(AccountCookieVersion.created_at.desc())
+    ).first()
+    if cookie_version is None:
+        return {"items": fallback, "ok": False, "error": "账号没有登录 Cookie，请先登录"}
+    try:
+        cookies = _cookies_to_string(decrypt_text(cookie_version.encrypted_cookies))
+        adapter = get_xhs_pc_api_adapter_factory()(cookies)
+        ok, message, channels = adapter.get_homefeed_channels()
+        if ok and channels:
+            return {"items": channels, "ok": True, "error": ""}
+        return {"items": fallback, "ok": False, "error": message or "频道列表获取失败"}
+    except Exception as exc:  # noqa: BLE001
+        return {"items": fallback, "ok": False, "error": str(exc)[:200]}
 
 
 @router.post("/{task_id}/run-now")
