@@ -149,11 +149,14 @@ def test_run_keyword_task_homefeed_collects_and_saves_notes(tmp_path, monkeypatc
     # 首页视频：至少保存封面图
     video_assets = db.scalars(select(NoteAsset).where(NoteAsset.note_id == notes[1].id)).all()
     assert len(video_assets) == 1
+    assert notes[0].raw_json.get("note_card", {}).get("display_title") == "首页图文"
+    assert notes[0].raw_json.get("_collect_kind") == "homefeed"
     runs = db.scalars(select(KeywordCollectRun).where(KeywordCollectRun.task_id == task_id)).all()
     assert len(runs) == 1
     assert runs[0].keyword == "首页推荐·健身"
     assert runs[0].details.get("collect_kind") == "homefeed"
     assert runs[0].details.get("category") == "homefeed.fitness_v3"
+    assert [s["note_id"] for s in runs[0].details.get("added_samples")] == ["hf-1", "hf-2"]
     db.close()
 
 
@@ -185,11 +188,21 @@ def test_run_keyword_task_both_runs_homefeed_and_keywords(tmp_path, monkeypatch)
     class FakeAdapter:
         def get_homefeed_recommend(self, category, cursor_score="", refresh_type=1, note_index=0, **kwargs):
             kinds.append(f"homefeed:{category}")
-            return True, "成功", {"data": {"cursor_score": "", "items": [_homefeed_item("hf-1", "首页1")]}}
+            return True, "成功", {
+                "data": {
+                    "cursor_score": "",
+                    "items": [
+                        _homefeed_item("hf-1", "健身首页1"),
+                        _homefeed_item("hf-2", "无关推荐"),
+                    ],
+                }
+            }
 
         def get_note_info(self, url, timeout=None):
             if "hf-1" in url:
-                return True, "成功", _detail_payload("hf-1", "首页1", [COVER_URL])
+                return True, "成功", _detail_payload("hf-1", "健身首页1", [COVER_URL])
+            if "hf-2" in url:
+                return True, "成功", _detail_payload("hf-2", "无关推荐", [COVER_URL])
             return True, "成功", _detail_payload("kw-1", "搜索1", [COVER_URL])
 
         def search_note(self, keyword, page=1, **kwargs):
@@ -213,6 +226,11 @@ def test_run_keyword_task_both_runs_homefeed_and_keywords(tmp_path, monkeypatch)
     runs = db.scalars(select(KeywordCollectRun).where(KeywordCollectRun.task_id == task_id).order_by(KeywordCollectRun.id)).all()
     assert [r.keyword for r in runs] == ["首页推荐·推荐", "健身"]
     assert [r.details.get("collect_kind") for r in runs] == ["homefeed", "keyword"]
+    # 两者都采：首页推荐中与关键词无关的笔记被过滤，只保留相关项
+    assert runs[0].added == 1 and runs[0].skipped == 1
+    assert runs[0].details.get("skip_reasons", {}).get("keyword_mismatch") == 1
+    assert [s["note_id"] for s in runs[0].details.get("added_samples")] == ["hf-1"]
+    assert runs[1].added == 1
     db.close()
 
 
@@ -236,6 +254,15 @@ def api_client(tmp_path):
     app.dependency_overrides[get_current_user] = current_user
     with TestClient(app) as client:
         yield {"client": client, "user_id": user_id, "account_id": acc_id, "Session": Session}
+
+
+def test_keyword_terms_match_partial_note_title():
+    from backend.app.services.keyword_collect_service import _keyword_terms, _matches_keywords
+
+    terms = _keyword_terms(["黑皮体育生", "男生写真"])
+    assert _matches_keywords({"title": "又帅又能打的篮球体育生", "content": "", "author_name": "", "raw": {}}, terms)
+    assert _matches_keywords({"title": "男生日常写真合集", "content": "", "author_name": "", "raw": {}}, terms)
+    assert not _matches_keywords({"title": "今天天气真好", "content": "", "author_name": "", "raw": {}}, terms)
 
 
 def test_keyword_collect_api_accepts_homefeed_without_keywords(api_client):
