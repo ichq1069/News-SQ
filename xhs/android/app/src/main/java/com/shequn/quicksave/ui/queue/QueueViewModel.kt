@@ -22,6 +22,10 @@ data class QueueUiState(
     val purgingId: Long? = null,
     val clearing: Boolean = false,
     val retryingKey: String? = null,
+    val failedSummary: com.shequn.quicksave.data.FailedJobsSummary? = null,
+    val failedLoading: Boolean = false,
+    val batchRetrying: Boolean = false,
+    val message: String? = null,
 )
 
 class QueueViewModel(
@@ -57,6 +61,47 @@ class QueueViewModel(
                 _state.value = _state.value.copy(loading = false, error = error.userMessage())
             }
         }
+        loadFailedSummary()
+    }
+
+    /** 失败任务汇总：随刷新静默拉取，不打断主列表。 */
+    fun loadFailedSummary() {
+        if (_state.value.failedLoading) return
+        _state.value = _state.value.copy(failedLoading = true)
+        viewModelScope.launch {
+            try {
+                val summary = repository.failedJobsSummary()
+                _state.value = _state.value.copy(
+                    failedSummary = summary.takeIf { it.total > 0 },
+                    failedLoading = false,
+                )
+            } catch (_: Throwable) {
+                _state.value = _state.value.copy(failedLoading = false)
+            }
+        }
+    }
+
+    /** 一键重试失败任务（每次最多 50 条），完成后刷新汇总与列表。 */
+    fun retryAllFailed() {
+        if (_state.value.batchRetrying) return
+        _state.value = _state.value.copy(batchRetrying = true, error = null)
+        viewModelScope.launch {
+            try {
+                val response = repository.retryFailedJobs(maxCount = 50)
+                _state.value = _state.value.copy(
+                    batchRetrying = false,
+                    message = "已重新排队 " + response.retried + " 个失败任务",
+                )
+                loadFailedSummary()
+                refresh(silent = true)
+            } catch (error: Throwable) {
+                _state.value = _state.value.copy(batchRetrying = false, error = error.userMessage())
+            }
+        }
+    }
+
+    fun consumeMessage() {
+        _state.value = _state.value.copy(message = null)
     }
 
     fun consumeError() {

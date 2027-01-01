@@ -38,6 +38,12 @@ interface ApiService {
     @GET("api/quick-save/jobs/{jobId}")
     suspend fun quickJob(@Path("jobId") jobId: Long): CrawlJob
 
+    @GET("api/quick-save/jobs/failed/summary")
+    suspend fun failedJobsSummary(): FailedJobsSummary
+
+    @POST("api/quick-save/jobs/failed/retry")
+    suspend fun retryFailedJobs(@Body body: RetryFailedRequest): RetryFailedResponse
+
     @GET("api/notes")
     suspend fun notes(
         @Query("page") page: Int = 1,

@@ -12,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -204,6 +207,7 @@ private fun ImageWallScreen(
     var gridMode by remember { mutableStateOf(false) }
     var filtersExpanded by remember { mutableStateOf(true) }
     var actionAsset by remember { mutableStateOf<WallAsset?>(null) }
+    var playingVideo by remember { mutableStateOf<WallAsset?>(null) }
     var deleteIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var pushIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var albumName by remember { mutableStateOf(state.pushAlbum?.name.orEmpty()) }
@@ -528,7 +532,13 @@ private fun ImageWallScreen(
                                 selected = asset.id in state.selected,
                                 selectionMode = state.selectionMode,
                                 square = true,
-                                onClick = { onToggleSelected(asset.id) },
+                                onClick = {
+                                    if (!state.selectionMode && asset.isVideo && asset.videoUrl.isNotBlank()) {
+                                        playingVideo = asset
+                                    } else {
+                                        onToggleSelected(asset.id)
+                                    }
+                                },
                                 onLongClick = { actionAsset = asset },
                             )
                         }
@@ -553,7 +563,13 @@ private fun ImageWallScreen(
                                 asset = asset,
                                 selected = asset.id in state.selected,
                                 selectionMode = state.selectionMode,
-                                onClick = { onToggleSelected(asset.id) },
+                                onClick = {
+                                    if (!state.selectionMode && asset.isVideo && asset.videoUrl.isNotBlank()) {
+                                        playingVideo = asset
+                                    } else {
+                                        onToggleSelected(asset.id)
+                                    }
+                                },
                                 onLongClick = { actionAsset = asset },
                             )
                         }
@@ -570,7 +586,42 @@ private fun ImageWallScreen(
         }
     }
 
+    playingVideo?.let { video ->
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { playingVideo = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xEE05080D)),
+            ) {
+                WallVideoPlayer(url = video.videoUrl)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopStart)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = video.title.ifBlank { "视频预览" },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { playingVideo = null }) {
+                        Text("关闭", color = PrimaryBlue)
+                    }
+                }
+            }
+        }
+    }
+
     actionAsset?.let { asset ->
+        AlertDialog(    actionAsset?.let { asset ->
         AlertDialog(
             onDismissRequest = { actionAsset = null },
             containerColor = Panel,
@@ -984,17 +1035,33 @@ private fun WallTile(
                 }
             },
         )
-        Text(
-            text = platformLabel(asset.platform),
-            style = MaterialTheme.typography.labelSmall,
-            color = TextPrimary,
+        Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(7.dp)
-                .clip(CircleShape)
-                .background(Color(0xAA0A101C))
-                .padding(horizontal = 7.dp, vertical = 2.dp),
-        )
+                .padding(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = platformLabel(asset.platform),
+                style = MaterialTheme.typography.labelSmall,
+                color = TextPrimary,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xAA0A101C))
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+            )
+            if (asset.isVideo) {
+                Text(
+                    text = "▶ 视频",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color(0xAA1B66D6))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
+        }
         Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -1083,4 +1150,39 @@ private fun hitStaggeredAssetId(
             contentY < item.offset.y + item.size.height
     }?.let { item -> return item.key as? Long }
     return null
+}
+
+@Composable
+private fun WallVideoPlayer(url: String) {
+    var ready by remember(url) { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { context ->
+                VideoView(context).apply {
+                    setOnPreparedListener { player ->
+                        player.isLooping = true
+                        ready = true
+                        start()
+                    }
+                    setVideoURI(android.net.Uri.parse(url))
+                    setMediaController(MediaController(context).also { it.setAnchorView(this) })
+                }
+            },
+            update = { view ->
+                if (view.tag != url) {
+                    view.tag = url
+                    view.setVideoURI(android.net.Uri.parse(url))
+                    view.start()
+                }
+            },
+        )
+        if (!ready) {
+            androidx.compose.material3.CircularProgressIndicator(
+                modifier = Modifier.size(32.dp),
+                strokeWidth = 2.dp,
+                color = PrimaryBlue,
+            )
+        }
+    }
 }

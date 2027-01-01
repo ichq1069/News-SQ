@@ -63,6 +63,8 @@ import com.shequn.quicksave.ui.theme.TextSecondary
 import com.shequn.quicksave.ui.theme.Warning
 import kotlinx.coroutines.delay
 
+
+
 @Composable
 fun QueueRoute(
     container: AppContainer,
@@ -109,6 +111,7 @@ fun QueueRoute(
         onPurge = viewModel::purge,
         onClearTrash = viewModel::clearTrash,
         onRetryJob = viewModel::retryJob,
+        onRetryAllFailed = viewModel::retryAllFailed,
     )
 }
 
@@ -124,6 +127,7 @@ private fun QueueScreen(
     onPurge: (TrashItem) -> Unit,
     onClearTrash: () -> Unit,
     onRetryJob: (PlatformJob) -> Unit,
+    onRetryAllFailed: () -> Unit = {},
 ) {
     var purgeTarget by remember { mutableStateOf<TrashItem?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -211,6 +215,29 @@ private fun QueueScreen(
                         ) {
                             Text(message, style = MaterialTheme.typography.bodySmall, color = Danger)
                         }
+                    }
+                }
+                state.failedSummary?.let { summary ->
+                    item(key = "failed-summary") {
+                        FailedSummaryBar(
+                            summary = summary,
+                            retrying = state.batchRetrying,
+                            onRetryAll = onRetryAllFailed,
+                        )
+                    }
+                }
+                state.message?.let { message ->
+                    item(key = "queue-message") {
+                        Text(
+                            message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AccentMint,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(AccentMint.copy(alpha = 0.08f))
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                        )
                     }
                 }
                 if (state.loading && state.items.isEmpty()) {
@@ -859,6 +886,51 @@ private fun itemStatusText(status: String): String = when (status) {
     "skipped" -> "已存在"
     "failed" -> "失败"
     else -> status
+}
+
+@Composable
+private fun FailedSummaryBar(
+    summary: com.shequn.quicksave.data.FailedJobsSummary,
+    retrying: Boolean,
+    onRetryAll: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Danger.copy(alpha = 0.08f))
+            .border(1.dp, Danger.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "失败任务 " + summary.retryable + " 条",
+                style = MaterialTheme.typography.titleSmall,
+                color = Danger,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(enabled = !retrying, onClick = onRetryAll) {
+                Text(if (retrying) "重试中…" else "一键重试", color = PrimaryBlue)
+            }
+        }
+        summary.groups.take(2).forEach { group ->
+            Text(
+                "· " + group.error.take(60) + " × " + group.count,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (summary.total > 50) {
+            Text(
+                "单次最多重试 50 条，可多次点击继续",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted,
+            )
+        }
+    }
 }
 
 private fun jobStatusColor(status: String): Color = when (status) {

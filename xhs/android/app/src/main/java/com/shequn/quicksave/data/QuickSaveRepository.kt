@@ -32,6 +32,11 @@ class QuickSaveRepository(
 
     suspend fun quickJob(jobId: Long): CrawlJob = api.quickJob(jobId)
 
+    suspend fun failedJobsSummary(): FailedJobsSummary = api.failedJobsSummary()
+
+    suspend fun retryFailedJobs(maxCount: Int, errorKeyword: String = ""): RetryFailedResponse =
+        api.retryFailedJobs(RetryFailedRequest(maxCount, errorKeyword)).also { bumpNotesRevision() }
+
     suspend fun notes(
         page: Int,
         pageSize: Int = 20,

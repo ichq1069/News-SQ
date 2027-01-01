@@ -235,6 +235,29 @@ data class PlatformJob(
     val job: CrawlJob,
 )
 
+data class FailedJobGroup(
+    val error: String = "",
+    val count: Int = 0,
+    @SerializedName("job_ids") val jobIds: List<Long> = emptyList(),
+    @SerializedName("latest_created_at") val latestCreatedAt: String = "",
+)
+
+data class FailedJobsSummary(
+    val total: Int = 0,
+    val retryable: Int = 0,
+    val groups: List<FailedJobGroup> = emptyList(),
+)
+
+data class RetryFailedRequest(
+    @SerializedName("max_count") val maxCount: Int = 50,
+    @SerializedName("error_keyword") val errorKeyword: String = "",
+)
+
+data class RetryFailedResponse(
+    val retried: Int = 0,
+    val skipped: Int = 0,
+)
+
 
 data class TrashItem(
     val kind: String = "",
@@ -334,13 +357,17 @@ data class WallAsset(
     val title: String = "",
     @SerializedName("author_name") val authorName: String = "",
     val url: String = "",
+    @SerializedName("media_type") val mediaType: String = "image",
+    @SerializedName("video_url") val videoUrl: String = "",
     @SerializedName("sort_order") val sortOrder: Int = 0,
     @SerializedName("cloud_marked") val cloudMarked: Boolean = false,
     @SerializedName("telegram_synced") val telegramSynced: Boolean = false,
     @SerializedName("stb_pushed") val stbPushed: Boolean = false,
     @SerializedName("tidied") val tidied: Boolean = false,
     @SerializedName("created_at") val createdAt: String = "",
-)
+) {
+    val isVideo: Boolean get() = mediaType == "video"
+}
 
 data class ExpiredAssetItem(
     @SerializedName("asset_id") val assetId: Long = 0,
