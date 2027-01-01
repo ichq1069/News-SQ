@@ -20,6 +20,7 @@ const SKIP_REASON_LABELS: Record<string, string> = {
   save_error: "入库失败",
   preference_blocked: "偏好过滤（规则：作者/负向词）",
   low_relevance: "偏好过滤（AI 判定低相关）",
+  ai_budget: "偏好过滤（AI 配额用尽）",
   keyword_mismatch: "与关键词不相关",
 };
 
@@ -437,6 +438,9 @@ export function XhsKeywordCollectPage() {
             </Space>
             <Text type="secondary">
               学习样本：小红书笔记 {pref.stats?.xhs_notes ?? 0} 篇（保留 {pref.stats?.kept ?? 0} / 删除 {pref.stats?.deleted ?? 0}）；反馈计数 {pref.feedback_count}（画像生成后新增 {pref.pending_feedback}）；规则更新 {pref.rules_updated_at ? pref.rules_updated_at.slice(0, 16).replace("T", " ") : "-"}
+            </Text>
+            <Text type="secondary">
+              首页推荐开启 AI 判别后，超过「每轮最多 AI 判定」的候选会按「AI 配额用尽」跳过，不再默认入库；需要覆盖更多可调大该值。关键词搜索超出配额时仍会保留。
             </Text>
             <Row gutter={[16, 12]}>
               <Col xs={24} md={8}>

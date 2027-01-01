@@ -11,6 +11,7 @@ from backend.app.core.database import Base, get_db
 from backend.app.core.deps import get_current_user
 from backend.app.models import (
     AccountCookieVersion,
+    CollectPreference,
     KeywordCollectRun,
     KeywordCollectTask,
     Note,
@@ -254,6 +255,32 @@ def api_client(tmp_path):
     app.dependency_overrides[get_current_user] = current_user
     with TestClient(app) as client:
         yield {"client": client, "user_id": user_id, "account_id": acc_id, "Session": Session}
+
+
+def test_preference_ai_budget_exhausted_rejects_homefeed_only(tmp_path):
+    from backend.app.services.collect_preference import evaluate_candidate
+
+    Session, user_id, _acc_id = _seed(tmp_path)
+    db = Session()
+    pref = CollectPreference(
+        user_id=user_id,
+        enabled=True,
+        rule_enabled=False,
+        ai_enabled=True,
+        min_score=40,
+        profile_version=1,
+        profile_json={"summary": "只保留男生写真", "positive_themes": ["男生写真"], "negative_themes": ["明星八卦"]},
+    )
+    note = {"note_id": "n-budget-1", "title": "明星八卦", "content": "", "author_name": "", "platform": "xhs"}
+    homefeed_verdict = evaluate_candidate(
+        db, pref, note=note, ai_budget={"remaining": 0}, budget_fallback="reject"
+    )
+    assert homefeed_verdict["decision"] == "reject"
+    assert homefeed_verdict["source"] == "ai_budget"
+    keyword_verdict = evaluate_candidate(db, pref, note=note, ai_budget={"remaining": 0})
+    assert keyword_verdict["decision"] == "keep"
+    assert keyword_verdict["source"] == "ai_budget"
+    db.close()
 
 
 def test_keyword_terms_match_partial_note_title():

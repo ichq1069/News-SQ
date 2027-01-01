@@ -390,6 +390,7 @@ def evaluate_candidate(
     *,
     note: dict[str, Any],
     ai_budget: Optional[dict[str, int]] = None,
+    budget_fallback: str = "keep",
 ) -> dict[str, Any]:
     """对候选笔记做偏好过滤：规则层（作者/负向词）优先，其次 AI 文本判别（带缓存）。"""
     if pref is None or not pref.enabled:
@@ -427,6 +428,13 @@ def evaluate_candidate(
         )
         if cached is None:
             if ai_budget is not None and int(ai_budget.get("remaining", 0)) <= 0:
+                if budget_fallback == "reject":
+                    return {
+                        "decision": "reject",
+                        "source": "ai_budget",
+                        "reason": "AI 判定配额已用尽",
+                        "score": 0,
+                    }
                 return {"decision": "keep", "source": "ai_budget", "reason": "", "score": 100}
             verdict = _judge_with_ai(db, pref, title=title, content=content, author=author, media_type=str(note.get("media_type") or ""))
             if verdict is None:

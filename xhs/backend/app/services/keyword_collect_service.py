@@ -340,6 +340,7 @@ def run_keyword_task_once(task_id: int, *, _claimed: bool = False) -> dict:
                 "save_error": 0,
                 "preference_blocked": 0,
                 "low_relevance": 0,
+                "ai_budget": 0,
                 "keyword_mismatch": 0,
             }
             samples: list[dict] = []
@@ -553,10 +554,17 @@ def run_keyword_task_once(task_id: int, *, _claimed: bool = False) -> dict:
                                         "media_type": str(card.get("type") or ""),
                                     },
                                     ai_budget=ai_budget,
+                                    budget_fallback="reject" if is_homefeed else "keep",
                                 )
                                 if verdict.get("decision") == "reject":
                                     skipped += 1
-                                    reason_key = "preference_blocked" if verdict.get("source") == "rule" else "low_relevance"
+                                    verdict_source = str(verdict.get("source") or "")
+                                    if verdict_source == "rule":
+                                        reason_key = "preference_blocked"
+                                    elif verdict_source == "ai_budget":
+                                        reason_key = "ai_budget"
+                                    else:
+                                        reason_key = "low_relevance"
                                     mark_skip(nid, str(note.get("title") or "")[:120], reason_key)
                                     continue
                             except Exception as pref_eval_exc:  # noqa: BLE001
