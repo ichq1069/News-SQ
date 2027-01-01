@@ -4376,6 +4376,110 @@ export async function deletePublicApiKey(keyId: number): Promise<{ ok: boolean }
   return response.data;
 }
 
+export type OpenApiKeyRecord = {
+  id: number;
+  name: string;
+  prefix: string;
+  masked: string;
+  scopes: string[];
+  note: string;
+  enabled: boolean;
+  quota_daily: number;
+  rate_limit_per_min: number;
+  used_today: number;
+  used_day: string;
+  request_count: number;
+  last_used_at?: string | null;
+  expires_at?: string | null;
+  revoked_at?: string | null;
+  created_at?: string | null;
+  key?: string;
+};
+
+export type OpenApiUsageSummary = {
+  days: number;
+  total: number;
+  success: number;
+  errors: number;
+  bytes: number;
+  avg_latency_ms: number;
+  by_day: Array<{ date: string; count: number; errors: number; bytes: number }>;
+  by_endpoint: Array<{ endpoint: string; count: number; errors: number; avg_latency_ms: number }>;
+  by_key: Array<{ key_id: number; count: number; errors: number }>;
+  recent_errors: Array<{
+    id: number;
+    key_id: number;
+    endpoint: string;
+    method: string;
+    status_code: number;
+    latency_ms: number;
+    ip: string;
+    created_at?: string | null;
+  }>;
+};
+
+export async function fetchOpenApiKeys(): Promise<{ items: OpenApiKeyRecord[] }> {
+  const response = await http.get<{ items: OpenApiKeyRecord[] }>("/admin/openapi/keys");
+  return response.data;
+}
+
+export async function createOpenApiKey(payload: {
+  name?: string;
+  note?: string;
+  scopes?: string[];
+  quota_daily?: number;
+  rate_limit_per_min?: number;
+  expires_at?: string | null;
+}): Promise<OpenApiKeyRecord> {
+  const response = await http.post<OpenApiKeyRecord>("/admin/openapi/keys", payload);
+  return response.data;
+}
+
+export async function updateOpenApiKey(
+  keyId: number,
+  payload: {
+    name?: string;
+    note?: string;
+    scopes?: string[];
+    quota_daily?: number;
+    rate_limit_per_min?: number;
+    enabled?: boolean;
+    rotate?: boolean;
+    expires_at?: string | null;
+  }
+): Promise<OpenApiKeyRecord> {
+  const response = await http.put<OpenApiKeyRecord>(`/admin/openapi/keys/${keyId}`, payload);
+  return response.data;
+}
+
+export async function deleteOpenApiKey(keyId: number): Promise<{ ok: boolean }> {
+  const response = await http.delete<{ ok: boolean }>(`/admin/openapi/keys/${keyId}`);
+  return response.data;
+}
+
+export async function fetchOpenApiUsage(params?: {
+  days?: number;
+  key_id?: number;
+}): Promise<OpenApiUsageSummary> {
+  const response = await http.get<OpenApiUsageSummary>("/admin/openapi/usage", {
+    params: {
+      days: params?.days ?? 7,
+      ...(params?.key_id ? { key_id: params.key_id } : {}),
+    },
+  });
+  return response.data;
+}
+
+export async function fetchOpenApiScopes(): Promise<{
+  scopes: Record<string, string>;
+  defaults: string[];
+}> {
+  const response = await http.get<{ scopes: Record<string, string>; defaults: string[] }>(
+    "/admin/openapi/scopes"
+  );
+  return response.data;
+}
+
 export async function fetchR2Directory(params?: { prefix?: string; continuation_token?: string; max_keys?: number }): Promise<import("../types").R2DirectoryResult> {
   const response = await http.get<import("../types").R2DirectoryResult>("/r2/directory", {
     params: {

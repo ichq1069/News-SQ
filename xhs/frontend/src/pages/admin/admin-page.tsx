@@ -38,6 +38,7 @@ import { StbAlbumsPage } from "./stb-albums-page";
 import { StbFusionPage } from "./stb-fusion-page";
 import { IntermediatePage } from "./intermediate-page";
 import { RandomImagePage } from "./random-image-page";
+import { OpenApiPage } from "./openapi-page";
 import { ThumbSettingsPanel } from "./thumb-settings-panel";
 import { StbStoragePage } from "../stb/stb-storage-page";
 import {
@@ -110,7 +111,7 @@ export function AdminPage() {
   };
 
   const rawTab = searchParams.get("tab") || "overview";
-  const tab = ["overview", "users", "notes", "assets", "albums", "fusion", "intermediate", "random-image", "logs", "settings"].includes(rawTab) ? rawTab : "overview";
+  const tab = ["overview", "users", "notes", "assets", "albums", "fusion", "intermediate", "random-image", "openapi", "logs", "settings"].includes(rawTab) ? rawTab : "overview";
   useEffect(() => {
     if (rawTab === "notices") navigate("/wechat/mini-notices", { replace: true });
     if (rawTab === "app-manage") navigate("/app/manage", { replace: true });
@@ -862,6 +863,7 @@ export function AdminPage() {
       {tab === "fusion" && <StbFusionPage />}
       {tab === "intermediate" && <IntermediatePage />}
       {tab === "random-image" && <RandomImagePage />}
+      {tab === "openapi" && <OpenApiPage />}
       {tab === "storage" && <StbStoragePage />}
       {tab === "logs" && logsTab}
       {tab === "settings" && <ThumbSettingsPanel />}
