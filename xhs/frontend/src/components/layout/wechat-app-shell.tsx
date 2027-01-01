@@ -93,6 +93,7 @@ const menuItems: MenuProps["items"] = [
       { key: "/wechat/users", icon: <TeamOutlined />, label: "观众档案" },
       { key: "/wechat/notifications", icon: <BellOutlined />, label: "通知中心" },
       { key: "/wechat/stats", icon: <LineChartOutlined />, label: "统一统计" },
+      { key: "/wechat/daily-report", icon: <LineChartOutlined />, label: "公众号日报" },
       { key: "/wechat/downloads", icon: <DownloadOutlined />, label: "原图下载" },
     ],
   },
@@ -144,6 +145,7 @@ const pageMeta: Record<string, { title: string; desc: string }> = {
   "/wechat/messages": { title: "消息中心", desc: "查看粉丝消息并发送客服回复" },
   "/wechat/notifications": { title: "通知中心", desc: "向粉丝或小程序用户发送订阅通知" },
   "/wechat/stats": { title: "统一统计", desc: "微信观众、SQ 内容与 STB 素材的统一指标与趋势" },
+  "/wechat/daily-report": { title: "公众号日报", desc: "每日阅读/分享/涨粉数据、趋势与邮件日报推送" },
   "/wechat/downloads": { title: "原图下载统计", desc: "按相册、图片、用户与用户组查看原图下载记录" },
   "/wechat/users": { title: "观众档案", desc: "按统一 UID 检索微信观众并进入跨端档案" },
 };

@@ -132,6 +132,7 @@ from backend.app.models.unified import UnifiedUser, UnifiedUserAction, UnifiedUs
 from backend.app.models.stb_intermediate import StbIntermediateImage, StbIntermediateSetting
 from backend.app.models.public_api import PublicApiKey, PublicRandomImageConfig
 from backend.app.models.openapi import OpenApiKey, OpenApiUsageLog
+from backend.app.models.wechat_daily import WechatAccountStatsDaily, WechatArticleStatsDaily, WechatDailyReportLog
 
 __all__ = [
     "AccountCookieVersion",
@@ -269,5 +270,8 @@ __all__ = [
     "PublicRandomImageConfig",
     "OpenApiKey",
     "OpenApiUsageLog",
+    "WechatAccountStatsDaily",
+    "WechatArticleStatsDaily",
+    "WechatDailyReportLog",
     "note_tags",
 ]

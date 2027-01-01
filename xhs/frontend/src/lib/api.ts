@@ -4480,6 +4480,130 @@ export async function fetchOpenApiScopes(): Promise<{
   return response.data;
 }
 
+export type WechatDailyArticle = {
+  msg_id: string;
+  title: string;
+  read_count: number;
+  share_count: number;
+  like_count: number;
+  fav_count: number;
+  comment_count: number;
+  source: string;
+};
+
+export type WechatDailyAccount = {
+  account_id: number;
+  name: string;
+  account_type: string;
+  enabled: boolean;
+  source: string;
+  error: string;
+  fans_total: number;
+  new_fans: number;
+  cancel_fans: number;
+  net_fans: number;
+  read_total: number;
+  share_total: number;
+  fav_total: number;
+  like_total: number;
+  articles: WechatDailyArticle[];
+};
+
+export type WechatDailyStats = {
+  date: string;
+  synced: boolean;
+  accounts: WechatDailyAccount[];
+  totals: {
+    fans_total: number;
+    new_fans: number;
+    cancel_fans: number;
+    net_fans: number;
+    read_count: number;
+    share_count: number;
+    fav_count: number;
+    like_count: number;
+    article_count: number;
+  };
+  generated_at: string;
+};
+
+export type WechatStatsTrend = {
+  days: number;
+  start: string;
+  end: string;
+  items: Array<{
+    date: string;
+    fans_total: number;
+    new_fans: number;
+    cancel_fans: number;
+    net_fans: number;
+    read_count: number;
+    share_count: number;
+    fav_count: number;
+  }>;
+};
+
+export async function fetchWechatDailyStats(params?: {
+  date?: string;
+  account_id?: number;
+  refresh?: boolean;
+}): Promise<WechatDailyStats> {
+  const response = await http.get<WechatDailyStats>("/wechat/stats/daily", {
+    params: {
+      date: params?.date || "",
+      ...(params?.account_id ? { account_id: params.account_id } : {}),
+      ...(params?.refresh ? { refresh: 1 } : {}),
+    },
+  });
+  return response.data;
+}
+
+export async function fetchWechatStatsTrend(params?: {
+  days?: number;
+  account_id?: number;
+}): Promise<WechatStatsTrend> {
+  const response = await http.get<WechatStatsTrend>("/wechat/stats/trend", {
+    params: {
+      days: params?.days ?? 30,
+      ...(params?.account_id ? { account_id: params.account_id } : {}),
+    },
+  });
+  return response.data;
+}
+
+export async function syncWechatDailyStats(payload?: {
+  date?: string;
+  days?: number;
+  account_id?: number;
+}): Promise<{ date?: string; accounts?: Array<{ account_id: number; name: string; source: string; error: string }>; results?: unknown[] }> {
+  const response = await http.post("/wechat/stats/daily/sync", payload || {});
+  return response.data;
+}
+
+export async function sendWechatDailyReport(payload?: {
+  date?: string;
+  to?: string;
+}): Promise<{ ok: boolean; date: string; to: string; subject: string; text: string; error: string }> {
+  const response = await http.post("/wechat/stats/daily/report", payload || {});
+  return response.data;
+}
+
+export async function previewWechatDailyReport(date?: string): Promise<{ subject: string; text: string }> {
+  const response = await http.get<{ subject: string; text: string }>("/wechat/stats/daily/report-preview", {
+    params: { date: date || "" },
+  });
+  return response.data;
+}
+
+export async function fetchWechatDailyReportLogs(limit = 14): Promise<{
+  items: Array<{ id: number; report_date: string; to: string; ok: boolean; error: string; created_at?: string | null }>;
+}> {
+  const response = await http.get<{ items: Array<{ id: number; report_date: string; to: string; ok: boolean; error: string; created_at?: string | null }> }>("/wechat/stats/daily/report-logs", {
+    params: { limit },
+  });
+  return response.data;
+}
+
 export async function fetchR2Directory(params?: { prefix?: string; continuation_token?: string; max_keys?: number }): Promise<import("../types").R2DirectoryResult> {
   const response = await http.get<import("../types").R2DirectoryResult>("/r2/directory", {
     params: {

@@ -127,6 +127,7 @@ const WechatNotificationsPage = lazy(() => import("../pages/wechat/notifications
 const WechatAppAdminPage = lazy(() => import("../pages/wechat/app-admin-page").then((m) => ({ default: m.WechatAppAdminPage })));
 const WechatUsersPage = lazy(() => import("../pages/wechat/users-page").then((m) => ({ default: m.WechatUsersPage })));
 const WechatStatsPage = lazy(() => import("../pages/wechat/stats-page").then((m) => ({ default: m.WechatStatsPage })));
+const WechatDailyReportPage = lazy(() => import("../pages/wechat/daily-report-page").then((m) => ({ default: m.WechatDailyReportPage })));
 const WechatDownloadsPage = lazy(() => import("../pages/wechat/downloads-page").then((m) => ({ default: m.WechatDownloadsPage })));
 const WechatArchivePage = lazy(() => import("../pages/wechat/archive-page").then((m) => ({ default: m.WechatArchivePage })));
 const WechatBindingsPage = lazy(() => import("../pages/wechat/bindings-page").then((m) => ({ default: m.WechatBindingsPage })));
@@ -341,6 +342,7 @@ export function AppRouter() {
           <Route path="/wechat/notifications" element={<WechatNotificationsPage />} />
           <Route path="/wechat/app-admin" element={<WechatAppAdminPage />} />
           <Route path="/wechat/stats" element={<WechatStatsPage />} />
+          <Route path="/wechat/daily-report" element={<WechatDailyReportPage />} />
           <Route path="/wechat/downloads" element={<WechatDownloadsPage />} />
           <Route path="/wechat/users" element={<WechatUsersPage />} />
           <Route path="/wechat/archive/:uid" element={<WechatArchivePage />} />

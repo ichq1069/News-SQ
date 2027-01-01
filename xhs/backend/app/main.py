@@ -31,7 +31,7 @@ from backend.app.api import admin, app_analytics, app_releases, blogger, api_log
 from backend.app.qtb.admin import router as qtb_router
 from backend.app.qtb.stb.router import router as qtb_stb_router
 from backend.app.qtb.stb.fusion_api import router as qtb_stb_fusion_router
-from backend.app.api.wechat import album_router, audience_router, broken_router, mini_notice_router, mini_ops_router, mini_router, notify_router
+from backend.app.api.wechat import album_router, audience_router, broken_router, mini_notice_router, mini_ops_router, mini_router, notify_router, stats_router
 from backend.app.core.config import get_settings
 from backend.app.core.database import init_db
 from backend.app.core.net import prefer_ipv4
@@ -44,6 +44,10 @@ from backend.app.services.wechat.mini_ops import (
 from backend.app.services.wechat.broken_images import (
     shutdown_broken_image_scheduler,
     start_broken_image_scheduler,
+)
+from backend.app.services.wechat.daily_stats import (
+    shutdown_wechat_daily_report_scheduler,
+    start_wechat_daily_report_scheduler,
 )
 from backend.app.services.stb_intermediate import shutdown_scheduler as shutdown_stb_intermediate_scheduler
 from backend.app.services.stb_intermediate import start_scheduler as start_stb_intermediate_scheduler
@@ -111,6 +115,7 @@ async def lifespan(app: FastAPI):
     yike_sweep_scheduler = None
     segment_ops_stop = None
     broken_scan_stop = None
+    wechat_daily_scheduler = None
     if background_jobs:
         cloud_poller = start_cloud_poller()
         keyword_poller = start_keyword_collect_poller()
@@ -128,7 +133,9 @@ async def lifespan(app: FastAPI):
         yike_sweep_scheduler = start_yike_sweep_scheduler()
         segment_ops_stop = start_segment_ops_scheduler(60)
         broken_scan_stop = start_broken_image_scheduler()
+        wechat_daily_scheduler = start_wechat_daily_report_scheduler()
     app.state.scheduler = scheduler
+    app.state.wechat_daily_scheduler = wechat_daily_scheduler
     app.state.cloud_poller = cloud_poller
     app.state.keyword_poller = keyword_poller
     app.state.autotrack_poller = autotrack_poller
@@ -163,6 +170,7 @@ async def lifespan(app: FastAPI):
             shutdown_yike_sweep_scheduler(yike_sweep_scheduler)
             shutdown_segment_ops_scheduler(segment_ops_stop)
             shutdown_broken_image_scheduler(broken_scan_stop)
+            shutdown_wechat_daily_report_scheduler(wechat_daily_scheduler)
         if api_log_stop is not None:
             api_log_stop.set()
         flush_api_logs(2.0)
@@ -271,6 +279,7 @@ def create_app() -> FastAPI:
     app.include_router(mini_ops_router.router, prefix="/api")
     app.include_router(broken_router.router, prefix="/api")
     app.include_router(audience_router.router, prefix="/api")
+    app.include_router(stats_router.router, prefix="/api")
     app.include_router(pc.router, prefix="/api")
     app.include_router(creator.router, prefix="/api")
     app.include_router(crawl.router, prefix="/api")
