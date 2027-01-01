@@ -416,10 +416,11 @@
     </cover-view>
   </view>
 
-  <ui-sheet
-    visible="{{filterOpen}}"
+  <ui-drawer
+    open="{{filterOpen}}"
+    side="right"
+    width="78vw"
     title="筛选"
-    grabber
     z-index="{{80}}"
     bind:close="closeFilter"
   >
@@ -454,7 +455,7 @@
         </view>
       </view>
     </scroll-view>
-  </ui-sheet>
+  </ui-drawer>
 
   <view wx:if="{{tab !== 'notes' && !filterOpen && !calendarOpen && !previewOpen && !brokenOpen && !manageMode}}" class="fab-stack">
     <view class="fab" bindtap="backToTop" hover-class="nav-hover">

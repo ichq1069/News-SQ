@@ -989,6 +989,10 @@ page {
   --border: rgba(15, 28, 51, 0.08);
   --panel: #ffffff;
   --glass-blur: 26rpx;
+  --nav-bg: rgba(255, 255, 255, 0.72);
+  --nav-line: rgba(15, 28, 51, 0.06);
+  --drawer-bg: rgba(255, 255, 255, 0.86);
+  --drawer-line: rgba(255, 255, 255, 0.66);
   --glow-a: rgba(109, 92, 246, 0.28);
   --glow-b: rgba(34, 211, 238, 0.22);
   --glow-c: rgba(255, 122, 162, 0.18);
@@ -1015,6 +1019,10 @@ page {
   --glow-c: rgba(255, 122, 162, 0.1);
   --shadow: 0 20rpx 48rpx -20rpx rgba(0, 0, 0, 0.7);
   --ui-grabber: rgba(255, 255, 255, 0.22);
+  --nav-bg: rgba(18, 18, 18, 0.72);
+  --nav-line: rgba(255, 255, 255, 0.08);
+  --drawer-bg: rgba(28, 28, 30, 0.86);
+  --drawer-line: rgba(255, 255, 255, 0.10);
 }
 
 .page,

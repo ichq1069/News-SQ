@@ -1,0 +1,28 @@
+<view
+  class="ui-drawer-layer {{open ? 'is-open' : ''}} {{side === 'right' ? 'is-right' : 'is-left'}}"
+  style="z-index: {{zIndex}};"
+  catchtouchmove="noop"
+>
+  <view class="ui-drawer-mask" bindtap="onClose"></view>
+  <view class="ui-drawer-panel" style="width: {{width}}; padding-top: {{statusBarHeight + 8}}px;" catchtap="noop">
+    <view wx:if="{{title || desc || showClose}}" class="ui-drawer-head">
+      <view class="ui-drawer-head-main">
+        <view wx:if="{{title}}" class="ui-drawer-title">{{title}}</view>
+        <view wx:if="{{desc}}" class="ui-drawer-desc">{{desc}}</view>
+      </view>
+      <view
+        wx:if="{{showClose}}"
+        class="ui-drawer-close"
+        hover-class="ui-drawer-close-hover"
+        hover-stay-time="60"
+        bindtap="onClose"
+      >脳</view>
+    </view>
+    <view class="ui-drawer-body">
+      <slot></slot>
+    </view>
+    <view class="ui-drawer-foot">
+      <slot name="footer"></slot>
+    </view>
+  </view>
+</view>
