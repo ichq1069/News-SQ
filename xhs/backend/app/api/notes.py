@@ -1843,41 +1843,48 @@ def get_asset_wall(
     from types import SimpleNamespace
 
     # 视频笔记的播放地址：优先视频资产直链，其次作品 raw_json 的视频地址（抖音等仅存封面）。
-    note_id_values = {row.note_id for row in rows}
-    video_url_by_note: dict[str, str] = {}
-    video_note_id_set: set[str] = set()
-    if note_id_values:
+    # 统一以笔记库内主键 Note.id 为键：NoteAsset.note_id 是 Note.id 的外键，而 row.note_id 是平台作品 id。
+    note_db_ids = {row.note_db_id for row in rows}
+    video_url_by_note: dict[int, str] = {}
+    page_video_ids: set[int] = set()
+    if note_db_ids:
         video_rows = db.execute(
             select(NoteAsset.note_id.label("note_id"), NoteAsset.local_path, NoteAsset.url)
             .where(
-                NoteAsset.note_id.in_(note_id_values),
+                NoteAsset.note_id.in_(note_db_ids),
                 NoteAsset.asset_type == "video",
                 NoteAsset.deleted_at.is_(None),
             )
             .order_by(NoteAsset.sort_order.asc(), NoteAsset.id.asc())
         ).all()
         for vrow in video_rows:
-            video_note_id_set.add(vrow.note_id)
+            page_video_ids.add(vrow.note_id)
             if vrow.note_id not in video_url_by_note:
                 playback = _asset_display_url(
                     SimpleNamespace(local_path=vrow.local_path, url=vrow.url, asset_type="video")
                 )
                 video_url_by_note[vrow.note_id] = playback or ""
-        missing = {
-            note_id
-            for note_id in note_id_values
-            if note_id in video_note_ids and note_id not in video_url_by_note
-        }
-        if missing:
+        # 作品类型标记为 video 的笔记（抖音等仅存封面）：只在本页笔记范围内查，避免把 SQL 子查询当集合遍历
+        work_type_video_ids = set(
+            db.scalars(
+                select(Note.id).where(
+                    Note.id.in_(note_db_ids),
+                    Note.raw_json["work_type"].as_string() == "video",
+                )
+            ).all()
+        )
+        page_video_ids |= work_type_video_ids
+        missing_db_ids = {note_db_id for note_db_id in page_video_ids if not video_url_by_note.get(note_db_id)}
+        if missing_db_ids:
             raw_rows = db.execute(
-                select(Note.note_id.label("note_id"), Note.raw_json).where(Note.note_id.in_(missing))
+                select(Note.id.label("note_db_id"), Note.raw_json).where(Note.id.in_(missing_db_ids))
             ).all()
             for rrow in raw_rows:
                 raw = rrow.raw_json if isinstance(rrow.raw_json, dict) else {}
                 for key in ("video_url", "video_download_url", "play_url"):
                     value = raw.get(key)
                     if isinstance(value, str) and value.strip():
-                        video_url_by_note[rrow.note_id] = value.strip()
+                        video_url_by_note[rrow.note_db_id] = value.strip()
                         break
 
     items = [
@@ -1891,8 +1898,8 @@ def get_asset_wall(
             "url": _asset_display_url(
                 SimpleNamespace(local_path=row.local_path, url=row.url, asset_type=row.asset_type)
             ),
-            "media_type": "video" if row.note_id in video_note_id_set else "image",
-            "video_url": video_url_by_note.get(row.note_id, ""),
+            "media_type": "video" if row.note_db_id in page_video_ids else "image",
+            "video_url": video_url_by_note.get(row.note_db_id, ""),
             "sort_order": row.sort_order,
             "cloud_marked": row.cloud_marked_at is not None,
             "telegram_synced": row.telegram_synced_at is not None,
