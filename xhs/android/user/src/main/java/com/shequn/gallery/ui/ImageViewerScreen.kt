@@ -215,6 +215,8 @@ private fun ViewerPage(
     }
     var scale by remember(item.id, item.url) { mutableStateOf(1f) }
     var offset by remember(item.id, item.url) { mutableStateOf(Offset.Zero) }
+    // 只有放大后才接管拖动手势；1x 时不拦截，VerticalPager 才能正常上下滑动切图
+    val zoomed = scale > 1.01f
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -233,18 +235,24 @@ private fun ViewerPage(
                     },
                 )
             }
-            .pointerInput(item.id, item.url) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    val next = (scale * zoom).coerceIn(1f, 5f)
-                    if (next <= 1.01f) {
-                        scale = 1f
-                        offset = Offset.Zero
-                    } else {
-                        offset += pan
-                        scale = next
+            .then(
+                if (zoomed) {
+                    Modifier.pointerInput(item.id, item.url) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val next = (scale * zoom).coerceIn(1f, 5f)
+                            if (next <= 1.01f) {
+                                scale = 1f
+                                offset = Offset.Zero
+                            } else {
+                                offset += pan
+                                scale = next
+                            }
+                        }
                     }
+                } else {
+                    Modifier
                 }
-            },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (url.isNullOrBlank()) {
