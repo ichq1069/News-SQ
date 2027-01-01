@@ -255,13 +255,12 @@ def list_homefeed_channels(
         return {"items": fallback, "ok": False, "error": str(exc)[:200]}
 
 
-@router.post("/{task_id}/run-now")
-def run_task_now(
+@router.get("/{task_id}")
+def get_task(
     task_id: int,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """立即执行一轮关键词采集（同步，避免后台任务丢失上下文）。"""
     task = db.scalars(
         select(KeywordCollectTask).where(
             KeywordCollectTask.id == task_id,
@@ -270,7 +269,43 @@ def run_task_now(
     ).first()
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
-    from backend.app.services.keyword_collect_service import run_keyword_task_once
-    summary = run_keyword_task_once(task_id)
+    return _serialize_task(task, db)
+
+
+@router.post("/{task_id}/run-now")
+def run_task_now(
+    task_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """立即执行一轮关键词采集：后台线程运行，接口立即返回，避免网关 524 超时。"""
+    task = db.scalars(
+        select(KeywordCollectTask).where(
+            KeywordCollectTask.id == task_id,
+            KeywordCollectTask.user_id == current_user.id,
+        )
+    ).first()
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    from backend.app.services.keyword_collect_service import (
+        is_keyword_task_running,
+        start_keyword_task_background,
+    )
+
+    if is_keyword_task_running(task_id) or not start_keyword_task_background(task_id):
+        db.refresh(task)
+        return {
+            "ok": True,
+            "started": False,
+            "running": True,
+            "message": "任务正在执行中，请稍后刷新详情",
+            "task": _serialize_task(task, db),
+        }
     db.refresh(task)
-    return {"ok": True, "summary": summary, "task": _serialize_task(task, db)}
+    return {
+        "ok": True,
+        "started": True,
+        "running": True,
+        "message": "已开始执行，后台采集运行中",
+        "task": _serialize_task(task, db),
+    }

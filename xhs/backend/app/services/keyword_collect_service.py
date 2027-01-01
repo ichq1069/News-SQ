@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from typing import Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -13,6 +14,34 @@ from backend.app.core.time import shanghai_now
 from backend.app.models import KeywordCollectRun, KeywordCollectTask, Note, PlatformAccount
 from backend.app.services.note_exclusions import is_note_excluded
 from backend.app.services.url_clean import clean_media_url
+
+_running_tasks: set[int] = set()
+_running_lock = threading.Lock()
+
+
+def is_keyword_task_running(task_id: int) -> bool:
+    with _running_lock:
+        return task_id in _running_tasks
+
+
+def start_keyword_task_background(task_id: int) -> bool:
+    """后台线程执行采集任务；同一任务已有运行时返回 False，避免重复执行。"""
+    with _running_lock:
+        if task_id in _running_tasks:
+            return False
+        _running_tasks.add(task_id)
+
+    def _worker() -> None:
+        try:
+            run_keyword_task_once(task_id, _claimed=True)
+        except Exception as exc:  # noqa: BLE001
+            logger.error(f"keyword collect task {task_id} background failed: {exc}")
+        finally:
+            with _running_lock:
+                _running_tasks.discard(task_id)
+
+    threading.Thread(target=_worker, name=f"keyword-collect-{task_id}", daemon=True).start()
+    return True
 
 # 首页推荐频道兜底名称（频道列表接口失败时用于展示）
 HOME_FEED_CHANNELS: dict[str, str] = {
@@ -133,11 +162,23 @@ def _is_login_error(message: str) -> bool:
     )
 
 
-def run_keyword_task_once(task_id: int) -> dict:
+def run_keyword_task_once(task_id: int, *, _claimed: bool = False) -> dict:
     """执行一次关键词采集任务：遍历关键词、搜索、保存未保存新笔记。不推 STB。
 
     绑定的账号失效时，按顺序尝试同用户其它可用的小红书账号，直到全部过期。
     """
+    if not _claimed:
+        with _running_lock:
+            if task_id in _running_tasks:
+                return {
+                    "added": 0,
+                    "skipped": 0,
+                    "failed": 0,
+                    "keywords": [],
+                    "running": True,
+                    "message": "任务正在执行中",
+                }
+            _running_tasks.add(task_id)
     from backend.app.api.notes import _run_note_jobs, _track_author
     from backend.app.api.platforms.xhs.pc import _cookies_to_string, get_xhs_pc_api_adapter_factory
     from backend.app.core.security import decrypt_text
@@ -669,6 +710,8 @@ def run_keyword_task_once(task_id: int) -> dict:
         summary["error"] = str(exc)
     finally:
         db.close()
+        with _running_lock:
+            _running_tasks.discard(task_id)
     return summary
 
 

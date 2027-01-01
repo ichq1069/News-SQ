@@ -5,7 +5,7 @@ import {
 import { InfoCircleOutlined, PlusOutlined, ReloadOutlined, ThunderboltOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
 import {
-  createKeywordCollectTask, deleteKeywordCollectTask, fetchAccounts, fetchCollectPreference, fetchKeywordCollectHomefeedChannels, fetchKeywordCollectTasks, refreshCollectPreference, runKeywordCollectTask, updateCollectPreference, updateKeywordCollectTask,
+  createKeywordCollectTask, deleteKeywordCollectTask, fetchAccounts, fetchCollectPreference, fetchKeywordCollectHomefeedChannels, fetchKeywordCollectTask, fetchKeywordCollectTasks, refreshCollectPreference, runKeywordCollectTask, updateCollectPreference, updateKeywordCollectTask,
 } from "../../../lib/api";
 import type { CollectPreference, KeywordCollectRun, KeywordCollectTask, PlatformAccount } from "../../../types";
 
@@ -208,24 +208,41 @@ export function XhsKeywordCollectPage() {
   const runNow = async (id: number) => {
     setRunningId(id);
     try {
+      const before = rows.find((t) => t.id === id);
+      const beforeLastRunAt = before?.last_run_at ?? null;
+      const beforeRunCount = before?.runs?.length ?? 0;
       const r = await runKeywordCollectTask(id);
-      const s = r.summary as {
-        added?: number; skipped?: number; failed?: number;
-        keywords?: { keyword: string; error?: string; failed?: number; stop_reason?: string }[];
-      };
-      const added = s.added ?? 0;
-      const skipped = s.skipped ?? 0;
-      const failed = s.failed ?? 0;
-      const firstError = (s.keywords || []).find((k) => k.error || k.failed)?.error || "";
-      if (failed > 0) {
-        message.error(`执行完成：新增 ${added}，跳过 ${skipped}，失败 ${failed}${firstError ? `（${firstError}）` : ""}`);
-      } else if (added === 0) {
-        message.warning(`本次没有新增内容：跳过 ${skipped} 条，点击「详情」查看跳过原因`);
-      } else {
-        message.success(`执行完成：新增 ${added}，跳过 ${skipped}，失败 ${failed}`);
+      if (r.task) setDetailTask(r.task);
+      if (!r.started) {
+        message.info(r.message || "任务正在执行中，请稍后刷新详情");
+        return;
       }
-      setDetailTask(r.task);
-      void load();
+      message.success(r.message || "已开始执行，后台采集运行中…");
+      for (let i = 0; i < 120; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        try {
+          const latest = await fetchKeywordCollectTask(id);
+          const done = (latest.last_run_at ?? null) !== beforeLastRunAt || (latest.runs?.length ?? 0) > beforeRunCount;
+          if (!done) continue;
+          setDetailTask(latest);
+          void load();
+          const lr = latest.last_result as { added?: number; skipped?: number; failed?: number } | null;
+          const added = lr?.added ?? 0;
+          const skipped = lr?.skipped ?? 0;
+          const failed = lr?.failed ?? 0;
+          if (failed > 0) {
+            message.error(`执行完成：新增 ${added}，跳过 ${skipped}，失败 ${failed}`);
+          } else if (added === 0) {
+            message.warning(`本次没有新增内容：跳过 ${skipped} 条，点击「详情」查看跳过原因`);
+          } else {
+            message.success(`执行完成：新增 ${added}，跳过 ${skipped}，失败 ${failed}`);
+          }
+          return;
+        } catch {
+          /* 单次轮询失败继续重试 */
+        }
+      }
+      message.info("任务仍在后台执行，可稍后点击「刷新」查看结果");
     } catch (e) {
       message.error(e instanceof Error ? e.message : "执行失败");
     } finally {

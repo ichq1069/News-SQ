@@ -1363,8 +1363,13 @@ export async function fetchKeywordCollectHomefeedChannels(accountId: number): Pr
   return r.data;
 }
 
-export async function runKeywordCollectTask(taskId: number): Promise<{ ok: boolean; summary: Record<string, unknown>; task: KeywordCollectTask }> {
+export async function runKeywordCollectTask(taskId: number): Promise<{ ok: boolean; started?: boolean; running?: boolean; message?: string; summary?: Record<string, unknown>; task: KeywordCollectTask }> {
   const r = await http.post(`/keyword-collect/${taskId}/run-now`);
+  return r.data;
+}
+
+export async function fetchKeywordCollectTask(taskId: number): Promise<KeywordCollectTask> {
+  const r = await http.get<KeywordCollectTask>(`/keyword-collect/${taskId}`);
   return r.data;
 }
 

@@ -265,6 +265,61 @@ def test_keyword_terms_match_partial_note_title():
     assert not _matches_keywords({"title": "今天天气真好", "content": "", "author_name": "", "raw": {}}, terms)
 
 
+def test_run_now_returns_immediately_and_blocks_duplicate(api_client, monkeypatch):
+    import threading
+    import time
+
+    from backend.app.services import keyword_collect_service as svc
+
+    client = api_client["client"]
+    acc_id = api_client["account_id"]
+    created = client.post(
+        "/api/keyword-collect",
+        json={
+            "name": "立即执行",
+            "platform_account_id": acc_id,
+            "keywords": ["健身"],
+            "collect_mode": "keyword",
+        },
+    )
+    assert created.status_code == 200, created.text
+    task_id = created.json()["id"]
+
+    detail = client.get(f"/api/keyword-collect/{task_id}")
+    assert detail.status_code == 200
+    assert detail.json()["id"] == task_id
+
+    entered = threading.Event()
+    release = threading.Event()
+
+    def fake_run(tid, *, _claimed=False):
+        entered.set()
+        release.wait(3)
+        return {"added": 0, "skipped": 0, "failed": 0, "keywords": []}
+
+    monkeypatch.setattr(svc, "run_keyword_task_once", fake_run)
+    started_at = time.time()
+    first = client.post(f"/api/keyword-collect/{task_id}/run-now")
+    elapsed = time.time() - started_at
+    assert first.status_code == 200
+    assert first.json().get("started") is True
+    assert first.json().get("running") is True
+    assert elapsed < 1.0
+    assert entered.wait(1.0)
+
+    second = client.post(f"/api/keyword-collect/{task_id}/run-now")
+    assert second.status_code == 200
+    assert second.json().get("started") is False
+    assert second.json().get("running") is True
+
+    release.set()
+    for _ in range(40):
+        if not svc.is_keyword_task_running(task_id):
+            break
+        time.sleep(0.05)
+    assert not svc.is_keyword_task_running(task_id)
+
+
 def test_keyword_collect_api_accepts_homefeed_without_keywords(api_client):
     client = api_client["client"]
     acc_id = api_client["account_id"]
