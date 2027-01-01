@@ -60,6 +60,7 @@ const XhsAccountsPage = lazy(() => import("../pages/platforms/xhs/accounts-page"
 const QuickSavePage = lazy(() => import("../pages/quick-save/quick-save-page").then((m) => ({ default: m.QuickSavePage })));
 const XhsAnalyticsPage = lazy(() => import("../pages/platforms/xhs/analytics-page").then((m) => ({ default: m.XhsAnalyticsPage })));
 const XhsBenchmarksPage = lazy(() => import("../pages/platforms/xhs/benchmarks-page").then((m) => ({ default: m.XhsBenchmarksPage })));
+const XhsViralPage = lazy(() => import("../pages/platforms/xhs/viral-page").then((m) => ({ default: m.XhsViralPage })));
 const XhsDashboard = lazy(() => import("../pages/platforms/xhs/xhs-dashboard").then((m) => ({ default: m.XhsDashboard })));
 const XhsCrawlerPage = lazy(() => import("../pages/platforms/xhs/crawler-page").then((m) => ({ default: m.XhsCrawlerPage })));
 const XhsDiscoveryPage = lazy(() => import("../pages/platforms/xhs/discovery-page").then((m) => ({ default: m.XhsDiscoveryPage })));
@@ -232,6 +233,7 @@ export function AppRouter() {
           <Route path="/platforms/xhs/blogger" element={<Navigate to="/platforms/xhs/user-hall?tab=snapshots" replace />} />
           <Route path="/platforms/xhs/drafts" element={<XhsDraftsPage />} />
           <Route path="/platforms/xhs/benchmarks" element={<XhsBenchmarksPage />} />
+          <Route path="/platforms/xhs/viral" element={<XhsViralPage />} />
           <Route path="/platforms/xhs/image-studio" element={<XhsImageStudioPage />} />
           <Route path="/platforms/xhs/mockup" element={<XhsMockupPage />} />
           <Route path="/platforms/xhs/video-studio" element={<XhsVideoStudioPage />} />

@@ -27,7 +27,7 @@ from backend.app.api.platforms.weibo import collector as weibo_collector
 from backend.app.api.platforms.weibo import publisher as weibo_publisher
 from backend.app.api.platforms.ins import router as ins_router
 from backend.app.api.platforms.x import router as x_router
-from backend.app.api import admin, app_analytics, app_releases, blogger, api_logs, app_logs, client_metrics, hub, matrix, media_proxy, openapi, ops_status, public_admin, public_api, stb_admin, telegram_sync, trash, unified_publish, wechat, yike_sync
+from backend.app.api import admin, app_analytics, app_releases, blogger, api_logs, app_logs, client_metrics, hub, matrix, media_proxy, openapi, ops_status, public_admin, public_api, stb_admin, telegram_sync, trash, unified_publish, viral, wechat, yike_sync
 from backend.app.qtb.admin import router as qtb_router
 from backend.app.qtb.stb.router import router as qtb_stb_router
 from backend.app.qtb.stb.fusion_api import router as qtb_stb_fusion_router
@@ -281,6 +281,7 @@ def create_app() -> FastAPI:
     app.include_router(audience_router.router, prefix="/api")
     app.include_router(stats_router.router, prefix="/api")
     app.include_router(title_ab_router.router, prefix="/api")
+    app.include_router(viral.router, prefix="/api")
     app.include_router(pc.router, prefix="/api")
     app.include_router(creator.router, prefix="/api")
     app.include_router(crawl.router, prefix="/api")

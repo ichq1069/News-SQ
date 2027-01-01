@@ -4701,6 +4701,81 @@ export async function finishTitleExperiment(id: number): Promise<WechatTitleExpe
   return response.data;
 }
 
+export type ViralNoteItem = {
+  id: number;
+  note_id: string;
+  platform: string;
+  title: string;
+  author_name: string;
+  url: string;
+  cover: string;
+  content_head: string;
+  tags: string[];
+  likes: number;
+  collects: number;
+  comments: number;
+  shares: number;
+  engagement: number;
+  has_metrics: boolean;
+  media_type: string;
+  title_len: number;
+  title_features: {
+    has_number: boolean;
+    has_question: boolean;
+    has_exclaim: boolean;
+    has_emoji: boolean;
+    has_bracket: boolean;
+  };
+  publish_hour: number;
+  published_at: string;
+  created_at: string;
+};
+
+export type ViralAnalysis = {
+  filters: { platform: string; keyword: string; days: number; limit: number };
+  summary: {
+    total_notes: number;
+    with_metrics: number;
+    missing_metrics: number;
+    total_engagement: number;
+    avg_engagement: number;
+    max_engagement: number;
+  };
+  items: ViralNoteItem[];
+  features: {
+    tags: Array<{ tag: string; count: number; avg_engagement: number }>;
+    title: {
+      avg_len: number;
+      buckets: Array<{ label: string; count: number }>;
+      has_number: number;
+      has_question: number;
+      has_exclaim: number;
+      has_emoji: number;
+      has_bracket: number;
+    };
+    hours: Array<{ hour: number; count: number }>;
+    media: Record<string, { count: number; avg_engagement: number }>;
+    authors: Array<{ author: string; count: number; total_engagement: number; avg_engagement: number }>;
+  };
+};
+
+export async function fetchViralAnalysis(params?: {
+  platform?: string;
+  keyword?: string;
+  days?: number;
+  limit?: number;
+}): Promise<ViralAnalysis> {
+  const response = await http.get<ViralAnalysis>("/analytics/viral", {
+    params: {
+      platform: params?.platform || "",
+      keyword: params?.keyword || "",
+      days: params?.days ?? 0,
+      limit: params?.limit ?? 20,
+    },
+  });
+  return response.data;
+}
+
 export async function fetchR2Directory(params?: { prefix?: string; continuation_token?: string; max_keys?: number }): Promise<import("../types").R2DirectoryResult> {
   const response = await http.get<import("../types").R2DirectoryResult>("/r2/directory", {
     params: {

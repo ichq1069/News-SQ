@@ -8,6 +8,7 @@ import {
   DatabaseOutlined,
   DeleteOutlined,
   FileTextOutlined,
+  FireOutlined,
   KeyOutlined,
   LinkOutlined,
   LogoutOutlined,
@@ -101,6 +102,7 @@ const mainNavItems: MenuProps["items"] = [
     children: [
       { key: "/platforms/xhs/analytics", icon: <BarChartOutlined />, label: "数据洞察" },
       { key: "/platforms/xhs/benchmarks", icon: <AimOutlined />, label: "竞品监控" },
+      { key: "/platforms/xhs/viral", icon: <FireOutlined />, label: "爆款拆解" },
     ],
   },
 ];

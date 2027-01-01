@@ -27,6 +27,7 @@ export const MODULE_MENUS: Record<MenuModule, MenuEntry[]> = {
     { key: "/platforms/xhs/user-hall", label: "名人堂" },
     { key: "/platforms/xhs/analytics", label: "数据洞察" },
     { key: "/platforms/xhs/benchmarks", label: "竞品监控" },
+    { key: "/platforms/xhs/viral", label: "爆款拆解" },
     { key: "/platforms/xhs/image-studio", label: "图片工坊" },
     { key: "/platforms/xhs/video-studio", label: "视频工坊" },
     { key: "/platforms/xhs/library", label: "内容库" },
