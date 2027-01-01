@@ -338,6 +338,38 @@ def openapi_upload_from_url(
     return result
 
 
+@router.get("/v1/random")
+def openapi_random_image(
+    request: Request,
+    album_id: str = Query(default="", max_length=64),
+    key: OpenApiKey = Depends(require_scope("images:read")),
+    db: Session = Depends(get_db),
+):
+    from backend.app.services import public_random_image as random_service
+
+    started = time.monotonic()
+    target = (album_id or "").strip()
+    if not target:
+        _finish(db, key, request, "/openapi/v1/random", started, status_code=400)
+        raise HTTPException(status_code=400, detail="album_id 必填")
+    item = random_service.pick_item(target)
+    if not item:
+        _finish(db, key, request, "/openapi/v1/random", started, status_code=404)
+        raise HTTPException(status_code=404, detail="该相册暂无可用图片")
+    payload = {
+        "id": str(item.get("id") or ""),
+        "album_id": target,
+        "url": str(item.get("url") or ""),
+        "thumb": str(item.get("thumb") or ""),
+        "width": int(item.get("width") or 0),
+        "height": int(item.get("height") or 0),
+        "title": str(item.get("title") or ""),
+        "media_type": str(item.get("media_type") or "image"),
+    }
+    _finish(db, key, request, "/openapi/v1/random", started)
+    return payload
+
+
 @router.delete("/v1/images/{file_name}")
 def openapi_delete_image(
     file_name: str,
