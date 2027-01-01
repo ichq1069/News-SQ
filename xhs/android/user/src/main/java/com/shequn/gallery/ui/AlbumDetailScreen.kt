@@ -114,8 +114,8 @@ fun AlbumDetailScreen(
                 Column(modifier = Modifier.fillMaxSize()) {
                     AlbumHero(
                         albumName = viewModel.albumName,
-                        cover = images.firstOrNull { !it.isVideo }?.let { it.thumb ?: it.url }
-                            ?: images.firstOrNull()?.let { it.thumb ?: it.url },
+                        cover = images.firstOrNull { !it.isVideo }?.listImageUrl()?.takeIf { it.isNotBlank() }
+                            ?: images.firstOrNull()?.listImageUrl(),
                         stats = viewModel.albumStats,
                         validUntil = viewModel.validUntil,
                         cutoffLabel = viewModel.cutoffLabel,
@@ -419,7 +419,7 @@ private fun AlbumGrid(
 
 @Composable
 private fun AlbumCell(item: ImageItem, onClick: () -> Unit) {
-    val url = item.thumb ?: item.url ?: item.rawUrl
+    val url = item.listImageUrl()
     Box(
         modifier = Modifier
             .fillMaxWidth()
