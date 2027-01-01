@@ -401,6 +401,64 @@ def points(
     return mini_growth.point_state(db, int(current_user.id))
 
 
+class AppCheckinPayload(BaseModel):
+    double: bool = False
+    ad_token: str = ""
+
+
+@router.post("/points/checkin")
+def points_checkin(
+    payload: AppCheckinPayload | None = None,
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+):
+    """App 端每日签到：与小程序共用签到记录、连签加成与积分账本。"""
+    body = payload or AppCheckinPayload()
+    try:
+        return mini_growth.checkin(
+            db,
+            int(current_user.id),
+            double=bool(body.double),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"message": str(exc), "code": "checkin_failed"})
+
+
+class AppMakeupPayload(BaseModel):
+    date: str = Field(min_length=8, max_length=10)
+    source: str = "card"
+    ad_token: str = ""
+
+
+@router.post("/points/makeup")
+def points_makeup(
+    payload: AppMakeupPayload,
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+):
+    """App 端补签：card=扣补签卡，ad=看激励视频（小程序广告 nonce 机制复用）。"""
+    try:
+        return mini_growth.makeup_checkin(
+            db,
+            int(current_user.id),
+            str(payload.date),
+            source=str(payload.source or "card"),
+            ad_token=str(payload.ad_token or ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"message": str(exc), "code": "makeup_failed"})
+
+
+@router.get("/points/calendar")
+def points_calendar(
+    month: str = Query("", max_length=7),
+    current_user: WechatMiniUser = Depends(get_current_gallery_user),
+    db: Session = Depends(get_db),
+):
+    """签到日历：当月签到点、可补签日期与连签状态。"""
+    return mini_growth.point_calendar(db, int(current_user.id), month=str(month or ""))
+
+
 @router.get("/privileges")
 def privileges(
     current_user: WechatMiniUser = Depends(get_current_gallery_user),

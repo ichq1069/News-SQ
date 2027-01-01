@@ -1148,6 +1148,99 @@ def get_quick_jobs(
     return list_quick_jobs(db, current_user, page=page, page_size=page_size, platform=platform)
 
 
+@router.get("/jobs/failed/summary")
+def failed_jobs_summary(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """速存失败任务汇总：按错误类型聚类，供管理端一键重试决策。"""
+    rows = db.scalars(
+        select(Task)
+        .where(
+            Task.user_id == current_user.id,
+            Task.task_type == "quick_save",
+            Task.status.in_(["failed", "exhausted"]),
+        )
+        .order_by(Task.id.desc())
+        .limit(1000)
+    ).all()
+    by_error: dict[str, dict[str, Any]] = {}
+    for task in rows:
+        payload = task.payload if isinstance(task.payload, dict) else {}
+        result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+        error = str(result.get("error") or "").strip() or "未知错误"
+        bucket = by_error.setdefault(
+            error,
+            {"error": error, "count": 0, "job_ids": [], "latest_created_at": ""},
+        )
+        bucket["count"] += 1
+        if len(bucket["job_ids"]) < 200:
+            bucket["job_ids"].append(task.id)
+        created = task.created_at.isoformat() if task.created_at else ""
+        if created > bucket["latest_created_at"]:
+            bucket["latest_created_at"] = created
+    groups = sorted(by_error.values(), key=lambda item: item["count"], reverse=True)
+    return {
+        "total": len(rows),
+        "retryable": sum(item["count"] for item in groups),
+        "groups": groups,
+    }
+
+
+class RetryFailedRequest(BaseModel):
+    max_count: int = Field(default=50, ge=1, le=500)
+    error_keyword: str = ""
+
+
+@router.post("/jobs/failed/retry")
+def retry_failed_jobs(
+    payload: RetryFailedRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """批量重试失败的速存任务（可按错误关键词过滤）。"""
+    body = payload or RetryFailedRequest()
+    keyword = str(body.error_keyword or "").strip().lower()
+    rows = db.scalars(
+        select(Task)
+        .where(
+            Task.user_id == current_user.id,
+            Task.task_type == "quick_save",
+            Task.status.in_(["failed", "exhausted"]),
+        )
+        .order_by(Task.id.asc())
+        .limit(1000)
+    ).all()
+    retried: list[int] = []
+    skipped = 0
+    for task in rows:
+        if len(retried) >= int(body.max_count):
+            break
+        payload_data = task.payload if isinstance(task.payload, dict) else {}
+        result = payload_data.get("result") if isinstance(payload_data.get("result"), dict) else {}
+        error = str(result.get("error") or "").strip()
+        if keyword and keyword not in error.lower():
+            skipped += 1
+            continue
+        task.status = "pending"
+        task.progress = 0
+        task.retry_count = (task.retry_count or 0) + 1
+        task.error_type = None
+        task.started_at = None
+        task.finished_at = None
+        task_data = dict(task.payload or {})
+        if isinstance(task_data.get("result"), dict):
+            task_data["result"] = {}
+        task.payload = task_data
+        retried.append(task.id)
+    if retried:
+        db.commit()
+        _ensure_worker()
+        for task_id in retried:
+            _QUICK_QUEUE.put(task_id)
+    return {"retried": len(retried), "skipped": skipped}
+
+
 @router.get("/jobs/{job_id}")
 def get_quick_job_detail(
     job_id: int,
