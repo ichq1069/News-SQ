@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>STB 图床助手 · 设置</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <h1>STB 图床助手 · 设置</h1>
+      <p class="desc">
+        在管理后台「开放 API」页面新建一个 Key（<code>stb_</code> 开头，只显示一次），粘贴到下面。
+      </p>
+
+      <label class="field">
+        <span>API Key</span>
+        <input id="api-key" type="text" placeholder="stb_xxxxxxxx" spellcheck="false" autocomplete="off" />
+      </label>
+
+      <label class="field">
+        <span>API 地址</span>
+        <input id="api-base" type="text" placeholder="https://xhs-down.wo58.cn/api/openapi/v1" spellcheck="false" autocomplete="off" />
+      </label>
+
+      <div class="actions">
+        <button id="save" class="primary">保存</button>
+        <button id="test">保存并测试</button>
+        <a id="admin-link" href="https://xhs-down.wo58.cn/admin?tab=openapi" target="_blank" rel="noreferrer">打开管理后台 → 开放 API</a>
+      </div>
+
+      <div id="result" class="result" hidden></div>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

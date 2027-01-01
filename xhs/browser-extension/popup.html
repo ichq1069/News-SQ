@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>STB 图床助手</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">STB 图床助手</div>
+      <a id="open-options" class="gear" href="#">设置</a>
+    </header>
+
+    <section id="status" class="status">加载中…</section>
+
+    <section id="setup-hint" class="hint" hidden>
+      还没有配置 API Key。请到
+      <a id="hint-options" href="#">设置</a>
+      里填写（管理后台 → 开放 API 新建 Key）。
+    </section>
+
+    <section id="main" hidden>
+      <div class="row">
+        <label for="album">目标相册</label>
+        <select id="album">
+          <option value="">不推送到相册（仅存图床）</option>
+        </select>
+      </div>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="auto-approve" /> 推入相册时自动审核</label>
+      </div>
+
+      <div class="actions">
+        <button id="scan" class="primary">扫描当前页图片</button>
+        <button id="upload-selected" disabled>上传所选 (0)</button>
+      </div>
+
+      <div id="scan-status" class="status small"></div>
+      <div id="list" class="list"></div>
+      <div id="results" class="results"></div>
+    </section>
+
+    <section id="last" class="last" hidden></section>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
